@@ -71,7 +71,7 @@ export function recallOf(outcomes: readonly Outcome[]): { caught: number, plante
   return { caught: planted.filter(outcome => outcome.state === 'caught').length, planted: planted.length }
 }
 
-const cell = (text: string) => text.replace(/\|/g, '\\|').replace(/\n/g, ' ')
+const cell = (text: string) => text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\n/g, ' ')
 
 // The summary as a Markdown table, a row per fault with the first test that caught it and how many more did
 export function summaryOf(outcomes: readonly Outcome[], main: Run | null): string {
