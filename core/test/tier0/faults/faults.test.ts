@@ -37,11 +37,20 @@ describe('the replay set', () => {
     }
   })
 
-  it('plants each hetu patch cleanly on this tree and each revert names a commit hetu holds', () => {
+  it('plants each hetu patch cleanly on this tree', () => {
+    for (const fault of faults) {
+      for (const plant of fault.plants.filter(each => each.repo === 'hetu')) {
+        if (!('revert' in plant)) expect(spawnSync('git', ['-C', repo, 'apply', '--check'], { input: readFileSync(patchFile(plant.patch)) }).stderr.toString(), fault.name).toBe('')
+      }
+    }
+  })
+
+  // A shallow clone, as CI's checkout is, holds no past commit to revert. The replay itself runs on a full clone
+  const shallow = execFileSync('git', ['-C', repo, 'rev-parse', '--is-shallow-repository']).toString().trim() === 'true'
+  it.skipIf(shallow)('names in each hetu revert a commit hetu holds', () => {
     for (const fault of faults) {
       for (const plant of fault.plants.filter(each => each.repo === 'hetu')) {
         if ('revert' in plant) execFileSync('git', ['-C', repo, 'cat-file', '-e', `${plant.revert}^{commit}`])
-        else expect(spawnSync('git', ['-C', repo, 'apply', '--check'], { input: readFileSync(patchFile(plant.patch)) }).stderr.toString(), fault.name).toBe('')
       }
     }
   })
