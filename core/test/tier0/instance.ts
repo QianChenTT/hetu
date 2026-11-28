@@ -40,9 +40,11 @@ export const isSerial = (ids: readonly string[]) => ids.includes('mcp')
 export type Route = 'approved'
 
 // Locks every tier 0 process sees. Starts go one at a time, so each reads free memory after the instance before it
-// is up, and the door is held by one instance at a time. Both waits end before the test's own timeout
-const START_LOCK = path.join(os.tmpdir(), 'hetu-tier0-start.lock')
-const DOOR_LOCK = path.join(os.tmpdir(), 'hetu-tier0-door.lock')
+// is up, and the door is held by one instance at a time. Both waits end before the test's own timeout. They sit in
+// the user's own cache folder, not the shared temp folder, where another user could make the lock first
+const LOCKS = path.join(os.homedir(), '.cache', 'hetu-tier0')
+const START_LOCK = path.join(LOCKS, 'start.lock')
+const DOOR_LOCK = path.join(LOCKS, 'door.lock')
 
 export async function runFacts() {
   const stamp = await readBuildStamp(drivenOut())

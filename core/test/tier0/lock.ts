@@ -46,6 +46,7 @@ export async function takeLock(lock: string, options: LockOptions = {}): Promise
   for (const begun = Date.now(); ;) {
     if (signal?.aborted) throw new Error(`aborted waiting for ${path.basename(lock)}`)
     try {
+      await mkdir(path.dirname(lock), { recursive: true, mode: 0o700 })
       await mkdir(lock)
       await writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, startedAt: Date.now(), token } satisfies Owner))
       if ((await owner(lock))?.token !== token) throw new Error(`${path.basename(lock)} changed hands while it was taken`)
