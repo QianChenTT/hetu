@@ -50,7 +50,7 @@ export type Route = 'approved' | 'install'
 // is up, and the door is held by one instance at a time. Both waits end before the test's own timeout. They sit in
 // the user's own cache folder, not the shared temp folder, where another user could make the lock first
 const LOCKS = path.join(os.homedir(), '.cache', 'hetu-tier0')
-const START_LOCK = path.join(LOCKS, 'start.lock')
+export const START_LOCK = path.join(LOCKS, 'start.lock')
 const DOOR_LOCK = path.join(LOCKS, 'door.lock')
 
 export async function runFacts() {
@@ -462,8 +462,8 @@ function run() {
   }
 }
 
-const processEnv = () => Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined))
-const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+export const processEnv = () => Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined))
+export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 export async function until(check: () => Promise<boolean> | boolean, what: string, ms = 30_000): Promise<void> {
   for (let waited = 0; !(await check()); waited += 50) {
@@ -472,7 +472,7 @@ export async function until(check: () => Promise<boolean> | boolean, what: strin
   }
 }
 
-async function pageAt(app: ElectronApplication, url: string): Promise<Page> {
+export async function pageAt(app: ElectronApplication, url: string): Promise<Page> {
   let found: Page | undefined
   await until(() => (found = app.windows().find(page => page.url() === url)) !== undefined, url)
   await found!.waitForLoadState()
