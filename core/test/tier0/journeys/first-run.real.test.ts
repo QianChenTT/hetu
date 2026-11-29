@@ -3,7 +3,6 @@
 // the editor window's places agree after each step it shows. Inside the delay only main's restart on focus is pressed,
 // emitted in the press's own task: the restarts on show and on a load need the window really shown and are on Han's
 // screen list, as are the real picker's refocus and hetu's own focus() bringing the window forward
-import { execFileSync } from 'node:child_process'
 import { lstat, readdir, stat, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import { userInfo } from 'node:os'
@@ -18,6 +17,7 @@ import { noticeText } from '../../../frontend/editor/shell.ts'
 import { Dropped } from '../input.ts'
 import { armed, EMITTED_SHOW, PICKER_FOCUS, profiles, showUnseen, start, until, type Instance } from '../instance.ts'
 import { counted } from '../log.ts'
+import { listenerOn, parentOf } from '../processes.ts'
 import { agree } from '../state.ts'
 import { drawn, EMITTED_FOCUS, firstSeen, pressArmed, shown, throughDelay } from './trusted.ts'
 
@@ -247,11 +247,14 @@ describe('first run and plugins on the driven build', () => {
     await until(async () => await door() === 401, 'the door answering', 10_000)
     expect(await door('localhost:4747')).toBe(403)
     const pipe = pipeName(process.platform, userInfo().username)
-    expect((await stat(pipe)).isSocket()).toBe(true)
+    // A named pipe on Windows, where stat knows no sockets, so it is looked for in the list of pipes
+    const windows = process.platform === 'win32'
+    const piped = async () => (windows ? (await readdir('\\\\.\\pipe\\')).includes(path.win32.basename(pipe)) : await lstat(pipe).then(found => found.isSocket(), () => false))
+    expect(await piped()).toBe(true)
     // The listener is this instance's, a process under its main
-    const listener = Number(execFileSync('lsof', ['-nP', '-iTCP:4747', '-sTCP:LISTEN', '-t'], { encoding: 'utf8' }).trim().split('\n')[0])
-    const parents = (pid: number): number[] => (pid <= 1 ? [] : [pid, ...parents(Number(execFileSync('ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8' }).trim()))])
-    expect(parents(listener)).toContain(instance.app.process().pid)
+    const main = instance.app.process().pid!
+    const parents = (pid: number): number[] => (pid <= 1 ? [] : pid === main ? [pid] : [pid, ...parents(parentOf(pid))])
+    expect(parents(listenerOn(4747))).toContain(main)
     await agree(instance)
 
     const trusted = await instance.trusted()
@@ -264,7 +267,10 @@ describe('first run and plugins on the driven build', () => {
     expect(await door()).toBe('ECONNREFUSED')
     // The socket goes with the door. Its folder stays: the pipe keeps one folder of the user's own, 0700, and checks it
     // is that at each start, so a folder another user made first refuses the door
-    expect(await lstat(pipe).then(() => 'there', () => 'gone')).toBe('gone')
-    expect((await stat(path.dirname(pipe))).mode & 0o777).toBe(0o700)
+    expect(await piped()).toBe(false)
+    if (!windows) {
+      expect(await lstat(pipe).then(() => 'there', () => 'gone')).toBe('gone')
+      expect((await stat(path.dirname(pipe))).mode & 0o777).toBe(0o700)
+    }
   })
 })
