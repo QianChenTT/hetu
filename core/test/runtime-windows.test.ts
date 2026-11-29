@@ -221,7 +221,7 @@ describe('the application menu', () => {
     expect(appMenu('darwin')).toEqual([{ label: 'hetu', submenu: [{ role: 'quit' }] }, { role: 'editMenu' }, { role: 'windowMenu' }])
   })
 
-  // The keys of Electron's own items in the two roles on macOS, as its shell/browser/api/electron_api_menu_roles.cc lists
+  // The keys of Electron's own items in the two roles on macOS, as its lib/browser/api/menu-item-roles.ts lists
   // them. macOS's Window role holds no Close, so Cmd+W closes no window from the menu
   const menuKeys: [string, { key: string, code: string, shift?: boolean, alt?: boolean }][] = [
     ['undo', { key: 'z', code: 'KeyZ' }],
