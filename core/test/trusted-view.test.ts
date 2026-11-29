@@ -578,12 +578,26 @@ describe('the trusted page', () => {
     expect(marks(waiting)).toEqual([null, '2 waiting', null, null, null, null])
   })
 
-  // The same plugins are counted, each on the tab its row is on
-  it('marks the Switches tab with the security controls that wait, the Plugins tab with the rest', () => {
+  it('marks the Switches tab with the security controls off or not ready, the Plugins tab with the rest', () => {
     const control = (over: Partial<ListedPlugin>) => plugin({ from: 'core', place: 'core', security: true, class: null, ...over })
     const drawn = screen(calm({ plugins: [plugin({ state: 'crashed' }), control({ id: 'recording', state: 'failed' }), control({ id: 'gate' }), control({ id: 'lock', state: 'off', on: false })] }))
-    expect(drawn.tabs.map(tab => tab.mark)).toEqual([null, '1 waiting', '1 waiting', null, null, null])
+    expect(drawn.tabs.map(tab => tab.mark)).toEqual([null, '1 waiting', '2 waiting', null, null, null])
     expect(drawn.loosened).toEqual(['recording failed', 'lock off'])
+  })
+
+  it('counts on the Switches tab\'s mark all its Advanced summary says is loosened but the unsigned builds trusted', () => {
+    const drawn = (switches: Partial<SecurityList['switches']>, plugins: ListedPlugin[] = []) => screen(calm({ plugins, switches: { ...calm().switches, ...switches } }))
+    const mark = (switches: Partial<SecurityList['switches']>) => drawn(switches).tabs.find(tab => tab.id === 'switches')!.mark
+    expect(mark({})).toBeNull()
+    expect(mark({ confirmOff: true })).toBe('1 waiting')
+    expect(mark({ skipVerification: true })).toBe('1 waiting')
+    expect(mark({ devMode: ['a', 'b'] })).toBe('1 waiting')
+    const unsigned = drawn({ allowUnsigned: ['a'.repeat(64)] })
+    expect(unsigned.tabs.map(tab => tab.mark)).toEqual([null, null, null, null, null, null])
+    expect(unsigned.loosened).toEqual(['1 unsigned build trusted'])
+    const all = drawn({ confirmOff: true, skipVerification: true, devMode: ['a'], allowUnsigned: ['b'] }, [plugin({ id: 'gate', from: 'core', place: 'core', security: true, class: null, state: 'crashed' })])
+    expect(all.loosened).toHaveLength(5)
+    expect(all.tabs.map(tab => tab.mark)).toEqual([null, null, '4 waiting', null, null, null])
   })
 
   it('keeps every plugin with its security controls to set a limit for', () => {
@@ -652,6 +666,34 @@ describe('the trusted page', () => {
     hears({ v: 1, kind: 'event', topic: 'core.security', seq: 5 })
     hears(replyTo(sent.at(-1)!, calm()))
     expect([page.broken.snapshot(), told]).toEqual([true, 1])
+  })
+
+  it('is broken once reading the list throws, nothing and one with no requests included', () => {
+    for (const list of [null, undefined, 7, { ...calm(), requests: undefined }]) {
+      const { page, hears, sent } = started()
+      hears({ v: 1, kind: 'event', topic: 'core.security', seq: 4 })
+      expect(() => hears(replyTo(sent.at(-1)!, list))).not.toThrow()
+      expect(page.broken.snapshot(), JSON.stringify(list)).toBe(true)
+    }
+  })
+
+  it('is broken once going to a step of the guide or away from it throws', () => {
+    for (const go of [(page: TrustedPage) => page.guideTo(1), (page: TrustedPage) => page.leaveGuide()]) {
+      const list = calm()
+      const { page } = started(list)
+      Object.defineProperty(list, 'startupDue', { get: () => { throw new Error('planted') } })
+      expect(() => go(page)).not.toThrow()
+      expect(page.broken.snapshot()).toBe(true)
+    }
+  })
+
+  it('keeps what it shows when the list is refused', () => {
+    const { page, hears, sent } = started()
+    const before = page.snapshot()
+    hears({ v: 1, kind: 'event', topic: 'core.security', seq: 4 })
+    hears({ v: 1, kind: 'reply', id: sent.at(-1)!.id, ok: false, refusal: { code: 'failed' } })
+    expect(page.snapshot()).toBe(before)
+    expect(page.broken.snapshot()).toBe(false)
   })
 
   // A request waiting for its Confirm is drawn above whichever tab is picked, so none sits unseen on a tab not shown
