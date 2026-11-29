@@ -7,10 +7,27 @@ import { Layer, type OpenLayers } from './open-layers.ts'
 const Open = createContext<OpenLayers | null>(null)
 const Parent = createContext<Layer | null>(null)
 
+type LayersProps = {
+  layers: OpenLayers
+  // The element the layers are drawn in, after the children
+  id: string
+  // What else it holds, drawn once it is in the page
+  within?: ReactNode
+  children?: ReactNode
+}
+
 // The window's layers, given once around everything a React root draws. Ariakit draws each layer in an element of its
-// own in the container, one drawn inside another in the other's
-export function Layers({ layers, children }: { layers: OpenLayers, children: ReactNode }) {
-  return <Open value={layers}><PortalContext value={layers.container}>{children}</PortalContext></Open>
+// own in the one here, which no draw that throws takes away, one drawn inside another in the other's
+export function Layers({ layers, id, within, children }: LayersProps) {
+  const [place, setPlace] = useState<HTMLElement | null>(null)
+  return (
+    <Open value={layers}>
+      <PortalContext value={place}>
+        {children}
+        <div ref={setPlace} id={id}>{place !== null && within}</div>
+      </PortalContext>
+    </Open>
+  )
 }
 
 // Around what a layer holds, so one drawn inside it counts as inside

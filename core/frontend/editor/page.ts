@@ -157,6 +157,8 @@ function start(bridge: Bridge): void {
     return held === null || held.down
   })
   frames = theFrames
+  // What is open over the notes, the window's one, whatever draws it
+  const openLayers = new OpenLayers(focusNote)
   const theLayers = new Layers(
     { stage, base: element('base'), lifted: element('editors'), overlay: element('overlay'), empty: element('empty') },
     {
@@ -664,10 +666,10 @@ function start(bridge: Bridge): void {
 
   // Drawn at once, so the stage is first placed under it
   const coreLayer = createRoot(element('core-layer'))
-  const pageLayers = { openLayers: (container: HTMLElement) => new OpenLayers(container, focusNote), menu: menuActs, pickRaw }
   flushSync(() => coreLayer.render(createElement(CoreLayer, {
-    store, shell, title, views: createRef<HTMLButtonElement>(), act: (id, action) => noteActions[action](id), toNote, layers: pageLayers,
+    store, shell, title, views: createRef<HTMLButtonElement>(), act: (id, action) => noteActions[action](id), toNote, layers: { openLayers, menu: menuActs, pickRaw },
   })))
+  openLayers.start()
   // The tabs are drawn by placing
   store.watch(state => state.names, () => theLayers.schedule())
   store.watch(state => state.layer, layerOpened)

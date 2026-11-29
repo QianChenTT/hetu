@@ -42,8 +42,6 @@ export class Layer {
 type Key = Pick<KeyboardEvent, 'key' | 'defaultPrevented' | 'isTrusted' | 'isComposing' | 'repeat' | 'preventDefault'>
 
 export class OpenLayers {
-  // Where every layer is drawn, an element of the core layer
-  readonly container: HTMLElement
   private readonly focusBack: () => void
   private readonly open: Layer[] = []
   // The one just closed whose focus hasn't been given back yet
@@ -54,9 +52,7 @@ export class OpenLayers {
   private reported: Point | null = null
 
   // focusBack gives focus to the page's own place, the note
-  constructor(container: HTMLElement, focusBack: () => void) {
-    if (!container.isConnected || container.tagName === 'BODY') throw new Error('the layers need an element of their own in the page')
-    this.container = container
+  constructor(focusBack: () => void) {
     this.focusBack = focusBack
   }
 
