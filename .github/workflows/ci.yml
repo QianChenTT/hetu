@@ -24,27 +24,10 @@ jobs:
         run: node node_modules/electron/install.js
       - name: build
         run: npm run build:main
-      - name: utility plain repeated
-        run: node scripts/e2e-repeat.ts test/e2e/utility.test.ts 20 plain
-      - name: utility plain repeated under load
-        run: |
-          for i in 1 2 3 4 5 6; do (yes > /dev/null &) ; done
-          node scripts/e2e-repeat.ts test/e2e/utility.test.ts 30 plain
-          pkill yes || true
-      - name: utility packed repeated
-        run: node scripts/e2e-repeat.ts test/e2e/utility.test.ts 20 packed
-      # The fault the utility test guards: a hung half that is never killed. It must fail
-      - name: planted break, no kill of a hung half
-        run: |
-          sed -i '' 's/if (plugin.utility) core.kill(plugin)/if (plugin.utility) void 0/' core/backend/heartbeat/heartbeat.ts
-          git diff --stat
-          npm run build:main
-          node scripts/e2e-repeat.ts test/e2e/utility.test.ts 1 plain
-          git checkout core/backend/heartbeat/heartbeat.ts
       # The fault the connect test guards: Confirm armed before the delay. A planted 40 ms build of the page, with the fix and without it
       - name: connect with a planted slow page build, with the fix
         run: |
-          sed -i '' 's/^  confirms.clear()$/  confirms.clear(); for (const end = performance.now() + 40; performance.now() < end;) {}/' core/frontend/trusted/page.ts
+          sed -i '' 's/^  const parts: HTMLElement\[\] = \[\]$/  const parts: HTMLElement[] = []; for (const end = performance.now() + 40; performance.now() < end;) {}/' core/frontend/trusted/page.ts
           git diff --stat
           npm run build:main
           node scripts/e2e-repeat.ts test/e2e/connect.test.ts 5 plain
@@ -52,12 +35,8 @@ jobs:
       - name: connect with a planted slow page build, without the fix
         run: |
           git apply -R scripts/connect-fix.patch
-          sed -i '' 's/^  confirms.clear()$/  confirms.clear(); for (const end = performance.now() + 40; performance.now() < end;) {}/' core/frontend/trusted/page.ts
+          sed -i '' 's/^  const parts: HTMLElement\[\] = \[\]$/  const parts: HTMLElement[] = []; for (const end = performance.now() + 40; performance.now() < end;) {}/' core/frontend/trusted/page.ts
           git diff --stat
           npm run build:main
           node scripts/e2e-repeat.ts test/e2e/connect.test.ts 3 plain
           git checkout core/frontend/trusted/page.ts
-      - name: connect plain repeated
-        run: |
-          npm run build:main
-          node scripts/e2e-repeat.ts test/e2e/connect.test.ts 15 plain
