@@ -34,3 +34,10 @@ describe('what no shipped file names of React', () => {
     expect(reactProblems('view.tsx', 'const view = <p title={title}>{text}</p>')).toEqual([])
   })
 })
+
+describe('the error boundary of the pages', () => {
+  it('is one definition', () => {
+    const files = shippedFiles({ kinds: ['ts'] })
+    expect(files.filter(file => /getDerivedStateFromError|componentDidCatch/.test(readFileSync(path.join(repo, file), 'utf8')))).toEqual(['core/frontend/lib/boundary.tsx'])
+  })
+})
