@@ -336,13 +336,13 @@ The plugin's ask:
 
 The human's request:
 
-6. `core/frontend/trusted/view.ts:373` `ask`: `security.request` with the change. The floor admits it from any window (`core/api/actions.ts:133`)
+6. `core/frontend/trusted/view.ts:385` `ask`: `security.request` with the change. The floor admits it from any window (`core/api/actions.ts:133`)
 7. `core/backend/plugins-manager/plugins-manager.ts:43` `serve` to `core/backend/plugins-manager/changes.ts:24` `request`, parsed by the change schema
 8. `core/backend/plugins-manager/requests.ts:126` `request` asks `asked` at `:238`, which asks `core/backend/security-view/security-view.ts:12` `asked` with one of three answers. `apply`: a narrowing applies at once with its record after (`requests.ts:130-133`). `land`: from the trusted window with `confirmOff` on and no word to type, the `security.confirm` record lands and the change applies at once through `landThenApply` (`:136-139`). `hold`: anything else waits for the Confirm (`:140`)
 
 The Confirm:
 
-9. `core/frontend/trusted/view.ts:359` `confirm`: `security.confirm` with the request id and any typed word
+9. `core/frontend/trusted/view.ts:371` `confirm`: `security.confirm` with the request id and any typed word
 10. `core/backend/router/shape.ts:89-99` `floorOf`: `from: 'trusted'` only. Inside the trusted window's input delay it answers `throttled` (`armed` at `core/backend/runtime/trusted.ts:35`). Past it the Confirm also takes a press main let through to the window in the last second (`takePress` at `core/backend/runtime/trusted.ts:60`) and answers `throttled` with none. A request or a folder pick needs one too while it can apply with no Confirm (`appliesUnasked` at `core/backend/plugins-manager/changes.ts:27`)
 11. `core/backend/plugins-manager/plugins-manager.ts:45-46` to `core/backend/plugins-manager/changes.ts:36` to `core/backend/plugins-manager/requests.ts:208` `confirm`, inside `exclusive`, one change at a time
 12. `core/backend/plugins-manager/requests.ts:215` `confirmed` asks `core/backend/security-view/security-view.ts:18` `confirms`: first in line for `INPUT_DELAY_MS` (`core/api/trusted.ts:8`) and the word typed for a security control's off (`security-view.ts:31`)
@@ -444,9 +444,9 @@ sequenceDiagram
 20. `core/backend/plugins-manager/plugins-manager.ts:266-267`: a fail-safe control that failed calls `enterStopped` at `core/backend/plugins-manager/lifecycle.ts:63`, which stops every plugin and closes the modules, gate last (`:69`)
 21. `core/backend/main.ts:299-300`: the stopped mode goes to `afterFailure` at `core/backend/runtime/quit.ts:134`. With the security view off, the native box (`:138-143`, buttons from `stoppedBox` at `:113`) offers Quit or Try again. Otherwise only the trusted window opens (`:145-148`)
 22. The three answers in the trusted window: `stoppedScreen` at `core/frontend/trusted/view.ts:115` offers `retry`, `switch-off` and `quit` (`:120`), drawn by `Stopped` at `core/frontend/trusted/requests.tsx:29`
-    - Try again: `relaunch` at `core/frontend/trusted/view.ts:389`, served by `core/backend/main.ts:223-226` (`app.relaunch`). The quit that follows clears every start marker (`core/backend/runtime/quit.ts:82`, `core/backend/plugins-manager/lifecycle.ts:120`)
+    - Try again: `relaunch` at `core/frontend/trusted/view.ts:401`, served by `core/backend/main.ts:223-226` (`app.relaunch`). The quit that follows clears every start marker (`core/backend/runtime/quit.ts:82`, `core/backend/plugins-manager/lifecycle.ts:120`)
     - Start with it switched off: `choiceChange` at `core/frontend/trusted/view.ts:133` asks for `plugin.off` of the control, which needs its id typed (flow 3), then `applyNow` clears the restart marker (`core/backend/plugins-manager/changes.ts:61`) with the control's start marker (`:68`) and the page calls `app.relaunch` (`view.ts:363`)
-    - Quit: `quit` at `core/frontend/trusted/view.ts:428`, served by `core/backend/main.ts:227`. A clean Quit keeps a start marker, so the next launch stops in the fail-safe again
+    - Quit: `quit` at `core/frontend/trusted/view.ts:441`, served by `core/backend/main.ts:227`. A clean Quit keeps a start marker, so the next launch stops in the fail-safe again
 23. `core/backend/plugins-manager/plugins-manager.ts:268-270`: otherwise `replan` (`core/backend/plugins-manager/lifecycle.ts:157`), `pump` (`:294`), `launch` (`:355`) and `mint` (`:366`), which makes each half's port, registers it with the router in the same step and sends `init` (`:403`). The door ranks before every plugin (`core/backend/plugins-manager/base.ts:459`) and its port is registered as the utility process the core started (`lifecycle.ts:380`), a worker's as a plain port (`:389`)
 24. `core/backend/plugins-manager/plugins-manager.ts:272-276`: `classAll`, `scan` of the plugin folder (`core/backend/plugins-manager/inventory.ts:34`), `replan`, `settled`
 25. `core/backend/plugins-manager/plugins-manager.ts:277`: the `core.ready` record with every policy job's state
