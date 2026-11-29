@@ -753,7 +753,7 @@ describe('the windows\' own actions', () => {
   it('go to the runtime for opening the trusted window, Quit and Restart hetu, and the rest to the plugins manager', async () => {
     const served: string[] = []
     const { router, pluginsManager } = await joined({
-      wire: { windows: { serve: async call => { served.push(call.action); return null }, armed: () => true } },
+      wire: { windows: { serve: async call => { served.push(call.action); return null }, armed: () => true, pressed: () => true } },
     })
     await pluginsManager.start()
     const way = windowWay(router, { editor, trusted })
@@ -768,7 +768,7 @@ describe('the windows\' own actions', () => {
 
   it('count a Confirm only once the runtime says the trusted window armed', async () => {
     let armed = false
-    const { router, pluginsManager } = await joined({ wire: { windows: { serve: async () => null, armed: () => armed } } })
+    const { router, pluginsManager } = await joined({ wire: { windows: { serve: async () => null, armed: () => armed, pressed: () => true } } })
     await pluginsManager.start()
     const way = windowWay(router, { editor, trusted })
     const reply = await way.ask('editor', 'security.request', { change: { kind: 'skipVerification', on: true } })
@@ -776,6 +776,36 @@ describe('the windows\' own actions', () => {
     expect((await way.ask('trusted', 'security.confirm', { requestId: id })).refusal).toMatchObject({ code: 'throttled' })
     armed = true
     expect((await way.ask('trusted', 'security.confirm', { requestId: id })).ok).toBe(true)
+  })
+
+  it.each([
+    ['confirmOff on', { before: (booted: Booted) => { booted.state.switches.confirmOff = true } }],
+    ['the security view off', { before: (booted: Booted) => { booted.state.switches.off.push('security-view') } }],
+  ])('apply a request at once with %s only with a press behind it', async (_name, options) => {
+    let presses = 0
+    const { router, pluginsManager } = await joined({ ...options, wire: { windows: { serve: async () => null, armed: () => true, pressed: () => presses > 0 && presses-- > 0 } } })
+    await pluginsManager.start()
+    const way = windowWay(router, { trusted })
+    const request = () => way.ask('trusted', 'security.request', { change: { kind: 'skipVerification', on: true } })
+    expect((await request()).refusal).toMatchObject({ code: 'throttled' })
+    expect(((await way.ask('trusted', 'security.list')).result as { switches: { skipVerification: boolean } }).switches.skipVerification).toBe(false)
+    presses = 1
+    expect((await request()).result).toEqual({ applied: true })
+  })
+
+  it('hold a request with no press behind it for its Confirm, which needs one of its own', async () => {
+    let presses = 0
+    const { router, pluginsManager } = await joined({ wire: { windows: { serve: async () => null, armed: () => true, pressed: () => presses > 0 && presses-- > 0 } } })
+    await pluginsManager.start()
+    const way = windowWay(router, { trusted })
+    const requestId = ((await way.ask('trusted', 'security.request', { change: { kind: 'skipVerification', on: true } })).result as { held: string }).held
+    expect((await way.ask('trusted', 'security.confirm', { requestId })).refusal).toMatchObject({ code: 'throttled' })
+    // A press that made a held request is spent on it
+    presses = 1
+    expect((await way.ask('trusted', 'security.request', { change: { kind: 'skipVerification', on: true } })).result).toEqual({ held: requestId })
+    expect((await way.ask('trusted', 'security.confirm', { requestId })).refusal).toMatchObject({ code: 'throttled' })
+    presses = 1
+    expect((await way.ask('trusted', 'security.confirm', { requestId })).ok).toBe(true)
   })
 
   // The OS dialog closing gives the trusted window focus again, which restarts its input delay. A request the page sent
@@ -795,6 +825,7 @@ describe('the windows\' own actions', () => {
         windows: {
           serve: async call => call.action === 'app.pickFolder' ? pickFolder(window, dialog, change => manager!.request(change, trusted)) : null,
           armed: caller => window.armed(caller),
+          pressed: caller => window.takePress(caller),
         },
       },
     })
@@ -815,8 +846,44 @@ describe('the windows\' own actions', () => {
     expect((await way.ask('trusted', 'security.request', { change: { kind: 'skipVerification', on: true } })).refusal).toMatchObject({ code: 'throttled' })
     expect((await way.ask('trusted', 'security.confirm', { requestId: held })).refusal).toMatchObject({ code: 'throttled' })
     now = 2 * INPUT_DELAY_MS
+    // The click that opened the dialog came before the delay it restarted, so the Confirm needs a press of its own
+    expect((await way.ask('trusted', 'security.confirm', { requestId: held })).refusal).toMatchObject({ code: 'throttled' })
+    fake.webContents.emit('before-mouse-event', { preventDefault() {} }, { type: 'mouseUp', button: 'left' })
     expect((await way.ask('trusted', 'security.confirm', { requestId: held })).ok).toBe(true)
     expect(((await way.ask('trusted', 'security.list')).result as { luoshu: string | null }).luoshu).toBe(folder)
+  })
+
+  // The dialog stays open as long as the human likes, so the click that opened it is taken as the call arrives
+  it('apply the folder picked at once with confirmOff on, however long the dialog stayed open', async () => {
+    let now = 0
+    const fake = Object.assign(new EventEmitter(), { webContents: new EventEmitter(), focus() {}, isDestroyed: () => false })
+    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, clock: () => now })
+    const folder = path.resolve('/notes/picked')
+    const dialog: FolderDialog = async () => {
+      now += 10 * 60_000
+      fake.emit('focus')
+      return { canceled: false, filePaths: [folder] }
+    }
+    let manager: { request(change: unknown, from: typeof trusted): Promise<unknown> } | null = null
+    const { router, pluginsManager } = await joined({
+      before: booted => { booted.state.switches.confirmOff = true },
+      wire: {
+        windows: {
+          serve: async call => call.action === 'app.pickFolder' ? pickFolder(window, dialog, change => manager!.request(change, trusted)) : null,
+          armed: caller => window.armed(caller),
+          pressed: caller => window.takePress(caller),
+        },
+      },
+    })
+    manager = pluginsManager
+    await pluginsManager.start()
+    window.show()
+    fake.emit('show')
+    now = INPUT_DELAY_MS
+    const way = windowWay(router, { trusted })
+    expect((await way.ask('trusted', 'app.pickFolder')).refusal).toMatchObject({ code: 'throttled' })
+    fake.webContents.emit('before-mouse-event', { preventDefault() {} }, { type: 'mouseUp', button: 'left' })
+    expect((await way.ask('trusted', 'app.pickFolder')).result).toEqual({ applied: true })
   })
 
   it('ask for nothing when the human cancels the folder dialog', async () => {
@@ -830,6 +897,7 @@ describe('the windows\' own actions', () => {
         windows: {
           serve: async call => call.action === 'app.pickFolder' ? pickFolder(window, dialog, async change => { asked.push(change); return null }) : null,
           armed: caller => window.armed(caller),
+          pressed: caller => window.takePress(caller),
         },
       },
     })
