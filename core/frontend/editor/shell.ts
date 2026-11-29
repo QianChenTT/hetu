@@ -7,19 +7,29 @@ import type { CoreLink } from './link.ts'
 // What the banner calls a core module switched off, by its id where the id isn't a plain word
 const moduleLabels: ReadonlyMap<string, string> = new Map([['luoshu', 'notes access']])
 
+// A line of the banner. hide is there on a line the human can hide: its control's name and the count it was drawn for
+export type BannerLine = { text: string, hide: { name: string, count: number } | null }
+
 // What the banner says: the state files that failed their check, each policy job not on, the plugins down, each switch that
-// weakens a check, each core module switched off and a notes folder not picked. Nothing while all is well
-export function bannerLines(status: CoreStatus): string[] {
-  const lines: string[] = []
-  if (status.suspect.length > 0) lines.push(`state files that failed their check at start: ${status.suspect.join(', ')}`)
-  for (const [policyJob, state] of Object.entries(status.policyJobs)) if (state !== 'on') lines.push(`${policyJob}: ${state}`)
-  if (status.crashed.length > 0) lines.push(`down: ${status.crashed.join(', ')}`)
-  if (status.devMode.length > 0) lines.push(`dev mode: ${status.devMode.join(', ')}`)
-  if (status.allowUnsigned > 0) lines.push(`${status.allowUnsigned} plugin build${status.allowUnsigned === 1 ? '' : 's'} trusted with no signature`)
-  if (status.skipVerification) lines.push('verification skipped')
-  for (const id of status.modulesOff) lines.push(`${moduleLabels.get(id) ?? id} off`)
-  if (!status.logWrites) lines.push("the log can't write")
-  if (!status.luoshuPicked) lines.push('no notes folder is picked yet')
+// weakens a check, each core module switched off and a notes folder not picked. Nothing while all is well.
+// Only the unsigned builds line can be hidden. It is left out while hiddenCount is its count
+export function bannerLines(status: CoreStatus, hiddenCount: number | null = null): BannerLine[] {
+  const lines: BannerLine[] = []
+  const say = (text: string) => lines.push({ text, hide: null })
+  if (status.suspect.length > 0) say(`state files that failed their check at start: ${status.suspect.join(', ')}`)
+  for (const [policyJob, state] of Object.entries(status.policyJobs)) if (state !== 'on') say(`${policyJob}: ${state}`)
+  if (status.crashed.length > 0) say(`down: ${status.crashed.join(', ')}`)
+  if (status.devMode.length > 0) say(`dev mode: ${status.devMode.join(', ')}`)
+  // TODO: move it to notification tab in the future
+  const count = status.allowUnsigned
+  if (count > 0 && count !== hiddenCount) {
+    const text = `${count} plugin build${count === 1 ? '' : 's'} trusted with no signature`
+    lines.push({ text, hide: { name: `Hide: ${text}`, count } })
+  }
+  if (status.skipVerification) say('verification skipped')
+  for (const id of status.modulesOff) say(`${moduleLabels.get(id) ?? id} off`)
+  if (!status.logWrites) say("the log can't write")
+  if (!status.luoshuPicked) say('no notes folder is picked yet')
   return lines
 }
 
@@ -42,12 +52,16 @@ export function noticeText(request: PendingRequest): string {
 // land as it appears opens nothing. The notes keep their drafts on core.quitting
 export class Shell {
   private readonly link: CoreLink
-  private readonly draw: (lines: string[], notices: Notice[]) => void
+  private readonly draw: (lines: BannerLine[], notices: Notice[]) => void
   private readonly clock: () => number
   // When each notice drawn first appeared
   private readonly shownAt = new Map<string, number>()
+  // The status on the banner
+  private status: CoreStatus | null = null
+  // The count the human hid the unsigned builds line at, kept in the page alone until the count changes
+  private hiddenCount: number | null = null
 
-  constructor(link: CoreLink, draw: (lines: string[], notices: Notice[]) => void, clock: () => number = () => performance.now()) {
+  constructor(link: CoreLink, draw: (lines: BannerLine[], notices: Notice[]) => void, clock: () => number = () => performance.now()) {
     this.link = link
     this.draw = draw
     this.clock = clock
@@ -67,6 +81,17 @@ export class Shell {
     void this.link.call('app.openSecurity', { requestId })
   }
 
+  // Hides the unsigned builds line, for a press on a control drawn with the count still on the banner
+  hideUnsigned(count: number): void {
+    if (this.status === null || this.status.allowUnsigned !== count) return
+    this.hiddenCount = count
+    this.drawStatus(this.status)
+  }
+
+  private drawStatus(status: CoreStatus): void {
+    this.draw(bannerLines(status, this.hiddenCount), status.pending.map(request => ({ id: request.id, text: noticeText(request) })))
+  }
+
   private refresh(): void {
     void this.link.call('core.status').then(reply => {
       if (!reply.ok) return
@@ -75,7 +100,9 @@ export class Shell {
       const ids = new Set(status.pending.map(request => request.id))
       for (const id of this.shownAt.keys()) if (!ids.has(id)) this.shownAt.delete(id)
       for (const id of ids) if (!this.shownAt.has(id)) this.shownAt.set(id, now)
-      this.draw(bannerLines(status), status.pending.map(request => ({ id: request.id, text: noticeText(request) })))
+      if (status.allowUnsigned !== this.hiddenCount) this.hiddenCount = null
+      this.status = status
+      this.drawStatus(status)
     })
   }
 }
