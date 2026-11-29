@@ -48,7 +48,7 @@ const focused = (page: Page) => page.evaluate(() => {
   const active = document.activeElement!
   return `${active.tagName} ${active.id !== '' ? active.id : active.textContent}`
 })
-const send = (app: ElectronApplication, type: 'keyDown' | 'keyUp', keyCode: string) => app.evaluate(({ webContents }, [type, keyCode]) => {
+const send = (app: ElectronApplication, type: 'keyDown' | 'char' | 'keyUp', keyCode: string) => app.evaluate(({ webContents }, [type, keyCode]) => {
   webContents.getAllWebContents().find(each => each.getURL() === 'hetu://trusted/')!.sendInputEvent({ type, keyCode })
 }, [type, keyCode] as const)
 
@@ -222,6 +222,32 @@ describe('the word typed for a request', () => {
     const next = page.getByLabel('Type lock to confirm')
     await until(async () => await next.count() === 1)
     expect(await next.inputValue()).toBe('')
+  })
+})
+
+describe('Enter on a button that needs no Confirm', () => {
+  it('acts as it is let go, on Cancel and on a tab', async () => {
+    const { app, editor } = await started()
+    const id = await held(editor, limit(20000))
+    const page = await opened(app, editor)
+    await tick(PAST_DELAY)
+    await button(page, 'Cancel').focus()
+    await send(app, 'keyDown', 'Enter')
+    // What a button presses itself on, sent by a real key with its down
+    await send(app, 'char', 'Enter')
+    await tick(300)
+    expect(await pending(editor)).toEqual([id])
+    await send(app, 'keyUp', 'Enter')
+    await until(async () => (await pending(editor)).length === 0)
+    const tab = page.getByRole('tab', { name: 'Limits', exact: true })
+    await until(async () => await page.locator('section.request').count() === 0)
+    await tab.focus()
+    await send(app, 'keyDown', 'Enter')
+    await send(app, 'char', 'Enter')
+    await tick(300)
+    expect(await tab.getAttribute('aria-selected')).toBe('false')
+    await send(app, 'keyUp', 'Enter')
+    await until(async () => await tab.getAttribute('aria-selected') === 'true')
   })
 })
 
