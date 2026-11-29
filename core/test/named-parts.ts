@@ -1,9 +1,9 @@
 import { readdirSync } from 'node:fs'
-import { stripTypeScriptTypes } from 'node:module'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parse, type Node, type Program } from 'acorn'
 import { simple } from 'acorn-walk'
+import { plainCode } from './plain-code.ts'
 
 // Where a file names a part, for the checks that count them. A name counts as a string or as a constant of a core/api
 // module that holds exactly one name: imported by its name, read off a namespace import or a const holding one,
@@ -14,8 +14,8 @@ const repo = path.join(import.meta.dirname, '..', '..')
 const isApi = (module: string) => /^core\/api\/[^/]+\.ts$/.test(module)
 // A relative source from the file's folder, any other as written
 const resolve = (file: string, source: string) => (source.startsWith('.') ? path.posix.join(path.posix.dirname(file), source) : source)
-// Strip mode blanks the types and keeps every line where it was, so the parser's lines are the file's
-export const parsed = (source: string) => parse(stripTypeScriptTypes(source, { mode: 'strip' }), { ecmaVersion: 'latest', sourceType: 'module', locations: true })
+// The plain code keeps every line where it was, so the parser's lines are the file's
+export const parsed = (file: string, source: string) => parse(plainCode(file, source), { ecmaVersion: 'latest', sourceType: 'module', locations: true })
 
 export type Named = { file: string, line: number, part: string, text: string }
 // The part a name stands for, undefined when it stands for none
@@ -141,12 +141,12 @@ function scan(file: string, program: Program, known: Known, held: ReadonlyMap<st
 
 // Each place a file names a part
 export function namedIn(file: string, source: string, known: Known, held: ReadonlyMap<string, string>, relays: Relays = new Map()): Named[] {
-  return scan(file, parsed(source), known, held, relays).found
+  return scan(file, parsed(file, source), known, held, relays).found
 }
 
 // The files that hand on constants of core/api, each read again until a chain of them is followed to its end
 export function relaysOf(sources: ReadonlyMap<string, string>, held: ReadonlyMap<string, string>): Relays {
-  const programs = new Map([...sources].map(([file, source]) => [file, parsed(source)]))
+  const programs = new Map([...sources].map(([file, source]) => [file, parsed(file, source)]))
   const relays = new Map<string, Map<string, string>>()
   for (let size = -1, next = 0; next !== size;) {
     size = next

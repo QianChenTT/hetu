@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { shippedFiles } from './shipped-files.ts'
@@ -8,23 +8,10 @@ import { retiredNames, type RetiredName } from './retired-names.ts'
 
 const core = path.join(import.meta.dirname, '..')
 const repo = path.join(core, '..')
-const posix = (file: string) => file.split(path.sep).join('/')
 
 // Shipped code, every text file of it: what hetu runs, not its tests, build tooling or the SDK's testing and build
 // helpers
-function shipped(): string[] {
-  const files: string[] = []
-  const walk = (dir: string) => {
-    for (const name of readdirSync(dir)) {
-      if (name === 'node_modules' || name === 'dist' || name === 'test' || name === 'testing') continue
-      const full = path.join(dir, name)
-      if (statSync(full).isDirectory()) walk(full)
-      else if (/\.(ts|js|css|html|md|json)$/.test(name) && !/\.(test|d)\.ts$/.test(name)) files.push(posix(path.relative(repo, full)))
-    }
-  }
-  for (const dir of ['core/api', 'core/lib', 'core/sdk', 'core/frontend', 'core/backend']) walk(path.join(repo, dir))
-  return files.filter(file => !file.startsWith('core/sdk/build/')).sort()
-}
+const shipped = () => shippedFiles({ kinds: ['ts', 'js', 'css', 'html', 'md', 'json'] })
 
 export interface Hit {
   file: string
@@ -93,10 +80,6 @@ describe('retired names', () => {
         expect(hits.length, `${name}: ${text} in ${place}`).toBeGreaterThan(0)
       }
     }
-  })
-  // The proof the later move of this walk to shipped-files.ts leans on
-  it('walks the files shippedFiles lists', () => {
-    expect(shipped()).toEqual(shippedFiles({ kinds: ['ts', 'js', 'css', 'html', 'md', 'json'] }))
   })
 })
 
@@ -168,6 +151,12 @@ describe('the retired names check itself', () => {
     ['// a disk locked for a moment costs nothing'],
   ])('leaves %j alone', source => {
     expect(names(source)).toEqual([])
+  })
+
+  it('reads a .tsx file', () => {
+    expect(refused('core/frontend/trusted/planted.tsx', "const view = <p title=\"x\">{cause === 'slot-on' ? 'a' : null}</p>")).toEqual([
+      'core/frontend/trusted/planted.tsx:1: slot-on (retired slot, now policy job)',
+    ])
   })
 
   it('allows a listed exact text only where it is listed and a layout slot near a policy word in a layout file', () => {

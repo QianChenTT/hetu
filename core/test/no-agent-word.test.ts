@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { shippedFiles } from './shipped-files.ts'
@@ -7,7 +7,6 @@ import { shippedFiles } from './shipped-files.ts'
 // listed here, each with why. Any case, as a word of its own or a part of a joined name such as userAgent
 
 const core = path.join(import.meta.dirname, '..')
-const posix = (file: string) => file.split(path.sep).join('/')
 
 // A word agent or agents standing alone or starting a joined name, or a part of one after a lower case letter
 export const agentWord = /(?<![A-Za-z])agents?(?![a-z])|(?<![A-Za-z])Agents?(?![a-z])|(?<![A-Za-z])AGENTS?(?![A-Z])|(?<=[a-z])Agents?(?![a-z])/g
@@ -25,19 +24,7 @@ export const allowed: readonly Place[] = [
 ]
 
 // Shipped code in core/, every text file of it: not its tests, build tooling or the SDK's testing and build helpers
-function shipped(): string[] {
-  const files: string[] = []
-  const walk = (dir: string) => {
-    for (const name of readdirSync(dir)) {
-      if (name === 'node_modules' || name === 'dist' || name === 'test' || name === 'testing') continue
-      const full = path.join(dir, name)
-      if (statSync(full).isDirectory()) walk(full)
-      else if (/\.(ts|js|css|html|md|json)$/.test(name) && !/\.(test|d)\.ts$/.test(name)) files.push(posix(path.relative(core, full)))
-    }
-  }
-  for (const dir of ['api', 'lib', 'sdk', 'frontend', 'backend']) walk(path.join(core, dir))
-  return files.filter(file => !file.startsWith('sdk/build/')).sort()
-}
+const shipped = () => shippedFiles({ kinds: ['ts', 'js', 'css', 'html', 'md', 'json'], from: 'core' })
 
 export type Hit = { file: string, line: number, word: string }
 
@@ -65,6 +52,10 @@ describe('the word agent in the core', () => {
     expect(words('reagent, management, agentic, pageant, Reagents')).toEqual([])
   })
 
+  it('is found in a .tsx file, in its JSX text too', () => {
+    expect(hitsIn('frontend/trusted/planted.tsx', 'const a = 1\nconst view = <p>The agent asks</p>')).toEqual([{ file: 'frontend/trusted/planted.tsx', line: 2, word: 'agent' }])
+  })
+
   it('is in no shipped file of core/ outside the places listed', () => {
     const files = shipped()
     expect(files).toContain('api/actions.ts')
@@ -81,9 +72,5 @@ describe('the word agent in the core', () => {
       expect(hitsIn(place.place, readFileSync(path.join(core, place.place), 'utf8')).map(hit => hit.word), place.place).toContain(place.word)
       expect(place.why.length).toBeGreaterThan(10)
     }
-  })
-  // The proof the later move of this walk to shipped-files.ts leans on
-  it('walks the files shippedFiles lists', () => {
-    expect(shipped()).toEqual(shippedFiles({ kinds: ['ts', 'js', 'css', 'html', 'md', 'json'], from: 'core' }))
   })
 })
