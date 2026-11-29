@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { ElectronApplication, Page, Worker } from 'playwright'
+import type { ElectronApplication, Frame, Page, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, type Plugin, StateStore } from '../../backend/boot/state.ts'
@@ -443,7 +443,7 @@ describe('a view frame', () => {
 
   // Holds the page's thread for ms from after ms on, so the page sees a frame take focus only once it is free and only
   // main stands between the frame and the keys typed meanwhile
-  const holdPage = (editor: Page, after: number, ms: number) => editor.evaluate(([wait, hold]) => {
+  const holdPage = (editor: Page | Frame, after: number, ms: number) => editor.evaluate(([wait, hold]) => {
     setTimeout(() => {
       const end = Date.now() + hold
       while (Date.now() < end) { /* the page's thread held */ }
@@ -463,6 +463,16 @@ describe('a view frame', () => {
     await editor.mouse.click(box.x + 20, box.y + 12)
     await until(async () => (await said(at)).filter(data => data.opened !== undefined).length > before)
   }
+
+  // Main's push of each press reaches the page ms late, after the frame took focus from it
+  const pushPressesLate = (app: ElectronApplication, ms: number) => app.evaluate(({ webContents }, wait) => {
+    const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
+    const send = contents.send.bind(contents)
+    contents.send = (channel: string, ...args: unknown[]) => {
+      if (channel === 'hetu:press') setTimeout(() => send(channel, ...args), wait)
+      else send(channel, ...args)
+    }
+  }, ms)
 
   // With no press in it the frame's own focus does nothing, so there is nothing to pull back or record
   it('leaves focus in the note when it calls focus(), window.focus(), select(), showModal(), jumps to a hash or focuses an element by tabindex on its own with no press', async () => {
@@ -732,6 +742,105 @@ describe('a view frame', () => {
     expect(dropped.length).toBeGreaterThan(0)
   })
 
+  // Work in the turn focus moves in leaves two tasks ready, the page's look at focus and the frame's taking of it back,
+  // run in either order
+  const workAsFocusEnters = (editor: Page, id: string) => editor.evaluate(box => document.addEventListener('focusin', event => {
+    if ((event.target as Element).id !== box) return
+    const end = Date.now() + 20
+    while (Date.now() < end) { /* the page's thread held */ }
+  }, true), id)
+
+  it.each(typingPaces)('gets none of the typing at a key each $gap ms when it takes focus back while the page works in the turn a core key out of it moved focus', async ({ gap, text }) => {
+    const { app, editor, workers, said } = await framed()
+    await open(editor, 'a.md')
+    await tell(workers[0]!, { sticky: true })
+    const at = await inRow(editor, 'kanban')
+    await pressInFrame(editor, said)
+    await workAsFocusEnters(editor, 'raw')
+    await tick(300)
+    await editor.mouse.click(at.x, at.y)
+    expect(await keyInMain(app, '/')).toBe(true)
+    await tick(300)
+    await holdPage(editor, 0, 600)
+    const dropped = await typeThroughMain(app, text, gap)
+    await tick(300)
+    expect((await said()).filter(data => data.key !== undefined)).toEqual([])
+    expect(dropped.length).toBeGreaterThan(0)
+  })
+
+  // No core key opens the Views menu, the one there is puts Real text in its place
+  it.each(typingPaces.flatMap(pace => [
+    { ...pace, by: 'the Views menu opened by its button', coreKey: false },
+    { ...pace, by: 'a core key put Real text in the place of the Views menu', coreKey: true },
+  ]))('gets none of the typing at a key each $gap ms when it keeps taking focus after $by', async ({ gap, text, coreKey }) => {
+    const { app, editor, workers, said } = await framed()
+    await open(editor, 'a.md')
+    await tell(workers[0]!, { sticky: true })
+    for (const id of ['menu', 'raw']) await workAsFocusEnters(editor, id)
+    await pressInFrame(editor, said)
+    await tick(300)
+    await pressInFrame(editor, said)
+    const button = (await editor.locator('#views').boundingBox())!
+    await editor.mouse.click(button.x + button.width / 2, button.y + button.height / 2)
+    await until(() => editor.locator('#menu').isVisible())
+    if (coreKey) {
+      expect(await keyInMain(app, '/')).toBe(true)
+      await until(() => editor.locator('#raw').isVisible())
+    }
+    await tick(300)
+    await holdPage(editor, 0, 600)
+    const dropped = await typeThroughMain(app, text, gap)
+    await tick(300)
+    expect((await said()).filter(data => data.key !== undefined)).toEqual([])
+    expect(dropped.length).toBeGreaterThan(0)
+  })
+
+  // Focus is in the menu as the press comes, so the page sees it leave the menu, the menu go and the frame take it
+  it.each([
+    { push: 'comes as it does', late: 0, busy: 0, frameBusy: 0, works: 0 },
+    { push: 'comes early, while the frame is too busy to take focus', late: 0, busy: 0, frameBusy: 300, works: 0 },
+    { push: 'comes early while the page works in each turn focus moves in', late: 0, busy: 0, frameBusy: 300, works: 10 },
+    { push: 'comes 25 ms late, after the frame took focus', late: 25, busy: 0, frameBusy: 0, works: 0 },
+    { push: 'waits with the move while the page is busy', late: 0, busy: 300, frameBusy: 0, works: 0 },
+    { push: 'waits while the page works in each turn focus moves in', late: 0, busy: 0, frameBusy: 0, works: 10 },
+  ])('keeps focus and hears the next keys ten times over on a press in it that closes the Views menu, whose push $push, which the core records as no theft', async ({ late, busy, frameBusy, works }) => {
+    const { app, editor, said, dataDir } = await framed()
+    await open(editor, 'a.md')
+    if (late > 0) await pushPressesLate(app, late)
+    if (works > 0) {
+      await editor.evaluate(ms => {
+        const work = () => {
+          const end = Date.now() + ms
+          while (Date.now() < end) { /* the page's thread held */ }
+        }
+        for (const type of ['focusin', 'focusout']) document.addEventListener(type, work)
+      }, works)
+    }
+    const frame = editor.frames().find(each => each.url().startsWith('hetu://kanban.views/'))!
+    const button = (await editor.locator('#views').boundingBox())!
+    for (let round = 1; round <= 10; round++) {
+      await editor.mouse.click(button.x + button.width / 2, button.y + button.height / 2)
+      await until(() => editor.evaluate(() => document.activeElement?.closest('#menu') != null))
+      // Past the push of the press on the button, so the press in the frame comes to a settled menu
+      await tick(100)
+      if (busy > 0) await holdPage(editor, 0, busy)
+      if (frameBusy > 0) await holdPage(frame, 0, frameBusy)
+      const pressed = pressInFrame(editor, said)
+      if (frameBusy > 0) {
+        await until(async () => (await editor.locator('#menu').count()) === 0)
+        expect(await editor.evaluate(() => document.activeElement?.tagName), `round ${round}`).not.toBe('IFRAME')
+      }
+      await pressed
+      await tick(busy + 300)
+      expect(await editor.locator('#menu').count(), `round ${round}`).toBe(0)
+      expect(await editor.evaluate(() => document.activeElement?.tagName), `round ${round}`).toBe('IFRAME')
+      expect(await typeThroughMain(app, 'abc', 20), `round ${round}`).toEqual([])
+      await until(async () => (await said()).filter(data => data.key !== undefined).length === 3 * round)
+    }
+    expect((await said()).flatMap(data => data.key ?? [])).toEqual([...'abc'.repeat(10)])
+    expect(await logged(dataDir, 'frame.focus-taken')).toBe(false)
+  })
+
   it('is pulled back with no key typed once the hold for a late press ends after the human pressed in it and then in the note, which the core records', async () => {
     const { editor, workers, said, dataDir } = await framed()
     await open(editor, 'a.md')
@@ -840,15 +949,7 @@ describe('a view frame', () => {
     const { app, editor, said, dataDir } = await framed()
     await open(editor, 'a.md')
     await shown(editor).click()
-    // Main's push of each press reaches the page 25 ms late, after the frame took focus from it
-    await app.evaluate(({ webContents }) => {
-      const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
-      const send = contents.send.bind(contents)
-      contents.send = (channel: string, ...args: unknown[]) => {
-        if (channel === 'hetu:press') setTimeout(() => send(channel, ...args), 25)
-        else send(channel, ...args)
-      }
-    })
+    await pushPressesLate(app, 25)
     const at = await inRow(editor, 'kanban')
     await editor.mouse.click(at.x, at.y)
     await until(async () => (await said()).some(data => data.opened === 'row-1'))

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FRAME_ASKS_PER_SECOND, FRAME_MESSAGES_PER_SECOND, FrameInbox, frameAsks, MAX_FRAME_MESSAGE, OPEN_GRACE_MS, OpenCredit, DRAG_PREFIX, dragTokenOf } from '../api/ui-limits.ts'
 import { createFrameElement, FOCUS_GRACE_MS, FOCUS_HOLD_MS, FocusGuard, FrameLoads, Frames } from '../frontend/editor/frames.ts'
 import type { CoreLink } from '../frontend/editor/link.ts'
@@ -345,6 +345,85 @@ describe('the frame focus is in', () => {
     guard.entered('v1')
     guard.left()
     expect(guard.letIn()).toBe(null)
+  })
+})
+
+describe('what main is told as focus moves', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  const url = `hetu://kanban.views/${'0'.repeat(32)}/board.html`
+  // A page with a note and one frame, let in by a press and told to main
+  async function letIn() {
+    vi.useFakeTimers()
+    const element = { dataset: {}, style: {}, setAttribute: () => {}, addEventListener: () => {}, blur: () => {} }
+    const body = {}
+    const page = { body, activeElement: body as object | null, createElement: () => element, elementFromPoint: () => element }
+    vi.stubGlobal('document', page)
+    const link = { call: async () => ({ ok: true, result: { url } }) } as unknown as CoreLink
+    const frames = new Frames(link, { append: () => {} } as unknown as HTMLElement, () => {}, () => false)
+    const told: (string | null)[] = []
+    frames.onLetIn = at => void told.push(at)
+    frames.place('kanban', 'v1', 'board', null)
+    await vi.advanceTimersByTimeAsync(0)
+    const press = () => frames.pushed({ down: true, x: 1, y: 1 })
+    const move = (to: object | null) => {
+      page.activeElement = to
+      frames.focusMoved()
+    }
+    press()
+    move(element)
+    vi.advanceTimersByTime(0)
+    expect(told).toEqual([url])
+    return { told, move, press, element, body, note: {} }
+  }
+
+  it('tells main before any timer runs that focus landed on an element of the page, with a look at it already waiting or not', async () => {
+    const { told, move, press, element, note } = await letIn()
+    move(note)
+    expect(told).toEqual([url, null])
+    vi.advanceTimersByTime(0)
+    press()
+    move(element)
+    vi.advanceTimersByTime(0)
+    expect(told).toEqual([url, null, url])
+    move(element)
+    move(note)
+    expect(told).toEqual([url, null, url, null])
+  })
+
+  it('never lets the frame back in when it takes focus back before the look at focus runs', async () => {
+    const { told, move, element, note } = await letIn()
+    move(note)
+    move(element)
+    vi.advanceTimersByTime(1000)
+    expect(told).toEqual([url, null])
+  })
+
+  it.each(['the body alone', 'nothing'])('tells nothing at once with focus on %s, only once it is looked at', async where => {
+    const { told, move, body } = await letIn()
+    move(where === 'nothing' ? null : body)
+    expect(told).toEqual([url])
+    vi.advanceTimersByTime(0)
+    expect(told).toEqual([url, null])
+  })
+
+  it('changes nothing with focus still in the frame, then or once it is looked at', async () => {
+    const { told, move, element } = await letIn()
+    move(element)
+    expect(told).toEqual([url])
+    vi.advanceTimersByTime(1000)
+    expect(told).toEqual([url])
+  })
+
+  it('keeps the frame let in when focus passes over the body alone and is back in it before the look', async () => {
+    const { told, move, element, body } = await letIn()
+    move(body)
+    move(element)
+    vi.advanceTimersByTime(1000)
+    expect(told).toEqual([url])
   })
 })
 
