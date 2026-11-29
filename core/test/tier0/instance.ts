@@ -399,7 +399,22 @@ export async function pressUntil(instance: Instance, page: Page, target: Locator
   }
 }
 
-// The trusted window's install: Plugins and security, Install from a zip through the picker, Install, then the Confirm
+// Ticks each plugin found that waits for the human's own tick, which only class 4 does, once the box's delay let it go
+export async function tickClass4(trusted: Page, press: (tick: Locator) => Promise<void>): Promise<void> {
+  const box = trusted.locator('section.installing')
+  await until(() => box.getByRole('checkbox').first().isEnabled(), 'the plugins found let go by the page')
+  const unticked = box.locator('fieldset').filter({ has: trusted.getByRole('checkbox', { checked: false }) })
+  for (let left = await unticked.count(); left > 0; left--) {
+    const row = await unticked.first().innerText()
+    if (!row.includes('class 4')) throw new Error(`a plugin under class 4 was found unticked: ${row}`)
+    const tick = box.locator(`[data-key="${await unticked.first().getByRole('checkbox').getAttribute('data-key')}"]`)
+    await press(tick)
+    await until(async () => await unticked.count() === left - 1, 'the plugin ticked')
+  }
+}
+
+// The trusted window's install: Plugins and security, Install from a zip through the picker, class 4 ticked, Install,
+// then the Confirm
 async function installThroughTrusted(instance: Instance, zip: string, ids: readonly string[], harness: string[]): Promise<void> {
   const { app } = instance
   const editor = await instance.editor()
@@ -410,6 +425,7 @@ async function installThroughTrusted(instance: Instance, zip: string, ids: reado
   const trusted = await instance.trusted()
   const install = trusted.locator('section.installing').getByRole('button', { name: 'Install', exact: true })
   await pressUntil(instance, trusted, trusted.getByRole('button', { name: 'Install from a zip' }).first(), async () => await install.count() === 1, 'the plugins found in the zip')
+  await tickClass4(trusted, tick => pressUntil(instance, trusted, tick, () => tick.isChecked(), 'the plugin ticked'))
   const confirm = trusted.getByRole('button', { name: 'Confirm', exact: true }).first()
   await pressUntil(instance, trusted, install, async () => await confirm.count() === 1, 'the install Confirm')
   const installed = async () => (await readdir(path.join(instance.data, 'plugins')).catch(() => [])).filter(id => ids.includes(id)).length === ids.length
