@@ -255,11 +255,13 @@ export type PluginTable = {
 }
 
 // One call in the audit queue, or a run of like calls from one caller in one second once coalesced. code is null for a
-// call that succeeded. at, ms and scope are the first call's. scope is the canonical one prepare gave or a plugin call's
-// target, so a call refused before prepare has none. Never arguments or results
+// call that succeeded. at, recordedAt, ms and scope are the first call's: at when it started, recordedAt when
+// it was recorded. scope is the canonical one prepare gave or a plugin call's target, so a call refused before prepare has
+// none. Never arguments or results
 export type AuditRecord = {
   seq: number
   at: number
+  recordedAt: number
   caller: Caller
   onBehalf?: string
   root: Caller

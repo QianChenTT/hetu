@@ -1,5 +1,8 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { check, summarize, type Baseline, type Kind, type Measure, type Sample } from './timing.ts'
+import { check, lastRecords, logStamps, summarize, type Baseline, type Kind, type Measure, type Sample } from './timing.ts'
 
 const machine = { freeGb: 6, load: 4, others: 2 }
 const sample = (kind: Kind, ms: Partial<Record<Measure, number>>): Sample => ({
@@ -10,6 +13,25 @@ const five = (values: Partial<Record<Measure, number>>[]) => values.map(ms => sa
 // The proposed values, on the cold kind alone
 const measures = { 'cold.ready': 575, 'cold.shown': 700, 'cold.editor': 147, 'cold.firstNote': 11, 'cold.quit': 280 }
 const set = (more: Partial<Extract<Baseline, { status: 'set' }>> = {}): Baseline => ({ status: 'set', factor: 2, factors: { 'cold.firstNote': 5 }, spreadShare: 1, measures, ...more })
+
+describe('tier 0 timing\'s log stamps', () => {
+  it('read recordedAt and fall back to at on a line from before it', async () => {
+    const data = await mkdtemp(path.join(tmpdir(), 'hetu-stamps-'))
+    const since = Date.UTC(2026, 10, 29, 12)
+    const iso = (ms: number) => new Date(since + ms).toISOString()
+    await mkdir(path.join(data, 'events'))
+    await writeFile(path.join(data, 'events', 'events-1.jsonl'), [
+      { at: iso(7), event: 'old' },
+      { at: iso(190), recordedAt: iso(2), event: 'new' },
+      // Made before since and written after it
+      { at: iso(5), recordedAt: iso(-1), event: 'late' },
+      { at: iso(9), recordedAt: iso(8), event: 'late' },
+    ].map(record => `${JSON.stringify(record)}\n`).join(''))
+    expect(await logStamps(data, since, ['old', 'new', 'late'])).toEqual({ old: since + 7, new: since + 2, late: since + 8 })
+    expect(await lastRecords(data, 3)).toBe(`${iso(2)} new, ${iso(-1)} late, ${iso(8)} late`)
+    await rm(data, { recursive: true })
+  })
+})
 
 describe('tier 0 timing\'s check', () => {
   it('keeps each measure\'s values in run order with the first, median, slowest and spread', () => {

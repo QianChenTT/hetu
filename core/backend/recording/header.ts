@@ -1,5 +1,5 @@
 import type { AuditRecord, Call, LogSegment, LogVerification } from '../../api/policy-jobs.ts'
-import type { Field } from '../../lib/event-log.ts'
+import type { Field, LogRecord } from '../../lib/event-log.ts'
 
 // What recording provides: the core record lane, the coalesced core records, the audit queue and its writer, the reads
 // of the log and the log's failing state. Definitions only, recording.ts implements them and the join makes the one the
@@ -7,12 +7,15 @@ import type { Field } from '../../lib/event-log.ts'
 
 // What the core record lane writes through: the one EventLog boot opened, or something with its append. healthy still
 // true after a failed append means the log refused that record, not that the log is down
-export type CoreRecordLog = { append(event: string, fields?: Record<string, Field>): Promise<void>, readonly healthy?: boolean }
+export type CoreRecordLog = {
+  append(event: string, fields?: Record<string, Field>, recordedAt?: number): Promise<void>
+  readonly healthy?: boolean
+}
 
 // The EventLog's part the audit writer writes through and log.segments and log.verify read. healthy still true after a
 // failed append means the log refused that batch, not that the log is down
 export type AuditLog = {
-  appendMany(batch: readonly { event: string, fields: Record<string, Field> }[], options?: { id?: string }): Promise<void>
+  appendMany(batch: readonly LogRecord[], options?: { id?: string }): Promise<void>
   history(): Promise<LogSegment[]>
   verify(): Promise<LogVerification>
   readonly healthy?: boolean
@@ -31,8 +34,8 @@ export type Join = (held: Record<string, Field> | null, next: Record<string, Fie
 // A coalesced record keyed on part of its fields, joining what the later hits carried
 export type Keyed = { by: Record<string, Field>, join: Join }
 
-// One call's audit record as the router hands it, before the queue numbers it
-export type CallRecord = Omit<AuditRecord, 'seq' | 'count'>
+// One call's audit record as the router hands it, before the queue numbers it and recording stamps it
+export type CallRecord = Omit<AuditRecord, 'seq' | 'count' | 'recordedAt'>
 
 // Nothing is taken in while the human has recording off, when every write answers muted. Reads of the log answer
 // whatever the switch
@@ -67,7 +70,8 @@ export type RecordingOptions = {
   limit(name: 'auditQueue' | 'floorBacklog' | 'logFailMs'): number
   // SHA-256 of a text as hex, for an exec command's commandHash, handed so recording reaches no Node built-in
   hash(text: string): string
-  // ms since the epoch for a record's second, with a clock no change of the wall clock moves for the queue's age
+  // ms since the epoch for a record's second and its recordedAt, with a clock no change of the wall clock moves for the
+  // queue's age
   now?: () => number
   clock?: () => number
   // How long the core record lane waits before it tries a failed append again and how often the audit writer writes

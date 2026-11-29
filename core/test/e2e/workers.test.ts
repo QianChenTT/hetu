@@ -3,7 +3,7 @@ import { cleanup, dataWith, exited, launch, logged, records, until, visibleWindo
 
 afterEach(cleanup)
 
-const at = (record: Record<string, unknown>) => Date.parse(record.at as string)
+const at = (record: Record<string, unknown>) => Date.parse(record.recordedAt as string)
 
 // A worker that speaks the lifecycle as text on the port the page hands it, the way the SDK will. after runs once it is ready.
 // It answers a stop after saveMs, as a plugin saving its state would

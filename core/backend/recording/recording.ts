@@ -38,6 +38,7 @@ class Recorder implements Recording {
       bound: () => options.limit('floorBacklog'),
       muted: () => options.off(),
       retryMs: options.retryMs ?? 5000,
+      now,
       noticed: () => options.noticed?.(),
     })
     this.coalescer = new Coalesced(this.lane)
