@@ -44,21 +44,22 @@ function nameOf(change: Change | null): string {
   return JSON.stringify(change, (key, value: unknown) => (key === 'on' ? undefined : value === 'item.on' || value === 'item.off' ? 'item' : value))
 }
 
-// The plugin a change is for and what of it, for its control's label, null for one of all hetu
-function subjectOf(change: Change): string | null {
+// What a change is for, for its control's label. name is its plugin's
+function subjectOf(change: Change, name: string | undefined): string | null {
   switch (change.kind) {
     case 'item.on':
-    case 'item.off': return `${change.plugin}: ${grantSentence(change.capability)}`
-    case 'devMode': return `dev mode for ${change.plugin}`
-    case 'exec.anyCommand': return `any command for ${change.plugin}`
+    case 'item.off': return `${name ?? change.plugin}: ${grantSentence(change.capability)}`
+    case 'devMode': return `dev mode for ${name ?? change.plugin}`
+    case 'exec.anyCommand': return `any command for ${name ?? change.plugin}`
+    case 'skipVerification': return 'verification skipped'
     case 'identity.revoke': return `${JSON.stringify(change.field)} under ${change.root}`
     default: return null
   }
 }
 
 // What its control says with what it is for, its own text first
-function labelOf(text: string, change: Change): string | undefined {
-  const subject = subjectOf(change)
+function labelOf(text: string, change: Change, name?: string): string | undefined {
+  const subject = subjectOf(change, name)
   return subject === null ? undefined : `${text} ${subject}`
 }
 
@@ -72,7 +73,7 @@ function SwitchLine({ row, className }: { row: Switch, className?: string }) {
   return (
     <p className={className}>
       {line}
-      {change !== null && <Act key={String(on)} name={nameOf(change)} label={labelOf(text, change)} act={() => page.ask(change)}>{text}</Act>}
+      {change !== null && <Act key={String(on)} name={nameOf(change)} label={labelOf(text, change, row.name)} act={() => page.ask(change)}>{text}</Act>}
     </p>
   )
 }
@@ -157,7 +158,7 @@ function Row({ row }: { row: PluginRow }) {
           {actionLabels[action]}
         </Act>
       ))}
-      {switchLines(row.items.map(({ line, on, capability }) => ({ line, change: { kind: on ? 'item.off' : 'item.on', plugin: row.id, capability } as Change })), 'item')}
+      {switchLines(row.items.map(({ line, on, capability }) => ({ line, change: { kind: on ? 'item.off' : 'item.on', plugin: row.id, capability } as Change, name: row.name })), 'item')}
       {switchLines(row.switches, 'item')}
     </div>
   )

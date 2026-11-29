@@ -20,7 +20,8 @@ export type PluginAction = 'approve' | 'switch-on' | 'switch-off' | 'stop' | 're
 export type Choice = 'retry' | 'switch-off' | 'quit'
 
 // A line and the change its button asks for, none for a line with no button
-export type Switch = { line: string, change: Change | null }
+// name is the plugin's it is for, as its row says it
+export type Switch = { line: string, change: Change | null, name?: string }
 
 // A run of text, a field in quotes being drawn apart from the words around it
 export type Part = { text: string, label: boolean }
@@ -140,6 +141,11 @@ export function choiceChange(control: string, choice: Choice): Change | null {
 // A core module and a core plugin both ship with hetu
 const fromOf = (plugin: ListedPlugin) => (plugin.from === 'folder' ? 'plugin folder' : 'ships with hetu')
 
+// A plugin's id, with where it is from when another has the same
+function nameIn(list: SecurityList, plugin: ListedPlugin): string {
+  return list.plugins.some(other => other !== plugin && other.id === plugin.id) ? `${plugin.id} (${fromOf(plugin)})` : plugin.id
+}
+
 // A plugin-folder plugin's class, from the grant risk classifier
 // policy job. One it couldn't give counts as 4. A security control is locked on while the security view is off. An api
 // refusal names the side of this hetu the plugin was made for
@@ -230,7 +236,8 @@ function devOf(list: SecurityList): Switch[] {
   ]
   for (const plugin of list.plugins.filter(one => one.from === 'folder')) {
     const on = switches.devMode.includes(plugin.id)
-    rows.push({ line: `dev mode for ${plugin.id}: ${state(on)}`, change: { kind: 'devMode', plugin: plugin.id, on: !on } })
+    const name = nameIn(list, plugin)
+    rows.push({ line: `dev mode for ${name}: ${state(on)}`, change: { kind: 'devMode', plugin: plugin.id, on: !on }, name })
   }
   if (switches.allowUnsigned.length > 0) rows.push({ line: `unsigned builds trusted: ${switches.allowUnsigned.length}`, change: null })
   return rows
@@ -241,7 +248,7 @@ function pluginSwitches(plugin: ListedPlugin, list: SecurityList): Switch[] {
   const rows: Switch[] = []
   if (plugin.items.some(item => item.capability.type === 'exec')) {
     const on = list.switches.execAnyCommand.includes(plugin.id)
-    rows.push({ line: `any command: ${state(on)}`, change: { kind: 'exec.anyCommand', plugin: plugin.id, on: !on } })
+    rows.push({ line: `any command: ${state(on)}`, change: { kind: 'exec.anyCommand', plugin: plugin.id, on: !on }, name: nameIn(list, plugin) })
   }
   return rows
 }
@@ -273,9 +280,8 @@ export function screen(list: SecurityList, flow: InstallFlow | null = null, tab:
   const viewOff = list.plugins.some(plugin => plugin.id === 'security-view' && plugin.from === 'core' && !plugin.on)
   const rowOf = (plugin: ListedPlugin): PluginRow => {
     const locked = viewOff && plugin.security && plugin.on
-    const twin = list.plugins.some(other => other !== plugin && other.id === plugin.id)
     return {
-      key: `${plugin.from}:${plugin.id}`, id: plugin.id, name: twin ? `${plugin.id} (${fromOf(plugin)})` : plugin.id, line: pluginLine(plugin, locked), actions: actionsOf(plugin, locked), items: itemsOf(plugin),
+      key: `${plugin.from}:${plugin.id}`, id: plugin.id, name: nameIn(list, plugin), line: pluginLine(plugin, locked), actions: actionsOf(plugin, locked), items: itemsOf(plugin),
       switches: pluginSwitches(plugin, list),
     }
   }
