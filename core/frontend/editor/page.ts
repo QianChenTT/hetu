@@ -1,4 +1,4 @@
-import { createElement } from 'react'
+import { createElement, createRef } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import type { CoreViewsPlugin } from '../../api/actions.ts'
@@ -463,9 +463,10 @@ function start(bridge: Bridge): void {
 
   // Focus from a note bar button that went: to the layer over the note when one is open, else the note's editor or, with
   // it not on screen, the title. A key still held from the press isn't typed into what now has focus
+  const title = createRef<HTMLElement>()
   function toNote(): void {
     const { layer, current } = store.snapshot()
-    if (layer === null && (current === null || views.windowBox(current) === null)) element('title').focus()
+    if (layer === null && (current === null || views.windowBox(current) === null)) title.current?.focus()
     else focusLayer(layer)
     const held = (event: KeyboardEvent) => {
       if (!event.repeat) {
@@ -679,7 +680,7 @@ function start(bridge: Bridge): void {
 
   // Drawn at once, so the stage is first placed under it
   const coreLayer = createRoot(element('core-layer'))
-  flushSync(() => coreLayer.render(createElement(CoreLayer, { store, shell, act: (id, action) => noteActions[action](id), toNote })))
+  flushSync(() => coreLayer.render(createElement(CoreLayer, { store, shell, title, act: (id, action) => noteActions[action](id), toNote })))
   // The tabs are drawn by placing
   store.watch(state => state.names, () => theLayers.schedule())
   store.watch(state => state.layer, drawLayers)

@@ -2,7 +2,7 @@
 // page's store as text. The editors and the frames are no part of it, so nothing drawn here takes one along. A control's
 // key is what it stands for and a press under way on it lands through a redraw that changes nothing of that, else on
 // nothing
-import { Component, createRef, type MouseEvent, useSyncExternalStore } from 'react'
+import { Component, createRef, type MouseEvent, type ReactNode, type RefObject, useSyncExternalStore } from 'react'
 import { noteActionLabels, type NoteAction, noteBar } from './note-bar.ts'
 import type { NoteNotice } from './notes.ts'
 import type { BannerLine, Notice, Shell } from './shell.ts'
@@ -12,7 +12,9 @@ type ShellActs = Pick<Shell, 'open' | 'hideUnsigned'>
 type Act = (instance: string, action: NoteAction) => void
 // toNote moves focus to the note the bar is about
 type NoteBarActs = { act: Act, toNote: () => void }
-type CoreLayerProps = NoteBarActs & { store: EditorStore, shell: ShellActs }
+// The title's element, the bar's words once it failed
+type Title = RefObject<HTMLElement | null>
+type CoreLayerProps = NoteBarActs & { store: EditorStore, shell: ShellActs, title: Title }
 
 // A press of the mouse leaves focus where it is
 function keepFocus(event: MouseEvent): void {
@@ -27,28 +29,31 @@ export function HideControl({ shell, hide }: HideProps) {
   return <button type="button" aria-label={hide.name} onClick={press} onMouseDown={keepFocus}>Hide</button>
 }
 
-// Focus in the banner stays on its control. When that went it goes to the hide control now there, else to the banner or,
-// with no line left, to the title under it. Neither takes a press, so a held Enter presses nothing more
-export class Banner extends Component<{ shell: ShellActs, lines: readonly BannerLine[] }> {
-  private readonly list = createRef<HTMLUListElement>()
+// A part that hears what had focus in its box as it was drawn again
+abstract class FocusHeld<Props, Box extends HTMLElement> extends Component<Props> {
+  protected readonly box = createRef<Box>()
 
-  // What has focus in the banner as it is about to be drawn again
+  // What has focus in the box as it is about to be drawn again
   override getSnapshotBeforeUpdate(): Element | null {
     const focused = document.activeElement
-    return this.list.current?.contains(focused) ? focused : null
+    return this.box.current?.contains(focused) ? focused : null
   }
+}
 
+// Focus in the banner stays on its control. When that went it goes to the hide control now there, else to the banner or,
+// with no line left, to the title under it. Neither takes a press, so a held Enter presses nothing more
+export class Banner extends FocusHeld<{ shell: ShellActs, lines: readonly BannerLine[], title: Title }, HTMLUListElement> {
   override componentDidUpdate(_props: unknown, _state: unknown, held: Element | null): void {
-    const list = this.list.current
+    const list = this.box.current
     if (held === null || list === null) return
-    if (list.hidden) document.getElementById('title')?.focus()
+    if (list.hidden) this.props.title.current?.focus()
     else if (!list.contains(held)) (list.querySelector('button') ?? list).focus()
   }
 
   override render() {
     const { shell, lines } = this.props
     return (
-      <ul ref={this.list} id="banner" tabIndex={-1} hidden={lines.length === 0}>
+      <ul ref={this.box} id="banner" tabIndex={-1} hidden={lines.length === 0}>
         {lines.map(({ text, hide }) => <li key={text}>{text}{hide !== null && <HideControl shell={shell} hide={hide} />}</li>)}
       </ul>
     )
@@ -65,24 +70,16 @@ export function Notices({ shell, notices }: { shell: ShellActs, notices: readonl
 }
 
 // Focus on a button that went, with the bar or alone, goes to the note
-export class NoteBar extends Component<NoteBarActs & { notice: NoteNotice | null }> {
-  private readonly bar = createRef<HTMLDivElement>()
-
-  // What has focus in the bar as it is about to be drawn again
-  override getSnapshotBeforeUpdate(): Element | null {
-    const focused = document.activeElement
-    return this.bar.current?.contains(focused) ? focused : null
-  }
-
+export class NoteBar extends FocusHeld<NoteBarActs & { notice: NoteNotice | null }, HTMLDivElement> {
   override componentDidUpdate(_props: unknown, _state: unknown, held: Element | null): void {
-    if (held !== null && this.bar.current?.contains(held) === false) this.props.toNote()
+    if (held !== null && this.box.current?.contains(held) === false) this.props.toNote()
   }
 
   override render() {
     const { notice, act } = this.props
     const { text, actions } = notice === null ? { text: '', actions: [] } : noteBar(notice)
     return (
-      <div ref={this.bar} id="note-bar" data-hetu="note-bar" hidden={notice === null}>
+      <div ref={this.box} id="note-bar" data-hetu="note-bar" hidden={notice === null}>
         <span id="note-text">{text}</span>
         <span id="note-actions">
           {notice !== null && actions.map(action => (
@@ -94,55 +91,74 @@ export class NoteBar extends Component<NoteBarActs & { notice: NoteNotice | null
   }
 }
 
-export function CoreLayerBody({ state, store, shell, act, toNote }: CoreLayerProps & { state: EditorState }) {
-  return (
-    <>
-      <Banner shell={shell} lines={state.banner.lines} />
-      <Notices shell={shell} notices={state.banner.notices} />
-      <header id="bar">
-        <span id="title" data-hetu="note-title" tabIndex={-1}>{titleText(state)}</span>
-        <button type="button" id="raw-open" onClick={() => store.toggle('raw')}>Real text</button>
-        <button type="button" id="views" onClick={() => store.toggle('menu')}>Views</button>
-        <button type="button" id="security" onClick={() => shell.open()}>Plugins and security</button>
-      </header>
-      <NoteBar notice={noticeOf(state)} act={act} toNote={toNote} />
-    </>
-  )
-}
+const securityButton = (shell: ShellActs) => <button type="button" id="security" onClick={() => shell.open()}>Plugins and security</button>
 
-function Drawn(props: CoreLayerProps) {
-  const state = useSyncExternalStore(props.store.subscribe, props.store.snapshot)
-  return <CoreLayerBody {...props} state={state} />
-}
-
-const FAILED_LINE = 'hetu couldn’t draw this bar, so its warnings and buttons are missing. Your notes still work below. Save them, then quit and start hetu again'
-
-// Drawn with nothing the layer draws with, so what threw can't throw again
-export function Failed({ shell }: { shell: ShellActs }) {
+type BarProps = { state: EditorState, store: EditorStore, shell: ShellActs, title: Title }
+export function Bar({ state, store, shell, title }: BarProps) {
   return (
     <header id="bar">
-      <span id="core-failed" role="alert" tabIndex={-1}>{FAILED_LINE}</span>
-      <button type="button" id="security" onClick={() => shell.open()}>Plugins and security</button>
+      <span ref={title} id="title" data-hetu="note-title" tabIndex={-1}>{titleText(state)}</span>
+      <button type="button" id="raw-open" onClick={() => store.toggle('raw')}>Real text</button>
+      <button type="button" id="views" onClick={() => store.toggle('menu')}>Views</button>
+      {securityButton(shell)}
     </header>
   )
 }
 
-// A draw that throws leaves words and the way to the trusted window, the notes and frames under it as they were. Focus
-// goes to the words when it was on what went
-export class CoreLayer extends Component<CoreLayerProps, { failed: boolean }> {
+// What stands in each part's place once it failed, drawn with nothing the part draws with, so what threw can't throw again
+const AFTER = 'Your notes still work below. Save them, then quit and start hetu again'
+type FailedProps = { words: RefObject<HTMLElement | null>, shell: ShellActs }
+const alert = (id: string, words: FailedProps['words'], text: string) => <span ref={words} id={id} role="alert" tabIndex={-1}>{text}</span>
+export const failedParts = {
+  banner: ({ words }: FailedProps) => <div id="banner">{alert('banner-failed', words, `hetu couldn’t draw its warnings here. ${AFTER}`)}</div>,
+  notices: ({ words }: FailedProps) => <div id="notices">{alert('notices-failed', words, 'hetu couldn’t draw the requests that wait here. Plugins and security shows them')}</div>,
+  bar: ({ words, shell }: FailedProps) => (
+    <header id="bar">
+      {alert('core-failed', words, `hetu couldn’t draw this bar, so its title and buttons are missing. ${AFTER}`)}
+      {securityButton(shell)}
+    </header>
+  ),
+  noteBar: ({ words }: FailedProps) => <div id="note-bar" data-hetu="note-bar">{alert('note-bar-failed', words, `hetu couldn’t draw what it says of this note, so its buttons are missing. ${AFTER}`)}</div>,
+}
+
+const Drawn = ({ draw }: { draw: () => ReactNode }) => draw()
+
+// A part whose draw throws leaves its words, the other parts, the notes and the frames as they were. Focus goes to the
+// words when it was on what went. words is their ref when someone else holds it too
+type PartProps = { name: keyof typeof failedParts, shell: ShellActs, draw: () => ReactNode, words?: RefObject<HTMLElement | null> }
+export class Part extends Component<PartProps, { failed: boolean }> {
   override state = { failed: false }
   static getDerivedStateFromError = () => ({ failed: true })
+  private readonly words = this.props.words ?? createRef<HTMLElement>()
 
-  // Whether focus is in the layer as it is about to go. It is drawn again here only as it failed
-  override getSnapshotBeforeUpdate(): boolean {
-    return document.getElementById('core-layer')?.contains(document.activeElement) === true
+  // What has focus as the part is about to be drawn again
+  override getSnapshotBeforeUpdate(): Element | null {
+    return document.activeElement
   }
 
-  override componentDidUpdate(_props: unknown, _state: unknown, held: boolean): void {
-    if (held) document.getElementById('core-failed')?.focus()
+  override componentDidUpdate(_props: unknown, before: { failed: boolean }, held: Element | null): void {
+    if (this.state.failed && !before.failed && held?.isConnected === false) this.words.current?.focus()
   }
 
   override render() {
-    return this.state.failed ? <Failed shell={this.props.shell} /> : <Drawn {...this.props} />
+    const { name, shell, draw } = this.props
+    const Failed = failedParts[name]
+    return this.state.failed ? <Failed words={this.words} shell={shell} /> : <Drawn draw={draw} />
   }
+}
+
+export function CoreLayerBody({ state, store, shell, title, act, toNote }: CoreLayerProps & { state: EditorState }) {
+  return (
+    <>
+      <Part name="banner" shell={shell} draw={() => <Banner shell={shell} lines={state.banner.lines} title={title} />} />
+      <Part name="notices" shell={shell} draw={() => <Notices shell={shell} notices={state.banner.notices} />} />
+      <Part name="bar" shell={shell} words={title} draw={() => <Bar state={state} store={store} shell={shell} title={title} />} />
+      <Part name="noteBar" shell={shell} draw={() => <NoteBar notice={noticeOf(state)} act={act} toNote={toNote} />} />
+    </>
+  )
+}
+
+export function CoreLayer(props: CoreLayerProps) {
+  const state = useSyncExternalStore(props.store.subscribe, props.store.snapshot)
+  return <CoreLayerBody {...props} state={state} />
 }
