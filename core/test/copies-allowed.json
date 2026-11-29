@@ -580,18 +580,6 @@
     },
     {
       "files": [
-        "core/frontend/editor/core-layer.tsx",
-        "core/frontend/trusted/window.tsx"
-      ],
-      "hash": "503854c6f4b532f7",
-      "at": [
-        "core/frontend/editor/core-layer.tsx:114-119",
-        "core/frontend/trusted/window.tsx:69-72"
-      ],
-      "judged": "not yet"
-    },
-    {
-      "files": [
         "core/frontend/editor/draw.ts",
         "core/frontend/editor/draw.ts"
       ],

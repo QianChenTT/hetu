@@ -3,6 +3,7 @@
 // key is what it stands for and a press under way on it lands through a redraw that changes nothing of that, else on
 // nothing
 import { Component, createRef, type MouseEvent, type ReactNode, type RefObject, useSyncExternalStore } from 'react'
+import { Boundary } from '../lib/boundary.tsx'
 import { noteActionLabels, type NoteAction, noteBar } from './note-bar.ts'
 import type { NoteNotice } from './notes.ts'
 import type { BannerLine, Notice, Shell } from './shell.ts'
@@ -126,9 +127,7 @@ const Drawn = ({ draw }: { draw: () => ReactNode }) => draw()
 // A part whose draw throws leaves its words, the other parts, the notes and the frames as they were. Focus goes to the
 // words when it was on what went. words is their ref when someone else holds it too
 type PartProps = { name: keyof typeof failedParts, shell: ShellActs, draw: () => ReactNode, words?: RefObject<HTMLElement | null> }
-export class Part extends Component<PartProps, { failed: boolean }> {
-  override state = { failed: false }
-  static getDerivedStateFromError = () => ({ failed: true })
+export class Part extends Boundary<PartProps> {
   private readonly words = this.props.words ?? createRef<HTMLElement>()
 
   // What has focus as the part is about to be drawn again
@@ -140,10 +139,13 @@ export class Part extends Component<PartProps, { failed: boolean }> {
     if (this.state.failed && !before.failed && held?.isConnected === false) this.words.current?.focus()
   }
 
-  override render() {
-    const { name, shell, draw } = this.props
-    const Failed = failedParts[name]
-    return this.state.failed ? <Failed words={this.words} shell={shell} /> : <Drawn draw={draw} />
+  protected override drawn() {
+    return <Drawn draw={this.props.draw} />
+  }
+
+  protected override fallback() {
+    const Failed = failedParts[this.props.name]
+    return <Failed words={this.words} shell={this.props.shell} />
   }
 }
 
