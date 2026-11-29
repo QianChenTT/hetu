@@ -1,5 +1,5 @@
 import { ticketUrlOf } from '../../api/ids.ts'
-import { dragTokenOf, type FrameAsks, FrameInbox, frameAsks, OpenCredit } from '../../api/ui-limits.ts'
+import { dragTokenOf, type FrameAsks, FrameInbox, frameAsks, OpenHold } from '../../api/ui-limits.ts'
 import { lay } from './layers.ts'
 import type { CoreLink } from './link.ts'
 import type { Rect } from './drag.ts'
@@ -17,8 +17,9 @@ import type { Rect } from './drag.ts'
 // the one the page told it it let in, so the frame hears none of what the human types meanwhile. hetu's theme is
 // offered to every frame as the page sets it, never checked or forced on one. A frame may ask hetu to open a note,
 // which is the human's only right after the human pressed in one of its plugin's frames, one open each press, and else
-// the plugin's own. A note dragged out of a frame carries a token main minted for its plugin and note, and dropped on
-// the editor it opens as the human's once main answers the token
+// the plugin's own. One that reaches the page before main's push of its press waits a little for it. A note dragged out
+// of a frame carries a token main minted for its plugin and note, and dropped on the editor it opens as the human's once
+// main answers the token
 
 // How long after a press, or the core's own move, focus may still go into that frame
 export const FOCUS_GRACE_MS = 500
@@ -157,7 +158,10 @@ export class Frames {
   private readonly navigated = new Set<string>()
   private readonly gone: (instance: string) => boolean
   private readonly guard = new FocusGuard()
-  private readonly credit = new OpenCredit(() => performance.now())
+  private readonly credit = new OpenHold(() => performance.now(), (run, ms) => {
+    const timer = setTimeout(run, ms)
+    return () => clearTimeout(timer)
+  })
   private checking = false
   private watch: ReturnType<typeof setInterval> | null = null
   // The look at the end of a frame's hold
@@ -176,6 +180,8 @@ export class Frames {
   // or a note dragged out of one, else the plugin's own open. dropped says it was dragged, so it opens only where the
   // luoshu resolves it inside owner's read
   onOpen: ((owner: string, path: string, human: boolean, dropped: boolean) => void) | null = null
+  // Asked whether owner still reaches a note its frame waited for the press to open, as it opens as the human's
+  reaches: ((owner: string, path: string) => Promise<boolean>) | null = null
   // The theme's variables as last offered to the frames
   private variables: Readonly<Record<string, string>> = {}
   // The theme main last took, as JSON, so one main refused is sent again with the next offer
@@ -385,6 +391,7 @@ export class Frames {
     if (navigated) this.navigated.add(instance)
     this.loads.ended(instance)
     this.credit.forget(held.owner)
+    this.credit.drop(instance)
     held.port?.close()
     held.element?.remove()
     // A frame holding focus as it goes holds it no longer, so a later frame given the same instance isn't let in by it
@@ -438,16 +445,28 @@ export class Frames {
     held.element.contentWindow.postMessage({ v: 1, kind: 'view', variables: this.variables }, '*', [port2])
   }
 
-  // What a frame asked of hetu itself. An open is the human's only on their press in a frame of its plugin's
+  // What a frame asked of hetu itself. An open is the human's only on their press in a frame of its plugin's. One that
+  // waited for the press opens nothing once its view is gone or its plugin reaches the note no longer
   private asked(instance: string, held: Mounted, message: unknown): void {
     const taken = held.asks(message)
     if (taken === null || this.mounted.get(instance) !== held) return
     const { ask } = taken
     if (ask.kind === 'open') {
-      if (taken.ok) this.onOpen?.(held.owner, ask.path, this.credit.use(held.owner), false)
+      if (!taken.ok) return
+      this.credit.open(held.owner, instance, (human, waited) => {
+        if (waited) void this.opensLate(instance, held, ask.path, human)
+        else this.onOpen?.(held.owner, ask.path, human, false)
+      })
       return
     }
     void this.dragToken(instance, held, ask.ask, taken.ok ? ask.path : null)
+  }
+
+  private async opensLate(instance: string, held: Mounted, path: string, human: boolean): Promise<void> {
+    const here = () => this.mounted.get(instance) === held && !this.gone(instance)
+    // A background open has its own check, made as it opens
+    if (!here() || (human && (await this.reaches?.(held.owner, path)) !== true) || !here()) return
+    this.onOpen?.(held.owner, path, human, false)
   }
 
   // Main's token for dragging the note out of the frame, null when it refused or the frame asked past its rate
