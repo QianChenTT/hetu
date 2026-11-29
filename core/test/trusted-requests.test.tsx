@@ -28,7 +28,7 @@ const past: Armed = { focus: false, request: 'r1', staging: 's1', confirms: true
 const armedOf = (armed: Armed, drawn: Screen['request'] | undefined): Armed =>
   (armed.request !== null && armed.request === drawn?.id ? { ...armed, request: requestKey(drawn) } : armed)
 const draw = (over: Partial<Screen>, armed: Armed = past, note: string | null = null) =>
-  renderToStaticMarkup(<Waiting shown={{ screen: { ...empty, ...over }, note }} armed={armedOf(armed, over.request)} page={page} />)
+  renderToStaticMarkup(<Waiting shown={{ screen: { ...empty, ...over }, note, asked: null }} armed={armedOf(armed, over.request)} page={page} />)
 
 // Each control as its tag and name with how it is marked
 const controls = (markup: string) => [...markup.matchAll(/<(button|input)([^>]*)>([^<]*)/g)].map(([, tag, marks, name]) =>

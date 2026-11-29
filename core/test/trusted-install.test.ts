@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { SecurityList, Staged, StagedPlugin } from '../api/actions.ts'
 import { capabilityTypes, type Capability } from '../api/capabilities.ts'
 import { grantSentence, installProblemWords } from '../api/trusted.ts'
-import { installBox } from '../frontend/trusted/install.ts'
+import { installBox, installSay, type InstallBox } from '../frontend/trusted/install.ts'
 import { type Shown, TrustedPage } from '../frontend/trusted/view.ts'
 
 const calm = (): SecurityList => ({
@@ -499,5 +499,18 @@ describe('the install flow when answers come late, out of order or twice', () =>
     answerTo(confirm, { held: 'r1' })
     expect(last().screen.installing).toMatchObject({ staged: 's2' })
     expect(unstaged()).toEqual([])
+  })
+})
+
+describe('what the page says aloud of the install box', () => {
+  it('says what was found and where, a release\'s zips to pick from and nothing with no box', () => {
+    const found: InstallBox = {
+      step: 'found', staged: 's1', source: 'From the zip "a.zip"', unsigned: '', ready: true, busy: false,
+      plugins: [{ id: 'a', label: '', line: '', high: false, lines: [], grants: [], problem: null, picked: true }, { id: 'b', label: '', line: '', high: false, lines: [], grants: [], problem: 'x', picked: false }],
+    }
+    expect(installSay(found)).toBe('2 plugins found. From the zip "a.zip". Tick the ones to install, then Install')
+    expect(installSay({ ...found, plugins: found.plugins.slice(0, 1) })).toBe('1 plugin found. From the zip "a.zip". Tick the ones to install, then Install')
+    expect(installSay({ step: 'assets', heading: 'Pick a zip from the release "v1" of "x"', assets: [] })).toBe('Pick a zip from the release "v1" of "x"')
+    expect(installSay(null)).toBeNull()
   })
 })
