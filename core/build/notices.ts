@@ -10,6 +10,8 @@ export const NOTICES_FILE = 'THIRD_PARTY_NOTICES.txt'
 const VENDORED = path.join(import.meta.dirname, 'licenses')
 // A package's license file by its name, in any case
 const LICENSE_FILE = /^(?:licen[cs]e|copying)(?:[.-].*)?$/i
+// A package's notice file, which Apache-2.0 asks to travel with its license
+const NOTICE_FILE = /^notice(?:[.-].*)?$/i
 
 // One bundle's inputs: its metafile and the folder esbuild resolved the metafile's paths from
 export type Bundled = { metafile: Metafile, from: string }
@@ -32,24 +34,24 @@ function authorOf(author: unknown): string | null {
   return null
 }
 
-// One package's name, version, license and license text: its own file, else the vendored text of its SPDX id. A package
-// with neither stops the build, since shipping it would leave its license out
+// One package's name, version, license and license text: its own file, else the vendored text of its SPDX id, then any
+// notice file it ships. A package with no license text stops the build, since shipping it would leave its license out
 export async function packageOf(folder: string): Promise<Package> {
   const manifest = JSON.parse(await readFile(path.join(folder, 'package.json'), 'utf8')) as Record<string, unknown>
   const name = String(manifest.name)
   const license = typeof manifest.license === 'string' ? manifest.license : 'UNKNOWN'
-  const own = (await readdir(folder)).filter(file => LICENSE_FILE.test(file)).sort()
-  let text: string
-  if (own.length > 0) {
-    text = (await Promise.all(own.map(file => readFile(path.join(folder, file), 'utf8')))).join('\n')
-  } else {
+  const files = (await readdir(folder)).sort()
+  const read = async (names: RegExp) => Promise.all(files.filter(file => names.test(file)).map(file => readFile(path.join(folder, file), 'utf8')))
+  let text = (await read(LICENSE_FILE)).join('\n')
+  if (!files.some(file => LICENSE_FILE.test(file))) {
     try {
       text = await readFile(path.join(VENDORED, `${license}.txt`), 'utf8')
     } catch {
       throw new Error(`${name} ships no license file and no ${license} text is vendored in core/build/licenses`)
     }
   }
-  return { name, version: String(manifest.version), license, author: authorOf(manifest.author), text: text.trim() }
+  const whole = [text, ...await read(NOTICE_FILE)].map(each => each.trim()).join('\n\n')
+  return { name, version: String(manifest.version), license, author: authorOf(manifest.author), text: whole }
 }
 
 // Every third-party package the bundles hold, once each, in name order
