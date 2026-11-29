@@ -85,6 +85,11 @@ export type RouterOptions = {
   // Whether the trusted window took input long enough to count a Confirm: past the input delay since it last showed or
   // gained focus. The runtime keeps the times. With nothing to ask, no Confirm counts
   armed?: (caller: Caller) => boolean
+  // Takes one press main let through to the trusted window just before, so one press counts for one call. With nothing
+  // to ask, no Confirm counts
+  pressed?: (caller: Caller) => boolean
+  // Whether a request from the trusted window can apply with no Confirm. With nothing to ask, it can
+  appliesUnasked?: () => boolean
   debug?: Debug
   // ms since the epoch, for deadlines and the times records carry
   now?: () => number

@@ -263,7 +263,7 @@ function waitingMark(list: SecurityList): string | null {
 
 // What a refused Confirm or change tells the human
 const notes: Readonly<Record<string, string>> = Object.freeze({
-  throttled: 'Too soon after the window showed. Read the change, then confirm',
+  throttled: 'Too soon after the window showed or no click or key press came with it. Read the change, then confirm',
   invalid: 'What you typed doesn’t match',
   stale: 'The settings changed since this was asked. Ask again',
   failed: 'hetu couldn’t record or apply the change, so nothing changed',
@@ -272,7 +272,7 @@ const notes: Readonly<Record<string, string>> = Object.freeze({
 
 // What a refused request tells the human. A Confirm refused too soon has its own words in notes
 const TOO_SOON = 'Too soon after the window showed or gained focus. Wait a moment, then ask again'
-const TOO_MANY = 'Too many requests are waiting. Answer or cancel some first'
+const TOO_MANY = 'Too many requests are waiting or no click or key press came with this one. Answer or cancel some, then ask again'
 
 type Reply = { kind?: unknown, id?: unknown, ok?: unknown, result?: unknown, refusal?: { code?: unknown }, topic?: unknown, seq?: unknown }
 
@@ -388,8 +388,9 @@ export class TrustedPage {
   // said is a note of the caller's own for an answer the core gave
   private settle(reply: Reply, sent: 'request' | 'other' = 'other', said?: string): void {
     const code = reply.ok === true ? null : reply.refusal?.code
-    // A Confirm answers throttled when it came too soon. A request answers throttled inside the input delay as well as
-    // when its sender's places are full, told apart by the delay this page keeps beside main's
+    // A Confirm answers throttled when it came too soon or with no press main heard. A request answers throttled inside
+    // the input delay as well as when its sender's places are full or no press came with it, the delay told apart by the
+    // one this page keeps beside main's
     if (said !== undefined) this.note = said
     else if (code === 'throttled' && sent === 'request') this.note = this.inFocusDelay() ? TOO_SOON : TOO_MANY
     else this.note = typeof code === 'string' ? notes[code] ?? `Refused: ${code}` : null
