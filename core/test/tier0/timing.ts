@@ -238,13 +238,14 @@ export function summarize(samples: readonly Sample[]): Summary {
 
 // The baseline: each measure's median from the first run, the factor every value of a run may reach before it fails,
 // with a factor of its own for a measure too short for the common one, and the share of its median a run's spread may
-// reach. Pending until its values are agreed, and a pending baseline checks nothing
+// reach. Pending until its values are agreed, and a pending baseline checks nothing.
+// HETU_TIER0_BASELINE=none says the machine has no baseline, which is pending too
 export type Baseline = { status: 'pending' } | {
   status: 'set', factor: number, factors?: Record<string, number>, spreadShare: number, measures: Record<string, number>
 }
 
 export const baselineFile = () => process.env.HETU_TIER0_BASELINE ?? path.join(import.meta.dirname, 'baseline.json')
-export const readBaseline = async (file = baselineFile()) => JSON.parse(await readFile(file, 'utf8')) as Baseline
+export const readBaseline = async (file = baselineFile()): Promise<Baseline> => file === 'none' ? { status: 'pending' } : JSON.parse(await readFile(file, 'utf8')) as Baseline
 
 const KINDS: readonly Kind[] = ['cold', 'warm']
 const NAMES = new Set(KINDS.flatMap(kind => Object.keys(MEASURES).map(measure => `${kind}.${measure}`)))
