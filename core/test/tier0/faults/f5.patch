@@ -1,19 +1,13 @@
-diff --git a/core/frontend/editor/page.ts b/core/frontend/editor/page.ts
-index cf8e9e09..dbd7b56b 100644
---- a/core/frontend/editor/page.ts
-+++ b/core/frontend/editor/page.ts
-@@ -420,11 +420,13 @@ function start(bridge: Bridge): void {
- 
-   // The page's own layers, the one open and no other. With none open focus is the note's
-   function drawLayers(layer: Layer | null): void {
-+    const rawCloses = layer === null && !element('raw').hidden
-     element('menu').hidden = layer !== 'menu'
-     element('raw').hidden = layer !== 'raw'
-     if (layer === 'menu') drawTheMenu()
-     else if (layer === 'raw') openRaw()
--    focusLayer(layer)
-+    if (rawCloses) element('raw-open').focus()
-+    else focusLayer(layer)
-   }
- 
-   function focusLayer(layer: Layer | null): void {
+diff --git a/core/frontend/ui/open-layers.ts b/core/frontend/ui/open-layers.ts
+--- a/core/frontend/ui/open-layers.ts
++++ b/core/frontend/ui/open-layers.ts
+@@ -148,7 +148,8 @@ export class OpenLayers {
+     if (!last || this.open.includes(layer) || layer.closedByPress) return
+     const active = document.activeElement
+     if (layer.returnsToPage) {
+-      if (!this.open.some(each => each.content?.contains(active))) this.focusBack()
++      if (layer.keepsOnOutsidePress) document.getElementById('raw-open')?.focus()
++      else if (!this.open.some(each => each.content?.contains(active))) this.focusBack()
+       return
+     }
+     if (active !== null && active.tagName !== 'BODY' && layer.content?.contains(active) !== true) return

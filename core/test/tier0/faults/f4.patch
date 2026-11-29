@@ -1,13 +1,12 @@
-diff --git a/core/frontend/editor/page.ts b/core/frontend/editor/page.ts
-index c71ff07c..6d9481ee 100644
---- a/core/frontend/editor/page.ts
-+++ b/core/frontend/editor/page.ts
-@@ -614,7 +614,7 @@ function start(bridge: Bridge): void {
-   }
- 
-   window.addEventListener('keydown', event => {
--    if (event.key === 'Escape' && store.snapshot().layer !== null) {
-+    if (event.key === 'Escape' && store.snapshot().layer === 'raw') {
-       event.preventDefault()
-       store.setLayer(null)
-       return
+diff --git a/core/frontend/ui/open-layers.ts b/core/frontend/ui/open-layers.ts
+--- a/core/frontend/ui/open-layers.ts
++++ b/core/frontend/ui/open-layers.ts
+@@ -133,7 +133,7 @@ export class OpenLayers {
+   // composes with close nothing
+   escape(event: Key): void {
+     const top = this.open.at(-1)
+-    if (top === undefined || event.key !== 'Escape' || event.defaultPrevented || !event.isTrusted || event.isComposing) return
++    if (top === undefined || top.content?.id === 'menu' || event.key !== 'Escape' || event.defaultPrevented || !event.isTrusted || event.isComposing) return
+     event.preventDefault()
+     if (event.repeat) return
+     top.closedByPress = false
