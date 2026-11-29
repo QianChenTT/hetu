@@ -11,10 +11,12 @@ import { lay } from './layers.ts'
 import { markdownSupport } from './markdown.ts'
 import { buried, drawMarks } from './marks.ts'
 import type { Editors } from './notes.ts'
+import type { EditorStore } from './store.ts'
 import { mapThrough, Versions } from './versions.ts'
 
 // The drawer's editor slots: a CodeMirror view per open note, each laid over the box of the editor slot the layout
-// placed for it, in the lifted layer, and hidden while no slot holds it. The current one is the note the human works in.
+// placed for it, in the lifted layer, and hidden while no slot holds it. The current one is the store's, marked here on
+// its element.
 // CodeMirror is core mechanism here and decides nothing. Plugins' marks, hidden marks' among them, come only through
 // the bridge, drawn with the drawer's own classes. Nothing here reaches the core: the notes and the drawer do
 
@@ -174,17 +176,22 @@ export class EditorViews implements Editors {
   private readonly host: HTMLElement
   private readonly hooks: ViewHooks
   private readonly open = new Map<string, Open>()
-  private currentId: string | null = null
+  private readonly store: EditorStore
   private readonly nonce: string
   private readonly mac: boolean
 
   // nonce is the one the page's policy names for its style elements, so CodeMirror's own style sheet applies. mac says
   // Mod is Cmd, as the page names keys
-  constructor(host: HTMLElement, hooks: ViewHooks, nonce: string, mac: boolean) {
+  constructor(host: HTMLElement, store: EditorStore, hooks: ViewHooks, nonce: string, mac: boolean) {
     this.host = host
+    this.store = store
     this.hooks = hooks
     this.nonce = nonce
     this.mac = mac
+    // The current note marked on its element for readers outside the page
+    store.watch(state => state.current, current => {
+      for (const [id, { element }] of this.open) element.toggleAttribute('data-hetu-current', id === current)
+    })
   }
 
   create(id: string, text: string, path = ''): void {
@@ -212,8 +219,8 @@ export class EditorViews implements Editors {
           // A click into a note another slot shows makes it the current one
           EditorView.domEventHandlers({
             focus: () => {
-              if (this.currentId === id) return
-              this.setCurrent(id)
+              if (this.current() === id) return
+              this.store.setCurrent(id)
               this.hooks.focused?.(id)
             },
             // Alt+click shows the element under the pointer. The click is taken whole, so the cursor stays at the place
@@ -324,25 +331,18 @@ export class EditorViews implements Editors {
     open.view.destroy()
     open.element.remove()
     this.open.delete(id)
-    if (this.currentId === id) this.setCurrent(null)
+    if (this.current() === id) this.store.setCurrent(null)
   }
 
   // Makes the note current, has it laid out and focuses it unless told not to
   show(id: string, focus = true): void {
-    this.setCurrent(this.open.has(id) ? id : null)
-    this.onCurrent?.()
+    this.store.setCurrent(this.open.has(id) ? id : null)
+    this.onShow?.()
     if (focus) this.open.get(id)?.view.focus()
   }
 
-  // The current note, marked on its element for readers outside the page
-  private setCurrent(id: string | null): void {
-    if (this.currentId !== null) this.open.get(this.currentId)?.element.removeAttribute('data-hetu-current')
-    this.currentId = id
-    if (id !== null) this.open.get(id)?.element.setAttribute('data-hetu-current', '')
-  }
-
-  // Told when the current note changes, so the layers place it before it takes focus
-  onCurrent: (() => void) | null = null
+  // Told each time a note is shown, so the layers place it before it takes focus
+  onShow: (() => void) | null = null
 
   ids(): string[] {
     return [...this.open.keys()]
@@ -358,7 +358,7 @@ export class EditorViews implements Editors {
   }
 
   current(): string | null {
-    return this.currentId
+    return this.store.snapshot().current
   }
 
   // Where an editor is in the window's pixels, not the stage's that place takes, null while it is hidden
@@ -370,14 +370,8 @@ export class EditorViews implements Editors {
   }
 
   focus(): void {
-    if (this.currentId !== null) this.open.get(this.currentId)?.view.focus()
-  }
-
-  // The instance whose editor holds the page's focus, else none. The window itself needn't have the OS's focus
-  focused(): string | null {
-    const active = document.activeElement
-    for (const [id, open] of this.open) if (active !== null && open.view.contentDOM.contains(active)) return id
-    return null
+    const current = this.current()
+    if (current !== null) this.open.get(current)?.view.focus()
   }
 
   instance(id: string): Instance | undefined {

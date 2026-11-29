@@ -26,6 +26,8 @@ export type UiHooks = {
   changed(): void
   // The layout's arrangement changed, to keep in the window's settings
   arranged(arrangement: Arrangement): void
+  // The human clicked the tab of an open note
+  showNote(instance: string): void
   // A frame view's message from its owner's worker
   post(owner: string, instance: string, data: unknown): RefusalCode | null
   // Opens a note in the editor with the window's own read, once the plugin's reach was checked on the path it named.
@@ -64,7 +66,11 @@ export class UiPort {
   constructor(options: Options) {
     this.options = options
     this.views = new ViewList((owner, body) => options.send(owner, body))
-    this.layout = startLayout({ draw: tree => this.drawSkeleton(tree), save: arrangement => options.hooks.arranged(arrangement) })
+    this.layout = startLayout({
+      draw: tree => this.drawSkeleton(tree),
+      save: arrangement => options.hooks.arranged(arrangement),
+      showNote: instance => options.hooks.showNote(instance),
+    })
   }
 
   // The owner of the skeleton drawing the window, once the layout drew one. Until then, and when it can't, the drawer
