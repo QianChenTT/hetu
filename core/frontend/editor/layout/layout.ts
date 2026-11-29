@@ -24,6 +24,9 @@ export type Layout = {
   state(state: LayoutState): void
   // A view dropped onto a zone, x and y where in the zone from 0 to 1
   drop(instance: string, zone: string, x: number, y: number): void
+  // The human opened a note or picked its tab, so main shows the current note, the editor in its place by the time this
+  // is over
+  noteOpened(): void
   // The human asked from the views menu for a view to show, or to go
   open(instance: string): void
   close(instance: string): void
@@ -111,7 +114,15 @@ export function startLayout(options: LayoutOptions): Layout {
     options.draw(tree)
   }
 
+  const noteOpened = () => {
+    if (!loaded || state === null || arrangement.active.main === null) return
+    arrangement.active.main = null
+    draw()
+  }
+
   return {
+    noteOpened,
+
     loaded(saved) {
       arrangement = arrangementOf(saved)
       counter = Math.max(0, ...Object.values(arrangement.recent))
@@ -177,9 +188,7 @@ export function startLayout(options: LayoutOptions): Layout {
       const instance = match[2] as string
       if (instance.startsWith('n')) {
         if (state === null || !state.editors.includes(instance)) return
-        arrangement.active.main = null
-        // Drawn first, so the editor has its place in main again by the time the note is shown in it
-        draw()
+        noteOpened()
         options.showNote(instance)
         return
       }

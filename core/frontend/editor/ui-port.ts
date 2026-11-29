@@ -217,6 +217,11 @@ export class UiPort {
     if (this.views.get(instance) !== null) this.arrange(layout => layout.drop(instance, zone, x, y))
   }
 
+  // The human opened a note, which main shows in place of any view
+  noteOpened(): void {
+    this.arrange(layout => layout.noteOpened())
+  }
+
   // The human asked from the views menu for a view to show, or to go
   openView(instance: string): void {
     if (this.views.get(instance) !== null) this.arrange(layout => layout.open(instance))

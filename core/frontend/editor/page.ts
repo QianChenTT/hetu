@@ -118,11 +118,7 @@ function start(bridge: Bridge): void {
           drawMenuSoon()
         },
         arranged: arrangement => settings.keepArrangement(arrangement),
-        // The human's own click, so the note takes focus and no layer stays over it
-        showNote: instance => {
-          views.show(instance)
-          store.setLayer(null)
-        },
+        showNote,
         // A post that lands answers null, so a missing Frames has to be told apart from it
         post: (owner, instance, data) => (frames === null ? 'unavailable' : frames.post(owner, instance, data)),
         // A plugin's open adds the note without taking the human's focus or the current note from them
@@ -440,6 +436,13 @@ function start(bridge: Bridge): void {
 
   // ---- the note on screen
 
+  // The note the human picked, by its tab or an open, in main with focus and no layer over it
+  function showNote(id: string): void {
+    ui.noteOpened()
+    views.show(id)
+    store.setLayer(null)
+  }
+
   // What a press in the note bar does, about the note it named
   const noteActions: Record<NoteAction, (id: string) => void> = {
     restore: id => {
@@ -477,7 +480,7 @@ function start(bridge: Bridge): void {
 
   // via names the plugin whose node the human opened the note from, and the note takes focus. With via null, a plugin's
   // open, which isn't the human's: the note goes beside the others for the layout to place, the current one staying
-  // current, and reads judges the path the luoshu resolved. stay shows the human's note in front and leaves focus where it
+  // current, and reads judges the path the luoshu resolved. stay shows the human's note in main and leaves focus where it
   // is, in the frame the human pressed in
   async function openNote(path: string, via: string | null, reads?: (resolved: string) => Promise<boolean>, stay = false): Promise<void> {
     const focus = via !== null
@@ -491,7 +494,9 @@ function start(bridge: Bridge): void {
         else theLayers.schedule()
         return
       }
-      views.show(id, !stay)
+      if (!stay) return showNote(id)
+      ui.noteOpened()
+      views.show(id, false)
     } catch (err) {
       if (!focus) return
       const { code, reason } = err as Partial<NoteRefused>
