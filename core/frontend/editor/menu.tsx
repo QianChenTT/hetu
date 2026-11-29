@@ -1,6 +1,9 @@
-// The views menu in the core layer, drawn by the drawer in fixed styles no theme reaches: the theme the human picks, every declared view with its plugin's name, running or not, starred as a favorite and shown or hidden,
-// and the keys two plugins bind with the owner the human picked. Everything is text. No plugin code runs in this page,
-// so every event here is the human's
+// The views menu in the core layer, drawn in fixed styles no theme reaches: the theme the human picks, every declared
+// view with its plugin's name, running or not, starred as a favorite and shown or hidden, and the keys two plugins bind
+// with the owner the human picked. Everything is text. No plugin code runs in this page, so every event here is the
+// human's
+import type { RefObject } from 'react'
+import { Dialog } from '../ui/dialog.tsx'
 
 export type MenuData = {
   themes: { id: string, name: string }[]
@@ -11,7 +14,7 @@ export type MenuData = {
   conflicts: { key: string, plugins: { id: string, name: string }[], owner: string | null }[]
 }
 
-export type MenuActions = {
+export type MenuActs = {
   pickTheme(id: string | null): void
   favorite(key: string, on: boolean): void
   show(instance: string): void
@@ -19,90 +22,65 @@ export type MenuActions = {
   ownKey(key: string, plugin: string | null): void
 }
 
-function heading(text: string): HTMLElement {
-  const made = document.createElement('h2')
-  made.textContent = text
-  return made
-}
-
-function choice(label: string, options: { id: string, name: string }[], none: string, picked: string | null, pick: (id: string | null) => void): HTMLElement {
-  const row = document.createElement('label')
-  row.className = 'menu-row'
-  const text = document.createElement('span')
-  text.textContent = label
-  const select = document.createElement('select')
-  for (const option of [{ id: '', name: none }, ...options]) {
-    const made = document.createElement('option')
-    made.value = option.id
-    made.textContent = option.name
-    made.selected = option.id === (picked ?? '')
-    select.append(made)
-  }
-  select.addEventListener('change', () => pick(select.value === '' ? null : select.value))
-  row.append(text, select)
-  return row
-}
-
-function action(text: string, act: () => void): HTMLButtonElement {
-  const made = document.createElement('button')
-  made.type = 'button'
-  made.textContent = text
-  made.addEventListener('click', act)
-  return made
-}
-
-export function drawMenu(body: HTMLElement, data: MenuData, actions: MenuActions): void {
-  const parts: HTMLElement[] = [
-    heading('Look'),
-    choice('Theme', data.themes, 'hetu', data.theme, actions.pickTheme),
-  ]
-  if (data.themeFallback) {
-    const note = document.createElement('p')
-    note.className = 'menu-note'
-    note.textContent = 'This theme\'s editor colors are too close to read, so the editor keeps hetu\'s'
-    parts.push(note)
-  }
-  const views = data.views.filter(view => !view.item)
-  const items = data.views.filter(view => view.item)
-  parts.push(heading('Views'))
-  if (views.length === 0) {
-    const none = document.createElement('p')
-    none.className = 'menu-note'
-    none.textContent = 'No plugin declares a view'
-    parts.push(none)
-  }
-  parts.push(viewList(views, actions))
-  // Items sit in the status row, apart from the views a drag moves
-  if (items.length > 0) parts.push(heading('Status row'), viewList(items, actions))
-  if (data.conflicts.length > 0) {
-    parts.push(heading('Keys two plugins want'))
-    for (const conflict of data.conflicts) {
-      parts.push(choice(conflict.key, conflict.plugins, 'Neither', conflict.owner, id => actions.ownKey(conflict.key, id)))
-    }
-  }
-  body.replaceChildren(...parts)
+type ChoiceProps = { label: string, options: { id: string, name: string }[], none: string, picked: string | null, pick: (id: string | null) => void }
+function Choice({ label, options, none, picked, pick }: ChoiceProps) {
+  return (
+    <label className="menu-row">
+      <span>{label}</span>
+      <select value={picked ?? ''} onChange={({ target }) => pick(target.value === '' ? null : target.value)}>
+        {[{ id: '', name: none }, ...options].map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+      </select>
+    </label>
+  )
 }
 
 // Each view or item with its star, its plugin's name and title and Hide or Show
-function viewList(views: MenuData['views'], actions: MenuActions): HTMLUListElement {
-  const list = document.createElement('ul')
-  list.className = 'menu-views'
-  for (const view of views) {
-    const item = document.createElement('li')
-    item.dataset.view = view.key
-    item.dataset.hetuMenuView = view.key
-    const star = action(view.favorite ? '★' : '☆', () => actions.favorite(view.key, !view.favorite))
-    star.className = 'menu-star'
-    star.title = view.favorite ? 'A favorite, which gets room first' : 'Make it a favorite, which gets room first'
-    const name = document.createElement('span')
-    name.className = 'menu-name'
-    name.textContent = `${view.name} · ${view.title}${view.running ? '' : ' (not running)'}`
-    item.append(star, name)
-    if (view.instance !== null && view.running) {
-      const instance = view.instance
-      item.append(view.shown ? action('Hide', () => actions.hide(instance)) : action('Show', () => actions.show(instance)))
-    }
-    list.append(item)
-  }
-  return list
+function ViewList({ views, acts }: { views: MenuData['views'], acts: MenuActs }) {
+  return (
+    <ul className="menu-views">
+      {views.map(({ key, name, title, running, favorite, instance, shown }) => (
+        <li key={key} data-view={key} data-hetu-menu-view={key}>
+          <button
+            type="button" className="menu-star" title={favorite ? 'A favorite, which gets room first' : 'Make it a favorite, which gets room first'}
+            onClick={() => acts.favorite(key, !favorite)}
+          >
+            {favorite ? '★' : '☆'}
+          </button>
+          <span className="menu-name">{`${name} · ${title}${running ? '' : ' (not running)'}`}</span>
+          {instance !== null && running && <button type="button" onClick={() => (shown ? acts.hide(instance) : acts.show(instance))}>{shown ? 'Hide' : 'Show'}</button>}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export function MenuBody({ data, acts }: { data: MenuData, acts: MenuActs }) {
+  const views = data.views.filter(view => !view.item)
+  const items = data.views.filter(view => view.item)
+  return (
+    <>
+      <h2>Look</h2>
+      <Choice label="Theme" options={data.themes} none="hetu" picked={data.theme} pick={acts.pickTheme} />
+      {data.themeFallback && <p className="menu-note">This theme&apos;s editor colors are too close to read, so the editor keeps hetu&apos;s</p>}
+      <h2>Views</h2>
+      {views.length === 0 && <p className="menu-note">No plugin declares a view</p>}
+      <ViewList views={views} acts={acts} />
+      {/* Items sit in the status row, apart from the views a drag moves */}
+      {items.length > 0 && <><h2>Status row</h2><ViewList views={items} acts={acts} /></>}
+      {data.conflicts.length > 0 && <h2>Keys two plugins want</h2>}
+      {data.conflicts.map(({ key, plugins, owner }) => (
+        <Choice key={key} label={key} options={plugins} none="Neither" picked={owner} pick={id => acts.ownKey(key, id)} />
+      ))}
+    </>
+  )
+}
+
+type ViewsMenuProps = { data: MenuData | null, acts: MenuActs, open: boolean, onClose: () => void, button: RefObject<HTMLElement | null> }
+export function ViewsMenu({ data, acts, open, onClose, button }: ViewsMenuProps) {
+  return (
+    <Dialog name="views-menu" id="menu" label="Views and look" modal={false} focus="box" returnFocus="page" open={open} onClose={onClose} button={button}>
+      <header><span>Views and look</span><button id="menu-close" type="button" onClick={onClose}>Close</button></header>
+      <div id="menu-body">{data !== null && <MenuBody data={data} acts={acts} />}</div>
+    </Dialog>
+  )
 }

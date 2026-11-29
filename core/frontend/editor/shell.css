@@ -93,6 +93,13 @@ body {
   flex: 1;
 }
 
+#page-layers [role="alert"] {
+  display: block;
+  padding: 6px 12px;
+  background: #fdecea;
+  font-size: 13px;
+}
+
 /* The stage plugins draw in. Nothing in it reaches above it: the base layer is a stacking context of its own below the
    lifted layer, which holds the editors, titles and frames over their placeholders, and the overlay layer above both.
    Theme variables are set on the base and lifted layers only */
@@ -451,10 +458,6 @@ body {
   font: 13px system-ui, sans-serif;
 }
 
-#menu[hidden] {
-  display: none;
-}
-
 #menu header {
   display: flex;
   align-items: center;
@@ -558,10 +561,6 @@ body {
   background: #ffffff;
   color: #000000;
   font: 13px/1.5 ui-monospace, Consolas, monospace;
-}
-
-#raw[hidden] {
-  display: none;
 }
 
 #raw header {

@@ -12,11 +12,12 @@ import { viewsHost } from '../../api/ids.ts'
 import { CORE_KEY_NAMES, type CoreKey, coreKeyOf, keyName } from '../../api/keys.ts'
 import { Layers } from './layers.ts'
 import { type Bridge, CoreLink } from './link.ts'
-import { drawMenu, type MenuData } from './menu.ts'
+import type { MenuActs, MenuData } from './menu.tsx'
 import { type NoteRefused, Notes } from './notes.ts'
 import { openFailedText, type NoteAction } from './note-bar.ts'
 import { Frames } from './frames.ts'
 import { onOwnMessage } from '../lib/own-messages.ts'
+import { OpenLayers } from '../ui/open-layers.ts'
 import { RawSource, rawBox } from './raw.ts'
 import { Settings } from './settings.ts'
 import { Shell } from './shell.ts'
@@ -178,7 +179,6 @@ function start(bridge: Bridge): void {
           if (store.snapshot().layer === 'raw') layRaw()
           ui.state({ ...geometry, views: ui.views.list(settings.value.favorites), editors: views.ids(), current: views.current() })
         },
-        // Only when a view came or went, since drawing the menu again closes a select open in it
         viewsShownChanged: () => drawMenuSoon(),
       },
     },
@@ -370,7 +370,7 @@ function start(bridge: Bridge): void {
     applyTheme()
     theLayers.favorites = settings.value.favorites
     theLayers.changed()
-    drawMenuSoon()
+    drawMenu()
   }
 
   // ---- the views menu, in the core layer
@@ -404,35 +404,35 @@ function start(bridge: Bridge): void {
     menuQueued = true
     requestAnimationFrame(() => {
       menuQueued = false
-      if (store.snapshot().layer === 'menu') drawTheMenu()
+      drawMenu()
     })
   }
 
-  function drawTheMenu(): void {
-    drawMenu(element('menu-body'), menuData(), {
-      pickTheme: id => void settings.pickTheme(id),
-      favorite: (key, on) => void settings.favorite(key, on),
-      show: instance => ui.openView(instance),
-      hide: instance => ui.closeView(instance),
-      ownKey: (key, plugin) => void settings.ownKey(key, plugin),
-    })
+  // At once where the human picked, so the next key on a select moves from what they picked
+  function drawMenu(): void {
+    if (store.snapshot().layer === 'menu') store.setMenu(menuData())
   }
 
-  // The page's own layers, the one open and no other. With none open focus is the note's
-  function drawLayers(layer: Layer | null): void {
-    element('menu').hidden = layer !== 'menu'
-    element('raw').hidden = layer !== 'raw'
-    if (layer === 'menu') drawTheMenu()
+  const menuActs: MenuActs = {
+    pickTheme: id => void settings.pickTheme(id),
+    favorite: (key, on) => void settings.favorite(key, on),
+    show: instance => ui.openView(instance),
+    hide: instance => ui.closeView(instance),
+    ownKey: (key, plugin) => void settings.ownKey(key, plugin),
+  }
+
+  // What the layer that opened shows, read before it is drawn
+  function layerOpened(layer: Layer | null): void {
+    if (layer === 'menu') drawMenu()
     else if (layer === 'raw') openRaw()
-    focusLayer(layer)
   }
 
-  function focusLayer(layer: Layer | null): void {
-    if (layer === null) views.focus()
-    else element(layer).focus()
+  // Focus in the note or, with it not on screen, on the title
+  function focusNote(): void {
+    const { current } = store.snapshot()
+    if (current === null || views.windowBox(current) === null) title.current?.focus()
+    else views.focus()
   }
-
-  element('menu-close').addEventListener('click', () => store.setLayer(null))
 
   // ---- the note on screen
 
@@ -465,9 +465,10 @@ function start(bridge: Bridge): void {
   // it not on screen, the title. A key still held from the press isn't typed into what now has focus
   const title = createRef<HTMLElement>()
   function toNote(): void {
-    const { layer, current } = store.snapshot()
-    if (layer === null && (current === null || views.windowBox(current) === null)) title.current?.focus()
-    else focusLayer(layer)
+    const { layer } = store.snapshot()
+    const open = layer === null ? null : document.getElementById(layer)
+    if (open === null) focusNote()
+    else open.focus()
     const held = (event: KeyboardEvent) => {
       if (!event.repeat) {
         window.removeEventListener('keydown', held, true)
@@ -528,37 +529,24 @@ function start(bridge: Bridge): void {
 
   // ---- the raw view
 
-  let rawPick: string | undefined
   let rawQueued = false
   let rawAsked = 0
 
   async function drawRaw(): Promise<void> {
     const asked = ++rawAsked
-    const shown = await raw.show(views.current(), rawPick)
+    const shown = await raw.show(views.current(), store.snapshot().raw.pick)
     // A read that ends after a later one was asked is of a note the view no longer shows
     if (asked !== rawAsked) return
-    element('raw-title').textContent = shown === null ? 'Nothing written yet' : shown.path
-    element('raw-text').textContent = shown === null ? '' : shown.text
-    const recent = raw.recent()
-    element('raw-recent').replaceChildren(...['', ...recent].map(path => {
-      const option = document.createElement('option')
-      option.value = path
-      option.textContent = path === '' ? '(the note in the editor)' : path
-      option.selected = path === (rawPick ?? '')
-      return option
-    }))
+    store.setRaw({ title: shown === null ? 'Nothing written yet' : shown.path, text: shown === null ? '' : shown.text, recent: raw.recent() })
   }
 
   // Over the editor on screen, laid again each time the layers are placed
   function layRaw(): void {
     const at = element('stage').getBoundingClientRect()
     const current = views.current()
-    const box = rawBox(current === null ? null : views.windowBox(current), { left: at.left, top: at.top, width: at.width, height: at.height })
-    const style = element('raw').style
-    style.left = `${box.left}px`
-    style.top = `${box.top}px`
-    style.width = `${box.width}px`
-    style.height = `${box.height}px`
+    const { left, top, width, height } = rawBox(current === null ? null : views.windowBox(current), { left: at.left, top: at.top, width: at.width, height: at.height })
+    const held = store.snapshot().raw.box
+    if (held.left !== left || held.top !== top || held.width !== width || held.height !== height) store.setRaw({ box: { left, top, width, height } })
   }
 
   // While the raw view is open, at most once a frame as the human types
@@ -573,17 +561,15 @@ function start(bridge: Bridge): void {
 
   // The current note's text, until another is picked and again once another note is current
   function openRaw(): void {
-    rawPick = undefined
     layRaw()
+    pickRaw(null)
+  }
+
+  function pickRaw(pick: string | null): void {
+    store.setRaw({ pick })
     void drawRaw()
   }
 
-  element('raw-recent').addEventListener('change', () => {
-    const value = element<HTMLSelectElement>('raw-recent').value
-    rawPick = value === '' ? undefined : value
-    void drawRaw()
-  })
-  element('raw-close').addEventListener('click', () => store.setLayer(null))
   for (const topic of ['luoshu.changed', 'luoshu.outside']) link.on(topic, drawRawSoon)
 
   // ---- the core keys, taken before CodeMirror, any view or any binding
@@ -595,11 +581,6 @@ function start(bridge: Bridge): void {
   }
 
   window.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && store.snapshot().layer !== null) {
-      event.preventDefault()
-      store.setLayer(null)
-      return
-    }
     const core = coreKeyOf(event, mac)
     if (core === null) return
     event.preventDefault()
@@ -613,7 +594,7 @@ function start(bridge: Bridge): void {
   window.addEventListener('keydown', event => {
     if (event.defaultPrevented || !event.isTrusted) return
     const active = document.activeElement
-    if (active === null || active.closest('.cm-editor, #raw, #menu') !== null) return
+    if (active === null || active.closest('.cm-editor, #page-layers') !== null) return
     const name = keyName(event, mac)
     if (name === null) return
     // On the bar's own buttons only the global bindings, a plugin's quick open among them
@@ -683,12 +664,15 @@ function start(bridge: Bridge): void {
 
   // Drawn at once, so the stage is first placed under it
   const coreLayer = createRoot(element('core-layer'))
-  flushSync(() => coreLayer.render(createElement(CoreLayer, { store, shell, title, act: (id, action) => noteActions[action](id), toNote })))
+  const pageLayers = { openLayers: (container: HTMLElement) => new OpenLayers(container, focusNote), menu: menuActs, pickRaw }
+  flushSync(() => coreLayer.render(createElement(CoreLayer, {
+    store, shell, title, views: createRef<HTMLButtonElement>(), act: (id, action) => noteActions[action](id), toNote, layers: pageLayers,
+  })))
   // The tabs are drawn by placing
   store.watch(state => state.names, () => theLayers.schedule())
-  store.watch(state => state.layer, drawLayers)
+  store.watch(state => state.layer, layerOpened)
   store.watch(state => state.current, () => {
-    rawPick = undefined
+    store.setRaw({ pick: null })
     drawRawSoon()
   })
 

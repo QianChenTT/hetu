@@ -1,4 +1,6 @@
+import type { MenuData } from './menu.tsx'
 import type { NoteNotice } from './notes.ts'
+import type { RawView } from './raw.ts'
 import type { BannerLine, Notice } from './shell.ts'
 
 // What the editor window's page knows and draws from: the current note, which the editors and the layout read and
@@ -18,6 +20,9 @@ export type EditorState = {
   // note is at its path
   readonly failed: { readonly path: string, readonly text: string } | null
   readonly layer: Layer | null
+  // What each shows, as of when it was last open
+  readonly menu: MenuData | null
+  readonly raw: RawView
   // The newest notice about each open note
   readonly notices: ReadonlyMap<string, NoteNotice>
   readonly banner: { readonly lines: readonly BannerLine[], readonly notices: readonly Notice[] }
@@ -33,7 +38,11 @@ export function noticeOf(state: EditorState): NoteNotice | null {
 }
 
 export class EditorStore {
-  private state: EditorState = { current: null, names: new Map(), failed: null, layer: null, notices: new Map(), banner: { lines: [], notices: [] } }
+  private state: EditorState = {
+    current: null, names: new Map(), failed: null, layer: null, menu: null,
+    raw: { box: { left: 0, top: 0, width: 0, height: 0 }, title: '', text: '', recent: [], pick: null },
+    notices: new Map(), banner: { lines: [], notices: [] },
+  }
   private readonly nameOf: (instance: string) => string | null
   // One listener that throws is reported by the page and keeps no other from hearing
   private readonly changes = new EventTarget()
@@ -93,6 +102,21 @@ export class EditorStore {
   // The layer opened in place of any other, or closed when it is the one open
   toggle(layer: Layer): void {
     this.setLayer(this.state.layer === layer ? null : layer)
+  }
+
+  // Closed when it is the one open
+  closeLayer(layer: Layer): void {
+    if (this.state.layer === layer) this.setLayer(null)
+  }
+
+  setMenu(menu: MenuData): void {
+    this.update({ menu })
+  }
+
+  // Told only when a part of it is another
+  setRaw(change: Partial<RawView>): void {
+    const held = this.state.raw
+    if ((Object.keys(change) as (keyof RawView)[]).some(key => change[key] !== held[key])) this.update({ raw: { ...held, ...change } })
   }
 
   setNotice(notice: NoteNotice): void {
