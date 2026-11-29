@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { noteBar, refusalText } from '../frontend/editor/note-bar.ts'
+import { reasonCodes, refusalCodes } from '../api/envelope.ts'
+import { noteBar, openFailedText, refusalText } from '../frontend/editor/note-bar.ts'
 
 const at = { instance: 'n1', path: 'a.md' }
 
@@ -33,6 +34,28 @@ describe('the note bar', () => {
     expect(noteBar({ kind: 'gone', ...at, kept: false })).toEqual({
       text: 'This note was moved or deleted, so this tab can\'t save it', actions: ['dismiss'],
     })
+  })
+
+  it('says why a note couldn\'t be opened, naming it in quotes as it was typed or picked', () => {
+    expect(openFailedText('Inbox/gone.md', 'not-found')).toBe('"Inbox/gone.md" couldn\'t be opened, no note is there')
+    expect(openFailedText('a.md', 'failed', 'too-large')).toBe('"a.md" couldn\'t be opened, it is past the size hetu takes')
+    expect(openFailedText('a.md', 'failed')).toBe('"a.md" couldn\'t be opened, hetu couldn\'t read it')
+    expect(openFailedText('a.md', 'unavailable')).toBe('"a.md" couldn\'t be opened, the notes folder can\'t be reached')
+    // A name that would end its quotes early or turn the text after it around is escaped
+    expect(openFailedText('a" b\u202e.md', 'not-found')).toBe('"a\\" b\\u202e.md" couldn\'t be opened, no note is there')
+  })
+
+  it('never says a raw code for a failed open, one it doesn\'t know included', () => {
+    const known = openFailedText('a.md', 'failed')
+    for (const code of [...refusalCodes, 'ENOENT', 'constructor', '__proto__']) {
+      for (const reason of [undefined, ...reasonCodes]) {
+        const text = openFailedText('a.md', code, reason)
+        expect(text, code).toMatch(/^"a\.md" couldn't be opened, [a-z]/)
+        for (const raw of ['ENOENT', 'constructor', '__proto__', ...refusalCodes.filter(each => each.includes('-')), ...reasonCodes.filter(each => each.includes('-'))]) expect(text).not.toContain(raw)
+      }
+    }
+    expect(openFailedText('a.md', 'ENOENT')).toBe(known)
+    expect(openFailedText('a.md', 'constructor')).toBe(known)
   })
 
   it('says what a refusal means to the human', () => {

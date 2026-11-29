@@ -46,9 +46,9 @@ describe('which places disagree', () => {
 
   it('takes a failed open in the title only over the note that failed', () => {
     const state = agreeing()
-    state.title = 'a.md could not be opened: not-found'
+    state.title = '"a.md" couldn\'t be opened, no note is there'
     expect(disagreements(state)).toEqual([])
-    state.title = 'gone.md could not be opened: not-found'
+    state.title = '"gone.md" couldn\'t be opened, no note is there'
     expect(pairs(state)).toEqual([['note title', 'current note n1\'s tab']])
   })
 

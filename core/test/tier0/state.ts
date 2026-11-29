@@ -171,7 +171,7 @@ export async function readState(instance: Instance): Promise<State> {
 const UNSAVED = ' (unsaved)'
 const pathOf = (shown: string) => (shown.endsWith(UNSAVED) ? shown.slice(0, -UNSAVED.length) : shown)
 const NO_NOTE = 'No note open'
-const FAILED = / could not be opened: [^ ]+$/
+const FAILED = /^"(.+)" couldn't be opened, [a-z]/
 // Each folder above a path, outermost first
 const foldersOf = (file: string) => file.split('/').slice(0, -1).map((_, at, parts) => parts.slice(0, at + 1).join('/'))
 
@@ -197,7 +197,7 @@ export function disagreements(state: State): Disagreement[] {
   const current = state.editors.find(editor => editor.current)
   const shown = state.editors.filter(editor => editor.shown)
   // An open that failed is named in the title over the note it left current, the current one when it was that note
-  const failed = FAILED.test(state.title) ? state.title.replace(FAILED, '') : null
+  const failed = FAILED.exec(state.title)?.[1] ?? null
   const failedOnCurrent = failed !== null && current !== undefined && pathOf(tabOf(current.instance)?.text ?? '') === failed
   if (!failedOnCurrent) {
     const want = shownText(current?.instance)

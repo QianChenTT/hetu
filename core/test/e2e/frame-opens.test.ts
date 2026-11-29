@@ -231,6 +231,28 @@ describe('a note opened from a frame', () => {
     expect(await humanOpened(marks)).toEqual(['a.md'])
   })
 
+  it('gives the next key to a note whose tab was clicked, then to the frame again once it is clicked, pulling no focus back', async () => {
+    const { editor, said } = await started()
+    for (const [at, name] of [[0, 'a.md'], [1, 'b.md']] as const) {
+      const row = await inFrame(editor, 'kanban', at)
+      await editor.mouse.click(row.x, row.y)
+      await until(async () => (await title(editor)).startsWith(name))
+    }
+    // Focus is in the frame the human clicked, which the tab's click takes it from
+    expect(await editor.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME')
+    await editor.locator('#editors .hetu-title', { hasText: 'a.md' }).click()
+    await editor.keyboard.press('q')
+    await until(async () => (await editor.locator('.editor:not([hidden]) .cm-content').innerText()) === 'qalpha')
+    const pad = await inFrame(editor, 'kanban', 'pad')
+    await editor.mouse.click(pad.x, pad.y)
+    await tick(300)
+    await editor.keyboard.press('z')
+    await until(async () => (await said()).some(data => data.key === 'z'))
+    expect((await said()).some(data => data.key === 'q')).toBe(false)
+    expect(await editor.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME')
+    expect(await editor.locator('.editor:not([hidden]) .cm-content').innerText()).toBe('qalpha')
+  })
+
   it('opens one note in front as the human\'s and the other two in the background for three asked on one click', async () => {
     const { editor, kanban, marks, said } = await started()
     await tell(kanban, { many: true })
