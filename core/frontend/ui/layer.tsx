@@ -1,5 +1,5 @@
 import { PortalContext } from '@ariakit/react/portal'
-import { createContext, type ReactNode, useContext, useLayoutEffect, useState } from 'react'
+import { createContext, type ReactNode, type RefObject, useContext, useLayoutEffect, useState } from 'react'
 import { Layer, type OpenLayers } from './open-layers.ts'
 
 // What each menu, dialog, popover and list joins the window's layers with
@@ -18,8 +18,17 @@ export function Inside({ layer, children }: { layer: Layer, children: ReactNode 
   return <Parent value={layer}>{children}</Parent>
 }
 
+export type LayerRules = {
+  // Left open by a press outside of it
+  keepsOnOutsidePress?: boolean
+  // The button that opens and closes it, where it isn't drawn with one. A press on it is inside
+  button?: RefObject<HTMLElement | null>
+  // Where focus goes once it closed, what opened it or the page's own place
+  returnFocus?: 'opener' | 'page'
+}
+
 // A layer of the window's, open while open says so
-export function useLayer(open: boolean, close: () => void, stays = false): Layer {
+export function useLayer(open: boolean, close: () => void, rules: LayerRules = {}): Layer {
   const layers = useContext(Open)
   if (layers === null) throw new Error('drawn outside the layers of the window')
   const parent = useContext(Parent)
@@ -27,7 +36,9 @@ export function useLayer(open: boolean, close: () => void, stays = false): Layer
   useLayoutEffect(() => {
     layer.parent = parent
     layer.close = close
-    layer.stays = stays
+    layer.keepsOnOutsidePress = rules.keepsOnOutsidePress === true
+    layer.returnsToPage = rules.returnFocus === 'page'
+    if (rules.button !== undefined) layer.setTrigger(rules.button.current)
   })
   useLayoutEffect(() => (open ? layers.opened(layer) : undefined), [open, layers, layer])
   return layer
