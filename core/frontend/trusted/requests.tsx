@@ -18,12 +18,13 @@ function Button({ act, grey, disabled, children }: ButtonProps) {
 const typing = (active: Element | null) =>
   (active instanceof HTMLInputElement && active.type !== 'checkbox') || active instanceof HTMLSelectElement
 
-// The heading of something new takes focus as it is drawn, never its Confirm
-function Heading({ id, children }: { id?: string, children: ReactNode }) {
+// The heading of something new takes focus as it is drawn, never its Confirm. still keeps the window from scrolling to
+// it, for what a plugin picks the time of
+function Heading({ id, still, children }: { id?: string, still?: boolean, children: ReactNode }) {
   const heading = useRef<HTMLHeadingElement>(null)
   useLayoutEffect(() => {
-    if (!typing(document.activeElement)) heading.current?.focus()
-  }, [])
+    if (!typing(document.activeElement)) heading.current?.focus({ preventScroll: still })
+  }, [still])
   return <h1 ref={heading} id={id} tabIndex={-1}>{children}</h1>
 }
 
@@ -48,15 +49,16 @@ function Stopped({ stopped, page, grey }: StoppedProps) {
 const partOf = (part: Part, at: number) => (part.label ? <span key={at} className="label">{part.text}</span> : part.text)
 
 // Keyed by the request's id, so the next one is new nodes with nothing typed and a press under way on the last lands on
-// nothing. armed is whether its own delay passed. Until then its Confirm is disabled outright
-type RequestProps = { request: NonNullable<Screen['request']>, behind: number, page: TrustedPage, grey: boolean, armed: boolean }
-function Request({ request, behind, page, grey, armed }: RequestProps) {
+// nothing. armed is whether its own delay passed and confirms whether its Confirm is past every delay of something new.
+// Until then its Confirm is disabled outright
+type RequestProps = { request: NonNullable<Screen['request']>, behind: number, page: TrustedPage, grey: boolean, armed: boolean, confirms: boolean }
+function Request({ request, behind, page, grey, armed, confirms }: RequestProps) {
   const [typed, setTyped] = useState('')
   const { id, type, revoke } = request
   const held = grey || !armed
   return (
     <section className="request">
-      <Heading>{request.heading.map(partOf)}</Heading>
+      <Heading still>{request.heading.map(partOf)}</Heading>
       <ul>{request.notes.map((line, at) => <li key={at}>{line}</li>)}</ul>
       {type !== null && (
         <label>
@@ -64,7 +66,7 @@ function Request({ request, behind, page, grey, armed }: RequestProps) {
           <input autoComplete="off" spellCheck={false} aria-disabled={held || undefined} value={typed} onChange={event => setTyped(event.target.value)} />
         </label>
       )}
-      <Button disabled={!armed} grey={grey || (type !== null && typed !== type)} act={() => page.confirm(id, type === null ? undefined : typed)}>Confirm</Button>
+      <Button disabled={!confirms} grey={grey || (type !== null && typed !== type)} act={() => page.confirm(id, type === null ? undefined : typed)}>Confirm</Button>
       <Button grey={held} act={() => page.cancel(id)}>Cancel</Button>
       {/* A revoke narrows, so it applies at once: the ask goes and the label never asks again */}
       {revoke !== null && <Button grey={held} act={() => page.ask(revoke)}>Cancel and revoke</Button>}
@@ -100,9 +102,9 @@ function Found({ row, busy, page, grey }: FoundProps) {
 
 // A release's zips to pick from, or the plugins found with a box to tick each and its grants as sentences, then
 // Install, which waits the delay like a Confirm since its request can apply at once. Keyed by the staging
-type InstallingProps = { box: InstallBox, page: TrustedPage, grey: boolean, armed: boolean }
-function Installing({ box, page, grey, armed }: InstallingProps) {
-  const held = grey || (box.step === 'found' && !armed)
+type InstallingProps = { box: InstallBox, page: TrustedPage, grey: boolean, armed: boolean, confirms: boolean }
+function Installing({ box, page, grey, armed, confirms }: InstallingProps) {
+  const held = grey || !armed
   return (
     <section className="request installing" aria-labelledby="installing-heading">
       <Heading id="installing-heading">{box.step === 'assets' ? box.heading : 'Install these plugins'}</Heading>
@@ -115,7 +117,7 @@ function Installing({ box, page, grey, armed }: InstallingProps) {
           {box.plugins.map(row => <Found key={row.id} row={row} busy={box.busy} page={page} grey={held} />)}
           <p>Install asks for your Confirm on each plugin ticked with what it may do. The Confirm copies them into the plugin folder and approves them</p>
           {/* The staging drawn goes with the click, so a newer one never installs from a click on this one */}
-          <Button disabled={!armed} grey={grey || !box.ready || box.busy} act={() => page.installer.install(box.staged)}>Install</Button>
+          <Button disabled={!confirms} grey={grey || !box.ready || box.busy} act={() => page.installer.install(box.staged)}>Install</Button>
         </>
       )}
       <Button grey={held} act={() => page.installer.cancel()}>Cancel</Button>
@@ -130,14 +132,18 @@ export function Waiting({ shown, armed, page }: { shown: Shown, armed: Armed, pa
   const { screen, note } = shown
   const { stopped, request, installing } = screen
   const grey = armed.focus
+  const asked = request === null || armed.request === request.id
+  const staged = installing?.step !== 'found' || armed.staging === installing.staged
+  // Read here too and not from the delay alone, which starts after the draw that shows something new
+  const confirms = armed.confirms && asked && staged
   return (
     <>
       {/* Keeps its place once past, so no control moves as it goes live */}
       <p className={grey ? 'wait' : 'wait past'}>{WAIT_LINE}</p>
       {stopped !== null && <Stopped stopped={stopped} page={page} grey={grey} />}
-      {request !== null && <Request key={request.id} request={request} behind={screen.behind} page={page} grey={grey} armed={armed.request === request.id} />}
+      {request !== null && <Request key={request.id} request={request} behind={screen.behind} page={page} grey={grey} armed={asked} confirms={confirms} />}
       {installing !== null && (
-        <Installing key={boxKey(installing)} box={installing} page={page} grey={grey} armed={installing.step === 'found' && armed.staging === installing.staged} />
+        <Installing key={boxKey(installing)} box={installing} page={page} grey={grey} armed={staged} confirms={confirms} />
       )}
       {note !== null && <p className="note">{note}</p>}
     </>

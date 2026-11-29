@@ -1,13 +1,14 @@
 // When the page's controls may be pressed. None for the input delay after the window shows or gains focus. A new
-// request's and a new staging's own only once the delay passed since it was on the page, so a click aimed at what was
-// there before can't land. Main drops the input in its own delay anyway, this only shows it
+// request's and a new staging's own only once the delay passed since it was on the page, and neither a Confirm nor an
+// Install once anything new came, which moves the other, so a click aimed at what was there before can't land. Main drops the input in its own delay anyway, this only shows it
 import { Store } from './store.ts'
 
 export type Kind = 'request' | 'staging'
 
 // focus is whether the delay since the window showed or gained focus still runs. request and staging are the ones on
-// the page past a delay of their own
-export type Armed = { readonly focus: boolean, readonly request: string | null, readonly staging: string | null }
+// the page past a delay of their own. confirms is whether the delay passed since the last new one of either, one gone
+// since included
+export type Armed = { readonly focus: boolean, readonly request: string | null, readonly staging: string | null, readonly confirms: boolean }
 
 // Runs act after ms and answers how to call it off
 export type Later = (act: () => void, ms: number) => () => void
@@ -22,11 +23,13 @@ export class Arming extends Store<Armed> {
   private readonly later: Later
   // When the delay since the window showed or gained focus ends, the one main holds every input of the page to
   private focusAt: number
+  // When the delay since the last new request or staging ends
+  private confirmsAt = 0
   private readonly placed = new Map<Kind, { key: string, at: number }>()
   private callOff = () => {}
 
   constructor(clock: () => number, delay: number, later: Later) {
-    super({ focus: true, request: null, staging: null })
+    super({ focus: true, request: null, staging: null, confirms: true })
     this.clock = clock
     this.delay = delay
     this.later = later
@@ -50,7 +53,10 @@ export class Arming extends Store<Armed> {
   place(kind: Kind, key: string | null): void {
     if (key === (this.placed.get(kind)?.key ?? null)) return
     if (key === null) this.placed.delete(kind)
-    else this.placed.set(kind, { key, at: this.clock() + this.delay })
+    else {
+      this.confirmsAt = this.clock() + this.delay
+      this.placed.set(kind, { key, at: this.confirmsAt })
+    }
     this.update()
   }
 
@@ -60,11 +66,11 @@ export class Arming extends Store<Armed> {
       const one = this.placed.get(kind)
       return one !== undefined && one.at <= now ? one.key : null
     }
-    const next = { focus: this.focusAt > now, request: past('request'), staging: past('staging') }
-    const ends = [this.focusAt, ...[...this.placed.values()].map(one => one.at)].filter(at => at > now)
+    const next = { focus: this.focusAt > now, request: past('request'), staging: past('staging'), confirms: this.confirmsAt <= now }
+    const ends = [this.focusAt, this.confirmsAt, ...[...this.placed.values()].map(one => one.at)].filter(at => at > now)
     this.callOff()
     this.callOff = ends.length === 0 ? () => {} : this.later(() => this.update(), Math.min(...ends) - now + TIMER_SLACK_MS)
     const last = this.snapshot()
-    if (next.focus !== last.focus || next.request !== last.request || next.staging !== last.staging) this.change(next)
+    if (next.focus !== last.focus || next.request !== last.request || next.staging !== last.staging || next.confirms !== last.confirms) this.change(next)
   }
 }
