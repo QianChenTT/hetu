@@ -162,7 +162,15 @@ describe('first run and plugins on the driven build', () => {
       window.addEventListener('mousemove', () => {
         const tab = [...document.querySelectorAll<HTMLElement>('[role=tab]')].find(each => /^Plugins/.test(each.textContent ?? ''))!
         const copy = tab.cloneNode(true) as HTMLElement
-        copy.addEventListener('click', () => tab.click())
+        // The tab is back in the page for the click, as a click on an element out of it reaches no handler of the page's.
+        // It stays from the press made again on
+        let pressed = false
+        copy.addEventListener('click', () => {
+          copy.replaceWith(tab)
+          tab.click()
+          if (!pressed) tab.replaceWith(copy)
+          pressed = true
+        })
         tab.replaceWith(copy)
       }, { capture: true, once: true })
     })
