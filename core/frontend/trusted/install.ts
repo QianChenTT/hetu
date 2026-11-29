@@ -108,7 +108,7 @@ export function installBox(flow: InstallFlow | null): InstallBox | null {
   const ticked = plugins.filter(row => row.picked).length
   return {
     step: 'found', staged: flow.staged, source: sourceLine(flow.source), unsigned: UNSIGNED, plugins, leftOut: leftOutOf(flow.plugins),
-    count: `${ticked} of ${plugins.length} ticked`, ready: ticked > 0, busy: flow.busy,
+    count: `${ticked} of ${plugins.filter(row => row.problem === null).length} ticked`, ready: ticked > 0, busy: flow.busy,
   }
 }
 
