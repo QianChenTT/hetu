@@ -156,6 +156,8 @@ export abstract class PluginsBase {
   // The kinds of state file that failed their check at boot, for the banner
   protected readonly suspect: StateKind[]
   protected readonly known = new Map<string, Known>()
+  // Plugins whose remove is under way: the entry is gone and the folder may still be there
+  protected readonly removing = new Set<string>()
   // Folder plugins and entries under ids no folder plugin may hold, kept apart so they never touch the install's own
   protected readonly strays = new Map<string, string>()
   protected readonly staged = new Map<string, Staged>()
@@ -430,6 +432,8 @@ ${capabilityKey(change.capability)}`)
   protected folderStatus(k: Known, allowing: string | null = null): Status {
     const { id, read, entry } = k
     if (entry === null) {
+      // Found as new only once its folder turned out to stay
+      if (this.removing.has(id)) return { kind: 'held', state: 'stopped', reason: 'removed' }
       const result = this.entryChecks.get(id) ?? 'absent'
       if (result === 'newer') return refused('newer')
       if (result !== 'ok' && result !== 'absent') return refused('entry')
