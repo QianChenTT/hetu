@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ListedPlugin, SecurityList } from '../api/actions.ts'
+import type { HeldRequest, ListedPlugin, SecurityList } from '../api/actions.ts'
 import { APPROVE_LINE, SUGGESTED_LINK } from '../frontend/trusted/startup.ts'
 import { screen, TrustedPage, type Screen } from '../frontend/trusted/view.ts'
 
@@ -20,6 +20,7 @@ const plugin = (over: Partial<ListedPlugin>): ListedPlugin => ({
   id: 'search', from: 'folder', place: 'sandboxed', state: 'ready', reason: null, security: false, on: true, items: [], class: 1,
   madeFor: null, ...over,
 })
+const pick: HeldRequest = { id: 'r1', kind: 'luoshu.pick', plugin: null, text: 't', notes: [], type: null, root: null, field: null }
 const found = (id: string) => plugin({ id, state: 'found', reason: 'new', on: false, class: null })
 
 describe('the startup screen', () => {
@@ -35,7 +36,7 @@ describe('the startup screen', () => {
     expect(SUGGESTED_LINK).toBe(startup?.suggested)
   })
 
-  // Approving is no step of the flow: one line after the install says where the plugin installed is approved
+  // The approve step has no control: one line after the install says where the plugin installed is approved
   it('says in one line after the install where the human approves the plugin installed, offering no Approve', () => {
     const startup = screen(calm({ plugins: [found('tags')] })).startup
     expect(startup?.steps[2]).toEqual({ title: 'Approve it', lines: [APPROVE_LINE], done: null, offers: null })
@@ -48,6 +49,46 @@ describe('the startup screen', () => {
     expect(startup?.steps.map(step => step.done)).toEqual(['Notes folder: /Users/someone/notes', '2 plugins in the plugin folder', null, null])
     const one = screen(calm({ plugins: [found('tags')] })).startup
     expect(one?.steps.map(step => step.done)).toEqual([null, '1 plugin in the plugin folder', null, null])
+  })
+
+  // Approved: on, classed or holding an item. A plugin of hetu's own counts for nothing
+  it('marks Approve it done once a folder plugin is approved and none waits for Approve', () => {
+    const third = (...plugins: ListedPlugin[]) => screen(calm({ plugins })).startup?.steps[2].done
+    const bare = { on: false, class: null, items: [] }
+    const storage = { capability: { type: 'storage' as const }, off: false, firstUse: false }
+    expect(third(plugin({}))).toBe('1 plugin approved')
+    expect(third(plugin({}), plugin({ id: 'tags' }))).toBe('2 plugins approved')
+    expect(third(plugin({}), found('tags'))).toBeNull()
+    expect(third(found('tags'))).toBeNull()
+    expect(third(plugin({ ...bare, on: true, state: 'starting' }))).toBe('1 plugin approved')
+    expect(third(plugin({ ...bare, class: 0, state: 'off' }))).toBe('1 plugin approved')
+    expect(third(plugin({ ...bare, items: [storage], state: 'off' }))).toBe('1 plugin approved')
+    expect(third(plugin({ ...bare, state: 'refused', reason: 'invalid' }))).toBeNull()
+    expect(third(plugin({}), plugin({ ...bare, id: 'bad', state: 'refused', reason: 'invalid' }))).toBe('1 plugin approved')
+    expect(third(plugin({ id: 'gate', from: 'core', place: 'core', class: null }), plugin({ id: 'door', from: 'door', class: null }))).toBeNull()
+  })
+
+  it('never marks the last step done', () => {
+    expect(screen(calm({ luoshu: '/notes', plugins: [plugin({})] })).startup?.steps[3].done).toBeNull()
+  })
+
+  it('holds Next on the first step with why until a folder is confirmed and on no other step', () => {
+    const held = (over: Partial<SecurityList>, at: number) => screen(calm(over), null, null, at).startup?.held
+    const why = 'Pick a folder and confirm it to go on'
+    expect(held({}, 0)).toBe(why)
+    expect(held({ requests: [pick] }, 0)).toBe(why)
+    expect(held({ luoshu: '/notes' }, 0)).toBeNull()
+    expect(held({ luoshu: '/notes', requests: [pick] }, 0)).toBeNull()
+    for (const at of [1, 2, 3]) expect(held({}, at)).toBeNull()
+  })
+
+  it('says the folder picked waits for its Confirm only while it does', () => {
+    const line = 'The folder you picked waits for your Confirm above'
+    const first = (over: Partial<SecurityList>) => screen(calm(over)).startup!.steps[0].lines
+    expect(first({})).not.toContain(line)
+    expect(first({ requests: [{ ...pick, kind: 'confirmOff' }] })).not.toContain(line)
+    expect(first({ requests: [pick] }).at(-1)).toBe(line)
+    expect(first({ luoshu: '/notes' })).not.toContain(line)
   })
 
   // The core decides at start whether the flow is due and ends it once a plugin is installed, so the screen draws what
@@ -66,7 +107,9 @@ describe('the startup screen', () => {
   it('opens at the first step not done, and stays at the step the human went to', () => {
     expect(screen(calm()).startup?.at).toBe(0)
     expect(screen(calm({ luoshu: '/Users/someone/notes' })).startup?.at).toBe(1)
-    expect(screen(calm({ luoshu: '/notes', plugins: [plugin({ id: 'tags' })] })).startup?.at).toBe(2)
+    expect(screen(calm({ luoshu: '/notes', plugins: [found('tags')] })).startup?.at).toBe(2)
+    // Every step but the last, which is reading, is done
+    expect(screen(calm({ luoshu: '/notes', plugins: [plugin({ id: 'tags' })] })).startup?.at).toBe(3)
     expect(screen(calm({ luoshu: '/notes' }), null, null, 0).startup?.at).toBe(0)
   })
 
@@ -112,6 +155,17 @@ describe('the startup screen on the page', () => {
     expect(sent.length).toBe(before)
   })
 
+  it('goes to any step by its name with no folder and stays on the first once its folder is confirmed', () => {
+    const { page, drawn, sent, hears } = started(calm())
+    page.guideTo(2)
+    expect(drawn.at(-1)?.startup?.at).toBe(2)
+    page.guideTo(0)
+    expect(drawn.at(-1)?.startup).toMatchObject({ at: 0, held: 'Pick a folder and confirm it to go on' })
+    hears({ v: 1, kind: 'event', topic: 'core.security', seq: 2 })
+    hears({ v: 1, kind: 'reply', id: sent.at(-1)!.id, ok: true, result: calm({ luoshu: '/notes' }) })
+    expect(drawn.at(-1)?.startup).toMatchObject({ at: 0, held: null })
+  })
+
   it('stays on the step it was drawn at when a step is done, as after an install, until the human moves', () => {
     const { page, drawn, sent, hears } = started(calm({ luoshu: '/notes' }))
     expect(drawn.at(-1)?.startup?.at).toBe(1)
@@ -125,12 +179,13 @@ describe('the startup screen on the page', () => {
   // An install refused or failed puts nothing in the plugin folder, so the flow stays due and Next still goes on to the
   // last step
   it('stays due after an install refused or failed and reaches its last step with Next', () => {
-    const { page, drawn, sent, hears } = started(calm())
+    const { page, drawn, sent, hears } = started(calm({ luoshu: '/notes' }))
     page.installer.pick('zip')
     hears({ v: 1, kind: 'reply', id: sent.at(-1)!.id, ok: false, refusal: { code: 'invalid' } })
-    hears({ v: 1, kind: 'reply', id: sent.at(-1)!.id, ok: true, result: calm() })
+    hears({ v: 1, kind: 'reply', id: sent.at(-1)!.id, ok: true, result: calm({ luoshu: '/notes' }) })
     expect(drawn.at(-1)?.startup?.due).toBe(true)
     for (let at = 1; at <= 3; at++) {
+      expect(drawn.at(-1)?.startup?.held).toBeNull()
       page.guideTo(at)
       expect(drawn.at(-1)?.startup?.at).toBe(at)
       expect(drawn.at(-1)?.tab).toBe('start')

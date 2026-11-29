@@ -84,6 +84,11 @@ describe('first run and plugins on the driven build', () => {
     expect(await editor.getByText(NO_FOLDER).count(), 'the editor saying no folder is picked').toBe(1)
     await agree(instance)
 
+    // Next is held until a folder is confirmed
+    const next = trusted.getByRole('button', { name: 'Next' })
+    expect(await next.getAttribute('aria-disabled')).toBe('true')
+    expect(await trusted.getByText('Pick a folder and confirm it to go on', { exact: true }).count()).toBe(1)
+
     // The picker's close gives the trusted window focus, which restarts its delay as the Confirm is asked for (W2)
     await instance.picker(instance.notes, { focusTrusted: true })
     await pressArmed(instance, trusted.getByRole('button', { name: 'Pick a folder' }))
@@ -93,7 +98,8 @@ describe('first run and plugins on the driven build', () => {
     await until(async () => await editor.getByText(NO_FOLDER).count() === 0, 'the editor no longer saying no folder is picked')
     await agree(instance)
 
-    await pressArmed(instance, trusted.getByRole('button', { name: 'Next' }))
+    expect(await trusted.getByText('Pick a folder and confirm it to go on', { exact: true }).count()).toBe(0)
+    await pressArmed(instance, next)
     await installZip(instance, trusted, instance.ids)
     expect(await pluginFolders(instance)).toEqual([...instance.ids].sort())
     const agreed = await agree(instance, { landed: state => state.files?.rows?.map(row => row.path).join() === 'a.md' })

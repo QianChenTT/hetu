@@ -74,6 +74,29 @@ describe('a grant as a plain sentence', () => {
     expect(grantSentence({ type: 'plugin.call', targets: ['notes', 'search'] })).toBe('Call the plugins "notes", "search"')
   })
 
+  // No plugin may have the id luoshu or lock, so none of these is a plugin's own topic
+  it.each([
+    [['luoshu.changed', 'luoshu.outside'], 'Hear when a note it may see changes, in hetu or outside it'],
+    [['luoshu.outside', 'luoshu.changed'], 'Hear when a note it may see changes, in hetu or outside it'],
+    [['luoshu.changed'], 'Hear when hetu changes a note it may see'],
+    [['luoshu.outside'], 'Hear when another program changes a note it may see'],
+    [['lock.changed'], 'Hear when a note it may read is locked or unlocked'],
+    [['lock.changed', 'luoshu.changed'], 'Hear when hetu changes a note it may see and when a note it may read is locked or unlocked'],
+    [['luoshu.changed', 'notes.saved'], 'Hear when hetu changes a note it may see and the events "notes.saved"'],
+    [['notes.saved', 'lock.changed', 'luoshu.changed', 'a.b'], 'Hear when hetu changes a note it may see and when a note it may read is locked or unlocked and the events "notes.saved", "a.b"'],
+    [['core.status', 'luoshu.moved', 'mylock.changed'], 'Hear the events "core.status", "luoshu.moved", "mylock.changed"'],
+  ])('says the core’s topics in words and quotes any other, for %j', (topics, words) => {
+    expect(grantSentence({ type: 'events.subscribe', topics })).toBe(words)
+  })
+
+  it('says how many patterns past four, each still quoted', () => {
+    const paths = ['**/*.png', '**/*.jpg', '**/*.gif', '**/*.svg', '**/*.webp']
+    const all = '"**/*.png", "**/*.jpg", "**/*.gif", "**/*.svg"'
+    expect(grantSentence({ type: 'luoshu.read', paths: paths.slice(0, 4) })).toBe(`Read the notes at ${all}`)
+    expect(grantSentence({ type: 'luoshu.read', paths })).toBe(`Read the notes and files at 5 patterns: ${all}, "**/*.webp"`)
+    expect(grantSentence({ type: 'luoshu.list', paths: [...paths, '**'] })).toBe('See the names of all your notes')
+  })
+
   // The schema lets a list be empty, which grants nothing
   it('says an empty list grants nothing rather than leaving a gap', () => {
     expect(grantSentence({ type: 'net.fetch', hosts: [] })).toBe('Send data to and get data from no site')

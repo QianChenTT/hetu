@@ -19,7 +19,7 @@ const PAST_DELAY = 1300
 const WAIT_LINE = 'Ready in a moment, so a click meant for another window can’t approve this'
 
 const limit = (value: number) => ({ kind: 'limit.set', constant: 'readyMs', value, plugin: null })
-const limitLine = (value: number) => `Set readyMs to ${value} for every plugin`
+const limitLine = (value: number) => `Set the limit Time to start (ms) to ${value} for every plugin`
 
 async function started(): Promise<{ dataDir: string, app: ElectronApplication, editor: Page }> {
   const dataDir = await temp()
@@ -351,7 +351,7 @@ describe('focus in the trusted window', () => {
     const page = await opened(app, editor)
     await tick(PAST_DELAY)
     await page.getByRole('tab', { name: 'Limits', exact: true }).click()
-    await showing(page, 'readyMs · fixed')
+    await showing(page, 'Time to start (ms) · fixed')
     await page.evaluate(() => window.scrollTo(0, 400))
     // The first control drawn below the top of the window, then its place in it once a draw made it anew
     const name = await page.locator('.limit input').evaluateAll(all => all.find(each => each.getBoundingClientRect().top > 200)!.getAttribute('aria-label')!)

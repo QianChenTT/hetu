@@ -49,13 +49,15 @@ describe('what the trusted window draws', () => {
         plugin({ id: 'history', from: 'core', place: 'core', state: 'failed', reason: 'start-failed', class: null }),
         plugin({ state: 'crashed', reason: 'flood' }),
         plugin({ id: 'tool', class: null }),
+        plugin({ id: 'writer', class: 4 }),
       ],
     }))
     expect(drawn.controls.map(row => row.line)).toEqual(['gate · ships with hetu · core · ready · security'])
     expect(drawn.plugins.map(row => row.line)).toEqual([
       'history · ships with hetu · core · failed (start-failed)',
-      'search · plugin folder · sandboxed · crashed (flood) · class 1',
+      'search · plugin folder · sandboxed · crashed (flood) · class 1, Reader',
       'tool · plugin folder · sandboxed · ready · class unknown, counted as 4',
+      'writer · plugin folder · sandboxed · ready · class 4, Powerful',
     ])
   })
 
@@ -70,9 +72,9 @@ describe('what the trusted window draws', () => {
       ],
     }))
     expect(drawn.plugins.map(row => row.line)).toEqual([
-      'later · plugin folder · sandboxed · refused (made for a newer hetu) · class 1',
-      'odd · plugin folder · sandboxed · refused (api) · class 1',
-      'tiles · plugin folder · sandboxed · refused (made for an older hetu) · class 1',
+      'later · plugin folder · sandboxed · refused (made for a newer hetu) · class 1, Reader',
+      'odd · plugin folder · sandboxed · refused (api) · class 1, Reader',
+      'tiles · plugin folder · sandboxed · refused (made for an older hetu) · class 1, Reader',
     ])
   })
 
@@ -118,10 +120,36 @@ describe('what the trusted window draws', () => {
       })],
     }))
     expect(drawn.plugins[0].items).toMatchObject([
-      { line: 'Read all your notes · on', on: true },
-      { line: 'Read the notes at "notes/**" · off · another grant of this kind still on may cover the same', on: false },
+      { line: 'Read all your notes · on · off stops new reads, keeps what it already has', on: true },
+      { line: 'Read the notes at "notes/**" · off · stops new reads, keeps what it already has · another grant of this kind still on may cover the same', on: false },
       { line: 'Keep data of its own · asks at first use', on: false },
     ])
+  })
+
+  // The gate off lapses each item's switch, so its off would stop nothing
+  it('says what switching off an item that reads stops and what it leaves, but while the gate is off', () => {
+    const lines = (off: boolean, capability: Capability, gateOn = true, firstUse = false) => screen(calm({
+      plugins: [
+        plugin({ items: [{ capability, off, firstUse }] }),
+        plugin({ id: 'gate', from: 'core', place: 'core', security: true, class: null, on: gateOn }),
+      ],
+    })).plugins[0].items[0].line
+    const paths = ['**']
+    const reads: Capability[] = [
+      { type: 'luoshu.read', paths }, { type: 'luoshu.list', paths }, { type: 'ui.read', paths }, { type: 'history', access: 'read', paths }, { type: 'log.read' },
+    ]
+    for (const capability of reads) {
+      expect(lines(false, capability)).toMatch(/ · on · off stops new reads, keeps what it already has$/)
+      expect(lines(true, capability)).toMatch(/ · off · stops new reads, keeps what it already has$/)
+      expect(lines(false, capability, false)).toMatch(/ · on$/)
+      expect(lines(true, capability, false)).toMatch(/ · off$/)
+      expect(lines(false, capability, true, true)).toMatch(/ · asks at first use$/)
+    }
+    const others: Capability[] = [
+      { type: 'ui.keystream' }, { type: 'luoshu.write', paths }, { type: 'ui.edit', paths }, { type: 'history', access: 'commit', paths }, { type: 'storage' },
+      { type: 'events.subscribe', topics: ['luoshu.changed'] },
+    ]
+    for (const capability of others) for (const off of [false, true]) expect(lines(off, capability)).not.toContain('new reads')
   })
 
   it('names a row by its id, with where it is from when another row has that id', () => {
@@ -219,11 +247,17 @@ describe('what the trusted window draws', () => {
     const drawn = screen(calm({ limits: { all: { readyMs: 20000 }, plugins: { search: { readyMs: 5000, callsInFlight: 8 } } } }))
     expect(drawn.limits.map(limit => limit.constant)).toEqual(limitNames)
     expect(drawn.limits.find(limit => limit.constant === 'readyMs')).toEqual({
-      constant: 'readyMs', fixed: defaultLimits.readyMs, all: 20000, plugins: [{ plugin: 'search', value: 5000 }],
+      constant: 'readyMs', label: 'Time to start (ms)', fixed: defaultLimits.readyMs, all: 20000, plugins: [{ plugin: 'search', value: 5000 }],
     })
     expect(drawn.limits.find(limit => limit.constant === 'callsInFlight')).toEqual({
-      constant: 'callsInFlight', fixed: defaultLimits.callsInFlight, all: null, plugins: [{ plugin: 'search', value: 8 }],
+      constant: 'callsInFlight', label: 'Calls under way at once', fixed: defaultLimits.callsInFlight, all: null, plugins: [{ plugin: 'search', value: 8 }],
     })
+  })
+
+  it('names each limit by words of its own and never by its constant', () => {
+    const labels = screen(calm()).limits.map(limit => limit.label)
+    expect(new Set(labels).size).toBe(limitNames.length)
+    for (const label of labels) expect(label).not.toMatch(/[a-z][A-Z]/)
   })
 
   it('turns what the human typed for a limit into its change, or nothing for what isn’t a positive whole number', () => {
