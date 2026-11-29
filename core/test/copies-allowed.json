@@ -580,6 +580,18 @@
     },
     {
       "files": [
+        "core/frontend/editor/core-layer.tsx",
+        "core/frontend/trusted/window.tsx"
+      ],
+      "hash": "503854c6f4b532f7",
+      "at": [
+        "core/frontend/editor/core-layer.tsx:114-119",
+        "core/frontend/trusted/window.tsx:69-72"
+      ],
+      "judged": "not yet"
+    },
+    {
+      "files": [
         "core/frontend/editor/draw.ts",
         "core/frontend/editor/draw.ts"
       ],
@@ -611,18 +623,6 @@
       "at": [
         "core/frontend/editor/link.ts:61-67",
         "core/sdk/editor.ts:164-168"
-      ],
-      "judged": "not yet"
-    },
-    {
-      "files": [
-        "core/frontend/editor/menu.ts",
-        "core/frontend/editor/page.ts"
-      ],
-      "hash": "57275e794bfc4997",
-      "at": [
-        "core/frontend/editor/menu.ts:49-55",
-        "core/frontend/editor/page.ts:38-44"
       ],
       "judged": "not yet"
     },

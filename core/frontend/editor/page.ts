@@ -1,8 +1,12 @@
+import { createElement } from 'react'
+import { flushSync } from 'react-dom'
+import { createRoot } from 'react-dom/client'
 import type { CoreViewsPlugin } from '../../api/actions.ts'
 import { DEFAULT_LINK_COLOR, type Payload, tokenNames } from '../../api/ui.ts'
 import { Drawer, type PortLike } from './bridge.ts'
 import { accepts, type Rect, DragGesture, fraction, splitSizes, zoneAt } from './drag.ts'
 import { type DrawHooks, fillerOf, taggedOf } from './draw.ts'
+import { CoreLayer } from './core-layer.tsx'
 import { EditorViews } from './editor.ts'
 import { viewsHost } from '../../api/ids.ts'
 import { CORE_KEY_NAMES, type CoreKey, coreKeyOf, keyName } from '../../api/keys.ts'
@@ -10,13 +14,13 @@ import { Layers } from './layers.ts'
 import { type Bridge, CoreLink } from './link.ts'
 import { drawMenu, type MenuData } from './menu.ts'
 import { type NoteRefused, Notes } from './notes.ts'
-import { noteBar, openFailedText, type NoteAction } from './note-bar.ts'
+import { openFailedText, type NoteAction } from './note-bar.ts'
 import { Frames } from './frames.ts'
 import { onOwnMessage } from '../lib/own-messages.ts'
 import { RawSource, rawBox } from './raw.ts'
 import { Settings } from './settings.ts'
-import { type BannerLine, Shell } from './shell.ts'
-import { EditorStore, type EditorState, type Layer, noticeOf, titleText } from './store.ts'
+import { Shell } from './shell.ts'
+import { EditorStore, type Layer, titleText } from './store.ts'
 import { themeStyle } from './theme.ts'
 import { SKELETON } from './ui-port.ts'
 
@@ -34,50 +38,6 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
   const found = document.getElementById(id)
   if (found === null) throw new Error(`the page has no #${id}`)
   return found as T
-}
-
-function button(text: string, act: () => void): HTMLButtonElement {
-  const made = document.createElement('button')
-  made.type = 'button'
-  made.textContent = text
-  made.addEventListener('click', act)
-  return made
-}
-
-// A line's hide control. A press of the mouse leaves focus where it is
-function hideButton(shell: Shell, { name, count }: NonNullable<BannerLine['hide']>): HTMLButtonElement {
-  const made = document.createElement('button')
-  made.type = 'button'
-  made.textContent = 'Hide'
-  made.ariaLabel = name
-  made.addEventListener('click', event => {
-    if (event.isTrusted) shell.hideUnsigned(count)
-  })
-  made.addEventListener('mousedown', event => {
-    if (document.activeElement !== document.body) event.preventDefault()
-  })
-  return made
-}
-
-// Each line and notice as text. A notice is a button that opens the trusted window at its request. Focus in the banner
-// stays on its hide control, else goes to the banner or, with no line left, to the title under it. Neither takes a press,
-// so a held Enter presses nothing more
-function drawBanner(shell: Shell, { lines, notices }: EditorState['banner']): void {
-  const banner = element('banner')
-  const focused = document.activeElement
-  const held = banner.contains(focused)
-  banner.replaceChildren(...lines.map(line => {
-    const item = document.createElement('li')
-    item.textContent = line.text
-    if (line.hide !== null) item.append(hideButton(shell, line.hide))
-    return item
-  }))
-  banner.hidden = lines.length === 0
-  if (banner.hidden && held) element('title').focus()
-  else if (held && focused !== banner) (banner.querySelector('button') ?? banner).focus()
-  const shown = element('notices')
-  shown.replaceChildren(...notices.map(notice => button(notice.text, () => shell.open(notice.id))))
-  shown.hidden = notices.length === 0
 }
 
 // A press followed on the window until it is released, as a click or a drag
@@ -466,41 +426,26 @@ function start(bridge: Bridge): void {
     else element(layer).focus()
   }
 
-  element('views').addEventListener('click', () => store.toggle('menu'))
   element('menu-close').addEventListener('click', () => store.setLayer(null))
 
   // ---- the note on screen
 
-  function drawNoteBar(notice: ReturnType<typeof noticeOf>): void {
-    const bar = element('note-bar')
-    bar.hidden = notice === null
-    if (notice === null) {
-      element('note-text').textContent = ''
-      element('note-actions').replaceChildren()
-      return
-    }
-    const id = notice.instance
-    const clear = () => store.dropNotice(id)
-    const reload = () => {
-      clear()
+  // What a press in the note bar does, about the note it named
+  const noteActions: Record<NoteAction, (id: string) => void> = {
+    restore: id => {
+      theNotes.restore(id)
+      store.dropNotice(id)
+    },
+    discard: id => void theNotes.discard(id).then(() => store.dropNotice(id)),
+    reload: id => {
+      store.dropNotice(id)
       void theNotes.reload(id).then(() => store.noteChanged(id))
-    }
-    const actions: Record<NoteAction, [string, () => void]> = {
-      restore: ['Restore', () => {
-        theNotes.restore(id)
-        clear()
-      }],
-      discard: ['Discard', () => void theNotes.discard(id).then(clear)],
-      reload: ['Reload', reload],
-      'keep-mine': ['Keep mine', clear],
-      dismiss: ['Dismiss', clear],
-      'take-over': ['Take over', () => void theNotes.takeOver(id).then(saved => {
-        if (saved !== null) settled(id, saved)
-      })],
-    }
-    const shown = noteBar(notice)
-    element('note-text').textContent = shown.text
-    element('note-actions').replaceChildren(...shown.actions.map(action => button(...actions[action])))
+    },
+    'keep-mine': id => store.dropNotice(id),
+    dismiss: id => store.dropNotice(id),
+    'take-over': id => void theNotes.takeOver(id).then(saved => {
+      if (saved !== null) settled(id, saved)
+    }),
   }
 
   // via names the plugin whose node the human opened the note from, and the note takes focus. With via null, a plugin's
@@ -647,9 +592,6 @@ function start(bridge: Bridge): void {
   // A key pressed in a frame never reaches the page, so main matches the views' bindings itself
   ui.onBindings = (owner, keys) => void link.call('editor.viewKeys', { plugin: owner, keys })
 
-  element('raw-open').addEventListener('click', () => store.toggle('raw'))
-  element('security').addEventListener('click', () => shell.open())
-
   // ---- each plugin's port to the bridge, from main through the preload
 
   onOwnMessage<{ hetu?: unknown, plugin?: unknown, incarnation?: unknown, key?: unknown, url?: unknown, press?: { down?: unknown, x?: unknown, y?: unknown } }>((data, event) => {
@@ -703,13 +645,11 @@ function start(bridge: Bridge): void {
 
   // ---- the page's own DOM, drawn again as what it shows in the store changes
 
-  store.watch(titleText, text => {
-    element('title').textContent = text
-    // The note's tab says the same name
-    theLayers.schedule()
-  })
-  store.watch(noticeOf, drawNoteBar)
-  store.watch(state => state.banner, banner => drawBanner(shell, banner))
+  // Drawn at once, so the stage is first placed under it
+  const coreLayer = createRoot(element('core-layer'))
+  flushSync(() => coreLayer.render(createElement(CoreLayer, { store, shell, act: (id, action) => noteActions[action](id) })))
+  // The note's tab says the name the bar does
+  store.watch(titleText, () => theLayers.schedule())
   store.watch(state => state.layer, drawLayers)
   store.watch(state => state.current, drawRawSoon)
 
