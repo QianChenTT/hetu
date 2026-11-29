@@ -492,7 +492,9 @@ describe('a view frame', () => {
     await holdPage(editor, from, 600)
     const dropped = await typeThroughMain(app, text, gap)
     await tick(300)
-    expect((await said()).some(data => data.tried === true)).toBe(true)
+    // The frame's word that it tried reaches the plugin through the page, which is held and then busy with every key
+    // it took meanwhile, so it comes within about 300 ms of the typing's end and later on a slow runner
+    await until(async () => (await said()).some(data => data.tried === true))
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
     expect(dropped).toEqual([])
     await until(async () => (await shown(editor).innerText()) === text)
