@@ -2,10 +2,12 @@ import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
+import { INPUT_DELAY_MS } from '../../api/trusted.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
+import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { ask } from '../drive.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
-import { cleanup, editorPage, launch, logged, openByHand, setUp, temp, until, writeOpener } from './helpers.ts'
+import { cleanup, editorPage, launch, logged, openByHand, setUp, temp, until, visibleWindows, writeOpener } from './helpers.ts'
 
 // The editor window's core layer, drawn by React: a press under way and focus through a redraw, a draw that throws and
 // the page's policy. What each part draws is in its unit tests
@@ -106,6 +108,19 @@ async function writeFramed(dataDir: string): Promise<void> {
   await writeApproved(new StateStore(dataDir), 'framed', root, { granted })
 }
 
+// A plugin that locks a.md as it starts
+async function writeLocker(dataDir: string): Promise<void> {
+  const sdk = path.join(import.meta.dirname, '..', '..', 'sdk', 'index.ts').split(path.sep).join('/')
+  const source = await temp()
+  await writeFolder(source, { 'src/worker.ts': `import { definePlugin } from '${sdk}'
+export default definePlugin({ async start(ctx) { await ctx.lock.set({ paths: ['a.md'], ms: 600000 }) } })` })
+  const [built] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
+  const granted = [{ type: 'luoshu.read' as const, paths: ['**'] }, { type: 'lock.set' as const, paths: ['**'] }]
+  const root = path.join(dataDir, 'plugins', 'locker')
+  await writeFolder(root, filesFor(workerManifest('locker', { capabilities: granted }), { 'worker.js': built!.text }))
+  await writeApproved(new StateStore(dataDir), 'locker', root, { granted, class: 4, confirmed: granted })
+}
+
 // The next line of the banner throws as it is made
 const plantThrow = (editor: Page) => editor.evaluate(() => {
   const real = document.createElement.bind(document)
@@ -130,7 +145,7 @@ describe('a draw of the core layer that throws', () => {
     await kill(app, 'quiet')
     const alert = editor.getByRole('alert')
     await until(async () => (await alert.count()) === 1)
-    expect(await alert.innerText()).toBe('hetu couldn’t draw this bar, so its warnings and buttons are missing. Your notes still work below. Save them, then quit and start hetu again')
+    expect(await alert.innerText()).toBe('hetu couldn’t draw its warnings here. Your notes still work below. Save them, then quit and start hetu again')
     expect(await alert.isVisible()).toBe(true)
     for (const each of kept) expect(await each!.evaluate(node => node.isConnected)).toBe(true)
     expect(await board()!.evaluate(() => (window as unknown as { marked: boolean }).marked)).toBe(true)
@@ -142,17 +157,46 @@ describe('a draw of the core layer that throws', () => {
     // The core keys and the page's other layers work without it
     await editor.keyboard.press('ControlOrMeta+/')
     await until(async () => (await editor.locator('#raw-text').innerText()) === 'alpha one two')
-    expect(await editor.locator('#bar').getByRole('button').allInnerTexts()).toEqual(['Plugins and security'])
+    expect(await editor.locator('#bar').getByRole('button').allInnerTexts()).toEqual(['Real text', 'Views', 'Plugins and security'])
+    expect(await editor.locator('#title').innerText()).toBe('a.md')
   })
 
-  it('takes the focus of what went, to its words', async () => {
-    const { app, editor } = await started()
-    await shows(editor, unsigned(1))
-    await editor.locator('#views').focus()
+  it('in the banner leaves Take over for a locked note there and working and the notice of a request', async () => {
+    const { app, editor, dataDir, folder } = await started({ 'a.md': 'alpha' }, writeLocker)
+    await until(() => logged(dataDir, 'plugin.started', { plugin: 'locker' }))
+    await openByHand(editor, 'a.md')
+    await editor.keyboard.type('1')
+    await editor.keyboard.press('ControlOrMeta+s')
+    const takeOver = editor.locator('#note-bar').getByRole('button', { name: 'Take over' })
+    await until(async () => (await takeOver.count()) === 1)
     await plantThrow(editor)
     await kill(app, 'quiet')
     await until(async () => (await editor.getByRole('alert').count()) === 1)
-    expect(await editor.evaluate(() => document.activeElement!.id)).toBe('core-failed')
+    expect(await editor.locator('#banner').getByRole('alert').count()).toBe(1)
+    await asked(editor, limit)
+    await until(async () => (await notice(editor, 'limit.set').count()) === 1)
+    await takeOver.click()
+    await until(async () => (await readFile(path.join(folder, 'a.md'), 'utf8')) === '1alpha')
+    await until(async () => !(await editor.locator('#note-bar').isVisible()))
+    // A part that failed holds back no request's notice either
+    // A notice takes a press once it has been on screen for the input delay
+    await editor.waitForTimeout(2 * INPUT_DELAY_MS)
+    await notice(editor, 'limit.set').click()
+    await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
+  })
+
+  it('takes the focus of what went, to its words, and leaves focus that is elsewhere', async () => {
+    const { app, editor } = await started()
+    await shows(editor, unsigned(1))
+    await hide(editor, 1).focus()
+    await plantThrow(editor)
+    await kill(app, 'quiet')
+    await until(async () => (await editor.getByRole('alert').count()) === 1)
+    expect(await editor.evaluate(() => document.activeElement!.id)).toBe('banner-failed')
+    await editor.locator('#views').focus()
+    await asked(editor, limit)
+    await until(async () => (await notice(editor, 'limit.set').count()) === 1)
+    expect(await editor.evaluate(() => document.activeElement!.id)).toBe('views')
   })
 })
 

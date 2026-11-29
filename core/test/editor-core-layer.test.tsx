@@ -1,7 +1,7 @@
-import { isValidElement, type ReactElement, type ReactNode } from 'react'
+import { createRef, isValidElement, type ReactElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { Banner, CoreLayer, CoreLayerBody, Failed, HideControl, NoteBar, Notices } from '../frontend/editor/core-layer.tsx'
+import { Banner, Bar, CoreLayerBody, failedParts, HideControl, NoteBar, Notices, Part } from '../frontend/editor/core-layer.tsx'
 import type { NoteNotice } from '../frontend/editor/notes.ts'
 import { EditorStore } from '../frontend/editor/store.ts'
 
@@ -14,11 +14,12 @@ const TEXT = '&lt;b onload=x&gt;&amp;&quot;'
 function made(nameOf: (instance: string) => string | null = id => `${id}.md`) {
   const store = new EditorStore(nameOf)
   const did: unknown[] = []
+  const title = createRef<HTMLElement>()
   const shell = { open: (id?: string) => void did.push(['open', id]), hideUnsigned: (count: number) => void did.push(['hide', count]) }
   const act = (instance: string, action: string) => void did.push([action, instance])
   const toNote = () => void did.push('to-note')
-  const draw = () => renderToStaticMarkup(<CoreLayerBody state={store.snapshot()} store={store} shell={shell} act={act} toNote={toNote} />)
-  return { store, shell, act, toNote, did, draw }
+  const draw = () => renderToStaticMarkup(<CoreLayerBody state={store.snapshot()} store={store} shell={shell} title={title} act={act} toNote={toNote} />)
+  return { store, shell, title, act, toNote, did, draw }
 }
 
 type Drawn = ReactElement<Record<string, unknown>>
@@ -82,8 +83,8 @@ describe('a line\'s hide control', () => {
   })
 
   it('is on the line that has one alone', () => {
-    const { shell } = made()
-    const banner = new Banner({ shell, lines: [{ text: 'a', hide: null }, { text: 'b', hide: { name: 'Hide: b', count: 1 } }, { text: 'c', hide: null }] })
+    const { shell, title } = made()
+    const banner = new Banner({ shell, title, lines: [{ text: 'a', hide: null }, { text: 'b', hide: { name: 'Hide: b', count: 1 } }, { text: 'c', hide: null }] })
     const items = under(banner.render()).filter(each => each.type === 'li')
     expect(items.map(item => under(item).some(each => each.type === HideControl))).toEqual([false, true, false])
   })
@@ -94,9 +95,9 @@ describe('what a redraw keeps', () => {
   const keys = (node: ReactNode, type: unknown) => under(node).filter(each => each.type === type).map(each => each.key)
 
   it('is a line while its words and so its count stay, whatever comes before it', () => {
-    const { shell } = made()
+    const { shell, title } = made()
     const line = (count: number) => ({ text: `${count} plugin builds trusted with no signature`, hide: { name: 'Hide', count } })
-    const drawn = (...lines: Banner['props']['lines']) => keys(new Banner({ shell, lines }).render(), 'li')
+    const drawn = (...lines: Banner['props']['lines']) => keys(new Banner({ shell, title, lines }).render(), 'li')
     const [alone] = drawn(line(2))
     expect(drawn({ text: 'down: quiet', hide: null }, line(2))[1]).toBe(alone)
     expect(drawn(line(3))[0]).not.toBe(alone)
@@ -121,11 +122,11 @@ describe('what a redraw keeps', () => {
 
 describe('the core layer\'s buttons', () => {
   it('open the request a notice names and the plugin list, and toggle each layer', () => {
-    const { store, shell, did } = made()
+    const { store, shell, title, did } = made()
     press(buttonsIn(Notices({ shell, notices: [{ id: 'r1', text: 'a' }] }))[0]!)
     expect(did).toEqual([['open', 'r1']])
     did.length = 0
-    const body = CoreLayerBody({ state: store.snapshot(), store, shell, act: () => {}, toNote: () => {} })
+    const body = Bar({ state: store.snapshot(), store, shell, title })
     const button = (id: string) => buttonsIn(body).find(each => each.props.id === id)!
     press(button('security'))
     expect(did).toEqual([['open', undefined]])
@@ -145,19 +146,34 @@ describe('the core layer\'s buttons', () => {
   })
 })
 
-describe('a draw of the core layer that throws', () => {
-  it('says so in words and keeps the way to the trusted window', () => {
-    const { store, shell, act, toNote, did } = made()
-    const layer = new CoreLayer({ store, shell, act, toNote })
-    expect(CoreLayer.getDerivedStateFromError()).toEqual({ failed: true })
-    expect(renderToStaticMarkup(<Failed shell={shell} />)).not.toContain('id="title"')
-    layer.state = { failed: true }
-    const drawn = layer.render() as Drawn
-    expect(drawn.type).toBe(Failed)
-    const markup = renderToStaticMarkup(drawn)
-    expect(markup).toContain('role="alert"')
-    expect(markup).toContain('hetu couldn’t draw this bar, so its warnings and buttons are missing. Your notes still work below. Save them, then quit and start hetu again')
-    press(buttonsIn(Failed({ shell }))[0]!)
+const AFTER = 'Your notes still work below. Save them, then quit and start hetu again'
+describe('a part of the core layer whose draw throws', () => {
+  it.each([
+    ['banner', `<div id="banner"><span id="banner-failed" role="alert" tabindex="-1">hetu couldn’t draw its warnings here. ${AFTER}</span></div>`],
+    ['notices', '<div id="notices"><span id="notices-failed" role="alert" tabindex="-1">hetu couldn’t draw the requests that wait here. Plugins and security shows them</span></div>'],
+    ['bar', `<header id="bar"><span id="core-failed" role="alert" tabindex="-1">hetu couldn’t draw this bar, so its title and buttons are missing. ${AFTER}</span><button type="button" id="security">Plugins and security</button></header>`],
+    ['noteBar', `<div id="note-bar" data-hetu="note-bar"><span id="note-bar-failed" role="alert" tabindex="-1">hetu couldn’t draw what it says of this note, so its buttons are missing. ${AFTER}</span></div>`],
+  ] as const)('leaves the words of the %s in its place', (name, words) => {
+    const { shell } = made()
+    expect(Part.getDerivedStateFromError()).toEqual({ failed: true })
+    const part = new Part({ name, shell, draw: () => 'drawn' })
+    expect(renderToStaticMarkup(part.render())).toBe('drawn')
+    part.state = { failed: true }
+    expect(renderToStaticMarkup(part.render())).toBe(words)
+  })
+
+  it('keeps the way to the trusted window in the bar', () => {
+    const { shell, title, did } = made()
+    press(buttonsIn(failedParts.bar({ words: title, shell }))[0]!)
     expect(did).toEqual([['open', undefined]])
+  })
+
+  it('is one of the four, each drawn in its own', () => {
+    const { store, shell, title, act, toNote } = made()
+    const body = CoreLayerBody({ state: store.snapshot(), store, shell, title, act, toNote })
+    const parts = under(body).slice(1)
+    expect(parts.map(each => [each.type, each.props.name])).toEqual([[Part, 'banner'], [Part, 'notices'], [Part, 'bar'], [Part, 'noteBar']])
+    // The bar's words take the title's ref, so focus meant for the title has somewhere to go
+    expect(parts.map(each => each.props.words)).toEqual([undefined, undefined, title, undefined])
   })
 })
