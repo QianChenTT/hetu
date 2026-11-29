@@ -2,12 +2,12 @@
 import { Component, type CSSProperties, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Armed, Arming } from './arming.ts'
 import { EnterOnRelease } from './enter-on-release.ts'
-import { Held, HELD_EVENTS, type HeldEvent } from './held.ts'
+import { type Held, HELD_EVENTS } from './held.ts'
 import { Failed, Waiting } from './requests.tsx'
 import { AppActions, DrawingContext, type Kept, Panel, TabList, useKept } from './tabs.tsx'
 import { newlySaid, requestKey, type Shown, type TrustedPage } from './view.ts'
 
-type WindowProps = { page: TrustedPage, arming: Arming }
+type WindowProps = { page: TrustedPage, arming: Arming, held: Held }
 
 const CONTROLS = 'button, input, select, summary, label, [tabindex]'
 
@@ -59,7 +59,7 @@ export function WindowBody({ shown, armed, page, kept, said }: BodyProps) {
   )
 }
 
-function Drawn({ page, arming }: WindowProps) {
+function Drawn({ page, arming, held }: WindowProps) {
   const shown = useSyncExternalStore(page.subscribe, page.snapshot)
   const armed = useSyncExternalStore(arming.subscribe, arming.snapshot)
   const kept = useKept()
@@ -71,11 +71,14 @@ function Drawn({ page, arming }: WindowProps) {
     before.current = shown
     if (next !== null) say(next)
   }, [shown])
-  // The human's own ask, so the window goes to what it raised, once
+  // The human's own ask, so the window goes to what it raised, once. A scroll brings another control under the pointer
   const asked = shown?.asked ?? null
   useLayoutEffect(() => {
-    if (asked !== null) document.querySelector('.waiting .request:not(.installing) h1')?.scrollIntoView({ block: 'nearest' })
-  }, [asked])
+    if (asked === null) return
+    const was = window.scrollY
+    document.querySelector('.waiting .request:not(.installing) h1')?.scrollIntoView({ block: 'nearest' })
+    if (window.scrollY !== was) held.scrolled(performance.now())
+  }, [asked, held])
   // Last, so a slow draw takes nothing from the delay of something new
   const screen = shown?.screen ?? null
   const request = screen === null || screen.request === null ? null : requestKey(screen.request)
@@ -103,13 +106,13 @@ export class Failsafe extends Component<WindowProps, { failed: boolean }> {
 
 // The window's own listeners, there before it is first drawn: its input delay, what holds a greyed control back and Enter
 // acting on its release on every button and fold, like Space, since main counts a press at its release
-export function listenToInput(arming: Arming): void {
+export function listenToInput(arming: Arming, held: Held): void {
   const enter = new EnterOnRelease<HTMLElement>()
-  const held = new Held()
   const buttonOf = ({ target }: Event) => (target instanceof HTMLElement && target.matches('button, summary') ? target : null)
   const hold = (event: Event) => {
     const grey = event.target instanceof Element && event.target.closest('[aria-disabled="true"], :disabled') !== null
-    if (!held.holds(event.type as HeldEvent, grey, (event as Partial<KeyboardEvent>).key)) return
+    const typing = event.target instanceof HTMLInputElement && event.target.type !== 'checkbox'
+    if (!held.holds(event, grey, typing)) return
     event.preventDefault()
     event.stopImmediatePropagation()
   }
