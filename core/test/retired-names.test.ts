@@ -164,6 +164,6 @@ describe('the retired names check itself', () => {
     expect(refused('core/api/changes.ts', 'const slotOn = true')).toEqual(['core/api/changes.ts:1: slotOn (retired slot, now policy job)'])
     expect(refused('core/backend/router/router.ts', "if (cause === 'slot-on') return")).toEqual(['core/backend/router/router.ts:1: slot-on (retired slot, now policy job)'])
     expect(refused('core/frontend/editor/layers.ts', '// a slot the gate never sees')).toEqual([])
-    expect(refused('core/frontend/trusted/page.ts', '// a slot the gate never sees')).toEqual(['core/frontend/trusted/page.ts:1: slot the gate (retired slot, now policy job)'])
+    expect(refused('core/frontend/trusted/page.tsx', '// a slot the gate never sees')).toEqual(['core/frontend/trusted/page.tsx:1: slot the gate (retired slot, now policy job)'])
   })
 })

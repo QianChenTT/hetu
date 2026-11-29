@@ -91,7 +91,8 @@ describe('the startup screen on the page', () => {
     const sent: Record<string, unknown>[] = []
     let listener: ((message: unknown) => void) | null = null
     const drawn: Screen[] = []
-    const page = new TrustedPage({ send: message => sent.push(message as Record<string, unknown>), listen: next => { listener = next } }, shown => drawn.push(shown))
+    const page = new TrustedPage({ send: message => sent.push(message as Record<string, unknown>), listen: next => { listener = next } })
+    page.subscribe(() => drawn.push(page.snapshot()!.screen))
     page.start()
     listener!({ v: 1, kind: 'reply', id: sent[1].id, ok: true, result: list })
     return { page, drawn, sent, hears: (message: unknown) => listener!(message) }
