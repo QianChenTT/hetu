@@ -19,6 +19,7 @@ describe('a .tsx file as plain JavaScript', () => {
     ['<p>{a}{b}</p>', '[,a,b,]'],
     ['<p><b/><i>{x}</i></p>', '[,[],[,x,],]'],
     ['<Row/>', '[Row]'],
+    ['<Row part="search" to="n\r\notes"/>', '[Row,"search",]'],
     ['<Row.Cell key={k}>x</Row.Cell>', '[Row.Cell,k,]'],
     ['<p a="x"b=\'y\' c>t</p>', '[,"x",\'y\',,]'],
     ['<p {...rest} a={f(1)} />', '[,...rest,f(1)]'],

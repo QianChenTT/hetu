@@ -35,7 +35,7 @@ export function withoutJsx(source: string): string {
     if (node.type === 'JSXExpressionContainer') braced(node)
     else if (node.type === 'JSXElement' || node.type === 'JSXFragment') element(node, false)
     // A JSX string takes a line break and a lone backslash as they are, which a JavaScript string can't
-    else if (!/[\\r\n]/.test(source.slice(node.start, node.end))) keep(node.start, node.end)
+    else if (!/[\\\r\n]/.test(source.slice(node.start, node.end))) keep(node.start, node.end)
   }
   function element(node: Node, inChildren: boolean): void {
     const opening = (node.openingElement ?? node.openingFragment) as Node
