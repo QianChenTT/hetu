@@ -7,7 +7,7 @@ import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { drawerCases, type DrawerSide, notes } from '../contract/drawer.cases.ts'
 import { padPage, padStyle, probeManifest } from '../contract/drawer-probe.ts'
 import { filesFor, writeFolder } from '../plugins-manager-fakes.ts'
-import { heard, mark } from './input.ts'
+import { busyClick, heard, mark } from './input.ts'
 import { type Instance, start, until } from './instance.ts'
 
 // The real drawer on the drawer's cases: the driven build with the shipped explorer and the probe written approved
@@ -58,6 +58,16 @@ async function started(context: TestContext): Promise<{ instance: Instance, edit
   const inFrame = (code: string) => frame!.evaluate(`globalThis.probeFrame.${code}`)
   const side: DrawerSide = {
     press: async (where, holdMs = 0) => void await instance.click(where === 'frame' ? frame!.locator('#pad') : editor.locator('#title'), { holdMs }),
+    // The page busy as the press, or the release of a held one, comes, so main's push and the frame's ask wait for it
+    // together
+    lateClick: async (paths, holdMs = 0) => {
+      await frame!.evaluate(paths => {
+        const { view } = (globalThis as unknown as { probeFrame: { view: { open(path: string): void } } }).probeFrame
+        document.querySelector('#pad')!.addEventListener('click', () => paths.forEach(path => view.open(path)), { once: true })
+      }, paths)
+      const box = (await element.boundingBox())!
+      await busyClick(instance.app, editor, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, 100, holdMs)
+    },
     // Waits until main took the key and, with focus in the probe's frame, pushed it to the page, then for the push to
     // land there. Its landing isn't seen from outside the page, so that last wait is a fixed 100 ms
     enter: async () => {

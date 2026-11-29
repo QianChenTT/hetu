@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MAX_DEPTH } from '../api/plain.ts'
 import { API_VERSION } from '../api/manifest.ts'
-import { DRAG_PREFIX, DRAG_TOKEN_MS, DRAG_TOKENS_PER_PLUGIN, FRAME_MESSAGES_PER_SECOND, MAX_FRAME_MESSAGE, OPEN_GRACE_MS } from '../api/ui-limits.ts'
+import { DRAG_PREFIX, DRAG_TOKEN_MS, DRAG_TOKENS_PER_PLUGIN, FRAME_MESSAGES_PER_SECOND, MAX_FRAME_MESSAGE, OPEN_GRACE_MS, OPEN_HOLD_MS } from '../api/ui-limits.ts'
 import { definePlugin, type PluginContext } from '../sdk/plugin.ts'
 import { type FakeCore, fakeCore, FakeDrawer } from '../sdk/testing/index.ts'
 
@@ -131,13 +131,17 @@ describe('opens and drags from a frame in the fake drawer', () => {
   async function opening() {
     const drawer = new FakeDrawer()
     const capabilities = [{ type: 'ui.view' }, { type: 'luoshu.read', paths: ['notes/**'] }]
-    const made = fakeCore({ manifest: { ...manifest, capabilities }, drawer, notes: { 'notes/a.md': 'aye', 'notes/b.md': 'bee', 'secret/c.md': 'see' } })
+    const made = fakeCore({ manifest: { ...manifest, capabilities }, drawer, notes: { 'notes/a.md': 'aye', 'notes/b.md': 'bee', 'notes/c.md': 'cee', 'secret/c.md': 'see' } })
     cores.push(made)
     const plugin = definePlugin({ start() {} })
     await made.start(plugin)
     const board = drawer.instances().find(each => each.view === 'board')!.instance
     return { drawer, made, plugin, frame: drawer.mountFrame(board) }
   }
+
+  // The instance of the one open note of that text
+  const texts: Record<string, string> = { 'notes/a.md': 'aye', 'notes/b.md': 'bee', 'notes/c.md': 'cee' }
+  const instanceOf = (drawer: FakeDrawer, path: string) => Array.from({ length: 20 }, (_, n) => `n${n}`).find(id => drawer.text(id) === texts[path])!
 
   afterEach(() => {
     vi.useRealTimers()
@@ -150,10 +154,10 @@ describe('opens and drags from a frame in the fake drawer', () => {
     expect(opened).not.toBeNull()
     expect(drawer.isHuman(opened!)).toBe(true)
     expect(drawer.text(opened!)).toBe('aye')
-    const background = frame.open('notes/b.md')
-    expect(background).not.toBeNull()
-    expect(drawer.isHuman(background!)).toBe(false)
-    expect(drawer.opened).toEqual(['notes/b.md'])
+    expect(frame.open('notes/b.md')).toBeNull()
+    expect(drawer.opened).toEqual([])
+    await vi.waitFor(() => expect(drawer.opened).toEqual(['notes/b.md']))
+    expect(drawer.isHuman(instanceOf(drawer, 'notes/b.md'))).toBe(false)
   })
 
   it(`opens in the background past ${OPEN_GRACE_MS} ms after the press, and nothing outside the plugin's read`, async () => {
@@ -161,10 +165,66 @@ describe('opens and drags from a frame in the fake drawer', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     frame.pressed()
     vi.setSystemTime(Date.now() + OPEN_GRACE_MS + 1)
-    const late = frame.open('notes/a.md')
-    expect(drawer.isHuman(late!)).toBe(false)
-    expect(frame.open('secret/c.md')).toBeNull()
+    frame.open('notes/a.md')
+    frame.open('secret/c.md')
+    await vi.waitFor(() => expect(drawer.opened).toEqual(['notes/a.md']))
+    expect(drawer.isHuman(instanceOf(drawer, 'notes/a.md'))).toBe(false)
+    await new Promise(resolve => setTimeout(resolve, OPEN_HOLD_MS + 10))
     expect(drawer.opened).toEqual(['notes/a.md'])
+  })
+
+  it('gives an open the press, Enter or release that comes within the hold after it, the earliest alone, and one after it none', async () => {
+    const { drawer, frame } = await opening()
+    vi.useFakeTimers()
+    for (const path of ['notes/a.md', 'notes/b.md']) expect(frame.open(path)).toBeNull()
+    vi.advanceTimersByTime(OPEN_HOLD_MS)
+    expect(drawer.opened).toEqual([])
+    frame.pressed()
+    frame.released()
+    expect(drawer.isHuman(instanceOf(drawer, 'notes/a.md'))).toBe(true)
+    vi.advanceTimersByTime(1)
+    expect(drawer.opened).toEqual(['notes/b.md'])
+    frame.open('notes/c.md')
+    vi.setSystemTime(Date.now() + OPEN_HOLD_MS + 10)
+    frame.pressed()
+    expect(drawer.opened).toEqual(['notes/b.md', 'notes/c.md'])
+    vi.setSystemTime(Date.now() + 800)
+    frame.open('notes/b.md')
+    frame.released()
+    expect(drawer.isHuman(instanceOf(drawer, 'notes/b.md'))).toBe(true)
+    frame.open('notes/c.md')
+    expect(frame.keyed()).toBe(true)
+    expect(drawer.isHuman(instanceOf(drawer, 'notes/c.md'))).toBe(true)
+  })
+
+  it('opens nothing waiting for a press elsewhere, and nothing once the frame, the plugin, its ui.view or its reach of the note went', async () => {
+    const ends = (setup: Awaited<ReturnType<typeof opening>>, how: string): unknown => {
+      const notes = (path: string) => (path.startsWith('notes/') ? 'text' : undefined)
+      if (how === 'frame') return setup.drawer.mountFrame(setup.drawer.instances()[0]!.instance)
+      if (how === 'plugin') return setup.made.stop()
+      if (how === 'ui.view') return setup.drawer.connect([{ type: 'luoshu.read', paths: ['notes/**'] }], manifest.views as never, notes)
+      if (how === 'read') return setup.drawer.connect([{ type: 'ui.view' }], manifest.views as never, notes)
+      return undefined
+    }
+    for (const press of [true, false]) {
+      for (const how of ['frame', 'plugin', 'ui.view', 'read']) {
+        const setup = await opening()
+        const board = setup.frame
+        board.open('notes/a.md')
+        await ends(setup, how)
+        if (press) board.pressed()
+        await new Promise(resolve => setTimeout(resolve, OPEN_HOLD_MS + 20))
+        const open = Array.from({ length: 20 }, (_, n) => setup.drawer.text(`n${n}`)).filter(text => text !== null)
+        expect([how, press, setup.drawer.opened, open]).toEqual([how, press, [], []])
+      }
+    }
+    const { drawer, frame } = await opening()
+    frame.open('notes/a.md')
+    drawer.pressedElsewhere()
+    frame.released()
+    expect(drawer.opened).toEqual([])
+    await vi.waitFor(() => expect(drawer.opened).toEqual(['notes/a.md']))
+    expect(drawer.isHuman(instanceOf(drawer, 'notes/a.md'))).toBe(false)
   })
 
   it('opens a dragged note as the human\'s once on a drop of its token, and nothing for a replay, an unknown token or other text', async () => {

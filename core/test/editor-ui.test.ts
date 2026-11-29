@@ -391,6 +391,21 @@ describe('editor.open', () => {
     await drawer.frameOpen('kanban', 'a.md')
     expect(opened).toEqual(['a.md'])
   })
+
+  // A frame's open that waited for the human's press, as it opens
+  it('answers that a frame\'s note may still open only while the plugin holds ui.view, its worker is connected and it reads or lists the note', async () => {
+    const { drawer } = started({ kanban: { verbs: ['ui.view'], read: ['a.md'], list: ['names/b.md'], uiRead: ['shown/c.md'] }, files: { verbs: [], read: ['a.md'] } })
+    expect(await drawer.frameReaches('kanban', 'a.md')).toBe(false)
+    await connected(drawer, 'kanban')
+    await connected(drawer, 'files')
+    expect(await drawer.frameReaches('kanban', 'a.md')).toBe(true)
+    expect(await drawer.frameReaches('kanban', 'names/b.md')).toBe(true)
+    for (const path of ['shown/c.md', 'secret.md']) expect(await drawer.frameReaches('kanban', path)).toBe(false)
+    expect(await drawer.frameReaches('files', 'a.md')).toBe(false)
+    const asked = drawer.frameReaches('kanban', 'a.md')
+    drawer.end('kanban', 1)
+    expect(await asked).toBe(false)
+  })
 })
 
 describe('keys in the design\'s order', () => {

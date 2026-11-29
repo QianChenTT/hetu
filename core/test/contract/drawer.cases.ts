@@ -1,5 +1,5 @@
 import { expect, it, type TestContext } from 'vitest'
-import { OPEN_GRACE_MS } from '../../api/ui-limits.ts'
+import { OPEN_GRACE_MS, OPEN_HOLD_MS } from '../../api/ui-limits.ts'
 import type { Ask, Heard } from './drawer-probe.ts'
 
 // The drawer as the probe plugin meets it: what its frame asks, what its worker asks and hears, each answer read
@@ -13,6 +13,9 @@ export type DrawerSide = {
   press(where: 'frame' | 'elsewhere', holdMs?: number): Promise<void>
   // The human pressed Enter wherever focus is
   enter(): Promise<void>
+  // The human clicked in the probe's frame, whose click asks to open each path, with the ask and the press, or the
+  // release of one held holdMs, reaching the page so close that either may come first
+  lateClick(paths: string[], holdMs?: number): Promise<void>
   // What the frame's script does through @hetu/sdk/frame
   frameOpen(path: string): Promise<void>
   framePost(data: unknown): Promise<void>
@@ -39,8 +42,10 @@ async function until<T>(read: () => Promise<T>, wanted: T): Promise<void> {
 }
 
 // What reached the probe once the steps before had their turn: a fresh press and an open of z.md, asked after them
-// on the same port, must reach it too, so an earlier open that reached nothing was taken and not still on its way
+// on the same port, must reach it too, so an earlier open that reached nothing was taken and not still on its way. An open still waiting for its press is
+// given time to end first, so the fresh press is never that one's
 async function reached(side: DrawerSide, wanted: string[]): Promise<void> {
+  await side.wait(OPEN_HOLD_MS + 200)
   await side.press('frame')
   await side.frameOpen('z.md')
   await until(() => paths(side), [...wanted, 'z.md'].sort())
@@ -107,6 +112,34 @@ export function drawerCases(make: MakeDrawer): void {
     await side.press('frame', OPEN_GRACE_MS + 300)
     await side.frameOpen('c.md')
     await until(() => paths(side), ['c.md', 'z.md'])
+  })
+
+  // The press and the frame's ask reach the page on paths of their own
+  it('counts a press that comes just after the open it asked, once', async context => {
+    expect(OPEN_HOLD_MS).toBe(50)
+    const side = await make(context)
+    await side.lateClick(['a.md', 'c.md'])
+    await until(() => paths(side), ['a.md'])
+    expect(await side.ask({ op: 'read', path: 'a.md' })).toBe('alpha')
+    await reached(side, ['a.md'])
+  })
+
+  it('counts a held press whose release comes just after the open it asked, once', async context => {
+    const side = await make(context)
+    await side.lateClick(['a.md', 'c.md'], OPEN_GRACE_MS + 300)
+    await until(() => paths(side), ['a.md'])
+    await reached(side, ['a.md'])
+  })
+
+  it('counts no press in the frame for an open that came after a press elsewhere and waited past the hold', async context => {
+    const side = await make(context)
+    await side.press('elsewhere')
+    await side.frameOpen('a.md')
+    await side.wait(OPEN_HOLD_MS + 200)
+    await side.press('frame')
+    await side.frameOpen('c.md')
+    await until(() => paths(side), ['c.md'])
+    await reached(side, ['c.md'])
   })
 
   it('counts no open after a later press outside the frame', async context => {
