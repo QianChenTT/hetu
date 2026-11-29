@@ -276,6 +276,37 @@ describe('a note opened from a frame', () => {
     contents.emit('before-input-event', { preventDefault: () => {} }, input)
   })
 
+  it('puts focus on the title when the press was in the frame main itself shows, the next keys landing in no note', async () => {
+    const { editor, said } = await started()
+    const pressRow = async (frame: string, at: number) => {
+      const row = await inFrame(editor, frame, at)
+      await editor.mouse.click(row.x, row.y)
+    }
+    await pressRow('kanban', 0)
+    for (const [at, name] of [[0, 'a.md'], [1, 'b.md']] as const) {
+      await until(async () => (await editor.locator('.editor:not([hidden])').count()) === 1)
+      const from = (await editor.locator('#editors .hetu-title', { hasText: 'board · Board' }).boundingBox())!
+      const over = (await editor.locator('.editor:not([hidden])').boundingBox())!
+      await editor.mouse.move(from.x + 10, from.y + from.height / 2)
+      await editor.mouse.down()
+      await editor.mouse.move(over.x + over.width / 2, over.y + 40, { steps: 8 })
+      await until(async () => editor.locator('#drop-mark').isVisible())
+      await editor.mouse.move(over.x + over.width / 2, over.y + 60, { steps: 2 })
+      await editor.mouse.up()
+      await until(async () => (await editor.locator('.editor:not([hidden])').count()) === 0)
+      await tick(300)
+      await pressRow('board', at)
+      await until(async () => (await title(editor)).startsWith(name))
+      await until(async () => (await editor.locator('.editor:not([hidden])').count()) === 1)
+      await tick(700)
+      expect(await editor.evaluate(() => document.activeElement?.id)).toBe('title')
+      await editor.keyboard.type('qw')
+      await tick(300)
+      expect(await editor.locator('.editor:not([hidden]) .cm-content').innerText()).toBe(name === 'a.md' ? 'alpha' : 'beta')
+      expect((await said()).some(data => data.key === 'q' || data.key === 'w')).toBe(false)
+    }
+  })
+
   it('opens in main while main shows a view, the current note again too, the next key still the frame\'s', async () => {
     const { editor, said } = await started()
     for (const [at, name, key] of [[0, 'a.md', 'x'], [0, 'a.md', 'y'], [1, 'b.md', 'z']] as const) {
