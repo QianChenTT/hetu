@@ -722,8 +722,9 @@ describe('the page\'s own layers', () => {
     await until(async () => (await menu(editor).count()) === 0, 5000)
     await tick(200)
     expect(await editor.evaluate(() => document.activeElement?.className)).toContain('hetu-input')
+    // Held as a hand holds it, so main's word of the press comes before the click
     for (const opens of [true, false, true, false]) {
-      await editor.locator('#views').click()
+      await editor.locator('#views').click({ delay: 150 })
       await until(async () => (await menu(editor).count()) === (opens ? 1 : 0), 5000)
       await tick(200)
       expect(await menu(editor).count()).toBe(opens ? 1 : 0)
