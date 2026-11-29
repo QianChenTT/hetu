@@ -171,9 +171,8 @@ describe('first run and plugins on the driven build', () => {
     expect(record.harness.filter(step => step.startsWith(PRESSED_AGAIN))).toEqual([`${PRESSED_AGAIN}the target left the page under the press, as a redraw replaces it: the press went to what took its place, the target got 0 pointerdown and 0 pointerup`])
   })
 
-  // T-50: removing a plugin raises "New plugin found" for the plugin just removed, an approval nobody can answer. A known
-  // defect, pinned: once the removal raises nothing this goes red and becomes the check that it doesn't
-  it('removes a plugin after its Confirm and then raises "New plugin found" for it (T-50)', async context => {
+  // The folder is still there while the plugin stops, which once read as a plugin found as new
+  it('removes a plugin after its Confirm and raises no "New plugin found" for it (T-50)', async context => {
     const instance = await start(context, { profile: pair, route: 'install', notes })
     const editor = await instance.editor()
     const trusted = await instance.trusted()
@@ -184,9 +183,9 @@ describe('first run and plugins on the driven build', () => {
     const gone = async () => !(await pluginFolders(instance)).includes('links')
     await throughDelay(instance, confirmOf(trusted).first(), { event: 'security.confirm', kind: 'plugin.remove', target: 'links' }, gone, 'the removal\'s Confirm')
     expect(await pluginFolders(instance)).toEqual(['file-explorer'])
-    const found = editor.getByRole('button', { name: notice('plugin.approve', 'links') })
-    await until(async () => await found.count() === 1, 'T-50: "New plugin found" for the plugin just removed, a known defect', 10_000)
     await agree(instance, { landed: state => !state.drawer.some(view => view.owner === 'links') })
+    expect(await editor.getByRole('button', { name: notice('plugin.approve', 'links') }).count()).toBe(0)
+    expect(await counted(instance.data, { event: 'security.request', kind: 'plugin.approve', target: 'links' })).toBe(0)
     await instance.quit()
   })
 
