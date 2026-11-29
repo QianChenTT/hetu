@@ -210,7 +210,7 @@ function NotesFolder({ shown }: { shown: Screen }) {
         {shown.luoshu}
         <Act act={() => page.pickFolder()}>Pick a folder</Act>
       </p>
-      <p>A new folder waits for your Confirm</p>
+      {shown.folderWaits && <p>A new folder waits for your Confirm</p>}
     </section>
   )
 }

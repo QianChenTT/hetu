@@ -62,6 +62,8 @@ export type Screen = {
   // Who a limit may be set for
   limitFor: string[]
   luoshu: string
+  // Whether a folder picked waits for its Confirm
+  folderWaits: boolean
   installNote: string
   // Each pair with its Revoke, a revoked one with none, then what the list holds
   identities: { rows: IdentityRow[], about: string }
@@ -279,6 +281,7 @@ export function screen(list: SecurityList, flow: InstallFlow | null = null, tab:
     limits: limitsOf(list),
     limitFor: list.plugins.map(plugin => plugin.id),
     luoshu: `Notes folder: ${list.luoshu ?? 'none picked'}`,
+    folderWaits: list.requests.some(request => request.kind === 'luoshu.pick'),
     installNote: INSTALL_LINE,
     identities: { rows: list.identities.map(identityRow), about: IDENTITIES_LINE },
     installing: installBox(flow),
