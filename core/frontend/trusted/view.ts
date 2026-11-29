@@ -188,14 +188,23 @@ const confirmOffOf = ({ switches }: SecurityList): Switch =>
 const switchesOf = ({ switches }: SecurityList): Switch[] =>
   (switches.execAnyCommand.length === 0 ? [] : [{ line: `any command: ${switches.execAnyCommand.join(', ')}`, change: null }])
 
-function loosenedOf(list: SecurityList): string[] {
-  const { devMode, skipVerification, allowUnsigned, confirmOff } = list.switches
+// What the Switches tab's mark counts
+function weakenedOf(list: SecurityList): string[] {
+  const { devMode, skipVerification, confirmOff } = list.switches
   const controls = list.plugins.filter(plugin => plugin.security && (!plugin.on || plugin.state !== 'ready'))
   return [
     ...controls.map(plugin => `${plugin.id} ${plugin.on ? plugin.state : 'off'}`),
     ...(confirmOff ? ['Confirm off for this window'] : []),
     ...(skipVerification ? ['verification skipped'] : []),
     ...(devMode.length > 0 ? [`dev mode for ${devMode.join(', ')}`] : []),
+  ]
+}
+
+// What the Advanced summary says. Unsigned builds trusted are common, so no mark counts them
+function loosenedOf(list: SecurityList): string[] {
+  const { allowUnsigned } = list.switches
+  return [
+    ...weakenedOf(list),
     ...(allowUnsigned.length > 0 ? [`${allowUnsigned.length} unsigned build${allowUnsigned.length === 1 ? '' : 's'} trusted`] : []),
   ]
 }
@@ -275,17 +284,20 @@ export function screen(list: SecurityList, flow: InstallFlow | null = null, tab:
     installing: installBox(flow),
     startup: startupScreen(list, at),
     tab: tab ?? (list.startupDue ? 'start' : 'plugins'),
-    tabs: tabs.map(id => ({ id, label: tabLabels[id], mark: id === 'plugins' || id === 'switches' ? waitingMark(list, id === 'switches') : null })),
+    tabs: tabs.map(id => ({ id, label: tabLabels[id], mark: waitingMark(list, id) })),
   }
 }
 
-// The plugins that wait for the human, the security controls or the rest, each marked on the tab of its row: a new folder
-// plugin waiting for Approve, one that crashed, failed or stopped answering
-function waitingMark(list: SecurityList, security: boolean): string | null {
-  const waiting = list.plugins.filter(plugin => plugin.security === security).filter(plugin => (plugin.from === 'folder' && plugin.state === 'found' && plugin.reason === 'new')
-    || plugin.state === 'crashed' || plugin.state === 'failed' || plugin.state === 'unresponsive').length
-  return waiting === 0 ? null : `${waiting} waiting`
+// The plugins that wait for the human, on the Plugins tab: a new folder plugin waiting for Approve, one that crashed,
+// failed or stopped answering. On the Switches tab what is weakened there, so none of it is seen only in the fold
+function waitingMark(list: SecurityList, tab: Tab): string | null {
+  if (tab === 'switches') return markOf(weakenedOf(list).length)
+  if (tab !== 'plugins') return null
+  return markOf(list.plugins.filter(plugin => !plugin.security).filter(plugin => (plugin.from === 'folder' && plugin.state === 'found' && plugin.reason === 'new')
+    || plugin.state === 'crashed' || plugin.state === 'failed' || plugin.state === 'unresponsive').length)
 }
+
+const markOf = (waiting: number): string | null => (waiting === 0 ? null : `${waiting} waiting`)
 
 // A request by its id and all that is drawn of it, so one whose words changed under its id is a new one on the page
 export const requestKey = ({ id, heading, notes, type, revoke }: NonNullable<Screen['request']>): string =>
@@ -407,16 +419,17 @@ export class TrustedPage extends Store<Shown | null> {
 
   // The guide's step the human went to with Next, Back or a step's name, for this window's life
   guideTo(step: number): void {
-    const last = this.last === null ? 1 : startupScreen(this.last, null)?.steps.length ?? 1
-    this.step = Math.min(Math.max(step, 0), last - 1)
-    this.redraw()
+    this.redraw(() => {
+      const last = this.last === null ? 1 : startupScreen(this.last, null)?.steps.length ?? 1
+      this.step = Math.min(Math.max(step, 0), last - 1)
+    })
   }
 
   // Away from the guide to the plugin list once the flow ended. Its tab shows it again. While it is due there is no way out
   leaveGuide(): void {
-    if (this.last !== null && this.last.startupDue) return
-    this.tab = 'plugins'
-    this.redraw()
+    this.redraw(() => {
+      if (this.last === null || !this.last.startupDue) this.tab = 'plugins'
+    })
   }
 
   // A note of the page's own, such as a value that isn't a number, drawn until the next answer
@@ -460,14 +473,19 @@ export class TrustedPage extends Store<Shown | null> {
   private refresh(held: string | null = null): void {
     this.call('security.list', undefined, reply => {
       if (reply.ok !== true) return
-      this.last = reply.result as SecurityList
-      if (held !== null) this.asked = this.last.requests[0]?.id === held ? held : null
-      this.redraw()
+      this.redraw(() => {
+        const list = reply.result as SecurityList
+        const first = list.requests[0]?.id
+        this.last = list
+        if (held !== null) this.asked = first === held ? held : null
+      })
     })
   }
 
-  private redraw(): void {
+  // before reads what the draw is built from. Either throwing leaves nothing the page showed standing
+  private redraw(before: () => void = () => {}): void {
     try {
+      before()
       this.build()
     } catch {
       this.broken.raise()
