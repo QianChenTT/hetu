@@ -146,6 +146,8 @@ describe('focus on the tabs', () => {
     const page = await opened(app, editor)
     const row = page.locator('div.plugin', { hasText: 'reader ·' })
     const item = row.locator('p.item').first()
+    expect(await page.getByRole('button', { name: 'Remove reader', exact: true }).count()).toBe(1)
+    expect(await item.getByRole('button', { name: 'Switch off reader: Read all your notes', exact: true }).count()).toBe(1)
     await item.getByRole('button', { name: 'Switch off' }).focus()
     await held(editor, limit(20000))
     await showing(page, limitLine(20000))

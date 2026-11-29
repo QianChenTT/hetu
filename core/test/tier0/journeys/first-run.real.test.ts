@@ -301,7 +301,7 @@ describe('first run and plugins on the driven build', () => {
 
     const trusted = await instance.trusted()
     await pluginsTab(instance, trusted)
-    await pressArmed(instance, trusted.locator('div.plugin').filter({ hasText: /^mcp · / }).getByRole('button', { name: 'Switch off', exact: true }).first())
+    await pressArmed(instance, trusted.locator('div.plugin').filter({ hasText: /^mcp · / }).getByRole('button', { name: 'Switch off mcp', exact: true }))
     await until(async () => await door() === 'ECONNREFUSED', 'the door closed with mcp switched off', 10_000)
     await agree(instance)
     const record = await instance.quit()
