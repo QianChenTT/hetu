@@ -25,7 +25,7 @@ Hetu and Luoshu are the two diagrams of an old Chinese story, the Yellow River C
 ## Layout
 
 - [core/](core/): the core, the four parts that can't be switched off (boot, plugins-manager, router and runtime), the core modules and the door beside them in `core/backend`, the Electron entry, the three fixed pages, the SDK and the build. Each folder's README says what it holds and where it moves
-- [docs/](docs/): the interactive core map, published with GitHub Pages
+- [docs/](docs/): the interactive core map and the [gallery](https://qianchentt.github.io/hetu/gallery.html) of hetu's look, published with GitHub Pages. `docs/hetu.css` is the look itself
 - [docs/flows.md](docs/flows.md): five flows to know before reading the code
 - [fixtures/](fixtures/): test notes and artifacts. `fixtures/artifact-starter/` keeps the retired editor's artifact code (the line parser, the sandboxed frame and its grants) as starter code for the artifact embed. It ran against the retired daemon's REST API and runs nowhere now
 - [scripts/e2e-packaged.ts](scripts/e2e-packaged.ts): drives a packed build that isn't locked

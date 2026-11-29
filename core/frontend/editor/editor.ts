@@ -27,6 +27,8 @@ export type ViewHooks = {
   key(instance: string, event: KeyboardEvent): boolean
   // The human moved into another open note
   focused?(instance: string): void
+  // hetu moved the note an instance holds, which is named by its new path from now on
+  moved?(instance: Instance): void
   // A Ctrl+click, Cmd+click on macOS, on a link mark: the link it landed on or tied when two tied for it
   link(instance: string, hit: LinkHit | 'tied'): void
   // The range of the text the editor draws moved, told once as it is made and again each time it moves. CodeMirror's
@@ -172,7 +174,7 @@ export class EditorViews implements Editors {
   private readonly host: HTMLElement
   private readonly hooks: ViewHooks
   private readonly open = new Map<string, Open>()
-  private shownId: string | null = null
+  private currentId: string | null = null
   private readonly nonce: string
   private readonly mac: boolean
 
@@ -188,6 +190,7 @@ export class EditorViews implements Editors {
   create(id: string, text: string, path = ''): void {
     const element = document.createElement('div')
     element.className = 'editor'
+    element.dataset.hetuEditor = id
     element.hidden = true
     this.host.append(element)
     // A note saved with CRLF keeps it: CodeMirror counts a line break as one place whichever it is
@@ -209,8 +212,8 @@ export class EditorViews implements Editors {
           // A click into a note another slot shows makes it the current one
           EditorView.domEventHandlers({
             focus: () => {
-              if (this.shownId === id) return
-              this.shownId = id
+              if (this.currentId === id) return
+              this.setCurrent(id)
               this.hooks.focused?.(id)
             },
             // Alt+click shows the element under the pointer. The click is taken whole, so the cursor stays at the place
@@ -308,20 +311,34 @@ export class EditorViews implements Editors {
     })
   }
 
+  moved(id: string, path: string): void {
+    const instance = this.open.get(id)?.instance
+    if (instance === undefined) return
+    instance.path = path
+    this.hooks.moved?.(instance)
+  }
+
   destroy(id: string): void {
     const open = this.open.get(id)
     if (open === undefined) return
     open.view.destroy()
     open.element.remove()
     this.open.delete(id)
-    if (this.shownId === id) this.shownId = null
+    if (this.currentId === id) this.setCurrent(null)
   }
 
   // Makes the note current, has it laid out and focuses it unless told not to
   show(id: string, focus = true): void {
-    this.shownId = this.open.has(id) ? id : null
+    this.setCurrent(this.open.has(id) ? id : null)
     this.onCurrent?.()
     if (focus) this.open.get(id)?.view.focus()
+  }
+
+  // The current note, marked on its element for readers outside the page
+  private setCurrent(id: string | null): void {
+    if (this.currentId !== null) this.open.get(this.currentId)?.element.removeAttribute('data-hetu-current')
+    this.currentId = id
+    if (id !== null) this.open.get(id)?.element.setAttribute('data-hetu-current', '')
   }
 
   // Told when the current note changes, so the layers place it before it takes focus
@@ -340,8 +357,8 @@ export class EditorViews implements Editors {
     if (wasHidden && box !== null) open.view.requestMeasure()
   }
 
-  shown(): string | null {
-    return this.shownId
+  current(): string | null {
+    return this.currentId
   }
 
   // Where an editor is in the window's pixels, not the stage's that place takes, null while it is hidden
@@ -353,7 +370,7 @@ export class EditorViews implements Editors {
   }
 
   focus(): void {
-    if (this.shownId !== null) this.open.get(this.shownId)?.view.focus()
+    if (this.currentId !== null) this.open.get(this.currentId)?.view.focus()
   }
 
   // The instance whose editor holds the page's focus, else none. The window itself needn't have the OS's focus

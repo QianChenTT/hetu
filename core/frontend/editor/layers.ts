@@ -12,7 +12,7 @@ import { LAYOUT_OWNER, SKELETON, type UiPort } from './ui-port.ts'
 
 export type EditorsLike = {
   // The instance the human works in, null with none open
-  shown(): string | null
+  current(): string | null
   ids(): string[]
   // Each editor's element placed over its box, or hidden for null
   place(id: string, box: Rect | null): void
@@ -91,6 +91,8 @@ export class Layers {
     if (tree === undefined || tree.owner !== owner) {
       // A popover's strip names the plugin by its id, which the core checks, never a name the plugin picked
       tree = new TreeView(owner, surface, owner, this.hooks.drawHooks(owner, surface))
+      tree.root.dataset.hetuView = surface
+      tree.root.dataset.hetuOwner = owner
       this.views.set(surface, tree)
     }
     return tree
@@ -233,7 +235,7 @@ export class Layers {
     let emptyAt: Rect | null = null
     for (const { node, element } of placeholders) {
       if (node.kind !== 'editor') continue
-      const instance = node.instance === 'current' ? this.editors.shown() : node.instance
+      const instance = node.instance === 'current' ? this.editors.current() : node.instance
       if (instance === null) {
         emptyAt ??= box(element)
         continue
@@ -359,6 +361,7 @@ export class Layers {
       this.lifted.set(id, element)
     }
     element.dataset.of = of
+    element.dataset.hetuTab = of
     element.dataset.layout = layout
     const view = of.startsWith('v') ? this.titles.view(of) : null
     const text = view !== null ? `${view.text}${view.down ? ' (not running)' : ''}` : this.titles.note(of) ?? ''

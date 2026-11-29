@@ -343,6 +343,17 @@ export class Context {
     }
   }
 
+  // Whether the press a call needs is there, taken when it is. A request that waits for its Confirm needs none and
+  // takes the one that made it, so that press never counts for the Confirm
+  takesPress(caller: Caller, press: 'always' | 'while-unasked'): boolean {
+    try {
+      const pressed = this.options.takePress?.(caller) === true
+      return pressed || (press === 'while-unasked' && this.options.appliesUnasked?.() === false)
+    } catch {
+      return false
+    }
+  }
+
   holder<T>(get: () => T | null): T | null {
     try {
       return get() ?? null

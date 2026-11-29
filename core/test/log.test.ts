@@ -100,8 +100,8 @@ async function fill(log: EventLog, count: number) {
 async function expectBreakRecord(segment: number, seq: number, brokenSegment: number) {
   const records = await recordsOf(segment)
   expect(records).toHaveLength(1)
-  expect(records[0]).toEqual({ seq, prev: ZERO, at: expect.any(String), event: 'log.chain-broken', segment: brokenSegment, brokenSeq: seq })
-  expect(Object.keys(records[0])).toEqual(['seq', 'prev', 'at', 'event', 'segment', 'brokenSeq'])
+  expect(records[0]).toEqual({ seq, prev: ZERO, at: expect.any(String), recordedAt: expect.any(String), event: 'log.chain-broken', segment: brokenSegment, brokenSeq: seq })
+  expect(Object.keys(records[0])).toEqual(['seq', 'prev', 'at', 'recordedAt', 'event', 'segment', 'brokenSeq'])
 }
 
 // What can happen to a file of four lines and the first seq each way of looking reports as broken
@@ -130,12 +130,12 @@ const damages: Damage[] = [
 ]
 
 describe('records', () => {
-  it('writes one JSON line per event, with seq, prev, at and event before the fields', async () => {
+  it('writes one JSON line per event, with seq, prev, at, recordedAt and event before the fields', async () => {
     const log = await opened()
     await log.append('note.written', { path: 'a.md', size: 3, fresh: true, parent: null, ratio: -1.5 })
     const [record] = await recordsOf(1)
-    expect(Object.keys(record)).toEqual(['seq', 'prev', 'at', 'event', 'path', 'size', 'fresh', 'parent', 'ratio'])
-    expect(record).toEqual({ seq: 1, prev: ZERO, at: expect.any(String), event: 'note.written', path: 'a.md', size: 3, fresh: true, parent: null, ratio: -1.5 })
+    expect(Object.keys(record)).toEqual(['seq', 'prev', 'at', 'recordedAt', 'event', 'path', 'size', 'fresh', 'parent', 'ratio'])
+    expect(record).toEqual({ seq: 1, prev: ZERO, at: expect.any(String), recordedAt: expect.any(String), event: 'note.written', path: 'a.md', size: 3, fresh: true, parent: null, ratio: -1.5 })
   })
 
   it('puts the time of the write in at, as an ISO string in UTC', async () => {
@@ -175,7 +175,7 @@ describe('records', () => {
   it('takes an event with no fields', async () => {
     const log = await opened()
     await log.append('test.line')
-    expect(Object.keys((await recordsOf(1))[0])).toEqual(['seq', 'prev', 'at', 'event'])
+    expect(Object.keys((await recordsOf(1))[0])).toEqual(['seq', 'prev', 'at', 'recordedAt', 'event'])
   })
 
   it('writes the values it checked, even from a getter that answers differently the second time', async () => {
@@ -260,14 +260,14 @@ describe('refusing input', () => {
   it('accepts a line just under 1 MiB and reads it back at the next open', async () => {
     const log = await opened()
     await log.append('test.line', manyFields(250))
-    expect(Object.keys((await recordsOf(1))[0])).toHaveLength(254)
+    expect(Object.keys((await recordsOf(1))[0])).toHaveLength(255)
     expect(await new EventLog(dir).open()).toEqual({ lastSeq: 1, broken: null, unlinked: null })
   })
 
   it('accepts field names that merely contain a refused word', async () => {
     const log = await opened()
     await log.append('test.line', { contentHash: ZERO, textLength: 4, bodyBytes: 9 })
-    expect(Object.keys((await recordsOf(1))[0]).slice(4)).toEqual(['contentHash', 'textLength', 'bodyBytes'])
+    expect(Object.keys((await recordsOf(1))[0]).slice(5)).toEqual(['contentHash', 'textLength', 'bodyBytes'])
   })
 })
 
@@ -1061,7 +1061,7 @@ describe('the link between segments at open', () => {
     expect(await log.open()).toEqual({ lastSeq: two.length + one.length, broken: null, unlinked: 2 })
     expect(await readdir(eventsDir())).toEqual(damaged)
     const records = await recordsOf(2)
-    expect(records.at(-1)).toEqual({ seq: one.length + two.length + 1, prev: sha256(two.at(-1)!), at: expect.any(String), event: 'log.unlinked', segment: 2 })
+    expect(records.at(-1)).toEqual({ seq: one.length + two.length + 1, prev: sha256(two.at(-1)!), at: expect.any(String), recordedAt: expect.any(String), event: 'log.unlinked', segment: 2 })
     expect(await log.verify()).toEqual({ ok: true })
   })
 

@@ -15,7 +15,7 @@ import { Frames } from './frames.ts'
 import { onOwnMessage } from '../lib/own-messages.ts'
 import { RawSource, rawBox } from './raw.ts'
 import { Settings } from './settings.ts'
-import { type Notice, Shell } from './shell.ts'
+import { type BannerLine, type Notice, Shell } from './shell.ts'
 import { themeStyle } from './theme.ts'
 import { SKELETON } from './ui-port.ts'
 
@@ -43,15 +43,37 @@ function button(text: string, act: () => void): HTMLButtonElement {
   return made
 }
 
-// Each line and notice as text. A notice is a button that opens the trusted window at its request
-function drawBanner(shell: Shell, lines: string[], notices: Notice[]): void {
+// A line's hide control. A press of the mouse leaves focus where it is
+function hideButton(shell: Shell, { name, count }: NonNullable<BannerLine['hide']>): HTMLButtonElement {
+  const made = document.createElement('button')
+  made.type = 'button'
+  made.textContent = 'Hide'
+  made.ariaLabel = name
+  made.addEventListener('click', event => {
+    if (event.isTrusted) shell.hideUnsigned(count)
+  })
+  made.addEventListener('mousedown', event => {
+    if (document.activeElement !== document.body) event.preventDefault()
+  })
+  return made
+}
+
+// Each line and notice as text. A notice is a button that opens the trusted window at its request. Focus in the banner
+// stays on its hide control, else goes to the banner or, with no line left, to the title under it. Neither takes a press,
+// so a held Enter presses nothing more
+function drawBanner(shell: Shell, lines: BannerLine[], notices: Notice[]): void {
   const banner = element('banner')
+  const focused = document.activeElement
+  const held = banner.contains(focused)
   banner.replaceChildren(...lines.map(line => {
     const item = document.createElement('li')
-    item.textContent = line
+    item.textContent = line.text
+    if (line.hide !== null) item.append(hideButton(shell, line.hide))
     return item
   }))
   banner.hidden = lines.length === 0
+  if (banner.hidden && held) element('title').focus()
+  else if (held && focused !== banner) (banner.querySelector('button') ?? banner).focus()
   const shown = element('notices')
   shown.replaceChildren(...notices.map(notice => button(notice.text, () => shell.open(notice.id))))
   shown.hidden = notices.length === 0
@@ -109,6 +131,14 @@ function start(bridge: Bridge): void {
       layers?.schedule()
     },
     link: (instance, hit) => drawer?.linkClicked(instance, hit),
+    // Each plugin's reach to the note is judged again at its new path. A gone or locked notice no longer holds
+    moved: instance => {
+      drawer?.forget()
+      const notice = noteNotices.get(instance.id)?.kind
+      if (notice === 'gone' || notice === 'locked') noteNotices.delete(instance.id)
+      drawTitle()
+      drawNoteBar()
+    },
   }, styleNonce, mac)
   const theNotes = new Notes(link, views, notice => {
     noteNotices.set(notice.instance, notice)
@@ -187,7 +217,7 @@ function start(bridge: Bridge): void {
         titleClicked: (owner, node) => ui.nodeEvent(owner, SKELETON, node, 'click'),
         state: geometry => {
           if (rawOpen) layRaw()
-          ui.state({ ...geometry, views: ui.views.list(settings.value.favorites), editors: views.ids(), current: views.shown() })
+          ui.state({ ...geometry, views: ui.views.list(settings.value.favorites), editors: views.ids(), current: views.current() })
         },
         // Only when a view came or went, since drawing the menu again closes a select open in it
         viewsShownChanged: () => drawMenuSoon(),
@@ -451,13 +481,13 @@ function start(bridge: Bridge): void {
   // ---- the note on screen
 
   function drawTitle(): void {
-    const id = views.shown()
+    const id = views.current()
     const note = id === null ? undefined : theNotes.opened.get(id)
     element('title').textContent = note === undefined ? 'No note open' : `${note.path}${note.dirty ? ' (unsaved)' : ''}`
   }
 
   function drawNoteBar(): void {
-    const id = views.shown()
+    const id = views.current()
     const notice = id === null ? undefined : noteNotices.get(id)
     const bar = element('note-bar')
     bar.hidden = notice === undefined
@@ -507,7 +537,7 @@ function start(bridge: Bridge): void {
       if (via !== null && opened !== undefined) void drawer?.humanOpened(opened, via)
       if (!focus) {
         // With no note current nothing the human types can go astray, so it becomes current, still without focus
-        if (views.shown() === null) views.show(id, false)
+        if (views.current() === null) views.show(id, false)
         else theLayers.schedule()
         return
       }
@@ -529,7 +559,7 @@ function start(bridge: Bridge): void {
   }
 
   async function save(): Promise<void> {
-    const id = views.shown()
+    const id = views.current()
     if (id !== null) settled(id, await theNotes.save(id))
   }
 
@@ -565,7 +595,7 @@ function start(bridge: Bridge): void {
   // Over the editor on screen, laid again each time the layers are placed
   function layRaw(): void {
     const at = element('stage').getBoundingClientRect()
-    const current = views.shown()
+    const current = views.current()
     const box = rawBox(current === null ? null : views.windowBox(current), { left: at.left, top: at.top, width: at.width, height: at.height })
     const style = element('raw').style
     style.left = `${box.left}px`
@@ -589,7 +619,7 @@ function start(bridge: Bridge): void {
     element('raw').hidden = !rawOpen
     if (rawOpen) {
       // The note being typed in, else the one on screen, as after a click on the bar's button
-      rawFocus = views.focused() ?? views.shown()
+      rawFocus = views.focused() ?? views.current()
       rawPick = undefined
       layRaw()
       element('raw').focus()

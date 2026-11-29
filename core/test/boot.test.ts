@@ -51,7 +51,7 @@ async function records(dir = dataDir()) {
   return all
 }
 const bootRecords = async (dir?: string) =>
-  (await records(dir)).filter(r => String(r.event).startsWith('boot.')).map(({ seq, prev, at, ...rest }) => rest)
+  (await records(dir)).filter(r => String(r.event).startsWith('boot.')).map(({ seq, prev, at, recordedAt, ...rest }) => rest)
 
 // A plugin with its code and a matching entry, written through the store boot handed back
 async function addSearch(booted: Booted) {

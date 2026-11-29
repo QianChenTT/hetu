@@ -424,7 +424,7 @@ describe('the trusted page', () => {
   it('says why a Confirm counted for nothing', () => {
     const { sent, page, hears, drawn } = started()
     for (const [code, note] of [
-      ['throttled', 'Too soon after the window showed. Read the change, then confirm'],
+      ['throttled', 'Too soon after the window showed or no click or key press came with it. Read the change, then confirm'],
       ['invalid', 'What you typed doesn’t match'],
       ['stale', 'The settings changed since this was asked. Ask again'],
       ['failed', 'hetu couldn’t record or apply the change, so nothing changed'],
@@ -476,7 +476,7 @@ describe('the trusted page', () => {
     made.hears(replyTo(made.sent[1], calm()))
     for (const [delayRuns, note] of [
       [true, 'Too soon after the window showed or gained focus. Wait a moment, then ask again'],
-      [false, 'Too many requests are waiting. Answer or cancel some first'],
+      [false, 'Too many requests are waiting or no click or key press came with this one. Answer or cancel some, then ask again'],
     ] as const) {
       inDelay = delayRuns
       page.ask({ kind: 'skipVerification', on: true })
@@ -549,7 +549,7 @@ describe('the trusted page', () => {
     page.ask({ kind: 'confirmOff', on: true })
     hears(refuse(sent[2], 'throttled'))
     hears(replyTo(sent.at(-1)!, calm()))
-    expect(drawn.at(-1)?.note).toBe('Too many requests are waiting. Answer or cancel some first')
+    expect(drawn.at(-1)?.note).toBe('Too many requests are waiting or no click or key press came with this one. Answer or cancel some, then ask again')
   })
 
   it('starts hetu again once a choice in the stopped mode applied', () => {

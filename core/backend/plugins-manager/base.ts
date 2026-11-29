@@ -44,6 +44,8 @@ export type PluginsManagerOptions = {
   onFailure?: (failure: Failure) => void
   // How long a request must be first in line before its Confirm counts. The input delay unless a test names another
   confirmDelayMs?: number
+  // Another request is first in line or none is
+  firstChanged?: () => void
   // How long a Confirm waits for its record to land, 10 s unless a test names another
   confirmRecordMs?: number
   // The human set a limit for this plugin, or for all and so for each, once the value is written, for the runtime to pass
@@ -156,6 +158,8 @@ export abstract class PluginsBase {
   // The kinds of state file that failed their check at boot, for the banner
   protected readonly suspect: StateKind[]
   protected readonly known = new Map<string, Known>()
+  // Plugins whose remove is under way: the entry is gone and the folder may still be there
+  protected readonly removing = new Set<string>()
   // Folder plugins and entries under ids no folder plugin may hold, kept apart so they never touch the install's own
   protected readonly strays = new Map<string, string>()
   protected readonly staged = new Map<string, Staged>()
@@ -255,6 +259,7 @@ export abstract class PluginsBase {
       confirmOff: () => this.state.switches.confirmOff,
       recording: this.recording,
       changed: () => this.refresh(),
+      ...(options.firstChanged !== undefined ? { firstChanged: options.firstChanged } : {}),
       clock: () => this.clock(),
       delayMs: options.confirmDelayMs ?? INPUT_DELAY_MS,
       ...(options.confirmRecordMs !== undefined ? { recordMs: options.confirmRecordMs } : {}),
@@ -430,6 +435,8 @@ ${capabilityKey(change.capability)}`)
   protected folderStatus(k: Known, allowing: string | null = null): Status {
     const { id, read, entry } = k
     if (entry === null) {
+      // Found as new only once its folder turned out to stay
+      if (this.removing.has(id)) return { kind: 'held', state: 'stopped', reason: 'removed' }
       const result = this.entryChecks.get(id) ?? 'absent'
       if (result === 'newer') return refused('newer')
       if (result !== 'ok' && result !== 'absent') return refused('entry')

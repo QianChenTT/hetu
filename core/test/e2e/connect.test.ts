@@ -4,6 +4,7 @@ import { INPUT_DELAY_MS } from '../../api/trusted.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { command, fakeDoor, handleRefusals, installDoor, outcome, reports, startedWith, writeHolder } from './door-driver.ts'
 import { cleanup, logged, pageAt, temp, tick, until, visibleWindows, setUp } from './helpers.ts'
+import { ask } from '../drive.ts'
 
 // A client's connect in the built app: a fake door in its utility process asks the core for the connect and collects
 // the answer, each on a command a folder plugin holding door.handle hands it. The trusted window draws the request in
@@ -69,19 +70,6 @@ function markConfirm(): void {
 }
 
 const marksOf = (page: Page) => page.evaluate(() => ({ ...(window as unknown as { confirmMarks: Marks }).confirmMarks }))
-
-type Reply = { ok: boolean, result?: unknown, refusal?: { code: string } }
-let next = 5000
-
-// A call through a page's bridge, as its own code makes one
-const ask = (page: Page, action: string, args?: unknown) => page.evaluate(([id, action, args]) => new Promise<unknown>(resolve => {
-  const bridge = (window as unknown as { hetu: { send(m: unknown): void, listen(f: (m: unknown) => void): void } }).hetu
-  bridge.listen(message => {
-    const reply = message as { kind?: string, id?: number }
-    if (reply.kind === 'reply' && reply.id === id) resolve(reply)
-  })
-  bridge.send({ v: 1, kind: 'call', id, action, args })
-}), [next++, action, args] as const) as Promise<Reply>
 
 describe('a connect in the trusted window', () => {
   it('shows the host first, the name and the label in quotes, takes no Confirm inside the delay and hands the yes once', async () => {
@@ -150,6 +138,9 @@ describe('a connect in the trusted window', () => {
     expect((await ask(page, 'core.restart', { plugin: 'mcp-http-handler' })).ok).toBe(true)
     await until(async () => ((await ask(editor, 'core.status')).result as { pending: unknown[] }).pending.length === 0)
     await tick(PAST_DELAY)
+    // Sent by a script the core counts it for nothing. With a real press just before, it finds the request gone
+    expect((await ask(page, 'security.confirm', { requestId: id })).refusal?.code).toBe('throttled')
+    await page.locator('h2').first().click()
     expect((await ask(page, 'security.confirm', { requestId: id })).refusal?.code).toBe('not-found')
     // The door started again reaches the holder as its second incarnation, which asks about the old handle
     await until(async () => (await reports(worker)).some(report => report.incarnation === 2), 20_000)

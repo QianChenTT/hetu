@@ -23,6 +23,11 @@ import { type UpdateOutcome, type Known, isOne, isModule, refused, placeOf, togg
 export abstract class PluginsChanges extends PluginsInventory {
   // ---- the state
 
+  // Whether a change the trusted window asks for can apply with no Confirm: confirmOff on, or the security view off
+  appliesUnasked(): boolean {
+    return this.state.switches.confirmOff || this.modules.securityView() === null
+  }
+
   // A security request from a window, which the security view decides. The router has checked the caller is a window.
   // A revoke naming one session's field is taken as the revoke of its client, so its record names what it revokes
   // An install is checked against its staging first, so no Confirm is drawn for what wouldn't install
@@ -431,18 +436,29 @@ export abstract class PluginsChanges extends PluginsInventory {
     this.entryChecks.set(id, 'absent')
     k.entry = null
     k.held = { kind: 'held', state: 'stopped', reason: 'removed' }
+    this.removing.add(id)
+    try {
+      await this.cleared(k)
+    } finally {
+      this.removing.delete(id)
+    }
+    this.replan()
+  }
+
+  // Stops a plugin whose entry is gone and clears its code, storage and cache. A folder that can't be cleared keeps its
+  // row for the human to remove again. With its entry and its build's allow gone it can't run, and once the remove is over
+  // it waits for approval as a start finds it
+  private async cleared(k: Known): Promise<void> {
+    const { id } = k
     this.bump()
     this.replan()
     await this.pumped()
-    const cleared = await clear(folders.plugins(this.dataDir, id)).then(() => true, () => {
+    const gone = await clear(folders.plugins(this.dataDir, id)).then(() => true, () => {
       this.note('fault', { plugin: id, step: 'remove' })
       return false
     })
     for (const kind of ['storage', 'cache'] as const) await this.clearSpace(kind, id).catch(() => this.note('fault', { plugin: id, step: 'remove' }))
-    // A folder that can't be cleared keeps its row for the human to remove again. With its entry and its build's allow
-    // gone it can't run, and it waits for approval as a start finds it
-    if (cleared) this.known.delete(id)
-    this.replan()
+    if (gone) this.known.delete(id)
   }
 
   // ---- the Install button

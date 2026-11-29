@@ -8,6 +8,7 @@ import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, hashOf, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
 import { cleanup, editorPage, exited, launch, logged, pageAt, records, temp, tick, until, visibleWindows, workersPage } from './helpers.ts'
+import { ask, stubPicker } from '../drive.ts'
 
 afterEach(cleanup)
 
@@ -69,19 +70,6 @@ const text = (page: Page) => page.locator('#root').innerText()
 const showing = (page: Page, line: string) => until(async () => (await text(page)).includes(line))
 // One tab drawn at a time, Plugins first
 const tabTo = (page: Page, name: string) => page.getByRole('tab', { name, exact: true }).click()
-
-type Reply = { ok: boolean, result?: unknown, refusal?: { code: string } }
-let next = 5000
-
-// A call through a page's bridge, as its own code makes one
-const ask = (page: Page, action: string, args?: unknown) => page.evaluate(([id, action, args]) => new Promise<unknown>(resolve => {
-  const bridge = (window as unknown as { hetu: { send(m: unknown): void, listen(f: (m: unknown) => void): void } }).hetu
-  bridge.listen(message => {
-    const reply = message as { kind?: string, id?: number }
-    if (reply.kind === 'reply' && reply.id === id) resolve(reply)
-  })
-  bridge.send({ v: 1, kind: 'call', id, action, args })
-}), [next++, action, args] as const) as Promise<Reply>
 
 // The core's log is the one security control left whose failure stops hetu. Its folder swapped for a file makes every
 // write fail. logFailMs lowered makes it count as failed soon
@@ -309,6 +297,68 @@ describe('the plugin list', () => {
     await page.locator('.plugin', { hasText: 'hung ·' }).getByRole('button', { name: 'Stop' }).click()
     await until(() => logged(dataDir, 'plugin.stopped', { plugin: 'hung' }))
     await showing(page, 'hung · plugin folder · sandboxed · stopped (human)')
+  })
+})
+
+// Main hears Playwright's mouse on the trusted window and sendInputEvent's keys, never Playwright's keys
+describe('the press behind a Confirm', () => {
+  const holding = async () => {
+    const dataDir = await data()
+    const app = await start(dataDir, await install())
+    const editor = await editorPage(app)
+    const held = (await ask(editor, 'security.request', { change: { kind: 'limit.set', constant: 'readyMs', value: 20000, plugin: null } })).result as { held: string }
+    expect((await ask(editor, 'app.openSecurity')).ok).toBe(true)
+    const page = await trustedPage(app)
+    await showing(page, 'Set readyMs to 20000 for every plugin')
+    await tick(PAST_DELAY)
+    return { dataDir, app, page, requestId: held.held }
+  }
+  const limitSet = async (dataDir: string) => (await new StateStore(dataDir).load()).state.switches.limits.all.readyMs === 20000
+
+  it('takes no Confirm a script sends, then takes the click on it', async () => {
+    const { dataDir, page, requestId } = await holding()
+    expect((await ask(page, 'security.confirm', { requestId })).refusal?.code).toBe('throttled')
+    // The button's own click made by a script has no press behind it either
+    await page.evaluate(() => [...document.querySelectorAll('button')].find(button => button.textContent === 'Confirm')!.click())
+    await showing(page, 'no click or key press came with it')
+    // A press spent on a tab a while ago counts for nothing
+    await tabTo(page, 'Limits')
+    await tick(PAST_DELAY)
+    expect((await ask(page, 'security.confirm', { requestId })).refusal?.code).toBe('throttled')
+    expect(await limitSet(dataDir)).toBe(false)
+
+    await page.getByRole('button', { name: 'Confirm' }).click()
+    await until(() => limitSet(dataDir))
+  })
+
+  it.each([['Enter', 'Enter'], ['Space', 'Space']])('takes %s on the focused Confirm as it is let go', async (_name, keyCode) => {
+    const { dataDir, app, page } = await holding()
+    const confirm = page.getByRole('button', { name: 'Confirm' })
+    await confirm.focus()
+    const send = (type: 'keyDown' | 'keyUp') => app.evaluate(({ webContents }, [type, keyCode]) => {
+      webContents.getAllWebContents().find(each => each.getURL() === 'hetu://trusted/')!.sendInputEvent({ type, keyCode })
+    }, [type, keyCode] as const)
+    await send('keyDown')
+    await tick(300)
+    expect(await logged(dataDir, 'security.confirm', { kind: 'limit.set' })).toBe(false)
+    await send('keyUp')
+    await until(() => limitSet(dataDir))
+  })
+
+  it('applies nothing a script asks for with confirmOff on, then applies what a click asks for', async () => {
+    const dataDir = await data({ switches: { confirmOff: true } })
+    const app = await start(dataDir, await install())
+    const editor = await editorPage(app)
+    await tick(PAST_DELAY)
+    await editor.getByRole('button', { name: 'Plugins and security' }).click()
+    const page = await trustedPage(app)
+    await tick(PAST_DELAY)
+    expect((await ask(page, 'security.request', { change: { kind: 'skipVerification', on: true } })).refusal?.code).toBe('throttled')
+    await tabTo(page, 'Limits')
+    await page.getByLabel('New value for readyMs').fill('20000')
+    await page.locator('.limit', { hasText: 'readyMs ·' }).getByRole('button', { name: 'Set' }).click()
+    await showing(page, 'readyMs · fixed 10000 · all: 20000')
+    expect((await new StateStore(dataDir).load()).state.switches.skipVerification).toBe(false)
   })
 })
 
@@ -583,9 +633,7 @@ describe('the startup flow', () => {
     const files = filesFor(workerManifest('greeter', { name: 'Greeter', capabilities: [{ type: 'luoshu.read', paths: ['notes/**'] }] }), { 'worker.js': lifecycle() })
     await writeFile(zip, makeZip(Object.entries(files).map(([name, text]) => ({ name, data: text }))))
     const app = await start(dataDir, await install())
-    await app.evaluate(({ dialog }, picked) => {
-      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [picked] })) as typeof dialog.showOpenDialog
-    }, zip)
+    await stubPicker(app, zip)
     await editorPage(app)
     const page = await trustedPage(app)
     const guide = page.getByRole('region', { name: 'Get started with hetu' })
@@ -632,9 +680,7 @@ describe('the Install button', () => {
     const files = filesFor(workerManifest('greeter', { name: 'Greeter', capabilities: [{ type: 'luoshu.read', paths: ['notes/**'] }] }), { 'worker.js': lifecycle() })
     await writeFile(zip, makeZip(Object.entries(files).map(([name, text]) => ({ name, data: text }))))
     const app = await start(dataDir, await install())
-    await app.evaluate(({ dialog }, picked) => {
-      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [picked] })) as typeof dialog.showOpenDialog
-    }, zip)
+    await stubPicker(app, zip)
     const editor = await editorPage(app)
     await until(() => logged(dataDir, 'core.ready'))
     await tick(PAST_DELAY)

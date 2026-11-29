@@ -217,8 +217,33 @@ describe('the application menu', () => {
     expect(appMenu('linux')).toBe(null)
   })
 
-  it('holds only Quit on macOS, where the menu bar is the app\u2019s', () => {
-    expect(appMenu('darwin')).toEqual([{ label: 'hetu', submenu: [{ role: 'quit' }] }])
+  it('is Quit beside the Edit and Window roles on macOS, where the menu bar is the app’s', () => {
+    expect(appMenu('darwin')).toEqual([{ label: 'hetu', submenu: [{ role: 'quit' }] }, { role: 'editMenu' }, { role: 'windowMenu' }])
+  })
+
+  // The keys of Electron's own items in the two roles on macOS, as its lib/browser/api/menu-item-roles.ts lists
+  // them. macOS's Window role holds no Close, so Cmd+W closes no window from the menu
+  const menuKeys: [string, { key: string, code: string, shift?: boolean, alt?: boolean }][] = [
+    ['undo', { key: 'z', code: 'KeyZ' }],
+    ['redo', { key: 'z', code: 'KeyZ', shift: true }],
+    ['cut', { key: 'x', code: 'KeyX' }],
+    ['copy', { key: 'c', code: 'KeyC' }],
+    ['paste', { key: 'v', code: 'KeyV' }],
+    ['pasteAndMatchStyle', { key: 'v', code: 'KeyV', shift: true, alt: true }],
+    ['selectAll', { key: 'a', code: 'KeyA' }],
+    ['minimize', { key: 'm', code: 'KeyM' }],
+  ]
+  const files = 'hetu://files.views/1/v.html'
+  const input = (pressed: typeof menuKeys[number][1]) =>
+    ({ type: 'keyDown', control: false, meta: true, alt: false, shift: false, isAutoRepeat: false, ...pressed })
+
+  it.each(menuKeys)('takes no core key for %s, which goes on from the page', (_role, pressed) => {
+    expect(coreKeyOfInput(input(pressed), true)).toBe(null)
+    expect(guardedKeyOf(input(pressed), { focused: null, frame: null }, null, new Map(), true)).toEqual({ prevented: false, sent: null })
+  })
+
+  it.each(menuKeys)('holds back %s headed for a frame the page let no focus into', (_role, pressed) => {
+    expect(guardedKeyOf(input(pressed), { focused: files, frame: files }, null, new Map(), true)).toEqual({ prevented: true, sent: { channel: 'hetu:key-dropped', sent: null } })
   })
 })
 

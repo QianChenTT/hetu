@@ -30,6 +30,16 @@ body {
   content: " · ";
 }
 
+#banner button {
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid currentcolor;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
 #notices {
   padding: 6px 12px;
   background: #e8f0fe;

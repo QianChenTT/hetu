@@ -3,39 +3,30 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="description" content="Interactive map of the hetu core design: every component, every flow with its checks and the threats it covers">
 <title>hetu Core Map</title>
+<link rel="stylesheet" href="hetu.css">
+<link rel="stylesheet" href="site.css">
 <link rel="stylesheet" href="map.css">
+<script src="site.js"></script>
 </head>
 <body>
+<header class="site">
+  <a class="brand" href="./">hetu</a>
+  <nav aria-label="Pages"><a href="./" aria-current="page">Core map</a><a href="gallery.html">Gallery</a></nav>
+  <span class="grow"></span>
+  <button id="t-dark"><span>Dark</span></button><button id="t-light"><span>Light</span></button>
+</header>
 <div class="wrap">
-  <header class="top">
-    <div class="stack">
-      <span class="eyebrow">hetu · core design</span>
-      <h1>hetu Core Map</h1>
-      <p class="lede">Every component of hetu's core, its modules and its plugins, every flow between them and what each flow is checked by. Pick a scenario to walk a real sequence step by step, or click any box or arrow to read what it does.</p>
-    </div>
-    <div class="legend" aria-label="Legend">
-      <span><i class="sw core"></i>Trusted base</span>
-      <span><i class="sw sandbox"></i>Sandboxed plugins</span>
-      <span><i class="sw outside"></i>Outside hetu</span>
-      <span><i class="sw disk"></i>Disk and OS</span>
-      <span><i class="sw proc"></i>Outside the sandbox</span>
-      <span><i class="ln"></i>Flow</span>
-      <span><i class="ln opt"></i>Optional</span>
-      <span><i class="ln att"></i>Attack attempt</span>
-      <span><i class="ln act"></i>Active step</span>
-    </div>
-  </header>
+  <h1>Core map</h1>
+  <p class="lede">Every component of hetu's core, its modules and its plugins, every flow between them and what each flow is checked by. Pick a scenario to walk a real sequence step by step, or click any box or arrow to read what it does.</p>
 
-  <p class="status"><strong>This is the design, not all of it runs today.</strong> The Electron app runs the core (boot, plugins-manager, router, runtime) with eleven core modules bundled into main: the gate, the grant risk classifier, flood control, the heartbeat, recording, the security view, storage, the luoshu, history, exec and the lock. The door, core code built into door.js beside main.js, runs its HTTP door and a local pipe for the hetu.exe --mcp-stdio shim in a utility process of its own, both closed while no plugin holds door.handle. The layout is part of the drawer. Hidden marks runs as a sandboxed plugin the human installs, beside the drawer and the trusted window. OAuth, the MCP plugin, leases, net, git and artifacts are designed and not built and the map marks them planned. The older daemon runs apart from the core.</p>
+  <p class="lede"><span data-status="warn">DESIGN</span> Not all of it runs today, <a href="#today">what does</a> is below the map</p>
 
-  <div class="scen-bar" role="toolbar" aria-label="Scenarios">
-    <span class="eyebrow lbl">Scenarios</span>
-    <div id="scenButtons" class="contents"></div>
-    <button class="chipbtn ghost" id="exploreBtn" aria-pressed="true">Explore freely</button>
-    <label class="switch"><input type="checkbox" role="switch" id="arrowSwitch" checked>Show all arrows</label>
+  <div class="scen-bar">
+    <div id="scenButtons" role="radiogroup" aria-label="Scenarios"><button role="radio" id="exploreBtn" aria-checked="true">Explore freely</button></div>
+    <p><span id="arrowLabel">Show all arrows</span> <button role="switch" id="arrowSwitch" aria-checked="false" aria-labelledby="arrowLabel"></button></p>
   </div>
 
   <div class="stage">
@@ -54,19 +45,33 @@
           <g id="dots"></g>
         </svg>
       </div>
-      <p class="maphint" id="maphint">Hover a box to see its connections. Click a box or an arrow to pin it in the panel. On a phone, scroll the map sideways.</p>
+      <ul class="legend" aria-label="Legend">
+        <li><i class="sw core"></i>Trusted base</li>
+        <li><i class="sw sandbox"></i>Sandboxed plugins</li>
+        <li><i class="sw outside"></i>Outside hetu</li>
+        <li><i class="sw disk"></i>Disk and OS</li>
+        <li><i class="sw proc"></i>Outside the sandbox</li>
+        <li><i class="ln"></i>Flow</li>
+        <li><i class="ln opt"></i>Optional</li>
+        <li><i class="ln att"></i>Attack attempt</li>
+        <li><i class="ln act"></i>Active step</li>
+      </ul>
+      <p class="muted" id="maphint">Hover a box to see its connections. Click a box or an arrow to pin it in the panel. On a phone, scroll the map sideways.</p>
     </div>
     <aside class="panel" id="panel" aria-live="polite"></aside>
   </div>
 
-  <section class="sheet" id="flows">
+  <section class="sec" id="today">
+    <h2>What runs today</h2>
+    <p class="lede">The Electron app runs the core (boot, plugins-manager, router, runtime) with eleven core modules bundled into main: the gate, the grant risk classifier, flood control, the heartbeat, recording, the security view, storage, the luoshu, history, exec and the lock. The door, core code built into door.js beside main.js, runs its HTTP door and a local pipe for the hetu.exe --mcp-stdio shim in a utility process of its own, both closed while no plugin holds door.handle. The layout is part of the drawer. Hidden marks runs as a sandboxed plugin the human installs, beside the drawer and the trusted window. OAuth, the MCP plugin, leases, net, git and artifacts are designed and not built, which the map says in their boxes. The older daemon runs apart from the core.</p>
+  </section>
+
+  <section class="sec" id="flows">
     <div class="hdr">
-      <div><span class="eyebrow">Reference</span><h2>Every flow</h2></div>
+      <h2>Every flow</h2>
       <div class="filters">
-        <label for="flowFilter">Component</label>
-        <select id="flowFilter"><option value="">All components</option></select>
-        <label for="flowSearch">Search</label>
-        <input type="search" id="flowSearch" placeholder="e.g. lock, signature, exec">
+        <label for="flowFilter">Component <span class="field"><select id="flowFilter"><option value="">All components</option></select></span></label>
+        <label for="flowSearch">Search <span class="field"><input type="search" id="flowSearch" placeholder="e.g. lock, signature, exec"></span></label>
       </div>
     </div>
     <div class="tablewrap">
@@ -75,16 +80,16 @@
         <tbody id="flowRows"></tbody>
       </table>
     </div>
-    <p class="empty" id="flowCount"></p>
+    <p class="muted" id="flowCount"></p>
   </section>
 
-  <section class="sheet" id="parts">
-    <div class="hdr"><div><span class="eyebrow">Reference</span><h2>Every component</h2></div></div>
+  <section class="sec" id="parts">
+    <h2>Every component</h2>
     <div id="partGroups" class="groups"></div>
   </section>
 
-  <section class="sheet">
-    <div class="hdr"><div><span class="eyebrow">Reading the map</span><h2>Rules the whole core keeps</h2></div></div>
+  <section class="sec">
+    <h2>Rules the whole core keeps</h2>
     <div class="notes">
       <div><strong>The core is four parts that can't be switched off.</strong> Boot sets up trust for one run. The plugins manager checks every plugin's bytes before they run, places each plugin and gives it its identity. The router is the one path every call and event takes. The runtime keeps the isolated places plugins run in. The plugins manager calls the router and the router reaches it only through what it handed in.</div>
       <div><strong>Plugins have no power of their own.</strong> A sandboxed plugin runs in a Chromium worker or frame and holds one channel to the router, plus one to the drawer for its ui verbs when it holds a ui item. The router names the caller, checks the shape and the floor, asks the gate and routes. The gate decides and never routes. The real power sits in the core modules, bundled into main from the install and reviewed as core.</div>
