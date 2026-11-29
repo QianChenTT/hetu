@@ -262,6 +262,51 @@ describe('the theme the frames are offered', () => {
   })
 })
 
+describe('a frame removed for navigating', () => {
+  // Frames over a link that refuses every frame, so a place that mounts shows only as a call for the frame, and no page
+  // is needed. Which instances are gone is the test's to say
+  function placed() {
+    const asked: string[] = []
+    const closed = new Set<string>()
+    const link = {
+      call: async (action: string) => {
+        if (action === 'editor.frame') asked.push(action)
+        return { ok: false, refusal: { code: 'invalid' } }
+      },
+    } as unknown as CoreLink
+    const frames = new Frames(link, {} as HTMLElement, () => {}, instance => closed.has(instance))
+    const box = { left: 0, top: 0, width: 10, height: 10 }
+    return { frames, asked, closed, box }
+  }
+
+  it('is not mounted again by place until its view is gone and forget has run', () => {
+    const { frames, asked, closed, box } = placed()
+    frames.place('kanban', 'v1', 'board', box)
+    expect(asked).toHaveLength(1)
+    frames.remove('v1', true)
+    frames.place('kanban', 'v1', 'board', box)
+    expect(asked).toHaveLength(1)
+    frames.forget(new Set())
+    frames.place('kanban', 'v1', 'board', box)
+    expect(asked).toHaveLength(1)
+    closed.add('v1')
+    frames.forget(new Set())
+    frames.place('kanban', 'v1', 'board', box)
+    expect(asked).toHaveLength(2)
+  })
+
+  it('is not mounted again by place after clear', () => {
+    const { frames, asked, box } = placed()
+    frames.place('kanban', 'v1', 'board', box)
+    frames.remove('v1', true)
+    frames.place('kanban', 'v1', 'board', box)
+    expect(asked).toHaveLength(1)
+    frames.clear()
+    frames.place('kanban', 'v1', 'board', box)
+    expect(asked).toHaveLength(2)
+  })
+})
+
 describe('the frame focus is in', () => {
   it('holds only a frame it let in, until focus leaves it or a press lands elsewhere', () => {
     const guard = new FocusGuard(() => 0)
