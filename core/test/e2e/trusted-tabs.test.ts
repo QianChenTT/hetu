@@ -117,6 +117,8 @@ describe('a field half typed', () => {
     await readyMsValue(page).fill('ten')
     await readyMsSet(page).click()
     await showing(page, 'Type a whole number from 1 up')
+    // Its words are in the page once
+    expect(await page.evaluate(() => document.body.textContent!.split('Type a whole number from 1 up').length)).toBe(2)
     expect(await readyMsValue(page).inputValue()).toBe('ten')
     await tabOf(page, 'Plugins').click()
     expect(await link.inputValue()).toBe('https://a/b')

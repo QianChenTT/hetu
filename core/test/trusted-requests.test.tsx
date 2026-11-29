@@ -141,6 +141,15 @@ describe('the order of what waits', () => {
   })
 })
 
+describe('the note', () => {
+  const note = (markup: string) => /<p class="note"[^>]*>[^<]*<\/p>$/.exec(markup)?.[0]
+  it('is read aloud where it is drawn, in a place there before it', () => {
+    expect(note(draw({}))).toBe('<p class="note" aria-live="polite"></p>')
+    expect(note(draw({}, past, 'a note'))).toBe('<p class="note" aria-live="polite">a note</p>')
+    expect(note(draw({ stopped: { control: 'log', lines: ['l'], choices: ['quit'] } }))).toBe('<p class="note" aria-live="polite"></p>')
+  })
+})
+
 describe('a draw that throws', () => {
   it('leaves Restart and Quit and no Confirm', () => {
     expect(Failsafe.getDerivedStateFromError()).toEqual({ failed: true })

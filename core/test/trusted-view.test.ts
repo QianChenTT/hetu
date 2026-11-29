@@ -410,10 +410,10 @@ describe('what the status line says', () => {
     expect(newlySaid(shown([{ ...asks('r1', 'Switch gate off'), notes: ['more'] }]), one)).toBe('Waiting for your Confirm: Switch gate off')
   })
 
-  it('is a new note alone before a new request, and the request after a note already said', () => {
-    expect(newlySaid(shown([asks('r1', 'Switch gate off')], 'a note'), shown([]))).toBe('a note')
+  it('is never a note, which is read aloud where it is drawn, and is a request with a note beside it', () => {
+    expect(newlySaid(shown([], 'a note'), shown([]))).toBeNull()
+    expect(newlySaid(shown([asks('r1', 'Switch gate off')], 'a note'), shown([]))).toBe('Waiting for your Confirm: Switch gate off')
     expect(newlySaid(shown([asks('r1', 'Switch gate off')], 'a note'), shown([], 'a note'))).toBe('Waiting for your Confirm: Switch gate off')
-    expect(newlySaid(shown([], 'a note'), shown([], 'a note'))).toBeNull()
   })
 
   it('is what Install found, once', () => {
