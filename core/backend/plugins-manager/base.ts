@@ -44,6 +44,8 @@ export type PluginsManagerOptions = {
   onFailure?: (failure: Failure) => void
   // How long a request must be first in line before its Confirm counts. The input delay unless a test names another
   confirmDelayMs?: number
+  // Another request is first in line or none is
+  firstChanged?: () => void
   // How long a Confirm waits for its record to land, 10 s unless a test names another
   confirmRecordMs?: number
   // The human set a limit for this plugin, or for all and so for each, once the value is written, for the runtime to pass
@@ -257,6 +259,7 @@ export abstract class PluginsBase {
       confirmOff: () => this.state.switches.confirmOff,
       recording: this.recording,
       changed: () => this.refresh(),
+      ...(options.firstChanged !== undefined ? { firstChanged: options.firstChanged } : {}),
       clock: () => this.clock(),
       delayMs: options.confirmDelayMs ?? INPUT_DELAY_MS,
       ...(options.confirmRecordMs !== undefined ? { recordMs: options.confirmRecordMs } : {}),

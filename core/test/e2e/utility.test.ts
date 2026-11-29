@@ -144,6 +144,9 @@ describe('a utility half', () => {
     // Past the trusted window's input delay, inside which a request counts for nothing
     await new Promise(resolve => setTimeout(resolve, 2000))
     const change = { kind: 'limit.set', constant: 'messagesPerSecond', value: 10, plugin: 'mcp-http-handler' }
+    // With confirmOff on it applies at once, so it needs a real press just before
+    expect(await ask(trusted, 'security.request', { change })).toMatchObject({ ok: false, refusal: { code: 'throttled' } })
+    await trusted.locator('h2').first().click()
     expect(await ask(trusted, 'security.request', { change })).toMatchObject({ ok: true, result: { applied: true } })
     const load = (await command(worker, 'load', {}, 45_000)).result as { answered: number, refused: string[] }
     expect(load.refused).toEqual([])

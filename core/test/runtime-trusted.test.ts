@@ -1,14 +1,14 @@
 import { EventEmitter } from 'node:events'
 import { describe, expect, it } from 'vitest'
 import type { Caller } from '../api/envelope.ts'
-import { type FolderDialog, INPUT_DELAY_MS, InputDelay, keepsOpen, pickFolder, pickPlugins, TrustedWindow, type TrustedLike } from '../backend/runtime/trusted.ts'
+import { type FolderDialog, INPUT_DELAY_MS, TrustedInput, keepsOpen, pickFolder, pickPlugins, PRESS_MS, TrustedWindow, type TrustedLike } from '../backend/runtime/trusted.ts'
 
-const key = (type: 'keyDown' | 'keyUp', code: string, isAutoRepeat = false) => ({ type, code, isAutoRepeat })
+const key = (type: 'keyDown' | 'keyUp', code: string, isAutoRepeat = false) => ({ type, code, key: code === 'Space' ? ' ' : code.replace('Numpad', ''), isAutoRepeat })
 const mouse = (type: string, button: 'left' | 'right' | 'middle' = 'left') => ({ type, button })
 
 function clocked() {
   let now = 0
-  const delay = new InputDelay(() => now)
+  const delay = new TrustedInput(() => now)
   return { delay, at: (ms: number) => { now = ms } }
 }
 
@@ -72,6 +72,69 @@ describe('the input delay', () => {
     at(5000)
     // Pressed while armed, so its release is the human's and passes
     expect(delay.mouse(mouse('mouseUp', 'right'))).toBe(false)
+  })
+})
+
+describe('the press behind a call', () => {
+  function armedNow() {
+    const made = clocked()
+    made.delay.restart()
+    made.at(INPUT_DELAY_MS)
+    return { ...made, now: INPUT_DELAY_MS }
+  }
+
+  it('is none with no input', () => {
+    expect(armedNow().delay.takePress()).toBe(false)
+  })
+
+  it.each([
+    ['the left button’s release', (delay: TrustedInput) => (delay.mouse(mouse('mouseDown')), delay.mouse(mouse('mouseUp'))), true],
+    ['a release that names no button', (delay: TrustedInput) => delay.mouse({ type: 'mouseUp' }), true],
+    ['Enter’s release', (delay: TrustedInput) => (delay.key(key('keyDown', 'Enter')), delay.key(key('keyUp', 'Enter'))), true],
+    ['the number pad Enter’s release', (delay: TrustedInput) => delay.key(key('keyUp', 'NumpadEnter')), true],
+    ['Space’s release', (delay: TrustedInput) => delay.key(key('keyUp', 'Space')), true],
+    ['a button going down', (delay: TrustedInput) => delay.mouse(mouse('mouseDown')), false],
+    ['Enter going down', (delay: TrustedInput) => delay.key(key('keyDown', 'Enter')), false],
+    ['the right button’s release', (delay: TrustedInput) => delay.mouse(mouse('mouseUp', 'right')), false],
+    ['another key’s release', (delay: TrustedInput) => delay.key(key('keyUp', 'Tab')), false],
+    ['a move', (delay: TrustedInput) => delay.mouse(mouse('mouseMove')), false],
+  ] as const)('%s', (_name, act, counts) => {
+    const { delay } = armedNow()
+    act(delay)
+    expect(delay.takePress()).toBe(counts)
+    expect(delay.takePress()).toBe(false)
+  })
+
+  it('counts each press once, for PRESS_MS from its release', () => {
+    const { delay, at, now } = armedNow()
+    delay.mouse(mouse('mouseUp'))
+    delay.mouse(mouse('mouseUp'))
+    expect([delay.takePress(), delay.takePress(), delay.takePress()]).toEqual([true, true, false])
+    delay.mouse(mouse('mouseUp'))
+    at(now + PRESS_MS)
+    expect(delay.takePress()).toBe(true)
+    delay.mouse(mouse('mouseUp'))
+    at(now + 2 * PRESS_MS + 1)
+    expect(delay.takePress()).toBe(false)
+  })
+
+  it('is none from a key or a button the delay dropped, its late release included', () => {
+    const { delay, at, now } = armedNow()
+    delay.restart()
+    delay.mouse(mouse('mouseDown'))
+    delay.key(key('keyDown', 'Enter'))
+    delay.mouse(mouse('mouseUp'))
+    at(now + INPUT_DELAY_MS)
+    expect(delay.key(key('keyUp', 'Enter'))).toBe(true)
+    expect(delay.takePress()).toBe(false)
+  })
+
+  it('goes when the window shows, gains focus or loads again', () => {
+    const { delay, at, now } = armedNow()
+    delay.mouse(mouse('mouseUp'))
+    delay.restart()
+    at(now + INPUT_DELAY_MS)
+    expect(delay.takePress()).toBe(false)
   })
 })
 
@@ -155,6 +218,21 @@ describe('the trusted window', () => {
     expect(window.armed(trustedCaller)).toBe(true)
     windows[0].close()
     expect(window.armed(trustedCaller)).toBe(false)
+  })
+
+  it('takes a press only for the trusted window, as main lets its release through', () => {
+    const { window, windows, at } = trusted()
+    expect(window.takePress(trustedCaller)).toBe(false)
+    window.show()
+    windows[0].emit('show')
+    at(INPUT_DELAY_MS)
+    windows[0].webContents.emit('before-mouse-event', event(), mouse('mouseUp'))
+    expect(window.takePress(editorCaller)).toBe(false)
+    expect(window.takePress(trustedCaller)).toBe(true)
+    expect(window.takePress(trustedCaller)).toBe(false)
+    windows[0].webContents.emit('before-input-event', event(), key('keyUp', 'Enter'))
+    windows[0].close()
+    expect(window.takePress(trustedCaller)).toBe(false)
   })
 
   // A reload was a new page armed at once

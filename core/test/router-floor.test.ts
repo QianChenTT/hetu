@@ -148,7 +148,7 @@ describe('the floor', () => {
 
   it('takes the window lifecycle actions from the windows the core table names', async () => {
     const seen: string[] = []
-    const { router } = harness({ core: async call => { seen.push(`${call.caller.kind === 'window' ? call.caller.role : '?'} ${call.action}`); return null }, armed: () => true })
+    const { router } = harness({ core: async call => { seen.push(`${call.caller.kind === 'window' ? call.caller.role : '?'} ${call.action}`); return null }, armed: () => true, takePress: () => true })
     const way = windowWay(router, { 'editor-1': editor, trusted })
     for (const [action, args] of securityActions) {
       for (const sender of ['editor-1', 'trusted']) await way.ask(sender, action, args)
@@ -164,7 +164,7 @@ describe('the floor', () => {
   it('refuses a Confirm from the trusted window before it armed, and takes one after', async () => {
     const seen: Call[] = []
     let armed = false
-    const { router } = harness({ core: async call => { seen.push(call); return null }, armed: caller => caller.kind === 'window' && armed })
+    const { router } = harness({ core: async call => { seen.push(call); return null }, armed: caller => caller.kind === 'window' && armed, takePress: () => true })
     const way = windowWay(router, { trusted })
     expect(code(await way.ask('trusted', 'security.confirm', { requestId: 'req-1' }))).toBe('throttled')
     expect(seen).toEqual([])
@@ -178,7 +178,7 @@ describe('the floor', () => {
   it('refuses the trusted window’s other actions before it armed, and answers its reads', async () => {
     const seen: string[] = []
     let armed = false
-    const { router } = harness({ core: async call => { seen.push(call.action); return null }, armed: () => armed })
+    const { router } = harness({ core: async call => { seen.push(call.action); return null }, armed: () => armed, takePress: () => true })
     const way = windowWay(router, { trusted, 'editor-1': editor })
     for (const [action, args] of securityActions) {
       if (action === 'security.list') continue
@@ -198,9 +198,63 @@ describe('the floor', () => {
     expect(code(await way.ask('trusted', 'security.confirm', { requestId: 'req-1' }))).toBe('throttled')
   })
 
+  // A script in the trusted page can send anything once the delay passed, so a Confirm needs the human's press too
+  it('refuses a Confirm with no press behind it, and takes one press for one Confirm', async () => {
+    const seen: string[] = []
+    let presses = 0
+    const { router } = harness({ core: async call => { seen.push(call.action); return null }, armed: () => true, takePress: caller => caller.kind === 'window' && caller.role === 'trusted' && presses-- > 0 })
+    const way = windowWay(router, { trusted })
+    const confirm = () => way.ask('trusted', 'security.confirm', { requestId: 'req-1' })
+    expect(code(await confirm())).toBe('throttled')
+    expect(seen).toEqual([])
+    presses = 1
+    expect((await confirm()).ok).toBe(true)
+    expect(code(await confirm())).toBe('throttled')
+    presses = 2
+    const both = await Promise.all([confirm(), confirm()])
+    expect(both.map(reply => reply.ok)).toEqual([true, true])
+    expect(seen).toHaveLength(3)
+  })
+
+  it('needs the press for a request or a folder pick only while one applies with no Confirm, and takes the one that made it either way', async () => {
+    let unasked = false
+    let taken = 0
+    let presses = false
+    const { router } = harness({ core: async () => null, armed: () => true, appliesUnasked: () => unasked, takePress: () => (taken++, presses) })
+    router.serve('runtime', async () => null)
+    const way = windowWay(router, { trusted, 'editor-1': editor })
+    const calls = [['security.request', { change: { kind: 'plugin.on', plugin: 'search' } }], ['app.pickFolder', undefined]] as const
+    for (const [action, args] of calls) expect((await way.ask('trusted', action, args)).ok).toBe(true)
+    expect(taken).toBe(2)
+    unasked = true
+    for (const [action, args] of calls) expect(code(await way.ask('trusted', action, args))).toBe('throttled')
+    // The editor's request always waits for its Confirm
+    expect((await way.ask('editor-1', ...calls[0])).ok).toBe(true)
+    expect(taken).toBe(4)
+    presses = true
+    for (const [action, args] of calls) expect((await way.ask('trusted', action, args)).ok).toBe(true)
+  })
+
+  it('asks for no press behind the trusted window’s other actions', async () => {
+    const { router } = harness({ core: async () => null, armed: () => true, appliesUnasked: () => true, takePress: () => { throw new Error('asked') } })
+    const way = windowWay(router, { trusted })
+    const pressing = ['security.request', 'security.confirm']
+    for (const [action, args] of securityActions) {
+      if (!pressing.includes(action)) expect((await way.ask('trusted', action, args)).ok, action).toBe(true)
+      else expect(code(await way.ask('trusted', action, args)), action).toBe('throttled')
+    }
+  })
+
+  it('refuses a Confirm and a request when nothing says a press was let through', async () => {
+    const { router } = harness({ core: async () => null, armed: () => true })
+    const way = windowWay(router, { trusted })
+    expect(code(await way.ask('trusted', 'security.confirm', { requestId: 'req-1' }))).toBe('throttled')
+    expect(code(await way.ask('trusted', 'security.request', { change: { kind: 'plugin.on', plugin: 'search' } }))).toBe('throttled')
+  })
+
   it('takes security.request from any window and security.confirm only from the trusted one, with the gate failed', async () => {
     const seen: Call[] = []
-    const { router, pluginsManager, gate } = harness({ core: async call => { seen.push(call); return { held: true } }, armed: () => true })
+    const { router, pluginsManager, gate } = harness({ core: async call => { seen.push(call); return { held: true } }, armed: () => true, takePress: () => true })
     pluginsManager.policyJobs.gate = 'failed'
     const way = windowWay(router, { 'editor-1': editor, trusted })
     const change = { kind: 'plugin.on', plugin: 'search' }

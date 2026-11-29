@@ -4,16 +4,24 @@ import { INPUT_DELAY_MS } from '../../api/trusted.ts'
 export { INPUT_DELAY_MS }
 
 // Keyboard input as before-input-event hands it and mouse input as before-mouse-event does
-export type KeyInput = { readonly type: string, readonly code: string, readonly isAutoRepeat?: boolean }
+export type KeyInput = { readonly type: string, readonly code: string, readonly key?: string, readonly isAutoRepeat?: boolean }
 export type MouseInput = { readonly type: string, readonly button?: string }
+
+// How long a press counts for the call it makes, from main letting it through. The call comes from the page a few ms
+// later, or once a slow machine's page gets to it. No longer than a request is first in line before its Confirm counts
+// while the security view is on
+export const PRESS_MS = INPUT_DELAY_MS
 
 // The input delay: nothing the human does counts until INPUT_DELAY_MS after the window last showed or gained focus.
 // Input already under way doesn't count either: a key or button pressed during the delay is dropped with its repeats
-// and its release, however late they come, so a click whose press was aimed at something else never lands here
-export class InputDelay {
+// and its release, however late they come, so a click whose press was aimed at something else never lands here. Each
+// release that can act on a control, the left button's or Enter's or Space's, is kept once let through as one press
+export class TrustedInput {
   private readonly clock: () => number
   private armedAt = Number.POSITIVE_INFINITY
   private readonly held = new Set<string>()
+  // When each press not yet taken was let through, oldest first
+  private presses: number[] = []
 
   constructor(clock: () => number = () => performance.now()) {
     this.clock = clock
@@ -21,6 +29,7 @@ export class InputDelay {
 
   restart(): void {
     this.armedAt = this.clock() + INPUT_DELAY_MS
+    this.presses = []
   }
 
   armed(): boolean {
@@ -29,15 +38,42 @@ export class InputDelay {
 
   // Whether to drop a key event
   key(input: KeyInput): boolean {
-    return this.press(`key ${input.code}`, input.type !== 'keyUp')
+    const up = input.type === 'keyUp'
+    const dropped = this.press(`key ${input.code}`, !up)
+    if (!dropped && up && (input.key === 'Enter' || input.key === ' ')) this.notePress()
+    return dropped
   }
 
   // Whether to drop a mouse event. Moves, the wheel and the rest go only once armed
   mouse(input: MouseInput): boolean {
     const button = `button ${input.button ?? 'left'}`
     if (input.type === 'mouseDown') return this.press(button, true)
-    if (input.type === 'mouseUp') return this.press(button, false)
+    if (input.type === 'mouseUp') {
+      const dropped = this.press(button, false)
+      if (!dropped && button === 'button left') this.notePress()
+      return dropped
+    }
     return !this.armed()
+  }
+
+  // Takes the oldest press let through in the last PRESS_MS, so each counts for one call
+  takePress(): boolean {
+    this.dropOldPresses()
+    return this.presses.shift() !== undefined
+  }
+
+  dropPresses(): void {
+    this.presses = []
+  }
+
+  private notePress(): void {
+    this.dropOldPresses()
+    this.presses.push(this.clock())
+  }
+
+  private dropOldPresses(): void {
+    const since = this.clock() - PRESS_MS
+    this.presses = this.presses.filter(at => at >= since)
   }
 
   private press(name: string, down: boolean): boolean {
@@ -101,11 +137,12 @@ export function keepsOpen(state: { due: boolean, quitting: boolean, sessionEndin
 }
 
 // The one trusted window: opened by a human's click on a core control, focused when one is open, its input held back by
-// the delay in main where no page code can skip it. A Confirm counts only from it once armed
+// the delay in main where no page code can skip it. A Confirm counts only from it once armed and with a press main let
+// through just before, which can have been anywhere in the window
 export class TrustedWindow {
   private readonly open: () => TrustedLike
   private readonly clock: () => number
-  private current: { window: TrustedLike, delay: InputDelay } | null = null
+  private current: { window: TrustedLike, delay: TrustedInput } | null = null
 
   constructor(options: { open: () => TrustedLike, clock?: () => number }) {
     this.open = options.open
@@ -119,7 +156,7 @@ export class TrustedWindow {
       return current.window
     }
     const window = this.open()
-    const delay = new InputDelay(this.clock)
+    const delay = new TrustedInput(this.clock)
     const made = { window, delay }
     this.current = made
     window.on('show', () => delay.restart())
@@ -140,9 +177,23 @@ export class TrustedWindow {
 
   // Whether a Confirm from caller counts: the trusted window, open and past its delay
   armed(caller: Caller): boolean {
+    return this.delayOf(caller)?.armed() === true
+  }
+
+  // Takes a press main let through just before a call from caller, wherever in the window it was. A press no call took
+  // goes when another request comes first in line, the security view on or off
+  takePress(caller: Caller): boolean {
+    return this.delayOf(caller)?.takePress() === true
+  }
+
+  dropPresses(): void {
+    this.current?.delay.dropPresses()
+  }
+
+  private delayOf(caller: Caller): TrustedInput | null {
     const current = this.current
-    if (caller.kind !== 'window' || caller.role !== 'trusted' || current === null || current.window.isDestroyed()) return false
-    return current.delay.armed()
+    if (caller.kind !== 'window' || caller.role !== 'trusted' || current === null || current.window.isDestroyed()) return null
+    return current.delay
   }
 
   // The trusted window, if one is open

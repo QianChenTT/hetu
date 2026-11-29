@@ -138,6 +138,9 @@ describe('a connect in the trusted window', () => {
     expect((await ask(page, 'core.restart', { plugin: 'mcp-http-handler' })).ok).toBe(true)
     await until(async () => ((await ask(editor, 'core.status')).result as { pending: unknown[] }).pending.length === 0)
     await tick(PAST_DELAY)
+    // Sent by a script the core counts it for nothing. With a real press just before, it finds the request gone
+    expect((await ask(page, 'security.confirm', { requestId: id })).refusal?.code).toBe('throttled')
+    await page.locator('h2').first().click()
     expect((await ask(page, 'security.confirm', { requestId: id })).refusal?.code).toBe('not-found')
     // The door started again reaches the holder as its second incarnation, which asks about the old handle
     await until(async () => (await reports(worker)).some(report => report.incarnation === 2), 20_000)

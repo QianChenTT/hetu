@@ -76,8 +76,10 @@ export const MAX_REFUSAL_COUNT = 1_000_000
 export const MAX_FIELDS_ASKED = 64
 // reads: the trusted window may send it inside its input delay, since it only reads. Anything else the trusted window
 // sends then counts for nothing, a Confirm or a request that applies at once with confirmOff on. live: args.call names a
-// live call delivered to the caller on the same way in, which the part serving the action gets a view of
-export type CoreAction = { readonly from: CoreFrom, readonly args: z.ZodType, readonly reads?: true, readonly live?: true }
+// live call delivered to the caller on the same way in, which the part serving the action gets a view of. press: from
+// the trusted window it also needs a press of the human's that main let through to that window just before, always for
+// the Confirm and for a request only while one can apply with no Confirm
+export type CoreAction = { readonly from: CoreFrom, readonly args: z.ZodType, readonly reads?: true, readonly live?: true, readonly press?: 'always' | 'while-unasked' }
 
 // A provider action. capability null is a free action: the caller's own storage and cache and clearing locks, which the
 // provider keys by the caller the router names and a listing. scope names the argument the raw
@@ -168,10 +170,10 @@ const coreTable = {
   // window only, until the first-party shipper, which log.read is kept for
   'log.segments': { from: 'windows', args: nothing, reads: true },
   'log.verify': { from: 'windows', args: nothing, reads: true },
-  'security.request': { from: 'windows', args: z.strictObject({ change }) },
+  'security.request': { from: 'windows', args: z.strictObject({ change }), press: 'while-unasked' },
   // requestId is the request a needs-confirm refusal or a request named. typed is what the human typed to prove
   // attention, which the core checks where the change asks for it
-  'security.confirm': { from: 'trusted', args: z.strictObject({ requestId: token, typed: z.string().max(MAX_ID_LENGTH).optional() }) },
+  'security.confirm': { from: 'trusted', args: z.strictObject({ requestId: token, typed: z.string().max(MAX_ID_LENGTH).optional() }), press: 'always' },
   'security.cancel': { from: 'trusted', args: z.strictObject({ requestId: token }) },
   // Opens the trusted window, at the named request or else at the plugin list, and focuses one already open. Only a
   // human's click on a core control sends it, a notice's included
@@ -185,7 +187,7 @@ const coreTable = {
   'app.relaunch': { from: 'trusted', args: nothing },
   // The OS folder dialog over the trusted window, the folder picked then asked for as luoshu.pick in main, which waits
   // for the Confirm. Answers as security.request does, or null when the human cancelled
-  'app.pickFolder': { from: 'trusted', args: nothing },
+  'app.pickFolder': { from: 'trusted', args: nothing, press: 'while-unasked' },
   ...installTable,
   // What a plugin may do with one note through the editor bridge, from the gate: read it, write it and which ui items
   // it holds. The drawer asks before it serves a plugin anything about an open note. With no path, the ui items alone

@@ -23,6 +23,11 @@ import { type UpdateOutcome, type Known, isOne, isModule, refused, placeOf, togg
 export abstract class PluginsChanges extends PluginsInventory {
   // ---- the state
 
+  // Whether a change the trusted window asks for can apply with no Confirm: confirmOff on, or the security view off
+  appliesUnasked(): boolean {
+    return this.state.switches.confirmOff || this.modules.securityView() === null
+  }
+
   // A security request from a window, which the security view decides. The router has checked the caller is a window.
   // A revoke naming one session's field is taken as the revoke of its client, so its record names what it revokes
   // An install is checked against its staging first, so no Confirm is drawn for what wouldn't install

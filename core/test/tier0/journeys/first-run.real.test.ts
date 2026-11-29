@@ -19,7 +19,7 @@ import { armed, EMITTED_SHOW, PICKER_FOCUS, profiles, showUnseen, start, until, 
 import { counted } from '../log.ts'
 import { listenerOn, parentOf } from '../processes.ts'
 import { agree } from '../state.ts'
-import { drawn, EMITTED_FOCUS, firstSeen, pressArmed, shown, throughDelay } from './trusted.ts'
+import { drawn, EMITTED_FOCUS, firstSeen, pressArmed, settled, shown, throughDelay } from './trusted.ts'
 
 const pair = { name: 'pair', plugins: ['file-explorer', 'links'] }
 // The words each check reads, from where the page takes them, so a pin goes red on behaviour and not on wording
@@ -186,6 +186,30 @@ describe('first run and plugins on the driven build', () => {
     await agree(instance, { landed: state => !state.drawer.some(view => view.owner === 'links') })
     expect(await editor.getByRole('button', { name: notice('plugin.approve', 'links') }).count()).toBe(0)
     expect(await counted(instance.data, { event: 'security.request', kind: 'plugin.approve', target: 'links' })).toBe(0)
+    await instance.quit()
+  })
+
+  // A Confirm counts only with a press main let through just before. Enter on it acts as it is let go
+  it('takes no Confirm a script sends, then takes Enter on it', async context => {
+    const instance = await start(context, { profile: pair, route: 'install', notes })
+    const trusted = await instance.trusted()
+    await pluginsTab(instance, trusted)
+    await pressArmed(instance, trusted.locator('div.plugin').filter({ hasText: /^links · / }).getByRole('button', { name: 'Remove' }))
+    const confirm = trusted.locator('section.request', { hasText: 'Remove links with its code, storage and cache' }).getByRole('button', { name: 'Confirm', exact: true })
+    await drawn(confirm, 'the removal’s Confirm')
+    await until(async () => await confirm.isEnabled(), 'the removal’s Confirm let go by the page')
+    const records = { event: 'security.confirm', kind: 'plugin.remove', target: 'links' }
+    await confirm.evaluate(button => (button as HTMLButtonElement).click())
+    await until(async () => (await shown(trusted)).includes('no click or key press came with it'), 'the page saying no press came with the Confirm')
+    expect(await counted(instance.data, records), 'a script’s Confirm logged').toBe(0)
+    expect(await pluginFolders(instance)).toContain('links')
+
+    await armed(instance.app, trusted.url())
+    await settled(trusted)
+    await confirm.focus()
+    await instance.press(trusted, 'Enter')
+    await until(async () => !(await pluginFolders(instance)).includes('links'), 'links removed by Enter on its Confirm')
+    await until(async () => await counted(instance.data, records) === 1, 'the Confirm logged once', 3000)
     await instance.quit()
   })
 
