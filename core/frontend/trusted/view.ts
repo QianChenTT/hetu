@@ -312,11 +312,10 @@ export const requestKey = ({ id, heading, notes, type, revoke }: NonNullable<Scr
 // What the page draws: the screen, a note on the last answer and the request first in line the human's own ask raised
 export type Shown = { readonly screen: Screen, readonly note: string | null, readonly asked: string | null }
 
-// What the page's status line says aloud for what is new since before, null for nothing new. A note goes first, being
-// on what the human just did
+// What the page's status line says aloud for what is new since before, null for nothing new. A note is read aloud where
+// it is drawn
 export function newlySaid(shown: Shown | null, before: Shown | null): string | null {
   if (shown === null) return null
-  if (shown.note !== null && shown.note !== before?.note) return shown.note
   const { request, installing } = shown.screen
   const was = before?.screen.request ?? null
   if (request !== null && (was === null || requestKey(request) !== requestKey(was))) return `Waiting for your Confirm: ${request.text}`

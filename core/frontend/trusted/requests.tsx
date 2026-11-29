@@ -165,7 +165,8 @@ export function Waiting({ shown, armed, page }: { shown: Shown, armed: Armed, pa
       {installing !== null && (
         <Installing key={boxKey(installing)} box={installing} page={page} grey={grey} armed={staged} confirms={confirms} />
       )}
-      {note !== null && <p className="note">{note}</p>}
+      {/* There while empty too, so a screen reader hears it change. It is the one place its words are in */}
+      <p className="note" aria-live="polite">{note}</p>
     </>
   )
 }
