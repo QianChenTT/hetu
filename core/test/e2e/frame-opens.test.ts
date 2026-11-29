@@ -47,7 +47,7 @@ document.addEventListener('keydown', function (event) { say({ key: event.key }) 
 // Tells the worker the pointer reached the frame, at most every 100 ms, so a test clicks only once input goes in
 document.addEventListener('pointermove', function () { var now = Date.now(); if (now - moved > 100) { moved = now; say({ over: true }) } })
 function say(data) { if (port) port.postMessage(JSON.stringify(data)) }
-function open(path) { port.postMessage({ v: 1, kind: 'open', path: path }); say({ asked: path }) }
+function open(path) { port.postMessage({ v: 1, kind: 'open', path: path }); say({ asked: path, at: Date.now() }) }
 rows.forEach(function (row, at) {
   row.addEventListener('click', function () {
     open(row.textContent)
@@ -82,7 +82,7 @@ const row = (name: string) => `<button draggable="true">${name}</button>`
 const framePage = `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="board.css"></head><body>${['a.md', 'b.md', 'c.md', 'secret.md'].map(row).join('')}<div id="pad"></div><script src="board.js"></script></body></html>`
 const frameStyle = 'body { margin: 0 } button { display: block; box-sizing: border-box; width: 200px; height: 30px; margin: 0 } #pad { height: 60px }'
 
-type Said = { over?: true, hello?: true, asked?: string, token?: string, is?: string | null, key?: string }
+type Said = { over?: true, hello?: true, asked?: string, at?: number, token?: string, is?: string | null, key?: string }
 type Heard = { topic: string, instance?: string, data?: unknown, state?: unknown }
 const heard = (worker: Worker) => worker.evaluate('globalThis.heard') as Promise<Heard[]>
 const opened = (worker: Worker) => worker.evaluate('globalThis.opened') as Promise<string[]>
@@ -139,10 +139,13 @@ async function started() {
   }
   // Counts the presses main pushes to the page, which the click helper waits on
   await editor.evaluate(() => {
-    const own = window as unknown as { pushedDowns: number }
+    const own = window as unknown as { pushedDowns: number, pressedAt: number }
     own.pushedDowns = 0
     window.addEventListener('message', event => {
-      if (event.data?.hetu === 'press' && event.data.press?.down === true) own.pushedDowns++
+      if (event.data?.hetu === 'press' && event.data.press?.down === true) {
+        own.pushedDowns++
+        own.pressedAt = Date.now()
+      }
     })
   })
   return { app, editor, kanban, board, marks, said }
@@ -237,14 +240,19 @@ describe('a note opened from a frame', () => {
     await editor.mouse.wheel(0, 40)
     await until(async () => (await said()).some(data => data.asked === 'd.md'))
     await tell(kanban, { timer: 'secret.md', after: 0 })
-    await tell(kanban, { timer: 'e.md', after: 300 })
     const other = await reach(editor, board, 'board', 'pad')
+    await tell(kanban, { timer: 'e.md', after: 300 })
     await click(editor, other)
     await until(async () => (await said()).filter(data => data.asked !== undefined).length === 5)
     await until(async () => (await notesOpen(editor)) === 5)
     await tick(700)
     expect((await said()).filter(data => data.asked !== undefined).map(data => data.asked)).toEqual(['b.md', 'c.md', 'd.md', 'secret.md', 'e.md'])
     expect(await notesOpen(editor)).toBe(5)
+    // e.md is asked after the press on the board reached the page, so the guard for an ask right after a click in
+    // another plugin's frame is what kept it in the background and not the order of a slow runner
+    const pressedAt = await editor.evaluate(() => (window as unknown as { pressedAt: number }).pressedAt)
+    const askedAt = (await said()).find(data => data.asked === 'e.md')!.at!
+    expect(askedAt).toBeGreaterThanOrEqual(pressedAt)
     expect(await title(editor)).toMatch(/^a\.md/)
     expect(await humanOpened(marks)).toEqual(['a.md'])
   })
