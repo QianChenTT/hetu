@@ -1,0 +1,137 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+import type { Armed } from '../frontend/trusted/arming.ts'
+import type { InstallBox } from '../frontend/trusted/install.ts'
+import { Failed, Waiting } from '../frontend/trusted/requests.tsx'
+import { requestKey, screen, type Screen, TrustedPage } from '../frontend/trusted/view.ts'
+import { Failsafe } from '../frontend/trusted/window.tsx'
+
+// What the trusted window draws of what waits for the human, drawn to markup with no DOM. Focus, the swap of a request
+// and what a press does are end to end
+
+const page = new TrustedPage({ send: () => {}, listen: () => {} })
+const empty = screen({
+  plugins: [], switches: { devMode: [], execAnyCommand: [], skipVerification: false, allowUnsigned: [], confirmOff: false },
+  limits: { all: {}, plugins: {} }, luoshu: null, requests: [], identities: [], stopped: null, startupDue: false,
+})
+const request = (over: Partial<NonNullable<Screen['request']>> = {}): NonNullable<Screen['request']> => ({
+  id: 'r1', kind: 'plugin.off', plugin: 'gate', text: 'Switch gate off', notes: ['n'], type: null, root: null, field: null,
+  heading: [{ text: 'Switch gate off', label: false }], revoke: null, ...over,
+})
+const found = (over: object = {}): InstallBox => ({
+  step: 'found', staged: 's1', source: 'From the zip "p.zip"', unsigned: 'unsigned', ready: true, busy: false,
+  plugins: [{ id: 'p', label: 'p, version 1', line: 'class 1', high: false, lines: ['why'], grants: ['It asks for nothing'], problem: null, picked: true }], ...over,
+} as InstallBox)
+
+// A request named by its id alone stands for the one drawn, unchanged since it was armed
+const past: Armed = { focus: false, request: 'r1', staging: 's1', confirms: true }
+const armedOf = (armed: Armed, drawn: Screen['request'] | undefined): Armed =>
+  (armed.request !== null && armed.request === drawn?.id ? { ...armed, request: requestKey(drawn) } : armed)
+const draw = (over: Partial<Screen>, armed: Armed = past, note: string | null = null) =>
+  renderToStaticMarkup(<Waiting shown={{ screen: { ...empty, ...over }, note }} armed={armedOf(armed, over.request)} page={page} />)
+
+// Each control as its tag and name with how it is marked
+const controls = (markup: string) => [...markup.matchAll(/<(button|input)([^>]*)>([^<]*)/g)].map(([, tag, marks, name]) =>
+  [tag === 'button' ? name : tag, ...(/ disabled=""/.test(marks!) ? ['disabled'] : []), ...(/ aria-disabled="true"/.test(marks!) ? ['grey'] : [])].join(' '))
+const LINE = 'Ready in a moment, so a click meant for another window can’t approve this'
+
+describe('a request waiting for its Confirm', () => {
+  it('draws its Confirm disabled and the rest of its controls grey until its own delay passed, another one’s not counting', () => {
+    const typed = { request: request({ type: 'gate', revoke: { kind: 'identity.revoke', root: 'a', field: 'b' } }) }
+    const grey = ['input grey', 'Confirm disabled grey', 'Cancel grey', 'Cancel and revoke grey']
+    expect(controls(draw(typed, { ...past, request: null }))).toEqual(grey)
+    expect(controls(draw(typed, { ...past, request: 'r0' }))).toEqual(grey)
+    expect(controls(draw({ request: request() }, { ...past, request: null }))).toEqual(['Confirm disabled', 'Cancel grey'])
+    expect(controls(draw({ request: request() }))).toEqual(['Confirm', 'Cancel'])
+    expect(controls(draw(typed))).toEqual(['input', 'Confirm grey', 'Cancel', 'Cancel and revoke'])
+  })
+
+  it('is one drawn for the first time once anything drawn of it changed under its id', () => {
+    const first = request()
+    const changes: Partial<typeof first>[] = [
+      { notes: ['n', 'more'] }, { heading: [{ text: 'Switch it off', label: false }] }, { type: 'gate' }, { revoke: { kind: 'identity.revoke', root: 'a', field: 'b' } },
+    ]
+    for (const change of changes) {
+      const drawn = controls(draw({ request: request(change) }, { ...past, request: requestKey(first) }))
+      expect(drawn, JSON.stringify(change)).toContain('Cancel grey')
+      expect(drawn.find(each => each.startsWith('Confirm')), JSON.stringify(change)).toContain('Confirm disabled')
+    }
+    expect(requestKey(request())).toBe(requestKey(first))
+    expect(requestKey(request({ id: 'r2' }))).not.toBe(requestKey(first))
+  })
+
+  it('greys its own controls and disables Install with its Confirm in the draw that shows it, as a new staging does, and as one just gone still does', () => {
+    expect(controls(draw({ request: request(), installing: found() }, { ...past, request: null }))).toEqual(['Confirm disabled', 'Cancel grey', 'input', 'Install disabled', 'Cancel'])
+    expect(controls(draw({ request: request(), installing: found() }, { ...past, staging: null }))).toEqual(['Confirm disabled', 'Cancel', 'input grey', 'Install disabled', 'Cancel grey'])
+    expect(controls(draw({ request: request(), installing: found() }, { ...past, confirms: false }))).toEqual(['Confirm disabled', 'Cancel', 'input', 'Install disabled', 'Cancel'])
+    expect(controls(draw({ installing: found() }, { ...past, request: null, confirms: false }))).toEqual(['input', 'Install disabled', 'Cancel'])
+  })
+
+  it('greys every control with the line while the delay since the window showed or gained focus runs, the line keeping its place after', () => {
+    const all = { stopped: { control: 'gate', lines: ['l'], choices: ['retry' as const, 'quit' as const] }, request: request(), installing: found() }
+    const during = draw(all, { ...past, focus: true })
+    expect(controls(during)).toEqual(['Try again grey', 'Quit grey', 'Confirm grey', 'Cancel grey', 'input grey', 'Install grey', 'Cancel grey'])
+    expect(during).toContain(`<p class="wait">${LINE}</p>`)
+    expect(draw(all)).toContain(`<p class="wait past">${LINE}</p>`)
+    // Focus gained again takes no focus from a control that has it
+    expect(controls(draw({ request: request() }, { ...past, focus: true }))).not.toContain('Confirm disabled grey')
+  })
+
+  it('says why while anything new holds its controls back and only then', () => {
+    const shows = (over: Partial<Screen>, armed: Partial<Armed>) => draw(over, { ...past, ...armed }).includes(`<p class="wait">${LINE}</p>`)
+    const both = { request: request(), installing: found() }
+    expect(shows({ request: request() }, { request: null, confirms: false })).toBe(true)
+    expect(shows({ request: request() }, { request: null })).toBe(true)
+    expect(shows({ installing: found() }, { staging: null })).toBe(true)
+    expect(shows(both, { staging: null })).toBe(true)
+    // One just gone still holds the other's Confirm or Install
+    expect(shows({ request: request() }, { confirms: false })).toBe(true)
+    expect(shows({ installing: found() }, { confirms: false })).toBe(true)
+    // Nothing on the page is held back
+    expect(shows({}, { confirms: false })).toBe(false)
+    expect(shows({ installing: { step: 'assets', heading: 'Pick', assets: [{ line: 'a.zip' }] } }, { confirms: false })).toBe(false)
+    expect(shows(both, {})).toBe(false)
+  })
+
+  it('draws its heading focusable, the field in quotes apart and every string as text', () => {
+    const markup = draw({ request: request({ heading: [{ text: 'Give ', label: false }, { text: '"<b>x</b>"', label: true }], notes: ['<img src=x>'], type: null }), behind: 2 })
+    expect(markup).toContain('<section class="request"><h1 tabindex="-1">Give <span class="label">&quot;&lt;b&gt;x&lt;/b&gt;&quot;</span></h1><ul><li>&lt;img src=x&gt;</li></ul>')
+    expect(markup).toContain('<p>2 more waiting</p>')
+    expect(markup).not.toContain('autofocus')
+  })
+})
+
+describe('what Install found', () => {
+  it('holds Install back with nothing ticked and while its request is on its way', () => {
+    expect(controls(draw({ installing: found({ ready: false }) }))).toEqual(['input', 'Install grey', 'Cancel'])
+    expect(controls(draw({ installing: found({ busy: true }) }))).toEqual(['input grey', 'Install grey', 'Cancel'])
+  })
+
+  it('draws each plugin with its tick, class, grants and why, in the place and with the labels it had', () => {
+    const markup = draw({ installing: found() })
+    expect(markup).toContain('<section class="request installing" aria-labelledby="installing-heading"><h1 id="installing-heading" tabindex="-1">Install these plugins</h1><p>From the zip &quot;p.zip&quot;</p><p class="unsigned">unsigned</p>')
+    expect(markup).toContain('<input type="checkbox" data-key="tick:p" checked=""/> p, version 1</label></legend><p>class 1</p><ul aria-label="What p may do"><li>It asks for nothing</li></ul><ul class="why" aria-label="Why p has its class"><li>why</li></ul></fieldset>')
+  })
+
+  it('draws a release’s zips to pick from with no delay of their own', () => {
+    expect(controls(draw({ installing: { step: 'assets', heading: 'Pick', assets: [{ line: 'a.zip' }, { line: 'b.zip' }] } }, { ...past, staging: null }))).toEqual(['a.zip', 'b.zip', 'Cancel'])
+  })
+})
+
+describe('the order of what waits', () => {
+  it('is the stopped mode, the request, the install and the note, each in its class', () => {
+    const markup = draw({ stopped: { control: 'log', lines: ['l'], choices: ['switch-off'] }, request: request(), installing: found() }, past, 'a note')
+    expect([...markup.matchAll(/<(?:section|p) class="(stopped|request|request installing|note)"/g)].map(match => match[1])).toEqual(['stopped', 'request', 'request installing', 'note'])
+    expect(controls(markup)[0]).toBe('Start with it switched off')
+  })
+})
+
+describe('a draw that throws', () => {
+  it('leaves Restart and Quit and no Confirm', () => {
+    expect(Failsafe.getDerivedStateFromError()).toEqual({ failed: true })
+    const markup = renderToStaticMarkup(<Failed page={page} grey={false} />)
+    expect(controls(markup)).toEqual(['Restart hetu', 'Quit'])
+    expect(markup).toContain('hetu couldn’t draw this window')
+    expect(controls(renderToStaticMarkup(<Failed page={page} grey={true} />))).toEqual(['Restart hetu grey', 'Quit grey'])
+  })
+})

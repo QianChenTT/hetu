@@ -5,7 +5,7 @@ import type { Capability } from '../api/capabilities.ts'
 import { describeChange } from '../api/describe.ts'
 import { limitNames, defaultLimits } from '../api/limits.ts'
 import { connectChange } from '../backend/plugins-manager/connects.ts'
-import { choiceChange, limitChange, screen, TrustedPage, type Screen } from '../frontend/trusted/view.ts'
+import { choiceChange, limitChange, newlySaid, screen, TrustedPage, type Screen, type Shown } from '../frontend/trusted/view.ts'
 
 const plugin = (over: Partial<ListedPlugin>): ListedPlugin => ({
   id: 'search', from: 'folder', place: 'sandboxed', state: 'ready', reason: null, security: false, on: true, items: [], class: 1,
@@ -379,6 +379,35 @@ describe('what the trusted window draws', () => {
   })
 })
 
+describe('what the status line says', () => {
+  const asks = (id: string, text: string) => ({ id, kind: 'plugin.off' as const, plugin: 'gate', text, notes: [], type: null, root: null, field: null })
+  const shown = (requests: HeldRequest[], note: string | null = null): Shown => ({ screen: screen(calm({ requests })), note })
+
+  it('is a request once it is there, the next one too, and nothing for one already said', () => {
+    const one = shown([asks('r1', 'Switch gate off'), asks('r2', 'Switch lock off')])
+    expect(newlySaid(null, null)).toBeNull()
+    expect(newlySaid(shown([]), null)).toBeNull()
+    expect(newlySaid(one, shown([]))).toBe('Waiting for your Confirm: Switch gate off')
+    expect(newlySaid(shown([asks('r1', 'Switch gate off')]), one)).toBeNull()
+    expect(newlySaid(shown([asks('r2', 'Switch lock off')]), one)).toBe('Waiting for your Confirm: Switch lock off')
+    // One changed under its id is a new one
+    expect(newlySaid(shown([{ ...asks('r1', 'Switch gate off'), notes: ['more'] }]), one)).toBe('Waiting for your Confirm: Switch gate off')
+  })
+
+  it('is a new note alone before a new request, and the request after a note already said', () => {
+    expect(newlySaid(shown([asks('r1', 'Switch gate off')], 'a note'), shown([]))).toBe('a note')
+    expect(newlySaid(shown([asks('r1', 'Switch gate off')], 'a note'), shown([], 'a note'))).toBe('Waiting for your Confirm: Switch gate off')
+    expect(newlySaid(shown([], 'a note'), shown([], 'a note'))).toBeNull()
+  })
+
+  it('is what Install found, once', () => {
+    const installing = { step: 'assets' as const, heading: 'Pick a zip', assets: [] }
+    const box: Shown = { screen: { ...screen(calm()), installing }, note: null }
+    expect(newlySaid(box, shown([]))).toBe('Pick a zip')
+    expect(newlySaid(box, box)).toBeNull()
+  })
+})
+
 // The bridge the preload gives the page: what the page sent, and messages from the core to it
 function bridge() {
   const sent: Record<string, unknown>[] = []
@@ -396,8 +425,9 @@ const refuse = (message: Record<string, unknown>, code: string) => ({ v: 1, kind
 describe('the trusted page', () => {
   function started(list = calm()) {
     const made = bridge()
-    const drawn: { screen: Screen, note: string | null }[] = []
-    const page = new TrustedPage(made.bridge, (shown, note) => drawn.push({ screen: shown, note }))
+    const drawn: Shown[] = []
+    const page = new TrustedPage(made.bridge)
+    page.subscribe(() => drawn.push(page.snapshot()!))
     page.start()
     made.hears(replyTo(made.sent[1], list))
     return { ...made, page, drawn }
@@ -411,6 +441,40 @@ describe('the trusted page', () => {
     expect(drawn).toHaveLength(1)
     hears({ v: 1, kind: 'event', topic: 'core.security', seq: 3 })
     expect(sent.slice(2)).toEqual([{ v: 1, kind: 'ack', seq: 3 }, expect.objectContaining({ action: 'security.list' })])
+  })
+
+  // The page draws again only for a new object, so an event that changed nothing redraws nothing
+  it('shows the same object until something changed, the same screen under a new note, and tells its listeners only then', () => {
+    const { sent, page, drawn, hears } = started()
+    const first = page.snapshot()!
+    const read = (list: SecurityList) => {
+      hears({ v: 1, kind: 'event', topic: 'core.security', seq: 3 })
+      hears(replyTo(sent.at(-1)!, list))
+    }
+    read(calm())
+    expect(page.snapshot()).toBe(first)
+    expect(drawn).toEqual([first])
+    page.say('a note')
+    hears(replyTo(sent.at(-1)!, calm()))
+    expect(page.snapshot()).not.toBe(first)
+    expect(page.snapshot()!.screen).toBe(first.screen)
+    read(calm({ luoshu: 'C:/notes' }))
+    expect(page.snapshot()!.screen).not.toBe(first.screen)
+    expect(drawn).toHaveLength(3)
+  })
+
+  it('shows nothing before the first list and tells a listener that left nothing', () => {
+    const made = bridge()
+    const page = new TrustedPage(made.bridge)
+    let told = 0
+    const leave = page.subscribe(() => told++)
+    expect(page.snapshot()).toBeNull()
+    page.start()
+    leave()
+    leave()
+    made.hears(replyTo(made.sent[1]!, calm()))
+    expect(page.snapshot()).not.toBeNull()
+    expect(told).toBe(0)
   })
 
   it('confirms a request with what was typed and reads the list again', () => {
@@ -470,8 +534,9 @@ describe('the trusted page', () => {
   it('says a refused request came too soon while the delay since the window gained focus runs, else that too many wait', () => {
     let inDelay = true
     const made = bridge()
-    const drawn: { screen: Screen, note: string | null }[] = []
-    const page = new TrustedPage(made.bridge, (shown, note) => drawn.push({ screen: shown, note }), () => inDelay)
+    const drawn: Shown[] = []
+    const page = new TrustedPage(made.bridge, () => inDelay)
+    page.subscribe(() => drawn.push(page.snapshot()!))
     page.start()
     made.hears(replyTo(made.sent[1], calm()))
     for (const [delayRuns, note] of [

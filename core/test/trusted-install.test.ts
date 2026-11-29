@@ -3,7 +3,7 @@ import type { SecurityList, Staged, StagedPlugin } from '../api/actions.ts'
 import { capabilityTypes, type Capability } from '../api/capabilities.ts'
 import { grantSentence, installProblemWords } from '../api/trusted.ts'
 import { installBox } from '../frontend/trusted/install.ts'
-import { TrustedPage, type Screen } from '../frontend/trusted/view.ts'
+import { type Shown, TrustedPage } from '../frontend/trusted/view.ts'
 
 const calm = (): SecurityList => ({
   plugins: [],
@@ -203,8 +203,9 @@ const refuse = (message: Record<string, unknown>, code: string) => ({ v: 1, kind
 describe('the install flow against a fake main', () => {
   function started() {
     const made = bridge()
-    const drawn: { screen: Screen, note: string | null }[] = []
-    const page = new TrustedPage(made.bridge, (shown, note) => drawn.push({ screen: shown, note }))
+    const drawn: Shown[] = []
+    const page = new TrustedPage(made.bridge)
+    page.subscribe(() => drawn.push(page.snapshot()!))
     page.start()
     made.hears(replyTo(made.sent[1], calm()))
     // Answers the last call sent, then the list the page reads after it if it reads one
@@ -414,8 +415,9 @@ describe('the install flow against a fake main', () => {
 describe('the install flow when answers come late, out of order or twice', () => {
   function started() {
     const made = bridge()
-    const drawn: { screen: Screen, note: string | null }[] = []
-    const page = new TrustedPage(made.bridge, (shown, note) => drawn.push({ screen: shown, note }))
+    const drawn: Shown[] = []
+    const page = new TrustedPage(made.bridge)
+    page.subscribe(() => drawn.push(page.snapshot()!))
     page.start()
     made.hears(replyTo(made.sent[1], calm()))
     const answerTo = (message: Record<string, unknown>, result: unknown) => {
