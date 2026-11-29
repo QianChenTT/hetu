@@ -31,7 +31,7 @@ main.tabbed {
 /* Wide enough for a mark of two counts, in a window that has the room */
 @media (min-width: 500px) {
   main.tabbed {
-    grid-template-columns: 15em minmax(0, 1fr);
+    grid-template-columns: 16em minmax(0, 1fr);
   }
 }
 
