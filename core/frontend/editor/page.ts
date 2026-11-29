@@ -501,6 +501,9 @@ function start(bridge: Bridge): void {
       if (!stay) return showNote(id)
       ui.noteOpened()
       views.show(id, false)
+      // The open can come before the page sees focus reach the frame the press was in. The body holds it until then, as
+      // it does when that frame went, so focus is read a task later
+      await new Promise(resolve => setTimeout(resolve, 0))
       // Placed by now, so the frame the press was in is hidden if main showed it
       const held = document.activeElement
       if (held === document.body || held?.checkVisibility() === false) title.current?.focus()
