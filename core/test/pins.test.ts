@@ -35,7 +35,7 @@ describe('the pins check itself', () => {
     expect(pinProblems({ zod: asked }, lock('4.6.7', asked))).toEqual([`zod asks for ${asked}, not one exact version`])
   })
 
-  it('fails a version the lockfile does not install, or lists another of, and one it has none of', () => {
+  it('fails a version the lockfile does not install, one it lists another of and one it has none of', () => {
     expect(pinProblems({ zod: '4.6.7' }, lock('4.6.8', '4.6.7'))).toEqual(['zod asks for 4.6.7 and the lockfile installs 4.6.8'])
     expect(pinProblems({ zod: '4.6.7' }, lock('4.6.7', '^4.6.7'))).toEqual(['zod asks for 4.6.7 and the lockfile lists ^4.6.7 for core'])
     expect(pinProblems({ yauzl: '3.4.0' }, lock('4.6.7'))).toEqual(['yauzl asks for 3.4.0 and the lockfile installs none'])

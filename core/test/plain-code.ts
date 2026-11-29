@@ -2,7 +2,7 @@ import { stripTypeScriptTypes } from 'node:module'
 import { parseAst } from 'vitest/node'
 
 // The plain JavaScript a check parses: a .ts file's with its types blanked and a .tsx file's with its JSX rewritten too.
-// Node strips types and takes no JSX, and acorn takes neither. Every character stays where it was, so an offset or a
+// Node strips types but takes no JSX and acorn takes neither. Every character stays where it was, so an offset or a
 // line of the result is the file's own
 
 type JsxName = { type: string, name: string, start: number, end: number }

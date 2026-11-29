@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { buildMain, pageEntry, pageOptions } from '../build/main.ts'
 import { bundledPackages } from '../build/notices.ts'
 
-// How the pages are bundled: React's production build, minified, and what the trusted page may hold
+// How the pages are bundled: React's production build, minified. Also what the trusted page may hold
 
 const core = path.join(import.meta.dirname, '..')
 const repo = path.join(core, '..')

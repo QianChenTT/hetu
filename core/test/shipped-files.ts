@@ -2,7 +2,7 @@ import { readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 
 // The shipped files every check reads: what hetu runs, not its tests, build tooling or the SDK's testing and build
-// helpers. Each check names the kinds it reads, ts taking .tsx with it, and from: 'core' gives paths from core/ instead
+// helpers. Each check names the kinds it reads, where ts takes .tsx with it. from: 'core' gives paths from core/ instead
 // of the repo. root is another tree to walk, which a test plants files in
 
 export type Kind = 'ts' | 'js' | 'css' | 'html' | 'md' | 'json'

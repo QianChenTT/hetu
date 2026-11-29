@@ -104,7 +104,7 @@ describe('jscpd as .jscpd.json sets it up', () => {
   })
 
   // jscpd never compares two formats, so the code of a .tsx file is compared with the .ts files apart from its JSX
-  it('finds a block copied between a .ts and a .tsx file, at its own lines, and leaves two of a kind to the first run', () => {
+  it('finds a block copied between a .ts and a .tsx file, at its own lines and leaves two of a kind to the first run', () => {
     const { 'one.ts': one } = pair(block.trimEnd())
     const found = acrossTsx(new Map([['core/lib/one.ts', one], ['core/frontend/trusted/two.tsx', view('second', block.trimEnd())]]))
     expect(clonesOf(found, () => one).map(clone => [...clone.files, ...clone.at])).toEqual([
