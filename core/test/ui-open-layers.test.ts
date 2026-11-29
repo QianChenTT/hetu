@@ -123,9 +123,9 @@ describe('a press main reports', () => {
     expect([outer, inner, other].map(each => each.closed.mock.calls.length)).toEqual([0, 0, 1])
   })
 
-  it('leaves one that stays', () => {
+  it('leaves one that keeps open on it', () => {
     const one = made()
-    one.layer.stays = true
+    one.layer.keepsOnOutsidePress = true
     one.open()
     press(at(1))
     expect(one.closed).not.toHaveBeenCalled()
@@ -263,6 +263,49 @@ describe('focus once a layer closed', () => {
     escape()
     await settled()
     expect(focusBack).toHaveBeenCalledOnce()
+  })
+
+  it('goes to the page\'s own place from anywhere for one that returns it there, but for another open layer and after a press', async () => {
+    for (const from of ['inside', 'elsewhere', 'a frame']) {
+      const one = made()
+      one.layer.returnsToPage = true
+      page.activeElement = new El('BUTTON')
+      one.open()
+      page.activeElement = from === 'inside' ? one.content : new El(from === 'a frame' ? 'IFRAME' : 'BUTTON')
+      escape()
+      await settled()
+      expect(focusBack, from).toHaveBeenCalledOnce()
+      focusBack.mockClear()
+    }
+    const [one, other] = [made(), made()]
+    other.open()
+    one.layer.returnsToPage = true
+    one.open()
+    page.activeElement = other.content
+    escape()
+    await settled()
+    expect(focusBack).not.toHaveBeenCalled()
+    const pressed = made()
+    pressed.layer.returnsToPage = true
+    pressed.open()
+    page.activeElement = body
+    press(at(1))
+    await settled()
+    expect(pressed.closed).toHaveBeenCalledOnce()
+    expect(focusBack).not.toHaveBeenCalled()
+  })
+
+  // Both in one draw, as the page has one open in place of the other
+  it('stays in the layer that opened in place of one that returns it to the page', async () => {
+    const [one, next] = [made(), made()]
+    one.layer.returnsToPage = true
+    one.open()
+    one.closed()
+    page.activeElement = body
+    next.open()
+    page.activeElement = next.content
+    await settled()
+    expect(focusBack).not.toHaveBeenCalled()
   })
 
   it('stays where the human put it, elsewhere in the page or by the press that closed it', async () => {

@@ -72,7 +72,7 @@ function Page() {
       <Tabs name="kinds" label="Kinds" tabs={[{ id: 'one', text: 'One' }, { id: 'two', text: 'Two' }]} picked={tab} onPick={setTab}>{`shows ${tab}`}</Tabs>
       <Dialog name="ask" label="Sure" open={shown === 'ask'} onClose={closed('ask')}><button type="button">Yes</button></Dialog>
       <Dialog name="text" label="Text" modal={false} open={shown === 'text'} onClose={closed('text')}><button type="button">Close</button></Dialog>
-      <Dialog name="kept" label="Kept" modal={false} stays open={shown === 'kept'} onClose={closed('kept')}><button type="button">Close</button></Dialog>
+      <Dialog name="kept" label="Kept" modal={false} keepsOnOutsidePress open={shown === 'kept'} onClose={closed('kept')}><button type="button">Close</button></Dialog>
     </>
   )
 }

@@ -313,7 +313,7 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
     await editor.keyboard.press('Escape')
     await tick(200)
     expect(await isOpen(editor, 'look')).toBe(true)
-    // The page's own capture handler, which closes the real text alone
+    // The page's own layer, which closes alone
     await named(editor, 'star').focus()
     await editor.keyboard.press('Control+/')
     await until(async () => await editor.locator('#raw').isVisible(), 5000)
