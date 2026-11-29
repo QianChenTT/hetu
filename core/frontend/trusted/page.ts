@@ -329,8 +329,6 @@ function draw(page: TrustedPage, shown: Screen, note: string | null): void {
   const root = document.getElementById('root')
   if (root === null) return
   confirms.clear()
-  arming.show('request', shown.request?.id ?? null)
-  arming.show('staging', shown.installing?.step === 'found' ? shown.installing.staged : null)
   const parts: HTMLElement[] = []
 
   if (shown.stopped !== null) {
@@ -413,6 +411,9 @@ function draw(page: TrustedPage, shown: Screen, note: string | null): void {
   }
   if (focused !== null) refocus(root, focused)
   say(note ?? installSay(shown.installing))
+  // The delay of something new starts once it is on the page, so the build above never takes from it
+  arming.show('request', shown.request?.id ?? null)
+  arming.show('staging', shown.installing?.step === 'found' ? shown.installing.staged : null)
   arm()
 }
 
