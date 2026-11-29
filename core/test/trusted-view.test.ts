@@ -124,6 +124,15 @@ describe('what the trusted window draws', () => {
     ])
   })
 
+  it('names a row by its id, with where it is from when another row has that id', () => {
+    const names = (plugins: ListedPlugin[]) => screen(calm({ plugins })).plugins.map(row => row.name)
+    const history = plugin({ id: 'history', from: 'core', place: 'core', class: null })
+    expect(names([history, plugin({})])).toEqual(['history', 'search'])
+    expect(names([history, plugin({ id: 'history', state: 'refused', reason: 'reserved-id' })])).toEqual(['history (ships with hetu)', 'history (plugin folder)'])
+    // One among the controls counts too
+    expect(names([{ ...history, security: true }, plugin({ id: 'history' })])).toEqual(['history (plugin folder)'])
+  })
+
   it('gives each switch for all of hetu its state and the change its button asks for', () => {
     expect(screen(calm()).confirmOff).toEqual({ line: 'Confirm off for this window: off', change: { kind: 'confirmOff', on: true } })
     expect(screen(calm()).switches).toEqual([])
