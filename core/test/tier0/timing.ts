@@ -1,5 +1,5 @@
 // Tier 0's timing: how long hetu takes to start, to draw the first note and to quit on the driven build, read from the
-// app's own clocks (the event log's at stamps, main's and the pages' Date.now) and checked against a baseline
+// app's own clocks (the event log's recordedAt stamps, main's and the pages' Date.now) and checked against a baseline
 import { execFileSync, type ChildProcess } from 'node:child_process'
 import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -15,9 +15,8 @@ import { takeLock } from './lock.ts'
 import { freeGb } from './memory.ts'
 
 // Each measure, where it starts and ends and what it takes in. Every start measure begins at main's first log record,
-// so Electron's own process start and Playwright's attach before main's code runs are left out. A log stamp is taken
-// when the log's writer starts the record's batch, after any wait in its queue, so a long queue moves it later than
-// the event. editor reads main's own clock at both ends for that reason
+// so Electron's own process start and Playwright's attach before main's code runs are left out. A log stamp is
+// recordedAt, taken when main made the record, whatever it then waited for. editor reads main's own clock at both ends
 export const MEASURES = {
   ready: 'first boot.check stamp to the core.ready stamp: boot checks, the core modules and every plugin started',
   shown: 'first boot.check stamp to main calling show or showInactive on the editor window, read in main',
@@ -182,24 +181,29 @@ async function openFirstNote(editor: Page, row: string, text: string): Promise<n
   return (await drawn())! - down
 }
 
-async function readRecords(data: string): Promise<{ at: string, event: string }[]> {
+type Stamped = { at: string, recordedAt?: string, event: string }
+
+// When a record was made. A line from before recordedAt has only when it was written
+const stampOf = (record: Stamped) => record.recordedAt ?? record.at
+
+async function readRecords(data: string): Promise<Stamped[]> {
   const folder = path.join(data, 'events')
-  const records: { at: string, event: string }[] = []
+  const records: Stamped[] = []
   for (const file of (await readdir(folder).catch(() => [])).sort()) {
-    for (const line of (await readFile(path.join(folder, file), 'utf8')).split('\n')) if (line !== '') records.push(JSON.parse(line) as { at: string, event: string })
+    for (const line of (await readFile(path.join(folder, file), 'utf8')).split('\n')) if (line !== '') records.push(JSON.parse(line) as Stamped)
   }
   return records
 }
 
 // The last count records of the log, each its stamp and event, for a quit that hung
-export const lastRecords = async (data: string, count: number) => (await readRecords(data)).slice(-count).map(record => `${record.at} ${record.event}`).join(', ')
+export const lastRecords = async (data: string, count: number) => (await readRecords(data)).slice(-count).map(record => `${stampOf(record)} ${record.event}`).join(', ')
 
-// The at stamp of each event's first record at or after since, waiting for the log to hold them all
+// The stamp of each event's first record at or after since, waiting for the log to hold them all
 export async function logStamps<E extends string>(data: string, since: number, events: readonly E[]): Promise<Record<E, number>> {
   const found: Partial<Record<E, number>> = {}
   await until(async () => {
     for (const record of await readRecords(data)) {
-      const at = Date.parse(record.at)
+      const at = Date.parse(stampOf(record))
       if (at >= since && events.includes(record.event as E) && found[record.event as E] === undefined) found[record.event as E] = at
     }
     return events.every(event => found[event] !== undefined)

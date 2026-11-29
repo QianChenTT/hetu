@@ -182,7 +182,7 @@ describe('an exec call through the router', () => {
 describe('the audit fields of a command and an access', () => {
   const alpha = { kind: 'plugin', id: 'alpha', half: 'worker', incarnation: 1 } as const
   const record = (scope: AuditRecord['scope']): AuditRecord =>
-    ({ seq: 1, at: Date.UTC(2026, 10, 9), caller: alpha, root: alpha, action: 'exec.run', scope, code: null, ms: 1, gate: 'on', count: 1 })
+    ({ seq: 1, at: Date.UTC(2026, 10, 9), recordedAt: Date.UTC(2026, 10, 9), caller: alpha, root: alpha, action: 'exec.run', scope, code: null, ms: 1, gate: 'on', count: 1 })
 
   it('writes the command as a JSON list that reads back whole, with how many arguments there were', () => {
     const fields = auditFields(record({ command: ['git', 'commit', '-m', 'two words'] }), sha256)
