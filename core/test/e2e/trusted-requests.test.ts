@@ -1,8 +1,12 @@
+import { writeFile } from 'node:fs/promises'
+import path from 'node:path'
 import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { INPUT_DELAY_MS } from '../../api/trusted.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
-import { ask } from '../drive.ts'
+import { ask, stubPicker } from '../drive.ts'
+import { filesFor, workerManifest } from '../plugins-manager-fakes.ts'
+import { makeZip } from '../zip-maker.ts'
 import { cleanup, editorPage, exited, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows } from './helpers.ts'
 
 // What waits for the human in the trusted window, drawn by React: a request swapped under a press, the input delay
@@ -120,6 +124,78 @@ describe('a request that takes another\'s place under a press', () => {
   })
 })
 
+describe('a Confirm and an Install on the page together', () => {
+  // A plugin's zip main's dialog picks
+  async function picking(app: ElectronApplication): Promise<void> {
+    const zip = path.join(await temp(), 'greeter.zip')
+    const files = filesFor(workerManifest('greeter', { name: 'Greeter', capabilities: [] }), { 'worker.js': '' })
+    await writeFile(zip, makeZip(Object.entries(files).map(([name, text]) => ({ name, data: text }))))
+    await stubPicker(app, zip)
+  }
+  const pickZip = (page: Page) => page.getByRole('button', { name: 'Install from a zip' }).first().click()
+  const installOf = (page: Page) => page.locator('section.installing').getByRole('button', { name: 'Install', exact: true })
+  const confirmOf = (page: Page) => page.locator('section.request:not(.installing)').getByRole('button', { name: 'Confirm', exact: true })
+
+  // Whether a button was disabled in the commit that drew what came, and when it next wasn't, by the page's clock
+  const watch = (page: Page, name: string, came: string) => page.evaluate(([name, came]) => {
+    const marks: { came?: number, disabled?: boolean, enabled?: number } = (window as unknown as { marks: object }).marks = {}
+    new MutationObserver(() => {
+      if (marks.came === undefined && document.querySelector(came) === null) return
+      const button = [...document.querySelectorAll<HTMLButtonElement>('section.request button')].find(each => each.textContent === name)!
+      marks.came ??= performance.now()
+      marks.disabled ??= button.disabled
+      if (!button.disabled) marks.enabled ??= performance.now()
+    }).observe(document, { subtree: true, childList: true, attributes: true })
+  }, [name, came] as const)
+  const marksOf = (page: Page) => page.evaluate(() => (window as unknown as { marks: { came: number, disabled: boolean, enabled?: number } }).marks)
+  async function waited(page: Page): Promise<void> {
+    await until(async () => (await marksOf(page)).enabled !== undefined)
+    const marks = await marksOf(page)
+    expect(marks.disabled).toBe(true)
+    expect(marks.enabled! - marks.came).toBeGreaterThanOrEqual(INPUT_DELAY_MS)
+  }
+
+  it('holds an armed Install for the delay of a new request, and one that went meanwhile', async () => {
+    const { app, editor } = await started()
+    await picking(app)
+    const page = await opened(app, editor)
+    await tick(PAST_DELAY)
+    await pickZip(page)
+    await until(async () => await installOf(page).count() === 1 && await installOf(page).isEnabled())
+    await watch(page, 'Install', 'section.request:not(.installing)')
+    const first = await held(editor, limit(20000))
+    await showing(page, limitLine(20000))
+    // The staging's other controls stay live
+    expect(await page.locator('section.installing').getByRole('button', { name: 'Cancel' }).isEnabled()).toBe(true)
+    await waited(page)
+
+    await watch(page, 'Install', 'section.request:not(.installing)')
+    await tick(PAST_DELAY)
+    expect((await ask(page, 'security.cancel', { requestId: first })).ok).toBe(true)
+    await until(async () => await confirmOf(page).count() === 0)
+    expect(await installOf(page).isEnabled()).toBe(true)
+    await watch(page, 'Install', 'section.request:not(.installing)')
+    const second = await held(editor, limit(30000))
+    await showing(page, limitLine(30000))
+    expect((await ask(page, 'security.cancel', { requestId: second })).ok).toBe(true)
+    await waited(page)
+  })
+
+  it('holds an armed Confirm for the delay of a new staging, its Cancel staying live', async () => {
+    const { app, editor } = await started()
+    await picking(app)
+    await held(editor, limit(20000))
+    const page = await opened(app, editor)
+    await until(async () => await confirmOf(page).isEnabled())
+    await tick(PAST_DELAY)
+    await watch(page, 'Confirm', 'section.installing')
+    await pickZip(page)
+    await until(async () => await installOf(page).count() === 1)
+    expect(await page.locator('section.request:not(.installing)').getByRole('button', { name: 'Cancel' }).isEnabled()).toBe(true)
+    await waited(page)
+  })
+})
+
 describe('the input delay since the window gained focus', () => {
   it('greys every control with a line, holds each act back and takes focus from none', async () => {
     const { app, editor } = await started()
@@ -190,6 +266,27 @@ describe('focus in the trusted window', () => {
     await button(page, 'Confirm').click()
     await until(async () => await page.locator('section.request').count() === 0)
     expect(await focused(page)).toBe('DIV panel')
+  })
+
+  // A plugin picks when its request comes. The browser scrolls by what the request takes above, so what is in view stays
+  it('moves to a new request\'s heading with the controls in view where they were', async () => {
+    const { app, editor } = await started()
+    const page = await opened(app, editor)
+    await tick(PAST_DELAY)
+    await page.getByRole('tab', { name: 'Limits', exact: true }).click()
+    await showing(page, 'readyMs · fixed')
+    await page.evaluate(() => window.scrollTo(0, 400))
+    // The first control drawn below the top of the window, then its place in it once a draw made it anew
+    const name = await page.locator('.limit input').evaluateAll(all => all.find(each => each.getBoundingClientRect().top > 200)!.getAttribute('aria-label')!)
+    const place = () => page.getByLabel(name, { exact: true }).evaluate(each => Math.round(each.getBoundingClientRect().top))
+    const before = await place()
+    expect(before).toBeGreaterThan(200)
+    await held(editor, limit(20000))
+    await showing(page, limitLine(20000))
+    await tick(200)
+    expect(await focused(page)).toBe(`H1 ${limitLine(20000)}`)
+    expect(await place()).toBe(before)
+    expect(await page.locator('section.request h1').evaluate(each => each.getBoundingClientRect().bottom)).toBeLessThan(0)
   })
 
   it('stays in a field the human types in, the status line saying the request', async () => {

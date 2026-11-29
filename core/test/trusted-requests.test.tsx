@@ -23,7 +23,7 @@ const found = (over: object = {}): InstallBox => ({
   plugins: [{ id: 'p', label: 'p, version 1', line: 'class 1', high: false, lines: ['why'], grants: ['It asks for nothing'], problem: null, picked: true }], ...over,
 } as InstallBox)
 
-const past: Armed = { focus: false, request: 'r1', staging: 's1' }
+const past: Armed = { focus: false, request: 'r1', staging: 's1', confirms: true }
 const draw = (over: Partial<Screen>, armed: Armed = past, note: string | null = null) =>
   renderToStaticMarkup(<Waiting shown={{ screen: { ...empty, ...over }, note }} armed={armed} page={page} />)
 
@@ -43,9 +43,11 @@ describe('a request waiting for its Confirm', () => {
     expect(controls(draw(typed))).toEqual(['input', 'Confirm grey', 'Cancel', 'Cancel and revoke'])
   })
 
-  it('greys only its own controls, as a new staging does', () => {
-    expect(controls(draw({ request: request(), installing: found() }, { ...past, request: null }))).toEqual(['Confirm disabled', 'Cancel grey', 'input', 'Install', 'Cancel'])
-    expect(controls(draw({ request: request(), installing: found() }, { ...past, staging: null }))).toEqual(['Confirm', 'Cancel', 'input grey', 'Install disabled', 'Cancel grey'])
+  it('greys its own controls and disables Install with its Confirm in the draw that shows it, as a new staging does, and as one just gone still does', () => {
+    expect(controls(draw({ request: request(), installing: found() }, { ...past, request: null }))).toEqual(['Confirm disabled', 'Cancel grey', 'input', 'Install disabled', 'Cancel'])
+    expect(controls(draw({ request: request(), installing: found() }, { ...past, staging: null }))).toEqual(['Confirm disabled', 'Cancel', 'input grey', 'Install disabled', 'Cancel grey'])
+    expect(controls(draw({ request: request(), installing: found() }, { ...past, confirms: false }))).toEqual(['Confirm disabled', 'Cancel', 'input', 'Install disabled', 'Cancel'])
+    expect(controls(draw({ installing: found() }, { ...past, request: null, confirms: false }))).toEqual(['input', 'Install disabled', 'Cancel'])
   })
 
   it('greys every control with the line while the delay since the window showed or gained focus runs, the line keeping its place after', () => {
