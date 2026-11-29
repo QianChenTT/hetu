@@ -1,6 +1,6 @@
 // A native button acts on Enter as it goes down, before main heard the release that counts as the press. So Enter acts
-// here on its release, on the button it went down on. Drawn anew meanwhile, that button is gone and nothing acts, so a
-// press on one request never lands on the next
+// here on its release, on the button it went down on. Drawn anew meanwhile, that button is gone and nothing acts, so
+// Enter down on one request never acts on the next
 export class EnterPress<B> {
   private on: B | null = null
 

@@ -38,6 +38,8 @@ export type RequestHost = {
   cancelled?(change: Change): Promise<void>
   // A request was raised or went, so windows read core.status again
   changed(): void
+  // Another request is first in line or none is, so a press made before it counts for nothing
+  firstChanged?(): void
   // A clock no change of the wall clock moves, and how long a request must be first in line before its Confirm counts
   clock(): number
   delayMs: number
@@ -179,9 +181,10 @@ export class Requests {
   private moved(): void {
     const first = this.held.keys().next()
     const id = first.done === true ? null : first.value
-    if (id === null) this.head = null
-    else if (this.head?.id !== id) this.head = { id, at: this.host.clock() }
+    const same = (this.head?.id ?? null) === id
+    if (!same) this.head = id === null ? null : { id, at: this.host.clock() }
     try {
+      if (!same) this.host.firstChanged?.()
       this.host.changed()
     } catch {
       // Windows not told of this change see the list as it is at their next read of it

@@ -38,8 +38,9 @@ export type WireOptions = {
   // The human set one of this plugin's constants, for the runtime to pass on
   limited?: (plugin: string) => void
   // The windows' own actions the runtime serves, opening the trusted window, Quit and Restart hetu, and whether the
-  // trusted window is past its input delay and a press was let through to it just before
-  windows?: { serve: Served, armed: (caller: Caller) => boolean, pressed: (caller: Caller) => boolean }
+  // trusted window is past its input delay and a press was let through to it just before. dropPresses forgets the
+  // presses no call took, as another request comes first in line
+  windows?: { serve: Served, armed: (caller: Caller) => boolean, pressed: (caller: Caller) => boolean, dropPresses: () => void }
   // The log failed while hetu ran, for the runtime to quit and start hetu again
   onFailure?: (failure: Failure) => void
   // How long a request must be first in line before its Confirm counts, the input delay unless a test names another
@@ -158,6 +159,7 @@ export function wireCore(options: WireOptions): { pluginsManager: PluginsManager
     logWrites: () => options.booted.log.healthy,
     ...(options.onFailure !== undefined ? { onFailure: options.onFailure } : {}),
     ...(options.confirmDelayMs !== undefined ? { confirmDelayMs: options.confirmDelayMs } : {}),
+    ...(windows !== undefined ? { firstChanged: windows.dropPresses } : {}),
     ...(options.guardsFor !== undefined ? { guardsFor: options.guardsFor } : {}),
     ...(options.limited !== undefined ? { limited: options.limited } : {}),
     ...(options.stagings !== undefined ? { stagings: options.stagings } : {}),

@@ -325,6 +325,7 @@ async function start(): Promise<void> {
         },
         armed: caller => trusted.armed(caller),
         pressed: caller => trusted.takePress(caller),
+        dropPresses: () => trusted.dropPresses(),
       },
     })
     router = wired.router

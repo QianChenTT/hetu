@@ -8,8 +8,8 @@ export type KeyInput = { readonly type: string, readonly code: string, readonly 
 export type MouseInput = { readonly type: string, readonly button?: string }
 
 // How long a press counts for the call it makes, from main letting it through. The call comes from the page a few ms
-// later, or once a slow machine's page gets to it. No longer than a request is first in line before its Confirm counts,
-// so a press made before the request came up never confirms it
+// later, or once a slow machine's page gets to it. No longer than a request is first in line before its Confirm counts
+// while the security view is on
 export const PRESS_MS = INPUT_DELAY_MS
 
 // The input delay: nothing the human does counts until INPUT_DELAY_MS after the window last showed or gained focus.
@@ -60,6 +60,10 @@ export class InputDelay {
   takePress(): boolean {
     this.forget()
     return this.presses.shift() !== undefined
+  }
+
+  dropPresses(): void {
+    this.presses = []
   }
 
   private keep(): void {
@@ -134,7 +138,7 @@ export function keepsOpen(state: { due: boolean, quitting: boolean, sessionEndin
 
 // The one trusted window: opened by a human's click on a core control, focused when one is open, its input held back by
 // the delay in main where no page code can skip it. A Confirm counts only from it once armed and with a press main let
-// through behind it
+// through just before, which can have been anywhere in the window
 export class TrustedWindow {
   private readonly open: () => TrustedLike
   private readonly clock: () => number
@@ -176,9 +180,14 @@ export class TrustedWindow {
     return this.delayOf(caller)?.armed() === true
   }
 
-  // Whether a press main let through stands behind a call from caller, taken with it
+  // Takes a press main let through just before a call from caller, wherever in the window it was. A press no call took
+  // goes when another request comes first in line, the security view on or off
   takePress(caller: Caller): boolean {
     return this.delayOf(caller)?.takePress() === true
+  }
+
+  dropPresses(): void {
+    this.current?.delay.dropPresses()
   }
 
   private delayOf(caller: Caller): InputDelay | null {

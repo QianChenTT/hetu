@@ -91,8 +91,10 @@ export function floorOf(c: Context, way: Way, target: Target, args: unknown, par
     // with confirmOff on a request that applies at once. The reads the contract marks answer
     const reads = target.kind === 'action' && target.spec.reads === true
     if (trusted && !reads && !c.armed(caller)) return { code: 'throttled' }
-    // Past the delay, a call that can approve a change needs the human's own press, so a script in the page approves
-    // nothing. Taken here as the call arrives, so a dialog the call then waits on never outlasts it
+    // Past the delay, a call that can approve a change needs a press main let through in the last second, so a script in
+    // the page approves nothing with no press. A press isn't tied to a target, so a script can use one real click
+    // anywhere in the window in the last second for a request that waits. Taken here as the call arrives, so a dialog
+    // the call then waits on never outlasts it
     const press = target.kind === 'action' ? target.spec.press : undefined
     if (trusted && press !== undefined && !c.pressed(caller, press)) return { code: 'throttled' }
     return { kind: target.kind }
