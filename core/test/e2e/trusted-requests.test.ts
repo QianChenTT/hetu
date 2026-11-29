@@ -1,0 +1,297 @@
+import type { ElectronApplication, Page } from 'playwright'
+import { afterEach, describe, expect, it } from 'vitest'
+import { INPUT_DELAY_MS } from '../../api/trusted.ts'
+import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
+import { ask } from '../drive.ts'
+import { cleanup, editorPage, exited, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows } from './helpers.ts'
+
+// What waits for the human in the trusted window, drawn by React: a request swapped under a press, the input delay
+// shown, where focus goes, what was typed and a draw that throws
+
+afterEach(cleanup)
+
+// The input delay and a little more, so a press after it lands
+const PAST_DELAY = 1300
+const WAIT_LINE = 'Ready in a moment, so a click meant for another window can’t approve this'
+
+const limit = (value: number) => ({ kind: 'limit.set', constant: 'readyMs', value, plugin: null })
+const limitLine = (value: number) => `Set readyMs to ${value} for every plugin`
+
+async function started(): Promise<{ dataDir: string, app: ElectronApplication, editor: Page }> {
+  const dataDir = await temp()
+  await new StateStore(dataDir).writeSwitches(defaultSwitches())
+  await setUp(dataDir)
+  const app = await launch(dataDir, { HETU_INSTALL_DIR: await temp(), HETU_NO_RELAUNCH: '1' })
+  return { dataDir, app, editor: await editorPage(app) }
+}
+
+// Asks for a change that waits for its Confirm, answering the request's id
+async function held(editor: Page, change: object): Promise<string> {
+  const reply = await ask(editor, 'security.request', { change })
+  expect(reply.ok).toBe(true)
+  return (reply.result as { held: string }).held
+}
+
+async function opened(app: ElectronApplication, editor: Page): Promise<Page> {
+  expect((await ask(editor, 'app.openSecurity')).ok).toBe(true)
+  const page = await pageAt(app, 'hetu://trusted/')
+  await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
+  await until(async () => await page.locator('#panel h2').count() > 0)
+  return page
+}
+
+const showing = (page: Page, line: string) => until(async () => (await page.locator('#root').innerText()).includes(line))
+const button = (page: Page, name: string) => page.locator('section.request').getByRole('button', { name, exact: true })
+const pending = async (editor: Page) => ((await ask(editor, 'core.status')).result as { pending: { id: string }[] }).pending.map(one => one.id)
+// What has focus: its tag, then its id or its text
+const focused = (page: Page) => page.evaluate(() => {
+  const active = document.activeElement!
+  return `${active.tagName} ${active.id !== '' ? active.id : active.textContent}`
+})
+const send = (app: ElectronApplication, type: 'keyDown' | 'keyUp', keyCode: string) => app.evaluate(({ webContents }, [type, keyCode]) => {
+  webContents.getAllWebContents().find(each => each.getURL() === 'hetu://trusted/')!.sendInputEvent({ type, keyCode })
+}, [type, keyCode] as const)
+
+describe('a request that takes another\'s place under a press', () => {
+  it.each(['Enter', 'Space', 'the mouse'])('is never answered by %s let go, its Confirm drawn anew', async press => {
+    const { dataDir, app, editor } = await started()
+    const first = await held(editor, limit(20000))
+    const second = await held(editor, limit(30000))
+    const page = await opened(app, editor)
+    await showing(page, limitLine(20000))
+    await tick(PAST_DELAY)
+    const old = (await button(page, 'Confirm').elementHandle())!
+    if (press === 'the mouse') {
+      await button(page, 'Confirm').hover()
+      await page.mouse.down()
+    } else {
+      await button(page, 'Confirm').focus()
+      await send(app, 'keyDown', press)
+    }
+    await tick(100)
+    // When the next Confirm is drawn and when it first isn't disabled, by the page's clock. Its heading and the tabs
+    // around it are each slow to make, which takes nothing from its delay
+    await page.evaluate(() => {
+      const real = document.createElement.bind(document)
+      document.createElement = ((tag: string, options?: ElementCreationOptions) => {
+        const end = performance.now() + (tag === 'h1' || tag === 'nav' ? 60 : 0)
+        while (performance.now() < end);
+        return real(tag, options)
+      }) as typeof document.createElement
+      const marks: { drawn?: number, enabled?: number } = (window as unknown as { marks: object }).marks = {}
+      new MutationObserver(() => {
+        if (!document.querySelector('section.request h1')?.textContent?.includes('30000')) return
+        marks.drawn ??= performance.now()
+        const confirm = [...document.querySelectorAll('section.request button')].find(each => each.textContent === 'Confirm') as HTMLButtonElement
+        if (!confirm.disabled) marks.enabled ??= performance.now()
+      }).observe(document, { subtree: true, childList: true, attributes: true })
+    })
+    expect((await ask(page, 'security.cancel', { requestId: first })).ok).toBe(true)
+    await showing(page, limitLine(30000))
+    expect(await old.evaluate(node => node.isConnected)).toBe(false)
+    await until(async () => await button(page, 'Confirm').isEnabled())
+    const marks = await page.evaluate(() => (window as unknown as { marks: { drawn: number, enabled: number } }).marks)
+    expect(marks.enabled - marks.drawn).toBeGreaterThanOrEqual(INPUT_DELAY_MS)
+    if (press === 'the mouse') await page.mouse.up()
+    else await send(app, 'keyUp', press)
+    await tick(500)
+    expect(await pending(editor)).toEqual([second])
+    expect(await logged(dataDir, 'security.confirm')).toBe(false)
+    // The next press on it counts
+    await button(page, 'Confirm').click()
+    await until(() => logged(dataDir, 'security.applied', { kind: 'limit.set', by: 'confirm' }))
+  })
+
+  it('takes no press that went down on its Confirm inside the delay and was let go after', async () => {
+    const { dataDir, app, editor } = await started()
+    const page = await opened(app, editor)
+    await tick(PAST_DELAY)
+    const id = await held(editor, limit(20000))
+    await showing(page, limitLine(20000))
+    const box = (await button(page, 'Confirm').boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down()
+    expect(await button(page, 'Confirm').isDisabled()).toBe(true)
+    await until(async () => await button(page, 'Confirm').isEnabled())
+    await page.mouse.up()
+    await tick(500)
+    expect(await pending(editor)).toEqual([id])
+    expect(await logged(dataDir, 'security.confirm')).toBe(false)
+  })
+})
+
+describe('the input delay since the window gained focus', () => {
+  it('greys every control with a line, holds each act back and takes focus from none', async () => {
+    const { app, editor } = await started()
+    const id = await held(editor, limit(20000))
+    const page = await opened(app, editor)
+    await showing(page, limitLine(20000))
+    await tick(PAST_DELAY)
+    const line = page.getByText(WAIT_LINE)
+    const root = page.locator('#root')
+    const enabled = () => root.locator('button, input, select').evaluateAll(all => all.filter(each => each.getAttribute('aria-disabled') !== 'true').length)
+    const all = await root.locator('button, input, select').count()
+    expect([await enabled(), await line.isVisible()]).toEqual([all, false])
+    const top = (await button(page, 'Confirm').boundingBox())!.y
+
+    const link = page.locator('.plugins input[data-key="link:list"]')
+    await link.fill('https://a')
+    await button(page, 'Cancel').focus()
+    // All in one task, so no slow machine reaches the delay's end inside it
+    const during = await page.evaluate(() => {
+      window.dispatchEvent(new Event('focus'))
+      return new Promise<object>(resolve => queueMicrotask(() => {
+        const controls = [...document.querySelectorAll<HTMLElement>('#root button, #root input, #root select')]
+        const named = (name: string) => controls.find(each => each.textContent === name)!
+        named('Cancel').click()
+        named('Limits').click()
+        const field = document.querySelector<HTMLInputElement>('input[data-key="link:list"]')!
+        const typed = field.dispatchEvent(new InputEvent('beforeinput', { data: 'x', bubbles: true, cancelable: true }))
+        const arrow = document.getElementById('tab-plugins')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+        setTimeout(() => resolve({
+          live: controls.filter(each => each.getAttribute('aria-disabled') !== 'true').length,
+          focused: document.activeElement?.textContent, typed, arrow,
+          tab: document.querySelector('[role=tab][aria-selected=true]')?.textContent,
+        }), 50)
+      }))
+    })
+    expect(during).toEqual({ live: 0, focused: 'Cancel', typed: false, arrow: false, tab: 'Plugins' })
+    expect(await line.isVisible()).toBe(true)
+    expect((await button(page, 'Confirm').boundingBox())!.y).toBe(top)
+
+    await until(async () => await enabled() === all)
+    expect(await line.isVisible()).toBe(false)
+    expect(await focused(page)).toBe('BUTTON Cancel')
+    expect(await link.inputValue()).toBe('https://a')
+    expect(await pending(editor)).toEqual([id])
+    await button(page, 'Cancel').click()
+    await until(async () => (await pending(editor)).length === 0)
+  })
+})
+
+describe('focus in the trusted window', () => {
+  it('goes to a new request\'s heading with the status line saying it, to the next one after a Cancel and stays in the window after the last', async () => {
+    const { app, editor } = await started()
+    const page = await opened(app, editor)
+    await tick(PAST_DELAY)
+    await page.locator('.app-actions').getByRole('button', { name: 'Quit' }).focus()
+    await held(editor, limit(20000))
+    await showing(page, limitLine(20000))
+    expect(await focused(page)).toBe(`H1 ${limitLine(20000)}`)
+    expect(await page.getByRole('status').textContent()).toBe(`Waiting for your Confirm: ${limitLine(20000)}`)
+    await held(editor, limit(30000))
+    await showing(page, '1 more waiting')
+    await tick(PAST_DELAY)
+    await button(page, 'Cancel').click()
+    await showing(page, limitLine(30000))
+    expect(await focused(page)).toBe(`H1 ${limitLine(30000)}`)
+    expect(await page.getByRole('status').textContent()).toBe(`Waiting for your Confirm: ${limitLine(30000)}`)
+    await tick(PAST_DELAY)
+    await button(page, 'Confirm').click()
+    await until(async () => await page.locator('section.request').count() === 0)
+    expect(await focused(page)).toBe('DIV panel')
+  })
+
+  it('stays in a field the human types in, the status line saying the request', async () => {
+    const { app, editor } = await started()
+    const page = await opened(app, editor)
+    const link = page.locator('.plugins input[data-key="link:list"]')
+    await link.fill('https://a')
+    await held(editor, limit(20000))
+    await showing(page, limitLine(20000))
+    expect(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.key)).toBe('link:list')
+    expect(await page.getByRole('status').textContent()).toBe(`Waiting for your Confirm: ${limitLine(20000)}`)
+    expect(await link.inputValue()).toBe('https://a')
+  })
+})
+
+describe('the word typed for a request', () => {
+  it('is kept with its caret across updates and tabs and gone with its request', async () => {
+    const { app, editor } = await started()
+    const first = await held(editor, { kind: 'plugin.off', plugin: 'gate' })
+    const page = await opened(app, editor)
+    const word = page.getByLabel('Type gate to confirm')
+    await word.fill('gat')
+    await word.evaluate(input => (input as HTMLInputElement).setSelectionRange(1, 1))
+    await held(editor, { kind: 'plugin.off', plugin: 'lock' })
+    await showing(page, '1 more waiting')
+    expect(await word.evaluate(input => [(input as HTMLInputElement).value, (input as HTMLInputElement).selectionStart, document.activeElement === input])).toEqual(['gat', 1, true])
+    await page.getByRole('tab', { name: 'Limits', exact: true }).click()
+    expect(await word.inputValue()).toBe('gat')
+    expect((await ask(page, 'security.cancel', { requestId: first })).ok).toBe(true)
+    const next = page.getByLabel('Type lock to confirm')
+    await until(async () => await next.count() === 1)
+    expect(await next.inputValue()).toBe('')
+  })
+})
+
+describe('Escape in the trusted window', () => {
+  it('does nothing on a Confirm, in a field and on the tabs', async () => {
+    const { app, editor } = await started()
+    const id = await held(editor, { kind: 'plugin.off', plugin: 'gate' })
+    const page = await opened(app, editor)
+    await tick(PAST_DELAY)
+    const word = page.getByLabel('Type gate to confirm')
+    await word.fill('gate')
+    for (const on of [word, button(page, 'Confirm'), page.getByRole('tab', { selected: true })]) {
+      await on.focus()
+      const before = await page.locator('body').innerText()
+      await send(app, 'keyDown', 'Escape')
+      await send(app, 'keyUp', 'Escape')
+      await tick(200)
+      expect(await on.evaluate(element => document.activeElement === element)).toBe(true)
+      expect(await page.locator('body').innerText()).toBe(before)
+    }
+    expect(await word.inputValue()).toBe('gate')
+    expect(await pending(editor)).toEqual([id])
+    expect(await visibleWindows(app)).toContain('hetu://trusted/')
+  })
+})
+
+describe('the trusted page under its policy', () => {
+  // zod tries whether it may compile code once, on its first object, and goes on without when the policy refuses
+  it('breaks it nowhere but in zod\'s one try in drawing, typing and answering a request', async () => {
+    const { app, editor } = await started()
+    await held(editor, { kind: 'plugin.off', plugin: 'gate' })
+    await app.context().addInitScript(() => {
+      const broken: string[] = (window as unknown as { broken: string[] }).broken = []
+      document.addEventListener('securitypolicyviolation', event => broken.push(`${event.violatedDirective} ${event.blockedURI}`))
+    })
+    const page = await opened(app, editor)
+    await tick(PAST_DELAY)
+    await page.getByLabel('Type gate to confirm').fill('gate')
+    await button(page, 'Cancel').click()
+    await until(async () => await page.locator('section.request').count() === 0)
+    const broken = () => page.evaluate(() => (window as unknown as { broken: string[] }).broken)
+    expect(await broken()).toEqual(['script-src eval'])
+    // The same watch sees one
+    await page.evaluate(() => {
+      const style = document.createElement('style')
+      style.textContent = 'p { color: red }'
+      document.head.append(style)
+    })
+    await until(async () => (await broken()).length === 2)
+  })
+})
+
+describe('a draw of the trusted page that throws', () => {
+  it('leaves Restart and Quit with no Confirm and no tabs, and Quit quits', async () => {
+    const { app, editor } = await started()
+    await app.context().addInitScript(() => {
+      if (!location.href.startsWith('hetu://trusted/')) return
+      const real = document.createElement.bind(document)
+      document.createElement = ((tag: string, options?: ElementCreationOptions) => {
+        if (tag === 'h1') throw new Error('planted')
+        return real(tag, options)
+      }) as typeof document.createElement
+    })
+    const page = await opened(app, editor)
+    await tick(PAST_DELAY)
+    await held(editor, limit(20000))
+    await showing(page, 'hetu couldn’t draw this window, so nothing can be confirmed in it. Restart hetu or quit')
+    expect(await page.locator('#root button:visible').allInnerTexts()).toEqual(['Restart hetu', 'Quit'])
+    const done = exited(app)
+    await page.locator('section.stopped').getByRole('button', { name: 'Quit', exact: true }).click()
+    expect(await done).toBe(0)
+  })
+})

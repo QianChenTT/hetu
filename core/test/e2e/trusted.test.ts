@@ -244,7 +244,8 @@ describe('a prompt a plugin\'s call raises', () => {
     await showing(page, 'Let asker call the plugin "target"')
     // Inside the delay: the core refuses a Confirm whatever the page sends, and main drops a click on Cancel
     expect((await ask(page, 'security.confirm', { requestId: request.id })).refusal?.code).toBe('throttled')
-    await page.getByRole('button', { name: 'Cancel' }).click()
+    // Forced, since a greyed control is otherwise waited for
+    await page.getByRole('button', { name: 'Cancel' }).click({ force: true })
     await tick(200)
     expect((await ask(editor, 'core.status')).result).toMatchObject({ pending: [{ id: request.id }] })
 
@@ -711,7 +712,7 @@ describe('the Install button', () => {
   })
 })
 
-// The page draws itself anew on every event, so focus and the caret are put back on the control drawn in its place
+// The tabs are drawn anew on every change, so focus and the caret are put back on the control drawn in its place
 describe('the trusted page across a redraw', () => {
   it('keeps a link being typed focused with its caret when an event redraws the page, beside a status line read aloud', async () => {
     const app = await start(await data(), await install())
