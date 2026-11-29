@@ -385,6 +385,7 @@ describe('the switches and limits', () => {
     expect((await new StateStore(dataDir).load()).state.switches.limits.all).toEqual({ readyMs: 20000 })
 
     await tabTo(page, 'Switches')
+    await page.locator('summary').click()
     await page.locator('p', { hasText: 'Confirm off for this window: off' }).getByRole('button', { name: 'Switch on' }).click()
     await showing(page, 'Apply changes made in this window without a Confirm')
     await tick(PAST_DELAY)
@@ -404,8 +405,10 @@ describe('the switches and limits', () => {
     await tick(PAST_DELAY)
     await editor.getByRole('button', { name: 'Plugins and security' }).click()
     const page = await trustedPage(app)
-    await showing(page, 'gate · ships with hetu')
     await tick(PAST_DELAY)
+    await tabTo(page, 'Switches')
+    await page.locator('summary').click()
+    await showing(page, 'gate · ships with hetu')
     await page.locator('.plugin', { hasText: 'gate · ships with hetu' }).getByRole('button', { name: 'Switch off' }).click()
     await showing(page, 'Switch gate off')
     const confirm = page.getByRole('button', { name: 'Confirm' })
@@ -712,9 +715,9 @@ describe('the Install button', () => {
   })
 })
 
-// The tabs are drawn anew on every change, so focus and the caret are put back on the control drawn in its place
+// A control the human is on stays the same one through every change
 describe('the trusted page across a redraw', () => {
-  it('keeps a link being typed focused with its caret when an event redraws the page, beside a status line read aloud', async () => {
+  it('keeps a link being typed in the same field with its caret when an event redraws the page, beside a status line read aloud', async () => {
     const app = await start(await data(), await install())
     const editor = await editorPage(app)
     await tick(PAST_DELAY)
@@ -733,7 +736,7 @@ describe('the trusted page across a redraw', () => {
     expect(await page.evaluate(() => {
       const active = document.activeElement as HTMLInputElement & { drawnBefore?: boolean }
       return { key: active.dataset.key, drawnBefore: active.drawnBefore === true, value: active.value, start: active.selectionStart }
-    })).toEqual({ key: 'link:list', drawnBefore: false, value: 'https://github.com/someone/plu', start: 8 })
+    })).toEqual({ key: 'link:list', drawnBefore: true, value: 'https://github.com/someone/plu', start: 8 })
     expect(await page.getByRole('status').count()).toBe(1)
   })
 })

@@ -9,7 +9,7 @@ import { grantSentence } from '../../api/trusted.ts'
 import { watchingModuleIds } from '../../api/ids.ts'
 import { installBox, Installer, installSay, type InstallBox, type InstallFlow } from './install.ts'
 import { startupScreen, type Startup } from './startup.ts'
-import { Store } from './store.ts'
+import { Flag, Store } from './store.ts'
 
 export type Bridge = {
   send(message: unknown): void
@@ -37,19 +37,30 @@ const tabLabels: Readonly<Record<Tab, string>> = Object.freeze({
 
 export type Limit = { constant: LimitName, fixed: number, all: number | null, plugins: { plugin: string, value: number }[] }
 
+// A plugin's row, its key apart from every other row's as two may have one id
+export type PluginRow = {
+  key: string, id: string, line: string, actions: PluginAction[], items: { line: string, on: boolean, capability: Capability }[], switches: Switch[]
+}
+
 export type Screen = {
   stopped: { control: string, lines: string[], choices: Choice[] } | null
   // The oldest request waiting with its heading in parts and for an ask for a pair's items the revoke of the pair its heading
   // shows, then how many wait behind it
   request: (HeldRequest & { heading: Part[], revoke: Change | null }) | null
   behind: number
-  plugins: {
-    id: string, line: string, actions: PluginAction[], items: { line: string, on: boolean, capability: Capability }[], switches: Switch[]
-  }[]
+  plugins: PluginRow[]
+  // The security controls' rows, apart from the plugin list
+  controls: PluginRow[]
+  confirmOff: Switch
+  // What is off, down or loosened among the controls, Confirm off and Dev, so nothing is so unseen while they are folded
+  loosened: string[]
+  // The plugins any command is on for
   switches: Switch[]
   // Dev mode's settings: the hash checks skipped, which plugins load unhashed and the unsigned builds trusted
   dev: Switch[]
   limits: Limit[]
+  // Who a limit may be set for
+  limitFor: string[]
   luoshu: string
   installNote: string
   // Each pair with its Revoke, a revoked one with none, then what the list holds
@@ -171,14 +182,22 @@ function itemsOf(plugin: ListedPlugin): Screen['plugins'][number]['items'] {
 
 const state = (on: boolean) => (on ? 'on' : 'off')
 
-// The switches for all of hetu, each with the change its button asks for, then the plugins any command is on for
-function switchesOf(list: SecurityList): Switch[] {
-  const { switches } = list
-  const rows: Switch[] = [
-    { line: `Confirm off for this window: ${state(switches.confirmOff)}`, change: { kind: 'confirmOff', on: !switches.confirmOff } },
+const confirmOffOf = ({ switches }: SecurityList): Switch =>
+  ({ line: `Confirm off for this window: ${state(switches.confirmOff)}`, change: { kind: 'confirmOff', on: !switches.confirmOff } })
+
+const switchesOf = ({ switches }: SecurityList): Switch[] =>
+  (switches.execAnyCommand.length === 0 ? [] : [{ line: `any command: ${switches.execAnyCommand.join(', ')}`, change: null }])
+
+function loosenedOf(list: SecurityList): string[] {
+  const { devMode, skipVerification, allowUnsigned, confirmOff } = list.switches
+  const controls = list.plugins.filter(plugin => plugin.security && (!plugin.on || plugin.state !== 'ready'))
+  return [
+    ...controls.map(plugin => `${plugin.id} ${plugin.on ? plugin.state : 'off'}`),
+    ...(confirmOff ? ['Confirm off for this window'] : []),
+    ...(skipVerification ? ['verification skipped'] : []),
+    ...(devMode.length > 0 ? [`dev mode for ${devMode.join(', ')}`] : []),
+    ...(allowUnsigned.length > 0 ? [`${allowUnsigned.length} unsigned build${allowUnsigned.length === 1 ? '' : 's'} trusted`] : []),
   ]
-  if (switches.execAnyCommand.length > 0) rows.push({ line: `any command: ${switches.execAnyCommand.join(', ')}`, change: null })
-  return rows
 }
 
 // The Dev group: the hash checks skipped, dev mode for each plugin-folder plugin, which then loads unhashed and the
@@ -231,33 +250,39 @@ export function limitChange(constant: LimitName, typed: string, plugin: string |
 // the human went to or the guide was first drawn at
 export function screen(list: SecurityList, flow: InstallFlow | null = null, tab: Tab | null = null, at: number | null = null): Screen {
   const viewOff = list.plugins.some(plugin => plugin.id === 'security-view' && plugin.from === 'core' && !plugin.on)
+  const rowOf = (plugin: ListedPlugin): PluginRow => {
+    const locked = viewOff && plugin.security && plugin.on
+    return {
+      key: `${plugin.from}:${plugin.id}`, id: plugin.id, line: pluginLine(plugin, locked), actions: actionsOf(plugin, locked), items: itemsOf(plugin),
+      switches: pluginSwitches(plugin, list),
+    }
+  }
   return {
     stopped: list.stopped === null ? null : stoppedScreen(list.stopped),
     request: list.requests[0] === undefined ? null : requestOf(list.requests[0]),
     behind: Math.max(0, list.requests.length - 1),
-    plugins: list.plugins.map(plugin => {
-      const locked = viewOff && plugin.security && plugin.on
-      return {
-        id: plugin.id, line: pluginLine(plugin, locked), actions: actionsOf(plugin, locked), items: itemsOf(plugin), switches: pluginSwitches(plugin, list),
-      }
-    }),
+    plugins: list.plugins.filter(plugin => !plugin.security).map(rowOf),
+    controls: list.plugins.filter(plugin => plugin.security).map(rowOf),
+    confirmOff: confirmOffOf(list),
+    loosened: loosenedOf(list),
     switches: switchesOf(list),
     dev: devOf(list),
     limits: limitsOf(list),
+    limitFor: list.plugins.map(plugin => plugin.id),
     luoshu: `Notes folder: ${list.luoshu ?? 'none picked'}`,
     installNote: INSTALL_LINE,
     identities: { rows: list.identities.map(identityRow), about: IDENTITIES_LINE },
     installing: installBox(flow),
     startup: startupScreen(list, at),
     tab: tab ?? (list.startupDue ? 'start' : 'plugins'),
-    tabs: tabs.map(id => ({ id, label: tabLabels[id], mark: id === 'plugins' ? waitingMark(list) : null })),
+    tabs: tabs.map(id => ({ id, label: tabLabels[id], mark: id === 'plugins' || id === 'switches' ? waitingMark(list, id === 'switches') : null })),
   }
 }
 
-// The plugins that wait for the human: a new folder plugin waiting for Approve, one that crashed, failed or stopped
-// answering
-function waitingMark(list: SecurityList): string | null {
-  const waiting = list.plugins.filter(plugin => (plugin.from === 'folder' && plugin.state === 'found' && plugin.reason === 'new')
+// The plugins that wait for the human, the security controls or the rest, each marked on the tab of its row: a new folder
+// plugin waiting for Approve, one that crashed, failed or stopped answering
+function waitingMark(list: SecurityList, security: boolean): string | null {
+  const waiting = list.plugins.filter(plugin => plugin.security === security).filter(plugin => (plugin.from === 'folder' && plugin.state === 'found' && plugin.reason === 'new')
     || plugin.state === 'crashed' || plugin.state === 'failed' || plugin.state === 'unresponsive').length
   return waiting === 0 ? null : `${waiting} waiting`
 }
@@ -266,8 +291,8 @@ function waitingMark(list: SecurityList): string | null {
 export const requestKey = ({ id, heading, notes, type, revoke }: NonNullable<Screen['request']>): string =>
   JSON.stringify([id, heading, notes, type, revoke])
 
-// What the page draws: the screen and a note on the last answer
-export type Shown = { readonly screen: Screen, readonly note: string | null }
+// What the page draws: the screen, a note on the last answer and the request first in line the human's own ask raised
+export type Shown = { readonly screen: Screen, readonly note: string | null, readonly asked: string | null }
 
 // What the page's status line says aloud for what is new since before, null for nothing new. A note goes first, being
 // on what the human just did
@@ -308,6 +333,9 @@ export class TrustedPage extends Store<Shown | null> {
   private note: string | null = null
   private tab: Tab | null = null
   private step: number | null = null
+  private asked: string | null = null
+  // Building what the page draws threw, so nothing it shows may stand
+  readonly broken = new Flag()
   readonly installer: Installer
 
   // inFocusDelay says whether the input delay since the window showed or gained focus still runs
@@ -341,9 +369,13 @@ export class TrustedPage extends Store<Shown | null> {
     this.call('security.cancel', { requestId }, reply => this.settle(reply))
   }
 
-  ask(change: Change): void {
+  // taken is called once the core held or applied it
+  ask(change: Change, taken: () => void = () => {}): void {
     const stopped = this.last?.stopped ?? null
-    this.call('security.request', { change }, reply => this.settleRequest(reply, stopped))
+    this.call('security.request', { change }, reply => {
+      if (reply.ok === true) taken()
+      this.settleRequest(reply, stopped)
+    })
   }
 
   stop(plugin: string): void {
@@ -413,7 +445,8 @@ export class TrustedPage extends Store<Shown | null> {
     if (said !== undefined) this.note = said
     else if (code === 'throttled' && sent === 'request') this.note = this.inFocusDelay() ? TOO_SOON : REQUEST_REFUSED
     else this.note = typeof code === 'string' ? notes[code] ?? `Refused: ${code}` : null
-    this.refresh()
+    const held = reply.ok === true ? (reply.result as { held?: unknown } | null | undefined)?.held : null
+    this.refresh(typeof held === 'string' ? held : null)
   }
 
   private call(action: string, args?: unknown, then?: (reply: Reply) => void): void {
@@ -422,15 +455,26 @@ export class TrustedPage extends Store<Shown | null> {
     this.bridge.send({ v: 1, kind: 'call', id, action, args })
   }
 
-  private refresh(): void {
+  // held is the request an ask of the human's own answered with, theirs to see only if it is first in line by now. One
+  // further back comes up when others go, which a plugin can time
+  private refresh(held: string | null = null): void {
     this.call('security.list', undefined, reply => {
       if (reply.ok !== true) return
       this.last = reply.result as SecurityList
+      if (held !== null) this.asked = this.last.requests[0]?.id === held ? held : null
       this.redraw()
     })
   }
 
   private redraw(): void {
+    try {
+      this.build()
+    } catch {
+      this.broken.raise()
+    }
+  }
+
+  private build(): void {
     // The first tab is picked once from the first list, so an install mid-guide doesn't move the human away
     if (this.last !== null && this.tab === null) this.tab = this.last.startupDue ? 'start' : 'plugins'
     if (this.last === null) return
@@ -439,8 +483,8 @@ export class TrustedPage extends Store<Shown | null> {
     if (next.tab === 'start' && next.startup !== null) this.step = next.startup.at
     const old = this.snapshot()
     const same = old !== null && JSON.stringify(old.screen) === JSON.stringify(next)
-    const shown = { screen: same ? old.screen : next, note: this.note }
-    if (!same || old.note !== this.note) this.change(shown)
+    const shown = { screen: same ? old.screen : next, note: this.note, asked: this.asked }
+    if (!same || old.note !== this.note || old.asked !== this.asked) this.change(shown)
   }
 
   private heard(message: unknown): void {

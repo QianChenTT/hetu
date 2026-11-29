@@ -20,3 +20,14 @@ export class Store<T> {
     for (const listener of this.listeners) listener()
   }
 }
+
+// Raised once and never lowered
+export class Flag extends Store<boolean> {
+  constructor() {
+    super(false)
+  }
+
+  raise(): void {
+    if (!this.snapshot()) this.change(true)
+  }
+}

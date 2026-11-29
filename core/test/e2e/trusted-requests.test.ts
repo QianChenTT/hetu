@@ -73,12 +73,12 @@ describe('a request that takes another\'s place under a press', () => {
       await send(app, 'keyDown', press)
     }
     await tick(100)
-    // When the next Confirm is drawn and when it first isn't disabled, by the page's clock. Its heading and the tabs
-    // around it are each slow to make, which takes nothing from its delay
+    // When the next Confirm is drawn and when it first isn't disabled, by the page's clock. Its heading and its notes
+    // are each slow to make, which takes nothing from its delay
     await page.evaluate(() => {
       const real = document.createElement.bind(document)
       document.createElement = ((tag: string, options?: ElementCreationOptions) => {
-        const end = performance.now() + (tag === 'h1' || tag === 'nav' ? 60 : 0)
+        const end = performance.now() + (tag === 'h1' || tag === 'ul' ? 60 : 0)
         while (performance.now() < end);
         return real(tag, options)
       }) as typeof document.createElement
