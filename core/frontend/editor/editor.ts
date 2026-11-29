@@ -22,9 +22,9 @@ import { mapThrough, Versions } from './versions.ts'
 
 export type ViewHooks = {
   created(instance: Instance): void
-  // remote marks a change from outside, kept out of undo. hid names the plugins whose hidden text the human's change
+  // by is outside for a change from outside, kept out of undo. hid names the plugins whose hidden text the human's change
   // removed, which the save then names too
-  changed(instance: Instance, changes: ChangeSet, remote: boolean, hid: string[]): void
+  changed(instance: Instance, changes: ChangeSet, by: 'human' | 'plugin' | 'outside', hid: string[]): void
   // A key CodeMirror's own keymaps left, for the plugins' bindings. True when one took it
   key(instance: string, event: KeyboardEvent): boolean
   // The human moved into another open note
@@ -245,10 +245,10 @@ export class EditorViews implements Editors {
             for (const tr of update.transactions) {
               if (!tr.docChanged) continue
               instance.versions.push(tr.changes)
-              const remote = tr.annotation(Transaction.remote) === true
-              const human = !remote && tr.annotation(fromPlugin) === undefined
-              const hid = human ? hiddenBy(tr.startState.field(pluginMarks).owned, tr.changes) : []
-              this.hooks.changed(instance, tr.changes, remote, hid)
+              const own = tr.annotation(fromPlugin) === undefined ? 'human' : 'plugin'
+              const by = tr.annotation(Transaction.remote) === true ? 'outside' : own
+              const hid = by === 'human' ? hiddenBy(tr.startState.field(pluginMarks).owned, tr.changes) : []
+              this.hooks.changed(instance, tr.changes, by, hid)
             }
             // After the changes reached versions, so the range counts in the version it was drawn at
             if (update.viewportChanged) this.hooks.viewport(instance, update.view.viewport.from, update.view.viewport.to)

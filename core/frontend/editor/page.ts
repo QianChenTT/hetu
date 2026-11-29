@@ -79,15 +79,14 @@ function start(bridge: Bridge): void {
     created: instance => {
       drawer?.opened(instance)
       // The notes hold it once this call is over
-      queueMicrotask(() => store.noteChanged(instance.id))
+      queueMicrotask(() => store.noteAt(instance.id, instance.path))
     },
     viewport: (instance, from, to) => drawer?.viewport(instance, from, to),
-    changed: (instance, changes, remote, hid) => {
+    changed: (instance, changes, by, hid) => {
       drawer?.changed(instance, changes)
-      if (!remote) {
-        notes?.changed(instance.id)
-        store.noteChanged(instance.id)
-      }
+      if (by !== 'outside') notes?.changed(instance.id)
+      if (by === 'human') store.typed(instance.id)
+      else if (by === 'plugin') store.noteChanged(instance.id)
       for (const plugin of hid) notes?.edited(instance.id, plugin)
       layers?.schedule()
       drawRawSoon()
@@ -103,7 +102,7 @@ function start(bridge: Bridge): void {
       drawer?.forget()
       const notice = store.snapshot().notices.get(instance.id)?.kind
       if (notice === 'gone' || notice === 'locked') store.dropNotice(instance.id)
-      store.noteChanged(instance.id)
+      store.noteAt(instance.id, instance.path)
     },
   }, styleNonce, mac)
   const theNotes = new Notes(link, views, notice => store.setNotice(notice))
@@ -119,8 +118,11 @@ function start(bridge: Bridge): void {
           drawMenuSoon()
         },
         arranged: arrangement => settings.keepArrangement(arrangement),
-        // The human's own click, so the note takes focus
-        showNote: instance => views.show(instance),
+        // The human's own click, so the note takes focus and no layer stays over it
+        showNote: instance => {
+          views.show(instance)
+          store.setLayer(null)
+        },
         // A post that lands answers null, so a missing Frames has to be told apart from it
         post: (owner, instance, data) => (frames === null ? 'unavailable' : frames.post(owner, instance, data)),
         // A plugin's open adds the note without taking the human's focus or the current note from them
@@ -472,7 +474,7 @@ function start(bridge: Bridge): void {
     } catch (err) {
       if (!focus) return
       const { code, reason } = err as Partial<NoteRefused>
-      store.setFailed(openFailedText(path, code ?? 'failed', reason))
+      store.setFailed(path, openFailedText(path, code ?? 'failed', reason))
     }
   }
 
@@ -539,7 +541,7 @@ function start(bridge: Bridge): void {
     })
   }
 
-  // The current note's text, until another is picked
+  // The current note's text, until another is picked and again once another note is current
   function openRaw(): void {
     rawPick = undefined
     layRaw()
@@ -655,7 +657,10 @@ function start(bridge: Bridge): void {
   // The tabs are drawn by placing
   store.watch(state => state.names, () => theLayers.schedule())
   store.watch(state => state.layer, drawLayers)
-  store.watch(state => state.current, drawRawSoon)
+  store.watch(state => state.current, () => {
+    rawPick = undefined
+    drawRawSoon()
+  })
 
   shell.start()
   theNotes.start()

@@ -14,8 +14,9 @@ export type EditorState = {
   readonly current: string | null
   // Each open note's name, which its tab says and, for the current note, the title
   readonly names: ReadonlyMap<string, string>
-  // Why the last note the human opened couldn't be, in words, until they show a note or the current one changes
-  readonly failed: string | null
+  // Why the last note the human opened couldn't be, in words, until they show a note, type in the current one or an open
+  // note is at its path
+  readonly failed: { readonly path: string, readonly text: string } | null
   readonly layer: Layer | null
   // The newest notice about each open note
   readonly notices: ReadonlyMap<string, NoteNotice>
@@ -23,7 +24,7 @@ export type EditorState = {
 }
 
 export function titleText(state: EditorState): string {
-  return state.failed ?? (state.current === null ? null : state.names.get(state.current)) ?? 'No note open'
+  return state.failed?.text ?? (state.current === null ? null : state.names.get(state.current)) ?? 'No note open'
 }
 
 // The current note's notice
@@ -66,14 +67,23 @@ export class EditorStore {
     this.update({ current: instance, failed: null })
   }
 
-  // A note opened, or an open one's text, unsaved mark or path may have changed. The current one's ends a failed open's
-  // word
+  // A note opened, or an open one's text, unsaved mark or path may have changed
   noteChanged(instance: string): void {
+    this.update({}, instance)
+  }
+
+  // The human changed a note's text, which ends a failed open's word when it is the current one
+  typed(instance: string): void {
     this.update(instance === this.state.current ? { failed: null } : {}, instance)
   }
 
-  setFailed(text: string): void {
-    this.update({ failed: text })
+  // A note opened at this path or moved to it, which ends a failed open's word of the path
+  noteAt(instance: string, path: string): void {
+    this.update(path === this.state.failed?.path ? { failed: null } : {}, instance)
+  }
+
+  setFailed(path: string, text: string): void {
+    this.update({ failed: { path, text } })
   }
 
   setLayer(layer: Layer | null): void {
