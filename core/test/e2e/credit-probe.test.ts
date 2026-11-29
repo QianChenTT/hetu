@@ -6,7 +6,7 @@ import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
-import { click as tier0Click } from '../tier0/input.ts'
+import { click as tier0Click, watchInput } from '../tier0/input.ts'
 import { cleanup, editorPage, launch, logged, temp, tick, until, workersPage } from './helpers.ts'
 
 // Throwaway probe: how often a frame's ask to open reaches the page before main's press push
@@ -117,6 +117,13 @@ describe('the press credit race probe', () => {
     const { app, editor, frame, marks } = await started()
     const url = editor.url()
     const platform = process.platform
+    await watchInput(app)
+    // Whether the page and the frame run in one process, so a blocked page blocks the frame too
+    const procs = await app.evaluate(({ webContents }) => {
+      const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
+      return contents.mainFrame.framesInSubtree.map(frame => ({ url: frame.url.slice(0, 40), pid: frame.osProcessId }))
+    })
+    console.log(`PROBE-PROCS ${platform} ${JSON.stringify(procs)}`)
     const humanOpens = async () => ((await marks.evaluate('globalThis.opened')) as string[]).length
     // One cell: n clicks at the rows in turn, each given time to land and the credit to run out before the next
     const cell = async (name: string, hold: number, block: number, how: 'cdp' | 'tier0') => {
