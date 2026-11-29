@@ -132,13 +132,16 @@ describe('which places disagree', () => {
 
 describe('a view the drawer draws, from a tree or in a frame', () => {
   afterEach(() => void vi.unstubAllGlobals())
-  const rows = [{ dataset: { hetuNote: 'a.md' } }]
+  // A row as the drawer names its note and as a frame's plugin does
+  const treeRows = [{ dataset: { hetuNotePath: 'a.md' } }]
+  const frameRows = [{ dataset: { hetuNote: 'a.md' } }]
   const fields = [{ value: '', placeholder: 'Words to find' }, { value: 'typed', placeholder: 'Words to find' }]
   // What a view's root shows, the same from a tree and in a frame
-  const root = {
+  const rootOf = (named: string, rows: unknown[]) => ({
     innerText: 'Linked from (1)\n  a  \n\n',
-    querySelectorAll: (selector: string) => (selector === '[data-hetu-note]' ? rows : selector === 'input, textarea' ? fields : []),
-  }
+    querySelectorAll: (selector: string) => (selector === named ? rows : selector === 'input, textarea' ? fields : []),
+  })
+  const root = rootOf('[data-hetu-note]', frameRows)
   const held = (owner: string, instance: string, shown: boolean) => ({ dataset: { hetuOwner: owner, hetuView: instance }, checkVisibility: () => shown })
   type Inside = { $eval(selector: string, read: (root: unknown) => unknown): Promise<unknown> }
   const frameOf = (element: ReturnType<typeof held>, frame: Inside | null) => ({
@@ -155,7 +158,7 @@ describe('a view the drawer draws, from a tree or in a frame', () => {
   const read = (editor: unknown) => readFrames(editor as Pick<Page, '$$'>)
 
   it('reads the same owner, instance, lines, fields and notes from a tree and from a frame', async () => {
-    const tree = { ...root, ...held('links', 'v2', true) }
+    const tree = { ...rootOf('[data-hetu-note-path]', treeRows), ...held('links', 'v2', true) }
     vi.stubGlobal('document', { querySelector: () => null, querySelectorAll: (selector: string) => (selector === 'div[data-hetu-view]' ? [tree] : []) })
     const { drawer } = await readPage({ evaluate: async (inPage: () => unknown) => inPage() } as unknown as Pick<Page, 'evaluate'>)
     expect(drawer).toEqual([{ owner: 'links', instance: 'v2', shown: true, lines: ['Linked from (1)', 'a', 'Words to find', 'typed'], notes: ['a.md'] }])

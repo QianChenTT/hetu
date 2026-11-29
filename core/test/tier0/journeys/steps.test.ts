@@ -41,7 +41,7 @@ describe('steps in a view drawn from a tree or in a frame', () => {
 
   it('finds a note\'s row in either', async () => {
     const path = async (framed: boolean) => (await rowOf(made(framed).editor, 'links', 'a.md') as unknown as { path: string }).path
-    expect(await path(false)).toBe('div[data-hetu-view][data-hetu-owner="links"] [data-hetu-note="a.md"]')
+    expect(await path(false)).toBe('div[data-hetu-view][data-hetu-owner="links"] [data-hetu-note-path="a.md"]')
     expect(await path(true)).toBe('iframe[data-hetu-view][data-hetu-owner="links"] (its document) body [data-hetu-note="a.md"]')
   })
 })

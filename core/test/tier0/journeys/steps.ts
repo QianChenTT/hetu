@@ -59,7 +59,11 @@ export async function typeInNote(instance: Instance, editor: Page, text: string)
 }
 
 // The row of an owner's view carrying a note, wherever the view is drawn
-export const rowOf = async (editor: Page, owner: string, path: string) => (await viewRoot(editor, owner)).root.locator(`[data-hetu-note="${path}"]`)
+export async function rowOf(editor: Page, owner: string, path: string) {
+  const { root, framed } = await viewRoot(editor, owner)
+  // A tree's rows carry the drawer's name for it, a frame's its plugin's
+  return root.locator(framed ? `[data-hetu-note="${path}"]` : `[data-hetu-note-path="${path}"]`)
+}
 
 // A click in the one field of an owner's view, then text typed there through main, into the view's frame when it has one
 export async function typeInView(instance: Instance, editor: Page, owner: string, text: string): Promise<void> {

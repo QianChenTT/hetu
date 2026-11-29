@@ -12,7 +12,7 @@ import { LAYOUT_OWNER, SKELETON, type UiPort } from './ui-port.ts'
 
 export type EditorsLike = {
   // The instance the human works in, null with none open
-  shown(): string | null
+  current(): string | null
   ids(): string[]
   // Each editor's element placed over its box, or hidden for null
   place(id: string, box: Rect | null): void
@@ -235,7 +235,7 @@ export class Layers {
     let emptyAt: Rect | null = null
     for (const { node, element } of placeholders) {
       if (node.kind !== 'editor') continue
-      const instance = node.instance === 'current' ? this.editors.shown() : node.instance
+      const instance = node.instance === 'current' ? this.editors.current() : node.instance
       if (instance === null) {
         emptyAt ??= box(element)
         continue

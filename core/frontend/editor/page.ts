@@ -217,7 +217,7 @@ function start(bridge: Bridge): void {
         titleClicked: (owner, node) => ui.nodeEvent(owner, SKELETON, node, 'click'),
         state: geometry => {
           if (rawOpen) layRaw()
-          ui.state({ ...geometry, views: ui.views.list(settings.value.favorites), editors: views.ids(), current: views.shown() })
+          ui.state({ ...geometry, views: ui.views.list(settings.value.favorites), editors: views.ids(), current: views.current() })
         },
         // Only when a view came or went, since drawing the menu again closes a select open in it
         viewsShownChanged: () => drawMenuSoon(),
@@ -481,13 +481,13 @@ function start(bridge: Bridge): void {
   // ---- the note on screen
 
   function drawTitle(): void {
-    const id = views.shown()
+    const id = views.current()
     const note = id === null ? undefined : theNotes.opened.get(id)
     element('title').textContent = note === undefined ? 'No note open' : `${note.path}${note.dirty ? ' (unsaved)' : ''}`
   }
 
   function drawNoteBar(): void {
-    const id = views.shown()
+    const id = views.current()
     const notice = id === null ? undefined : noteNotices.get(id)
     const bar = element('note-bar')
     bar.hidden = notice === undefined
@@ -537,7 +537,7 @@ function start(bridge: Bridge): void {
       if (via !== null && opened !== undefined) void drawer?.humanOpened(opened, via)
       if (!focus) {
         // With no note current nothing the human types can go astray, so it becomes current, still without focus
-        if (views.shown() === null) views.show(id, false)
+        if (views.current() === null) views.show(id, false)
         else theLayers.schedule()
         return
       }
@@ -559,7 +559,7 @@ function start(bridge: Bridge): void {
   }
 
   async function save(): Promise<void> {
-    const id = views.shown()
+    const id = views.current()
     if (id !== null) settled(id, await theNotes.save(id))
   }
 
@@ -595,7 +595,7 @@ function start(bridge: Bridge): void {
   // Over the editor on screen, laid again each time the layers are placed
   function layRaw(): void {
     const at = element('stage').getBoundingClientRect()
-    const current = views.shown()
+    const current = views.current()
     const box = rawBox(current === null ? null : views.windowBox(current), { left: at.left, top: at.top, width: at.width, height: at.height })
     const style = element('raw').style
     style.left = `${box.left}px`
@@ -619,7 +619,7 @@ function start(bridge: Bridge): void {
     element('raw').hidden = !rawOpen
     if (rawOpen) {
       // The note being typed in, else the one on screen, as after a click on the bar's button
-      rawFocus = views.focused() ?? views.shown()
+      rawFocus = views.focused() ?? views.current()
       rawPick = undefined
       layRaw()
       element('raw').focus()

@@ -67,14 +67,14 @@ export const readPage = (editor: Pick<Page, 'evaluate'>) => editor.evaluate(() =
       focused: element.contains(document.activeElement), text: textOf(element),
     })),
     tabs: all('[data-hetu-tab]').map(element => ({ instance: element.dataset.hetuTab!, text: element.textContent ?? '', title: element.title })),
-    menu: seen(menu) ? Object.fromEntries(all('[data-hetu-view-key]').map(row => [row.dataset.hetuViewKey!, starOf(row)])) : null,
+    menu: seen(menu) ? Object.fromEntries(all('[data-hetu-menu-view]').map(row => [row.dataset.hetuMenuView!, starOf(row)])) : null,
     drawer: all('div[data-hetu-view]').map(root => ({
       owner: root.dataset.hetuOwner!, instance: root.dataset.hetuView!, shown: seen(root),
       // A field draws its value, else its placeholder, which innerText leaves out, so a view of a field alone, as
       // Search before a word is typed, draws something
       lines: [...root.innerText.split('\n'), ...all('input, textarea', root).map(field => (field as HTMLInputElement).value || (field as HTMLInputElement).placeholder)]
         .map(line => line.trim()).filter(line => line !== ''),
-      notes: all('[data-hetu-note]', root).map(row => row.dataset.hetuNote!),
+      notes: all('[data-hetu-note-path]', root).map(row => row.dataset.hetuNotePath!),
     })),
     filesShown: seen(document.querySelector<HTMLElement>('iframe[data-hetu-owner="file-explorer"]')),
   }

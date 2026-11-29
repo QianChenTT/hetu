@@ -236,9 +236,9 @@ export class TreeView {
     }
     // The note a row carries, which tier 0 reads the row by
     const note = node.drag?.type === 'note' ? node.drag.value : undefined
-    if (element.dataset.hetuNote !== note) {
-      if (note === undefined) delete element.dataset.hetuNote
-      else element.dataset.hetuNote = note
+    if (element.dataset.hetuNotePath !== note) {
+      if (note === undefined) delete element.dataset.hetuNotePath
+      else element.dataset.hetuNotePath = note
     }
     if (node.zone !== undefined) this.zones.set(node.zone, element)
     switch (node.kind) {
