@@ -71,8 +71,8 @@ export type Screen = {
   installing: InstallBox | null
   // The startup flow's steps and the one drawn, null in the stopped mode
   startup: Startup | null
-  // The tab drawn and every tab with its name. mark says what on a tab waits for the human, drawn beside its name so
-  // nothing waits unseen on a tab not shown
+  // The tab drawn and every tab with its name. mark says what on a tab waits for the human, failed or is loosened,
+  // drawn beside its name so none of it is unseen on a tab not shown
   tab: Tab
   tabs: { id: Tab, label: string, mark: string | null }[]
 }
@@ -192,15 +192,23 @@ const confirmOffOf = ({ switches }: SecurityList): Switch =>
 const switchesOf = ({ switches }: SecurityList): Switch[] =>
   (switches.execAnyCommand.length === 0 ? [] : [{ line: `any command: ${switches.execAnyCommand.join(', ')}`, change: null }])
 
-// What the Switches tab's mark counts
-function weakenedOf(list: SecurityList): string[] {
+// The words a tab's mark counts by, in the order it says them
+const markWords = ['waiting', 'failed', 'loosened'] as const
+type MarkWord = typeof markWords[number]
+type Weakened = { what: string, word: MarkWord }
+
+const failed = ({ state }: ListedPlugin) => state === 'crashed' || state === 'failed' || state === 'unresponsive'
+const loosened = (is: boolean, what: string): Weakened[] => (is ? [{ what, word: 'loosened' }] : [])
+
+// A control that failed and what is loosened, with the word the Switches tab's mark counts each by
+function weakenedOf(list: SecurityList): Weakened[] {
   const { devMode, skipVerification, confirmOff } = list.switches
   const controls = list.plugins.filter(plugin => plugin.security && (!plugin.on || plugin.state !== 'ready'))
   return [
-    ...controls.map(plugin => `${plugin.id} ${plugin.on ? plugin.state : 'off'}`),
-    ...(confirmOff ? ['Confirm off for this window'] : []),
-    ...(skipVerification ? ['verification skipped'] : []),
-    ...(devMode.length > 0 ? [`dev mode for ${devMode.join(', ')}`] : []),
+    ...controls.map((plugin): Weakened => ({ what: `${plugin.id} ${plugin.on ? plugin.state : 'off'}`, word: plugin.on && failed(plugin) ? 'failed' : 'loosened' })),
+    ...loosened(confirmOff, 'Confirm off for this window'),
+    ...loosened(skipVerification, 'verification skipped'),
+    ...loosened(devMode.length > 0, `dev mode for ${devMode.join(', ')}`),
   ]
 }
 
@@ -208,7 +216,7 @@ function weakenedOf(list: SecurityList): string[] {
 function loosenedOf(list: SecurityList): string[] {
   const { allowUnsigned } = list.switches
   return [
-    ...weakenedOf(list),
+    ...weakenedOf(list).map(({ what }) => what),
     ...(allowUnsigned.length > 0 ? [`${allowUnsigned.length} unsigned build${allowUnsigned.length === 1 ? '' : 's'} trusted`] : []),
   ]
 }
@@ -290,20 +298,26 @@ export function screen(list: SecurityList, flow: InstallFlow | null = null, tab:
     installing: installBox(flow),
     startup: startupScreen(list, at),
     tab: tab ?? (list.startupDue ? 'start' : 'plugins'),
-    tabs: tabs.map(id => ({ id, label: tabLabels[id], mark: waitingMark(list, id) })),
+    tabs: tabs.map(id => ({ id, label: tabLabels[id], mark: markOf(wordsOn(list, id)) })),
   }
 }
 
-// The plugins that wait for the human, on the Plugins tab: a new folder plugin waiting for Approve, one that crashed,
-// failed or stopped answering. On the Switches tab what is weakened there, so none of it is seen only in the fold
-function waitingMark(list: SecurityList, tab: Tab): string | null {
-  if (tab === 'switches') return markOf(weakenedOf(list).length)
-  if (tab !== 'plugins') return null
-  return markOf(list.plugins.filter(plugin => !plugin.security).filter(plugin => (plugin.from === 'folder' && plugin.state === 'found' && plugin.reason === 'new')
-    || plugin.state === 'crashed' || plugin.state === 'failed' || plugin.state === 'unresponsive').length)
+// On the Plugins tab a new folder plugin waits for Approve and one that crashed or stopped answering failed. On the
+// Switches tab what is weakened there, so none of it is seen only in the fold
+function wordsOn(list: SecurityList, tab: Tab): MarkWord[] {
+  if (tab === 'switches') return weakenedOf(list).map(({ word }) => word)
+  if (tab !== 'plugins') return []
+  return list.plugins.filter(plugin => !plugin.security).flatMap((plugin): MarkWord[] => {
+    if (failed(plugin)) return ['failed']
+    return plugin.from === 'folder' && plugin.state === 'found' && plugin.reason === 'new' ? ['waiting'] : []
+  })
 }
 
-const markOf = (waiting: number): string | null => (waiting === 0 ? null : `${waiting} waiting`)
+// How many of each word
+function markOf(words: MarkWord[]): string | null {
+  const counts = markWords.map(word => ({ word, n: words.filter(each => each === word).length }))
+  return counts.filter(({ n }) => n > 0).map(({ word, n }) => `${n} ${word}`).join(' · ') || null
+}
 
 // A request by its id and all that is drawn of it, so one whose words changed under its id is a new one on the page
 export const requestKey = ({ id, heading, notes, type, revoke }: NonNullable<Screen['request']>): string =>
