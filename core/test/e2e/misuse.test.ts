@@ -765,7 +765,7 @@ describe('a view frame', () => {
       const scope = window as unknown as { backAt: number | null, keepAwake: ReturnType<typeof setInterval> }
       scope.backAt = null
       // Kept awake like the frames', since the page's own timer for the end of the hold comes late the same way. Cleared
-      // once the turns are done. Even so the pull back can land up to about 115 ms past its nominal time on an idle
+      // once the turns are done. Without it the pull back can land up to about 115 ms past its nominal time on an idle
       // macOS app (165 ms after the first steal in one measured run, 139 to 304 ms across runs)
       scope.keepAwake = setInterval(() => { (window as unknown as { awake: number }).awake = Date.now() }, 5)
       document.addEventListener('focusin', event => {
