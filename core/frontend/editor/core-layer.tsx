@@ -10,7 +10,9 @@ import { type EditorState, type EditorStore, noticeOf, titleText } from './store
 
 type ShellActs = Pick<Shell, 'open' | 'hideUnsigned'>
 type Act = (instance: string, action: NoteAction) => void
-type CoreLayerProps = { store: EditorStore, shell: ShellActs, act: Act }
+// toNote moves focus to the note the bar is about
+type NoteBarActs = { act: Act, toNote: () => void }
+type CoreLayerProps = NoteBarActs & { store: EditorStore, shell: ShellActs }
 
 // A press of the mouse leaves focus where it is
 function keepFocus(event: MouseEvent): void {
@@ -62,21 +64,37 @@ export function Notices({ shell, notices }: { shell: ShellActs, notices: readonl
   )
 }
 
-export function NoteBar({ notice, act }: { notice: NoteNotice | null, act: Act }) {
-  const { text, actions } = notice === null ? { text: '', actions: [] } : noteBar(notice)
-  return (
-    <div id="note-bar" data-hetu="note-bar" hidden={notice === null}>
-      <span id="note-text">{text}</span>
-      <span id="note-actions">
-        {notice !== null && actions.map(action => (
-          <button key={`${notice.instance} ${action} ${text}`} type="button" onClick={() => act(notice.instance, action)}>{noteActionLabels[action]}</button>
-        ))}
-      </span>
-    </div>
-  )
+// Focus on a button that went, with the bar or alone, goes to the note
+export class NoteBar extends Component<NoteBarActs & { notice: NoteNotice | null }> {
+  private readonly bar = createRef<HTMLDivElement>()
+
+  // What has focus in the bar as it is about to be drawn again
+  override getSnapshotBeforeUpdate(): Element | null {
+    const focused = document.activeElement
+    return this.bar.current?.contains(focused) ? focused : null
+  }
+
+  override componentDidUpdate(_props: unknown, _state: unknown, held: Element | null): void {
+    if (held !== null && this.bar.current?.contains(held) === false) this.props.toNote()
+  }
+
+  override render() {
+    const { notice, act } = this.props
+    const { text, actions } = notice === null ? { text: '', actions: [] } : noteBar(notice)
+    return (
+      <div ref={this.bar} id="note-bar" data-hetu="note-bar" hidden={notice === null}>
+        <span id="note-text">{text}</span>
+        <span id="note-actions">
+          {notice !== null && actions.map(action => (
+            <button key={`${notice.instance} ${action} ${text}`} type="button" onClick={() => act(notice.instance, action)}>{noteActionLabels[action]}</button>
+          ))}
+        </span>
+      </div>
+    )
+  }
 }
 
-export function CoreLayerBody({ state, store, shell, act }: CoreLayerProps & { state: EditorState }) {
+export function CoreLayerBody({ state, store, shell, act, toNote }: CoreLayerProps & { state: EditorState }) {
   return (
     <>
       <Banner shell={shell} lines={state.banner.lines} />
@@ -87,7 +105,7 @@ export function CoreLayerBody({ state, store, shell, act }: CoreLayerProps & { s
         <button type="button" id="views" onClick={() => store.toggle('menu')}>Views</button>
         <button type="button" id="security" onClick={() => shell.open()}>Plugins and security</button>
       </header>
-      <NoteBar notice={noticeOf(state)} act={act} />
+      <NoteBar notice={noticeOf(state)} act={act} toNote={toNote} />
     </>
   )
 }
