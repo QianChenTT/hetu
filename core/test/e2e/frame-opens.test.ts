@@ -212,9 +212,12 @@ describe('a note opened from a frame', () => {
     const at = await inFrame(editor, 'kanban', 'pad')
     await editor.mouse.move(at.x, at.y)
     await editor.mouse.move(at.x + 5, at.y + 5)
+    // Each ask is waited for before the next trigger, since the frame hears the wheel and the timer on paths of their own
+    await until(async () => (await said()).some(data => data.asked === 'c.md'))
     await tell(kanban, { onWheel: 'd.md' })
     await tick(200)
     await editor.mouse.wheel(0, 40)
+    await until(async () => (await said()).some(data => data.asked === 'd.md'))
     await tell(kanban, { timer: 'secret.md', after: 0 })
     await tell(kanban, { timer: 'e.md', after: 300 })
     const other = await reach(editor, board, 'board', 'pad')
