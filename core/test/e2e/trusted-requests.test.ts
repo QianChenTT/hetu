@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { INPUT_DELAY_MS } from '../../api/trusted.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { ask, stubPicker } from '../drive.ts'
-import { filesFor, workerManifest } from '../plugins-manager-fakes.ts'
+import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
 import { cleanup, editorPage, exited, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows } from './helpers.ts'
 
@@ -121,6 +121,83 @@ describe('a request that takes another\'s place under a press', () => {
     await tick(500)
     expect(await pending(editor)).toEqual([id])
     expect(await logged(dataDir, 'security.confirm')).toBe(false)
+  })
+})
+
+// writer reads notes and calls target, which reaches the network, so its approval says it could send notes out. The
+// removal of target, applied at once with confirmOff on, changes what the approval waiting says under the same id
+describe('a request that changes under its id', () => {
+  async function waiting(): Promise<{ dataDir: string, app: ElectronApplication, editor: Page, page: Page, id: string, remove: (key: string) => Promise<void> }> {
+    const dataDir = await temp()
+    const store = new StateStore(dataDir)
+    await store.writeSwitches({ ...defaultSwitches(), confirmOff: true })
+    const folder = (id: string) => path.join(dataDir, 'plugins', id)
+    const calls = { requires: ['target'], capabilities: [{ type: 'luoshu.read', paths: ['notes/**'] }, { type: 'plugin.call', targets: ['target'] }] }
+    await writeFolder(folder('target'), filesFor(workerManifest('target', { provides: { actions: { hello: {} } } }), { 'worker.js': '' }))
+    await writeApproved(store, 'target', folder('target'), { granted: [{ type: 'net.fetch', hosts: ['example.com'] }], class: 3 })
+    await writeFolder(folder('writer'), filesFor(workerManifest('writer', calls), { 'worker.js': '' }))
+    const app = await launch(dataDir, { HETU_INSTALL_DIR: await temp(), HETU_NO_RELAUNCH: '1' })
+    const editor = await editorPage(app)
+    await until(() => logged(dataDir, 'core.ready', { 'grant-risk-classifier': 'on' }))
+    const id = await held(editor, { kind: 'plugin.approve', plugin: 'writer' })
+    const page = await opened(app, editor)
+    await showing(page, 'it could send notes out')
+    await tick(PAST_DELAY)
+    // Asked with a key let through on the heading, where it presses nothing
+    const remove = async (key: string) => {
+      const had = await page.evaluateHandle(() => document.activeElement as HTMLElement)
+      await page.locator('section.request h1').focus()
+      await send(app, 'keyDown', key)
+      await send(app, 'keyUp', key)
+      await had.evaluate(element => element.focus())
+      expect((await ask(page, 'security.request', { change: { kind: 'plugin.remove', plugin: 'target' } })).result).toMatchObject({ applied: true })
+      await until(async () => !(await page.locator('section.request').innerText()).includes('it could send notes out'))
+    }
+    return { dataDir, app, editor, page, id, remove }
+  }
+
+  it.each(['Enter', 'the mouse'])('is never answered by %s let go on what it was, its delay starting again', async press => {
+    const { dataDir, app, editor, page, id, remove } = await waiting()
+    const old = (await button(page, 'Confirm').elementHandle())!
+    if (press === 'the mouse') {
+      await button(page, 'Confirm').hover()
+      await page.mouse.down()
+    } else {
+      await button(page, 'Confirm').focus()
+      await send(app, 'keyDown', press)
+    }
+    await page.evaluate(() => {
+      const marks: { drawn?: number, disabled?: boolean, enabled?: number } = (window as unknown as { marks: object }).marks = {}
+      new MutationObserver(() => {
+        if (document.querySelector('section.request')!.textContent!.includes('it could send notes out')) return
+        const confirm = [...document.querySelectorAll<HTMLButtonElement>('section.request button')].find(each => each.textContent === 'Confirm')!
+        marks.drawn ??= performance.now()
+        marks.disabled ??= confirm.disabled
+        if (!confirm.disabled) marks.enabled ??= performance.now()
+      }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
+    })
+    await remove(press === 'Enter' ? 'Space' : 'Enter')
+    expect(await old.evaluate(node => node.isConnected)).toBe(false)
+    expect(await page.getByText(WAIT_LINE).isVisible()).toBe(true)
+    await until(async () => await button(page, 'Confirm').isEnabled())
+    expect(await page.getByText(WAIT_LINE).isVisible()).toBe(false)
+    const marks = await page.evaluate(() => (window as unknown as { marks: { drawn: number, disabled: boolean, enabled: number } }).marks)
+    expect(marks.disabled).toBe(true)
+    expect(marks.enabled - marks.drawn).toBeGreaterThanOrEqual(INPUT_DELAY_MS)
+    if (press === 'the mouse') await page.mouse.up()
+    else await send(app, 'keyUp', press)
+    await tick(500)
+    expect(await pending(editor)).toContain(id)
+    expect(await logged(dataDir, 'security.confirm', { kind: 'plugin.approve' })).toBe(false)
+  })
+
+  it('keeps its nodes and stays armed through an update that changes nothing it draws', async () => {
+    const { editor, page } = await waiting()
+    const old = (await button(page, 'Confirm').elementHandle())!
+    await held(editor, limit(20000))
+    await showing(page, '1 more waiting')
+    expect(await old.evaluate(node => node.isConnected)).toBe(true)
+    expect(await button(page, 'Confirm').isEnabled()).toBe(true)
   })
 })
 

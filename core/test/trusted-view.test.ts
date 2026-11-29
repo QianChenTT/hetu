@@ -390,6 +390,8 @@ describe('what the status line says', () => {
     expect(newlySaid(one, shown([]))).toBe('Waiting for your Confirm: Switch gate off')
     expect(newlySaid(shown([asks('r1', 'Switch gate off')]), one)).toBeNull()
     expect(newlySaid(shown([asks('r2', 'Switch lock off')]), one)).toBe('Waiting for your Confirm: Switch lock off')
+    // One changed under its id is a new one
+    expect(newlySaid(shown([{ ...asks('r1', 'Switch gate off'), notes: ['more'] }]), one)).toBe('Waiting for your Confirm: Switch gate off')
   })
 
   it('is a new note alone before a new request, and the request after a note already said', () => {
