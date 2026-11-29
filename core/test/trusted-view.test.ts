@@ -618,6 +618,8 @@ describe('the trusted page', () => {
     const all = drawn({ confirmOff: true, skipVerification: true, devMode: ['a'], allowUnsigned: ['b'] }, [plugin({ id: 'gate', from: 'core', place: 'core', security: true, class: null, state: 'crashed' })])
     expect(all.loosened).toHaveLength(5)
     expect(all.tabs.map(tab => tab.mark)).toEqual([null, null, '1 failed · 3 loosened', null, null, null])
+    // One switched off says off, whatever its last state
+    expect(drawn({}, [plugin({ id: 'gate', security: true, on: false, state: 'failed' })]).tabs.map(tab => tab.mark)).toEqual([null, null, '1 loosened', null, null, null])
     // A control still starting guards nothing yet
     expect(drawn({}, [plugin({ id: 'gate', security: true, state: 'starting' })]).tabs.map(tab => tab.mark)).toEqual([null, null, '1 loosened', null, null, null])
   })
