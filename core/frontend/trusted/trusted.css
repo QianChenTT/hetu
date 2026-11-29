@@ -231,3 +231,26 @@ label {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* Holds the tabs with no box of its own, so they sit in the page's grid */
+.side-host {
+  display: contents;
+}
+
+.side-host[hidden] {
+  display: none;
+}
+
+[aria-disabled="true"] {
+  opacity: 0.5;
+}
+
+.wait {
+  margin: 0 0 8px;
+  color: #444;
+}
+
+/* Out of sight and of a screen reader's reach, its place kept */
+.wait.past {
+  visibility: hidden;
+}

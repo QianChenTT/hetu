@@ -1,26 +1,43 @@
-// When the page's Confirm buttons may be pressed: not for the input delay after the window shows or gains focus, nor
-// for the delay after a new request or a new staging is drawn under one, so a click aimed at the one before can't land.
-// Main drops the input in its own delay anyway, this only shows it
-export class Arming {
+// When the page's controls may be pressed. None for the input delay after the window shows or gains focus. A new
+// request's and a new staging's own only once the delay passed since it was on the page, so a click aimed at what was
+// there before can't land. Main drops the input in its own delay anyway, this only shows it
+import { Store } from './store.ts'
+
+export type Kind = 'request' | 'staging'
+
+// focus is whether the delay since the window showed or gained focus still runs. request and staging are the ones on
+// the page past a delay of their own
+export type Armed = { readonly focus: boolean, readonly request: string | null, readonly staging: string | null }
+
+// Runs act after ms and answers how to call it off
+export type Later = (act: () => void, ms: number) => () => void
+
+// A timer can fire a little before its time by the clock
+const TIMER_SLACK_MS = 10
+
+// A store the page draws from. What is armed is read in the draw, so one drawn for the first time is never armed in it
+export class Arming extends Store<Armed> {
   private readonly clock: () => number
   private readonly delay: number
-  // When the Confirm buttons arm, which something new drawn under them puts off
-  private armedAt: number
+  private readonly later: Later
   // When the delay since the window showed or gained focus ends, the one main holds every input of the page to
   private focusAt: number
-  private readonly drawn = new Map<string, string | null>()
+  private readonly placed = new Map<Kind, { key: string, at: number }>()
+  private callOff = () => {}
 
-  constructor(clock: () => number, delay: number) {
+  constructor(clock: () => number, delay: number, later: Later) {
+    super({ focus: true, request: null, staging: null })
     this.clock = clock
     this.delay = delay
-    this.armedAt = clock() + delay
-    this.focusAt = this.armedAt
+    this.later = later
+    this.focusAt = clock() + delay
+    this.update()
   }
 
   // The window showed or gained focus
   focused(): void {
-    this.armedAt = this.clock() + this.delay
-    this.focusAt = this.armedAt
+    this.focusAt = this.clock() + this.delay
+    this.update()
   }
 
   // Whether the delay since the window showed or gained focus still runs, inside which main counts a request the page
@@ -29,14 +46,25 @@ export class Arming {
     return this.clock() < this.focusAt
   }
 
-  // What a Confirm of one kind is drawn for now, null for none. Something new waits the delay again
-  show(kind: string, key: string | null): void {
-    if (key !== null && key !== (this.drawn.get(kind) ?? null)) this.armedAt = this.clock() + this.delay
-    this.drawn.set(kind, key)
+  // What of one kind is on the page now, null for none. Something new waits the delay from here
+  place(kind: Kind, key: string | null): void {
+    if (key === (this.placed.get(kind)?.key ?? null)) return
+    if (key === null) this.placed.delete(kind)
+    else this.placed.set(kind, { key, at: this.clock() + this.delay })
+    this.update()
   }
 
-  // How long until the buttons arm, 0 once they have
-  wait(): number {
-    return Math.max(0, this.armedAt - this.clock())
+  private update(): void {
+    const now = this.clock()
+    const past = (kind: Kind) => {
+      const one = this.placed.get(kind)
+      return one !== undefined && one.at <= now ? one.key : null
+    }
+    const next = { focus: this.focusAt > now, request: past('request'), staging: past('staging') }
+    const ends = [this.focusAt, ...[...this.placed.values()].map(one => one.at)].filter(at => at > now)
+    this.callOff()
+    this.callOff = ends.length === 0 ? () => {} : this.later(() => this.update(), Math.min(...ends) - now + TIMER_SLACK_MS)
+    const last = this.snapshot()
+    if (next.focus !== last.focus || next.request !== last.request || next.staging !== last.staging) this.change(next)
   }
 }

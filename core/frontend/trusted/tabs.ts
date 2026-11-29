@@ -1,14 +1,9 @@
+// The tabs on the left and the picked tab's content on the right, drawn anew into hosts of their own on each change. What
+// waits for a Confirm is drawn by requests.tsx
 import type { Change } from '../../api/changes.ts'
-import { INPUT_DELAY_MS } from '../../api/trusted.ts'
-import { Arming } from './arming.ts'
-import { EnterOnRelease } from './enter-on-release.ts'
 import { controlKey, sameControl } from './focus.ts'
-import { installSay, type InstallBox } from './install.ts'
 import type { Startup } from './startup.ts'
-import { type Bridge, choiceChange, type Choice, limitChange, type PluginAction, type Screen, type Switch, type Tab, TrustedPage } from './view.ts'
-
-// The preload's bridge, there only in the window's top frame
-const bridge = (window as unknown as { hetu?: Bridge }).hetu
+import { limitChange, type PluginAction, type Screen, type Switch, type Tab, type TrustedPage } from './view.ts'
 
 // Every string goes in as text, never markup
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string): HTMLElementTagNameMap[K] {
@@ -41,30 +36,6 @@ function switchLine(page: TrustedPage, row: Switch, className?: string): HTMLPar
   return line
 }
 
-// Confirm stays disabled for the input delay after the window shows or gains focus and after something new is drawn
-// under it, and while what it confirms isn't ready
-const arming = new Arming(() => performance.now(), INPUT_DELAY_MS)
-const confirms = new Set<HTMLButtonElement>()
-const ready = new WeakMap<HTMLButtonElement, () => boolean>()
-function arm(): void {
-  const wait = arming.wait()
-  for (const confirm of confirms) confirm.disabled = wait > 0 || !(ready.get(confirm)?.() ?? true)
-  if (wait > 0) setTimeout(arm, wait + 10)
-}
-window.addEventListener('focus', () => {
-  arming.focused()
-  arm()
-})
-
-// Enter acts on its release on every button here, like Space, since main counts a press at its release
-const enter = new EnterOnRelease<HTMLButtonElement>()
-const buttonOf = (event: Event) => (event.target instanceof HTMLButtonElement ? event.target : null)
-window.addEventListener('keydown', event => {
-  if (enter.down(event.key, event.repeat, buttonOf(event))) event.preventDefault()
-})
-window.addEventListener('keyup', event => enter.up(event.key, buttonOf(event))?.click())
-window.addEventListener('blur', () => enter.blurred())
-
 // What was typed in each link field, kept across draws
 const typedLinks = new Map<string, string>()
 
@@ -86,64 +57,6 @@ function installControls(page: TrustedPage, field: string, words: string, sugges
     label, button('Find its release', () => page.installer.find(link.value)),
   )
   return controls
-}
-
-// A release's zips to pick from, or the plugins found with a box to tick each and its grants as sentences, then
-// Install, which waits the delay like a Confirm since its request can apply at once
-function installSection(page: TrustedPage, box: InstallBox): HTMLElement {
-  const section = element('section')
-  section.className = 'request installing'
-  const heading = element('h1', box.step === 'assets' ? box.heading : 'Install these plugins')
-  heading.id = 'installing-heading'
-  section.setAttribute('aria-labelledby', heading.id)
-  section.append(heading)
-  if (box.step === 'assets') {
-    for (const [place, asset] of box.assets.entries()) section.append(button(asset.line, () => page.installer.asset(place)))
-    section.append(button('Cancel', () => page.installer.cancel()))
-    return section
-  }
-  const unsigned = element('p', box.unsigned)
-  unsigned.className = 'unsigned'
-  section.append(element('p', box.source), unsigned)
-  for (const row of box.plugins) {
-    const group = element('fieldset')
-    const legend = element('legend')
-    const label = element('label')
-    const tick = element('input')
-    tick.type = 'checkbox'
-    tick.dataset.key = `tick:${row.id}`
-    tick.checked = row.picked
-    tick.disabled = row.problem !== null || box.busy
-    tick.addEventListener('change', () => page.installer.tick(row.id, tick.checked))
-    label.append(tick, document.createTextNode(` ${row.label}`))
-    legend.append(label)
-    const grants = element('ul')
-    grants.setAttribute('aria-label', `What ${row.id} may do`)
-    for (const grant of row.grants) grants.append(element('li', grant))
-    const risk = element('p', row.line)
-    if (row.high) risk.className = 'high'
-    group.append(legend, risk, grants)
-    if (row.lines.length > 0) {
-      const why = element('ul')
-      why.className = 'why'
-      why.setAttribute('aria-label', `Why ${row.id} has its class`)
-      for (const line of row.lines) why.append(element('li', line))
-      group.append(why)
-    }
-    if (row.problem !== null) {
-      const why = element('p', row.problem)
-      why.className = 'note'
-      group.append(why)
-    }
-    section.append(group)
-  }
-  section.append(element('p', 'Install asks for your Confirm on each plugin ticked with what it may do. The Confirm copies them into the plugin folder and approves them'))
-  // The staging drawn goes with the click, so a newer one never installs from a click on this one
-  const confirm = button('Install', () => page.installer.install(box.staged))
-  confirms.add(confirm)
-  ready.set(confirm, () => box.ready && !box.busy)
-  section.append(confirm, button('Cancel', () => page.installer.cancel()))
-  return section
 }
 
 // The startup flow: where it stands, each step's name a button going to it, then one step with what it has done and
@@ -192,9 +105,6 @@ function guideSection(page: TrustedPage, startup: Startup): HTMLElement {
   section.append(heading, where, body, moves)
   return section
 }
-
-// What was typed to prove attention for each request, kept across draws so a tab picked or an event never empties it
-const typedConfirms = new Map<string, string>()
 
 // The tabs on the left with what stays in reach below them, Restart and Quit. Up and Down move between the tabs
 function sideBar(page: TrustedPage, shown: Screen): HTMLElement {
@@ -333,127 +243,51 @@ function limitsContent(page: TrustedPage, shown: Screen): HTMLElement[] {
   return [limits]
 }
 
-// The stopped mode alone, or the tabs on the left and on the right what waits for a Confirm above the picked tab, so
-// nothing waiting sits unseen on a tab not shown
-function draw(page: TrustedPage, shown: Screen, note: string | null): void {
-  const root = document.getElementById('root')
-  if (root === null) return
-  confirms.clear()
-  arming.show('request', shown.request?.id ?? null)
-  arming.show('staging', shown.installing?.step === 'found' ? shown.installing.staged : null)
-  const parts: HTMLElement[] = []
+// Where the tabs draw: side holds the tabs, panel the picked tab's content
+export type TabHosts = { side: HTMLElement, panel: HTMLElement }
 
-  if (shown.stopped !== null) {
-    const section = element('section')
-    section.className = 'stopped'
-    for (const line of shown.stopped.lines) section.append(element('p', line))
-    const { control } = shown.stopped
-    const labels: Record<Choice, string> = { retry: 'Try again', 'switch-off': 'Start with it switched off', quit: 'Quit' }
-    for (const choice of shown.stopped.choices) {
-      section.append(button(labels[choice], () => {
-        const change = choiceChange(control, choice)
-        if (change !== null) page.ask(change)
-        else if (choice === 'retry') page.relaunch()
-        else page.quit()
-      }))
-    }
-    parts.push(section)
+// Nothing while hetu is stopped
+export function drawTabs(page: TrustedPage, shown: Screen, { side, panel }: TabHosts): void {
+  const stopped = shown.stopped !== null
+  side.hidden = panel.hidden = stopped
+  panel.setAttribute('aria-labelledby', `tab-${shown.tab}`)
+  redraw(side, stopped ? [] : [sideBar(page, shown)])
+  redraw(panel, stopped ? [] : tabContent(page, shown, shown.tab))
+}
+
+// Marked and not disabled, since disabling the control that has focus drops it
+export function greyTabs({ side, panel }: TabHosts, grey: boolean): void {
+  for (const control of [side, panel].flatMap(host => [...host.querySelectorAll(CONTROLS)])) {
+    if (grey) control.setAttribute('aria-disabled', 'true')
+    else control.removeAttribute('aria-disabled')
   }
+}
 
-  if (shown.request !== null) {
-    const request = shown.request
-    const section = element('section')
-    section.className = 'request'
-    const heading = element('h1')
-    heading.append(...request.heading.map(part => (part.label ? labelOf(part.text) : document.createTextNode(part.text))))
-    section.append(heading)
-    const notes = element('ul')
-    for (const line of request.notes) notes.append(element('li', line))
-    section.append(notes)
-    let typed: HTMLInputElement | null = null
-    if (request.type !== null) {
-      const label = element('label', `Type ${request.type} to confirm `)
-      typed = element('input')
-      typed.autocomplete = 'off'
-      typed.spellcheck = false
-      typed.value = typedConfirms.get(request.id) ?? ''
-      const field = typed
-      typed.addEventListener('input', () => {
-        typedConfirms.set(request.id, field.value)
-        arm()
-      })
-      label.append(typed)
-      section.append(label)
-    }
-    const confirm = button('Confirm', () => page.confirm(request.id, typed?.value))
-    confirms.add(confirm)
-    if (typed !== null) ready.set(confirm, () => typed.value === request.type)
-    section.append(confirm, button('Cancel', () => page.cancel(request.id)))
-    // A revoke narrows, so it applies at once with no delay: the ask goes and the label never asks again
-    const { revoke } = request
-    if (revoke !== null) section.append(button('Cancel and revoke', () => page.ask(revoke)))
-    if (shown.behind > 0) section.append(element('p', `${shown.behind} more waiting`))
-    parts.push(section)
-  }
-
-  if (shown.installing !== null) parts.push(installSection(page, shown.installing))
-
-  if (note !== null) {
-    const shownNote = element('p', note)
-    shownNote.className = 'note'
-    parts.push(shownNote)
-  }
-
-  for (const id of typedConfirms.keys()) if (id !== shown.request?.id) typedConfirms.delete(id)
-  const focused = focusedIn(root)
-  if (shown.stopped !== null) {
-    root.className = 'stopped-mode'
-    root.replaceChildren(...parts)
-  } else {
-    const panel = element('div')
-    panel.id = 'panel'
-    panel.setAttribute('role', 'tabpanel')
-    panel.setAttribute('aria-labelledby', `tab-${shown.tab}`)
-    panel.append(...tabContent(page, shown, shown.tab))
-    const content = element('div')
-    content.className = 'content'
-    content.append(...parts, panel)
-    root.className = 'tabbed'
-    root.replaceChildren(sideBar(page, shown), content)
-  }
-  if (focused !== null) refocus(root, focused)
-  say(note ?? installSay(shown.installing))
-  arm()
+function redraw(host: HTMLElement, parts: HTMLElement[]): void {
+  const focused = focusedIn(host)
+  host.replaceChildren(...parts)
+  if (focused !== null) refocus(host, focused)
 }
 
 const CONTROLS = 'button, input, select, summary'
 type Focused = { key: string, nth: number, start: number | null, end: number | null }
 
-// The control that has focus in the page, by its key and its place among its namesakes, with the caret of a field
-function focusedIn(root: HTMLElement): Focused | null {
+// The control that has focus in a host, by its key and its place among its namesakes, with the caret of a field
+function focusedIn(host: HTMLElement): Focused | null {
   const active = document.activeElement
-  if (!(active instanceof HTMLElement) || !root.contains(active)) return null
+  if (!(active instanceof HTMLElement) || !host.contains(active)) return null
   const key = controlKey(active)
-  const controls = [...root.querySelectorAll<HTMLElement>(CONTROLS)]
+  const controls = [...host.querySelectorAll<HTMLElement>(CONTROLS)]
   const nth = controls.filter(control => controlKey(control) === key).indexOf(active)
   const field = active instanceof HTMLInputElement && active.type !== 'checkbox' ? active : null
   return { key, nth, start: field?.selectionStart ?? null, end: field?.selectionEnd ?? null }
 }
 
-function refocus(root: HTMLElement, focused: Focused): void {
-  const again = sameControl([...root.querySelectorAll<HTMLElement>(CONTROLS)], focused.key, focused.nth)
+function refocus(host: HTMLElement, focused: Focused): void {
+  const again = sameControl([...host.querySelectorAll<HTMLElement>(CONTROLS)], focused.key, focused.nth)
   if (again === null) return
   again.focus({ preventScroll: true })
   if (again instanceof HTMLInputElement && focused.start !== null) again.setSelectionRange(focused.start, focused.end)
-}
-
-// The status line a screen reader reads out, set only when what it says changes so a redraw says nothing again
-let said: string | null = null
-function say(text: string | null): void {
-  const status = document.getElementById('status')
-  if (status === null || text === said) return
-  said = text
-  if (text !== null) status.textContent = text
 }
 
 const actionLabels: Record<PluginAction, string> = {
@@ -468,9 +302,4 @@ function act(page: TrustedPage, plugin: string, action: PluginAction): void {
     approve: 'plugin.approve', 'switch-on': 'plugin.on', 'switch-off': 'plugin.off', reset: 'plugin.reset', remove: 'plugin.remove',
   } as const
   page.ask({ kind: kinds[action], plugin })
-}
-
-if (bridge !== undefined) {
-  const page: TrustedPage = new TrustedPage(bridge, (shown, note) => draw(page, shown, note), () => arming.focusDelayRuns())
-  page.start()
 }

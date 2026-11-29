@@ -1,5 +1,5 @@
-// The trusted window's logic, kept apart from the DOM so it runs in tests. The page hands it the preload's bridge and a
-// function that draws a screen as text. Every word on it is the core's or this file's, a plugin's only as an id or a
+// The trusted window's logic, kept apart from the DOM so it runs in tests. The page hands it the preload's bridge and
+// draws what it shows as text. Every word on it is the core's or this file's, a plugin's only as an id or a
 // quoted scope
 import { stoppedCause, type HeldRequest, type ListedIdentity, type ListedPlugin, type SecurityList, type StoppedMode } from '../../api/actions.ts'
 import type { Capability } from '../../api/capabilities.ts'
@@ -7,8 +7,9 @@ import type { Change } from '../../api/changes.ts'
 import { limitNames, defaultLimits, type LimitName } from '../../api/limits.ts'
 import { grantSentence } from '../../api/trusted.ts'
 import { watchingModuleIds } from '../../api/ids.ts'
-import { installBox, Installer, type InstallBox, type InstallFlow } from './install.ts'
+import { installBox, Installer, installSay, type InstallBox, type InstallFlow } from './install.ts'
 import { startupScreen, type Startup } from './startup.ts'
+import { Store } from './store.ts'
 
 export type Bridge = {
   send(message: unknown): void
@@ -261,6 +262,20 @@ function waitingMark(list: SecurityList): string | null {
   return waiting === 0 ? null : `${waiting} waiting`
 }
 
+// What the page draws: the screen and a note on the last answer
+export type Shown = { readonly screen: Screen, readonly note: string | null }
+
+// What the page's status line says aloud for what is new since before, null for nothing new. A note goes first, being
+// on what the human just did
+export function newlySaid(shown: Shown | null, before: Shown | null): string | null {
+  if (shown === null) return null
+  if (shown.note !== null && shown.note !== before?.note) return shown.note
+  const { request, installing } = shown.screen
+  if (request !== null && request.id !== before?.screen.request?.id) return `Waiting for your Confirm: ${request.text}`
+  const box = installSay(installing)
+  return box === installSay(before?.screen.installing ?? null) ? null : box
+}
+
 // What a refused Confirm or change tells the human
 const notes: Readonly<Record<string, string>> = Object.freeze({
   throttled: 'Too soon after the window showed or no click or key press came with it. Read the change, then confirm',
@@ -276,12 +291,11 @@ const REQUEST_REFUSED = 'Too many requests are waiting or no click or key press 
 
 type Reply = { kind?: unknown, id?: unknown, ok?: unknown, result?: unknown, refusal?: { code?: unknown }, topic?: unknown, seq?: unknown }
 
-// Hears core.status and core.security, reads the list and draws it, then reads it again each time the core says so.
-// Each event is acked. Every change goes back to the core as a request, which applies, waits for the Confirm here or
+// Hears core.status and core.security, reads the list and shows it, then reads it again each time the core says so, a
+// store the page draws from, null until the first list. Each event is acked. Every change goes back to the core as a request, which applies, waits for the Confirm here or
 // is refused
-export class TrustedPage {
+export class TrustedPage extends Store<Shown | null> {
   private readonly bridge: Bridge
-  private readonly draw: (screen: Screen, note: string | null) => void
   private readonly inFocusDelay: () => boolean
   private id = 0
   private readonly pending = new Map<number, (reply: Reply) => void>()
@@ -292,9 +306,9 @@ export class TrustedPage {
   readonly installer: Installer
 
   // inFocusDelay says whether the input delay since the window showed or gained focus still runs
-  constructor(bridge: Bridge, draw: (screen: Screen, note: string | null) => void, inFocusDelay: () => boolean = () => false) {
+  constructor(bridge: Bridge, inFocusDelay: () => boolean = () => false) {
+    super(null)
     this.bridge = bridge
-    this.draw = draw
     this.inFocusDelay = inFocusDelay
     this.installer = new Installer({
       call: (action, args, then) => this.call(action, args, then),
@@ -415,10 +429,13 @@ export class TrustedPage {
     // The first tab is picked once from the first list, so an install mid-guide doesn't move the human away
     if (this.last !== null && this.tab === null) this.tab = this.last.startupDue ? 'start' : 'plugins'
     if (this.last === null) return
-    const shown = screen(this.last, this.installer.flow, this.tab, this.step)
+    const next = screen(this.last, this.installer.flow, this.tab, this.step)
     // The guide stays on the step it was first drawn at, so a step done, as by an install, never moves the human on by itself
-    if (shown.tab === 'start' && shown.startup !== null) this.step = shown.startup.at
-    this.draw(shown, this.note)
+    if (next.tab === 'start' && next.startup !== null) this.step = next.startup.at
+    const old = this.snapshot()
+    const same = old !== null && JSON.stringify(old.screen) === JSON.stringify(next)
+    const shown = { screen: same ? old.screen : next, note: this.note }
+    if (!same || old.note !== this.note) this.change(shown)
   }
 
   private heard(message: unknown): void {
