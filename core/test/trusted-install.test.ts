@@ -182,7 +182,13 @@ describe('what the install box draws', () => {
     if (box?.step !== 'found') throw new Error('no found box')
     expect(box.plugins.map(row => row.id)).toEqual(['odd', 'known'])
     expect(box.leftOut).toBeNull()
-    expect(box.count).toBe('0 of 2 ticked')
+    expect(box.count).toBe('0 of 0 ticked')
+  })
+
+  it('counts only the plugins that can be ticked', () => {
+    const box = installBox(staging([found({}), found({ id: 'next' }), found({ id: 'odd', problem: 'api' })]))
+    if (box?.step !== 'found') throw new Error('no found box')
+    expect(box.count).toBe('1 of 2 ticked')
   })
 
   it('says so with every plugin left out, with none listed and nothing ready', () => {
