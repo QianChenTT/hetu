@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { SecurityList, Staged, StagedPlugin } from '../api/actions.ts'
 import { capabilityTypes, type Capability } from '../api/capabilities.ts'
 import { grantSentence, installProblemWords } from '../api/trusted.ts'
-import { installBox, installSay, type InstallBox } from '../frontend/trusted/install.ts'
+import { installBox, type InstallFlow, installSay, type InstallBox } from '../frontend/trusted/install.ts'
 import { type Shown, TrustedPage } from '../frontend/trusted/view.ts'
 
 const calm = (): SecurityList => ({
@@ -163,6 +163,42 @@ describe('what the install box draws', () => {
     ])
   })
 
+  // A plugin installed at the version found, its row gone
+  it('lists no plugin whose id and version are installed, naming each in one line and counting the ticked of the rest', () => {
+    const box = installBox(staging([
+      found({}), found({ id: 'same', version: '0.3.0', replaces: '0.3.0' }), found({ id: 'newer', version: '0.4.0', replaces: '0.3.0' }),
+      found({ id: 'older', version: '0.2.0', replaces: '0.3.0' }), found({ id: 'again', version: '2.0.0', replaces: '2.0.0', class: 4 }),
+    ]))
+    if (box?.step !== 'found') throw new Error('no found box')
+    expect(box.plugins.map(row => row.id)).toEqual(['search', 'newer', 'older'])
+    expect(box.leftOut).toBe('Already installed at this version and left out: same 0.3.0, again 2.0.0')
+    expect(box.count).toBe('1 of 3 ticked')
+  })
+
+  it('lists a plugin with no version, installed or not', () => {
+    const box = installBox(staging([
+      found({ id: 'odd', version: null, problem: 'invalid' }), found({ id: 'known', version: null, replaces: '1.0.0', problem: 'invalid' }),
+    ]))
+    if (box?.step !== 'found') throw new Error('no found box')
+    expect(box.plugins.map(row => row.id)).toEqual(['odd', 'known'])
+    expect(box.leftOut).toBeNull()
+    expect(box.count).toBe('0 of 2 ticked')
+  })
+
+  it('says so with every plugin left out, with none listed and nothing ready', () => {
+    const box = installBox(staging([found({ replaces: '1.2.0' }), found({ id: 'tags', version: '0.1.0', replaces: '0.1.0' })]))
+    expect(box).toMatchObject({
+      plugins: [], ready: false,
+      leftOut: 'Every plugin found is already installed at its version, so there is nothing to install: search 1.2.0, tags 0.1.0',
+    })
+    expect(installSay(box)).toBe('Nothing to install. From the zip "C:\\plugins.zip". Every plugin found is already installed at its version, so there is nothing to install: search 1.2.0, tags 0.1.0')
+  })
+
+  it('counts a class it doesn’t know as 4 in its words', () => {
+    const box = installBox(staging([found({ class: 7 })]))
+    expect(box).toMatchObject({ plugins: [{ line: 'Higher risk: class unknown, counted as 4', high: true }] })
+  })
+
   it('isn’t ready with nothing ticked and names a link’s asset with its release', () => {
     const box = installBox({ ...staging([found({})]), picked: new Set(), source: { kind: 'link', link: 'https://github.com/someone/plugins', asset: 'plugins.zip', tag: 'v1.0.0', verified: true } })
     expect(box).toMatchObject({ ready: false, source: 'From "plugins.zip" in the release "v1.0.0" of "https://github.com/someone/plugins", matching the checksum GitHub lists for it' })
@@ -226,6 +262,51 @@ describe('the install flow against a fake main', () => {
     const box = last().screen.installing
     if (box?.step !== 'found') throw new Error('no found box')
     expect(box.plugins.map(row => [row.id, row.picked])).toEqual([['search', true], ['bad', false]])
+  })
+
+  it('starts class 4 and a class it doesn’t know unticked and every other class ticked', () => {
+    const { page, answer, last } = started()
+    page.installer.pick('zip')
+    answer(staged([0, 1, 2, 3, 4, 5, -1, 1.5, null].map(level => found({ id: `p${level}`, class: level }))))
+    const box = last().screen.installing
+    if (box?.step !== 'found') throw new Error('no found box')
+    expect(box.plugins.filter(row => row.picked).map(row => row.id)).toEqual(['p0', 'p1', 'p2', 'p3'])
+    expect(box.count).toBe('4 of 9 ticked')
+  })
+
+  it('installs a class 4 plugin the human ticked', () => {
+    const { sent, page, answer } = started()
+    page.installer.pick('zip')
+    answer(staged([found({ class: 4 })]))
+    const before = sent.length
+    page.installer.install('s1')
+    expect(sent.length).toBe(before)
+    page.installer.tick('search', true)
+    page.installer.install('s1')
+    expect(changeSent(sent.at(-1))).toMatchObject({ kind: 'plugin.install', plugins: [{ id: 'search' }] })
+  })
+
+  it('installs nothing of a plugin left out, ticked by hand or picked in the flow itself', () => {
+    const { sent, page, answer, last } = started()
+    page.installer.pick('zip')
+    answer(staged([found({}), found({ id: 'same', replaces: '1.2.0' })]))
+    page.installer.tick('same', true)
+    const box = last().screen.installing
+    if (box?.step !== 'found') throw new Error('no found box')
+    expect(box.count).toBe('1 of 1 ticked')
+    page.installer.install('s1')
+    expect(changeSent(sent.at(-1))?.plugins).toEqual([{ id: 'search', digest: found({}).digest }])
+
+    const all = started()
+    all.page.installer.pick('zip')
+    all.answer(staged([found({ replaces: '1.2.0' })]))
+    const flow = all.page.installer.flow as Extract<InstallFlow, { step: 'found' }>
+    all.page.installer.flow = { ...flow, picked: new Set(['search']) }
+    const before = all.sent.length
+    all.page.installer.install('s1')
+    expect(all.sent.length).toBe(before)
+    all.page.installer.cancel()
+    expect(all.sent.at(-1)).toMatchObject({ action: 'core.unstage', args: { staged: 's1' } })
   })
 
   // main stages what its own dialog picked and keeps a release's zips, so a path or a download link never leaves the page
@@ -505,11 +586,12 @@ describe('the install flow when answers come late, out of order or twice', () =>
 describe('what the page says aloud of the install box', () => {
   it('says what was found and where, a release\'s zips to pick from and nothing with no box', () => {
     const found: InstallBox = {
-      step: 'found', staged: 's1', source: 'From the zip "a.zip"', unsigned: '', ready: true, busy: false,
+      step: 'found', staged: 's1', source: 'From the zip "a.zip"', unsigned: '', leftOut: null, count: '1 of 2 ticked', ready: true, busy: false,
       plugins: [{ id: 'a', label: '', line: '', high: false, lines: [], grants: [], problem: null, picked: true }, { id: 'b', label: '', line: '', high: false, lines: [], grants: [], problem: 'x', picked: false }],
     }
     expect(installSay(found)).toBe('2 plugins found. From the zip "a.zip". Tick the ones to install, then Install')
     expect(installSay({ ...found, plugins: found.plugins.slice(0, 1) })).toBe('1 plugin found. From the zip "a.zip". Tick the ones to install, then Install')
+    expect(installSay({ ...found, leftOut: 'Left out: c 1' })).toBe('2 plugins found. From the zip "a.zip". Left out: c 1. Tick the ones to install, then Install')
     expect(installSay({ step: 'assets', heading: 'Pick a zip from the release "v1" of "x"', assets: [] })).toBe('Pick a zip from the release "v1" of "x"')
     expect(installSay(null)).toBeNull()
   })
