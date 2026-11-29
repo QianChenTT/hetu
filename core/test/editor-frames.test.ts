@@ -295,7 +295,7 @@ describe('a frame removed for navigating', () => {
     expect(asked).toHaveLength(2)
   })
 
-  it('is not mounted again by place after clear', () => {
+  it('is mounted again by place after clear', () => {
     const { frames, asked, box } = placed()
     frames.place('kanban', 'v1', 'board', box)
     frames.remove('v1', true)
