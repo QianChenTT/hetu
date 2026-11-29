@@ -13,18 +13,15 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - { os: windows-2025, loads: '0', routes: 'cdp,tier0' }
-          - { os: windows-2025, loads: '50', routes: 'cdp' }
-          - { os: windows-2025, loads: '100', routes: 'cdp' }
-          - { os: windows-2025, loads: '200', routes: 'cdp' }
-          - { os: macos-15, loads: '0,50', routes: 'cdp,tier0' }
-          - { os: macos-15, loads: '100,200', routes: 'cdp' }
+          - { os: windows-2025, loads: '50,100,200', routes: 'cdp', mode: 'extra' }
+          - { os: macos-15, loads: '50,100,200', routes: 'cdp', mode: 'extra' }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
       PROBE_LOADS: ${{ matrix.loads }}
       PROBE_ROUTE: ${{ matrix.routes }}
       PROBE_CLICKS: '100'
+      PROBE_MODE: ${{ matrix.mode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

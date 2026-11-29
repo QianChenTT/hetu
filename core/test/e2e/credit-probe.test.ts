@@ -91,17 +91,19 @@ const logFrom = (editor: Page, from: number) => editor.evaluate(from => ((global
 // A person's press and release at a point of the page: CDP to the window's target, the release sent hold ms after the
 // press with no wait on the press's answer, as a hand lets go whether or not the page has answered. block starts the
 // page's thread spinning for that many ms just before the press
-const humanClick = (app: ElectronApplication, url: string, x: number, y: number, hold: number, block: number) => app.evaluate(async ({ webContents }, [url, x, y, hold, block]) => {
+const humanClick = (app: ElectronApplication, url: string, x: number, y: number, hold: number, block: number, atRelease: boolean) => app.evaluate(async ({ webContents }, [url, x, y, hold, block, atRelease]) => {
   const contents = webContents.getAllWebContents().find(each => each.getURL() === url)!
   if (!contents.debugger.isAttached()) contents.debugger.attach('1.3')
   const send = (type: string, more: object) => contents.debugger.sendCommand('Input.dispatchMouseEvent', { type, x, y, ...more })
   await send('mouseMoved', { button: 'none' })
-  if (block > 0) await contents.executeJavaScript(`setTimeout(() => { const end = performance.now() + ${block}; while (performance.now() < end); }, 0)`)
+  const spin = () => contents.executeJavaScript(`setTimeout(() => { const end = performance.now() + ${block}; while (performance.now() < end); }, 0)`)
+  if (block > 0 && !atRelease) await spin()
   const pressed = send('mousePressed', { button: 'left', clickCount: 1 })
   if (hold > 0) await new Promise(resolve => setTimeout(resolve, hold))
+  if (block > 0 && atRelease) await spin()
   const released = send('mouseReleased', { button: 'left', clickCount: 1 })
   await Promise.all([pressed, released])
-}, [url, x, y, hold, block] as const)
+}, [url, x, y, hold, block, atRelease] as const)
 
 const sorted = (values: number[]) => [...values].sort((a, b) => a - b)
 const at = (values: number[], q: number) => (values.length === 0 ? null : sorted(values)[Math.min(values.length - 1, Math.ceil(q * values.length) - 1)]!)
@@ -126,7 +128,7 @@ describe('the press credit race probe', () => {
     console.log(`PROBE-PROCS ${platform} ${JSON.stringify(procs)}`)
     const humanOpens = async () => ((await marks.evaluate('globalThis.opened')) as string[]).length
     // One cell: n clicks at the rows in turn, each given time to land and the credit to run out before the next
-    const cell = async (name: string, hold: number, block: number, how: 'cdp' | 'tier0') => {
+    const cell = async (name: string, hold: number, block: number, how: 'cdp' | 'tier0', atRelease = false, count = clicks) => {
       const rows: unknown[] = []
       const lateDown: number[] = []
       const lateUp: number[] = []
@@ -139,12 +141,12 @@ describe('the press credit race probe', () => {
       let anomalies = 0
       const opensBefore = await humanOpens()
       let humanTrue = 0
-      for (let i = 0; i < clicks; i++) {
+      for (let i = 0; i < count; i++) {
         const box = (await frame.boundingBox())!
         const index = i % 3
         const point = { x: box.x + 20, y: box.y + 15 + 30 * index }
         const from = await logLength(editor)
-        if (how === 'cdp') await humanClick(app, url, point.x, point.y, hold, block)
+        if (how === 'cdp') await humanClick(app, url, point.x, point.y, hold, block, atRelease)
         else {
           const target = editor.frameLocator('#editors iframe.hetu-frame[src^="hetu://kanban.views/"]').locator('button').nth(index)
           try { await tier0Click(app, target, 10_000, { holdMs: hold }) } catch (err) { anomalies++; console.log(`PROBE-ANOMALY ${name} ${i} ${String(err).slice(0, 160)}`) }
@@ -184,7 +186,7 @@ describe('the press credit race probe', () => {
       await tick(300)
       const opensDelta = (await humanOpens()) - opensBefore
       const summary = {
-        platform, name, how, hold, block, clicks, asks: askCount, missing, anomalies, lost, credited: humanTrue, why,
+        platform, name, how, hold, block, atRelease, clicks: count, asks: askCount, missing, anomalies, lost, credited: humanTrue, why,
         lostDownLate: lateDown.length, lostUpLate: lateUp.length,
         lateDown: { median: round(at(lateDown, 0.5)), p95: round(at(lateDown, 0.95)), max: round(at(lateDown, 1)) },
         lateUp: { median: round(at(lateUp, 0.5)), p95: round(at(lateUp, 0.95)), max: round(at(lateUp, 1)) },
@@ -194,6 +196,12 @@ describe('the press credit race probe', () => {
       }
       console.log(`PROBE-CELL ${JSON.stringify(summary)}`)
       console.log(`PROBE-CLICKS ${name} [i,credit,why,ageAtAsk,downMinusAsk,upMinusAsk,lateKind,late,holdSeenInMain] ${JSON.stringify(rows)}`)
+    }
+    if (process.env.PROBE_MODE === 'extra') {
+      // The release push: a long press with the page blocked from just before the release, then many idle 0 ms clicks
+      for (const block of loads) await cell(`cdp-hold800-block${block}-atrelease`, 800, block, 'cdp', true)
+      await cell('cdp-hold0-block0-big', 0, 0, 'cdp', false, 500)
+      return
     }
     if (route.includes('cdp')) {
       for (const block of loads) for (const hold of holds) await cell(`cdp-hold${hold}-block${block}`, hold, block, 'cdp')
