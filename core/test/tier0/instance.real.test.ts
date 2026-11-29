@@ -15,6 +15,7 @@ const sha256 = async (file: string) => createHash('sha256').update(await readFil
 describe('a tier 0 instance', () => {
   it('opens Welcome and the trusted window twice on the driven build with the shipped plugins, never the active app, and records what happened', async context => {
     const front = watchFrontmost()
+    await front.watching
     const instance = await start(context, { notes: { 'Welcome.md': '# Welcome\n\nStart here.\n' } })
     const pid = instance.app.process().pid
     const editor = await instance.editor()

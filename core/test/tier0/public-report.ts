@@ -1,0 +1,85 @@
+// What a tier 0 run says where its log is public and the plugins are not: each test's title, state and time, where in
+// hetu's own code a failure stands and a message only when its first line is of a kind hetu's own code writes. Anything
+// else in a failure (page text, an element's markup, a page's stack) may come from the plugins and is withheld
+import type { Report } from './faults/outcome.ts'
+import type { Sample, Summary } from './timing.ts'
+
+const plain = '(?:[+-]?\\d+(?:\\.\\d+)?|true|false|null|undefined|\\[\\]|\'\'|"")'
+// Words the harness's and Playwright's own code write, with no text read from a page
+const PUBLIC = [
+  /^Test timed out in \d+ms/,
+  /^[\w.]+: (?:Timeout \d+ms exceeded|Target page, context or browser has been closed|Process failed to launch!)/,
+  /^waited [\d.]+ s for [\w ,/'-]+$/,
+  /^waited [\d.]+ s for \w+\.lock/,
+  /^waited [\d.]+ s for hetu:\/\/(?:editor|trusted)\/$/,
+  /^main (?:dropped|never heard) the click on hetu:\/\/(?:editor|trusted)\/$/,
+  /^main heard the click at \{[-\w":,.]+\} on the page, not at \{[-\w":,.]+\}$/,
+  /^main heard the click but the target got \d pointerdown and \d pointerup/,
+  /^main heard [a-zA-Z, ]+ for one click on hetu:\/\/(?:editor|trusted)\/$/,
+  /^the target (?:stayed disabled|never held still|left the page)/,
+  /^the action never landed$/,
+  /^the places showing hetu's state disagree:$/,
+  /^a read failed: /,
+  /^Search found nothing for Migrated/,
+  /^a harness miss: /,
+  /^the delay never armed: /,
+  /^pressed 3 times and never saw [\w ,'-]+(?=\. The page shows)/,
+  /^a (?:cold|warm) run timed [\w ,]+/,
+  /^the quit took over 20 s and the app was killed/,
+  /^(?:cold|warm)\.\w+: /,
+  new RegExp(`^expected ${plain} (?:not )?to (?:be|equal|deeply equal|strictly equal|be (?:greater|less) than(?: or equal to)?|be at (?:least|most)) ${plain}(?: //|$)`),
+]
+
+// What its kind matched of a message's first line, or that the line is withheld, with the system error code it names
+export function publicMessage(message: string): string {
+  const line = (message.replace(/\u001b\[[0-9;]*m/g, '').split('\n')[0] ?? '').replace(/^\w*Error: /, '').trim()
+  for (const kind of PUBLIC) {
+    const match = kind.exec(line)
+    if (match !== null) return match[0].trim()
+  }
+  const code = /\b(?:E[A-Z]{3,12}|ERR_[A-Z_]+)\b(?=[:, ])/.exec(line)?.[0]
+  return `message withheld, it may hold plugin text${code === undefined ? '' : ` (${code})`}`
+}
+
+// The places in hetu's own code a stack names, at most 4, each a path in the repo with its line
+export function publicPlaces(stack: string): string[] {
+  const places = stack.matchAll(/[\\/]hetu[\\/](core[\\/](?:test|api|backend|build)[\\/][\w\\/.-]+\.ts):(\d+):\d+/g)
+  return [...new Set([...places].map(([, file, line]) => `${file!.replaceAll('\\', '/')}:${line}`))].slice(0, 4)
+}
+
+type Timed = { testResults: (Report['testResults'][number] & { assertionResults: { duration?: number | null }[] })[] }
+
+// A pass's lines and why it can't count as passed. A skipped test checked nothing, so it is a problem unless allowed
+export function publicReport(report: Timed, allowSkips: boolean): { lines: string[], problems: string[] } {
+  const lines: string[] = []
+  const problems: string[] = []
+  const count = { passed: 0, failed: 0, skipped: 0 }
+  for (const file of report.testResults) {
+    const name = file.name.replaceAll('\\', '/').split('/test/tier0/').at(-1)!
+    lines.push(`${name}: ${file.assertionResults.length} tests`)
+    for (const test of file.assertionResults) {
+      const state = test.status === 'passed' || test.status === 'failed' ? test.status : 'skipped'
+      count[state]++
+      lines.push(`  ${state}: ${test.title ?? test.fullName} (${((test.duration ?? 0) / 1000).toFixed(1)} s)`)
+      if (state === 'failed') for (const message of test.failureMessages ?? []) lines.push(`    ${publicMessage(message)}`, ...publicPlaces(message).map(place => `      ${place}`))
+    }
+    if (file.status === 'failed' && !file.assertionResults.some(test => test.status === 'failed')) {
+      problems.push(`${name} failed outside its tests`)
+      lines.push(`  failed: the file, ${publicMessage(file.message ?? '')}`)
+    }
+  }
+  lines.push(`${count.passed} passed, ${count.failed} failed, ${count.skipped} skipped`)
+  if (count.failed > 0) problems.push(`${count.failed} failed`)
+  if (count.skipped > 0 && !allowSkips) problems.push(`${count.skipped} skipped, so they checked nothing`)
+  if (count.passed + count.failed === 0 && !allowSkips) problems.push('no test ran')
+  return { lines, problems }
+}
+
+// The timing record's numbers, for a person to set a baseline from
+export function timingLines(record: { baseline: { status: string }, samples: Sample[], summary: Summary }): string[] {
+  const lines = [record.baseline.status === 'set' ? 'timing, judged against its baseline' : 'timing, a report only: no baseline is set here, so nothing was judged']
+  for (const [name, { values, median, max, spread }] of Object.entries(record.summary)) lines.push(`  ${name}: median ${median} ms, slowest ${max}, spread ${spread} (${values.join(', ')})`)
+  const free = record.samples.map(sample => sample.before.freeGb)
+  if (free.length > 0) lines.push(`  ${free.length} samples, least free memory before one ${Math.min(...free).toFixed(1)} GB`)
+  return lines
+}

@@ -59,7 +59,8 @@ describe('tier 0 timing', () => {
     console.log(`tier 0 timing medians (ms): ${mediansLine(summary)}`)
     const rose = samples.flatMap((sample, index) => sample.othersRose ? [`${index + 1} (${sample.kind})`] : [])
     if (rose.length > 0) console.warn(`tier 0 timing: other Electron processes rose during samples ${rose.join(', ')}`)
-    if (baseline.status === 'pending') console.warn(`tier 0 timing: the baseline in ${baselineFile()} is pending, nothing checked`)
+    // Skipped and not passed, since nothing was checked
+    if (baseline.status === 'pending') context.skip(`timed and not judged: the baseline in ${baselineFile()} is pending`)
     const failures = check(baseline, summary)
     expect(failures, failures.join('\n')).toEqual([])
   }, 230_000)

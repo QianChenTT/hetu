@@ -438,9 +438,10 @@ async function focusNow(app: ElectronApplication): Promise<RunRecord['focus']> {
 }
 
 // Watches which app is frontmost, every 100 ms through the OS, so a run can say hetu never took the person's focus.
-// macOS only, elsewhere it watches nothing
-export function watchFrontmost(): { stop(): Promise<{ samples: number, pids: number[] }> } {
-  if (process.platform !== 'darwin') return { stop: async () => ({ samples: 0, pids: [] }) }
+// macOS only, elsewhere it watches nothing. watching resolves at its first sample, since osascript can take seconds to
+// start
+export function watchFrontmost(): { watching: Promise<void>, stop(): Promise<{ samples: number, pids: number[] }> } {
+  if (process.platform !== 'darwin') return { watching: Promise.resolve(), stop: async () => ({ samples: 0, pids: [] }) }
   const script = `ObjC.import('AppKit')
 function run() {
   for (;;) {
@@ -451,8 +452,15 @@ function run() {
   // JXA's console.log writes to stderr
   const poll = spawn('osascript', ['-l', 'JavaScript', '-e', script], { stdio: ['ignore', 'ignore', 'pipe'] })
   let text = ''
-  poll.stderr.on('data', chunk => { text += String(chunk) })
+  const watching = new Promise<void>((resolve, reject) => {
+    poll.stderr.on('data', chunk => {
+      text += String(chunk)
+      if (/^\d+$/m.test(text)) resolve()
+    })
+    poll.once('exit', () => reject(new Error('the frontmost watch ended before its first sample')))
+  })
   return {
+    watching,
     stop: async () => {
       poll.kill()
       await new Promise(resolve => poll.once('exit', resolve))
