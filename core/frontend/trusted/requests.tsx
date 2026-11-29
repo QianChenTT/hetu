@@ -2,17 +2,12 @@
 // found and the note. Every string is drawn as text
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 import type { Armed } from './arming.ts'
+import { Button } from './button.tsx'
 import type { FoundRow, InstallBox } from './install.ts'
 import { type Choice, choiceChange, type Part, requestKey, type Screen, type Shown, type TrustedPage } from './view.ts'
 
 const WAIT_LINE = 'Ready in a moment, so a click meant for another window can’t approve this'
 const FAILED_LINE = 'hetu couldn’t draw this window, so nothing can be confirmed in it. Restart hetu or quit'
-
-// grey marks it and held.ts holds its act back, so the focus it has stays
-type ButtonProps = { act: () => void, grey: boolean, disabled?: boolean, children: ReactNode }
-function Button({ act, grey, disabled, children }: ButtonProps) {
-  return <button type="button" disabled={disabled} aria-disabled={grey || undefined} onClick={act}>{children}</button>
-}
 
 // Where a human types or picks, which nothing new takes focus from
 const typing = (active: Element | null) =>
@@ -152,10 +147,12 @@ export function Waiting({ shown, armed, page }: { shown: Shown, armed: Armed, pa
   )
 }
 
-// What is left of the window when drawing it threw: the way out and no Confirm
+// What is left of the window when drawing it threw: the way out and no Confirm. It takes the focus of what went
 export function Failed({ page, grey }: { page: TrustedPage, grey: boolean }) {
+  const section = useRef<HTMLElement>(null)
+  useLayoutEffect(() => section.current?.focus(), [])
   return (
-    <section className="stopped">
+    <section ref={section} className="stopped" tabIndex={-1}>
       <p>{FAILED_LINE}</p>
       <Button grey={grey} act={() => page.relaunch()}>Restart hetu</Button>
       <Button grey={grey} act={() => page.quit()}>Quit</Button>
