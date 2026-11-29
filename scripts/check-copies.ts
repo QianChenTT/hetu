@@ -4,15 +4,18 @@
 // that no clone matches any more and lists each. `--update` writes the file again from today's clones, keeping each
 // entry's judgment, a new clone judged "not yet"
 //
-// .jscpd.json: shipped TypeScript only, blocks of 4 lines (minLines) and 20 tokens (minTokens). A clone must meet both
+// .jscpd.json: shipped TypeScript and TSX only, blocks of 4 lines (minLines) and 20 tokens (minTokens). A clone must meet both
 // and jscpd's default of 50 tokens would skip most 4-line blocks. A line of hetu's code is 5 to 10 tokens, so 4 lines of
 // code clear 20. Under 20 the 81 more matches jscpd found at 10 were comment lines between declarations, closing
-// braces and short rows of the action table
+// braces and short rows of the action table. jscpd compares a .ts file with .ts files and a .tsx file with .tsx files, so
+// acrossTsx runs it once more for the copies between the two
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { runJscpd } from 'jscpd'
+import { withoutJsx } from '../core/test/plain-code.ts'
+import { shippedFiles } from '../core/test/shipped-files.ts'
 
 const repo = path.join(import.meta.dirname, '..')
 const allowedFile = path.join(repo, 'core', 'test', 'copies-allowed.json')
@@ -99,18 +102,49 @@ export function updated(found: readonly Clone[], allowed: readonly Clone[]): Clo
   return sorted(found.map(clone => ({ ...clone, judged: judged.get(keyOf(clone)) ?? TO_JUDGE })))
 }
 
-function detect(): Clone[] {
-  const out = mkdtempSync(path.join(tmpdir(), 'hetu-copies-'))
-  try {
-    const ran = runJscpd(['--config', path.join(repo, '.jscpd.json'), '--absolute', '--no-colors', '--reporters', 'json,silent', '--output', out], { cwd: repo, encoding: 'utf8' })
-    if (ran.error !== undefined || ran.status !== 0) {
-      throw new Error(`jscpd failed with ${ran.error?.message ?? `exit ${ran.status}`}\n${ran.stdout}${ran.stderr}`)
-    }
-    const report = JSON.parse(readFileSync(path.join(out, 'jscpd-report.json'), 'utf8')) as { duplicates: Duplicate[] }
-    return clonesOf(report.duplicates, file => readFileSync(path.join(repo, file), 'utf8'))
-  } finally {
-    rmSync(out, { recursive: true, force: true })
+// What jscpd reports under a config, writing its report in out
+function duplicates(config: string, cwd: string, out: string, ...args: string[]): Duplicate[] {
+  const ran = runJscpd(['--config', config, '--absolute', '--no-colors', '--reporters', 'json,silent', '--output', out, ...args], { cwd, encoding: 'utf8' })
+  if (ran.error !== undefined || ran.status !== 0) {
+    throw new Error(`jscpd failed with ${ran.error?.message ?? `exit ${ran.status}`}\n${ran.stdout}${ran.stderr}`)
   }
+  return (JSON.parse(readFileSync(path.join(out, 'jscpd-report.json'), 'utf8')) as { duplicates: Duplicate[] }).duplicates
+}
+
+function inTemp<T>(work: (dir: string) => T): T {
+  const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'hetu-copies-')))
+  try {
+    return work(dir)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+// The duplicates between a .ts and a .tsx file, each file given by its path from the repo: a copy of each is compared as
+// TypeScript, a .tsx file's with its JSX blanked and every line where it was
+export function acrossTsx(sources: ReadonlyMap<string, string>): Duplicate[] {
+  if (![...sources.keys()].some(file => file.endsWith('.tsx'))) return []
+  const { minLines, minTokens } = JSON.parse(readFileSync(path.join(repo, '.jscpd.json'), 'utf8'))
+  return inTemp(dir => {
+    const scan = path.join(dir, 'scan')
+    for (const [file, source] of sources) {
+      const to = path.join(scan, file.endsWith('.tsx') ? `${file}.ts` : file)
+      mkdirSync(path.dirname(to), { recursive: true })
+      writeFileSync(to, file.endsWith('.tsx') ? withoutJsx(source) : source)
+    }
+    const config = path.join(dir, 'config.json')
+    writeFileSync(config, JSON.stringify({ format: ['typescript'], minLines, minTokens }))
+    const named = (side: Side) => ({ ...side, name: path.join(repo, fromRepo(side.name, scan).replace(/\.tsx\.ts$/, '.tsx')) })
+    return duplicates(config, scan, path.join(dir, 'out'), '--no-gitignore', scan)
+      .map(({ firstFile, secondFile }) => ({ firstFile: named(firstFile), secondFile: named(secondFile) }))
+      .filter(({ firstFile, secondFile }) => firstFile.name.endsWith('.tsx') !== secondFile.name.endsWith('.tsx'))
+  })
+}
+
+function detect(): Clone[] {
+  const text = (file: string) => readFileSync(path.join(repo, file), 'utf8')
+  const alike = inTemp(out => duplicates(path.join(repo, '.jscpd.json'), repo, out))
+  return clonesOf([...alike, ...acrossTsx(new Map(shippedFiles({ kinds: ['ts'] }).map(file => [file, text(file)])))], text)
 }
 
 function read(): Clone[] {

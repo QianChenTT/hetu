@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs'
-import { stripTypeScriptTypes } from 'node:module'
 import path from 'node:path'
 import { parse, type Node } from 'acorn'
 import { ancestor, simple } from 'acorn-walk'
 import { describe, expect, it } from 'vitest'
+import { plainCode } from './plain-code.ts'
 import { shippedFiles } from './shipped-files.ts'
 
 // A catch that swallows an error carries its why: what is lost on its line and why that is fine, in a comment inside
@@ -11,7 +11,7 @@ import { shippedFiles } from './shipped-files.ts'
 // (D-634). The check sees only that a why is there and is long enough, the review reads what it says
 
 const repo = path.join(import.meta.dirname, '..', '..')
-// Every shipped ts and js file of core and each core plugin's src, since a core plugin runs from app.asar as hetu's
+// Every shipped ts, tsx and js file of core and each core plugin's src, since a core plugin runs from app.asar as hetu's
 // own code and a swallow there loses an error the same way
 const files = shippedFiles({ kinds: ['ts', 'js'] })
 
@@ -29,8 +29,8 @@ const plain = (text: string) => text.split('\n').map(line => line.replace(/^\s*\
 // Each catch that swallows in a file, with the why written for it
 export function swallowsIn(file: string, source: string): Swallow[] {
   const comments: Comment[] = []
-  // Strip mode blanks the types and keeps every character where it was, so offsets in the source are the tree's
-  const program = parse(stripTypeScriptTypes(source, { mode: 'strip' }), {
+  // The plain code keeps every character where it was, so offsets in the source are the tree's
+  const program = parse(plainCode(file, source), {
     ecmaVersion: 'latest', sourceType: 'module', locations: true, onComment: (_block, text, start, end) => comments.push({ text: plain(text), start, end }),
   })
   const lines = source.split('\n')
@@ -103,7 +103,7 @@ describe('the catches that swallow', () => {
     expect(files).toContain('core/backend/modules/modules.ts')
     expect(files).toContain('core/frontend/workers/prelude.js')
     expect(files.some(file => file.startsWith('core/backend/door/'))).toBe(true)
-    expect(files.filter(file => file.includes('/test/') || file.endsWith('.test.ts'))).toEqual([])
+    expect(files.filter(file => file.includes('/test/') || /\.test\.tsx?$/.test(file))).toEqual([])
   })
 
   it('finds both forms in the code', () => {
@@ -136,6 +136,15 @@ describe('the empty catch check itself', () => {
     ['the promise form returning null, awaited as a statement', 'await work().catch(() => null)'],
   ])('fails %s', (_name, source) => {
     expect(problems(source)).toEqual([none(1, source)])
+  })
+
+  it('finds one in a .tsx file, at its own line and with its own why', () => {
+    const file = 'core/frontend/trusted/planted.tsx'
+    const view = (inside: string) => `const view = (\n  <p title="it's">\n    {/* a note on the button */}\n    <button onClick={() => void go().catch(() => {${inside}})}>Don't go</button>\n  </p>\n)\n`
+    expect(swallowProblems(swallowsIn(file, view('')))).toEqual([
+      `${file}:4 <button onClick={() => void go().catch(() => {})}>Don't go</button> swallows with no why inside its braces or on the line above`,
+    ])
+    expect(swallowProblems(swallowsIn(file, view(` /* ${why} */ `)))).toEqual([])
   })
 
   it('finds a catch on its own line under a try', () => {

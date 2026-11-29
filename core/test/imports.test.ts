@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import { parse } from 'acorn'
 import path from 'node:path'
@@ -129,19 +129,7 @@ export function partOf(file: string): string | null {
   return parts.find(({ under }) => file === under || file.startsWith(under))?.part ?? null
 }
 
-function shipped(): string[] {
-  const files: string[] = []
-  const walk = (dir: string) => {
-    for (const name of readdirSync(dir)) {
-      if (name === 'node_modules' || name === 'dist') continue
-      const full = path.join(dir, name)
-      if (statSync(full).isDirectory()) walk(full)
-      else if (/\.(ts|js)$/.test(name) && !name.endsWith('.d.ts')) files.push(posix(path.relative(repo, full)))
-    }
-  }
-  for (const dir of ['core/api', 'core/lib', 'core/sdk', 'core/frontend', 'core/backend']) walk(path.join(repo, dir))
-  return files.filter(file => partOf(file) !== 'tooling').sort()
-}
+const shipped = () => shippedFiles({ kinds: ['ts', 'js'] })
 
 // What one file may not import: each problem as text. A relative specifier is resolved against the file, and a
 // specifier naming one of hetu's packages is read as the part it names
@@ -306,10 +294,6 @@ describe('imports point one way', () => {
     for (const file of graph.keys()) walk(file, [])
     expect(found).toEqual([])
   })
-  // The proof the later move of this walk to shipped-files.ts leans on
-  it('walks the files shippedFiles lists', () => {
-    expect(shipped()).toEqual(shippedFiles({ kinds: ['ts', 'js'] }))
-  })
 })
 
 describe('one door per part, header.ts', () => {
@@ -339,6 +323,8 @@ describe('the check itself', () => {
     ['core/backend/providers/luoshu/luoshu.ts', "import type { Exec } from '../exec/header.ts'", 'core/backend/providers/luoshu/luoshu.ts (luoshu) imports core/backend/providers/exec/header.ts (exec)'],
     ['core/backend/router/router.ts', "import { x } from '../../test/hold.ts'", 'core/backend/router/router.ts imports tooling core/test/hold.ts'],
     ['core/lib/disk.ts', "const fs = await import('node:fs')", 'core/lib/disk.ts: <dynamic import>'],
+    ['core/frontend/trusted/planted.tsx', "import { Row } from '../editor/row.tsx'\nexport const View = () => <p title=\"a\">it's <Row /></p>", 'core/frontend/trusted/planted.tsx (page:trusted) imports core/frontend/editor/row.tsx (page:editor)'],
+    ['core/frontend/trusted/planted.tsx', "const row = await import('./row.tsx')\nexport const view = <p>{row}</p>", 'core/frontend/trusted/planted.tsx: <dynamic import>'],
     ['core/backend/door/keeper.ts', "import { x } from 'hetu-core/lib/disk.ts'", 'core/backend/door/keeper.ts (door) imports core/lib/disk.ts (lib)'],
   ])('refuses %s importing past the arrows: %j', (file, source, problem) => {
     expect(problemsOf(file, source)).toEqual([problem])

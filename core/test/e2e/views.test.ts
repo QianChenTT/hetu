@@ -402,9 +402,11 @@ describe('images in a view', () => {
 })
 
 describe("the drawer's layout failing", () => {
-  // The failure is made in the page: Math.min throws when the layout's sideMin calls it, as each draw with a side does
+  // The failure is made in the page: Math.min throws when the layout's sideMin calls it with the view's own minimum, as
+  // each draw with a side does. The page is minified, so no function's name says who called
   it('leaves the plain layout with the notes still open and opening, logs it and draws again once the layout does', async () => {
-    const { app, editor } = await started({ notes: { 'a.md': 'alpha', 'b.md': 'beta' }, plugins: { board: { granted: viewer, manifest: { views: view('cards') } } } })
+    const own = 173
+    const { app, editor } = await started({ notes: { 'a.md': 'alpha', 'b.md': 'beta' }, plugins: { board: { granted: viewer, manifest: { views: view('cards', { size: { min: own } }) } } } })
     const logged: string[] = []
     editor.on('console', message => {
       if (message.type() === 'error') logged.push(message.text())
@@ -412,15 +414,15 @@ describe("the drawer's layout failing", () => {
     await open(editor, 'a.md')
     await until(async () => (await shown(editor).innerText()) === 'alpha')
     await until(async () => (await editor.locator('#base .hetu-editor-place').count()) === 1)
-    await editor.evaluate(() => {
+    await editor.evaluate(least => {
       const real = Math.min
       const scope = window as unknown as { failLayout: boolean }
       scope.failLayout = true
       Math.min = (...values: number[]) => {
-        if (scope.failLayout && /\bsideMin\b/.test(new Error().stack ?? '')) throw new Error('made to fail')
+        if (scope.failLayout && values.length === 2 && values[0] === least) throw new Error('made to fail')
         return real(...values)
       }
-    })
+    }, own)
     const resize = (by: number) => app.evaluate(({ BrowserWindow }, change) => {
       const window = BrowserWindow.getAllWindows().find(each => each.webContents.getURL() === 'hetu://editor/')!
       const [width, height] = window.getContentSize()

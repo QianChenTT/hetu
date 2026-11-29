@@ -244,18 +244,29 @@ describe('the sessions\' proxy', () => {
   })
 })
 
-// Every .ts file under a folder, by its path from there
+// Every .ts and .tsx file under a folder, by its path from there
 async function sources(dir: string, from = dir): Promise<string[]> {
   const found: string[] = []
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name)
     if (entry.isDirectory()) found.push(...await sources(full, from))
-    else if (entry.name.endsWith('.ts')) found.push(path.relative(from, full).split(path.sep).join('/'))
+    else if (/\.tsx?$/.test(entry.name)) found.push(path.relative(from, full).split(path.sep).join('/'))
   }
   return found
 }
 
 describe('where sessions are made', () => {
+  it('is looked for in .ts and .tsx files', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'hetu-sources-'))
+    try {
+      await mkdir(path.join(dir, 'in'))
+      for (const name of ['a.ts', 'in/b.tsx', 'c.css']) await writeFile(path.join(dir, name), '')
+      expect((await sources(dir)).sort()).toEqual(['a.ts', 'in/b.tsx'])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   // A session made anywhere else would get no proxy, no permission handlers and no request filter. Electron makes one
   // for session.fromPartition, session.fromPath and a partition in a page's web preferences
   it('makes them only in main\'s loop over the roles, each locked down there', async () => {

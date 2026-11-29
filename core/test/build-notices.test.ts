@@ -58,6 +58,22 @@ describe("a package's license", () => {
   })
 })
 
+describe("a package's notice file", () => {
+  it('is kept after its license text, its own or a vendored one, in any case and spelling', async () => {
+    const root = await temp()
+    const own = await plant(root, 'own', { license: 'Apache-2.0' }, { LICENSE: 'own text\n', 'NOTICE.txt': 'Copyright Own\n', 'noticeboard.js': 'no', 'notice.md': 'more\n' })
+    expect((await packageOf(own)).text).toBe('own text\n\nCopyright Own\n\nmore')
+    const vendored = await plant(root, 'vendored', { license: 'Apache-2.0' }, { Notice: 'Copyright Vendored' })
+    expect((await packageOf(vendored)).text).toMatch(/^Apache License[^]*\n\nCopyright Vendored$/)
+  })
+
+  it('does not stand in for a license', async () => {
+    const root = await temp()
+    const bare = await plant(root, 'bare', { license: 'BSD-3-Clause' }, { NOTICE: 'Copyright Bare' })
+    await expect(packageOf(bare)).rejects.toThrow(/bare ships no license file/)
+  })
+})
+
 describe('the notices file', () => {
   it('lists each package a bundle holds once, in name order, first-party inputs left out', async () => {
     const root = await temp()

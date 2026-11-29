@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { build, type BuildOptions, type Metafile } from 'esbuild'
 import { doorNode } from '../api/ids.ts'
@@ -17,8 +17,6 @@ const NODE = 'node24.22'
 const CHROMIUM = 'chrome156'
 // The three fixed pages, each served from its folder in dist/frontend
 const PAGES = ['editor', 'trusted', 'workers']
-
-const exists = (file: string) => stat(file).then(() => true, () => false)
 
 const shared: BuildOptions = { bundle: true, legalComments: 'none', charset: 'utf8', metafile: true, logLevel: 'silent' }
 
@@ -43,7 +41,7 @@ export type Built = {
 }
 
 // main.ts and everything it imports as one ES module, electron left to the runtime, with the utility bootstrap and the
-// door beside it. Each page's index.html and page.ts go to dist/frontend, the prelude put into the worker
+// door beside it. Each page's index.html and its script, minified, go to dist/frontend, the prelude put into the worker
 // host page's script as text, and the workers preload to dist
 // packaged and locked are fixed into main.js as the two constants of backend/runtime/packaged.ts. A run from the
 // source has neither
@@ -62,6 +60,30 @@ export function mainOptions(outfile: string, kind: BuildKind = {}): BuildOptions
     external: ['electron'],
     define: { __HETU_PACKAGED__: String(kind.packaged === true), __HETU_LOCKED__: String(kind.locked === true) },
     banner: { js: MAIN_BANNER },
+  }
+}
+
+// A page's script, page.ts or page.tsx in its folder, null for a page with none
+export async function pageEntry(folder: string): Promise<string | null> {
+  const held = (await readdir(folder)).filter(name => name === 'page.ts' || name === 'page.tsx')
+  if (held.length > 1) throw new Error(`${folder} holds both page.ts and page.tsx`)
+  return held.length === 0 ? null : path.join(folder, held[0]!)
+}
+
+// How a page's script is bundled, which a test builds other code with. React picks its production build by NODE_ENV,
+// which esbuild fixes to development in a browser bundle that isn't fully minified, so it is set here whatever minify is.
+// The prelude is put in as text, which minify leaves as written
+export function pageOptions(entry: string, outfile: string, prelude: string): BuildOptions {
+  return {
+    ...shared,
+    entryPoints: [entry],
+    outfile,
+    platform: 'browser',
+    format: 'iife',
+    target: CHROMIUM,
+    minify: true,
+    jsx: 'automatic',
+    define: { PRELUDE: JSON.stringify(prelude), 'process.env.NODE_ENV': '"production"' },
   }
 }
 
@@ -105,16 +127,9 @@ export async function buildMain(outDir: string = path.join(core, 'dist'), kind: 
     for (const name of await readdir(from)) {
       if (name.endsWith('.html') || name.endsWith('.css')) await copyFile(path.join(from, name), path.join(to, name))
     }
-    if (!await exists(path.join(from, 'page.ts'))) continue
-    const bundled = await build({
-      ...shared,
-      entryPoints: [path.join(from, 'page.ts')],
-      outfile: path.join(to, 'page.js'),
-      platform: 'browser',
-      format: 'iife',
-      target: CHROMIUM,
-      define: { PRELUDE: JSON.stringify(prelude) },
-    })
+    const entry = await pageEntry(from)
+    if (entry === null) continue
+    const bundled = await build(pageOptions(entry, path.join(to, 'page.js'), prelude))
     pageImports.push(...external(bundled.metafile))
     bundles.push({ metafile: bundled.metafile!, from: process.cwd() })
   }

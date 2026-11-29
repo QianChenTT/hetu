@@ -14,7 +14,7 @@ import { shippedFiles } from './shipped-files.ts'
 // it, followed inside that block or function until a const or let of the same name. Beyond the check: String(err) on a
 // parameter and a read of text copied out first (const why = err.message read later)
 
-// Shipped code of core/, ts and js
+// Shipped code of core/, ts, tsx and js
 const repo = path.join(import.meta.dirname, '..', '..')
 const files = shippedFiles({ kinds: ['ts', 'js'] })
 
@@ -99,7 +99,7 @@ export function errorTextIn(file: string, source: string): Hit[] {
   const taken = (pattern: Pattern) => {
     for (const { node, text } of takenTexts(pattern)) hit(node, text)
   }
-  ancestor(parsed(source), {
+  ancestor(parsed(file, source), {
     MemberExpression(node, _, ancestors) {
       const property = node.property.type === 'PrivateIdentifier' ? undefined : keyOf(node.property, node.computed)
       const parent = ancestors.at(-2)
@@ -153,7 +153,7 @@ const lineOf = (hit: Hit) => sources.get(hit.file)!.split('\n')[hit.line - 1]
 describe("the places the core reads an error's text", () => {
   it('reads the shipped code of core/', () => {
     expect(files).toContain('core/backend/runtime/windows.ts')
-    expect(files.every(file => /\.(ts|js)$/.test(file) && file.startsWith('core/') && !file.startsWith('core/sdk/build/'))).toBe(true)
+    expect(files.every(file => /\.(tsx?|js)$/.test(file) && file.startsWith('core/') && !file.startsWith('core/sdk/build/'))).toBe(true)
   })
 
   it('reads it nowhere outside the places listed, each still there and with its why', () => {
@@ -200,6 +200,12 @@ describe('the error text check itself', () => {
     ['try { f() } catch (e) {\n  { const e = 1; log(String(e)) }\n  log(String(e))\n}', [fails(3, 'String(e)')]],
   ])('fails %j', (source, expected) => {
     expect(problems(source)).toEqual(expected)
+  })
+
+  it('fails a read in a .tsx file, at its own line', () => {
+    const file = 'core/frontend/trusted/planted.tsx'
+    expect(problemsAt(file, 'const view = (error: Error) => (\n  <p title={error.stack}>\n    it\'s {error.message}\n  </p>\n)')).toEqual([fails(2, 'error.stack', file), fails(3, 'error.message', file)])
+    expect(problemsAt(file, 'const view = <Row message="x" stack={rows}>the message</Row>')).toEqual([])
   })
 
   it('fails a new helper reading .message in a file no place lists', () => {

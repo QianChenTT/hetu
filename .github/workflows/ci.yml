@@ -346,7 +346,7 @@ jobs:
           persist-credentials: false
       # --error: any finding fails the job, --metrics=off: send no usage data to Semgrep
       - name: semgrep scan
-        run: semgrep scan --config p/javascript --config p/typescript --error --metrics=off
+        run: semgrep scan --config p/javascript --config p/typescript --config p/react --error --metrics=off
 
   # SAST with data flow: CodeQL follows input from source to sink across files, which pattern
   # rules can't. Results land in the Security tab.
