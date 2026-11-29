@@ -26,7 +26,7 @@ const none: Kept = { drafts: {}, keep: () => {}, drop: () => {}, advanced: false
 const draw = (tab: Tab, over: Partial<SecurityList> = {}, armed = past, kept: Partial<Kept> = {}, changed: Partial<Screen> = {}) =>
   renderToStaticMarkup(<WindowBody shown={{ screen: { ...screen(list(over), null, tab), ...changed }, note: null, asked: null }} armed={armed} page={page} kept={{ ...none, ...kept }} said="" />)
 const panel = (markup: string) => markup.slice(markup.indexOf('<div id="panel"'), markup.indexOf('<div class="app-actions"'))
-const summary = (markup: string) => /<summary[^>]*>(.*?)<\/summary>/.exec(markup)![1]!.replace(/<[^>]*>/g, '')
+const summary = (markup: string) => /<summary[^>]*>(.*?)<\/summary>/.exec(markup)![1]!.split(/<[^>]*>/).join('')
 
 describe('the window around what waits', () => {
   it('holds the tabs, what waits above the panel, then Restart and Quit and the status line', () => {
