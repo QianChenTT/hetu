@@ -482,7 +482,7 @@ function start(bridge: Bridge): void {
   // via names the plugin whose node the human opened the note from, and the note takes focus. With via null, a plugin's
   // open, which isn't the human's: the note goes beside the others for the layout to place, the current one staying
   // current, and reads judges the path the luoshu resolved. stay shows the human's note in main and leaves focus where it
-  // is, in the frame the human pressed in
+  // is, in the frame the human pressed in, or on the title when that frame went from main
   async function openNote(path: string, via: string | null, reads?: (resolved: string) => Promise<boolean>, stay = false): Promise<void> {
     const focus = via !== null
     try {
@@ -498,6 +498,9 @@ function start(bridge: Bridge): void {
       if (!stay) return showNote(id)
       ui.noteOpened()
       views.show(id, false)
+      // Placed by now, so the frame the press was in is hidden if main showed it
+      const held = document.activeElement
+      if (held === document.body || held?.checkVisibility() === false) title.current?.focus()
     } catch (err) {
       if (!focus) return
       const { code, reason } = err as Partial<NoteRefused>
