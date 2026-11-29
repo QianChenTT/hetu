@@ -1,6 +1,6 @@
 {
   "path": ["core/api", "core/lib", "core/sdk", "core/frontend", "core/backend"],
-  "format": ["typescript"],
+  "format": ["typescript", "tsx"],
   "ignore": ["**/node_modules/**", "**/dist/**", "**/test/**", "**/testing/**", "core/sdk/build/**", "**/*.test.ts", "**/*.d.ts"],
   "minLines": 4,
   "minTokens": 20
