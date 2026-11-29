@@ -1,8 +1,10 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { diskFiles, disagreements, said, settle, type State } from './state.ts'
+import type { Page } from 'playwright'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Instance } from './instance.ts'
+import { diskFiles, disagreements, readFrames, readPage, readState, said, settle, viewRoot, type State } from './state.ts'
 
 // One note open, saved and current, shown in main, the Files tree, the drawer and the disk agreeing
 const agreeing = (): State => ({
@@ -125,6 +127,77 @@ describe('which places disagree', () => {
     state.drawer = [{ owner: 'links', instance: 'v2', shown: true, lines: [], notes: ['gone.md'] }, { owner: 'search', instance: 'v3', shown: false, lines: [], notes: [] }]
     state.tabs[1]!.text = 'search · Search'
     expect(pairs(state)).toEqual([['links row for gone.md', 'disk gone.md'], ['links\'s view v2', 'tab v2'], ['links\'s view v2', 'its text']])
+  })
+})
+
+describe('a view the drawer draws, from a tree or in a frame', () => {
+  afterEach(() => void vi.unstubAllGlobals())
+  const rows = [{ dataset: { hetuNote: 'a.md' } }]
+  const fields = [{ value: '', placeholder: 'Words to find' }, { value: 'typed', placeholder: 'Words to find' }]
+  // What a view's root shows, the same from a tree and in a frame
+  const root = {
+    innerText: 'Linked from (1)\n  a  \n\n',
+    querySelectorAll: (selector: string) => (selector === '[data-hetu-note]' ? rows : selector === 'input, textarea' ? fields : []),
+  }
+  const held = (owner: string, instance: string, shown: boolean) => ({ dataset: { hetuOwner: owner, hetuView: instance }, checkVisibility: () => shown })
+  type Inside = { $eval(selector: string, read: (root: unknown) => unknown): Promise<unknown> }
+  const frameOf = (element: ReturnType<typeof held>, frame: Inside | null) => ({
+    evaluate: async (read: (node: unknown) => unknown) => read(element), contentFrame: async () => frame,
+  })
+  const drawing: Inside = { $eval: async (selector, read) => (selector === 'body' ? read(root) : null) }
+  const page = (...frames: ReturnType<typeof frameOf>[]) => {
+    const asked: string[] = []
+    return { asked, $$: async (selector: string) => {
+      asked.push(selector)
+      return frames
+    } }
+  }
+  const read = (editor: unknown) => readFrames(editor as Pick<Page, '$$'>)
+
+  it('reads the same owner, instance, lines, fields and notes from a tree and from a frame', async () => {
+    const tree = { ...root, ...held('links', 'v2', true) }
+    vi.stubGlobal('document', { querySelector: () => null, querySelectorAll: (selector: string) => (selector === 'div[data-hetu-view]' ? [tree] : []) })
+    const { drawer } = await readPage({ evaluate: async (inPage: () => unknown) => inPage() } as unknown as Pick<Page, 'evaluate'>)
+    expect(drawer).toEqual([{ owner: 'links', instance: 'v2', shown: true, lines: ['Linked from (1)', 'a', 'Words to find', 'typed'], notes: ['a.md'] }])
+    expect(await read(page(frameOf(held('links', 'v2', true), drawing)))).toEqual(drawer)
+  })
+
+  it('holds views from trees and in frames in one read of the state', async () => {
+    const folder = await mkdtemp(path.join(os.tmpdir(), 'hetu-tier0-read-'))
+    try {
+      const tree = { owner: 'links', instance: 'v2', shown: true, lines: ['Linked from (0)'], notes: [] }
+      const editor = { ...page(frameOf(held('search', 'v3', true), drawing)), $: async () => null, evaluate: async () => ({ ...agreeing(), drawer: [tree], filesShown: false }) }
+      const app = { evaluate: async () => [], windows: () => [] }
+      const state = await readState({ app, notes: folder, data: folder, editor: async () => editor } as unknown as Instance)
+      expect(state.drawer.map(view => [view.owner, view.notes])).toEqual([['links', []], ['search', ['a.md']]])
+    } finally {
+      await rm(folder, { recursive: true, force: true })
+    }
+  })
+
+  it('reads every frame but Files\', none on a build drawing only Files in one', async () => {
+    const none = page()
+    expect(await read(none)).toEqual([])
+    expect(none.asked).toEqual(['iframe[data-hetu-view]:not([data-hetu-owner="file-explorer"])'])
+    const two = page(frameOf(held('links', 'v2', false), drawing), frameOf(held('search', 'v3', true), drawing))
+    expect((await read(two)).map(view => [view.owner, view.instance, view.shown])).toEqual([['links', 'v2', false], ['search', 'v3', true]])
+  })
+
+  it('says why a frame couldn\'t be read, which fails it only while it is shown', async () => {
+    const loading: Inside = { $eval: async () => { throw new Error('the frame navigated') } }
+    const state = agreeing()
+    state.drawer = await read(page(frameOf(held('links', 'v2', true), null), frameOf(held('search', 'v3', false), loading)))
+    expect(state.drawer.map(view => view.problem)).toEqual(['the frame has no document', 'Error: the frame navigated'])
+    expect(disagreements(state)).toEqual([{ places: ['links\'s view v2', 'its text'], values: ['shown', 'the frame has no document'] }])
+  })
+
+  it('finds an owner\'s view in its frame\'s document, else at its tree', async () => {
+    const editor = (frames: number) => ({ locator: (selector: string) => ({
+      at: selector, count: async () => frames, contentFrame: () => ({ locator: (inside: string) => ({ at: `${selector} > ${inside}` }) }),
+    }) })
+    const found = (frames: number) => viewRoot(editor(frames) as unknown as Pick<Page, 'locator'>, 'search')
+    expect(await found(1)).toMatchObject({ framed: true, root: { at: 'iframe[data-hetu-view][data-hetu-owner="search"] > body' } })
+    expect(await found(0)).toMatchObject({ framed: false, root: { at: 'div[data-hetu-view][data-hetu-owner="search"]' } })
   })
 })
 

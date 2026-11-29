@@ -6,7 +6,7 @@ import type { Frame, Page } from 'playwright'
 import { expect } from 'vitest'
 import { heard, mark } from '../input.ts'
 import { until, type Instance, type RunRecord } from '../instance.ts'
-import { agree, readState, type AgreeOptions, type State } from '../state.ts'
+import { agree, readState, viewRoot, type AgreeOptions, type State } from '../state.ts'
 
 // A seed note in Inbox by its number
 export const note = (n: number) => `Inbox/Inbox note ${String(n).padStart(2, '0')}.md`
@@ -56,6 +56,20 @@ export async function typeInNote(instance: Instance, editor: Page, text: string)
   await instance.click(shownNote(editor))
   await instance.keys(editor, text)
   return step(instance, state => current(state)?.text?.length === before.length + text.length && current(state)!.text!.includes(text))
+}
+
+// The row of an owner's view carrying a note, wherever the view is drawn
+export const rowOf = async (editor: Page, owner: string, path: string) => (await viewRoot(editor, owner)).root.locator(`[data-hetu-note="${path}"]`)
+
+// A click in the one field of an owner's view, then text typed there through main, into the view's frame when it has one
+export async function typeInView(instance: Instance, editor: Page, owner: string, text: string): Promise<void> {
+  const { root, framed } = await viewRoot(editor, owner)
+  await instance.click(root.locator('input'))
+  if (!framed) return instance.keys(editor, text)
+  const focused = async () => (await instance.focus()).main.find(window => window.url === 'hetu://editor/')?.focusedFrame
+  const url = await root.evaluate(body => body.ownerDocument.URL)
+  await until(async () => await focused() === url, `focus in ${owner}'s frame`)
+  expect(await instance.frameKeys(text), `keys dropped before ${owner}'s frame`).toEqual([])
 }
 
 // Waits until main heard the key go down in the editor window since the mark, so an action whose effect is that nothing
