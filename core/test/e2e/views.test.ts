@@ -464,21 +464,28 @@ describe('the current note', () => {
     expect(await shown(editor).innerText()).toBe('Aalpha')
   })
 
-  it('has the real text follow it', async () => {
+  it('closes the layer over it as its tab is clicked, its own tab too, so the next key is seen', async () => {
     const { editor } = await started({ notes: { 'a.md': 'alpha', 'b.md': 'beta' } })
     await open(editor, 'a.md')
     await open(editor, 'b.md')
-    await editor.keyboard.press('ControlOrMeta+/')
-    await until(async () => (await editor.locator('#raw-text').innerText()) === 'beta')
-    await tab(editor, 'a.md').click()
-    await until(async () => (await editor.locator('#raw-text').innerText()) === 'alpha')
-    expect(await editor.locator('#raw-title').innerText()).toBe('a.md')
+    for (const [layer, name, key] of [['raw', 'a.md', 'A'], ['menu', 'b.md', 'B'], ['raw', 'b.md', 'C']] as const) {
+      await editor.locator(layer === 'raw' ? '#raw-open' : '#views').click()
+      expect(await editor.locator(`#${layer}`).isVisible()).toBe(true)
+      // The menu lies over the tabs' right end
+      await tab(editor, name).click({ position: { x: 5, y: 5 } })
+      expect(await editor.locator(`#${layer}`).isVisible()).toBe(false)
+      expect(await focusedIn(editor)).toBe(true)
+      await editor.keyboard.type(key)
+      expect(await shown(editor).innerText()).toContain(key)
+      await until(async () => (await title(editor)) === `${name} (unsaved)`)
+    }
   })
 })
 
 describe('a note that can\'t be opened', () => {
-  it('is named in quotes with why in the bar, until the note in front is worked in', async () => {
-    const { app, editor } = await started({ notes: { 'a.md': 'alpha' }, plugins: { rows: { granted: viewer, manifest: { views: view('rows') } } } })
+  it('is named in quotes with why in the bar, until the human works in the note in front, never at a plugin\'s edit of it', async () => {
+    const granted: Capability[] = [...viewer, { type: 'luoshu.read', paths: ['**'] }, { type: 'ui.edit', paths: ['**'] }]
+    const { app, editor, folder } = await started({ notes: { 'a.md': 'alpha' }, plugins: { rows: { granted, manifest: { views: view('rows') } } } })
     const worker = await pluginWorker(app, 'rows')
     await until(async () => (await heard(worker)).some(event => event.topic === 'view.opened'))
     await drive(worker, async scope => {
@@ -499,8 +506,21 @@ describe('a note that can\'t be opened', () => {
     await until(async () => (await title()) === 'a.md')
     await row.click()
     await until(async () => (await title()) === failed)
+    await drive(worker, async scope => {
+      const [open] = await scope.ctx.editor.instances!() as { instance: string, version: number }[]
+      await scope.ctx.editor.edit!(open!.instance, open!.version, [[0, 'Plugin '], 5])
+    })
+    await until(async () => (await shown(editor).innerText()) === 'Plugin alpha')
+    await until(async () => (await editor.locator('#editors .hetu-title', { hasText: 'a.md' }).innerText()) === 'a.md (unsaved)')
+    expect(await title()).toBe(failed)
     await shown(editor).click()
     await editor.keyboard.type('A')
+    await until(async () => (await title()) === 'a.md (unsaved)')
+    // A note the plugin opens behind it at that path ends them too
+    await row.click()
+    await until(async () => (await title()) === failed)
+    await writeFile(path.join(folder, 'gone.md'), 'here now')
+    await drive(worker, async scope => { await scope.ctx.editor.open!('gone.md') })
     await until(async () => (await title()) === 'a.md (unsaved)')
     expect(await editor.locator('body').innerText()).not.toContain('not-found')
   })

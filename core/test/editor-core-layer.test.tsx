@@ -52,7 +52,7 @@ describe('the core layer', () => {
     // Another note's notice isn't this one's
     store.setCurrent('n2')
     expect(draw()).toContain('data-hetu="note-bar" hidden=""><span id="note-text"></span><span id="note-actions"></span>')
-    store.setFailed('"x.md" couldn\'t be opened, no note is there')
+    store.setFailed('x.md', '"x.md" couldn\'t be opened, no note is there')
     expect(draw()).toContain('couldn&#x27;t be opened, no note is there</span>')
   })
 

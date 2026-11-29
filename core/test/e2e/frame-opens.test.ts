@@ -276,6 +276,31 @@ describe('a note opened from a frame', () => {
     contents.emit('before-input-event', { preventDefault: () => {} }, input)
   })
 
+  it('has the real text follow it, a path picked in its list held no longer', async () => {
+    const { editor, said } = await started()
+    const press = async (at: number) => {
+      const point = await inFrame(editor, 'kanban', at)
+      await editor.mouse.click(point.x, point.y)
+    }
+    const raw = async () => [await editor.locator('#raw-title').innerText(), await editor.locator('#raw-text').innerText(), await editor.locator('#raw-recent').inputValue()]
+    await press(0)
+    await until(async () => (await title(editor)).startsWith('a.md'))
+    await editor.locator('#editors .hetu-title', { hasText: 'a.md' }).click()
+    await editor.keyboard.type('A')
+    await editor.keyboard.press('ControlOrMeta+s')
+    await until(async () => (await title(editor)) === 'a.md')
+    await press(1)
+    await until(async () => (await title(editor)).startsWith('b.md'))
+    await editor.locator('#raw-open').click()
+    await until(async () => (await raw()).join() === 'b.md,beta,')
+    await editor.locator('#raw-recent').selectOption('a.md')
+    await until(async () => (await raw()).join() === 'a.md,Aalpha,a.md')
+    await press(2)
+    await until(async () => (await title(editor)).startsWith('c.md'))
+    await until(async () => (await raw()).join() === 'c.md,gamma,')
+    expect((await said()).filter(data => data.asked !== undefined).map(data => data.asked)).toEqual(['a.md', 'b.md', 'c.md'])
+  })
+
   it('opens as the human\'s on Enter in a frame holding focus, which main pushes, and in the background on an Enter main never saw', async () => {
     const { app, editor, kanban, marks, said } = await started()
     const pad = await reach(editor, kanban, 'kanban', 'pad')

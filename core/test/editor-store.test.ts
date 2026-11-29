@@ -76,18 +76,22 @@ describe('the editor window\'s store', () => {
     expect(heard).toHaveLength(3)
   })
 
-  it('says a failed open over the note\'s name until a note is shown, the same one too, or its text changed', () => {
-    const { store } = made()
+  it('says a failed open over the note\'s name until a note is shown, the same one too, the human types or a note is at its path', () => {
+    const { names, store } = made()
     store.setCurrent('n1')
-    const ends = [() => store.setCurrent('n1'), () => store.setCurrent('n2'), () => store.noteChanged('n2')]
+    const ends = [() => store.setCurrent('n1'), () => store.setCurrent('n2'), () => store.typed('n2'), () => store.noteAt('n3', 'c.md')]
     for (const end of ends) {
-      store.setFailed('"c.md" couldn\'t be opened')
-      expect(titleText(store.snapshot())).toBe('"c.md" couldn\'t be opened')
+      store.setFailed('c.md', '"c.md" couldn\'t be opened')
       store.setNotice(notice('n1'))
       store.setLayer('raw')
       store.setLayer(null)
-      // A note not in front, as a plugin may edit, ends nothing
-      store.noteChanged('n3')
+      // A change to the note in front that isn't the human's typing, a plugin's edit, a save or a reload, ends nothing
+      names.set('n1', names.get('n1') === 'a.md' ? 'a.md (unsaved)' : 'a.md')
+      store.noteChanged('n1')
+      store.noteChanged('n2')
+      // Nor does a note behind it or one opened or moved elsewhere
+      store.typed('n9')
+      store.noteAt('n9', 'd.md')
       expect(titleText(store.snapshot())).toBe('"c.md" couldn\'t be opened')
       end()
       expect(store.snapshot().failed).toBeNull()
