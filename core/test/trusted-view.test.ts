@@ -192,6 +192,13 @@ describe('what the trusted window draws', () => {
         plugin({ id: 'gate', from: 'core', place: 'core', security: true, class: null }),
       ],
       switches: { devMode: ['search'], execAnyCommand: [], skipVerification: false, allowUnsigned: [], confirmOff: false },
+  it('says a new folder waits only while one does, behind other requests too', () => {
+    const asks = (id: string, kind: HeldRequest['kind']): HeldRequest => ({ id, kind, plugin: null, text: 't', notes: [], type: null, root: null, field: null })
+    expect(screen(calm()).folderWaits).toBe(false)
+    expect(screen(calm({ luoshu: '/a', requests: [asks('r1', 'confirmOff')] })).folderWaits).toBe(false)
+    expect(screen(calm({ requests: [asks('r1', 'confirmOff'), asks('r2', 'luoshu.pick')] })).folderWaits).toBe(true)
+  })
+
     }))
     expect(drawn.plugins.map(row => row.switches)).toEqual([
       [],

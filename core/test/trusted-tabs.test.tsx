@@ -133,3 +133,13 @@ describe('every tab', () => {
     expect(moves(draw('start', {}, past, {}, { startup: screen(list(), null, 'start', 3).startup }))).toEqual(['Back', 'Done', 'Go to Plugins'])
   })
 })
+describe('the Notes folder tab', () => {
+  const pick = { id: 'r1', kind: 'luoshu.pick' as const, plugin: null, text: 'Use the folder', notes: [], type: null, root: null, field: null }
+  it('says a new folder waits for a Confirm only while one does', () => {
+    const line = '<p>A new folder waits for your Confirm</p>'
+    expect(panel(draw('notes', { luoshu: 'C:/notes' }))).not.toContain(line)
+    expect(panel(draw('notes'))).not.toContain(line)
+    expect(panel(draw('notes', { requests: [pick] }))).toContain(line)
+  })
+})
+
