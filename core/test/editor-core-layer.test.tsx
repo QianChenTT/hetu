@@ -16,8 +16,9 @@ function made(nameOf: (instance: string) => string | null = id => `${id}.md`) {
   const did: unknown[] = []
   const shell = { open: (id?: string) => void did.push(['open', id]), hideUnsigned: (count: number) => void did.push(['hide', count]) }
   const act = (instance: string, action: string) => void did.push([action, instance])
-  const draw = () => renderToStaticMarkup(<CoreLayerBody state={store.snapshot()} store={store} shell={shell} act={act} />)
-  return { store, shell, act, did, draw }
+  const toNote = () => void did.push('to-note')
+  const draw = () => renderToStaticMarkup(<CoreLayerBody state={store.snapshot()} store={store} shell={shell} act={act} toNote={toNote} />)
+  return { store, shell, act, toNote, did, draw }
 }
 
 type Drawn = ReactElement<Record<string, unknown>>
@@ -109,7 +110,7 @@ describe('what a redraw keeps', () => {
   })
 
   it('is a note bar\'s button while its note and what the bar says of it stay', () => {
-    const drawn = (notice: NoteNotice) => keys(NoteBar({ notice, act: () => {} }), 'button').at(-1)
+    const drawn = (notice: NoteNotice) => keys(new NoteBar({ notice, act: () => {}, toNote: () => {} }).render(), 'button').at(-1)
     const refused: NoteNotice = { kind: 'refused', instance: 'n1', path: 'n1.md', code: 'failed' }
     expect(drawn({ ...refused })).toBe(drawn(refused))
     expect(drawn({ ...refused, instance: 'n2' })).not.toBe(drawn(refused))
@@ -124,7 +125,7 @@ describe('the core layer\'s buttons', () => {
     press(buttonsIn(Notices({ shell, notices: [{ id: 'r1', text: 'a' }] }))[0]!)
     expect(did).toEqual([['open', 'r1']])
     did.length = 0
-    const body = CoreLayerBody({ state: store.snapshot(), store, shell, act: () => {} })
+    const body = CoreLayerBody({ state: store.snapshot(), store, shell, act: () => {}, toNote: () => {} })
     const button = (id: string) => buttonsIn(body).find(each => each.props.id === id)!
     press(button('security'))
     expect(did).toEqual([['open', undefined]])
@@ -137,17 +138,17 @@ describe('the core layer\'s buttons', () => {
   })
 
   it('tell the note bar\'s note and what was pressed', () => {
-    const { act, did } = made()
+    const { act, toNote, did } = made()
     const notice: NoteNotice = { kind: 'locked', instance: 'n1', path: 'n1.md' }
-    for (const button of buttonsIn(NoteBar({ notice, act }))) press(button)
+    for (const button of buttonsIn(new NoteBar({ notice, act, toNote }).render())) press(button)
     expect(did).toEqual([['take-over', 'n1'], ['dismiss', 'n1']])
   })
 })
 
 describe('a draw of the core layer that throws', () => {
   it('says so in words and keeps the way to the trusted window', () => {
-    const { store, shell, act, did } = made()
-    const layer = new CoreLayer({ store, shell, act })
+    const { store, shell, act, toNote, did } = made()
+    const layer = new CoreLayer({ store, shell, act, toNote })
     expect(CoreLayer.getDerivedStateFromError()).toEqual({ failed: true })
     expect(renderToStaticMarkup(<Failed shell={shell} />)).not.toContain('id="title"')
     layer.state = { failed: true }

@@ -93,6 +93,19 @@ const shown = (editor: Page) => editor.locator('.editor:not([hidden]) .cm-conten
 // The fixture's buttons on screen
 const pressed = (editor: Page) => editor.locator('#editors .hetu-surface:not([hidden]) .hetu-button', { hasText: 'Press ' })
 
+// Drags a view's title over the note, so main shows the view
+async function toMain(editor: Page, title: string): Promise<void> {
+  const from = (await editor.locator('#editors .hetu-title', { hasText: title }).boundingBox())!
+  const over = (await shown(editor).boundingBox())!
+  await editor.mouse.move(from.x + 10, from.y + from.height / 2)
+  await editor.mouse.down()
+  await editor.mouse.move(over.x + over.width / 2, over.y + 40, { steps: 8 })
+  await until(async () => editor.locator('#drop-mark').isVisible())
+  await editor.mouse.move(over.x + over.width / 2, over.y + 60, { steps: 2 })
+  await editor.mouse.up()
+  await until(async () => (await editor.locator('.editor:not([hidden])').count()) === 0)
+}
+
 describe("hetu's layout", () => {
   it("draws the editor and a plugin's view, titled under the plugin's name", async () => {
     const { editor } = await started({ notes: { 'a.md': 'alpha' }, plugins: { board: { granted: viewer, manifest: { name: 'Boards', views: view('hetu') } } } })
@@ -448,15 +461,7 @@ describe('the current note', () => {
     const { editor } = await started({ notes: { 'a.md': 'alpha' }, plugins: { board: { granted: viewer, manifest: { views: view('cards') } } } })
     await open(editor, 'a.md')
     await until(async () => (await pressed(editor).count()) === 1)
-    const from = (await editor.locator('#editors .hetu-title', { hasText: 'board · Cards' }).boundingBox())!
-    const over = (await shown(editor).boundingBox())!
-    await editor.mouse.move(from.x + 10, from.y + from.height / 2)
-    await editor.mouse.down()
-    await editor.mouse.move(over.x + over.width / 2, over.y + 40, { steps: 8 })
-    await until(async () => editor.locator('#drop-mark').isVisible())
-    await editor.mouse.move(over.x + over.width / 2, over.y + 60, { steps: 2 })
-    await editor.mouse.up()
-    await until(async () => (await editor.locator('.editor:not([hidden])').count()) === 0)
+    await toMain(editor, 'board · Cards')
     await tab(editor, 'a.md').click()
     expect(await title(editor)).toBe('a.md')
     expect(await shownIsCurrent(editor)).toBe(true)
@@ -479,6 +484,69 @@ describe('the current note', () => {
       expect(await shown(editor).innerText()).toContain(key)
       await until(async () => (await title(editor)) === `${name} (unsaved)`)
     }
+  })
+})
+
+describe('a press in the note bar that takes its button with it', () => {
+  const bar = (editor: Page) => editor.locator('#note-bar')
+  const button = (editor: Page, name: string) => bar(editor).getByRole('button', { name })
+  const inNote = (editor: Page) => editor.evaluate(() => document.activeElement?.closest('.editor[data-hetu-current]') !== null)
+
+  // The note typed in and changed outside, which the bar says
+  async function offered(setup: Setup = {}) {
+    const made = await started({ notes: { 'a.md': 'alpha' }, ...setup })
+    const { editor, folder } = made
+    await open(editor, 'a.md')
+    await editor.keyboard.type('1')
+    await until(async () => (await editor.locator('#title').innerText()) === 'a.md (unsaved)')
+    await writeFile(path.join(folder, 'a.md'), 'outside')
+    await until(async () => (await button(editor, 'Keep mine').count()) === 1)
+    return made
+  }
+
+  it('gives focus to the note, whose next key lands in it and a key still held from the press doesn\'t', async () => {
+    const { editor } = await offered()
+    await button(editor, 'Keep mine').focus()
+    await editor.keyboard.down('Enter')
+    await until(async () => !(await bar(editor).isVisible()))
+    await until(() => inNote(editor))
+    await editor.keyboard.down('Enter')
+    await editor.keyboard.down('Enter')
+    await editor.keyboard.up('Enter')
+    await editor.keyboard.type('2')
+    expect(await shown(editor).innerText()).toBe('12alpha')
+    // Held afresh it repeats
+    await editor.keyboard.down('3')
+    await editor.keyboard.down('3')
+    await editor.keyboard.up('3')
+    expect(await shown(editor).innerText()).toBe('1233alpha')
+  })
+
+  it('gives focus to the note by mouse, with the bar back for another notice or gone once the press is answered', async () => {
+    const { editor } = await offered()
+    await button(editor, 'Reload').click()
+    await until(async () => (await button(editor, 'Restore').count()) === 1)
+    await until(() => inNote(editor))
+    await button(editor, 'Discard').click()
+    await until(async () => !(await bar(editor).isVisible()))
+    await until(() => inNote(editor))
+    await editor.keyboard.type('2')
+    expect(await shown(editor).innerText()).toContain('2')
+  })
+
+  it('gives focus to the layer open over the note, and to the title while main shows a view', async () => {
+    const { editor, folder } = await offered({ plugins: { board: { granted: viewer, manifest: { views: view('cards') } } } })
+    await editor.locator('#raw-open').click()
+    await button(editor, 'Keep mine').click()
+    await until(async () => !(await bar(editor).isVisible()))
+    expect(await editor.evaluate(() => document.activeElement?.id)).toBe('raw')
+    await editor.keyboard.press('Escape')
+    await toMain(editor, 'board · Cards')
+    await writeFile(path.join(folder, 'a.md'), 'outside again')
+    await until(async () => (await button(editor, 'Keep mine').count()) === 1)
+    await button(editor, 'Keep mine').click()
+    await until(async () => !(await bar(editor).isVisible()))
+    expect(await editor.evaluate(() => document.activeElement?.id)).toBe('title')
   })
 })
 
