@@ -24,7 +24,7 @@ async function viewInFront(instance: Instance, editor: Page, owner: string): Pro
   return step(instance, state => state.drawer.some(view => view.owner === owner && view.shown && view.lines.length > 0))
 }
 const viewOf = (state: State, owner: string) => state.drawer.find(view => view.owner === owner)
-const rowOf = (editor: Page, owner: string, path: string) => editor.locator(`div[data-hetu-view][data-hetu-owner="${owner}"] [data-hetu-note="${path}"]`)
+const rowOf = (editor: Page, owner: string, path: string) => editor.locator(`div[data-hetu-view][data-hetu-owner="${owner}"] [data-hetu-note-path="${path}"]`)
 
 // D-746 (AJ20 parked): after an open licensed by a press in a frame, focus stays in that frame, the note in front
 // without it, so typing never follows into the note
