@@ -1,7 +1,8 @@
 // The Install button's flow, kept apart from the DOM: a zip or a folder picked in main's dialog or a link's release,
-// staged by the core, then the plugins found with the ones that can install ticked and Install, which asks for
-// plugin.install as a security request. The Confirm that installs and approves them is that request's, in the plugins
-// manager's words. The box's words are this file's and api/trusted.ts's, a plugin's own text only quoted
+// staged by the core, then the plugins found with Install, which asks for plugin.install as a security request. One
+// installed at its version already is left out, and one of class 4 waits for the human's tick. The Confirm that installs
+// and approves them is that request's, in the plugins manager's words. The box's words are this file's and
+// api/trusted.ts's, a plugin's own text only quoted
 import { MAX_LINK_LENGTH, type InstallProblem, type ReleaseAsset, type StagedPlugin, type StagedProblem, type StagedSource } from '../../api/actions.ts'
 import { classNames } from '../../api/policy-jobs.ts'
 import { grantSentence, installProblemWords, sourceLine, UNSIGNED } from '../../api/trusted.ts'
@@ -14,10 +15,11 @@ export type InstallFlow =
 export type FoundRow = { id: string, label: string, line: string, high: boolean, lines: string[], grants: string[], problem: string | null, picked: boolean }
 
 // What the box over the plugin list draws: a release's zips to pick from, or the plugins found under their Confirm,
-// ready once one is ticked and busy while it is on its way
+// ready once one is ticked and busy while it is on its way. leftOut names each one not listed, null for none. With none
+// listed there is nothing to install
 export type InstallBox =
   | { step: 'assets', heading: string, assets: { line: string }[] }
-  | { step: 'found', staged: string, source: string, unsigned: string, plugins: FoundRow[], ready: boolean, busy: boolean }
+  | { step: 'found', staged: string, source: string, unsigned: string, plugins: FoundRow[], leftOut: string | null, count: string, ready: boolean, busy: boolean }
 
 const quoted = (value: string) => JSON.stringify(value)
 
@@ -53,11 +55,34 @@ function grantsOf(plugin: StagedPlugin): string[] {
 
 const size = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`)
 
+// Installed already at the version found
+const isInstalled = ({ version, replaces }: StagedPlugin) => version !== null && version === replaces
+
+const canInstall = (plugin: StagedPlugin) => plugin.problem === null && !isInstalled(plugin)
+
+// undefined for a class not known, which counts as 4
+const classNameOf = (plugin: StagedPlugin): typeof classNames[number] | undefined => (plugin.class === null ? undefined : classNames[plugin.class])
+
+// Class 4 waits for the human's own tick
+function startsTicked(plugin: StagedPlugin): boolean {
+  const name = classNameOf(plugin)
+  return canInstall(plugin) && name !== undefined && name !== 'Powerful'
+}
+
+// What isn't listed, in the core's words, so nothing goes unseen
+function leftOutOf(plugins: StagedPlugin[]): string | null {
+  const names = plugins.filter(isInstalled).map(({ id, version }) => `${id} ${version}`)
+  if (names.length === 0) return null
+  const all = names.length === plugins.length
+  return `${all ? 'Every plugin found is already installed at its version, so there is nothing to install' : 'Already installed at this version and left out'}: ${names.join(', ')}`
+}
+
 // The plugin's name as its author wrote it in quotes, then its id and version as hetu read them
 function rowOf(plugin: StagedPlugin, picked: ReadonlySet<string>): FoundRow {
   const label = [plugin.name === null ? plugin.id : `${quoted(plugin.name)} (${plugin.id})`, ...(plugin.version === null ? [] : [`version ${plugin.version}`])].join(', ')
-  const high = plugin.class === null || plugin.class >= 3
-  const known = plugin.class === null ? 'class unknown, counted as 4' : `class ${plugin.class}, ${classNames[plugin.class]}`
+  const name = classNameOf(plugin)
+  const high = name === undefined || name === 'Network' || name === 'Powerful'
+  const known = name === undefined ? 'class unknown, counted as 4' : `class ${plugin.class}, ${name}`
   return {
     id: plugin.id,
     label,
@@ -66,7 +91,7 @@ function rowOf(plugin: StagedPlugin, picked: ReadonlySet<string>): FoundRow {
     lines: plugin.lines,
     grants: grantsOf(plugin),
     problem: refusalOf(plugin),
-    picked: plugin.problem === null && picked.has(plugin.id),
+    picked: canInstall(plugin) && picked.has(plugin.id),
   }
 }
 
@@ -79,16 +104,22 @@ export function installBox(flow: InstallFlow | null): InstallBox | null {
       assets: flow.assets.map(asset => ({ line: `${quoted(asset.name)}, ${size(asset.bytes)}` })),
     }
   }
-  const plugins = flow.plugins.map(plugin => rowOf(plugin, flow.picked))
-  return { step: 'found', staged: flow.staged, source: sourceLine(flow.source), unsigned: UNSIGNED, plugins, ready: plugins.some(row => row.picked), busy: flow.busy }
+  const plugins = flow.plugins.filter(plugin => !isInstalled(plugin)).map(plugin => rowOf(plugin, flow.picked))
+  const ticked = plugins.filter(row => row.picked).length
+  return {
+    step: 'found', staged: flow.staged, source: sourceLine(flow.source), unsigned: UNSIGNED, plugins, leftOut: leftOutOf(flow.plugins),
+    count: `${ticked} of ${plugins.length} ticked`, ready: ticked > 0, busy: flow.busy,
+  }
 }
 
 // What the page's status line says aloud when the box changes, null with no box
 export function installSay(box: InstallBox | null): string | null {
   if (box === null) return null
   if (box.step === 'assets') return box.heading
+  const leftOut = box.leftOut === null ? [] : [box.leftOut]
+  if (box.plugins.length === 0) return ['Nothing to install', box.source, ...leftOut].join('. ')
   const count = `${box.plugins.length} plugin${box.plugins.length === 1 ? '' : 's'} found`
-  return `${count}. ${box.source}. Tick the ones to install, then Install`
+  return [count, box.source, ...leftOut, 'Tick the ones to install, then Install'].join('. ')
 }
 
 // The core's answer as the page hears it
@@ -168,7 +199,7 @@ export class Installer {
   install(shown: string): void {
     const flow = this.flow
     if (flow?.step !== 'found' || flow.staged !== shown || flow.busy) return
-    const plugins = flow.plugins.filter(plugin => plugin.problem === null && flow.picked.has(plugin.id)).map(({ id, digest }) => ({ id, digest }))
+    const plugins = flow.plugins.filter(plugin => canInstall(plugin) && flow.picked.has(plugin.id)).map(({ id, digest }) => ({ id, digest }))
     if (plugins.length === 0) return
     this.flow = { ...flow, busy: true }
     this.host.redraw()
@@ -213,7 +244,7 @@ export class Installer {
     if (reply.ok !== true || problem !== undefined || result === null || result.staged === undefined) {
       return this.host.settle(reply, problem === undefined ? undefined : problems[problem])
     }
-    const picked = new Set(result.plugins.filter(plugin => plugin.problem === null).map(plugin => plugin.id))
+    const picked = new Set(result.plugins.filter(startsTicked).map(plugin => plugin.id))
     this.replace({ step: 'found', staged: result.staged, source: result.source, plugins: result.plugins, picked, busy: false })
     this.host.settle(reply)
   }
