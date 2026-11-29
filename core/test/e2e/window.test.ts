@@ -2,7 +2,8 @@ import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
-import { cleanup, dataWith, editorPage, launch, repo, until } from './helpers.ts'
+import { StateStore } from '../../backend/boot/state.ts'
+import { cleanup, dataWith, editorPage, launch, logged, repo, setUp, temp, until } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -24,6 +25,78 @@ describe('a window\'s way in', () => {
     const settled = ['no notes folder is picked yet']
     await until(async () => JSON.stringify(await page.locator('#banner li').allTextContents()) === JSON.stringify(settled))
     expect(await page.locator('#banner li').allTextContents()).toEqual(settled)
+  })
+
+  describe('the unsigned builds line', () => {
+    const unsigned = '1 plugin build trusted with no signature'
+    const picked = 'no notes folder is picked yet'
+    // The lines without their hide controls
+    const lines = (page: Page) => page.locator('#banner li').evaluateAll(items => items.map(item => item.firstChild!.textContent))
+    const showing = (page: Page, expected: string[]) => until(async () => JSON.stringify(await lines(page)) === JSON.stringify(expected))
+    const hide = (page: Page) => page.getByRole('button', { name: `Hide: ${unsigned}`, exact: true })
+    const focused = (page: Page) => page.evaluate(() => document.activeElement!.id)
+
+    it('hides at a press of its control, the other lines stay and it is back when the window opens again', async () => {
+      const dataDir = await dataWith({})
+      await setUp(dataDir)
+      const app = await launch(dataDir)
+      const page = await editorPage(app)
+      await showing(page, [unsigned, picked])
+      expect(await page.locator('#banner').getByRole('button').count()).toBe(1)
+      // A script's click is no press
+      await hide(page).evaluate(node => (node as HTMLElement).click())
+      expect(await lines(page)).toEqual([unsigned, picked])
+      // A press of the mouse leaves focus where it was
+      await page.locator('#views').focus()
+      await hide(page).click()
+      expect(await lines(page)).toEqual([picked])
+      expect(await page.locator('#banner').getByRole('button').count()).toBe(0)
+      expect(await focused(page)).toBe('views')
+      await app.close()
+      const again = await editorPage(await launch(dataDir))
+      await showing(again, [unsigned, picked])
+      // By keyboard, focus goes to the banner that stays
+      await hide(again).focus()
+      await again.keyboard.press('Enter')
+      expect(await lines(again)).toEqual([picked])
+      expect(await focused(again)).toBe('banner')
+    })
+
+    it('takes the banner with it as its only line, focus going to the title under it', async () => {
+      const dataDir = await dataWith({})
+      await setUp(dataDir)
+      await new StateStore(dataDir).writeLuoshu({ folder: await temp() })
+      const page = await editorPage(await launch(dataDir))
+      await showing(page, [unsigned])
+      await hide(page).focus()
+      await page.keyboard.press('Space')
+      expect(await page.locator('#banner').isVisible()).toBe(false)
+      expect(await focused(page)).toBe('title')
+      // Nothing is stored, so the window's next load in the same run shows it too
+      expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0)
+      await page.reload()
+      await showing(page, [unsigned])
+    })
+
+    it('keeps focus on its control as the banner is drawn again with another line', async () => {
+      const dataDir = await dataWith({})
+      await setUp(dataDir)
+      await new StateStore(dataDir).writeLuoshu({ folder: await temp() })
+      const app = await launch(dataDir)
+      const page = await editorPage(app)
+      await showing(page, [unsigned])
+      await until(() => logged(dataDir, 'plugin.started', { plugin: 'quiet' }))
+      await hide(page).focus()
+      await app.evaluate(({ BrowserWindow }) => {
+        const contents = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://workers/?for=quiet')!.webContents
+        process.kill(contents.getOSProcessId(), 'SIGKILL')
+      })
+      await showing(page, ['down: quiet', unsigned])
+      expect(await hide(page).evaluate(node => node === document.activeElement)).toBe(true)
+      await page.keyboard.press('Enter')
+      expect(await lines(page)).toEqual(['down: quiet'])
+      expect(await focused(page)).toBe('banner')
+    })
   })
 
   it('says which state file failed its check after one was edited by hand and nothing once a start finds it as written', async () => {
