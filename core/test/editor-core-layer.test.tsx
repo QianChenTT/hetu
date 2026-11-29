@@ -2,6 +2,8 @@ import { createRef, isValidElement, type ReactElement, type ReactNode } from 're
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { Banner, Bar, CoreLayerBody, failedParts, HideControl, NoteBar, Notices, PageLayers, Part } from '../frontend/editor/core-layer.tsx'
+import { Layers } from '../frontend/ui/layer.tsx'
+import { OpenLayers } from '../frontend/ui/open-layers.ts'
 import type { NoteNotice } from '../frontend/editor/notes.ts'
 import { EditorStore } from '../frontend/editor/store.ts'
 
@@ -20,7 +22,7 @@ function made(nameOf: (instance: string) => string | null = id => `${id}.md`) {
   const act = (instance: string, action: string) => void did.push([action, instance])
   const toNote = () => void did.push('to-note')
   const menu = { pickTheme: () => {}, favorite: () => {}, show: () => {}, hide: () => {}, ownKey: () => {} }
-  const layers = { openLayers: () => { throw new Error('no page to hold them') }, menu, pickRaw: () => {} }
+  const layers = { openLayers: new OpenLayers(() => {}), menu, pickRaw: () => {} }
   const draw = () => renderToStaticMarkup(<CoreLayerBody state={store.snapshot()} store={store} shell={shell} title={title} views={views} act={act} toNote={toNote} layers={layers} />)
   return { store, shell, title, views, act, toNote, layers, did, draw }
 }
@@ -159,7 +161,7 @@ describe('a part of the core layer whose draw throws', () => {
     ['noteBar', `<div id="note-bar" data-hetu="note-bar"><span id="note-bar-failed" role="alert" tabindex="-1">hetu couldn’t draw what it says of this note, so its buttons are missing. ${AFTER}</span></div>`],
     ['menu', `<span id="menu-failed" role="alert" tabindex="-1">hetu couldn’t draw the Views menu. ${AFTER}</span>`],
     ['realText', `<span id="real-text-failed" role="alert" tabindex="-1">hetu couldn’t draw Real text. ${AFTER}</span>`],
-    ['pageLayers', `<div id="page-layers"><span id="page-layers-failed" role="alert" tabindex="-1">hetu couldn’t draw the Views menu and Real text. ${AFTER}</span></div>`],
+    ['pageLayers', `<span id="page-layers-failed" role="alert" tabindex="-1">hetu couldn’t draw the Views menu and Real text. ${AFTER}</span>`],
   ] as const)('leaves the words of the %s in its place', (name, words) => {
     const { shell } = made()
     expect(Part.getDerivedStateFromError()).toEqual({ failed: true })
@@ -178,7 +180,10 @@ describe('a part of the core layer whose draw throws', () => {
   it('is one of the five, each drawn in its own', () => {
     const { store, shell, title, views, act, toNote, layers } = made()
     const body = CoreLayerBody({ state: store.snapshot(), store, shell, title, views, act, toNote, layers })
-    const parts = under(body).slice(1)
+    const all = body as Drawn
+    // The window's one layers around every part, its element holding the page's own
+    expect([all.type, all.props.layers, all.props.id]).toEqual([Layers, layers.openLayers, 'page-layers'])
+    const parts = [...under(all).slice(1), all.props.within as Drawn]
     expect(parts.map(each => [each.type, each.props.name])).toEqual([[Part, 'banner'], [Part, 'notices'], [Part, 'bar'], [Part, 'noteBar'], [Part, 'pageLayers']])
     // The bar's words take the title's ref, so focus meant for the title has somewhere to go
     expect(parts.map(each => each.props.words)).toEqual([undefined, undefined, title, undefined, undefined])

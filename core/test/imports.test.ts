@@ -267,6 +267,15 @@ describe('imports point one way', () => {
     expect(naming.filter(file => !file.startsWith('core/frontend/ui/'))).toEqual([])
   })
 
+  it('builds one set of open layers in shipped code, the editor page\'s own', () => {
+    const files = readdirSync(path.join(repo, 'core'), { recursive: true, encoding: 'utf8' }).map(file => posix(path.join('core', file)))
+      .filter(file => /\.(tsx?|js|cjs|mjs)$/.test(file) && !/(^|\/)(node_modules|dist|test)\//.test(file))
+    const building = files.flatMap(file => [...readFileSync(path.join(repo, file), 'utf8').matchAll(/\bnew\s+OpenLayers\b|\bextends\s+OpenLayers\b/g)].map(() => file))
+    expect(building).toEqual(['core/frontend/editor/page.ts'])
+    // Built as the page starts, not by what a part draws
+    expect(readFileSync(path.join(repo, 'core/frontend/editor/page.ts'), 'utf8')).toMatch(/^ {2}const openLayers = new OpenLayers\(/m)
+  })
+
   it('has no cycle among the parts\' arrows', () => {
     const visiting = new Set<string>()
     const done = new Set<string>()

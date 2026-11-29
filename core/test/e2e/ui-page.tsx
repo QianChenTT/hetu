@@ -77,11 +77,11 @@ function Page() {
   )
 }
 
-const layers = new OpenLayers(host('ui-layer', '0px', '1001'), () => {
+const layers = new OpenLayers(() => {
   say('focus back')
   document.getElementById('title')?.focus()
 })
 layers.start()
-createRoot(host('ui-page', '30%', '1000')).render(<Layers layers={layers}><Page /></Layers>)
+createRoot(host('ui-page', '30%', '1000')).render(<Layers layers={layers} id="ui-layer"><Page /></Layers>)
 
 Object.assign(window, { uiPage: { watch, said, show: (which: Shown | null) => show(which), dropLook: () => dropLook() } })

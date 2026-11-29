@@ -36,7 +36,7 @@ beforeEach(() => {
   vi.stubGlobal('document', page)
   vi.stubGlobal('window', new EventTarget())
   vi.stubGlobal('location', { origin: 'hetu://editor' })
-  layers = new OpenLayers(html(new El()), focusBack)
+  layers = new OpenLayers(focusBack)
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -350,13 +350,5 @@ describe('an effect run twice', () => {
     layers.start()
     said()
     expect(one.layer.close).toHaveBeenCalledOnce()
-  })
-})
-
-describe('where layers are drawn', () => {
-  it('is an element of the page that is not the whole of it', () => {
-    const out = new El()
-    out.isConnected = false
-    for (const element of [out, body]) expect(() => new OpenLayers(html(element), focusBack)).toThrow('an element of their own')
   })
 })
