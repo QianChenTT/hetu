@@ -44,7 +44,7 @@ async function joined(on: readonly string[] = []) {
   const served: string[] = []
   const { recording, pluginsManager, router } = wireCore({
     booted, installDir, doorFile, runtime, confirmDelayMs: 0,
-    windows: { serve: async call => (served.push(call.action), null), armed: () => false, pressed: () => false, dropPresses() {} },
+    windows: { serve: async call => (served.push(call.action), null), armed: () => false, takePress: () => false, dropPresses() {} },
   })
   let quit: Promise<string[]> | null = null
   const quitted = () => (quit ??= quitInOrder({ pluginsManager, router, recording, release: booted.release }))

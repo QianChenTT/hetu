@@ -16,7 +16,7 @@ export const PRESS_MS = INPUT_DELAY_MS
 // Input already under way doesn't count either: a key or button pressed during the delay is dropped with its repeats
 // and its release, however late they come, so a click whose press was aimed at something else never lands here. Each
 // release that can act on a control, the left button's or Enter's or Space's, is kept once let through as one press
-export class InputDelay {
+export class TrustedInput {
   private readonly clock: () => number
   private armedAt = Number.POSITIVE_INFINITY
   private readonly held = new Set<string>()
@@ -40,7 +40,7 @@ export class InputDelay {
   key(input: KeyInput): boolean {
     const up = input.type === 'keyUp'
     const dropped = this.press(`key ${input.code}`, !up)
-    if (!dropped && up && (input.key === 'Enter' || input.key === ' ')) this.keep()
+    if (!dropped && up && (input.key === 'Enter' || input.key === ' ')) this.notePress()
     return dropped
   }
 
@@ -50,7 +50,7 @@ export class InputDelay {
     if (input.type === 'mouseDown') return this.press(button, true)
     if (input.type === 'mouseUp') {
       const dropped = this.press(button, false)
-      if (!dropped && button === 'button left') this.keep()
+      if (!dropped && button === 'button left') this.notePress()
       return dropped
     }
     return !this.armed()
@@ -58,7 +58,7 @@ export class InputDelay {
 
   // Takes the oldest press let through in the last PRESS_MS, so each counts for one call
   takePress(): boolean {
-    this.forget()
+    this.dropOldPresses()
     return this.presses.shift() !== undefined
   }
 
@@ -66,12 +66,12 @@ export class InputDelay {
     this.presses = []
   }
 
-  private keep(): void {
-    this.forget()
+  private notePress(): void {
+    this.dropOldPresses()
     this.presses.push(this.clock())
   }
 
-  private forget(): void {
+  private dropOldPresses(): void {
     const since = this.clock() - PRESS_MS
     this.presses = this.presses.filter(at => at >= since)
   }
@@ -142,7 +142,7 @@ export function keepsOpen(state: { due: boolean, quitting: boolean, sessionEndin
 export class TrustedWindow {
   private readonly open: () => TrustedLike
   private readonly clock: () => number
-  private current: { window: TrustedLike, delay: InputDelay } | null = null
+  private current: { window: TrustedLike, delay: TrustedInput } | null = null
 
   constructor(options: { open: () => TrustedLike, clock?: () => number }) {
     this.open = options.open
@@ -156,7 +156,7 @@ export class TrustedWindow {
       return current.window
     }
     const window = this.open()
-    const delay = new InputDelay(this.clock)
+    const delay = new TrustedInput(this.clock)
     const made = { window, delay }
     this.current = made
     window.on('show', () => delay.restart())
@@ -190,7 +190,7 @@ export class TrustedWindow {
     this.current?.delay.dropPresses()
   }
 
-  private delayOf(caller: Caller): InputDelay | null {
+  private delayOf(caller: Caller): TrustedInput | null {
     const current = this.current
     if (caller.kind !== 'window' || caller.role !== 'trusted' || current === null || current.window.isDestroyed()) return null
     return current.delay

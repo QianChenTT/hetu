@@ -1,7 +1,7 @@
 import type { Change } from '../../api/changes.ts'
 import { INPUT_DELAY_MS } from '../../api/trusted.ts'
 import { Arming } from './arming.ts'
-import { EnterPress } from './enter.ts'
+import { EnterOnRelease } from './enter-on-release.ts'
 import { controlKey, sameControl } from './focus.ts'
 import { installSay, type InstallBox } from './install.ts'
 import type { Startup } from './startup.ts'
@@ -57,13 +57,13 @@ window.addEventListener('focus', () => {
 })
 
 // Enter acts on its release on every button here, like Space, since main counts a press at its release
-const enter = new EnterPress<HTMLButtonElement>()
+const enter = new EnterOnRelease<HTMLButtonElement>()
 const buttonOf = (event: Event) => (event.target instanceof HTMLButtonElement ? event.target : null)
 window.addEventListener('keydown', event => {
   if (enter.down(event.key, event.repeat, buttonOf(event))) event.preventDefault()
 })
 window.addEventListener('keyup', event => enter.up(event.key, buttonOf(event))?.click())
-window.addEventListener('blur', () => enter.lost())
+window.addEventListener('blur', () => enter.blurred())
 
 // What was typed in each link field, kept across draws
 const typedLinks = new Map<string, string>()

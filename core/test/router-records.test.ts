@@ -264,7 +264,7 @@ describe('audit records', () => {
 
   it('keeps each security request one record, from the editor and the trusted window alike', async () => {
     const clock = 1_000_000
-    const { recording, router, pluginsManager, log } = harness({ now: () => clock, core: async () => null, armed: () => true, pressed: () => true })
+    const { recording, router, pluginsManager, log } = harness({ now: () => clock, core: async () => null, armed: () => true, takePress: () => true })
     pluginsManager.sandboxed('search')
     const way = windowWay(router, { 'editor-1': editor })
     const change = { kind: 'plugin.on', plugin: 'search' }

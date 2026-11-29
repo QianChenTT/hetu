@@ -148,7 +148,7 @@ describe('the floor', () => {
 
   it('takes the window lifecycle actions from the windows the core table names', async () => {
     const seen: string[] = []
-    const { router } = harness({ core: async call => { seen.push(`${call.caller.kind === 'window' ? call.caller.role : '?'} ${call.action}`); return null }, armed: () => true, pressed: () => true })
+    const { router } = harness({ core: async call => { seen.push(`${call.caller.kind === 'window' ? call.caller.role : '?'} ${call.action}`); return null }, armed: () => true, takePress: () => true })
     const way = windowWay(router, { 'editor-1': editor, trusted })
     for (const [action, args] of securityActions) {
       for (const sender of ['editor-1', 'trusted']) await way.ask(sender, action, args)
@@ -164,7 +164,7 @@ describe('the floor', () => {
   it('refuses a Confirm from the trusted window before it armed, and takes one after', async () => {
     const seen: Call[] = []
     let armed = false
-    const { router } = harness({ core: async call => { seen.push(call); return null }, armed: caller => caller.kind === 'window' && armed, pressed: () => true })
+    const { router } = harness({ core: async call => { seen.push(call); return null }, armed: caller => caller.kind === 'window' && armed, takePress: () => true })
     const way = windowWay(router, { trusted })
     expect(code(await way.ask('trusted', 'security.confirm', { requestId: 'req-1' }))).toBe('throttled')
     expect(seen).toEqual([])
@@ -178,7 +178,7 @@ describe('the floor', () => {
   it('refuses the trusted window’s other actions before it armed, and answers its reads', async () => {
     const seen: string[] = []
     let armed = false
-    const { router } = harness({ core: async call => { seen.push(call.action); return null }, armed: () => armed, pressed: () => true })
+    const { router } = harness({ core: async call => { seen.push(call.action); return null }, armed: () => armed, takePress: () => true })
     const way = windowWay(router, { trusted, 'editor-1': editor })
     for (const [action, args] of securityActions) {
       if (action === 'security.list') continue
@@ -202,7 +202,7 @@ describe('the floor', () => {
   it('refuses a Confirm with no press behind it, and takes one press for one Confirm', async () => {
     const seen: string[] = []
     let presses = 0
-    const { router } = harness({ core: async call => { seen.push(call.action); return null }, armed: () => true, pressed: caller => caller.kind === 'window' && caller.role === 'trusted' && presses-- > 0 })
+    const { router } = harness({ core: async call => { seen.push(call.action); return null }, armed: () => true, takePress: caller => caller.kind === 'window' && caller.role === 'trusted' && presses-- > 0 })
     const way = windowWay(router, { trusted })
     const confirm = () => way.ask('trusted', 'security.confirm', { requestId: 'req-1' })
     expect(code(await confirm())).toBe('throttled')
@@ -220,7 +220,7 @@ describe('the floor', () => {
     let unasked = false
     let taken = 0
     let presses = false
-    const { router } = harness({ core: async () => null, armed: () => true, appliesUnasked: () => unasked, pressed: () => (taken++, presses) })
+    const { router } = harness({ core: async () => null, armed: () => true, appliesUnasked: () => unasked, takePress: () => (taken++, presses) })
     router.serve('runtime', async () => null)
     const way = windowWay(router, { trusted, 'editor-1': editor })
     const calls = [['security.request', { change: { kind: 'plugin.on', plugin: 'search' } }], ['app.pickFolder', undefined]] as const
@@ -236,7 +236,7 @@ describe('the floor', () => {
   })
 
   it('asks for no press behind the trusted window’s other actions', async () => {
-    const { router } = harness({ core: async () => null, armed: () => true, appliesUnasked: () => true, pressed: () => { throw new Error('asked') } })
+    const { router } = harness({ core: async () => null, armed: () => true, appliesUnasked: () => true, takePress: () => { throw new Error('asked') } })
     const way = windowWay(router, { trusted })
     const pressing = ['security.request', 'security.confirm']
     for (const [action, args] of securityActions) {
@@ -254,7 +254,7 @@ describe('the floor', () => {
 
   it('takes security.request from any window and security.confirm only from the trusted one, with the gate failed', async () => {
     const seen: Call[] = []
-    const { router, pluginsManager, gate } = harness({ core: async call => { seen.push(call); return { held: true } }, armed: () => true, pressed: () => true })
+    const { router, pluginsManager, gate } = harness({ core: async call => { seen.push(call); return { held: true } }, armed: () => true, takePress: () => true })
     pluginsManager.policyJobs.gate = 'failed'
     const way = windowWay(router, { 'editor-1': editor, trusted })
     const change = { kind: 'plugin.on', plugin: 'search' }

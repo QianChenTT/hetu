@@ -87,7 +87,7 @@ export type RouterOptions = {
   armed?: (caller: Caller) => boolean
   // Takes one press main let through to the trusted window just before, so one press counts for one call. With nothing
   // to ask, no Confirm counts
-  pressed?: (caller: Caller) => boolean
+  takePress?: (caller: Caller) => boolean
   // Whether a request from the trusted window can apply with no Confirm. With nothing to ask, it can
   appliesUnasked?: () => boolean
   debug?: Debug

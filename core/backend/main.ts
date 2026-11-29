@@ -324,7 +324,7 @@ async function start(): Promise<void> {
           return null
         },
         armed: caller => trusted.armed(caller),
-        pressed: caller => trusted.takePress(caller),
+        takePress: caller => trusted.takePress(caller),
         dropPresses: () => trusted.dropPresses(),
       },
     })

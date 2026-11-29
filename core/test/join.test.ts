@@ -753,7 +753,7 @@ describe('the windows\' own actions', () => {
   it('go to the runtime for opening the trusted window, Quit and Restart hetu, and the rest to the plugins manager', async () => {
     const served: string[] = []
     const { router, pluginsManager } = await joined({
-      wire: { windows: { serve: async call => { served.push(call.action); return null }, armed: () => true, pressed: () => true, dropPresses() {} } },
+      wire: { windows: { serve: async call => { served.push(call.action); return null }, armed: () => true, takePress: () => true, dropPresses() {} } },
     })
     await pluginsManager.start()
     const way = windowWay(router, { editor, trusted })
@@ -768,7 +768,7 @@ describe('the windows\' own actions', () => {
 
   it('count a Confirm only once the runtime says the trusted window armed', async () => {
     let armed = false
-    const { router, pluginsManager } = await joined({ wire: { windows: { serve: async () => null, armed: () => armed, pressed: () => true, dropPresses() {} } } })
+    const { router, pluginsManager } = await joined({ wire: { windows: { serve: async () => null, armed: () => armed, takePress: () => true, dropPresses() {} } } })
     await pluginsManager.start()
     const way = windowWay(router, { editor, trusted })
     const reply = await way.ask('editor', 'security.request', { change: { kind: 'skipVerification', on: true } })
@@ -783,7 +783,7 @@ describe('the windows\' own actions', () => {
     ['the security view off', { before: (booted: Booted) => { booted.state.switches.off.push('security-view') } }],
   ])('apply a request at once with %s only with a press behind it', async (_name, options) => {
     let presses = 0
-    const { router, pluginsManager } = await joined({ ...options, wire: { windows: { serve: async () => null, armed: () => true, pressed: () => presses > 0 && presses-- > 0, dropPresses() {} } } })
+    const { router, pluginsManager } = await joined({ ...options, wire: { windows: { serve: async () => null, armed: () => true, takePress: () => presses > 0 && presses-- > 0, dropPresses() {} } } })
     await pluginsManager.start()
     const way = windowWay(router, { trusted })
     const request = () => way.ask('trusted', 'security.request', { change: { kind: 'skipVerification', on: true } })
@@ -795,7 +795,7 @@ describe('the windows\' own actions', () => {
 
   it('hold a request with no press behind it for its Confirm, which needs one of its own', async () => {
     let presses = 0
-    const { router, pluginsManager } = await joined({ wire: { windows: { serve: async () => null, armed: () => true, pressed: () => presses > 0 && presses-- > 0, dropPresses() {} } } })
+    const { router, pluginsManager } = await joined({ wire: { windows: { serve: async () => null, armed: () => true, takePress: () => presses > 0 && presses-- > 0, dropPresses() {} } } })
     await pluginsManager.start()
     const way = windowWay(router, { trusted })
     const requestId = ((await way.ask('trusted', 'security.request', { change: { kind: 'skipVerification', on: true } })).result as { held: string }).held
@@ -820,7 +820,7 @@ describe('the windows\' own actions', () => {
       },
       before: booted => { if (view === 'off') booted.state.switches.off.push('security-view') },
       wire: {
-        windows: { serve: async () => null, armed: caller => window.armed(caller), pressed: caller => window.takePress(caller), dropPresses: () => window.dropPresses() },
+        windows: { serve: async () => null, armed: caller => window.armed(caller), takePress: caller => window.takePress(caller), dropPresses: () => window.dropPresses() },
       },
     })
     window.show()
@@ -874,7 +874,7 @@ describe('the windows\' own actions', () => {
         windows: {
           serve: async call => call.action === 'app.pickFolder' ? pickFolder(window, dialog, change => manager!.request(change, trusted)) : null,
           armed: caller => window.armed(caller),
-          pressed: caller => window.takePress(caller),
+          takePress: caller => window.takePress(caller),
           dropPresses: () => window.dropPresses(),
         },
       },
@@ -921,7 +921,7 @@ describe('the windows\' own actions', () => {
         windows: {
           serve: async call => call.action === 'app.pickFolder' ? pickFolder(window, dialog, change => manager!.request(change, trusted)) : null,
           armed: caller => window.armed(caller),
-          pressed: caller => window.takePress(caller),
+          takePress: caller => window.takePress(caller),
           dropPresses: () => window.dropPresses(),
         },
       },
@@ -948,7 +948,7 @@ describe('the windows\' own actions', () => {
         windows: {
           serve: async call => call.action === 'app.pickFolder' ? pickFolder(window, dialog, async change => { asked.push(change); return null }) : null,
           armed: caller => window.armed(caller),
-          pressed: caller => window.takePress(caller),
+          takePress: caller => window.takePress(caller),
           dropPresses: () => window.dropPresses(),
         },
       },

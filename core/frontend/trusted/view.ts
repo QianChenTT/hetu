@@ -272,7 +272,7 @@ const notes: Readonly<Record<string, string>> = Object.freeze({
 
 // What a refused request tells the human. A Confirm refused too soon has its own words in notes
 const TOO_SOON = 'Too soon after the window showed or gained focus. Wait a moment, then ask again'
-const TOO_MANY = 'Too many requests are waiting or no click or key press came with this one. Answer or cancel some, then ask again'
+const REQUEST_REFUSED = 'Too many requests are waiting or no click or key press came with this one. Answer or cancel some, then ask again'
 
 type Reply = { kind?: unknown, id?: unknown, ok?: unknown, result?: unknown, refusal?: { code?: unknown }, topic?: unknown, seq?: unknown }
 
@@ -392,7 +392,7 @@ export class TrustedPage {
     // the input delay as well as when its sender's places are full or no press came with it, the delay told apart by the
     // one this page keeps beside main's
     if (said !== undefined) this.note = said
-    else if (code === 'throttled' && sent === 'request') this.note = this.inFocusDelay() ? TOO_SOON : TOO_MANY
+    else if (code === 'throttled' && sent === 'request') this.note = this.inFocusDelay() ? TOO_SOON : REQUEST_REFUSED
     else this.note = typeof code === 'string' ? notes[code] ?? `Refused: ${code}` : null
     this.refresh()
   }

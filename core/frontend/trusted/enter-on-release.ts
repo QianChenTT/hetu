@@ -1,7 +1,7 @@
 // A native button acts on Enter as it goes down, before main heard the release that counts as the press. So Enter acts
 // here on its release, on the button it went down on. Drawn anew meanwhile, that button is gone and nothing acts, so
 // Enter down on one request never acts on the next
-export class EnterPress<B> {
+export class EnterOnRelease<B> {
   private on: B | null = null
 
   // Whether the button's own answer to the key is held back. A repeat acts on nothing
@@ -20,7 +20,7 @@ export class EnterPress<B> {
   }
 
   // The window lost focus, so the release may go elsewhere
-  lost(): void {
+  blurred(): void {
     this.on = null
   }
 }

@@ -96,7 +96,7 @@ export function floorOf(c: Context, way: Way, target: Target, args: unknown, par
     // anywhere in the window in the last second for a request that waits. Taken here as the call arrives, so a dialog
     // the call then waits on never outlasts it
     const press = target.kind === 'action' ? target.spec.press : undefined
-    if (trusted && press !== undefined && !c.pressed(caller, press)) return { code: 'throttled' }
+    if (trusted && press !== undefined && !c.takesPress(caller, press)) return { code: 'throttled' }
     return { kind: target.kind }
   }
   if (target.kind === 'bus') return eventsFloor(c, caller, target.spec, args)

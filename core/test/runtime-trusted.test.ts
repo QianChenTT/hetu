@@ -1,14 +1,14 @@
 import { EventEmitter } from 'node:events'
 import { describe, expect, it } from 'vitest'
 import type { Caller } from '../api/envelope.ts'
-import { type FolderDialog, INPUT_DELAY_MS, InputDelay, keepsOpen, pickFolder, pickPlugins, PRESS_MS, TrustedWindow, type TrustedLike } from '../backend/runtime/trusted.ts'
+import { type FolderDialog, INPUT_DELAY_MS, TrustedInput, keepsOpen, pickFolder, pickPlugins, PRESS_MS, TrustedWindow, type TrustedLike } from '../backend/runtime/trusted.ts'
 
 const key = (type: 'keyDown' | 'keyUp', code: string, isAutoRepeat = false) => ({ type, code, key: code === 'Space' ? ' ' : code.replace('Numpad', ''), isAutoRepeat })
 const mouse = (type: string, button: 'left' | 'right' | 'middle' = 'left') => ({ type, button })
 
 function clocked() {
   let now = 0
-  const delay = new InputDelay(() => now)
+  const delay = new TrustedInput(() => now)
   return { delay, at: (ms: number) => { now = ms } }
 }
 
@@ -88,16 +88,16 @@ describe('the press behind a call', () => {
   })
 
   it.each([
-    ['the left button’s release', (delay: InputDelay) => (delay.mouse(mouse('mouseDown')), delay.mouse(mouse('mouseUp'))), true],
-    ['a release that names no button', (delay: InputDelay) => delay.mouse({ type: 'mouseUp' }), true],
-    ['Enter’s release', (delay: InputDelay) => (delay.key(key('keyDown', 'Enter')), delay.key(key('keyUp', 'Enter'))), true],
-    ['the number pad Enter’s release', (delay: InputDelay) => delay.key(key('keyUp', 'NumpadEnter')), true],
-    ['Space’s release', (delay: InputDelay) => delay.key(key('keyUp', 'Space')), true],
-    ['a button going down', (delay: InputDelay) => delay.mouse(mouse('mouseDown')), false],
-    ['Enter going down', (delay: InputDelay) => delay.key(key('keyDown', 'Enter')), false],
-    ['the right button’s release', (delay: InputDelay) => delay.mouse(mouse('mouseUp', 'right')), false],
-    ['another key’s release', (delay: InputDelay) => delay.key(key('keyUp', 'Tab')), false],
-    ['a move', (delay: InputDelay) => delay.mouse(mouse('mouseMove')), false],
+    ['the left button’s release', (delay: TrustedInput) => (delay.mouse(mouse('mouseDown')), delay.mouse(mouse('mouseUp'))), true],
+    ['a release that names no button', (delay: TrustedInput) => delay.mouse({ type: 'mouseUp' }), true],
+    ['Enter’s release', (delay: TrustedInput) => (delay.key(key('keyDown', 'Enter')), delay.key(key('keyUp', 'Enter'))), true],
+    ['the number pad Enter’s release', (delay: TrustedInput) => delay.key(key('keyUp', 'NumpadEnter')), true],
+    ['Space’s release', (delay: TrustedInput) => delay.key(key('keyUp', 'Space')), true],
+    ['a button going down', (delay: TrustedInput) => delay.mouse(mouse('mouseDown')), false],
+    ['Enter going down', (delay: TrustedInput) => delay.key(key('keyDown', 'Enter')), false],
+    ['the right button’s release', (delay: TrustedInput) => delay.mouse(mouse('mouseUp', 'right')), false],
+    ['another key’s release', (delay: TrustedInput) => delay.key(key('keyUp', 'Tab')), false],
+    ['a move', (delay: TrustedInput) => delay.mouse(mouse('mouseMove')), false],
   ] as const)('%s', (_name, act, counts) => {
     const { delay } = armedNow()
     act(delay)
