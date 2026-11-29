@@ -137,6 +137,14 @@ async function started() {
     await until(async () => (await said(worker)).filter(data => data.token !== undefined).length === 4)
     await until(async () => ((await frameOf(editor, id).boundingBox())?.width ?? 0) > 0)
   }
+  // Counts the presses main pushes to the page, which the click helper waits on
+  await editor.evaluate(() => {
+    const own = window as unknown as { pushedDowns: number }
+    own.pushedDowns = 0
+    window.addEventListener('message', event => {
+      if (event.data?.hetu === 'press' && event.data.press?.down === true) own.pushedDowns++
+    })
+  })
   return { app, editor, kanban, board, marks, said }
 }
 
@@ -160,6 +168,16 @@ async function reach(editor: Page, worker: Worker, id: string, at: number | 'pad
   })
   return point
 }
+// A click that lasts until main's push of its press reached the page, as a person's does. Main sends the press and the
+// frame's click answer on different paths, and an open the page hears before the press counts as the plugin's own
+async function click(editor: Page, at: { x: number, y: number }): Promise<void> {
+  const downs = () => editor.evaluate(() => (window as unknown as { pushedDowns: number }).pushedDowns)
+  const before = await downs()
+  await editor.mouse.move(at.x, at.y)
+  await editor.mouse.down()
+  await until(async () => (await downs()) > before)
+  await editor.mouse.up()
+}
 const notesOpen = (editor: Page) => editor.locator('.editor').count()
 const title = (editor: Page) => editor.locator('#title').innerText()
 // Tells a plugin's frame what to do, as data
@@ -178,7 +196,7 @@ describe('a note opened from a frame', () => {
   it('opens in front as the human\'s on a click on its row, leaving the next key to the frame, and on a long press counted from its release', async () => {
     const { editor, kanban, marks, said } = await started()
     const at = await reach(editor, kanban, 'kanban', 1)
-    await editor.mouse.click(at.x, at.y)
+    await click(editor, at)
     await until(async () => (await title(editor)).startsWith('b.md'))
     await until(async () => (await opened(marks)).length === 1)
     expect(await humanOpened(marks)).toEqual(['b.md'])
@@ -202,7 +220,7 @@ describe('a note opened from a frame', () => {
     const { editor, kanban, board, marks, said } = await started()
     // The human's note in front, opened from the other plugin's frame
     const front = await reach(editor, board, 'board', 0)
-    await editor.mouse.click(front.x, front.y)
+    await click(editor, front)
     await until(async () => (await title(editor)).startsWith('a.md'))
     await until(async () => (await opened(marks)).length === 1)
     await tick(700)
@@ -218,7 +236,7 @@ describe('a note opened from a frame', () => {
     await tell(kanban, { timer: 'secret.md', after: 0 })
     await tell(kanban, { timer: 'e.md', after: 300 })
     const other = await reach(editor, board, 'board', 'pad')
-    await editor.mouse.click(other.x, other.y)
+    await click(editor, other)
     await until(async () => (await said()).filter(data => data.asked !== undefined).length === 5)
     await until(async () => (await notesOpen(editor)) === 5)
     await tick(700)
@@ -233,7 +251,7 @@ describe('a note opened from a frame', () => {
     await tell(kanban, { many: true })
     await tick(200)
     const at = await reach(editor, kanban, 'kanban', 0)
-    await editor.mouse.click(at.x, at.y)
+    await click(editor, at)
     await until(async () => (await said()).filter(data => data.asked !== undefined).length === 3)
     await until(async () => (await title(editor)).startsWith('a.md'))
     await until(async () => (await notesOpen(editor)) === 3)
@@ -254,7 +272,7 @@ describe('a note opened from a frame', () => {
   it('opens as the human\'s on Enter in a frame holding focus, which main pushes, and in the background on an Enter main never saw', async () => {
     const { app, editor, kanban, marks, said } = await started()
     const pad = await reach(editor, kanban, 'kanban', 'pad')
-    await editor.mouse.click(pad.x, pad.y)
+    await click(editor, pad)
     await tick(700)
     expect(await editor.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME')
     await editor.keyboard.press('Enter')
@@ -300,7 +318,7 @@ describe('a note dragged out of a frame', () => {
     expect(tokens['secret.md']).toBeNull()
     expect(tokens['b.md']).toMatch(/^[0-9a-f]{32}$/)
     const first = await reach(editor, kanban, 'kanban', 0)
-    await editor.mouse.click(first.x, first.y)
+    await click(editor, first)
     await until(async () => (await title(editor)).startsWith('a.md'))
     const box = (await editor.locator('.editor:not([hidden]) .cm-content').boundingBox())!
     const onNote = { x: box.x + box.width / 2, y: box.y + 10 }
