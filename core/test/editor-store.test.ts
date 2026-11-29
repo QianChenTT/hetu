@@ -14,7 +14,10 @@ const notice = (instance: string, kind: 'stale' | 'locked' = 'stale'): NoteNotic
 
 describe('the editor window\'s store', () => {
   it('starts with no note, no layer, no failure, no notice and an empty banner', () => {
-    expect(made().store.snapshot()).toEqual({ current: null, names: new Map(), failed: null, layer: null, notices: new Map(), banner: { lines: [], notices: [] } })
+    expect(made().store.snapshot()).toEqual({
+      current: null, names: new Map(), failed: null, layer: null, menu: null, notices: new Map(), banner: { lines: [], notices: [] },
+      raw: { box: { left: 0, top: 0, width: 0, height: 0 }, title: '', text: '', recent: [], pick: null },
+    })
   })
 
   it('keeps one snapshot until something changed and tells each listener once a change, none after it left', () => {
@@ -105,6 +108,31 @@ describe('the editor window\'s store', () => {
     store.toggle('menu')
     store.toggle('menu')
     expect(told.map(state => state.layer)).toEqual(['menu', 'raw', 'menu', null])
+  })
+
+  it('closes a layer only while it is the one open', () => {
+    const { store } = made()
+    store.toggle('raw')
+    store.closeLayer('menu')
+    expect(store.snapshot().layer).toBe('raw')
+    store.closeLayer('raw')
+    expect(store.snapshot().layer).toBe(null)
+  })
+
+  it('holds what the menu and the real text show, the real text told as a change only when a part of it is another', () => {
+    const { store, told } = made()
+    const menu = { themes: [], theme: null, themeFallback: false, views: [], conflicts: [] }
+    store.setMenu(menu)
+    expect(store.snapshot().menu).toBe(menu)
+    store.setRaw({ title: 'a.md', text: 'alpha' })
+    const before = store.snapshot().raw
+    expect(before).toMatchObject({ title: 'a.md', text: 'alpha', pick: null })
+    store.setRaw({ title: 'a.md', pick: null })
+    expect(store.snapshot().raw).toBe(before)
+    store.setRaw({ pick: 'b.md' })
+    expect(store.snapshot().raw).toEqual({ ...before, pick: 'b.md' })
+    expect(before.pick).toBe(null)
+    expect(told).toHaveLength(3)
   })
 
   it('keeps the newest notice of each note and shows the current note\'s, older snapshots staying as they were', () => {
