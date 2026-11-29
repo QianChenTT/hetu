@@ -23,7 +23,7 @@ export function pinProblems(dependencies: Versions, lock: Lock): string[] {
 describe('the runtime dependencies of core', () => {
   it('are each one exact version, the one the lockfile installs', () => {
     const { dependencies } = read('core', 'package.json')
-    expect(Object.keys(dependencies)).toEqual(expect.arrayContaining(['react', 'react-dom', 'zod']))
+    expect(Object.keys(dependencies)).toEqual(expect.arrayContaining(['@ariakit/react', 'react', 'react-dom', 'zod']))
     expect(pinProblems(dependencies, read('package-lock.json'))).toEqual([])
   })
 })
