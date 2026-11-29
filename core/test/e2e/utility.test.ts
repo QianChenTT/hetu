@@ -103,8 +103,12 @@ describe('a utility half', () => {
     expect(await handleRefusals(worker)).toEqual([])
   })
 
+  // The rate is the one the other tests lower to 10 for their floods, which this test has no use for. Main counts every message
+  // of a fixed second against it, the 300 ms pongs too, and a start with the first command inside one second sends the half's
+  // whole 9 a second, so the 10th and later messages, the report of the hang among them, were dropped and the command never
+  // answered
   it('is killed once hung and reads crashed, and hetu runs on', async () => {
-    const { worker, editor, dataDir } = await started()
+    const { worker, editor, dataDir } = await started({ messagesPerSecond: 50 })
     const { pid } = await hello(worker)
     expect((await command(worker, 'hang')).result).toBe('hanging')
     await until(() => logged(dataDir, 'plugin.crashed', { plugin: 'mcp-http-handler', reason: 'unresponsive' }))
