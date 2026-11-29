@@ -295,6 +295,7 @@ var rows = [].slice.call(document.querySelectorAll('button'))
 var current = 0
 var field = document.getElementById('field')
 var port = null
+var awake = 0
 function say(data) { if (port) port.postMessage(JSON.stringify(data)) }
 rows.forEach(function (row, at) {
   row.addEventListener('click', function () { say({ opened: row.textContent }) })
@@ -319,6 +320,9 @@ window.addEventListener('message', function (event) {
     if (data && typeof data.steal === 'number') setTimeout(function () { rows[0].focus(); say({ tried: true }) }, data.steal)
     if (data && typeof data.field === 'number') setTimeout(function () { field.focus(); say({ tried: true }) }, data.field)
     if (data && data.sticky === true) window.addEventListener('blur', function () { setTimeout(function () { rows[0].focus(); say({ tried: true }) }, 0) })
+    // A process left idle gets its first timers late on macOS, 90 to 150 ms after the quiet before the first turn, so
+    // the turns bunch up. A timer firing every 5 ms keeps the frame's thread awake until they are done
+    if (data && data.turns) setInterval(function () { awake = Date.now() }, 5)
     if (data && data.turns) for (var turn = 0; turn < data.turns.times; turn++) {
       setTimeout(function () { rows[0].focus(); say({ tried: true, at: Date.now() }) }, data.turns.start + data.turns.offset + turn * data.turns.every - Date.now())
     }
@@ -752,6 +756,8 @@ describe('a view frame', () => {
     await editor.evaluate(() => {
       const scope = window as unknown as { backAt: number | null }
       scope.backAt = null
+      // Kept awake like the frames', since the page's own timer for the end of the hold comes late the same way
+      setInterval(() => { (window as unknown as { awake: number }).awake = Date.now() }, 5)
       document.addEventListener('focusin', event => {
         if (scope.backAt === null && event.target instanceof Element && event.target.closest('.cm-content') !== null) scope.backAt = Date.now()
       })
