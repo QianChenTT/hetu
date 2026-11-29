@@ -753,7 +753,7 @@ describe('the windows\' own actions', () => {
   it('go to the runtime for opening the trusted window, Quit and Restart hetu, and the rest to the plugins manager', async () => {
     const served: string[] = []
     const { router, pluginsManager } = await joined({
-      wire: { windows: { serve: async call => { served.push(call.action); return null }, armed: () => true, pressed: () => true } },
+      wire: { windows: { serve: async call => { served.push(call.action); return null }, armed: () => true, pressed: () => true, dropPresses() {} } },
     })
     await pluginsManager.start()
     const way = windowWay(router, { editor, trusted })
@@ -768,7 +768,7 @@ describe('the windows\' own actions', () => {
 
   it('count a Confirm only once the runtime says the trusted window armed', async () => {
     let armed = false
-    const { router, pluginsManager } = await joined({ wire: { windows: { serve: async () => null, armed: () => armed, pressed: () => true } } })
+    const { router, pluginsManager } = await joined({ wire: { windows: { serve: async () => null, armed: () => armed, pressed: () => true, dropPresses() {} } } })
     await pluginsManager.start()
     const way = windowWay(router, { editor, trusted })
     const reply = await way.ask('editor', 'security.request', { change: { kind: 'skipVerification', on: true } })
@@ -783,7 +783,7 @@ describe('the windows\' own actions', () => {
     ['the security view off', { before: (booted: Booted) => { booted.state.switches.off.push('security-view') } }],
   ])('apply a request at once with %s only with a press behind it', async (_name, options) => {
     let presses = 0
-    const { router, pluginsManager } = await joined({ ...options, wire: { windows: { serve: async () => null, armed: () => true, pressed: () => presses > 0 && presses-- > 0 } } })
+    const { router, pluginsManager } = await joined({ ...options, wire: { windows: { serve: async () => null, armed: () => true, pressed: () => presses > 0 && presses-- > 0, dropPresses() {} } } })
     await pluginsManager.start()
     const way = windowWay(router, { trusted })
     const request = () => way.ask('trusted', 'security.request', { change: { kind: 'skipVerification', on: true } })
@@ -795,7 +795,7 @@ describe('the windows\' own actions', () => {
 
   it('hold a request with no press behind it for its Confirm, which needs one of its own', async () => {
     let presses = 0
-    const { router, pluginsManager } = await joined({ wire: { windows: { serve: async () => null, armed: () => true, pressed: () => presses > 0 && presses-- > 0 } } })
+    const { router, pluginsManager } = await joined({ wire: { windows: { serve: async () => null, armed: () => true, pressed: () => presses > 0 && presses-- > 0, dropPresses() {} } } })
     await pluginsManager.start()
     const way = windowWay(router, { trusted })
     const requestId = ((await way.ask('trusted', 'security.request', { change: { kind: 'skipVerification', on: true } })).result as { held: string }).held
@@ -806,6 +806,55 @@ describe('the windows\' own actions', () => {
     expect((await way.ask('trusted', 'security.confirm', { requestId })).refusal).toMatchObject({ code: 'throttled' })
     presses = 1
     expect((await way.ask('trusted', 'security.confirm', { requestId })).ok).toBe(true)
+  })
+
+  // The security view off, a Confirm counts with no wait first in line, so a press made before must not reach the next
+  it.each(['on', 'off'] as const)('take no press made before a request was first in line, the security view %s', async view => {
+    const fake = Object.assign(new EventEmitter(), { webContents: new EventEmitter(), focus() {}, isDestroyed: () => false })
+    let now = 0
+    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, clock: () => now })
+    const { router, pluginsManager } = await joined({
+      // Found with no approval, so the core raises one for each
+      prepare: async dataDir => {
+        for (const id of ['alpha', 'beta']) await writeFolder(path.join(dataDir, 'plugins', id), filesFor(workerManifest(id)))
+      },
+      before: booted => { if (view === 'off') booted.state.switches.off.push('security-view') },
+      wire: {
+        windows: { serve: async () => null, armed: caller => window.armed(caller), pressed: caller => window.takePress(caller), dropPresses: () => window.dropPresses() },
+      },
+    })
+    window.show()
+    fake.emit('show')
+    now = INPUT_DELAY_MS
+    const press = () => fake.webContents.emit('before-mouse-event', { preventDefault() {} }, { type: 'mouseUp', button: 'left' })
+    const way = windowWay(router, { trusted, editor })
+    const requests = async () => ((await way.ask('trusted', 'security.list')).result as { requests: { id: string }[] }).requests.map(one => one.id)
+    const confirm = (requestId: string) => way.ask('trusted', 'security.confirm', { requestId })
+
+    // A new one comes first
+    press()
+    await pluginsManager.start()
+    const [first, second] = await requests()
+    expect((await confirm(first!)).refusal).toMatchObject({ code: 'throttled' })
+    // The one before it goes, with a second click's press still unspent
+    press()
+    press()
+    expect((await confirm(first!)).ok).toBe(true)
+    expect(await requests()).toEqual([second])
+    expect((await confirm(second!)).refusal).toMatchObject({ code: 'throttled' })
+    // Pressed once it is first, two fast clicks count as two presses
+    press()
+    press()
+    expect((await confirm('gone')).refusal).toMatchObject({ code: 'not-found' })
+    expect((await confirm(second!)).ok).toBe(true)
+
+    // One raised behind the first takes nothing from a press for the first
+    if (view === 'off') return
+    const ask = async (change: object) => ((await way.ask('editor', 'security.request', { change })).result as { held: string }).held
+    const ahead = await ask({ kind: 'skipVerification', on: true })
+    press()
+    await ask({ kind: 'confirmOff', on: true })
+    expect((await confirm(ahead)).ok).toBe(true)
   })
 
   // The OS dialog closing gives the trusted window focus again, which restarts its input delay. A request the page sent
@@ -826,6 +875,7 @@ describe('the windows\' own actions', () => {
           serve: async call => call.action === 'app.pickFolder' ? pickFolder(window, dialog, change => manager!.request(change, trusted)) : null,
           armed: caller => window.armed(caller),
           pressed: caller => window.takePress(caller),
+          dropPresses: () => window.dropPresses(),
         },
       },
     })
@@ -872,6 +922,7 @@ describe('the windows\' own actions', () => {
           serve: async call => call.action === 'app.pickFolder' ? pickFolder(window, dialog, change => manager!.request(change, trusted)) : null,
           armed: caller => window.armed(caller),
           pressed: caller => window.takePress(caller),
+          dropPresses: () => window.dropPresses(),
         },
       },
     })
@@ -898,6 +949,7 @@ describe('the windows\' own actions', () => {
           serve: async call => call.action === 'app.pickFolder' ? pickFolder(window, dialog, async change => { asked.push(change); return null }) : null,
           armed: caller => window.armed(caller),
           pressed: caller => window.takePress(caller),
+          dropPresses: () => window.dropPresses(),
         },
       },
     })
