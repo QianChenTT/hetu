@@ -295,6 +295,24 @@ describe('a screen that can’t be built', () => {
   })
 })
 
+describe('a tab that can’t be drawn', () => {
+  it('leaves Restart and Quit with no Confirm and no tabs', async () => {
+    const { app, editor } = await started()
+    await held(editor, limit(20000))
+    const page = await opened(app, editor)
+    await page.evaluate(() => {
+      const real = document.createElement.bind(document)
+      document.createElement = ((tag: string, options?: ElementCreationOptions) => {
+        if (tag === 'select') throw new Error('planted')
+        return real(tag, options)
+      }) as typeof document.createElement
+    })
+    await tabOf(page, 'Limits').click()
+    await showing(page, 'hetu couldn’t draw this window, so nothing can be confirmed in it. Restart hetu or quit')
+    expect(await page.locator('#root button:visible').allInnerTexts()).toEqual(['Restart hetu', 'Quit'])
+  })
+})
+
 describe('the listeners for window focus', () => {
   it('are on the page before anything is drawn', async () => {
     const { app, editor } = await started()
