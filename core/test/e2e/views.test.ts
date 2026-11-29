@@ -487,6 +487,65 @@ describe('the current note', () => {
   })
 })
 
+describe('a note the human opens while main shows a view', () => {
+  const tab = (editor: Page, name: string) => editor.locator('#editors .hetu-title', { hasText: name })
+  const row = (editor: Page, name: string) => editor.locator('#editors .hetu-button', { hasText: 'Open ' + name })
+  const inNote = (editor: Page) => editor.evaluate(() => document.activeElement?.closest('.editor[data-hetu-current]:not([hidden])') !== null)
+
+  // A list of notes in a side and a view that main can show
+  async function listed(names: string[]) {
+    const made = await started({
+      notes: Object.fromEntries(names.map(name => [name, `text of ${name}`])),
+      plugins: {
+        files: { granted: [...viewer, { type: 'luoshu.list', paths: ['**'] }], manifest: { views: view('rows') } },
+        board: { granted: viewer, manifest: { views: view('cards') } },
+      },
+    })
+    const worker = await pluginWorker(made.app, 'files')
+    await until(async () => (await heard(worker)).some(event => event.topic === 'view.opened'))
+    await drive(worker, async scope => {
+      const opened = scope.heard.find(event => event.topic === 'view.opened') as unknown as { instance: string }
+      await scope.ctx.ui.views!.draw!(opened.instance, {
+        kind: 'box', id: 'root', children: ['a.md', 'b.md', 'c.md'].map(name => ({ kind: 'button', id: name.replace('.', '-'), text: 'Open ' + name, drag: { type: 'note', value: name } })),
+      })
+    })
+    await until(async () => (await row(made.editor, 'c.md').count()) === 1)
+    return made
+  }
+
+  it('from a plugin\'s list is in main with focus as from its tab: the current one again, one not open yet, one open behind and by Enter', async () => {
+    const { editor } = await listed(['a.md', 'b.md'])
+    await row(editor, 'a.md').click()
+    await until(async () => (await editor.locator('#title').innerText()) === 'a.md')
+    for (const [name, how] of [['a.md', 'click'], ['b.md', 'click'], ['a.md', 'click'], ['a.md', 'Enter']] as const) {
+      await toMain(editor, 'board · Cards')
+      if (how === 'click') await row(editor, name).click()
+      else await row(editor, name).press('Enter')
+      await until(async () => (await editor.locator('#title').innerText()).startsWith(name))
+      await until(() => inNote(editor))
+      expect(await shown(editor).innerText()).toContain(`text of ${name}`)
+      await editor.keyboard.type('T')
+      await until(async () => (await tab(editor, name).innerText()) === `${name} (unsaved)`)
+      await until(async () => (await shown(editor).innerText()).startsWith('T'))
+      await editor.keyboard.press('ControlOrMeta+z')
+    }
+  })
+
+  it('closes a layer open over it, and one that can\'t be opened leaves the view in main', async () => {
+    const { editor } = await listed(['a.md'])
+    await row(editor, 'a.md').click()
+    await until(async () => (await editor.locator('#title').innerText()) === 'a.md')
+    await editor.locator('#raw-open').click()
+    await row(editor, 'a.md').click()
+    await until(async () => !(await editor.locator('#raw').isVisible()))
+    await until(() => inNote(editor))
+    await toMain(editor, 'board · Cards')
+    await row(editor, 'c.md').click()
+    await until(async () => (await editor.locator('#title').innerText()).startsWith('"c.md"'))
+    expect(await editor.locator('.editor:not([hidden])').count()).toBe(0)
+  })
+})
+
 describe('a press in the note bar that takes its button with it', () => {
   const bar = (editor: Page) => editor.locator('#note-bar')
   const button = (editor: Page, name: string) => bar(editor).getByRole('button', { name })

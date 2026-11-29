@@ -165,6 +165,22 @@ describe("the drawer's layout", () => {
     expect(nodes(held.tree).some(node => node.kind === 'editor')).toBe(true)
   })
 
+  it('has the editor back in main at once when told the human opened a note, the current one again included, and draws nothing with it there', () => {
+    const { layout, held } = started()
+    const inMain = () => nodes(held.tree).some(node => node.kind === 'editor')
+    layout.noteOpened()
+    layout.state(state())
+    layout.drop('v2', 'main', 1, 0)
+    expect(inMain()).toBe(false)
+    layout.noteOpened()
+    expect(inMain()).toBe(true)
+    const { draws } = held
+    layout.noteOpened()
+    expect(held.draws).toBe(draws)
+    // Where the view is kept stays
+    expect(held.kept?.places['p/board']?.column).toBe('main')
+  })
+
   // The window's current note is the one main shows and the layout keeps none of its own
   it('asks for a note whose tab the human clicked and shows it once it is the current one', () => {
     const { layout, held } = started()

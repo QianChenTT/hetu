@@ -276,6 +276,30 @@ describe('a note opened from a frame', () => {
     contents.emit('before-input-event', { preventDefault: () => {} }, input)
   })
 
+  it('opens in main while main shows a view, the current note again too, the next key still the frame\'s', async () => {
+    const { editor, said } = await started()
+    for (const [at, name, key] of [[0, 'a.md', 'x'], [0, 'a.md', 'y'], [1, 'b.md', 'z']] as const) {
+      const row = await inFrame(editor, 'kanban', at)
+      await editor.mouse.click(row.x, row.y)
+      await until(async () => (await title(editor)).startsWith(name))
+      await until(async () => (await editor.locator('.editor:not([hidden])').count()) === 1)
+      await tick(300)
+      await editor.keyboard.press(key)
+      await until(async () => (await said()).some(data => data.key === key))
+      expect(await editor.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME')
+      // The other plugin's view over the note
+      const from = (await editor.locator('#editors .hetu-title', { hasText: 'board · Board' }).boundingBox())!
+      const over = (await editor.locator('.editor:not([hidden])').boundingBox())!
+      await editor.mouse.move(from.x + 10, from.y + from.height / 2)
+      await editor.mouse.down()
+      await editor.mouse.move(over.x + over.width / 2, over.y + 40, { steps: 8 })
+      await until(async () => editor.locator('#drop-mark').isVisible())
+      await editor.mouse.move(over.x + over.width / 2, over.y + 60, { steps: 2 })
+      await editor.mouse.up()
+      await until(async () => (await editor.locator('.editor:not([hidden])').count()) === 0)
+    }
+  })
+
   it('has the real text follow it, a path picked in its list held no longer', async () => {
     const { editor, said } = await started()
     const press = async (at: number) => {
