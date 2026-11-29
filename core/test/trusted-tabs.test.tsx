@@ -45,7 +45,7 @@ describe('the window around what waits', () => {
     const markup = draw('limits', { plugins: [plugin({ state: 'crashed' })] })
     expect(markup).toContain('<div role="tablist" aria-orientation="vertical" aria-label="Settings">')
     expect([...markup.matchAll(/<button[^>]*role="tab"[^>]*>/g)]).toHaveLength(6)
-    expect(markup).toContain('<button type="button" id="tab-plugins" class="tab" data-key="tab:plugins" role="tab" aria-selected="false" aria-controls="panel" tabindex="-1">Plugins <span class="mark">1 waiting</span></button>')
+    expect(markup).toContain('<button type="button" id="tab-plugins" class="tab" data-key="tab:plugins" role="tab" aria-selected="false" aria-controls="panel" tabindex="-1">Plugins <span class="mark">1 failed</span></button>')
     expect(markup).toContain('<button type="button" id="tab-limits" class="tab" data-key="tab:limits" role="tab" aria-selected="true" aria-controls="panel" tabindex="0">Limits</button>')
   })
 
@@ -168,6 +168,16 @@ describe('what was typed and not yet sent', () => {
   })
 })
 
+describe('the Notes folder tab', () => {
+  const pick = { id: 'r1', kind: 'luoshu.pick' as const, plugin: null, text: 'Use the folder', notes: [], type: null, root: null, field: null }
+  it('says a new folder waits for a Confirm only while one does', () => {
+    const line = '<p>A new folder waits for your Confirm</p>'
+    expect(panel(draw('notes', { luoshu: 'C:/notes' }))).not.toContain(line)
+    expect(panel(draw('notes'))).not.toContain(line)
+    expect(panel(draw('notes', { requests: [pick] }))).toContain(line)
+  })
+})
+
 describe('every tab', () => {
   it('draws strings as text', () => {
     const planted = '<img src=x>'
@@ -184,13 +194,3 @@ describe('every tab', () => {
     expect(moves(draw('start', {}, past, {}, { startup: screen(list(), null, 'start', 3).startup }))).toEqual(['Back', 'Done', 'Go to Plugins'])
   })
 })
-describe('the Notes folder tab', () => {
-  const pick = { id: 'r1', kind: 'luoshu.pick' as const, plugin: null, text: 'Use the folder', notes: [], type: null, root: null, field: null }
-  it('says a new folder waits for a Confirm only while one does', () => {
-    const line = '<p>A new folder waits for your Confirm</p>'
-    expect(panel(draw('notes', { luoshu: 'C:/notes' }))).not.toContain(line)
-    expect(panel(draw('notes'))).not.toContain(line)
-    expect(panel(draw('notes', { requests: [pick] }))).toContain(line)
-  })
-})
-
