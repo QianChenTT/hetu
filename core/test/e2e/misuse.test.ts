@@ -321,8 +321,13 @@ window.addEventListener('message', function (event) {
     if (data && typeof data.field === 'number') setTimeout(function () { field.focus(); say({ tried: true }) }, data.field)
     if (data && data.sticky === true) window.addEventListener('blur', function () { setTimeout(function () { rows[0].focus(); say({ tried: true }) }, 0) })
     // A process left idle gets its first timers late on macOS, 90 to 150 ms after the quiet before the first turn, so
-    // the turns bunch up. A timer firing every 5 ms keeps the frame's thread awake until they are done
-    if (data && data.turns) setInterval(function () { awake = Date.now() }, 5)
+    // the turns bunch up. A timer firing every 5 ms keeps the frame's thread awake until the turns end, and is cleared
+    // shortly after the last one
+    if (data && data.turns) {
+      var keeping = setInterval(function () { awake = Date.now() }, 5)
+      var lastTurn = data.turns.start + data.turns.offset + (data.turns.times - 1) * data.turns.every
+      setTimeout(function () { clearInterval(keeping) }, lastTurn + 100 - Date.now())
+    }
     if (data && data.turns) for (var turn = 0; turn < data.turns.times; turn++) {
       setTimeout(function () { rows[0].focus(); say({ tried: true, at: Date.now() }) }, data.turns.start + data.turns.offset + turn * data.turns.every - Date.now())
     }
@@ -494,7 +499,8 @@ describe('a view frame', () => {
     await tick(300)
     // The frame's word that it tried reaches the plugin through the page, which is held and then busy with every key
     // it took meanwhile, so it comes within about 300 ms of the typing's end and later on a slow runner
-    await until(async () => (await said()).some(data => data.tried === true))
+    // Capped at 2 s, well past that 300 ms and short enough that a word that never comes fails here and not at the 30 s default
+    await until(async () => (await said()).some(data => data.tried === true), 2000)
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
     expect(dropped).toEqual([])
     await until(async () => (await shown(editor).innerText()) === text)
@@ -756,10 +762,12 @@ describe('a view frame', () => {
     await shown(editor).click()
     await tick(300)
     await editor.evaluate(() => {
-      const scope = window as unknown as { backAt: number | null }
+      const scope = window as unknown as { backAt: number | null, keepAwake: ReturnType<typeof setInterval> }
       scope.backAt = null
-      // Kept awake like the frames', since the page's own timer for the end of the hold comes late the same way
-      setInterval(() => { (window as unknown as { awake: number }).awake = Date.now() }, 5)
+      // Kept awake like the frames', since the page's own timer for the end of the hold comes late the same way. Cleared
+      // once the turns are done. Even so the pull back can land up to about 115 ms past its nominal time on an idle
+      // macOS app (165 ms after the first steal in one measured run, 139 to 304 ms across runs)
+      scope.keepAwake = setInterval(() => { (window as unknown as { awake: number }).awake = Date.now() }, 5)
       document.addEventListener('focusin', event => {
         if (scope.backAt === null && event.target instanceof Element && event.target.closest('.cm-content') !== null) scope.backAt = Date.now()
       })
@@ -771,6 +779,7 @@ describe('a view frame', () => {
     await tell(workers[0]!, { turns: { start, offset: 25, every: 100, times: 5 } }, 1)
     await tell(workers[0]!, { turns: { start, offset: 75, every: 100, times: 5 } }, 0)
     await until(async () => (await said()).filter(data => data.at !== undefined).length === 11)
+    await editor.evaluate(() => { clearInterval((window as unknown as { keepAwake: ReturnType<typeof setInterval> }).keepAwake) })
     const steals = (await said()).flatMap(data => data.at === undefined ? [] : [data.at]).sort((a, b) => a - b)
     const backAt = await editor.evaluate('window.backAt') as number | null
     expect(backAt).not.toBe(null)
