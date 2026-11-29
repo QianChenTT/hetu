@@ -152,6 +152,9 @@ export class Frames {
   private readonly relay: (owner: string, instance: string, data: unknown) => void
   private readonly loads = new FrameLoads()
   private readonly mounted = new Map<string, Mounted>()
+  // The frames removed for navigating, which stay removed until their view closes, so a later layout pass never mounts
+  // a fresh one that gets a port
+  private readonly navigated = new Set<string>()
   private readonly gone: (instance: string) => boolean
   private readonly guard = new FocusGuard()
   private readonly credit = new OpenCredit(() => performance.now())
@@ -210,6 +213,7 @@ export class Frames {
 
   // The frame drawing a view instance laid over its slot, mounted on first use, or hidden while no slot holds it
   place(owner: string, instance: string, frame: string, box: Rect | null): void {
+    if (this.navigated.has(instance)) return
     let held = this.mounted.get(instance)
     if (held !== undefined && (held.owner !== owner || held.frame !== frame)) {
       this.remove(instance, false)
@@ -354,6 +358,7 @@ export class Frames {
 
   // Frames not placed this time are hidden, and removed once their view closed or went down
   forget(keep: ReadonlySet<string>): void {
+    for (const instance of this.navigated) if (this.gone(instance)) this.navigated.delete(instance)
     for (const [instance, held] of this.mounted) {
       if (keep.has(instance)) continue
       if (this.gone(instance)) this.remove(instance, false)
@@ -377,6 +382,7 @@ export class Frames {
     const held = this.mounted.get(instance)
     if (held === undefined) return
     this.mounted.delete(instance)
+    if (navigated) this.navigated.add(instance)
     this.loads.ended(instance)
     this.credit.forget(held.owner)
     held.port?.close()
@@ -389,6 +395,7 @@ export class Frames {
 
   // Every frame, when the page's plugins went
   clear(): void {
+    this.navigated.clear()
     for (const instance of [...this.mounted.keys()]) this.remove(instance, false)
   }
 
