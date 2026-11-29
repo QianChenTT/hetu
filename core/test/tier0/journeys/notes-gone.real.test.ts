@@ -7,14 +7,12 @@ import { describe, expect, it } from 'vitest'
 import { start, until } from '../instance.ts'
 import { binned, current, currentTab, drafts, explorer, note, noteTabs, openFromFiles, quitWithKeys, renameInFiles, shownNote, step, typeInNote } from './steps.ts'
 
-// What the note bar says on a tab whose note left its path, one per row that pins it
-const BAR_294 = 'This note was moved or deleted, so this tab can\'t save it'
+// What the note bar says on a tab whose note left its path
 const BAR_T7 = 'This note was moved or deleted, so this tab can\'t save it'
 const MOVED_5 = 'Inbox/Inbox note 05 moved'
 
 describe('an open note leaving its path on the driven build', () => {
-  // Today the tab stays on the path the note left (AI1). With #294 the tab follows the note and its draft goes with it.
-  // agree, the text and the old path never written again hold for both
+  // The tab follows the note and its draft goes with it. The old path is never written again
   it('renames an open note with unsaved text, keeps the text and never writes the old path again', async context => {
     const instance = await start(context, { seeded: true })
     const editor = await instance.editor()
@@ -26,7 +24,7 @@ describe('an open note leaving its path on the driven build', () => {
     expect(current(renamed)?.text).toContain('DRAFT2 ')
     await until(async () => (await drafts(instance)).some(kept => kept.text.includes('DRAFT2 ')), 'a draft holding the unsaved text')
 
-    // The save lands as a write to the new path or the draft kept again, and never brings the old path back
+    // The save lands at the new path and never brings the old one back
     const keptAt = Math.max(...(await drafts(instance)).map(kept => kept.at))
     await instance.click(shownNote(editor))
     await instance.press(editor, 'Mod+S')
@@ -36,11 +34,9 @@ describe('an open note leaving its path on the driven build', () => {
     const saved = await step(instance, () => true)
     expect(saved.disk.files).not.toContain(note(5))
 
-    // PINNED (#294): the tab stays on the old path, every draft of the text naming it
-    expect(noteTabs(saved).map(tab => tab.text), '#294').toEqual([`${note(5)} (unsaved)`])
-    const holding = (await drafts(instance)).filter(kept => kept.text.includes('DRAFT2 '))
-    expect(holding.length, '#294').toBeGreaterThan(0)
-    expect(holding.filter(kept => kept.path !== note(5)), '#294').toEqual([])
+    expect(noteTabs(saved).map(tab => tab.text)).toEqual([`${MOVED_5}.md`])
+    expect(await readFile(moved, 'utf8')).toContain('DRAFT2 ')
+    expect((await drafts(instance)).filter(kept => kept.path === note(5) && kept.text.includes('DRAFT2 '))).toEqual([])
     await instance.quit()
   })
 
@@ -52,13 +48,12 @@ describe('an open note leaving its path on the driven build', () => {
     const renamed = await renameInFiles(instance, editor, 'Inbox/Inbox note 06 moved')
     expect(renamed.disk.files).not.toContain(note(6))
     expect(noteTabs(renamed)).toHaveLength(1)
-    // PINNED (#294): the tab stays on the path the note left and the note bar says so
-    expect(currentTab(renamed), '#294').toBe(note(6))
-    expect(renamed.noteBar, '#294').toContain(BAR_294)
+    expect(currentTab(renamed)).toBe('Inbox/Inbox note 06 moved.md')
+    expect(renamed.noteBar).toBeNull()
     await instance.quit()
   })
 
-  it('offers no draft at a renamed note\'s new path after a quit (T-2)', async context => {
+  it('offers the draft at a renamed note\'s new path after a quit (T-2)', async context => {
     const instance = await start(context, { seeded: true })
     const editor = await instance.editor()
     await openFromFiles(instance, editor, note(5))
@@ -69,12 +64,10 @@ describe('an open note leaving its path on the driven build', () => {
     const again = await start(context, { after: instance })
     const reopened = await again.editor()
     const opened = await openFromFiles(again, reopened, `${MOVED_5}.md`)
-    // PINNED (T-2, #294): nothing is offered at the new path and the text is kept only under the old one
-    expect(opened.noteBar, 'T-2 and #294: no draft offered at the new path').toBeNull()
-    expect(current(opened)?.text, 'T-2 and #294: the text is not in the note').not.toContain('LOST2 ')
+    expect(opened.noteBar).toContain('A draft of this note')
+    expect(current(opened)?.text).not.toContain('LOST2 ')
     const holding = (await drafts(again)).filter(kept => kept.text.includes('LOST2 '))
-    expect(holding.length, 'T-2 and #294: a draft holds the text').toBeGreaterThan(0)
-    expect(holding.filter(kept => kept.path !== note(5)), 'T-2 and #294: every draft names the old path').toEqual([])
+    expect(holding.map(kept => kept.path)).toEqual([`${MOVED_5}.md`])
     await again.quit()
   })
 

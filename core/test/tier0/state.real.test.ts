@@ -61,10 +61,11 @@ describe('the places showing hetu\'s state on the driven build', () => {
     const behind = await openFromFiles(instance, editor, 'b')
     expect(behind.editors.find(each => !each.current && !each.shown)?.text).toContain('XY')
 
-    // The tab stays on the path the note left and the note bar says so (AI1)
+    // The tab follows the note to its new path
     const renamed = await renameInFiles(instance, editor, 'b', 'renamed')
     expect(renamed.files?.rows?.map(row => row.path)).toEqual(['a.md', 'c.md', 'renamed.md'])
-    expect(renamed.noteBar).toContain('moved or deleted')
+    expect(renamed.title).toBe('renamed.md')
+    expect(renamed.noteBar).toBeNull()
 
     await instance.click(editor.getByRole('button', { name: 'Views', exact: true }))
     await instance.click(editor.locator('[data-hetu-menu-view="file-explorer/files"]').getByRole('button', { name: '☆', exact: true }))
