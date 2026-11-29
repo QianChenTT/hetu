@@ -1,0 +1,137 @@
+import { spawnSync } from 'node:child_process'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import vm from 'node:vm'
+import { build, type BuildOptions } from 'esbuild'
+import { afterEach, describe, expect, it } from 'vitest'
+import { buildMain, pageEntry, pageOptions } from '../build/main.ts'
+import { bundledPackages } from '../build/notices.ts'
+
+// How the pages are bundled: React's production build, minified, and what the trusted page may hold
+
+const core = path.join(import.meta.dirname, '..')
+const repo = path.join(core, '..')
+const dirs: string[] = []
+const posix = (file: string) => file.split(path.sep).join('/')
+
+afterEach(async () => {
+  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
+})
+
+async function temp(files: Record<string, string> = {}): Promise<string> {
+  const dir = await mkdtemp(path.join(tmpdir(), 'hetu-pages-'))
+  dirs.push(dir)
+  for (const [file, text] of Object.entries(files)) await writeFile(path.join(dir, file), text)
+  return dir
+}
+
+// A page of this code, bundled with the page options and what change sets over them
+async function bundled(contents: string, change: BuildOptions = {}, prelude = '') {
+  const { entryPoints: _entry, ...options } = pageOptions('page.tsx', 'page.js', prelude)
+  const result = await build({ ...options, ...change, write: false, absWorkingDir: core, stdin: { contents, resolveDir: core, sourcefile: 'page.tsx', loader: 'tsx' } })
+  const inputs = Object.keys(result.metafile!.inputs)
+  const packages = (await bundledPackages([{ metafile: result.metafile!, from: core }])).map(each => each.name)
+  return { text: result.outputFiles![0]!.text, inputs, packages }
+}
+
+const small = `import { createRoot } from 'react-dom/client'
+createRoot(document.getElementById('root')!).render(<p title="small">hello</p>)
+`
+
+describe('a page with React in it', () => {
+  const development = (inputs: readonly string[]) => inputs.filter(input => /node_modules\/.*\.development\.js$/.test(input))
+  const DEVTOOLS = 'Download the React DevTools'
+
+  it("holds React's production build and none of its development build", async () => {
+    const { text, inputs, packages } = await bundled(small)
+    expect(packages).toEqual(['react', 'react-dom', 'scheduler'])
+    expect(inputs.filter(input => input.endsWith('react-dom-client.production.js'))).toHaveLength(1)
+    expect(inputs.filter(input => input.endsWith('react-jsx-runtime.production.js'))).toHaveLength(1)
+    expect(development(inputs)).toEqual([])
+    expect(inputs.filter(input => input.includes('jsx-dev-runtime'))).toEqual([])
+    expect(text).not.toContain(DEVTOOLS)
+    expect(text).not.toContain('process.env')
+  })
+
+  it('would hold the development build with neither the define nor minify', async () => {
+    const { text, inputs } = await bundled(small, { minify: false, define: {} })
+    expect(development(inputs).length).toBeGreaterThan(0)
+    expect(text).toContain(DEVTOOLS)
+  })
+
+  // The define alone keeps it, so a page built unminified for a look at its code holds no development build
+  it('holds the production build unminified too', async () => {
+    expect(development((await bundled(small, { minify: false })).inputs)).toEqual([])
+  })
+})
+
+describe("a page's script", () => {
+  it('is bundled from page.ts or page.tsx, a page with neither has none and one with both stops the build', async () => {
+    const ts = await temp({ 'page.ts': '' })
+    const tsx = await temp({ 'page.tsx': '' })
+    expect(await pageEntry(ts)).toBe(path.join(ts, 'page.ts'))
+    expect(await pageEntry(tsx)).toBe(path.join(tsx, 'page.tsx'))
+    expect(await pageEntry(await temp({ 'index.html': '' }))).toBe(null)
+    await expect(pageEntry(await temp({ 'page.ts': '', 'page.tsx': '' }))).rejects.toThrow('both page.ts and page.tsx')
+  })
+
+  it('is minified on every page', async () => {
+    const out = await temp()
+    await buildMain(out)
+    for (const page of ['editor', 'trusted', 'workers']) {
+      const text = await readFile(path.join(out, 'frontend', page, 'page.js'), 'utf8')
+      // The prelude in the workers page's script keeps its lines, so the start is what says the rest is minified
+      expect(text, page).toMatch(/^(?:"use strict";)?\(\(\)=>\{/)
+    }
+  }, 120_000)
+
+  // The prelude runs in each plugin's worker in the same script as its bytes, so it is text to the bundle
+  it('holds the prelude as written', async () => {
+    const prelude = await readFile(path.join(core, 'frontend', 'workers', 'prelude.js'), 'utf8')
+    const { text } = await bundled('declare const PRELUDE: string\n;(globalThis as { held?: string }).held = PRELUDE', {}, prelude)
+    const scope: { held?: string } = {}
+    vm.runInContext(text, vm.createContext(scope))
+    expect(scope.held).toBe(prelude)
+  })
+})
+
+// Every package in this bundle runs with the power of a Confirm
+export const trustedPackages = ['react', 'react-dom', 'scheduler', 'zod']
+const beyond = (packages: readonly string[]) => packages.filter(name => !trustedPackages.includes(name))
+
+describe("the trusted page's bundle", () => {
+  it('holds no package but react, react-dom, scheduler and zod', async () => {
+    const entry = await pageEntry(path.join(core, 'frontend', 'trusted'))
+    const { metafile } = await build({ ...pageOptions(entry!, 'page.js', ''), write: false })
+    const packages = (await bundledPackages([{ metafile: metafile!, from: process.cwd() }])).map(each => each.name)
+    expect(packages).toContain('zod')
+    expect(beyond(packages)).toEqual([])
+  })
+
+  it('would be refused with another package', async () => {
+    const { packages } = await bundled(`${small}import { z } from 'zod'\nimport { Tree } from '@lezer/common'\nconsole.log(z, Tree)`)
+    expect(packages).toContain('zod')
+    expect(beyond(packages)).toEqual(['@lezer/common'])
+  })
+})
+
+describe("the frontend's typecheck", () => {
+  // A project of its own under the frontend's options, with React's types found where hetu's are
+  async function checked(source: string) {
+    const dir = await temp({ 'view.tsx': source })
+    const types = (file: string) => [posix(path.join(repo, 'node_modules', '@types', file))]
+    await writeFile(path.join(dir, 'tsconfig.json'), JSON.stringify({
+      extends: posix(path.join(core, 'frontend', 'tsconfig.json')),
+      compilerOptions: { paths: { react: types('react/index.d.ts'), 'react/*': types('react/*') } },
+      include: ['view.tsx'],
+    }))
+    return spawnSync(process.execPath, [path.join(repo, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', dir], { encoding: 'utf8' })
+  }
+
+  it('reads JSX with no import of React and refuses a wrong prop', async () => {
+    const right = await checked('export const view = <button type="button" disabled={true}>Go</button>\n')
+    expect(right.stdout + right.stderr).toBe('')
+    expect((await checked('export const view = <button disabled="yes">Go</button>\n')).stdout).toMatch(/view\.tsx\(1,\d+\): error TS2322/)
+  })
+})

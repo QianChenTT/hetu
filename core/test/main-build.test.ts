@@ -93,7 +93,8 @@ describe('the main bundle', () => {
   // The build takes source only from this repository, so nothing outside it can name another folder for it
   it('reads no environment variable and no argument in the module that picks where a plugin is built from', async () => {
     const text = await readFile(path.join(repo, 'core', 'build', 'main.ts'), 'utf8')
-    expect(text).not.toMatch(/process\s*\.\s*(env|argv)|['"](node:)?process['"]|import\.meta\.env|\bgetenv\b/)
+    // NODE_ENV is fixed for the pages as a define, a string and no read
+    expect(text.replace(`'process.env.NODE_ENV': '"production"'`, '')).not.toMatch(/process\s*\.\s*(env|argv)|['"](node:)?process['"]|import\.meta\.env|\bgetenv\b/)
     // Its caller names an output folder and the build's kind, never a source. The typecheck holds both
     const kindNamesNoSource: Exactly<keyof BuildKind, 'packaged' | 'locked'> = true
     const takesTwo: Exactly<Parameters<typeof buildMain>, [outDir?: string, kind?: BuildKind]> = true
