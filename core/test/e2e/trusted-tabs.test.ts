@@ -219,6 +219,22 @@ describe('the Tab order', () => {
   })
 })
 
+describe('the marks and the note', () => {
+  it('fit beside every tab’s name, and the empty note takes no place', async () => {
+    const { app, editor } = await started({ confirmOff: true })
+    const page = await opened(app, editor)
+    expect(await tabOf(page, 'Switches').locator('.mark').innerText()).toBe('1 loosened')
+    // Two counts, each of two digits, the longest a mark gets
+    const widths = await tabOf(page, 'Switches').evaluate(tab => {
+      tab.querySelector('.mark')!.textContent = '10 failed · 10 loosened'
+      return { drawn: tab.scrollWidth, holds: tab.clientWidth }
+    })
+    expect(widths.drawn, JSON.stringify(widths)).toBeLessThanOrEqual(widths.holds)
+    const note = await page.locator('p.note[aria-live]').evaluate(each => [each.getBoundingClientRect().height, getComputedStyle(each).margin])
+    expect(note).toEqual([0, '0px'])
+  })
+})
+
 describe('the Advanced section', () => {
   it('is folded, opens by a click and by Enter let go, and stays as it was left across tabs and updates', async () => {
     const { app, editor } = await started()
