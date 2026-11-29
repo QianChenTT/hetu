@@ -7,11 +7,11 @@ import { retried, syncDir, writable } from './disk.ts'
 // Metadata only. A caller may hand over a field that sounds like note text by mistake, so those names are refused
 // and the record's own names can't be overwritten. It catches mistakes under these names only, not note text under
 // any other name
-const refusedNames = new Set(['seq', 'prev', 'at', 'event', 'content', 'text', 'body', '__proto__'])
+const refusedNames = new Set(['seq', 'prev', 'at', 'recordedat', 'event', 'content', 'text', 'body', '__proto__'])
 // A path is the longest value expected. Every open reads the newest segment back, so one huge value costs every start
 const MAX_VALUE = 4096
 // The longest line a read holds whole. append refuses fields that would make a longer one, so a longer line wasn't
-// written by hetu and can't check out. seq, prev, at and the event name fit in the room left under it
+// written by hetu and can't check out. seq, prev, at, recordedAt and the event name fit in the room left under it
 const MAX_LINE = 2 ** 20
 const LINE_ROOM = 512
 // A read takes a file this much at a time, so a segment of any size reads with one chunk and one line in memory
@@ -24,8 +24,11 @@ const hex64 = /^[0-9a-f]{64}$/
 const IDLE_GAP_MS = 2 * 60 * 60 * 1000
 
 export type Field = string | number | boolean | null
-// One record of a batch, its fields checked
-type Entry = { event: string, fields: Record<string, Field> }
+// One record as it is handed over. recordedAt is when it was made, in ms since the epoch. Without one it is now
+export type LogRecord = { event: string, fields?: Record<string, Field>, recordedAt?: number }
+// One record of a batch, its fields checked and the time it was made as its line carries it. Nothing is ordered or refused
+// by that time, so a clock that steps back changes nothing
+type Entry = { event: string, fields: Record<string, Field>, recordedAt: string }
 // history and verify answer with core/api's types, which the router hands on as log.segments and log.verify
 export type { Segment, Verification }
 // What open found before it wrote anything. lastSeq is 0 for a log with no good line, broken is set when open started
@@ -37,7 +40,7 @@ export type Opened = { lastSeq: number, broken: { segment: number, brokenSeq: nu
 // lines after a break still check against each other
 
 // first is the seq the segment began with and prev is the hash of its last line or zeros before the first line. start
-// is the prev its first line carries and at the time of its last line, which decides when to rotate
+// is the prev its first line carries and at the time its last line was written, which decides when to rotate
 type Tip = { segment: number, first: number, seq: number, prev: string, start: string, at: string | null }
 // last and tip are the seq and the hash of the last line that checked out, at its time. start is the prev of the
 // first line. broken means a line after those did not check out
@@ -207,10 +210,11 @@ async function sizeOf(file: string): Promise<number> {
   }
 }
 
-// Append only, one line per event, each carrying the hash of the line before. The hash catches edits by a tool that
-// doesn't know hetu, not one that rewrites the whole chain. Across a restart nothing covers the newest segment's last
-// line, a cut at a line boundary or a deleted newest segment, the chain alone can't see those. The anchor for them is a
-// copy kept off the machine, threat 11. A new segment starts on the first append after an idle gap and its first line
+// Append only, one line per event, each carrying the hash of the line before. at is when a line was written, recordedAt
+// when its record was made, which comes earlier while the log is busy or down. Lines from before recordedAt lack it. The
+// hash catches edits by a tool that doesn't know hetu, not one that rewrites the whole chain. Across a restart nothing
+// covers the newest segment's last line, a cut at a line boundary or a deleted newest segment, the chain alone can't see
+// those. The anchor for them is a copy kept off the machine, threat 11. A new segment starts on the first append after an idle gap and its first line
 // carries the hash of the last line before, so the chain goes on
 export class EventLog {
   private readonly dir: string
@@ -317,7 +321,7 @@ export class EventLog {
         if (tip.start === ZERO || await this.follows(numbers.at(-2), tip)) {
           return { tip, opened: { lastSeq: tip.seq, broken: null, unlinked: null } }
         }
-        const next = await this.write(tip, [{ event: 'log.unlinked', fields: { segment: newest } }])
+        const next = await this.write(tip, [{ event: 'log.unlinked', fields: { segment: newest }, recordedAt: new Date().toISOString() }])
         return { tip: next, opened: { lastSeq: tip.seq, broken: null, unlinked: newest } }
       }
     }
@@ -331,7 +335,7 @@ export class EventLog {
     const seq = Math.max(last ?? 0, before?.seq ?? 0)
     const broken = { segment, brokenSeq: edited ? before.seq : (last ?? 0) + 1 }
     const start = { segment: segment + 1, first: seq + 1, seq, prev: ZERO, start: ZERO, at: null }
-    const tip = await this.write(start, [{ event: 'log.chain-broken', fields: broken }])
+    const tip = await this.write(start, [{ event: 'log.chain-broken', fields: broken, recordedAt: new Date().toISOString() }])
     return { tip, opened: { lastSeq: seq, broken, unlinked: null } }
   }
 
@@ -375,9 +379,9 @@ export class EventLog {
     let seq = tip.seq
     let prev = tip.prev
     const lines: string[] = []
-    for (const { event, fields } of batch) {
+    for (const { event, fields, recordedAt } of batch) {
       seq++
-      const line = JSON.stringify({ seq, prev, at, event, ...fields })
+      const line = JSON.stringify({ seq, prev, at, recordedAt, event, ...fields })
       lines.push(line)
       prev = sha256(line)
     }
@@ -411,16 +415,20 @@ export class EventLog {
     return next
   }
 
-  async append(event: string, fields: Record<string, Field> = {}): Promise<void> {
-    await this.appendMany([{ event, fields }])
+  async append(event: string, fields: Record<string, Field> = {}, recordedAt?: number): Promise<void> {
+    await this.appendMany([{ event, fields, recordedAt }])
   }
 
   // A batch of records with one fsync, as the core's audit writer writes the audit queue. Each is checked first, so
   // one the log wouldn't take refuses the whole batch and none of it is written. id names the batch for a writer that
   // tries it again after a failure: a write can throw after its lines landed, which the log finds when it looks at the
   // file again and takes as its own, so the same batch under the same id then resolves without writing it twice
-  async appendMany(batch: readonly { event: string, fields?: Record<string, Field> }[], options: { id?: string } = {}): Promise<void> {
-    const checked = batch.map(({ event, fields }) => ({ event, fields: checkFields(event, fields === undefined ? {} : fields) }))
+  async appendMany(batch: readonly LogRecord[], options: { id?: string } = {}): Promise<void> {
+    const now = Date.now()
+    // A recordedAt that is no time throws here, before anything is written
+    const checked = batch.map(({ event, fields, recordedAt }) => ({
+      event, fields: checkFields(event, fields === undefined ? {} : fields), recordedAt: new Date(recordedAt ?? now).toISOString(),
+    }))
     if (checked.length === 0) return
     await this.serial(async () => {
       // After a failed open or write the file is looked at again, so a lock that has passed doesn't keep the log off.

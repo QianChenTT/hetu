@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { CoreStatus } from '../api/actions.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
 import { settle } from './editor-fakes.ts'
-import { bannerLines, noticeText, Shell, type Notice } from '../frontend/editor/shell.ts'
+import { type BannerLine, bannerLines, noticeText, Shell, type Notice } from '../frontend/editor/shell.ts'
 
 const calm: CoreStatus = {
   policyJobs: { gate: 'on', 'grant-risk-classifier': 'on' },
@@ -36,11 +36,36 @@ describe('the banner', () => {
       pending: [],
       stopped: null,
       suspect: ['switches', 'plugins'],
-    })).toEqual([
+    }).map(line => line.text)).toEqual([
       'state files that failed their check at start: switches, plugins',
       'gate: off', 'grant-risk-classifier: absent', 'down: git, search', 'dev mode: notes', '2 plugin builds trusted with no signature',
       'verification skipped', 'flood-control off', 'heartbeat off', 'recording off', 'security-view off', 'notes access off', "the log can't write",
       'no notes folder is picked yet',
+    ])
+  })
+
+  it('leaves the unsigned builds line out only while its count is the hidden one', () => {
+    const status = { ...calm, allowUnsigned: 2, skipVerification: true }
+    expect(bannerLines(status, 2).map(line => line.text)).toEqual(['verification skipped'])
+    expect(bannerLines(status, 3).map(line => line.text)).toEqual(['2 plugin builds trusted with no signature', 'verification skipped'])
+  })
+
+  it('gives a hide control to the unsigned builds line alone, named by what it hides', () => {
+    const lines = bannerLines({
+      policyJobs: { gate: 'off', 'grant-risk-classifier': 'absent' },
+      crashed: ['git'],
+      devMode: ['notes'],
+      allowUnsigned: 2,
+      skipVerification: true,
+      modulesOff: ['recording'],
+      logWrites: false,
+      luoshuPicked: false,
+      pending: [],
+      stopped: null,
+      suspect: ['switches'],
+    })
+    expect(lines.filter(line => line.hide !== null)).toEqual([
+      { text: '2 plugin builds trusted with no signature', hide: { name: 'Hide: 2 plugin builds trusted with no signature', count: 2 } },
     ])
   })
 })
@@ -71,7 +96,7 @@ describe('the notices', () => {
 describe('the shell', () => {
   function started(now = { at: 0 }) {
     const made = bridge()
-    const drawn: { lines: string[], notices: Notice[] }[] = []
+    const drawn: { lines: BannerLine[], notices: Notice[] }[] = []
     const link = new CoreLink(made.bridge)
     link.start()
     const shell = new Shell(link, (lines, notices) => drawn.push({ lines, notices }), () => now.at)
@@ -86,7 +111,7 @@ describe('the shell', () => {
     ])
     hears({ v: 1, kind: 'reply', id: sent[1].id, ok: true, result: { ...calm, luoshuPicked: false } })
     await settle()
-    expect(drawn).toEqual([{ lines: ['no notes folder is picked yet'], notices: [] }])
+    expect(drawn).toEqual([{ lines: [{ text: 'no notes folder is picked yet', hide: null }], notices: [] }])
     hears({ v: 1, kind: 'event', topic: 'core.status', seq: 7 })
     expect(sent.slice(2)).toEqual([{ v: 1, kind: 'ack', seq: 7 }, expect.objectContaining({ kind: 'call', action: 'core.status' })])
     hears({ v: 1, kind: 'event', topic: 'core.quitting', seq: 8 })
@@ -132,5 +157,91 @@ describe('the shell', () => {
     const { sent, shell } = started()
     shell.open()
     expect(sent.slice(2)).toEqual([expect.objectContaining({ action: 'app.openSecurity', args: undefined })])
+  })
+
+  // Answers the newest core.status read
+  async function answered(made: ReturnType<typeof started>, status: CoreStatus) {
+    made.hears({ v: 1, kind: 'reply', id: made.sent.findLast(message => message.action === 'core.status')!.id, ok: true, result: status })
+    await settle()
+  }
+
+  // The core says the status changed and answers the read that follows
+  async function changed(made: ReturnType<typeof started>, status: CoreStatus) {
+    made.hears({ v: 1, kind: 'event', topic: 'core.status', seq: 1 })
+    await answered(made, status)
+  }
+
+  const texts = (made: ReturnType<typeof started>) => made.drawn.at(-1)!.lines.map(line => line.text)
+  const unsigned = { ...calm, allowUnsigned: 2, skipVerification: true, luoshuPicked: false }
+  const others = ['verification skipped', 'no notes folder is picked yet']
+  const all = ['2 plugin builds trusted with no signature', ...others]
+
+  it('hides the unsigned builds line at once and leaves every other line and notice', async () => {
+    const made = started()
+    await answered(made, { ...unsigned, pending: [{ id: 'r1', kind: 'item.on', plugin: 'search' }] })
+    expect(texts(made)).toEqual(all)
+    const { notices } = made.drawn.at(-1)!
+    expect(notices).toHaveLength(1)
+    made.shell.hideUnsigned(2)
+    expect(made.drawn).toHaveLength(2)
+    expect(texts(made)).toEqual(others)
+    expect(made.drawn.at(-1)!.notices).toEqual(notices)
+  })
+
+  it('leaves the banner with no line when the hidden one was its only one', async () => {
+    const made = started()
+    await answered(made, { ...calm, allowUnsigned: 1 })
+    made.shell.hideUnsigned(1)
+    expect(made.drawn.at(-1)!.lines).toEqual([])
+  })
+
+  it('keeps the line hidden while the count stays and other lines change', async () => {
+    const made = started()
+    await answered(made, unsigned)
+    made.shell.hideUnsigned(2)
+    await changed(made, { ...unsigned, crashed: ['git'] })
+    expect(texts(made)).toEqual(['down: git', ...others])
+  })
+
+  it.each([1, 3])('shows the line again once the count is %i and keeps it when the count goes back', async count => {
+    const made = started()
+    await answered(made, unsigned)
+    made.shell.hideUnsigned(2)
+    await changed(made, { ...unsigned, allowUnsigned: count })
+    expect(texts(made)).toEqual([`${count} plugin build${count === 1 ? '' : 's'} trusted with no signature`, ...others])
+    await changed(made, unsigned)
+    expect(texts(made)).toEqual(all)
+  })
+
+  it('forgets the hiding once no build is trusted unsigned', async () => {
+    const made = started()
+    await answered(made, unsigned)
+    made.shell.hideUnsigned(2)
+    await changed(made, { ...unsigned, allowUnsigned: 0 })
+    expect(texts(made)).toEqual(others)
+    await changed(made, unsigned)
+    expect(texts(made)).toEqual(all)
+  })
+
+  it('hides nothing for a count that is not the one on the banner', async () => {
+    const made = started()
+    made.shell.hideUnsigned(2)
+    expect(made.drawn).toEqual([])
+    await answered(made, unsigned)
+    made.shell.hideUnsigned(1)
+    expect(texts(made)).toEqual(all)
+    await changed(made, { ...unsigned, allowUnsigned: 1 })
+    expect(texts(made)).toContain('1 plugin build trusted with no signature')
+  })
+
+  it('keeps the hiding in the page alone, sends the core nothing and shows the line to the next shell', async () => {
+    const made = started()
+    await answered(made, unsigned)
+    const before = made.sent.length
+    made.shell.hideUnsigned(2)
+    expect(made.sent).toHaveLength(before)
+    const next = started()
+    await answered(next, unsigned)
+    expect(texts(next)).toEqual(all)
   })
 })

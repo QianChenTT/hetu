@@ -7,7 +7,7 @@ import type { Page } from 'playwright'
 import { describe, expect, it } from 'vitest'
 import { start, until, type Instance } from '../instance.ts'
 import { disagreements, readState, type State } from '../state.ts'
-import { current, currentTab, explorer, heardKey, markInput, note, noteTabs, openFromFiles, shownNote, step, typeInNote } from './steps.ts'
+import { current, currentTab, explorer, heardKey, markInput, note, noteTabs, openFromFiles, rowOf, shownNote, step, typeInNote, typeInView } from './steps.ts'
 
 const WELCOME = 'Welcome.md'
 const CAFE = 'Inbox/Café notes — résumé.md'
@@ -24,7 +24,6 @@ async function viewInFront(instance: Instance, editor: Page, owner: string): Pro
   return step(instance, state => state.drawer.some(view => view.owner === owner && view.shown && view.lines.length > 0))
 }
 const viewOf = (state: State, owner: string) => state.drawer.find(view => view.owner === owner)
-const rowOf = (editor: Page, owner: string, path: string) => editor.locator(`div[data-hetu-view][data-hetu-owner="${owner}"] [data-hetu-note-path="${path}"]`)
 
 // D-746 (AJ20 parked): after an open licensed by a press in a frame, focus stays in that frame, the note in front
 // without it, so typing never follows into the note
@@ -65,15 +64,14 @@ describe('a note\'s life on the driven build', () => {
     const editor = await instance.editor()
     await step(instance, state => (state.files?.rows?.length ?? 0) > 0)
     await viewInFront(instance, editor, 'search')
-    await instance.click(editor.locator('div[data-hetu-view][data-hetu-owner="search"] input'))
-    await instance.keys(editor, 'Migrated')
+    await typeInView(instance, editor, 'search', 'Migrated')
     const hits = async () => viewOf(await readState(instance), 'search')?.notes ?? []
     await until(async () => (await hits()).length > 0, 'a hit for Migrated', 30_000).catch(async () => {
       throw new Error(`Search found nothing for Migrated, which ${README} holds. It shows: ${viewOf(await readState(instance), 'search')?.lines.join(' / ')}`)
     })
     const found = await step(instance, state => viewOf(state, 'search')?.lines.includes('1 note') === true)
     expect(viewOf(found, 'search')?.notes).toEqual([README])
-    await instance.click(rowOf(editor, 'search', README))
+    await instance.click(await rowOf(editor, 'search', README))
     const opened = await step(instance, state => currentTab(state) === README)
     expect(opened.title).toBe(README)
     expect(current(opened)?.text).toContain('Migrated from Obsidian')
@@ -87,7 +85,7 @@ describe('a note\'s life on the driven build', () => {
     await openFromFiles(instance, editor, WELCOME)
     await viewInFront(instance, editor, 'links')
     await step(instance, state => viewOf(state, 'links')?.notes.includes(INBOX_1) === true)
-    await instance.click(rowOf(editor, 'links', INBOX_1).first())
+    await instance.click((await rowOf(editor, 'links', INBOX_1)).first())
     const opened = await step(instance, state => currentTab(state) === INBOX_1)
     expect(opened.title).toBe(INBOX_1)
     expect(noteTabs(opened).map(tab => tab.text)).toEqual([WELCOME, INBOX_1])

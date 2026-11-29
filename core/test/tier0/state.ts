@@ -4,7 +4,7 @@
 // What no reader sees: the OS window title and macOS's edited dot, which hetu sets to nothing (the title is fixed)
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { Frame, Page } from 'playwright'
+import type { Frame, Locator, Page } from 'playwright'
 import { readFocus, type Focus } from './input.ts'
 import type { Instance } from './instance.ts'
 
@@ -16,9 +16,9 @@ export type Tab = { instance: string, text: string, title: string }
 export type Row = { path: string, folder: boolean, expanded: boolean, selected: boolean }
 // The Files view: whether its frame is on screen and its rows, null with a problem when they can't be read
 export type Files = { shown: boolean, rows: Row[] | null, problem: string | null }
-// A view the drawer draws: whether it is on screen, its lines of text, each field's value or placeholder after them,
-// and the notes its rows carry
-export type Drawn = { owner: string, instance: string, shown: boolean, lines: string[], notes: string[] }
+// A view the drawer draws, from a tree or in a frame: whether it is on screen, its lines of text, each field's value or
+// placeholder after them, and the notes its rows carry. A frame that couldn't be read has none and says why
+export type Drawn = { owner: string, instance: string, shown: boolean, lines: string[], notes: string[], problem?: string }
 
 export type State = {
   title: string
@@ -43,7 +43,7 @@ export type Disagreement = { places: [string, string], values: [unknown, unknown
 
 // The editor window's own places in one read of its page, so they are read at one moment. On screen means the browser
 // would draw it, by checkVisibility, whatever hides it
-const readPage = (editor: Page) => editor.evaluate(() => {
+export const readPage = (editor: Pick<Page, 'evaluate'>) => editor.evaluate(() => {
   const all = (selector: string, under: ParentNode = document) => [...under.querySelectorAll<HTMLElement>(selector)]
   const seen = (element: HTMLElement | null) => element !== null && element.checkVisibility()
   // CodeMirror's view from its content element, as its own findFromDOM finds it, in this version and the one before
@@ -79,6 +79,36 @@ const readPage = (editor: Page) => editor.evaluate(() => {
     filesShown: seen(document.querySelector<HTMLElement>('iframe[data-hetu-owner="file-explorer"]')),
   }
 })
+
+// The views drawn in frames, read by the same attributes as those drawn from trees, the rows' notes too. Files has its
+// own reader
+export async function readFrames(editor: Pick<Page, '$$'>): Promise<Drawn[]> {
+  const drawn: Drawn[] = []
+  for (const element of await editor.$$('iframe[data-hetu-view]:not([data-hetu-owner="file-explorer"])')) {
+    const view = await element.evaluate(node => {
+      const { hetuOwner: owner, hetuView: instance } = (node as HTMLElement).dataset
+      return { owner: owner!, instance: instance!, shown: node.checkVisibility() }
+    })
+    const frame = await element.contentFrame()
+    // The lines and notes as readPage takes a tree's
+    const inside = frame === null ? 'the frame has no document' : await frame.$eval('body', root => {
+      const fields = [...root.querySelectorAll<HTMLInputElement>('input, textarea')].map(field => field.value || field.placeholder)
+      return {
+        lines: [...(root as HTMLElement).innerText.split('\n'), ...fields].map(line => line.trim()).filter(line => line !== ''),
+        notes: [...root.querySelectorAll<HTMLElement>('[data-hetu-note]')].map(row => row.dataset.hetuNote!),
+      }
+    }).catch((err: unknown) => String(err))
+    drawn.push(typeof inside === 'string' ? { ...view, lines: [], notes: [], problem: inside } : { ...view, ...inside })
+  }
+  return drawn
+}
+
+// Where an owner's view is drawn on this build, the document of its frame or the root of its tree
+export async function viewRoot(editor: Pick<Page, 'locator'>, owner: string): Promise<{ root: Locator, framed: boolean }> {
+  const frame = editor.locator(`iframe[data-hetu-view][data-hetu-owner="${owner}"]`)
+  const framed = await frame.count() > 0
+  return { root: framed ? frame.contentFrame().locator('body') : editor.locator(`div[data-hetu-view][data-hetu-owner="${owner}"]`), framed }
+}
 
 // The Files tree's rows by role, each named as a reader hears it, past what is hidden from it, and its path from its
 // level and the folders above it. The explorer lists .md files only, a note's row naming it without .md, and the
@@ -134,7 +164,8 @@ export async function readState(instance: Instance): Promise<State> {
     texts[at] = await readFile(path.join(instance.notes, at), 'utf8').catch(() => null)
   }
   const { filesShown, ...shown } = page
-  return { ...shown, favorites: await readFavorites(instance.data), files: await readFiles(editor, filesShown), disk: { files, texts }, focus: await readFocus(instance.app) }
+  const drawer = [...shown.drawer, ...await readFrames(editor)]
+  return { ...shown, drawer, favorites: await readFavorites(instance.data), files: await readFiles(editor, filesShown), disk: { files, texts }, focus: await readFocus(instance.app) }
 }
 
 const UNSAVED = ' (unsaved)'
@@ -227,7 +258,7 @@ export function disagreements(state: State): Disagreement[] {
     for (const note of view.notes) if (!onDisk.has(note)) differ(`${view.owner} row for ${note}`, 'shown', `disk ${note}`, '(no file)')
     const tab = tabOf(view.instance)
     if (tab !== undefined && !tab.text.startsWith(`${view.owner} · `)) differ(`${view.owner}'s view ${view.instance}`, view.owner, `tab ${view.instance}`, tab.text)
-    if (view.shown && view.lines.length === 0) differ(`${view.owner}'s view ${view.instance}`, 'shown', 'its text', '(nothing drawn)')
+    if (view.shown && view.lines.length === 0) differ(`${view.owner}'s view ${view.instance}`, 'shown', 'its text', view.problem ?? '(nothing drawn)')
   }
   return found
 }

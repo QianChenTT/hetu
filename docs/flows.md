@@ -152,7 +152,7 @@ sequenceDiagram
 21. `core/backend/router/provide.ts:256` calls `guard` at `:339`: guards hook only the actions that change a note (`core/api/ids.ts:85`), so a read passes. A write, remove or move asks the lock module's guard (flow 2)
 22. `core/backend/router/provide.ts:233` `provider.perform` at `core/backend/providers/luoshu/luoshu.ts:671`: acts on the path prepare resolved, with `call.judge` for a second look (`:697`). It frees the latch in `finally` at `:713`
 23. `core/backend/router/provide.ts:244` `result` at `core/backend/router/open-calls.ts:90`: the result within `resultBytes`
-24. `core/backend/router/open-calls.ts:111` `finish`: aborts the signal (`:116`), gives flood control's room back (`:117`), sends the reply (`:121-126`) and records (`:130`) through `core/backend/router/context.ts:224` to `core/backend/recording/recording.ts:84` `call`
+24. `core/backend/router/open-calls.ts:111` `finish`: aborts the signal (`:116`), gives flood control's room back (`:117`), sends the reply (`:121-126`) and records (`:130`) through `core/backend/router/context.ts:224` to `core/backend/recording/recording.ts:85` `call`
 25. The reply goes back the same way: `core/backend/runtime/electron.ts:22` as text, `core/frontend/workers/host.ts:115` to the worker, `core/sdk/plugin.ts:122` `receive`, `core/sdk/calls.ts:111` `reply`. `starting` and `throttled` are retried there within the deadline (`:120`)
 
 ### Where a change here usually goes wrong

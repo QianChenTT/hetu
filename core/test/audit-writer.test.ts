@@ -59,7 +59,7 @@ describe('a record as log fields', () => {
   // record is the queue's seq, which a reader uses to tell a record written twice from two calls, in this run's lines
   it('names the record, the caller and root as text, the scope as a JSON list and the time of the call apart from the line\'s', () => {
     const record: AuditRecord = {
-      seq: 9, at: AT, caller: editor, onBehalf: 'agent', root: alpha, action: 'luoshu.read', scope: { paths: ['a.md', 'b c.md'] },
+      seq: 9, at: AT, recordedAt: AT + 12, caller: editor, onBehalf: 'agent', root: alpha, action: 'luoshu.read', scope: { paths: ['a.md', 'b c.md'] },
       code: 'not-granted', ms: 12, gate: 'off', count: 3,
     }
     expect(auditFields(record, sha256)).toEqual({
@@ -72,11 +72,11 @@ describe('a record as log fields', () => {
 
   it('keeps each value within 4096 characters, listing the paths that fit with how many there were', () => {
     const paths = Array.from({ length: 40 }, (_, i) => `${'folder'.repeat(30)}/${i}.md`)
-    const fields = auditFields({ seq: 1, at: AT, caller: alpha, root: alpha, action: 'leases.acquire', scope: { paths }, code: null, ms: 1, gate: 'on', count: 1 }, sha256)
+    const fields = auditFields({ seq: 1, at: AT, recordedAt: AT + 12, caller: alpha, root: alpha, action: 'leases.acquire', scope: { paths }, code: null, ms: 1, gate: 'on', count: 1 }, sha256)
     expect((fields.paths as string).length).toBeLessThanOrEqual(4096)
     expect(JSON.parse(fields.paths as string)).toEqual(paths.slice(0, (JSON.parse(fields.paths as string) as string[]).length))
     expect(fields.pathCount).toBe(40)
-    const long = auditFields({ seq: 1, at: AT, caller: alpha, onBehalf: 'x'.repeat(5000), root: alpha, action: 'a.b', code: null, ms: 1, gate: 'on', count: 1 }, sha256)
+    const long = auditFields({ seq: 1, at: AT, recordedAt: AT + 12, caller: alpha, onBehalf: 'x'.repeat(5000), root: alpha, action: 'a.b', code: null, ms: 1, gate: 'on', count: 1 }, sha256)
     expect((long.onBehalf as string).length).toBe(4096)
   })
 })

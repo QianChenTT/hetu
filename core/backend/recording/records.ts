@@ -1,14 +1,15 @@
 import type { Caller } from '../../api/envelope.ts'
 import type { AuditRecord } from '../../api/policy-jobs.ts'
 import type { Field } from '../../lib/event-log.ts'
-import type { CoreRecordLog, Join, Landing } from './header.ts'
+import type { CallRecord, CoreRecordLog, Join, Landing } from './header.ts'
 
-// landed settles the promise its write gave back. core-records.dropped, which the lane writes itself, has none. writing is
-// set while its append is under way, when it can no longer be taken out. withdrawn is a waiter that gave up meanwhile,
-// so the record comes out if that append fails. done drops the listener on the waiter's signal
+// recordedAt is when it was made, which a retry keeps. landed settles the promise its write gave back.
+// core-records.dropped, which the lane writes itself, has none. writing is set while its append is under way, when it can
+// no longer be taken out. withdrawn is a waiter that gave up meanwhile, so the record comes out if that append fails. done
+// drops the listener on the waiter's signal
 type CoreRecord = {
-  event: string, fields: Record<string, Field>, landed?: (landing: Landing) => void, writing?: boolean, withdrawn?: boolean,
-  done?: () => void,
+  event: string, fields: Record<string, Field>, recordedAt: number, landed?: (landing: Landing) => void, writing?: boolean,
+  withdrawn?: boolean, done?: () => void,
 }
 
 // Core records go straight through the one EventLog in the order they were made, one append each, apart from the
@@ -23,6 +24,7 @@ export class CoreRecordLane {
   private readonly bound: () => number
   private readonly muted: () => boolean
   private readonly retryMs: number
+  readonly now: () => number
   private readonly backlog: CoreRecord[] = []
   private overflowed = 0
   private pumping = false
@@ -34,11 +36,12 @@ export class CoreRecordLane {
   private readonly noticed: () => void
 
   // noticed runs once when the log stops taking appends and once when one lands again, so the banner can say so
-  constructor(log: CoreRecordLog | null, options: { bound: () => number, muted: () => boolean, retryMs: number, noticed?: () => void }) {
+  constructor(log: CoreRecordLog | null, options: { bound: () => number, muted: () => boolean, retryMs: number, now?: () => number, noticed?: () => void }) {
     this.log = log
     this.bound = options.bound
     this.muted = options.muted
     this.retryMs = options.retryMs
+    this.now = options.now ?? Date.now
     this.noticed = options.noticed ?? (() => {})
   }
 
@@ -66,7 +69,8 @@ export class CoreRecordLane {
     return !this.closed && !this.muted()
   }
 
-  write(event: string, fields: Record<string, Field> = {}, signal?: AbortSignal): Promise<Landing> {
+  // recordedAt is for a record made before now, a count of hits that came earlier
+  write(event: string, fields: Record<string, Field> = {}, signal?: AbortSignal, recordedAt = this.now()): Promise<Landing> {
     if (this.closed) return Promise.resolve('lost')
     if (this.muted()) return Promise.resolve('muted')
     if (signal?.aborted) return Promise.resolve('lost')
@@ -75,7 +79,7 @@ export class CoreRecordLane {
       return Promise.resolve('lost')
     }
     return new Promise(settle => {
-      const record: CoreRecord = { event, fields: { ...fields } }
+      const record: CoreRecord = { event, fields: { ...fields }, recordedAt }
       const withdraw = () => {
         const at = this.backlog.indexOf(record)
         if (at === -1) return
@@ -114,7 +118,7 @@ export class CoreRecordLane {
         let landing: Landing = 'landed'
         first.writing = true
         try {
-          await log.append(first.event, first.fields)
+          await log.append(first.event, first.fields, first.recordedAt)
         } catch {
           first.writing = false
           // A log that stays healthy refused the record itself, which would hold back every record after it
@@ -136,7 +140,7 @@ export class CoreRecordLane {
         this.backlog.shift()
         first.landed?.(landing)
         if (this.backlog.length === 0 && this.overflowed > 0) {
-          this.backlog.push({ event: 'core-records.dropped', fields: { count: this.overflowed } })
+          this.backlog.push({ event: 'core-records.dropped', fields: { count: this.overflowed }, recordedAt: this.now() })
           this.overflowed = 0
         }
       }
@@ -175,13 +179,14 @@ export class CoreRecordLane {
 // Core records a plugin can trigger, one per event and key per second with a count: the first at once and the rest
 // when its second is over. The key is the whole fields unless the caller names one. A plugin that picks part of the
 // fields, such as the topics of a subscribe, would otherwise make a key per message, so those name a key without it
-// and join what the later hits carried. weight is how many one hit counts for, such as a count a plugin reported.
+// and join what the later hits carried. The record at the end of the second carries the time of the first hit it counts.
+// weight is how many one hit counts for, such as a count a plugin reported.
 // Nothing counts while the human turned recording off, so no count from the gap lands after it
 export class Coalesced {
   private readonly lane: CoreRecordLane
   private readonly open = new Map<string, {
     event: string, fields: Record<string, Field>, later: Record<string, Field> | null, join: Join | null, count: number,
-    timer: ReturnType<typeof setTimeout>,
+    since: number | null, timer: ReturnType<typeof setTimeout>,
   }>()
 
   constructor(lane: CoreRecordLane) {
@@ -194,13 +199,14 @@ export class Coalesced {
     const found = this.open.get(key)
     if (found !== undefined) {
       found.count += weight
+      found.since ??= this.lane.now()
       if (found.join !== null) found.later = found.join(found.later, fields)
       return
     }
     this.lane.write(event, { ...fields, count: weight })
     const timer = setTimeout(() => this.end(key), 1000)
     timer.unref?.()
-    this.open.set(key, { event, fields, later: null, join: keyed?.join ?? null, count: 0, timer })
+    this.open.set(key, { event, fields, later: null, join: keyed?.join ?? null, count: 0, since: null, timer })
   }
 
   private end(key: string): void {
@@ -208,7 +214,7 @@ export class Coalesced {
     if (found === undefined) return
     this.open.delete(key)
     clearTimeout(found.timer)
-    if (found.count > 0) this.lane.write(found.event, { ...(found.later ?? found.fields), count: found.count })
+    if (found.count > 0) this.lane.write(found.event, { ...(found.later ?? found.fields), count: found.count }, undefined, found.since ?? undefined)
   }
 
   close(): void {
@@ -250,8 +256,8 @@ export class AuditQueue {
     return this.entries.length
   }
 
-  // false when the record was dropped for the bound
-  push(record: Omit<AuditRecord, 'seq' | 'count'>, coalesce: boolean, now: number): boolean {
+  // false when the record was dropped for the bound. now is the record's recordedAt
+  push(record: CallRecord, coalesce: boolean, now: number): boolean {
     const second = Math.floor(now / 1000)
     if (second !== this.second) {
       this.open.clear()
@@ -271,7 +277,7 @@ export class AuditQueue {
       this.dropped++
       return false
     }
-    const full: AuditRecord = { ...record, seq: ++this.seq, count: 1 }
+    const full: AuditRecord = { ...record, recordedAt: now, seq: ++this.seq, count: 1 }
     this.entries.push({ record: full, key, queued: this.clock() })
     if (key !== null) this.open.set(key, full)
     return true

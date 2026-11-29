@@ -56,7 +56,7 @@ async function bootRecords() {
   const all: Record<string, unknown>[] = []
   for (const name of (await readdir(events)).sort()) {
     for (const line of (await readFile(path.join(events, name), 'utf8')).split('\n').filter(Boolean)) {
-      const { seq, prev, at, ...rest } = JSON.parse(line)
+      const { seq, prev, at, recordedAt, ...rest } = JSON.parse(line)
       if (String(rest.event).startsWith('boot.')) all.push(rest)
     }
   }

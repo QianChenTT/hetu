@@ -51,8 +51,8 @@ function commandListed(command: readonly string[]): string {
 
 // An audit record as the log's fields, every value within what the log takes. record is the queue's seq, which tells a
 // record written twice from two calls and shows the order within a run. at is the time the call started, which the
-// line's own at is not. The caller and root as text, the scope as JSON lists with how many there were. Never arguments
-// or results, which the record doesn't hold. hash is SHA-256 as hex
+// line's own at and recordedAt are not. The caller and root as text, the scope as JSON lists with how many there were.
+// Never arguments or results, which the record doesn't hold. hash is SHA-256 as hex
 export function auditFields(record: AuditRecord, hash: (text: string) => string): Record<string, Field> {
   const fields: Record<string, Field> = { record: record.seq, caller: callerText(record.caller) }
   if (record.onBehalf !== undefined) fields.onBehalf = cut(record.onBehalf)
@@ -157,7 +157,8 @@ export class AuditWriter {
   private async append(batch: AuditRecord[]): Promise<Written> {
     const last = batch[batch.length - 1].seq
     try {
-      await this.log.appendMany(batch.map(record => ({ event: 'audit.call', fields: auditFields(record, this.hash) })), { id: `audit:${batch[0].seq}-${last}` })
+      const lines = batch.map(record => ({ event: 'audit.call', fields: auditFields(record, this.hash), recordedAt: record.recordedAt }))
+      await this.log.appendMany(lines, { id: `audit:${batch[0].seq}-${last}` })
     } catch {
       if (this.log.healthy !== true) {
         this.held = batch

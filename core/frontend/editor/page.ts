@@ -15,7 +15,7 @@ import { Frames } from './frames.ts'
 import { onOwnMessage } from '../lib/own-messages.ts'
 import { RawSource, rawBox } from './raw.ts'
 import { Settings } from './settings.ts'
-import { type Notice, Shell } from './shell.ts'
+import { type BannerLine, type Notice, Shell } from './shell.ts'
 import { themeStyle } from './theme.ts'
 import { SKELETON } from './ui-port.ts'
 
@@ -43,15 +43,37 @@ function button(text: string, act: () => void): HTMLButtonElement {
   return made
 }
 
-// Each line and notice as text. A notice is a button that opens the trusted window at its request
-function drawBanner(shell: Shell, lines: string[], notices: Notice[]): void {
+// A line's hide control. A press of the mouse leaves focus where it is
+function hideButton(shell: Shell, { name, count }: NonNullable<BannerLine['hide']>): HTMLButtonElement {
+  const made = document.createElement('button')
+  made.type = 'button'
+  made.textContent = 'Hide'
+  made.ariaLabel = name
+  made.addEventListener('click', event => {
+    if (event.isTrusted) shell.hideUnsigned(count)
+  })
+  made.addEventListener('mousedown', event => {
+    if (document.activeElement !== document.body) event.preventDefault()
+  })
+  return made
+}
+
+// Each line and notice as text. A notice is a button that opens the trusted window at its request. Focus in the banner
+// stays on its hide control, else goes to the banner or, with no line left, to the title under it. Neither takes a press,
+// so a held Enter presses nothing more
+function drawBanner(shell: Shell, lines: BannerLine[], notices: Notice[]): void {
   const banner = element('banner')
+  const focused = document.activeElement
+  const held = banner.contains(focused)
   banner.replaceChildren(...lines.map(line => {
     const item = document.createElement('li')
-    item.textContent = line
+    item.textContent = line.text
+    if (line.hide !== null) item.append(hideButton(shell, line.hide))
     return item
   }))
   banner.hidden = lines.length === 0
+  if (banner.hidden && held) element('title').focus()
+  else if (held && focused !== banner) (banner.querySelector('button') ?? banner).focus()
   const shown = element('notices')
   shown.replaceChildren(...notices.map(notice => button(notice.text, () => shell.open(notice.id))))
   shown.hidden = notices.length === 0
@@ -109,6 +131,14 @@ function start(bridge: Bridge): void {
       layers?.schedule()
     },
     link: (instance, hit) => drawer?.linkClicked(instance, hit),
+    // Each plugin's reach to the note is judged again at its new path. A gone or locked notice no longer holds
+    moved: instance => {
+      drawer?.forget()
+      const notice = noteNotices.get(instance.id)?.kind
+      if (notice === 'gone' || notice === 'locked') noteNotices.delete(instance.id)
+      drawTitle()
+      drawNoteBar()
+    },
   }, styleNonce, mac)
   const theNotes = new Notes(link, views, notice => {
     noteNotices.set(notice.instance, notice)
