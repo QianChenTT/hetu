@@ -262,6 +262,10 @@ function waitingMark(list: SecurityList): string | null {
   return waiting === 0 ? null : `${waiting} waiting`
 }
 
+// A request by its id and all that is drawn of it, so one whose words changed under its id is a new one on the page
+export const requestKey = ({ id, heading, notes, type, revoke }: NonNullable<Screen['request']>): string =>
+  JSON.stringify([id, heading, notes, type, revoke])
+
 // What the page draws: the screen and a note on the last answer
 export type Shown = { readonly screen: Screen, readonly note: string | null }
 
@@ -271,7 +275,8 @@ export function newlySaid(shown: Shown | null, before: Shown | null): string | n
   if (shown === null) return null
   if (shown.note !== null && shown.note !== before?.note) return shown.note
   const { request, installing } = shown.screen
-  if (request !== null && request.id !== before?.screen.request?.id) return `Waiting for your Confirm: ${request.text}`
+  const was = before?.screen.request ?? null
+  if (request !== null && (was === null || requestKey(request) !== requestKey(was))) return `Waiting for your Confirm: ${request.text}`
   const box = installSay(installing)
   return box === installSay(before?.screen.installing ?? null) ? null : box
 }

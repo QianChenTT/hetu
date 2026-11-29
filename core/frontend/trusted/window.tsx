@@ -6,7 +6,7 @@ import { EnterOnRelease } from './enter-on-release.ts'
 import { Held, HELD_EVENTS, type HeldEvent } from './held.ts'
 import { Failed, Waiting } from './requests.tsx'
 import { drawTabs, greyTabs, type TabHosts } from './tabs.ts'
-import { newlySaid, type Shown, type TrustedPage } from './view.ts'
+import { newlySaid, requestKey, type Shown, type TrustedPage } from './view.ts'
 
 // The page's own elements: root holds the tabs' hosts and waiting, which React draws in
 export type Hosts = TabHosts & { root: HTMLElement, waiting: HTMLElement }
@@ -52,7 +52,7 @@ function Drawn({ page, arming, hosts }: WindowProps) {
     if (said !== null && status !== null) status.textContent = said
   }, [shown])
   // Last, so a slow draw takes nothing from the delay of something new
-  const request = screen?.request?.id ?? null
+  const request = screen === null || screen.request === null ? null : requestKey(screen.request)
   const staged = screen?.installing?.step === 'found' ? screen.installing.staged : null
   useLayoutEffect(() => {
     arming.place('request', request)

@@ -3,7 +3,7 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 import type { Armed } from './arming.ts'
 import type { FoundRow, InstallBox } from './install.ts'
-import { type Choice, choiceChange, type Part, type Screen, type Shown, type TrustedPage } from './view.ts'
+import { type Choice, choiceChange, type Part, requestKey, type Screen, type Shown, type TrustedPage } from './view.ts'
 
 const WAIT_LINE = 'Ready in a moment, so a click meant for another window can’t approve this'
 const FAILED_LINE = 'hetu couldn’t draw this window, so nothing can be confirmed in it. Restart hetu or quit'
@@ -48,7 +48,7 @@ function Stopped({ stopped, page, grey }: StoppedProps) {
 
 const partOf = (part: Part, at: number) => (part.label ? <span key={at} className="label">{part.text}</span> : part.text)
 
-// Keyed by the request's id, so the next one is new nodes with nothing typed and a press under way on the last lands on
+// Keyed by the request and what is drawn of it, so the next one, or the same one changed, is new nodes with nothing typed and a press under way on the last lands on
 // nothing. armed is whether its own delay passed and confirms whether its Confirm is past every delay of something new.
 // Until then its Confirm is disabled outright
 type RequestProps = { request: NonNullable<Screen['request']>, behind: number, page: TrustedPage, grey: boolean, armed: boolean, confirms: boolean }
@@ -132,16 +132,18 @@ export function Waiting({ shown, armed, page }: { shown: Shown, armed: Armed, pa
   const { screen, note } = shown
   const { stopped, request, installing } = screen
   const grey = armed.focus
-  const asked = request === null || armed.request === request.id
+  const key = request === null ? null : requestKey(request)
+  const asked = key === null || armed.request === key
   const staged = installing?.step !== 'found' || armed.staging === installing.staged
   // Read here too and not from the delay alone, which starts after the draw that shows something new
   const confirms = armed.confirms && asked && staged
+  const holding = grey || (!confirms && (request !== null || installing?.step === 'found'))
   return (
     <>
       {/* Keeps its place once past, so no control moves as it goes live */}
-      <p className={grey ? 'wait' : 'wait past'}>{WAIT_LINE}</p>
+      <p className={holding ? 'wait' : 'wait past'}>{WAIT_LINE}</p>
       {stopped !== null && <Stopped stopped={stopped} page={page} grey={grey} />}
-      {request !== null && <Request key={request.id} request={request} behind={screen.behind} page={page} grey={grey} armed={asked} confirms={confirms} />}
+      {request !== null && <Request key={key} request={request} behind={screen.behind} page={page} grey={grey} armed={asked} confirms={confirms} />}
       {installing !== null && (
         <Installing key={boxKey(installing)} box={installing} page={page} grey={grey} armed={staged} confirms={confirms} />
       )}
