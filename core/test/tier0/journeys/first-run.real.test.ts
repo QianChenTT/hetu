@@ -16,7 +16,7 @@ import { INPUT_DELAY_MS, installProblemWords } from '../../../api/trusted.ts'
 import { StateStore } from '../../../backend/boot/state.ts'
 import { noticeText } from '../../../frontend/editor/shell.ts'
 import { Dropped } from '../input.ts'
-import { armed, EMITTED_SHOW, PICKER_FOCUS, profiles, showUnseen, start, until, type Instance } from '../instance.ts'
+import { armed, EMITTED_SHOW, PICKER_FOCUS, profiles, showUnseen, start, tickClass4, until, type Instance } from '../instance.ts'
 import { counted } from '../log.ts'
 import { agree } from '../state.ts'
 import { drawn, EMITTED_FOCUS, firstSeen, pressArmed, settled, shown, throughDelay } from './trusted.ts'
@@ -51,17 +51,19 @@ async function pluginsTab(instance: Instance, trusted: Page): Promise<void> {
 }
 
 // Install from a zip through the picker as its close gives the trusted window focus, then Install and its Confirm,
-// each through the delay check. No box is open before the pick, so the one read is this pick's. replaces checks each
-// row says what it replaces. Before the Confirm nothing is installed and nothing says so (sealed F3)
-async function installZip(instance: Instance, trusted: Page, ids: readonly string[], replaces = false): Promise<void> {
+// each through the delay check. No box is open before the pick, so the one read is this pick's. Class 4 is ticked by
+// hand. Before the Confirm nothing is installed and nothing says so (sealed F3)
+async function installZip(instance: Instance, trusted: Page, ids: readonly string[]): Promise<void> {
   expect(await installOf(trusted).count(), 'an install box open before the pick').toBe(0)
   await instance.picker(instance.zip, { focusTrusted: true })
   await pressArmed(instance, fromZip(trusted))
+  const install = firstSeen(installOf(trusted))
   await drawn(installOf(trusted), 'the plugins found in the zip')
-  if (replaces) for (const id of ids) expect(await trusted.locator('section.installing fieldset', { hasText: `(${id})` }).innerText()).toContain('replaces version')
+  await install.seen()
+  await tickClass4(trusted, tick => pressArmed(instance, tick))
   const before = await pluginFolders(instance)
   const confirm = firstSeen(confirmOf(trusted).first())
-  await throughDelay(instance, installOf(trusted), { event: 'security.request', kind: 'plugin.install' }, confirm.seen, 'the install\'s Install')
+  await throughDelay(instance, installOf(trusted), { event: 'security.request', kind: 'plugin.install' }, confirm.seen, 'the install\'s Install', { drawnDisabled: install.disabled() })
   const drawnDisabled = confirm.disabled()
   // Read for a while, as the request's answer can come after its Confirm is drawn
   for (const ends = Date.now() + 600; Date.now() < ends; await new Promise(resolve => setTimeout(resolve, 50))) {
@@ -103,7 +105,7 @@ describe('first run and plugins on the driven build', () => {
 
   // T-56: a broken zip's words are in the page twice, the note under the requests and the status line a screen reader
   // reads. A known defect, pinned: once the words show once this goes red and becomes the check that they do
-  it('says a broken zip is no zip, twice (T-56), then installs the same zip again over itself', async context => {
+  it('says a broken zip is no zip, twice (T-56), then leaves out every plugin of the same zip, installed at its version', async context => {
     const instance = await start(context, { profile: pair, route: 'install', notes })
     const trusted = await instance.trusted()
     await pluginsTab(instance, trusted)
@@ -119,11 +121,21 @@ describe('first run and plugins on the driven build', () => {
     expect(await installOf(trusted).count()).toBe(0)
     expect(await pluginFolders(instance)).toEqual(['file-explorer', 'links'])
 
-    // The same zip over the installed plugins: each row says what it replaces, and both run after the Confirm
-    await installZip(instance, trusted, instance.ids, true)
+    // The same zip over the installed plugins: each is named as left out, Install isn't offered, and both go on running
+    await instance.picker(instance.zip, { focusTrusted: true })
+    await pressArmed(instance, fromZip(trusted))
+    const box = trusted.locator('section.installing')
+    await drawn(box.getByRole('heading', { name: 'Nothing to install' }), 'nothing to install from the same zip')
+    const said = await box.innerText()
+    for (const id of instance.ids) expect(said).toMatch(new RegExp(`\\b${id} \\d+\\.\\d+\\.\\d+`))
+    expect(await installOf(trusted).count()).toBe(0)
+    const cancel = box.getByRole('button', { name: 'Cancel', exact: true })
+    await until(() => cancel.isEnabled(), 'Cancel let go by the page')
+    await pressArmed(instance, cancel)
+    await until(async () => await box.count() === 0, 'the box gone after Cancel')
     expect(await pluginFolders(instance)).toEqual(['file-explorer', 'links'])
     const editor = await instance.editor()
-    await until(async () => await (await explorer(editor)).getByRole('treeitem', { name: 'a', exact: true }).count() === 1, 'the reinstalled explorer listing a')
+    await until(async () => await (await explorer(editor)).getByRole('treeitem', { name: 'a', exact: true }).count() === 1, 'the explorer listing a')
     const agreed = await agree(instance, { landed: state => state.files?.rows?.length === 1 })
     expect(agreed.tabs.map(tab => tab.text)).toContain('links · Links')
     await instance.quit()
@@ -162,7 +174,15 @@ describe('first run and plugins on the driven build', () => {
       window.addEventListener('mousemove', () => {
         const tab = [...document.querySelectorAll<HTMLElement>('[role=tab]')].find(each => /^Plugins/.test(each.textContent ?? ''))!
         const copy = tab.cloneNode(true) as HTMLElement
-        copy.addEventListener('click', () => tab.click())
+        // The tab is back in the page for the click, as a click on an element out of it reaches no handler of the page's.
+        // It stays from the press made again on
+        let pressed = false
+        copy.addEventListener('click', () => {
+          copy.replaceWith(tab)
+          tab.click()
+          if (!pressed) tab.replaceWith(copy)
+          pressed = true
+        })
         tab.replaceWith(copy)
       }, { capture: true, once: true })
     })

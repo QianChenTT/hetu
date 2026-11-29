@@ -2,17 +2,12 @@
 // found and the note. Every string is drawn as text
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 import type { Armed } from './arming.ts'
+import { Button } from './button.tsx'
 import type { FoundRow, InstallBox } from './install.ts'
 import { type Choice, choiceChange, type Part, requestKey, type Screen, type Shown, type TrustedPage } from './view.ts'
 
 const WAIT_LINE = 'Ready in a moment, so a click meant for another window can’t approve this'
 const FAILED_LINE = 'hetu couldn’t draw this window, so nothing can be confirmed in it. Restart hetu or quit'
-
-// grey marks it and held.ts holds its act back, so the focus it has stays
-type ButtonProps = { act: () => void, grey: boolean, disabled?: boolean, children: ReactNode }
-function Button({ act, grey, disabled, children }: ButtonProps) {
-  return <button type="button" disabled={disabled} aria-disabled={grey || undefined} onClick={act}>{children}</button>
-}
 
 // Where a human types or picks, which nothing new takes focus from
 const typing = (active: Element | null) =>
@@ -100,27 +95,50 @@ function Found({ row, busy, page, grey }: FoundProps) {
   )
 }
 
+// Install, Cancel and how many are ticked, which stay at the bottom of the window while the cards run past it. What
+// takes focus is scrolled clear of it, so the page holds its height, which wraps with the window
+function InstallBar({ children }: { children: ReactNode }) {
+  const bar = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const { style } = document.documentElement
+    const observer = new ResizeObserver(() => style.setProperty('--install-bar', `${bar.current?.offsetHeight ?? 0}px`))
+    observer.observe(bar.current!)
+    return () => {
+      observer.disconnect()
+      style.removeProperty('--install-bar')
+    }
+  }, [])
+  return <div ref={bar} className="install-bar">{children}</div>
+}
+
 // A release's zips to pick from, or the plugins found with a box to tick each and its grants as sentences, then
-// Install, which waits the delay like a Confirm since its request can apply at once. Keyed by the staging
+// Install, which waits the delay like a Confirm since its request can apply at once. Every plugin found left out leaves
+// Cancel alone. Keyed by the staging
 type InstallingProps = { box: InstallBox, page: TrustedPage, grey: boolean, armed: boolean, confirms: boolean }
 function Installing({ box, page, grey, armed, confirms }: InstallingProps) {
   const held = grey || !armed
+  const nothing = box.step === 'found' && box.plugins.length === 0
+  const cancel = <Button grey={held} act={() => page.installer.cancel()}>Cancel</Button>
   return (
     <section className="request installing" aria-labelledby="installing-heading">
-      <Heading id="installing-heading">{box.step === 'assets' ? box.heading : 'Install these plugins'}</Heading>
-      {box.step === 'assets' ? (
-        box.assets.map((asset, place) => <Button key={place} grey={held} act={() => page.installer.asset(place)}>{asset.line}</Button>)
-      ) : (
+      <Heading id="installing-heading">{box.step === 'assets' ? box.heading : nothing ? 'Nothing to install' : 'Install these plugins'}</Heading>
+      {box.step === 'found' && <p>{box.source}</p>}
+      {box.step === 'found' && !nothing && <p className="unsigned">{box.unsigned}</p>}
+      {box.step === 'found' && box.leftOut !== null && <p>{box.leftOut}</p>}
+      {box.step === 'assets' && box.assets.map((asset, place) => <Button key={place} grey={held} act={() => page.installer.asset(place)}>{asset.line}</Button>)}
+      {box.step === 'found' && !nothing && (
         <>
-          <p>{box.source}</p>
-          <p className="unsigned">{box.unsigned}</p>
           {box.plugins.map(row => <Found key={row.id} row={row} busy={box.busy} page={page} grey={held} />)}
           <p>Install asks for your Confirm on each plugin ticked with what it may do. The Confirm copies them into the plugin folder and approves them</p>
-          {/* The staging drawn goes with the click, so a newer one never installs from a click on this one */}
-          <Button disabled={!confirms} grey={grey || !box.ready || box.busy} act={() => page.installer.install(box.staged)}>Install</Button>
+          <InstallBar>
+            <p className="ticked">{box.count}</p>
+            {/* The staging drawn goes with the click, so a newer one never installs from a click on this one */}
+            <Button disabled={!confirms} grey={grey || !box.ready || box.busy} act={() => page.installer.install(box.staged)}>Install</Button>
+            {cancel}
+          </InstallBar>
         </>
       )}
-      <Button grey={held} act={() => page.installer.cancel()}>Cancel</Button>
+      {(box.step === 'assets' || nothing) && cancel}
     </section>
   )
 }
@@ -152,10 +170,12 @@ export function Waiting({ shown, armed, page }: { shown: Shown, armed: Armed, pa
   )
 }
 
-// What is left of the window when drawing it threw: the way out and no Confirm
+// What is left of the window when drawing it threw: the way out and no Confirm. It takes the focus of what went
 export function Failed({ page, grey }: { page: TrustedPage, grey: boolean }) {
+  const section = useRef<HTMLElement>(null)
+  useLayoutEffect(() => section.current?.focus(), [])
   return (
-    <section className="stopped">
+    <section ref={section} className="stopped" tabIndex={-1}>
       <p>{FAILED_LINE}</p>
       <Button grey={grey} act={() => page.relaunch()}>Restart hetu</Button>
       <Button grey={grey} act={() => page.quit()}>Quit</Button>

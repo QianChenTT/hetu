@@ -523,10 +523,10 @@
         "core/backend/runtime/workers.ts",
         "core/frontend/trusted/view.ts"
       ],
-      "hash": "a9e21dde9e6b8a17",
+      "hash": "972aec034d96d838",
       "at": [
         "core/backend/runtime/workers.ts:148-153",
-        "core/frontend/trusted/view.ts:438-443"
+        "core/frontend/trusted/view.ts:487-492"
       ],
       "judged": "not yet"
     },

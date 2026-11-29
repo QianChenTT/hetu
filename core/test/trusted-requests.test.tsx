@@ -19,7 +19,7 @@ const request = (over: Partial<NonNullable<Screen['request']>> = {}): NonNullabl
   heading: [{ text: 'Switch gate off', label: false }], revoke: null, ...over,
 })
 const found = (over: object = {}): InstallBox => ({
-  step: 'found', staged: 's1', source: 'From the zip "p.zip"', unsigned: 'unsigned', ready: true, busy: false,
+  step: 'found', staged: 's1', source: 'From the zip "p.zip"', unsigned: 'unsigned', leftOut: null, count: '1 of 1 ticked', ready: true, busy: false,
   plugins: [{ id: 'p', label: 'p, version 1', line: 'class 1', high: false, lines: ['why'], grants: ['It asks for nothing'], problem: null, picked: true }], ...over,
 } as InstallBox)
 
@@ -28,7 +28,7 @@ const past: Armed = { focus: false, request: 'r1', staging: 's1', confirms: true
 const armedOf = (armed: Armed, drawn: Screen['request'] | undefined): Armed =>
   (armed.request !== null && armed.request === drawn?.id ? { ...armed, request: requestKey(drawn) } : armed)
 const draw = (over: Partial<Screen>, armed: Armed = past, note: string | null = null) =>
-  renderToStaticMarkup(<Waiting shown={{ screen: { ...empty, ...over }, note }} armed={armedOf(armed, over.request)} page={page} />)
+  renderToStaticMarkup(<Waiting shown={{ screen: { ...empty, ...over }, note, asked: null }} armed={armedOf(armed, over.request)} page={page} />)
 
 // Each control as its tag and name with how it is marked
 const controls = (markup: string) => [...markup.matchAll(/<(button|input)([^>]*)>([^<]*)/g)].map(([, tag, marks, name]) =>
@@ -111,6 +111,21 @@ describe('what Install found', () => {
     const markup = draw({ installing: found() })
     expect(markup).toContain('<section class="request installing" aria-labelledby="installing-heading"><h1 id="installing-heading" tabindex="-1">Install these plugins</h1><p>From the zip &quot;p.zip&quot;</p><p class="unsigned">unsigned</p>')
     expect(markup).toContain('<input type="checkbox" data-key="tick:p" checked=""/> p, version 1</label></legend><p>class 1</p><ul aria-label="What p may do"><li>It asks for nothing</li></ul><ul class="why" aria-label="Why p has its class"><li>why</li></ul></fieldset>')
+  })
+
+  it('draws Install and Cancel in one bar after every card, with the count ticked', () => {
+    const markup = draw({ installing: found({ count: '1 of 2 ticked', leftOut: 'Left out: c 1' }) })
+    expect(markup).toContain('<p class="unsigned">unsigned</p><p>Left out: c 1</p><fieldset>')
+    expect(markup).toMatch(/<\/fieldset><p>[^<]*<\/p><div class="install-bar"><p class="ticked">1 of 2 ticked<\/p><button type="button">Install<\/button><button type="button">Cancel<\/button><\/div><\/section>/)
+    expect(markup).not.toContain('<details')
+  })
+
+  it('offers Cancel alone when every plugin found is left out', () => {
+    const markup = draw({ installing: found({ plugins: [], ready: false, count: '0 of 0 ticked', leftOut: 'Every plugin' }) })
+    expect(controls(markup)).toEqual(['Cancel'])
+    expect(markup).toContain('>Nothing to install</h1><p>From the zip &quot;p.zip&quot;</p><p>Every plugin</p>')
+    expect(markup).not.toContain('ticked')
+    expect(markup).not.toContain('install-bar')
   })
 
   it('draws a release’s zips to pick from with no delay of their own', () => {
