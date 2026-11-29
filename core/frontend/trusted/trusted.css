@@ -18,10 +18,10 @@ main {
   padding: 16px;
 }
 
-/* The tabs on the left, the picked one's content on the right */
+/* The tabs on the left, wide enough for a mark of two counts, the picked one's content on the right */
 main.tabbed {
   display: grid;
-  grid-template-columns: 13em minmax(0, 1fr);
+  grid-template-columns: 15em minmax(0, 1fr);
   gap: 20px;
   align-items: start;
   --tab-height: 2.5em;
