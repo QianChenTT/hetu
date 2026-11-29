@@ -12,8 +12,8 @@ export type Layer = 'menu' | 'raw'
 export type EditorState = {
   // The instance of the note the human works in, null with none
   readonly current: string | null
-  // That note's name as its tab says it
-  readonly title: string | null
+  // Each open note's name, which its tab says and, for the current note, the title
+  readonly names: ReadonlyMap<string, string>
   // Why the last note the human opened couldn't be, in words, until they show a note or the current one changes
   readonly failed: string | null
   readonly layer: Layer | null
@@ -23,7 +23,7 @@ export type EditorState = {
 }
 
 export function titleText(state: EditorState): string {
-  return state.failed ?? state.title ?? 'No note open'
+  return state.failed ?? (state.current === null ? null : state.names.get(state.current)) ?? 'No note open'
 }
 
 // The current note's notice
@@ -32,12 +32,12 @@ export function noticeOf(state: EditorState): NoteNotice | null {
 }
 
 export class EditorStore {
-  private state: EditorState = { current: null, title: null, failed: null, layer: null, notices: new Map(), banner: { lines: [], notices: [] } }
+  private state: EditorState = { current: null, names: new Map(), failed: null, layer: null, notices: new Map(), banner: { lines: [], notices: [] } }
   private readonly nameOf: (instance: string) => string | null
   // One listener that throws is reported by the page and keeps no other from hearing
   private readonly changes = new EventTarget()
 
-  // nameOf answers an open note's name as its tab says it, read again at every change
+  // nameOf answers an open note's name, read again at every change
   constructor(nameOf: (instance: string) => string | null) {
     this.nameOf = nameOf
   }
@@ -66,9 +66,10 @@ export class EditorStore {
     this.update({ current: instance, failed: null })
   }
 
-  // An open note's text, unsaved mark or path may have changed. The current one's ends a failed open's word
+  // A note opened, or an open one's text, unsaved mark or path may have changed. The current one's ends a failed open's
+  // word
   noteChanged(instance: string): void {
-    if (instance === this.state.current) this.update({ failed: null })
+    this.update(instance === this.state.current ? { failed: null } : {}, instance)
   }
 
   setFailed(text: string): void {
@@ -99,12 +100,24 @@ export class EditorStore {
     this.update({ banner: { lines, notices } })
   }
 
-  // The title is worked out with every change, so no snapshot names one note and holds another current
-  private update(change: Partial<Omit<EditorState, 'title'>>): void {
+  // The names are read with every change, so no snapshot holds a current note by a name it left. changed is a note that
+  // may have none in them yet
+  private update(change: Partial<Omit<EditorState, 'names'>>, changed: string | null = null): void {
     const current = change.current === undefined ? this.state.current : change.current
-    const next: EditorState = { ...this.state, ...change, title: current === null ? null : this.nameOf(current) }
+    const next: EditorState = { ...this.state, ...change, names: this.namesWith(current, changed) }
     if ((Object.keys(next) as (keyof EditorState)[]).every(key => next[key] === this.state[key])) return
     this.state = next
     this.changes.dispatchEvent(new Event('change'))
+  }
+
+  // The same map until a name in it changed
+  private namesWith(...added: (string | null)[]): ReadonlyMap<string, string> {
+    const held = this.state.names
+    const names = new Map<string, string>()
+    for (const instance of new Set([...held.keys(), ...added])) {
+      const name = instance === null ? null : this.nameOf(instance)
+      if (instance !== null && name !== null) names.set(instance, name)
+    }
+    return names.size === held.size && [...names].every(([instance, name]) => held.get(instance) === name) ? held : names
   }
 }

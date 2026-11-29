@@ -20,7 +20,7 @@ import { onOwnMessage } from '../lib/own-messages.ts'
 import { RawSource, rawBox } from './raw.ts'
 import { Settings } from './settings.ts'
 import { Shell } from './shell.ts'
-import { EditorStore, type Layer, titleText } from './store.ts'
+import { EditorStore, type Layer } from './store.ts'
 import { themeStyle } from './theme.ts'
 import { SKELETON } from './ui-port.ts'
 
@@ -60,7 +60,7 @@ function track(start: PointerEvent, moved: (event: PointerEvent, dragging: boole
 function start(bridge: Bridge): void {
   const link = new CoreLink(bridge)
   link.start()
-  // An open note's name as its tab and the bar say it
+  // An open note's name, which the tab and the title read from the store
   const noteName = (id: string) => {
     const note = notes?.opened.get(id)
     return note === undefined ? null : `${note.path}${note.dirty ? ' (unsaved)' : ''}`
@@ -76,7 +76,11 @@ function start(bridge: Bridge): void {
   let layers: Layers | null = null
   let frames: Frames | null = null
   const views = new EditorViews(element('editors'), store, {
-    created: instance => drawer?.opened(instance),
+    created: instance => {
+      drawer?.opened(instance)
+      // The notes hold it once this call is over
+      queueMicrotask(() => store.noteChanged(instance.id))
+    },
     viewport: (instance, from, to) => drawer?.viewport(instance, from, to),
     changed: (instance, changes, remote, hid) => {
       drawer?.changed(instance, changes)
@@ -166,7 +170,7 @@ function start(bridge: Bridge): void {
           // The plugin by its id, which the core checks and no plugin can make read as hetu
           return held === null ? null : { text: `${held.owner} · ${held.runtimeTitle ?? held.spec.title}`, down: held.down }
         },
-        note: noteName,
+        note: id => store.snapshot().names.get(id) ?? null,
       },
       hooks: {
         drawHooks,
@@ -648,8 +652,8 @@ function start(bridge: Bridge): void {
   // Drawn at once, so the stage is first placed under it
   const coreLayer = createRoot(element('core-layer'))
   flushSync(() => coreLayer.render(createElement(CoreLayer, { store, shell, act: (id, action) => noteActions[action](id) })))
-  // The note's tab says the name the bar does
-  store.watch(titleText, () => theLayers.schedule())
+  // The tabs are drawn by placing
+  store.watch(state => state.names, () => theLayers.schedule())
   store.watch(state => state.layer, drawLayers)
   store.watch(state => state.current, drawRawSoon)
 
