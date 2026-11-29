@@ -187,7 +187,7 @@ label {
 }
 
 /* A window too low for it and a control beside it scrolls to it */
-@media (min-height: 16em) {
+@media (min-height: 8em) {
   .install-bar {
     position: sticky;
     bottom: 0;
