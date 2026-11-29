@@ -67,7 +67,7 @@ describe('the places showing hetu\'s state on the driven build', () => {
     expect(renamed.noteBar).toContain('moved or deleted')
 
     await instance.click(editor.getByRole('button', { name: 'Views', exact: true }))
-    await instance.click(editor.locator('[data-hetu-view-key="file-explorer/files"]').getByRole('button', { name: '☆', exact: true }))
+    await instance.click(editor.locator('[data-hetu-menu-view="file-explorer/files"]').getByRole('button', { name: '☆', exact: true }))
     const starred = await agreeAfter(instance, 'star', state => state.favorites?.includes('file-explorer/files') === true)
     expect(starred.menu?.['file-explorer/files']).toBe(true)
     await instance.quit()

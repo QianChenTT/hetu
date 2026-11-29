@@ -174,7 +174,7 @@ export class EditorViews implements Editors {
   private readonly host: HTMLElement
   private readonly hooks: ViewHooks
   private readonly open = new Map<string, Open>()
-  private shownId: string | null = null
+  private currentId: string | null = null
   private readonly nonce: string
   private readonly mac: boolean
 
@@ -212,8 +212,8 @@ export class EditorViews implements Editors {
           // A click into a note another slot shows makes it the current one
           EditorView.domEventHandlers({
             focus: () => {
-              if (this.shownId === id) return
-              this.current(id)
+              if (this.currentId === id) return
+              this.setCurrent(id)
               this.hooks.focused?.(id)
             },
             // Alt+click shows the element under the pointer. The click is taken whole, so the cursor stays at the place
@@ -324,20 +324,20 @@ export class EditorViews implements Editors {
     open.view.destroy()
     open.element.remove()
     this.open.delete(id)
-    if (this.shownId === id) this.current(null)
+    if (this.currentId === id) this.setCurrent(null)
   }
 
   // Makes the note current, has it laid out and focuses it unless told not to
   show(id: string, focus = true): void {
-    this.current(this.open.has(id) ? id : null)
+    this.setCurrent(this.open.has(id) ? id : null)
     this.onCurrent?.()
     if (focus) this.open.get(id)?.view.focus()
   }
 
   // The current note, marked on its element for readers outside the page
-  private current(id: string | null): void {
-    if (this.shownId !== null) this.open.get(this.shownId)?.element.removeAttribute('data-hetu-current')
-    this.shownId = id
+  private setCurrent(id: string | null): void {
+    if (this.currentId !== null) this.open.get(this.currentId)?.element.removeAttribute('data-hetu-current')
+    this.currentId = id
     if (id !== null) this.open.get(id)?.element.setAttribute('data-hetu-current', '')
   }
 
@@ -357,8 +357,8 @@ export class EditorViews implements Editors {
     if (wasHidden && box !== null) open.view.requestMeasure()
   }
 
-  shown(): string | null {
-    return this.shownId
+  current(): string | null {
+    return this.currentId
   }
 
   // Where an editor is in the window's pixels, not the stage's that place takes, null while it is hidden
@@ -370,7 +370,7 @@ export class EditorViews implements Editors {
   }
 
   focus(): void {
-    if (this.shownId !== null) this.open.get(this.shownId)?.view.focus()
+    if (this.currentId !== null) this.open.get(this.currentId)?.view.focus()
   }
 
   // The instance whose editor holds the page's focus, else none. The window itself needn't have the OS's focus
