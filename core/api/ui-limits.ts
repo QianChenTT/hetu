@@ -119,6 +119,17 @@ export class OpenCredit {
     if (this.credit?.owner === owner) this.credit = null
   }
 
+  // Probe logging: what use(owner) would answer and why, with the credit's age, changing nothing
+  probe(owner: string): { why: string, age: number | null } {
+    const credit = this.credit
+    if (credit === null) return { why: 'none', age: null }
+    const age = this.clock() - credit.at
+    if (credit.owner !== owner) return { why: 'other-owner', age }
+    if (credit.used) return { why: 'used', age }
+    if (age > OPEN_GRACE_MS) return { why: 'expired', age }
+    return { why: 'credit', age }
+  }
+
   // An open from owner's frames: true once when it is the human's
   use(owner: string): boolean {
     const credit = this.credit

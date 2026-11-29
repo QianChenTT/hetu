@@ -388,7 +388,7 @@ async function start(): Promise<void> {
         if (contents.isDestroyed()) return
         const content = window.getContentBounds()
         const zoom = contents.getZoomFactor()
-        contents.send('hetu:press', { down: mouse.type === 'mouseDown', x: (mouse.globalX - content.x) / zoom, y: (mouse.globalY - content.y) / zoom })
+        contents.send('hetu:press', { down: mouse.type === 'mouseDown', x: (mouse.globalX - content.x) / zoom, y: (mouse.globalY - content.y) / zoom, sentAt: performance.timeOrigin + performance.now() })
       })
       // Closing the last window quits hetu, so it goes the way Quit goes and the page keeps its drafts first
       window.on('close', event => {

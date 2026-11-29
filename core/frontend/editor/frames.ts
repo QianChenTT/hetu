@@ -146,6 +146,13 @@ type Mounted = {
   asks: FrameAsks
 }
 
+// Probe logging only: what the page saw of main's pushes and the frames' asks, for a driver to read
+function probeLog(entry: Record<string, unknown>): void {
+  const scope = globalThis as unknown as { creditProbe?: Record<string, unknown>[] }
+  if (scope.creditProbe === undefined) scope.creditProbe = []
+  scope.creditProbe.push(entry)
+}
+
 export class Frames {
   private readonly link: CoreLink
   private readonly host: HTMLElement
@@ -227,7 +234,8 @@ export class Frames {
   // A press main pushed: down or up at its point on the page, or Enter in the focused frame served from url,
   // counted only while focus is in it by a press or the core's own move
   pushed(press: unknown): void {
-    const { down, x, y, key, url } = (typeof press === 'object' && press !== null ? press : {}) as Record<string, unknown>
+    const { down, x, y, key, url, sentAt } = (typeof press === 'object' && press !== null ? press : {}) as Record<string, unknown>
+    probeLog({ k: 'push', down, key, sentAt, at: performance.timeOrigin + performance.now() })
     const instance = key === true && typeof url === 'string' ? this.instanceAt(url) : null
     const owner = instance === null ? undefined : this.mounted.get(instance)?.owner
     if (instance !== null && owner !== undefined && this.guard.holding(instance)) this.credit.keyed(owner)
@@ -437,7 +445,11 @@ export class Frames {
     if (taken === null || this.mounted.get(instance) !== held) return
     const { ask } = taken
     if (ask.kind === 'open') {
-      if (taken.ok) this.onOpen?.(held.owner, ask.path, this.credit.use(held.owner), false)
+      const seen = this.credit.probe(held.owner)
+      const at = performance.timeOrigin + performance.now()
+      const human = taken.ok ? this.credit.use(held.owner) : null
+      probeLog({ k: 'ask', path: ask.path, ok: taken.ok, why: seen.why, age: seen.age, human, at })
+      if (taken.ok) this.onOpen?.(held.owner, ask.path, human === true, false)
       return
     }
     void this.dragToken(instance, held, ask.ask, taken.ok ? ask.path : null)
