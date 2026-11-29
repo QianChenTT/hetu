@@ -37,9 +37,9 @@ const tabLabels: Readonly<Record<Tab, string>> = Object.freeze({
 
 export type Limit = { constant: LimitName, fixed: number, all: number | null, plugins: { plugin: string, value: number }[] }
 
-// A plugin's row, its key apart from every other row's as two may have one id
+// A plugin's row, its key apart from every other row's as two may have one id, and its name too, which its controls say
 export type PluginRow = {
-  key: string, id: string, line: string, actions: PluginAction[], items: { line: string, on: boolean, capability: Capability }[], switches: Switch[]
+  key: string, id: string, name: string, line: string, actions: PluginAction[], items: { line: string, on: boolean, capability: Capability }[], switches: Switch[]
 }
 
 export type Screen = {
@@ -137,16 +137,18 @@ export function choiceChange(control: string, choice: Choice): Change | null {
   return { kind: 'plugin.off', plugin: control === 'log' ? 'recording' : control }
 }
 
-// A core module and a core plugin both ship with hetu. A plugin-folder plugin's class, from the grant risk classifier
+// A core module and a core plugin both ship with hetu
+const fromOf = (plugin: ListedPlugin) => (plugin.from === 'folder' ? 'plugin folder' : 'ships with hetu')
+
+// A plugin-folder plugin's class, from the grant risk classifier
 // policy job. One it couldn't give counts as 4. A security control is locked on while the security view is off. An api
 // refusal names the side of this hetu the plugin was made for
 function pluginLine(plugin: ListedPlugin, locked: boolean): string {
-  const from = plugin.from === 'folder' ? 'plugin folder' : 'ships with hetu'
   const reason = plugin.reason === 'api' && plugin.madeFor !== null ? `made for ${plugin.madeFor === 'older' ? 'an older' : 'a newer'} hetu` : plugin.reason
   const state = reason !== null ? `${plugin.state} (${reason})` : plugin.state
   const known = plugin.from === 'folder' ? [plugin.class === null ? 'class unknown, counted as 4' : `class ${plugin.class}`] : []
   return [
-    plugin.id, from, plugin.place, state, ...(plugin.security ? ['security'] : []), ...known, ...(locked ? ['locked while the security view is off'] : []),
+    plugin.id, fromOf(plugin), plugin.place, state, ...(plugin.security ? ['security'] : []), ...known, ...(locked ? ['locked while the security view is off'] : []),
     ...(plugin.from === 'core' && (watchingModuleIds as readonly string[]).includes(plugin.id) ? ['its off waits for a Confirm'] : []),
   ].join(' · ')
 }
@@ -263,8 +265,9 @@ export function screen(list: SecurityList, flow: InstallFlow | null = null, tab:
   const viewOff = list.plugins.some(plugin => plugin.id === 'security-view' && plugin.from === 'core' && !plugin.on)
   const rowOf = (plugin: ListedPlugin): PluginRow => {
     const locked = viewOff && plugin.security && plugin.on
+    const twin = list.plugins.some(other => other !== plugin && other.id === plugin.id)
     return {
-      key: `${plugin.from}:${plugin.id}`, id: plugin.id, line: pluginLine(plugin, locked), actions: actionsOf(plugin, locked), items: itemsOf(plugin),
+      key: `${plugin.from}:${plugin.id}`, id: plugin.id, name: twin ? `${plugin.id} (${fromOf(plugin)})` : plugin.id, line: pluginLine(plugin, locked), actions: actionsOf(plugin, locked), items: itemsOf(plugin),
       switches: pluginSwitches(plugin, list),
     }
   }

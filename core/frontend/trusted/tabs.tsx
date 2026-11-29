@@ -1,6 +1,7 @@
 // The tabs on the left, the picked one's content and Restart and Quit after it. Every string is drawn as text
 import { createContext, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, useContext, useState } from 'react'
 import type { Change } from '../../api/changes.ts'
+import { grantSentence } from '../../api/trusted.ts'
 import { Button } from './button.tsx'
 import type { Startup } from './startup.ts'
 import { type Limit, limitChange, type PluginAction, type PluginRow, type Screen, type Switch, type Tab, type TrustedPage } from './view.ts'
@@ -29,8 +30,8 @@ export const DrawingContext = createContext<Drawing | null>(null)
 const useDrawing = () => useContext(DrawingContext)!
 
 // name is its data-key, by which focus finds what took its place
-function Act({ name, act, children }: { name?: string, act: () => void, children: ReactNode }) {
-  return <Button name={name} grey={useDrawing().grey} act={act}>{children}</Button>
+function Act({ name, label, act, children }: { name?: string, label?: string, act: () => void, children: ReactNode }) {
+  return <Button name={name} label={label} grey={useDrawing().grey} act={act}>{children}</Button>
 }
 
 function Field({ field, value, ...rest }: { field: string, value: string } & InputHTMLAttributes<HTMLInputElement>) {
@@ -43,16 +44,35 @@ function nameOf(change: Change | null): string {
   return JSON.stringify(change, (key, value: unknown) => (key === 'on' ? undefined : value === 'item.on' || value === 'item.off' ? 'item' : value))
 }
 
+// The plugin a change is for and what of it, for its control's label, null for one of all hetu
+function subjectOf(change: Change): string | null {
+  switch (change.kind) {
+    case 'item.on':
+    case 'item.off': return `${change.plugin}: ${grantSentence(change.capability)}`
+    case 'devMode': return `dev mode for ${change.plugin}`
+    case 'exec.anyCommand': return `any command for ${change.plugin}`
+    case 'identity.revoke': return `${JSON.stringify(change.field)} under ${change.root}`
+    default: return null
+  }
+}
+
+// What its control says with what it is for, its own text first
+function labelOf(text: string, change: Change): string | undefined {
+  const subject = subjectOf(change)
+  return subject === null ? undefined : `${text} ${subject}`
+}
+
 // A switch's line with the button that asks for its change, a new one once it turned, so a press under way on the last
 // never turns it back
 function SwitchLine({ row, className }: { row: Switch, className?: string }) {
   const { page } = useDrawing()
   const { line, change } = row
   const on = change !== null && (change.kind === 'item.on' || ('on' in change && change.on))
+  const text = on ? 'Switch on' : 'Switch off'
   return (
     <p className={className}>
       {line}
-      {change !== null && <Act key={String(on)} name={nameOf(change)} act={() => page.ask(change)}>{on ? 'Switch on' : 'Switch off'}</Act>}
+      {change !== null && <Act key={String(on)} name={nameOf(change)} label={labelOf(text, change)} act={() => page.ask(change)}>{text}</Act>}
     </p>
   )
 }
@@ -132,7 +152,11 @@ function Row({ row }: { row: PluginRow }) {
   return (
     <div className="plugin">
       <p>{row.line}</p>
-      {row.actions.map(action => <Act key={action} name={`${row.key} ${actionPlaces[action] ?? action}`} act={() => act(page, row.id, action)}>{actionLabels[action]}</Act>)}
+      {row.actions.map(action => (
+        <Act key={action} name={`${row.key} ${actionPlaces[action] ?? action}`} label={`${actionLabels[action]} ${row.name}`} act={() => act(page, row.id, action)}>
+          {actionLabels[action]}
+        </Act>
+      ))}
       {switchLines(row.items.map(({ line, on, capability }) => ({ line, change: { kind: on ? 'item.off' : 'item.on', plugin: row.id, capability } as Change })), 'item')}
       {switchLines(row.switches, 'item')}
     </div>
@@ -227,7 +251,7 @@ function Identities({ shown }: { shown: Screen }) {
         <p key={change === null ? `${at} ${label}` : nameOf(change)} className="identity">
           <span className="label">{label}</span>
           {line}
-          {change !== null && <Act name={nameOf(change)} act={() => page.ask(change)}>Revoke</Act>}
+          {change !== null && <Act name={nameOf(change)} label={labelOf('Revoke', change)} act={() => page.ask(change)}>Revoke</Act>}
         </p>
       ))}
     </section>
