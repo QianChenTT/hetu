@@ -1,0 +1,1679 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Every part of hetu's look with its states, its HTML and examples">
+<title>hetu Gallery</title>
+<link rel="stylesheet" href="hetu.css">
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="gallery.css">
+<script src="site.js"></script>
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="./">hetu</a>
+  <nav aria-label="Pages"><a href="./">Core map</a><a href="gallery.html" aria-current="page">Gallery</a></nav>
+  <div class="find"><label class="field" id="find-f"><input id="find" role="combobox" aria-expanded="false" aria-controls="hits" aria-label="Search every design" placeholder="Search every design" autocomplete="off"></label><div class="float" id="hits-f" hidden><ul role="listbox" id="hits" aria-label="Found"></ul><p class="pad muted" id="nohit" hidden></p></div></div>
+  <kbd class="hidekey">[/]</kbd>
+  <button id="t-dark"><span>Dark</span></button><button id="t-light"><span>Light</span></button><button id="t-size"><span>Text 13</span></button>
+</header>
+<div class="wrap">
+<div class="shell"><nav><button id="t-cat" aria-haspopup="true" aria-expanded="false"><span>hetu</span></button><div role="tablist" aria-orientation="vertical" aria-label="Designs" id="cats"><button role="tab" id="tab-hetu" aria-controls="hetu" aria-selected="true" tabindex="0"><span class="name">hetu</span></button><button role="tab" id="tab-formulas" aria-controls="formulas" aria-selected="false" tabindex="-1"><span class="name">Formulas</span></button><button role="tab" id="tab-foundations" aria-controls="foundations" aria-selected="false" tabindex="-1"><span class="name">Foundations</span><span class="count muted">6</span></button><button role="tab" id="tab-press" aria-controls="press" aria-selected="false" tabindex="-1"><span class="name">Press</span><span class="count muted">4</span></button><button role="tab" id="tab-type" aria-controls="type" aria-selected="false" tabindex="-1"><span class="name">Type</span><span class="count muted">5</span></button><button role="tab" id="tab-choose" aria-controls="choose" aria-selected="false" tabindex="-1"><span class="name">Choose</span><span class="count muted">5</span></button><button role="tab" id="tab-rows" aria-controls="rows" aria-selected="false" tabindex="-1"><span class="name">Rows</span><span class="count muted">6</span></button><button role="tab" id="tab-tabs" aria-controls="tabs" aria-selected="false" tabindex="-1"><span class="name">Tabs</span><span class="count muted">2</span></button><button role="tab" id="tab-over-the-page" aria-controls="over-the-page" aria-selected="false" tabindex="-1"><span class="name">Over the page</span><span class="count muted">3</span></button><button role="tab" id="tab-waiting-empty-failed" aria-controls="waiting-empty-failed" aria-selected="false" tabindex="-1"><span class="name">Waiting, empty, failed</span><span class="count muted">5</span></button><button role="tab" id="tab-lines" aria-controls="lines" aria-selected="false" tabindex="-1"><span class="name">Lines</span><span class="count muted">5</span></button><button role="tab" id="tab-panes" aria-controls="panes" aria-selected="false" tabindex="-1"><span class="name">Panes</span><span class="count muted">5</span></button><button role="tab" id="tab-notes" aria-controls="notes" aria-selected="false" tabindex="-1"><span class="name">Notes</span><span class="count muted">9</span></button><button role="tab" id="tab-history" aria-controls="history" aria-selected="false" tabindex="-1"><span class="name">History</span><span class="count muted">3</span></button><button role="tab" id="tab-security-window" aria-controls="security-window" aria-selected="false" tabindex="-1"><span class="name">Security window</span><span class="count muted">7</span></button><button role="tab" id="tab-feedback" aria-controls="feedback" aria-selected="false" tabindex="-1"><span class="name">Feedback</span></button></div></nav>
+<main><section role="tabpanel" id="hetu" aria-labelledby="tab-hetu"><h1 class="big">A notes app that trusts nobody by default</h1>
+<p class="lead">hetu is a notes app where AI agents and plugins write beside you and are treated as untrusted. This page shows its look. The notes and messages are examples, and the app itself doesn't look like this yet.</p>
+
+<div class="app edge" id="app">
+  <div class="abar"><span data-status="warn">UNSIGNED</span><span class="name">2 plugins have no proof of who made them</span></div>
+  <div class="abar top"><span class="name muted" id="path"></span><button id="raw-b"><span>Real text</span></button><button id="sec-b"><span>Security</span></button></div>
+  <div class="cols">
+    <div class="col pane"><div role="tablist" aria-label="Left pane"><button role="tab" aria-selected="true" data-tab="files">Files</button><button role="tab" aria-selected="false" data-tab="search" tabindex="-1">Search</button></div>
+      <div class="head" id="left-head"></div><div class="scroll"><ul role="listbox" aria-label="Notes" id="files"></ul><p class="muted pad" id="none" hidden>No note has that in its name</p></div><div class="acts" id="acts"></div></div><i></i>
+    <div class="col"><div role="tablist" aria-label="Open notes" id="open"></div><div class="scroll ed" id="ed" tabindex="0" aria-label="Note"></div></div><i></i>
+    <div class="col pane"><div role="tablist" aria-label="Right pane"><button role="tab" aria-selected="true">History</button></div><ul role="listbox" aria-label="History" id="hist"></ul><div class="pad" id="change"></div></div>
+  </div>
+  <div class="abar st"><span id="saved">Saved</span><span id="words"></span><span>claude connected</span></div>
+</div>
+<p class="muted under">Try it: click a row, then use the arrow keys. Only the list that has your keyboard turns solid.</p>
+
+<section class="sec"><h2>Two colors make a theme</h2><p class="lead">Every gray here is a share of the ink over the ground. Change either one and the whole page follows.</p>
+  <div class="pick"><label for="c-ink">Ink</label><input type="color" id="c-ink"><label for="c-ground">Ground</label><input type="color" id="c-ground"><button id="c-reset"><span>Reset</span></button><span id="c-ratio"></span></div>
+  <div class="sw"><div class="f0">0<br><span class="muted">ground</span></div><div class="f5">5<br><span class="muted">hover</span></div><div class="f10">10<br><span class="muted">current</span></div><div class="f14">14<br><span class="muted">lines</span></div><div class="f70">70<br>second</div><div class="f100">100<br>text</div></div>
+</section>
+
+<section class="sec"><h2>Panes give way in order</h2><p class="lead">When a pane narrows the hint goes first, then the extra columns, then the name is cut. What was cut stays readable on the line at the bottom.</p>
+  <div class="pick"><button class="mark" id="n-less" aria-label="Narrower">[-]</button><span id="n-w"></span><button class="mark" id="n-more" aria-label="Wider">[+]</button></div>
+  <div class="narrow" id="n-box"><div class="pane edge"><ul class="rows" id="n-rows"></ul><div class="foot" id="n-foot"></div></div></div>
+</section>
+
+</section><section role="tabpanel" id="formulas" aria-labelledby="tab-formulas" hidden><h2>The formulas</h2><p class="lead">Ten rules every part comes from. Something new is derived from them, never invented beside them.</p><ol class="forms"><li><span class="muted">F1</span> <span>Space</span><span class="muted">a 24 px row, whole cells across, gaps of 0, 6, 12, 24 or 48</span></li><li><span class="muted">F2</span> <span>Size</span><span class="muted">one interface text size. Only notes have more</span></li><li><span class="muted">F3</span> <span>Tone</span><span class="muted">two colors, every gray a share of one over the other</span></li><li><span class="muted">F4</span> <span>Hue</span><span class="muted">three, for state, never without a word</span></li><li><span class="muted">F5</span> <span>State</span><span class="muted">one state, one device: brackets press, fill hover and current, outline focus, capitals hetu's label, tone rank</span></li><li><span class="muted">F6</span> <span>Brackets</span><span class="muted">only on what can be pressed or typed in. A cell of air round words, none round one mark</span></li><li><span class="muted">F7</span> <span>Width</span><span class="muted">the interface never wraps, what is read always does. Hints give way, then columns, then the name</span></li><li><span class="muted">F8</span> <span>Time</span><span class="muted">every change is instant. A wait shows after 300 ms</span></li><li><span class="muted">F9</span> <span>Words</span><span class="muted">a verb on a button. What happened and one way on in an error</span></li><li><span class="muted">F10</span> <span>Who draws</span><span class="muted">the security window and hetu's own layer follow no theme. Nothing inside a plugin's frame proves anything</span></li></ol></section><section role="tabpanel" id="foundations" aria-labelledby="tab-foundations" hidden><h2>Foundations</h2><p class="lead">What everything else is made from</p><article class="block" id="foundations-tone" tabindex="-1"><h3>Tone</h3><p class="muted">A theme is two colors. Every gray is a share of ink over the ground: 5 hover, 10 current, 14 lines, 40 disabled, 70 second rank</p>
+<div class="duo"><div class="sample"><div class="sw"><div class="f0">0</div><div class="f5">5</div><div class="f10">10</div><div class="f14">14</div><div class="f40">40</div><div class="f70">70</div><div class="f100">100</div></div></div><pre class="code">color: var(--t70);
+background: var(--t5);
+border-top: 1px solid var(--t14);</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Ranks of text</figcaption><div class="sample"><div class="pad"><p>First rank, 100</p>
+<p class="muted">Second rank, 70</p>
+<p aria-disabled="true">Disabled, 40</p></div></div><details><summary>Code</summary><pre>&lt;p&gt;First rank, 100&lt;/p&gt;
+&lt;p class=&quot;muted&quot;&gt;Second rank, 70&lt;/p&gt;
+&lt;p aria-disabled=&quot;true&quot;&gt;Disabled, 40&lt;/p&gt;</pre></details></figure>
+<figure><figcaption>Fills and lines</figcaption><div class="sample"><ul role="listbox" aria-label="Notes">
+  <li role="option"><span class="name">Rest</span></li>
+  <li role="option" class="is-hover"><span class="name">Hover, 5</span></li>
+  <li role="option" aria-selected="true"><span class="name">Current, 10</span></li>
+</ul>
+<hr></div><details><summary>Code</summary><pre>&lt;ul role=&quot;listbox&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Rest&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Hover, 5&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot; aria-selected=&quot;true&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Current, 10&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;
+&lt;hr&gt;</pre></details></figure></div></article>
+<article class="block" id="foundations-swap" tabindex="-1"><h3>Swap</h3><p class="muted">Exchange ink and ground and run the same formulas. Only for current with the keyboard, pressed, selected text and hetu's own labels</p>
+<div class="duo"><div class="sample"><div class="swap pad">Text <span class="muted">second rank</span> <span data-status="ok">OK</span> <span data-status="warn">WARN</span> <span data-status="deny">DENY</span></div></div><pre class="code">&lt;div class=&quot;swap pad&quot;&gt;Text &lt;span class=&quot;muted&quot;&gt;second rank&lt;/span&gt;
+  &lt;span data-status=&quot;ok&quot;&gt;OK&lt;/span&gt;
+  &lt;span data-status=&quot;warn&quot;&gt;WARN&lt;/span&gt;
+  &lt;span data-status=&quot;deny&quot;&gt;DENY&lt;/span&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>The current row <span class="muted">In the list the arrow keys move</span></figcaption><div class="sample"><ul role="listbox" aria-label="Notes" class="keyed">
+  <li role="option"><span class="name">Summary.md</span></li>
+  <li role="option" aria-selected="true"><span class="name">Ideas.md</span></li>
+</ul></div><details><summary>Code</summary><pre>&lt;ul role=&quot;listbox&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Summary.md&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot; aria-selected=&quot;true&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Ideas.md&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></details></figure>
+<figure><figcaption>A pressed button</figcaption><div class="sample"><div class="pad"><button class="is-press"><span>Save</span></button></div></div><details><summary>Code</summary><pre>&lt;button&gt;&lt;span&gt;Save&lt;/span&gt;&lt;/button&gt;</pre></details></figure>
+<figure><figcaption>Selected text <span class="muted">Swapped</span></figcaption><div class="sample"><div class="note pad"><p>Every write becomes a <span class="swap">commit and every commit</span> can be put back.</p></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;note pad&quot;&gt;
+  &lt;p&gt;Every write becomes a &lt;span class=&quot;swap&quot;&gt;commit and every commit&lt;/span&gt; can be put back.&lt;/p&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>hetu's label</figcaption><div class="sample"><div class="pad"><span class="hetu-label">unsigned</span></div></div><details><summary>Code</summary><pre>&lt;span class=&quot;hetu-label&quot;&gt;unsigned&lt;/span&gt;</pre></details></figure></div></article>
+<article class="block" id="foundations-hue" tabindex="-1"><h3>Hue</h3><p class="muted">Three, for state only, and never without a word in capitals</p>
+<div class="duo"><div class="sample"><div class="pad"><p><span data-status="ok">SAVED</span> done or passed</p>
+<p><span data-status="warn">OFF</span> needs you, or a protection is off</p>
+<p><span data-status="deny">REFUSED</span> refused or failed</p></div></div><pre class="code">&lt;p&gt;&lt;span data-status=&quot;ok&quot;&gt;SAVED&lt;/span&gt; done or passed&lt;/p&gt;
+&lt;p&gt;&lt;span data-status=&quot;warn&quot;&gt;OFF&lt;/span&gt; needs you, or a protection is off&lt;/p&gt;
+&lt;p&gt;&lt;span data-status=&quot;deny&quot;&gt;REFUSED&lt;/span&gt; refused or failed&lt;/p&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>With a status <span class="muted">The word never gives way. On a swapped row the hue swaps too</span></figcaption><div class="sample"><ul role="listbox" aria-label="Notes">
+  <li role="option"><span class="name">old-index</span><span data-status="warn">BROKEN</span><span class="meta">6</span></li>
+</ul>
+<ul role="listbox" aria-label="Here" class="keyed">
+  <li role="option" aria-selected="true"><span class="name">old-index</span><span data-status="warn">BROKEN</span><span class="meta">6</span></li>
+</ul></div><details><summary>Code</summary><pre>&lt;ul role=&quot;listbox&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;old-index&lt;/span&gt;
+    &lt;span data-status=&quot;warn&quot;&gt;BROKEN&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;6&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;
+&lt;ul role=&quot;listbox&quot; aria-label=&quot;Here&quot;&gt;
+  &lt;li role=&quot;option&quot; aria-selected=&quot;true&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;old-index&lt;/span&gt;
+    &lt;span data-status=&quot;warn&quot;&gt;BROKEN&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;6&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></details></figure>
+<figure><figcaption>On a line</figcaption><div class="sample"><div class="line"><span data-status="warn">UNSIGNED</span><span class="name">8 plugin builds</span></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;line&quot;&gt;
+  &lt;span data-status=&quot;warn&quot;&gt;UNSIGNED&lt;/span&gt;
+  &lt;span class=&quot;name&quot;&gt;8 plugin builds&lt;/span&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>A change <span class="muted">A tint and always the sign</span></figcaption><div class="sample"><div class="pad"><p>&nbsp; A plugin is assumed hostile</p>
+<p class="del">- It may read anything in the folder</p>
+<p class="add">+ It may read what it declares</p></div></div><details><summary>Code</summary><pre>&lt;p&gt;&amp;nbsp; A plugin is assumed hostile&lt;/p&gt;
+&lt;p class=&quot;del&quot;&gt;- It may read anything in the folder&lt;/p&gt;
+&lt;p class=&quot;add&quot;&gt;+ It may read what it declares&lt;/p&gt;</pre></details></figure></div></article>
+<article class="block" id="foundations-space" tabindex="-1"><h3>Space</h3><p class="muted">The row is 24 px at 13 px text. Vertical gaps are 0, 6, 12, 24 or 48. Horizontal gaps are whole cells: 1 between neighbors, 2 at an edge</p>
+<div class="duo"><div class="sample"><div class="pad"><div class="bar-6"></div><div class="bar-12"></div><div class="bar-24">&nbsp;24</div><div class="bar-48">&nbsp;48</div></div></div><pre class="code">height: var(--R);
+padding: calc(var(--R) / 2) 2ch;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Rows, no gap</figcaption><div class="sample"><ul role="listbox" aria-label="Notes">
+  <li role="option"><span class="name">Summary.md</span></li>
+  <li role="option"><span class="name">Ideas.md</span></li>
+  <li role="option"><span class="name">Reading.md</span></li>
+</ul></div><details><summary>Code</summary><pre>&lt;ul role=&quot;listbox&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Summary.md&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Ideas.md&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Reading.md&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></details></figure>
+<figure><figcaption>Groups, a gap</figcaption><div class="sample"><div class="pad"><p>Read notes in Inbox</p>
+<p>Write notes in Inbox</p>
+<p class="gap">Hear when notes change</p></div></div><details><summary>Code</summary><pre>&lt;p&gt;Read notes in Inbox&lt;/p&gt;
+&lt;p&gt;Write notes in Inbox&lt;/p&gt;
+&lt;p class=&quot;gap&quot;&gt;Hear when notes change&lt;/p&gt;</pre></details></figure></div></article>
+<article class="block" id="foundations-size" tabindex="-1"><h3>Size</h3><p class="muted">The interface has one text size. Rank comes from tone. Only notes have more sizes</p>
+<div class="duo"><div class="sample"><div class="pad"><p>Interface text, 13 px</p>
+<p class="muted">Second rank, the same 13 px</p></div></div><pre class="code">&lt;p&gt;Interface text, 13 px&lt;/p&gt;
+&lt;p class=&quot;muted&quot;&gt;Second rank, the same 13 px&lt;/p&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Rank without size</figcaption><div class="sample"><ul role="listbox" aria-label="Notes">
+  <li role="option"><span class="name">Summary.md</span><span class="meta">2m</span></li>
+  <li role="option"><span class="name">Ideas.md</span><span class="meta">6d</span></li>
+</ul></div><details><summary>Code</summary><pre>&lt;ul role=&quot;listbox&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Summary.md&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;2m&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Ideas.md&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;6d&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></details></figure>
+<figure><figcaption>Titles <span class="muted">Light serif. Space above is at least twice the space below, so a title belongs to what follows</span></figcaption><div class="sample"><div class="note pad">
+  <h1>Threat model</h1>
+  <h2>Assumptions</h2>
+  <h3>Who may do what</h3>
+  <h4>Plugins</h4>
+  <p>Text</p>
+</div></div><details><summary>Code</summary><pre>&lt;div class=&quot;note pad&quot;&gt;
+  &lt;h1&gt;Threat model&lt;/h1&gt;
+  &lt;h2&gt;Assumptions&lt;/h2&gt;
+  &lt;h3&gt;Who may do what&lt;/h3&gt;
+  &lt;h4&gt;Plugins&lt;/h4&gt;
+  &lt;p&gt;Text&lt;/p&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="foundations-characters" tabindex="-1"><h3>Characters</h3><p class="muted">Only these are drawn. All are one cell wide in the faces checked</p>
+<div class="duo"><div class="sample"><div class="pad"><p>[ ] ( ) + - x o › … · | / - \</p></div></div><pre class="code">[ ] ( ) + - x o › … · | / - \</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>In use</figcaption><div class="sample"><div class="pad"><p><button><span>Move to…</span></button> <kbd>[F2]</kbd></p>
+<p><button role="checkbox" aria-checked="true">Yes</button> &nbsp; <button role="radio" aria-checked="true">One</button></p>
+<p>Saved · 214 words</p></div></div><details><summary>Code</summary><pre>&lt;p&gt;
+  &lt;button&gt;&lt;span&gt;Move to…&lt;/span&gt;&lt;/button&gt;
+  &lt;kbd&gt;[F2]&lt;/kbd&gt;&lt;/p&gt;
+&lt;p&gt;
+  &lt;button role=&quot;checkbox&quot; aria-checked=&quot;true&quot;&gt;Yes&lt;/button&gt; &amp;nbsp; &lt;button role=&quot;radio&quot; aria-checked=&quot;true&quot;&gt;One&lt;/button&gt;&lt;/p&gt;
+&lt;p&gt;Saved · 214 words&lt;/p&gt;</pre></details></figure></div></article></section>
+<section role="tabpanel" id="press" aria-labelledby="tab-press" hidden><h2>Press</h2><p class="lead">Brackets mean you can press it</p><article class="block" id="press-button" tabindex="-1"><h3>Button</h3><p class="muted">A verb, or a verb and its object, in sentence case</p>
+<div class="duo"><div class="sample"><div class="pad"><div class="actions">
+  <button><span>Save</span></button>
+  <button><span>Open note</span></button>
+</div></div></div><pre class="code">&lt;div class=&quot;actions&quot;&gt;
+  &lt;button&gt;&lt;span&gt;Save&lt;/span&gt;&lt;/button&gt;
+  &lt;button&gt;&lt;span&gt;Open note&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Button states <span class="muted">Rest, hover, pressed, focus, disabled. Disabled loses its brackets, keeps its width and can still be reached by Tab</span></figcaption><div class="sample"><div class="pad"><div class="actions">
+  <button><span>Rest</span></button>
+  <button class="is-hover"><span>Hover</span></button>
+  <button class="is-press"><span>Pressed</span></button>
+  <button class="is-focus"><span>Focus</span></button>
+  <button aria-disabled="true"><span>Disabled</span></button>
+</div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;actions&quot;&gt;
+  &lt;button&gt;&lt;span&gt;Rest&lt;/span&gt;&lt;/button&gt;
+  &lt;button&gt;&lt;span&gt;Hover&lt;/span&gt;&lt;/button&gt;
+  &lt;button&gt;&lt;span&gt;Pressed&lt;/span&gt;&lt;/button&gt;
+  &lt;button&gt;&lt;span&gt;Focus&lt;/span&gt;&lt;/button&gt;
+  &lt;button aria-disabled=&quot;true&quot;&gt;&lt;span&gt;Disabled&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>Opens something <span class="muted">Ends in … when it asks more or opens a list</span></figcaption><div class="sample"><div class="pad"><div class="actions">
+  <button><span>Rename…</span></button>
+  <button aria-haspopup="menu"><span>Views</span></button>
+</div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;actions&quot;&gt;
+  &lt;button&gt;&lt;span&gt;Rename…&lt;/span&gt;&lt;/button&gt;
+  &lt;button aria-haspopup=&quot;menu&quot;&gt;&lt;span&gt;Views&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>A row that doesn't fit <span class="muted">Buttons go to the next row whole. Brackets are never cut</span></figcaption><div class="sample"><div class="wide-26 pad"><div class="actions">
+  <button><span>Rename…</span></button>
+  <button><span>Merge…</span></button>
+  <button><span>Delete…</span></button>
+</div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;pad&quot;&gt;
+  &lt;div class=&quot;actions&quot;&gt;
+    &lt;button&gt;&lt;span&gt;Rename…&lt;/span&gt;&lt;/button&gt;
+    &lt;button&gt;&lt;span&gt;Merge…&lt;/span&gt;&lt;/button&gt;
+    &lt;button&gt;&lt;span&gt;Delete…&lt;/span&gt;&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>A button too narrow for its words <span class="muted">The words give way, never the brackets</span></figcaption><div class="sample"><div class="wide-24 pad"><button><span>Open in the history of this note</span></button></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;pad&quot;&gt;
+  &lt;button&gt;&lt;span&gt;Open in the history of this note&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>Beside what it acts on</figcaption><div class="sample"><div class="line"><span class="name">tag-sync wants to write in Inbox</span><button><span>Look</span></button></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;line&quot;&gt;
+  &lt;span class=&quot;name&quot;&gt;tag-sync wants to write in Inbox&lt;/span&gt;
+  &lt;button&gt;&lt;span&gt;Look&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>Put back <span class="muted">An ordinary edit you can undo</span></figcaption><div class="sample"><div class="pad"><button><span>Restore in the editor</span></button></div></div><details><summary>Code</summary><pre>&lt;button&gt;&lt;span&gt;Restore in the editor&lt;/span&gt;&lt;/button&gt;</pre></details></figure></div></article>
+<article class="block" id="press-fold-and-open" tabindex="-1"><h3>Fold and open</h3><p class="muted">A tight bracket takes its mark's tone</p>
+<div class="duo"><div class="sample"><div class="pad"><button class="mark fold" aria-label="Open">[+]</button> <button class="mark fold" aria-label="Fold">[-]</button></div></div><pre class="code">&lt;button class=&quot;mark fold&quot; aria-label=&quot;Open&quot;&gt;[+]&lt;/button&gt;
+&lt;button class=&quot;mark fold&quot; aria-label=&quot;Fold&quot;&gt;[-]&lt;/button&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Tree <span class="muted">Two cells a level. Where anything folds, every row keeps four cells for the mark so names line up</span></figcaption><div class="sample"><ul role="tree" aria-label="Notes">
+  <li role="treeitem"><span class="twist">[-]</span><span class="name">Projects</span></li>
+  <li role="treeitem" aria-selected="true"><span class="level"></span><span class="twist"></span><span class="name">hetu.md</span><span class="meta">2m</span></li>
+  <li role="treeitem"><span class="level"></span><span class="twist">[+]</span><span class="name">Old</span></li>
+  <li role="treeitem"><span class="twist"></span><span class="name">Ideas.md</span><span class="meta">6d</span></li>
+</ul></div><details><summary>Code</summary><pre>&lt;ul role=&quot;tree&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;treeitem&quot;&gt;
+    &lt;span class=&quot;twist&quot;&gt;[-]&lt;/span&gt;
+    &lt;span class=&quot;name&quot;&gt;Projects&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;treeitem&quot; aria-selected=&quot;true&quot;&gt;
+    &lt;span class=&quot;level&quot;&gt;&lt;/span&gt;
+    &lt;span class=&quot;twist&quot;&gt;&lt;/span&gt;
+    &lt;span class=&quot;name&quot;&gt;hetu.md&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;2m&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;treeitem&quot;&gt;
+    &lt;span class=&quot;level&quot;&gt;&lt;/span&gt;
+    &lt;span class=&quot;twist&quot;&gt;[+]&lt;/span&gt;
+    &lt;span class=&quot;name&quot;&gt;Old&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;treeitem&quot;&gt;
+    &lt;span class=&quot;twist&quot;&gt;&lt;/span&gt;
+    &lt;span class=&quot;name&quot;&gt;Ideas.md&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;6d&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></details></figure></div></article>
+<article class="block" id="press-key" tabindex="-1"><h3>Key</h3><p class="muted">Capitals fill a tight bracket</p>
+<div class="duo"><div class="sample"><div class="pad"><button><span>Save</span></button> <kbd>[CTRL-S]</kbd></div></div><pre class="code">&lt;button&gt;&lt;span&gt;Save&lt;/span&gt;&lt;/button&gt;
+&lt;kbd&gt;[CTRL-S]&lt;/kbd&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Beside a command</figcaption><div class="sample"><div class="pad"><div class="upto-30 float" role="menu" aria-label="Note">
+  <div role="menuitem" data-active-item><span class="name">Rename</span><kbd>[F2]</kbd></div>
+  <div role="menuitem"><span class="name">Move to…</span></div>
+  <div role="menuitem" aria-disabled="true"><span class="name">Put back</span></div>
+  <div role="menuitem"><span class="name">Delete</span><kbd>[DEL]</kbd></div>
+</div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;float&quot; role=&quot;menu&quot; aria-label=&quot;Note&quot;&gt;
+  &lt;div role=&quot;menuitem&quot; data-active-item&gt;
+    &lt;span class=&quot;name&quot;&gt;Rename&lt;/span&gt;
+    &lt;kbd&gt;[F2]&lt;/kbd&gt;
+  &lt;/div&gt;
+  &lt;div role=&quot;menuitem&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Move to…&lt;/span&gt;
+  &lt;/div&gt;
+  &lt;div role=&quot;menuitem&quot; aria-disabled=&quot;true&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Put back&lt;/span&gt;
+  &lt;/div&gt;
+  &lt;div role=&quot;menuitem&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Delete&lt;/span&gt;
+    &lt;kbd&gt;[DEL]&lt;/kbd&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="press-link" tabindex="-1"><h3>Link</h3><p class="muted">Goes to another note</p>
+<div class="duo"><div class="sample"><div class="pad"><a href="#hetu">Threat model</a></div></div><pre class="code">&lt;a href=&quot;#hetu&quot;&gt;Threat model&lt;/a&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Focus</figcaption><div class="sample"><div class="pad"><a href="#hetu" class="is-focus">Threat model</a></div></div><details><summary>Code</summary><pre>&lt;a href=&quot;#hetu&quot;&gt;Threat model&lt;/a&gt;</pre></details></figure>
+<figure><figcaption>In a sentence</figcaption><div class="sample"><div class="note pad"><p>Every write becomes a <a href="#hetu">commit</a>.</p></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;note pad&quot;&gt;
+  &lt;p&gt;Every write becomes a &lt;a href=&quot;#hetu&quot;&gt;commit&lt;/a&gt;.&lt;/p&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>On a swapped surface</figcaption><div class="sample"><div class="swap pad"><a href="#hetu">Threat model</a></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;swap pad&quot;&gt;&lt;a href=&quot;#hetu&quot;&gt;Threat model&lt;/a&gt;
+&lt;/div&gt;</pre></details></figure></div></article></section>
+<section role="tabpanel" id="type" aria-labelledby="tab-type" hidden><h2>Type</h2><p class="lead">The same brackets, held at the ends</p><article class="block" id="type-field" tabindex="-1"><h3>Field</h3><p class="muted">Empty shows what to type at second rank</p>
+<div class="duo"><div class="sample"><div class="pad"><label class="field"><input aria-label="Search" placeholder="Words to find"></label></div></div><pre class="code">&lt;label class=&quot;field&quot;&gt;
+  &lt;input aria-label=&quot;Search&quot; placeholder=&quot;Words to find&quot;&gt;&lt;/label&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Field states <span class="muted">Filled, hover, focus, disabled</span></figcaption><div class="sample"><div class="pad"><label class="field"><input aria-label="Filled" value="threat model"></label>
+<label class="field is-hover"><input aria-label="Hover" value="hover"></label>
+<label class="field is-ring"><input aria-label="Focus" value="focus"></label>
+<label class="field"><input aria-label="Disabled" value="disabled" disabled></label></div></div><details><summary>Code</summary><pre>&lt;label class=&quot;field&quot;&gt;
+  &lt;input aria-label=&quot;Filled&quot; value=&quot;threat model&quot;&gt;&lt;/label&gt;
+&lt;label class=&quot;field&quot;&gt;
+  &lt;input aria-label=&quot;Hover&quot; value=&quot;hover&quot;&gt;&lt;/label&gt;
+&lt;label class=&quot;field&quot;&gt;
+  &lt;input aria-label=&quot;Focus&quot; value=&quot;focus&quot;&gt;&lt;/label&gt;
+&lt;label class=&quot;field&quot;&gt;
+  &lt;input aria-label=&quot;Disabled&quot; value=&quot;disabled&quot; disabled&gt;&lt;/label&gt;</pre></details></figure>
+<figure><figcaption>Refused <span class="muted">The brackets turn, the word and the reason stand under it</span></figcaption><div class="sample"><div class="pad"><label class="field"><input aria-label="Name" aria-invalid="true" value="inbox/../secret.md"></label>
+<p><span data-status="deny">REFUSED</span> the path leaves the notes folder</p></div></div><details><summary>Code</summary><pre>&lt;label class=&quot;field&quot;&gt;
+  &lt;input aria-label=&quot;Name&quot; aria-invalid=&quot;true&quot; value=&quot;inbox/../secret.md&quot;&gt;&lt;/label&gt;
+&lt;p&gt;&lt;span data-status=&quot;deny&quot;&gt;REFUSED&lt;/span&gt; the path leaves the notes folder&lt;/p&gt;</pre></details></figure>
+<figure><figcaption>Pane head <span class="muted">What acts on the whole pane stands at its head</span></figcaption><div class="sample"><div class="pad"><label class="field"><input aria-label="Filter" placeholder="Filter tags"></label></div></div><details><summary>Code</summary><pre>&lt;label class=&quot;field&quot;&gt;
+  &lt;input aria-label=&quot;Filter&quot; placeholder=&quot;Filter tags&quot;&gt;&lt;/label&gt;</pre></details></figure>
+<figure><figcaption>Renaming in place <span class="muted">The field takes the name's place</span></figcaption><div class="sample"><ul role="listbox" aria-label="Notes">
+  <li role="option" aria-selected="true"><span class="name"><label class="field is-ring"><input aria-label="New name" value="Summary.md"></label></span></li>
+  <li role="option"><span class="name">Ideas.md</span></li>
+</ul></div><details><summary>Code</summary><pre>&lt;ul role=&quot;listbox&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;option&quot; aria-selected=&quot;true&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;
+      &lt;label class=&quot;field&quot;&gt;
+        &lt;input aria-label=&quot;New name&quot; value=&quot;Summary.md&quot;&gt;&lt;/label&gt;&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Ideas.md&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></details></figure></div></article>
+<article class="block" id="type-label" tabindex="-1"><h3>Label</h3><p class="muted">A label that doesn't fit beside its field stands above it and is never cut</p>
+<div class="duo"><div class="sample"><div class="pad"><label>New name
+  <span class="field"><input value="Threat model.md"></span>
+</label></div></div><pre class="code">&lt;label&gt;New name
+  &lt;span class=&quot;field&quot;&gt;&lt;input value=&quot;Threat model.md&quot;&gt;&lt;/span&gt;
+&lt;/label&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Typed confirmation <span class="muted">For switching off something that protects you</span></figcaption><div class="sample"><div class="pad"><label>Type gate to confirm
+  <span class="field"><input aria-label="Type gate to confirm" placeholder="gate"></span>
+</label></div></div><details><summary>Code</summary><pre>&lt;label&gt;Type gate to confirm
+  &lt;span class=&quot;field&quot;&gt;&lt;input aria-label=&quot;Type gate to confirm&quot; placeholder=&quot;gate&quot;&gt;&lt;/span&gt;
+&lt;/label&gt;</pre></details></figure>
+<figure><figcaption>Beside its field <span class="muted">When both fit</span></figcaption><div class="sample"><div class="pad"><label>Port <span class="field num"><input value="8080" aria-label="Port"></span></label></div></div><details><summary>Code</summary><pre>&lt;label&gt;Port &lt;span class=&quot;field num&quot;&gt;&lt;input value=&quot;8080&quot; aria-label=&quot;Port&quot;&gt;&lt;/span&gt;&lt;/label&gt;</pre></details></figure></div></article>
+<article class="block" id="type-number" tabindex="-1"><h3>Number</h3><p class="muted">Arrow keys step it. There is no slider</p>
+<div class="duo"><div class="sample"><div class="pad"><label>Hide tags used under <span class="field num"><input inputmode="numeric" value="2" aria-label="Uses"></span> times</label></div></div><pre class="code">&lt;label&gt;Hide tags used under &lt;span class=&quot;field num&quot;&gt;&lt;input inputmode=&quot;numeric&quot; value=&quot;2&quot; aria-label=&quot;Uses&quot;&gt;&lt;/span&gt; times&lt;/label&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Limits</figcaption><div class="sample"><div class="fixed pad"><label>Messages a second <span class="field num"><input value="200" aria-label="Messages a second"></span></label> <button><span>Reset</span></button></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;reads pad&quot;&gt;
+  &lt;label&gt;Messages a second &lt;span class=&quot;field num&quot;&gt;&lt;input value=&quot;200&quot; aria-label=&quot;Messages a second&quot;&gt;&lt;/span&gt;&lt;/label&gt;
+  &lt;button&gt;&lt;span&gt;Reset&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>Refused</figcaption><div class="sample"><div class="pad"><label>Messages a second <span class="field num"><input aria-label="Messages a second" aria-invalid="true" value="-1"></span></label>
+<p><span data-status="deny">REFUSED</span> type a whole number from 1 up</p></div></div><details><summary>Code</summary><pre>&lt;label&gt;Messages a second &lt;span class=&quot;field num&quot;&gt;&lt;input aria-label=&quot;Messages a second&quot; aria-invalid=&quot;true&quot; value=&quot;-1&quot;&gt;&lt;/span&gt;&lt;/label&gt;
+&lt;p&gt;&lt;span data-status=&quot;deny&quot;&gt;REFUSED&lt;/span&gt; type a whole number from 1 up&lt;/p&gt;</pre></details></figure></div></article>
+<article class="block" id="type-longer-text" tabindex="-1"><h3>Longer text</h3><p class="muted">Opens at the first line, closes at the last</p>
+<div class="duo"><div class="sample"><div class="pad"><label class="field area"><textarea aria-label="Message">A note for the person
+who reviews this</textarea></label></div></div><pre class="code">&lt;label class=&quot;field area&quot;&gt;
+  &lt;textarea aria-label=&quot;Message&quot;&gt;A note for the person
+  who reviews this&lt;/textarea&gt;&lt;/label&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Empty</figcaption><div class="sample"><div class="pad"><label class="field area"><textarea aria-label="Feedback" placeholder="What did you see"></textarea></label></div></div><details><summary>Code</summary><pre>&lt;label class=&quot;field area&quot;&gt;
+  &lt;textarea aria-label=&quot;Feedback&quot; placeholder=&quot;What did you see&quot;&gt;&lt;/textarea&gt;&lt;/label&gt;</pre></details></figure>
+<figure><figcaption>Focus</figcaption><div class="sample"><div class="pad"><label class="field area is-ring"><textarea aria-label="Feedback">Typing here</textarea></label></div></div><details><summary>Code</summary><pre>&lt;label class=&quot;field area&quot;&gt;
+  &lt;textarea aria-label=&quot;Feedback&quot;&gt;Typing here&lt;/textarea&gt;&lt;/label&gt;</pre></details></figure></div></article>
+<article class="block" id="type-type-to-find" tabindex="-1"><h3>Type to find</h3><p class="muted">While you type, the list's current row is the one the arrow keys move. A short list shows five</p>
+<div class="duo"><div class="sample"><div class="pad"><label class="field is-ring"><input role="combobox" aria-expanded="true" aria-label="Merge into" value="re"></label></div>
+<ul role="listbox" aria-label="Notes">
+  <li role="option" data-active-item><span class="name">reading</span></li>
+  <li role="option"><span class="name">research</span></li>
+  <li role="option"><span class="name">recipes</span></li>
+</ul>
+<p class="pad muted">12 more, type to narrow</p></div><pre class="code">&lt;div class=&quot;pad&quot;&gt;
+  &lt;label class=&quot;field&quot;&gt;
+    &lt;input role=&quot;combobox&quot; aria-expanded=&quot;true&quot; aria-label=&quot;Merge into&quot; value=&quot;re&quot;&gt;&lt;/label&gt;
+&lt;/div&gt;
+&lt;ul role=&quot;listbox&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;option&quot; data-active-item&gt;
+    &lt;span class=&quot;name&quot;&gt;reading&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;research&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;recipes&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;
+&lt;p class=&quot;pad muted&quot;&gt;12 more, type to narrow&lt;/p&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Nothing found</figcaption><div class="sample"><div class="pad"><label class="field"><input role="combobox" aria-expanded="false" aria-label="Merge into" value="zzz"></label>
+<p class="muted">No tag is called that</p></div></div><details><summary>Code</summary><pre>&lt;label class=&quot;field&quot;&gt;
+  &lt;input role=&quot;combobox&quot; aria-expanded=&quot;false&quot; aria-label=&quot;Merge into&quot; value=&quot;zzz&quot;&gt;&lt;/label&gt;
+&lt;p class=&quot;muted&quot;&gt;No tag is called that&lt;/p&gt;</pre></details></figure>
+<figure><figcaption>Nothing typed yet</figcaption><div class="sample"><div class="pad"><label class="field"><input role="combobox" aria-expanded="false" aria-label="Merge into" placeholder="Find a tag"></label></div></div><details><summary>Code</summary><pre>&lt;label class=&quot;field&quot;&gt;
+  &lt;input role=&quot;combobox&quot; aria-expanded=&quot;false&quot; aria-label=&quot;Merge into&quot; placeholder=&quot;Find a tag&quot;&gt;&lt;/label&gt;</pre></details></figure></div></article></section>
+<section role="tabpanel" id="choose" aria-labelledby="tab-choose" hidden><h2>Choose</h2><p class="lead">Three cells wide in every state</p><article class="block" id="choose-switch" tabindex="-1"><h3>Switch</h3><p class="muted">What guards something carries its state as a word too</p>
+<div class="duo"><div class="sample"><ul class="rows">
+  <li><span class="name">Gate</span><button role="switch" aria-checked="true" aria-label="Gate"></button><span class="meta">on</span></li>
+  <li><span class="name">Recording</span><button role="switch" aria-checked="false" aria-label="Recording"></button><span class="meta" data-status="warn">OFF</span></li>
+</ul></div><pre class="code">&lt;ul class=&quot;rows&quot;&gt;
+  &lt;li&gt;
+    &lt;span class=&quot;name&quot;&gt;Gate&lt;/span&gt;
+    &lt;button role=&quot;switch&quot; aria-checked=&quot;true&quot; aria-label=&quot;Gate&quot;&gt;&lt;/button&gt;
+    &lt;span class=&quot;meta&quot;&gt;on&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li&gt;
+    &lt;span class=&quot;name&quot;&gt;Recording&lt;/span&gt;
+    &lt;button role=&quot;switch&quot; aria-checked=&quot;false&quot; aria-label=&quot;Recording&quot;&gt;&lt;/button&gt;
+    &lt;span class=&quot;meta&quot; data-status=&quot;warn&quot;&gt;OFF&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>States <span class="muted">On, off, focus, disabled</span></figcaption><div class="sample"><div class="pad"><p><button role="switch" aria-checked="true">On</button></p>
+<p><button role="switch" aria-checked="false">Off</button></p>
+<p><button role="switch" aria-checked="true" class="is-focus">Focus</button></p>
+<p><button role="switch" aria-checked="false" aria-disabled="true">Disabled</button></p></div></div><details><summary>Code</summary><pre>&lt;p&gt;
+  &lt;button role=&quot;switch&quot; aria-checked=&quot;true&quot;&gt;On&lt;/button&gt;&lt;/p&gt;
+&lt;p&gt;
+  &lt;button role=&quot;switch&quot; aria-checked=&quot;false&quot;&gt;Off&lt;/button&gt;&lt;/p&gt;
+&lt;p&gt;
+  &lt;button role=&quot;switch&quot; aria-checked=&quot;true&quot;&gt;Focus&lt;/button&gt;&lt;/p&gt;
+&lt;p&gt;
+  &lt;button role=&quot;switch&quot; aria-checked=&quot;false&quot; aria-disabled=&quot;true&quot;&gt;Disabled&lt;/button&gt;&lt;/p&gt;</pre></details></figure>
+<figure><figcaption>A plugin in the list <span class="muted">Its class as a word, what it may do under it, each grant with its own switch</span></figcaption><div class="sample"><div class="fixed reads"><ul class="rows"><li><span class="name">Files <span class="muted">file-explorer 0.1.0</span></span><span data-status="deny">POWERFUL</span></li><li><span class="name">Read all your notes</span><button role="switch" aria-checked="true" aria-label="Read all your notes"></button><span class="meta">on</span></li><li><span class="name">Create, change, move and delete</span><button role="switch" aria-checked="true" aria-label="Create, change, move and delete"></button><span class="meta">on</span></li></ul><div class="foot"><div class="actions">
+  <button><span>Stop</span></button>
+  <button><span>Remove…</span></button>
+</div></div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;reads&quot;&gt;
+  &lt;ul class=&quot;rows&quot;&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot;&gt;Files &lt;span class=&quot;muted&quot;&gt;file-explorer 0.1.0&lt;/span&gt;&lt;/span&gt;
+      &lt;span data-status=&quot;deny&quot;&gt;POWERFUL&lt;/span&gt;
+    &lt;/li&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot;&gt;Read all your notes&lt;/span&gt;
+      &lt;button role=&quot;switch&quot; aria-checked=&quot;true&quot; aria-label=&quot;Read all your notes&quot;&gt;&lt;/button&gt;
+      &lt;span class=&quot;meta&quot;&gt;on&lt;/span&gt;
+    &lt;/li&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot;&gt;Create, change, move and delete&lt;/span&gt;
+      &lt;button role=&quot;switch&quot; aria-checked=&quot;true&quot; aria-label=&quot;Create, change, move and delete&quot;&gt;&lt;/button&gt;
+      &lt;span class=&quot;meta&quot;&gt;on&lt;/span&gt;
+    &lt;/li&gt;
+  &lt;/ul&gt;
+  &lt;div class=&quot;foot&quot;&gt;
+    &lt;div class=&quot;actions&quot;&gt;
+      &lt;button&gt;&lt;span&gt;Stop&lt;/span&gt;&lt;/button&gt;
+      &lt;button&gt;&lt;span&gt;Remove…&lt;/span&gt;&lt;/button&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>Switches</figcaption><div class="sample"><div class="fixed"><ul class="rows"><li><span class="name">Gate</span><button role="switch" aria-checked="true" aria-label="Gate"></button><span class="meta">on</span></li><li><span class="name">Recording</span><button role="switch" aria-checked="true" aria-label="Recording"></button><span class="meta">on</span></li><li><span class="name">Confirm</span><button role="switch" aria-checked="false" aria-label="Confirm"></button><span class="meta" data-status="warn">OFF</span></li></ul></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;reads&quot;&gt;
+  &lt;ul class=&quot;rows&quot;&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot;&gt;Gate&lt;/span&gt;
+      &lt;button role=&quot;switch&quot; aria-checked=&quot;true&quot; aria-label=&quot;Gate&quot;&gt;&lt;/button&gt;
+      &lt;span class=&quot;meta&quot;&gt;on&lt;/span&gt;
+    &lt;/li&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot;&gt;Recording&lt;/span&gt;
+      &lt;button role=&quot;switch&quot; aria-checked=&quot;true&quot; aria-label=&quot;Recording&quot;&gt;&lt;/button&gt;
+      &lt;span class=&quot;meta&quot;&gt;on&lt;/span&gt;
+    &lt;/li&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot;&gt;Confirm&lt;/span&gt;
+      &lt;button role=&quot;switch&quot; aria-checked=&quot;false&quot; aria-label=&quot;Confirm&quot;&gt;&lt;/button&gt;
+      &lt;span class=&quot;meta&quot; data-status=&quot;warn&quot;&gt;OFF&lt;/span&gt;
+    &lt;/li&gt;
+  &lt;/ul&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="choose-checkbox" tabindex="-1"><h3>Checkbox</h3><p class="muted">One mark for every yes or no</p>
+<div class="duo"><div class="sample"><div class="pad"><button role="checkbox" aria-checked="true">Also remove its data</button></div></div><pre class="code">&lt;button role=&quot;checkbox&quot; aria-checked=&quot;true&quot;&gt;Also remove its data&lt;/button&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Checkbox <span class="muted">One mark for every yes or no</span></figcaption><div class="sample"><div class="pad"><p><button role="checkbox" aria-checked="true">Also remove its data</button></p>
+<p><button role="checkbox" aria-checked="false">Start with hetu</button></p>
+<p><button role="checkbox" aria-checked="false" class="is-focus">Focus</button></p>
+<p><button role="checkbox" aria-checked="true" aria-disabled="true">Disabled</button></p></div></div><details><summary>Code</summary><pre>&lt;p&gt;
+  &lt;button role=&quot;checkbox&quot; aria-checked=&quot;true&quot;&gt;Also remove its data&lt;/button&gt;&lt;/p&gt;
+&lt;p&gt;
+  &lt;button role=&quot;checkbox&quot; aria-checked=&quot;false&quot;&gt;Start with hetu&lt;/button&gt;&lt;/p&gt;
+&lt;p&gt;
+  &lt;button role=&quot;checkbox&quot; aria-checked=&quot;false&quot;&gt;Focus&lt;/button&gt;&lt;/p&gt;
+&lt;p&gt;
+  &lt;button role=&quot;checkbox&quot; aria-checked=&quot;true&quot; aria-disabled=&quot;true&quot;&gt;Disabled&lt;/button&gt;&lt;/p&gt;</pre></details></figure>
+<figure><figcaption>Picked more than one <span class="muted">Each picked row has its box. The current row is separate</span></figcaption><div class="sample"><ul role="listbox" aria-label="Notes">
+  <li role="option" aria-selected="true"><button role="checkbox" aria-checked="true" aria-label="Pick" tabindex="-1"></button>&nbsp;<span class="name">Summary.md</span></li>
+  <li role="option"><button role="checkbox" aria-checked="true" aria-label="Pick" tabindex="-1"></button>&nbsp;<span class="name">Ideas.md</span></li>
+  <li role="option"><button role="checkbox" aria-checked="false" aria-label="Pick" tabindex="-1"></button>&nbsp;<span class="name">Reading.md</span></li>
+</ul></div><details><summary>Code</summary><pre>&lt;ul role=&quot;listbox&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;option&quot; aria-selected=&quot;true&quot;&gt;
+    &lt;button role=&quot;checkbox&quot; aria-checked=&quot;true&quot; aria-label=&quot;Pick&quot; tabindex=&quot;-1&quot;&gt;&lt;/button&gt;&amp;nbsp;&lt;span class=&quot;name&quot;&gt;Summary.md&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;button role=&quot;checkbox&quot; aria-checked=&quot;true&quot; aria-label=&quot;Pick&quot; tabindex=&quot;-1&quot;&gt;&lt;/button&gt;&amp;nbsp;&lt;span class=&quot;name&quot;&gt;Ideas.md&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;button role=&quot;checkbox&quot; aria-checked=&quot;false&quot; aria-label=&quot;Pick&quot; tabindex=&quot;-1&quot;&gt;&lt;/button&gt;&amp;nbsp;&lt;span class=&quot;name&quot;&gt;Reading.md&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></details></figure></div></article>
+<article class="block" id="choose-one-of-several" tabindex="-1"><h3>One of several</h3><p class="muted">Arrow keys move between them</p>
+<div class="duo"><div class="sample"><div class="pad"><div role="radiogroup" aria-label="When an agent asks">
+  <p><button role="radio" aria-checked="true">Ask each time</button></p>
+  <p><button role="radio" aria-checked="false">Hold in a queue</button></p>
+</div></div></div><pre class="code">&lt;div role=&quot;radiogroup&quot; aria-label=&quot;When an agent asks&quot;&gt;
+  &lt;p&gt;
+    &lt;button role=&quot;radio&quot; aria-checked=&quot;true&quot;&gt;Ask each time&lt;/button&gt;&lt;/p&gt;
+  &lt;p&gt;
+    &lt;button role=&quot;radio&quot; aria-checked=&quot;false&quot;&gt;Hold in a queue&lt;/button&gt;&lt;/p&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>In a line</figcaption><div class="sample"><div class="pad"><div role="radiogroup" aria-label="Sort by"><span class="muted">Sort by</span> <button role="radio" aria-checked="true">Name</button> &nbsp;<button role="radio" aria-checked="false">Count</button></div></div></div><details><summary>Code</summary><pre>&lt;div role=&quot;radiogroup&quot; aria-label=&quot;Sort by&quot;&gt;&lt;span class=&quot;muted&quot;&gt;Sort by&lt;/span&gt;
+  &lt;button role=&quot;radio&quot; aria-checked=&quot;true&quot;&gt;Name&lt;/button&gt; &amp;nbsp;&lt;button role=&quot;radio&quot; aria-checked=&quot;false&quot;&gt;Count&lt;/button&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>States <span class="muted">Focus, disabled</span></figcaption><div class="sample"><div class="pad"><p><button role="radio" aria-checked="true" class="is-focus">Focus</button></p>
+<p><button role="radio" aria-checked="true" aria-disabled="true">Disabled, picked</button></p>
+<p><button role="radio" aria-checked="false" aria-disabled="true">Disabled</button></p></div></div><details><summary>Code</summary><pre>&lt;p&gt;
+  &lt;button role=&quot;radio&quot; aria-checked=&quot;true&quot;&gt;Focus&lt;/button&gt;&lt;/p&gt;
+&lt;p&gt;
+  &lt;button role=&quot;radio&quot; aria-checked=&quot;true&quot; aria-disabled=&quot;true&quot;&gt;Disabled, picked&lt;/button&gt;&lt;/p&gt;
+&lt;p&gt;
+  &lt;button role=&quot;radio&quot; aria-checked=&quot;false&quot; aria-disabled=&quot;true&quot;&gt;Disabled&lt;/button&gt;&lt;/p&gt;</pre></details></figure></div></article>
+<article class="block" id="choose-stays-pressed" tabindex="-1"><h3>Stays pressed</h3><p class="muted">A button that stays on shows the choice's mark</p>
+<div class="duo"><div class="sample"><div class="pad"><button aria-pressed="true">Favorite</button> &nbsp; <button aria-pressed="false">Favorite</button></div></div><pre class="code">&lt;button aria-pressed=&quot;true&quot;&gt;Favorite&lt;/button&gt; &amp;nbsp; &lt;button aria-pressed=&quot;false&quot;&gt;Favorite&lt;/button&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>In a row</figcaption><div class="sample"><ul class="rows">
+  <li><span class="name">Search</span><button aria-pressed="true">Favorite</button></li>
+</ul></div><details><summary>Code</summary><pre>&lt;ul class=&quot;rows&quot;&gt;
+  &lt;li&gt;
+    &lt;span class=&quot;name&quot;&gt;Search&lt;/span&gt;
+    &lt;button aria-pressed=&quot;true&quot;&gt;Favorite&lt;/button&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></details></figure></div></article>
+<article class="block" id="choose-pick-from-a-list" tabindex="-1"><h3>Pick from a list</h3><p class="muted">Ends in …</p>
+<div class="duo"><div class="sample"><div class="pad"><label>Theme <button role="combobox" aria-label="Theme"><span>hetu</span></button></label></div></div><pre class="code">&lt;label&gt;Theme &lt;button role=&quot;combobox&quot; aria-label=&quot;Theme&quot;&gt;&lt;span&gt;hetu&lt;/span&gt;&lt;/button&gt;&lt;/label&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Pick from a list, open <span class="muted">The picked one has ›, the one under the arrow keys is swapped</span></figcaption><div class="sample"><div class="pad"><div class="upto-24 float"><ul role="listbox" aria-label="Theme">
+  <li role="option" aria-selected="true"><span class="name">hetu</span></li>
+  <li role="option" data-active-item><span class="name">Solarized</span></li>
+  <li role="option"><span class="name">High contrast</span></li>
+</ul></div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;float&quot;&gt;
+  &lt;ul role=&quot;listbox&quot; aria-label=&quot;Theme&quot;&gt;
+    &lt;li role=&quot;option&quot; aria-selected=&quot;true&quot;&gt;
+      &lt;span class=&quot;name&quot;&gt;hetu&lt;/span&gt;
+    &lt;/li&gt;
+    &lt;li role=&quot;option&quot; data-active-item&gt;
+      &lt;span class=&quot;name&quot;&gt;Solarized&lt;/span&gt;
+    &lt;/li&gt;
+    &lt;li role=&quot;option&quot;&gt;
+      &lt;span class=&quot;name&quot;&gt;High contrast&lt;/span&gt;
+    &lt;/li&gt;
+  &lt;/ul&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>Disabled</figcaption><div class="sample"><div class="pad"><label>Theme <button role="combobox" aria-label="Theme" aria-disabled="true"><span>hetu</span></button></label></div></div><details><summary>Code</summary><pre>&lt;label&gt;Theme &lt;button role=&quot;combobox&quot; aria-label=&quot;Theme&quot; aria-disabled=&quot;true&quot;&gt;&lt;span&gt;hetu&lt;/span&gt;&lt;/button&gt;&lt;/label&gt;</pre></details></figure></div></article></section>
+<section role="tabpanel" id="rows" aria-labelledby="tab-rows" hidden><h2>Rows</h2><p class="lead">Current is a mark and a fill, loud only where the keyboard is</p><article class="block" id="rows-row" tabindex="-1"><h3>Row</h3><p class="muted">The whole row is the target. A list has one current row</p>
+<div class="duo"><div class="sample"><ul role="listbox" aria-label="Notes">
+  <li role="option"><span class="name">Summary.md</span></li>
+  <li role="option" aria-selected="true"><span class="name">Ideas.md</span></li>
+  <li role="option"><span class="name">Reading.md</span></li>
+</ul></div><pre class="code">&lt;ul role=&quot;listbox&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Summary.md&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot; aria-selected=&quot;true&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Ideas.md&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Reading.md&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Every state <span class="muted">They add up, since no two use the same device</span></figcaption><div class="sample"><ul role="listbox" aria-label="Notes">
+  <li role="option"><span class="name">Rest</span></li>
+  <li role="option" class="is-hover"><span class="name">Hover</span></li>
+  <li role="option" aria-selected="true"><span class="name">Current, keyboard elsewhere</span></li>
+</ul>
+<ul role="listbox" aria-label="Here" class="keyed">
+  <li role="option" aria-selected="true"><span class="name">Current, keyboard here</span></li>
+</ul>
+<ul role="listbox" aria-label="Ring" class="keyed">
+  <li role="option" aria-selected="true" class="is-focus"><span class="name">Current, with the focus ring</span></li>
+</ul>
+<ul role="listbox" aria-label="Notes">
+  <li role="option" class="is-focus"><span class="name">Focused, not current</span></li>
+  <li role="option" aria-disabled="true"><span class="name">Disabled</span></li>
+</ul></div><details><summary>Code</summary><pre>&lt;ul role=&quot;listbox&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Rest&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Hover&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot; aria-selected=&quot;true&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Current, keyboard elsewhere&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;
+&lt;ul role=&quot;listbox&quot; aria-label=&quot;Here&quot;&gt;
+  &lt;li role=&quot;option&quot; aria-selected=&quot;true&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Current, keyboard here&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;
+&lt;ul role=&quot;listbox&quot; aria-label=&quot;Ring&quot;&gt;
+  &lt;li role=&quot;option&quot; aria-selected=&quot;true&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Current, with the focus ring&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;
+&lt;ul role=&quot;listbox&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Focused, not current&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot; aria-disabled=&quot;true&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Disabled&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></details></figure>
+<figure><figcaption>The same with color and fill removed <span class="muted">Each state can still be told apart</span></figcaption><div class="sample"><div class="strip"><ul role="listbox" aria-label="Notes">
+  <li role="option"><span class="name">Rest</span></li>
+  <li role="option" aria-selected="true"><span class="name">Current</span></li>
+  <li role="option" aria-selected="true" class="is-focus"><span class="name">Current, with the focus ring</span></li>
+  <li role="option"><span class="name">Needs you</span><span>CHECK</span></li>
+  <li role="option"><span class="name">Written by an agent</span><span>AGENT</span></li>
+</ul></div></div><details><summary>Code</summary><pre>&lt;ul role=&quot;listbox&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Rest&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot; aria-selected=&quot;true&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Current&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot; aria-selected=&quot;true&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Current, with the focus ring&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Needs you&lt;/span&gt;&lt;span&gt;CHECK&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Written by an agent&lt;/span&gt;&lt;span&gt;AGENT&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></details></figure></div></article>
+<article class="block" id="rows-columns" tabindex="-1"><h3>Columns</h3><p class="muted">Columns are laid out, never lined up with spaces, so Chinese names keep them straight</p>
+<div class="duo"><div class="sample"><ul role="listbox" aria-label="Notes">
+  <li role="option"><span class="name">Summary.md</span><span class="meta hint">Inbox/</span><span class="meta">2m</span></li>
+  <li role="option" aria-selected="true"><span class="name">中文菜谱.md</span><span class="meta hint">Reading/</span><span class="meta">3d</span></li>
+  <li role="option"><span class="name">threat-model-for-agents-and-plugins.md</span><span class="meta hint">Projects/</span><span class="meta">5d</span></li>
+</ul></div><pre class="code">&lt;ul role=&quot;listbox&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Summary.md&lt;/span&gt;
+    &lt;span class=&quot;meta hint&quot;&gt;Inbox/&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;2m&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot; aria-selected=&quot;true&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;中文菜谱.md&lt;/span&gt;
+    &lt;span class=&quot;meta hint&quot;&gt;Reading/&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;3d&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;threat-model-for-agents-and-plugins.md&lt;/span&gt;
+    &lt;span class=&quot;meta hint&quot;&gt;Projects/&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;5d&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Commits</figcaption><div class="sample"><ul role="listbox" aria-label="History">
+  <li role="option" aria-selected="true"><span class="name">claude</span><span class="hetu-label">agent</span><span class="meta">17:42</span></li>
+  <li role="option"><span class="name">you</span><span class="meta">17:31</span></li>
+  <li role="option"><span class="name">outside hetu</span><span class="meta">09:15</span></li>
+</ul></div><details><summary>Code</summary><pre>&lt;ul role=&quot;listbox&quot; aria-label=&quot;History&quot;&gt;
+  &lt;li role=&quot;option&quot; aria-selected=&quot;true&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;claude&lt;/span&gt;
+    &lt;span class=&quot;hetu-label&quot;&gt;agent&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;17:42&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;you&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;17:31&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;outside hetu&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;09:15&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></details></figure>
+<figure><figcaption>Event log <span class="muted">Time, a word, the thing. The log itself is never colored but for what was refused</span></figcaption><div class="sample"><ul role="listbox" aria-label="Log">
+  <li role="option"><span class="name">wrote Inbox/summary.md</span><span class="meta">17:42</span></li>
+  <li role="option"><span class="name"><span data-status="deny">REFUSED</span> secrets/key.md</span><span class="meta">17:41</span></li>
+</ul></div><details><summary>Code</summary><pre>&lt;ul role=&quot;listbox&quot; aria-label=&quot;Log&quot;&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;wrote Inbox/summary.md&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;17:42&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;&lt;span data-status=&quot;deny&quot;&gt;REFUSED&lt;/span&gt; secrets/key.md&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;17:41&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></details></figure></div></article>
+<article class="block" id="rows-status-in-a-row" tabindex="-1"><h3>Status in a row</h3><p class="muted">The word never gives way. On a swapped row the hue swaps too</p>
+<div class="duo"><div class="sample"><ul role="listbox" aria-label="Notes">
+  <li role="option"><span class="name">old-index</span><span data-status="warn">BROKEN</span><span class="meta">6</span></li>
+</ul>
+<ul role="listbox" aria-label="Here" class="keyed">
+  <li role="option" aria-selected="true"><span class="name">old-index</span><span data-status="warn">BROKEN</span><span class="meta">6</span></li>
+</ul></div><pre class="code">&lt;ul role=&quot;listbox&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;old-index&lt;/span&gt;
+    &lt;span data-status=&quot;warn&quot;&gt;BROKEN&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;6&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;
+&lt;ul role=&quot;listbox&quot; aria-label=&quot;Here&quot;&gt;
+  &lt;li role=&quot;option&quot; aria-selected=&quot;true&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;old-index&lt;/span&gt;
+    &lt;span data-status=&quot;warn&quot;&gt;BROKEN&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;6&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>A missing note</figcaption><div class="sample"><ul role="listbox" aria-label="Notes">
+  <li role="option"><span class="name">Old plan</span><span data-status="warn">MISSING</span></li>
+</ul></div><details><summary>Code</summary><pre>&lt;ul role=&quot;listbox&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Old plan&lt;/span&gt;
+    &lt;span data-status=&quot;warn&quot;&gt;MISSING&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></details></figure>
+<figure><figcaption>A refused call</figcaption><div class="sample"><ul role="listbox" aria-label="Log">
+  <li role="option"><span class="name"><span data-status="deny">REFUSED</span> secrets/key.md</span><span class="meta">17:41</span></li>
+</ul></div><details><summary>Code</summary><pre>&lt;ul role=&quot;listbox&quot; aria-label=&quot;Log&quot;&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;&lt;span data-status=&quot;deny&quot;&gt;REFUSED&lt;/span&gt; secrets/key.md&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;17:41&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></details></figure></div></article>
+<article class="block" id="rows-hetu-s-label" tabindex="-1"><h3>hetu's label</h3><p class="muted">Capitals on a swapped block are hetu's word about who. Inside a plugin's frame they prove nothing</p>
+<div class="duo"><div class="sample"><ul role="listbox" aria-label="Notes">
+  <li role="option"><span class="name">claude</span><span class="hetu-label">agent</span></li>
+  <li role="option"><span class="name">tag-sync</span><span class="hetu-label">plugin</span></li>
+  <li role="option" aria-selected="true"><span class="name">claude</span><span class="hetu-label">agent</span></li>
+</ul></div><pre class="code">&lt;ul role=&quot;listbox&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;claude&lt;/span&gt;
+    &lt;span class=&quot;hetu-label&quot;&gt;agent&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;tag-sync&lt;/span&gt;
+    &lt;span class=&quot;hetu-label&quot;&gt;plugin&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot; aria-selected=&quot;true&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;claude&lt;/span&gt;
+    &lt;span class=&quot;hetu-label&quot;&gt;agent&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Real text <span class="muted">Drawn by hetu, reached by no plugin, so nothing can hide text from you</span></figcaption><div class="sample"><div class="pad"><p><span class="hetu-label">real text</span> <span class="muted">Threat model.md</span></p><p class="gap">Agents are treated as ==untrusted writers==.<br>Every write becomes a [commit](commits.md).</p></div></div><details><summary>Code</summary><pre>&lt;p&gt;&lt;span class=&quot;hetu-label&quot;&gt;real text&lt;/span&gt; &lt;span class=&quot;muted&quot;&gt;Threat model.md&lt;/span&gt;&lt;/p&gt;
+&lt;p class=&quot;gap&quot;&gt;Agents are treated as ==untrusted writers==.&lt;br&gt;Every write becomes a [commit](commits.md).&lt;/p&gt;</pre></details></figure>
+<figure><figcaption>In a line</figcaption><div class="sample"><div class="line"><span class="hetu-label">plugin</span><span class="name">tag-sync</span></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;line&quot;&gt;
+  &lt;span class=&quot;hetu-label&quot;&gt;plugin&lt;/span&gt;
+  &lt;span class=&quot;name&quot;&gt;tag-sync&lt;/span&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="rows-tree" tabindex="-1"><h3>Tree</h3><p class="muted">Two cells a level. Where anything folds, every row keeps four cells for the mark so names line up</p>
+<div class="duo"><div class="sample"><ul role="tree" aria-label="Notes">
+  <li role="treeitem"><span class="twist">[-]</span><span class="name">Projects</span></li>
+  <li role="treeitem" aria-selected="true"><span class="level"></span><span class="twist"></span><span class="name">hetu.md</span><span class="meta">2m</span></li>
+  <li role="treeitem"><span class="level"></span><span class="twist">[+]</span><span class="name">Old</span></li>
+  <li role="treeitem"><span class="twist"></span><span class="name">Ideas.md</span><span class="meta">6d</span></li>
+</ul></div><pre class="code">&lt;ul role=&quot;tree&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;treeitem&quot;&gt;
+    &lt;span class=&quot;twist&quot;&gt;[-]&lt;/span&gt;
+    &lt;span class=&quot;name&quot;&gt;Projects&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;treeitem&quot; aria-selected=&quot;true&quot;&gt;
+    &lt;span class=&quot;level&quot;&gt;&lt;/span&gt;
+    &lt;span class=&quot;twist&quot;&gt;&lt;/span&gt;
+    &lt;span class=&quot;name&quot;&gt;hetu.md&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;2m&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;treeitem&quot;&gt;
+    &lt;span class=&quot;level&quot;&gt;&lt;/span&gt;
+    &lt;span class=&quot;twist&quot;&gt;[+]&lt;/span&gt;
+    &lt;span class=&quot;name&quot;&gt;Old&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;treeitem&quot;&gt;
+    &lt;span class=&quot;twist&quot;&gt;&lt;/span&gt;
+    &lt;span class=&quot;name&quot;&gt;Ideas.md&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;6d&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Nothing folds <span class="muted">No fold column</span></figcaption><div class="sample"><ul role="tree" aria-label="Notes">
+  <li role="treeitem"><span class="name">Inbox</span></li>
+  <li role="treeitem" aria-selected="true"><span class="level"></span><span class="name">Ideas.md</span></li>
+</ul></div><details><summary>Code</summary><pre>&lt;ul role=&quot;tree&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;treeitem&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Inbox&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;treeitem&quot; aria-selected=&quot;true&quot;&gt;
+    &lt;span class=&quot;level&quot;&gt;&lt;/span&gt;
+    &lt;span class=&quot;name&quot;&gt;Ideas.md&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></details></figure>
+<figure><figcaption>Three levels</figcaption><div class="sample"><ul role="tree" aria-label="Notes">
+  <li role="treeitem"><span class="twist">[-]</span><span class="name">Projects</span></li>
+  <li role="treeitem"><span class="level"></span><span class="twist">[-]</span><span class="name">hetu</span></li>
+  <li role="treeitem"><span class="level"></span><span class="level"></span><span class="twist"></span><span class="name">now.md</span></li>
+</ul></div><details><summary>Code</summary><pre>&lt;ul role=&quot;tree&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;treeitem&quot;&gt;
+    &lt;span class=&quot;twist&quot;&gt;[-]&lt;/span&gt;
+    &lt;span class=&quot;name&quot;&gt;Projects&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;treeitem&quot;&gt;
+    &lt;span class=&quot;level&quot;&gt;&lt;/span&gt;
+    &lt;span class=&quot;twist&quot;&gt;[-]&lt;/span&gt;
+    &lt;span class=&quot;name&quot;&gt;hetu&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;treeitem&quot;&gt;
+    &lt;span class=&quot;level&quot;&gt;&lt;/span&gt;
+    &lt;span class=&quot;level&quot;&gt;&lt;/span&gt;
+    &lt;span class=&quot;twist&quot;&gt;&lt;/span&gt;
+    &lt;span class=&quot;name&quot;&gt;now.md&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></details></figure></div></article>
+<article class="block" id="rows-group" tabindex="-1"><h3>Group</h3><p class="muted">A group's name is second rank, with space above it</p>
+<div class="duo"><div class="sample"><p class="group muted">Linked from 2</p>
+<ul role="listbox" aria-label="Notes">
+  <li role="option"><span class="name">Design notes</span><span class="meta">Projects/</span></li>
+  <li role="option"><span class="name">Ideas</span><span class="meta">Inbox/</span></li>
+</ul>
+<p class="group muted">Links 1</p>
+<ul role="listbox" aria-label="Notes">
+  <li role="option"><span class="name">Old plan</span><span data-status="warn">MISSING</span></li>
+</ul></div><pre class="code">&lt;p class=&quot;group muted&quot;&gt;Linked from 2&lt;/p&gt;
+&lt;ul role=&quot;listbox&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Design notes&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;Projects/&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Ideas&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;Inbox/&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;
+&lt;p class=&quot;group muted&quot;&gt;Links 1&lt;/p&gt;
+&lt;ul role=&quot;listbox&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Old plan&lt;/span&gt;
+    &lt;span data-status=&quot;warn&quot;&gt;MISSING&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>An empty group</figcaption><div class="sample"><p class="pad muted">Linked from 0</p></div><details><summary>Code</summary><pre>&lt;p class=&quot;pad muted&quot;&gt;Linked from 0&lt;/p&gt;</pre></details></figure></div></article></section>
+<section role="tabpanel" id="tabs" aria-labelledby="tab-tabs" hidden><h2>Tabs</h2><p class="lead">A 2 px line under the current one, no brackets, nothing moves</p><article class="block" id="tabs-tabs" tabindex="-1"><h3>Tabs</h3><p class="muted">Second rank but the current one</p>
+<div class="duo"><div class="sample"><div role="tablist" aria-label="Open notes">
+  <button role="tab" aria-selected="true">Threat model.md</button>
+  <button role="tab" aria-selected="false">Ideas.md</button>
+</div></div><pre class="code">&lt;div role=&quot;tablist&quot; aria-label=&quot;Open notes&quot;&gt;
+  &lt;button role=&quot;tab&quot; aria-selected=&quot;true&quot;&gt;Threat model.md&lt;/button&gt;
+  &lt;button role=&quot;tab&quot; aria-selected=&quot;false&quot;&gt;Ideas.md&lt;/button&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Tab focus <span class="muted">The ring stays inside</span></figcaption><div class="sample"><div role="tablist" aria-label="Open notes"><button role="tab" aria-selected="true" class="is-focus">Current</button><button role="tab" aria-selected="false" class="is-focus">Other</button></div></div><details><summary>Code</summary><pre>&lt;div role=&quot;tablist&quot; aria-label=&quot;Open notes&quot;&gt;
+  &lt;button role=&quot;tab&quot; aria-selected=&quot;true&quot;&gt;Current&lt;/button&gt;
+  &lt;button role=&quot;tab&quot; aria-selected=&quot;false&quot;&gt;Other&lt;/button&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>A plugin's tab <span class="muted">Its id stays whenever its title differs, and the title gives way first</span></figcaption><div class="sample"><div role="tablist" aria-label="Views">
+  <button role="tab" aria-selected="true">Files <span class="muted">file-explorer</span></button>
+  <button role="tab" aria-selected="false">Search</button>
+</div></div><details><summary>Code</summary><pre>&lt;div role=&quot;tablist&quot; aria-label=&quot;Views&quot;&gt;
+  &lt;button role=&quot;tab&quot; aria-selected=&quot;true&quot;&gt;Files &lt;span class=&quot;muted&quot;&gt;file-explorer&lt;/span&gt;&lt;/button&gt;
+  &lt;button role=&quot;tab&quot; aria-selected=&quot;false&quot;&gt;Search&lt;/button&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>Unsaved <span class="muted">A word, since a dot means nothing to most people</span></figcaption><div class="sample"><div role="tablist" aria-label="Open notes"><button role="tab" aria-selected="true">Ideas.md <span class="muted">unsaved</span></button><button role="tab" aria-selected="false">Reading.md</button></div></div><details><summary>Code</summary><pre>&lt;div role=&quot;tablist&quot; aria-label=&quot;Open notes&quot;&gt;
+  &lt;button role=&quot;tab&quot; aria-selected=&quot;true&quot;&gt;Ideas.md &lt;span class=&quot;muted&quot;&gt;unsaved&lt;/span&gt;&lt;/button&gt;
+  &lt;button role=&quot;tab&quot; aria-selected=&quot;false&quot;&gt;Reading.md&lt;/button&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>Too many <span class="muted">Dropped whole behind a button</span></figcaption><div class="sample"><div class="tabbar">
+  <div role="tablist" aria-label="Open notes"><button role="tab" aria-selected="true">Threat model.md</button><button role="tab" aria-selected="false">Ideas.md</button></div>
+  <button aria-haspopup="menu"><span>+3</span></button>
+</div></div><details><summary>Code</summary><pre>&lt;div class=&quot;tabbar&quot;&gt;
+  &lt;div role=&quot;tablist&quot; aria-label=&quot;Open notes&quot;&gt;
+    &lt;button role=&quot;tab&quot; aria-selected=&quot;true&quot;&gt;Threat model.md&lt;/button&gt;
+    &lt;button role=&quot;tab&quot; aria-selected=&quot;false&quot;&gt;Ideas.md&lt;/button&gt;
+  &lt;/div&gt;
+  &lt;button aria-haspopup=&quot;menu&quot;&gt;&lt;span&gt;+3&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="tabs-tabs-down-the-side" tabindex="-1"><h3>Tabs down the side</h3><p class="muted">A side tab is a row. A count says what waits in it</p>
+<div class="duo"><div class="sample"><div role="tablist" aria-orientation="vertical" aria-label="Security" class="upto-26"><button role="tab" aria-selected="false">Get started</button><button role="tab" aria-selected="true">Plugins</button><button role="tab" aria-selected="false">Switches <span class="count" data-status="warn">1 OFF</span></button><button role="tab" aria-selected="false">Notes folder</button><button role="tab" aria-selected="false">Identities</button><button role="tab" aria-selected="false">Limits</button></div></div><pre class="code">&lt;div role=&quot;tablist&quot; aria-orientation=&quot;vertical&quot; aria-label=&quot;Security&quot;&gt;
+  &lt;button role=&quot;tab&quot; aria-selected=&quot;false&quot;&gt;Get started&lt;/button&gt;
+  &lt;button role=&quot;tab&quot; aria-selected=&quot;true&quot;&gt;Plugins&lt;/button&gt;
+  &lt;button role=&quot;tab&quot; aria-selected=&quot;false&quot;&gt;Switches &lt;span class=&quot;count&quot; data-status=&quot;warn&quot;&gt;1 OFF&lt;/span&gt;&lt;/button&gt;
+  &lt;button role=&quot;tab&quot; aria-selected=&quot;false&quot;&gt;Notes folder&lt;/button&gt;
+  &lt;button role=&quot;tab&quot; aria-selected=&quot;false&quot;&gt;Identities&lt;/button&gt;
+  &lt;button role=&quot;tab&quot; aria-selected=&quot;false&quot;&gt;Limits&lt;/button&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Focus</figcaption><div class="sample"><div role="tablist" aria-orientation="vertical" aria-label="Security" class="upto-26"><button role="tab" aria-selected="true" class="is-focus">Plugins</button><button role="tab" aria-selected="false">Switches</button></div></div><details><summary>Code</summary><pre>&lt;div role=&quot;tablist&quot; aria-orientation=&quot;vertical&quot; aria-label=&quot;Security&quot;&gt;
+  &lt;button role=&quot;tab&quot; aria-selected=&quot;true&quot;&gt;Plugins&lt;/button&gt;
+  &lt;button role=&quot;tab&quot; aria-selected=&quot;false&quot;&gt;Switches&lt;/button&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>With a count <span class="muted">Plain when it is only a number</span></figcaption><div class="sample"><div role="tablist" aria-orientation="vertical" aria-label="Parts" class="upto-26"><button role="tab" aria-selected="true">Rows <span class="count muted">6</span></button><button role="tab" aria-selected="false">Tabs <span class="count muted">2</span></button></div></div><details><summary>Code</summary><pre>&lt;div role=&quot;tablist&quot; aria-orientation=&quot;vertical&quot; aria-label=&quot;Parts&quot;&gt;
+  &lt;button role=&quot;tab&quot; aria-selected=&quot;true&quot;&gt;Rows &lt;span class=&quot;count muted&quot;&gt;6&lt;/span&gt;&lt;/button&gt;
+  &lt;button role=&quot;tab&quot; aria-selected=&quot;false&quot;&gt;Tabs &lt;span class=&quot;count muted&quot;&gt;2&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;</pre></details></figure></div></article></section>
+<section role="tabpanel" id="over-the-page" aria-labelledby="tab-over-the-page" hidden><h2>Over the page</h2><p class="lead">What floats has an ink edge and no shadow</p><article class="block" id="over-the-page-menu" tabindex="-1"><h3>Menu</h3><p class="muted">The item under the arrow keys is swapped</p>
+<div class="duo"><div class="sample"><div class="pad"><div class="upto-30 float" role="menu" aria-label="Note">
+  <div role="menuitem" data-active-item><span class="name">Rename</span><kbd>[F2]</kbd></div>
+  <div role="menuitem"><span class="name">Move to…</span></div>
+  <div role="menuitem" aria-disabled="true"><span class="name">Put back</span></div>
+  <div role="menuitem"><span class="name">Delete</span><kbd>[DEL]</kbd></div>
+</div></div></div><pre class="code">&lt;div class=&quot;float&quot; role=&quot;menu&quot; aria-label=&quot;Note&quot;&gt;
+  &lt;div role=&quot;menuitem&quot; data-active-item&gt;
+    &lt;span class=&quot;name&quot;&gt;Rename&lt;/span&gt;
+    &lt;kbd&gt;[F2]&lt;/kbd&gt;
+  &lt;/div&gt;
+  &lt;div role=&quot;menuitem&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Move to…&lt;/span&gt;
+  &lt;/div&gt;
+  &lt;div role=&quot;menuitem&quot; aria-disabled=&quot;true&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Put back&lt;/span&gt;
+  &lt;/div&gt;
+  &lt;div role=&quot;menuitem&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Delete&lt;/span&gt;
+    &lt;kbd&gt;[DEL]&lt;/kbd&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Under its button</figcaption><div class="sample"><div class="pad"><button aria-haspopup="menu" aria-expanded="true"><span>Note</span></button><div class="upto-24 float" role="menu" aria-label="Note">
+  <div role="menuitem" data-active-item><span class="name">Rename</span></div>
+  <div role="menuitem"><span class="name">Delete</span></div>
+</div></div></div><details><summary>Code</summary><pre>&lt;button aria-haspopup=&quot;menu&quot; aria-expanded=&quot;true&quot;&gt;&lt;span&gt;Note&lt;/span&gt;&lt;/button&gt;
+&lt;div class=&quot;float&quot; role=&quot;menu&quot; aria-label=&quot;Note&quot;&gt;
+  &lt;div role=&quot;menuitem&quot; data-active-item&gt;
+    &lt;span class=&quot;name&quot;&gt;Rename&lt;/span&gt;
+  &lt;/div&gt;
+  &lt;div role=&quot;menuitem&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Delete&lt;/span&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>Views menu <span class="muted">Drawn by hetu. A favorite gets room first</span></figcaption><div class="sample"><div class="pad"><div class="upto-48 float"><div class="line"><span class="name">Views</span><button><span>Close</span></button></div><ul class="rows">
+  <li><span class="name">Files <span class="muted">file-explorer</span></span><button aria-pressed="true">Favorite</button></li>
+  <li><span class="name">Search</span><button aria-pressed="false">Favorite</button></li>
+  <li><span class="name">Links</span><span data-status="warn">STOPPED</span></li>
+</ul></div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;float&quot;&gt;
+  &lt;div class=&quot;line&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;Views&lt;/span&gt;
+    &lt;button&gt;&lt;span&gt;Close&lt;/span&gt;&lt;/button&gt;
+  &lt;/div&gt;
+  &lt;ul class=&quot;rows&quot;&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot;&gt;Files &lt;span class=&quot;muted&quot;&gt;file-explorer&lt;/span&gt;&lt;/span&gt;
+      &lt;button aria-pressed=&quot;true&quot;&gt;Favorite&lt;/button&gt;
+    &lt;/li&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot;&gt;Search&lt;/span&gt;
+      &lt;button aria-pressed=&quot;false&quot;&gt;Favorite&lt;/button&gt;
+    &lt;/li&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot;&gt;Links&lt;/span&gt;
+      &lt;span data-status=&quot;warn&quot;&gt;STOPPED&lt;/span&gt;
+    &lt;/li&gt;
+  &lt;/ul&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="over-the-page-popover" tabindex="-1"><h3>Popover</h3><p class="muted">hetu draws the strip with the plugin's id above whatever the plugin shows</p>
+<div class="duo"><div class="sample"><div class="pad"><div class="upto-34 float"><div class="swap line">hidden-marks</div><div class="pad"><button role="checkbox" aria-checked="false">Show bold marks</button></div></div></div></div><pre class="code">&lt;div class=&quot;float&quot;&gt;
+  &lt;div class=&quot;swap line&quot;&gt;hidden-marks&lt;/div&gt;
+  &lt;div class=&quot;pad&quot;&gt;
+    &lt;button role=&quot;checkbox&quot; aria-checked=&quot;false&quot;&gt;Show bold marks&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>From hetu itself</figcaption><div class="sample"><div class="pad"><div class="upto-34 float pad">2 items didn't fit the status row</div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;float pad&quot;&gt;2 items didn't fit the status row&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="over-the-page-dialog" tabindex="-1"><h3>Dialog</h3><p class="muted">Only for what stops everything. Most questions stand in the pane that asked</p>
+<div class="duo"><div class="sample"><div class="pad"><div class="upto-44 float" role="dialog" aria-label="Quit"><div class="pad">2 notes hold unsaved text. It is kept as drafts</div><div class="decide"><button><span>Stay</span></button><button><span>Quit hetu</span></button></div></div></div></div><pre class="code">&lt;div class=&quot;float&quot; role=&quot;dialog&quot; aria-label=&quot;Quit&quot;&gt;
+  &lt;div class=&quot;pad&quot;&gt;2 notes hold unsaved text. It is kept as drafts&lt;/div&gt;
+  &lt;div class=&quot;decide&quot;&gt;
+    &lt;button&gt;&lt;span&gt;Stay&lt;/span&gt;&lt;/button&gt;
+    &lt;button&gt;&lt;span&gt;Quit hetu&lt;/span&gt;&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Recovery <span class="muted">When hetu can't start as it should</span></figcaption><div class="sample"><div class="fixed reads"><div class="pad"><p><span data-status="deny">STOPPED</span> The gate didn't start, so hetu holds every call</p><p class="muted gap">Try again starts hetu again, for a failure that has passed</p></div><div class="decide"><button><span>Quit</span></button><button><span>Try again</span></button><button><span>Start with it switched off</span></button></div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;reads&quot;&gt;
+  &lt;div class=&quot;pad&quot;&gt;
+    &lt;p&gt;&lt;span data-status=&quot;deny&quot;&gt;STOPPED&lt;/span&gt; The gate didn't start, so hetu holds every call&lt;/p&gt;
+    &lt;p class=&quot;muted gap&quot;&gt;Try again starts hetu again, for a failure that has passed&lt;/p&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;decide&quot;&gt;
+    &lt;button&gt;&lt;span&gt;Quit&lt;/span&gt;&lt;/button&gt;
+    &lt;button&gt;&lt;span&gt;Try again&lt;/span&gt;&lt;/button&gt;
+    &lt;button&gt;&lt;span&gt;Start with it switched off&lt;/span&gt;&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></details></figure></div></article></section>
+<section role="tabpanel" id="waiting-empty-failed" aria-labelledby="tab-waiting-empty-failed" hidden><h2>Waiting, empty, failed</h2><p class="lead">Said in one line, where the first row would be</p><article class="block" id="waiting-empty-failed-empty" tabindex="-1"><h3>Empty</h3><p class="muted">One sentence, one button if there is something to do</p>
+<div class="duo"><div class="sample"><div class="pad"><p class="muted">No history yet, it starts with the next save</p></div></div><pre class="code">&lt;p class=&quot;muted&quot;&gt;No history yet, it starts with the next save&lt;/p&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Empty, with a way on</figcaption><div class="sample"><div class="pad"><p class="muted">No note is open</p>
+<button><span>New note</span></button></div></div><details><summary>Code</summary><pre>&lt;p class=&quot;muted&quot;&gt;No note is open&lt;/p&gt;
+&lt;button&gt;&lt;span&gt;New note&lt;/span&gt;&lt;/button&gt;</pre></details></figure>
+<figure><figcaption>Nothing found <span class="muted">Says what was looked for</span></figcaption><div class="sample"><div class="pad"><p class="muted">No note holds every word</p></div></div><details><summary>Code</summary><pre>&lt;p class=&quot;muted&quot;&gt;No note holds every word&lt;/p&gt;</pre></details></figure></div></article>
+<article class="block" id="waiting-empty-failed-waiting" tabindex="-1"><h3>Waiting</h3><p class="muted">Nothing under 300 ms, then the spinner and what is waited for. With reduced motion it blinks once a second</p>
+<div class="duo"><div class="sample"><div class="pad"><p class="muted"><span class="spin"></span> Reading 1,073 notes</p></div></div><pre class="code">&lt;p class=&quot;muted&quot;&gt;&lt;span class=&quot;spin&quot;&gt;&lt;/span&gt; Reading 1,073 notes&lt;/p&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Long <span class="muted">After 10 s, the time and a way out</span></figcaption><div class="sample"><div class="pad"><p class="muted"><span class="spin"></span> Reading 1,073 notes, 13 s</p>
+<button><span>Cancel</span></button></div></div><details><summary>Code</summary><pre>&lt;p class=&quot;muted&quot;&gt;&lt;span class=&quot;spin&quot;&gt;&lt;/span&gt; Reading 1,073 notes, 13 s&lt;/p&gt;
+&lt;button&gt;&lt;span&gt;Cancel&lt;/span&gt;&lt;/button&gt;</pre></details></figure>
+<figure><figcaption>With a count <span class="muted">Never a bar. What changes notes can be cancelled at once</span></figcaption><div class="sample"><div class="pad"><p class="muted"><span class="spin"></span> Merging two tags, 137 of 340 notes</p>
+<button><span>Cancel</span></button></div></div><details><summary>Code</summary><pre>&lt;p class=&quot;muted&quot;&gt;&lt;span class=&quot;spin&quot;&gt;&lt;/span&gt; Merging two tags, 137 of 340 notes&lt;/p&gt;
+&lt;button&gt;&lt;span&gt;Cancel&lt;/span&gt;&lt;/button&gt;</pre></details></figure>
+<figure><figcaption>Cancelled <span class="muted">A cancelled change says how much was done</span></figcaption><div class="sample"><div class="pad"><p><span data-status="warn">STOPPED</span> 137 of 340 notes were changed</p>
+<div class="actions">
+  <button><span>Put back</span></button>
+  <button><span>Go on</span></button>
+</div></div></div><details><summary>Code</summary><pre>&lt;p&gt;&lt;span data-status=&quot;warn&quot;&gt;STOPPED&lt;/span&gt; 137 of 340 notes were changed&lt;/p&gt;
+&lt;div class=&quot;actions&quot;&gt;
+  &lt;button&gt;&lt;span&gt;Put back&lt;/span&gt;&lt;/button&gt;
+  &lt;button&gt;&lt;span&gt;Go on&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>In a row</figcaption><div class="sample"><ul role="listbox" aria-label="Notes">
+  <li role="option"><span class="name">tag-sync</span><span class="meta"><span class="spin"></span> starting</span></li>
+</ul></div><details><summary>Code</summary><pre>&lt;ul role=&quot;listbox&quot; aria-label=&quot;Notes&quot;&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;tag-sync&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;&lt;span class=&quot;spin&quot;&gt;&lt;/span&gt; starting&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></details></figure>
+<figure><figcaption>Arming <span class="muted">A wait on purpose says how long</span></figcaption><div class="sample"><div class="fixed"><div class="decide"><button><span>Cancel</span></button><button aria-disabled="true"><span>Confirm</span></button><span class="muted">ready in 1 s</span></div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;reads&quot;&gt;
+  &lt;div class=&quot;decide&quot;&gt;
+    &lt;button&gt;&lt;span&gt;Cancel&lt;/span&gt;&lt;/button&gt;
+    &lt;button aria-disabled=&quot;true&quot;&gt;&lt;span&gt;Confirm&lt;/span&gt;&lt;/button&gt;&lt;span class=&quot;muted&quot;&gt;ready in 1 s&lt;/span&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="waiting-empty-failed-failed" tabindex="-1"><h3>Failed</h3><p class="muted">The word, what happened, one way on</p>
+<div class="duo"><div class="sample"><div class="pad"><p><span data-status="deny">FAILED</span> search stopped</p>
+<button><span>Start again</span></button></div></div><pre class="code">&lt;p&gt;&lt;span data-status=&quot;deny&quot;&gt;FAILED&lt;/span&gt; search stopped&lt;/p&gt;
+&lt;button&gt;&lt;span&gt;Start again&lt;/span&gt;&lt;/button&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Part failed to draw <span class="muted">Says which part, the rest goes on</span></figcaption><div class="sample"><div class="pad"><p role="alert"><span data-status="deny">FAILED</span> hetu couldn't draw the status row</p></div></div><details><summary>Code</summary><pre>&lt;p role=&quot;alert&quot;&gt;&lt;span data-status=&quot;deny&quot;&gt;FAILED&lt;/span&gt; hetu couldn't draw the status row&lt;/p&gt;</pre></details></figure>
+<figure><figcaption>Plugin not running <span class="muted">Keeps its place, so nothing else moves</span></figcaption><div class="sample"><div class="pad"><p><span data-status="warn">STOPPED</span> <span class="muted">links isn't running</span></p></div></div><details><summary>Code</summary><pre>&lt;p&gt;&lt;span data-status=&quot;warn&quot;&gt;STOPPED&lt;/span&gt; &lt;span class=&quot;muted&quot;&gt;links isn't running&lt;/span&gt;&lt;/p&gt;</pre></details></figure>
+<figure><figcaption>Refused</figcaption><div class="sample"><div class="fixed reads"><div class="pad"><span data-status="deny">REFUSED</span> The settings changed since this was asked. Ask again</div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;reads&quot;&gt;
+  &lt;div class=&quot;pad&quot;&gt;
+    &lt;span data-status=&quot;deny&quot;&gt;REFUSED&lt;/span&gt; The settings changed since this was asked. Ask again&lt;/div&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="waiting-empty-failed-done" tabindex="-1"><h3>Done</h3><p class="muted">Stands 5 s where it happened, then goes</p>
+<div class="duo"><div class="sample"><div class="pad"><button><span>Put back</span></button> <span data-status="ok">DONE</span></div></div><pre class="code">&lt;button&gt;&lt;span&gt;Put back&lt;/span&gt;&lt;/button&gt;
+&lt;span data-status=&quot;ok&quot;&gt;DONE&lt;/span&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>On a line</figcaption><div class="sample"><div class="pad"><button><span>Copy</span></button> <span data-status="ok">COPIED</span></div></div><details><summary>Code</summary><pre>&lt;button&gt;&lt;span&gt;Copy&lt;/span&gt;&lt;/button&gt;
+&lt;span data-status=&quot;ok&quot;&gt;COPIED&lt;/span&gt;</pre></details></figure></div></article>
+<article class="block" id="waiting-empty-failed-question" tabindex="-1"><h3>Question</h3><p class="muted">Takes the place of the buttons it came from, names what is lost, safe answer first</p>
+<div class="duo"><div class="sample"><div class="pad"><p class="reads">Delete Threat model.md? Its history stays and it can be put back</p>
+<div class="actions">
+  <button><span>Keep it</span></button>
+  <button><span>Delete</span></button>
+</div></div></div><pre class="code">&lt;p class=&quot;reads&quot;&gt;Delete Threat model.md? Its history stays and it can be put back&lt;/p&gt;
+&lt;div class=&quot;actions&quot;&gt;
+  &lt;button&gt;&lt;span&gt;Keep it&lt;/span&gt;&lt;/button&gt;
+  &lt;button&gt;&lt;span&gt;Delete&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Losing unsaved text</figcaption><div class="sample"><div class="pad"><p class="reads">Close Ideas.md? Its unsaved text is kept as a draft</p>
+<div class="actions">
+  <button><span>Keep it open</span></button>
+  <button><span>Close</span></button>
+</div></div></div><details><summary>Code</summary><pre>&lt;p class=&quot;reads&quot;&gt;Close Ideas.md? Its unsaved text is kept as a draft&lt;/p&gt;
+&lt;div class=&quot;actions&quot;&gt;
+  &lt;button&gt;&lt;span&gt;Keep it open&lt;/span&gt;&lt;/button&gt;
+  &lt;button&gt;&lt;span&gt;Close&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>Switch off a protection <span class="muted">Typed, with what it exposes</span></figcaption><div class="sample"><div class="fixed reads"><div class="pad"><p>Switch off the gate?</p><p>Calls from plugins and agents are then not checked</p><p class="gap"><label>Type gate to confirm <span class="field"><input aria-label="Type gate to confirm"></span></label></p></div><div class="decide"><button><span>Cancel</span></button><button aria-disabled="true"><span>Switch off</span></button></div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;reads&quot;&gt;
+  &lt;div class=&quot;pad&quot;&gt;
+    &lt;p&gt;Switch off the gate?&lt;/p&gt;
+    &lt;p&gt;Calls from plugins and agents are then not checked&lt;/p&gt;
+    &lt;p class=&quot;gap&quot;&gt;
+      &lt;label&gt;Type gate to confirm &lt;span class=&quot;field&quot;&gt;&lt;input aria-label=&quot;Type gate to confirm&quot;&gt;&lt;/span&gt;&lt;/label&gt;&lt;/p&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;decide&quot;&gt;
+    &lt;button&gt;&lt;span&gt;Cancel&lt;/span&gt;&lt;/button&gt;
+    &lt;button aria-disabled=&quot;true&quot;&gt;&lt;span&gt;Switch off&lt;/span&gt;&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></details></figure></div></article></section>
+<section role="tabpanel" id="lines" aria-labelledby="tab-lines" hidden><h2>Lines</h2><p class="lead">Banners, notices and the row at the bottom</p><article class="block" id="lines-banner" tabindex="-1"><h3>Banner</h3><p class="muted">Only for what stays true</p>
+<div class="duo"><div class="sample"><div class="line"><span data-status="warn">UNSIGNED</span><span class="name">8 plugin builds trusted with no signature</span><button><span>Hide</span></button></div></div><pre class="code">&lt;div class=&quot;line&quot;&gt;
+  &lt;span data-status=&quot;warn&quot;&gt;UNSIGNED&lt;/span&gt;
+  &lt;span class=&quot;name&quot;&gt;8 plugin builds trusted with no signature&lt;/span&gt;
+  &lt;button&gt;&lt;span&gt;Hide&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Several <span class="muted">One line each, the worst first</span></figcaption><div class="sample"><div class="line"><span data-status="warn">OFF</span><span class="name">The gate is switched off</span><button><span>Security</span></button></div>
+<div class="line"><span data-status="warn">UNSIGNED</span><span class="name">8 plugin builds</span><button><span>Hide</span></button></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;line&quot;&gt;
+  &lt;span data-status=&quot;warn&quot;&gt;OFF&lt;/span&gt;
+  &lt;span class=&quot;name&quot;&gt;The gate is switched off&lt;/span&gt;
+  &lt;button&gt;&lt;span&gt;Security&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;
+&lt;div class=&quot;line&quot;&gt;
+  &lt;span data-status=&quot;warn&quot;&gt;UNSIGNED&lt;/span&gt;
+  &lt;span class=&quot;name&quot;&gt;8 plugin builds&lt;/span&gt;
+  &lt;button&gt;&lt;span&gt;Hide&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="lines-notice" tabindex="-1"><h3>Notice</h3><p class="muted">Waits for you. Nothing pops up</p>
+<div class="duo"><div class="sample"><div class="line"><span data-status="warn">ASKS</span><span class="name">tag-sync wants to write in Inbox</span><button><span>Look</span></button></div></div><pre class="code">&lt;div class=&quot;line&quot;&gt;
+  &lt;span data-status=&quot;warn&quot;&gt;ASKS&lt;/span&gt;
+  &lt;span class=&quot;name&quot;&gt;tag-sync wants to write in Inbox&lt;/span&gt;
+  &lt;button&gt;&lt;span&gt;Look&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Several wait</figcaption><div class="sample"><div class="line"><span data-status="warn">ASKS</span><span class="name">3 requests wait for you</span><button><span>Look</span></button></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;line&quot;&gt;
+  &lt;span data-status=&quot;warn&quot;&gt;ASKS&lt;/span&gt;
+  &lt;span class=&quot;name&quot;&gt;3 requests wait for you&lt;/span&gt;
+  &lt;button&gt;&lt;span&gt;Look&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="lines-status-row" tabindex="-1"><h3>Status row</h3><p class="muted">Second rank, plain words</p>
+<div class="duo"><div class="sample"><div class="line muted"><span>Saved</span><span>214 words</span><span>claude connected</span></div></div><pre class="code">&lt;div class=&quot;line muted&quot;&gt;&lt;span&gt;Saved&lt;/span&gt;&lt;span&gt;214 words&lt;/span&gt;&lt;span&gt;claude connected&lt;/span&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>With a plugin's item</figcaption><div class="sample"><div class="line muted"><span>Saved</span><span>214 words</span><button><span>Marks</span></button></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;line muted&quot;&gt;&lt;span&gt;Saved&lt;/span&gt;&lt;span&gt;214 words&lt;/span&gt;
+  &lt;button&gt;&lt;span&gt;Marks&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>Unsaved</figcaption><div class="sample"><div class="line muted"><span>Unsaved</span><span>214 words</span></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;line muted&quot;&gt;&lt;span&gt;Unsaved&lt;/span&gt;&lt;span&gt;214 words&lt;/span&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="lines-line-that-is-read" tabindex="-1"><h3>Line that is read</h3><p class="muted">Read text wraps</p>
+<div class="duo"><div class="sample"><div class="line read"><span>A draft of this note from 17:42 is kept, made before the note last changed</span><button><span>Restore</span></button><button><span>Discard</span></button></div></div><pre class="code">&lt;div class=&quot;line read&quot;&gt;&lt;span&gt;A draft of this note from 17:42 is kept, made before the note last changed&lt;/span&gt;
+  &lt;button&gt;&lt;span&gt;Restore&lt;/span&gt;&lt;/button&gt;
+  &lt;button&gt;&lt;span&gt;Discard&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Changed outside</figcaption><div class="sample"><div class="line read"><span><span data-status="warn">CHANGED</span> This note changed outside hetu while it has unsaved text. Reload keeps your text as a draft</span><button><span>Reload</span></button><button><span>Keep mine</span></button></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;line read&quot;&gt;&lt;span&gt;&lt;span data-status=&quot;warn&quot;&gt;CHANGED&lt;/span&gt; This note changed outside hetu while it has unsaved text. Reload keeps your text as a draft&lt;/span&gt;
+  &lt;button&gt;&lt;span&gt;Reload&lt;/span&gt;&lt;/button&gt;
+  &lt;button&gt;&lt;span&gt;Keep mine&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>Locked by an agent <span class="muted">The human can always take over</span></figcaption><div class="sample"><div class="line read"><span><span data-status="warn">LOCKED</span> claude is writing this note, so it wasn't saved. Your text is kept as a draft</span><button><span>Take over</span></button><button><span>Dismiss</span></button></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;line read&quot;&gt;&lt;span&gt;&lt;span data-status=&quot;warn&quot;&gt;LOCKED&lt;/span&gt; claude is writing this note, so it wasn't saved. Your text is kept as a draft&lt;/span&gt;
+  &lt;button&gt;&lt;span&gt;Take over&lt;/span&gt;&lt;/button&gt;
+  &lt;button&gt;&lt;span&gt;Dismiss&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="lines-foot-line" tabindex="-1"><h3>Foot line</h3><p class="muted">There are no tips. What is cut or refused is shown whole at the pane's bottom</p>
+<div class="duo"><div class="sample"><ul class="rows">
+  <li aria-current="true"><span class="name">a-very-long-name-that-no-pane-can-ever-show-whole-at-once-in-a-row.md</span></li>
+</ul>
+<div class="foot">a-very-long-name-that-no-pane-can-ever-show-whole-at-once-in-a-row.md</div></div><pre class="code">&lt;ul class=&quot;rows&quot;&gt;
+  &lt;li aria-current=&quot;true&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;a-very-long-name-that-no-pane-can-ever-show-whole-at-once-in-a-row.md&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;
+&lt;div class=&quot;foot&quot;&gt;a-very-long-name-that-no-pane-can-ever-show-whole-at-once-in-a-row.md&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Why it is disabled</figcaption><div class="sample"><div class="pad"><button aria-disabled="true" class="is-focus"><span>Put back</span></button></div>
+<div class="foot">This is already the newest text</div></div><details><summary>Code</summary><pre>&lt;div class=&quot;pad&quot;&gt;
+  &lt;button aria-disabled=&quot;true&quot;&gt;&lt;span&gt;Put back&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;
+&lt;div class=&quot;foot&quot;&gt;This is already the newest text&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>Pane foot <span class="muted">What acts on the current item stands at its foot, after a line</span></figcaption><div class="sample"><div class="foot"><p>Threat model.md</p><div class="actions">
+  <button><span>Rename…</span></button>
+  <button><span>Delete…</span></button>
+</div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;foot&quot;&gt;
+  &lt;p&gt;Threat model.md&lt;/p&gt;
+  &lt;div class=&quot;actions&quot;&gt;
+    &lt;button&gt;&lt;span&gt;Rename…&lt;/span&gt;&lt;/button&gt;
+    &lt;button&gt;&lt;span&gt;Delete…&lt;/span&gt;&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></details></figure></div></article></section>
+<section role="tabpanel" id="panes" aria-labelledby="tab-panes" hidden><h2>Panes</h2><p class="lead">How the window is divided</p><article class="block" id="panes-pane" tabindex="-1"><h3>Pane</h3><p class="muted">What acts on all of it at the head, the list, what acts on the current item at the foot</p>
+<div class="duo"><div class="sample"><div class="pane">
+<div class="pad"><label class="field"><input aria-label="Filter tags" placeholder="Filter tags"></label></div>
+<ul role="listbox" aria-label="Tags">
+  <li role="option"><span class="name">journal</span><span class="meta sorted">128</span></li>
+  <li role="option" aria-selected="true"><span class="name">methods</span><span class="meta sorted">340</span></li>
+</ul>
+<div class="foot"><p>methods <span class="muted">340 notes</span></p>
+<div class="actions">
+  <button><span>Rename…</span></button>
+  <button><span>Delete…</span></button>
+</div></div>
+</div></div><pre class="code">&lt;div class=&quot;pane&quot;&gt;
+  &lt;div class=&quot;pad&quot;&gt;
+    &lt;label class=&quot;field&quot;&gt;
+      &lt;input aria-label=&quot;Filter tags&quot; placeholder=&quot;Filter tags&quot;&gt;&lt;/label&gt;
+  &lt;/div&gt;
+  &lt;ul role=&quot;listbox&quot; aria-label=&quot;Tags&quot;&gt;
+    &lt;li role=&quot;option&quot;&gt;
+      &lt;span class=&quot;name&quot;&gt;journal&lt;/span&gt;
+      &lt;span class=&quot;meta sorted&quot;&gt;128&lt;/span&gt;
+    &lt;/li&gt;
+    &lt;li role=&quot;option&quot; aria-selected=&quot;true&quot;&gt;
+      &lt;span class=&quot;name&quot;&gt;methods&lt;/span&gt;
+      &lt;span class=&quot;meta sorted&quot;&gt;340&lt;/span&gt;
+    &lt;/li&gt;
+  &lt;/ul&gt;
+  &lt;div class=&quot;foot&quot;&gt;
+    &lt;p&gt;methods &lt;span class=&quot;muted&quot;&gt;340 notes&lt;/span&gt;&lt;/p&gt;
+    &lt;div class=&quot;actions&quot;&gt;
+      &lt;button&gt;&lt;span&gt;Rename…&lt;/span&gt;&lt;/button&gt;
+      &lt;button&gt;&lt;span&gt;Delete…&lt;/span&gt;&lt;/button&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Pane head <span class="muted">What acts on the whole pane stands at its head</span></figcaption><div class="sample"><div class="pad"><label class="field"><input aria-label="Filter" placeholder="Filter tags"></label></div></div><details><summary>Code</summary><pre>&lt;label class=&quot;field&quot;&gt;
+  &lt;input aria-label=&quot;Filter&quot; placeholder=&quot;Filter tags&quot;&gt;&lt;/label&gt;</pre></details></figure>
+<figure><figcaption>Pane foot <span class="muted">What acts on the current item stands at its foot, after a line</span></figcaption><div class="sample"><div class="foot"><p>Threat model.md</p><div class="actions">
+  <button><span>Rename…</span></button>
+  <button><span>Delete…</span></button>
+</div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;foot&quot;&gt;
+  &lt;p&gt;Threat model.md&lt;/p&gt;
+  &lt;div class=&quot;actions&quot;&gt;
+    &lt;button&gt;&lt;span&gt;Rename…&lt;/span&gt;&lt;/button&gt;
+    &lt;button&gt;&lt;span&gt;Delete…&lt;/span&gt;&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>Empty</figcaption><div class="sample"><div class="pane"><div class="pad"><p class="muted">No note has a tag yet</p></div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;pane&quot;&gt;
+  &lt;div class=&quot;pad&quot;&gt;
+    &lt;p class=&quot;muted&quot;&gt;No note has a tag yet&lt;/p&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="panes-giving-way" tabindex="-1"><h3>Giving way</h3><p class="muted">Everything shows</p>
+<div class="duo"><div class="sample"><div class="wide-44 pane"><ul class="rows"><li><span class="name">threat-model-for-agents.md</span><span class="meta hint">Projects/</span><span class="meta">2m</span></li></ul></div></div><pre class="code">&lt;div class=&quot;pane&quot;&gt;
+  &lt;ul class=&quot;rows&quot;&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot;&gt;threat-model-for-agents.md&lt;/span&gt;
+      &lt;span class=&quot;meta hint&quot;&gt;Projects/&lt;/span&gt;
+      &lt;span class=&quot;meta&quot;&gt;2m&lt;/span&gt;
+    &lt;/li&gt;
+  &lt;/ul&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Narrower, 30 cells <span class="muted">Hints go first</span></figcaption><div class="sample"><div class="wide-30 pane"><ul class="rows"><li><span class="name">threat-model-for-agents.md</span><span class="meta hint">Projects/</span><span class="meta">2m</span></li></ul></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;pane&quot;&gt;
+  &lt;ul class=&quot;rows&quot;&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot;&gt;threat-model-for-agents.md&lt;/span&gt;
+      &lt;span class=&quot;meta hint&quot;&gt;Projects/&lt;/span&gt;
+      &lt;span class=&quot;meta&quot;&gt;2m&lt;/span&gt;
+    &lt;/li&gt;
+  &lt;/ul&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>Narrow, 22 cells <span class="muted">Then the columns, but not the one it is sorted by</span></figcaption><div class="sample"><div class="wide-22 pane"><ul class="rows"><li><span class="name">threat-model-for-agents.md</span><span class="meta hint">Projects/</span><span class="meta">2m</span><span class="meta sorted">340</span></li></ul></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;pane&quot;&gt;
+  &lt;ul class=&quot;rows&quot;&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot;&gt;threat-model-for-agents.md&lt;/span&gt;
+      &lt;span class=&quot;meta hint&quot;&gt;Projects/&lt;/span&gt;
+      &lt;span class=&quot;meta&quot;&gt;2m&lt;/span&gt;
+      &lt;span class=&quot;meta sorted&quot;&gt;340&lt;/span&gt;
+    &lt;/li&gt;
+  &lt;/ul&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="panes-divider" tabindex="-1"><h3>Divider</h3><p class="muted">1 px at rest, 9 px to grab, ink along its whole length on hover or focus, arrow keys move it</p>
+<div class="duo"><div class="sample"><div class="split panes"><div class="pad muted">rest</div><div role="separator" aria-orientation="vertical" aria-label="Resize" tabindex="0"></div><div class="pad muted">hover</div><div role="separator" aria-orientation="vertical" aria-label="Resize" class="is-hover"></div><div class="pad muted">end</div></div></div><pre class="code">&lt;div class=&quot;split&quot;&gt;
+  &lt;div class=&quot;pad muted&quot;&gt;rest&lt;/div&gt;
+  &lt;div role=&quot;separator&quot; aria-orientation=&quot;vertical&quot; aria-label=&quot;Resize&quot; tabindex=&quot;0&quot;&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;pad muted&quot;&gt;hover&lt;/div&gt;
+  &lt;div role=&quot;separator&quot; aria-orientation=&quot;vertical&quot; aria-label=&quot;Resize&quot;&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;pad muted&quot;&gt;end&lt;/div&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Across</figcaption><div class="sample"><div class="tall-96"><div class="pad">above</div><div role="separator" aria-orientation="horizontal" aria-label="Resize" tabindex="0"></div><div class="pad">below</div></div></div><details><summary>Code</summary><pre>&lt;div&gt;
+  &lt;div class=&quot;pad&quot;&gt;above&lt;/div&gt;
+  &lt;div role=&quot;separator&quot; aria-orientation=&quot;horizontal&quot; aria-label=&quot;Resize&quot; tabindex=&quot;0&quot;&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;pad&quot;&gt;below&lt;/div&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="panes-folded-pane" tabindex="-1"><h3>Folded pane</h3><p class="muted">A pane pushed past its smallest size stays on its edge</p>
+<div class="duo"><div class="sample"><div class="pad"><div class="rail">History</div></div></div><pre class="code">&lt;div class=&quot;rail&quot;&gt;History&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Waiting for room <span class="muted">Views that don't fit wait behind a button</span></figcaption><div class="sample"><div class="pad"><button aria-haspopup="dialog"><span>Show 3 waiting</span></button></div></div><details><summary>Code</summary><pre>&lt;button aria-haspopup=&quot;dialog&quot;&gt;&lt;span&gt;Show 3 waiting&lt;/span&gt;&lt;/button&gt;</pre></details></figure></div></article>
+<article class="block" id="panes-dragging" tabindex="-1"><h3>Dragging</h3><p class="muted">The word carries it, color helps</p>
+<div class="duo"><div class="sample"><div class="zone zone-fits"><span data-status="ok">FITS</span></div></div><pre class="code">&lt;div class=&quot;zone-fits&quot;&gt;
+  &lt;span data-status=&quot;ok&quot;&gt;FITS&lt;/span&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Dragging: too narrow</figcaption><div class="sample"><div class="zone zone-none muted">too narrow</div></div><details><summary>Code</summary><pre>&lt;div class=&quot;zone-none muted&quot;&gt;too narrow&lt;/div&gt;</pre></details></figure></div></article></section>
+<section role="tabpanel" id="notes" aria-labelledby="tab-notes" hidden><h2>Notes</h2><p class="lead">The only place with more than one text size</p><article class="block" id="notes-titles" tabindex="-1"><h3>Titles</h3><p class="muted">Light serif. Space above is at least twice the space below, so a title belongs to what follows</p>
+<div class="duo"><div class="sample"><div class="note pad">
+  <h1>Threat model</h1>
+  <h2>Assumptions</h2>
+  <h3>Who may do what</h3>
+  <h4>Plugins</h4>
+  <p>Text</p>
+</div></div><pre class="code">&lt;div class=&quot;note pad&quot;&gt;
+  &lt;h1&gt;Threat model&lt;/h1&gt;
+  &lt;h2&gt;Assumptions&lt;/h2&gt;
+  &lt;h3&gt;Who may do what&lt;/h3&gt;
+  &lt;h4&gt;Plugins&lt;/h4&gt;
+  &lt;p&gt;Text&lt;/p&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>A title that wraps <span class="muted">Notes always wrap</span></figcaption><div class="sample"><div class="note pad"><h1>What a plugin may and may not do to a note you are writing</h1></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;note pad&quot;&gt;
+  &lt;h1&gt;What a plugin may and may not do to a note you are writing&lt;/h1&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="notes-text" tabindex="-1"><h3>Text</h3><p class="muted">Mono, 15 px on a 24 px line, 66 cells at most</p>
+<div class="duo"><div class="sample"><div class="note pad"><p>Agents are treated as <mark>untrusted writers</mark>. Every write becomes a <a href="#app">commit</a>, <b>always</b>, and <code>notes.read</code> is checked. <i>Italic</i> and <s>struck</s>. 一个插件默认不可信。</p></div></div><pre class="code">&lt;div class=&quot;note pad&quot;&gt;
+  &lt;p&gt;Agents are treated as &lt;mark&gt;untrusted writers&lt;/mark&gt;. Every write becomes a &lt;a href=&quot;#app&quot;&gt;commit&lt;/a&gt;, &lt;b&gt;always&lt;/b&gt;, and &lt;code&gt;notes.read&lt;/code&gt; is checked. &lt;i&gt;Italic&lt;/i&gt; and &lt;s&gt;struck&lt;/s&gt;. 一个插件默认不可信。&lt;/p&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Selected text <span class="muted">Swapped</span></figcaption><div class="sample"><div class="note pad"><p>Every write becomes a <span class="swap">commit and every commit</span> can be put back.</p></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;note pad&quot;&gt;
+  &lt;p&gt;Every write becomes a &lt;span class=&quot;swap&quot;&gt;commit and every commit&lt;/span&gt; can be put back.&lt;/p&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>Marks a plugin may add <span class="muted">Wavy for wrong or doubtful, dotted for a hint</span></figcaption><div class="sample"><div class="note pad"><p><span class="error">a broken link</span>, <span class="warning">a doubtful word</span>, <span class="info">a hint</span></p></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;note pad&quot;&gt;
+  &lt;p&gt;&lt;span class=&quot;error&quot;&gt;a broken link&lt;/span&gt;, &lt;span class=&quot;warning&quot;&gt;a doubtful word&lt;/span&gt;, &lt;span class=&quot;info&quot;&gt;a hint&lt;/span&gt;&lt;/p&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="notes-lists-and-tasks" tabindex="-1"><h3>Lists and tasks</h3><p class="muted">A task keeps its brackets</p>
+<div class="duo"><div class="sample"><div class="note pad"><ul><li>One thing</li><li>Another</li></ul>
+<ol><li>First</li><li>Second</li></ol>
+<p>[x] rate every grant<br>[ ] write the Confirm words</p></div></div><pre class="code">&lt;div class=&quot;note pad&quot;&gt;
+  &lt;ul&gt;
+    &lt;li&gt;One thing&lt;/li&gt;
+    &lt;li&gt;Another&lt;/li&gt;
+  &lt;/ul&gt;
+  &lt;ol&gt;
+    &lt;li&gt;First&lt;/li&gt;
+    &lt;li&gt;Second&lt;/li&gt;
+  &lt;/ol&gt;
+  &lt;p&gt;[x] rate every grant&lt;br&gt;[ ] write the Confirm words&lt;/p&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Tasks alone</figcaption><div class="sample"><div class="note pad"><p>[x] rate every grant<br>[ ] write the Confirm words</p></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;note pad&quot;&gt;
+  &lt;p&gt;[x] rate every grant&lt;br&gt;[ ] write the Confirm words&lt;/p&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="notes-quote-and-callout" tabindex="-1"><h3>Quote and callout</h3><p class="muted">A callout is a quote that names itself</p>
+<div class="duo"><div class="sample"><div class="note pad"><blockquote>A plugin is assumed hostile until proven otherwise.</blockquote>
+<blockquote><span data-status="warn">WARNING</span><br>Keys pasted here are read by every plugin that may read notes.</blockquote></div></div><pre class="code">&lt;div class=&quot;note pad&quot;&gt;
+  &lt;blockquote&gt;A plugin is assumed hostile until proven otherwise.&lt;/blockquote&gt;
+  &lt;blockquote&gt;&lt;span data-status=&quot;warn&quot;&gt;WARNING&lt;/span&gt;&lt;br&gt;Keys pasted here are read by every plugin that may read notes.&lt;/blockquote&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>A refusal</figcaption><div class="sample"><div class="note pad"><blockquote><span data-status="deny">DANGER</span><br>This command removes the folder.</blockquote></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;note pad&quot;&gt;
+  &lt;blockquote&gt;&lt;span data-status=&quot;deny&quot;&gt;DANGER&lt;/span&gt;&lt;br&gt;This command removes the folder.&lt;/blockquote&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="notes-code" tabindex="-1"><h3>Code</h3>
+<div class="duo"><div class="sample"><div class="note pad"><pre>git revert a1b2c3d
+git log --oneline</pre></div></div><pre class="code">&lt;div class=&quot;note pad&quot;&gt;
+  &lt;pre&gt;git revert a1b2c3d
+  git log --oneline&lt;/pre&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>In a sentence</figcaption><div class="sample"><div class="note pad"><p>Run <code>git log</code> first.</p></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;note pad&quot;&gt;
+  &lt;p&gt;Run &lt;code&gt;git log&lt;/code&gt; first.&lt;/p&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="notes-table" tabindex="-1"><h3>Table</h3><p class="muted">Lines between rows, nothing else</p>
+<div class="duo"><div class="sample"><div class="note pad"><table><tr><th>who</th><th>reads</th><th>writes</th></tr><tr><td>search</td><td>all</td><td>none</td></tr><tr><td>claude</td><td>Inbox</td><td>Inbox</td></tr></table></div></div><pre class="code">&lt;div class=&quot;note pad&quot;&gt;
+  &lt;table&gt;
+    &lt;tr&gt;&lt;th&gt;who&lt;/th&gt;&lt;th&gt;reads&lt;/th&gt;&lt;th&gt;writes&lt;/th&gt;&lt;/tr&gt;
+    &lt;tr&gt;&lt;td&gt;search&lt;/td&gt;&lt;td&gt;all&lt;/td&gt;&lt;td&gt;none&lt;/td&gt;&lt;/tr&gt;
+    &lt;tr&gt;&lt;td&gt;claude&lt;/td&gt;&lt;td&gt;Inbox&lt;/td&gt;&lt;td&gt;Inbox&lt;/td&gt;&lt;/tr&gt;
+  &lt;/table&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>With Chinese <span class="muted">Columns stay straight</span></figcaption><div class="sample"><div class="note pad"><table><tr><th>菜</th><th>minutes</th></tr><tr><td>番茄炒蛋</td><td>10</td></tr><tr><td>soup</td><td>40</td></tr></table></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;note pad&quot;&gt;
+  &lt;table&gt;
+    &lt;tr&gt;&lt;th&gt;菜&lt;/th&gt;&lt;th&gt;minutes&lt;/th&gt;&lt;/tr&gt;
+    &lt;tr&gt;&lt;td&gt;番茄炒蛋&lt;/td&gt;&lt;td&gt;10&lt;/td&gt;&lt;/tr&gt;
+    &lt;tr&gt;&lt;td&gt;soup&lt;/td&gt;&lt;td&gt;40&lt;/td&gt;&lt;/tr&gt;
+  &lt;/table&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="notes-footnote-and-rule" tabindex="-1"><h3>Footnote and rule</h3>
+<div class="duo"><div class="sample"><div class="note pad"><p>Checked twice <a href="#app">1</a></p><hr><p class="muted">1 Once at the door, once at the note</p></div></div><pre class="code">&lt;div class=&quot;note pad&quot;&gt;
+  &lt;p&gt;Checked twice &lt;a href=&quot;#app&quot;&gt;1&lt;/a&gt;&lt;/p&gt;
+  &lt;hr&gt;
+  &lt;p class=&quot;muted&quot;&gt;1 Once at the door, once at the note&lt;/p&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>No definition</figcaption><div class="sample"><div class="note pad"><p>Checked twice <a href="#hetu">2</a> <span data-status="warn">MISSING</span></p></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;note pad&quot;&gt;
+  &lt;p&gt;Checked twice &lt;a href=&quot;#hetu&quot;&gt;2&lt;/a&gt; &lt;span data-status=&quot;warn&quot;&gt;MISSING&lt;/span&gt;&lt;/p&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="notes-real-text" tabindex="-1"><h3>Real text</h3><p class="muted">Drawn by hetu, reached by no plugin, so nothing can hide text from you</p>
+<div class="duo"><div class="sample"><div class="pad"><p><span class="hetu-label">real text</span> <span class="muted">Threat model.md</span></p><p class="gap">Agents are treated as ==untrusted writers==.<br>Every write becomes a [commit](commits.md).</p></div></div><pre class="code">&lt;p&gt;&lt;span class=&quot;hetu-label&quot;&gt;real text&lt;/span&gt; &lt;span class=&quot;muted&quot;&gt;Threat model.md&lt;/span&gt;&lt;/p&gt;
+&lt;p class=&quot;gap&quot;&gt;Agents are treated as ==untrusted writers==.&lt;br&gt;Every write becomes a [commit](commits.md).&lt;/p&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Nothing written yet</figcaption><div class="sample"><div class="pad"><p><span class="hetu-label">real text</span></p>
+<p class="muted">Nothing written yet</p></div></div><details><summary>Code</summary><pre>&lt;p&gt;&lt;span class=&quot;hetu-label&quot;&gt;real text&lt;/span&gt;&lt;/p&gt;
+&lt;p class=&quot;muted&quot;&gt;Nothing written yet&lt;/p&gt;</pre></details></figure></div></article>
+<article class="block" id="notes-who-wrote-it" tabindex="-1"><h3>Who wrote it</h3><p class="muted">A letter in the margin: A an agent, P a plugin, O outside hetu, nothing for you. Not built yet</p>
+<div class="duo"><div class="sample"><div class="pad note"><div class="who"><span></span><p>Yours has no mark.</p></div><div class="who"><span title="agent">A</span><p>Written by an agent.</p></div><div class="who"><span title="plugin">P</span><p>Written by a plugin.</p></div></div></div><pre class="code">&lt;div class=&quot;pad note&quot;&gt;
+  &lt;div class=&quot;who&quot;&gt;&lt;span&gt;&lt;/span&gt;
+    &lt;p&gt;Yours has no mark.&lt;/p&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;who&quot;&gt;&lt;span title=&quot;agent&quot;&gt;A&lt;/span&gt;
+    &lt;p&gt;Written by an agent.&lt;/p&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;who&quot;&gt;&lt;span title=&quot;plugin&quot;&gt;P&lt;/span&gt;
+    &lt;p&gt;Written by a plugin.&lt;/p&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Outside hetu</figcaption><div class="sample"><div class="pad note"><div class="who"><span title="outside hetu">O</span><p>Edited in another program.</p></div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;pad note&quot;&gt;
+  &lt;div class=&quot;who&quot;&gt;&lt;span title=&quot;outside hetu&quot;&gt;O&lt;/span&gt;
+    &lt;p&gt;Edited in another program.&lt;/p&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></details></figure></div></article></section>
+<section role="tabpanel" id="history" aria-labelledby="tab-history" hidden><h2>History</h2><p class="lead">What changed, by whom</p><article class="block" id="history-commits" tabindex="-1"><h3>Commits</h3>
+<div class="duo"><div class="sample"><ul role="listbox" aria-label="History">
+  <li role="option" aria-selected="true"><span class="name">claude</span><span class="hetu-label">agent</span><span class="meta">17:42</span></li>
+  <li role="option"><span class="name">you</span><span class="meta">17:31</span></li>
+  <li role="option"><span class="name">outside hetu</span><span class="meta">09:15</span></li>
+</ul></div><pre class="code">&lt;ul role=&quot;listbox&quot; aria-label=&quot;History&quot;&gt;
+  &lt;li role=&quot;option&quot; aria-selected=&quot;true&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;claude&lt;/span&gt;
+    &lt;span class=&quot;hetu-label&quot;&gt;agent&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;17:42&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;you&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;17:31&lt;/span&gt;
+  &lt;/li&gt;
+  &lt;li role=&quot;option&quot;&gt;
+    &lt;span class=&quot;name&quot;&gt;outside hetu&lt;/span&gt;
+    &lt;span class=&quot;meta&quot;&gt;09:15&lt;/span&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>None yet</figcaption><div class="sample"><div class="pad"><p class="muted">No history yet, it starts with the next save</p></div></div><details><summary>Code</summary><pre>&lt;p class=&quot;muted&quot;&gt;No history yet, it starts with the next save&lt;/p&gt;</pre></details></figure></div></article>
+<article class="block" id="history-a-change" tabindex="-1"><h3>A change</h3><p class="muted">A tint and always the sign</p>
+<div class="duo"><div class="sample"><div class="pad"><p>&nbsp; A plugin is assumed hostile</p>
+<p class="del">- It may read anything in the folder</p>
+<p class="add">+ It may read what it declares</p></div></div><pre class="code">&lt;p&gt;&amp;nbsp; A plugin is assumed hostile&lt;/p&gt;
+&lt;p class=&quot;del&quot;&gt;- It may read anything in the folder&lt;/p&gt;
+&lt;p class=&quot;add&quot;&gt;+ It may read what it declares&lt;/p&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Side by side <span class="muted">Only where both sides have 50 cells</span></figcaption><div class="sample"><div class="split two"><div class="pad"><p class="muted">before</p><p class="del">- It may read anything</p></div><div class="pad"><p class="muted">after</p><p class="add">+ It reads what it declares</p></div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;split two&quot;&gt;
+  &lt;div class=&quot;pad&quot;&gt;
+    &lt;p class=&quot;muted&quot;&gt;before&lt;/p&gt;
+    &lt;p class=&quot;del&quot;&gt;- It may read anything&lt;/p&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;pad&quot;&gt;
+    &lt;p class=&quot;muted&quot;&gt;after&lt;/p&gt;
+    &lt;p class=&quot;add&quot;&gt;+ It reads what it declares&lt;/p&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="history-put-back" tabindex="-1"><h3>Put back</h3><p class="muted">An ordinary edit you can undo</p>
+<div class="duo"><div class="sample"><div class="pad"><button><span>Restore in the editor</span></button></div></div><pre class="code">&lt;button&gt;&lt;span&gt;Restore in the editor&lt;/span&gt;&lt;/button&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Done</figcaption><div class="sample"><div class="pad"><button><span>Restore in the editor</span></button> <span data-status="ok">DONE</span></div></div><details><summary>Code</summary><pre>&lt;button&gt;&lt;span&gt;Restore in the editor&lt;/span&gt;&lt;/button&gt;
+&lt;span data-status=&quot;ok&quot;&gt;DONE&lt;/span&gt;</pre></details></figure>
+<figure><figcaption>Already newest</figcaption><div class="sample"><div class="pad"><button aria-disabled="true"><span>Restore in the editor</span></button></div>
+<div class="foot">This is already the newest text</div></div><details><summary>Code</summary><pre>&lt;div class=&quot;pad&quot;&gt;
+  &lt;button aria-disabled=&quot;true&quot;&gt;&lt;span&gt;Restore in the editor&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;
+&lt;div class=&quot;foot&quot;&gt;This is already the newest text&lt;/div&gt;</pre></details></figure></div></article></section>
+<section role="tabpanel" id="security-window" aria-labelledby="tab-security-window" hidden><h2>Security window</h2><p class="lead">Follows no theme. Text wraps and is never cut, and nothing approved is hidden</p><article class="block" id="security-window-its-strip" tabindex="-1"><h3>Its strip</h3>
+<div class="duo"><div class="sample"><div class="fixed"><div class="swap line">HETU SECURITY · no plugin draws here</div></div></div><pre class="code">&lt;div class=&quot;reads&quot;&gt;
+  &lt;div class=&quot;swap line&quot;&gt;HETU SECURITY · no plugin draws here&lt;/div&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Over a request</figcaption><div class="sample"><div class="fixed reads"><div class="swap line">HETU SECURITY · no plugin draws here</div><div class="pad">Let claude connect?</div><div class="decide"><button><span>Refuse</span></button><button><span>Let it connect</span></button></div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;reads&quot;&gt;
+  &lt;div class=&quot;swap line&quot;&gt;HETU SECURITY · no plugin draws here&lt;/div&gt;
+  &lt;div class=&quot;pad&quot;&gt;Let claude connect?&lt;/div&gt;
+  &lt;div class=&quot;decide&quot;&gt;
+    &lt;button&gt;&lt;span&gt;Refuse&lt;/span&gt;&lt;/button&gt;
+    &lt;button&gt;&lt;span&gt;Let it connect&lt;/span&gt;&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="security-window-request" tabindex="-1"><h3>Request</h3><p class="muted">Power first, routine grants in one sentence that names each</p>
+<div class="duo"><div class="sample"><div class="fixed reads"><div class="pad"><p>Install "Files"?</p><p class="muted">from C:\Downloads\from-chat\..\..\untrusted\hetu-plugins.zip</p><p class="gap"><span data-status="deny">POWERFUL</span> the most a plugin can ask for</p><p>Create, change, move and delete all your notes</p><p>Read all your notes</p><p class="muted gap">Also: sees note names, hears when notes change, shows its own pane, keeps its own data</p><p class="gap"><span data-status="warn">UNSIGNED</span> nothing proves who made this</p></div><div class="decide"><button><span>Cancel</span></button><button><span>Confirm</span></button></div></div></div><pre class="code">&lt;div class=&quot;reads&quot;&gt;
+  &lt;div class=&quot;pad&quot;&gt;
+    &lt;p&gt;Install &quot;Files&quot;?&lt;/p&gt;
+    &lt;p class=&quot;muted&quot;&gt;from C:\Downloads\from-chat\..\..\untrusted\hetu-plugins.zip&lt;/p&gt;
+    &lt;p class=&quot;gap&quot;&gt;&lt;span data-status=&quot;deny&quot;&gt;POWERFUL&lt;/span&gt; the most a plugin can ask for&lt;/p&gt;
+    &lt;p&gt;Create, change, move and delete all your notes&lt;/p&gt;
+    &lt;p&gt;Read all your notes&lt;/p&gt;
+    &lt;p class=&quot;muted gap&quot;&gt;Also: sees note names, hears when notes change, shows its own pane, keeps its own data&lt;/p&gt;
+    &lt;p class=&quot;gap&quot;&gt;&lt;span data-status=&quot;warn&quot;&gt;UNSIGNED&lt;/span&gt; nothing proves who made this&lt;/p&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;decide&quot;&gt;
+    &lt;button&gt;&lt;span&gt;Cancel&lt;/span&gt;&lt;/button&gt;
+    &lt;button&gt;&lt;span&gt;Confirm&lt;/span&gt;&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>An agent connects</figcaption><div class="sample"><div class="fixed reads"><div class="pad"><p>Let claude connect?</p><p class="gap">Read notes in Inbox</p><p>Write notes in Inbox, each write kept in history</p></div><div class="decide"><button><span>Refuse</span></button><button><span>Let it connect</span></button></div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;reads&quot;&gt;
+  &lt;div class=&quot;pad&quot;&gt;
+    &lt;p&gt;Let claude connect?&lt;/p&gt;
+    &lt;p class=&quot;gap&quot;&gt;Read notes in Inbox&lt;/p&gt;
+    &lt;p&gt;Write notes in Inbox, each write kept in history&lt;/p&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;decide&quot;&gt;
+    &lt;button&gt;&lt;span&gt;Refuse&lt;/span&gt;&lt;/button&gt;
+    &lt;button&gt;&lt;span&gt;Let it connect&lt;/span&gt;&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>Switch off a protection <span class="muted">Typed, with what it exposes</span></figcaption><div class="sample"><div class="fixed reads"><div class="pad"><p>Switch off the gate?</p><p>Calls from plugins and agents are then not checked</p><p class="gap"><label>Type gate to confirm <span class="field"><input aria-label="Type gate to confirm"></span></label></p></div><div class="decide"><button><span>Cancel</span></button><button aria-disabled="true"><span>Switch off</span></button></div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;reads&quot;&gt;
+  &lt;div class=&quot;pad&quot;&gt;
+    &lt;p&gt;Switch off the gate?&lt;/p&gt;
+    &lt;p&gt;Calls from plugins and agents are then not checked&lt;/p&gt;
+    &lt;p class=&quot;gap&quot;&gt;
+      &lt;label&gt;Type gate to confirm &lt;span class=&quot;field&quot;&gt;&lt;input aria-label=&quot;Type gate to confirm&quot;&gt;&lt;/span&gt;&lt;/label&gt;&lt;/p&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;decide&quot;&gt;
+    &lt;button&gt;&lt;span&gt;Cancel&lt;/span&gt;&lt;/button&gt;
+    &lt;button aria-disabled=&quot;true&quot;&gt;&lt;span&gt;Switch off&lt;/span&gt;&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>Arming <span class="muted">A wait on purpose says how long</span></figcaption><div class="sample"><div class="fixed"><div class="decide"><button><span>Cancel</span></button><button aria-disabled="true"><span>Confirm</span></button><span class="muted">ready in 1 s</span></div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;reads&quot;&gt;
+  &lt;div class=&quot;decide&quot;&gt;
+    &lt;button&gt;&lt;span&gt;Cancel&lt;/span&gt;&lt;/button&gt;
+    &lt;button aria-disabled=&quot;true&quot;&gt;&lt;span&gt;Confirm&lt;/span&gt;&lt;/button&gt;&lt;span class=&quot;muted&quot;&gt;ready in 1 s&lt;/span&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>Refused</figcaption><div class="sample"><div class="fixed reads"><div class="pad"><span data-status="deny">REFUSED</span> The settings changed since this was asked. Ask again</div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;reads&quot;&gt;
+  &lt;div class=&quot;pad&quot;&gt;
+    &lt;span data-status=&quot;deny&quot;&gt;REFUSED&lt;/span&gt; The settings changed since this was asked. Ask again&lt;/div&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>The request is gone</figcaption><div class="sample"><div class="fixed reads"><div class="pad"><p>That request is gone</p><button><span>Close</span></button></div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;reads&quot;&gt;
+  &lt;div class=&quot;pad&quot;&gt;
+    &lt;p&gt;That request is gone&lt;/p&gt;
+    &lt;button&gt;&lt;span&gt;Close&lt;/span&gt;&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="security-window-a-plugin-in-the-list" tabindex="-1"><h3>A plugin in the list</h3><p class="muted">Its class as a word, what it may do under it, each grant with its own switch</p>
+<div class="duo"><div class="sample"><div class="fixed reads"><ul class="rows"><li><span class="name">Files <span class="muted">file-explorer 0.1.0</span></span><span data-status="deny">POWERFUL</span></li><li><span class="name">Read all your notes</span><button role="switch" aria-checked="true" aria-label="Read all your notes"></button><span class="meta">on</span></li><li><span class="name">Create, change, move and delete</span><button role="switch" aria-checked="true" aria-label="Create, change, move and delete"></button><span class="meta">on</span></li></ul><div class="foot"><div class="actions">
+  <button><span>Stop</span></button>
+  <button><span>Remove…</span></button>
+</div></div></div></div><pre class="code">&lt;div class=&quot;reads&quot;&gt;
+  &lt;ul class=&quot;rows&quot;&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot;&gt;Files &lt;span class=&quot;muted&quot;&gt;file-explorer 0.1.0&lt;/span&gt;&lt;/span&gt;
+      &lt;span data-status=&quot;deny&quot;&gt;POWERFUL&lt;/span&gt;
+    &lt;/li&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot;&gt;Read all your notes&lt;/span&gt;
+      &lt;button role=&quot;switch&quot; aria-checked=&quot;true&quot; aria-label=&quot;Read all your notes&quot;&gt;&lt;/button&gt;
+      &lt;span class=&quot;meta&quot;&gt;on&lt;/span&gt;
+    &lt;/li&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot;&gt;Create, change, move and delete&lt;/span&gt;
+      &lt;button role=&quot;switch&quot; aria-checked=&quot;true&quot; aria-label=&quot;Create, change, move and delete&quot;&gt;&lt;/button&gt;
+      &lt;span class=&quot;meta&quot;&gt;on&lt;/span&gt;
+    &lt;/li&gt;
+  &lt;/ul&gt;
+  &lt;div class=&quot;foot&quot;&gt;
+    &lt;div class=&quot;actions&quot;&gt;
+      &lt;button&gt;&lt;span&gt;Stop&lt;/span&gt;&lt;/button&gt;
+      &lt;button&gt;&lt;span&gt;Remove…&lt;/span&gt;&lt;/button&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Stopped</figcaption><div class="sample"><div class="fixed reads"><ul class="rows"><li><span class="name">Links <span class="muted">links 0.1.0</span></span><span data-status="warn">STOPPED</span></li></ul><div class="foot"><div class="actions">
+  <button><span>Start</span></button>
+  <button><span>Remove…</span></button>
+</div></div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;reads&quot;&gt;
+  &lt;ul class=&quot;rows&quot;&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot;&gt;Links &lt;span class=&quot;muted&quot;&gt;links 0.1.0&lt;/span&gt;&lt;/span&gt;
+      &lt;span data-status=&quot;warn&quot;&gt;STOPPED&lt;/span&gt;
+    &lt;/li&gt;
+  &lt;/ul&gt;
+  &lt;div class=&quot;foot&quot;&gt;
+    &lt;div class=&quot;actions&quot;&gt;
+      &lt;button&gt;&lt;span&gt;Start&lt;/span&gt;&lt;/button&gt;
+      &lt;button&gt;&lt;span&gt;Remove…&lt;/span&gt;&lt;/button&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="security-window-classes" tabindex="-1"><h3>Classes</h3><p class="muted">The first three are ordinary, so they have no hue</p>
+<div class="duo"><div class="sample"><div class="fixed"><ul class="rows"><li><span class="name">Contained</span><span class="meta">its own pane and data</span></li><li><span class="name">Reader</span><span class="meta">reads notes</span></li><li><span class="name">Writer</span><span class="meta">changes notes</span></li><li><span class="name" data-status="warn">NETWORK</span><span class="meta">reaches the internet</span></li><li><span class="name" data-status="deny">POWERFUL</span><span class="meta">the most a plugin can ask for</span></li></ul></div></div><pre class="code">&lt;div class=&quot;reads&quot;&gt;
+  &lt;ul class=&quot;rows&quot;&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot;&gt;Contained&lt;/span&gt;
+      &lt;span class=&quot;meta&quot;&gt;its own pane and data&lt;/span&gt;
+    &lt;/li&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot;&gt;Reader&lt;/span&gt;
+      &lt;span class=&quot;meta&quot;&gt;reads notes&lt;/span&gt;
+    &lt;/li&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot;&gt;Writer&lt;/span&gt;
+      &lt;span class=&quot;meta&quot;&gt;changes notes&lt;/span&gt;
+    &lt;/li&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot; data-status=&quot;warn&quot;&gt;NETWORK&lt;/span&gt;
+      &lt;span class=&quot;meta&quot;&gt;reaches the internet&lt;/span&gt;
+    &lt;/li&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot; data-status=&quot;deny&quot;&gt;POWERFUL&lt;/span&gt;
+      &lt;span class=&quot;meta&quot;&gt;the most a plugin can ask for&lt;/span&gt;
+    &lt;/li&gt;
+  &lt;/ul&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>In a request</figcaption><div class="sample"><div class="fixed reads pad"><p><span data-status="warn">NETWORK</span> reaches the internet</p></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;reads pad&quot;&gt;
+  &lt;p&gt;&lt;span data-status=&quot;warn&quot;&gt;NETWORK&lt;/span&gt; reaches the internet&lt;/p&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="security-window-switches-and-limits" tabindex="-1"><h3>Switches and limits</h3>
+<div class="duo"><div class="sample"><div class="fixed"><ul class="rows"><li><span class="name">Gate</span><button role="switch" aria-checked="true" aria-label="Gate"></button><span class="meta">on</span></li><li><span class="name">Recording</span><button role="switch" aria-checked="true" aria-label="Recording"></button><span class="meta">on</span></li><li><span class="name">Confirm</span><button role="switch" aria-checked="false" aria-label="Confirm"></button><span class="meta" data-status="warn">OFF</span></li></ul></div></div><pre class="code">&lt;div class=&quot;reads&quot;&gt;
+  &lt;ul class=&quot;rows&quot;&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot;&gt;Gate&lt;/span&gt;
+      &lt;button role=&quot;switch&quot; aria-checked=&quot;true&quot; aria-label=&quot;Gate&quot;&gt;&lt;/button&gt;
+      &lt;span class=&quot;meta&quot;&gt;on&lt;/span&gt;
+    &lt;/li&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot;&gt;Recording&lt;/span&gt;
+      &lt;button role=&quot;switch&quot; aria-checked=&quot;true&quot; aria-label=&quot;Recording&quot;&gt;&lt;/button&gt;
+      &lt;span class=&quot;meta&quot;&gt;on&lt;/span&gt;
+    &lt;/li&gt;
+    &lt;li&gt;
+      &lt;span class=&quot;name&quot;&gt;Confirm&lt;/span&gt;
+      &lt;button role=&quot;switch&quot; aria-checked=&quot;false&quot; aria-label=&quot;Confirm&quot;&gt;&lt;/button&gt;
+      &lt;span class=&quot;meta&quot; data-status=&quot;warn&quot;&gt;OFF&lt;/span&gt;
+    &lt;/li&gt;
+  &lt;/ul&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Limits</figcaption><div class="sample"><div class="fixed pad"><label>Messages a second <span class="field num"><input value="200" aria-label="Messages a second"></span></label> <button><span>Reset</span></button></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;reads pad&quot;&gt;
+  &lt;label&gt;Messages a second &lt;span class=&quot;field num&quot;&gt;&lt;input value=&quot;200&quot; aria-label=&quot;Messages a second&quot;&gt;&lt;/span&gt;&lt;/label&gt;
+  &lt;button&gt;&lt;span&gt;Reset&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;</pre></details></figure>
+<figure><figcaption>Notes folder <span class="muted">A path wraps</span></figcaption><div class="sample"><div class="fixed pad reads"><p class="muted">Notes folder</p><p>C:\Users\you\Documents\Notes\a-folder-with-a-long-name-inside-another</p><button><span>Pick a folder…</span></button></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;reads pad&quot;&gt;
+  &lt;p class=&quot;muted&quot;&gt;Notes folder&lt;/p&gt;
+  &lt;p&gt;C:\Users\you\Documents\Notes\a-folder-with-a-long-name-inside-another&lt;/p&gt;
+  &lt;button&gt;&lt;span&gt;Pick a folder…&lt;/span&gt;&lt;/button&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="security-window-first-start" tabindex="-1"><h3>First start</h3><p class="muted">Where you are, what comes next</p>
+<div class="duo"><div class="sample"><div class="fixed pad reads"><p>Get started with hetu</p><p class="muted gap">Step 2 of 4</p><p><span data-status="ok">DONE</span> Pick the notes folder</p><p>› Install your first plugin</p><p class="muted">&nbsp; Approve it</p><p class="muted">&nbsp; What a grant is</p><div class="actions gap"><button><span>Back</span></button><button><span>Install from a zip…</span></button><button><span>Install from a folder…</span></button></div></div></div><pre class="code">&lt;div class=&quot;reads pad&quot;&gt;
+  &lt;p&gt;Get started with hetu&lt;/p&gt;
+  &lt;p class=&quot;muted gap&quot;&gt;Step 2 of 4&lt;/p&gt;
+  &lt;p&gt;&lt;span data-status=&quot;ok&quot;&gt;DONE&lt;/span&gt; Pick the notes folder&lt;/p&gt;
+  &lt;p&gt;› Install your first plugin&lt;/p&gt;
+  &lt;p class=&quot;muted&quot;&gt;&amp;nbsp; Approve it&lt;/p&gt;
+  &lt;p class=&quot;muted&quot;&gt;&amp;nbsp; What a grant is&lt;/p&gt;
+  &lt;div class=&quot;actions gap&quot;&gt;
+    &lt;button&gt;&lt;span&gt;Back&lt;/span&gt;&lt;/button&gt;
+    &lt;button&gt;&lt;span&gt;Install from a zip…&lt;/span&gt;&lt;/button&gt;
+    &lt;button&gt;&lt;span&gt;Install from a folder…&lt;/span&gt;&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Last step</figcaption><div class="sample"><div class="fixed pad reads"><p class="muted">Step 4 of 4</p><p><span data-status="ok">DONE</span> Approve it</p><p>› What a grant is</p><p class="gap">Each grant has its own switch in the plugin list. Switching one off applies at once</p><div class="actions gap"><button><span>Back</span></button><button><span>Finish</span></button></div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;reads pad&quot;&gt;
+  &lt;p class=&quot;muted&quot;&gt;Step 4 of 4&lt;/p&gt;
+  &lt;p&gt;&lt;span data-status=&quot;ok&quot;&gt;DONE&lt;/span&gt; Approve it&lt;/p&gt;
+  &lt;p&gt;› What a grant is&lt;/p&gt;
+  &lt;p class=&quot;gap&quot;&gt;Each grant has its own switch in the plugin list. Switching one off applies at once&lt;/p&gt;
+  &lt;div class=&quot;actions gap&quot;&gt;
+    &lt;button&gt;&lt;span&gt;Back&lt;/span&gt;&lt;/button&gt;
+    &lt;button&gt;&lt;span&gt;Finish&lt;/span&gt;&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></details></figure></div></article>
+<article class="block" id="security-window-recovery" tabindex="-1"><h3>Recovery</h3><p class="muted">When hetu can't start as it should</p>
+<div class="duo"><div class="sample"><div class="fixed reads"><div class="pad"><p><span data-status="deny">STOPPED</span> The gate didn't start, so hetu holds every call</p><p class="muted gap">Try again starts hetu again, for a failure that has passed</p></div><div class="decide"><button><span>Quit</span></button><button><span>Try again</span></button><button><span>Start with it switched off</span></button></div></div></div><pre class="code">&lt;div class=&quot;reads&quot;&gt;
+  &lt;div class=&quot;pad&quot;&gt;
+    &lt;p&gt;&lt;span data-status=&quot;deny&quot;&gt;STOPPED&lt;/span&gt; The gate didn't start, so hetu holds every call&lt;/p&gt;
+    &lt;p class=&quot;muted gap&quot;&gt;Try again starts hetu again, for a failure that has passed&lt;/p&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;decide&quot;&gt;
+    &lt;button&gt;&lt;span&gt;Quit&lt;/span&gt;&lt;/button&gt;
+    &lt;button&gt;&lt;span&gt;Try again&lt;/span&gt;&lt;/button&gt;
+    &lt;button&gt;&lt;span&gt;Start with it switched off&lt;/span&gt;&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></div>
+<p class="muted exh">Examples</p>
+<div class="exs"><figure><figcaption>Repair needed</figcaption><div class="sample"><div class="fixed reads"><div class="pad"><p><span data-status="deny">STOPPED</span> Files of hetu are missing</p><p class="muted gap">Repair hetu with its installer to get its files back</p></div><div class="decide"><button><span>Quit</span></button></div></div></div><details><summary>Code</summary><pre>&lt;div class=&quot;reads&quot;&gt;
+  &lt;div class=&quot;pad&quot;&gt;
+    &lt;p&gt;&lt;span data-status=&quot;deny&quot;&gt;STOPPED&lt;/span&gt; Files of hetu are missing&lt;/p&gt;
+    &lt;p class=&quot;muted gap&quot;&gt;Repair hetu with its installer to get its files back&lt;/p&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;decide&quot;&gt;
+    &lt;button&gt;&lt;span&gt;Quit&lt;/span&gt;&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></details></figure></div></article></section><section role="tabpanel" id="feedback" aria-labelledby="tab-feedback" hidden><section><h2>What do you think?</h2><p class="lead">Nothing is sent from this page. Copy your answers and send them back.</p>
+  <div class="ask">
+    <label for="q1">What did your eye go to first?<span class="field area"><textarea id="q1"></textarea></span></label>
+    <label for="q2">Was there anything you couldn't tell was pressable, or pressed by mistake?<span class="field area"><textarea id="q2"></textarea></span></label>
+    <label for="q3">Is anything hard to read?<span class="field area"><textarea id="q3"></textarea></span></label>
+    <label for="q4">Would you use this all day? What would stop you?<span class="field area"><textarea id="q4"></textarea></span></label>
+    <div class="actions"><button id="copy"><span>Copy answers</span></button><span class="muted" id="copied"></span></div>
+    <label for="q-out" id="q-wrap" hidden>Select and copy this<span class="field area"><textarea id="q-out" readonly></textarea></span></label>
+  </div>
+</section>
+</section></main></div>
+<footer>Part of <a href="https://github.com/QianChenTT/hetu">hetu</a>. The stylesheet is <a href="hetu.css">hetu.css</a>. The faces are IBM Plex Mono and Newsreader under the SIL Open Font License.</footer>
+</div>
+<script src="gallery.js"></script>
+</body>
+</html>
