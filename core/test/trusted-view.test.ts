@@ -148,7 +148,7 @@ describe('what the trusted window draws', () => {
   it('draws a Dev group with each folder plugin\'s dev mode, the hash checks skipped and the unsigned builds trusted', () => {
     expect(screen(calm({ plugins: [plugin({ id: 'search' }), plugin({ id: 'gate', from: 'core', place: 'core', security: true, class: null })] })).dev).toEqual([
       { line: 'Verification skipped: off', change: { kind: 'skipVerification', on: true } },
-      { line: 'dev mode for search: off', change: { kind: 'devMode', plugin: 'search', on: true } },
+      { line: 'dev mode for search: off', change: { kind: 'devMode', plugin: 'search', on: true }, name: 'search' },
     ])
     const drawn = screen(calm({
       plugins: [plugin({ id: 'search' })],
@@ -156,7 +156,7 @@ describe('what the trusted window draws', () => {
     }))
     expect(drawn.dev).toEqual([
       { line: 'Verification skipped: on', change: { kind: 'skipVerification', on: false } },
-      { line: 'dev mode for search: on', change: { kind: 'devMode', plugin: 'search', on: false } },
+      { line: 'dev mode for search: on', change: { kind: 'devMode', plugin: 'search', on: false }, name: 'search' },
       { line: 'unsigned builds trusted: 1', change: null },
     ])
   })
@@ -211,7 +211,7 @@ describe('what the trusted window draws', () => {
     }))
     expect(drawn.plugins.map(row => row.switches)).toEqual([
       [],
-      [{ line: 'any command: off', change: { kind: 'exec.anyCommand', plugin: 'git', on: true } }],
+      [{ line: 'any command: off', change: { kind: 'exec.anyCommand', plugin: 'git', on: true }, name: 'git' }],
     ])
   })
 

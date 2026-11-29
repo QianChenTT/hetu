@@ -134,16 +134,29 @@ describe('a plugin’s controls', () => {
     expect(every.filter(each => !each.name.startsWith(each.text))).toEqual([])
   })
 
-  it('name it on the Switches tab, a switch for all of hetu keeping its text', () => {
+  it('name it on the Switches tab, Confirm off for this window keeping its text', () => {
     const markup = draw('switches', { plugins: all, switches: { devMode: ['git'], execAnyCommand: [], skipVerification: false, allowUnsigned: [], confirmOff: false } }, past, { advanced: true })
     expect(names(markup, 'Switch off')).toEqual(['Switch off gate', 'Switch off dev mode for git'])
-    expect(names(markup, 'Switch on')).toEqual(['Switch on', 'Switch on', 'Switch on dev mode for search', 'Switch on dev mode for off-one', 'Switch on dev mode for new-one'])
+    expect(names(markup, 'Switch on')).toEqual(['Switch on', 'Switch on verification skipped', 'Switch on dev mode for search', 'Switch on dev mode for off-one', 'Switch on dev mode for new-one'])
   })
 
   it('tell apart two rows with one id', () => {
     const markup = draw('plugins', { plugins: [plugin({ id: 'history', from: 'core', place: 'core', class: null }), plugin({ id: 'history', on: false, state: 'refused', reason: 'reserved-id' })] })
     expect(names(markup, 'Switch off')).toEqual(['Switch off history (ships with hetu)'])
     expect(names(markup, 'Switch on')).toEqual(['Switch on history (plugin folder)'])
+  })
+
+  it('tell the two apart in every control that is for one of them', () => {
+    const held = { capability: exec, off: false, firstUse: false }
+    const twins = [
+      plugin({ id: 'recording', from: 'core', place: 'core', class: null, security: true }),
+      plugin({ id: 'recording', state: 'refused', reason: 'reserved-id', items: [held] }),
+    ]
+    const tabs = [draw('plugins', { plugins: twins }), draw('switches', { plugins: twins }, past, { advanced: true })]
+    const said = tabs.flatMap(named).map(each => each.name).filter(name => name.includes('recording'))
+    expect(said).toContain('Switch on dev mode for recording (plugin folder)')
+    expect(said).toContain('Switch on any command for recording (plugin folder)')
+    expect(said.filter(name => !/recording \((plugin folder|ships with hetu)\)/.test(name))).toEqual([])
   })
 
   it('name the pair a Revoke is for with its field in quotes', () => {
