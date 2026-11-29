@@ -142,7 +142,7 @@ describe('the bar holding Install and Cancel', () => {
   })
 
   // Tab from the heading to Cancel and back, each control scrolled clear of the bar as it takes focus
-  it.each([[640, 720], [380, 420], [900, 300], [500, 260], [640, 180], [300, 200]])('covers no control that takes focus in a window of %i by %i', async (width, height) => {
+  it.each([[640, 720], [380, 420], [900, 300], [500, 260], [640, 180], [300, 200], [200, 120], [640, 40]])('covers no control that takes focus in a window of %i by %i', async (width, height) => {
     const { page } = await reviewing()
     await page.setViewportSize({ width, height })
     expect(await page.evaluate(() => [window.innerWidth, window.innerHeight])).toEqual([width, height])
@@ -243,6 +243,7 @@ describe('the Install in the bar', () => {
     await picks(app, eight)
     await pickZip(page).click()
     await until(async () => await installOf(page).count() === 1 && await installOf(page).isEnabled())
+    expect(await page.evaluate(() => document.activeElement!.id)).toBe('installing-heading')
     await installOf(page).focus()
     await send(app, 'keyDown', 'Enter')
     await send(app, 'char', 'Enter')
