@@ -13,7 +13,7 @@ import { shippedFiles } from './shipped-files.ts'
 // (D-569, D-633). An id counts as named-parts.ts counts a name: a string or a constant of core/api holding one id. A
 // use of the same spelling with another meaning is listed as listed-places.ts lists a place, with why
 
-// Shipped code of core/, ts and js, not its READMEs, and not ids.ts, which holds the lists
+// Shipped code of core/, ts, tsx and js, not its READMEs, and not ids.ts, which holds the lists
 const repo = path.join(import.meta.dirname, '..', '..')
 const files = shippedFiles({ kinds: ['ts', 'js'] }).filter(file => file !== 'core/api/ids.ts')
 
@@ -66,7 +66,7 @@ describe('the parts outside main the core names', () => {
     expect(files).toContain('core/api/actions.ts')
     expect(files).toContain('core/frontend/editor/ui-port.ts')
     expect(files).not.toContain('core/api/ids.ts')
-    expect(files.every(file => /\.(ts|js)$/.test(file) && file.startsWith('core/'))).toBe(true)
+    expect(files.every(file => /\.(tsx?|js)$/.test(file) && file.startsWith('core/'))).toBe(true)
     for (const id of ['mcp', 'git', 'layout', 'hidden-marks', 'leases']) expect(outside.has(id), id).toBe(true)
     for (const id of ['gate', 'luoshu', 'lock', 'core', 'plugin', 'net', doorId]) expect(outside.has(id), id).toBe(false)
   })
@@ -91,6 +91,14 @@ describe('the parts outside main check itself', () => {
     ["if (caller.id === 'mcp') {}", `${at}:1 'mcp' names mcp, a part hetu doesn't run in main`],
   ])('fails %j', (source, problem) => {
     expect(problems(source)).toEqual([problem])
+  })
+
+  it('fails one in a .tsx file, as a string or an attribute and at its own line', () => {
+    const file = 'core/frontend/trusted/planted.tsx'
+    expect(problems('const view = (\n  <Row id="notify">\n    {id === \'mcp\' ? <b>git</b> : null}\n  </Row>\n)', [], constants, file)).toEqual([
+      `${file}:2 'notify' names notify, a part hetu doesn't run in main`,
+      `${file}:3 'mcp' names mcp, a part hetu doesn't run in main`,
+    ])
   })
 
   const search = new Map([['SEARCH', 'search']])

@@ -296,6 +296,7 @@ describe('an open note judged on where it is, never on the spelling it was opene
       drawn() {},
       changed() {},
       arranged() {},
+      showNote() {},
       post: () => 'unavailable',
       open: (at, reads) => opened.open(at, reads).then(() => {}, () => {}),
     }

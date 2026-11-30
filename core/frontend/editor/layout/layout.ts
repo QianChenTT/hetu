@@ -14,6 +14,8 @@ export type LayoutOptions = {
   draw(tree: UiNode): void
   // The human's arrangement, to keep in the window's settings
   save(arrangement: Arrangement): void
+  // The human picked an open note's tab. The window makes it the current one, which main shows
+  showNote(instance: string): void
 }
 
 export type Layout = {
@@ -22,6 +24,9 @@ export type Layout = {
   state(state: LayoutState): void
   // A view dropped onto a zone, x and y where in the zone from 0 to 1
   drop(instance: string, zone: string, x: number, y: number): void
+  // The human opened a note or picked its tab, so main shows the current note, the editor in its place by the time this
+  // is over
+  noteOpened(): void
   // The human asked from the views menu for a view to show, or to go
   open(instance: string): void
   close(instance: string): void
@@ -44,7 +49,7 @@ export const MAX_ARRANGED = 512
 // view and refuses the map it is in
 const keyed = <T extends z.ZodType>(value: T) =>
   z.record(viewKey, value).refine(held => Object.keys(held).length <= MAX_ARRANGED).catch(() => ({}))
-// A column shows the view it showed. A note's instance in main is the last page's, so main starts on the current note
+// A column shows the view it showed, main the current note when it showed none
 const shown = viewKey.nullable().catch(null)
 const size = (fallback: number, least = 0) => z.int().min(least).max(MAX_VIEW_SIZE).catch(fallback)
 
@@ -109,7 +114,15 @@ export function startLayout(options: LayoutOptions): Layout {
     options.draw(tree)
   }
 
+  const noteOpened = () => {
+    if (!loaded || state === null || arrangement.active.main === null) return
+    arrangement.active.main = null
+    draw()
+  }
+
   return {
+    noteOpened,
+
     loaded(saved) {
       arrangement = arrangementOf(saved)
       counter = Math.max(0, ...Object.values(arrangement.recent))
@@ -174,8 +187,9 @@ export function startLayout(options: LayoutOptions): Layout {
       if (match === null || type !== 'click') return
       const instance = match[2] as string
       if (instance.startsWith('n')) {
-        arrangement.active.main = instance
-        draw()
+        if (state === null || !state.editors.includes(instance)) return
+        noteOpened()
+        options.showNote(instance)
         return
       }
       const view = viewOf(instance)

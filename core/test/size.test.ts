@@ -1,9 +1,9 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { stripTypeScriptTypes } from 'node:module'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { parse, type AnyNode, type Function as Fn } from 'acorn'
 import { ancestor } from 'acorn-walk'
 import { describe, expect, it } from 'vitest'
+import { plainCode } from './plain-code.ts'
 import { shippedFiles } from './shipped-files.ts'
 import { sizeExceptions } from './size-exceptions.ts'
 
@@ -17,22 +17,9 @@ export const FUNCTION_WARNING = 80
 
 const core = path.join(import.meta.dirname, '..')
 const repo = path.join(core, '..')
-const posix = (file: string) => file.split(path.sep).join('/')
 
 // Shipped code: what hetu runs, not its tests, build tooling or the SDK's testing and build helpers
-function shipped(): string[] {
-  const files: string[] = []
-  const walk = (dir: string) => {
-    for (const name of readdirSync(dir)) {
-      if (name === 'node_modules' || name === 'dist' || name === 'test' || name === 'testing') continue
-      const full = path.join(dir, name)
-      if (statSync(full).isDirectory()) walk(full)
-      else if (/\.(ts|js|css|html)$/.test(name) && !/\.(test|d)\.ts$/.test(name)) files.push(posix(path.relative(repo, full)))
-    }
-  }
-  for (const dir of ['core/api', 'core/lib', 'core/sdk', 'core/frontend', 'core/backend']) walk(path.join(repo, dir))
-  return files.filter(file => !file.startsWith('core/sdk/build/')).sort()
-}
+const shipped = () => shippedFiles({ kinds: ['ts', 'js', 'css', 'html'] })
 
 // Lines as wc -l counts them, a last line with no newline included
 export function lineCount(source: string): number {
@@ -57,17 +44,16 @@ function nameOf(node: Fn, ancestors: AnyNode[], source: string): string {
   return '(anonymous)'
 }
 
-function parsed(source: string, typescript: boolean) {
-  // Strip mode blanks the types and keeps every line where it was, so the parser's lines are the file's
-  const code = typescript ? stripTypeScriptTypes(source, { mode: 'strip' }) : source
-  return parse(code, { ecmaVersion: 'latest', sourceType: 'module', locations: true })
+// The plain code keeps every line where it was, so the parser's lines are the file's
+function parsed(source: string, file: string) {
+  return parse(plainCode(file, source), { ecmaVersion: 'latest', sourceType: 'module', locations: true })
 }
 
 // Every function in a file: declarations, function expressions, arrow functions and class methods, callbacks
 // included, each with the line it starts on and its length in lines
-export function functionsOf(source: string, typescript = true): { name: string, line: number, lines: number }[] {
+export function functionsOf(source: string, file = 'planted.ts'): { name: string, line: number, lines: number }[] {
   const found: { at: number, name: string, line: number, lines: number }[] = []
-  ancestor(parsed(source, typescript), {
+  ancestor(parsed(source, file), {
     Function(node, _state, ancestors) {
       const { start, end } = node.loc!
       found.push({ at: node.start, name: nameOf(node, ancestors, source), line: start.line, lines: end.line - start.line + 1 })
@@ -78,9 +64,9 @@ export function functionsOf(source: string, typescript = true): { name: string, 
 }
 
 // A file of definitions only holds types, interfaces, constants and schemas: no function and no class
-export function definitionsOnly(source: string, typescript = true): boolean {
+export function definitionsOnly(source: string, file = 'planted.ts'): boolean {
   let logic = false
-  ancestor(parsed(source, typescript), {
+  ancestor(parsed(source, file), {
     Function() { logic = true },
     Class() { logic = true },
   }, undefined, {})
@@ -108,12 +94,11 @@ export function sizeProblems(lines: ReadonlyMap<string, number>, exceptions: typ
 
 // What only warns: a file of logic over 400 lines and a function over 80. CSS and HTML have no functions
 export function sizeWarnings(file: string, source: string): string[] {
-  if (!/\.(ts|js)$/.test(file)) return []
-  const typescript = file.endsWith('.ts')
+  if (!/\.(tsx?|js)$/.test(file)) return []
   const warnings: string[] = []
   const count = lineCount(source)
-  if (count > FILE_WARNING && !definitionsOnly(source, typescript)) warnings.push(`${file}: ${count} lines of logic`)
-  for (const { name, line, lines } of functionsOf(source, typescript)) {
+  if (count > FILE_WARNING && !definitionsOnly(source, file)) warnings.push(`${file}: ${count} lines of logic`)
+  for (const { name, line, lines } of functionsOf(source, file)) {
     if (lines > FUNCTION_WARNING) warnings.push(`${file}:${line}: ${name} has ${lines} lines`)
   }
   return warnings
@@ -127,7 +112,7 @@ describe('the size ratchet', () => {
     for (const dir of ['core/api/', 'core/lib/', 'core/sdk/', 'core/frontend/', 'core/backend/', 'core/backend/door/']) {
       expect(files.some(file => file.startsWith(dir)), dir).toBe(true)
     }
-    expect(files.filter(file => /\/(test|testing)\/|^core\/sdk\/build\/|\.test\.ts$/.test(file))).toEqual([])
+    expect(files.filter(file => /\/(test|testing)\/|^core\/sdk\/build\/|\.test\.tsx?$/.test(file))).toEqual([])
   })
 
   it('holds every shipped file to 800 lines, or a listed file to its own cap', () => {
@@ -148,10 +133,6 @@ describe('the size ratchet', () => {
     if (warnings.length > 0) {
       console.warn(`Size warnings, files of logic over ${FILE_WARNING} lines and functions over ${FUNCTION_WARNING}:\n${warnings.map(line => `  ${line}`).join('\n')}`)
     }
-  })
-  // The proof the later move of this walk to shipped-files.ts leans on
-  it('walks the files shippedFiles lists', () => {
-    expect(files).toEqual(shippedFiles({ kinds: ['ts', 'js', 'css', 'html'] }))
   })
 })
 
@@ -186,6 +167,15 @@ describe('the size check itself', () => {
     const source = `export function long(): number {\n${body(88)}  return 0\n}\n`
     expect(functionsOf(source)).toEqual([{ name: 'long', line: 1, lines: 91 }])
     expect(sizeWarnings('core/lib/long.ts', source)).toEqual(['core/lib/long.ts:1: long has 91 lines'])
+  })
+
+  it('counts a .tsx file as a .ts file, its functions at their own lines', () => {
+    const rows = Array.from({ length: 100 }, (_, i) => `      <li key="${i}" onClick={() => go(${i})}>it's {row as string}</li>\n`).join('')
+    const source = `import type { Row } from './rows.ts'\n\nexport const List = ({ row, go }: Row) => {\n  return (\n    <ul>\n${rows}    </ul>\n  )\n}\n`
+    expect(functionsOf(source, 'list.tsx').slice(0, 2)).toEqual([{ name: 'List', line: 3, lines: 106 }, { name: '(anonymous)', line: 6, lines: 1 }])
+    expect(sizeWarnings('core/frontend/trusted/list.tsx', source)).toEqual(['core/frontend/trusted/list.tsx:3: List has 106 lines'])
+    expect(sizeWarnings('core/frontend/trusted/list.tsx', `${source}${body(300)}`)[0]).toBe('core/frontend/trusted/list.tsx: 408 lines of logic')
+    expect(sizeProblems(new Map([['core/frontend/trusted/list.tsx', 801]]), {})).toEqual(['core/frontend/trusted/list.tsx has 801 lines, over 800'])
   })
 
   it('names arrow functions, function expressions, methods and fields where it can, with types stripped in place', () => {

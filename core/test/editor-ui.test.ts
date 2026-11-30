@@ -56,6 +56,8 @@ function started(reach: Record<string, Reach>, settings: Partial<SettingsValue> 
   const value: SettingsValue = { theme: null, favorites: [], keyOwners: {}, ...settings }
   const drawn: string[] = []
   const opened: string[] = []
+  // The notes the layout asked for, a tab of theirs clicked
+  const asked: string[] = []
   // What the plugin's reach answered for each path the page resolved a note to
   const resolved: Record<string, boolean> = {}
   const posted: unknown[] = []
@@ -70,6 +72,7 @@ function started(reach: Record<string, Reach>, settings: Partial<SettingsValue> 
         drawn: (owner, surface) => void drawn.push(`${owner} ${surface}`),
         changed: () => void changed++,
         arranged: arrangement => void arranged.push(structuredClone(arrangement)),
+        showNote: instance => void asked.push(instance),
         post: (owner, instance, data) => {
           posted.push([owner, instance, data])
           return null
@@ -85,7 +88,7 @@ function started(reach: Record<string, Reach>, settings: Partial<SettingsValue> 
   })
   drawer.start()
   drawer.ui.views.declared([kanban, files])
-  return { core, drawer, drawn, opened, resolved, posted, value, arranged, changes: () => changed }
+  return { core, drawer, drawn, opened, resolved, posted, value, arranged, asked, changes: () => changed }
 }
 
 const text = (id: string, value: string): UiNode => ({ kind: 'text', id, text: value })
@@ -229,6 +232,17 @@ describe("the drawer's own layout on the drawer port", () => {
     expect(drawn).toEqual(['hetu layout'])
     expect(nodes(drawer.ui.surfaces.tree('hetu', SKELETON)).some(node => node.kind === 'editor')).toBe(true)
     expect(shown(drawer)).toEqual(['v1'])
+  })
+
+  it('asks the page for a note whose tab the human clicked, on hetu\'s own skeleton alone', async () => {
+    const { drawer, asked } = started({ layout: viewer, kanban: viewer })
+    await connected(drawer, 'layout')
+    drawer.ui.arrangementLoaded(null)
+    drawer.ui.state({ ...stateOf(drawer), editors: ['n1', 'n2'] })
+    drawer.ui.nodeEvent('layout', SKELETON, 't-n2', 'click')
+    expect(asked).toEqual([])
+    drawer.ui.nodeEvent(LAYOUT_OWNER, SKELETON, 't-n2', 'click')
+    expect(asked).toEqual(['n2'])
   })
 
   // The window draws hetu's layout and layout.draw is no verb, so no plugin draws a skeleton, one called layout included

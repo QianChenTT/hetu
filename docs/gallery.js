@@ -1,4 +1,4 @@
-// The gallery: the working screen, the two colors, the categories and the search. No library
+// The gallery: the working window, the two colors, the categories and the search. No library
 // A state held still: each rule of hetu.css that waits for the pointer or the focus also answers to a class, so the page
 // shows the sheet's own states and no copy of them
 const HELD = [[/\.field:has\(:focus-visible\)/g, '.field.is-ring'], [/\.field:focus-within/g, '.field.is-ring'], [/:focus-visible/g, '.is-focus'], [/:hover/g, '.is-hover'], [/:active/g, '.is-press']]
@@ -15,15 +15,15 @@ hold([...document.styleSheets].find(s => s.href?.endsWith('/hetu.css')))
 const $ = id => document.getElementById(id), root = document.documentElement
 const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 let NOTES = [
-  { n: 'Threat model.md', t: '2m', by: 'agent', raw: '# Threat model\n\nAgents are treated as ==untrusted writers==. Every write becomes a [commit](commits.md), and `notes.read` is checked each time.\n\n## Assumptions\n\n> A plugin is assumed hostile until proven otherwise.\n\n- [x] rate every grant\n- [ ] write the Confirm words\n\n| who | reads | writes |\n|---|---|---|\n| search | all | none |\n| claude | Inbox | Inbox |',
-    h: '<h1>Threat model</h1><p class="muted">edited 2m ago by claude</p><p>Agents are treated as <mark>untrusted writers</mark>. Every write becomes a <a href="#app">commit</a>, and <code>notes.read</code> is checked each time.</p><h2>Assumptions</h2><blockquote>A plugin is assumed hostile until proven otherwise.</blockquote><p>[x] rate every grant<br>[ ] write the Confirm words</p><table><tr><th>who</th><th>reads</th><th>writes</th></tr><tr><td>search</td><td>all</td><td>none</td></tr><tr><td>claude</td><td>Inbox</td><td>Inbox</td></tr></table>' },
-  { n: 'Reading list for the fall term.md', t: '1h', raw: '# Reading list\n\nThree papers on sandboxing, one on consent.\n\n- [x] Capability systems\n- [ ] Confused deputies', h: '<h1>Reading list</h1><p class="muted">edited 1h ago by you</p><p>Three papers on sandboxing, one on consent.</p><p>[x] Capability systems<br>[ ] Confused deputies</p>' },
+  { n: 'Bread.md', t: '2m', by: 'ana', raw: '# Bread\n\nLet it rest for ==twelve hours==. The [starter](starter.md) is fed first, at `24 C`.\n\n## The dough\n\n> Time does the work that kneading would.\n\n- [x] feed the starter\n- [ ] weigh the flour\n\n| what | grams | share |\n|---|---|---|\n| flour | 500 | 100 |\n| water | 350 | 70 |',
+    h: '<h1>Bread</h1><p class="muted">edited 2m ago by Ana</p><p>Let it rest for <mark>twelve hours</mark>. The <a href="#main-window">starter</a> is fed first, at <code>24 C</code>.</p><h2>The dough</h2><blockquote>Time does the work that kneading would.</blockquote><p>[x] feed the starter<br>[ ] weigh the flour</p><table><tr><th>what</th><th>grams</th><th>share</th></tr><tr><td>flour</td><td>500</td><td>100</td></tr><tr><td>water</td><td>350</td><td>70</td></tr></table>' },
+  { n: 'Reading list for the fall term.md', t: '1h', raw: '# Reading list\n\nThree novels, one on gardens.\n\n- [x] The first\n- [ ] The second', h: '<h1>Reading list</h1><p class="muted">edited 1h ago by you</p><p>Three novels, one on gardens.</p><p>[x] The first<br>[ ] The second</p>' },
   { n: '中文菜谱.md', t: '3d', raw: '# 中文菜谱\n\n番茄炒蛋: 三个鸡蛋, 两个番茄.', h: '<h1>中文菜谱</h1><p class="muted">edited 3d ago by you</p><p>番茄炒蛋: 三个鸡蛋, 两个番茄.</p>' },
-  { n: 'a-very-long-name-that-no-pane-can-ever-show-whole.md', t: '5d', by: 'plugin', raw: '# Long names\n\nThe name is cut in the list. The pane\'s foot line shows it whole.', h: '<h1>Long names</h1><p class="muted">edited 5d ago by tag-sync</p><p>The name is cut in the list. The pane\'s foot line shows it whole.</p>' },
-  { n: 'Ideas.md', t: '6d', raw: '# Ideas\n\nA page that shows who wrote each line.', h: '<h1>Ideas</h1><p class="muted">edited 6d ago by you</p><p>A page that shows who wrote each line.</p>' },
-  { n: 'Summary.md', t: '2026-11-18', by: 'agent', raw: '# Summary\n\nWritten by an agent from twelve notes.', h: '<h1>Summary</h1><p class="muted">edited 2026-11-18 by claude</p><p>Written by an agent from twelve notes.</p>' },
+  { n: 'a-very-long-name-that-no-pane-can-ever-show-whole.md', t: '5d', by: 'ben', raw: '# Long names\n\nThe name is cut in the list. The pane\'s foot line shows it whole.', h: '<h1>Long names</h1><p class="muted">edited 5d ago by Ben</p><p>The name is cut in the list. The pane\'s foot line shows it whole.</p>' },
+  { n: 'Ideas.md', t: '6d', raw: '# Ideas\n\nA garden on the roof.', h: '<h1>Ideas</h1><p class="muted">edited 6d ago by you</p><p>A garden on the roof.</p>' },
+  { n: 'Summary.md', t: '2026-11-18', by: 'ana', raw: '# Summary\n\nTwelve notes in one.', h: '<h1>Summary</h1><p class="muted">edited 2026-11-18 by Ana</p><p>Twelve notes in one.</p>' },
 ]
-const HIST = [['17:42', 'claude', 'agent', '- It may read anything', '+ It reads what it declares'], ['17:31', 'you', '', '- Draft', '+ Assumptions'], ['16:02', 'tag-sync', 'plugin', '- tags: none', '+ tags: security'], ['09:15', 'outside hetu', '', '', '+ First line']]
+const HIST = [['17:42', 'Ana', 'guest', '- rest for one hour', '+ rest for twelve hours'], ['17:31', 'you', '', '- Draft', '+ The dough'], ['16:02', 'Ben', 'guest', '- tags: none', '+ tags: kitchen'], ['09:15', 'you', '', '', '+ First line']]
 let cur = 0, open = [0, 1], raw = false, left = 'files', query = '', asking = false
 
 // one list: arrows move, the current row is the one with the focus
@@ -71,8 +71,8 @@ function draw() {
   $('path').textContent = 'Inbox/' + n.n
   $('open').innerHTML = open.map(i => `<button role="tab" data-n="${i}" aria-selected="${i === cur}" tabindex="${i === cur ? 0 : -1}">${esc(NOTES[i].n.length > 20 ? NOTES[i].n.slice(0, 18) + '…' : NOTES[i].n)}</button>`).join('')
   $('open').onclick = e => { const t = e.target.closest('[role=tab]'); if (t) go(+t.dataset.n) }
-  $('ed').innerHTML = raw ? `<p><span class="hetu-label">real text</span></p><div class="raw gap">${esc(n.raw)}</div>` : `<div class="note">${n.h}</div>`
-  $('raw-b').firstChild.textContent = raw ? 'Back to the note' : 'Real text'
+  $('ed').innerHTML = raw ? `<p><span class="badge">plain text</span></p><div class="raw gap">${esc(n.raw)}</div>` : `<div class="note">${n.h}</div>`
+  $('raw-b').firstChild.textContent = raw ? 'Back to the note' : 'Plain text'
   $('words').textContent = n.raw.split(/\s+/).length + ' words'
   drawFiles(); drawActs()
 }
@@ -87,13 +87,12 @@ document.querySelectorAll('[data-tab]').forEach(t => { t.onclick = () => { left 
 document.querySelectorAll('.app [role=tablist]').forEach(tabKeys)
 let hi = 0
 function drawHist() {
-  list($('hist'), HIST.map(h => `<span class="muted when">${h[0]}</span><span class="name">${h[1]}</span>${h[2] ? `<span class="hetu-label">${h[2]}</span>` : ''}`), hi, i => { hi = i; drawHist() })
+  list($('hist'), HIST.map(h => `<span class="muted when">${h[0]}</span><span class="name">${h[1]}</span>${h[2] ? `<span class="badge">${h[2]}</span>` : ''}`), hi, i => { hi = i; drawHist() })
   const [, , , a, b] = HIST[hi]
   $('change').innerHTML = `${a ? `<p class="del">${a}</p>` : ''}<p class="add">${b}</p><div class="gap"><button id="back"><span>Put back</span></button> <span id="back-t"></span></div>`
   $('back').onclick = () => { $('back-t').innerHTML = '<span data-status="ok">DONE</span>'; setTimeout(() => { if ($('back-t')) $('back-t').textContent = '' }, 5000) }
 }
 $('raw-b').onclick = () => { raw = !raw; draw() }
-$('sec-b').onclick = () => go2('security-window')
 
 // themes: two colors
 const clear = () => ['--ink', '--ground'].forEach(k => root.style.removeProperty(k))
@@ -136,8 +135,7 @@ const INDEX = [...document.querySelectorAll('.block')].map(b => {
   const name = b.querySelector('h3').textContent, group = b.parentElement.querySelector('h2').textContent
   return { a: b.id, name, group, t: [group, name, ...[...b.querySelectorAll(':scope > p.muted, figcaption')].map(e => e.textContent)].join(' ').toLowerCase(), c: b.querySelector('.code').textContent.toLowerCase() }
 })
-document.querySelectorAll('.forms li').forEach(li => { const [f, n, t] = [...li.children].map(e => e.textContent); INDEX.push({ a: 'formulas', name: f + ' ' + n, group: 'Formulas', t: (f + ' ' + n + ' ' + t + ' formulas').toLowerCase(), c: '' }) })
-INDEX.push({ a: 'hetu', name: 'The working screen', group: 'hetu', t: 'hetu screen app demo theme two colors ink ground', c: '' }, { a: 'feedback', name: 'Give feedback', group: 'Feedback', t: 'feedback questions answers', c: '' })
+INDEX.push({ a: 'feedback', name: 'Feedback', group: 'Feedback', t: 'feedback questions answers', c: '' })
 
 // categories: one panel at a time, named in the address so a design can be linked
 const cats = $('cats'), tabsAll = [...cats.querySelectorAll('[role=tab]')]
@@ -161,7 +159,7 @@ cats.onkeydown = e => {
   e.preventDefault(); go2(tabsAll[to].getAttribute('aria-controls')); tabsAll[to].focus()
 }
 addEventListener('hashchange', () => show(location.hash.slice(1)))
-addEventListener('popstate', () => show(location.hash.slice(1) || 'hetu'))
+addEventListener('popstate', () => show(location.hash.slice(1) || 'main-window'))
 
 // one search over every design, its examples and its code
 let hits = [], hitAt = 0
@@ -195,5 +193,4 @@ document.addEventListener('keydown', e => { if (e.key === '/' && !e.target.close
 
 document.querySelectorAll('.sample button[aria-pressed], .sample button[role=checkbox]:not([aria-disabled])').forEach(b => { const k = b.hasAttribute('aria-pressed') ? 'aria-pressed' : 'aria-checked'; b.addEventListener('click', () => b.setAttribute(k, b.getAttribute(k) !== 'true')) })
 document.querySelectorAll('.sample a').forEach(a => a.addEventListener('click', e => e.preventDefault()))
-$('t-size').onclick = () => { const big = root.style.fontSize !== '18px'; root.style.fontSize = big ? '18px' : ''; $('t-size').firstChild.textContent = big ? 'Text 18' : 'Text 13' }
-show(location.hash.slice(1)) || show('hetu')
+show(location.hash.slice(1)) || show('main-window')

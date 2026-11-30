@@ -1,8 +1,13 @@
 // The note bar's words and buttons for a notice about the note on screen, kept apart from the DOM so it runs in tests.
-// The page draws the text as text and a button for each action
+// The core layer draws the text as text and a button for each action
+import { quotedPath } from '../../api/trusted.ts'
 import type { NoteNotice } from './notes.ts'
 
 export type NoteAction = 'restore' | 'discard' | 'reload' | 'keep-mine' | 'dismiss' | 'take-over'
+
+export const noteActionLabels: Readonly<Record<NoteAction, string>> = {
+  restore: 'Restore', discard: 'Discard', reload: 'Reload', 'keep-mine': 'Keep mine', dismiss: 'Dismiss', 'take-over': 'Take over',
+}
 
 // What a refusal means to the human
 export function refusalText(code: string, reason?: string): string {
@@ -10,6 +15,24 @@ export function refusalText(code: string, reason?: string): string {
   if (code === 'unavailable') return 'No notes folder is picked, so nothing can be saved'
   if (code === 'throttled') return 'hetu is busy, so not every note is listed yet. Open this again in a moment'
   return `hetu refused: ${code}${reason === undefined ? '' : ` (${reason})`}`
+}
+
+// Why a note couldn't be opened, for a code with more to say than that it couldn't be read
+const openFailures: ReadonlyMap<string, string> = new Map([
+  ['not-found', 'no note is there'],
+  ['not-granted', 'the plugin it was opened from can\'t read it'],
+  ['invalid', 'that isn\'t a note\'s path'],
+  ['unavailable', 'the notes folder can\'t be reached'],
+  ['switched-off', 'notes access is switched off'],
+  ['throttled', 'hetu is busy. Open it again in a moment'],
+  ['timeout', 'it took too long to read'],
+  ['starting', 'hetu is still starting. Open it again in a moment'],
+])
+
+// What the human reads when a note they opened couldn't be: its path as they typed or picked it and why, no code
+export function openFailedText(path: string, code: string, reason?: string): string {
+  const why = reason === 'too-large' ? 'it is past the size hetu takes' : openFailures.get(code) ?? 'hetu couldn\'t read it'
+  return `${quotedPath(path)} couldn't be opened, ${why}`
 }
 
 // A locked note names no holder, since the refusal carries none

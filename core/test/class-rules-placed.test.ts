@@ -17,7 +17,7 @@ function backend(): string[] {
     for (const name of readdirSync(dir)) {
       const full = path.join(dir, name)
       if (statSync(full).isDirectory()) walk(full)
-      else if (name.endsWith('.ts')) files.push(path.relative(core, full).split(path.sep).join('/'))
+      else if (/\.tsx?$/.test(name)) files.push(path.relative(core, full).split(path.sep).join('/'))
     }
   }
   walk(path.join(core, 'backend'))

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { runJscpd } from 'jscpd'
 import { afterAll, describe, expect, it } from 'vitest'
-import { type Clone, clonesOf, compare, type Duplicate, fromRepo, hashOf, keyOf, updated } from '../../scripts/check-copies.ts'
+import { acrossTsx, type Clone, clonesOf, compare, type Duplicate, fromRepo, hashOf, keyOf, updated } from '../../scripts/check-copies.ts'
 
 // the copies check's own parts and jscpd as .jscpd.json sets it up finding a block of four lines
 
@@ -78,9 +78,9 @@ describe('jscpd as .jscpd.json sets it up', () => {
     return JSON.parse(readFileSync(path.join(out, 'jscpd-report.json'), 'utf8')).duplicates.length
   }
 
-  it('looks at shipped TypeScript only, in blocks of 4 lines', () => {
+  it('looks at shipped TypeScript and TSX only, in blocks of 4 lines', () => {
     expect(config.minLines).toBe(4)
-    expect(config.format).toEqual(['typescript'])
+    expect(config.format).toEqual(['typescript', 'tsx'])
     expect(config.path).toEqual(['core/api', 'core/lib', 'core/sdk', 'core/frontend', 'core/backend'])
     expect(config.ignore).toEqual(expect.arrayContaining(['**/test/**', '**/testing/**', 'core/sdk/build/**', '**/*.test.ts']))
   })
@@ -93,6 +93,27 @@ describe('jscpd as .jscpd.json sets it up', () => {
 
   it('finds a block of 4 lines of code copied into another file', () => {
     expect(clonesIn(pair(block.trimEnd()))).toBe(1)
+  })
+
+  const view = (name: string, copied: string) => `export const ${name} = (event: { instance: string }) => {\n  let m = 'x'\n${copied}\n  return <p title="a">it's {m}</p>\n}\n`
+  const markup = '  return <section className="r" key={id}>\n    <h1 ref={heading}>Don\'t {name} now</h1>\n    <p className="w">{words.map(word => <b key={word}>{word}</b>)}</p>\n    <button onClick={() => go(id)}>Go</button>\n  </section>'
+
+  it('finds a block copied into another .tsx file, code or markup', () => {
+    expect(clonesIn({ 'one.tsx': view('First', block.trimEnd()).replace("'x'", '1'), 'two.tsx': view('Second', block.trimEnd()) })).toBe(1)
+    expect(clonesIn({ 'one.tsx': `export function One() {\n${markup}\n}\n`, 'two.tsx': `export const Two = () => {\n  const a = 1\n${markup}\n}\n` })).toBe(1)
+  })
+
+  // jscpd never compares two formats, so the code of a .tsx file is compared with the .ts files apart from its JSX
+  it('finds a block copied between a .ts and a .tsx file, at its own lines and leaves two of a kind to the first run', () => {
+    const { 'one.ts': one } = pair(block.trimEnd())
+    const found = acrossTsx(new Map([['core/lib/one.ts', one], ['core/frontend/trusted/two.tsx', view('second', block.trimEnd())]]))
+    expect(clonesOf(found, () => one).map(clone => [...clone.files, ...clone.at])).toEqual([
+      ['core/frontend/trusted/two.tsx', 'core/lib/one.ts', 'core/frontend/trusted/two.tsx:3-7', 'core/lib/one.ts:3-7'],
+    ])
+    const tsx = new Map([['core/frontend/trusted/one.tsx', view('First', block.trimEnd()).replace("'x'", '1')], ['core/frontend/trusted/two.tsx', view('Second', block.trimEnd())]])
+    expect(acrossTsx(tsx)).toEqual([])
+    expect(acrossTsx(new Map([['core/lib/one.ts', one], ['core/frontend/trusted/two.tsx', view('second', block.split('\n').slice(0, 3).join('\n'))]]))).toEqual([])
+    expect(acrossTsx(new Map([['core/lib/one.ts', one], ['core/lib/three.ts', one]]))).toEqual([])
   })
 
   it('leaves a block of 3 lines alone', () => {

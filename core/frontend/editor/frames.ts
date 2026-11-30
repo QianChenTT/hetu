@@ -261,8 +261,14 @@ export class Frames {
   }
 
   // Focus moved, in the page or into a frame. It is checked once the move is done, since focus pulled back while the
-  // move still runs is moved on again by it
+  // move still runs is moved on again by it. On an element of the page's own it left every frame, which is told at
+  // once, since a frame can take it back before the check and look as if it never left
   focusMoved(): void {
+    const active = document.activeElement
+    if (active !== null && active !== document.body && this.at(active) === null) {
+      this.guard.left()
+      this.reportLetIn()
+    }
     if (this.checking) return
     this.checking = true
     setTimeout(() => {

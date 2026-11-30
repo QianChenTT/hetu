@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs'
-import { stripTypeScriptTypes } from 'node:module'
 import path from 'node:path'
 import { parse, type Node } from 'acorn'
 import { ancestor, simple } from 'acorn-walk'
 import { describe, expect, it } from 'vitest'
+import { plainCode } from './plain-code.ts'
 import { shippedFiles } from './shipped-files.ts'
 
 // An open call's fields are readonly and tsc fails any write but a cast to Writable<...>, which drops only readonly.
@@ -40,10 +40,10 @@ const isFn = (node: Node): node is Fn => ['FunctionDeclaration', 'FunctionExpres
 // that field of the setter's first parameter, so a write in a nested function, a loop or beside other code is a clash
 export function castsIn(file: string, source: string): Cast[] {
   const comments: [number, number][] = []
-  const program = parse(stripTypeScriptTypes(source, { mode: 'strip' }), {
+  const program = parse(plainCode(file, source), {
     ecmaVersion: 'latest', sourceType: 'module', locations: true, onComment: (_block, _text, start, end) => comments.push([start, end]),
   })
-  // Strip mode blanks the types and keeps every character where it was, so offsets in the source are the tree's
+  // The plain code keeps every character where it was, so offsets in the source are the tree's
   const at = [...source.matchAll(/\bWritable</g)].map(match => match.index)
     .filter(index => !comments.some(([start, end]) => index >= start && index < end) && !/\btype\s+$/.test(source.slice(0, index)))
   const setters = new Set<number>()
@@ -93,7 +93,7 @@ export function clashProblems(casts: readonly Cast[], listed: readonly string[])
 // What fails: a file naming another file's exported setter off that setter's list, an exported setter with no list
 // and a listed caller that no longer names it. A setter is a router file's set<Name>, a setVariable in core/lib is not
 export function setterProblems(sources: ReadonlyMap<string, string>, listed: Readonly<Record<string, readonly string[]>>): string[] {
-  const trees = new Map([...sources].map(([file, source]) => [file, parse(stripTypeScriptTypes(source, { mode: 'strip' }), { ecmaVersion: 'latest', sourceType: 'module', locations: true })]))
+  const trees = new Map([...sources].map(([file, source]) => [file, parse(plainCode(file, source), { ecmaVersion: 'latest', sourceType: 'module', locations: true })]))
   const exported = new Map<string, string>()
   for (const [file, tree] of trees) {
     if (!file.startsWith(router)) continue
@@ -155,6 +155,15 @@ describe('the clash casts check itself', () => {
 
   it('fails a cast with no why, and lists it', () => {
     expect(problems(write)).toEqual([`${at}:1 ${write} casts to Writable with no // clash: <why>`, offList(1, write)])
+  })
+
+  it('fails a cast in a .tsx file, at its own line', () => {
+    const file = 'core/frontend/trusted/planted.tsx'
+    const source = 'export const View = () => (\n  <p title="a" onClick={() => {\n    (pending as Writable<Pending>).scope = undefined\n  }}>it\'s Writable&lt;x</p>\n)\n'
+    expect(clashProblems(castsIn(file, source), [])).toEqual([
+      `${file}:3 ${write} casts to Writable with no // clash: <why>`,
+      `${file}:3 ${write} is a clash off the list: add it, a growing list says the rule needs updating`,
+    ])
   })
 
   it('fails a why under 10 characters', () => {

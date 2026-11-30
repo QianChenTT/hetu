@@ -244,7 +244,8 @@ describe('a prompt a plugin\'s call raises', () => {
     await showing(page, 'Let asker call the plugin "target"')
     // Inside the delay: the core refuses a Confirm whatever the page sends, and main drops a click on Cancel
     expect((await ask(page, 'security.confirm', { requestId: request.id })).refusal?.code).toBe('throttled')
-    await page.getByRole('button', { name: 'Cancel' }).click()
+    // Forced, since a greyed control is otherwise waited for
+    await page.getByRole('button', { name: 'Cancel' }).click({ force: true })
     await tick(200)
     expect((await ask(editor, 'core.status')).result).toMatchObject({ pending: [{ id: request.id }] })
 
@@ -309,7 +310,7 @@ describe('the press behind a Confirm', () => {
     const held = (await ask(editor, 'security.request', { change: { kind: 'limit.set', constant: 'readyMs', value: 20000, plugin: null } })).result as { held: string }
     expect((await ask(editor, 'app.openSecurity')).ok).toBe(true)
     const page = await trustedPage(app)
-    await showing(page, 'Set readyMs to 20000 for every plugin')
+    await showing(page, 'Set the limit Time to start (ms) to 20000 for every plugin')
     await tick(PAST_DELAY)
     return { dataDir, app, page, requestId: held.held }
   }
@@ -355,9 +356,9 @@ describe('the press behind a Confirm', () => {
     await tick(PAST_DELAY)
     expect((await ask(page, 'security.request', { change: { kind: 'skipVerification', on: true } })).refusal?.code).toBe('throttled')
     await tabTo(page, 'Limits')
-    await page.getByLabel('New value for readyMs').fill('20000')
-    await page.locator('.limit', { hasText: 'readyMs ·' }).getByRole('button', { name: 'Set' }).click()
-    await showing(page, 'readyMs · fixed 10000 · all: 20000')
+    await page.getByLabel('New value for Time to start (ms)').fill('20000')
+    await page.locator('.limit', { hasText: 'Time to start (ms) ·' }).getByRole('button', { name: 'Set' }).click()
+    await showing(page, 'Time to start (ms) · fixed 10000 · all: 20000')
     expect((await new StateStore(dataDir).load()).state.switches.skipVerification).toBe(false)
   })
 })
@@ -374,16 +375,17 @@ describe('the switches and limits', () => {
     expect(await page.locator('section.install').innerText()).toContain('On macOS, programs running as you can change hetu’s install')
     await tick(PAST_DELAY)
     await tabTo(page, 'Limits')
-    await showing(page, 'readyMs · fixed 10000')
-    await page.getByLabel('New value for readyMs').fill('20000')
-    await page.locator('.limit', { hasText: 'readyMs ·' }).getByRole('button', { name: 'Set' }).click()
-    await showing(page, 'Set readyMs to 20000 for every plugin')
+    await showing(page, 'Time to start (ms) · fixed 10000')
+    await page.getByLabel('New value for Time to start (ms)').fill('20000')
+    await page.locator('.limit', { hasText: 'Time to start (ms) ·' }).getByRole('button', { name: 'Set' }).click()
+    await showing(page, 'Set the limit Time to start (ms) to 20000 for every plugin')
     await tick(PAST_DELAY)
     await page.getByRole('button', { name: 'Confirm' }).click()
-    await showing(page, 'readyMs · fixed 10000 · all: 20000')
+    await showing(page, 'Time to start (ms) · fixed 10000 · all: 20000')
     expect((await new StateStore(dataDir).load()).state.switches.limits.all).toEqual({ readyMs: 20000 })
 
     await tabTo(page, 'Switches')
+    await page.locator('summary').click()
     await page.locator('p', { hasText: 'Confirm off for this window: off' }).getByRole('button', { name: 'Switch on' }).click()
     await showing(page, 'Apply changes made in this window without a Confirm')
     await tick(PAST_DELAY)
@@ -391,8 +393,8 @@ describe('the switches and limits', () => {
     await showing(page, 'Confirm off for this window: on')
 
     await tabTo(page, 'Limits')
-    await page.getByLabel('New value for readyMs').fill('ten')
-    await page.locator('.limit', { hasText: 'readyMs ·' }).getByRole('button', { name: 'Set' }).click()
+    await page.getByLabel('New value for Time to start (ms)').fill('ten')
+    await page.locator('.limit', { hasText: 'Time to start (ms) ·' }).getByRole('button', { name: 'Set' }).click()
     await showing(page, 'Type a whole number from 1 up')
   })
 
@@ -403,8 +405,10 @@ describe('the switches and limits', () => {
     await tick(PAST_DELAY)
     await editor.getByRole('button', { name: 'Plugins and security' }).click()
     const page = await trustedPage(app)
-    await showing(page, 'gate · ships with hetu')
     await tick(PAST_DELAY)
+    await tabTo(page, 'Switches')
+    await page.locator('summary').click()
+    await showing(page, 'gate · ships with hetu')
     await page.locator('.plugin', { hasText: 'gate · ships with hetu' }).getByRole('button', { name: 'Switch off' }).click()
     await showing(page, 'Switch gate off')
     const confirm = page.getByRole('button', { name: 'Confirm' })
@@ -603,7 +607,24 @@ describe('the startup flow', () => {
     expect(await guide.getByRole('heading', { level: 3 }).innerText()).toBe('Step 1 of 4: Pick the notes folder')
     expect(await guide.getByRole('button', { name: 'Pick a folder' }).count()).toBe(1)
     await tick(PAST_DELAY)
-    await guide.getByRole('button', { name: 'Next' }).click()
+    // Next is held until a folder is confirmed, its press acting on nothing
+    const next = guide.getByRole('button', { name: 'Next' })
+    expect(await next.getAttribute('aria-disabled')).toBe('true')
+    expect(await guide.innerText()).toContain('Pick a folder and confirm it to go on')
+    await next.click({ force: true })
+    await next.evaluate(button => (button as HTMLElement).click())
+    await tick(300)
+    expect(await guide.getByRole('heading', { level: 3 }).innerText()).toBe('Step 1 of 4: Pick the notes folder')
+    await stubPicker(app, await temp())
+    await guide.getByRole('button', { name: 'Pick a folder' }).click()
+    await showing(page, 'The folder you picked waits for your Confirm above')
+    expect(await next.getAttribute('aria-disabled')).toBe('true')
+    await tick(PAST_DELAY)
+    await page.getByRole('button', { name: 'Confirm' }).click()
+    await until(async () => await next.getAttribute('aria-disabled') === null)
+    expect(await guide.getByRole('button', { name: 'Pick the notes folder (done)' }).count()).toBe(1)
+    expect(await guide.innerText()).not.toContain('to go on')
+    await next.click()
     await until(async () => (await guide.getByRole('heading', { level: 3 }).innerText()) === 'Step 2 of 4: Install your first plugin')
     expect(await guide.getByLabel('or from a GitHub link, a suggestion to edit or replace').inputValue()).toBe('https://github.com/QianChenTT/hetu-plugins')
     await guide.getByRole('button', { name: 'Back' }).click()
@@ -614,7 +635,7 @@ describe('the startup flow', () => {
       await until(async () => (await guide.getByRole('heading', { level: 3 }).innerText()).startsWith(`Step ${step} of 4`))
     }
     expect(await guide.getByRole('button', { name: 'Next' }).count()).toBe(0)
-    expect(await guide.getByRole('button', { name: 'Done' }).count()).toBe(0)
+    expect(await guide.getByRole('button', { name: 'Done', exact: true }).count()).toBe(0)
     expect(await guide.getByRole('button', { name: 'Go to Plugins' }).count()).toBe(0)
     // Closing the window does nothing while the flow is due
     await app.evaluate(({ BrowserWindow }) => {
@@ -663,6 +684,7 @@ describe('the startup flow', () => {
     await until(() => logged(dataDir, 'plugin.started', { plugin: 'greeter' }))
     await showing(page, '1 plugin in the plugin folder')
     expect(await heading()).toBe('Step 2 of 4: Install your first plugin')
+    expect(await steps.getByRole('button', { name: 'Approve it (done)' }).count()).toBe(1)
     // A plugin installed ends the flow: the guide stays where it was, now with a way out, and shows again from its tab
     await guide.getByRole('button', { name: 'Go to Plugins' }).click()
     await until(async () => await guide.count() === 0)
@@ -711,9 +733,9 @@ describe('the Install button', () => {
   })
 })
 
-// The page draws itself anew on every event, so focus and the caret are put back on the control drawn in its place
+// A control the human is on stays the same one through every change
 describe('the trusted page across a redraw', () => {
-  it('keeps a link being typed focused with its caret when an event redraws the page, beside a status line read aloud', async () => {
+  it('keeps a link being typed in the same field with its caret when an event redraws the page, beside a status line read aloud', async () => {
     const app = await start(await data(), await install())
     const editor = await editorPage(app)
     await tick(PAST_DELAY)
@@ -728,11 +750,11 @@ describe('the trusted page across a redraw', () => {
     })
     // A request from the editor makes the core tell every window, so the trusted page reads its list and draws again
     await ask(editor, 'security.request', { change: { kind: 'limit.set', constant: 'readyMs', value: 20000, plugin: null } })
-    await showing(page, 'Set readyMs to 20000 for every plugin')
+    await showing(page, 'Set the limit Time to start (ms) to 20000 for every plugin')
     expect(await page.evaluate(() => {
       const active = document.activeElement as HTMLInputElement & { drawnBefore?: boolean }
       return { key: active.dataset.key, drawnBefore: active.drawnBefore === true, value: active.value, start: active.selectionStart }
-    })).toEqual({ key: 'link:list', drawnBefore: false, value: 'https://github.com/someone/plu', start: 8 })
+    })).toEqual({ key: 'link:list', drawnBefore: true, value: 'https://github.com/someone/plu', start: 8 })
     expect(await page.getByRole('status').count()).toBe(1)
   })
 })

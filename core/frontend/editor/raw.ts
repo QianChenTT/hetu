@@ -2,9 +2,13 @@ import type { Rect } from './drag.ts'
 import type { CoreLink } from './link.ts'
 import type { Notes } from './notes.ts'
 
-// Which note the raw view shows: the focused instance's buffer, unsaved text included, or with none focused the note
+// Which note the raw view shows: the current note's buffer, unsaved text included, or with none current the note
 // written last by anyone, which the window hears through luoshu.changed and luoshu.outside. The core can't know what a
 // plugin's own input holds, so whatever a plugin saved shows up here. The page draws it in the core layer as text
+
+// What the raw view shows and where, in window pixels. pick is the path picked from its list, null for the note in the
+// editor
+export type RawView = { box: Rect, title: string, text: string, recent: readonly string[], pick: string | null }
 
 // Notes the raw view lists to switch between
 export const RAW_RECENT = 10
@@ -58,12 +62,12 @@ export class RawSource {
     return [...this.latest]
   }
 
-  // The note picked from the list, else the focused instance's, else the one written last. An open note shows its
+  // The note picked from the list, else the current one, else the one written last. An open note shows its
   // buffer. Null when there is nothing to show or the note can't be read
-  async show(focused: string | null, pick?: string): Promise<{ path: string, text: string } | null> {
-    if (pick === undefined && focused !== null) {
-      const note = this.notes.opened.get(focused)
-      if (note !== undefined) return { path: note.path, text: this.text(focused) }
+  async show(current: string | null, pick: string | null = null): Promise<{ path: string, text: string } | null> {
+    if (pick === null && current !== null) {
+      const note = this.notes.opened.get(current)
+      if (note !== undefined) return { path: note.path, text: this.text(current) }
     }
     const path = pick ?? this.latest[0]
     if (path === undefined) return null

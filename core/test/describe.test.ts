@@ -136,8 +136,8 @@ describe("the core's words for a change", () => {
   })
 
   it('names a limit for one plugin or for every plugin', () => {
-    expect(describeChange(one({ kind: 'limit.set', constant: 'readyMs', value: 20000, plugin: null })).text).toBe('Set readyMs to 20000 for every plugin')
-    expect(describeChange(one({ kind: 'limit.set', constant: 'readyMs', value: 20000, plugin: 'search' })).text).toBe('Set readyMs to 20000 for search')
+    expect(describeChange(one({ kind: 'limit.set', constant: 'readyMs', value: 20000, plugin: null })).text).toBe('Set the limit Time to start (ms) to 20000 for every plugin')
+    expect(describeChange(one({ kind: 'limit.set', constant: 'readyMs', value: 20000, plugin: 'search' })).text).toBe('Set the limit Time to start (ms) to 20000 for search')
   })
 
   // Decision 12: allow all means all, so the per-item switches lapse. Exec keeps its own list, which leaves out an item

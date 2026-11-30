@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import { parse } from 'acorn'
 import path from 'node:path'
@@ -41,6 +41,7 @@ export const parts: readonly { part: string, under: string }[] = [
   { part: 'tooling', under: 'core/build/' },
   { part: 'tooling', under: 'core/test/' },
   { part: 'page-lib', under: 'core/frontend/lib/' },
+  { part: 'ui', under: 'core/frontend/ui/' },
   { part: 'page:editor', under: 'core/frontend/editor/' },
   { part: 'page:trusted', under: 'core/frontend/trusted/' },
   { part: 'page:workers', under: 'core/frontend/workers/' },
@@ -69,7 +70,7 @@ export const parts: readonly { part: string, under: string }[] = [
 ]
 
 // What each part may import besides itself. The contract imports nothing but zod. lib, the SDK and the pages' lib
-// only the contract, the pages the contract and the pages' lib, the backend's lib the contract and lib. The router the contract, the libs and the doors of flood
+// only the contract, the pages the contract and the pages' lib, the editor page the widgets with them and the widgets the pages' lib, the backend's lib the contract and lib. The router the contract, the libs and the doors of flood
 // control and recording, boot only the contract and the libs.
 // The plugins manager the router, boot, the runtime, the core modules, the heartbeat, recording and the security view,
 // each through its door. The runtime the
@@ -82,7 +83,8 @@ export const arrows: Readonly<Record<string, readonly string[]>> = {
   lib: ['contract'],
   sdk: ['contract'],
   'page-lib': ['contract'],
-  'page:editor': ['contract', 'page-lib'],
+  ui: ['page-lib'],
+  'page:editor': ['contract', 'page-lib', 'ui'],
   'page:trusted': ['contract', 'page-lib'],
   'page:workers': ['contract', 'page-lib'],
   'backend-lib': ['contract', 'lib'],
@@ -123,25 +125,17 @@ export const exceptions: Readonly<Record<string, { may: readonly string[], dynam
   'core/backend/runtime/hosts.ts': { may: ['sdk'], why: 'the check utility-child.ts alone uses on a utility half\'s default export, typed by the SDK\'s runner' },
 }
 
+// A widget library, imported by the widgets alone and so by no page, and the widgets by no join and no tooling but tests
+const widgetLibrary = /^@ariakit\//
+const beyondArrows = (file: string, to: string) => to === 'ui' && !file.startsWith('core/test/')
+
 const posix = (file: string) => file.split(path.sep).join('/')
 
 export function partOf(file: string): string | null {
   return parts.find(({ under }) => file === under || file.startsWith(under))?.part ?? null
 }
 
-function shipped(): string[] {
-  const files: string[] = []
-  const walk = (dir: string) => {
-    for (const name of readdirSync(dir)) {
-      if (name === 'node_modules' || name === 'dist') continue
-      const full = path.join(dir, name)
-      if (statSync(full).isDirectory()) walk(full)
-      else if (/\.(ts|js)$/.test(name) && !name.endsWith('.d.ts')) files.push(posix(path.relative(repo, full)))
-    }
-  }
-  for (const dir of ['core/api', 'core/lib', 'core/sdk', 'core/frontend', 'core/backend']) walk(path.join(repo, dir))
-  return files.filter(file => partOf(file) !== 'tooling').sort()
-}
+const shipped = () => shippedFiles({ kinds: ['ts', 'js'] })
 
 // What one file may not import: each problem as text. A relative specifier is resolved against the file, and a
 // specifier naming one of hetu's packages is read as the part it names
@@ -155,6 +149,7 @@ export function problemsOf(file: string, source: string): string[] {
       if (from !== 'tooling' && from !== 'join' && exceptions[file]?.dynamic !== true) problems.push(`${file}: ${specifier}`)
       continue
     }
+    if (widgetLibrary.test(specifier) && from !== 'ui') problems.push(`${file} imports ${specifier}, which only core/frontend/ui/ imports`)
     // hetu's own packages are its parts under another name: hetu-core/<path> is core/<path> and @hetu/sdk the SDK, its
     // build checks tooling. Any other package is outside this check
     const own = specifier.startsWith('hetu-core/') ? `core/${specifier.slice('hetu-core/'.length)}`
@@ -174,7 +169,7 @@ export function problemsOf(file: string, source: string): string[] {
       continue
     }
     const excepted = exceptions[file]?.may.includes(to) ?? false
-    if (!allowed.includes('*') && !allowed.includes(to) && !excepted) {
+    if ((!allowed.includes('*') || beyondArrows(file, to)) && !allowed.includes(to) && !excepted) {
       problems.push(`${file} (${from}) imports ${target} (${to})`)
       continue
     }
@@ -262,6 +257,25 @@ describe('imports point one way', () => {
     }
   })
 
+  // The tests and the build read too, this file's own plants aside
+  it('leaves the widget library to core/frontend/ui/ alone', () => {
+    const all = ['core', 'scripts'].flatMap(dir => readdirSync(path.join(repo, dir), { recursive: true, encoding: 'utf8' }).map(file => posix(path.join(dir, file))))
+      .filter(file => /\.(tsx?|js|cjs|mjs)$/.test(file) && !/(^|\/)(node_modules|dist)\//.test(file) && file !== 'core/test/imports.test.ts')
+    const naming = all.filter(file => specifiers(readFileSync(path.join(repo, file), 'utf8')).some(each => widgetLibrary.test(each.specifier)))
+    expect(all).toContain('core/test/e2e/helpers.ts')
+    expect(naming.length).toBeGreaterThan(0)
+    expect(naming.filter(file => !file.startsWith('core/frontend/ui/'))).toEqual([])
+  })
+
+  it('builds one set of open layers in shipped code, the editor page\'s own', () => {
+    const files = readdirSync(path.join(repo, 'core'), { recursive: true, encoding: 'utf8' }).map(file => posix(path.join('core', file)))
+      .filter(file => /\.(tsx?|js|cjs|mjs)$/.test(file) && !/(^|\/)(node_modules|dist|test)\//.test(file))
+    const building = files.flatMap(file => [...readFileSync(path.join(repo, file), 'utf8').matchAll(/\bnew\s+OpenLayers\b|\bextends\s+OpenLayers\b/g)].map(() => file))
+    expect(building).toEqual(['core/frontend/editor/page.ts'])
+    // Built as the page starts, not by what a part draws
+    expect(readFileSync(path.join(repo, 'core/frontend/editor/page.ts'), 'utf8')).toMatch(/^ {2}const openLayers = new OpenLayers\(/m)
+  })
+
   it('has no cycle among the parts\' arrows', () => {
     const visiting = new Set<string>()
     const done = new Set<string>()
@@ -306,10 +320,6 @@ describe('imports point one way', () => {
     for (const file of graph.keys()) walk(file, [])
     expect(found).toEqual([])
   })
-  // The proof the later move of this walk to shipped-files.ts leans on
-  it('walks the files shippedFiles lists', () => {
-    expect(shipped()).toEqual(shippedFiles({ kinds: ['ts', 'js'] }))
-  })
 })
 
 describe('one door per part, header.ts', () => {
@@ -339,6 +349,18 @@ describe('the check itself', () => {
     ['core/backend/providers/luoshu/luoshu.ts', "import type { Exec } from '../exec/header.ts'", 'core/backend/providers/luoshu/luoshu.ts (luoshu) imports core/backend/providers/exec/header.ts (exec)'],
     ['core/backend/router/router.ts', "import { x } from '../../test/hold.ts'", 'core/backend/router/router.ts imports tooling core/test/hold.ts'],
     ['core/lib/disk.ts', "const fs = await import('node:fs')", 'core/lib/disk.ts: <dynamic import>'],
+    ['core/frontend/trusted/planted.tsx', "import { Row } from '../editor/row.tsx'\nexport const View = () => <p title=\"a\">it's <Row /></p>", 'core/frontend/trusted/planted.tsx (page:trusted) imports core/frontend/editor/row.tsx (page:editor)'],
+    ['core/frontend/editor/planted.tsx', "import { Menu } from '@ariakit/react/menu'", 'core/frontend/editor/planted.tsx imports @ariakit/react/menu, which only core/frontend/ui/ imports'],
+    ['core/frontend/editor/planted.ts', "import type { Store } from '@ariakit/store'", 'core/frontend/editor/planted.ts imports @ariakit/store, which only core/frontend/ui/ imports'],
+    ['core/frontend/lib/planted.ts', "export * from '@ariakit/react'", 'core/frontend/lib/planted.ts imports @ariakit/react, which only core/frontend/ui/ imports'],
+    ['core/test/planted.ts', "import '@ariakit/react'", 'core/test/planted.ts imports @ariakit/react, which only core/frontend/ui/ imports'],
+    ['core/frontend/trusted/planted.tsx', "import { Menu } from '../ui/menu.tsx'", 'core/frontend/trusted/planted.tsx (page:trusted) imports core/frontend/ui/menu.tsx (ui)'],
+    ['core/frontend/lib/planted.ts', "import type { Layer } from '../ui/open-layers.ts'", 'core/frontend/lib/planted.ts (page-lib) imports core/frontend/ui/open-layers.ts (ui)'],
+    ['core/backend/runtime/planted.ts', "import type { Layer } from '../../frontend/ui/open-layers.ts'", 'core/backend/runtime/planted.ts (runtime) imports core/frontend/ui/open-layers.ts (ui)'],
+    ['core/backend/main.ts', "import { Layer } from '../frontend/ui/open-layers.ts'", 'core/backend/main.ts (join) imports core/frontend/ui/open-layers.ts (ui)'],
+    ['core/build/planted.ts', "import { Layer } from '../frontend/ui/open-layers.ts'", 'core/build/planted.ts (tooling) imports core/frontend/ui/open-layers.ts (ui)'],
+    ['core/frontend/ui/planted.tsx', "import { theme } from '../editor/theme.ts'", 'core/frontend/ui/planted.tsx (ui) imports core/frontend/editor/theme.ts (page:editor)'],
+    ['core/frontend/trusted/planted.tsx', "const row = await import('./row.tsx')\nexport const view = <p>{row}</p>", 'core/frontend/trusted/planted.tsx: <dynamic import>'],
     ['core/backend/door/keeper.ts', "import { x } from 'hetu-core/lib/disk.ts'", 'core/backend/door/keeper.ts (door) imports core/lib/disk.ts (lib)'],
   ])('refuses %s importing past the arrows: %j', (file, source, problem) => {
     expect(problemsOf(file, source)).toEqual([problem])
@@ -347,6 +369,9 @@ describe('the check itself', () => {
   it.each([
     ['core/backend/plugins-manager/graph.ts', "import type { Booted } from '../boot/header.ts'"],
     ['core/backend/wire.ts', "import { Router } from './router/router.ts'"],
+    ['core/frontend/ui/menu.tsx', "import { Menu } from '@ariakit/react/menu'"],
+    ['core/frontend/editor/planted.tsx', "import { Menu } from '../ui/menu.tsx'"],
+    ['core/test/planted.tsx', "import { Menu } from '../frontend/ui/menu.tsx'"],
     ['core/backend/router/bus.ts', "import { pathProblem } from '../../api/scope.ts'"],
     ['core/backend/runtime/utility-child.ts', "import { runInUtility } from '../../sdk/utility.ts'"],
   ])('lets %s import %j', (file, source) => {

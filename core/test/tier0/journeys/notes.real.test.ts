@@ -6,7 +6,7 @@ import path from 'node:path'
 import type { Page } from 'playwright'
 import { describe, expect, it } from 'vitest'
 import { start, until, type Instance } from '../instance.ts'
-import { disagreements, readState, type State } from '../state.ts'
+import { readState, type State } from '../state.ts'
 import { current, currentTab, explorer, heardKey, markInput, note, noteTabs, openFromFiles, rowOf, shownNote, step, typeInNote, typeInView } from './steps.ts'
 
 const WELCOME = 'Welcome.md'
@@ -163,7 +163,7 @@ describe('a note\'s life on the driven build', () => {
   })
 
   // The menu covers the bar's Real text button, so its key opens it
-  it('opens Real text over the open Views menu (T-52)', async context => {
+  it('opens Real text in place of the open Views menu (T-52)', async context => {
     const instance = await start(context, { seeded: true })
     const editor = await instance.editor()
     const raw = editor.getByRole('combobox', { name: 'Written last' })
@@ -172,11 +172,9 @@ describe('a note\'s life on the driven build', () => {
     await step(instance, state => state.menu !== null)
     await instance.press(editor, 'Mod+/')
     await until(() => raw.isVisible(), 'Real text')
-    // PINNED (T-52): both stay open, Escape closing Real text first, then the menu
-    expect((await step(instance, () => true)).menu, 'T-52').not.toBeNull()
+    expect((await step(instance, () => true)).menu, 'T-52').toBeNull()
     await instance.press(editor, 'Escape')
     await until(async () => !(await raw.isVisible()), 'Real text closed')
-    await instance.press(editor, 'Escape')
     await step(instance, state => state.menu === null)
     await instance.quit()
   })
@@ -206,36 +204,20 @@ describe('a note\'s life on the driven build', () => {
     await instance.quit()
   })
 
-  it('leaves focus in no note after a click on another note\'s tab (T-16)', async context => {
+  it('gives focus to a note whose tab was clicked, the next key landing in it (T-16)', async context => {
     const instance = await start(context, { seeded: true })
     const editor = await instance.editor()
     await openFromFiles(instance, editor, note(8))
     await typeInNote(instance, editor, 'K')
     const both = await openFromFiles(instance, editor, note(9))
-    const [first, second] = [note(8), note(9)].map(path => noteTabs(both).find(tab => tab.text.startsWith(path))!.instance)
+    const first = noteTabs(both).find(tab => tab.text.startsWith(note(8)))!.instance
     await instance.click(editor.locator(`[data-hetu-tab="${first}"]`))
-    await until(async () => (await readState(instance)).editors.find(each => each.shown)?.instance === first, `${note(8)} shown`)
-    // T-11's two pairs exactly, which the state tests pin. This journey can't tell T-11 fixed from broken, it only keeps
-    // them from hiding any other disagreement
-    const t11 = [
-      { places: ['note title', `shown note ${first}'s tab`], values: [note(9), `${note(8)} (unsaved)`] },
-      { places: ['current note', 'shown note'], values: [second, first] },
-    ]
-    const others = (state: State) => disagreements(state).filter(found => !t11.some(pair => JSON.stringify(pair) === JSON.stringify(found)))
-    const texts = (state: State) => state.editors.map(each => each.text)
-    const clicked = await readState(instance)
-    const since = await markInput(instance)
-    await instance.keys(editor, 'Q')
-    await heardKey(instance, since, 'Q')
-    // Held for a second, every read agreeing past T-11
-    for (const ends = Date.now() + 1000; Date.now() < ends;) {
-      const state = await readState(instance)
-      expect(others(state)).toEqual([])
-      // PINNED (T-16): focus is in no note and the key typed next lands nowhere
-      expect(state.editors.filter(each => each.focused), 'T-16').toEqual([])
-      expect(texts(state), 'T-16').toEqual(texts(clicked))
-      expect(state.disk.texts, 'T-16').toEqual(clicked.disk.texts)
-    }
+    const clicked = await step(instance, state => current(state)?.instance === first)
+    expect(clicked.editors.filter(each => each.focused).map(each => each.instance), 'T-16').toEqual([first])
+    const landed = await keysLand(instance, editor, 'Q')
+    const others = (state: State) => state.editors.filter(each => each.instance !== first).map(each => each.text)
+    expect(current(landed)?.instance, 'T-16').toBe(first)
+    expect(others(landed), 'T-16').toEqual(others(clicked))
     await instance.quit()
   })
 })

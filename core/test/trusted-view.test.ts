@@ -5,7 +5,7 @@ import type { Capability } from '../api/capabilities.ts'
 import { describeChange } from '../api/describe.ts'
 import { limitNames, defaultLimits } from '../api/limits.ts'
 import { connectChange } from '../backend/plugins-manager/connects.ts'
-import { choiceChange, limitChange, screen, TrustedPage, type Screen } from '../frontend/trusted/view.ts'
+import { choiceChange, limitChange, newlySaid, screen, TrustedPage, type Screen, type Shown } from '../frontend/trusted/view.ts'
 
 const plugin = (over: Partial<ListedPlugin>): ListedPlugin => ({
   id: 'search', from: 'folder', place: 'sandboxed', state: 'ready', reason: null, security: false, on: true, items: [], class: 1,
@@ -49,13 +49,15 @@ describe('what the trusted window draws', () => {
         plugin({ id: 'history', from: 'core', place: 'core', state: 'failed', reason: 'start-failed', class: null }),
         plugin({ state: 'crashed', reason: 'flood' }),
         plugin({ id: 'tool', class: null }),
+        plugin({ id: 'writer', class: 4 }),
       ],
     }))
+    expect(drawn.controls.map(row => row.line)).toEqual(['gate · ships with hetu · core · ready · security'])
     expect(drawn.plugins.map(row => row.line)).toEqual([
-      'gate · ships with hetu · core · ready · security',
       'history · ships with hetu · core · failed (start-failed)',
-      'search · plugin folder · sandboxed · crashed (flood) · class 1',
+      'search · plugin folder · sandboxed · crashed (flood) · class 1, Reader',
       'tool · plugin folder · sandboxed · ready · class unknown, counted as 4',
+      'writer · plugin folder · sandboxed · ready · class 4, Powerful',
     ])
   })
 
@@ -70,14 +72,17 @@ describe('what the trusted window draws', () => {
       ],
     }))
     expect(drawn.plugins.map(row => row.line)).toEqual([
-      'later · plugin folder · sandboxed · refused (made for a newer hetu) · class 1',
-      'odd · plugin folder · sandboxed · refused (api) · class 1',
-      'tiles · plugin folder · sandboxed · refused (made for an older hetu) · class 1',
+      'later · plugin folder · sandboxed · refused (made for a newer hetu) · class 1, Reader',
+      'odd · plugin folder · sandboxed · refused (api) · class 1, Reader',
+      'tiles · plugin folder · sandboxed · refused (made for an older hetu) · class 1, Reader',
     ])
   })
 
   it('offers each plugin what fits its state: approve, switch, stop, restart, recover and remove', () => {
-    const actions = (over: Partial<ListedPlugin>) => screen(calm({ plugins: [plugin(over)] })).plugins[0].actions
+    const actions = (over: Partial<ListedPlugin>) => {
+      const { plugins, controls } = screen(calm({ plugins: [plugin(over)] }))
+      return [...plugins, ...controls][0].actions
+    }
     expect(actions({ state: 'found', reason: 'new', on: false })).toEqual(['approve', 'remove'])
     expect(actions({})).toEqual(['switch-off', 'stop', 'reset', 'remove'])
     expect(actions({ state: 'unresponsive' })).toEqual(['switch-off', 'stop', 'reset', 'remove'])
@@ -115,23 +120,55 @@ describe('what the trusted window draws', () => {
       })],
     }))
     expect(drawn.plugins[0].items).toMatchObject([
-      { line: 'Read all your notes · on', on: true },
-      { line: 'Read the notes at "notes/**" · off · another grant of this kind still on may cover the same', on: false },
+      { line: 'Read all your notes · on · off stops new reads, keeps what it already has', on: true },
+      { line: 'Read the notes at "notes/**" · off · stops new reads, keeps what it already has · another grant of this kind still on may cover the same', on: false },
       { line: 'Keep data of its own · asks at first use', on: false },
     ])
   })
 
+  // The gate off lapses each item's switch, so its off would stop nothing
+  it('says what switching off an item that reads stops and what it leaves, but while the gate is off', () => {
+    const lines = (off: boolean, capability: Capability, gateOn = true, firstUse = false) => screen(calm({
+      plugins: [
+        plugin({ items: [{ capability, off, firstUse }] }),
+        plugin({ id: 'gate', from: 'core', place: 'core', security: true, class: null, on: gateOn }),
+      ],
+    })).plugins[0].items[0].line
+    const paths = ['**']
+    const reads: Capability[] = [
+      { type: 'luoshu.read', paths }, { type: 'luoshu.list', paths }, { type: 'ui.read', paths }, { type: 'history', access: 'read', paths }, { type: 'log.read' },
+    ]
+    for (const capability of reads) {
+      expect(lines(false, capability)).toMatch(/ · on · off stops new reads, keeps what it already has$/)
+      expect(lines(true, capability)).toMatch(/ · off · stops new reads, keeps what it already has$/)
+      expect(lines(false, capability, false)).toMatch(/ · on$/)
+      expect(lines(true, capability, false)).toMatch(/ · off$/)
+      expect(lines(false, capability, true, true)).toMatch(/ · asks at first use$/)
+    }
+    const others: Capability[] = [
+      { type: 'ui.keystream' }, { type: 'luoshu.write', paths }, { type: 'ui.edit', paths }, { type: 'history', access: 'commit', paths }, { type: 'storage' },
+      { type: 'events.subscribe', topics: ['luoshu.changed'] },
+    ]
+    for (const capability of others) for (const off of [false, true]) expect(lines(off, capability)).not.toContain('new reads')
+  })
+
+  it('names a row by its id, with where it is from when another row has that id', () => {
+    const names = (plugins: ListedPlugin[]) => screen(calm({ plugins })).plugins.map(row => row.name)
+    const history = plugin({ id: 'history', from: 'core', place: 'core', class: null })
+    expect(names([history, plugin({})])).toEqual(['history', 'search'])
+    expect(names([history, plugin({ id: 'history', state: 'refused', reason: 'reserved-id' })])).toEqual(['history (ships with hetu)', 'history (plugin folder)'])
+    // One among the controls counts too
+    expect(names([{ ...history, security: true }, plugin({ id: 'history' })])).toEqual(['history (plugin folder)'])
+  })
+
   it('gives each switch for all of hetu its state and the change its button asks for', () => {
-    expect(screen(calm()).switches).toEqual([
-      { line: 'Confirm off for this window: off', change: { kind: 'confirmOff', on: true } },
-    ])
+    expect(screen(calm()).confirmOff).toEqual({ line: 'Confirm off for this window: off', change: { kind: 'confirmOff', on: true } })
+    expect(screen(calm()).switches).toEqual([])
     const drawn = screen(calm({
       switches: { devMode: ['search'], execAnyCommand: ['git'], skipVerification: true, allowUnsigned: ['a'.repeat(64)], confirmOff: true },
     }))
-    expect(drawn.switches).toEqual([
-      { line: 'Confirm off for this window: on', change: { kind: 'confirmOff', on: false } },
-      { line: 'any command: git', change: null },
-    ])
+    expect(drawn.confirmOff).toEqual({ line: 'Confirm off for this window: on', change: { kind: 'confirmOff', on: false } })
+    expect(drawn.switches).toEqual([{ line: 'any command: git', change: null }])
   })
 
   // Dev mode is a group of settings, not a part of its own: which plugins load unhashed, the hash checks skipped and the
@@ -139,7 +176,7 @@ describe('what the trusted window draws', () => {
   it('draws a Dev group with each folder plugin\'s dev mode, the hash checks skipped and the unsigned builds trusted', () => {
     expect(screen(calm({ plugins: [plugin({ id: 'search' }), plugin({ id: 'gate', from: 'core', place: 'core', security: true, class: null })] })).dev).toEqual([
       { line: 'Verification skipped: off', change: { kind: 'skipVerification', on: true } },
-      { line: 'dev mode for search: off', change: { kind: 'devMode', plugin: 'search', on: true } },
+      { line: 'dev mode for search: off', change: { kind: 'devMode', plugin: 'search', on: true }, name: 'search' },
     ])
     const drawn = screen(calm({
       plugins: [plugin({ id: 'search' })],
@@ -147,7 +184,7 @@ describe('what the trusted window draws', () => {
     }))
     expect(drawn.dev).toEqual([
       { line: 'Verification skipped: on', change: { kind: 'skipVerification', on: false } },
-      { line: 'dev mode for search: on', change: { kind: 'devMode', plugin: 'search', on: false } },
+      { line: 'dev mode for search: on', change: { kind: 'devMode', plugin: 'search', on: false }, name: 'search' },
       { line: 'unsigned builds trusted: 1', change: null },
     ])
   })
@@ -161,10 +198,11 @@ describe('what the trusted window draws', () => {
         plugin({ id: 'storage', from: 'core', place: 'core', class: null }),
       ],
     }))
-    expect(drawn.plugins.map(row => [row.id, row.actions])).toEqual([['gate', []], ['security-view', ['switch-on']], ['storage', ['switch-off']]])
-    expect(drawn.plugins[0].line).toContain('locked while the security view is off')
+    expect(drawn.controls.map(row => [row.id, row.actions])).toEqual([['gate', []], ['security-view', ['switch-on']]])
+    expect(drawn.plugins.map(row => [row.id, row.actions])).toEqual([['storage', ['switch-off']]])
+    expect(drawn.controls[0].line).toContain('locked while the security view is off')
     const on = screen(calm({ plugins: [plugin({ id: 'gate', from: 'core', place: 'core', security: true, class: null })] }))
-    expect(on.plugins[0].actions).toEqual(['switch-off'])
+    expect(on.controls[0].actions).toEqual(['switch-off'])
   })
 
   it('says the heartbeat\'s off waits for a Confirm, though it is no security control', () => {
@@ -182,6 +220,13 @@ describe('what the trusted window draws', () => {
     expect(screen(calm({ luoshu: '/Users/someone/notes' })).luoshu).toBe('Notes folder: /Users/someone/notes')
   })
 
+  it('says a new folder waits only while one does, behind other requests too', () => {
+    const asks = (id: string, kind: HeldRequest['kind']): HeldRequest => ({ id, kind, plugin: null, text: 't', notes: [], type: null, root: null, field: null })
+    expect(screen(calm()).folderWaits).toBe(false)
+    expect(screen(calm({ luoshu: '/a', requests: [asks('r1', 'confirmOff')] })).folderWaits).toBe(false)
+    expect(screen(calm({ requests: [asks('r1', 'confirmOff'), asks('r2', 'luoshu.pick')] })).folderWaits).toBe(true)
+  })
+
   it('gives a plugin holding exec its any command switch, its dev mode drawn in the Dev group', () => {
     const exec = { type: 'exec', commands: [['git', 'status']], env: [] } as unknown as ListedPlugin['items'][number]['capability']
     const drawn = screen(calm({
@@ -194,8 +239,7 @@ describe('what the trusted window draws', () => {
     }))
     expect(drawn.plugins.map(row => row.switches)).toEqual([
       [],
-      [{ line: 'any command: off', change: { kind: 'exec.anyCommand', plugin: 'git', on: true } }],
-      [],
+      [{ line: 'any command: off', change: { kind: 'exec.anyCommand', plugin: 'git', on: true }, name: 'git' }],
     ])
   })
 
@@ -203,11 +247,17 @@ describe('what the trusted window draws', () => {
     const drawn = screen(calm({ limits: { all: { readyMs: 20000 }, plugins: { search: { readyMs: 5000, callsInFlight: 8 } } } }))
     expect(drawn.limits.map(limit => limit.constant)).toEqual(limitNames)
     expect(drawn.limits.find(limit => limit.constant === 'readyMs')).toEqual({
-      constant: 'readyMs', fixed: defaultLimits.readyMs, all: 20000, plugins: [{ plugin: 'search', value: 5000 }],
+      constant: 'readyMs', label: 'Time to start (ms)', fixed: defaultLimits.readyMs, all: 20000, plugins: [{ plugin: 'search', value: 5000 }],
     })
     expect(drawn.limits.find(limit => limit.constant === 'callsInFlight')).toEqual({
-      constant: 'callsInFlight', fixed: defaultLimits.callsInFlight, all: null, plugins: [{ plugin: 'search', value: 8 }],
+      constant: 'callsInFlight', label: 'Calls under way at once', fixed: defaultLimits.callsInFlight, all: null, plugins: [{ plugin: 'search', value: 8 }],
     })
+  })
+
+  it('names each limit by words of its own and never by its constant', () => {
+    const labels = screen(calm()).limits.map(limit => limit.label)
+    expect(new Set(labels).size).toBe(limitNames.length)
+    for (const label of labels) expect(label).not.toMatch(/[a-z][A-Z]/)
   })
 
   it('turns what the human typed for a limit into its change, or nothing for what isn’t a positive whole number', () => {
@@ -379,6 +429,35 @@ describe('what the trusted window draws', () => {
   })
 })
 
+describe('what the status line says', () => {
+  const asks = (id: string, text: string) => ({ id, kind: 'plugin.off' as const, plugin: 'gate', text, notes: [], type: null, root: null, field: null })
+  const shown = (requests: HeldRequest[], note: string | null = null): Shown => ({ screen: screen(calm({ requests })), note, asked: null })
+
+  it('is a request once it is there, the next one too, and nothing for one already said', () => {
+    const one = shown([asks('r1', 'Switch gate off'), asks('r2', 'Switch lock off')])
+    expect(newlySaid(null, null)).toBeNull()
+    expect(newlySaid(shown([]), null)).toBeNull()
+    expect(newlySaid(one, shown([]))).toBe('Waiting for your Confirm: Switch gate off')
+    expect(newlySaid(shown([asks('r1', 'Switch gate off')]), one)).toBeNull()
+    expect(newlySaid(shown([asks('r2', 'Switch lock off')]), one)).toBe('Waiting for your Confirm: Switch lock off')
+    // One changed under its id is a new one
+    expect(newlySaid(shown([{ ...asks('r1', 'Switch gate off'), notes: ['more'] }]), one)).toBe('Waiting for your Confirm: Switch gate off')
+  })
+
+  it('is never a note, which is read aloud where it is drawn, and is a request with a note beside it', () => {
+    expect(newlySaid(shown([], 'a note'), shown([]))).toBeNull()
+    expect(newlySaid(shown([asks('r1', 'Switch gate off')], 'a note'), shown([]))).toBe('Waiting for your Confirm: Switch gate off')
+    expect(newlySaid(shown([asks('r1', 'Switch gate off')], 'a note'), shown([], 'a note'))).toBe('Waiting for your Confirm: Switch gate off')
+  })
+
+  it('is what Install found, once', () => {
+    const installing = { step: 'assets' as const, heading: 'Pick a zip', assets: [] }
+    const box: Shown = { screen: { ...screen(calm()), installing }, note: null, asked: null }
+    expect(newlySaid(box, shown([]))).toBe('Pick a zip')
+    expect(newlySaid(box, box)).toBeNull()
+  })
+})
+
 // The bridge the preload gives the page: what the page sent, and messages from the core to it
 function bridge() {
   const sent: Record<string, unknown>[] = []
@@ -396,8 +475,9 @@ const refuse = (message: Record<string, unknown>, code: string) => ({ v: 1, kind
 describe('the trusted page', () => {
   function started(list = calm()) {
     const made = bridge()
-    const drawn: { screen: Screen, note: string | null }[] = []
-    const page = new TrustedPage(made.bridge, (shown, note) => drawn.push({ screen: shown, note }))
+    const drawn: Shown[] = []
+    const page = new TrustedPage(made.bridge)
+    page.subscribe(() => drawn.push(page.snapshot()!))
     page.start()
     made.hears(replyTo(made.sent[1], list))
     return { ...made, page, drawn }
@@ -411,6 +491,40 @@ describe('the trusted page', () => {
     expect(drawn).toHaveLength(1)
     hears({ v: 1, kind: 'event', topic: 'core.security', seq: 3 })
     expect(sent.slice(2)).toEqual([{ v: 1, kind: 'ack', seq: 3 }, expect.objectContaining({ action: 'security.list' })])
+  })
+
+  // The page draws again only for a new object, so an event that changed nothing redraws nothing
+  it('shows the same object until something changed, the same screen under a new note, and tells its listeners only then', () => {
+    const { sent, page, drawn, hears } = started()
+    const first = page.snapshot()!
+    const read = (list: SecurityList) => {
+      hears({ v: 1, kind: 'event', topic: 'core.security', seq: 3 })
+      hears(replyTo(sent.at(-1)!, list))
+    }
+    read(calm())
+    expect(page.snapshot()).toBe(first)
+    expect(drawn).toEqual([first])
+    page.say('a note')
+    hears(replyTo(sent.at(-1)!, calm()))
+    expect(page.snapshot()).not.toBe(first)
+    expect(page.snapshot()!.screen).toBe(first.screen)
+    read(calm({ luoshu: 'C:/notes' }))
+    expect(page.snapshot()!.screen).not.toBe(first.screen)
+    expect(drawn).toHaveLength(3)
+  })
+
+  it('shows nothing before the first list and tells a listener that left nothing', () => {
+    const made = bridge()
+    const page = new TrustedPage(made.bridge)
+    let told = 0
+    const leave = page.subscribe(() => told++)
+    expect(page.snapshot()).toBeNull()
+    page.start()
+    leave()
+    leave()
+    made.hears(replyTo(made.sent[1]!, calm()))
+    expect(page.snapshot()).not.toBeNull()
+    expect(told).toBe(0)
   })
 
   it('confirms a request with what was typed and reads the list again', () => {
@@ -470,8 +584,9 @@ describe('the trusted page', () => {
   it('says a refused request came too soon while the delay since the window gained focus runs, else that too many wait', () => {
     let inDelay = true
     const made = bridge()
-    const drawn: { screen: Screen, note: string | null }[] = []
-    const page = new TrustedPage(made.bridge, (shown, note) => drawn.push({ screen: shown, note }), () => inDelay)
+    const drawn: Shown[] = []
+    const page = new TrustedPage(made.bridge, () => inDelay)
+    page.subscribe(() => drawn.push(page.snapshot()!))
     page.start()
     made.hears(replyTo(made.sent[1], calm()))
     for (const [delayRuns, note] of [
@@ -500,7 +615,7 @@ describe('the trusted page', () => {
     expect(drawn.at(-1)?.screen.tab).toBe('limits')
   })
 
-  it('marks the Plugins tab with how many plugins wait for the human', () => {
+  it('marks the Plugins tab with how many plugins wait for the human and how many failed, each by its own word', () => {
     const marks = (list: SecurityList) => screen(list).tabs.map(tab => tab.mark)
     expect(marks(calm())).toEqual([null, null, null, null, null, null])
     const waiting = calm({
@@ -510,7 +625,133 @@ describe('the trusted page', () => {
         plugin({ id: 'fine' }),
       ],
     })
-    expect(marks(waiting)).toEqual([null, '2 waiting', null, null, null, null])
+    expect(marks(waiting)).toEqual([null, '1 waiting · 1 failed', null, null, null, null])
+    // Nothing waits for an Approve, so nothing says waiting
+    const failed = (['crashed', 'failed', 'unresponsive'] as const).map(state => plugin({ id: state, state }))
+    expect(marks(calm({ plugins: [...failed, plugin({ id: 'off', state: 'off', on: false }), plugin({ id: 'stopped', state: 'stopped', reason: 'human' })] })).at(1)).toBe('3 failed')
+    expect(marks(calm({ plugins: [plugin({ id: 'a', state: 'failed' }), plugin({ id: 'new-one', state: 'found', reason: 'new', on: false })] })).at(1)).toBe('1 waiting · 1 failed')
+  })
+
+  it('marks the Switches tab with the security controls off or not ready, the Plugins tab with the rest', () => {
+    const control = (over: Partial<ListedPlugin>) => plugin({ from: 'core', place: 'core', security: true, class: null, ...over })
+    const drawn = screen(calm({ plugins: [plugin({ state: 'crashed' }), control({ id: 'recording', state: 'failed' }), control({ id: 'gate' }), control({ id: 'lock', state: 'off', on: false })] }))
+    expect(drawn.tabs.map(tab => tab.mark)).toEqual([null, '1 failed', '1 failed · 1 loosened', null, null, null])
+    expect(drawn.loosened).toEqual(['recording failed', 'lock off'])
+  })
+
+  it('counts on the Switches tab\'s mark all its Advanced summary says is loosened but the unsigned builds trusted', () => {
+    const drawn = (switches: Partial<SecurityList['switches']>, plugins: ListedPlugin[] = []) => screen(calm({ plugins, switches: { ...calm().switches, ...switches } }))
+    const mark = (switches: Partial<SecurityList['switches']>) => drawn(switches).tabs.find(tab => tab.id === 'switches')!.mark
+    expect(mark({})).toBeNull()
+    expect(mark({ confirmOff: true })).toBe('1 loosened')
+    expect(mark({ skipVerification: true })).toBe('1 loosened')
+    expect(mark({ devMode: ['a', 'b'] })).toBe('1 loosened')
+    const unsigned = drawn({ allowUnsigned: ['a'.repeat(64)] })
+    expect(unsigned.tabs.map(tab => tab.mark)).toEqual([null, null, null, null, null, null])
+    expect(unsigned.loosened).toEqual(['1 unsigned build trusted'])
+    const all = drawn({ confirmOff: true, skipVerification: true, devMode: ['a'], allowUnsigned: ['b'] }, [plugin({ id: 'gate', from: 'core', place: 'core', security: true, class: null, state: 'crashed' })])
+    expect(all.loosened).toHaveLength(5)
+    expect(all.tabs.map(tab => tab.mark)).toEqual([null, null, '1 failed · 3 loosened', null, null, null])
+    // One switched off says off, whatever its last state
+    expect(drawn({}, [plugin({ id: 'gate', security: true, on: false, state: 'failed' })]).tabs.map(tab => tab.mark)).toEqual([null, null, '1 loosened', null, null, null])
+    // A control still starting guards nothing yet
+    expect(drawn({}, [plugin({ id: 'gate', security: true, state: 'starting' })]).tabs.map(tab => tab.mark)).toEqual([null, null, '1 loosened', null, null, null])
+  })
+
+  it('keeps every plugin with its security controls to set a limit for', () => {
+    expect(screen(calm({ plugins: [plugin({ id: 'a' }), plugin({ id: 'gate', security: true }), plugin({ id: 'z' })] })).limitFor).toEqual(['a', 'gate', 'z'])
+  })
+
+  // The window may scroll to a request its own ask raised and never to one a plugin picked the time of
+  it('tells a request its own ask raised by the core\'s answer, once its list is read and only while it is first in line', () => {
+    const asks = (id: string) => ({ id, kind: 'limit.set' as const, plugin: null, text: id, notes: [], type: null, root: null, field: null })
+    const { page, hears, sent, drawn } = started()
+    const event = (requests: HeldRequest[]) => {
+      hears({ v: 1, kind: 'event', topic: 'core.security', seq: 4 })
+      hears(replyTo(sent.at(-1)!, calm({ requests })))
+    }
+    const change = limitChange('readyMs', '20000', null)!
+    // Drawn by its event before the answer came, then told apart by the answer
+    page.ask(change)
+    const asked = sent.at(-1)!
+    event([asks('r1')])
+    expect(drawn.at(-1)!.asked).toBeNull()
+    hears(replyTo(asked, { held: 'r1' }))
+    hears(replyTo(sent.at(-1)!, calm({ requests: [asks('r1')] })))
+    expect(drawn.at(-1)!.asked).toBe('r1')
+    // A plugin's, after it
+    event([asks('p1')])
+    expect(drawn.at(-1)!.screen.request!.id).toBe('p1')
+    expect(drawn.at(-1)!.asked).not.toBe('p1')
+    // Behind a plugin's, whose end the plugin picks
+    page.ask(change)
+    hears(replyTo(sent.at(-1)!, { held: 'r2' }))
+    hears(replyTo(sent.at(-1)!, calm({ requests: [asks('p1'), asks('r2')] })))
+    expect(drawn.at(-1)!.asked).toBeNull()
+    event([asks('r2')])
+    expect(drawn.at(-1)!.screen.request!.id).toBe('r2')
+    expect(drawn.at(-1)!.asked).toBeNull()
+    // A folder picked in main's dialog and an install ask too
+    page.pickFolder()
+    hears(replyTo(sent.at(-1)!, { held: 'r3' }))
+    hears(replyTo(sent.at(-1)!, calm({ requests: [asks('r3')] })))
+    expect(drawn.at(-1)!.asked).toBe('r3')
+  })
+
+  it('says an ask was taken, held or applied, and not one refused', () => {
+    const { page, hears, sent } = started()
+    let taken = 0
+    const ask = () => {
+      page.ask(limitChange('readyMs', '20000', null)!, () => taken++)
+      return sent.at(-1)!
+    }
+    hears(refuse(ask(), 'throttled'))
+    expect(taken).toBe(0)
+    hears(replyTo(ask(), { held: 'r1' }))
+    hears(replyTo(ask(), { applied: true }))
+    expect(taken).toBe(2)
+  })
+
+  // A list the screen can't be built from leaves no window with an old request armed
+  it('is broken for good once building its screen throws, telling who listens', () => {
+    const { page, hears, sent } = started()
+    let told = 0
+    page.broken.subscribe(() => told++)
+    expect(page.broken.snapshot()).toBe(false)
+    hears({ v: 1, kind: 'event', topic: 'core.security', seq: 4 })
+    expect(() => hears(replyTo(sent.at(-1)!, { ...calm(), plugins: null }))).not.toThrow()
+    expect([page.broken.snapshot(), told]).toEqual([true, 1])
+    hears({ v: 1, kind: 'event', topic: 'core.security', seq: 5 })
+    hears(replyTo(sent.at(-1)!, calm()))
+    expect([page.broken.snapshot(), told]).toEqual([true, 1])
+  })
+
+  it('is broken once reading the list throws, nothing and one with no requests included', () => {
+    for (const list of [null, undefined, 7, { ...calm(), requests: undefined }]) {
+      const { page, hears, sent } = started()
+      hears({ v: 1, kind: 'event', topic: 'core.security', seq: 4 })
+      expect(() => hears(replyTo(sent.at(-1)!, list))).not.toThrow()
+      expect(page.broken.snapshot(), JSON.stringify(list)).toBe(true)
+    }
+  })
+
+  it('is broken once going to a step of the guide or away from it throws', () => {
+    for (const go of [(page: TrustedPage) => page.guideTo(1), (page: TrustedPage) => page.leaveGuide()]) {
+      const list = calm()
+      const { page } = started(list)
+      Object.defineProperty(list, 'startupDue', { get: () => { throw new Error('planted') } })
+      expect(() => go(page)).not.toThrow()
+      expect(page.broken.snapshot()).toBe(true)
+    }
+  })
+
+  it('keeps what it shows when the list is refused', () => {
+    const { page, hears, sent } = started()
+    const before = page.snapshot()
+    hears({ v: 1, kind: 'event', topic: 'core.security', seq: 4 })
+    hears({ v: 1, kind: 'reply', id: sent.at(-1)!.id, ok: false, refusal: { code: 'failed' } })
+    expect(page.snapshot()).toBe(before)
+    expect(page.broken.snapshot()).toBe(false)
   })
 
   // A request waiting for its Confirm is drawn above whichever tab is picked, so none sits unseen on a tab not shown

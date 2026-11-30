@@ -4,6 +4,7 @@
     "module": "nodenext",
     "moduleResolution": "nodenext",
     "types": ["node"],
+    "jsx": "react-jsx",
     "strict": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
@@ -11,5 +12,6 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["api", "lib", "backend", "build", "sdk", "test"]
+  "include": ["api", "lib", "backend", "build", "sdk", "test"],
+  "exclude": ["test/**/*.tsx"]
 }

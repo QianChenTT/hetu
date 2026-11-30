@@ -1,5 +1,6 @@
 import type { InstallProblem, ListedPlugin, SecurityList, StagedSource } from './actions.ts'
 import type { Capability } from './capabilities.ts'
+import type { LimitName } from './limits.ts'
 
 // What the trusted window's page shares with the core, kept apart from zod so the page bundles none of it
 
@@ -25,6 +26,11 @@ export function quotedPath(path: string): string {
 // The plugins in the plugin folder, approved, waiting, refused or failed alike
 export function pluginsInFolder(list: SecurityList): number {
   return list.plugins.filter(plugin => plugin.from === 'folder').length
+}
+
+// Copied into the plugin folder and not approved yet
+export function waitsForApprove(plugin: ListedPlugin): boolean {
+  return plugin.from === 'folder' && plugin.state === 'found' && plugin.reason === 'new'
 }
 
 // One capability as its type and each scope quoted, a target, a topic and a variable name too, so nothing a plugin or
@@ -58,10 +64,28 @@ export function capabilityText(granted: Capability): string {
 
 const list = (values: readonly string[]) => values.map(quoted).join(', ')
 
+// More patterns than this are counted before they are named
+const FEW_PATTERNS = 4
+
 // Notes by their scopes: ** and **/* reach every note, any other scope is quoted as data
 function notes(paths: readonly string[]): string {
   if (paths.includes('**') || paths.includes('**/*')) return 'all your notes'
+  if (paths.length > FEW_PATTERNS) return `the notes and files at ${paths.length} patterns: ${list(paths)}`
   return paths.length === 0 ? 'no notes' : `the notes at ${list(paths)}`
+}
+
+// The topics core modules publish in words, since no plugin can take their ids. Any other topic is quoted as data
+function events(topics: readonly string[]): string {
+  const [changed, outside] = [topics.includes('luoshu.changed'), topics.includes('luoshu.outside')]
+  const others = topics.filter(topic => topic !== 'luoshu.changed' && topic !== 'luoshu.outside' && topic !== 'lock.changed')
+  const heard = [
+    ...(changed && outside ? ['when a note it may see changes, in hetu or outside it'] : []),
+    ...(changed && !outside ? ['when hetu changes a note it may see'] : []),
+    ...(outside && !changed ? ['when another program changes a note it may see'] : []),
+    ...(topics.includes('lock.changed') ? ['when a note it may read is locked or unlocked'] : []),
+    ...(others.length > 0 ? [`the events ${list(others)}`] : []),
+  ]
+  return heard.length === 0 ? 'no events' : heard.join(' and ')
 }
 
 type Sentences = { readonly [T in Capability['type']]: (granted: Extract<Capability, { type: T }>) => string }
@@ -83,7 +107,7 @@ const sentences: Sentences = {
   'ui.decoration': () => 'Mark up how the text of an open note looks',
   'ui.command': () => 'Add commands and keyboard shortcuts',
   'ui.keystream': () => 'See each key you press in an open note',
-  'events.subscribe': ({ topics }) => (topics.length === 0 ? 'Hear no events' : `Hear the events ${list(topics)}`),
+  'events.subscribe': ({ topics }) => `Hear ${events(topics)}`,
   storage: () => 'Keep data of its own',
   // A command runs as a program of the human's, not in the plugin's sandbox
   exec: ({ commands, env }) => `Run the command${commands.length === 1 ? '' : 's'} ${commands.map(command => JSON.stringify(command)).join(', ')} outside the sandbox with your rights on this computer${env.length > 0 ? `, with ${list(env)} from your environment` : ''}`,
@@ -105,6 +129,47 @@ export function grantClause(granted: Capability): string {
   const sentence = grantSentence(granted)
   return sentence.charAt(0).toLowerCase() + sentence.slice(1)
 }
+
+// What reads notes or the log, so switching it off can't take back what was read
+export function isRead(granted: Capability): boolean {
+  switch (granted.type) {
+    case 'luoshu.read':
+    case 'luoshu.list':
+    case 'ui.read':
+    case 'log.read':
+      return true
+    case 'history':
+      return granted.access === 'read'
+    default:
+      return false
+  }
+}
+
+// Each limit as the Limits tab and its Confirm name it
+export const limitLabels: Readonly<Record<LimitName, string>> = Object.freeze({
+  messagesPerSecond: 'Messages a second',
+  bytesPerSecond: 'Bytes of messages a second',
+  callsInFlight: 'Calls under way at once',
+  bytesInFlight: 'Bytes of calls under way',
+  argumentBytes: 'Bytes one call may send',
+  resultBytes: 'Bytes one answer may hold',
+  callDeadlineMs: 'Time a call may take (ms)',
+  guardAnswerMs: 'Time a check on a write may take (ms)',
+  parentDepth: 'Calls one call may lead to in a row',
+  readyMs: 'Time to start (ms)',
+  stopGraceMs: 'Time to stop (ms)',
+  heartbeatMs: 'Time between checks that it answers (ms)',
+  heartbeatMisses: 'Missed checks before it counts as not answering',
+  eventCredits: 'Events sent before it answers',
+  topicsPerHalf: 'Kinds of event one part may hear',
+  filterMsPerSecond: 'Time a second to check what it may read (ms)',
+  auditQueue: 'Records waiting for the log',
+  logFailMs: 'Time a record may wait before the log counts as failed (ms)',
+  floorBacklog: 'Records waiting once the log is behind',
+  floodFactor: 'Times the message limit that counts as a flood',
+  floodMs: 'Time a flood may last (ms)',
+  firstUseAsks: 'First-use questions open at once',
+})
 
 // Why a link or a source gave nothing to install, as the trusted window says it. main's fetch from GitHub answers its
 // problems with these words too
