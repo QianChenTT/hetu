@@ -27,6 +27,16 @@ const fake: MakeDrawer = async context => {
       await wait(holdMs)
       frame.released()
     },
+    // The order the hold is for: the ask first, then the press or the release
+    lateClick: async (paths, holdMs = 0) => {
+      if (holdMs > 0) {
+        frame.pressed()
+        await wait(holdMs)
+      }
+      for (const path of paths) frame.open(path)
+      if (holdMs === 0) frame.pressed()
+      frame.released()
+    },
     enter: async () => void frame.keyed(),
     frameOpen: async path => void frame.open(path),
     framePost: async data => void frame.post(data),

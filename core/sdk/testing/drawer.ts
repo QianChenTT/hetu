@@ -3,7 +3,7 @@ import type { Capability } from '../../api/capabilities.ts'
 import { type BridgeEvent, linkAt, type Mark } from '../../api/editor.ts'
 import type { ViewSpec } from '../../api/manifest.ts'
 import { applyOps, parseDrawerCall, type UiEvent, type UiNode } from '../../api/ui.ts'
-import { DRAG_TOKEN_MS, DRAG_TOKENS_PER_PLUGIN, dragTokenOf, FrameInbox, frameAsks, OpenCredit } from '../../api/ui-limits.ts'
+import { DRAG_TOKEN_MS, DRAG_TOKENS_PER_PLUGIN, dragTokenOf, FrameInbox, frameAsks, OpenHold } from '../../api/ui-limits.ts'
 import { Editor } from '../editor.ts'
 import type { Theme } from '../frame.ts'
 import type { Transport } from '../transport.ts'
@@ -22,7 +22,8 @@ import { holds } from './gate.ts'
 // holds ui.decoration. A view the manifest draws in a frame takes the worker's posts once the test mounts its frame,
 // which posts to the worker as the frame's script would and keeps what the worker posted. Its open is the human's only
 // right after the test says the human pressed in the frame, one open each press, as hetu's drawer counts the presses
-// main pushes. A note dragged out of it opens as the human's on a drop of the token it was given, once
+// main pushes, one asked with no press waiting OPEN_HOLD_MS for it. A note dragged out of it opens as the human's on a
+// drop of the token it was given, once
 
 type Body = UiEvent extends infer E ? E extends UiEvent ? Omit<E, 'v' | 'kind'> : never : never
 type EditorBody = BridgeEvent extends infer E ? E extends BridgeEvent ? Omit<E, 'v' | 'kind'> : never : never
@@ -49,8 +50,10 @@ export type FakeFrame = {
   keyed(): boolean
   // The human let go of the press, which counts it from then, as for a long press
   released(): void
-  // The frame's open as @hetu/sdk/frame's: the human's after pressed, else the plugin's own in the background. Answers
-  // the note's instance, null when nothing opened
+  // The frame's open as @hetu/sdk/frame's: the human's after pressed, or on a pressed, keyed or released within
+  // OPEN_HOLD_MS after it, else the plugin's own in the background once that ran out. The wait runs on setTimeout, and a
+  // Date moved past it ends it at the next press, release or open. Answers the note's instance, null while the open
+  // waits or when nothing opened
   open(path: string): string | null
   // A token for dragging the note out of the frame as @hetu/sdk/frame's dragToken, null when the plugin's luoshu.read
   // doesn't reach it
@@ -59,6 +62,10 @@ export type FakeFrame = {
 
 // The one plugin the fake drawer serves, as the press credit names it
 const SELF = 'plugin'
+const openHold = () => new OpenHold(() => Date.now(), (run, ms) => {
+  const timer = setTimeout(run, ms)
+  return () => clearTimeout(timer)
+})
 
 class Refusal {
   readonly code: string
@@ -84,6 +91,8 @@ export class FakeDrawer {
   private views: Record<string, ViewSpec> = {}
   // A note's text in the fake core's luoshu, which a note the plugin or a pressed node opens is read from
   private luoshuText: (path: string) => string | undefined = () => undefined
+  // Whether the plugin still runs, which the fake core answers
+  private running: () => boolean = () => true
   private readonly trees = new Map<string, UiNode>()
   private readonly instancesOf = new Map<string, string>()
   // What the worker posted to each mounted frame
@@ -92,7 +101,7 @@ export class FakeDrawer {
   private frameTheme: Theme = Object.freeze({})
   private readonly themeHeard = new Set<(theme: Theme) => void>()
   // Whether the human just pressed in one of the plugin's frames, and the drag tokens its frames were given
-  private credit = new OpenCredit(() => Date.now())
+  private credit = openHold()
   // The mounted frame holding focus from the human's press in it, null for none
   private focused: string | null = null
   private readonly dragTokens = new Map<string, { path: string, until: number }>()
@@ -115,21 +124,27 @@ export class FakeDrawer {
 
   // A client for the next run of the plugin
   fresh(): Editor {
+    for (const instance of this.frames.keys()) this.credit.drop(instance)
     this.editor = new Editor()
     this.trees.clear()
     this.instancesOf.clear()
     this.frames.clear()
-    this.credit = new OpenCredit(() => Date.now())
+    this.credit = openHold()
     this.focused = null
     this.dragTokens.clear()
     return this.editor
   }
 
-  // The fake core connects it once the plugin runs, with what its manifest declares and its luoshu's notes
-  connect(granted: readonly Capability[], views: Record<string, ViewSpec>, luoshuText: (path: string) => string | undefined = () => undefined): void {
+  // The fake core connects it once the plugin runs, with what its manifest declares, its luoshu's notes and whether the
+  // plugin still runs
+  connect(
+    granted: readonly Capability[], views: Record<string, ViewSpec>,
+    luoshuText: (path: string) => string | undefined = () => undefined, running: () => boolean = () => true,
+  ): void {
     this.granted = granted
     this.views = views
     this.luoshuText = luoshuText
+    this.running = running
     this.asked = false
     this.sent.clear()
     this.commands = new Set()
@@ -154,6 +169,7 @@ export class FakeDrawer {
     if (view === undefined || this.views[view]?.frame === undefined) throw new Error(`no frame draws ${instance}`)
     const received: unknown[] = []
     this.frames.set(instance, received)
+    this.credit.drop(instance)
     const inbox = new FrameInbox(Date.now)
     let onTheme: ((theme: Theme) => void) | null = null
     this.themeHeard.add(theme => {
@@ -187,8 +203,13 @@ export class FakeDrawer {
       released: () => this.credit.released(SELF),
       open: path => {
         if (!asked({ kind: 'open', path }) || !this.has('ui.view')) return null
-        if (this.credit.use(SELF)) return this.humanOpen(path)
-        return this.pluginOpen(path) ? [...this.notes].find(([, held]) => held.path === path)?.[0] ?? null : null
+        let opened: string | null = null
+        this.credit.open(SELF, instance, (human, waited) => {
+          if (waited && (!this.running() || !this.has('ui.view'))) return
+          if (human) opened = waited && !this.reaches(path) ? null : this.humanOpen(path)
+          else if (this.pluginOpen(path)) opened = [...this.notes].find(([, held]) => held.path === path)?.[0] ?? null
+        })
+        return opened
       },
       dragToken: path => {
         if (!asked({ kind: 'drag-token', ask: 0, path }) || !this.has('ui.view') || !holds(this.granted, { capability: 'luoshu.read', scope: { paths: [path] } })) return null
@@ -283,8 +304,7 @@ export class FakeDrawer {
   // A note the human opened from the plugin's view, as hetu's drawer opens it, the human's when the plugin reads or
   // lists it
   private humanOpen(path: string): string | null {
-    const reaches = holds(this.granted, { capability: 'luoshu.read', scope: { paths: [path] } })
-      || holds(this.granted, { capability: 'luoshu.list', scope: { paths: [path] } })
+    const reaches = this.reaches(path)
     const open = [...this.notes].find(([, held]) => held.path === path)
     if (open === undefined) {
       const text = this.luoshuText(path)
@@ -300,6 +320,11 @@ export class FakeDrawer {
       this.sendRange(id, held)
     }
     return id
+  }
+
+  // Whether the plugin reads or lists the path itself
+  private reaches(path: string): boolean {
+    return (['luoshu.read', 'luoshu.list'] as const).some(capability => holds(this.granted, { capability, scope: { paths: [path] } }))
   }
 
   // The note's editor draws another range of its text
@@ -467,6 +492,7 @@ export class FakeDrawer {
         this.instancesOf.delete(call.args.instance)
         this.trees.delete(call.args.instance)
         this.frames.delete(call.args.instance)
+        this.credit.drop(call.args.instance)
         return null
       case 'view.title':
         need('ui.view')

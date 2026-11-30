@@ -210,6 +210,15 @@ export class Drawer {
     await this.ui.pluginOpen(plugin, path)
   }
 
+  // Whether a note a frame of the plugin's asked for, and waited for the human's press to open, may still open: held to
+  // the item and the live port frameOpen is held to, and to reaching the note as humanOpened counts an open
+  async frameReaches(plugin: string, path: string): Promise<boolean> {
+    const conn = this.connections.get(plugin)
+    if (conn === undefined) return false
+    const reach = await this.reachOf(plugin, path)
+    return this.live(conn) && reach.verbs.includes(uiNeeds['editor.open']) && (reach.read || reach.list)
+  }
+
   // A change the instance applied, already pushed to its versions
   changed(instance: Instance, changes: ChangeSet): void {
     const version = instance.versions.version

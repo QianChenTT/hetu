@@ -340,6 +340,24 @@ export async function click(app: ElectronApplication, target: Locator, timeout =
   return { x: presses[0]!.x!, y: presses[0]!.y!, page: seen, intended }
 }
 
+// A click at a point of the page, sent as click sends one, with the page's thread busy for busyMs from just before it,
+// or from just before the release of a press held holdMs. The release waits for no answer of the page's, as a hand lets
+// go whether or not the page answered. Nothing is checked after it, since the page can't answer while busy
+export const busyClick = (app: ElectronApplication, page: Page, at: { x: number, y: number }, busyMs: number, holdMs = 0) => app.evaluate(async ({ webContents }, [url, x, y, busy, hold]) => {
+  const contents = webContents.getAllWebContents().find(each => each.getURL() === url)!
+  if (!contents.debugger.isAttached()) contents.debugger.attach('1.3')
+  const send = (type: string, more: object) => contents.debugger.sendCommand('Input.dispatchMouseEvent', { type, x, y, ...more })
+  const spin = () => contents.executeJavaScript(`setTimeout(() => { const end = performance.now() + ${busy}; while (performance.now() < end); }, 0)`)
+  await send('mouseMoved', { button: 'none' })
+  if (hold === 0) await spin()
+  const pressed = send('mousePressed', { button: 'left', clickCount: 1 })
+  if (hold > 0) {
+    await new Promise(resolve => setTimeout(resolve, hold))
+    await spin()
+  }
+  await Promise.all([pressed, send('mouseReleased', { button: 'left', clickCount: 1 })])
+}, [page.url(), at.x, at.y, busyMs, holdMs] as const)
+
 // Lets go of every debugger the route attached, so a quit doesn't leave one on a closing window
 export const detachDebuggers = (app: ElectronApplication) => app.evaluate(({ webContents }) => {
   for (const contents of webContents.getAllWebContents()) if (contents.debugger.isAttached()) contents.debugger.detach()

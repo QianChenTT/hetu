@@ -6,6 +6,7 @@ import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
+import { busyClick } from '../tier0/input.ts'
 import { cleanup, editorPage, launch, logged, temp, tick, until, workersPage } from './helpers.ts'
 
 // A note opened from a plugin's frame: the human's only right after a press or Enter in that plugin's frames, and a
@@ -196,6 +197,20 @@ describe('a note opened from a frame', () => {
     await editor.mouse.up()
     await until(async () => (await title(editor)).startsWith('c.md'))
     await until(async () => (await opened(marks)).length === 2)
+  })
+
+  // Each in turn as the human's, its ask and main's push of its press or release waiting on the busy page together
+  it('opens in front as the human\'s on a plain click and on a long press\'s release with the page busy 100 ms at each', async () => {
+    const { app, editor, kanban, marks } = await started()
+    const opens: [number, string, number][] = [[0, 'a.md', 0], [1, 'b.md', 800], [2, 'c.md', 0]]
+    for (const [row, path, holdMs] of opens) {
+      const at = await reach(editor, kanban, 'kanban', row)
+      await busyClick(app, editor, at, 100, holdMs)
+      await until(async () => (await title(editor)).startsWith(path))
+      await tick(700)
+    }
+    expect(await humanOpened(marks)).toEqual(['a.md', 'b.md', 'c.md'])
+    expect(await notesOpen(editor)).toBe(3)
   })
 
   it('opens in the background, never in front or as the human\'s, what it asks on a timer, a pointer move, the wheel or right after a click in another plugin\'s frame, and nothing outside its read', async () => {

@@ -89,12 +89,18 @@ function askOf(message: unknown): FrameAsk | null {
 
 // How long after the human pressed in a plugin's frame, or let go of that press, an open from its frames is the human's
 export const OPEN_GRACE_MS = 500
+// How long an open a frame asked with no credit waits for main's push of the press behind it, which takes a path of its
+// own to the page. Apart from OPEN_GRACE_MS, which counts from a press already there
+export const OPEN_HOLD_MS = 50
+// The most opens of one frame waiting at once: every ask its rate takes in a second, so only a burst across the turn of
+// one reaches it. Past it the frame's oldest opens in the background early, which keeps their order and loses none
+export const OPENS_WAITING_PER_FRAME = FRAME_ASKS_PER_SECOND
 
 // Which plugin's frames may open one note as the human's: the plugin whose frame the human last pressed in, or pressed
 // Enter in, for one open within OPEN_GRACE_MS. A press anywhere else ends it. Letting go of the press
 // counts it from then, so a long press opens once too
 export class OpenCredit {
-  private readonly clock: () => number
+  protected readonly clock: () => number
   private credit: { owner: string, at: number, used: boolean } | null = null
 
   constructor(clock: () => number) {
@@ -125,6 +131,72 @@ export class OpenCredit {
     if (credit === null || credit.owner !== owner || credit.used || this.clock() - credit.at > OPEN_GRACE_MS) return false
     credit.used = true
     return true
+  }
+}
+
+// Runs something once ms have passed, unless what it answers is called first
+export type Later = (run: () => void, ms: number) => () => void
+// human: opened as the human's. waited: the open waited for it, so what allowed it when asked may have changed
+export type HeldOpen = (human: boolean, waited: boolean) => void
+type Waiting = { owner: string, frame: string, at: number, run: HeldOpen, cancel: () => void }
+
+// The press credit with the opens asked before the push of their press came. Each waits OPEN_HOLD_MS at most: a press,
+// Enter or release that gives its plugin a credit by then goes to the plugin's earliest, else it opens in the
+// background. Nothing else waits for one, and one frame's open in the order they were asked
+export class OpenHold extends OpenCredit {
+  private readonly later: Later
+  // Oldest first
+  private waiting: Waiting[] = []
+
+  constructor(clock: () => number, later: Later) {
+    super(clock)
+    this.later = later
+  }
+
+  // An open asked by a frame of owner's, at once when it is the human's already
+  open(owner: string, frame: string, run: HeldOpen): void {
+    this.endOverdue()
+    if (this.use(owner)) return run(true, false)
+    const held = this.waiting.filter(each => each.frame === frame)
+    if (held.length >= OPENS_WAITING_PER_FRAME) this.end(held[0] as Waiting, false)
+    const made: Waiting = { owner, frame, at: this.clock(), run, cancel: () => {} }
+    made.cancel = this.later(() => this.end(made, false), OPEN_HOLD_MS + 1)
+    this.waiting.push(made)
+  }
+
+  override pressed(owner: string | null): void {
+    this.endOverdue()
+    super.pressed(owner)
+    this.give(owner)
+  }
+
+  override released(owner: string | null): void {
+    this.endOverdue()
+    super.released(owner)
+    this.give(owner)
+  }
+
+  // A frame went, and its opens with it
+  drop(frame: string): void {
+    for (const each of this.waiting) if (each.frame === frame) each.cancel()
+    this.waiting = this.waiting.filter(each => each.frame !== frame)
+  }
+
+  // The credit owner just got, to its earliest open waiting
+  private give(owner: string | null): void {
+    const first = this.waiting.find(each => each.owner === owner)
+    if (first !== undefined && this.use(first.owner)) this.end(first, true)
+  }
+
+  // A busy page runs a timer late, so a push that comes past the hold finds what it may no longer credit
+  private endOverdue(): void {
+    for (const each of this.waiting.filter(each => this.clock() - each.at > OPEN_HOLD_MS)) this.end(each, false)
+  }
+
+  private end(one: Waiting, human: boolean): void {
+    one.cancel()
+    this.waiting = this.waiting.filter(each => each !== one)
+    one.run(human, true)
   }
 }
 
