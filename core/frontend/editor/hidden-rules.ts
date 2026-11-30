@@ -13,13 +13,13 @@ import { type DecorationSet, EditorView, type KeyBinding, keymap, ViewPlugin } f
 export const hiddenText = Facet.define<(view: EditorView) => DecorationSet>()
 
 type Sets = readonly DecorationSet[]
-type Piece = { from: number, to: number, widget: boolean, group: string | undefined, edge: string | undefined }
+type Piece = { from: number, to: number, widget: boolean, task: boolean, group: string | undefined, edge: string | undefined }
 
 function near(sets: Sets, from: number, to: number): Piece[] {
   const out: Piece[] = []
   for (const set of sets) {
     set.between(from, to, (start, end, value) => {
-      out.push({ from: start, to: end, widget: value.spec.widget !== undefined, group: value.spec.group as string | undefined, edge: value.spec.edge as string | undefined })
+      out.push({ from: start, to: end, widget: value.spec.widget !== undefined, task: value.spec.task === true, group: value.spec.group as string | undefined, edge: value.spec.edge as string | undefined })
     })
   }
   return out
@@ -42,9 +42,12 @@ function spotAt(sets: Sets, pos: number): { from: number, to: number } {
 
 // Where the caret rests in a spot: before the hidden text, so typing joins the visible text to its left, or after it
 // and a widget opening the line when the spot starts its line, so typing at a heading's or an item's start stays in it.
-// Chromium puts typed text there too
+// Chromium puts typed text there too. Always after a task's box, nested or quoted too, since text typed before it would
+// end the task
 function restAt(state: EditorState, sets: Sets, pos: number): number {
   const spot = spotAt(sets, pos)
+  const task = near(sets, spot.to, spot.to).find(piece => piece.task && piece.from === spot.to)
+  if (task !== undefined) return task.to
   if (state.doc.lineAt(spot.from).from !== spot.from) return spot.from
   const widget = near(sets, spot.to, spot.to).find(piece => piece.widget && piece.from === spot.to && piece.to > piece.from)
   return widget === undefined ? spot.to : widget.to

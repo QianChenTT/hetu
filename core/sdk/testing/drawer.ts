@@ -4,7 +4,7 @@ import { type BridgeEvent, linkAt, type Mark, ownsLink } from '../../api/editor.
 import type { ViewSpec } from '../../api/manifest.ts'
 import { applyOps, parseDrawerCall, type UiEvent, type UiNode } from '../../api/ui.ts'
 import { DRAG_TOKEN_MS, DRAG_TOKENS_PER_PLUGIN, dragTokenOf, FrameInbox, frameAsks, OpenCredit, OpenHold } from '../../api/ui-limits.ts'
-import { markdownLinkAt, noteParser } from '../../frontend/editor/markdown.ts'
+import { markdownLinkAt, noteParser, type Task, taskAt } from '../../frontend/editor/markdown.ts'
 import { Editor } from '../editor.ts'
 import type { Theme } from '../frame.ts'
 import type { Transport } from '../transport.ts'
@@ -19,7 +19,8 @@ import { holds } from './gate.ts'
 // editor draws only after the plugin asked with editor.viewports and only of a note it reads, each range once. A
 // command goes only when the plugin bound a key to it, with the note, its version and the selection only when it reads
 // the note. A change the test types goes to a plugin that reads the note as CodeMirror's change list and moves its link
-// marks as hetu's drawer does. A link click goes as hetu's drawer sends it, to the plugin while it reads the note and
+// and task marks as hetu's drawer does. A task mark draws a box where the same parse finds a task's, which the test clicks.
+// A link click goes as hetu's drawer sends it, to the plugin while it reads the note and
 // holds ui.decoration. A view the manifest draws in a frame takes the worker's posts once the test mounts its frame,
 // which posts to the worker as the frame's script would and keeps what the worker posted. Its open is the human's only
 // right after the test says the human pressed in the frame, one open each press, as hetu's drawer counts the presses
@@ -405,6 +406,38 @@ export class FakeDrawer {
     return true
   }
 
+  // The boxes the plugin's task marks draw, as hetu's drawer draws them: where its parse finds a task's marker at exactly
+  // the mark's range in the text as it is now, once each, in the order of the text
+  boxes(instance: string): { from: number, to: number, checked: boolean }[] {
+    return this.tasks(instance).map(({ from, to, checked }) => ({ from, to, checked }))
+  }
+
+  // The human clicked the box starting at from, which turns it as hetu's drawer does: the one character swapped as a change
+  // of theirs, told as one, and a press elsewhere for the frames and links. False when no box is drawn there
+  clickBox(instance: string, from: number): boolean {
+    const task = this.tasks(instance).find(each => each.from === from)
+    if (task === undefined) return false
+    this.pressedElsewhere()
+    this.type(instance, { from: task.at, to: task.at + 1, insert: task.checked ? ' ' : 'x' })
+    return true
+  }
+
+  private tasks(instance: string): Task[] {
+    const note = this.notes.get(instance)
+    if (note === undefined) throw new Error(`no note ${instance} is open`)
+    if (!this.has('ui.decoration') || !this.reads(note)) return []
+    const tree = noteParser.parse(note.text.toString())
+    const drawn = new Map<number, Task>()
+    for (const [key, marks] of this.marks) {
+      if (!key.startsWith(`${instance} `)) continue
+      for (const mark of marks) {
+        const task = mark.kind === 'task' ? taskAt(tree, note.text, mark.from) : null
+        if (task !== null && mark.kind === 'task' && task.to === mark.to) drawn.set(task.from, task)
+      }
+    }
+    return [...drawn.values()].sort((a, b) => a.from - b.from)
+  }
+
   // The human changed the note, its version on by one. A plugin that reads the note hears the change list unless told
   // is false, as a change lost on the way
   type(instance: string, changes: ChangeSpec, told = true): void {
@@ -413,17 +446,21 @@ export class FakeDrawer {
     this.answering = null
     const set = ChangeSet.of(changes, note.text.length)
     note.text = set.apply(note.text)
-    // Its links move with the text, one whose text went dropped. Other marks stay as sent
+    this.moveMarks(instance, set, ['link', 'task'])
+    note.version++
+    if (told && this.reads(note)) this.tell({ topic: 'editor.changed', instance, version: note.version, changes: set.toJSON() })
+  }
+
+  // Marks of these kinds moved with the text, one whose text went dropped. Other marks stay as sent
+  private moveMarks(instance: string, set: ChangeSet, kinds: Mark['kind'][]): void {
     for (const [key, marks] of this.marks) {
       if (!key.startsWith(`${instance} `)) continue
       this.marks.set(key, marks.flatMap((mark): Mark[] => {
-        if (mark.kind !== 'link') return [mark]
+        if (mark.kind === 'line' || !kinds.includes(mark.kind)) return [mark]
         const [from, to] = [set.mapPos(mark.from, 1), set.mapPos(mark.to, -1)]
         return to > from ? [{ ...mark, from, to }] : []
       }))
     }
-    note.version++
-    if (told && this.reads(note)) this.tell({ topic: 'editor.changed', instance, version: note.version, changes: set.toJSON() })
   }
 
   // The note closed in the editor, told to the plugin only when it sent marks for it
@@ -590,6 +627,7 @@ export class FakeDrawer {
           throw new Refusal('invalid')
         }
         held.text = changes.apply(held.text)
+        this.moveMarks(call.args.instance, changes, ['task'])
         if (selection !== undefined) held.selection = { anchor: selection.anchor, head: selection.head }
         held.version++
         this.tell({ topic: 'editor.changed', instance: call.args.instance, version: held.version, changes: changes.toJSON() })

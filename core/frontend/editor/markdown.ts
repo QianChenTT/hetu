@@ -1,5 +1,5 @@
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
-import type { Extension } from '@codemirror/state'
+import type { Extension, Text } from '@codemirror/state'
 import type { SyntaxNode, Tree } from '@lezer/common'
 import type { MarkdownConfig } from '@lezer/markdown'
 
@@ -41,4 +41,42 @@ export function markdownLinkAt(tree: Tree, pos: number): { from: number, to: num
   const open = node.getChildren('LinkMark')[2]
   // An address in the text is no target
   return open !== undefined && node.getChildren('URL').some(url => url.from >= open.to) ? { from: node.from, to: node.to } : null
+}
+
+// A note's frontmatter, from a first line of --- to the next such line: where that line ends, -1 for a note with none. The
+// parse has no node for it and reads its lines as markdown
+const FENCE = /^---[ \t]*$/
+const frontmatterEnds = new WeakMap<Text, number>()
+function frontmatterEnd(doc: Text): number {
+  const known = frontmatterEnds.get(doc)
+  if (known !== undefined) return known
+  let end = -1
+  if (doc.lines > 1 && FENCE.test(doc.line(1).text)) {
+    let at = doc.line(1).to
+    for (const line of doc.iterLines(2)) {
+      at += 1 + line.length
+      if (!FENCE.test(line)) continue
+      end = at
+      break
+    }
+  }
+  frontmatterEnds.set(doc, end)
+  return end
+}
+
+// A GFM task's marker: the list marker, the box and the space after it, with the place of the box's one character
+export type Task = { from: number, to: number, at: number, checked: boolean }
+
+// The task whose list marker starts at from, its box beside the marker on its line. Null when the parse finds none there
+// or it lies in frontmatter
+export function taskAt(tree: Tree, doc: Text, from: number): Task | null {
+  if (from >= tree.length || from <= frontmatterEnd(doc)) return null
+  const marker = tree.resolveInner(from, 1)
+  const item = marker.nextSibling
+  if (marker.name !== 'ListMark' || marker.from !== from || item?.name !== 'Task') return null
+  // GFM's task has its box first. The parse also calls one a task whose box starts the item's next line or a later
+  // paragraph, with a line break before it
+  if (!/^[ \t]+$/.test(doc.sliceString(marker.to, item.from))) return null
+  const at = item.from + 1
+  return { from, to: item.from + 4, at, checked: doc.sliceString(at, at + 1) !== ' ' }
 }

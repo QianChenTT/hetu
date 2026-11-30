@@ -70,6 +70,10 @@ export const mark = z.union([
   // Text drawn as a link, the text itself left as it is. A Ctrl+click on it, Cmd+click on macOS, comes back to the
   // plugin that placed it as editor.link with the id, a name the plugin picks. It was added without a major bump
   z.strictObject({ kind: z.literal('link'), ...range, id: localName, group }).refine(m => m.to > m.from, 'an empty range'),
+  // A task's list marker with its box and the space after it, '- [ ] ' or '1. [x] ', which the drawer draws as a box it
+  // reads from the text and turns on the human's click. It draws only where the drawer's own parse finds a task's at
+  // exactly the range. It was added without a major bump
+  z.strictObject({ kind: z.literal('task'), ...range }).refine(m => m.to > m.from, 'an empty range'),
 ])
 export type Mark = z.infer<typeof mark>
 export type MarkStyle = typeof markStyles[number]

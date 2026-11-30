@@ -15,7 +15,10 @@ export type EditorClient = {
   // The open notes the plugin reads
   instances(): Promise<BridgeResults['editor.instances']['instances']>
   read(instance: string): Promise<BridgeResults['editor.read']>
-  // Replaces the plugin's set of marks of that name, made for version and mapped to the text as it is now
+  // Replaces the plugin's set of marks of that name, made for version and mapped to the text as it is now. A task mark,
+  // { kind: 'task', from, to } over a task's '- [ ] ', has hetu draw its box and turn it on the human's click, told as a
+  // change. It draws only where hetu's own parse finds that task at exactly that range, and a hetu older than it refuses
+  // the whole call invalid
   decorate(instance: string, version: number, set: string, marks: Mark[]): Promise<void>
   // A change list as CodeMirror's ChangeSet.toJSON writes it, made for version and rebased over what changed since. A
   // selection places the cursor after it, taken only in answer to the command the human just invoked on that note at

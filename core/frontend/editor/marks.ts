@@ -1,6 +1,9 @@
 import type { Range, Text } from '@codemirror/state'
 import { Decoration, type DecorationSet, WidgetType } from '@codemirror/view'
+import { Tree } from '@lezer/common'
 import type { Mark } from '../../api/editor.ts'
+import { taskAt } from './markdown.ts'
+import { boxOf } from './task-box.ts'
 
 // Plain text in place of a range or at a point, drawn as text and never markup
 class TextWidget extends WidgetType {
@@ -59,8 +62,9 @@ function widgetOf(mark: Extract<Mark, { kind: 'widget' }>): Decoration {
 }
 
 // The decoration a mark draws as, its range and whether it goes with the hidden ranges, or null for a mark reaching past
-// the end of doc. A line style's line start is never past doc, since its mark is held to doc first
-function decorationOf(mark: Mark, doc: Text): { decoration: Decoration, from: number, to: number, hidden: boolean } | null {
+// the end of doc or a task mark whose range is no task's in the tree. A line style's line start is never past doc, since
+// its mark is held to doc first
+function decorationOf(mark: Mark, doc: Text, tree: Tree): { decoration: Decoration, from: number, to: number, hidden: boolean } | null {
   if (mark.kind === 'line') {
     if (mark.from > doc.length) return null
     const at = doc.lineAt(mark.from).from
@@ -71,6 +75,10 @@ function decorationOf(mark: Mark, doc: Text): { decoration: Decoration, from: nu
   if (mark.kind === 'mark') return { decoration: styleOf(mark.style), from, to, hidden: false }
   if (mark.kind === 'link') return { decoration: styleOf('link'), from, to, hidden: false }
   if (mark.kind === 'hide') return { decoration: hideOf(mark, doc), from, to, hidden: true }
+  if (mark.kind === 'task') {
+    const task = taskAt(tree, doc, from)
+    return task?.to === to ? { decoration: boxOf(task), from, to, hidden: true } : null
+  }
   return { decoration: widgetOf(mark), from, to, hidden: true }
 }
 
@@ -104,13 +112,16 @@ export function buried(marks: readonly Mark[]): Set<Mark> {
 // Marks as CodeMirror decorations with the drawer's own classes: styles, links and line styles in marks, hidden ranges and
 // widgets in hidden, which the drawer's rules for hidden text read. A mark reaching past the end of doc is left out,
 // since the marks a plugin sends were checked for shape and not against the text. So is one whose range CodeMirror
-// still refuses, alone, so the rest of every plugin's marks draw
-export function drawMarks(given: readonly Mark[], doc: Text): { marks: DecorationSet, hidden: DecorationSet } {
+// still refuses, alone, so the rest of every plugin's marks draw. A task's box is drawn once however many mark it
+export function drawMarks(given: readonly Mark[], doc: Text, tree: Tree = Tree.empty): { marks: DecorationSet, hidden: DecorationSet } {
   const marks: Range<Decoration>[] = []
   const hidden: Range<Decoration>[] = []
+  const tasks = new Set<number>()
   for (const mark of given) {
-    const drawn = decorationOf(mark, doc)
+    if (mark.kind === 'task' && tasks.has(mark.from)) continue
+    const drawn = decorationOf(mark, doc, tree)
     if (drawn === null) continue
+    if (mark.kind === 'task') tasks.add(mark.from)
     let range: Range<Decoration>
     try {
       range = drawn.decoration.range(drawn.from, drawn.to)
