@@ -80,7 +80,7 @@ const keyOf = (path: string) => `draft${createHash('sha256').update(path).digest
 // Where the draft of a note that left its path is kept
 const goneKeyOf = (path: string) => `draft${createHash('sha256').update(`${path}\u0000gone`).digest('hex').slice(0, 56)}`
 // Where the paths holding drafts are listed
-const LIST = 'kept'
+const LIST = 'listedDrafts'
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
