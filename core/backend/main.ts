@@ -27,7 +27,7 @@ import { bytesReader } from './providers/luoshu/bytes.ts'
 import { checkSender, type SenderFrame, WindowWay, type WindowContents } from './runtime/window-way.ts'
 import { keepsOpen, pickFolder, pickPlugins, TrustedWindow } from './runtime/trusted.ts'
 import { InstallStagings } from './plugins-manager/stagings.ts'
-import { appMenu, guardedKeyOf, guardContents, openEditor, openTrusted, childFrameOf, quietPlacement } from './runtime/windows.ts'
+import { appMenu, guardedKeyOf, guardContents, openEditor, openTrusted, childFrameOf, quietPlacement, typedInFrame } from './runtime/windows.ts'
 import { openWorkersRenderer, WorkerRenderer, WorkerRenderers } from './runtime/workers.ts'
 import type { Updater } from './updater/header.ts'
 import { createUpdater } from './updater/updater.ts'
@@ -398,7 +398,9 @@ async function start(): Promise<void> {
         const focus = { focused: focused?.url ?? null, frame: childFrameOf(focused) }
         const { prevented, sent } = guardedKeyOf(input, focus, letIn, viewKeys, process.platform === 'darwin')
         if (prevented) event.preventDefault()
-        if (sent !== null && !contents.isDestroyed()) contents.send(sent.channel, sent.sent)
+        if (contents.isDestroyed()) return
+        if (sent !== null) contents.send(sent.channel, sent.sent)
+        else if (!prevented && typedInFrame(input, focus.frame)) contents.send('hetu:frame-key')
       })
       // Each press and release to the page at once, a frame's included, which the page alone never hears. A press in a
       // frame comes with the frame's own x and y, so the point on the page is taken from the screen

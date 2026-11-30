@@ -15,7 +15,7 @@ import { type Bridge, CoreLink } from './link.ts'
 import type { MenuActs, MenuData } from './menu.tsx'
 import { type NoteRefused, Notes } from './notes.ts'
 import { openFailedText, type NoteAction } from './note-bar.ts'
-import { Frames } from './frames.ts'
+import { FOCUS_HOLD_MS, FOCUS_WATCH_MS, Frames } from './frames.ts'
 import { onOwnMessage } from '../lib/own-messages.ts'
 import { OpenLayers } from '../ui/open-layers.ts'
 import { RawSource, rawBox } from './raw.ts'
@@ -40,6 +40,8 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
   if (found === null) throw new Error(`the page has no #${id}`)
   return found as T
 }
+
+const pass = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 // A press followed on the window until it is released, as a click or a drag
 function track(start: PointerEvent, moved: (event: PointerEvent, dragging: boolean) => void, ended: (event: PointerEvent, how: 'drop' | 'click' | 'cancel') => void): void {
@@ -300,7 +302,7 @@ function start(bridge: Bridge): void {
       if (how !== 'drop') return
       const target = dropTarget(event, payload)
       if (target === null) return
-      if ('editor' in target) void openNote(payload.value, owner)
+      if ('editor' in target) void openDropped(payload.value, owner, acts)
       else ui.nodeEvent(target.owner, target.surface, target.node, 'drop', undefined, payload)
     })
   }
@@ -438,6 +440,16 @@ function start(bridge: Bridge): void {
     else views.focus()
   }
 
+  // How many times the human pressed, typed a key or moved focus, in a frame included
+  let acts = 0
+  // Focus the page is moving by itself: to rest on the title as an open hid what held it, or back from a frame
+  let moving: 'rest' | 'back' | null = null
+  function moveFocus(why: 'rest' | 'back', move: () => void): void {
+    moving = why
+    move()
+    moving = null
+  }
+
   // ---- the note on screen
 
   // The note the human picked, by its tab or an open, in main with focus and no layer over it
@@ -496,15 +508,15 @@ function start(bridge: Bridge): void {
 
   // via names the plugin whose node or frame the human opened the note from, null for a plugin's own open, which isn't the
   // human's. reads judges the path the luoshu resolved. place is asked once the note is read or couldn't be. focus shows
-  // the note in main with focus in it. stay shows it and leaves focus where it is, in the frame the human pressed in, or
-  // on the title when what held it went from main. behind puts it beside the others for the layout to place, the current
-  // one staying current. It says nothing of a note that couldn't be opened
-  async function openNote(path: string, via: string | null, reads?: (resolved: string) => Promise<boolean>, place: () => Clicked['place'] = () => 'focus'): Promise<void> {
+  // the note in main with focus in it. stay shows it and leaves focus where it is, in the frame the human pressed in or
+  // on its way there, or on the title when what held it went from main. behind puts it beside the others for the layout to
+  // place, the current one staying current. It says nothing of a note that couldn't be opened
+  async function openNote(path: string, via: string | null, reads?: (resolved: string) => Promise<boolean>, place: () => Clicked['place'] | Promise<Clicked['place']> = () => 'focus'): Promise<void> {
     try {
       const id = await theNotes.open(path, reads)
       const opened = views.instance(id)
       if (via !== null && opened !== undefined) void drawer?.humanOpened(opened, via)
-      const at = place()
+      const at = await place()
       if (at === 'behind') {
         // With no note current nothing the human types can go astray, so it becomes current, still without focus
         if (views.current() === null) views.show(id, false)
@@ -514,17 +526,35 @@ function start(bridge: Bridge): void {
       if (at === 'focus') return showNote(id)
       ui.noteOpened()
       views.show(id, false)
-      // The open can come before the page sees focus reach the frame the press was in. The body holds it until then, as
-      // it does when that frame went, so focus is read a task later
-      await new Promise(resolve => setTimeout(resolve, 0))
-      // Placed by now, so the frame the press was in is hidden if main showed it
-      const held = document.activeElement
-      if (held === document.body || held?.checkVisibility() === false) title.current?.focus()
+      await restFocus()
     } catch (err) {
-      if (place() === 'behind') return
+      if (await place() === 'behind') return
       const { code, reason } = err as Partial<NoteRefused>
       store.setFailed(path, openFailedText(path, code ?? 'failed', reason))
     }
+  }
+
+  // The open can come before the page sees focus reach the frame the press was in. The body holds it until then, as it
+  // does when that frame went, so focus is read a task later and rests on the title only once no press in a frame on
+  // screen can still bring it there. The note gone from main hears no key meanwhile
+  async function restFocus(): Promise<void> {
+    for (let wait = 0; ; wait = FOCUS_WATCH_MS) {
+      await pass(wait)
+      // Placed by now, so the frame the press was in is hidden if main showed it
+      const held = document.activeElement
+      if (held === null || (held !== document.body && held.checkVisibility())) return
+      if (!theFrames.pressOnItsWay()) return moveFocus('rest', () => title.current?.focus())
+      if (held instanceof HTMLElement && held.localName !== 'iframe') held.blur()
+    }
+  }
+
+  // A note dropped on the editor, which takes focus only if the human did nothing since the drop, when since was how many
+  // times they had acted. Read once main's push of a press made by now has had its time to come
+  function openDropped(path: string, via: string, since: number, reads?: (resolved: string) => Promise<boolean>): Promise<void> {
+    return openNote(path, via, reads, async () => {
+      await pass(FOCUS_HOLD_MS)
+      return acts === since ? 'focus' : 'stay'
+    })
   }
 
   // Every dirty note kept as a draft before hetu quits, so nothing typed in the last second is lost
@@ -607,14 +637,19 @@ function start(bridge: Bridge): void {
     coreKey(core)
   }, true)
 
-  // What the human does after a click on a link mark, which ends the open it gave or the note's focus
+  // What the human does after a click on a link mark, which ends the open it gave or the note's focus, or after a drop
+  function acted(how: 'press' | 'key'): void {
+    acts++
+    theDrawer.acted(how)
+  }
   window.addEventListener('pointerdown', event => {
-    if (event.isTrusted) theDrawer.acted('press')
+    if (event.isTrusted) acted('press')
   }, true)
   window.addEventListener('keydown', event => {
-    if (event.isTrusted && keyName(event, mac) !== null) theDrawer.acted('key')
+    if (event.isTrusted && keyName(event, mac) !== null) acted('key')
   }, true)
-  theFrames.onPress = () => theDrawer.acted('press')
+  theFrames.onPress = () => acted('press')
+  theFrames.acts = () => acts
 
   // A key outside the editors and the core layer: the focused view's own bindings, then the global ones. In an editor
   // CodeMirror's own keymaps come first and hand the rest to the bindings themselves
@@ -639,6 +674,8 @@ function start(bridge: Bridge): void {
   // ---- each plugin's port to the bridge, from main through the preload
 
   onOwnMessage<{ hetu?: unknown, plugin?: unknown, incarnation?: unknown, key?: unknown, url?: unknown, press?: { down?: unknown, x?: unknown, y?: unknown } }>((data, event) => {
+    // Each key main took or let go on to a frame, which the page never hears as one
+    if (data?.hetu === 'key' || data?.hetu === 'view-key' || data?.hetu === 'key-dropped' || data?.hetu === 'frame-key') acts++
     // A core key main took before any frame could, since a frame with focus would hear it first
     if (data?.hetu === 'key' && typeof data.key === 'string' && (CORE_KEY_NAMES as readonly string[]).includes(data.key)) {
       coreKey(data.key as CoreKey)
@@ -678,15 +715,22 @@ function start(bridge: Bridge): void {
   // A frame that took focus on its own gives it back to the note and the core records it. The page sees focus leave its
   // own document for a frame as a blur
   theFrames.onTheft = (url, again) => {
-    views.focus()
+    moveFocus('back', () => views.focus())
     if (!again) void link.call('editor.focusTaken', { url })
   }
   // Main told the frame focus is let into, through the preload, so it drops keys headed for any other frame
   theFrames.onLetIn = url => window.postMessage({ hetu: 'focus-let-in', url }, location.origin)
-  theFrames.onOpen = (owner, path, human, dropped) => void (human ? openNote(path, owner, dropped ? ui.resolvedReads(owner) : undefined, () => (dropped ? 'focus' : 'stay')) : theDrawer.frameOpen(owner, path).catch(() => { /* refused: nothing opens, as for editor.open */ }))
+  theFrames.onOpen = (owner, path, human, dropped) => {
+    if (!human) void theDrawer.frameOpen(owner, path).catch(() => { /* refused: nothing opens, as for editor.open */ })
+    else if (dropped === null) void openNote(path, owner, undefined, () => 'stay')
+    else void openDropped(path, owner, dropped, ui.resolvedReads(owner))
+  }
   theFrames.reaches = (owner, path) => theDrawer.frameReaches(owner, path)
   window.addEventListener('blur', () => theFrames.focusMoved())
-  document.addEventListener('focusin', () => theFrames.focusMoved())
+  document.addEventListener('focusin', () => {
+    if (moving === null) acts++
+    theFrames.focusMoved(moving === 'rest')
+  })
 
   // ---- the page's own DOM, drawn again as what it shows in the store changes
 

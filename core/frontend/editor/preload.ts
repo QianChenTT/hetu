@@ -35,6 +35,10 @@ ipcRenderer.on('hetu:press', (_event, press: unknown) => {
 ipcRenderer.on('hetu:key-dropped', () => {
   window.postMessage({ hetu: 'key-dropped' }, location.origin)
 })
+// A key main let go on to a frame, never which
+ipcRenderer.on('hetu:frame-key', () => {
+  window.postMessage({ hetu: 'frame-key' }, location.origin)
+})
 // The page's word to main of the frame it let focus into, null for none, so main drops keys headed for any other frame,
 // and of whether the note in front is unsaved. Only the page's own message, never a frame's
 onOwnMessage<{ hetu?: unknown, url?: unknown, edited?: unknown }>(data => {

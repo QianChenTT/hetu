@@ -90,10 +90,17 @@ export class FocusGuard {
     return this.holder
   }
 
-  // Focus is in the page's own document again. A press credit not yet used goes with it
-  left(): void {
+  // The frame a press may still bring focus into, null for none
+  awaited(): string | null {
+    const allowed = this.allowed
+    return allowed !== null && this.clock() - allowed.at <= FOCUS_GRACE_MS ? allowed.instance : null
+  }
+
+  // Focus is in the page's own document again. A press credit not yet used goes with it unless keepCredit says the page
+  // moved focus itself
+  left(keepCredit = false): void {
     this.holder = null
-    this.allowed = null
+    if (!keepCredit) this.allowed = null
     this.onHold = null
   }
 }
@@ -166,6 +173,8 @@ export class Frames {
   private watch: ReturnType<typeof setInterval> | null = null
   // The look at the end of a frame's hold
   private holdTimer: ReturnType<typeof setTimeout> | null = null
+  // The element the page moved focus to by itself as an open hid what held it, the human's own move to it aside
+  private restedOn: Element | null = null
   // The frame caught taking focus and not yet out of it, told once
   private caught: string | null = null
   // Told the URL main served the frame from that focus was let into, null once focus is in no frame let in, so main
@@ -177,9 +186,11 @@ export class Frames {
   // again says the same frame still holds it from a theft already told
   onTheft: ((url: string, again: boolean) => void) | null = null
   // Told a note to open for owner: human for one a frame of owner's asked right after the human's press in one of them,
-  // or a note dragged out of one, else the plugin's own open. dropped says it was dragged, so it opens only where the
-  // luoshu resolves it inside owner's read
-  onOpen: ((owner: string, path: string, human: boolean, dropped: boolean) => void) | null = null
+  // or a note dragged out of one, else the plugin's own open. dropped is what acts answered at its drop, null for one not
+  // dragged. A dragged one opens only where the luoshu resolves it inside owner's read
+  onOpen: ((owner: string, path: string, human: boolean, dropped: number | null) => void) | null = null
+  // Asked at a drop how many times the human acted so far
+  acts: () => number = () => 0
   // Told each press, or Enter counted as one, that landed in a frame, which the page alone never hears
   onPress: (() => void) | null = null
   // Asked whether owner still reaches a note its frame waited for the press to open, as it opens as the human's
@@ -268,12 +279,13 @@ export class Frames {
 
   // Focus moved, in the page or into a frame. It is checked once the move is done, since focus pulled back while the
   // move still runs is moved on again by it. On an element of the page's own it left every frame, which is told at
-  // once, since a frame can take it back before the check and look as if it never left
-  focusMoved(): void {
+  // once, since a frame can take it back before the check and look as if it never left. rested says the page moved it
+  // by itself as an open hid what held it
+  focusMoved(rested = false): void {
     const active = document.activeElement
     if (active !== null && active !== document.body && this.at(active) === null) {
-      this.guard.left()
-      this.reportLetIn()
+      this.restedOn = rested ? active : null
+      this.left()
     }
     if (this.checking) return
     this.checking = true
@@ -283,12 +295,24 @@ export class Frames {
     }, 0)
   }
 
+  // Focus the page itself rested on its own element leaves no frame whose press is on its way
+  private left(): void {
+    const active = document.activeElement
+    this.guard.left(active !== null && active === this.restedOn && this.pressOnItsWay())
+    this.reportLetIn()
+  }
+
+  // Whether a press main pushed may still bring focus into a frame on screen, which the page sees only after
+  pressOnItsWay(): boolean {
+    const awaited = this.guard.awaited()
+    return awaited !== null && (this.mounted.get(awaited)?.box ?? null) !== null
+  }
+
   // atOnce judges a frame holding focus with no press seen at once, with no hold
   private check(atOnce = false): void {
     const found = this.at(document.activeElement)
     if (found === null) {
-      this.guard.left()
-      this.reportLetIn()
+      this.left()
       this.caught = null
       this.watching(false)
       return
@@ -467,7 +491,7 @@ export class Frames {
       if (!taken.ok) return
       this.credit.open(held.owner, instance, (human, waited) => {
         if (waited) void this.opensLate(instance, held, ask.path, human)
-        else this.onOpen?.(held.owner, ask.path, human, false)
+        else this.onOpen?.(held.owner, ask.path, human, null)
       })
       return
     }
@@ -478,7 +502,7 @@ export class Frames {
     const here = () => this.mounted.get(instance) === held && !this.gone(instance)
     // A background open has its own check, made as it opens
     if (!here() || (human && (await this.reaches?.(held.owner, path)) !== true) || !here()) return
-    this.onOpen?.(held.owner, path, human, false)
+    this.onOpen?.(held.owner, path, human, null)
   }
 
   // Main's token for dragging the note out of the frame, null when it refused or the frame asked past its rate
@@ -495,9 +519,10 @@ export class Frames {
     if (token === null) return
     event.preventDefault()
     if (!(event.target instanceof Element) || event.target.closest('.editor, #empty') === null) return
+    const acts = this.acts()
     const got = await this.link.call('editor.dropToken', { token })
     if (!got.ok) return
     const { plugin, path } = got.result as { plugin: string, path: string }
-    this.onOpen?.(plugin, path, true, true)
+    this.onOpen?.(plugin, path, true, acts)
   }
 }
