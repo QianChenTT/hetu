@@ -113,49 +113,67 @@ describe("the fake drawer's link clicks", () => {
   })
 })
 
-describe("the human's open a link click gives in the fake drawer", () => {
-  const opening = [{ type: 'ui.view' }, { type: 'luoshu.read', paths: ['notes/**'] }, { type: 'ui.decoration' }]
+describe('the open a link click gives in the fake drawer', () => {
+  const opening = [{ type: 'ui.view' }, { type: 'luoshu.read', paths: ['notes/**'] }, { type: 'ui.decoration' }, { type: 'ui.read', paths: ['**'] }]
   const notes = { 'notes/b.md': 'beta', 'notes/c.md': 'gamma', 'secret.md': 'hidden' }
+  const text = 'see [the note](b.md) or [[wiki]] text'
 
-  // A note holding links, and how the plugin's editor.open of a path counted
+  // A note holding links over its Markdown link and text, and whether the plugin's editor.open of a path came to the front
   async function linked() {
     const { drawer, ctx } = await started(opening, notes)
-    const instance = drawer.openNote('notes/a.md', 'see the note')
-    await ctx.editor.decorate(instance, 0, 's', [link(4, 7, 'theNote'), link(8, 12, 'left'), link(8, 12, 'right')])
+    const instance = drawer.openNote('notes/a.md', text)
+    await ctx.editor.decorate(instance, 0, 's', [link(5, 13, 'theNote'), link(15, 19, 'left'), link(15, 19, 'right'), link(26, 30, 'wiki'), link(33, 37, 'text'), link(0, 37, 'wide')])
     const opens = async (path: string) => {
       const code = await ctx.editor.open(path).then(() => null, (err: { code: string }) => err.code)
       if (code !== null) return code
       const found = (await ctx.editor.instances()).find(each => each.path === path)
       if (found === undefined) return 'nothing'
-      return drawer.isHuman(found.instance) ? 'human' : 'background'
+      return drawer.front() === found.instance ? 'front' : 'background'
     }
-    return { drawer, instance, opens }
+    return { drawer, ctx, instance, opens }
   }
 
-  it("is one editor.open, the human's and left out of opened, the next in the background", async () => {
+  it("is one editor.open in front, not the human's and left out of opened, the next in the background", async () => {
     const { drawer, instance, opens } = await linked()
+    expect(drawer.front()).toBe(instance)
     expect(drawer.clickLink(instance, 'theNote')).toBe(true)
-    expect(await opens('notes/b.md')).toBe('human')
+    expect(await opens('notes/b.md')).toBe('front')
+    expect(drawer.isHuman(drawer.front()!)).toBe(false)
     expect(await opens('notes/c.md')).toBe('background')
     expect(drawer.opened).toEqual(['notes/c.md'])
   })
 
-  it("makes a note the plugin opened before the human's", async () => {
+  it('brings a note the plugin opened before to the front', async () => {
     const { drawer, instance, opens } = await linked()
     expect(await opens('notes/b.md')).toBe('background')
     drawer.clickLink(instance, 'theNote')
-    expect(await opens('notes/b.md')).toBe('human')
+    expect(await opens('notes/b.md')).toBe('front')
   })
 
   it('is none on a tie and ends with a press elsewhere or a click on no link or a tie', async () => {
     const { drawer, instance, opens } = await linked()
     drawer.clickLink(instance, 'left')
     expect(await opens('notes/b.md')).toBe('background')
-    for (const press of [() => drawer.pressedElsewhere(), () => drawer.clickLink(instance, 0), () => drawer.clickLink(instance, 'left')]) {
+    for (const press of [() => drawer.pressedElsewhere(), () => drawer.clickLink(instance, 1), () => drawer.clickLink(instance, 'left')]) {
       drawer.clickLink(instance, 'theNote')
       press()
       expect(await opens('notes/c.md')).toBe('background')
     }
+  })
+
+  it('is none on a wikilink, text or a mark wider than the Markdown link, each told all the same', async () => {
+    const { drawer, instance, opens } = await linked()
+    for (const at of ['wiki', 'text', 'wide']) {
+      expect(drawer.clickLink(instance, at), at).toBe(true)
+      expect(await opens('notes/b.md'), at).toBe('background')
+    }
+  })
+
+  it('follows the text: a Markdown link typed round the mark gives it', async () => {
+    const { drawer, instance, opens } = await linked()
+    drawer.type(instance, [{ from: 33, insert: '[' }, { from: 37, insert: '](c.md)' }])
+    drawer.clickLink(instance, 'text')
+    expect(await opens('notes/b.md')).toBe('front')
   })
 
   it("is spent on a note outside the plugin's read, which opens nothing", async () => {
@@ -163,5 +181,11 @@ describe("the human's open a link click gives in the fake drawer", () => {
     drawer.clickLink(instance, 'theNote')
     expect(await opens('secret.md')).toBe('not-granted')
     expect(await opens('notes/b.md')).toBe('background')
+  })
+
+  it('answers no front note once the one in front closed, which the fake does not model', async () => {
+    const { drawer, instance } = await linked()
+    drawer.closeNote(instance)
+    expect(() => drawer.front()).toThrow('closed')
   })
 })

@@ -12,7 +12,8 @@ import { type Instance, start, until } from './instance.ts'
 
 // The real drawer on the drawer's cases: the driven build with the shipped explorer, the probe and the watcher written
 // approved beside it. Presses and Enter go through main's input route. Each answer is read where the probe meets it: its
-// worker's port through the workers page and its frame's SDK through the frame, never the editor page's DOM
+// worker's port through the workers page and its frame's SDK through the frame, never the editor page's DOM but for which
+// note is in front
 
 let probeFolder = ''
 let watcherFolder = ''
@@ -76,6 +77,8 @@ async function started(context: TestContext): Promise<{ instance: Instance, edit
       await busyClick(instance.app, editor, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, 100, holdMs)
     },
     linkClick: async how => void await instance.click(editor.locator('.editor:not([hidden]) .cm-hetu-link').first(), { mod: how === 'mod' }),
+    // The one answer no plugin has, read off the page: what the bar names
+    front: async () => (await editor.locator('#title').innerText()).replace(/ \(unsaved\)$/, ''),
     humanPaths: () => watcher.evaluate('globalThis.probeWorker.ask({ op: "paths" })') as Promise<string[]>,
     // Waits until main took the key and, with focus in the probe's frame, pushed it to the page, then for the push to
     // land there. Its landing isn't seen from outside the page, so that last wait is a fixed 100 ms

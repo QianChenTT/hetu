@@ -28,13 +28,15 @@ export const watcherManifest = {
 export const padPage = '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="pad.css"></head><body><div id="pad">pad</div><script src="pad.js"></script></body></html>'
 export const padStyle = 'html, body { margin: 0; height: 100% } #pad { height: 100%; min-height: 120px }'
 
+export type ProbeLink = { id: string, from: number, to: number }
+
 // What a case asks of the worker, each answered through its own port
 export type Ask =
   | { op: 'open', path: string }
   | { op: 'paths' }
   | { op: 'instances' }
-  // Links of these ids over the note's first characters, a click on one of them opening each path with editor.open
-  | { op: 'link', path: string, ids: string[], opens: string[] }
+  // The note's links, a click on one of them opening each path with editor.open
+  | { op: 'link', path: string, links: ProbeLink[], opens: string[] }
   | { op: 'read', path: string }
   | { op: 'post', data: unknown }
   | { op: 'heard' }
@@ -71,7 +73,7 @@ export function probe(expose: (ask: (ask: Ask) => Promise<unknown>) => void) {
           case 'link': {
             follows = ask.opens
             const { version } = await ctx.editor.read((await instanceOf(ask.path))!)
-            return await ctx.editor.decorate((await instanceOf(ask.path))!, version, 'links', ask.ids.map(id => ({ kind: 'link', from: 0, to: 4, id }))) ?? null
+            return await ctx.editor.decorate((await instanceOf(ask.path))!, version, 'links', ask.links.map(each => ({ kind: 'link', ...each }))) ?? null
           }
           case 'read': {
             const instance = await instanceOf(ask.path)

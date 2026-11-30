@@ -48,9 +48,9 @@ async function pluginWorker(app: ElectronApplication, id: string): Promise<Worke
   return page.workers()[0] as Worker
 }
 
-async function started(plugins: Record<string, { granted: Capability[], views?: object }>) {
+async function started(plugins: Record<string, { granted: Capability[], views?: object }>, a = 'alpha') {
   const folder = await temp()
-  await writeFile(path.join(folder, 'a.md'), 'alpha')
+  await writeFile(path.join(folder, 'a.md'), a)
   await writeFile(path.join(folder, 'b.md'), 'beta')
   await writeFile(path.join(folder, 'c.md'), 'gamma')
   const dataDir = await temp()
@@ -98,48 +98,126 @@ describe('the human\'s open', () => {
 })
 
 describe("the human's click on a plugin's link mark", () => {
-  // a.md open by the human's click on its row, the linker's link over its first three letters, which opens each note in follows
-  async function linked(follows: string[]) {
+  // a.md open by the human's click on its row, the linker's link over a part of it, which opens each note in follows.
+  // thief marks a part of its own when given one
+  async function linked(follows: string[], options: { part?: string, text?: string, thief?: string } = {}) {
+    const { part = 'alpha', text = '[alpha](b.md) words', thief } = options
+    const granted: Capability[] = [{ type: 'ui.view' }, { type: 'luoshu.read', paths: ['**'] }, { type: 'ui.decoration' }]
     const { app, editor } = await started({
-      linker: { granted: [{ type: 'ui.view' }, { type: 'luoshu.read', paths: ['**'] }, { type: 'ui.decoration' }], views: { rows: { title: 'Rows', kind: 'view' } } },
+      linker: { granted, views: { rows: { title: 'Rows', kind: 'view' } } },
+      ...(thief === undefined ? {} : { thief: { granted } }),
       marks: { granted: [{ type: 'ui.read', paths: ['**'] }] },
-    })
+    }, text)
     const linker = await pluginWorker(app, 'linker')
     const marks = await pluginWorker(app, 'marks')
     const row = editor.locator('#editors .hetu-button', { hasText: 'Row a.md' })
     await until(async () => (await row.count()) === 1)
     await row.click()
     await until(async () => (await title(editor)).startsWith('a.md'))
-    await until(async () => (await drive(linker, scope => scope.heard.length)) === 1)
-    await linker.evaluate(async follows => {
-      const scope = globalThis as unknown as Scope
-      scope.follows = follows
-      const [note] = await scope.ctx.editor.instances!() as { instance: string, version: number }[]
-      await scope.ctx.editor.decorate!(note!.instance, note!.version, 'links', [{ kind: 'link', from: 0, to: 3, id: 'theNote' }])
-    }, follows)
-    const link = editor.locator('.editor:not([hidden]) .cm-hetu-link')
+    const place = async (worker: Worker, over: string) => {
+      await until(async () => (await drive(worker, scope => scope.heard.length)) === 1)
+      await worker.evaluate(async ([follows, from, to]) => {
+        const scope = globalThis as unknown as Scope
+        scope.follows = follows
+        const [note] = await scope.ctx.editor.instances!() as { instance: string, version: number }[]
+        await scope.ctx.editor.decorate!(note!.instance, note!.version, 'links', [{ kind: 'link', from, to, id: 'theNote' }])
+      }, [follows, text.indexOf(over), text.indexOf(over) + over.length] as const)
+    }
+    await place(linker, part)
+    if (thief !== undefined) await place(await pluginWorker(app, 'thief'), thief)
+    const link = editor.locator('.editor:not([hidden]) .cm-hetu-link').first()
     await until(async () => (await link.count()) === 1)
     const human = async () => (await drive(marks, scope => scope.ctx.editor.instances!()) as { path: string }[]).map(each => each.path).sort()
     const links = () => drive(linker, scope => scope.links)
     return { app, editor, linker, link, human, links }
+  }
+  // The middle of some text the note on screen shows
+  const middleOf = (editor: Page, text: string) => editor.evaluate(text => {
+    const walker = document.createTreeWalker(document.querySelector('.editor:not([hidden]) .cm-content')!, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      const from = node.textContent!.indexOf(text)
+      if (from === -1) continue
+      const range = document.createRange()
+      range.setStart(node, from)
+      range.setEnd(node, from + text.length)
+      const { left, top, width, height } = range.getBoundingClientRect()
+      return { x: left + width / 2, y: top + height / 2 }
+    }
+    throw new Error(`no text ${text}`)
+  }, text)
+  const modClick = async (editor: Page, text: string) => {
+    const { x, y } = await middleOf(editor, text)
+    await editor.keyboard.down('ControlOrMeta')
+    await editor.mouse.click(x, y)
+    await editor.keyboard.up('ControlOrMeta')
   }
   const title = (editor: Page) => editor.locator('#title').innerText()
   const shown = (editor: Page) => editor.locator('.editor:not([hidden]) .cm-content')
   const notesOpen = (editor: Page) => editor.locator('.editor').count()
   const inNote = (editor: Page) => editor.evaluate(() => document.activeElement?.closest('.editor:not([hidden]) .cm-content') !== null)
 
-  it('has the plugin\'s one editor.open after it come to the front as the human\'s with the caret in it, the next in the background taking nothing', async () => {
+  it('has the plugin\'s one editor.open after it come to the front with the caret in it and no ui.read of it, the next in the background taking nothing', async () => {
     const { editor, link, human } = await linked(['b.md', 'c.md'])
     await link.click({ modifiers: ['ControlOrMeta'] })
     await until(async () => (await title(editor)).startsWith('b.md'))
     await until(async () => (await notesOpen(editor)) === 3)
-    await until(async () => (await human()).length === 2)
     await tick(700)
-    expect(await human()).toEqual(['a.md', 'b.md'])
+    expect(await human()).toEqual(['a.md'])
     expect(await title(editor)).toMatch(/^b\.md/)
     expect(await inNote(editor)).toBe(true)
     await editor.keyboard.type('q')
     await until(async () => (await shown(editor).innerText()) === 'qbeta')
+    // The human's own open of it later counts as ever
+    await editor.locator('#editors .hetu-button', { hasText: 'Row b.md' }).click()
+    await until(async () => (await human()).length === 2)
+    expect(await human()).toEqual(['a.md', 'b.md'])
+  })
+
+  it('gives no open to a mark over the whole note, on its text or its Markdown link', async () => {
+    const { editor, human, links } = await linked(['b.md'], { part: '[alpha](b.md) words' })
+    for (const [nth, part] of ['words', 'alph'].entries()) {
+      await modClick(editor, part)
+      await until(async () => (await links()) === nth + 1)
+      await until(async () => (await notesOpen(editor)) === 2)
+      await tick(400)
+      expect(await title(editor)).toMatch(/^a\.md/)
+    }
+    expect(await human()).toEqual(['a.md'])
+  })
+
+  it('gives neither of two plugins an open whose marks share a Markdown link, one a character wide', async () => {
+    const { editor, links } = await linked(['b.md'], { part: 'alpha', thief: 'p' })
+    await modClick(editor, 'p')
+    await until(async () => (await notesOpen(editor)) === 2)
+    await modClick(editor, 'al')
+    await until(async () => (await links()) === 1)
+    await tick(400)
+    expect(await title(editor)).toMatch(/^a\.md/)
+  })
+
+  it('shows no failure for an open whose read fails after a press elsewhere, as one with no press does', async () => {
+    const { app, editor, link, links } = await linked(['missing.md'])
+    const failed = () => editor.evaluate(() => document.body.innerText.includes('missing.md'))
+    await link.click({ modifiers: ['ControlOrMeta'] })
+    await until(failed)
+    await modClick(editor, 'words')
+    await editor.locator('#editors .hetu-button', { hasText: 'Row a.md' }).click()
+    await until(async () => !(await failed()))
+    // Main's answers held back, so the press comes while the note is read
+    await app.evaluate(({ webContents }) => {
+      const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
+      const frames = Object.getPrototypeOf(contents.mainFrame) as Electron.WebFrameMain
+      const { send } = frames
+      frames.send = function (channel, ...args) {
+        setTimeout(() => send.call(this, channel, ...args), (args[0] as { kind?: string } | undefined)?.kind === 'reply' ? 600 : 0)
+      }
+    })
+    await link.click({ modifiers: ['ControlOrMeta'] })
+    await until(async () => (await links()) === 2)
+    await tick(50)
+    await editor.locator('#title').click()
+    await tick(2500)
+    expect(await failed()).toBe(false)
   })
 
   it('gives no open to a script\'s event, a plain click or a press elsewhere since', async () => {
@@ -181,12 +259,12 @@ describe("the human's click on a plugin's link mark", () => {
     }, [box.x + box.width / 2, box.y + box.height / 2, process.platform === 'darwin' ? 4 : 2] as const)
     expect(composing).toBe(true)
     await until(async () => (await title(editor)).startsWith('b.md'))
-    await until(async () => (await human()).length === 2)
     await tick(500)
+    expect(await human()).toEqual(['a.md'])
     expect(await inNote(editor)).toBe(false)
     await editor.keyboard.type('q')
     await tick(300)
     expect(await shown(editor).innerText()).toBe('beta')
-    expect(await editor.evaluate(() => [...document.querySelectorAll('.editor[hidden] .cm-content')].map(each => each.textContent))).toEqual(['alphani'])
+    expect(await editor.evaluate(() => [...document.querySelectorAll('.editor[hidden] .cm-content')].map(each => each.textContent))).toEqual(['[alpha](b.md) wordsni'])
   })
 })

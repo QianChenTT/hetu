@@ -19,6 +19,7 @@ const fake: MakeDrawer = async context => {
     ask = given
   }))
   const frame = drawer.mountFrame(drawer.instances().find(each => each.view === 'pad')!.instance)
+  const instances = async () => await ask!({ op: 'instances' }) as { instance: string, path: string }[]
   const wait = async (ms: number) => void vi.setSystemTime(Date.now() + ms)
   return {
     press: async (where, holdMs = 0) => {
@@ -38,12 +39,16 @@ const fake: MakeDrawer = async context => {
       frame.released()
     },
     linkClick: async how => {
-      const { instance } = (await ask!({ op: 'instances' }) as { instance: string, path: string }[]).find(each => each.path === 'own/b.md')!
-      if (how === 'mod') drawer.clickLink(instance, 0)
-      else drawer.pressedElsewhere()
+      const { instance } = (await instances()).find(each => each.path === 'own/b.md')!
+      if (how === 'plain') return drawer.pressedElsewhere()
+      // As a click waits for the link drawn
+      while ((drawer.marks.get(`${instance} links`) ?? []).length === 0) await new Promise(resolve => setTimeout(resolve, 1))
+      const { from, to } = drawer.marks.get(`${instance} links`)![0] as { from: number, to: number }
+      drawer.clickLink(instance, Math.floor((from + to) / 2))
     },
+    front: async () => (await instances()).find(each => each.instance === drawer.front())?.path ?? null,
     // Every note the human opened reaches the probe too, through its own ui.read
-    humanPaths: async () => (await ask!({ op: 'instances' }) as { instance: string, path: string }[]).filter(each => drawer.isHuman(each.instance)).map(each => each.path).sort(),
+    humanPaths: async () => (await instances()).filter(each => drawer.isHuman(each.instance)).map(each => each.path).sort(),
     enter: async () => void frame.keyed(),
     frameOpen: async path => void frame.open(path),
     framePost: async data => void frame.post(data),
