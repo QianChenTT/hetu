@@ -64,6 +64,7 @@ describe('the startup screen', () => {
     expect(third(plugin({ ...bare, class: 0, state: 'off' }))).toBe('1 plugin approved')
     expect(third(plugin({ ...bare, items: [storage], state: 'off' }))).toBe('1 plugin approved')
     expect(third(plugin({ ...bare, state: 'refused', reason: 'invalid' }))).toBeNull()
+    expect(third(plugin({ ...bare, class: 2, state: 'refused', reason: 'tampered' }))).toBe('1 plugin approved')
     expect(third(plugin({}), plugin({ ...bare, id: 'bad', state: 'refused', reason: 'invalid' }))).toBe('1 plugin approved')
     expect(third(plugin({ id: 'gate', from: 'core', place: 'core', class: null }), plugin({ id: 'door', from: 'door', class: null }))).toBeNull()
   })
