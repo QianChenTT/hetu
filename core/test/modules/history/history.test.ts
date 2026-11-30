@@ -1,13 +1,13 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { findProgram } from '../../../lib/clean-env.ts'
 import type { Caller } from '../../../api/envelope.ts'
 import type { Call } from '../../../api/policy-jobs.ts'
-import { createHistory } from '../../../backend/providers/history/history.ts'
+import { createHistory, type History } from '../../../backend/providers/history/history.ts'
 import { ask, callOf, cleanup, commitOf, editor, git, logOf, place, started, type Place } from './helpers.ts'
 
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex')
@@ -523,6 +523,125 @@ describe('what a stopped git leaves behind', () => {
     await writeFile(path.join(await repoDir(), 'index.lock'), '')
     await note(where, 'a.md', 'note a, edited')
     expect(await commitOf(history, ['a.md'])).toMatch(/^[0-9a-f]{40}$/)
+  })
+
+  // Every text of a note history holds, newest first
+  async function textsOf(history: History, name: string): Promise<unknown[]> {
+    const texts: unknown[] = []
+    for (const { commit } of await logOf(history, name)) texts.push((await ask(history, 'history.read', { path: name, commit }) as { text: string }).text)
+    return texts
+  }
+
+  const locks = ['HEAD.lock', 'refs/heads/main.lock']
+
+  it.each([[['HEAD.lock']], [['refs/heads/main.lock']], [locks]])('commits through the ref locks a git ended mid-write left, %j', async left => {
+    const history = await started(where)
+    await commitOf(history, ['a.md'])
+    const repo = await repoDir()
+    for (const name of left) await writeFile(path.join(repo, name), '')
+    await note(where, 'a.md', 'note a, edited')
+    expect(await ask(history, 'history.commit', { paths: ['a.md'], message: 'x' })).toMatchObject({ commit: expect.stringMatching(/^[0-9a-f]{40}$/) })
+    expect(await textsOf(history, 'a.md')).toEqual(['note a, edited', 'note a'])
+    for (const name of left) expect(await exists(path.join(repo, name))).toBe(false)
+  })
+
+  it('commits through the list lock of a repo that keeps its refs in a reftable', async context => {
+    const history = await started(where)
+    await commitOf(history, ['a.md'])
+    const repo = await repoDir()
+    await rename(repo, path.join(where.base, 'was.git'))
+    const made = await promisify(execFile)('git', ['init', '--quiet', '--bare', '--template=', '--initial-branch=main', '--ref-format=reftable', repo]).catch(() => null)
+    if (made === null) return context.skip()
+    await writeFile(path.join(repo, 'reftable', 'tables.list.lock'), '')
+    expect(await commitOf(history, ['a.md'])).toMatch(/^[0-9a-f]{40}$/)
+  })
+
+  // init writes HEAD and the config before the folder of objects, without which git takes the folder for no repo
+  it('makes a repo whose init was ended halfway again', async () => {
+    const first = await started(where)
+    await commitOf(first, ['a.md'])
+    first.close()
+    const repo = await repoDir()
+    for (const part of ['objects', 'refs', 'index']) await rm(path.join(repo, part), { recursive: true })
+    await rm(path.join(path.dirname(repo), 'folder.txt'))
+    for (const name of ['config.lock', 'HEAD.lock']) await writeFile(path.join(repo, name), '')
+    const history = await started(where)
+    expect(await ask(history, 'history.commit', { paths: ['a.md'], message: 'x' })).toMatchObject({ commit: expect.stringMatching(/^[0-9a-f]{40}$/) })
+    expect(await textsOf(history, 'a.md')).toEqual(['note a'])
+  })
+
+  // A close ends the git under way. Where the system ends it with no cleanup its locks stay
+  it.each([['once a ref lock shows', true], ['at a random time', false]])('keeps each text in one commit when closed %s', async (_, aimed) => {
+    let history = await started(where)
+    const names = ['a.md', 'journal/b.md']
+    const texts = ['start']
+    const write = (text: string) => Promise.all(names.map(name => note(where, name, text)))
+    await write('start')
+    await commitOf(history, names)
+    const repo = await repoDir()
+    // As long as a commit takes once the repo is made
+    const before = Date.now()
+    texts.unshift('second')
+    await write('second')
+    await commitOf(history, names)
+    const whole = Date.now() - before
+    const shows = async () => (await Promise.all(locks.map(name => exists(path.join(repo, name))))).includes(true)
+    for (let round = 0; round < 6; round++) {
+      texts.unshift(`text ${round}`)
+      await write(texts[0])
+      const waited = Math.round(Math.random() * whole)
+      let over = false
+      const going = ask(history, 'history.commit', { paths: names, message: 'cut' }).then(() => { over = true })
+      if (aimed) while (!over && !await shows()) await new Promise(resolve => setImmediate(resolve))
+      else await new Promise(resolve => setTimeout(resolve, waited))
+      history.close()
+      await going
+      history = await started(where)
+      expect(await ask(history, 'history.commit', { paths: names, message: 'next' }), `closed after ${aimed ? 'a lock' : `${waited} ms`}`).toHaveProperty('commit')
+    }
+    for (const name of names) expect(await textsOf(history, name)).toEqual(texts)
+  }, 60000)
+
+  it('leaves a lock that is a link or a folder where it is and refuses the commit', async () => {
+    const history = await started(where)
+    await commitOf(history, ['a.md'])
+    const repo = await repoDir()
+    const target = path.join(where.base, 'target')
+    await mkdir(target)
+    await writeFile(path.join(target, 'kept'), 'kept')
+    await note(where, 'a.md', 'note a, edited')
+    for (const name of ['index.lock', ...locks]) {
+      const lock = path.join(repo, name)
+      for (const make of [() => symlink(target, lock, 'junction'), () => mkdir(lock)]) {
+        await make()
+        expect(await ask(history, 'history.commit', { paths: ['a.md'], message: 'x' })).toHaveProperty('refused')
+        expect(await exists(lock)).toBe(true)
+        await rm(lock, { recursive: true })
+      }
+    }
+    expect(await readdir(target)).toEqual(['kept'])
+  })
+
+  it('removes no lock of another repo, the notes\' own or one a link leads to', async () => {
+    const history = await started(where)
+    await commitOf(history, ['a.md'])
+    const repo = await repoDir()
+    const run = promisify(execFile)
+    const other = path.join(where.base, 'other.git')
+    await run('git', ['init', '--quiet', '--bare', '--template=', '--initial-branch=main', other])
+    await run('git', ['init', '--quiet', where.notes])
+    const left = ['index.lock', 'HEAD.lock', 'config.lock'].flatMap(name => [path.join(other, name), path.join(where.notes, '.git', name)])
+    const branch = path.join(other, 'refs', 'heads', 'main.lock')
+    for (const lock of [...left, branch]) await writeFile(lock, 'theirs')
+    await note(where, 'a.md', 'note a, edited')
+    // The branch's folder first, then the whole repo
+    await rename(path.join(repo, 'refs', 'heads'), path.join(where.base, 'heads'))
+    await symlink(path.dirname(branch), path.join(repo, 'refs', 'heads'), 'junction')
+    await ask(history, 'history.commit', { paths: ['a.md'], message: 'x' })
+    await rename(repo, path.join(where.base, 'was.git'))
+    await symlink(other, repo, 'junction')
+    expect(await ask(history, 'history.commit', { paths: ['a.md'], message: 'x' })).toHaveProperty('refused')
+    for (const lock of [...left, branch]) expect(await readFile(lock, 'utf8')).toBe('theirs')
   })
 
   it('commits only the notes a call names, whatever an earlier git left staged in the index', async () => {
