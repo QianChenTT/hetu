@@ -103,9 +103,8 @@ describe('first run and plugins on the driven build', () => {
     expect(record.plugins.folders).toEqual(record.plugins.ids)
   })
 
-  // T-56: a broken zip's words are in the page twice, the note under the requests and the status line a screen reader
-  // reads. A known defect, pinned: once the words show once this goes red and becomes the check that they do
-  it('says a broken zip is no zip, twice (T-56), then leaves out every plugin of the same zip, installed at its version', async context => {
+  // The note under the requests is read aloud where it is drawn, so the status line a screen reader reads holds none of it
+  it('says a broken zip is no zip, once (T-56), then leaves out every plugin of the same zip, installed at its version', async context => {
     const instance = await start(context, { profile: pair, route: 'install', notes })
     const trusted = await instance.trusted()
     await pluginsTab(instance, trusted)
@@ -117,7 +116,7 @@ describe('first run and plugins on the driven build', () => {
     const places = () => trusted.evaluate(words => [...document.querySelectorAll('p.note, [role=status]')]
       .filter(element => element.textContent === words).map(element => (element.getAttribute('role') === 'status' ? 'status line' : 'note')), installProblemWords.invalid)
     await until(async () => (await places()).length > 0, 'the broken zip\'s words')
-    expect(await places(), 'T-56: the broken zip\'s words shown twice, a known defect').toEqual(['note', 'status line'])
+    expect(await places(), 'T-56: the broken zip\'s words').toEqual(['note'])
     expect(await installOf(trusted).count()).toBe(0)
     expect(await pluginFolders(instance)).toEqual(['file-explorer', 'links'])
 
@@ -302,7 +301,7 @@ describe('first run and plugins on the driven build', () => {
 
     const trusted = await instance.trusted()
     await pluginsTab(instance, trusted)
-    await pressArmed(instance, trusted.locator('div.plugin').filter({ hasText: /^mcp · / }).getByRole('button', { name: 'Switch off', exact: true }).first())
+    await pressArmed(instance, trusted.locator('div.plugin').filter({ hasText: /^mcp · / }).getByRole('button', { name: 'Switch off mcp', exact: true }))
     await until(async () => await door() === 'ECONNREFUSED', 'the door closed with mcp switched off', 10_000)
     await agree(instance)
     const record = await instance.quit()

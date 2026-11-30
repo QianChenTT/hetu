@@ -20,7 +20,8 @@ export type PluginAction = 'approve' | 'switch-on' | 'switch-off' | 'stop' | 're
 export type Choice = 'retry' | 'switch-off' | 'quit'
 
 // A line and the change its button asks for, none for a line with no button
-export type Switch = { line: string, change: Change | null }
+// name is the plugin's it is for, as its row says it
+export type Switch = { line: string, change: Change | null, name?: string }
 
 // A run of text, a field in quotes being drawn apart from the words around it
 export type Part = { text: string, label: boolean }
@@ -37,9 +38,9 @@ const tabLabels: Readonly<Record<Tab, string>> = Object.freeze({
 
 export type Limit = { constant: LimitName, fixed: number, all: number | null, plugins: { plugin: string, value: number }[] }
 
-// A plugin's row, its key apart from every other row's as two may have one id
+// A plugin's row, its key apart from every other row's as two may have one id, and its name too, which its controls say
 export type PluginRow = {
-  key: string, id: string, line: string, actions: PluginAction[], items: { line: string, on: boolean, capability: Capability }[], switches: Switch[]
+  key: string, id: string, name: string, line: string, actions: PluginAction[], items: { line: string, on: boolean, capability: Capability }[], switches: Switch[]
 }
 
 export type Screen = {
@@ -62,6 +63,8 @@ export type Screen = {
   // Who a limit may be set for
   limitFor: string[]
   luoshu: string
+  // Whether a folder picked waits for its Confirm
+  folderWaits: boolean
   installNote: string
   // Each pair with its Revoke, a revoked one with none, then what the list holds
   identities: { rows: IdentityRow[], about: string }
@@ -69,8 +72,8 @@ export type Screen = {
   installing: InstallBox | null
   // The startup flow's steps and the one drawn, null in the stopped mode
   startup: Startup | null
-  // The tab drawn and every tab with its name. mark says what on a tab waits for the human, drawn beside its name so
-  // nothing waits unseen on a tab not shown
+  // The tab drawn and every tab with its name. mark says what on a tab waits for the human, failed or is loosened,
+  // drawn beside its name so none of it is unseen on a tab not shown
   tab: Tab
   tabs: { id: Tab, label: string, mark: string | null }[]
 }
@@ -135,16 +138,23 @@ export function choiceChange(control: string, choice: Choice): Change | null {
   return { kind: 'plugin.off', plugin: control === 'log' ? 'recording' : control }
 }
 
-// A core module and a core plugin both ship with hetu. A plugin-folder plugin's class, from the grant risk classifier
+// A core module and a core plugin both ship with hetu
+const fromOf = (plugin: ListedPlugin) => (plugin.from === 'folder' ? 'plugin folder' : 'ships with hetu')
+
+// A plugin's id, with where it is from when another has the same
+function nameIn(list: SecurityList, plugin: ListedPlugin): string {
+  return list.plugins.some(other => other !== plugin && other.id === plugin.id) ? `${plugin.id} (${fromOf(plugin)})` : plugin.id
+}
+
+// A plugin-folder plugin's class, from the grant risk classifier
 // policy job. One it couldn't give counts as 4. A security control is locked on while the security view is off. An api
 // refusal names the side of this hetu the plugin was made for
 function pluginLine(plugin: ListedPlugin, locked: boolean): string {
-  const from = plugin.from === 'folder' ? 'plugin folder' : 'ships with hetu'
   const reason = plugin.reason === 'api' && plugin.madeFor !== null ? `made for ${plugin.madeFor === 'older' ? 'an older' : 'a newer'} hetu` : plugin.reason
   const state = reason !== null ? `${plugin.state} (${reason})` : plugin.state
   const known = plugin.from === 'folder' ? [plugin.class === null ? 'class unknown, counted as 4' : `class ${plugin.class}`] : []
   return [
-    plugin.id, from, plugin.place, state, ...(plugin.security ? ['security'] : []), ...known, ...(locked ? ['locked while the security view is off'] : []),
+    plugin.id, fromOf(plugin), plugin.place, state, ...(plugin.security ? ['security'] : []), ...known, ...(locked ? ['locked while the security view is off'] : []),
     ...(plugin.from === 'core' && (watchingModuleIds as readonly string[]).includes(plugin.id) ? ['its off waits for a Confirm'] : []),
   ].join(' · ')
 }
@@ -188,15 +198,23 @@ const confirmOffOf = ({ switches }: SecurityList): Switch =>
 const switchesOf = ({ switches }: SecurityList): Switch[] =>
   (switches.execAnyCommand.length === 0 ? [] : [{ line: `any command: ${switches.execAnyCommand.join(', ')}`, change: null }])
 
-// What the Switches tab's mark counts
-function weakenedOf(list: SecurityList): string[] {
+// The words a tab's mark counts by, in the order it says them
+const markWords = ['waiting', 'failed', 'loosened'] as const
+type MarkWord = typeof markWords[number]
+type Weakened = { what: string, word: MarkWord }
+
+const failed = ({ state }: ListedPlugin) => state === 'crashed' || state === 'failed' || state === 'unresponsive'
+const loosened = (is: boolean, what: string): Weakened[] => (is ? [{ what, word: 'loosened' }] : [])
+
+// A control that failed and what is loosened, with the word the Switches tab's mark counts each by
+function weakenedOf(list: SecurityList): Weakened[] {
   const { devMode, skipVerification, confirmOff } = list.switches
   const controls = list.plugins.filter(plugin => plugin.security && (!plugin.on || plugin.state !== 'ready'))
   return [
-    ...controls.map(plugin => `${plugin.id} ${plugin.on ? plugin.state : 'off'}`),
-    ...(confirmOff ? ['Confirm off for this window'] : []),
-    ...(skipVerification ? ['verification skipped'] : []),
-    ...(devMode.length > 0 ? [`dev mode for ${devMode.join(', ')}`] : []),
+    ...controls.map((plugin): Weakened => ({ what: `${plugin.id} ${plugin.on ? plugin.state : 'off'}`, word: plugin.on && failed(plugin) ? 'failed' : 'loosened' })),
+    ...loosened(confirmOff, 'Confirm off for this window'),
+    ...loosened(skipVerification, 'verification skipped'),
+    ...loosened(devMode.length > 0, `dev mode for ${devMode.join(', ')}`),
   ]
 }
 
@@ -204,7 +222,7 @@ function weakenedOf(list: SecurityList): string[] {
 function loosenedOf(list: SecurityList): string[] {
   const { allowUnsigned } = list.switches
   return [
-    ...weakenedOf(list),
+    ...weakenedOf(list).map(({ what }) => what),
     ...(allowUnsigned.length > 0 ? [`${allowUnsigned.length} unsigned build${allowUnsigned.length === 1 ? '' : 's'} trusted`] : []),
   ]
 }
@@ -218,7 +236,8 @@ function devOf(list: SecurityList): Switch[] {
   ]
   for (const plugin of list.plugins.filter(one => one.from === 'folder')) {
     const on = switches.devMode.includes(plugin.id)
-    rows.push({ line: `dev mode for ${plugin.id}: ${state(on)}`, change: { kind: 'devMode', plugin: plugin.id, on: !on } })
+    const name = nameIn(list, plugin)
+    rows.push({ line: `dev mode for ${name}: ${state(on)}`, change: { kind: 'devMode', plugin: plugin.id, on: !on }, name })
   }
   if (switches.allowUnsigned.length > 0) rows.push({ line: `unsigned builds trusted: ${switches.allowUnsigned.length}`, change: null })
   return rows
@@ -229,7 +248,7 @@ function pluginSwitches(plugin: ListedPlugin, list: SecurityList): Switch[] {
   const rows: Switch[] = []
   if (plugin.items.some(item => item.capability.type === 'exec')) {
     const on = list.switches.execAnyCommand.includes(plugin.id)
-    rows.push({ line: `any command: ${state(on)}`, change: { kind: 'exec.anyCommand', plugin: plugin.id, on: !on } })
+    rows.push({ line: `any command: ${state(on)}`, change: { kind: 'exec.anyCommand', plugin: plugin.id, on: !on }, name: nameIn(list, plugin) })
   }
   return rows
 }
@@ -262,7 +281,7 @@ export function screen(list: SecurityList, flow: InstallFlow | null = null, tab:
   const rowOf = (plugin: ListedPlugin): PluginRow => {
     const locked = viewOff && plugin.security && plugin.on
     return {
-      key: `${plugin.from}:${plugin.id}`, id: plugin.id, line: pluginLine(plugin, locked), actions: actionsOf(plugin, locked), items: itemsOf(plugin),
+      key: `${plugin.from}:${plugin.id}`, id: plugin.id, name: nameIn(list, plugin), line: pluginLine(plugin, locked), actions: actionsOf(plugin, locked), items: itemsOf(plugin),
       switches: pluginSwitches(plugin, list),
     }
   }
@@ -279,25 +298,32 @@ export function screen(list: SecurityList, flow: InstallFlow | null = null, tab:
     limits: limitsOf(list),
     limitFor: list.plugins.map(plugin => plugin.id),
     luoshu: `Notes folder: ${list.luoshu ?? 'none picked'}`,
+    folderWaits: list.requests.some(request => request.kind === 'luoshu.pick'),
     installNote: INSTALL_LINE,
     identities: { rows: list.identities.map(identityRow), about: IDENTITIES_LINE },
     installing: installBox(flow),
     startup: startupScreen(list, at),
     tab: tab ?? (list.startupDue ? 'start' : 'plugins'),
-    tabs: tabs.map(id => ({ id, label: tabLabels[id], mark: waitingMark(list, id) })),
+    tabs: tabs.map(id => ({ id, label: tabLabels[id], mark: markOf(wordsOn(list, id)) })),
   }
 }
 
-// The plugins that wait for the human, on the Plugins tab: a new folder plugin waiting for Approve, one that crashed,
-// failed or stopped answering. On the Switches tab what is weakened there, so none of it is seen only in the fold
-function waitingMark(list: SecurityList, tab: Tab): string | null {
-  if (tab === 'switches') return markOf(weakenedOf(list).length)
-  if (tab !== 'plugins') return null
-  return markOf(list.plugins.filter(plugin => !plugin.security).filter(plugin => (plugin.from === 'folder' && plugin.state === 'found' && plugin.reason === 'new')
-    || plugin.state === 'crashed' || plugin.state === 'failed' || plugin.state === 'unresponsive').length)
+// On the Plugins tab a new folder plugin waits for Approve and one that crashed or stopped answering failed. On the
+// Switches tab what is weakened there, so none of it is seen only in the fold
+function wordsOn(list: SecurityList, tab: Tab): MarkWord[] {
+  if (tab === 'switches') return weakenedOf(list).map(({ word }) => word)
+  if (tab !== 'plugins') return []
+  return list.plugins.filter(plugin => !plugin.security).flatMap((plugin): MarkWord[] => {
+    if (failed(plugin)) return ['failed']
+    return plugin.from === 'folder' && plugin.state === 'found' && plugin.reason === 'new' ? ['waiting'] : []
+  })
 }
 
-const markOf = (waiting: number): string | null => (waiting === 0 ? null : `${waiting} waiting`)
+// How many of each word
+function markOf(words: MarkWord[]): string | null {
+  const counts = markWords.map(word => ({ word, n: words.filter(each => each === word).length }))
+  return counts.filter(({ n }) => n > 0).map(({ word, n }) => `${n} ${word}`).join(' · ') || null
+}
 
 // A request by its id and all that is drawn of it, so one whose words changed under its id is a new one on the page
 export const requestKey = ({ id, heading, notes, type, revoke }: NonNullable<Screen['request']>): string =>
@@ -306,11 +332,10 @@ export const requestKey = ({ id, heading, notes, type, revoke }: NonNullable<Scr
 // What the page draws: the screen, a note on the last answer and the request first in line the human's own ask raised
 export type Shown = { readonly screen: Screen, readonly note: string | null, readonly asked: string | null }
 
-// What the page's status line says aloud for what is new since before, null for nothing new. A note goes first, being
-// on what the human just did
+// What the page's status line says aloud for what is new since before, null for nothing new. A note is read aloud where
+// it is drawn
 export function newlySaid(shown: Shown | null, before: Shown | null): string | null {
   if (shown === null) return null
-  if (shown.note !== null && shown.note !== before?.note) return shown.note
   const { request, installing } = shown.screen
   const was = before?.screen.request ?? null
   if (request !== null && (was === null || requestKey(request) !== requestKey(was))) return `Waiting for your Confirm: ${request.text}`

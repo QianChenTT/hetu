@@ -45,7 +45,7 @@ describe('the window around what waits', () => {
     const markup = draw('limits', { plugins: [plugin({ state: 'crashed' })] })
     expect(markup).toContain('<div role="tablist" aria-orientation="vertical" aria-label="Settings">')
     expect([...markup.matchAll(/<button[^>]*role="tab"[^>]*>/g)]).toHaveLength(6)
-    expect(markup).toContain('<button type="button" id="tab-plugins" class="tab" data-key="tab:plugins" role="tab" aria-selected="false" aria-controls="panel" tabindex="-1">Plugins <span class="mark">1 waiting</span></button>')
+    expect(markup).toContain('<button type="button" id="tab-plugins" class="tab" data-key="tab:plugins" role="tab" aria-selected="false" aria-controls="panel" tabindex="-1">Plugins <span class="mark">1 failed</span></button>')
     expect(markup).toContain('<button type="button" id="tab-limits" class="tab" data-key="tab:limits" role="tab" aria-selected="true" aria-controls="panel" tabindex="0">Limits</button>')
   })
 
@@ -101,6 +101,70 @@ describe('the Switches tab', () => {
   })
 })
 
+describe('a plugin’s controls', () => {
+  // Each button with the name a screen reader reads, the text on it unless it has a label
+  const named = (markup: string) => [...panel(markup).matchAll(/<button([^>]*)>([^<]*)</g)]
+    .map(([, marks, text]) => ({ text: text!, name: (/aria-label="([^"]*)"/.exec(marks!)?.[1] ?? text!).replaceAll('&quot;', '"') }))
+  const names = (markup: string, text: string) => named(markup).filter(each => each.text === text).map(each => each.name)
+  const exec = { type: 'exec' as const, commands: [['git', 'status']], env: [] }
+  const all = [
+    plugin({ items: [{ capability: { type: 'luoshu.read', paths: ['a"b/**'] }, off: false, firstUse: false }, { capability: { type: 'storage' }, off: true, firstUse: false }] }),
+    plugin({ id: 'git', state: 'crashed', items: [{ capability: exec, off: false, firstUse: true }] }),
+    plugin({ id: 'off-one', on: false, state: 'off' }),
+    plugin({ id: 'new-one', on: false, state: 'found', reason: 'new' }),
+    plugin({ id: 'storage', from: 'core', place: 'core', class: null }),
+    gate(),
+  ]
+
+  it('name it and for an item what the item does, each control by a name of its own', () => {
+    const markup = draw('plugins', { plugins: all })
+    expect(names(markup, 'Switch off')).toEqual(['Switch off search', 'Switch off search: Read the notes at "a\\"b/**"', 'Switch off git', 'Switch off storage'])
+    expect(names(markup, 'Switch on')).toEqual([
+      'Switch on search: Keep data of its own', 'Switch on git: Run the command ["git","status"] outside the sandbox with your rights on this computer',
+      'Switch on any command for git', 'Switch on off-one',
+    ])
+    expect(names(markup, 'Remove')).toEqual(['Remove search', 'Remove git', 'Remove off-one', 'Remove new-one'])
+    expect(names(markup, 'Stop')).toEqual(['Stop search'])
+    expect(names(markup, 'Restart')).toEqual(['Restart git'])
+    expect(names(markup, 'Reset')).toEqual(['Reset search', 'Reset git', 'Reset off-one'])
+    expect(names(markup, 'Approve')).toEqual(['Approve new-one'])
+    const every = named(markup)
+    expect(new Set(every.map(each => each.name)).size).toBe(every.length)
+    // What is read starts with what is drawn
+    expect(every.filter(each => !each.name.startsWith(each.text))).toEqual([])
+  })
+
+  it('name it on the Switches tab, Confirm off for this window keeping its text', () => {
+    const markup = draw('switches', { plugins: all, switches: { devMode: ['git'], execAnyCommand: [], skipVerification: false, allowUnsigned: [], confirmOff: false } }, past, { advanced: true })
+    expect(names(markup, 'Switch off')).toEqual(['Switch off gate', 'Switch off dev mode for git'])
+    expect(names(markup, 'Switch on')).toEqual(['Switch on', 'Switch on verification skipped', 'Switch on dev mode for search', 'Switch on dev mode for off-one', 'Switch on dev mode for new-one'])
+  })
+
+  it('tell apart two rows with one id', () => {
+    const markup = draw('plugins', { plugins: [plugin({ id: 'history', from: 'core', place: 'core', class: null }), plugin({ id: 'history', on: false, state: 'refused', reason: 'reserved-id' })] })
+    expect(names(markup, 'Switch off')).toEqual(['Switch off history (ships with hetu)'])
+    expect(names(markup, 'Switch on')).toEqual(['Switch on history (plugin folder)'])
+  })
+
+  it('tell the two apart in every control that is for one of them', () => {
+    const held = { capability: exec, off: false, firstUse: false }
+    const twins = [
+      plugin({ id: 'recording', from: 'core', place: 'core', class: null, security: true }),
+      plugin({ id: 'recording', state: 'refused', reason: 'reserved-id', items: [held] }),
+    ]
+    const tabs = [draw('plugins', { plugins: twins }), draw('switches', { plugins: twins }, past, { advanced: true })]
+    const said = tabs.flatMap(named).map(each => each.name).filter(name => name.includes('recording'))
+    expect(said).toContain('Switch on dev mode for recording (plugin folder)')
+    expect(said).toContain('Switch on any command for recording (plugin folder)')
+    expect(said.filter(name => !/recording \((plugin folder|ships with hetu)\)/.test(name))).toEqual([])
+  })
+
+  it('name the pair a Revoke is for with its field in quotes', () => {
+    const pair = { root: 'mcp', items: [], revoked: false }
+    expect(names(draw('identities', { identities: [{ ...pair, field: 'a' }, { ...pair, field: 'b under git' }] }), 'Revoke')).toEqual(['Revoke "a" under mcp', 'Revoke "b under git" under mcp'])
+  })
+})
+
 describe('what was typed and not yet sent', () => {
   it('is drawn in its own field, a link’s in place of its suggestion', () => {
     const start = (kept: Partial<Kept>) => draw('start', { startupDue: true, plugins: [gate()] }, past, kept, { startup: screen(list({ startupDue: true }), null, 'start', 1).startup })
@@ -114,6 +178,16 @@ describe('what was typed and not yet sent', () => {
     expect(row('readyMs')).toContain('<option value="gate" selected="">gate')
     // A plugin that went leaves all plugins picked
     expect(row('heartbeatMs')).toContain('<option value="" selected="">all plugins')
+  })
+})
+
+describe('the Notes folder tab', () => {
+  const pick = { id: 'r1', kind: 'luoshu.pick' as const, plugin: null, text: 'Use the folder', notes: [], type: null, root: null, field: null }
+  it('says a new folder waits for a Confirm only while one does', () => {
+    const line = '<p>A new folder waits for your Confirm</p>'
+    expect(panel(draw('notes', { luoshu: 'C:/notes' }))).not.toContain(line)
+    expect(panel(draw('notes'))).not.toContain(line)
+    expect(panel(draw('notes', { requests: [pick] }))).toContain(line)
   })
 })
 

@@ -186,7 +186,7 @@ describe('the door', () => {
     expect(await canConnect()).toBe(false)
     // Past the trusted window's input delay, inside which a click counts for nothing
     await tick(2000)
-    await row.getByRole('button', { name: 'Restart', exact: true }).click()
+    await row.getByRole('button', { name: 'Restart mcp-http-handler', exact: true }).click()
     await until(() => canConnect())
     expect(await post(['Host: 127.0.0.1:4747', 'Authorization: Bearer any'])).toBe(401)
     await until(async () => (await row.locator('p').first().textContent()) === 'mcp-http-handler · ships with hetu · utility · ready')

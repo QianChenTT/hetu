@@ -117,6 +117,8 @@ describe('a field half typed', () => {
     await readyMsValue(page).fill('ten')
     await readyMsSet(page).click()
     await showing(page, 'Type a whole number from 1 up')
+    // Its words are in the page once
+    expect(await page.evaluate(() => document.body.textContent!.split('Type a whole number from 1 up').length)).toBe(2)
     expect(await readyMsValue(page).inputValue()).toBe('ten')
     await tabOf(page, 'Plugins').click()
     expect(await link.inputValue()).toBe('https://a/b')
@@ -144,6 +146,8 @@ describe('focus on the tabs', () => {
     const page = await opened(app, editor)
     const row = page.locator('div.plugin', { hasText: 'reader ·' })
     const item = row.locator('p.item').first()
+    expect(await page.getByRole('button', { name: 'Remove reader', exact: true }).count()).toBe(1)
+    expect(await item.getByRole('button', { name: 'Switch off reader: Read all your notes', exact: true }).count()).toBe(1)
     await item.getByRole('button', { name: 'Switch off' }).focus()
     await held(editor, limit(20000))
     await showing(page, limitLine(20000))
@@ -212,6 +216,22 @@ describe('the Tab order', () => {
     const after = await places()
     expect(Math.abs(after.under - before.under)).toBeLessThan(2)
     expect(after).toMatchObject({ left: 0, beside: true })
+  })
+})
+
+describe('the marks and the note', () => {
+  it('fit beside every tab’s name, and the empty note takes no place', async () => {
+    const { app, editor } = await started({ confirmOff: true })
+    const page = await opened(app, editor)
+    expect(await tabOf(page, 'Switches').locator('.mark').innerText()).toBe('1 loosened')
+    // Two counts, each of two digits, the longest a mark gets
+    const widths = await tabOf(page, 'Switches').evaluate(tab => {
+      tab.querySelector('.mark')!.textContent = '10 failed · 10 loosened'
+      return { drawn: tab.scrollWidth, holds: tab.clientWidth }
+    })
+    expect(widths.drawn, JSON.stringify(widths)).toBeLessThanOrEqual(widths.holds)
+    const note = await page.locator('p.note[aria-live]').evaluate(each => [each.getBoundingClientRect().height, getComputedStyle(each).margin])
+    expect(note).toEqual([0, '0px'])
   })
 })
 
