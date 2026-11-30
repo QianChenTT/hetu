@@ -110,6 +110,7 @@ async function start(): Promise<void> {
     event.preventDefault()
     updater?.close()
     quitting.start()
+    for (const window of seen) window.setDocumentEdited(false)
   })
   // The hidden renderers never close, so hetu quits when the last window a human sees does
   const show = (window: BrowserWindow) => {
@@ -371,8 +372,14 @@ async function start(): Promise<void> {
         if (!checkSender(event.senderFrame as SenderFrame | null, contents.mainFrame, 'editor')) return
         letIn = typeof told?.url === 'string' ? told.url : null
       })
+      // macOS's edited dot, which follows the note in front as the page told it until a quit starts. Nothing elsewhere
+      contents.ipc.on('hetu:edited', (event, told: { edited?: unknown } | null) => {
+        if (!checkSender(event.senderFrame as SenderFrame | null, contents.mainFrame, 'editor')) return
+        if (!window.isDestroyed()) window.setDocumentEdited(told?.edited === true && !quitting.started())
+      })
       const unloaded = () => {
         letIn = null
+        if (!window.isDestroyed()) window.setDocumentEdited(false)
         drawers.unloaded(contents)
         views.unloaded()
         viewKeys.clear()

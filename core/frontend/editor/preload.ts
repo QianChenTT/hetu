@@ -35,11 +35,11 @@ ipcRenderer.on('hetu:press', (_event, press: unknown) => {
 ipcRenderer.on('hetu:key-dropped', () => {
   window.postMessage({ hetu: 'key-dropped' }, location.origin)
 })
-// The page's word to main of the frame it let focus into, null for none, so main drops keys headed for any other frame.
-// Only the page's own message, never a frame's
-onOwnMessage<{ hetu?: unknown, url?: unknown }>(data => {
-  if (data?.hetu !== 'focus-let-in') return
-  ipcRenderer.send('hetu:focus-let-in', { url: typeof data.url === 'string' ? data.url : null })
+// The page's word to main of the frame it let focus into, null for none, so main drops keys headed for any other frame,
+// and of whether the note in front is unsaved. Only the page's own message, never a frame's
+onOwnMessage<{ hetu?: unknown, url?: unknown, edited?: unknown }>(data => {
+  if (data?.hetu === 'focus-let-in') ipcRenderer.send('hetu:focus-let-in', { url: typeof data.url === 'string' ? data.url : null })
+  else if (data?.hetu === 'edited') ipcRenderer.send('hetu:edited', { edited: data.edited === true })
 })
 ipcRenderer.on('hetu:drawer-end', (_event, named: { plugin?: unknown, incarnation?: unknown }) => {
   window.postMessage({ hetu: 'drawer-end', plugin: named.plugin, incarnation: named.incarnation }, location.origin)

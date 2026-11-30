@@ -21,7 +21,7 @@ import { OpenLayers } from '../ui/open-layers.ts'
 import { RawSource, rawBox } from './raw.ts'
 import { Settings } from './settings.ts'
 import { Shell } from './shell.ts'
-import { EditorStore, type Layer } from './store.ts'
+import { type EditorState, EditorStore, type Layer } from './store.ts'
 import { themeStyle } from './theme.ts'
 import { SKELETON } from './ui-port.ts'
 
@@ -691,7 +691,19 @@ function start(bridge: Bridge): void {
     store.setRaw({ pick: null })
     drawRawSoon()
   })
+  // Any name a note has changes with its path and its unsaved state, so the store tells of each
+  const shownNote = ({ current }: EditorState) => (current === null ? undefined : theNotes.opened.get(current))
+  // The window's title, with no note's name while a failed open is what the bar says
+  store.watch(state => {
+    const path = state.failed === null ? shownNote(state)?.path : undefined
+    return path === undefined ? 'hetu' : `${path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, '')} - hetu`
+  }, title => {
+    document.title = title
+  })
+  // Main told through the preload, for macOS's edited dot
+  store.watch(state => shownNote(state)?.dirty === true, edited => window.postMessage({ hetu: 'edited', edited }, location.origin))
 
+  if (mac) element('raw-key').textContent = '⌘/'
   shell.start()
   theNotes.start()
   theDrawer.start()
