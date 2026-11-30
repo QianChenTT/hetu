@@ -192,10 +192,10 @@ describe('a window\'s way in', () => {
 })
 
 // Notes to open by hand, one of them in a folder
-async function noted() {
+async function noted(names = ['Plans/One.md', 'two.md.md']) {
   const folder = await temp()
   await mkdir(path.join(folder, 'Plans'))
-  for (const name of ['Plans/One.md', 'two.md.md']) await writeFile(path.join(folder, name), 'text')
+  for (const name of names) await writeFile(path.join(folder, name), 'text')
   const dataDir = await dataWith({})
   await new StateStore(dataDir).writeLuoshu({ folder })
   await setUp(dataDir)
@@ -222,6 +222,14 @@ describe('the window\'s title', () => {
     await until(async () => (await osTitle(app)) === 'two.md - hetu')
     await tab(editor, 'Plans/One.md').click()
     await until(async () => (await osTitle(app)) === 'One - hetu')
+  })
+
+  // A path with a control character is never listed, so no note has one to open
+  it('draws each mark that sets the direction of text as U+FFFD', async () => {
+    const { app, editor } = await noted(['a\u202eb\u2066c\u200fd.md'])
+    await openByHand(editor, 'a\u202eb\u2066c\u200fd.md')
+    await until(async () => (await osTitle(app)) !== 'hetu')
+    expect(await osTitle(app)).toBe('a\ufffdb\ufffdc\ufffdd - hetu')
   })
 })
 
