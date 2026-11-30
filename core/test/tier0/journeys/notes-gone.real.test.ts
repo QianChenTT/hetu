@@ -167,4 +167,35 @@ describe('an open note leaving its path on the driven build', () => {
     expect(discarded.disk.files).not.toContain(note(8))
     await last.quit()
   })
+
+  it('keeps a draft offered and not answered through typing, a save and another start, until Restore brings it', async context => {
+    const instance = await start(context, { seeded: true })
+    const editor = await instance.editor()
+    await openFromFiles(instance, editor, note(9))
+    const typed = await typeInNote(instance, editor, 'OFFER1 ')
+    const text = current(typed)!.text!
+    await until(async () => (await drafts(instance)).some(kept => kept.path === note(9) && kept.text === text), 'the draft to hold the text')
+    expect((await quitWithKeys(instance, editor)).exitCode).toBe(0)
+
+    // Typed over with the offer not answered, then saved
+    const again = await start(context, { after: instance })
+    const reopened = await again.editor()
+    await step(again, state => currentTab(state) === note(9) && state.noteBar?.includes('A draft of this note') === true)
+    const over = await typeInNote(again, reopened, 'TYPED1 ')
+    const saved = current(over)!.text!
+    await until(async () => (await drafts(again)).some(kept => kept.text === saved), 'the draft to hold what was typed')
+    await again.press(reopened, 'Mod+S')
+    await until(async () => (await readFile(path.join(again.notes, note(9)), 'utf8')) === saved, 'the save to land')
+    const still = await step(again, state => state.title === note(9))
+    expect(still.noteBar).toContain('A draft of this note')
+    expect((await quitWithKeys(again, reopened)).exitCode).toBe(0)
+
+    const last = await start(context, { after: again })
+    const page = await last.editor()
+    const offered = await step(last, state => currentTab(state) === note(9) && state.noteBar?.includes('A draft of this note') === true)
+    expect(current(offered)?.text).toBe(saved)
+    await last.click(page.getByRole('button', { name: 'Restore', exact: true }))
+    await step(last, state => current(state)?.text === text)
+    await last.quit()
+  })
 })
