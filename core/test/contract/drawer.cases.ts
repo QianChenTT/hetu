@@ -6,13 +6,17 @@ import type { Ask, Heard, ProbeLink } from './drawer-probe.ts'
 // through the plugin's own port. The probe lists the notes at the top and in own/, reads own/ and reads the others
 // through ui.read, so a.md, c.md and z.md reach it only once the human opened them and hidden/x.md, which it neither
 // lists nor reads, never. A side starts with notes, the probe running and its frame loaded
-export const notes = { 'Welcome.md': 'welcome', 'a.md': 'alpha', 'c.md': 'gamma', 'z.md': 'zeta', 'own/b.md': 'see [beta](d.md) or [[wiki]] text[^1]', 'own/d.md': 'delta', 'own/e.md': 'epsilon', 'hidden/x.md': 'hidden' }
+export const notes = { 'Welcome.md': 'welcome', 'a.md': 'alpha', 'c.md': 'gamma', 'z.md': 'zeta', 'own/b.md': 'see [beta](d.md) or [[wiki]] text[^1]', 'own/d.md': 'delta', 'own/e.md': 'epsilon', 'own/t.md': '---\n- [ ] meta\n---\n\n- [ ] one\n  1. [X] two\n\n> - [ ] three\n\n```\n- [ ] fenced\n```\ntext - [ ] four\n', 'hidden/x.md': 'hidden' }
 
 export type DrawerSide = {
   // The human pressed in the probe's frame, holding the press holdMs before the release, or anywhere else on the page
   press(where: 'frame' | 'elsewhere', holdMs?: number): Promise<void>
   // The human clicked the middle of the probe's first link in own/b.md, on screen, with Ctrl, Cmd on macOS, or plainly
   linkClick(how: 'mod' | 'plain'): Promise<void>
+  // The boxes drawn in the note in front, whether each is checked, in the order of the text
+  boxes(): Promise<boolean[]>
+  // The human clicked the nth of them, with Ctrl, Cmd on macOS, or plainly
+  boxClick(nth: number, how: 'mod' | 'plain'): Promise<void>
   // The path of the note in front
   front(): Promise<string | null>
   // The notes the human opened, as a plugin reading them through ui.read alone reaches them
@@ -67,6 +71,20 @@ async function linked(side: DrawerSide, links: ProbeLink[], opens: string[]): Pr
   await until(() => paths(side), ['own/b.md'])
   expect(await side.ask({ op: 'link', path: 'own/b.md', links, opens })).toBeNull()
   await until(() => side.front(), 'own/b.md')
+}
+
+// own/t.md's tasks and what only looks like one: in its frontmatter, its fence and its text
+const text = notes['own/t.md']
+const spanOf = (words: string, width = 6): [number, number] => [text.indexOf(words), text.indexOf(words) + width]
+const tasks = [spanOf('- [ ] one'), spanOf('1. [X] two', 7), spanOf('- [ ] three')]
+const looks = [spanOf('- [ ] meta'), spanOf('- [ ] fenced'), spanOf('- [ ] four'), spanOf('[ ] one', 4)]
+
+// own/t.md open in front with the probe's task marks
+async function tasked(side: DrawerSide, ranges: [number, number][]): Promise<void> {
+  expect(await side.ask({ op: 'open', path: 'own/t.md' })).toBeNull()
+  await until(() => paths(side), ['own/t.md'])
+  expect(await side.ask({ op: 'task', path: 'own/t.md', ranges })).toBeNull()
+  await until(() => side.front(), 'own/t.md')
 }
 
 // The notes the human opened once the steps before had their turn, a fresh press and an open of z.md told after them
@@ -255,6 +273,35 @@ export function drawerCases(make: MakeDrawer): void {
     await side.wait(OPEN_HOLD_MS + 200)
     expect(await side.front()).toBe('own/b.md')
     await humanOnly(side, [])
+  })
+
+  it('draws a box only for a task mark on exactly a task of the parse, refusing no other', async context => {
+    const side = await make(context)
+    await tasked(side, [[0, text.length], ...tasks, ...tasks, ...looks, ...tasks.map(([from, to]): [number, number] => [from, to + 1]), [tasks[0]![0], tasks[0]![1] - 1]])
+    await until(() => side.boxes(), [false, true, false])
+    await tasked(side, [tasks[2]!])
+    await until(() => side.boxes(), [false])
+    await tasked(side, looks)
+    await until(() => side.boxes(), [])
+  })
+
+  it('turns a box on a plain click, told to the worker as a change of one character, and on no click with Ctrl or Cmd', async context => {
+    const side = await make(context)
+    await tasked(side, tasks)
+    await until(() => side.boxes(), [false, true, false])
+    await side.boxClick(0, 'mod')
+    await side.boxClick(1, 'plain')
+    await until(() => side.boxes(), [false, false, false])
+    await side.boxClick(2, 'plain')
+    await until(() => side.boxes(), [false, false, true])
+    await side.boxClick(2, 'plain')
+    await side.boxClick(0, 'plain')
+    await until(() => side.boxes(), [true, false, false])
+    expect(await side.ask({ op: 'read', path: 'own/t.md' })).toBe(text.replace('- [ ] one', '- [x] one').replace('[X]', '[ ]'))
+    const turned = (at: number, to: string) => [at, [1, to], text.length - at - 1]
+    const at = tasks.map(([, to]) => to - 3)
+    await until(async () => (await heardOf(side)).changes, [turned(at[1]!, ' '), turned(at[2]!, 'x'), turned(at[2]!, ' '), turned(at[0]!, 'x')])
+    expect((await heardOf(side)).links).toEqual([])
   })
 
   it('carries the frame\'s posts to the worker and the worker\'s posts to the frame, in order', async context => {

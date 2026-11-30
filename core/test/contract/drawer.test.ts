@@ -46,6 +46,13 @@ const fake: MakeDrawer = async context => {
       const { from, to } = drawer.marks.get(`${instance} links`)![0] as { from: number, to: number }
       drawer.clickLink(instance, Math.floor((from + to) / 2))
     },
+    boxes: async () => drawer.boxes(drawer.front()!).map(box => box.checked),
+    // A click with Ctrl or Cmd goes to the text as a press does
+    boxClick: async (nth, how) => {
+      if (how === 'mod') return drawer.pressedElsewhere()
+      const instance = drawer.front()!
+      drawer.clickBox(instance, drawer.boxes(instance)[nth]!.from)
+    },
     front: async () => (await instances()).find(each => each.instance === drawer.front())?.path ?? null,
     // Every note the human opened reaches the probe too, through its own ui.read
     humanPaths: async () => (await instances()).filter(each => drawer.isHuman(each.instance)).map(each => each.path).sort(),
