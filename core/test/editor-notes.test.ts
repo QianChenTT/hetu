@@ -1842,4 +1842,82 @@ describe('a draft offered and not answered', () => {
     window.notes.restore(instance)
     expect(window.views.texts.get(instance)).toBe('offered')
   })
+
+  // A window whose note has a draft stored that storage.get refuses under one key until allowed
+  function unreadable(key: string, value: unknown) {
+    const window = started()
+    window.space.set(LIST, ['a.md'])
+    window.space.set(key, value)
+    const get = window.core.answers['storage.get']!
+    window.core.answers['storage.get'] = (args, sent) =>
+      ((args as { key: string }).key === key ? { ok: false, refusal: { code: 'failed' } } : get(args, sent))
+    const allow = () => {
+      window.core.answers['storage.get'] = get
+    }
+    return { ...window, allow }
+  }
+
+  it.each([
+    ['own key', keyOf('a.md'), stored('a.md', 'kept earlier')],
+    ['offer key', offerKeyOf('a.md'), [stored('a.md', 'kept earlier')]],
+  ])('that could not be read under its %s at the open is written over by no typing and no save', async (_name, key, value) => {
+    const { notes, space, views, told } = unreadable(key, value)
+    const instance = await notes.open('a.md')
+    expect(told).toEqual([])
+    views.type(instance, 'typed')
+    notes.changed(instance)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(space.get(key)).toEqual(value)
+    expect(await notes.save(instance)).toBe('saved')
+    expect(space.get(key)).toEqual(value)
+    expect(space.get(LIST)).toEqual(['a.md'])
+  })
+
+  it('that could not be read is read again before the text is kept, which says so while it can\'t be, then offered', async () => {
+    const { notes, space, views, told, allow } = unreadable(keyOf('a.md'), stored('a.md', 'kept earlier'))
+    const instance = await notes.open('a.md')
+    views.type(instance, 'typed')
+    notes.changed(instance)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(texts(space)).toEqual(['kept earlier'])
+    expect(told).toEqual([{ kind: 'refused', instance, path: 'a.md', code: 'failed' }])
+    allow()
+    notes.changed(instance)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(texts(space)).toEqual(['kept earlier', 'typed'])
+    expect(told.at(-1)).toMatchObject({ kind: 'draft', at: 500 })
+    notes.restore(instance)
+    expect(views.texts.get(instance)).toBe('kept earlier')
+    await notes.keepAll()
+    expect(texts(space)).toEqual(['kept earlier'])
+  })
+
+  it.each([
+    ['own key', 300, 400, 900], ['gone key', 900, 300, 400], ['offer key', 300, 900, 400],
+  ])('is the newest by its time first, whichever key holds it, here not the %s\'s alone', async (_name, gone, aside, own) => {
+    const { notes, space, told } = started()
+    space.set(keyOf('a.md'), stored('a.md', 'own', own))
+    space.set(offerKeyOf('a.md'), [stored('a.md', 'aside', aside)])
+    space.set(goneKeyOf('a.md'), stored('a.md', 'gone', gone))
+    const instance = await notes.open('a.md')
+    for (const at of [900, 400, 300]) {
+      expect(told.at(-1)).toMatchObject({ kind: 'draft', at })
+      await notes.discard(instance)
+    }
+    expect(told).toHaveLength(3)
+    expect([...space.entries()]).toEqual([[LIST, []]])
+  })
+
+  it('that waits under the note\'s own key while a newer one is offered is not lost by typing', async () => {
+    const { notes, space, views } = started()
+    space.set(keyOf('a.md'), stored('a.md', 'own', 300))
+    space.set(goneKeyOf('a.md'), stored('a.md', 'gone', 900))
+    const instance = await notes.open('a.md')
+    views.type(instance, 'typed')
+    notes.changed(instance)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(texts(space)).toEqual(['gone', 'own', 'typed'])
+    await notes.save(instance)
+    expect(texts(space)).toEqual(['gone', 'own'])
+  })
 })
