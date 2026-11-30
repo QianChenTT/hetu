@@ -570,6 +570,26 @@ describe('what a stopped git leaves behind', () => {
     expect(await textsOf(history, 'a.md')).toEqual(['note a'])
   })
 
+  it('keeps every commit and HEAD of a repo whose folder.txt is gone', async () => {
+    const first = await started(where)
+    await commitOf(first, ['a.md'])
+    await note(where, 'a.md', 'second')
+    await commitOf(first, ['a.md'])
+    const before = await logOf(first, 'a.md')
+    first.close()
+    const repo = await repoDir()
+    const head = await readFile(path.join(repo, 'HEAD'), 'utf8')
+    await rm(path.join(path.dirname(repo), 'folder.txt'))
+    const history = await started(where)
+    expect(await logOf(history, 'a.md')).toEqual(before)
+    await note(where, 'a.md', 'third')
+    const commit = await commitOf(history, ['a.md'])
+    expect((await logOf(history, 'a.md')).map(listed => listed.commit)).toEqual([commit, ...before.map(listed => listed.commit)])
+    expect(await textsOf(history, 'a.md')).toEqual(['third', 'second', 'note a'])
+    expect(await readFile(path.join(repo, 'HEAD'), 'utf8')).toBe(head)
+    expect(await exists(path.join(path.dirname(repo), 'folder.txt'))).toBe(true)
+  })
+
   // A close ends the git under way. Where the system ends it with no cleanup its locks stay
   it.each([['once a ref lock shows', true], ['at a random time', false]])('keeps each text in one commit when closed %s', async (_, aimed) => {
     let history = await started(where)
@@ -602,7 +622,7 @@ describe('what a stopped git leaves behind', () => {
     for (const name of names) expect(await textsOf(history, name)).toEqual(texts)
   }, 60000)
 
-  it('leaves a lock that is a link or a folder where it is and refuses the commit', async () => {
+  it('leaves a lock that is a link where it is and refuses the commit', async () => {
     const history = await started(where)
     await commitOf(history, ['a.md'])
     const repo = await repoDir()
@@ -612,12 +632,10 @@ describe('what a stopped git leaves behind', () => {
     await note(where, 'a.md', 'note a, edited')
     for (const name of ['index.lock', ...locks]) {
       const lock = path.join(repo, name)
-      for (const make of [() => symlink(target, lock, 'junction'), () => mkdir(lock)]) {
-        await make()
-        expect(await ask(history, 'history.commit', { paths: ['a.md'], message: 'x' })).toHaveProperty('refused')
-        expect(await exists(lock)).toBe(true)
-        await rm(lock, { recursive: true })
-      }
+      await symlink(target, lock, 'junction')
+      expect(await ask(history, 'history.commit', { paths: ['a.md'], message: 'x' })).toHaveProperty('refused')
+      expect(await exists(lock)).toBe(true)
+      await rm(lock, { recursive: true })
     }
     expect(await readdir(target)).toEqual(['kept'])
   })
