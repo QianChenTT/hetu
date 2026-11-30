@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
-import { mkdir, open, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, open, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { HistoryCommit } from '../../../api/actions.ts'
 import { HISTORY_COMMIT_BYTES, HISTORY_FILE_BYTES, LOG_PAGE, MAX_COMMIT_MESSAGE, MAX_COMMIT_PATHS, MAX_LOG_PAGE } from '../../../api/exec.ts'
@@ -40,6 +40,9 @@ const NO_COMMIT = '0'.repeat(40)
 // How many times a note is opened when its name holds another file each time it is looked at again
 const OPENS = 3
 const BRANCH = 'refs/heads/main'
+// Every lock the git commands run here take, left in the repo when one is ended mid-write: read-tree, update-index and
+// write-tree the index's, update-ref the branch's and HEAD's or a reftable's list, init HEAD's and the config's
+const LOCKS = ['index.lock', `${BRANCH}.lock`, 'HEAD.lock', 'reftable/tables.list.lock', 'config.lock']
 // What git answers with apart from a note's bytes: ids and a page of the log
 const SMALL = 1024 * 1024
 // Between the fields and the commits of a log page. A message holds neither, since core/api refuses control characters
@@ -123,6 +126,18 @@ export function createHistory(options: HistoryOptions = {}): History {
     return ran.stdout.toString('utf8')
   }
 
+  // Only history writes the repo, one call at a time, each waits for its git to end and one hetu holds the data folder,
+  // so a lock here was left by a git ended mid-write. A lock that is no plain file, or lies in a folder a link leads to,
+  // is none of history's
+  async function unlock(dir: string): Promise<void> {
+    const own = path.join(await realpath(home!), path.relative(home!, dir))
+    for (const name of LOCKS) {
+      const lock = path.join(dir, name)
+      if ((await lstat(lock).catch(() => null))?.isFile() !== true) continue
+      if (await realpath(path.dirname(lock)) === path.join(own, path.dirname(name))) await rm(lock, { force: true })
+    }
+  }
+
   // The repo for a notes folder, made the first time the folder is used. Its name comes from the folder's real path,
   // so two spellings of one folder share a history and two folders never do
   function repoOf(under: Folder): Promise<Repo> {
@@ -136,11 +151,14 @@ export function createHistory(options: HistoryOptions = {}): History {
         const key = createHash('sha256').update(real).digest('hex').slice(0, 16)
         const dir = path.join(home!, key, 'shadow.git')
         const repo: Repo = { dir, git: found, env: envFor(found) }
-        if (!await stat(path.join(dir, 'HEAD')).then(() => true, () => false)) {
+        const marker = path.join(path.dirname(dir), 'folder.txt')
+        // folder.txt is written once init is done, so a repo without it may be half made
+        if (!await Promise.all([stat(path.join(dir, 'HEAD')), stat(marker)]).then(() => true, () => false)) {
           await mkdir(path.dirname(dir), { recursive: true })
+          await unlock(dir)
           // No template, so the repo starts with no hooks folder and no sample files
           await git(repo, ['init', '--quiet', '--bare', '--template=', '--initial-branch=main', dir], { bare: true })
-          await writeFile(path.join(path.dirname(dir), 'folder.txt'), `${real}\n`)
+          await writeFile(marker, `${real}\n`)
         }
         return repo
       })()
@@ -252,9 +270,8 @@ export function createHistory(options: HistoryOptions = {}): History {
       }
     }
     const parent = await head(repo)
-    // Only history writes this repo and one call at a time, so a lock here was left by a git ended mid-write. The index
-    // starts as the last commit, so nothing an earlier git staged goes into this one
-    await rm(path.join(repo.dir, 'index.lock'), { force: true })
+    await unlock(repo.dir)
+    // The index starts as the last commit, so nothing an earlier git staged goes into this one
     await git(repo, parent === null ? ['read-tree', '--empty'] : ['read-tree', parent])
     try {
       const entries: string[] = []
