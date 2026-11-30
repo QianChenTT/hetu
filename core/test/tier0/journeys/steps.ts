@@ -30,7 +30,8 @@ export async function filesRow(editor: Page, name: string) {
   return row
 }
 
-export const shownNote = (editor: Page) => editor.locator('[data-hetu-editor]:not([hidden]) [role=textbox]')
+// The shown note's editor, what is on screen of it: the middle of a long note's whole text can lie past its edge
+export const shownNote = (editor: Page) => editor.locator('[data-hetu-editor]:not([hidden])')
 
 export const step = (instance: Instance, landed: AgreeOptions['landed']) => agree(instance, { landed })
 
@@ -114,7 +115,13 @@ export async function drafts(instance: Instance): Promise<{ path: string, text: 
   const names = (await readdir(space).catch(() => [])).filter(name => name.startsWith('key-draft'))
   const kept = []
   for (const name of names) {
-    const { value } = JSON.parse((await readFile(path.join(space, name), 'utf8')).split('\n')[0]!) as { value: { path: string, text: string, at: number } }
+    // A draft removed or replaced since the listing has no file under its name
+    const line = await readFile(path.join(space, name), 'utf8').catch((err: NodeJS.ErrnoException) => {
+      if (err.code !== 'ENOENT') throw err
+      return null
+    })
+    if (line === null) continue
+    const { value } = JSON.parse(line.split('\n')[0]!) as { value: { path: string, text: string, at: number } }
     kept.push({ path: value.path, text: value.text, at: value.at })
   }
   return kept
