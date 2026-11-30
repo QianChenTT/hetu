@@ -5,10 +5,11 @@ import { stoppedCause, type HeldRequest, type ListedIdentity, type ListedPlugin,
 import type { Capability } from '../../api/capabilities.ts'
 import type { Change } from '../../api/changes.ts'
 import { limitNames, defaultLimits, type LimitName } from '../../api/limits.ts'
-import { grantSentence } from '../../api/trusted.ts'
+import { classNames } from '../../api/policy-jobs.ts'
+import { grantSentence, isRead, limitLabels, waitsForApprove } from '../../api/trusted.ts'
 import { watchingModuleIds } from '../../api/ids.ts'
 import { installBox, Installer, installSay, type InstallBox, type InstallFlow } from './install.ts'
-import { startupScreen, type Startup } from './startup.ts'
+import { folderWaits, startupScreen, type Startup } from './startup.ts'
 import { Flag, Store } from './store.ts'
 
 export type Bridge = {
@@ -36,7 +37,7 @@ const tabLabels: Readonly<Record<Tab, string>> = Object.freeze({
   start: 'Get started', plugins: 'Plugins', switches: 'Switches', notes: 'Notes folder', identities: 'Identities', limits: 'Limits',
 })
 
-export type Limit = { constant: LimitName, fixed: number, all: number | null, plugins: { plugin: string, value: number }[] }
+export type Limit = { constant: LimitName, label: string, fixed: number, all: number | null, plugins: { plugin: string, value: number }[] }
 
 // A plugin's row, its key apart from every other row's as two may have one id, and its name too, which its controls say
 export type PluginRow = {
@@ -152,7 +153,7 @@ function nameIn(list: SecurityList, plugin: ListedPlugin): string {
 function pluginLine(plugin: ListedPlugin, locked: boolean): string {
   const reason = plugin.reason === 'api' && plugin.madeFor !== null ? `made for ${plugin.madeFor === 'older' ? 'an older' : 'a newer'} hetu` : plugin.reason
   const state = reason !== null ? `${plugin.state} (${reason})` : plugin.state
-  const known = plugin.from === 'folder' ? [plugin.class === null ? 'class unknown, counted as 4' : `class ${plugin.class}`] : []
+  const known = plugin.from === 'folder' ? [plugin.class === null ? 'class unknown, counted as 4' : `class ${plugin.class}, ${classNames[plugin.class]}`] : []
   return [
     plugin.id, fromOf(plugin), plugin.place, state, ...(plugin.security ? ['security'] : []), ...known, ...(locked ? ['locked while the security view is off'] : []),
     ...(plugin.from === 'core' && (watchingModuleIds as readonly string[]).includes(plugin.id) ? ['its off waits for a Confirm'] : []),
@@ -165,7 +166,7 @@ function actionsOf(plugin: ListedPlugin, locked: boolean): PluginAction[] {
   const actions: PluginAction[] = []
   if (locked) return []
   if (plugin.from === 'core') return [plugin.on ? 'switch-off' : 'switch-on']
-  if (plugin.from === 'folder' && plugin.state === 'found' && plugin.reason === 'new') return ['approve', 'remove']
+  if (waitsForApprove(plugin)) return ['approve', 'remove']
   actions.push(plugin.on ? 'switch-off' : 'switch-on')
   // A sandboxed plugin or a utility half stops and starts again within a run, a utility half whose bind failed included
   if ((plugin.place === 'sandboxed' || plugin.place === 'utility') && plugin.on) {
@@ -177,16 +178,21 @@ function actionsOf(plugin: ListedPlugin, locked: boolean): PluginAction[] {
   return actions
 }
 
+// What switching off an item that reads does
+const OFF_READS = 'stops new reads, keeps what it already has'
+
 // Each item with its switch. One switched off says when another of its type is still on, since matching paths against
-// each other is the gate's and an item off changes nothing for a path a wider one still reaches
-function itemsOf(plugin: ListedPlugin): Screen['plugins'][number]['items'] {
+// each other is the gate's and an item off changes nothing for a path a wider one still reaches. One that reads says what
+// its off stops, but not with the gate off, whose items' switches lapse
+function itemsOf(plugin: ListedPlugin, gateOff: boolean): Screen['plugins'][number]['items'] {
   return plugin.items.map(item => {
     const { capability } = item
     const text = grantSentence(capability)
     if (item.firstUse && !item.off) return { line: `${text} · asks at first use`, on: false, capability }
-    if (!item.off) return { line: `${text} · on`, on: true, capability }
+    const says = isRead(capability) && !gateOff ? OFF_READS : null
+    if (!item.off) return { line: `${text} · on${says === null ? '' : ` · off ${says}`}`, on: true, capability }
     const wider = plugin.items.some(other => other !== item && !other.off && !other.firstUse && other.capability.type === capability.type)
-    return { line: `${text} · off${wider ? ' · another grant of this kind still on may cover the same' : ''}`, on: false, capability }
+    return { line: `${text} · off${says === null ? '' : ` · ${says}`}${wider ? ' · another grant of this kind still on may cover the same' : ''}`, on: false, capability }
   })
 }
 
@@ -256,6 +262,7 @@ function pluginSwitches(plugin: ListedPlugin, list: SecurityList): Switch[] {
 function limitsOf(list: SecurityList): Limit[] {
   return limitNames.map(constant => ({
     constant,
+    label: limitLabels[constant],
     fixed: defaultLimits[constant],
     all: list.limits.all[constant] ?? null,
     plugins: Object.entries(list.limits.plugins)
@@ -277,11 +284,13 @@ export function limitChange(constant: LimitName, typed: string, plugin: string |
 // tab is the one the human picked, else Get started while the startup flow is due and Plugins after. at is the guide's step
 // the human went to or the guide was first drawn at
 export function screen(list: SecurityList, flow: InstallFlow | null = null, tab: Tab | null = null, at: number | null = null): Screen {
-  const viewOff = list.plugins.some(plugin => plugin.id === 'security-view' && plugin.from === 'core' && !plugin.on)
+  const isOff = (id: string) => list.plugins.some(plugin => plugin.id === id && plugin.from === 'core' && !plugin.on)
+  const viewOff = isOff('security-view')
+  const gateOff = isOff('gate')
   const rowOf = (plugin: ListedPlugin): PluginRow => {
     const locked = viewOff && plugin.security && plugin.on
     return {
-      key: `${plugin.from}:${plugin.id}`, id: plugin.id, name: nameIn(list, plugin), line: pluginLine(plugin, locked), actions: actionsOf(plugin, locked), items: itemsOf(plugin),
+      key: `${plugin.from}:${plugin.id}`, id: plugin.id, name: nameIn(list, plugin), line: pluginLine(plugin, locked), actions: actionsOf(plugin, locked), items: itemsOf(plugin, gateOff),
       switches: pluginSwitches(plugin, list),
     }
   }
@@ -298,7 +307,7 @@ export function screen(list: SecurityList, flow: InstallFlow | null = null, tab:
     limits: limitsOf(list),
     limitFor: list.plugins.map(plugin => plugin.id),
     luoshu: `Notes folder: ${list.luoshu ?? 'none picked'}`,
-    folderWaits: list.requests.some(request => request.kind === 'luoshu.pick'),
+    folderWaits: folderWaits(list),
     installNote: INSTALL_LINE,
     identities: { rows: list.identities.map(identityRow), about: IDENTITIES_LINE },
     installing: installBox(flow),
@@ -315,7 +324,7 @@ function wordsOn(list: SecurityList, tab: Tab): MarkWord[] {
   if (tab !== 'plugins') return []
   return list.plugins.filter(plugin => !plugin.security).flatMap((plugin): MarkWord[] => {
     if (failed(plugin)) return ['failed']
-    return plugin.from === 'folder' && plugin.state === 'found' && plugin.reason === 'new' ? ['waiting'] : []
+    return waitsForApprove(plugin) ? ['waiting'] : []
   })
 }
 

@@ -15,7 +15,7 @@ afterEach(cleanup)
 const PAST_DELAY = 1300
 
 const limit = (value: number) => ({ kind: 'limit.set', constant: 'readyMs', value, plugin: null })
-const limitLine = (value: number) => `Set readyMs to ${value} for every plugin`
+const limitLine = (value: number) => `Set the limit Time to start (ms) to ${value} for every plugin`
 
 // reader reads notes and reaches the network, each of its items with a switch
 async function started(switches: Partial<Switches> = {}): Promise<{ dataDir: string, app: ElectronApplication, editor: Page }> {
@@ -52,9 +52,9 @@ const same = (on: Locator) => on.evaluate(element => document.activeElement === 
 const send = (app: ElectronApplication, type: 'keyDown' | 'char' | 'keyUp', keyCode: string) => app.evaluate(({ webContents }, [type, keyCode]) => {
   webContents.getAllWebContents().find(each => each.getURL() === 'hetu://trusted/')!.sendInputEvent({ type, keyCode })
 }, [type, keyCode] as const)
-const readyMsValue = (page: Page) => page.getByLabel('New value for readyMs', { exact: true })
-const readyMsWho = (page: Page) => page.getByLabel('Who readyMs is set for', { exact: true })
-const readyMsSet = (page: Page) => page.locator('.limit', { hasText: 'readyMs ·' }).getByRole('button', { name: 'Set' })
+const readyMsValue = (page: Page) => page.getByLabel('New value for Time to start (ms)', { exact: true })
+const readyMsWho = (page: Page) => page.getByLabel('Who Time to start (ms) is set for', { exact: true })
+const readyMsSet = (page: Page) => page.locator('.limit', { hasText: 'Time to start (ms) ·' }).getByRole('button', { name: 'Set' })
 const focused = (page: Page) => page.evaluate(() => {
   const active = document.activeElement!
   return `${active.tagName} ${active.id !== '' ? active.id : active.textContent}`

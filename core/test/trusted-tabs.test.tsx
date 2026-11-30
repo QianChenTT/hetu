@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { ListedPlugin, SecurityList } from '../api/actions.ts'
+import { limitNames } from '../api/limits.ts'
 import type { Armed } from '../frontend/trusted/arming.ts'
 import type { Kept } from '../frontend/trusted/tabs.tsx'
 import { screen, type Screen, type Tab, TrustedPage } from '../frontend/trusted/view.ts'
@@ -58,7 +59,7 @@ describe('the window around what waits', () => {
   it('greys every control of every tab in the delay since the window showed or gained focus', () => {
     const items = [{ capability: { type: 'luoshu.read' as const, paths: ['**'] }, off: false, firstUse: false }]
     for (const tab of ['start', 'plugins', 'switches', 'notes', 'identities', 'limits'] as const) {
-      const over = { plugins: [plugin({ items }), gate()], identities: [{ root: 'a', field: 'f', items: [], revoked: false }] }
+      const over = { plugins: [plugin({ items }), gate()], luoshu: 'C:/notes', identities: [{ root: 'a', field: 'f', items: [], revoked: false }] }
       const marked = (armed: Armed) =>
         [...draw(tab, over, armed, { advanced: true }).matchAll(/<(button|input|select|summary)([^>]*)>/g)].map(match => / aria-disabled="true"/.test(match[2]!))
       expect(new Set(marked({ ...past, focus: true })), tab).toEqual(new Set([true]))
@@ -174,10 +175,20 @@ describe('what was typed and not yet sent', () => {
     expect(field(draw('plugins', {}, past, { drafts: { 'link:list': 'https://a' } }), 'link:list')).toContain('value="https://a"')
     const limits = draw('limits', {}, past, { drafts: { 'limit:readyMs': '20000', 'who:readyMs': 'gate', 'who:heartbeatMs': 'gone' } })
     const row = (constant: string) => limits.slice(limits.indexOf(`aria-label="New value for ${constant}"`), limits.indexOf('</select>', limits.indexOf(`aria-label="New value for ${constant}"`)))
-    expect(row('readyMs')).toContain('value="20000"')
-    expect(row('readyMs')).toContain('<option value="gate" selected="">gate')
+    expect(row('Time to start (ms)')).toContain('value="20000"')
+    expect(row('Time to start (ms)')).toContain('<option value="gate" selected="">gate')
     // A plugin that went leaves all plugins picked
-    expect(row('heartbeatMs')).toContain('<option value="" selected="">all plugins')
+    expect(row('Time between checks that it answers (ms)')).toContain('<option value="" selected="">all plugins')
+  })
+})
+
+describe('the Limits tab', () => {
+  it('names a limit by its words on its line and in its fields’ labels', () => {
+    const markup = panel(draw('limits', { limits: { all: { readyMs: 20000 }, plugins: {} } }))
+    expect(markup).toContain('<p>Time to start (ms) · fixed 10000 · all: 20000</p>')
+    expect(markup).toContain('aria-label="New value for Time to start (ms)"')
+    expect(markup).toContain('aria-label="Who Time to start (ms) is set for"')
+    for (const name of limitNames) expect(markup).not.toContain(name)
   })
 })
 
@@ -188,6 +199,31 @@ describe('the Notes folder tab', () => {
     expect(panel(draw('notes', { luoshu: 'C:/notes' }))).not.toContain(line)
     expect(panel(draw('notes'))).not.toContain(line)
     expect(panel(draw('notes', { requests: [pick] }))).toContain(line)
+  })
+})
+
+describe('the startup flow’s Next', () => {
+  const guide = (over: Partial<SecurityList>, at = 0) => panel(draw('start', over, past, {}, { startup: screen(list(over), null, 'start', at).startup }))
+  const next = (markup: string) => /<button[^>]*>Next<\/button>/.exec(markup)![0]
+
+  it('is greyed on the first step until a folder is confirmed, why under it and each step’s name left to press', () => {
+    const none = guide({})
+    expect(next(none)).toContain(' aria-disabled="true"')
+    expect(next(none)).toContain(' aria-describedby="guide-held"')
+    expect(next(none)).not.toContain('aria-label')
+    expect(none).toContain('<p id="guide-held">Pick a folder and confirm it to go on</p>')
+    expect(next(none)).not.toContain(' disabled=')
+    expect(none).toContain('Next</button><button type="button">Go to Plugins</button></p><p id="guide-held">Pick a folder and confirm it to go on</p></section>')
+    const greyed = none.match(/<button[^>]*aria-disabled[^>]*>[^<]*/g)!.map(each => each.slice(each.indexOf('>') + 1))
+    expect(greyed).toEqual(['Next'])
+  })
+
+  it('is let go once a folder is confirmed and on every other step', () => {
+    for (const markup of [guide({ luoshu: 'C:/notes' }), guide({}, 1), guide({}, 2)]) {
+      expect(next(markup)).not.toContain('aria-disabled')
+      expect(next(markup)).not.toContain('aria-describedby')
+      expect(markup).not.toContain('confirm it to go on')
+    }
   })
 })
 

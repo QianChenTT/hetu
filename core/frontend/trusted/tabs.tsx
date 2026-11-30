@@ -29,9 +29,9 @@ export type Drawing = { page: TrustedPage, grey: boolean, kept: Kept }
 export const DrawingContext = createContext<Drawing | null>(null)
 const useDrawing = () => useContext(DrawingContext)!
 
-// name is its data-key, by which focus finds what took its place
-function Act({ name, label, act, children }: { name?: string, label?: string, act: () => void, children: ReactNode }) {
-  return <Button name={name} label={label} grey={useDrawing().grey} act={act}>{children}</Button>
+// name is its data-key, by which focus finds what took its place. held greys it past the delay too
+function Act({ name, label, why, held = false, act, children }: { name?: string, label?: string, why?: string, held?: boolean, act: () => void, children: ReactNode }) {
+  return <Button name={name} label={label} why={why} grey={useDrawing().grey || held} act={act}>{children}</Button>
 }
 
 function Field({ field, value, ...rest }: { field: string, value: string } & InputHTMLAttributes<HTMLInputElement>) {
@@ -99,8 +99,8 @@ function InstallControls({ list, words, suggested }: { list: string, words: stri
 }
 
 // The startup flow: where it stands, each step's name a button going to it, then one step with what it has done and the
-// control it offers, then Back and Next, and Done and Go to Plugins only once the flow ended. An install stays a request
-// here, so its Confirm is drawn above and waits out the delay
+// control it offers, then Back and Next, a held Next with why under it, and Done and Go to Plugins only once the flow
+// ended. An install stays a request here, so its Confirm is drawn above and waits out the delay
 function Guide({ startup }: { startup: Startup }) {
   const { page, grey } = useDrawing()
   const step = startup.steps[startup.at]!
@@ -124,10 +124,11 @@ function Guide({ startup }: { startup: Startup }) {
       </div>
       <p className="guide-moves">
         {startup.at > 0 && <Act name="guide-back" act={() => page.guideTo(startup.at - 1)}>Back</Act>}
-        {!lastStep && <Act key="next" name="guide-next" act={() => page.guideTo(startup.at + 1)}>Next</Act>}
+        {!lastStep && <Act key="next" name="guide-next" why={startup.held === null ? undefined : 'guide-held'} held={startup.held !== null} act={() => page.guideTo(startup.at + 1)}>Next</Act>}
         {lastStep && !startup.due && <Act key="done" name="guide-next" act={() => page.leaveGuide()}>Done</Act>}
         {!startup.due && <Act act={() => page.leaveGuide()}>Go to Plugins</Act>}
       </p>
+      {startup.held !== null && <p id="guide-held">{startup.held}</p>}
     </section>
   )
 }
@@ -262,7 +263,7 @@ function Identities({ shown }: { shown: Screen }) {
 // Its value and who it is for are kept until the core took the change
 function LimitRow({ limit, whoFor }: { limit: Limit, whoFor: string[] }) {
   const { page, grey, kept } = useDrawing()
-  const { constant } = limit
+  const { constant, label } = limit
   const [value, who] = [`limit:${constant}`, `who:${constant}`]
   const typed = kept.drafts[value] ?? ''
   const picked = kept.drafts[who] ?? ''
@@ -278,9 +279,9 @@ function LimitRow({ limit, whoFor }: { limit: Limit, whoFor: string[] }) {
   }
   return (
     <div className="limit">
-      <p>{[constant, `fixed ${limit.fixed}`, ...set].join(' · ')}</p>
-      <Field inputMode="numeric" aria-label={`New value for ${constant}`} field={value} value={typed} />
-      <select aria-label={`Who ${constant} is set for`} aria-disabled={grey || undefined} value={plugin} onChange={event => kept.keep(who, event.target.value)}>
+      <p>{[label, `fixed ${limit.fixed}`, ...set].join(' · ')}</p>
+      <Field inputMode="numeric" aria-label={`New value for ${label}`} field={value} value={typed} />
+      <select aria-label={`Who ${label} is set for`} aria-disabled={grey || undefined} value={plugin} onChange={event => kept.keep(who, event.target.value)}>
         <option value="">all plugins</option>
         {whoFor.map(id => <option key={id} value={id}>{id}</option>)}
       </select>

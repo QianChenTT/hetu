@@ -2,7 +2,7 @@ import type { Change, ClassRaised } from './changes.ts'
 import { grantKeyOf } from './envelope.ts'
 import { isSecurityControl } from './ids.ts'
 import { classNames } from './policy-jobs.ts'
-import { grantClause, quotedPath } from './trusted.ts'
+import { grantClause, limitLabels, quotedPath } from './trusted.ts'
 
 // The core's own words for a change, which the trusted window draws above Confirm and nothing else writes. The id of
 // the plugin a change is for is shown as it is inside a fixed sentence. An id with hyphens can still read as words, such
@@ -84,7 +84,7 @@ export function describeChange(change: Change): Described {
         ? { text: `Trust the unsigned build ${change.hash}`, notes: [] }
         : { text: `Stop trusting the unsigned build ${change.hash}`, notes: [] }
     case 'limit.set':
-      return { text: `Set ${change.constant} to ${change.value} for ${change.plugin ?? 'every plugin'}`, notes: [] }
+      return { text: `Set the limit ${limitLabels[change.constant]} to ${change.value} for ${change.plugin ?? 'every plugin'}`, notes: [] }
     case 'class.raised':
       return {
         text: `${quoted(change.plugin)} moved from ${className(change.from)} to ${className(change.to)} with no Confirm on screen`,
