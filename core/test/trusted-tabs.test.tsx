@@ -209,8 +209,11 @@ describe('the startup flow’s Next', () => {
   it('is greyed on the first step until a folder is confirmed, why under it and each step’s name left to press', () => {
     const none = guide({})
     expect(next(none)).toContain(' aria-disabled="true"')
+    expect(next(none)).toContain(' aria-describedby="guide-held"')
+    expect(next(none)).not.toContain('aria-label')
+    expect(none).toContain('<p id="guide-held">Pick a folder and confirm it to go on</p>')
     expect(next(none)).not.toContain(' disabled=')
-    expect(none).toContain('Next</button><button type="button">Go to Plugins</button></p><p>Pick a folder and confirm it to go on</p></section>')
+    expect(none).toContain('Next</button><button type="button">Go to Plugins</button></p><p id="guide-held">Pick a folder and confirm it to go on</p></section>')
     const greyed = none.match(/<button[^>]*aria-disabled[^>]*>[^<]*/g)!.map(each => each.slice(each.indexOf('>') + 1))
     expect(greyed).toEqual(['Next'])
   })
@@ -218,6 +221,7 @@ describe('the startup flow’s Next', () => {
   it('is let go once a folder is confirmed and on every other step', () => {
     for (const markup of [guide({ luoshu: 'C:/notes' }), guide({}, 1), guide({}, 2)]) {
       expect(next(markup)).not.toContain('aria-disabled')
+      expect(next(markup)).not.toContain('aria-describedby')
       expect(markup).not.toContain('confirm it to go on')
     }
   })
