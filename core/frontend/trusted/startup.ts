@@ -34,6 +34,13 @@ export function startupScreen(list: SecurityList, at: number | null): Startup | 
 // Whether a folder picked waits for its Confirm
 export const folderWaits = (list: SecurityList) => list.requests.some(request => request.kind === 'luoshu.pick')
 
+// What the guide says of the folder picked last. The window draws the first request, so only then is its Confirm above
+function folderLine({ requests }: SecurityList): string[] {
+  const last = requests.findLastIndex(request => request.kind === 'luoshu.pick')
+  if (last === -1) return []
+  return [last === 0 ? 'The folder you picked waits for your Confirm above' : 'The folder you picked waits for your Confirm, behind what waits above']
+}
+
 // A folder plugin on, classed or holding an item was approved. One off with no class and no items reads as not approved
 const isApproved = (plugin: ListedPlugin) => plugin.from === 'folder' && (plugin.on || plugin.class !== null || plugin.items.length > 0)
 
@@ -50,7 +57,7 @@ function stepsOf(list: SecurityList): StartupStep[] {
         title: 'Pick the notes folder',
         lines: [
           'hetu works on the notes in one folder you pick, and hetu itself reaches nothing outside it',
-          ...(folderWaits(list) ? ['The folder you picked waits for your Confirm above'] : []),
+          ...folderLine(list),
         ],
         done: list.luoshu === null ? null : `Notes folder: ${list.luoshu}`,
         offers: 'folder',
