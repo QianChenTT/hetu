@@ -4,7 +4,7 @@ import { link, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink,
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Caller } from '../../../api/envelope.ts'
 import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu } from '../../../backend/providers/luoshu/luoshu.ts'
@@ -162,8 +162,8 @@ describe('the latch from prepare to perform', () => {
     let second = false
     void made.provider.prepare(callOf('luoshu.read', { path: 'a.md' })).then(() => { second = true })
     made.provider.release!(first, prepared as Prepared)
-    await new Promise(resolve => setTimeout(resolve, 20))
-    expect(second).toBe(true)
+    // A latch that never lets go still fails here, a slow disk has the time
+    await vi.waitFor(() => expect(second).toBe(true), { timeout: 1000 })
   })
 
   it('is one latch for every spelling of one name', async ({ skip }) => {
