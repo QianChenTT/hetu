@@ -33,6 +33,16 @@ async function focusStaysInFiles(editor: Page, state: State) {
   expect(state.editors.filter(each => each.focused), 'D-746').toEqual([])
 }
 
+// What the OS shows of the editor window: its title and the edited dot, which only macOS keeps
+const osWindow = (instance: Instance) => instance.app.evaluate(({ BrowserWindow }) => {
+  const window = BrowserWindow.getAllWindows().find(each => each.webContents.getURL() === 'hetu://editor/')!
+  return { title: window.getTitle(), edited: window.isDocumentEdited() }
+})
+const osShows = (instance: Instance, title: string, unsaved: boolean) => until(async () => {
+  const { title: shown, edited } = await osWindow(instance)
+  return shown === title && edited === (unsaved && process.platform === 'darwin')
+}, `the window titled ${title}`)
+
 // Keys through main into the page with focus, landed once the current note grew by them
 async function keysLand(instance: Instance, editor: Page, text: string): Promise<State> {
   const before = current(await readState(instance))!.text!
@@ -99,10 +109,12 @@ describe('a note\'s life on the driven build', () => {
     const before = (await openFromFiles(instance, editor, note(2))).disk.texts[note(2)]
     const typed = await typeInNote(instance, editor, 'SAVED1 ')
     expect(typed.title).toBe(`${note(2)} (unsaved)`)
+    await osShows(instance, 'Inbox note 02 - hetu', true)
     expect(typed.disk.texts[note(2)]).toBe(before)
     await instance.press(editor, 'Mod+S')
     const saved = await step(instance, state => state.disk.texts[note(2)]?.includes('SAVED1 ') === true)
     expect(saved.title).toBe(note(2))
+    await osShows(instance, 'Inbox note 02 - hetu', false)
     expect(saved.disk.texts[note(2)]).toBe(current(saved)?.text)
     await instance.quit()
   })
@@ -162,7 +174,7 @@ describe('a note\'s life on the driven build', () => {
     await instance.quit()
   })
 
-  // The menu covers the bar's Real text button, so its key opens it
+  // The menu starts below the bar, so its Real text button takes the press
   it('opens Real text in place of the open Views menu (T-52)', async context => {
     const instance = await start(context, { seeded: true })
     const editor = await instance.editor()
@@ -170,7 +182,7 @@ describe('a note\'s life on the driven build', () => {
     await openFromFiles(instance, editor, LAUNCH)
     await instance.click(editor.getByRole('button', { name: 'Views', exact: true }))
     await step(instance, state => state.menu !== null)
-    await instance.press(editor, 'Mod+/')
+    await instance.click(editor.getByRole('button', { name: 'Real text', exact: true }))
     await until(() => raw.isVisible(), 'Real text')
     expect((await step(instance, () => true)).menu, 'T-52').toBeNull()
     await instance.press(editor, 'Escape')

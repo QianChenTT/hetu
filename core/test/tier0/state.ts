@@ -1,7 +1,7 @@
 // Tier 0's invariants: one reader for each place the editor window shows a state, and agree, which fails naming every
 // two places that disagree with what each shows. Readers go by role and name or by the data-hetu attributes the page
 // carries for them, never by the page's ids and classes, so a rewrite of the page that keeps the attributes keeps them.
-// What no reader sees: the OS window title and macOS's edited dot, which hetu sets to nothing (the title is fixed)
+// What no reader sees: the OS window title and macOS's edited dot, which a note's journey reads
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Frame, Locator, Page } from 'playwright'
