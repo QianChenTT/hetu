@@ -72,9 +72,9 @@ export const DRAFT_PAUSE_MS = 1000
 
 // The storage key of the list of the paths holding drafts, since draft keys say nothing of them and no call lists keys
 const LIST = 'kept'
-// The paths the list holds at most, the ones listed last: as many as fill a space's 1024 keys with a draft under each
-// path's own key and its gone key, and the longest of them within one call
-const MAX_LISTED = 512
+// The paths the list holds at most, the ones listed last. Each can hold up to four keys, so all of theirs fit the 1024
+// of a space beside the window's other keys, and the longest of them within one call
+const MAX_LISTED = 240
 
 // draft and the first 56 hex digits of the SHA-256 of the path: a storage key, one per note, that says nothing a
 // listing of the space could read the path from
@@ -124,9 +124,11 @@ export class Notes {
   private readonly reviving = new Map<string, Promise<void>>()
   // How many moves each tab followed, so a read sent before one says nothing about where the note is now
   private readonly moves = new Map<string, number>()
-  // The list of the paths holding drafts once it was read, and every tab's writes and deletes of drafts in one turn with
-  // the list's, so a path is in the list before its draft is there and none is let go as another tab keeps one for it
+  // The list of the paths holding drafts once it was read. Its changes and the deletes of drafts run one at a time, with
+  // no draft on its way to storage. Drafts go there side by side between two of them: alone ends with the last of these
+  // turns, turn with the drafts since too
   private listed: Set<string> | null = null
+  private alone: Promise<unknown> = Promise.resolve()
   private turn: Promise<unknown> = Promise.resolve()
   private n = 0
 
@@ -514,10 +516,20 @@ export class Notes {
     return run
   }
 
-  // work in the one turn of the drafts' writes and the list's. It never waits on another turn or a tab's step
+  // work in a turn of its own, after every one and every draft sent before it. It never waits on another turn or a tab's
+  // step
   private inTurn<T>(work: () => Promise<T>): Promise<T> {
     const run = this.turn.then(work)
-    this.turn = run.catch(() => {})
+    // Work that failed already answered whoever asked it, so the turn only goes on to the next
+    this.alone = run.catch(() => {})
+    this.turn = this.alone
+    return run
+  }
+
+  // A draft sent after the last turn asked, beside the others sent since
+  private beside<T>(send: () => Promise<T>): Promise<T> {
+    const run = this.alone.then(send)
+    this.turn = Promise.allSettled([this.turn, run])
     return run
   }
 
@@ -536,10 +548,12 @@ export class Notes {
     await this.writeList([...new Set([...listed, ...paths])].slice(-MAX_LISTED))
   }
 
-  // The path leaves the list once no draft is kept for it
+  // The path leaves the list once no draft is kept for it and no tab on it has text that will be, whose draft may be
+  // about to be sent
   private async unlist(path: string): Promise<void> {
     const listed = await this.list()
     if (listed?.has(path) !== true || (await this.keptFor(path))?.length !== 0) return
+    if ([...this.opened.values()].some(note => note.path === path && note.dirty)) return
     await this.writeList([...listed].filter(each => each !== path))
   }
 
@@ -584,10 +598,8 @@ export class Notes {
     const value: Draft = {
       path: note.path, base: note.version, text: this.editors.text(note.instance), at: this.clock(), edits: [...note.edits].sort(),
     }
-    const kept = await this.inTurn(async () => {
-      await this.enlist([value.path])
-      return this.link.call('storage.set', { key: note.key, value })
-    })
+    await this.inTurn(() => this.enlist([value.path]))
+    const kept = await this.beside(() => this.link.call('storage.set', { key: note.key, value }))
     if (!kept.ok) this.refused(note, kept.refusal?.code ?? 'failed', kept.refusal?.reason)
     return kept.ok
   }
