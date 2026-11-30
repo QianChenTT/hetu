@@ -102,7 +102,7 @@ function start(bridge: Bridge): void {
     moved: instance => {
       drawer?.forget()
       const notice = store.snapshot().notices.get(instance.id)?.kind
-      if (notice === 'gone' || notice === 'locked') store.dropNotice(instance.id)
+      if (notice === 'gone' || notice === 'locked') endNotice(instance.id)
       store.noteAt(instance.id, instance.path)
     },
   }, styleNonce, mac)
@@ -445,6 +445,12 @@ function start(bridge: Bridge): void {
     store.setLayer(null)
   }
 
+  // A draft offered before the notice and not answered is offered again in its place
+  function endNotice(id: string): void {
+    store.dropNotice(id)
+    notes?.offerAgain(id)
+  }
+
   // What a press in the note bar does, about the note it named
   const noteActions: Record<NoteAction, (id: string) => void> = {
     restore: id => {
@@ -460,8 +466,8 @@ function start(bridge: Bridge): void {
       store.dropNotice(id)
       void theNotes.reload(id).then(() => store.noteChanged(id))
     },
-    'keep-mine': id => store.dropNotice(id),
-    dismiss: id => store.dropNotice(id),
+    'keep-mine': endNotice,
+    dismiss: endNotice,
     'take-over': id => void theNotes.takeOver(id).then(saved => {
       if (saved !== null) settled(id, saved)
     }),
