@@ -42,6 +42,8 @@ export type OpenNote = {
   dirty: boolean
   // Counts the human's and the plugins' changes, so a save knows whether the text moved while it was on its way
   changes: number
+  // When the last of them was, which is its draft's time
+  changedAt: number
   // The plugins whose edits the text holds since it was last saved
   readonly edits: Set<string>
   // A draft offered and not yet restored or discarded, and the key it is kept under
@@ -69,6 +71,9 @@ export class NoteRefused extends Error {
 
 // A draft is kept this long after the last change
 export const DRAFT_PAUSE_MS = 1000
+
+// The notes opened at once at a start, few of the window's calls under way, which are capped
+const OPENS = 4
 
 // The storage key of the list of the paths holding drafts, since draft keys say nothing of them and no call lists keys
 const LIST = 'listedDrafts'
@@ -130,6 +135,9 @@ export class Notes {
   private listed: Set<string> | null = null
   private alone: Promise<unknown> = Promise.resolve()
   private turn: Promise<unknown> = Promise.resolve()
+  // The opens under way at a start and those waiting for one of them to end
+  private opens = 0
+  private readonly waiting: (() => void)[] = []
   private n = 0
 
   constructor(link: CoreLink, editors: Editors, tell: (notice: NoteNotice) => void, clock: () => number = () => Date.now()) {
@@ -188,7 +196,7 @@ export class Notes {
     const instance = `n${++this.n}`
     this.editors.create(instance, read.text, read.path)
     const note: OpenNote = {
-      instance, path: read.path, key, goneKey, version: read.version, dirty: false, changes: 0, edits: new Set(), draft: null, saving: null,
+      instance, path: read.path, key, goneKey, version: read.version, dirty: false, changes: 0, changedAt: 0, edits: new Set(), draft: null, saving: null,
       draftFrom: null, restoredFrom: null, gone: false,
     }
     this.opened.set(instance, note)
@@ -201,37 +209,57 @@ export class Notes {
   async reopen(shown: (instance: string) => void): Promise<void> {
     const refused: string[] = []
     const listed = await this.inTurn(() => this.list())
-    let run = this.reopenEach([...listed ?? []], refused, shown)
     this.link.on('core.security', () => {
       const again = refused.splice(0)
-      if (again.length > 0) run = run.then(() => this.reopenEach(again, [], shown))
+      if (again.length > 0) void this.reopenEach(again, [], shown)
     })
-    await run
+    await this.reopenEach([...listed ?? []], refused, shown)
   }
 
-  // One at a time, since the window's calls under way are capped. A path open already is left to its tab, one with no
-  // draft leaves the list and one whose note is not there opens as a gone tab
+  // The draft kept last first, a few at once, so one slow read holds no other back. A path with no draft leaves the list
   private async reopenEach(paths: readonly string[], refused: string[], shown: (instance: string) => void): Promise<void> {
-    let last: OpenNote | undefined
-    for (const path of paths) {
-      if (this.holds(path)) continue
+    const found: { path: string, at: number }[] = []
+    await Promise.all(paths.map(path => this.amongOpens(async () => {
       const kept = await this.keptFor(path)
       if (kept === null) refused.push(path)
       else if (kept.length === 0) await this.inTurn(() => this.unlist(path))
-      else {
-        // A path that resolves to another one is no longer where the note is
-        let elsewhere = false
-        const here = async (resolved: string) => !(elsewhere = resolved !== path)
-        const instance = await this.open(path, here).catch((err: unknown) => {
-          if (elsewhere || (err as NoteRefused).code === 'not-found') return this.openGone(path)
-          refused.push(path)
-          return null
-        })
-        const note = instance === null ? undefined : this.opened.get(instance)
-        if (note?.draft != null && note.draft.at > (last?.draft?.at ?? -Infinity)) last = note
-      }
-    }
-    if (last !== undefined) shown(last.instance)
+      else found.push({ path, at: Math.max(...kept.map(draft => draft.at)) })
+    })))
+    found.sort((a, b) => b.at - a.at)
+    // What each came to, null for one not opened. The first opened is shown once none before it is under way
+    const opened: (string | null | undefined)[] = found.map(() => undefined)
+    let told = false
+    await Promise.all(found.map(({ path }, n) => this.amongOpens(async () => {
+      opened[n] = await this.reopenOne(path, refused)
+      const last = opened.find(instance => instance !== null)
+      if (told || last == null) return
+      told = true
+      shown(last)
+    })))
+  }
+
+  // A path open already is left to its tab and one whose note is not there opens as a gone tab
+  private async reopenOne(path: string, refused: string[]): Promise<string | null> {
+    if (this.holds(path)) return null
+    // A path that resolves to another one is no longer where the note is
+    let elsewhere = false
+    const here = async (resolved: string) => !(elsewhere = resolved !== path)
+    return this.open(path, here).catch((err: unknown) => {
+      if (elsewhere || (err as NoteRefused).code === 'not-found') return this.openGone(path)
+      refused.push(path)
+      return null
+    })
+  }
+
+  // work once fewer than OPENS are under way
+  private async amongOpens(work: () => Promise<void>): Promise<void> {
+    if (this.opens === OPENS) await new Promise<void>(resolve => this.waiting.push(resolve))
+    else this.opens++
+    await work().finally(() => {
+      const next = this.waiting.shift()
+      if (next === undefined) this.opens--
+      else next()
+    })
   }
 
   private holds(path: string): boolean {
@@ -259,6 +287,7 @@ export class Notes {
     if (note === undefined) return
     note.dirty = true
     note.changes++
+    note.changedAt = this.clock()
     clearTimeout(this.timers.get(instance))
     const timer = setTimeout(() => {
       this.timers.delete(instance)
@@ -355,6 +384,7 @@ export class Notes {
     this.editors.replace(instance, text, false)
     note.dirty = true
     note.changes++
+    note.changedAt = this.clock()
     for (const plugin of edits) note.edits.add(plugin)
   }
 
@@ -596,7 +626,7 @@ export class Notes {
   private async write(note: OpenNote): Promise<boolean> {
     if (!note.dirty || !this.opened.has(note.instance)) return true
     const value: Draft = {
-      path: note.path, base: note.version, text: this.editors.text(note.instance), at: this.clock(), edits: [...note.edits].sort(),
+      path: note.path, base: note.version, text: this.editors.text(note.instance), at: note.changedAt, edits: [...note.edits].sort(),
     }
     await this.inTurn(() => this.enlist([value.path]))
     const kept = await this.beside(() => this.link.call('storage.set', { key: note.key, value }))
