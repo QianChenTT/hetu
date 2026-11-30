@@ -61,7 +61,8 @@ function track(start: PointerEvent, moved: (event: PointerEvent, dragging: boole
 function start(bridge: Bridge): void {
   const link = new CoreLink(bridge)
   link.start()
-  // An open note's name, which the tab and the title read from the store
+  // An open note's name, which its tab and the bar's title read from the store. The window's title and the edited dot read
+  // the note itself
   const noteName = (id: string) => {
     const note = notes?.opened.get(id)
     return note === undefined ? null : `${note.path}${note.dirty ? ' (unsaved)' : ''}`

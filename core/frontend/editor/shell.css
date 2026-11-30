@@ -442,16 +442,18 @@ body {
   display: none;
 }
 
-/* The views menu, in the core layer. It is placed in the room below the bar, wherever the banner and the notices put
-   the bar, and its 100% is that room's height */
+/* The views menu, in the core layer. It starts below the bar, wherever the banner and the notices put it, but never so
+   low that under 160px are left, where it covers them instead. Its insets hold it to 80vh and the window, and it is no
+   taller than what they leave */
 #menu {
   position: fixed;
   position-anchor: --bar;
-  position-area: bottom span-all;
-  place-self: start end;
-  margin: 13px 16px 0 0;
+  top: max(13px, min(anchor(bottom) + 13px, 100vh - 173px));
+  right: 16px;
+  bottom: max(13px, anchor(bottom) - 13px - 80vh);
+  align-self: start;
   width: min(420px, 90vw);
-  max-height: min(80vh, 100% - 26px);
+  max-height: stretch;
   z-index: 2147483645;
   display: flex;
   flex-direction: column;
