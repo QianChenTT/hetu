@@ -177,6 +177,21 @@ export function linkAt(owned: ReadonlyMap<string, ReadonlyMap<string, readonly M
   return best.hits.length === 1 ? best.hits[0] : 'tied'
 }
 
+// Whether a click at pos on owner's link counts inside a Markdown link's range: a link mark of owner's holding pos lies in
+// it and none of another plugin's lies anywhere in it, so no plugin's small mark takes or spends another's click. Several
+// of owner's count as one. For the drawer and the SDK's fake alike
+export function ownsLink(owned: ReadonlyMap<string, ReadonlyMap<string, readonly Mark[]>>, owner: string, pos: number, range: { from: number, to: number }): boolean {
+  let holds = false
+  for (const [by, sets] of owned) {
+    for (const mark of [...sets.values()].flat()) {
+      if (mark.kind !== 'link' || mark.from < range.from || mark.to > range.to) continue
+      if (by !== owner) return false
+      if (pos >= mark.from && pos < mark.to) holds = true
+    }
+  }
+  return holds
+}
+
 // What each verb answers with
 export type BridgeResults = {
   'editor.instances': { instances: { instance: string, path: string, version: number }[] }

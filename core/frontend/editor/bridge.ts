@@ -109,10 +109,10 @@ export class Drawer {
   // stamp, so a plugin is sent each range once
   private readonly viewports = new Map<string, Drawn>()
   private stamped = 0
-  // The human's open a click on a link mark gives its plugin by the rule the frames' presses have and the last such
-  // click. counts answers whether the plugin read the note clicked in and held ui.decoration at the click
+  // The open a click on a link mark gives its plugin, by the rule the frames' presses have, with the last such click.
+  // marks answers whether the plugin reads the note clicked in and holds ui.decoration, at the click as the first
   private readonly credit: OpenCredit
-  private click: Clicked & { readonly counts: Promise<boolean> } | null = null
+  private click: Clicked & { readonly owner: string, readonly marks: () => Promise<boolean>, readonly first: Promise<boolean> } | null = null
   private readonly mac: boolean
   private readonly clock: () => number
   private readonly settings: () => SettingsValue
@@ -285,8 +285,8 @@ export class Drawer {
 
   // A Ctrl+click, Cmd+click on macOS, on a link mark the page took, the human's input as a key is. The owner of the link
   // hears it with the note's version at the click only while it reads the note and holds ui.decoration, checked at the
-  // send. A tie tells no one. human says the event was the human's own and whether the note it opens may take focus, so
-  // the owner's next editor.open is theirs, null for an event that gives no open
+  // send. A tie tells no one. human says the click gives the owner one open in front, never the human's own for ui.read,
+  // and whether the note may take focus. null gives none
   linkClicked(instance: string, hit: LinkHit | 'tied', human: 'focus' | 'stay' | null = null): void {
     this.closeAnswering()
     this.acted('press')
@@ -295,14 +295,22 @@ export class Drawer {
     const conn = this.connections.get(hit.owner)
     if (open === undefined || conn === undefined) return
     const body: EventBody = { topic: 'editor.link', instance, version: open.versions.version, id: hit.id }
-    const reached = this.reachOf(conn.plugin, open.path)
-    void reached.then(reach => {
+    void this.reachOf(conn.plugin, open.path).then(reach => {
       if (reach.verbs.includes('ui.decoration')) void this.tell(conn, open, body)
     })
     if (human === null) return
-    const counts = reached.then(reach => reach.verbs.includes('ui.decoration') && this.readsWith(reach, open))
-    this.click = { via: conn.plugin, place: human, counts }
+    const marks = async () => {
+      const reach = await this.reachOf(conn.plugin, open.path)
+      return reach.verbs.includes('ui.decoration') && this.readsWith(reach, open)
+    }
+    this.click = { owner: conn.plugin, place: human, marks, first: marks() }
     this.credit.pressed(conn.plugin)
+  }
+
+  // The plugin stopped or may mark no more, so a click on its link gives it nothing, an open still reading included
+  private endClick(plugin: string): void {
+    this.credit.forget(plugin)
+    if (this.click?.owner === plugin) this.click.place = 'behind'
   }
 
   // What the human did after a click on a link mark. A press anywhere ends the open it gave. One still reading its
@@ -346,6 +354,7 @@ export class Drawer {
     const held = await this.reachOf(conn.plugin)
     if (!this.live(conn)) return
     this.ui.held(conn.plugin, held.verbs)
+    if (!held.verbs.includes('ui.decoration')) this.endClick(conn.plugin)
     if (!held.verbs.includes('ui.command')) [conn.bindings, conn.answering] = [new Map(), null]
     if (!held.verbs.includes('ui.keystream')) conn.keystream = false
     for (const id of [...conn.marked]) {
@@ -373,8 +382,7 @@ export class Drawer {
     conn.port.onmessage = null
     conn.port.close()
     this.ui.ended(conn.plugin)
-    this.credit.forget(conn.plugin)
-    if (this.click?.via === conn.plugin) this.click.place = 'behind'
+    this.endClick(conn.plugin)
     for (const id of conn.marked) this.find(id)?.clearMarks(conn.plugin)
     conn.marked.clear()
     conn.sets.clear()
@@ -485,10 +493,10 @@ export class Drawer {
     const { plugin } = conn
     if (Object.hasOwn(uiNeeds, call.verb)) {
       const item = uiNeeds[call.verb as UiCall['verb']]
-      // Counted as it is asked and used up by it, refused or not, so one asked before the click is never the human's
+      // Counted as it is asked and used up by it, refused or not, so one asked before the click never follows it
       const click = call.verb === 'editor.open' && this.credit.use(plugin) ? this.click : null
       if (!(await this.reachOf(plugin)).verbs.includes(item)) throw new Refusal('not-granted')
-      const clicked = click !== null && await click.counts ? click : null
+      const clicked = click !== null && await click.first && await click.marks() ? click : null
       if (!this.live(conn)) throw new Refusal('stopped')
       // A draw is refused before it applies once the second's nodes are spent or its operations could spend the rest:
       // each may walk the whole tree. It is charged for what it looked at after

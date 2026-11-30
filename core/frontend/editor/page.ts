@@ -125,7 +125,7 @@ function start(bridge: Bridge): void {
         post: (owner, instance, data) => (frames === null ? 'unavailable' : frames.post(owner, instance, data)),
         // A plugin's open adds the note without taking the human's focus or the current note from them, unless it follows
         // their click on its link mark
-        open: (path, reads, clicked) => openNote(path, clicked?.via ?? null, reads, () => clicked?.place ?? 'behind'),
+        open: (path, reads, clicked) => openNote(path, null, reads, () => clicked?.place ?? 'behind'),
       },
     },
   })
@@ -494,17 +494,17 @@ function start(bridge: Bridge): void {
     window.addEventListener('keydown', held, true)
   }
 
-  // via names the plugin whose node, frame or link mark the human opened the note from, and the note takes focus. With
-  // via null, a plugin's open, which isn't the human's: the note goes beside the others for the layout to place, the
-  // current one staying current, and reads judges the path the luoshu resolved. place is asked once the note is read.
-  // stay shows the human's note in main and leaves focus where it is, in the frame the human pressed in, or on the title
-  // when what held it went from main. behind opens it as a plugin's own
+  // via names the plugin whose node or frame the human opened the note from, null for a plugin's own open, which isn't the
+  // human's. reads judges the path the luoshu resolved. place is asked once the note is read or couldn't be. focus shows
+  // the note in main with focus in it. stay shows it and leaves focus where it is, in the frame the human pressed in, or
+  // on the title when what held it went from main. behind puts it beside the others for the layout to place, the current
+  // one staying current. It says nothing of a note that couldn't be opened
   async function openNote(path: string, via: string | null, reads?: (resolved: string) => Promise<boolean>, place: () => Clicked['place'] = () => 'focus'): Promise<void> {
     try {
       const id = await theNotes.open(path, reads)
       const opened = views.instance(id)
-      const at = via === null ? 'behind' : place()
-      if (via !== null && at !== 'behind' && opened !== undefined) void drawer?.humanOpened(opened, via)
+      if (via !== null && opened !== undefined) void drawer?.humanOpened(opened, via)
+      const at = place()
       if (at === 'behind') {
         // With no note current nothing the human types can go astray, so it becomes current, still without focus
         if (views.current() === null) views.show(id, false)
@@ -521,7 +521,7 @@ function start(bridge: Bridge): void {
       const held = document.activeElement
       if (held === document.body || held?.checkVisibility() === false) title.current?.focus()
     } catch (err) {
-      if (via === null) return
+      if (place() === 'behind') return
       const { code, reason } = err as Partial<NoteRefused>
       store.setFailed(path, openFailedText(path, code ?? 'failed', reason))
     }

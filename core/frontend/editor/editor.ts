@@ -1,14 +1,15 @@
+import { ensureSyntaxTree } from '@codemirror/language'
 import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands'
 import {
   Annotation, type ChangeSet, EditorState, type Extension, Prec, StateEffect, StateField, type Text, Transaction, type TransactionSpec,
 } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, type KeyBinding, keymap } from '@codemirror/view'
-import { type LinkHit, linkAt, type Mark } from '../../api/editor.ts'
+import { type LinkHit, linkAt, type Mark, ownsLink } from '../../api/editor.ts'
 import type { Instance } from './bridge.ts'
 import { hiddenRules, hiddenText, placeCaret } from './hidden-rules.ts'
 import type { Rect } from './drag.ts'
 import { lay } from './layers.ts'
-import { markdownSupport } from './markdown.ts'
+import { markdownLinkAt, markdownSupport } from './markdown.ts'
 import { buried, drawMarks } from './marks.ts'
 import type { Editors } from './notes.ts'
 import type { EditorStore } from './store.ts'
@@ -31,9 +32,9 @@ export type ViewHooks = {
   focused?(instance: string): void
   // hetu moved the note an instance holds, which is named by its new path from now on
   moved?(instance: Instance): void
-  // A Ctrl+click, Cmd+click on macOS, on a link mark: the link it landed on or tied when two tied for it
-  // human is null for an event a script made, else whether the note the click opens may take focus, which one composed
-  // in keeps
+  // A Ctrl+click, Cmd+click on macOS, on a link mark: the link it landed on or tied when two tied for it. human is null
+  // for an event a script made or a click outside a Markdown link of that plugin's alone, else whether the note it opens
+  // may take focus, which a note composed in keeps
   link(instance: string, hit: LinkHit | 'tied', human: 'focus' | 'stay' | null): void
   // The range of the text the editor draws moved, told once as it is made and again each time it moves. CodeMirror's
   // viewport: the lines on screen with a margin past them and any hidden stretch inside it whole
@@ -168,6 +169,20 @@ function charIndexUnder(view: EditorView, x: number, y: number): number | null {
   return null
 }
 
+// How long a click may wait for the parse to reach the line clicked, past which it counts in no Markdown link
+const PARSE_MS = 100
+
+// The link mark a click on the character at pos lands on, null for none, with whether it counts: it is inside a Markdown
+// link the parse every editor makes finds there, with no other plugin's link mark in that link
+export function linkClickAt(state: EditorState, pos: number): { hit: LinkHit | 'tied', counts: boolean } | null {
+  const { owned } = state.field(pluginMarks)
+  const hit = linkAt(owned, pos)
+  if (hit === null) return null
+  const tree = hit === 'tied' ? null : ensureSyntaxTree(state, state.doc.lineAt(pos).to, PARSE_MS)
+  const link = tree === null ? null : markdownLinkAt(tree, pos)
+  return { hit, counts: hit !== 'tied' && link !== null && ownsLink(owned, hit.owner, pos, link) }
+}
+
 // CodeMirror's own keys, less Mod-i, which selects the syntax node around the cursor and would keep italic's key from
 // reaching a plugin's binding
 export const editorKeys: readonly KeyBinding[] = [...defaultKeymap.filter(binding => binding.key !== 'Mod-i'), ...historyKeymap]
@@ -282,10 +297,10 @@ export class EditorViews implements Editors {
 
   private linkClick(id: string, view: EditorView, event: MouseEvent): boolean {
     const char = charIndexUnder(view, event.clientX, event.clientY)
-    const hit = char === null ? null : linkAt(view.state.field(pluginMarks).owned, char)
-    if (hit === null) return false
+    const click = char === null ? null : linkClickAt(view.state, char)
+    if (click === null) return false
     event.preventDefault()
-    this.hooks.link(id, hit, !event.isTrusted ? null : view.compositionStarted ? 'stay' : 'focus')
+    this.hooks.link(id, click.hit, !event.isTrusted || !click.counts ? null : view.compositionStarted ? 'stay' : 'focus')
     return true
   }
 

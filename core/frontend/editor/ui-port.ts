@@ -31,14 +31,14 @@ export type UiHooks = {
   // A frame view's message from its owner's worker
   post(owner: string, instance: string, data: unknown): RefusalCode | null
   // Opens a note in the editor with the window's own read, once the plugin's reach was checked on the path it named.
-  // reads says whether the plugin reads the path the luoshu resolved. A no opens nothing. With clicked the open is
-  // the human's, else the plugin's own in the background
+  // reads says whether the plugin reads the path the luoshu resolved. A no opens nothing. With clicked the note goes
+  // where it says, else in the background. Neither is the human's open
   open(path: string, reads: (resolved: string) => Promise<boolean>, clicked: Clicked | null): Promise<void>
 }
 
-// The human's click on a link mark of via's that its open is counted from: the note comes to the front and takes focus,
-// stays without it or goes behind the others. It is read once the note is, since what the human did since moves it
-export type Clicked = { readonly via: string, place: 'focus' | 'stay' | 'behind' }
+// Where a note goes that a plugin opens right after the human's click on its link mark: to the front with focus, to the
+// front without it or behind the others. It is read once the note is, since what the human did since moves it
+export type Clicked = { place: 'focus' | 'stay' | 'behind' }
 
 export type UiReach = { read: boolean, list: boolean, verbs: readonly string[] }
 
@@ -117,7 +117,7 @@ export class UiPort {
   }
 
   // A call the Drawer read and checked the item of. spend charges the nodes a draw looked at to the plugin's second.
-  // clicked is the human's click an editor.open counts as theirs from
+  // clicked is the human's click an editor.open follows
   async answer(owner: string, call: UiCall, spend: (nodes: number) => void, clicked: Clicked | null = null): Promise<unknown> {
     switch (call.verb) {
       case 'view.open': {
@@ -168,8 +168,8 @@ export class UiPort {
     }
   }
 
-  // A note the plugin opens itself, in the background and never as the human's: by its worker's editor.open with no click
-  // of theirs on its link mark behind it, or from one of its frames with no press
+  // A note the plugin opens itself, never as the human's: by its worker's editor.open or from one of its frames with no
+  // press. It goes in the background, or to the front with the human's click on the plugin's mark in a Markdown link
   async pluginOpen(owner: string, path: string, clicked: Clicked | null = null): Promise<void> {
     // Asked before anything is read, so opening never tells a plugin whether a note it can't name exists
     const reach = await this.options.reach(owner, path)

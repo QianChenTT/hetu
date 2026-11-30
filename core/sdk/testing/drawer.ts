@@ -1,9 +1,10 @@
 import { ChangeSet, type ChangeSpec, Text } from '@codemirror/state'
 import type { Capability } from '../../api/capabilities.ts'
-import { type BridgeEvent, linkAt, type Mark } from '../../api/editor.ts'
+import { type BridgeEvent, linkAt, type Mark, ownsLink } from '../../api/editor.ts'
 import type { ViewSpec } from '../../api/manifest.ts'
 import { applyOps, parseDrawerCall, type UiEvent, type UiNode } from '../../api/ui.ts'
 import { DRAG_TOKEN_MS, DRAG_TOKENS_PER_PLUGIN, dragTokenOf, FrameInbox, frameAsks, OpenCredit, OpenHold } from '../../api/ui-limits.ts'
+import { markdownLinkAt, noteParser } from '../../frontend/editor/markdown.ts'
 import { Editor } from '../editor.ts'
 import type { Theme } from '../frame.ts'
 import type { Transport } from '../transport.ts'
@@ -11,8 +12,8 @@ import { holds } from './gate.ts'
 
 // An editor page's drawer in memory, for a plugin's tests: the plugin's views and skeleton applied as the drawer would,
 // notes the test opens served through the editor bridge, and events the test sends. A note is the human's when the
-// test opens it as the human or presses a node carrying it, or when the plugin's one editor.open right after a click on
-// its link mark opens it, never by any other editor.open, which opens it in the background. A plugin reading notes through ui.read alone hears only of the human's. It holds the plugin to its
+// test opens it as the human or presses a node carrying it, never when a plugin opened it with editor.open, which
+// opens it in the background, or in front right after a click on the plugin's mark in a Markdown link. A plugin reading notes through ui.read alone hears only of the human's. It holds the plugin to its
 // manifest's ui items and scopes. Edits are taken only at the note's current version with no rebase and told back as
 // the note's next change. Marks are kept as sent. Where the human is goes as hetu's drawer sends it: the range a note's
 // editor draws only after the plugin asked with editor.viewports and only of a note it reads, each range once. A
@@ -79,8 +80,8 @@ export class FakeDrawer {
   // The client the plugin's ctx.editor and ctx.ui use, which the fake core hands to each run of the plugin anew, so a
   // stopped run's handlers hear nothing
   editor = new Editor()
-  // Notes the plugin opened itself, with editor.open and no link click behind it or from a frame with no press, each in
-  // the background and never as the human's
+  // Notes the plugin opened itself in the background, with editor.open and no link click behind it or from a frame with no
+  // press, never as the human's
   readonly opened: string[] = []
   readonly marks = new Map<string, Mark[]>()
   // The version each set of marks was sent for, by instance and set
@@ -108,6 +109,8 @@ export class FakeDrawer {
   private focused: string | null = null
   private readonly dragTokens = new Map<string, { path: string, until: number }>()
   private readonly notes = new Map<string, Note>()
+  // The note in front, undefined once it closed
+  private shown: string | null | undefined = null
   private toPlugin: ((message: unknown) => void) | null = null
   private n = 0
   // What the plugin's port asked for: ranges, with the stamp of the last range sent by instance. The commands it bound
@@ -278,10 +281,19 @@ export class FakeDrawer {
       path, text: doc, version: 0, drawn: { from: drawn?.from ?? 0, to: drawn?.to ?? doc.length, stamp: ++this.stamped }, human: by === 'human',
     }
     this.notes.set(instance, note)
+    // With no note in front the first one opened is, whoever opened it
+    if (by === 'human' || this.shown === null) this.shown = instance
     if (!this.reads(note)) return instance
     this.tell({ topic: 'editor.opened', instance })
     this.sendRange(instance, note)
     return instance
+  }
+
+  // The note in front: the one last opened as the human's or by the plugin's open right after a link click, else the first
+  // opened, null before any. What shows once the note in front closed isn't modelled, so it throws
+  front(): string | null {
+    if (this.shown === undefined) throw new Error('the note in front closed, and what shows then is not modelled')
+    return this.shown
   }
 
   // Whether the human opened the note, so ui.read reaches it
@@ -307,12 +319,15 @@ export class FakeDrawer {
     return true
   }
 
-  // A note the plugin opens right after the human's click on its link mark, theirs where its luoshu.read reaches and
-  // nowhere else, false when refused
+  // A note the plugin opens right after the human's click on its link mark, in front but not the human's, where its
+  // luoshu.read reaches and nowhere else, false when refused
   private clickedOpen(path: string): boolean {
-    const reads = holds(this.granted, { capability: 'luoshu.read', scope: { paths: [path] } })
-    if (reads) this.humanOpen(path)
-    return reads
+    if (!holds(this.granted, { capability: 'luoshu.read', scope: { paths: [path] } })) return false
+    const open = [...this.notes].find(([, held]) => held.path === path)?.[0]
+    const text = this.luoshuText(path)
+    if (open !== undefined) this.shown = open
+    else if (text !== undefined) this.shown = this.openNote(path, text, undefined, 'plugin')
+    return true
   }
 
   // A note the human opened from the plugin's view, as hetu's drawer opens it, the human's when the plugin reads or
@@ -325,6 +340,7 @@ export class FakeDrawer {
       return text === undefined ? null : this.openNote(path, text, undefined, reaches ? 'human' : 'plugin')
     }
     const [id, held] = open
+    this.shown = id
     if (held.human || !reaches) return id
     // Told once, as hetu's drawer tells each plugin of a note once
     const told = this.reads(held)
@@ -366,9 +382,10 @@ export class FakeDrawer {
 
   // The human Ctrl+clicked, Cmd+clicked on macOS, the character at a place or the first character of the plugin's link of
   // that id. The smallest link holding it is told, none when links of two ids tie for it, as hetu's drawer picks among
-  // every plugin's links. A click on no link goes on as a plain one. One told counts the plugin's next editor.open within
-  // OPEN_GRACE_MS as the human's, once, until a press elsewhere, as any click here is for the frames. False when nothing
-  // is sent
+  // every plugin's links. A click on no link goes on as a plain one. One told inside a Markdown link brings the plugin's
+  // next editor.open within OPEN_GRACE_MS to the front, once, until a press elsewhere, as any click here is for the
+  // frames. No other plugin's marks are modelled, which in hetu's drawer end that when they share the Markdown link. False
+  // when nothing is sent
   clickLink(instance: string, at: string | number): boolean {
     const note = this.notes.get(instance)
     if (note === undefined) throw new Error(`no note ${instance} is open`)
@@ -377,11 +394,13 @@ export class FakeDrawer {
     const sets = new Map([...this.marks].filter(([key]) => key.startsWith(`${instance} `))
       .map(([key, marks]) => [key, marks.filter(mark => mark.kind !== 'link' || mark.to <= note.text.length)]))
     const pos = typeof at === 'number' ? at : [...sets.values()].flat().find(mark => mark.kind === 'link' && mark.id === at)?.from
-    const hit = pos === undefined ? null : linkAt(new Map([['plugin', sets]]), pos)
-    if (hit === null) return false
+    const owned = new Map([[SELF, sets]])
+    const hit = pos === undefined ? null : linkAt(owned, pos)
+    if (pos === undefined || hit === null) return false
     this.answering = null
     if (hit === 'tied' || !this.has('ui.decoration') || !this.reads(note)) return false
-    this.linkCredit.pressed(SELF)
+    const link = markdownLinkAt(noteParser.parse(note.text.toString()), pos)
+    if (link !== null && ownsLink(owned, SELF, pos, link)) this.linkCredit.pressed(SELF)
     this.tell({ topic: 'editor.link', instance, version: note.version, id: hit.id })
     return true
   }
@@ -411,6 +430,7 @@ export class FakeDrawer {
   closeNote(instance: string): void {
     if (!this.notes.delete(instance)) throw new Error(`no note ${instance} is open`)
     this.sent.delete(instance)
+    if (this.shown === instance) this.shown = undefined
     if (this.marked.delete(instance)) this.tell({ topic: 'editor.closed', instance })
   }
 

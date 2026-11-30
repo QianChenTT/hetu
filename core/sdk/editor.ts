@@ -32,8 +32,9 @@ export type EditorClient = {
   // luoshu.read on the path and on the note it resolves to, a list or ui.read grant isn't enough. For the human's own
   // open, draw the node the human clicks with drag: { type: 'note', value: path }. A click on it, or Enter on it, opens
   // the note and shows it, and it counts as the human's when the plugin reads or lists the path. The first open asked
-  // within 500 ms of the human's Ctrl+click, Cmd+click on macOS, on one of the plugin's link marks counts as theirs
-  // too: the note comes to the front with the caret in it. Used up refused or not, ended by a press elsewhere
+  // within 500 ms of the human's Ctrl+click, Cmd+click on macOS, on a link mark inside a Markdown link, [text](target),
+  // holding no other plugin's link mark brings the note to the front with the caret in it. ui.read still never hears of
+  // it. Used up refused or not, ended by a press elsewhere
   open(path: string): Promise<void>
   on(topic: EditorTopic, handler: (event: BridgeEvent) => void): void
 }
