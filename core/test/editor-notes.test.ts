@@ -1139,6 +1139,55 @@ describe('the list of the paths holding drafts', () => {
     expect(changes(core).filter(change => change === `set ${LIST}`)).toHaveLength(1)
   })
 
+  it('takes every dirty path in one write at a quit, then the drafts are sent side by side', async () => {
+    const paths = ['a.md', 'b.md', 'c.md', 'd.md']
+    const { notes, core, views } = started(Object.fromEntries(paths.map(path => [path, path])))
+    const gates: (() => void)[] = []
+    const set = core.answers['storage.set']!
+    core.answers['storage.set'] = async (args, sent) => {
+      if ((args as { key: string }).key !== LIST) await new Promise<void>(resolve => gates.push(resolve))
+      return set(args, sent)
+    }
+    for (const path of paths) {
+      const instance = await notes.open(path)
+      views.type(instance, `${path} typed`)
+      notes.changed(instance)
+    }
+    core.event('core.quitting')
+    await flush()
+    // Every draft is on its way before the first one is answered
+    expect(gates).toHaveLength(4)
+    expect(changes(core)).toEqual([`set ${LIST}`, ...paths.map(path => `set ${keyOf(path)}`)])
+    for (const gate of gates) gate()
+    await flush()
+  })
+
+  it('never loses a path to a save in one tab while another tab on it keeps a draft, whichever comes first', async () => {
+    for (let ticks = 0; ticks < 40; ticks++) {
+      const { notes, files, core, space, views } = started()
+      const gone = await notes.open('a.md')
+      views.type(gone, 'typed before it went')
+      notes.changed(gone)
+      files.delete('a.md')
+      core.event('luoshu.changed', 'a.md')
+      await flush()
+      files.set('a.md', { text: 'made again', version: 'v-made again' })
+      const again = await notes.open('a.md')
+      views.type(again, 'made again, typed')
+      notes.changed(again)
+      await vi.advanceTimersByTimeAsync(1000)
+      // The path is listed for the other tab alone as the gone tab keeps its text
+      space.delete(goneKeyOf('a.md'))
+      const saved = notes.save(again)
+      // The save's turn ends at one of these ticks, or digests later
+      for (let tick = 0; tick < ticks; tick++) await (tick % 4 === 3 ? new Promise(resolve => setImmediate(resolve)) : Promise.resolve())
+      const kept = notes.save(gone)
+      await Promise.all([saved, kept])
+      expect(space.has(goneKeyOf('a.md')), `after ${ticks}`).toBe(true)
+      expect(space.get(LIST), `after ${ticks}`).toEqual(['a.md'])
+    }
+  })
+
   it('takes a draft kept before there was a list, once its note opens and offers it', async () => {
     const { notes, space, told } = started()
     space.set(keyOf('a.md'), stored('a.md', 'kept before'))
@@ -1285,15 +1334,15 @@ describe('the notes holding drafts at a start', () => {
     expect([...notes.opened.values()].map(note => note.path)).toEqual(['a.md'])
   })
 
-  it('are capped below the keys a space holds, the ones listed last kept', async () => {
+  it('are capped so every key of their paths fits a space beside the other keys of the window, the ones listed last kept', async () => {
     const { notes, core, space } = started()
     space.set(LIST, Array.from({ length: 2000 }, (_, n) => `${n}.md`))
     await notes.reopen(() => {})
     const asked = new Set(core.calls('storage.get').map(call => (call.args as { key: string }).key))
     expect(asked.has(keyOf('1999.md'))).toBe(true)
     expect(asked.has(keyOf('0.md'))).toBe(false)
-    // Its own key and the gone one for each
-    expect(asked.size - 1).toBeLessThanOrEqual(1024)
+    // The list's own key is among them, settings and arrangement are not
+    expect(asked.size + 2).toBeLessThanOrEqual(1024)
   })
 
   it.each([['its own key', false], ['the gone key', true]])('open one not found as a gone tab with the draft from %s offered', async (_name, gone) => {
