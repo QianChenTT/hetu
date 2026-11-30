@@ -92,6 +92,18 @@ describe('the startup screen', () => {
     expect(first({ luoshu: '/notes' })).not.toContain(line)
   })
 
+  // Only the first request's Confirm is above, and of two folders waiting the one picked last is the later request
+  it('never points at the Confirm above when another request or an older folder is first', () => {
+    const last = (...requests: SecurityList['requests']) => screen(calm({ requests })).startup!.steps[0].lines.at(-1)
+    const other = { ...pick, id: 'r0', kind: 'confirmOff' } as SecurityList['requests'][number]
+    const older = { ...pick, id: 'r0' }
+    const behind = 'The folder you picked waits for your Confirm, behind what waits above'
+    expect(last(other, pick)).toBe(behind)
+    expect(last(older, pick)).toBe(behind)
+    expect(last(other, older, pick)).toBe(behind)
+    expect(last(pick, other)).toBe('The folder you picked waits for your Confirm above')
+  })
+
   // The core decides at start whether the flow is due and ends it once a plugin is installed, so the screen draws what
   // the list says and never counts the plugin folder for it
   it('is due as the list says, whatever the plugin folder holds', () => {
