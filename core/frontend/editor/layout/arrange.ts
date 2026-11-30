@@ -15,7 +15,7 @@ export type Arrangement = {
   widths: Record<Side, number>
   // The bottom panel's height and whether it is open or folded to its tab strip
   bottom: { height: number, open: boolean }
-  // The view each column shows. main holds a view's key or an editor instance, null for the current note
+  // The view each column shows. main holds a view's key, null for the current note
   active: { left: string | null, right: string | null, main: string | null, bottom: string | null }
   hidden: string[]
   // When each view was last shown by the human, as a counter
@@ -207,14 +207,13 @@ export function skeleton(arrangement: Arrangement, state: LayoutState, folded: R
   const live = state.views
   const main = columnViews(arrangement, live, 'main')
   const mainView = main.find(view => keyOf(view) === arrangement.active.main)
-  const mainEditor = arrangement.active.main !== null && state.editors.includes(arrangement.active.main) ? arrangement.active.main : null
   const mainTabs: UiNode[] = [
-    ...state.editors.map(id => tab(id, id, mainView === undefined && (mainEditor ?? state.current) === id)),
+    ...state.editors.map(id => tab(id, id, mainView === undefined && state.current === id)),
     ...main.map(view => tab(view.instance, view.instance, view === mainView)),
   ]
   const shownInMain: UiNode = mainView !== undefined
     ? { kind: 'slot', id: `s-${mainView.instance}`, instance: mainView.instance, style: { flex: '1', 'min-height': '0' } }
-    : { kind: 'editor', id: 'editor', instance: mainEditor ?? 'current', style: { flex: '1', 'min-height': '0' } }
+    : { kind: 'editor', id: 'editor', instance: 'current', style: { flex: '1', 'min-height': '0' } }
   const mainColumn: UiNode = {
     kind: 'box',
     id: 'col-main',

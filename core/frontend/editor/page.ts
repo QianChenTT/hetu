@@ -1,21 +1,26 @@
+import { createElement, createRef } from 'react'
+import { flushSync } from 'react-dom'
+import { createRoot } from 'react-dom/client'
 import type { CoreViewsPlugin } from '../../api/actions.ts'
 import { DEFAULT_LINK_COLOR, type Payload, tokenNames } from '../../api/ui.ts'
 import { Drawer, type PortLike } from './bridge.ts'
 import { accepts, type Rect, DragGesture, fraction, splitSizes, zoneAt } from './drag.ts'
 import { type DrawHooks, fillerOf, taggedOf } from './draw.ts'
+import { CoreLayer } from './core-layer.tsx'
 import { EditorViews } from './editor.ts'
 import { viewsHost } from '../../api/ids.ts'
 import { CORE_KEY_NAMES, type CoreKey, coreKeyOf, keyName } from '../../api/keys.ts'
 import { Layers } from './layers.ts'
 import { type Bridge, CoreLink } from './link.ts'
 import { drawMenu, type MenuData } from './menu.ts'
-import { type NoteNotice, Notes } from './notes.ts'
-import { noteBar, refusalText, type NoteAction } from './note-bar.ts'
+import { type NoteRefused, Notes } from './notes.ts'
+import { openFailedText, type NoteAction } from './note-bar.ts'
 import { Frames } from './frames.ts'
 import { onOwnMessage } from '../lib/own-messages.ts'
 import { RawSource, rawBox } from './raw.ts'
 import { Settings } from './settings.ts'
-import { type BannerLine, type Notice, Shell } from './shell.ts'
+import { Shell } from './shell.ts'
+import { EditorStore, type Layer } from './store.ts'
 import { themeStyle } from './theme.ts'
 import { SKELETON } from './ui-port.ts'
 
@@ -33,50 +38,6 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
   const found = document.getElementById(id)
   if (found === null) throw new Error(`the page has no #${id}`)
   return found as T
-}
-
-function button(text: string, act: () => void): HTMLButtonElement {
-  const made = document.createElement('button')
-  made.type = 'button'
-  made.textContent = text
-  made.addEventListener('click', act)
-  return made
-}
-
-// A line's hide control. A press of the mouse leaves focus where it is
-function hideButton(shell: Shell, { name, count }: NonNullable<BannerLine['hide']>): HTMLButtonElement {
-  const made = document.createElement('button')
-  made.type = 'button'
-  made.textContent = 'Hide'
-  made.ariaLabel = name
-  made.addEventListener('click', event => {
-    if (event.isTrusted) shell.hideUnsigned(count)
-  })
-  made.addEventListener('mousedown', event => {
-    if (document.activeElement !== document.body) event.preventDefault()
-  })
-  return made
-}
-
-// Each line and notice as text. A notice is a button that opens the trusted window at its request. Focus in the banner
-// stays on its hide control, else goes to the banner or, with no line left, to the title under it. Neither takes a press,
-// so a held Enter presses nothing more
-function drawBanner(shell: Shell, lines: BannerLine[], notices: Notice[]): void {
-  const banner = element('banner')
-  const focused = document.activeElement
-  const held = banner.contains(focused)
-  banner.replaceChildren(...lines.map(line => {
-    const item = document.createElement('li')
-    item.textContent = line.text
-    if (line.hide !== null) item.append(hideButton(shell, line.hide))
-    return item
-  }))
-  banner.hidden = lines.length === 0
-  if (banner.hidden && held) element('title').focus()
-  else if (held && focused !== banner) (banner.querySelector('button') ?? banner).focus()
-  const shown = element('notices')
-  shown.replaceChildren(...notices.map(notice => button(notice.text, () => shell.open(notice.id))))
-  shown.hidden = notices.length === 0
 }
 
 // A press followed on the window until it is released, as a click or a drag
@@ -99,10 +60,14 @@ function track(start: PointerEvent, moved: (event: PointerEvent, dragging: boole
 function start(bridge: Bridge): void {
   const link = new CoreLink(bridge)
   link.start()
-  const shell: Shell = new Shell(link, (lines, notices) => drawBanner(shell, lines, notices))
+  // An open note's name, which the tab and the title read from the store
+  const noteName = (id: string) => {
+    const note = notes?.opened.get(id)
+    return note === undefined ? null : `${note.path}${note.dirty ? ' (unsaved)' : ''}`
+  }
+  const store = new EditorStore(noteName)
+  const shell = new Shell(link, (lines, notices) => store.setBanner(lines, notices))
   const settings = new Settings(link)
-  // A notice about each open note, the newest, shown for the note on screen
-  const noteNotices = new Map<string, NoteNotice>()
   let declared: CoreViewsPlugin[] = []
   let themeFallback = false
 
@@ -110,41 +75,37 @@ function start(bridge: Bridge): void {
   let drawer: Drawer | null = null
   let layers: Layers | null = null
   let frames: Frames | null = null
-  const views = new EditorViews(element('editors'), {
-    created: instance => drawer?.opened(instance),
+  const views = new EditorViews(element('editors'), store, {
+    created: instance => {
+      drawer?.opened(instance)
+      // The notes hold it once this call is over
+      queueMicrotask(() => store.noteAt(instance.id, instance.path))
+    },
     viewport: (instance, from, to) => drawer?.viewport(instance, from, to),
-    changed: (instance, changes, remote, hid) => {
+    changed: (instance, changes, by, hid) => {
       drawer?.changed(instance, changes)
-      if (!remote) notes?.changed(instance.id)
+      if (by !== 'outside') notes?.changed(instance.id)
+      if (by === 'human') store.typed(instance.id)
+      else if (by === 'plugin') store.noteChanged(instance.id)
       for (const plugin of hid) notes?.edited(instance.id, plugin)
-      drawTitle()
       layers?.schedule()
-      if (rawOpen) drawRawSoon()
+      drawRawSoon()
     },
     key: (instance, event) => {
       const name = keyName(event, mac)
       return name !== null && drawer !== null && drawer.key(instance, name)
     },
-    focused: () => {
-      drawTitle()
-      drawNoteBar()
-      layers?.schedule()
-    },
+    focused: () => layers?.schedule(),
     link: (instance, hit) => drawer?.linkClicked(instance, hit),
     // Each plugin's reach to the note is judged again at its new path. A gone or locked notice no longer holds
     moved: instance => {
       drawer?.forget()
-      const notice = noteNotices.get(instance.id)?.kind
-      if (notice === 'gone' || notice === 'locked') noteNotices.delete(instance.id)
-      drawTitle()
-      drawNoteBar()
+      const notice = store.snapshot().notices.get(instance.id)?.kind
+      if (notice === 'gone' || notice === 'locked') store.dropNotice(instance.id)
+      store.noteAt(instance.id, instance.path)
     },
   }, styleNonce, mac)
-  const theNotes = new Notes(link, views, notice => {
-    noteNotices.set(notice.instance, notice)
-    drawNoteBar()
-    drawTitle()
-  })
+  const theNotes = new Notes(link, views, notice => store.setNotice(notice))
   notes = theNotes
   const theDrawer = new Drawer(link, () => views.instances(), (instance, plugin) => theNotes.edited(instance, plugin), {
     mac,
@@ -157,6 +118,7 @@ function start(bridge: Bridge): void {
           drawMenuSoon()
         },
         arranged: arrangement => settings.keepArrangement(arrangement),
+        showNote,
         // A post that lands answers null, so a missing Frames has to be told apart from it
         post: (owner, instance, data) => (frames === null ? 'unavailable' : frames.post(owner, instance, data)),
         // A plugin's open adds the note without taking the human's focus or the current note from them
@@ -206,17 +168,14 @@ function start(bridge: Bridge): void {
           // The plugin by its id, which the core checks and no plugin can make read as hetu
           return held === null ? null : { text: `${held.owner} · ${held.runtimeTitle ?? held.spec.title}`, down: held.down }
         },
-        note: id => {
-          const note = theNotes.opened.get(id)
-          return note === undefined ? null : `${note.path}${note.dirty ? ' (unsaved)' : ''}`
-        },
+        note: id => store.snapshot().names.get(id) ?? null,
       },
       hooks: {
         drawHooks,
         titlePressed: (instance, event) => viewDrag(instance, event),
         titleClicked: (owner, node) => ui.nodeEvent(owner, SKELETON, node, 'click'),
         state: geometry => {
-          if (rawOpen) layRaw()
+          if (store.snapshot().layer === 'raw') layRaw()
           ui.state({ ...geometry, views: ui.views.list(settings.value.favorites), editors: views.ids(), current: views.current() })
         },
         // Only when a view came or went, since drawing the menu again closes a select open in it
@@ -225,11 +184,7 @@ function start(bridge: Bridge): void {
     },
   )
   layers = theLayers
-  views.onCurrent = () => {
-    theLayers.place()
-    drawTitle()
-    drawNoteBar()
-  }
+  views.onShow = () => theLayers.place()
 
   // Where the pointer is on the stage
   const onStage = (event: PointerEvent) => {
@@ -420,7 +375,6 @@ function start(bridge: Bridge): void {
 
   // ---- the views menu, in the core layer
 
-  let menuOpen = false
   let menuQueued = false
   function menuData(): MenuData {
     const name = (id: string) => declared.find(plugin => plugin.plugin === id)?.name ?? id
@@ -446,11 +400,11 @@ function start(bridge: Bridge): void {
   }
 
   function drawMenuSoon(): void {
-    if (!menuOpen || menuQueued) return
+    if (store.snapshot().layer !== 'menu' || menuQueued) return
     menuQueued = true
     requestAnimationFrame(() => {
       menuQueued = false
-      if (menuOpen) drawTheMenu()
+      if (store.snapshot().layer === 'menu') drawTheMenu()
     })
   }
 
@@ -464,71 +418,71 @@ function start(bridge: Bridge): void {
     })
   }
 
-  function toggleMenu(open = !menuOpen): void {
-    menuOpen = open
-    element('menu').hidden = !open
-    if (open) {
-      drawTheMenu()
-      element('menu').focus()
-    } else {
-      views.focus()
-    }
+  // The page's own layers, the one open and no other. With none open focus is the note's
+  function drawLayers(layer: Layer | null): void {
+    element('menu').hidden = layer !== 'menu'
+    element('raw').hidden = layer !== 'raw'
+    if (layer === 'menu') drawTheMenu()
+    else if (layer === 'raw') openRaw()
+    focusLayer(layer)
   }
 
-  element('views').addEventListener('click', () => toggleMenu())
-  element('menu-close').addEventListener('click', () => toggleMenu(false))
+  function focusLayer(layer: Layer | null): void {
+    if (layer === null) views.focus()
+    else element(layer).focus()
+  }
+
+  element('menu-close').addEventListener('click', () => store.setLayer(null))
 
   // ---- the note on screen
 
-  function drawTitle(): void {
-    const id = views.current()
-    const note = id === null ? undefined : theNotes.opened.get(id)
-    element('title').textContent = note === undefined ? 'No note open' : `${note.path}${note.dirty ? ' (unsaved)' : ''}`
+  // The note the human picked, by its tab or an open, in main with focus and no layer over it
+  function showNote(id: string): void {
+    ui.noteOpened()
+    views.show(id)
+    store.setLayer(null)
   }
 
-  function drawNoteBar(): void {
-    const id = views.current()
-    const notice = id === null ? undefined : noteNotices.get(id)
-    const bar = element('note-bar')
-    bar.hidden = notice === undefined
-    if (notice === undefined || id === null) {
-      element('note-text').textContent = ''
-      element('note-actions').replaceChildren()
-      return
+  // What a press in the note bar does, about the note it named
+  const noteActions: Record<NoteAction, (id: string) => void> = {
+    restore: id => {
+      theNotes.restore(id)
+      store.dropNotice(id)
+    },
+    discard: id => void theNotes.discard(id).then(() => store.dropNotice(id)),
+    reload: id => {
+      store.dropNotice(id)
+      void theNotes.reload(id).then(() => store.noteChanged(id))
+    },
+    'keep-mine': id => store.dropNotice(id),
+    dismiss: id => store.dropNotice(id),
+    'take-over': id => void theNotes.takeOver(id).then(saved => {
+      if (saved !== null) settled(id, saved)
+    }),
+  }
+
+  // Focus from a note bar button that went: to the layer over the note when one is open, else the note's editor or, with
+  // it not on screen, the title. A key still held from the press isn't typed into what now has focus
+  const title = createRef<HTMLElement>()
+  function toNote(): void {
+    const { layer, current } = store.snapshot()
+    if (layer === null && (current === null || views.windowBox(current) === null)) title.current?.focus()
+    else focusLayer(layer)
+    const held = (event: KeyboardEvent) => {
+      if (!event.repeat) {
+        window.removeEventListener('keydown', held, true)
+        return
+      }
+      event.preventDefault()
+      event.stopImmediatePropagation()
     }
-    const clear = () => {
-      noteNotices.delete(id)
-      drawNoteBar()
-    }
-    const reload = () => {
-      noteNotices.delete(id)
-      void theNotes.reload(id).then(() => {
-        drawNoteBar()
-        drawTitle()
-      })
-    }
-    const actions: Record<NoteAction, [string, () => void]> = {
-      restore: ['Restore', () => {
-        theNotes.restore(id)
-        clear()
-      }],
-      discard: ['Discard', () => void theNotes.discard(id).then(clear)],
-      reload: ['Reload', reload],
-      'keep-mine': ['Keep mine', clear],
-      dismiss: ['Dismiss', clear],
-      'take-over': ['Take over', () => void theNotes.takeOver(id).then(saved => {
-        if (saved !== null) settled(id, saved)
-      })],
-    }
-    const shown = noteBar(notice)
-    element('note-text').textContent = shown.text
-    element('note-actions').replaceChildren(...shown.actions.map(action => button(...actions[action])))
+    window.addEventListener('keydown', held, true)
   }
 
   // via names the plugin whose node the human opened the note from, and the note takes focus. With via null, a plugin's
   // open, which isn't the human's: the note goes beside the others for the layout to place, the current one staying
-  // current, and reads judges the path the luoshu resolved. stay shows the human's note in front and leaves focus where it
-  // is, in the frame the human pressed in
+  // current, and reads judges the path the luoshu resolved. stay shows the human's note in main and leaves focus where it
+  // is, in the frame the human pressed in, or on the title when that frame went from main
   async function openNote(path: string, via: string | null, reads?: (resolved: string) => Promise<boolean>, stay = false): Promise<void> {
     const focus = via !== null
     try {
@@ -541,15 +495,17 @@ function start(bridge: Bridge): void {
         else theLayers.schedule()
         return
       }
-      views.show(id, !stay)
+      if (!stay) return showNote(id)
+      ui.noteOpened()
+      views.show(id, false)
+      // Placed by now, so the frame the press was in is hidden if main showed it
+      const held = document.activeElement
+      if (held === document.body || held?.checkVisibility() === false) title.current?.focus()
     } catch (err) {
       if (!focus) return
-      const code = (err as { code?: string }).code ?? 'failed'
-      element('title').textContent = `${path} could not be opened: ${code}`
-      return
+      const { code, reason } = err as Partial<NoteRefused>
+      store.setFailed(path, openFailedText(path, code ?? 'failed', reason))
     }
-    drawTitle()
-    drawNoteBar()
   }
 
   // Every dirty note kept as a draft before hetu quits, so nothing typed in the last second is lost
@@ -565,21 +521,22 @@ function start(bridge: Bridge): void {
 
   // A save that landed clears the note's notice, a draft's offer aside
   function settled(id: string, saved: Awaited<ReturnType<Notes['save']>>): void {
-    if (saved === 'saved' && noteNotices.get(id)?.kind !== 'draft') noteNotices.delete(id)
-    drawTitle()
-    drawNoteBar()
+    if (saved === 'saved' && store.snapshot().notices.get(id)?.kind !== 'draft') store.dropNotice(id)
+    store.noteChanged(id)
     theLayers.schedule()
   }
 
   // ---- the raw view
 
-  let rawOpen = false
-  let rawFocus: string | null = null
   let rawPick: string | undefined
   let rawQueued = false
+  let rawAsked = 0
 
   async function drawRaw(): Promise<void> {
-    const shown = await raw.show(rawFocus, rawPick)
+    const asked = ++rawAsked
+    const shown = await raw.show(views.current(), rawPick)
+    // A read that ends after a later one was asked is of a note the view no longer shows
+    if (asked !== rawAsked) return
     element('raw-title').textContent = shown === null ? 'Nothing written yet' : shown.path
     element('raw-text').textContent = shown === null ? '' : shown.text
     const recent = raw.recent()
@@ -604,29 +561,21 @@ function start(bridge: Bridge): void {
     style.height = `${box.height}px`
   }
 
-  // At most once a frame while the human types
+  // While the raw view is open, at most once a frame as the human types
   function drawRawSoon(): void {
-    if (rawQueued) return
+    if (store.snapshot().layer !== 'raw' || rawQueued) return
     rawQueued = true
     requestAnimationFrame(() => {
       rawQueued = false
-      if (rawOpen) void drawRaw()
+      if (store.snapshot().layer === 'raw') void drawRaw()
     })
   }
 
-  function toggleRaw(): void {
-    rawOpen = !rawOpen
-    element('raw').hidden = !rawOpen
-    if (rawOpen) {
-      // The note being typed in, else the one on screen, as after a click on the bar's button
-      rawFocus = views.focused() ?? views.current()
-      rawPick = undefined
-      layRaw()
-      element('raw').focus()
-      void drawRaw()
-    } else {
-      views.focus()
-    }
+  // The current note's text, until another is picked and again once another note is current
+  function openRaw(): void {
+    rawPick = undefined
+    layRaw()
+    void drawRaw()
   }
 
   element('raw-recent').addEventListener('change', () => {
@@ -634,31 +583,21 @@ function start(bridge: Bridge): void {
     rawPick = value === '' ? undefined : value
     void drawRaw()
   })
-  element('raw-close').addEventListener('click', toggleRaw)
-  link.on('luoshu.changed', () => {
-    if (rawOpen) drawRawSoon()
-  })
-  link.on('luoshu.outside', () => {
-    if (rawOpen) drawRawSoon()
-  })
+  element('raw-close').addEventListener('click', () => store.setLayer(null))
+  for (const topic of ['luoshu.changed', 'luoshu.outside']) link.on(topic, drawRawSoon)
 
   // ---- the core keys, taken before CodeMirror, any view or any binding
 
   function coreKey(core: CoreKey): void {
-    if (core === 'raw') toggleRaw()
+    if (core === 'raw') store.toggle('raw')
     else if (core === 'save') void save()
     else void quit()
   }
 
   window.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && rawOpen) {
+    if (event.key === 'Escape' && store.snapshot().layer !== null) {
       event.preventDefault()
-      toggleRaw()
-      return
-    }
-    if (event.key === 'Escape' && menuOpen) {
-      event.preventDefault()
-      toggleMenu(false)
+      store.setLayer(null)
       return
     }
     const core = coreKeyOf(event, mac)
@@ -689,16 +628,12 @@ function start(bridge: Bridge): void {
   // A key pressed in a frame never reaches the page, so main matches the views' bindings itself
   ui.onBindings = (owner, keys) => void link.call('editor.viewKeys', { plugin: owner, keys })
 
-  element('raw-open').addEventListener('click', toggleRaw)
-  element('security').addEventListener('click', () => shell.open())
-
   // ---- each plugin's port to the bridge, from main through the preload
 
   onOwnMessage<{ hetu?: unknown, plugin?: unknown, incarnation?: unknown, key?: unknown, url?: unknown, press?: { down?: unknown, x?: unknown, y?: unknown } }>((data, event) => {
     // A core key main took before any frame could, since a frame with focus would hear it first
     if (data?.hetu === 'key' && typeof data.key === 'string' && (CORE_KEY_NAMES as readonly string[]).includes(data.key)) {
-      if (data.key === 'raw' && rawOpen) toggleRaw()
-      else coreKey(data.key as CoreKey)
+      coreKey(data.key as CoreKey)
       return
     }
     // Main moving focus into a frame, which counts as the core's own move
@@ -743,6 +678,19 @@ function start(bridge: Bridge): void {
   theFrames.onOpen = (owner, path, human, dropped) => void (human ? openNote(path, owner, dropped ? ui.resolvedReads(owner) : undefined, !dropped) : theDrawer.frameOpen(owner, path).catch(() => { /* refused: nothing opens, as for editor.open */ }))
   window.addEventListener('blur', () => theFrames.focusMoved())
   document.addEventListener('focusin', () => theFrames.focusMoved())
+
+  // ---- the page's own DOM, drawn again as what it shows in the store changes
+
+  // Drawn at once, so the stage is first placed under it
+  const coreLayer = createRoot(element('core-layer'))
+  flushSync(() => coreLayer.render(createElement(CoreLayer, { store, shell, title, act: (id, action) => noteActions[action](id), toNote })))
+  // The tabs are drawn by placing
+  store.watch(state => state.names, () => theLayers.schedule())
+  store.watch(state => state.layer, drawLayers)
+  store.watch(state => state.current, () => {
+    rawPick = undefined
+    drawRawSoon()
+  })
 
   shell.start()
   theNotes.start()

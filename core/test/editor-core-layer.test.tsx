@@ -1,0 +1,179 @@
+import { createRef, isValidElement, type ReactElement, type ReactNode } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+import { Banner, Bar, CoreLayerBody, failedParts, HideControl, NoteBar, Notices, Part } from '../frontend/editor/core-layer.tsx'
+import type { NoteNotice } from '../frontend/editor/notes.ts'
+import { EditorStore } from '../frontend/editor/store.ts'
+
+// What the editor window's core layer draws from the store, drawn to markup with no DOM. Focus, a press under a redraw
+// and a draw that throws are end to end
+
+const HTML = '<b onload=x>&"'
+const TEXT = '&lt;b onload=x&gt;&amp;&quot;'
+
+function made(nameOf: (instance: string) => string | null = id => `${id}.md`) {
+  const store = new EditorStore(nameOf)
+  const did: unknown[] = []
+  const title = createRef<HTMLElement>()
+  const shell = { open: (id?: string) => void did.push(['open', id]), hideUnsigned: (count: number) => void did.push(['hide', count]) }
+  const act = (instance: string, action: string) => void did.push([action, instance])
+  const toNote = () => void did.push('to-note')
+  const draw = () => renderToStaticMarkup(<CoreLayerBody state={store.snapshot()} store={store} shell={shell} title={title} act={act} toNote={toNote} />)
+  return { store, shell, title, act, toNote, did, draw }
+}
+
+type Drawn = ReactElement<Record<string, unknown>>
+// Every element under one, the components' own drawn by type left as they are
+function under(node: ReactNode): Drawn[] {
+  if (Array.isArray(node)) return node.flatMap(under)
+  if (!isValidElement<Record<string, unknown>>(node)) return []
+  return [node, ...under(node.props.children as ReactNode)]
+}
+const buttonsIn = (node: ReactNode) => under(node).filter(each => each.type === 'button')
+const press = (button: Drawn, isTrusted = true) => (button.props.onClick as (event: object) => void)({ nativeEvent: { isTrusted } })
+
+describe('the core layer', () => {
+  it('draws the elements, ids, classes and marks the page had, in the order it had them', () => {
+    expect(made().draw()).toBe('<ul id="banner" tabindex="-1" hidden=""></ul><div id="notices" hidden=""></div>'
+      + '<header id="bar"><span id="title" data-hetu="note-title" tabindex="-1">No note open</span>'
+      + '<button type="button" id="raw-open">Real text</button><button type="button" id="views">Views</button><button type="button" id="security">Plugins and security</button></header>'
+      + '<div id="note-bar" data-hetu="note-bar" hidden=""><span id="note-text"></span><span id="note-actions"></span></div>')
+  })
+
+  it('draws the title, the lines, the notices and the note bar from the store', () => {
+    const { store, draw } = made()
+    store.setCurrent('n1')
+    store.setBanner([{ text: 'gate: off', hide: null }, { text: '2 plugin builds', hide: { name: 'Hide: 2 plugin builds', count: 2 } }], [{ id: 'r1', text: 'A security change is waiting' }])
+    store.setNotice({ kind: 'outside', instance: 'n1', path: 'n1.md' })
+    const drawn = draw()
+    expect(drawn).toContain('<ul id="banner" tabindex="-1"><li>gate: off</li><li>2 plugin builds<button type="button" aria-label="Hide: 2 plugin builds">Hide</button></li></ul>')
+    expect(drawn).toContain('<div id="notices"><button type="button">A security change is waiting</button></div>')
+    expect(drawn).toContain('tabindex="-1">n1.md</span>')
+    expect(drawn).toContain('<div id="note-bar" data-hetu="note-bar"><span id="note-text">This note changed outside hetu while it has unsaved text. Reload keeps your text as a draft</span>'
+      + '<span id="note-actions"><button type="button">Reload</button><button type="button">Keep mine</button></span></div>')
+    // Another note's notice isn't this one's
+    store.setCurrent('n2')
+    expect(draw()).toContain('data-hetu="note-bar" hidden=""><span id="note-text"></span><span id="note-actions"></span>')
+    store.setFailed('x.md', '"x.md" couldn\'t be opened, no note is there')
+    expect(draw()).toContain('couldn&#x27;t be opened, no note is there</span>')
+  })
+
+  it('draws every string as text', () => {
+    const { store, draw } = made(() => HTML)
+    store.setCurrent('n1')
+    store.setBanner([{ text: HTML, hide: { name: HTML, count: 1 } }], [{ id: 'r', text: HTML }])
+    store.setNotice({ kind: 'refused', instance: 'n1', path: 'n1.md', code: HTML } as NoteNotice)
+    const drawn = draw()
+    expect(drawn).not.toContain('<b ')
+    expect(drawn).toContain(`tabindex="-1">${TEXT}</span>`)
+    expect(drawn).toContain(`<li>${TEXT}<button type="button" aria-label="${TEXT}">`)
+    expect(drawn).toContain(`<button type="button">${TEXT}</button></div>`)
+    expect(drawn).toContain(`hetu refused: ${TEXT}</span>`)
+  })
+})
+
+describe('a line\'s hide control', () => {
+  it('hides the count it was drawn with, at a trusted press alone', () => {
+    const { shell, did } = made()
+    const [hide] = buttonsIn(HideControl({ shell, hide: { name: 'Hide: 2', count: 2 } }))
+    press(hide!, false)
+    expect(did).toEqual([])
+    press(hide!)
+    expect(did).toEqual([['hide', 2]])
+  })
+
+  it('is on the line that has one alone', () => {
+    const { shell, title } = made()
+    const banner = new Banner({ shell, title, lines: [{ text: 'a', hide: null }, { text: 'b', hide: { name: 'Hide: b', count: 1 } }, { text: 'c', hide: null }] })
+    const items = under(banner.render()).filter(each => each.type === 'li')
+    expect(items.map(item => under(item).some(each => each.type === HideControl))).toEqual([false, true, false])
+  })
+})
+
+// A key is what keeps a control's node through a redraw, so a press under way on it lands. A changed one lands on nothing
+describe('what a redraw keeps', () => {
+  const keys = (node: ReactNode, type: unknown) => under(node).filter(each => each.type === type).map(each => each.key)
+
+  it('is a line while its words and so its count stay, whatever comes before it', () => {
+    const { shell, title } = made()
+    const line = (count: number) => ({ text: `${count} plugin builds trusted with no signature`, hide: { name: 'Hide', count } })
+    const drawn = (...lines: Banner['props']['lines']) => keys(new Banner({ shell, title, lines }).render(), 'li')
+    const [alone] = drawn(line(2))
+    expect(drawn({ text: 'down: quiet', hide: null }, line(2))[1]).toBe(alone)
+    expect(drawn(line(3))[0]).not.toBe(alone)
+  })
+
+  it('is a notice while its request waits', () => {
+    const { shell } = made()
+    const drawn = (...ids: string[]) => keys(Notices({ shell, notices: ids.map(id => ({ id, text: 'same words' })) }), 'button')
+    expect(drawn('r2')[0]).toBe(drawn('r1', 'r2')[1])
+    expect(drawn('r1')[0]).not.toBe(drawn('r2')[0])
+  })
+
+  it('is a note bar\'s button while its note and what the bar says of it stay', () => {
+    const drawn = (notice: NoteNotice) => keys(new NoteBar({ notice, act: () => {}, toNote: () => {} }).render(), 'button').at(-1)
+    const refused: NoteNotice = { kind: 'refused', instance: 'n1', path: 'n1.md', code: 'failed' }
+    expect(drawn({ ...refused })).toBe(drawn(refused))
+    expect(drawn({ ...refused, instance: 'n2' })).not.toBe(drawn(refused))
+    expect(drawn({ ...refused, code: 'unavailable' })).not.toBe(drawn(refused))
+    expect(drawn({ kind: 'gone', instance: 'n1', path: 'n1.md', kept: true })).not.toBe(drawn(refused))
+  })
+})
+
+describe('the core layer\'s buttons', () => {
+  it('open the request a notice names and the plugin list, and toggle each layer', () => {
+    const { store, shell, title, did } = made()
+    press(buttonsIn(Notices({ shell, notices: [{ id: 'r1', text: 'a' }] }))[0]!)
+    expect(did).toEqual([['open', 'r1']])
+    did.length = 0
+    const body = Bar({ state: store.snapshot(), store, shell, title })
+    const button = (id: string) => buttonsIn(body).find(each => each.props.id === id)!
+    press(button('security'))
+    expect(did).toEqual([['open', undefined]])
+    for (const [id, layer] of [['views', 'menu'], ['raw-open', 'raw']] as const) {
+      press(button(id))
+      expect(store.snapshot().layer).toBe(layer)
+      press(button(id))
+      expect(store.snapshot().layer).toBe(null)
+    }
+  })
+
+  it('tell the note bar\'s note and what was pressed', () => {
+    const { act, toNote, did } = made()
+    const notice: NoteNotice = { kind: 'locked', instance: 'n1', path: 'n1.md' }
+    for (const button of buttonsIn(new NoteBar({ notice, act, toNote }).render())) press(button)
+    expect(did).toEqual([['take-over', 'n1'], ['dismiss', 'n1']])
+  })
+})
+
+const AFTER = 'Your notes still work below. Save them, then quit and start hetu again'
+describe('a part of the core layer whose draw throws', () => {
+  it.each([
+    ['banner', `<div id="banner"><span id="banner-failed" role="alert" tabindex="-1">hetu couldn’t draw its warnings here. ${AFTER}</span></div>`],
+    ['notices', '<div id="notices"><span id="notices-failed" role="alert" tabindex="-1">hetu couldn’t draw the requests that wait here. Plugins and security shows them</span></div>'],
+    ['bar', `<header id="bar"><span id="core-failed" role="alert" tabindex="-1">hetu couldn’t draw this bar, so its title and buttons are missing. ${AFTER}</span><button type="button" id="security">Plugins and security</button></header>`],
+    ['noteBar', `<div id="note-bar" data-hetu="note-bar"><span id="note-bar-failed" role="alert" tabindex="-1">hetu couldn’t draw what it says of this note, so its buttons are missing. ${AFTER}</span></div>`],
+  ] as const)('leaves the words of the %s in its place', (name, words) => {
+    const { shell } = made()
+    expect(Part.getDerivedStateFromError()).toEqual({ failed: true })
+    const part = new Part({ name, shell, draw: () => 'drawn' })
+    expect(renderToStaticMarkup(part.render())).toBe('drawn')
+    part.state = { failed: true }
+    expect(renderToStaticMarkup(part.render())).toBe(words)
+  })
+
+  it('keeps the way to the trusted window in the bar', () => {
+    const { shell, title, did } = made()
+    press(buttonsIn(failedParts.bar({ words: title, shell }))[0]!)
+    expect(did).toEqual([['open', undefined]])
+  })
+
+  it('is one of the four, each drawn in its own', () => {
+    const { store, shell, title, act, toNote } = made()
+    const body = CoreLayerBody({ state: store.snapshot(), store, shell, title, act, toNote })
+    const parts = under(body).slice(1)
+    expect(parts.map(each => [each.type, each.props.name])).toEqual([[Part, 'banner'], [Part, 'notices'], [Part, 'bar'], [Part, 'noteBar']])
+    // The bar's words take the title's ref, so focus meant for the title has somewhere to go
+    expect(parts.map(each => each.props.words)).toEqual([undefined, undefined, title, undefined])
+  })
+})

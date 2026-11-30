@@ -68,6 +68,7 @@ async function started(notes: Record<string, string>) {
 
 const shown = (editor: Awaited<ReturnType<typeof editorPage>>) => editor.locator('.editor:not([hidden]) .cm-content')
 const title = (editor: Awaited<ReturnType<typeof editorPage>>) => editor.locator('#title').innerText()
+const tabs = (editor: Awaited<ReturnType<typeof editorPage>>) => editor.locator('[data-hetu-tab^="n"]').allInnerTexts()
 
 // Opened by hand from a row, as the human opens a note, with text typed after what it holds
 async function typed(editor: Awaited<ReturnType<typeof editorPage>>, name: string, text: string): Promise<void> {
@@ -89,6 +90,24 @@ describe('an open note hetu moved', () => {
     await until(async () => (await readFile(path.join(folder, 'b.md'), 'utf8')) === 'alpha typed')
     expect((await readdir(folder)).sort()).toEqual(['b.md'])
     expect(await title(editor)).toBe('b.md')
+  })
+
+  it('names its tab and the title by its new path with another note open, and its tab while it is behind', async () => {
+    const { app, editor, worker } = await started({ 'a.md': 'alpha', 'b.md': 'beta' })
+    await openByHand(editor, 'a.md')
+    await openByHand(editor, 'b.md')
+    await until(async () => (await tabs(editor)).join() === 'a.md,b.md')
+    // The list draws again at each move, which places the tabs too, so it is ended and only the note's own move can
+    await app.evaluate(({ BrowserWindow }) => {
+      process.kill(BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://workers/?for=note-list')!.webContents.getOSProcessId(), 'SIGKILL')
+    })
+    await until(async () => (await editor.locator('.hetu-down').count()) === 1)
+    await tick(500)
+    await drive(worker, async scope => scope.ctx.luoshu.move({ from: 'b.md', to: 'd.md' }))
+    await until(async () => (await title(editor)) === 'd.md' && (await tabs(editor)).join() === 'a.md,d.md')
+    await drive(worker, async scope => scope.ctx.luoshu.move({ from: 'a.md', to: 'c.md' }))
+    await until(async () => (await tabs(editor)).join() === 'c.md,d.md')
+    expect(await title(editor)).toBe('d.md')
   })
 
   it('offers the unsaved text at the new path after a quit', async () => {

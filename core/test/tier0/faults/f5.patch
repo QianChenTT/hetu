@@ -1,13 +1,19 @@
 diff --git a/core/frontend/editor/page.ts b/core/frontend/editor/page.ts
-index 67963b8..2f661d6 100644
+index cf8e9e09..dbd7b56b 100644
 --- a/core/frontend/editor/page.ts
 +++ b/core/frontend/editor/page.ts
-@@ -595,7 +595,7 @@ function start(bridge: Bridge): void {
-       element('raw').focus()
-       void drawRaw()
-     } else {
--      views.focus()
-+      element('raw-open').focus()
-     }
+@@ -420,11 +420,13 @@ function start(bridge: Bridge): void {
+ 
+   // The page's own layers, the one open and no other. With none open focus is the note's
+   function drawLayers(layer: Layer | null): void {
++    const rawCloses = layer === null && !element('raw').hidden
+     element('menu').hidden = layer !== 'menu'
+     element('raw').hidden = layer !== 'raw'
+     if (layer === 'menu') drawTheMenu()
+     else if (layer === 'raw') openRaw()
+-    focusLayer(layer)
++    if (rawCloses) element('raw-open').focus()
++    else focusLayer(layer)
    }
  
+   function focusLayer(layer: Layer | null): void {

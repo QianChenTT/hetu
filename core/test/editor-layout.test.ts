@@ -22,7 +22,7 @@ const columnOf = (tree: UiNode | null, instance: string) =>
 
 // The layout with what it drew last and what it kept last, loaded from saved
 function started(saved: unknown = null) {
-  const held = { tree: null as UiNode | null, kept: null as Arrangement | null, draws: 0 }
+  const held = { tree: null as UiNode | null, kept: null as Arrangement | null, draws: 0, notes: [] as string[] }
   const layout = startLayout({
     draw: tree => {
       held.tree = tree
@@ -31,6 +31,7 @@ function started(saved: unknown = null) {
     save: arrangement => {
       held.kept = structuredClone(arrangement)
     },
+    showNote: instance => void held.notes.push(instance),
   })
   layout.loaded(saved)
   return { layout, held }
@@ -47,7 +48,7 @@ describe("the drawer's layout", () => {
 
   it('draws nothing and keeps nothing before the arrangement loaded, then draws from what was kept', () => {
     const held = { tree: null as UiNode | null, kept: null as Arrangement | null }
-    const layout = startLayout({ draw: tree => void (held.tree = tree), save: arrangement => void (held.kept = arrangement) })
+    const layout = startLayout({ draw: tree => void (held.tree = tree), save: arrangement => void (held.kept = arrangement), showNote: () => {} })
     layout.state(state())
     layout.drop('v2', 'left', 0, 0.5)
     layout.resized('columns', [300, 860, 240])
@@ -164,11 +165,55 @@ describe("the drawer's layout", () => {
     expect(nodes(held.tree).some(node => node.kind === 'editor')).toBe(true)
   })
 
-  it('shows a note whose tab the human clicked in main', () => {
+  it('has the editor back in main at once when told the human opened a note, the current one again included, and draws nothing with it there', () => {
     const { layout, held } = started()
+    const inMain = () => nodes(held.tree).some(node => node.kind === 'editor')
+    layout.noteOpened()
+    layout.state(state())
+    layout.drop('v2', 'main', 1, 0)
+    expect(inMain()).toBe(false)
+    layout.noteOpened()
+    expect(inMain()).toBe(true)
+    const { draws } = held
+    layout.noteOpened()
+    expect(held.draws).toBe(draws)
+    // Where the view is kept stays
+    expect(held.kept?.places['p/board']?.column).toBe('main')
+  })
+
+  // The window's current note is the one main shows and the layout keeps none of its own
+  it('asks for a note whose tab the human clicked and shows it once it is the current one', () => {
+    const { layout, held } = started()
+    const tabLook = (id: string) => (nodes(held.tree).find(node => node.id === id) as { style?: { opacity?: string } }).style?.opacity
     layout.state(state({ editors: ['n1', 'n2'], current: 'n1' }))
     layout.event('t-n2', 'click')
-    expect(nodes(held.tree).find(node => node.kind === 'editor')).toMatchObject({ instance: 'n2' })
+    expect(held.notes).toEqual(['n2'])
+    expect([tabLook('tab-n1'), tabLook('tab-n2')]).toEqual(['1', '0.7'])
+    layout.state(state({ editors: ['n1', 'n2'], current: 'n2' }))
+    expect(nodes(held.tree).filter(node => node.kind === 'editor')).toEqual([expect.objectContaining({ instance: 'current' })])
+    expect([tabLook('tab-n1'), tabLook('tab-n2')]).toEqual(['0.7', '1'])
+    expect(held.kept).toBeNull()
+  })
+
+  it('has the editor back in main before it asks for a note, the current one\'s tab clicked over a view included', () => {
+    const { layout, held } = started()
+    layout.state(state())
+    layout.drop('v2', 'main', 1, 0)
+    expect(nodes(held.tree).some(node => node.kind === 'editor')).toBe(false)
+    const drawnWhenAsked: boolean[] = []
+    held.notes.push = instance => drawnWhenAsked.push(instance === 'n1' && nodes(held.tree).some(node => node.kind === 'editor'))
+    layout.event('t-n1', 'click')
+    expect(drawnWhenAsked).toEqual([true])
+  })
+
+  it('asks for no note the window doesn\'t hold', () => {
+    const { layout, held } = started()
+    layout.event('t-n1', 'click')
+    layout.state(state())
+    layout.event('t-n9', 'click')
+    layout.event('rt-n9', 'click')
+    expect(held.notes).toEqual([])
+    expect(held.draws).toBe(1)
   })
 
   it('hides a view the human closed and shows it again when opened, and keeps both', () => {

@@ -231,6 +231,28 @@ describe('a note opened from a frame', () => {
     expect(await humanOpened(marks)).toEqual(['a.md'])
   })
 
+  it('gives the next key to a note whose tab was clicked, then to the frame again once it is clicked, pulling no focus back', async () => {
+    const { editor, said } = await started()
+    for (const [at, name] of [[0, 'a.md'], [1, 'b.md']] as const) {
+      const row = await inFrame(editor, 'kanban', at)
+      await editor.mouse.click(row.x, row.y)
+      await until(async () => (await title(editor)).startsWith(name))
+    }
+    // Focus is in the frame the human clicked, which the tab's click takes it from
+    expect(await editor.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME')
+    await editor.locator('#editors .hetu-title', { hasText: 'a.md' }).click()
+    await editor.keyboard.press('q')
+    await until(async () => (await editor.locator('.editor:not([hidden]) .cm-content').innerText()) === 'qalpha')
+    const pad = await inFrame(editor, 'kanban', 'pad')
+    await editor.mouse.click(pad.x, pad.y)
+    await tick(300)
+    await editor.keyboard.press('z')
+    await until(async () => (await said()).some(data => data.key === 'z'))
+    expect((await said()).some(data => data.key === 'q')).toBe(false)
+    expect(await editor.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME')
+    expect(await editor.locator('.editor:not([hidden]) .cm-content').innerText()).toBe('qalpha')
+  })
+
   it('opens one note in front as the human\'s and the other two in the background for three asked on one click', async () => {
     const { editor, kanban, marks, said } = await started()
     await tell(kanban, { many: true })
@@ -252,6 +274,86 @@ describe('a note opened from a frame', () => {
     const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
     const input = { type: 'keyDown', key: 'Enter', code: 'Enter', control: false, meta: false, alt: false, shift: false, isAutoRepeat: false }
     contents.emit('before-input-event', { preventDefault: () => {} }, input)
+  })
+
+  it('puts focus on the title when the press was in the frame main itself shows, the next keys landing in no note', async () => {
+    const { editor, said } = await started()
+    const pressRow = async (frame: string, at: number) => {
+      const row = await inFrame(editor, frame, at)
+      await editor.mouse.click(row.x, row.y)
+    }
+    await pressRow('kanban', 0)
+    for (const [at, name] of [[0, 'a.md'], [1, 'b.md']] as const) {
+      await until(async () => (await editor.locator('.editor:not([hidden])').count()) === 1)
+      const from = (await editor.locator('#editors .hetu-title', { hasText: 'board · Board' }).boundingBox())!
+      const over = (await editor.locator('.editor:not([hidden])').boundingBox())!
+      await editor.mouse.move(from.x + 10, from.y + from.height / 2)
+      await editor.mouse.down()
+      await editor.mouse.move(over.x + over.width / 2, over.y + 40, { steps: 8 })
+      await until(async () => editor.locator('#drop-mark').isVisible())
+      await editor.mouse.move(over.x + over.width / 2, over.y + 60, { steps: 2 })
+      await editor.mouse.up()
+      await until(async () => (await editor.locator('.editor:not([hidden])').count()) === 0)
+      await tick(300)
+      await pressRow('board', at)
+      await until(async () => (await title(editor)).startsWith(name))
+      await until(async () => (await editor.locator('.editor:not([hidden])').count()) === 1)
+      await tick(700)
+      expect(await editor.evaluate(() => document.activeElement?.id)).toBe('title')
+      await editor.keyboard.type('qw')
+      await tick(300)
+      expect(await editor.locator('.editor:not([hidden]) .cm-content').innerText()).toBe(name === 'a.md' ? 'alpha' : 'beta')
+      expect((await said()).some(data => data.key === 'q' || data.key === 'w')).toBe(false)
+    }
+  })
+
+  it('opens in main while main shows a view, the current note again too, the next key still the frame\'s', async () => {
+    const { editor, said } = await started()
+    for (const [at, name, key] of [[0, 'a.md', 'x'], [0, 'a.md', 'y'], [1, 'b.md', 'z']] as const) {
+      const row = await inFrame(editor, 'kanban', at)
+      await editor.mouse.click(row.x, row.y)
+      await until(async () => (await title(editor)).startsWith(name))
+      await until(async () => (await editor.locator('.editor:not([hidden])').count()) === 1)
+      await tick(300)
+      await editor.keyboard.press(key)
+      await until(async () => (await said()).some(data => data.key === key))
+      expect(await editor.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME')
+      // The other plugin's view over the note
+      const from = (await editor.locator('#editors .hetu-title', { hasText: 'board · Board' }).boundingBox())!
+      const over = (await editor.locator('.editor:not([hidden])').boundingBox())!
+      await editor.mouse.move(from.x + 10, from.y + from.height / 2)
+      await editor.mouse.down()
+      await editor.mouse.move(over.x + over.width / 2, over.y + 40, { steps: 8 })
+      await until(async () => editor.locator('#drop-mark').isVisible())
+      await editor.mouse.move(over.x + over.width / 2, over.y + 60, { steps: 2 })
+      await editor.mouse.up()
+      await until(async () => (await editor.locator('.editor:not([hidden])').count()) === 0)
+    }
+  })
+
+  it('has the real text follow it, a path picked in its list held no longer', async () => {
+    const { editor, said } = await started()
+    const press = async (at: number) => {
+      const point = await inFrame(editor, 'kanban', at)
+      await editor.mouse.click(point.x, point.y)
+    }
+    const raw = async () => [await editor.locator('#raw-title').innerText(), await editor.locator('#raw-text').innerText(), await editor.locator('#raw-recent').inputValue()]
+    await press(0)
+    await until(async () => (await title(editor)).startsWith('a.md'))
+    await editor.locator('#editors .hetu-title', { hasText: 'a.md' }).click()
+    await editor.keyboard.type('A')
+    await editor.keyboard.press('ControlOrMeta+s')
+    await until(async () => (await title(editor)) === 'a.md')
+    await press(1)
+    await until(async () => (await title(editor)).startsWith('b.md'))
+    await editor.locator('#raw-open').click()
+    await until(async () => (await raw()).join() === 'b.md,beta,')
+    await editor.locator('#raw-recent').selectOption('a.md')
+    await until(async () => (await raw()).join() === 'a.md,Aalpha,a.md')
+    await press(2)
+    await until(async () => (await title(editor)).startsWith('c.md'))
+    await until(async () => (await raw()).join() === 'c.md,gamma,')
+    expect((await said()).filter(data => data.asked !== undefined).map(data => data.asked)).toEqual(['a.md', 'b.md', 'c.md'])
   })
 
   it('opens as the human\'s on Enter in a frame holding focus, which main pushes, and in the background on an Enter main never saw', async () => {

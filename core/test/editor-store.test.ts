@@ -1,0 +1,144 @@
+import { describe, expect, it } from 'vitest'
+import type { NoteNotice } from '../frontend/editor/notes.ts'
+import { EditorStore, noticeOf, titleText } from '../frontend/editor/store.ts'
+
+// The store over notes named by a map the test changes, as the open notes' paths and unsaved marks change
+function made() {
+  const names = new Map([['n1', 'a.md'], ['n2', 'b.md']])
+  const store = new EditorStore(id => names.get(id) ?? null)
+  const told: ReturnType<EditorStore['snapshot']>[] = []
+  store.subscribe(() => told.push(store.snapshot()))
+  return { names, store, told }
+}
+const notice = (instance: string, kind: 'stale' | 'locked' = 'stale'): NoteNotice => ({ kind, instance, path: 'a.md' })
+
+describe('the editor window\'s store', () => {
+  it('starts with no note, no layer, no failure, no notice and an empty banner', () => {
+    expect(made().store.snapshot()).toEqual({ current: null, names: new Map(), failed: null, layer: null, notices: new Map(), banner: { lines: [], notices: [] } })
+  })
+
+  it('keeps one snapshot until something changed and tells each listener once a change, none after it left', () => {
+    const { store, told } = made()
+    const first = store.snapshot()
+    store.setCurrent(null)
+    store.setLayer(null)
+    store.dropNotice('n1')
+    store.noteChanged('n9')
+    expect(store.snapshot()).toBe(first)
+    expect(told).toEqual([])
+    store.setCurrent('n1')
+    const second = store.snapshot()
+    expect(second).not.toBe(first)
+    expect(first.current).toBeNull()
+    store.setCurrent('n1')
+    store.noteChanged('n1')
+    expect(store.snapshot()).toBe(second)
+    expect(told).toEqual([second])
+    const leave = store.subscribe(() => told.push(store.snapshot()))
+    leave()
+    store.setLayer('menu')
+    expect(told).toHaveLength(2)
+  })
+
+  it('names the current note and its name in one change, and its new name once the note changed', () => {
+    const { names, store, told } = made()
+    store.setCurrent('n1')
+    store.setCurrent('n2')
+    expect(told.map(state => [state.current, titleText(state)])).toEqual([['n1', 'a.md'], ['n2', 'b.md']])
+    names.set('n2', 'moved.md (unsaved)')
+    expect(titleText(store.snapshot())).toBe('b.md')
+    store.noteChanged('n2')
+    expect(titleText(store.snapshot())).toBe('moved.md (unsaved)')
+    // A note that isn't current has no part in the title
+    names.set('n1', 'a.md (unsaved)')
+    store.noteChanged('n1')
+    expect(titleText(store.snapshot())).toBe('moved.md (unsaved)')
+    store.setCurrent(null)
+    expect(titleText(store.snapshot())).toBe('No note open')
+  })
+
+  it('holds the name of each open note, one opened behind and one moved behind told as a change', () => {
+    const { names, store } = made()
+    const heard: [string, string][][] = []
+    store.watch(state => state.names, now => heard.push([...now]))
+    store.setCurrent('n1')
+    store.noteChanged('n2')
+    expect(heard).toEqual([[['n1', 'a.md']], [['n1', 'a.md'], ['n2', 'b.md']]])
+    const before = store.snapshot()
+    names.set('n2', 'moved.md')
+    store.noteChanged('n2')
+    expect(heard[2]).toEqual([['n1', 'a.md'], ['n2', 'moved.md']])
+    expect(before.names.get('n2')).toBe('b.md')
+    expect(titleText(store.snapshot())).toBe('a.md')
+    // No name of its own, or the same names, changes nothing
+    store.noteChanged('n9')
+    store.setLayer('raw')
+    expect(heard).toHaveLength(3)
+  })
+
+  it('says a failed open over the note\'s name until a note is shown, the same one too, the human types or a note is at its path', () => {
+    const { names, store } = made()
+    store.setCurrent('n1')
+    const ends = [() => store.setCurrent('n1'), () => store.setCurrent('n2'), () => store.typed('n2'), () => store.noteAt('n3', 'c.md')]
+    for (const end of ends) {
+      store.setFailed('c.md', '"c.md" couldn\'t be opened')
+      store.setNotice(notice('n1'))
+      store.setLayer('raw')
+      store.setLayer(null)
+      // A change to the note in front that isn't the human's typing, a plugin's edit, a save or a reload, ends nothing
+      names.set('n1', names.get('n1') === 'a.md' ? 'a.md (unsaved)' : 'a.md')
+      store.noteChanged('n1')
+      store.noteChanged('n2')
+      // Nor does a note behind it or one opened or moved elsewhere
+      store.typed('n9')
+      store.noteAt('n9', 'd.md')
+      expect(titleText(store.snapshot())).toBe('"c.md" couldn\'t be opened')
+      end()
+      expect(store.snapshot().failed).toBeNull()
+    }
+  })
+
+  it('holds one layer, the one opened last, and none after its toggle again', () => {
+    const { store, told } = made()
+    store.toggle('menu')
+    store.toggle('raw')
+    store.toggle('menu')
+    store.toggle('menu')
+    expect(told.map(state => state.layer)).toEqual(['menu', 'raw', 'menu', null])
+  })
+
+  it('keeps the newest notice of each note and shows the current note\'s, older snapshots staying as they were', () => {
+    const { store } = made()
+    const [first, second, other] = [notice('n1'), notice('n1', 'locked'), notice('n2')]
+    store.setNotice(first)
+    const before = store.snapshot()
+    expect(noticeOf(before)).toBeNull()
+    store.setNotice(second)
+    store.setNotice(other)
+    expect(before.notices.get('n1')).toBe(first)
+    store.setCurrent('n1')
+    expect(noticeOf(store.snapshot())).toBe(second)
+    store.setCurrent('n2')
+    expect(noticeOf(store.snapshot())).toBe(other)
+    store.dropNotice('n2')
+    expect(noticeOf(store.snapshot())).toBeNull()
+    expect(store.snapshot().notices.get('n1')).toBe(second)
+  })
+
+  it('tells a watcher only when what it picks changed, and what a listener changes meanwhile once', () => {
+    const { store } = made()
+    const heard: string[] = []
+    store.watch(state => state.layer, layer => heard.push(`layer ${layer}`))
+    store.watch(state => state.current, current => {
+      heard.push(`current ${current}`)
+      if (current === 'n1') store.setCurrent('n2')
+    })
+    store.watch(titleText, title => heard.push(`title ${title}`))
+    store.setCurrent('n1')
+    expect(heard).toEqual(['current n1', 'current n2', 'title b.md'])
+    store.setLayer('raw')
+    store.setBanner([{ text: 'down: git', hide: null }], [])
+    expect(heard).toEqual(['current n1', 'current n2', 'title b.md', 'layer raw'])
+    expect(store.snapshot().banner).toEqual({ lines: [{ text: 'down: git', hide: null }], notices: [] })
+  })
+})

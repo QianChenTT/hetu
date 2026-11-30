@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { Page } from 'playwright'
 import { afterAll, describe, expect, it } from 'vitest'
 import { start, until, type Instance } from './instance.ts'
-import { agree, disagreements, diskFiles, readState, type AgreeOptions, type State } from './state.ts'
+import { agree, diskFiles, readState, type AgreeOptions, type State } from './state.ts'
 
 const notes = { 'a.md': '# a\n\nbody a\n', 'b.md': '# b\n\nbody b\n', 'c.md': '# c\n\nbody c\n' }
 const explorer = async (editor: Page) => {
@@ -110,23 +110,16 @@ describe('the places showing hetu\'s state on the driven build', () => {
     await instance.quit()
   })
 
-  // T-11: a click on a note's tab has the layout show that note while the editors keep the other current, so the title
-  // names the note no longer shown. A known red, pinned to the two pairs it breaks for the whole window agree waits,
-  // until one owner holds the current note and this becomes agree
-  it('disagree on the title and the current note after a click on another open note\'s tab (T-11)', async context => {
+  it('agree after a click on another open note\'s tab (T-11)', async context => {
     const instance = await start(context, { notes })
     const editor = await instance.editor()
     await openFromFiles(instance, editor, 'a')
     const before = await openFromFiles(instance, editor, 'b')
-    const [a, b] = ['a.md', 'b.md'].map(name => before.tabs.find(tab => tab.text === name)!.instance)
+    const a = before.tabs.find(tab => tab.text === 'a.md')!.instance
     await instance.click(editor.locator(`[data-hetu-tab="${a}"]`))
-    await until(async () => (await readState(instance)).editors.find(each => each.shown)?.instance === a, 'a.md shown')
-    for (const ends = Date.now() + 3300; Date.now() < ends;) {
-      expect(disagreements(await readState(instance))).toEqual([
-        { places: ['note title', `shown note ${a}'s tab`], values: ['b.md', 'a.md'] },
-        { places: ['current note', 'shown note'], values: [b, a] },
-      ])
-    }
+    const clicked = await agreeAfter(instance, 'tab click', state => state.editors.find(each => each.shown)?.instance === a)
+    expect(clicked.title).toBe('a.md')
+    expect(current(clicked)?.instance).toBe(a)
     expect(await diskFiles(instance.notes)).toEqual(['a.md', 'b.md', 'c.md'])
     await instance.quit()
   })

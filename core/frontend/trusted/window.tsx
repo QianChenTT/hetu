@@ -1,5 +1,6 @@
 // The trusted window: what waits above the picked tab, the tabs beside it and what the page does once they are drawn
-import { Component, type CSSProperties, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { type CSSProperties, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Boundary } from '../lib/boundary.tsx'
 import type { Armed, Arming } from './arming.ts'
 import { EnterOnRelease } from './enter-on-release.ts'
 import { type Held, HELD_EVENTS } from './held.ts'
@@ -96,11 +97,13 @@ function FailedWindow({ page, arming }: WindowProps) {
 }
 
 // A draw that throws, the tabs' included, leaves the way out and no Confirm, never a blank window
-export class Failsafe extends Component<WindowProps, { failed: boolean }> {
-  override state = { failed: false }
-  static getDerivedStateFromError = () => ({ failed: true })
-  override render() {
-    return this.state.failed ? <FailedWindow {...this.props} /> : <Drawn {...this.props} />
+export class Failsafe extends Boundary<WindowProps> {
+  protected override drawn() {
+    return <Drawn {...this.props} />
+  }
+
+  protected override fallback() {
+    return <FailedWindow {...this.props} />
   }
 }
 
