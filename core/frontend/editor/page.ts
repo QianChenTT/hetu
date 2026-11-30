@@ -694,10 +694,12 @@ function start(bridge: Bridge): void {
   })
   // Any name a note has changes with its path and its unsaved state, so the store tells of each
   const shownNote = ({ current }: EditorState) => (current === null ? undefined : theNotes.opened.get(current))
-  // The window's title, with no note's name while a failed open is what the bar says
+  // The window's title. Control characters and the marks that set the direction of text could reorder or hide what the
+  // system draws around a name, so each is U+FFFD
   store.watch(state => {
-    const path = state.failed === null ? shownNote(state)?.path : undefined
-    return path === undefined ? 'hetu' : `${path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, '')} - hetu`
+    const path = shownNote(state)?.path
+    const name = path?.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, '').replace(/[\p{Cc}\p{Bidi_Control}]/gu, '\ufffd')
+    return name === undefined ? 'hetu' : `${name} - hetu`
   }, title => {
     document.title = title
   })
