@@ -32,7 +32,9 @@ export type ViewHooks = {
   // hetu moved the note an instance holds, which is named by its new path from now on
   moved?(instance: Instance): void
   // A Ctrl+click, Cmd+click on macOS, on a link mark: the link it landed on or tied when two tied for it
-  link(instance: string, hit: LinkHit | 'tied'): void
+  // human is null for an event a script made, else whether the note the click opens may take focus, which one composed
+  // in keeps
+  link(instance: string, hit: LinkHit | 'tied', human: 'focus' | 'stay' | null): void
   // The range of the text the editor draws moved, told once as it is made and again each time it moves. CodeMirror's
   // viewport: the lines on screen with a margin past them and any hidden stretch inside it whole
   viewport(instance: Instance, from: number, to: number): void
@@ -283,7 +285,7 @@ export class EditorViews implements Editors {
     const hit = char === null ? null : linkAt(view.state.field(pluginMarks).owned, char)
     if (hit === null) return false
     event.preventDefault()
-    this.hooks.link(id, hit)
+    this.hooks.link(id, hit, !event.isTrusted ? null : view.compositionStarted ? 'stay' : 'focus')
     return true
   }
 

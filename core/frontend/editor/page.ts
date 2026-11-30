@@ -23,7 +23,7 @@ import { Settings } from './settings.ts'
 import { Shell } from './shell.ts'
 import { type EditorState, EditorStore, type Layer } from './store.ts'
 import { themeStyle } from './theme.ts'
-import { SKELETON } from './ui-port.ts'
+import { type Clicked, SKELETON } from './ui-port.ts'
 
 // The editor window's page, the drawer: the banner, the notes in CodeMirror, the raw view, the
 // views menu, the layout's skeleton with the views in it and each plugin's port. Everything here is drawn as text,
@@ -98,7 +98,7 @@ function start(bridge: Bridge): void {
       return name !== null && drawer !== null && drawer.key(instance, name)
     },
     focused: () => layers?.schedule(),
-    link: (instance, hit) => drawer?.linkClicked(instance, hit),
+    link: (instance, hit, human) => drawer?.linkClicked(instance, hit, human),
     // Each plugin's reach to the note is judged again at its new path. A gone or locked notice no longer holds
     moved: instance => {
       drawer?.forget()
@@ -123,8 +123,9 @@ function start(bridge: Bridge): void {
         showNote,
         // A post that lands answers null, so a missing Frames has to be told apart from it
         post: (owner, instance, data) => (frames === null ? 'unavailable' : frames.post(owner, instance, data)),
-        // A plugin's open adds the note without taking the human's focus or the current note from them
-        open: (path, reads) => openNote(path, null, reads),
+        // A plugin's open adds the note without taking the human's focus or the current note from them, unless it follows
+        // their click on its link mark
+        open: (path, reads, clicked) => openNote(path, clicked?.via ?? null, reads, () => clicked?.place ?? 'behind'),
       },
     },
   })
@@ -493,23 +494,24 @@ function start(bridge: Bridge): void {
     window.addEventListener('keydown', held, true)
   }
 
-  // via names the plugin whose node the human opened the note from, and the note takes focus. With via null, a plugin's
-  // open, which isn't the human's: the note goes beside the others for the layout to place, the current one staying
-  // current, and reads judges the path the luoshu resolved. stay shows the human's note in main and leaves focus where it
-  // is, in the frame the human pressed in, or on the title when that frame went from main
-  async function openNote(path: string, via: string | null, reads?: (resolved: string) => Promise<boolean>, stay = false): Promise<void> {
-    const focus = via !== null
+  // via names the plugin whose node, frame or link mark the human opened the note from, and the note takes focus. With
+  // via null, a plugin's open, which isn't the human's: the note goes beside the others for the layout to place, the
+  // current one staying current, and reads judges the path the luoshu resolved. place is asked once the note is read.
+  // stay shows the human's note in main and leaves focus where it is, in the frame the human pressed in, or on the title
+  // when what held it went from main. behind opens it as a plugin's own
+  async function openNote(path: string, via: string | null, reads?: (resolved: string) => Promise<boolean>, place: () => Clicked['place'] = () => 'focus'): Promise<void> {
     try {
       const id = await theNotes.open(path, reads)
       const opened = views.instance(id)
-      if (via !== null && opened !== undefined) void drawer?.humanOpened(opened, via)
-      if (!focus) {
+      const at = via === null ? 'behind' : place()
+      if (via !== null && at !== 'behind' && opened !== undefined) void drawer?.humanOpened(opened, via)
+      if (at === 'behind') {
         // With no note current nothing the human types can go astray, so it becomes current, still without focus
         if (views.current() === null) views.show(id, false)
         else theLayers.schedule()
         return
       }
-      if (!stay) return showNote(id)
+      if (at === 'focus') return showNote(id)
       ui.noteOpened()
       views.show(id, false)
       // The open can come before the page sees focus reach the frame the press was in. The body holds it until then, as
@@ -519,7 +521,7 @@ function start(bridge: Bridge): void {
       const held = document.activeElement
       if (held === document.body || held?.checkVisibility() === false) title.current?.focus()
     } catch (err) {
-      if (!focus) return
+      if (via === null) return
       const { code, reason } = err as Partial<NoteRefused>
       store.setFailed(path, openFailedText(path, code ?? 'failed', reason))
     }
@@ -605,6 +607,15 @@ function start(bridge: Bridge): void {
     coreKey(core)
   }, true)
 
+  // What the human does after a click on a link mark, which ends the open it gave or the note's focus
+  window.addEventListener('pointerdown', event => {
+    if (event.isTrusted) theDrawer.acted('press')
+  }, true)
+  window.addEventListener('keydown', event => {
+    if (event.isTrusted && keyName(event, mac) !== null) theDrawer.acted('key')
+  }, true)
+  theFrames.onPress = () => theDrawer.acted('press')
+
   // A key outside the editors and the core layer: the focused view's own bindings, then the global ones. In an editor
   // CodeMirror's own keymaps come first and hand the rest to the bindings themselves
   window.addEventListener('keydown', event => {
@@ -672,7 +683,7 @@ function start(bridge: Bridge): void {
   }
   // Main told the frame focus is let into, through the preload, so it drops keys headed for any other frame
   theFrames.onLetIn = url => window.postMessage({ hetu: 'focus-let-in', url }, location.origin)
-  theFrames.onOpen = (owner, path, human, dropped) => void (human ? openNote(path, owner, dropped ? ui.resolvedReads(owner) : undefined, !dropped) : theDrawer.frameOpen(owner, path).catch(() => { /* refused: nothing opens, as for editor.open */ }))
+  theFrames.onOpen = (owner, path, human, dropped) => void (human ? openNote(path, owner, dropped ? ui.resolvedReads(owner) : undefined, () => (dropped ? 'focus' : 'stay')) : theDrawer.frameOpen(owner, path).catch(() => { /* refused: nothing opens, as for editor.open */ }))
   theFrames.reaches = (owner, path) => theDrawer.frameReaches(owner, path)
   window.addEventListener('blur', () => theFrames.focusMoved())
   document.addEventListener('focusin', () => theFrames.focusMoved())

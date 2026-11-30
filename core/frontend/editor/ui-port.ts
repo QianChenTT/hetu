@@ -31,9 +31,14 @@ export type UiHooks = {
   // A frame view's message from its owner's worker
   post(owner: string, instance: string, data: unknown): RefusalCode | null
   // Opens a note in the editor with the window's own read, once the plugin's reach was checked on the path it named.
-  // reads says whether the plugin reads the path the luoshu resolved, and a no opens nothing
-  open(path: string, reads: (resolved: string) => Promise<boolean>): Promise<void>
+  // reads says whether the plugin reads the path the luoshu resolved. A no opens nothing. With clicked the open is
+  // the human's, else the plugin's own in the background
+  open(path: string, reads: (resolved: string) => Promise<boolean>, clicked: Clicked | null): Promise<void>
 }
+
+// The human's click on a link mark of via's that its open is counted from: the note comes to the front and takes focus,
+// stays without it or goes behind the others. It is read once the note is, since what the human did since moves it
+export type Clicked = { readonly via: string, place: 'focus' | 'stay' | 'behind' }
 
 export type UiReach = { read: boolean, list: boolean, verbs: readonly string[] }
 
@@ -111,8 +116,9 @@ export class UiPort {
     this.arrange(layout => layout.state(state))
   }
 
-  // A call the Drawer read and checked the item of. spend charges the nodes a draw looked at to the plugin's second
-  async answer(owner: string, call: UiCall, spend: (nodes: number) => void): Promise<unknown> {
+  // A call the Drawer read and checked the item of. spend charges the nodes a draw looked at to the plugin's second.
+  // clicked is the human's click an editor.open counts as theirs from
+  async answer(owner: string, call: UiCall, spend: (nodes: number) => void, clicked: Clicked | null = null): Promise<unknown> {
     switch (call.verb) {
       case 'view.open': {
         const opened = this.views.open(owner, call.args.view)
@@ -157,21 +163,21 @@ export class UiPort {
         return null
       }
       case 'editor.open':
-        await this.pluginOpen(owner, call.args.path)
+        await this.pluginOpen(owner, call.args.path, clicked)
         return null
     }
   }
 
-  // A note the plugin opens itself, in the background and never as the human's: by its worker's editor.open, or from
-  // one of its frames with no press of the human's behind it
-  async pluginOpen(owner: string, path: string): Promise<void> {
+  // A note the plugin opens itself, in the background and never as the human's: by its worker's editor.open with no click
+  // of theirs on its link mark behind it, or from one of its frames with no press
+  async pluginOpen(owner: string, path: string, clicked: Clicked | null = null): Promise<void> {
     // Asked before anything is read, so opening never tells a plugin whether a note it can't name exists
     const reach = await this.options.reach(owner, path)
     // A real read only, so a note a plugin opens is never one ui.read reaches through a list grant or its own
     if (!reach.read) throw new UiRefusal('not-granted')
     // And on where the note is, so a spelling through a link into a folder the plugin can't read opens nothing. It
     // answers as an open whose read failed does, so the plugin can't tell whether a note is there
-    await this.options.hooks.open(path, this.resolvedReads(owner))
+    await this.options.hooks.open(path, this.resolvedReads(owner), clicked)
   }
 
   // Whether the plugin's own read reaches the path the luoshu resolved a note it named to

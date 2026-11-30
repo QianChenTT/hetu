@@ -180,6 +180,8 @@ export class Frames {
   // or a note dragged out of one, else the plugin's own open. dropped says it was dragged, so it opens only where the
   // luoshu resolves it inside owner's read
   onOpen: ((owner: string, path: string, human: boolean, dropped: boolean) => void) | null = null
+  // Told each press, or Enter counted as one, that landed in a frame, which the page alone never hears
+  onPress: (() => void) | null = null
   // Asked whether owner still reaches a note its frame waited for the press to open, as it opens as the human's
   reaches: ((owner: string, path: string) => Promise<boolean>) | null = null
   // The theme's variables as last offered to the frames
@@ -240,7 +242,10 @@ export class Frames {
     const { down, x, y, key, url } = (typeof press === 'object' && press !== null ? press : {}) as Record<string, unknown>
     const instance = key === true && typeof url === 'string' ? this.instanceAt(url) : null
     const owner = instance === null ? undefined : this.mounted.get(instance)?.owner
-    if (instance !== null && owner !== undefined && this.guard.holding(instance)) this.credit.keyed(owner)
+    if (instance !== null && owner !== undefined && this.guard.holding(instance)) {
+      this.credit.keyed(owner)
+      this.onPress?.()
+    }
     if (typeof x !== 'number' || typeof y !== 'number') return
     if (down === true) this.pressed(x, y)
     else if (down === false) this.released(x, y)
@@ -252,6 +257,7 @@ export class Frames {
     const found = this.at(document.elementFromPoint(x, y))
     this.guard.allow(found?.[0] ?? null)
     this.credit.pressed(found?.[1].owner ?? null)
+    if (found !== null) this.onPress?.()
     this.reportLetIn()
   }
 
