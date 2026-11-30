@@ -1,5 +1,5 @@
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
-import type { Extension, Text } from '@codemirror/state'
+import type { ChangeDesc, Extension, Text } from '@codemirror/state'
 import type { SyntaxNode, Tree } from '@lezer/common'
 import type { MarkdownConfig } from '@lezer/markdown'
 
@@ -47,7 +47,7 @@ export function markdownLinkAt(tree: Tree, pos: number): { from: number, to: num
 // parse has no node for it and reads its lines as markdown
 const FENCE = /^---[ \t]*$/
 const frontmatterEnds = new WeakMap<Text, number>()
-function frontmatterEnd(doc: Text): number {
+export function frontmatterEnd(doc: Text): number {
   const known = frontmatterEnds.get(doc)
   if (known !== undefined) return known
   let end = -1
@@ -62,6 +62,26 @@ function frontmatterEnd(doc: Text): number {
   }
   frontmatterEnds.set(doc, end)
   return end
+}
+
+// Frontmatter's end carried from a text to the one changes make of it, so a note isn't read again on each key. Left to be
+// found again when the first line or the one that ends it is touched, or was never found
+export function carryFrontmatter(before: Text, after: Text, changes: ChangeDesc): void {
+  const known = frontmatterEnds.get(before)
+  if (known === undefined) return
+  const last = known < 0 ? Infinity : before.lineAt(known).from
+  let touched = false
+  let end = known < 0 ? Infinity : changes.mapPos(known)
+  changes.iterChangedRanges((fromA, toA, fromB, toB) => {
+    touched ||= fromA <= before.line(1).to || (fromA <= known && toA >= last)
+    // A line the change made that ends it sooner
+    for (let line = after.lineAt(fromB); !touched && line.to < end; line = after.line(line.number + 1)) {
+      if (line.number > 1 && FENCE.test(line.text)) end = line.to
+      if (line.to >= toB || line.number === after.lines) break
+    }
+  })
+  if (touched) return
+  frontmatterEnds.set(after, FENCE.test(after.line(1).text) && end < Infinity ? end : -1)
 }
 
 // A GFM task's marker: the list marker, the box and the space after it, with the place of the box's one character

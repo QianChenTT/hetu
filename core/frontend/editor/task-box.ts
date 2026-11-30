@@ -49,9 +49,6 @@ export function taskUnder(view: EditorView, target: EventTarget | null): Task | 
   return box === null ? null : taskAt(syntaxTree(view.state), view.state.doc, view.posAtDOM(box))
 }
 
-// The user event of a box turned
-export const TURNED = 'input.task'
-
 const plain = (event: MouseEvent) => event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
 
 // A plain click on a box, pressed and let go over it, swaps its one character as the human's change. The press is taken
@@ -79,7 +76,7 @@ export function taskClicks(): Extension {
           // A caret placed after a closing marker stays there
           effects: placeCaret.of(view.state.selection.main.head),
           annotations: isolateHistory.of('full'),
-          userEvent: TURNED,
+          userEvent: 'input.task',
         })
         return true
       },

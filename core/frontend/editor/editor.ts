@@ -9,11 +9,11 @@ import type { Instance } from './bridge.ts'
 import { hiddenRules, hiddenText, placeCaret } from './hidden-rules.ts'
 import type { Rect } from './drag.ts'
 import { lay } from './layers.ts'
-import { markdownLinkAt, markdownSupport } from './markdown.ts'
+import { carryFrontmatter, markdownLinkAt, markdownSupport } from './markdown.ts'
 import { buried, drawMarks } from './marks.ts'
 import type { Editors } from './notes.ts'
 import type { EditorStore } from './store.ts'
-import { taskClicks, taskUnder, TURNED } from './task-box.ts'
+import { taskClicks, taskUnder } from './task-box.ts'
 import { mapThrough, Versions } from './versions.ts'
 
 // The drawer's editor slots: a CodeMirror view per open note, each laid over the box of the editor slot the layout
@@ -50,6 +50,7 @@ const none: Drawn = { marks: Decoration.none, hidden: Decoration.none }
 
 // The plugins' marks by owner and then by set, mapped through each change
 type Owned = ReadonlyMap<string, ReadonlyMap<string, readonly Mark[]>>
+const anyTask = (owned: Owned) => [...owned.values()].some(sets => [...sets.values()].some(marks => marks.some(mark => mark.kind === 'task')))
 export const setMarks = StateEffect.define<{ owner: string, set: string, marks: Mark[] }>()
 const clearMarks = StateEffect.define<string>()
 
@@ -95,6 +96,7 @@ export const pluginMarks = StateField.define<{ owned: Owned, shown: readonly Sho
     let shown = value.shown
     let moved = false
     if (tr.docChanged) {
+      carryFrontmatter(tr.startState.doc, tr.newDoc, tr.changes)
       owned = new Map([...owned].map(([owner, sets]) => [owner, new Map([...sets].map(([set, marks]) => [set, mapThrough(marks, tr.changes)]))]))
       shown = shown.map(one => ('from' in one ? { from: tr.changes.mapPos(one.from, -1), to: tr.changes.mapPos(one.to, 1) } : one))
       moved = true
@@ -129,7 +131,7 @@ export const pluginMarks = StateField.define<{ owned: Owned, shown: readonly Sho
     }
     // A task mark draws by the parse, which may reach further with no change
     const tree = syntaxTree(tr.state)
-    if (!moved && (owned.size === 0 || tree === syntaxTree(tr.startState))) return value
+    if (!moved && (tree === syntaxTree(tr.startState) || !anyTask(owned))) return value
     // A plugin's widget at a point inside its own hidden text is left out, as hidden text would take it off the screen
     const all = [...owned].flatMap(([owner, sets]) => {
       const flat = [...sets.values()].flat()
@@ -273,7 +275,7 @@ export class EditorViews implements Editors {
               instance.versions.push(tr.changes)
               const own = tr.annotation(fromPlugin) === undefined ? 'human' : 'plugin'
               const by = tr.annotation(Transaction.remote) === true ? 'outside' : own
-              const hid = by === 'human' && !tr.isUserEvent(TURNED) ? hiddenBy(tr.startState.field(pluginMarks).owned, tr.changes) : []
+              const hid = by === 'human' ? hiddenBy(tr.startState.field(pluginMarks).owned, tr.changes) : []
               this.hooks.changed(instance, tr.changes, by, hid)
             }
             // After the changes reached versions, so the range counts in the version it was drawn at

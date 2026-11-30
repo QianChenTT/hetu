@@ -412,8 +412,8 @@ export class FakeDrawer {
     return this.tasks(instance).map(({ from, to, checked }) => ({ from, to, checked }))
   }
 
-  // The human clicked the box starting at from, which turns it as hetu's drawer does: the one character swapped as a change
-  // of theirs, told as one, and a press elsewhere for the frames and links. False when no box is drawn there
+  // The human clicked the box starting at from, which turns it as hetu's drawer does: the one character swapped as the
+  // human's change, told as one, and a press elsewhere for the frames and links. False when no box is drawn there
   clickBox(instance: string, from: number): boolean {
     const task = this.tasks(instance).find(each => each.from === from)
     if (task === undefined) return false

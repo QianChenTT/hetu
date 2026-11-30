@@ -1,6 +1,6 @@
 import type { Range, Text } from '@codemirror/state'
 import { Decoration, type DecorationSet, WidgetType } from '@codemirror/view'
-import { Tree } from '@lezer/common'
+import type { Tree } from '@lezer/common'
 import type { Mark } from '../../api/editor.ts'
 import { taskAt } from './markdown.ts'
 import { boxOf } from './task-box.ts'
@@ -113,7 +113,7 @@ export function buried(marks: readonly Mark[]): Set<Mark> {
 // widgets in hidden, which the drawer's rules for hidden text read. A mark reaching past the end of doc is left out,
 // since the marks a plugin sends were checked for shape and not against the text. So is one whose range CodeMirror
 // still refuses, alone, so the rest of every plugin's marks draw. A task's box is drawn once however many mark it
-export function drawMarks(given: readonly Mark[], doc: Text, tree: Tree = Tree.empty): { marks: DecorationSet, hidden: DecorationSet } {
+export function drawMarks(given: readonly Mark[], doc: Text, tree: Tree): { marks: DecorationSet, hidden: DecorationSet } {
   const marks: Range<Decoration>[] = []
   const hidden: Range<Decoration>[] = []
   const tasks = new Set<number>()
