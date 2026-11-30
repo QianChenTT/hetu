@@ -312,7 +312,7 @@ describe('the hint with no note open', () => {
   it('says the key Real text opens by here and where to open a note', async () => {
     const page = await editorPage(await launch(await dataWith({})))
     const [here, other] = process.platform === 'darwin' ? ['⌘/', 'Ctrl+/'] : ['Ctrl+/', '⌘/']
-    const hint = (key: string) => `No note is open. Open one from Files. ${key} shows the real text of a note`
+    const hint = (key: string) => `No note is open. Open one from a plugin's view, such as a file list. ${key} shows the real text of a note`
     expect(await page.locator('#empty').innerText()).toBe(hint(here!))
     // As on the other systems, by what the page is told it runs on
     const agent = process.platform === 'darwin' ? 'Windows NT 10.0' : 'Macintosh; Intel Mac OS X'

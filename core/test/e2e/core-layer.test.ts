@@ -222,6 +222,8 @@ describe('the Views menu under the bar', () => {
     await until(async () => await editor.locator('#menu').isVisible())
     await below(editor)
     const first = await box(editor, '#menu')
+    // No taller than what it lists
+    expect(first.height).toBeLessThan(400)
     await asked(editor, limit)
     await until(async () => (await notice(editor, 'limit.set').count()) === 1)
     await below(editor)
@@ -237,6 +239,56 @@ describe('the Views menu under the bar', () => {
     await below(editor)
     // What doesn't fit scrolls in it
     expect(await editor.locator('#menu-body').evaluate(node => node.scrollHeight > node.clientHeight && node.clientHeight > 0)).toBe(true)
+  })
+
+  it('keeps a usable height over a banner and notices as tall as the window and with little room below them', async () => {
+    const { app, editor } = await started()
+    await shows(editor, unsigned(1))
+    await asked(editor, limit)
+    await until(async () => (await notice(editor, 'limit.set').count()) === 1)
+    await editor.locator('#views').click()
+    await until(async () => await editor.locator('#menu').isVisible())
+    await editor.evaluate(() => {
+      const more = document.createElement('div')
+      more.style.height = '2000px'
+      more.style.flexShrink = '0'
+      document.getElementById('menu-body')!.append(more)
+    })
+    // At most 80 hundredths of the window's height with room for it, its borders in or out
+    expect(Math.abs((await box(editor, '#menu')).height - 0.8 * await editor.evaluate(() => window.innerHeight))).toBeLessThan(3)
+    // Half the window each, less what room leaves to the bar and below it
+    const fill = (room: number) => editor.evaluate(room => {
+      for (const id of ['banner', 'notices']) {
+        const part = document.getElementById(id)!
+        part.style.boxSizing = 'border-box'
+        part.style.flex = `0 0 ${(window.innerHeight - room) / 2}px`
+      }
+    }, room)
+    const usable = async () => {
+      const menu = await box(editor, '#menu')
+      const height = await editor.evaluate(() => window.innerHeight)
+      expect(menu.top).toBeGreaterThanOrEqual(0)
+      expect(menu.bottom).toBeLessThanOrEqual(height)
+      expect(menu.height).toBeGreaterThanOrEqual(Math.min(160, height - 26))
+      // Its Close takes a press there and its list scrolls
+      expect(await editor.locator('#menu-close').evaluate(button => {
+        const { left, top, width, height } = button.getBoundingClientRect()
+        return button.contains(document.elementFromPoint(left + width / 2, top + height / 2))
+      })).toBe(true)
+      expect(await editor.locator('#menu-body').evaluate(node => node.clientHeight)).toBeGreaterThan(0)
+    }
+    for (const room of [100, 0]) {
+      await fill(room)
+      expect((await box(editor, '#bar')).bottom).toBeGreaterThan(await editor.evaluate(() => window.innerHeight) - 160)
+      await usable()
+    }
+    // A window smaller than that height
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://editor/')!.setContentSize(420, 60))
+    await until(() => editor.evaluate(() => window.innerHeight < 160))
+    await fill(0)
+    await usable()
+    await editor.locator('#menu-close').click()
+    await until(async () => !(await editor.locator('#menu').isVisible()))
   })
 
   it('with a banner shown leaves the bar\'s buttons their press', async () => {
