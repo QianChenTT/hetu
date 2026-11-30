@@ -357,7 +357,40 @@ describe('drafts', () => {
     expect(space.has(keyOf('a.md'))).toBe(false)
     clock.at = 2200
     await vi.advanceTimersByTimeAsync(400)
-    expect(space.get(keyOf('a.md'))).toEqual({ path: 'a.md', base: 'v-note a', text: 'one two', at: 2200, edits: [] })
+    expect(space.get(keyOf('a.md'))).toEqual({ path: 'a.md', base: 'v-note a', text: 'one two', at: 1000, edits: [] })
+  })
+
+  it('carries the time of its last change, not of the quit that keeps it', async () => {
+    const { notes, views, space, core, clock } = started({ 'a.md': 'a', 'b.md': 'b' })
+    const typed = async (path: string, at: number) => {
+      clock.at = at
+      const instance = await notes.open(path)
+      views.type(instance, `${path} typed`)
+      notes.changed(instance)
+    }
+    await typed('b.md', 2000)
+    await typed('a.md', 3000)
+    await typed('b.md', 4000)
+    clock.at = 9000
+    core.event('core.quitting')
+    await flush()
+    expect(space.get(keyOf('a.md'))).toMatchObject({ at: 3000 })
+    expect(space.get(keyOf('b.md'))).toMatchObject({ at: 4000 })
+    clock.at = 9500
+    core.event('core.quitting')
+    await flush()
+    expect(space.get(keyOf('a.md'))).toMatchObject({ at: 3000 })
+  })
+
+  it('restored carries the time it was', async () => {
+    const { notes, space, clock } = started()
+    space.set(keyOf('a.md'), { path: 'a.md', base: 'v-note a', text: 'draft a', at: 1, edits: [] })
+    const instance = await notes.open('a.md')
+    clock.at = 5000
+    notes.restore(instance)
+    clock.at = 9000
+    await notes.keepAll()
+    expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'draft a', at: 5000 })
   })
 
   it('keeps every dirty note when the core says it is quitting', async () => {
@@ -1285,21 +1318,78 @@ describe('the notes holding drafts at a start', () => {
     expect(space.get(LIST)).toEqual(['b.md', 'a.md'])
   })
 
-  it('open one at a time', async () => {
-    const paths = ['a.md', 'b.md', 'c.md', 'd.md']
-    const { notes, core, reopen } = startedWith(Object.fromEntries(paths.map(path => [path, `note ${path[0]}`])), paths.map(path => ({ path, text: 'kept' })))
-    const read = core.answers['luoshu.read']!
+  // A window with a note for each path, its draft newer the later it is named, whose reads wait until released
+  function held(...paths: string[]) {
+    const window = startedWith(Object.fromEntries(paths.map(path => [path, `note ${path[0]}`])), paths.map((path, n) => ({ path, text: 'kept', at: n + 1 })))
+    const waiting = new Map<string, () => void>()
     let under = 0
     let most = 0
-    core.answers['luoshu.read'] = async (args, sent) => {
+    const read = window.core.answers['luoshu.read']!
+    window.core.answers['luoshu.read'] = async (args, sent) => {
       most = Math.max(most, ++under)
-      for (let turn = 0; turn < 50; turn++) await Promise.resolve()
+      await new Promise<void>(resolve => waiting.set((args as { path: string }).path, resolve))
       under--
       return read(args, sent)
     }
-    await reopen()
-    expect(notes.opened.size).toBe(4)
-    expect(most).toBe(1)
+    const release = (path: string) => until(() => {
+      expect(waiting.has(path)).toBe(true)
+      waiting.get(path)!()
+    })
+    const opened = () => [...window.notes.opened.values()].map(note => note.path).sort()
+    const shownPath = () => window.shown.map(instance => window.notes.opened.get(instance)!.path)
+    return { ...window, waiting, release, opened, shownPath, most: () => most }
+  }
+
+  it('open up to four at once', async () => {
+    const paths = ['a.md', 'b.md', 'c.md', 'd.md', 'e.md', 'f.md', 'g.md']
+    const { reopen, waiting, release, opened, most } = held(...paths)
+    const done = reopen()
+    await until(() => expect(waiting.size).toBe(4))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(waiting.size).toBe(4)
+    for (const path of [...paths].reverse()) await release(path)
+    await done
+    expect(opened()).toEqual(paths)
+    expect(most()).toBe(4)
+  })
+
+  it('hold none back behind a read that is slow, the one kept last shown at once', async () => {
+    const { reopen, release, opened, shownPath } = held('a.md', 'b.md', 'c.md', 'd.md', 'e.md', 'f.md')
+    const done = reopen()
+    for (const path of ['f.md', 'e.md', 'd.md', 'b.md', 'a.md']) await release(path)
+    await until(() => expect(opened()).toEqual(['a.md', 'b.md', 'd.md', 'e.md', 'f.md']))
+    expect(shownPath()).toEqual(['f.md'])
+    await release('c.md')
+    await done
+    expect(shownPath()).toEqual(['f.md'])
+  })
+
+  it('show the one kept last even when its read is the slow one', async () => {
+    const { reopen, release, opened, shownPath } = held('a.md', 'b.md', 'c.md')
+    const done = reopen()
+    await release('a.md')
+    await release('b.md')
+    await until(() => expect(opened()).toEqual(['a.md', 'b.md']))
+    expect(shownPath()).toEqual([])
+    await release('c.md')
+    await done
+    expect(shownPath()).toEqual(['c.md'])
+  })
+
+  it('show the next one when the one kept last is refused, its retry waiting on no slow read', async () => {
+    const { core, reopen, release, opened, shownPath } = held('a.md', 'b.md', 'c.md')
+    const slow = core.answers['luoshu.read']!
+    core.answers['luoshu.read'] = (args, sent) => ((args as { path: string }).path === 'c.md' ? { ok: false, refusal: { code: 'unavailable' } } : slow(args, sent))
+    const done = reopen()
+    await release('b.md')
+    await until(() => expect(shownPath()).toEqual(['b.md']))
+    core.answers['luoshu.read'] = slow
+    core.event('core.security')
+    await release('c.md')
+    await until(() => expect(opened()).toEqual(['b.md', 'c.md']))
+    await release('a.md')
+    await done
+    expect(opened()).toEqual(['a.md', 'b.md', 'c.md'])
   })
 
   it('show nothing for a listed path with no draft, as a crash between the two leaves it, and let it go', async () => {
