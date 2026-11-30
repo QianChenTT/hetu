@@ -170,6 +170,34 @@ label {
   overflow-wrap: anywhere;
 }
 
+.install-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 12px -16px -12px;
+  padding: 6px 16px;
+  border-top: 1px solid #c9a227;
+  background: #fff8e1;
+}
+
+.install-bar .ticked {
+  margin: 0 12px 0 0;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+/* A window too low for it and a control beside it scrolls to it */
+@media (min-height: 8em) {
+  .install-bar {
+    position: sticky;
+    bottom: 0;
+  }
+
+  :root {
+    scroll-padding-bottom: var(--install-bar, 0);
+  }
+}
+
 .startup {
   max-width: 44em;
   padding: 16px 20px;
