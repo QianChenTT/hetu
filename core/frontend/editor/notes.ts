@@ -71,7 +71,7 @@ export class NoteRefused extends Error {
 export const DRAFT_PAUSE_MS = 1000
 
 // The storage key of the list of the paths holding drafts, since draft keys say nothing of them and no call lists keys
-const LIST = 'kept'
+const LIST = 'listedDrafts'
 // The paths the list holds at most, the ones listed last. Each can hold up to four keys, so all of theirs fit the 1024
 // of a space beside the window's other keys, and the longest of them within one call
 const MAX_LISTED = 240
