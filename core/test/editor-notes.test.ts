@@ -1247,7 +1247,7 @@ describe('the list of the paths holding drafts', () => {
     space.set(goneKeyOf('a.md'), stored('a.md', 'from a tab that went', 400))
     const instance = await notes.open('a.md')
     await notes.discard(instance)
-    expect(told.at(-1)).toEqual({ kind: 'draft', instance, path: 'a.md', at: 400, changedSince: false })
+    expect(told.at(-1)).toEqual({ kind: 'draft', instance, path: 'a.md', at: 400, changedSince: false, another: true })
     views.type(instance, 'typed')
     notes.changed(instance)
     await vi.advanceTimersByTimeAsync(1000)
@@ -1674,14 +1674,16 @@ describe('a draft offered and not answered', () => {
     expect(again.told).toMatchObject([{ kind: 'draft', at: 900 }])
     await again.notes[answer](instance)
     await until(() => expect(again.told).toHaveLength(2))
-    expect(again.told[1]).toMatchObject({ kind: 'draft', at: 500 })
+    expect(again.told[1]).toMatchObject({ kind: 'draft', at: 500, another: true })
     expect(again.views.texts.get(instance)).toBe(answer === 'restore' ? 'newer' : 'note a')
     expect(texts(again.space)).toEqual(answer === 'restore' ? ['newer', 'offered'] : ['offered'])
     again.notes.restore(instance)
     expect(again.views.texts.get(instance)).toBe('offered')
     await again.notes.save(instance)
+    // The newer text restored and then taken the place of waits for its own answer
+    expect(texts(again.space)).toEqual(answer === 'restore' ? ['newer'] : [])
+    await again.notes.discard(instance)
     expect([...again.space.entries()]).toEqual([[LIST, []]])
-    expect(again.told.filter(notice => notice.kind === 'draft')).toHaveLength(2)
   })
 
   it('is lost by no typing at a start with two kept, each offered in turn, the newest first', async () => {
@@ -1709,7 +1711,7 @@ describe('a draft offered and not answered', () => {
     type('typed')
     await kept()
     await notes[answer](instance)
-    await until(() => expect(texts(space)).toEqual(['kept with a clock ahead', answer === 'restore' ? 'offered' : 'typed']))
+    await until(() => expect(texts(space)).toEqual(['kept with a clock ahead', ...answer === 'restore' ? ['offered', 'typed'] : ['typed']]))
   })
 
   it('is answered once with Restore or Discard pressed as it is being kept aside', async () => {
@@ -1731,8 +1733,9 @@ describe('a draft offered and not answered', () => {
       release()
       await Promise.all([kept, answered])
       await notes.keepAll()
-      expect(texts(space)).toEqual([answer === 'restore' ? 'offered' : 'typed'])
-      expect(told.filter(notice => notice.kind === 'draft')).toHaveLength(1)
+      // Restore offers the text it took the place of, Discard nothing more
+      expect(texts(space)).toEqual(answer === 'restore' ? ['offered', 'typed'] : ['typed'])
+      expect(told.filter(notice => notice.kind === 'draft')).toHaveLength(answer === 'restore' ? 2 : 1)
     }
   })
 
@@ -1795,7 +1798,8 @@ describe('a draft offered and not answered', () => {
     notes.restore(instance)
     expect(views.texts.get(instance)).toBe('offered')
     await notes.keepAll()
-    await until(() => expect(texts(space)).toEqual(['offered']))
+    expect(texts(space)).toEqual(['offered', 'typed'])
+    expect(told.at(-1)).toMatchObject({ kind: 'draft', gone: true, another: true })
     expect(space.get(LIST)).toEqual(['a.md'])
   })
 
@@ -1889,7 +1893,7 @@ describe('a draft offered and not answered', () => {
     notes.restore(instance)
     expect(views.texts.get(instance)).toBe('kept earlier')
     await notes.keepAll()
-    expect(texts(space)).toEqual(['kept earlier'])
+    expect(texts(space)).toEqual(['kept earlier', 'typed'])
   })
 
   it.each([
@@ -1919,5 +1923,78 @@ describe('a draft offered and not answered', () => {
     expect(texts(space)).toEqual(['gone', 'own', 'typed'])
     await notes.save(instance)
     expect(texts(space)).toEqual(['gone', 'own'])
+  })
+
+  it('brings back with a second Restore the text typed that the first one took the place of', async () => {
+    const { notes, instance, type, views, space, told, clock } = await offered()
+    clock.at = 900
+    type('typed and not kept yet')
+    notes.restore(instance)
+    expect(views.texts.get(instance)).toBe('offered')
+    await notes.keepAll()
+    expect(texts(space)).toEqual(['offered', 'typed and not kept yet'])
+    expect(told.at(-1)).toEqual({ kind: 'draft', instance, path: 'a.md', at: 900, changedSince: false, another: true })
+    notes.restore(instance)
+    expect(views.texts.get(instance)).toBe('typed and not kept yet')
+    await notes.keepAll()
+    expect(texts(space)).toEqual(['offered', 'typed and not kept yet'])
+    await notes.discard(instance)
+    expect(texts(space)).toEqual(['typed and not kept yet'])
+  })
+
+  it('brings back with a second Restore the text its own draft held, past another offer kept aside', async () => {
+    const { notes, instance, type, kept, views, space, told, clock } = await offered()
+    space.set(offerKeyOf('a.md'), [stored('a.md', 'of a clock ahead', 90_000)])
+    clock.at = 900
+    type('typed')
+    await kept()
+    notes.restore(instance)
+    await notes.keepAll()
+    expect(told.at(-1)).toMatchObject({ kind: 'draft', at: 900, another: true })
+    expect(texts(space)).toEqual(['of a clock ahead', 'offered', 'typed'])
+    notes.restore(instance)
+    expect(views.texts.get(instance)).toBe('typed')
+  })
+
+  it('loses no text to Restore when the text can\'t be kept aside, which it says', async () => {
+    const { notes, core, instance, type, kept, views, space, told, clock } = await offered()
+    clock.at = 900
+    type('typed')
+    await kept()
+    const set = core.answers['storage.set']!
+    core.answers['storage.set'] = (args, sent) =>
+      ((args as { key: string }).key === offerKeyOf('a.md') ? { ok: false, refusal: { code: 'failed', reason: 'quota' } } : set(args, sent))
+    notes.restore(instance)
+    notes.changed(instance)
+    await kept()
+    expect(texts(space)).toEqual(['offered', 'typed'])
+    expect(told.at(-1)).toMatchObject({ kind: 'refused', reason: 'quota' })
+    notes.offerAgain(instance)
+    expect(told.at(-1)).toMatchObject({ kind: 'draft', at: 900 })
+    notes.restore(instance)
+    expect(views.texts.get(instance)).toBe('typed')
+  })
+
+  it('is kept aside beside those of other tabs at a quit, not one tab after another', async () => {
+    const paths = ['a.md', 'b.md', 'c.md', 'd.md']
+    const { notes, core, space, views } = started(Object.fromEntries(paths.map(path => [path, `note ${path[0]}`])))
+    for (const path of paths) space.set(keyOf(path), stored(path, `${path} offered`))
+    for (const path of paths) {
+      const instance = await notes.open(path)
+      views.type(instance, `${path} typed`)
+      notes.changed(instance)
+    }
+    const gates: (() => void)[] = []
+    const set = core.answers['storage.set']!
+    core.answers['storage.set'] = async (args, sent) => {
+      if ((args as { key: string }).key.startsWith('offer')) await new Promise<void>(resolve => gates.push(resolve))
+      return set(args, sent)
+    }
+    core.event('core.quitting')
+    await flush()
+    expect(gates).toHaveLength(4)
+    for (const gate of gates) gate()
+    await flush()
+    expect(texts(space)).toEqual(paths.flatMap(path => [`${path} offered`, `${path} typed`]))
   })
 })
