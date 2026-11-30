@@ -127,15 +127,18 @@ export function createHistory(options: HistoryOptions = {}): History {
   }
 
   // Only history writes the repo, one call at a time, each waits for its git to end and one hetu holds the data folder,
-  // so a lock here was left by a git ended mid-write. A lock that is no plain file, or lies in a folder a link leads to,
-  // is none of history's
+  // so a lock here was left by a git ended mid-write. The one exception is a git that a crash of hetu on macOS or Linux
+  // left running. A lock that is no plain file, or lies in a folder a link leads to, is none of history's. One that
+  // can't be removed is left to the git it stops, whose refusal is the commit's
   async function unlock(dir: string): Promise<void> {
-    const own = path.join(await realpath(home!), path.relative(home!, dir))
+    const under = path.dirname(path.dirname(dir))
+    const own = path.join(await realpath(under), path.relative(under, dir))
     for (const name of LOCKS) {
       const lock = path.join(dir, name)
       if ((await lstat(lock).catch(() => null))?.isFile() !== true) continue
-      if (await realpath(path.dirname(lock)) === path.join(own, path.dirname(name))) await rm(lock, { force: true })
+      if (await realpath(path.dirname(lock)) === path.join(own, path.dirname(name))) await rm(lock, { force: true }).catch(() => {})
     }
+    if (home === null) throw refused('unavailable')
   }
 
   // The repo for a notes folder, made the first time the folder is used. Its name comes from the folder's real path,
