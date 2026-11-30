@@ -1,7 +1,7 @@
 // Open notes that leave their path, renamed or deleted from Files, and a draft across a quit, on the driven build with
 // the shipped plugins and the seed's notes. Every click and key through main's input route, agree after every step and
 // one pinned row to an it, named in its message
-import { readdir, readFile } from 'node:fs/promises'
+import { readdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { start, until } from '../instance.ts'
@@ -107,5 +107,64 @@ describe('an open note leaving its path on the driven build', () => {
     const restored = await step(again, state => current(state)?.text === text)
     expect(restored.title).toBe(`${note(4)} (unsaved)`)
     await again.quit()
+  })
+
+  it('opens the note holding a draft at the next start with no click, the draft offered, and saves it once restored', async context => {
+    const instance = await start(context, { seeded: true })
+    const editor = await instance.editor()
+    await openFromFiles(instance, editor, note(4))
+    const typed = await typeInNote(instance, editor, 'KEPT2 ')
+    const text = current(typed)!.text!
+    await until(async () => (await drafts(instance)).some(kept => kept.path === note(4) && kept.text === text), 'the draft to hold the text')
+    expect((await quitWithKeys(instance, editor)).exitCode).toBe(0)
+
+    const again = await start(context, { after: instance })
+    const reopened = await again.editor()
+    const offered = await step(again, state => currentTab(state) === note(4) && state.noteBar !== null)
+    expect(noteTabs(offered).map(tab => tab.text)).toEqual([note(4)])
+    expect(offered.noteBar).toContain('A draft of this note')
+    expect(current(offered)).toMatchObject({ focused: false })
+    expect(current(offered)?.text).not.toContain('KEPT2 ')
+    await again.click(reopened.getByRole('button', { name: 'Restore', exact: true }))
+    await step(again, state => current(state)?.text === text)
+    await again.click(shownNote(reopened))
+    await again.press(reopened, 'Mod+S')
+    await until(async () => (await readFile(path.join(again.notes, note(4)), 'utf8')) === text, 'the save to land')
+    await until(async () => (await drafts(again)).length === 0, 'the draft to go')
+    await again.quit()
+  })
+
+  it('opens a note gone by the next start as a tab on its old path with its draft, which never saves there', async context => {
+    const instance = await start(context, { seeded: true })
+    const editor = await instance.editor()
+    await openFromFiles(instance, editor, note(8))
+    const typed = await typeInNote(instance, editor, 'GONE1 ')
+    const text = current(typed)!.text!
+    await until(async () => (await drafts(instance)).some(kept => kept.path === note(8) && kept.text === text), 'the draft to hold the text')
+    expect((await quitWithKeys(instance, editor)).exitCode).toBe(0)
+    await rm(path.join(instance.notes, note(8)))
+
+    const again = await start(context, { after: instance })
+    const reopened = await again.editor()
+    const offered = await step(again, state => currentTab(state) === note(8) && state.noteBar !== null)
+    expect(offered.noteBar).toContain(BAR_T7)
+    expect(offered.noteBar).toContain('A draft of it from')
+    await again.click(reopened.getByRole('button', { name: 'Restore', exact: true }))
+    const restored = await step(again, state => current(state)?.text === text)
+    expect(restored.title).toBe(`${note(8)} (unsaved)`)
+    await again.click(shownNote(reopened))
+    await again.press(reopened, 'Mod+S')
+    const refused = await step(again, state => state.noteBar?.includes(BAR_T7) === true)
+    expect(refused.disk.files).not.toContain(note(8))
+    expect((await quitWithKeys(again, reopened)).exitCode).toBe(0)
+
+    const last = await start(context, { after: again })
+    const page = await last.editor()
+    await step(last, state => state.noteBar?.includes('A draft of it from') === true)
+    await last.click(page.getByRole('button', { name: 'Discard', exact: true }))
+    await until(async () => (await drafts(last)).length === 0, 'the draft to go')
+    const discarded = await step(last, state => state.noteBar?.includes('A draft of it from') === false)
+    expect(discarded.disk.files).not.toContain(note(8))
+    await last.quit()
   })
 })
