@@ -1,4 +1,5 @@
 import { EditorState, Text } from '@codemirror/state'
+import { Tree } from '@lezer/common'
 import { describe, expect, it } from 'vitest'
 import { type LinkHit, linkAt, type Mark, mark, MARKS_PER_SECOND, MAX_MARKS, parseBridgeCall } from '../api/editor.ts'
 import { MAX_NAME_LENGTH } from '../api/ids.ts'
@@ -47,7 +48,7 @@ describe('drawing a link mark', () => {
   const doc = Text.of(['see the note'])
 
   it("draws it with the drawer's own link class over text left as it is", () => {
-    const { marks, hidden } = drawMarks([link(4, 7, 'a')], doc)
+    const { marks, hidden } = drawMarks([link(4, 7, 'a')], doc, Tree.empty)
     const drawn: unknown[] = []
     marks.between(0, doc.length, (from, to, value) => void drawn.push({ from, to, spec: value.spec }))
     expect(drawn).toEqual([{ from: 4, to: 7, spec: { class: 'cm-hetu-link' } }])
@@ -55,7 +56,7 @@ describe('drawing a link mark', () => {
   })
 
   it('leaves out a link reaching past the text, drawn and mapped', () => {
-    expect(drawMarks([link(4, 99, 'a')], doc).marks.size).toBe(0)
+    expect(drawMarks([link(4, 99, 'a')], doc, Tree.empty).marks.size).toBe(0)
     expect(new Versions(doc.length).mapMarks([link(4, 99, 'a'), link(0, 3, 'b')], 0)).toEqual([link(0, 3, 'b')])
   })
 

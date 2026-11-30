@@ -7,7 +7,7 @@ import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.
 import { hiddenBy, pluginMarks, revealClick, setMarks } from '../frontend/editor/editor.ts'
 import { move, remove, settle } from '../frontend/editor/hidden-rules.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
-import { markdownSupport, noteParser, taskAt } from '../frontend/editor/markdown.ts'
+import { carryFrontmatter, frontmatterEnd, markdownSupport, noteParser, taskAt } from '../frontend/editor/markdown.ts'
 import { drawMarks } from '../frontend/editor/marks.ts'
 import { Versions } from '../frontend/editor/versions.ts'
 import { fakeCore, settle as turns } from './editor-fakes.ts'
@@ -104,6 +104,10 @@ describe('where a task mark draws', () => {
     expect(boxes(state)).toEqual([{ from: 0, to: 6, checked: false }])
   })
 
+  it('is drawn from a tree its caller always names', () => {
+    expect(drawMarks).toHaveLength(3)
+  })
+
   it('is a widget CodeMirror hears the clicks of', () => {
     const widgets: { ignoreEvent(event: Event): boolean }[] = []
     drawMarks([task(0, 6)], Text.of(['- [x] a']), noteParser.parse('- [x] a')).hidden.between(0, 7, (_from, _to, value) => void widgets.push(value.spec.widget as never))
@@ -144,6 +148,17 @@ describe('a task mark as the text changes', () => {
     expect(boxes(state.update({ selection: { anchor: 1 } }).state)).toHaveLength(1)
   })
 
+  it('has the marks drawn again for a parse gone further only when one is a task mark', () => {
+    const long = 'a line of words\n\n'.repeat(60_000)
+    const others: Mark[] = [{ kind: 'mark', from: 0, to: 3, style: 'strong' }, { kind: 'hide', from: 5, to: 6 }]
+    for (const [marks, again] of [[others, false], [[...others, task(40, 46)], true]] as const) {
+      const state = note(long, [...marks])
+      const before = state.field(pluginMarks)
+      ensureSyntaxTree(state, long.length, 10_000)
+      expect(state.update({ selection: { anchor: 1 } }).state.field(pluginMarks) !== before, String(again)).toBe(again)
+    }
+  })
+
   it('is mapped from the version it was made for and left out past the text', () => {
     expect(new Versions(7).mapMarks([task(0, 6), task(2, 90)], 0)).toEqual([task(0, 6)])
   })
@@ -152,6 +167,8 @@ describe('a task mark as the text changes', () => {
     const state = marked()
     const tr = state.update({ changes: { from: 4, to: 10 } })
     expect(hiddenBy(state.field(pluginMarks).owned, tr.changes)).toEqual([])
+    const hidden = state.update({ effects: setMarks.of({ owner: 'other', set: 's', marks: [{ kind: 'hide', from: 7, to: 8 }] }) }).state
+    expect(hiddenBy(hidden.field(pluginMarks).owned, hidden.update({ changes: { from: 7, to: 8, insert: 'x' } }).changes)).toEqual(['other'])
   })
 
   it('draws 500 boxes, a change taking under 100 ms', () => {
@@ -230,6 +247,40 @@ describe('taskAt', () => {
     expect(taskAt(tree, doc, 0)).toEqual({ from: 0, to: 7, at: 4, checked: true })
     expect(taskAt(tree, doc, 1)).toBe(null)
     expect(taskAt(tree, doc, 99)).toBe(null)
+  })
+
+  it('finds frontmatter\'s end carried through a change as a fresh read of the text finds it', () => {
+    const starts = ['---\na\n---\n- [ ] b\n---\nc', '---\na\n- [ ] b\nc', 'x\n---\n- [ ] b\n---', '---\n---\n- [ ] b', '--- \na\n--\n- [ ] b', '---', '']
+    const inserts = ['', '-', '---', '\n', '\n---\n', 'z', '---\n']
+    for (const start of starts) {
+      for (let from = 0; from <= start.length; from++) {
+        for (let to = from; to <= Math.min(start.length, from + 5); to++) {
+          for (const insert of inserts) {
+            const state = EditorState.create({ doc: start })
+            frontmatterEnd(state.doc)
+            const tr = state.update({ changes: { from, to, insert } })
+            carryFrontmatter(state.doc, tr.newDoc, tr.changes)
+            expect(frontmatterEnd(tr.newDoc), JSON.stringify([start, from, to, insert])).toBe(frontmatterEnd(Text.of(tr.newDoc.toString().split('\n'))))
+          }
+        }
+      }
+    }
+  })
+
+  it('finds no frontmatter in 1 MB after a first --- without reading it all again on each key', () => {
+    let state = EditorState.create({ doc: `---\n${'a\n'.repeat(500_000)}` })
+    frontmatterEnd(state.doc)
+    const costs: number[] = []
+    for (let i = 0; i < 20; i++) {
+      const tr = state.update({ changes: { from: 500, insert: 'z' } })
+      const { newDoc } = tr
+      const started = performance.now()
+      carryFrontmatter(state.doc, newDoc, tr.changes)
+      expect(frontmatterEnd(newDoc)).toBe(-1)
+      costs.push(performance.now() - started)
+      state = tr.state
+    }
+    expect(costs.sort((a, b) => a - b)[10]).toBeLessThan(1)
   })
 })
 

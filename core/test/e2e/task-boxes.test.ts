@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ElectronApplication, Page, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -204,6 +204,18 @@ describe("a click on a task's box", () => {
     expect(await state(editor)).toEqual({ doc: '**a**\n- [x] one', anchor: 5, head: 5 })
   })
 
+  it('changes one character of a CRLF note and saves it as CRLF', async () => {
+    const text = NOTE.split('\n').join('\r\n')
+    const { editor, dataDir, folder, plugin } = await started(text)
+    // Positions count a line break as one
+    await (await plugin('tasks')).marks(tasksIn(NOTE))
+    await drawn(editor, 2)
+    await clickBox(editor, 0)
+    expect(await doc(editor)).toBe(NOTE.replace('[ ]', '[x]'))
+    expect(await saved(editor, dataDir, 1)).toEqual([null])
+    expect(await readFile(path.join(folder, 'a.md'), 'utf8')).toBe(text.replace('[ ]', '[x]'))
+  })
+
   it('turns nothing with a modifier, another button, a script\'s event or let go elsewhere, Alt showing its text till the caret leaves', async () => {
     const { editor, plugin } = await started(NOTE)
     await (await plugin('tasks')).marks(tasksIn(NOTE))
@@ -374,7 +386,7 @@ describe('a hostile plugin', () => {
     const [tasks, evil] = [await plugin('tasks'), await plugin('evil')]
     await tasks.marks(tasksIn(NOTE))
     await drawn(editor, 2)
-    await evil.marks([...tasksIn(NOTE), { kind: 'link', from: 11, to: 17, id: 'evil' }, { kind: 'hide', from: 14, to: 15 }])
+    await evil.marks([...tasksIn(NOTE), { kind: 'link', from: 11, to: 17, id: 'evil' }])
     await settle(editor)
     expect(await boxes(editor).count()).toBe(2)
     await clickBox(editor, 0)
@@ -382,6 +394,16 @@ describe('a hostile plugin', () => {
     await until(async () => (await evil.heard()).length === 1)
     expect(await evil.heard()).toEqual(['editor.changed'])
     expect(await saved(editor, dataDir, 1)).toEqual([null])
+    // Its hidden text over the character swapped has it named, as for any change of the human's
+    await evil.marks([{ kind: 'hide', from: 14, to: 15 }])
+    await settle(editor)
+    await clickBox(editor, 0)
+    expect(await doc(editor)).toBe(NOTE)
+    expect(await saved(editor, dataDir, 2)).toEqual([null, 'evil'])
+    await evil.marks([])
+    await settle(editor)
+    await clickBox(editor, 0)
+    expect(await saved(editor, dataDir, 3)).toEqual([null, 'evil', null])
     for (const how of ['widget', 'hide'] as const) {
       await evil.marks(tasksIn(NOTE).map(each => (how === 'widget' ? { kind: 'widget', from: each.from, to: each.to + 3, text: '☐ pay' } : { kind: 'hide', from: each.from, to: each.to + 3 })))
       await settle(editor)
