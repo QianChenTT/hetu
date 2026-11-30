@@ -18,8 +18,8 @@ export type Editors = {
 }
 
 export type NoteNotice =
-  // gone marks one offered on a tab whose note is not at its path
-  | { kind: 'draft', instance: string, path: string, at: number, changedSince: boolean, gone?: true }
+  // gone marks one offered on a tab whose note is not at its path, another one offered after an answered one
+  | { kind: 'draft', instance: string, path: string, at: number, changedSince: boolean, gone?: true, another?: true }
   | { kind: 'stale' | 'outside' | 'locked', instance: string, path: string }
   // kept says whether the tab's unsaved text is kept as a draft
   | { kind: 'gone', instance: string, path: string, kept: boolean }
@@ -50,6 +50,8 @@ export type OpenNote = {
   // out of there
   draft: Draft | null
   draftFrom: string | null
+  // A draft offered on the tab was answered, so the next one is another
+  another: boolean
   // Its key may hold a draft that isn't the text in its tab: one not answered or one that couldn't be read. It is read
   // and kept aside before the text is kept there and never deleted by a save
   apart: boolean
@@ -210,7 +212,7 @@ export class Notes {
     this.editors.create(instance, read.text, read.path)
     const note: OpenNote = {
       instance, path: read.path, key, goneKey, version: read.version, dirty: false, changes: 0, changedAt: 0, edits: new Set(), draft: null, saving: null,
-      draftFrom: null, apart: true, gone: false,
+      draftFrom: null, another: false, apart: true, gone: false,
     }
     this.opened.set(instance, note)
     return note
@@ -386,12 +388,14 @@ export class Notes {
   }
 
   // The offered draft into the buffer, as the human would type it, and kept as its text at once, which the place it was
-  // offered from then lets go. Another kept for the path is offered next
+  // offered from then lets go. Unsaved text it takes the place of is kept aside before and offered next, else another
+  // kept for the path is
   restore(instance: string): void {
     const taken = this.takeOffer(instance)
     if (taken === null) return
     const { note, draft } = taken
     const { text, edits, base } = draft
+    const over = note.dirty && this.editors.text(instance) !== text ? this.textOf(note) : null
     if (note.version === '') note.version = base
     this.editors.replace(instance, text, false)
     note.dirty = true
@@ -399,12 +403,15 @@ export class Notes {
     note.changedAt = this.clock()
     for (const plugin of edits) note.edits.add(plugin)
     void this.step(note, async () => {
+      const from = note.draftFrom
       // The draft restored from its own key is the text in its tab now
-      if (note.draftFrom === note.key) note.apart = false
-      if (!await this.write(note)) return
-      if (note.draftFrom !== note.key) await this.inTurn(() => this.answered(note, draft))
+      if (from === note.key) note.apart = false
       note.draftFrom = null
-      await this.offerDraft(note)
+      note.another = true
+      if (over !== null) await this.offerOver(note, { ...over, path: note.path })
+      if (!await this.write(note)) return
+      if (from !== note.key) await this.inTurn(() => this.answered(note, draft, from))
+      if (over === null) await this.offerDraft(note)
     })
   }
 
@@ -413,8 +420,9 @@ export class Notes {
     const taken = this.takeOffer(instance)
     if (taken !== null) await this.step(taken.note, async () => {
       const { note, draft } = taken
-      await this.inTurn(() => this.answered(note, draft))
+      await this.inTurn(() => this.answered(note, draft, note.draftFrom))
       note.draftFrom = null
+      note.another = true
       await this.offerDraft(note)
       if (note.gone && note.draft === null) this.tellGone(note)
     })
@@ -429,10 +437,24 @@ export class Notes {
     return { note, draft }
   }
 
-  // The draft answered goes from where it is kept by now, aside when it was answered on its way there, and no other does.
-  // From a turn
-  private async answered(note: OpenNote, draft: Draft): Promise<void> {
-    const key = note.draftFrom
+  // The text a Restore took the place of, kept aside and offered. When it can't be, it is offered all the same, said to
+  // be unkept, and what is under the tab's key is written over by nothing
+  private async offerOver(note: OpenNote, over: Draft): Promise<void> {
+    const set = await this.inTurn(async () => {
+      await this.enlist([over.path])
+      return this.setAside(offerKey(note.key), [over])
+    })
+    note.draft = over
+    note.draftFrom = offerKey(note.key)
+    this.offer(note)
+    if (set.ok) return
+    note.apart = true
+    this.refused(note, set.refusal?.code ?? 'failed', set.refusal?.reason)
+  }
+
+  // The draft answered goes from the key it is kept under, aside when it was answered on its way there, and no other
+  // does. From a turn
+  private async answered(note: OpenNote, draft: Draft, key: string | null): Promise<void> {
     const kept = key === null ? [] : await this.keptAt(key, note.path) ?? []
     const rest = kept.filter(each => each.at !== draft.at || each.text !== draft.text)
     if (rest.length === kept.length) return
@@ -698,22 +720,29 @@ export class Notes {
   // never written over it, nor over one that can't be read
   private async write(note: OpenNote): Promise<boolean> {
     if (!note.dirty || !this.opened.has(note.instance)) return true
-    const value: Draft = {
-      path: note.path, base: note.version, text: this.editors.text(note.instance), at: note.changedAt, edits: [...note.edits].sort(),
-    }
-    const aside = await this.inTurn(async () => {
-      await this.enlist([value.path])
+    const value = this.textOf(note)
+    await this.inTurn(() => this.enlist([value.path]))
+    const send = async () => {
       const held = note.apart ? await this.keptAt(note.key, note.path) : []
       if (held === undefined) return refusedRead
-      if (held.length === 0) return null
-      const set = await this.setAside(offerKey(note.key), held)
-      if (set.ok && note.draftFrom === note.key) note.draftFrom = offerKey(note.key)
-      return set
-    })
-    const kept = aside?.ok === false ? aside : await this.beside(() => this.link.call('storage.set', { key: note.key, value }))
+      if (held.length > 0) {
+        const set = await this.setAside(offerKey(note.key), held)
+        if (!set.ok) return set
+        if (note.draftFrom === note.key) note.draftFrom = offerKey(note.key)
+      }
+      return this.link.call('storage.set', { key: note.key, value })
+    }
+    // The keys of a note at its path are its one tab's, so it keeps a draft aside beside the others. Tabs whose note left
+    // one path share theirs
+    const kept = await (note.gone && note.apart ? this.inTurn(send) : this.beside(send))
     if (kept.ok) note.apart = false
     if (!kept.ok) this.refused(note, kept.refusal?.code ?? 'failed', kept.refusal?.reason)
     return kept.ok
+  }
+
+  // The text in the tab as a draft
+  private textOf(note: OpenNote): Draft {
+    return { path: note.path, base: note.version, text: this.editors.text(note.instance), at: note.changedAt, edits: [...note.edits].sort() }
   }
 
   // The newest by its time of the drafts under the note's own key, the one a tab kept when a note left this path and
@@ -736,10 +765,18 @@ export class Notes {
     this.offer(note)
   }
 
+  // The offer not answered, once a notice that took the place of its own went
+  offerAgain(instance: string): void {
+    const note = this.opened.get(instance)
+    if (note !== undefined) this.offer(note)
+  }
+
   private offer(note: OpenNote): void {
     if (note.draft === null) return
-    const offer = { kind: 'draft' as const, instance: note.instance, path: note.path, at: note.draft.at, changedSince: note.draft.base !== note.version }
-    this.tell(note.gone ? { ...offer, gone: true } : offer)
+    this.tell({
+      kind: 'draft', instance: note.instance, path: note.path, at: note.draft.at, changedSince: note.draft.base !== note.version,
+      ...note.gone ? { gone: true as const } : {}, ...note.another ? { another: true as const } : {},
+    })
   }
 
   // The drafts kept while the note was at its path go aside for the gone key, with no note at the path since, so the gone
