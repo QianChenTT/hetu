@@ -40,6 +40,9 @@ export function noteBar(notice: NoteNotice): { text: string, actions: NoteAction
   switch (notice.kind) {
     case 'draft': {
       const when = new Date(notice.at).toLocaleString()
+      if (notice.gone === true) {
+        return { text: `This note was moved or deleted, so this tab can't save it. A draft of it from ${when} is kept`, actions: ['restore', 'discard'] }
+      }
       return {
         text: `A draft of this note from ${when} is kept${notice.changedSince ? ', made before the note last changed' : ''}`,
         actions: ['restore', 'discard'],

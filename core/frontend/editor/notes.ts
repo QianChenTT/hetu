@@ -1,3 +1,4 @@
+import { actionPathProblem } from '../../api/paths.ts'
 import type { CoreLink } from './link.ts'
 
 // The editor's open notes: each read through luoshu.read into an instance with an opaque id, saved through luoshu.write
@@ -17,7 +18,8 @@ export type Editors = {
 }
 
 export type NoteNotice =
-  | { kind: 'draft', instance: string, path: string, at: number, changedSince: boolean }
+  // gone marks one offered on a tab whose note is not at its path
+  | { kind: 'draft', instance: string, path: string, at: number, changedSince: boolean, gone?: true }
   | { kind: 'stale' | 'outside' | 'locked', instance: string, path: string }
   // kept says whether the tab's unsaved text is kept as a draft
   | { kind: 'gone', instance: string, path: string, kept: boolean }
@@ -34,7 +36,8 @@ export type OpenNote = {
   key: string
   // Where its draft goes once the note leaves its path
   goneKey: string
-  // The luoshu's version of the text the buffer started from or last saved
+  // The luoshu's version of the text the buffer started from or last saved, empty for a tab opened gone until a draft is
+  // restored into it
   version: string
   dirty: boolean
   // Counts the human's and the plugins' changes, so a save knows whether the text moved while it was on its way
@@ -67,6 +70,12 @@ export class NoteRefused extends Error {
 // A draft is kept this long after the last change
 export const DRAFT_PAUSE_MS = 1000
 
+// The storage key of the list of the paths holding drafts, since draft keys say nothing of them and no call lists keys
+const LIST = 'kept'
+// The paths the list holds at most, the ones listed last: as many as fill a space's 1024 keys with a draft under each
+// path's own key and its gone key, and the longest of them within one call
+const MAX_LISTED = 512
+
 // draft and the first 56 hex digits of the SHA-256 of the path: a storage key, one per note, that says nothing a
 // listing of the space could read the path from
 export async function draftKey(path: string): Promise<string> {
@@ -86,6 +95,13 @@ function draftOf(value: unknown): Draft | null {
   if (typeof path !== 'string' || typeof base !== 'string' || typeof text !== 'string' || typeof at !== 'number') return null
   const named = Array.isArray(edits) ? edits.filter((plugin): plugin is string => typeof plugin === 'string') : []
   return { path, base, text, at, edits: named }
+}
+
+// The list as stored: the paths an action takes, the ones listed last up to the cap. Any other value holds none
+function listOf(value: unknown): Set<string> {
+  if (!Array.isArray(value)) return new Set()
+  const paths = value.filter((path): path is string => typeof path === 'string' && actionPathProblem(path) === null)
+  return new Set(paths.slice(-MAX_LISTED))
 }
 
 type Read = { text: string, version: string, path: string }
@@ -108,6 +124,10 @@ export class Notes {
   private readonly reviving = new Map<string, Promise<void>>()
   // How many moves each tab followed, so a read sent before one says nothing about where the note is now
   private readonly moves = new Map<string, number>()
+  // The list of the paths holding drafts once it was read, and every tab's writes and deletes of drafts in one turn with
+  // the list's, so a path is in the list before its draft is there and none is let go as another tab keeps one for it
+  private listed: Set<string> | null = null
+  private turn: Promise<unknown> = Promise.resolve()
   private n = 0
 
   constructor(link: CoreLink, editors: Editors, tell: (notice: NoteNotice) => void, clock: () => number = () => Date.now()) {
@@ -153,19 +173,78 @@ export class Notes {
       // Another spelling of the note may have opened it while this one read
       const held = this.byPath.get(read.path)
       if (held !== undefined) return held
-      const instance = `n${++this.n}`
-      this.editors.create(instance, read.text, read.path)
-      const note: OpenNote = {
-        instance, path: read.path, key, goneKey: gone, version: read.version, dirty: false, changes: 0, edits: new Set(), draft: null, saving: null,
-        draftFrom: null, restoredFrom: null, gone: false,
-      }
-      this.opened.set(instance, note)
-      this.byPath.set(read.path, instance)
+      const note = this.add(read, key, gone)
+      this.byPath.set(read.path, note.instance)
       await this.offerDraft(note)
-      return instance
+      return note.instance
     })().finally(() => this.opening.delete(path))
     this.opening.set(path, opening)
     return opening
+  }
+
+  private add(read: Read, key: string, goneKey: string): OpenNote {
+    const instance = `n${++this.n}`
+    this.editors.create(instance, read.text, read.path)
+    const note: OpenNote = {
+      instance, path: read.path, key, goneKey, version: read.version, dirty: false, changes: 0, edits: new Set(), draft: null, saving: null,
+      draftFrom: null, restoredFrom: null, gone: false,
+    }
+    this.opened.set(instance, note)
+    return note
+  }
+
+  // Each note holding a draft opened with it offered, as a page that loads does. shown hears of the one kept last of
+  // those opened. A path refused with no word on where its note is keeps its entry and is tried once more on the next
+  // core.security
+  async reopen(shown: (instance: string) => void): Promise<void> {
+    const refused: string[] = []
+    const listed = await this.inTurn(() => this.list())
+    let run = this.reopenEach([...listed ?? []], refused, shown)
+    this.link.on('core.security', () => {
+      const again = refused.splice(0)
+      if (again.length > 0) run = run.then(() => this.reopenEach(again, [], shown))
+    })
+    await run
+  }
+
+  // One at a time, since the window's calls under way are capped. A path open already is left to its tab, one with no
+  // draft leaves the list and one whose note is not there opens as a gone tab
+  private async reopenEach(paths: readonly string[], refused: string[], shown: (instance: string) => void): Promise<void> {
+    let last: OpenNote | undefined
+    for (const path of paths) {
+      if (this.holds(path)) continue
+      const kept = await this.keptFor(path)
+      if (kept === null) refused.push(path)
+      else if (kept.length === 0) await this.inTurn(() => this.unlist(path))
+      else {
+        // A path that resolves to another one is no longer where the note is
+        let elsewhere = false
+        const here = async (resolved: string) => !(elsewhere = resolved !== path)
+        const instance = await this.open(path, here).catch((err: unknown) => {
+          if (elsewhere || (err as NoteRefused).code === 'not-found') return this.openGone(path)
+          refused.push(path)
+          return null
+        })
+        const note = instance === null ? undefined : this.opened.get(instance)
+        if (note?.draft != null && note.draft.at > (last?.draft?.at ?? -Infinity)) last = note
+      }
+    }
+    if (last !== undefined) shown(last.instance)
+  }
+
+  private holds(path: string): boolean {
+    return [...this.opened.values()].some(note => note.path === path)
+  }
+
+  // A tab on the path of a note that left it, empty until its draft is restored. Its version is none a note has, so no
+  // move brings the empty tab to life as the note
+  private async openGone(path: string): Promise<string | null> {
+    const key = await goneKey(path)
+    if (this.holds(path)) return null
+    const note = this.add({ text: '', version: '', path }, key, key)
+    note.gone = true
+    await this.offerDraft(note)
+    return note.instance
   }
 
   private async allowed(resolved: string, reads: ((resolved: string) => Promise<boolean>) | undefined): Promise<void> {
@@ -221,11 +300,12 @@ export class Notes {
         note.edits.clear()
       }
       note.draft = null
-      await this.step(note, async () => {
+      await this.step(note, () => this.inTurn(async () => {
         await this.link.call('storage.delete', { key: note.key })
         if (note.restoredFrom !== null) await this.link.call('storage.delete', { key: note.restoredFrom })
         note.restoredFrom = null
-      })
+        await this.unlist(note.path)
+      }))
       return 'saved'
     }
     const code = written.refusal?.code ?? 'failed'
@@ -254,17 +334,21 @@ export class Notes {
     return this.save(instance)
   }
 
-  // Each in its tab's turn, after the keys of a move before it, so a quit keeps none under the path the note left
+  // Each in its tab's turn, after the keys of a move before it, so a quit keeps none under the path the note left. The
+  // list takes them all in one write before
   async keepAll(): Promise<void> {
-    await Promise.all([...this.opened.values()].filter(note => note.dirty).map(note => this.keep(note)))
+    const dirty = [...this.opened.values()].filter(note => note.dirty)
+    if (dirty.length > 0) void this.inTurn(() => this.enlist(dirty.map(note => note.path)))
+    await Promise.all(dirty.map(note => this.keep(note)))
   }
 
   // The offered draft into the buffer, as the human would type it. It stays stored until a save or Discard
   restore(instance: string): void {
     const note = this.opened.get(instance)
     if (note?.draft == null) return
-    const { text, edits } = note.draft
+    const { text, edits, base } = note.draft
     note.draft = null
+    if (note.version === '') note.version = base
     if (note.draftFrom !== note.key) note.restoredFrom = note.draftFrom
     this.editors.replace(instance, text, false)
     note.dirty = true
@@ -272,12 +356,18 @@ export class Notes {
     for (const plugin of edits) note.edits.add(plugin)
   }
 
+  // The offered draft deleted, and another kept for the path offered next
   async discard(instance: string): Promise<void> {
     const note = this.opened.get(instance)
     if (note === undefined) return
     note.draft = null
     await this.step(note, async () => {
-      await this.link.call('storage.delete', { key: note.draftFrom ?? note.key })
+      await this.inTurn(async () => {
+        await this.link.call('storage.delete', { key: note.draftFrom ?? note.key })
+        await this.unlist(note.path)
+      })
+      await this.offerDraft(note)
+      if (note.gone && note.draft === null) this.tell({ kind: 'gone', instance, path: note.path, kept: note.dirty })
     })
   }
 
@@ -325,8 +415,8 @@ export class Notes {
   }
 
   // The note left its path: the path is no longer its own, nor its lock, a dirty text is kept as a draft under a key of
-  // the tab's own at once and the human told. A draft that can't be kept is told as refused instead. A move brought
-  // to light meanwhile takes the tab and its draft on, and nothing is told
+  // the tab's own at once, the one kept under its old key deleted, and the human told. A draft that can't be kept is told
+  // as refused instead. A move brought to light meanwhile takes the tab and its draft on, and nothing is told
   private async markGone(note: OpenNote): Promise<void> {
     const path = note.path
     const still = () => note.gone && note.path === path
@@ -337,8 +427,13 @@ export class Notes {
     this.timers.delete(note.instance)
     const kept = await this.step(note, async () => {
       if (!still()) return false
+      const left = note.key
       note.key = note.goneKey
-      return !note.dirty || await this.write(note)
+      if (!note.dirty) return true
+      const written = await this.write(note)
+      // An offer not answered, and a note opened at the path since, hold it as theirs
+      if (written && note.draft === null && !this.byPath.has(path)) await this.link.call('storage.delete', { key: left })
+      return written
     })
     await this.reviving.get(note.instance)
     if (kept && still()) this.tell({ kind: 'gone', instance: note.instance, path, kept: note.dirty })
@@ -373,13 +468,14 @@ export class Notes {
     note.gone = false
     this.locked.delete(note.instance)
     this.editors.moved(note.instance, to)
-    void this.step(note, () => this.rekeyed(note))
+    void this.step(note, () => this.rekeyed(note, from))
   }
 
   // The tab's draft keys for the path it is at, each draft kept under a key it left rewritten under the new one and the
   // old one deleted: its own key's, for a dirty text or an offer, and the gone key's of the path it left for a draft
-  // offered or restored from there. Moved again while the keys were worked out, the next step does it
-  private async rekeyed(note: OpenNote): Promise<void> {
+  // offered or restored from there. Moved again while the keys were worked out, the next step does it. The list takes the
+  // new path before a draft is under its key and lets the old one go after
+  private async rekeyed(note: OpenNote, from: string): Promise<void> {
     const path = note.path
     const [key, gone] = await Promise.all([draftKey(path), goneKey(path)])
     if (note.path !== path) return
@@ -390,16 +486,24 @@ export class Notes {
     if (note.draftFrom !== null) note.draftFrom = moves.get(note.draftFrom) ?? note.draftFrom
     if (note.restoredFrom !== null) note.restoredFrom = moves.get(note.restoredFrom) ?? note.restoredFrom
     if (note.draft !== null) note.draft = { ...note.draft, path }
-    for (const [old, now] of moves) {
-      if (old === now) continue
-      const got = await this.link.call('storage.get', { key: old })
-      const draft = got.ok ? draftOf(got.result) : null
-      if (draft === null) continue
-      const set = await this.link.call('storage.set', { key: now, value: { ...draft, path } })
-      if (!set.ok) return this.refused(note, set.refusal?.code ?? 'failed', set.refusal?.reason)
-      await this.link.call('storage.delete', { key: old })
-    }
-    if (note.dirty) await this.write(note)
+    const done = await this.inTurn(async () => {
+      for (const [old, now] of moves) {
+        if (old === now) continue
+        const got = await this.link.call('storage.get', { key: old })
+        const draft = got.ok ? draftOf(got.result) : null
+        if (draft === null) continue
+        await this.enlist([path])
+        const set = await this.link.call('storage.set', { key: now, value: { ...draft, path } })
+        if (!set.ok) {
+          this.refused(note, set.refusal?.code ?? 'failed', set.refusal?.reason)
+          return false
+        }
+        await this.link.call('storage.delete', { key: old })
+      }
+      await this.unlist(from)
+      return true
+    })
+    if (done && note.dirty) await this.write(note)
   }
 
   // work in the tab's turn, after every step asked before it
@@ -408,6 +512,56 @@ export class Notes {
     // A step that failed already answered whoever asked it, so the turn only goes on to the next
     this.chains.set(note.instance, run.catch(() => {}))
     return run
+  }
+
+  // work in the one turn of the drafts' writes and the list's. It never waits on another turn or a tab's step
+  private inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.turn.then(work)
+    this.turn = run.catch(() => {})
+    return run
+  }
+
+  // The list, read once, or null while it can't be, so it is never written over. This and the two below in the turn
+  private async list(): Promise<Set<string> | null> {
+    if (this.listed !== null) return this.listed
+    const got = await this.link.call('storage.get', { key: LIST })
+    if (got.ok) this.listed = listOf(got.result)
+    return this.listed
+  }
+
+  // Written only with a path it doesn't hold. A refusal keeps no draft from being kept, and the next one asks again
+  private async enlist(paths: readonly string[]): Promise<void> {
+    const listed = await this.list()
+    if (listed === null || paths.every(path => listed.has(path))) return
+    await this.writeList([...new Set([...listed, ...paths])].slice(-MAX_LISTED))
+  }
+
+  // The path leaves the list once no draft is kept for it
+  private async unlist(path: string): Promise<void> {
+    const listed = await this.list()
+    if (listed?.has(path) !== true || (await this.keptFor(path))?.length !== 0) return
+    await this.writeList([...listed].filter(each => each !== path))
+  }
+
+  private async writeList(paths: string[]): Promise<void> {
+    const set = await this.link.call('storage.set', { key: LIST, value: paths })
+    if (set.ok) this.listed = new Set(paths)
+  }
+
+  // The path's drafts, its own key's and the gone key's, or null when none was found and one couldn't be read
+  private async keptFor(path: string): Promise<Draft[] | null> {
+    const keys = await Promise.all([draftKey(path), goneKey(path)])
+    const found = [await this.keptAt(keys[0], path), await this.keptAt(keys[1], path)]
+    const drafts = found.filter(draft => draft != null)
+    return drafts.length === 0 && found.includes(undefined) ? null : drafts
+  }
+
+  // The path's draft under the key, null for none and undefined when it couldn't be read
+  private async keptAt(key: string, path: string): Promise<Draft | null | undefined> {
+    const got = await this.link.call('storage.get', { key })
+    if (!got.ok) return undefined
+    const draft = draftOf(got.result)
+    return draft?.path === path ? draft : null
   }
 
   private async read(path: string): Promise<Read> {
@@ -430,22 +584,42 @@ export class Notes {
     const value: Draft = {
       path: note.path, base: note.version, text: this.editors.text(note.instance), at: this.clock(), edits: [...note.edits].sort(),
     }
-    const kept = await this.link.call('storage.set', { key: note.key, value })
+    const kept = await this.inTurn(async () => {
+      await this.enlist([value.path])
+      return this.link.call('storage.set', { key: note.key, value })
+    })
     if (!kept.ok) this.refused(note, kept.refusal?.code ?? 'failed', kept.refusal?.reason)
     return kept.ok
   }
 
-  // The note's own draft, else one a tab kept when a note left this path
+  // The note's own draft, else one a tab kept when a note left this path. A dirty note's own is the text in its tab. The
+  // list takes the path of one kept before there was a list
   private async offerDraft(note: OpenNote): Promise<void> {
+    if (note.gone && !note.dirty) await this.takeOwn(note)
     for (const key of [note.key, note.goneKey]) {
-      const got = await this.link.call('storage.get', { key })
-      const draft = got.ok ? draftOf(got.result) : null
-      if (draft === null || draft.path !== note.path) continue
+      if (note.dirty && key === note.key) continue
+      const draft = await this.keptAt(key, note.path)
+      if (draft == null) continue
       note.draft = draft
       note.draftFrom = key
-      this.tell({ kind: 'draft', instance: note.instance, path: note.path, at: draft.at, changedSince: draft.base !== note.version })
+      void this.inTurn(() => this.enlist([note.path]))
+      const offer = { kind: 'draft' as const, instance: note.instance, path: note.path, at: draft.at, changedSince: draft.base !== note.version }
+      this.tell(note.gone ? { ...offer, gone: true } : offer)
       return
     }
+  }
+
+  // A draft kept while the note was at its path goes under the gone key, with none there and no note at the path since,
+  // so the gone tab and a note opened at the path later never share a key
+  private async takeOwn(note: OpenNote): Promise<void> {
+    const own = await draftKey(note.path)
+    await this.inTurn(async () => {
+      if (await this.keptAt(note.key, note.path) !== null) return
+      const value = await this.keptAt(own, note.path)
+      if (value == null || this.byPath.has(note.path)) return
+      const set = await this.link.call('storage.set', { key: note.key, value })
+      if (set.ok) await this.link.call('storage.delete', { key: own })
+    })
   }
 
   private refused(note: OpenNote, code: string, reason: string | undefined): void {

@@ -451,7 +451,11 @@ function start(bridge: Bridge): void {
       theNotes.restore(id)
       store.dropNotice(id)
     },
-    discard: id => void theNotes.discard(id).then(() => store.dropNotice(id)),
+    // Another draft of the note may be offered once this one is gone
+    discard: id => {
+      store.dropNotice(id)
+      void theNotes.discard(id)
+    },
     reload: id => {
       store.dropNotice(id)
       void theNotes.reload(id).then(() => store.noteChanged(id))
@@ -690,6 +694,11 @@ function start(bridge: Bridge): void {
   window.addEventListener('pagehide', () => void settings.writeArrangement())
   void settings.load().then(() => {
     ui.arrangementLoaded(settings.arrangement)
+    // The notes holding drafts open beside whatever the human works in, with no focus. The one kept last becomes current
+    // only with none current
+    void theNotes.reopen(id => {
+      if (views.current() === null) views.show(id, false)
+    })
     return readViews()
   })
   theLayers.place()
