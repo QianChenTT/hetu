@@ -37,6 +37,13 @@ const fake: MakeDrawer = async context => {
       if (holdMs === 0) frame.pressed()
       frame.released()
     },
+    linkClick: async how => {
+      const { instance } = (await ask!({ op: 'instances' }) as { instance: string, path: string }[]).find(each => each.path === 'own/b.md')!
+      if (how === 'mod') drawer.clickLink(instance, 0)
+      else drawer.pressedElsewhere()
+    },
+    // Every note the human opened reaches the probe too, through its own ui.read
+    humanPaths: async () => (await ask!({ op: 'instances' }) as { instance: string, path: string }[]).filter(each => drawer.isHuman(each.instance)).map(each => each.path).sort(),
     enter: async () => void frame.keyed(),
     frameOpen: async path => void frame.open(path),
     framePost: async data => void frame.post(data),

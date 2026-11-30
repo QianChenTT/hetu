@@ -14,9 +14,9 @@ afterEach(async () => {
 const link = (from: number, to: number, id: string): Mark => ({ kind: 'link', from, to, id })
 const decorating = [{ type: 'luoshu.read', paths: ['notes/**'] }, { type: 'ui.decoration' }, { type: 'ui.edit', paths: ['notes/**'] }, { type: 'ui.command' }]
 
-async function started(capabilities: object[] = decorating) {
+async function started(capabilities: object[] = decorating, notes: Record<string, string> = {}) {
   const drawer = new FakeDrawer()
-  const made = fakeCore({ manifest: { id: 'links', name: 'Links', version: '1.0.0', api: `^${API_VERSION}`, entries: { worker: 'dist/worker.js' }, capabilities }, drawer })
+  const made = fakeCore({ manifest: { id: 'links', name: 'Links', version: '1.0.0', api: `^${API_VERSION}`, entries: { worker: 'dist/worker.js' }, capabilities }, drawer, notes })
   cores.push(made)
   const heard: unknown[] = []
   let given: PluginContext | null = null
@@ -110,5 +110,58 @@ describe("the fake drawer's link clicks", () => {
     expect(drawer.clickLink(instance, 'missing')).toBe(false)
     await new Promise(resolve => setTimeout(resolve, 5))
     expect(await ctx.editor.edit(instance, 0, [4, [2, '**']], { anchor: 6, head: 6 })).toEqual({ version: 1 })
+  })
+})
+
+describe("the human's open a link click gives in the fake drawer", () => {
+  const opening = [{ type: 'ui.view' }, { type: 'luoshu.read', paths: ['notes/**'] }, { type: 'ui.decoration' }]
+  const notes = { 'notes/b.md': 'beta', 'notes/c.md': 'gamma', 'secret.md': 'hidden' }
+
+  // A note holding links, and how the plugin's editor.open of a path counted
+  async function linked() {
+    const { drawer, ctx } = await started(opening, notes)
+    const instance = drawer.openNote('notes/a.md', 'see the note')
+    await ctx.editor.decorate(instance, 0, 's', [link(4, 7, 'theNote'), link(8, 12, 'left'), link(8, 12, 'right')])
+    const opens = async (path: string) => {
+      const code = await ctx.editor.open(path).then(() => null, (err: { code: string }) => err.code)
+      if (code !== null) return code
+      const found = (await ctx.editor.instances()).find(each => each.path === path)
+      if (found === undefined) return 'nothing'
+      return drawer.isHuman(found.instance) ? 'human' : 'background'
+    }
+    return { drawer, instance, opens }
+  }
+
+  it("is one editor.open, the human's and left out of opened, the next in the background", async () => {
+    const { drawer, instance, opens } = await linked()
+    expect(drawer.clickLink(instance, 'theNote')).toBe(true)
+    expect(await opens('notes/b.md')).toBe('human')
+    expect(await opens('notes/c.md')).toBe('background')
+    expect(drawer.opened).toEqual(['notes/c.md'])
+  })
+
+  it("makes a note the plugin opened before the human's", async () => {
+    const { drawer, instance, opens } = await linked()
+    expect(await opens('notes/b.md')).toBe('background')
+    drawer.clickLink(instance, 'theNote')
+    expect(await opens('notes/b.md')).toBe('human')
+  })
+
+  it('is none on a tie and ends with a press elsewhere or a click on no link or a tie', async () => {
+    const { drawer, instance, opens } = await linked()
+    drawer.clickLink(instance, 'left')
+    expect(await opens('notes/b.md')).toBe('background')
+    for (const press of [() => drawer.pressedElsewhere(), () => drawer.clickLink(instance, 0), () => drawer.clickLink(instance, 'left')]) {
+      drawer.clickLink(instance, 'theNote')
+      press()
+      expect(await opens('notes/c.md')).toBe('background')
+    }
+  })
+
+  it("is spent on a note outside the plugin's read, which opens nothing", async () => {
+    const { drawer, instance, opens } = await linked()
+    drawer.clickLink(instance, 'theNote')
+    expect(await opens('secret.md')).toBe('not-granted')
+    expect(await opens('notes/b.md')).toBe('background')
   })
 })

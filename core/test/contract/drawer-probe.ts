@@ -15,7 +15,13 @@ export const probeManifest = {
     { type: 'luoshu.list', paths: ['*.md', 'own/**'] },
     { type: 'luoshu.read', paths: ['own/**'] },
     { type: 'ui.read', paths: ['**'] },
+    { type: 'ui.decoration' },
   ],
+}
+
+// The probe's worker again, reading notes through ui.read alone, so it reaches only the notes the human opened
+export const watcherManifest = {
+  id: 'watcher', name: 'Watcher', version: '1.0.0', api: `^${API_VERSION}`, entries: { worker: 'worker.js' }, capabilities: [{ type: 'ui.read', paths: ['**'] }],
 }
 
 // The frame's page, its style from its own file as the frame's policy takes it
@@ -26,10 +32,14 @@ export const padStyle = 'html, body { margin: 0; height: 100% } #pad { height: 1
 export type Ask =
   | { op: 'open', path: string }
   | { op: 'paths' }
+  | { op: 'instances' }
+  // Links of these ids over the note's first characters, a click on one of them opening each path with editor.open
+  | { op: 'link', path: string, ids: string[], opens: string[] }
   | { op: 'read', path: string }
   | { op: 'post', data: unknown }
   | { op: 'heard' }
-export type Heard = { opened: number, views: string[], messages: unknown[] }
+// opens is what each editor.open a link click set off answered, null or the code it was refused with
+export type Heard = { opened: number, views: string[], messages: unknown[], links: string[], opens: (string | null)[] }
 
 // A refusal as its code, so both sides answer plain data
 const asked = async (run: () => Promise<unknown>) => {
@@ -43,15 +53,26 @@ const asked = async (run: () => Promise<unknown>) => {
 export function probe(expose: (ask: (ask: Ask) => Promise<unknown>) => void) {
   return definePlugin({
     start(ctx) {
-      const heard: Heard = { opened: 0, views: [], messages: [] }
+      const heard: Heard = { opened: 0, views: [], messages: [], links: [], opens: [] }
+      let follows: string[] = []
       ctx.editor.on('opened', () => void heard.opened++)
       ctx.ui.on('view.opened', event => void heard.views.push(event.instance))
       ctx.ui.on('view.message', event => void heard.messages.push(event.data))
+      ctx.editor.on('link', event => {
+        heard.links.push((event as { id: string }).id)
+        for (const path of follows) void ctx.editor.open(path).then(() => null, (err: { code?: string }) => err.code ?? 'failed').then(code => heard.opens.push(code))
+      })
       const instanceOf = async (path: string) => (await ctx.editor.instances()).find(each => each.path === path)?.instance
       expose(ask => asked(async () => {
         switch (ask.op) {
           case 'open': return await ctx.editor.open(ask.path) ?? null
           case 'paths': return (await ctx.editor.instances()).map(each => each.path).sort()
+          case 'instances': return (await ctx.editor.instances()).map(({ instance, path }) => ({ instance, path }))
+          case 'link': {
+            follows = ask.opens
+            const { version } = await ctx.editor.read((await instanceOf(ask.path))!)
+            return await ctx.editor.decorate((await instanceOf(ask.path))!, version, 'links', ask.ids.map(id => ({ kind: 'link', from: 0, to: 4, id }))) ?? null
+          }
           case 'read': {
             const instance = await instanceOf(ask.path)
             return instance === undefined ? null : (await ctx.editor.read(instance)).text

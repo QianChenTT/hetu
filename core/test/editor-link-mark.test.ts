@@ -2,6 +2,7 @@ import { EditorState, Text } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
 import { type LinkHit, linkAt, type Mark, mark, MARKS_PER_SECOND, MAX_MARKS, parseBridgeCall } from '../api/editor.ts'
 import { MAX_NAME_LENGTH } from '../api/ids.ts'
+import { OPEN_GRACE_MS } from '../api/ui-limits.ts'
 import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.ts'
 import { pluginMarks, setMarks } from '../frontend/editor/editor.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
@@ -89,7 +90,8 @@ describe('the link a click lands on', () => {
   })
 })
 
-type Reach = { read: boolean, verbs: string[] }
+// unread are the paths it doesn't read though read says it reads the others
+type Reach = { read: boolean, verbs: string[], unread?: string[] }
 
 // A drawer whose core answers gate.reach from reach, which a test changes and then tells the window core.security
 function started(reach: Record<string, Reach>) {
@@ -110,20 +112,37 @@ function started(reach: Record<string, Reach>) {
   const core = fakeCore({
     'events.subscribe': () => ({ ok: true, result: { standing: [] } }),
     'gate.reach': args => {
-      const held = reach[(args as { plugin: string }).plugin]
-      return { ok: true, result: { read: held?.read ?? false, edit: false, uiRead: false, list: false, verbs: held?.verbs ?? [] } }
+      const { plugin, path } = args as { plugin: string, path?: string }
+      const held = reach[plugin]
+      return { ok: true, result: { read: (held?.read ?? false) && !held?.unread?.includes(path ?? ''), edit: false, uiRead: false, list: false, verbs: held?.verbs ?? [] } }
     },
   })
   const coreLink = new CoreLink(core.bridge)
   coreLink.start()
   let now = 0
   let open = [instance]
-  const drawer = new Drawer(coreLink, () => open, () => {}, { clock: () => now })
+  // Each open the page was told: the path, the plugin the human opened it through or null in the background, and where
+  // it goes once the note is read, which a test holds back with readings
+  const opens: { path: string, via: string | null, place: string | null }[] = []
+  const readings: { hold: Promise<void> | null } = { hold: null }
+  const drawer = new Drawer(coreLink, () => open, () => {}, {
+    clock: () => now,
+    ui: {
+      settings: () => ({ theme: null, favorites: [], keyOwners: {} }),
+      hooks: {
+        drawn() {}, changed() {}, arranged() {}, showNote() {}, post: () => 'unavailable',
+        open: async (path, reads, clicked) => {
+          await readings.hold
+          if (await reads(path.replace('link/', 'private/'))) opens.push({ path, via: clicked?.via ?? null, place: clicked?.place ?? null })
+        },
+      },
+    },
+  })
   drawer.start()
-  const plugin = (name: string) => {
+  const plugin = (name: string, incarnation = 1) => {
     const sent: Record<string, unknown>[] = []
     const port: PortLike = { onmessage: null, postMessage: message => void sent.push(JSON.parse(message as string)), close() {} }
-    drawer.connect(name, 1, port)
+    drawer.connect(name, incarnation, port)
     let id = 0
     const call = async (verb: string, args: unknown) => {
       const n = ++id
@@ -131,10 +150,12 @@ function started(reach: Record<string, Reach>) {
       for (let i = 0; i < 3; i++) await settle()
       return sent.find(message => message.kind === 'reply' && message.id === n)
     }
-    return { call, links: () => sent.filter(message => message.topic === 'editor.link') }
+    // editor.open as the worker sends it: the code it was refused with, else null
+    const openNote = async (path: string) => ((await call('editor.open', { path })) as { refusal?: { code: string } } | undefined)?.refusal?.code ?? null
+    return { call, openNote, links: () => sent.filter(message => message.topic === 'editor.link') }
   }
-  const click = async (hit: LinkHit | 'tied') => {
-    drawer.linkClicked('n1', hit)
+  const click = async (hit: LinkHit | 'tied', human: 'focus' | 'stay' | null = 'focus') => {
+    drawer.linkClicked('n1', hit, human)
     for (let i = 0; i < 3; i++) await settle()
   }
   const narrowed = async () => {
@@ -146,7 +167,7 @@ function started(reach: Record<string, Reach>) {
     open = []
     drawer.closed('n1')
   }
-  return { drawer, sets, plugin, click, close, narrowed, wait: (ms: number) => void (now += ms) }
+  return { drawer, sets, plugin, click, close, narrowed, opens, readings, wait: (ms: number) => void (now += ms) }
 }
 
 const marker: Reach = { read: true, verbs: ['ui.decoration'] }
@@ -213,5 +234,169 @@ describe('a Ctrl or Cmd click on a link mark', () => {
     expect(await plugin('alpha').call('editor.decorate', { instance: 'n1', version: 0, set: 's', marks: [link(0, 3, 'a')] })).toMatchObject({ ok: false, refusal: { code: 'not-granted' } })
     expect(await plugin('beta').call('editor.decorate', { instance: 'n1', version: 0, set: 's', marks: [link(0, 3, 'a')] })).toMatchObject({ ok: false, refusal: { code: 'not-granted' } })
     expect(sets.size).toBe(0)
+  })
+})
+
+const opener: Reach = { read: true, verbs: ['ui.decoration', 'ui.view'] }
+
+describe("the human's open a click on a link mark gives its plugin", () => {
+  it('is one editor.open by that plugin, in front with focus, the next in the background', async () => {
+    const { plugin, click, opens } = started({ alpha: opener })
+    const alpha = plugin('alpha')
+    await click({ owner: 'alpha', id: 'a' })
+    expect(await alpha.openNote('b.md')).toBe(null)
+    expect(await alpha.openNote('c.md')).toBe(null)
+    expect(opens).toEqual([{ path: 'b.md', via: 'alpha', place: 'focus' }, { path: 'c.md', via: null, place: null }])
+  })
+
+  it('is one for each click, two clicks with no open between them giving one', async () => {
+    const { plugin, click, opens } = started({ alpha: opener })
+    const alpha = plugin('alpha')
+    await click({ owner: 'alpha', id: 'a' })
+    await alpha.openNote('b.md')
+    await click({ owner: 'alpha', id: 'a' })
+    await alpha.openNote('c.md')
+    await click({ owner: 'alpha', id: 'a' })
+    await click({ owner: 'alpha', id: 'a' })
+    await alpha.openNote('d.md')
+    await alpha.openNote('e.md')
+    expect(opens.map(each => each.via)).toEqual(['alpha', 'alpha', 'alpha', null])
+  })
+
+  it("is none of another plugin's and ends with a click on another plugin's link", async () => {
+    const { plugin, click, opens } = started({ alpha: opener, beta: opener })
+    const [alpha, beta] = [plugin('alpha'), plugin('beta')]
+    await click({ owner: 'alpha', id: 'a' })
+    await beta.openNote('b.md')
+    await click({ owner: 'beta', id: 'b' })
+    await alpha.openNote('c.md')
+    await beta.openNote('d.md')
+    expect(opens.map(each => each.via)).toEqual([null, null, 'beta'])
+  })
+
+  it(`counts from the click and ends ${OPEN_GRACE_MS} ms after it`, async () => {
+    const { plugin, click, opens, wait } = started({ alpha: opener })
+    const alpha = plugin('alpha')
+    await click({ owner: 'alpha', id: 'a' })
+    wait(OPEN_GRACE_MS)
+    await alpha.openNote('b.md')
+    await click({ owner: 'alpha', id: 'a' })
+    wait(OPEN_GRACE_MS + 1)
+    await alpha.openNote('c.md')
+    expect(opens.map(each => each.via)).toEqual(['alpha', null])
+  })
+
+  it('is none for an open asked before the click, though its check answers after it', async () => {
+    const { plugin, drawer, opens } = started({ alpha: opener })
+    const asked = plugin('alpha').openNote('b.md')
+    drawer.linkClicked('n1', { owner: 'alpha', id: 'a' }, 'focus')
+    await asked
+    expect(opens.map(each => each.via)).toEqual([null])
+  })
+
+  it('is none on a tie, for a click no human made, with no port or on a closed note', async () => {
+    const { plugin, click, close, opens } = started({ alpha: opener })
+    const alpha = plugin('alpha')
+    await click('tied')
+    await alpha.openNote('b.md')
+    await click({ owner: 'alpha', id: 'a' }, null)
+    expect(alpha.links()).toHaveLength(1)
+    await alpha.openNote('c.md')
+    await click({ owner: 'ghost', id: 'a' })
+    await alpha.openNote('d.md')
+    close()
+    await click({ owner: 'alpha', id: 'a' })
+    await alpha.openNote('e.md')
+    expect(opens.map(each => each.via)).toEqual([null, null, null, null])
+  })
+
+  it('is none for a plugin without ui.decoration or with no read of the note clicked in', async () => {
+    const { plugin, click, opens } = started({ alpha: { read: true, verbs: ['ui.view'] }, beta: { ...opener, unread: ['a.md'] } })
+    const [alpha, beta] = [plugin('alpha'), plugin('beta')]
+    await click({ owner: 'alpha', id: 'a' })
+    await alpha.openNote('b.md')
+    await click({ owner: 'beta', id: 'b' })
+    await beta.openNote('b.md')
+    expect(opens.map(each => each.via)).toEqual([null, null])
+  })
+
+  it('opens nothing where its luoshu.read reaches no such path or not where the luoshu resolves it, the click then used', async () => {
+    const { plugin, click, opens } = started({ alpha: { ...opener, unread: ['secret.md', 'private/x.md'] } })
+    const alpha = plugin('alpha')
+    await click({ owner: 'alpha', id: 'a' })
+    expect(await alpha.openNote('secret.md')).toBe('not-granted')
+    await alpha.openNote('b.md')
+    await click({ owner: 'alpha', id: 'a' })
+    await alpha.openNote('link/x.md')
+    await alpha.openNote('c.md')
+    expect(opens).toEqual([{ path: 'b.md', via: null, place: null }, { path: 'c.md', via: null, place: null }])
+  })
+
+  it('is refused with no ui.view', async () => {
+    const { plugin, click, opens } = started({ alpha: marker })
+    const alpha = plugin('alpha')
+    await click({ owner: 'alpha', id: 'a' })
+    expect(await alpha.openNote('b.md')).toBe('not-granted')
+    expect(opens).toEqual([])
+  })
+
+  it('ends with a press elsewhere, which leaves an open still reading its note in the background', async () => {
+    const { drawer, plugin, click, opens, readings } = started({ alpha: opener })
+    const alpha = plugin('alpha')
+    await click({ owner: 'alpha', id: 'a' })
+    drawer.acted('press')
+    await alpha.openNote('b.md')
+    let read = () => {}
+    readings.hold = new Promise(resolve => {
+      read = resolve
+    })
+    await click({ owner: 'alpha', id: 'a' })
+    const asked = alpha.openNote('c.md')
+    await settle()
+    drawer.acted('key')
+    drawer.acted('press')
+    drawer.acted('key')
+    read()
+    await asked
+    expect(opens.map(each => each.place)).toEqual([null, 'behind'])
+  })
+
+  it('takes no focus after a key the human typed since nor for a click in a note being composed in', async () => {
+    const { drawer, plugin, click, opens } = started({ alpha: opener })
+    const alpha = plugin('alpha')
+    await click({ owner: 'alpha', id: 'a' })
+    drawer.acted('key')
+    await alpha.openNote('b.md')
+    await click({ owner: 'alpha', id: 'a' }, 'stay')
+    await alpha.openNote('c.md')
+    await click({ owner: 'alpha', id: 'a' })
+    await alpha.openNote('d.md')
+    expect(opens.map(each => [each.via, each.place])).toEqual([['alpha', 'stay'], ['alpha', 'stay'], ['alpha', 'focus']])
+  })
+
+  it("ends with a stop or restart of the plugin, an open still reading its note with it and not with another's", async () => {
+    const { drawer, plugin, click, opens, readings } = started({ alpha: opener, beta: opener })
+    plugin('alpha')
+    plugin('beta')
+    await click({ owner: 'alpha', id: 'a' })
+    drawer.end('alpha', 1)
+    await plugin('alpha', 2).openNote('b.md')
+    await click({ owner: 'alpha', id: 'a' })
+    const third = plugin('alpha', 3)
+    await third.openNote('c.md')
+    await click({ owner: 'alpha', id: 'a' })
+    drawer.end('beta', 1)
+    await third.openNote('d.md')
+    let read = () => {}
+    readings.hold = new Promise(resolve => {
+      read = resolve
+    })
+    await click({ owner: 'alpha', id: 'a' })
+    void third.openNote('e.md')
+    await settle()
+    drawer.end('alpha', 3)
+    read()
+    for (let i = 0; i < 3; i++) await settle()
+    expect(opens.map(each => [each.via, each.place])).toEqual([[null, null], [null, null], ['alpha', 'focus'], ['alpha', 'behind']])
   })
 })

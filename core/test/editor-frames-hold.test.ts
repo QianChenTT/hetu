@@ -284,6 +284,24 @@ describe('a frame\'s open on the page', () => {
   const one = [{ owner: 'kanban', instance: 'v1' }]
   const two = [...one, { owner: 'board', instance: 'v2' }]
 
+  it('tells the page a press or a counted Enter in any frame and no release or press elsewhere', async () => {
+    const { frames, pushed, down, up, url, close } = await page(two)
+    let told = 0
+    frames.onPress = () => void told++
+    await down(7)
+    await up(0)
+    await pushed({ key: true, url: url(0) })
+    expect(told).toBe(0)
+    await down(1)
+    expect(told).toBe(1)
+    Object.assign(document, { activeElement: document.elementFromPoint(105, 5) })
+    frames.focusMoved()
+    vi.advanceTimersByTime(1)
+    await pushed({ key: true, url: url(1) })
+    expect(told).toBe(2)
+    close()
+  })
+
   it('opens as the human\'s on main\'s push that came after it, and in the background 51 ms on with none', async () => {
     const { opened, ask, down, up, close } = await page(one)
     await ask(0, 'a.md')

@@ -6,11 +6,15 @@ import type { Ask, Heard } from './drawer-probe.ts'
 // through the plugin's own port. The probe lists the notes at the top and in own/, reads own/ and reads the others
 // through ui.read, so a.md, c.md and z.md reach it only once the human opened them and hidden/x.md, which it neither
 // lists nor reads, never. A side starts with notes, the probe running and its frame loaded
-export const notes = { 'Welcome.md': 'welcome', 'a.md': 'alpha', 'c.md': 'gamma', 'z.md': 'zeta', 'own/b.md': 'beta', 'hidden/x.md': 'hidden' }
+export const notes = { 'Welcome.md': 'welcome', 'a.md': 'alpha', 'c.md': 'gamma', 'z.md': 'zeta', 'own/b.md': 'beta', 'own/d.md': 'delta', 'own/e.md': 'epsilon', 'hidden/x.md': 'hidden' }
 
 export type DrawerSide = {
   // The human pressed in the probe's frame, holding the press holdMs before the release, or anywhere else on the page
   press(where: 'frame' | 'elsewhere', holdMs?: number): Promise<void>
+  // The human clicked the probe's link in the note on screen, with Ctrl, Cmd on macOS, or plainly
+  linkClick(how: 'mod' | 'plain'): Promise<void>
+  // The notes the human opened, as a plugin reading them through ui.read alone reaches them
+  humanPaths(): Promise<string[]>
   // The human pressed Enter wherever focus is
   enter(): Promise<void>
   // The human clicked in the probe's frame, whose click asks to open each path, with the ask and the press, or the
@@ -49,6 +53,22 @@ async function reached(side: DrawerSide, wanted: string[]): Promise<void> {
   await side.press('frame')
   await side.frameOpen('z.md')
   await until(() => paths(side), [...wanted, 'z.md'].sort())
+}
+
+// own/b.md open in the background and on screen, since no note is current, with the probe's links of ids over its text,
+// a click on one opening each path
+async function linked(side: DrawerSide, ids: string[], opens: string[]): Promise<void> {
+  expect(await side.ask({ op: 'open', path: 'own/b.md' })).toBeNull()
+  await until(() => paths(side), ['own/b.md'])
+  await side.ask({ op: 'link', path: 'own/b.md', ids, opens })
+}
+
+// The notes the human opened once the steps before had their turn, a fresh press and an open of z.md told after them
+async function humanOnly(side: DrawerSide, wanted: string[]): Promise<void> {
+  await side.wait(OPEN_HOLD_MS + 200)
+  await side.press('frame')
+  await side.frameOpen('z.md')
+  await until(() => side.humanPaths(), [...wanted, 'z.md'].sort())
 }
 
 export function drawerCases(make: MakeDrawer): void {
@@ -161,6 +181,49 @@ export function drawerCases(make: MakeDrawer): void {
     await side.enter()
     await side.frameOpen('c.md')
     await reached(side, ['a.md'])
+  })
+
+  // The human's own click on the plugin's link mark gives its worker one open
+  it('counts the worker\'s editor.open right after a Ctrl or Cmd click on its link mark as the human\'s, once each click', async context => {
+    const side = await make(context)
+    await linked(side, ['a'], ['own/d.md', 'own/e.md'])
+    await side.linkClick('mod')
+    await until(() => side.humanPaths(), ['own/d.md'])
+    await until(async () => (await heardOf(side)).opens, [null, null])
+    expect((await heardOf(side)).links).toEqual(['a'])
+    await humanOnly(side, ['own/d.md'])
+  })
+
+  it('counts a link click for no open past the grace, after a press elsewhere or in the frame nor any of the frame\'s own', async context => {
+    const side = await make(context)
+    await linked(side, ['a'], [])
+    await side.linkClick('mod')
+    await side.wait(OPEN_GRACE_MS + 200)
+    await side.ask({ op: 'open', path: 'own/d.md' })
+    for (const where of ['elsewhere', 'frame'] as const) {
+      await side.linkClick('mod')
+      await side.press(where)
+      await side.ask({ op: 'open', path: 'own/d.md' })
+    }
+    await side.linkClick('mod')
+    await side.frameOpen('own/e.md')
+    await until(() => paths(side), ['own/b.md', 'own/d.md', 'own/e.md'])
+    expect((await heardOf(side)).links).toEqual(['a', 'a', 'a', 'a'])
+    await humanOnly(side, [])
+  })
+
+  it('counts a link click for no open on a tie, a plain click or once an open was refused, which it only lists', async context => {
+    const side = await make(context)
+    await linked(side, ['a', 'b'], ['own/d.md'])
+    await side.linkClick('mod')
+    await side.ask({ op: 'open', path: 'own/d.md' })
+    await side.ask({ op: 'link', path: 'own/b.md', ids: ['a'], opens: ['a.md', 'own/e.md'] })
+    await side.linkClick('plain')
+    await side.ask({ op: 'open', path: 'own/d.md' })
+    expect((await heardOf(side)).links).toEqual([])
+    await side.linkClick('mod')
+    await until(async () => (await heardOf(side)).opens, ['not-granted', null])
+    await humanOnly(side, [])
   })
 
   it('carries the frame\'s posts to the worker and the worker\'s posts to the frame, in order', async context => {
