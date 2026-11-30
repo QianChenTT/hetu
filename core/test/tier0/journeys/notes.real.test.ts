@@ -174,8 +174,24 @@ describe('a note\'s life on the driven build', () => {
     await instance.quit()
   })
 
+  it('opens Real text by its key in place of the open Views menu (T-52)', async context => {
+    const instance = await start(context, { seeded: true })
+    const editor = await instance.editor()
+    const raw = editor.getByRole('combobox', { name: 'Written last' })
+    await openFromFiles(instance, editor, LAUNCH)
+    await instance.click(editor.getByRole('button', { name: 'Views', exact: true }))
+    await step(instance, state => state.menu !== null)
+    await instance.press(editor, 'Mod+/')
+    await until(() => raw.isVisible(), 'Real text')
+    expect((await step(instance, () => true)).menu, 'T-52').toBeNull()
+    await instance.press(editor, 'Escape')
+    await until(async () => !(await raw.isVisible()), 'Real text closed')
+    await step(instance, state => state.menu === null)
+    await instance.quit()
+  })
+
   // The menu starts below the bar, so its Real text button takes the press
-  it('opens Real text in place of the open Views menu (T-52)', async context => {
+  it('opens Real text by its button in place of the open Views menu (T-52)', async context => {
     const instance = await start(context, { seeded: true })
     const editor = await instance.editor()
     const raw = editor.getByRole('combobox', { name: 'Written last' })
