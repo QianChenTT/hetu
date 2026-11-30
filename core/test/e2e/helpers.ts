@@ -229,3 +229,14 @@ export async function dataWith(workers: Record<string, string>, limits: Record<s
   }
   return dataDir
 }
+
+// Each read of a note takes ms longer from now on
+export const slowReads = (app: ElectronApplication, ms: number) => app.evaluate((_electron, wait) => {
+  const files = process.getBuiltinModule('node:fs/promises') as unknown as { open: (...args: unknown[]) => Promise<unknown> }
+  const open = files.open
+  files.open = async (...args) => {
+    if (String(args[0]).endsWith('.md')) await new Promise(resolve => setTimeout(resolve, wait))
+    return open(...args)
+  }
+  process.getBuiltinModule('node:module').syncBuiltinESMExports()
+}, ms)

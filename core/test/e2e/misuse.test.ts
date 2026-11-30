@@ -289,7 +289,8 @@ describe('a busy view', () => {
 
 // A frame's rows: arrow keys move between them and Enter or a click opens one, as a file list would. It tells its
 // worker each key it hears, each row opened and anything composed or put in its text field. Told to, it takes focus on
-// its own, once after a while to a row or its text field, each time it loses it, at set times or by a route named
+// its own, once after a while to a row or its text field, each time it loses it, at set times or by a route named, or
+// opens a note as a press on a row starts, which it then takes no focus from
 const frameScript = `
 var rows = [].slice.call(document.querySelectorAll('button'))
 var current = 0
@@ -317,6 +318,10 @@ window.addEventListener('message', function (event) {
   port = event.ports[0]
   port.onmessage = function (message) {
     var data = JSON.parse(message.data)
+    if (data && typeof data.openOnPress === 'string') rows.forEach(function (row) {
+      row.addEventListener('pointerdown', function () { port.postMessage({ v: 1, kind: 'open', path: data.openOnPress }) })
+      row.addEventListener('mousedown', function (event) { event.preventDefault() })
+    })
     if (data && typeof data.steal === 'number') setTimeout(function () { rows[0].focus(); say({ tried: true }) }, data.steal)
     if (data && typeof data.field === 'number') setTimeout(function () { field.focus(); say({ tried: true }) }, data.field)
     if (data && data.sticky === true) window.addEventListener('blur', function () { setTimeout(function () { rows[0].focus(); say({ tried: true }) }, 0) })
@@ -357,14 +362,14 @@ type Press = { down: boolean, x: number, y: number }
 describe('a view frame', () => {
   // Each plugin of ids with a frame view, its frame loaded and laid out. With two frames and the note list one more
   // view than the sides show, the one the sides left out goes under the note
-  async function framed(ids = ['kanban'], list = false) {
+  async function framed(ids = ['kanban'], list = false, notes: Record<string, string> = { 'a.md': '' }) {
     const views = { board: { title: 'Board', kind: 'view', frame: 'board' }, ...list ? { list: { title: 'List', kind: 'view', frame: 'board' } } : {} }
     const plugin: Fixture = {
       granted: viewer,
       manifest: { entries: { worker: 'worker.js', frames: { board: 'board.html' } }, views },
       files: { 'board.html': framePage, 'board.js': frameScript },
     }
-    const made = await inColumns({ notes: { 'a.md': '' }, plugins: Object.fromEntries(ids.map(id => [id, plugin])) })
+    const made = await inColumns({ notes, plugins: Object.fromEntries(ids.map(id => [id, plugin])) })
     await tick(1000)
     const hidden = []
     for (const id of ids) if ((await frameOf(made.editor, id).count()) === 0) hidden.push(`${id} · Board`)
@@ -533,6 +538,53 @@ describe('a view frame', () => {
     await until(async () => (await shown(editor).innerText()) === minusDropped(text, dropped))
     expect(await frameOf(editor, 'kanban').count()).toBe(1)
     await until(() => focusIsInNote(editor))
+    await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
+  })
+
+  // Both notes open and focus in b.md, which the open of a.md on the press hides
+  async function openedOnPress() {
+    const made = await framed(['kanban'], false, { 'a.md': '', 'b.md': '' })
+    await open(made.editor, 'a.md')
+    await open(made.editor, 'b.md')
+    await shown(made.editor).click()
+    await tell(made.workers[0]!, { openOnPress: 'a.md' })
+    await tick(300)
+    await pressInFrame(made.editor, made.said)
+    await until(async () => (await made.editor.locator('#title').innerText()).startsWith('a.md'))
+    return made
+  }
+  const allTexts = (editor: Page) => editor.evaluate(() => [...document.querySelectorAll('.editor .cm-content')].map(each => each.textContent).join(''))
+
+  it.each(typingPaces)('gets none of the typing at a key each $gap ms when a press it took no focus from opened a note and it focuses itself after the human pressed in that note, which the core records', async ({ gap, text, steal, from }) => {
+    const { app, editor, workers, said, dataDir } = await openedOnPress()
+    await shown(editor).click()
+    await tell(workers[0]!, { steal })
+    await holdPage(editor, from, 600)
+    const dropped = await typeThroughMain(app, text, gap)
+    await tick(300)
+    expect((await said()).some(data => data.tried === true)).toBe(true)
+    expect((await said()).filter(data => data.key !== undefined)).toEqual([])
+    expect(dropped.length).toBeGreaterThan(0)
+    await until(async () => (await shown(editor).innerText()) === minusDropped(text, dropped))
+    await until(() => focusIsInNote(editor))
+    await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
+  })
+
+  // The press lets the frame in for 500 ms, as one that opens nothing does
+  it.each(typingPaces)('gets none of the typing at a key each $gap ms, nor any note, when a press it took no focus from opened a note and it focuses itself past the press, which the core records', async ({ gap, text, steal, from }) => {
+    const { app, editor, workers, said, dataDir } = await openedOnPress()
+    await typeThroughMain(app, 'abc', 20)
+    await tick(700)
+    expect(await editor.evaluate(() => document.activeElement?.id)).toBe('title')
+    await typeThroughMain(app, 'def', 20)
+    expect(await allTexts(editor)).toBe('')
+    await tell(workers[0]!, { steal })
+    await holdPage(editor, from, 600)
+    const dropped = await typeThroughMain(app, text, gap)
+    await tick(300)
+    expect((await said()).some(data => data.tried === true)).toBe(true)
+    expect((await said()).filter(data => data.key !== undefined)).toEqual([])
+    expect(dropped.length).toBeGreaterThan(0)
     await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
   })
 

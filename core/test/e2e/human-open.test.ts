@@ -6,7 +6,7 @@ import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
-import { cleanup, editorPage, launch, logged, temp, tick, until, workersPage } from './helpers.ts'
+import { cleanup, editorPage, launch, logged, slowReads, temp, tick, until, workersPage } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -94,6 +94,49 @@ describe('the human\'s open', () => {
     await until(async () => (await drive(marks, scope => scope.heard.length)) === 1)
     const seen = await drive(marks, scope => scope.ctx.editor.instances()) as { path: string }[]
     expect(seen.map(each => each.path)).toEqual(['a.md'])
+  })
+})
+
+describe('a row dropped on the editor whose read takes a while', () => {
+  // a.md in front with focus in it, the row of b.md dropped on it and its read 500 ms long
+  async function dropped() {
+    const { app, editor } = await started({
+      opener: { granted: [{ type: 'ui.view' }, { type: 'luoshu.list', paths: ['**'] }], views: { rows: { title: 'Rows', kind: 'view' } } },
+    })
+    const row = (name: string) => editor.locator('#editors .hetu-button', { hasText: 'Row ' + name })
+    const shown = editor.locator('.editor:not([hidden]) .cm-content')
+    await row('a.md').click()
+    await until(async () => (await editor.locator('#title').innerText()).startsWith('a.md'))
+    await shown.click()
+    const from = (await row('b.md').boundingBox())!
+    const to = (await shown.boundingBox())!
+    await slowReads(app, 500)
+    await editor.mouse.move(from.x + 10, from.y + 10)
+    await editor.mouse.down()
+    await editor.mouse.move(to.x + 60, to.y + 10, { steps: 8 })
+    await editor.mouse.up()
+    expect(await editor.locator('#title').innerText()).toMatch(/^a\.md/)
+    const inFront = () => until(async () => (await editor.locator('#title').innerText()).startsWith('b.md'))
+    const texts = () => editor.evaluate(() => [...document.querySelectorAll('.editor .cm-content')].map(each => each.textContent).sort())
+    return { editor, row, shown, inFront, texts }
+  }
+
+  it('takes focus once open when nothing came after the drop', async () => {
+    const { editor, shown, inFront } = await dropped()
+    await inFront()
+    await until(() => editor.evaluate(() => document.activeElement?.closest('.editor:not([hidden]) .cm-content') != null))
+    await editor.keyboard.type('q')
+    await until(async () => (await shown.innerText()) === 'qbeta')
+  })
+
+  it.each(['press', 'key'])('takes none after a %s elsewhere, whose note goes from main and hears no key', async how => {
+    const { editor, shown, inFront, texts } = await dropped()
+    await (how === 'press' ? shown.click() : editor.keyboard.press('ArrowRight'))
+    await inFront()
+    await tick(300)
+    await editor.keyboard.type('abc')
+    await tick(300)
+    expect(await texts()).toEqual(['alpha', 'beta'])
   })
 })
 
