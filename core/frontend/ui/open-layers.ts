@@ -19,7 +19,9 @@ export class Layer {
   parent: Layer | null = null
   close: () => void = () => {}
   // Left open by a press outside of it
-  stays = false
+  keepsOnOutsidePress = false
+  // Once closed, focus goes to the page's own place and not to what opened it
+  returnsToPage = false
   // What opened it, then what opened the one that sat in
   openers: readonly HTMLElement[] = []
   closedByPress = false
@@ -40,8 +42,6 @@ export class Layer {
 type Key = Pick<KeyboardEvent, 'key' | 'defaultPrevented' | 'isTrusted' | 'isComposing' | 'repeat' | 'preventDefault'>
 
 export class OpenLayers {
-  // Where every layer is drawn, an element of the core layer
-  readonly container: HTMLElement
   private readonly focusBack: () => void
   private readonly open: Layer[] = []
   // The one just closed whose focus hasn't been given back yet
@@ -52,9 +52,7 @@ export class OpenLayers {
   private reported: Point | null = null
 
   // focusBack gives focus to the page's own place, the note
-  constructor(container: HTMLElement, focusBack: () => void) {
-    if (!container.isConnected || container.tagName === 'BODY') throw new Error('the layers need an element of their own in the page')
-    this.container = container
+  constructor(focusBack: () => void) {
     this.focusBack = focusBack
   }
 
@@ -112,7 +110,7 @@ export class OpenLayers {
     for (const layer of this.open.filter(each => each.holds(at))) {
       for (let up: Layer | null = layer; up !== null; up = up.parent) inside.add(up)
     }
-    return this.open.filter(each => !each.stays && !inside.has(each)).reverse()
+    return this.open.filter(each => !each.keepsOnOutsidePress && !inside.has(each)).reverse()
   }
 
   // Closes what the press was outside of
@@ -138,12 +136,17 @@ export class OpenLayers {
     top.close()
   }
 
-  // After a press focus goes where the human pressed, and focus already elsewhere stays there
+  // After a press focus goes where the human pressed, and focus already elsewhere stays there, but for a layer that
+  // returns it to the page, where only focus in another open layer does
   private giveBack(layer: Layer): void {
     const last = this.closing === layer
     if (last) this.closing = null
     if (!last || this.open.includes(layer) || layer.closedByPress) return
     const active = document.activeElement
+    if (layer.returnsToPage) {
+      if (!this.open.some(each => each.content?.contains(active))) this.focusBack()
+      return
+    }
     if (active !== null && active.tagName !== 'BODY' && layer.content?.contains(active) !== true) return
     for (const element of [layer.trigger, ...layer.openers]) {
       if (element === null || !element.isConnected || element.tagName === 'IFRAME') continue

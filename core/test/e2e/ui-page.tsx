@@ -72,16 +72,16 @@ function Page() {
       <Tabs name="kinds" label="Kinds" tabs={[{ id: 'one', text: 'One' }, { id: 'two', text: 'Two' }]} picked={tab} onPick={setTab}>{`shows ${tab}`}</Tabs>
       <Dialog name="ask" label="Sure" open={shown === 'ask'} onClose={closed('ask')}><button type="button">Yes</button></Dialog>
       <Dialog name="text" label="Text" modal={false} open={shown === 'text'} onClose={closed('text')}><button type="button">Close</button></Dialog>
-      <Dialog name="kept" label="Kept" modal={false} stays open={shown === 'kept'} onClose={closed('kept')}><button type="button">Close</button></Dialog>
+      <Dialog name="kept" label="Kept" modal={false} keepsOnOutsidePress open={shown === 'kept'} onClose={closed('kept')}><button type="button">Close</button></Dialog>
     </>
   )
 }
 
-const layers = new OpenLayers(host('ui-layer', '0px', '1001'), () => {
+const layers = new OpenLayers(() => {
   say('focus back')
   document.getElementById('title')?.focus()
 })
 layers.start()
-createRoot(host('ui-page', '30%', '1000')).render(<Layers layers={layers}><Page /></Layers>)
+createRoot(host('ui-page', '30%', '1000')).render(<Layers layers={layers} id="ui-layer"><Page /></Layers>)
 
 Object.assign(window, { uiPage: { watch, said, show: (which: Shown | null) => show(which), dropLook: () => dropLook() } })

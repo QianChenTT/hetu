@@ -222,6 +222,9 @@ describe('the editor page under its policy', () => {
     await asked(editor, limit)
     await until(async () => (await notice(editor, 'limit.set').count()) === 1)
     await editor.locator('#views').click()
+    await until(async () => await editor.locator('#menu').isVisible())
+    await editor.keyboard.press('ControlOrMeta+/')
+    await until(async () => await editor.locator('#raw').isVisible())
     // zod tries whether it may compile code once and goes on without
     expect(await broken()).toEqual(['script-src eval'])
     // The same watch sees one

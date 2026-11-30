@@ -4,8 +4,12 @@
 // nothing
 import { Component, createRef, type MouseEvent, type ReactNode, type RefObject, useSyncExternalStore } from 'react'
 import { Boundary } from '../lib/boundary.tsx'
+import { Layers } from '../ui/layer.tsx'
+import type { OpenLayers } from '../ui/open-layers.ts'
+import { type MenuActs, ViewsMenu } from './menu.tsx'
 import { noteActionLabels, type NoteAction, noteBar } from './note-bar.ts'
 import type { NoteNotice } from './notes.ts'
+import { RealText } from './real-text.tsx'
 import type { BannerLine, Notice, Shell } from './shell.ts'
 import { type EditorState, type EditorStore, noticeOf, titleText } from './store.ts'
 
@@ -15,7 +19,12 @@ type Act = (instance: string, action: NoteAction) => void
 type NoteBarActs = { act: Act, toNote: () => void }
 // The title's element, the bar's words once it failed
 type Title = RefObject<HTMLElement | null>
-type CoreLayerProps = NoteBarActs & { store: EditorStore, shell: ShellActs, title: Title }
+// openLayers is the window's one, which holds what is open to its rules. pickRaw is the human's pick of what Real text
+// shows
+type LayerActs = { openLayers: OpenLayers, menu: MenuActs, pickRaw: (path: string | null) => void }
+// The Views button
+type ViewsButton = RefObject<HTMLButtonElement | null>
+type CoreLayerProps = NoteBarActs & { store: EditorStore, shell: ShellActs, title: Title, views: ViewsButton, layers: LayerActs }
 
 // A press of the mouse leaves focus where it is
 function keepFocus(event: MouseEvent): void {
@@ -94,13 +103,13 @@ export class NoteBar extends FocusHeld<NoteBarActs & { notice: NoteNotice | null
 
 const securityButton = (shell: ShellActs) => <button type="button" id="security" onClick={() => shell.open()}>Plugins and security</button>
 
-type BarProps = { state: EditorState, store: EditorStore, shell: ShellActs, title: Title }
-export function Bar({ state, store, shell, title }: BarProps) {
+type BarProps = { state: EditorState, store: EditorStore, shell: ShellActs, title: Title, views: ViewsButton }
+export function Bar({ state, store, shell, title, views }: BarProps) {
   return (
     <header id="bar">
       <span ref={title} id="title" data-hetu="note-title" tabIndex={-1}>{titleText(state)}</span>
       <button type="button" id="raw-open" onClick={() => store.toggle('raw')}>Real text</button>
-      <button type="button" id="views" onClick={() => store.toggle('menu')}>Views</button>
+      <button ref={views} type="button" id="views" onClick={() => store.toggle('menu')}>Views</button>
       {securityButton(shell)}
     </header>
   )
@@ -120,6 +129,9 @@ export const failedParts = {
     </header>
   ),
   noteBar: ({ words }: FailedProps) => <div id="note-bar" data-hetu="note-bar">{alert('note-bar-failed', words, `hetu couldn’t draw what it says of this note, so its buttons are missing. ${AFTER}`)}</div>,
+  menu: ({ words }: FailedProps) => alert('menu-failed', words, `hetu couldn’t draw the Views menu. ${AFTER}`),
+  realText: ({ words }: FailedProps) => alert('real-text-failed', words, `hetu couldn’t draw Real text. ${AFTER}`),
+  pageLayers: ({ words }: FailedProps) => alert('page-layers-failed', words, `hetu couldn’t draw the Views menu and Real text. ${AFTER}`),
 }
 
 const Drawn = ({ draw }: { draw: () => ReactNode }) => draw()
@@ -149,14 +161,25 @@ export class Part extends Boundary<PartProps> {
   }
 }
 
-export function CoreLayerBody({ state, store, shell, title, act, toNote }: CoreLayerProps & { state: EditorState }) {
+// The Views menu and Real text, each drawn in the element of the layers and nowhere else in the page
+export function PageLayers({ state, store, shell, views, layers }: Pick<CoreLayerProps, 'store' | 'shell' | 'views' | 'layers'> & { state: EditorState }) {
   return (
     <>
+      <Part name="menu" shell={shell} draw={() => <ViewsMenu data={state.menu} acts={layers.menu} open={state.layer === 'menu'} onClose={() => store.closeLayer('menu')} button={views} />} />
+      <Part name="realText" shell={shell} draw={() => <RealText view={state.raw} pick={layers.pickRaw} open={state.layer === 'raw'} onClose={() => store.closeLayer('raw')} />} />
+    </>
+  )
+}
+
+export function CoreLayerBody({ state, store, shell, title, views, act, toNote, layers }: CoreLayerProps & { state: EditorState }) {
+  const pageLayers = <Part name="pageLayers" shell={shell} draw={() => <PageLayers state={state} store={store} shell={shell} views={views} layers={layers} />} />
+  return (
+    <Layers layers={layers.openLayers} id="page-layers" within={pageLayers}>
       <Part name="banner" shell={shell} draw={() => <Banner shell={shell} lines={state.banner.lines} title={title} />} />
       <Part name="notices" shell={shell} draw={() => <Notices shell={shell} notices={state.banner.notices} />} />
-      <Part name="bar" shell={shell} words={title} draw={() => <Bar state={state} store={store} shell={shell} title={title} />} />
+      <Part name="bar" shell={shell} words={title} draw={() => <Bar state={state} store={store} shell={shell} title={title} views={views} />} />
       <Part name="noteBar" shell={shell} draw={() => <NoteBar notice={noticeOf(state)} act={act} toNote={toNote} />} />
-    </>
+    </Layers>
   )
 }
 

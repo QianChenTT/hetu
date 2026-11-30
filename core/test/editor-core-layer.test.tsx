@@ -1,7 +1,9 @@
 import { createRef, isValidElement, type ReactElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { Banner, Bar, CoreLayerBody, failedParts, HideControl, NoteBar, Notices, Part } from '../frontend/editor/core-layer.tsx'
+import { Banner, Bar, CoreLayerBody, failedParts, HideControl, NoteBar, Notices, PageLayers, Part } from '../frontend/editor/core-layer.tsx'
+import { Layers } from '../frontend/ui/layer.tsx'
+import { OpenLayers } from '../frontend/ui/open-layers.ts'
 import type { NoteNotice } from '../frontend/editor/notes.ts'
 import { EditorStore } from '../frontend/editor/store.ts'
 
@@ -15,11 +17,14 @@ function made(nameOf: (instance: string) => string | null = id => `${id}.md`) {
   const store = new EditorStore(nameOf)
   const did: unknown[] = []
   const title = createRef<HTMLElement>()
+  const views = createRef<HTMLButtonElement>()
   const shell = { open: (id?: string) => void did.push(['open', id]), hideUnsigned: (count: number) => void did.push(['hide', count]) }
   const act = (instance: string, action: string) => void did.push([action, instance])
   const toNote = () => void did.push('to-note')
-  const draw = () => renderToStaticMarkup(<CoreLayerBody state={store.snapshot()} store={store} shell={shell} title={title} act={act} toNote={toNote} />)
-  return { store, shell, title, act, toNote, did, draw }
+  const menu = { pickTheme: () => {}, favorite: () => {}, show: () => {}, hide: () => {}, ownKey: () => {} }
+  const layers = { openLayers: new OpenLayers(() => {}), menu, pickRaw: () => {} }
+  const draw = () => renderToStaticMarkup(<CoreLayerBody state={store.snapshot()} store={store} shell={shell} title={title} views={views} act={act} toNote={toNote} layers={layers} />)
+  return { store, shell, title, views, act, toNote, layers, did, draw }
 }
 
 type Drawn = ReactElement<Record<string, unknown>>
@@ -37,7 +42,7 @@ describe('the core layer', () => {
     expect(made().draw()).toBe('<ul id="banner" tabindex="-1" hidden=""></ul><div id="notices" hidden=""></div>'
       + '<header id="bar"><span id="title" data-hetu="note-title" tabindex="-1">No note open</span>'
       + '<button type="button" id="raw-open">Real text</button><button type="button" id="views">Views</button><button type="button" id="security">Plugins and security</button></header>'
-      + '<div id="note-bar" data-hetu="note-bar" hidden=""><span id="note-text"></span><span id="note-actions"></span></div>')
+      + '<div id="note-bar" data-hetu="note-bar" hidden=""><span id="note-text"></span><span id="note-actions"></span></div><div id="page-layers"></div>')
   })
 
   it('draws the title, the lines, the notices and the note bar from the store', () => {
@@ -122,11 +127,12 @@ describe('what a redraw keeps', () => {
 
 describe('the core layer\'s buttons', () => {
   it('open the request a notice names and the plugin list, and toggle each layer', () => {
-    const { store, shell, title, did } = made()
+    const { store, shell, title, views, did } = made()
     press(buttonsIn(Notices({ shell, notices: [{ id: 'r1', text: 'a' }] }))[0]!)
     expect(did).toEqual([['open', 'r1']])
     did.length = 0
-    const body = Bar({ state: store.snapshot(), store, shell, title })
+    const body = Bar({ state: store.snapshot(), store, shell, title, views })
+    expect(buttonsIn(body).find(each => each.props.id === 'views')!.props.ref).toBe(views)
     const button = (id: string) => buttonsIn(body).find(each => each.props.id === id)!
     press(button('security'))
     expect(did).toEqual([['open', undefined]])
@@ -153,6 +159,9 @@ describe('a part of the core layer whose draw throws', () => {
     ['notices', '<div id="notices"><span id="notices-failed" role="alert" tabindex="-1">hetu couldn’t draw the requests that wait here. Plugins and security shows them</span></div>'],
     ['bar', `<header id="bar"><span id="core-failed" role="alert" tabindex="-1">hetu couldn’t draw this bar, so its title and buttons are missing. ${AFTER}</span><button type="button" id="security">Plugins and security</button></header>`],
     ['noteBar', `<div id="note-bar" data-hetu="note-bar"><span id="note-bar-failed" role="alert" tabindex="-1">hetu couldn’t draw what it says of this note, so its buttons are missing. ${AFTER}</span></div>`],
+    ['menu', `<span id="menu-failed" role="alert" tabindex="-1">hetu couldn’t draw the Views menu. ${AFTER}</span>`],
+    ['realText', `<span id="real-text-failed" role="alert" tabindex="-1">hetu couldn’t draw Real text. ${AFTER}</span>`],
+    ['pageLayers', `<span id="page-layers-failed" role="alert" tabindex="-1">hetu couldn’t draw the Views menu and Real text. ${AFTER}</span>`],
   ] as const)('leaves the words of the %s in its place', (name, words) => {
     const { shell } = made()
     expect(Part.getDerivedStateFromError()).toEqual({ failed: true })
@@ -168,12 +177,16 @@ describe('a part of the core layer whose draw throws', () => {
     expect(did).toEqual([['open', undefined]])
   })
 
-  it('is one of the four, each drawn in its own', () => {
-    const { store, shell, title, act, toNote } = made()
-    const body = CoreLayerBody({ state: store.snapshot(), store, shell, title, act, toNote })
-    const parts = under(body).slice(1)
-    expect(parts.map(each => [each.type, each.props.name])).toEqual([[Part, 'banner'], [Part, 'notices'], [Part, 'bar'], [Part, 'noteBar']])
+  it('is one of the five, each drawn in its own', () => {
+    const { store, shell, title, views, act, toNote, layers } = made()
+    const body = CoreLayerBody({ state: store.snapshot(), store, shell, title, views, act, toNote, layers })
+    const all = body as Drawn
+    // The window's one layers around every part, its element holding the page's own
+    expect([all.type, all.props.layers, all.props.id]).toEqual([Layers, layers.openLayers, 'page-layers'])
+    const parts = [...under(all).slice(1), all.props.within as Drawn]
+    expect(parts.map(each => [each.type, each.props.name])).toEqual([[Part, 'banner'], [Part, 'notices'], [Part, 'bar'], [Part, 'noteBar'], [Part, 'pageLayers']])
     // The bar's words take the title's ref, so focus meant for the title has somewhere to go
-    expect(parts.map(each => each.props.words)).toEqual([undefined, undefined, title, undefined])
+    expect(parts.map(each => each.props.words)).toEqual([undefined, undefined, title, undefined, undefined])
+    expect((parts.at(-1)!.props.draw as () => Drawn)().type).toBe(PageLayers)
   })
 })
