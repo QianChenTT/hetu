@@ -543,6 +543,10 @@ describe('a note the human opens while main shows a view', () => {
     await row(editor, 'c.md').click()
     await until(async () => (await editor.locator('#title').innerText()).startsWith('"c.md"'))
     expect(await editor.locator('.editor:not([hidden])').count()).toBe(0)
+    // The window's title names no note while the bar says the open failed
+    expect(await editor.title()).toBe('hetu')
+    await row(editor, 'a.md').click()
+    await until(async () => (await editor.title()) === 'a - hetu')
   })
 })
 

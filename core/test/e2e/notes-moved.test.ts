@@ -90,6 +90,7 @@ describe('an open note hetu moved', () => {
     await until(async () => (await readFile(path.join(folder, 'b.md'), 'utf8')) === 'alpha typed')
     expect((await readdir(folder)).sort()).toEqual(['b.md'])
     await until(async () => (await title(editor)) === 'b.md')
+    expect(await editor.title()).toBe('b - hetu')
   })
 
   it('names its tab and the title by its new path with another note open, and its tab while it is behind', async () => {
@@ -150,6 +151,7 @@ describe('an open note hetu removed', () => {
     const bar = editor.locator('#note-text')
     await until(async () => (await bar.innerText()) === 'This note was moved or deleted, so this tab can\'t save it. Your text is kept as a draft')
     expect(await title(editor)).toBe('a.md (unsaved)')
+    expect(await editor.title()).toBe('a - hetu')
     await editor.keyboard.press('ControlOrMeta+s')
     await tick(500)
     expect((await readdir(folder)).sort()).toEqual(['z.md'])
