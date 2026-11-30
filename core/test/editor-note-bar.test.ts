@@ -36,6 +36,13 @@ describe('the note bar', () => {
     })
   })
 
+  it('says a draft offered on a tab whose note went with the note moved or deleted', () => {
+    const when = new Date(5000).toLocaleString()
+    expect(noteBar({ kind: 'draft', ...at, at: 5000, changedSince: true, gone: true })).toEqual({
+      text: `This note was moved or deleted, so this tab can't save it. A draft of it from ${when} is kept`, actions: ['restore', 'discard'],
+    })
+  })
+
   it('says why a note couldn\'t be opened, naming it in quotes as it was typed or picked', () => {
     expect(openFailedText('Inbox/gone.md', 'not-found')).toBe('"Inbox/gone.md" couldn\'t be opened, no note is there')
     expect(openFailedText('a.md', 'failed', 'too-large')).toBe('"a.md" couldn\'t be opened, it is past the size hetu takes')
