@@ -72,10 +72,11 @@ export function firstSeen(target: Locator): { seen: () => Promise<boolean>, disa
 // The delay check of a control that waits it out, a Confirm or Install. Drawn just now, the page holds it disabled for
 // the delay, read as soon as it is seen. drawnNow false skips that for one drawn while the window was behind, and
 // drawnDisabled hands in a read taken earlier. Once the page lets it go, a press with focus emitted on the window in
-// its own task, as the window gaining focus restarts main's delay, is dropped by main with nothing logged. A press
-// after the delay is logged once and lands. Only the focus restart is pressed inside here: the show and load restarts
+// its own task, as the window gaining focus restarts main's delay, counts for nothing: main hears it and the router
+// refuses what it sends, with nothing logged. approves false skips that for a control whose press waits for a Confirm of
+// its own, which the delay doesn't hold. A press after the delay is logged once and lands. Only the focus restart is pressed inside here: the show and load restarts
 // need the window really shown, so they are on Han's screen list
-export async function throughDelay(instance: Instance, target: Locator, records: Logged, landed: () => Promise<boolean>, what: string, drawnNow: boolean | { drawnDisabled: boolean | null } = true): Promise<void> {
+export async function throughDelay(instance: Instance, target: Locator, records: Logged, landed: () => Promise<boolean>, what: string, drawnNow: boolean | { drawnDisabled: boolean | null } = true, approves = true): Promise<void> {
   const first = firstSeen(target)
   await until(first.seen, what, 10_000).catch(async () => {
     throw new Error(`never saw ${what}. The trusted window shows: ${await shown(target.page())}`)
@@ -84,11 +85,13 @@ export async function throughDelay(instance: Instance, target: Locator, records:
   if (drawnNow !== false) expect(disabled, `${what} drawn disabled for the delay`).toBe(true)
   await until(async () => await target.isEnabled(), `${what} let go by the page`)
   const before = await counted(instance.data, records)
-  instance.harnessed(EMITTED_FOCUS)
-  await expect(instance.click(target, { emit: 'focus' }), `a press on ${what} inside the delay`).rejects.toThrow(Dropped)
-  await new Promise(resolve => setTimeout(resolve, 300))
-  expect(await counted(instance.data, records), `${records.event} logged for a press inside the delay`).toBe(before)
-  expect(await landed(), `${what} landed from a press inside the delay`).toBe(false)
+  if (approves) {
+    instance.harnessed(EMITTED_FOCUS)
+    await instance.click(target, { emit: 'focus' })
+    await new Promise(resolve => setTimeout(resolve, 300))
+    expect(await counted(instance.data, records), `${records.event} logged for a press inside the delay`).toBe(before)
+    expect(await landed(), `${what} landed from a press inside the delay`).toBe(false)
+  }
 
   await pressArmed(instance, target)
   await until(landed, `what ${what} does`)
