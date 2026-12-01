@@ -53,6 +53,12 @@ const fake: MakeDrawer = async context => {
       const instance = drawer.front()!
       drawer.clickBox(instance, drawer.boxes(instance)[nth]!.from)
     },
+    tables: async () => drawer.tables(drawer.front()!).map(table => table.rows),
+    tableClick: async nth => {
+      const instance = drawer.front()!
+      drawer.clickTable(instance, drawer.tables(instance)[nth]!.from)
+    },
+    topClick: async () => drawer.placeCaret(drawer.front()!, 0),
     front: async () => (await instances()).find(each => each.instance === drawer.front())?.path ?? null,
     // Every note the human opened reaches the probe too, through its own ui.read
     humanPaths: async () => (await instances()).filter(each => drawer.isHuman(each.instance)).map(each => each.path).sort(),
