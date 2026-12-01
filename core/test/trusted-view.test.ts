@@ -431,7 +431,7 @@ describe('what the trusted window draws', () => {
 
 describe('what the status line says', () => {
   const asks = (id: string, text: string) => ({ id, kind: 'plugin.off' as const, plugin: 'gate', text, notes: [], type: null, root: null, field: null })
-  const shown = (requests: HeldRequest[], note: string | null = null): Shown => ({ screen: screen(calm({ requests })), note, asked: null })
+  const shown = (requests: HeldRequest[], note: string | null = null): Shown => ({ screen: screen(calm({ requests })), note, refused: false, asked: null })
 
   it('is a request once it is there, the next one too, and nothing for one already said', () => {
     const one = shown([asks('r1', 'Switch gate off'), asks('r2', 'Switch lock off')])
@@ -452,7 +452,7 @@ describe('what the status line says', () => {
 
   it('is what Install found, once', () => {
     const installing = { step: 'assets' as const, heading: 'Pick a zip', assets: [] }
-    const box: Shown = { screen: { ...screen(calm()), installing }, note: null, asked: null }
+    const box: Shown = { screen: { ...screen(calm()), installing }, note: null, refused: false, asked: null }
     expect(newlySaid(box, shown([]))).toBe('Pick a zip')
     expect(newlySaid(box, box)).toBeNull()
   })
@@ -542,21 +542,31 @@ describe('the trusted page', () => {
       ['invalid', 'What you typed doesn’t match'],
       ['stale', 'The settings changed since this was asked. Ask again'],
       ['failed', 'hetu couldn’t record or apply the change, so nothing changed'],
+      ['not-found', 'That request is gone'],
+      ['forbidden', 'Refused: forbidden'],
     ]) {
       page.confirm('r1')
       const confirm = sent.at(-1)!
       hears(refuse(confirm, code))
       hears(replyTo(sent.at(-1)!, calm()))
-      expect(drawn.at(-1)?.note).toBe(note)
+      expect(drawn.at(-1)).toMatchObject({ note, refused: true })
     }
+    // An answer with nothing refused takes it back
+    page.cancel('r1')
+    hears(replyTo(sent.at(-1)!, null))
+    hears(replyTo(sent.at(-1)!, calm()))
+    expect(drawn.at(-1)).toMatchObject({ note: null, refused: false })
   })
 
   it('draws a note of the page’s own, such as a limit that isn’t a number, with the list it reads again', () => {
     const { sent, page, hears, drawn } = started()
+    page.confirm('r1')
+    hears(refuse(sent.at(-1)!, 'stale'))
+    hears(replyTo(sent.at(-1)!, calm()))
     page.say('Type a whole number from 1 up')
     expect(sent.at(-1)).toMatchObject({ action: 'security.list' })
     hears(replyTo(sent.at(-1)!, calm()))
-    expect(drawn.at(-1)?.note).toBe('Type a whole number from 1 up')
+    expect(drawn.at(-1)).toMatchObject({ note: 'Type a whole number from 1 up', refused: false })
   })
 
   // Main asks for the folder its dialog picked, since closing the dialog restarts the window's input delay and a request
@@ -597,7 +607,7 @@ describe('the trusted page', () => {
       page.ask({ kind: 'skipVerification', on: true })
       made.hears(refuse(made.sent.at(-1)!, 'throttled'))
       made.hears(replyTo(made.sent.at(-1)!, calm()))
-      expect(drawn.at(-1)?.note).toBe(note)
+      expect(drawn.at(-1)).toMatchObject({ note, refused: true })
     }
   })
 
@@ -636,7 +646,7 @@ describe('the trusted page', () => {
     const control = (over: Partial<ListedPlugin>) => plugin({ from: 'core', place: 'core', security: true, class: null, ...over })
     const drawn = screen(calm({ plugins: [plugin({ state: 'crashed' }), control({ id: 'recording', state: 'failed' }), control({ id: 'gate' }), control({ id: 'lock', state: 'off', on: false })] }))
     expect(drawn.tabs.map(tab => tab.mark)).toEqual([null, '1 failed', '1 failed · 1 loosened', null, null, null])
-    expect(drawn.loosened).toEqual(['recording failed', 'lock off'])
+    expect(drawn.loosened).toEqual({ failed: ['recording failed'], loosened: ['lock off'] })
   })
 
   it('counts on the Switches tab\'s mark all its Advanced summary says is loosened but the unsigned builds trusted', () => {
@@ -648,9 +658,9 @@ describe('the trusted page', () => {
     expect(mark({ devMode: ['a', 'b'] })).toBe('1 loosened')
     const unsigned = drawn({ allowUnsigned: ['a'.repeat(64)] })
     expect(unsigned.tabs.map(tab => tab.mark)).toEqual([null, null, null, null, null, null])
-    expect(unsigned.loosened).toEqual(['1 unsigned build trusted'])
+    expect(unsigned.loosened).toEqual({ failed: [], loosened: ['1 unsigned build trusted'] })
     const all = drawn({ confirmOff: true, skipVerification: true, devMode: ['a'], allowUnsigned: ['b'] }, [plugin({ id: 'gate', from: 'core', place: 'core', security: true, class: null, state: 'crashed' })])
-    expect(all.loosened).toHaveLength(5)
+    expect(all.loosened).toEqual({ failed: ['gate crashed'], loosened: ['Confirm off for this window', 'verification skipped', 'dev mode for a', '1 unsigned build trusted'] })
     expect(all.tabs.map(tab => tab.mark)).toEqual([null, null, '1 failed · 3 loosened', null, null, null])
     // One switched off says off, whatever its last state
     expect(drawn({}, [plugin({ id: 'gate', security: true, on: false, state: 'failed' })]).tabs.map(tab => tab.mark)).toEqual([null, null, '1 loosened', null, null, null])
