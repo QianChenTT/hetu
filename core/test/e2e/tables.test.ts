@@ -618,8 +618,8 @@ describe('a hostile plugin', () => {
     expect([(await state(editor)).head, await tables(editor).count()]).toEqual([0, 1])
   })
 
-  it('draws cells of direction marks, stacked marks and 20 KB as text inside their own cell and the note', async () => {
-    const [rlo, zalgo, huge] = ['‮⁧evil‏', `z${'́'.repeat(3000)}`, 'word '.repeat(4000)]
+  it('draws cells of direction marks, stacked marks and 100 KB as text inside their own cell and the note', async () => {
+    const [rlo, zalgo, huge] = ['‮⁧evil‏', `z${'́'.repeat(3000)}`, 'word '.repeat(20_000)]
     const text = `x\n\n| a | b |\n|---|---|\n| ${rlo} | plain |\n| ${zalgo} | after |\n| ${huge}| last |\n\nend line`
     const { editor, plugin } = await started(text)
     await (await plugin('tables')).marks(tablesIn(text))
@@ -691,11 +691,12 @@ describe('many and large tables', () => {
       [`|${Array.from({ length: 10 }, (_, i) => `h${i}`).join('|')}|`, `|${'-|'.repeat(10)}`, ...Array.from({ length: rows }, (_, row) => `|${Array.from({ length: 10 }, (_, i) => cell(row, i)).join('|')}|`)].join('\n')
     const told = (times: number[]) => `${[...times].sort((x, y) => x - y)[2]!.toFixed(0)} worst ${Math.max(...times).toFixed(0)}`
     for (const [name, text, count] of [
-      ['5,000 cells plain', `x\n\n${grid(499, (row, i) => `${row % 100}x${i}`)}\n\nend`, 1],
-      ['5,000 cells styled', `x\n\n${grid(499, () => '*a*')}\n\nend`, 1],
-      ['a 32 KB cell', `x\n\n| h |\n|---|\n| ${'word '.repeat(6500)}|\n\nend`, 1],
-      ['a 32 KB cell of styles', `x\n\n| h |\n|---|\n| ${'*a* '.repeat(8180)}|\n\nend`, 1],
-      ['a 33 KB cell', `x\n\n| h |\n|---|\n| ${'word '.repeat(6600)}|\n\nend`, 0],
+      ['5,000 cells plain', `x\n\n${grid(499, (row, i) => `some words ${row % 100} and ${i}`)}\n\nend`, 1],
+      ['5,000 cells styled', `x\n\n${grid(499, (row, i) => `${row * 10 + i < 1010 ? '*a*`b`' : '*a*'} and some words`)}\n\nend`, 1],
+      ['a 128 KB cell', `x\n\n| h |\n|---|\n| ${'word '.repeat(26_200)}|\n\nend`, 1],
+      ['a cell of 6,000 styled runs', `x\n\n| h |\n|---|\n| ${'*a* '.repeat(6000)}|\n\nend`, 1],
+      ['a cell of 6,001 styled runs', `x\n\n| h |\n|---|\n| ${'*a* '.repeat(6001)}|\n\nend`, 0],
+      ['a 130 KB cell', `x\n\n| h |\n|---|\n| ${'word '.repeat(26_300)}|\n\nend`, 0],
       ['5,010 cells', `x\n\n${grid(500, (row, i) => `${i}`)}\n\nend`, 0],
     ] as const) {
       const { editor, plugin } = await started(text)

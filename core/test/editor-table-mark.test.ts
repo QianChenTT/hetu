@@ -101,13 +101,19 @@ describe('where a table mark draws', () => {
 
   it('is none past the caps and drawn at them', () => {
     const grid = (rows: number, columns: number) => [`|${' h |'.repeat(columns)}`, `|${'---|'.repeat(columns)}`, ...Array.from({ length: rows }, () => `|${' x |'.repeat(columns)}`)].join('\n')
-    expect([MAX_TABLE_CELLS, MAX_TABLE_CHARS]).toEqual([5000, 32 * 1024])
+    expect([MAX_TABLE_CELLS, MAX_TABLE_CHARS]).toEqual([5000, 128 * 1024])
     expect(found(grid(499, 10))).toHaveLength(1)
     expect(found(grid(500, 10))).toEqual([])
     expect(found(grid(0, MAX_TABLE_CELLS + 1))).toEqual([])
     const head = '| h |\n|---|\n| '
     expect(found(`${head}${'x'.repeat(MAX_TABLE_CHARS - head.length)}`)).toHaveLength(1)
     expect(found(`${head}${'x'.repeat(MAX_TABLE_CHARS - head.length + 1)}`)).toEqual([])
+    // Styled runs, whatever of the four, one marker's nesting making more of them
+    for (const [run, each] of [['**a** ', 1], ['*a* ', 1], ['`a` ', 1], ['[a](b) ', 1], ['**a *b* c** ', 3]] as const) {
+      expect(found(`${head}${run.repeat(6000 / each)}`), run).toHaveLength(1)
+      expect(found(`${head}${run.repeat(6000 / each)} *x*`), run).toEqual([])
+    }
+    expect(found(`${head}${'~~a~~ [b] '.repeat(7000)}`)).toHaveLength(1)
   })
 })
 
@@ -393,6 +399,23 @@ describe('many tables', () => {
       expect(median).toBeLessThan(100)
       expect(tables(state)).toHaveLength(n)
     }
+  })
+
+  it('takes a key in a table at every cap in under 100 ms', () => {
+    const cell = `${'word '.repeat(4)}`
+    const at = `x\n\n|${'h|'.repeat(10)}\n|${'-|'.repeat(10)}\n${Array.from({ length: 499 }, (_, row) => `|${Array.from({ length: 10 }, (_, i) => `${row * 10 + i < 4900 ? '*a*' : ''} ${cell}|`).join('')}`).join('\n')}`
+    let state = note(at, marksOf(at), 0)
+    ensureSyntaxTree(state, state.doc.length, 10_000)
+    const times: number[] = []
+    for (let i = 0; i < 11; i++) {
+      const started = performance.now()
+      state = state.update({ changes: { from: at.length - 4, insert: 'z' } }).state
+      times.push(performance.now() - started)
+    }
+    const median = times.sort((a, b) => a - b)[5]!
+    console.log(`a key in a table of ${at.length} characters: median ${median.toFixed(1)} ms, worst ${times[10]!.toFixed(1)} ms`)
+    expect(median).toBeLessThan(100)
+    expect(tables(state)).toHaveLength(1)
   })
 
   it('takes 5000 marks of which none draws, over ordinary text, in one big table and on one past the cap, a key taking under 100 ms', () => {
