@@ -58,6 +58,8 @@ const range = { from: position, to: position }
 // its widgets stand for, a line style counting as its whole line. edge says whether a hidden range opens or closes the
 // element. Both came within API version 3 as additions
 const group = localName.optional()
+// A mark of a range and nothing else, which the drawer draws from the text there
+const rangeOnly = <K extends string>(kind: K) => z.strictObject({ kind: z.literal(kind), ...range }).refine(m => m.to > m.from, 'an empty range')
 export const mark = z.union([
   z.strictObject({ kind: z.literal('mark'), ...range, style: z.enum(markStyles), group }).refine(m => m.to > m.from, 'an empty range'),
   z.strictObject({ kind: z.literal('hide'), ...range, group, edge: z.enum(['open', 'close']).optional() })
@@ -73,7 +75,11 @@ export const mark = z.union([
   // A task's list marker with its box and the space after it, '- [ ] ' or '1. [x] ', which the drawer draws as a box it
   // reads from the text and turns on the human's click. It draws only where the drawer's own parse finds a task's at
   // exactly the range. It was added without a major bump
-  z.strictObject({ kind: z.literal('task'), ...range }).refine(m => m.to > m.from, 'an empty range'),
+  rangeOnly('task'),
+  // A GFM table from its first row to its last, which the drawer draws as a table it reads from the text, with no click of
+  // its cells' own. It draws only where the drawer's own parse finds a table at exactly the range. A plain click on it or
+  // the caret moving into it shows its Markdown until the caret leaves. It was added without a major bump
+  rangeOnly('table'),
 ])
 export type Mark = z.infer<typeof mark>
 export type MarkStyle = typeof markStyles[number]

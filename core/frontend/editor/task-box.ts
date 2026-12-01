@@ -1,9 +1,10 @@
 import { isolateHistory } from '@codemirror/commands'
 import { syntaxTree } from '@codemirror/language'
 import type { Extension } from '@codemirror/state'
-import { Decoration, EditorView, WidgetType } from '@codemirror/view'
+import { Decoration, type EditorView, WidgetType } from '@codemirror/view'
 import { placeCaret } from './hidden-rules.ts'
 import { type Task, taskAt } from './markdown.ts'
+import { plainClicks } from './plain-clicks.ts'
 
 // hetu's own box over a task's marker. A plugin says only where, and what it draws and turns is the note's text
 
@@ -49,42 +50,11 @@ export function taskUnder(view: EditorView, target: EventTarget | null): Task | 
   return box === null ? null : taskAt(syntaxTree(view.state), view.state.doc, view.posAtDOM(box))
 }
 
-const plain = (event: MouseEvent) => event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
-
-// A plain click on a box, pressed and let go over it, swaps its one character as the human's change. The press is taken
-// whole, so the caret and focus stay. A change that touched the task between press and release ends it and nothing turns
-// during a composition
-export function taskClicks(): Extension {
-  let pressed: { from: number, to: number } | null = null
-  const ready = (view: EditorView) => !view.compositionStarted && !view.state.readOnly
-  return [
-    EditorView.domEventHandlers({
-      mousedown: (event, view) => {
-        pressed = null
-        const task = plain(event) ? taskUnder(view, event.target) : null
-        if (task === null) return false
-        if (event.isTrusted && ready(view)) pressed = task
-        return true
-      },
-      click: (event, view) => {
-        const held = pressed
-        pressed = null
-        const task = held !== null && event.isTrusted && plain(event) && ready(view) ? taskUnder(view, event.target) : null
-        if (held === null || task === null || task.from !== held.from) return false
-        view.dispatch({
-          changes: { from: task.at, to: task.at + 1, insert: task.checked ? ' ' : 'x' },
-          // A caret placed after a closing marker stays there
-          effects: placeCaret.of(view.state.selection.main.head),
-          annotations: isolateHistory.of('full'),
-          userEvent: 'input.task',
-        })
-        return true
-      },
-    }),
-    EditorView.updateListener.of(({ changes, docChanged }) => {
-      if (pressed === null || !docChanged) return
-      const { from, to } = pressed
-      pressed = changes.touchesRange(from, to) === false ? { from: changes.mapPos(from), to: changes.mapPos(to) } : null
-    }),
-  ]
-}
+// A plain click on a box swaps its one character as the human's change
+export const taskClicks = (): Extension => plainClicks(taskUnder, (view, task) => view.dispatch({
+  changes: { from: task.at, to: task.at + 1, insert: task.checked ? ' ' : 'x' },
+  // A caret placed after a closing marker stays there
+  effects: placeCaret.of(view.state.selection.main.head),
+  annotations: isolateHistory.of('full'),
+  userEvent: 'input.task',
+}))

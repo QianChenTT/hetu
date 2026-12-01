@@ -1,117 +1,23 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { ElectronApplication, Page, Worker } from 'playwright'
+import type { Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { Capability } from '../../api/capabilities.ts'
-import type { Mark } from '../../api/editor.ts'
-import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
-import { buildPlugin } from '../../sdk/build/esbuild.ts'
-import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
-import { cleanup, editorPage, launch, logged, openByHand, records, temp, tick, until, workersPage, writeOpener } from './helpers.ts'
+import { cleanup, tick, until } from './helpers.ts'
+import { caretAt, commit, compose, doc, edits, read, saved, settle, started as startedWith, state, type View } from './marking.ts'
 
 // The box the drawer draws over a task, clicked by the human through the page's own input
 
 afterEach(cleanup)
 
-const sdk = path.join(import.meta.dirname, '..', '..', 'sdk', 'index.ts').split(path.sep).join('/')
-
-// A plugin that marks what a test tells it and keeps the changes and links it heard
-const fixture = `
-import { definePlugin } from '${sdk}'
-export default definePlugin({
-  start(ctx) {
-    const scope = globalThis as Record<string, unknown>
-    scope.ctx = ctx
-    const heard: unknown[] = []
-    scope.heard = heard
-    for (const topic of ['changed', 'link', 'command', 'key'] as const) ctx.editor.on(topic, event => void heard.push(event))
-  },
-})
-`
-
-type Scope = { ctx: { editor: Record<string, (...args: unknown[]) => Promise<unknown>> }, heard: { topic: string, version?: number }[] }
-const read: Capability[] = [{ type: 'luoshu.read', paths: ['**'] }, { type: 'ui.decoration' }]
-const edits: Capability[] = [...read, { type: 'ui.edit', paths: ['**'] }]
+const started = (text: string, grants = { tasks: read } as Parameters<typeof startedWith>[1]) => startedWith(text, grants)
 
 const task = (from: number, to: number) => ({ kind: 'task' as const, from, to })
 // A task mark over each '- [ ] ' of a text
 const tasksIn = (text: string) => [...text.matchAll(/- \[[ xX]\] /g)].map(found => task(found.index, found.index + found[0].length))
 
-async function started(text: string, grants: Record<string, Capability[]> = { tasks: read }) {
-  const folder = await temp()
-  await writeFile(path.join(folder, 'a.md'), text)
-  const dataDir = await temp()
-  const store = new StateStore(dataDir)
-  await store.writeSwitches(defaultSwitches())
-  await store.writeLuoshu({ folder })
-  await writeOpener(dataDir)
-  const source = await temp()
-  await writeFolder(source, { 'src/worker.ts': fixture })
-  const [built] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
-  for (const [id, granted] of Object.entries(grants)) {
-    const root = path.join(dataDir, 'plugins', id)
-    await writeFolder(root, filesFor(workerManifest(id, { capabilities: granted }), { 'worker.js': built!.text }))
-    await writeApproved(store, id, root, { granted })
-  }
-  const app = await launch(dataDir)
-  const editor = await editorPage(app)
-  await until(() => logged(dataDir, 'core.ready'))
-  for (const id of Object.keys(grants)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }))
-  await openByHand(editor, 'a.md')
-  const plugin = async (id: string) => {
-    const host = await workersPage(app, id)
-    await until(() => host.workers().length === 1)
-    const worker = host.workers()[0] as Worker
-    await until(async () => (await worker.evaluate(() => (globalThis as unknown as Scope).ctx.editor.instances!() as Promise<unknown[]>)).length === 1)
-    return {
-      // Answers the code the drawer refused the marks with, else null
-      marks: (marks: Mark[], set = 's') => worker.evaluate(async ([marks, set]) => {
-        const { ctx } = globalThis as unknown as Scope
-        const [note] = await ctx.editor.instances!() as { instance: string, version: number }[]
-        return ctx.editor.decorate!(note!.instance, note!.version, set, marks).then(() => null, (err: { code?: string }) => err.code ?? 'failed')
-      }, [marks, set] as const),
-      // A change of the note by the plugin, as CodeMirror's change list
-      edit: (changes: unknown[]) => worker.evaluate(async changes => {
-        const { ctx } = globalThis as unknown as Scope
-        const [note] = await ctx.editor.instances!() as { instance: string, version: number }[]
-        await ctx.editor.edit!(note!.instance, note!.version, changes)
-      }, changes),
-      // Its next edit answers the key, placing the caret at head
-      answer: async (changes: unknown[], head: number) => {
-        await until(() => worker.evaluate(() => (globalThis as unknown as Scope).heard.some(event => event.topic === 'editor.command')))
-        return worker.evaluate(([changes, head]) => {
-          const { ctx, heard } = globalThis as unknown as Scope
-          const { instance, version } = heard.find(event => event.topic === 'editor.command') as unknown as { instance: string, version: number }
-          return ctx.editor.edit!(instance, version, changes, { anchor: head, head }).then(() => null, (err: { code?: string }) => err.code ?? 'failed')
-        }, [changes, head] as const)
-      },
-      bind: (key: string) => worker.evaluate(key => (globalThis as unknown as Scope).ctx.editor.bind!([{ key, command: 'go' }]), key),
-      heard: () => worker.evaluate(() => (globalThis as unknown as Scope).heard.map(event => event.topic)),
-    }
-  }
-  return { app, editor, dataDir, folder, plugin }
-}
-
 const boxes = (editor: Page) => editor.locator('.editor:not([hidden]) .cm-hetu-task')
 const drawn = async (editor: Page, count: number) => {
   await until(async () => (await boxes(editor).count()) === count)
-  await settle(editor)
-}
-const settle = (editor: Page) => editor.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 50)))))
-type View = { state: { doc: { toString(): string }, selection: { main: { anchor: number, head: number } } }, dispatch(spec: object): void, composing: boolean }
-const state = (editor: Page) => editor.evaluate(() => {
-  const content = document.querySelector('.editor:not([hidden]) .cm-content') as unknown as { cmTile: { root: { view: View } } }
-  const { view } = content.cmTile.root
-  const { anchor, head } = view.state.selection.main
-  return { doc: view.state.doc.toString(), anchor, head }
-})
-const doc = async (editor: Page) => (await state(editor)).doc
-const caretAt = async (editor: Page, anchor: number, head = anchor) => {
-  await editor.evaluate(([anchor, head]) => {
-    const content = document.querySelector('.editor:not([hidden]) .cm-content') as unknown as { cmTile: { root: { view: View & { focus(): void } } } }
-    content.cmTile.root.view.focus()
-    content.cmTile.root.view.dispatch({ selection: { anchor, head } })
-  }, [anchor, head] as const)
   await settle(editor)
 }
 const middle = async (editor: Page, nth: number) => {
@@ -122,22 +28,6 @@ const clickBox = async (editor: Page, nth: number) => {
   await editor.mouse.click(...await middle(editor, nth))
   await settle(editor)
 }
-const cdp = (app: ElectronApplication, command: string, args: object) => app.evaluate(async ({ webContents }, [command, args]) => {
-  const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
-  if (!contents.debugger.isAttached()) contents.debugger.attach('1.3')
-  await contents.debugger.sendCommand(command, args)
-}, [command, args] as const)
-const compose = (app: ElectronApplication, text: string) => cdp(app, 'Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
-const commit = (app: ElectronApplication, text: string) => cdp(app, 'Input.insertText', { text })
-
-// Saves the note and answers who each of its saves so far was named on behalf of, once there are that many
-const saved = async (editor: Page, dataDir: string, count: number) => {
-  await editor.keyboard.press('ControlOrMeta+s')
-  const writes = async () => (await records(dataDir)).filter(each => each.event === 'audit.call' && each.action === 'luoshu.write')
-  await until(async () => (await writes()).length === count)
-  return (await writes()).map(each => each.onBehalf ?? null)
-}
-
 const NOTE = 'first line\n- [ ] one\n- [x] two\n\nlast line'
 
 describe("a click on a task's box", () => {

@@ -13,7 +13,7 @@ import { type Instance, start, until } from './instance.ts'
 // The real drawer on the drawer's cases: the driven build with the shipped explorer, the probe and the watcher written
 // approved beside it. Presses and Enter go through main's input route. Each answer is read where the probe meets it: its
 // worker's port through the workers page and its frame's SDK through the frame, never the editor page's DOM but for which
-// note is in front and the boxes drawn in it
+// note is in front and the boxes and tables drawn in it
 
 let probeFolder = ''
 let watcherFolder = ''
@@ -80,6 +80,9 @@ async function started(context: TestContext): Promise<{ instance: Instance, edit
     // What is drawn, read off the page as the human sees it
     boxes: () => editor.locator('.editor:not([hidden]) .cm-hetu-task').evaluateAll(found => found.map(box => box.getAttribute('aria-checked') === 'true')),
     boxClick: async (nth, how) => void await instance.click(editor.locator('.editor:not([hidden]) .cm-hetu-task').nth(nth), { mod: how === 'mod' }),
+    tables: () => editor.locator('.editor:not([hidden]) .cm-hetu-table table').evaluateAll(found => found.map(table => [...(table as HTMLTableElement).rows].map(row => [...row.cells].map(cell => cell.innerText)))),
+    tableClick: async nth => void await instance.click(editor.locator('.editor:not([hidden]) .cm-hetu-table').nth(nth).locator('th').first()),
+    topClick: async () => void await instance.click(editor.locator('.editor:not([hidden]) .cm-line').first()),
     // The one answer no plugin has, read off the page: what the bar names
     front: async () => (await editor.locator('#title').innerText()).replace(/ \(unsaved\)$/, ''),
     humanPaths: () => watcher.evaluate('globalThis.probeWorker.ask({ op: "paths" })') as Promise<string[]>,

@@ -13,6 +13,8 @@ import { carryFrontmatter, markdownLinkAt, markdownSupport } from './markdown.ts
 import { buried, drawMarks } from './marks.ts'
 import type { Editors } from './notes.ts'
 import type { EditorStore } from './store.ts'
+import { covered, showsMarkdown, type Table, tablesOf } from './table.ts'
+import { drawTables, tableRules, tableUnder } from './table-widget.ts'
 import { taskClicks, taskUnder } from './task-box.ts'
 import { mapThrough, Versions } from './versions.ts'
 
@@ -45,12 +47,12 @@ export type ViewHooks = {
 // Which plugin made a change
 const fromPlugin = Annotation.define<string>()
 
-type Drawn = { marks: DecorationSet, hidden: DecorationSet }
-const none: Drawn = { marks: Decoration.none, hidden: Decoration.none }
+type Drawn = { marks: DecorationSet, hidden: DecorationSet, tables: DecorationSet }
+const none: Drawn = { marks: Decoration.none, hidden: Decoration.none, tables: Decoration.none }
 
 // The plugins' marks by owner and then by set, mapped through each change
 type Owned = ReadonlyMap<string, ReadonlyMap<string, readonly Mark[]>>
-const anyTask = (owned: Owned) => [...owned.values()].some(sets => [...sets.values()].some(marks => marks.some(mark => mark.kind === 'task')))
+const anyParsed = (owned: Owned) => [...owned.values()].some(sets => [...sets.values()].some(marks => marks.some(mark => mark.kind === 'task' || mark.kind === 'table')))
 export const setMarks = StateEffect.define<{ owner: string, set: string, marks: Mark[] }>()
 const clearMarks = StateEffect.define<string>()
 
@@ -65,7 +67,7 @@ function hullsOf(sets: ReadonlyMap<string, readonly Mark[]> | undefined, doc: Te
   const hulls = new Map<string, { from: number, to: number }>()
   for (const marks of sets?.values() ?? []) {
     for (const mark of marks) {
-      if (mark.kind === 'task' || mark.group === undefined || mark.from > doc.length) continue
+      if (mark.kind === 'task' || mark.kind === 'table' || mark.group === undefined || mark.from > doc.length) continue
       const span = mark.kind === 'line' ? doc.lineAt(mark.from) : mark
       const hull = hulls.get(mark.group)
       hulls.set(mark.group, hull === undefined ? { from: span.from, to: span.to } : { from: Math.min(hull.from, span.from), to: Math.max(hull.to, span.to) })
@@ -89,8 +91,9 @@ export function revealClick(state: EditorState, pos: number, task: { from: numbe
   return shown.length === 0 ? null : { effects: reveal.of(shown), selection: { anchor: pos } }
 }
 
-export const pluginMarks = StateField.define<{ owned: Owned, shown: readonly Shown[], drawn: Drawn }>({
-  create: () => ({ owned: new Map(), shown: [], drawn: none }),
+// parsed are those the marks draw and the caret shows the Markdown of, drawnTables those of them drawn
+export const pluginMarks = StateField.define<{ owned: Owned, shown: readonly Shown[], parsed: readonly Table[], drawnTables: readonly Table[], drawn: Drawn }>({
+  create: () => ({ owned: new Map(), shown: [], parsed: [], drawnTables: [], drawn: none }),
   update(value, tr) {
     let owned = value.owned
     let shown = value.shown
@@ -129,29 +132,35 @@ export const pluginMarks = StateField.define<{ owned: Owned, shown: readonly Sho
       if (kept.length !== shown.length) moved = true
       shown = kept
     }
-    // A task mark draws by the parse, which may reach further with no change
+    // A task or a table mark draws by the parse, which may reach further with no change
     const tree = syntaxTree(tr.state)
-    if (!moved && (tree === syntaxTree(tr.startState) || !anyTask(owned))) return value
+    moved ||= tree !== syntaxTree(tr.startState) && anyParsed(owned)
+    const parsed = moved ? tablesOf([...owned.values()].flatMap(sets => [...sets.values()].flat()), tr.newDoc, tree) : value.parsed
+    const drawnTables = parsed.filter(table => !showsMarkdown(table, tr.newSelection, tr.newDoc.length))
+    if (!moved && drawnTables.length === value.drawnTables.length && drawnTables.every((table, i) => table === value.drawnTables[i])) return value
     // A plugin's widget at a point inside its own hidden text is left out, as hidden text would take it off the screen
     const all = [...owned].flatMap(([owner, sets]) => {
       const flat = [...sets.values()].flat()
       const out = buried(flat)
-      return flat.filter(mark => !out.has(mark)
+      return flat.filter(mark => !out.has(mark) && !covered(drawnTables, mark)
         && ((mark.kind !== 'hide' && mark.kind !== 'widget') || !shown.some(one => 'group' in one && one.owner === owner && one.group === mark.group))
         && (mark.kind !== 'task' || !shown.some(one => 'from' in one && one.from <= mark.from && one.to >= mark.to)))
     })
-    return { owned, shown, drawn: all.length === 0 ? none : drawMarks(all, tr.state.doc, tree) }
+    return { owned, shown, parsed, drawnTables, drawn: all.length === 0 ? none : { ...drawMarks(all, tr.state.doc, tree), tables: drawTables(drawnTables) } }
   },
   // The drawer's rules for hidden text read the hidden ranges, so no plugin's are atomic
   provide: field => [
     hiddenText.of(view => view.state.field(field).drawn.hidden),
     EditorView.decorations.from(field, value => value.drawn.marks),
     EditorView.decorations.from(field, value => value.drawn.hidden),
+    EditorView.decorations.from(field, value => value.drawn.tables),
   ],
 })
 
-// The plugins whose hidden ranges or widgets a change removes text from, in the text before it. None for a task mark,
-// whose box is hetu's and stands for the text it covers
+const tablesDrawn = (state: EditorState) => state.field(pluginMarks).drawnTables
+
+// The plugins whose hidden ranges or widgets a change removes text from, in the text before it. None for a task or a table
+// mark, whose drawing is hetu's and stands for the text it covers
 export function hiddenBy(owned: Owned, changes: ChangeSet): string[] {
   const owners: string[] = []
   for (const [owner, sets] of owned) {
@@ -244,6 +253,7 @@ export class EditorViews implements Editors {
           keymap.of(editorKeys),
           Prec.lowest(EditorView.domEventHandlers({ keydown: event => this.hooks.key(id, event) })),
           taskClicks(),
+          tableRules(tablesDrawn),
           // A click into a note another slot shows makes it the current one
           EditorView.domEventHandlers({
             focus: () => {
@@ -258,8 +268,10 @@ export class EditorViews implements Editors {
               if (event.button !== 0) return false
               if (!event.altKey && (this.mac ? event.metaKey : event.ctrlKey)) return this.linkClick(id, view, event)
               if (!event.altKey) return false
-              const pos = view.posAtCoords({ x: event.clientX, y: event.clientY })
-              const spec = pos === null ? null : revealClick(view.state, pos, taskUnder(view, event.target))
+              const table = tableUnder(view, event.target, tablesDrawn)
+              const pos = table === null ? view.posAtCoords({ x: event.clientX, y: event.clientY }) : table.from + table.at
+              const shown = pos === null ? null : revealClick(view.state, pos, taskUnder(view, event.target))
+              const spec = shown ?? (table === null ? null : { selection: { anchor: table.from + table.at } })
               if (spec === null) return false
               event.preventDefault()
               view.dispatch(spec)

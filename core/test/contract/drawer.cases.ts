@@ -6,7 +6,7 @@ import type { Ask, Heard, ProbeLink } from './drawer-probe.ts'
 // through the plugin's own port. The probe lists the notes at the top and in own/, reads own/ and reads the others
 // through ui.read, so a.md, c.md and z.md reach it only once the human opened them and hidden/x.md, which it neither
 // lists nor reads, never. A side starts with notes, the probe running and its frame loaded
-export const notes = { 'Welcome.md': 'welcome', 'a.md': 'alpha', 'c.md': 'gamma', 'z.md': 'zeta', 'own/b.md': 'see [beta](d.md) or [[wiki]] text[^1]', 'own/d.md': 'delta', 'own/e.md': 'epsilon', 'own/t.md': '---\n- [ ] meta\n---\n\n- [ ] one\n  1. [X] two\n\n> - [ ] three\n\n```\n- [ ] fenced\n```\ntext - [ ] four\n', 'hidden/x.md': 'hidden' }
+export const notes = { 'Welcome.md': 'welcome', 'a.md': 'alpha', 'c.md': 'gamma', 'z.md': 'zeta', 'own/b.md': 'see [beta](d.md) or [[wiki]] text[^1]', 'own/d.md': 'delta', 'own/e.md': 'epsilon', 'own/t.md': '---\n- [ ] meta\n---\n\n- [ ] one\n  1. [X] two\n\n> - [ ] three\n\n```\n- [ ] fenced\n```\ntext - [ ] four\n', 'own/u.md': 'top\n\n| a | *b* |\n|---|--:|\n| [c](d.md) |\n| 1 | 2 | 3 |\n\n> | q |\n> |---|\n\n```\n| f |\n|---|\n```\n\n| no | table |\n', 'hidden/x.md': 'hidden' }
 
 export type DrawerSide = {
   // The human pressed in the probe's frame, holding the press holdMs before the release, or anywhere else on the page
@@ -17,6 +17,11 @@ export type DrawerSide = {
   boxes(): Promise<boolean[]>
   // The human clicked the nth of them, with Ctrl, Cmd on macOS, or plainly
   boxClick(nth: number, how: 'mod' | 'plain'): Promise<void>
+  // The tables drawn in the note in front, the text of each row's cells, in the order of the text
+  tables(): Promise<string[][][]>
+  // The human clicked the first cell of the nth of them plainly, or the note's first line, which no table is in
+  tableClick(nth: number): Promise<void>
+  topClick(): Promise<void>
   // The path of the note in front
   front(): Promise<string | null>
   // The notes the human opened, as a plugin reading them through ui.read alone reaches them
@@ -85,6 +90,23 @@ async function tasked(side: DrawerSide, ranges: [number, number][]): Promise<voi
   await until(() => paths(side), ['own/t.md'])
   expect(await side.ask({ op: 'task', path: 'own/t.md', ranges })).toBeNull()
   await until(() => side.front(), 'own/t.md')
+}
+
+// own/u.md's tables and what only looks like one: in its fence, its text and more or less than a table
+const grids = notes['own/u.md']
+const endOf = (words: string) => grids.indexOf(words) + words.length
+const first: [number, number] = [grids.indexOf('| a |'), endOf('| 1 | 2 | 3 |')]
+const quoted: [number, number] = [grids.indexOf('| q |'), endOf('> |---|')]
+const noTables: [number, number][] = [
+  [0, grids.length], [grids.indexOf('| f |'), endOf('| f |\n|---|')], [grids.indexOf('| no'), endOf('table |')], [first[0], first[1] - 1], [first[0] - 1, first[1]], [first[0], quoted[1]],
+]
+
+// own/u.md open in front with the probe's table marks
+async function tabled(side: DrawerSide, ranges: [number, number][]): Promise<void> {
+  expect(await side.ask({ op: 'open', path: 'own/u.md' })).toBeNull()
+  await until(() => paths(side), ['own/u.md'])
+  expect(await side.ask({ op: 'table', path: 'own/u.md', ranges })).toBeNull()
+  await until(() => side.front(), 'own/u.md')
 }
 
 // The notes the human opened once the steps before had their turn, a fresh press and an open of z.md told after them
@@ -302,6 +324,32 @@ export function drawerCases(make: MakeDrawer): void {
     const at = tasks.map(([, to]) => to - 3)
     await until(async () => (await heardOf(side)).changes, [turned(at[1]!, ' '), turned(at[2]!, 'x'), turned(at[2]!, ' '), turned(at[0]!, 'x')])
     expect((await heardOf(side)).links).toEqual([])
+  })
+
+  it('draws a table only for a table mark on exactly a table of the parse, its cells from the text, refusing no other', async context => {
+    const side = await make(context)
+    const cells = [[['a', 'b'], ['c', ''], ['1', '2']], [['q']]]
+    await tabled(side, [...noTables, first, quoted, first])
+    await until(() => side.tables(), cells)
+    await tabled(side, [quoted])
+    await until(() => side.tables(), cells.slice(1))
+    await tabled(side, noTables)
+    await until(() => side.tables(), [])
+  })
+
+  it('shows a table\'s Markdown on a plain click until the caret leaves it, the note unchanged and nothing told to the worker', async context => {
+    const side = await make(context)
+    await tabled(side, [first, quoted])
+    const both = [[['a', 'b'], ['c', ''], ['1', '2']], [['q']]]
+    await until(() => side.tables(), both)
+    await side.tableClick(0)
+    await until(() => side.tables(), both.slice(1))
+    await side.tableClick(0)
+    await until(() => side.tables(), both.slice(0, 1))
+    await side.topClick()
+    await until(() => side.tables(), both)
+    expect(await side.ask({ op: 'read', path: 'own/u.md' })).toBe(grids)
+    expect(await heardOf(side)).toMatchObject({ changes: [], links: [] })
   })
 
   it('carries the frame\'s posts to the worker and the worker\'s posts to the frame, in order', async context => {
