@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
-import { lstat, mkdir, open, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, open, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { HistoryCommit } from '../../../api/actions.ts'
 import { HISTORY_COMMIT_BYTES, HISTORY_FILE_BYTES, LOG_PAGE, MAX_COMMIT_MESSAGE, MAX_COMMIT_PATHS, MAX_LOG_PAGE } from '../../../api/exec.ts'
@@ -157,7 +157,7 @@ export function createHistory(options: HistoryOptions = {}): History {
         const repo: Repo = { dir, git: found, env: envFor(found) }
         const marker = path.join(path.dirname(dir), 'folder.txt')
         // folder.txt is written once init is done, so a repo without it may be half made
-        if (!await Promise.all([stat(path.join(dir, 'HEAD')), stat(marker)]).then(() => true, () => false)) {
+        if (!await Promise.all([stat(path.join(dir, 'HEAD')), readFile(marker)]).then(() => true, () => false)) {
           await mkdir(path.dirname(dir), { recursive: true })
           await unlock(dir)
           // No template, so the repo starts with no hooks folder and no sample files
