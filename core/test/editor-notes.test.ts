@@ -2009,11 +2009,22 @@ describe('a draft offered and not answered', () => {
 
 describe('a quit', () => {
   const until = (check: () => void) => vi.waitFor(check, { interval: 1 })
-  // Digests run on no fake timer, so a quit is over once nothing it asked is left to answer
+  // Digests run on no fake timer, so a quit is over once none is under way and nothing it asked is left to answer
+  let digests = 0
+  const digest = crypto.subtle.digest.bind(crypto.subtle)
+  beforeEach(() => {
+    digests = 0
+    vi.spyOn(crypto.subtle, 'digest').mockImplementation((...args) => {
+      digests++
+      return digest(...args).finally(() => { digests-- })
+    })
+  })
+  afterEach(() => void vi.mocked(crypto.subtle.digest).mockRestore())
   const over = async () => {
-    for (let turn = 0; turn < 20; turn++) {
+    for (let still = 0; still < 20;) {
       await flush()
       await new Promise(resolve => setImmediate(resolve))
+      still = digests === 0 ? still + 1 : 0
     }
   }
   // A window with these notes open, each with text typed after what it held
