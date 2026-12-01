@@ -101,7 +101,7 @@ describe('where a table mark draws', () => {
 
   it('is none past the caps and drawn at them', () => {
     const grid = (rows: number, columns: number) => [`|${' h |'.repeat(columns)}`, `|${'---|'.repeat(columns)}`, ...Array.from({ length: rows }, () => `|${' x |'.repeat(columns)}`)].join('\n')
-    expect(MAX_TABLE_CELLS).toBe(5000)
+    expect([MAX_TABLE_CELLS, MAX_TABLE_CHARS]).toEqual([5000, 32 * 1024])
     expect(found(grid(499, 10))).toHaveLength(1)
     expect(found(grid(500, 10))).toEqual([])
     expect(found(grid(0, MAX_TABLE_CELLS + 1))).toEqual([])
@@ -297,6 +297,15 @@ describe('a table mark as the text changes', () => {
 
   it('is mapped from the version it was made for and left out past the text', () => {
     expect(new Versions(7).mapMarks([table(0, 6), table(2, 90)], 0)).toEqual([table(0, 6)])
+  })
+
+  it('is given the height of its rows before it is drawn, each by its longest cell\'s lines of 64 characters', () => {
+    const height = (row: string) => {
+      const text = `x\n\n| h | h |\n|---|---|\n${row}\n\nend`
+      return (widgets(note(text, marksOf(text), 0))[0] as unknown as { estimatedHeight: number }).estimatedHeight - 29
+    }
+    expect([1, 64, 65, 238].map(n => height(`| a | ${'x'.repeat(n)} |`))).toEqual([29, 29, 53, 101])
+    expect(height(`| ${'x'.repeat(65)} | ${'x'.repeat(30)} |\n| a | b |\n| |`)).toBe(53 + 29 + 29)
   })
 
   it('names no plugin for a change to its text, which hetu drew', () => {

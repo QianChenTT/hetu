@@ -490,6 +490,45 @@ describe("a note's width", () => {
   })
 })
 
+describe('a scroll up past a tall table', () => {
+  it('moves what is on screen by what the wheel moves, its rows wrapped or not', async () => {
+    for (const [cell, rows] of [['some words that go on for a while in one cell so it wraps '.repeat(4), 30], ['some words that go on for a while in one cell so it wraps '.repeat(4), 60], ['x', 60]] as const) {
+      const grid = `| a | b |\n|---|---|\n${Array.from({ length: rows }, (_, i) => `| ${i} ${cell} | b |`).join('\n')}`
+      const lines = Array.from({ length: 100 }, (_, i) => `line ${i}`).join('\n')
+      const text = `${lines}\n\n${grid}\n\n${lines}`
+      const { editor, plugin } = await started(text)
+      await (await plugin('tables')).marks(tablesIn(text))
+      await caretAt(editor, 0)
+      await editor.keyboard.press('ControlOrMeta+End')
+      await settle(editor)
+      const box = (await editor.locator('.editor:not([hidden]) .cm-scroller').boundingBox())!
+      await editor.mouse.move(box.x + 60, box.y + 200)
+      const look = () => editor.evaluate(() => {
+        const scroller = document.querySelector('.editor:not([hidden]) .cm-scroller')!
+        const { top, bottom } = scroller.getBoundingClientRect()
+        const seen = [...scroller.querySelectorAll('.cm-line, .cm-hetu-table tr')].map(each => [each.textContent!.slice(0, 12) + each.tagName, each.getBoundingClientRect()] as const)
+        return { at: scroller.scrollTop, table: document.querySelector('.cm-hetu-table')?.getBoundingClientRect().height ?? 0, seen: seen.filter(([, rect]) => rect.bottom > top && rect.top < bottom).map(([words, rect]) => [words, rect.top] as const) }
+      })
+      let last = await look()
+      let worst = 0
+      let table = 0
+      while (last.at > 200) {
+        await editor.mouse.wheel(0, -120)
+        await settle(editor)
+        const now = await look()
+        table = Math.max(table, now.table)
+        const moved = now.seen.flatMap(([words, y]) => last.seen.filter(([had]) => had === words).map(([, was]) => y - was - 120))
+        // Nothing left of what was on screen is a jump past all of it
+        worst = Math.max(worst, moved.length === 0 ? Infinity : Math.abs(moved[Math.floor(moved.length / 2)]!))
+        last = now
+      }
+      console.log(`${rows} rows, ${cell.length > 1 ? 'wrapped' : 'not wrapped'}: drawn ${table.toFixed(0)} px tall, a wheel step off by ${worst.toFixed(0)} px at most`)
+      expect(worst, `${rows} of ${cell.length}`).toBeLessThan(24)
+      await cleanup()
+    }
+  })
+})
+
 describe('a hostile plugin', () => {
   it('draws nothing by a mark over text, two tables, the whole note, a fenced or frontmatter table, and hears nothing more', async () => {
     const text = `---\n| a |\n|---|\n---\n\nPay 10 to [Bob](b.md)\n\n${GRID}\n\n${GRID}\n\n\`\`\`\n${GRID}\n\`\`\`\n`
@@ -579,8 +618,8 @@ describe('a hostile plugin', () => {
     expect([(await state(editor)).head, await tables(editor).count()]).toEqual([0, 1])
   })
 
-  it('draws cells of direction marks, stacked marks and 100 KB as text inside their own cell and the note', async () => {
-    const [rlo, zalgo, huge] = ['‮⁧evil‏', `z${'́'.repeat(3000)}`, 'word '.repeat(20_000)]
+  it('draws cells of direction marks, stacked marks and 20 KB as text inside their own cell and the note', async () => {
+    const [rlo, zalgo, huge] = ['‮⁧evil‏', `z${'́'.repeat(3000)}`, 'word '.repeat(4000)]
     const text = `x\n\n| a | b |\n|---|---|\n| ${rlo} | plain |\n| ${zalgo} | after |\n| ${huge}| last |\n\nend line`
     const { editor, plugin } = await started(text)
     await (await plugin('tables')).marks(tablesIn(text))
@@ -649,14 +688,15 @@ describe('many and large tables', () => {
 
   it('draws 5,000 cells and shows a table past the caps as its Markdown', async () => {
     const grid = (rows: number, cell: (row: number, column: number) => string) =>
-      [`|${Array.from({ length: 10 }, (_, i) => ` h${i} `).join('|')}|`, `|${'---|'.repeat(10)}`, ...Array.from({ length: rows }, (_, row) => `|${Array.from({ length: 10 }, (_, i) => ` ${cell(row, i)} `).join('|')}|`)].join('\n')
+      [`|${Array.from({ length: 10 }, (_, i) => `h${i}`).join('|')}|`, `|${'-|'.repeat(10)}`, ...Array.from({ length: rows }, (_, row) => `|${Array.from({ length: 10 }, (_, i) => cell(row, i)).join('|')}|`)].join('\n')
     const told = (times: number[]) => `${[...times].sort((x, y) => x - y)[2]!.toFixed(0)} worst ${Math.max(...times).toFixed(0)}`
     for (const [name, text, count] of [
-      ['5,000 cells plain', `x\n\n${grid(499, (row, i) => `c${row}x${i}`)}\n\nend`, 1],
-      ['5,000 cells styled', `x\n\n${grid(499, () => '**a** *b*')}\n\nend`, 1],
-      ['a 250 KB cell', `x\n\n| h |\n|---|\n| ${'word '.repeat(50_000)}|\n\nend`, 1],
-      ['a 250 KB cell of styles', `x\n\n| h |\n|---|\n| ${'*a* '.repeat(62_000)}|\n\nend`, 1],
-      ['5,010 cells', `x\n\n${grid(500, (row, i) => `c${row}x${i}`)}\n\nend`, 0],
+      ['5,000 cells plain', `x\n\n${grid(499, (row, i) => `${row % 100}x${i}`)}\n\nend`, 1],
+      ['5,000 cells styled', `x\n\n${grid(499, () => '*a*')}\n\nend`, 1],
+      ['a 32 KB cell', `x\n\n| h |\n|---|\n| ${'word '.repeat(6500)}|\n\nend`, 1],
+      ['a 32 KB cell of styles', `x\n\n| h |\n|---|\n| ${'*a* '.repeat(8180)}|\n\nend`, 1],
+      ['a 33 KB cell', `x\n\n| h |\n|---|\n| ${'word '.repeat(6600)}|\n\nend`, 0],
+      ['5,010 cells', `x\n\n${grid(500, (row, i) => `${i}`)}\n\nend`, 0],
     ] as const) {
       const { editor, plugin } = await started(text)
       const worker = await plugin('tables')
