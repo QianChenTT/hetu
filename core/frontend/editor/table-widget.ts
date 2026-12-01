@@ -1,11 +1,22 @@
 import { type EditorState, type Extension, Prec } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, keymap, WidgetType } from '@codemirror/view'
+import type { Tree } from '@lezer/common'
 import { plainClicks } from './plain-clicks.ts'
 import { type Cell, rowsOf, type Table } from './table.ts'
 
 // hetu's own table over a table's Markdown. A plugin says only where, and what it draws is the note's text, as text
 
-const ROW_HEIGHT = 29
+// How tall a table is likely drawn, kept while its tree is. A guess far off throws the view when a scroll reaches the table
+const heights = new WeakMap<Tree, number>()
+function heightOf({ tree, text }: Table): number {
+  const known = heights.get(tree)
+  if (known !== undefined) return known
+  // A row is as tall as its longest cell, wrapped at about 64 characters, but for the delimiter row
+  const rows = text.toJSON().filter((_line, i) => i !== 1).map(line => Math.max(1, ...line.split('|').map(cell => Math.ceil(cell.trim().length / 64))))
+  const height = rows.reduce((sum, lines) => sum + lines * 24 + 5, 0)
+  heights.set(tree, height)
+  return height
+}
 
 class TableWidget extends WidgetType {
   readonly table: Table
@@ -21,7 +32,7 @@ class TableWidget extends WidgetType {
   }
 
   get estimatedHeight(): number {
-    return (this.table.text.lines - 1) * ROW_HEIGHT
+    return heightOf(this.table)
   }
 
   toDOM(): HTMLElement {

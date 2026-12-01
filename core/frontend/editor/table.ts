@@ -8,7 +8,7 @@ import { frontmatterEnd, linkTarget } from './markdown.ts'
 
 // Past either a table is shown as its Markdown: cells, the header's with them, and characters
 export const MAX_TABLE_CELLS = 5000
-export const MAX_TABLE_CHARS = 256 * 1024
+export const MAX_TABLE_CHARS = 32 * 1024
 
 // drawFrom is where it is drawn from: its first line's start, or its own after a list marker. quoted says a quote's marker
 // is drawn over with it. tree and text are the table's own, their places counted from its from
