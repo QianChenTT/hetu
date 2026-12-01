@@ -5,7 +5,7 @@ import type { ViewSpec } from '../../api/manifest.ts'
 import { applyOps, parseDrawerCall, type UiEvent, type UiNode } from '../../api/ui.ts'
 import { DRAG_TOKEN_MS, DRAG_TOKENS_PER_PLUGIN, dragTokenOf, FrameInbox, frameAsks, OpenCredit, OpenHold } from '../../api/ui-limits.ts'
 import { markdownLinkAt, noteParser, type Task, taskAt } from '../../frontend/editor/markdown.ts'
-import { rowsOf, shows, type Table, tablesOf } from '../../frontend/editor/table.ts'
+import { rowsOf, showsMarkdown, type Table, tablesOf } from '../../frontend/editor/table.ts'
 import { Editor } from '../editor.ts'
 import type { Theme } from '../frame.ts'
 import type { Transport } from '../transport.ts'
@@ -470,7 +470,7 @@ export class FakeDrawer {
 
   private grids(instance: string): Table[] {
     const { note, marks } = this.drawnFrom(instance)
-    return tablesOf(marks, note.text, noteParser.parse(note.text.toString())).filter(table => !shows(table, EditorSelection.single(note.caret), note.text.length))
+    return tablesOf(marks, note.text, noteParser.parse(note.text.toString())).filter(table => !showsMarkdown(table, EditorSelection.single(note.caret), note.text.length))
   }
 
   // The human changed the note, its version on by one. A plugin that reads the note hears the change list unless told

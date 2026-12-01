@@ -13,7 +13,7 @@ import { carryFrontmatter, markdownLinkAt, markdownSupport } from './markdown.ts
 import { buried, drawMarks } from './marks.ts'
 import type { Editors } from './notes.ts'
 import type { EditorStore } from './store.ts'
-import { covered, shows, type Table, tablesOf } from './table.ts'
+import { covered, showsMarkdown, type Table, tablesOf } from './table.ts'
 import { drawTables, tableRules, tableUnder } from './table-widget.ts'
 import { taskClicks, taskUnder } from './task-box.ts'
 import { mapThrough, Versions } from './versions.ts'
@@ -91,9 +91,9 @@ export function revealClick(state: EditorState, pos: number, task: { from: numbe
   return shown.length === 0 ? null : { effects: reveal.of(shown), selection: { anchor: pos } }
 }
 
-// tables are those the marks draw and the caret shows the Markdown of, drawnTables those of them drawn
-export const pluginMarks = StateField.define<{ owned: Owned, shown: readonly Shown[], tables: readonly Table[], drawnTables: readonly Table[], drawn: Drawn }>({
-  create: () => ({ owned: new Map(), shown: [], tables: [], drawnTables: [], drawn: none }),
+// parsed are those the marks draw and the caret shows the Markdown of, drawnTables those of them drawn
+export const pluginMarks = StateField.define<{ owned: Owned, shown: readonly Shown[], parsed: readonly Table[], drawnTables: readonly Table[], drawn: Drawn }>({
+  create: () => ({ owned: new Map(), shown: [], parsed: [], drawnTables: [], drawn: none }),
   update(value, tr) {
     let owned = value.owned
     let shown = value.shown
@@ -135,8 +135,8 @@ export const pluginMarks = StateField.define<{ owned: Owned, shown: readonly Sho
     // A task or a table mark draws by the parse, which may reach further with no change
     const tree = syntaxTree(tr.state)
     moved ||= tree !== syntaxTree(tr.startState) && anyParsed(owned)
-    const tables = moved ? tablesOf([...owned.values()].flatMap(sets => [...sets.values()].flat()), tr.newDoc, tree) : value.tables
-    const drawnTables = tables.filter(table => !shows(table, tr.newSelection, tr.newDoc.length))
+    const parsed = moved ? tablesOf([...owned.values()].flatMap(sets => [...sets.values()].flat()), tr.newDoc, tree) : value.parsed
+    const drawnTables = parsed.filter(table => !showsMarkdown(table, tr.newSelection, tr.newDoc.length))
     if (!moved && drawnTables.length === value.drawnTables.length && drawnTables.every((table, i) => table === value.drawnTables[i])) return value
     // A plugin's widget at a point inside its own hidden text is left out, as hidden text would take it off the screen
     const all = [...owned].flatMap(([owner, sets]) => {
@@ -146,7 +146,7 @@ export const pluginMarks = StateField.define<{ owned: Owned, shown: readonly Sho
         && ((mark.kind !== 'hide' && mark.kind !== 'widget') || !shown.some(one => 'group' in one && one.owner === owner && one.group === mark.group))
         && (mark.kind !== 'task' || !shown.some(one => 'from' in one && one.from <= mark.from && one.to >= mark.to)))
     })
-    return { owned, shown, tables, drawnTables, drawn: all.length === 0 ? none : { ...drawMarks(all, tr.state.doc, tree), tables: drawTables(drawnTables) } }
+    return { owned, shown, parsed, drawnTables, drawn: all.length === 0 ? none : { ...drawMarks(all, tr.state.doc, tree), tables: drawTables(drawnTables) } }
   },
   // The drawer's rules for hidden text read the hidden ranges, so no plugin's are atomic
   provide: field => [

@@ -227,7 +227,10 @@ body {
 
 .editor .cm-content {
   font-family: var(--hetu-font-editor, system-ui, sans-serif);
-  /* No wider than the editor for a wide table in it */
+}
+
+/* No wider than the editor for a wide table in it */
+.editor .cm-content:has(> .cm-hetu-table) {
   min-width: 0;
 }
 
@@ -550,7 +553,7 @@ body {
 .cm-hetu-table { width: fit-content; max-width: 100%; overflow: auto; cursor: text; }
 .cm-hetu-table-quoted { padding-left: 12px; border-left: 3px solid #cccccc; }
 .cm-hetu-table table { border-collapse: collapse; white-space: normal; overflow-wrap: break-word; word-break: normal; }
-.cm-hetu-table th, .cm-hetu-table td { max-width: 30em; padding: 2px 10px; border: 1px solid #cccccc; unicode-bidi: isolate; vertical-align: top; }
+.cm-hetu-table th, .cm-hetu-table td { max-width: 30em; padding: 2px 10px; border: 1px solid #cccccc; vertical-align: top; }
 .cm-hetu-table th { text-align: left; }
 .cm-hetu-hidden { display: none; }
 .cm-hetu-line-h1 { font-size: 1.8em; font-weight: bold; }

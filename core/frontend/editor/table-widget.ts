@@ -5,7 +5,7 @@ import { type Cell, rowsOf, type Table } from './table.ts'
 
 // hetu's own table over a table's Markdown. A plugin says only where, and what it draws is the note's text, as text
 
-const ROW_HEIGHT = 30
+const ROW_HEIGHT = 29
 
 class TableWidget extends WidgetType {
   readonly table: Table
@@ -28,7 +28,8 @@ class TableWidget extends WidgetType {
     const [head, ...body] = rowsOf(this.table)
     const box = document.createElement('div')
     box.className = this.table.quoted ? 'cm-hetu-table cm-hetu-table-quoted' : 'cm-hetu-table'
-    // Out of the Tab order, which a box that scrolls joins by itself, and its scrollbar's press takes no focus
+    // Out of the Tab order, which a box that scrolls joins by itself. A press on its scrollbar takes no focus and CodeMirror
+    // leaves one prevented alone
     box.tabIndex = -1
     box.addEventListener('mousedown', event => {
       if (event.target === box) event.preventDefault()
@@ -44,9 +45,9 @@ class TableWidget extends WidgetType {
     return box
   }
 
-  // Its clicks reach the editor, but for those on its scrollbar
-  ignoreEvent(event: Event): boolean {
-    return event.target instanceof Element && event.target.classList.contains('cm-hetu-table')
+  // Its clicks reach the editor
+  ignoreEvent(): boolean {
+    return false
   }
 }
 
@@ -68,39 +69,41 @@ function cellOf(cell: Cell, name: 'th' | 'td', align: string): HTMLElement {
 }
 
 export const drawTables = (tables: readonly Table[]): DecorationSet =>
-  Decoration.set(tables.map(table => Decoration.replace({ widget: new TableWidget(table), block: true }).range(table.start, table.to)))
+  Decoration.set(tables.map(table => Decoration.replace({ widget: new TableWidget(table), block: true }).range(table.drawFrom, table.to)))
 
-type Drawn = (state: EditorState) => readonly Table[]
+type DrawnTables = (state: EditorState) => readonly Table[]
 
 // The drawn table the event's target is in, with where the text of the cell there starts, the table's own off any cell
-export function tableUnder(view: EditorView, target: EventTarget | null, drawn: Drawn): { from: number, to: number, at: number } | null {
+export function tableUnder(view: EditorView, target: EventTarget | null, drawn: DrawnTables): { from: number, to: number, at: number } | null {
   const box = target instanceof Element ? target.closest('.cm-hetu-table') : null
   const start = box === null ? null : view.posAtDOM(box)
-  const table = drawn(view.state).find(each => each.start === start)
+  const table = drawn(view.state).find(each => each.drawFrom === start)
   if (table === undefined) return null
   const cell = (target as Element).closest<HTMLElement>('th, td')
   return { from: table.from, to: table.to, at: Number(cell?.dataset.at ?? 0) }
 }
 
 // ArrowUp or ArrowDown into a drawn table, which CodeMirror steps over: to its last or first line, at the caret's column
-const into = (drawn: Drawn, down: boolean) => (view: EditorView): boolean => {
+const into = (drawn: DrawnTables, down: boolean) => (view: EditorView): boolean => {
   const { doc, selection: { main } } = view.state
   if (view.composing || !main.empty) return false
-  const { head } = view.moveVertically(main, down)
   const tables = drawn(view.state)
-  const table = down ? tables.find(each => each.start > main.head && each.start <= head) : tables.findLast(each => each.to < main.head && each.to >= head)
+  if (tables.length === 0) return false
+  const { head } = view.moveVertically(main, down)
+  const table = down ? tables.find(each => each.drawFrom > main.head && each.drawFrom <= head) : tables.findLast(each => each.to < main.head && each.to >= head)
   if (table === undefined) return false
-  const line = doc.lineAt(down ? table.start : table.to)
+  const line = doc.lineAt(down ? table.drawFrom : table.to)
   const at = Math.min(line.from + main.head - doc.lineAt(main.head).from, line.to)
-  view.dispatch({ selection: { anchor: Math.max(at, table.start) }, scrollIntoView: true, userEvent: 'select' })
+  view.dispatch({ selection: { anchor: Math.max(at, table.drawFrom) }, scrollIntoView: true, userEvent: 'select' })
   return true
 }
 
 // A plain click on a drawn table shows its Markdown, the caret at the text of the cell pressed, and the arrows into it do
-export function tableRules(drawn: Drawn): Extension {
+export function tableRules(drawn: DrawnTables): Extension {
   const [up, down] = [into(drawn, false), into(drawn, true)]
   return [
-    plainClicks((view, target) => tableUnder(view, target, drawn), (view, now, pressed) => {
+    // Read-only, a press goes on to CodeMirror, which puts the caret at an edge
+    plainClicks((view, target) => (view.state.readOnly ? null : tableUnder(view, target, drawn)), (view, now, pressed) => {
       view.dispatch({ selection: { anchor: now.from + pressed.at }, scrollIntoView: true, userEvent: 'select.pointer' })
       view.focus()
     }),

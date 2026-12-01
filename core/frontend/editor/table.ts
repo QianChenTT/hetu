@@ -6,13 +6,13 @@ import { frontmatterEnd, linkTarget } from './markdown.ts'
 // A GFM table as the parse of the note finds it, for the drawer and the SDK's fake alike. A plugin says only where, and
 // every cell drawn is the note's text
 
-// Past either a table is shown as its Markdown: a header and 500 rows of 30 columns, and characters in all
-export const MAX_TABLE_CELLS = 15_030
+// Past either a table is shown as its Markdown: cells, the header's with them, and characters
+export const MAX_TABLE_CELLS = 5000
 export const MAX_TABLE_CHARS = 256 * 1024
 
-// start is where it is drawn from: its first line's start, or its own after a list marker. quoted says a quote's marker
+// drawFrom is where it is drawn from: its first line's start, or its own after a list marker. quoted says a quote's marker
 // is drawn over with it. tree and text are the table's own, their places counted from its from
-export type Table = { from: number, to: number, start: number, quoted: boolean, aligns: ('' | 'left' | 'center' | 'right')[], tree: Tree, text: Text }
+export type Table = { from: number, to: number, drawFrom: number, quoted: boolean, aligns: ('' | 'left' | 'center' | 'right')[], tree: Tree, text: Text }
 
 const styles = ['strong', 'em', 'code', 'link'] as const
 export type Run = { text: string, styles: readonly (typeof styles)[number][] }
@@ -21,7 +21,7 @@ export type Cell = { from: number, runs: Run[] }
 
 // The table the range is exactly, as the parse finds it. Null for any other range, one in frontmatter and one past a cap
 function tableAt(tree: Tree, doc: Text, from: number, to: number): Table | null {
-  if (to > doc.length || from >= tree.length || from <= frontmatterEnd(doc)) return null
+  if (from <= frontmatterEnd(doc)) return null
   let node: ReturnType<Tree['resolveInner']> | null = tree.resolveInner(from, 1)
   while (node !== null && node.name !== 'Table') node = node.parent
   if (node === null || node.tree === null || node.from !== from || node.to !== to || to - from > MAX_TABLE_CHARS) return null
@@ -33,7 +33,7 @@ function tableAt(tree: Tree, doc: Text, from: number, to: number): Table | null 
   if (aligns.length * (doc.lineAt(to).number - line.number) > MAX_TABLE_CELLS) return null
   const before = line.text.slice(0, from - line.from)
   const whole = /^[\s>]*$/.test(before)
-  return { from, to, start: whole ? line.from : from, quoted: whole && before.includes('>'), aligns, tree: node.tree, text: doc.slice(from, to) }
+  return { from, to, drawFrom: whole ? line.from : from, quoted: whole && before.includes('>'), aligns, tree: node.tree, text: doc.slice(from, to) }
 }
 
 // The tables marks draw in the order of the text, once each however many mark one. One whose edge another mark hides text
@@ -55,14 +55,14 @@ export function tablesOf(marks: readonly Mark[], doc: Text, tree: Tree): Table[]
     for (; next < over.length && over[next].from < pos; next++) reach = Math.max(reach, over[next].to)
     return reach
   }
-  return tables.filter(({ start, to }) => reachBefore(start) <= start && reachBefore(to) <= to)
+  return tables.filter(({ drawFrom, to }) => reachBefore(drawFrom) <= drawFrom && reachBefore(to) <= to)
 }
 
 // Whether the caret shows the table's Markdown: a cursor in it or at its edges, or a selection with an end strictly inside.
 // Any does in a note that is the table alone, where no line would hold the selection
-export function shows({ start, to }: Table, selection: EditorSelection, length: number): boolean {
-  if (start === 0 && to === length) return true
-  return selection.ranges.some(({ anchor, head, empty }) => (empty ? head >= start && head <= to : [anchor, head].some(end => end > start && end < to)))
+export function showsMarkdown({ drawFrom, to }: Table, selection: EditorSelection, length: number): boolean {
+  if (drawFrom === 0 && to === length) return true
+  return selection.ranges.some(({ anchor, head, empty }) => (empty ? head >= drawFrom && head <= to : [anchor, head].some(end => end > drawFrom && end < to)))
 }
 
 // The table over the place, its edges included. tables are in the order of the text
@@ -71,7 +71,7 @@ export function tableOver(tables: readonly Table[], pos: number): Table | undefi
   let high = tables.length
   while (low < high) {
     const middle = (low + high) >> 1
-    if (tables[middle].start <= pos) low = middle + 1
+    if (tables[middle].drawFrom <= pos) low = middle + 1
     else high = middle
   }
   return low > 0 && pos <= tables[low - 1].to ? tables[low - 1] : undefined
