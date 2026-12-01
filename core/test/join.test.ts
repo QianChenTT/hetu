@@ -929,8 +929,12 @@ describe('the windows\' own actions', () => {
     await pluginsManager.start()
     window.show()
     fake.emit('show')
-    now = INPUT_DELAY_MS
     const way = windowWay(router, { trusted })
+    // A press in the delay behind it counts for nothing, since the folder picked would apply at once
+    fake.webContents.emit('before-mouse-event', { preventDefault() {} }, { type: 'mouseDown', button: 'left' })
+    fake.webContents.emit('before-mouse-event', { preventDefault() {} }, { type: 'mouseUp', button: 'left' })
+    expect((await way.ask('trusted', 'app.pickFolder')).refusal).toMatchObject({ code: 'throttled' })
+    now = INPUT_DELAY_MS
     expect((await way.ask('trusted', 'app.pickFolder')).refusal).toMatchObject({ code: 'throttled' })
     fake.webContents.emit('before-mouse-event', { preventDefault() {} }, { type: 'mouseUp', button: 'left' })
     expect((await way.ask('trusted', 'app.pickFolder')).result).toEqual({ applied: true })
