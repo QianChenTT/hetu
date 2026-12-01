@@ -144,6 +144,7 @@ describe('an open note hetu moved', () => {
     expect(await readFile(path.join(folder, 'b.md'), 'utf8')).toBe('alpha typed')
     const again = await launched(dataDir)
     await openByHand(again.editor, 'b.md')
+    await until(async () => (await tabs(again.editor)).length > 0)
     expect(await tabs(again.editor)).toEqual(['b.md'])
     expect(await again.editor.locator('#note-bar').isVisible()).toBe(false)
   })
@@ -224,6 +225,7 @@ describe('the notes holding drafts at a start', () => {
     // With no draft kept nothing reopens
     const last = await launched(first.dataDir)
     await openByHand(last.editor, 'c.md')
+    await until(async () => (await tabs(last.editor)).length > 0)
     expect(await tabs(last.editor)).toEqual(['c.md'])
   })
 
@@ -253,6 +255,7 @@ describe('the notes holding drafts at a start', () => {
     await quit(third.app, third.editor)
     const last = await launched(first.dataDir)
     await openByHand(last.editor, 'z.md')
+    await until(async () => (await tabs(last.editor)).length > 0)
     expect(await tabs(last.editor)).toEqual(['z.md'])
     expect(await readdir(first.folder)).toEqual(['z.md'])
   })
@@ -317,6 +320,7 @@ describe('a quit', () => {
     expect(await drafts(first.dataDir)).toMatchObject([{ path: 'c.md', text: 'plugin gamma three', edits: ['mover'] }])
     const { editor } = await launched(first.dataDir)
     await until(async () => (await editor.locator('#note-text').innerText()).startsWith('A draft of this note'))
+    await until(async () => (await tabs(editor)).length > 0)
     expect(await tabs(editor)).toEqual(['c.md'])
     expect(await shown(editor).innerText()).toBe('gamma')
   })
