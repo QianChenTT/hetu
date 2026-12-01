@@ -5,13 +5,17 @@ import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { ask, callOf, cleanup, commitOf, place, started } from './helpers.ts'
 
 // How many times realpath runs while counting is on, what happens once a note named here is opened and once a
-// realpath of the path named in resolved has run
-const disk = { counting: false, realpaths: 0, opened: '', afterOpen: null as null | (() => Promise<void>), resolved: '', afterResolve: null as null | (() => Promise<void>) }
+// realpath of the path named in resolved has run, and the end of a path whose removal fails
+const disk = { counting: false, realpaths: 0, opened: '', afterOpen: null as null | (() => Promise<void>), resolved: '', afterResolve: null as null | (() => Promise<void>), stuck: '' }
 
 vi.mock('node:fs/promises', async original => {
   const real = await original<typeof import('node:fs/promises')>()
   return {
     ...real,
+    rm: (async (...args: Parameters<typeof real.rm>) => {
+      if (disk.stuck !== '' && String(args[0]).endsWith(disk.stuck)) throw Object.assign(new Error('EPERM: operation not permitted, rm'), { code: 'EPERM' })
+      return real.rm(...args)
+    }) as typeof real.rm,
     realpath: (async (...args: Parameters<typeof real.realpath>) => {
       if (disk.counting) disk.realpaths++
       const found = await real.realpath(...args)
@@ -35,13 +39,50 @@ vi.mock('node:fs/promises', async original => {
 })
 
 afterEach(async () => {
-  Object.assign(disk, { counting: false, realpaths: 0, opened: '', afterOpen: null, resolved: '', afterResolve: null })
+  Object.assign(disk, { counting: false, realpaths: 0, opened: '', afterOpen: null, resolved: '', afterResolve: null, stuck: '' })
   await cleanup()
 })
 
 // What git holds for a commit: the paths of its tree
 const treeOf = async (history: Awaited<ReturnType<typeof started>>, at: string) =>
   (await ask(history, 'history.log', { path: at }) as { commits: { commit: string }[] }).commits.length
+
+describe('a lock left in the repo', () => {
+  async function left(lock: string) {
+    const where = await place()
+    await writeFile(path.join(where.notes, 'a.md'), 'first')
+    const history = await started(where)
+    await commitOf(history, ['a.md'])
+    const home = path.join(where.dataDir, 'host', 'history')
+    const key = (await readdir(home)).find(name => /^[0-9a-f]{16}$/.test(name))!
+    await writeFile(path.join(home, key, 'shadow.git', lock), '')
+    await writeFile(path.join(where.notes, 'a.md'), 'second')
+    return { history, home, commit: () => ask(history, 'history.commit', { paths: ['a.md'], message: 'next' }) }
+  }
+
+  it('that can\'t be removed ends the commit as the git it stops does and the next one passes', async () => {
+    const { commit } = await left('HEAD.lock')
+    disk.stuck = 'HEAD.lock'
+    const { refused } = await commit() as { refused: Error }
+    expect(refused).toBeInstanceOf(Error)
+    expect(refused.message).toMatch(/^git update-ref ended with 128/)
+    disk.stuck = ''
+    expect(await commit()).toHaveProperty('commit', expect.stringMatching(/^[0-9a-f]{40}$/))
+  })
+
+  it('that can\'t be removed and stops no git ends no commit', async () => {
+    const { commit } = await left('config.lock')
+    disk.stuck = 'config.lock'
+    expect(await commit()).toHaveProperty('commit', expect.stringMatching(/^[0-9a-f]{40}$/))
+  })
+
+  it('answers unavailable when history closes while it is removed', async () => {
+    const { history, home, commit } = await left('HEAD.lock')
+    disk.resolved = home
+    disk.afterResolve = async () => history.close()
+    expect(await commit()).toEqual({ refused: { code: 'unavailable' } })
+  })
+})
 
 describe('a commit of notes under a deep folder', () => {
   // The look at each note runs inside the one queue every history call waits in. Once the note's folder resolves to

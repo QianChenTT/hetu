@@ -91,6 +91,27 @@ describe('hetu as an Electron app', () => {
     expect((await editorPage(other)).url()).toBe('hetu://editor/')
   })
 
+  it('starts again once its quit has ended when a second start came during it, not without one nor as the session ends', async () => {
+    for (const { second, end } of [{ second: true, end: false }, { second: false, end: false }, { second: true, end: true }]) {
+      const dataDir = await temp()
+      await setUp(dataDir)
+      const app = await launch(dataDir)
+      await editorPage(app)
+      const asked = path.join(dataDir, 'relaunched')
+      const ended = exited(app)
+      // The quit waits for the editor's drafts first, so the second start comes while it runs
+      await app.evaluate(({ app: electron, powerMonitor }, sent) => {
+        const { writeFileSync } = process.getBuiltinModule('node:fs')
+        electron.relaunch = () => writeFileSync(sent.asked, '')
+        if (sent.end) powerMonitor.emit('shutdown')
+        electron.quit()
+        if (sent.second) electron.emit('second-instance', {}, [], '', null)
+      }, { asked, second, end })
+      await ended
+      expect(await exists(asked)).toBe(second && !end)
+    }
+  })
+
   it('refuses every request from the editor\'s session but its own hosts', async () => {
     const dataDir = await temp()
     const app = await launch(dataDir)
