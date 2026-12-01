@@ -1,15 +1,23 @@
-// Open notes that leave their path, renamed or deleted from Files, and a draft across a quit, on the driven build with
-// the shipped plugins and the seed's notes. Every click and key through main's input route, agree after every step and
+// Open notes that leave their path, renamed or deleted from Files, their text saved by a quit and a draft across a crash,
+// on the driven build with the shipped plugins and the seed's notes. Every click and key through main's input route, agree after every step and
 // one pinned row to an it, named in its message
 import { readdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { start, until } from '../instance.ts'
+import { start, until, type Instance } from '../instance.ts'
 import { binned, current, currentTab, drafts, explorer, note, noteTabs, openFromFiles, quitWithKeys, renameInFiles, shownNote, step, typeInNote } from './steps.ts'
 
 // What the note bar says on a tab whose note left its path
 const BAR_T7 = 'This note was moved or deleted, so this tab can\'t save it'
 const MOVED_5 = 'Inbox/Inbox note 05 moved'
+
+// hetu ends as a crash ends it, with no quit to save anything, so the drafts are what it kept while it ran. Main by its
+// own pid, since Playwright can hold a shell's
+async function crashed(instance: Instance): Promise<void> {
+  process.kill(await instance.app.evaluate(() => process.pid), 'SIGKILL')
+  await instance.ended()
+  await instance.quit()
+}
 
 describe('an open note leaving its path on the driven build', () => {
   // The tab follows the note and its draft goes with it. The old path is never written again
@@ -53,13 +61,33 @@ describe('an open note leaving its path on the driven build', () => {
     await instance.quit()
   })
 
-  it('offers the draft at a renamed note\'s new path after a quit (T-2)', async context => {
+  it('saves the unsaved text of a renamed note at its new path with ⌘Q, and offers nothing after', async context => {
+    const instance = await start(context, { seeded: true })
+    const editor = await instance.editor()
+    await openFromFiles(instance, editor, note(5))
+    await typeInNote(instance, editor, 'SAVED2 ')
+    await renameInFiles(instance, editor, MOVED_5)
+    expect((await quitWithKeys(instance, editor)).exitCode).toBe(0)
+    expect(await readFile(path.join(instance.notes, `${MOVED_5}.md`), 'utf8')).toContain('SAVED2 ')
+
+    const again = await start(context, { after: instance })
+    const reopened = await again.editor()
+    const opened = await openFromFiles(again, reopened, `${MOVED_5}.md`)
+    expect(opened.noteBar).toBeNull()
+    expect(current(opened)?.text).toContain('SAVED2 ')
+    expect(opened.disk.files).not.toContain(note(5))
+    expect(await drafts(again)).toEqual([])
+    await again.quit()
+  })
+
+  it('offers the draft at a renamed note\'s new path after a crash (T-2)', async context => {
     const instance = await start(context, { seeded: true })
     const editor = await instance.editor()
     await openFromFiles(instance, editor, note(5))
     await typeInNote(instance, editor, 'LOST2 ')
     await renameInFiles(instance, editor, MOVED_5)
-    expect((await quitWithKeys(instance, editor)).exitCode).toBe(0)
+    await until(async () => (await drafts(instance)).some(kept => kept.path === `${MOVED_5}.md` && kept.text.includes('LOST2 ')), 'the draft at the new path')
+    await crashed(instance)
 
     const again = await start(context, { after: instance })
     const reopened = await again.editor()
@@ -88,14 +116,34 @@ describe('an open note leaving its path on the driven build', () => {
     await instance.quit()
   })
 
-  it('offers the unsaved text of a note as a draft after ⌘Q and restores it', async context => {
+  it('saves the unsaved text of a note with ⌘Q, and opens no tab and offers nothing at the next start', async context => {
+    const instance = await start(context, { seeded: true })
+    const editor = await instance.editor()
+    await openFromFiles(instance, editor, note(4))
+    const typed = await typeInNote(instance, editor, 'SAVED1 ')
+    const text = current(typed)!.text!
+    expect((await quitWithKeys(instance, editor)).exitCode).toBe(0)
+    expect(await readFile(path.join(instance.notes, note(4)), 'utf8')).toBe(text)
+    expect(await drafts(instance)).toEqual([])
+
+    const again = await start(context, { after: instance })
+    const reopened = await again.editor()
+    expect(noteTabs(await step(again, () => true))).toEqual([])
+    const opened = await openFromFiles(again, reopened, note(4))
+    expect(opened.noteBar).toBeNull()
+    expect(opened.title).toBe(note(4))
+    expect(current(opened)?.text).toBe(text)
+    await again.quit()
+  })
+
+  it('offers the unsaved text of a note as a draft after a crash and restores it', async context => {
     const instance = await start(context, { seeded: true })
     const editor = await instance.editor()
     await openFromFiles(instance, editor, note(4))
     const typed = await typeInNote(instance, editor, 'KEPT1 ')
     const text = current(typed)!.text!
     await until(async () => (await drafts(instance)).some(kept => kept.path === note(4) && kept.text === text), 'the draft to hold the text')
-    expect((await quitWithKeys(instance, editor)).exitCode).toBe(0)
+    await crashed(instance)
 
     const again = await start(context, { after: instance })
     const reopened = await again.editor()
@@ -116,7 +164,7 @@ describe('an open note leaving its path on the driven build', () => {
     const typed = await typeInNote(instance, editor, 'KEPT2 ')
     const text = current(typed)!.text!
     await until(async () => (await drafts(instance)).some(kept => kept.path === note(4) && kept.text === text), 'the draft to hold the text')
-    expect((await quitWithKeys(instance, editor)).exitCode).toBe(0)
+    await crashed(instance)
 
     const again = await start(context, { after: instance })
     const reopened = await again.editor()
@@ -141,7 +189,7 @@ describe('an open note leaving its path on the driven build', () => {
     const typed = await typeInNote(instance, editor, 'GONE1 ')
     const text = current(typed)!.text!
     await until(async () => (await drafts(instance)).some(kept => kept.path === note(8) && kept.text === text), 'the draft to hold the text')
-    expect((await quitWithKeys(instance, editor)).exitCode).toBe(0)
+    await crashed(instance)
     await rm(path.join(instance.notes, note(8)))
 
     const again = await start(context, { after: instance })
@@ -175,7 +223,7 @@ describe('an open note leaving its path on the driven build', () => {
     const typed = await typeInNote(instance, editor, 'OFFER1 ')
     const text = current(typed)!.text!
     await until(async () => (await drafts(instance)).some(kept => kept.path === note(9) && kept.text === text), 'the draft to hold the text')
-    expect((await quitWithKeys(instance, editor)).exitCode).toBe(0)
+    await crashed(instance)
 
     // Typed over with the offer not answered, then saved
     const again = await start(context, { after: instance })

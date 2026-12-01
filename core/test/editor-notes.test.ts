@@ -85,6 +85,15 @@ const offerKeyOf = (path: string) => `offer${keyOf(path).slice('draft'.length)}`
 // Where the paths holding drafts are listed
 const LIST = 'listedDrafts'
 
+// A new window on the same storage space and notes
+async function restarted(from: ReturnType<typeof started>) {
+  const window = started({})
+  for (const [path, note] of from.files) window.files.set(path, note)
+  for (const [key, value] of from.space) window.space.set(key, value)
+  await window.notes.reopen(() => {})
+  return window
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
 })
@@ -375,6 +384,7 @@ describe('drafts', () => {
     await typed('a.md', 3000)
     await typed('b.md', 4000)
     clock.at = 9000
+    core.answers['luoshu.write'] = () => new Promise(() => {})
     core.event('core.quitting')
     await flush()
     expect(space.get(keyOf('a.md'))).toMatchObject({ at: 3000 })
@@ -402,6 +412,7 @@ describe('drafts', () => {
     await notes.open('b.md')
     views.type(a, 'a typed')
     notes.changed(a)
+    core.answers['luoshu.write'] = () => new Promise(() => {})
     core.event('core.quitting')
     await flush()
     expect([...space.keys()]).toEqual([LIST, keyOf('a.md')])
@@ -1166,6 +1177,7 @@ describe('the list of the paths holding drafts', () => {
       views.type(instance, `${path} typed`)
       notes.changed(instance)
     }
+    core.answers['luoshu.write'] = () => new Promise(() => {})
     core.event('core.quitting')
     await flush()
     expect(space.get(LIST)).toEqual(['a.md', 'b.md'])
@@ -1588,14 +1600,6 @@ describe('a draft offered and not answered', () => {
     }
     return { ...window, instance, type, kept: () => vi.advanceTimersByTimeAsync(1000) }
   }
-  // A new window on the same storage space and notes
-  async function restarted(from: ReturnType<typeof started>) {
-    const window = started({})
-    for (const [path, note] of from.files) window.files.set(path, note)
-    for (const [key, value] of from.space) window.space.set(key, value)
-    await window.notes.reopen(() => {})
-    return window
-  }
   // The text of each draft the space holds, however deep
   const texts = (space: Map<string, unknown>) => [...space].filter(([key]) => key !== LIST)
     .flatMap(([, value]) => (Array.isArray(value) ? value : [value]) as { text: string }[]).map(draft => draft.text).sort()
@@ -1991,11 +1995,448 @@ describe('a draft offered and not answered', () => {
       if ((args as { key: string }).key.startsWith('offer')) await new Promise<void>(resolve => gates.push(resolve))
       return set(args, sent)
     }
+    core.answers['luoshu.write'] = () => new Promise(() => {})
     core.event('core.quitting')
     await flush()
     expect(gates).toHaveLength(4)
     for (const gate of gates) gate()
     await flush()
     expect(texts(space)).toEqual(paths.flatMap(path => [`${path} offered`, `${path} typed`]))
+  })
+})
+
+describe('a quit', () => {
+  const until = (check: () => void) => vi.waitFor(check, { interval: 1 })
+  // Digests run on no fake timer, so a quit is over once nothing it asked is left to answer
+  const over = async () => {
+    for (let turn = 0; turn < 20; turn++) {
+      await flush()
+      await new Promise(resolve => setImmediate(resolve))
+    }
+  }
+  // A window with these notes open, each with text typed after what it held
+  async function typedIn(files: Record<string, string>) {
+    const window = started(files)
+    const ids: Record<string, string> = {}
+    const type = (path: string, text: string) => {
+      window.views.type(ids[path]!, text)
+      window.notes.changed(ids[path]!)
+    }
+    for (const path of Object.keys(files)) {
+      ids[path] = await window.notes.open(path)
+      type(path, `${files[path]} typed`)
+    }
+    const quit = async () => {
+      window.core.event('core.quitting')
+      await over()
+    }
+    return { ...window, ids, type, quit }
+  }
+  type Window = Awaited<ReturnType<typeof typedIn>>
+  const drafted = (window: ReturnType<typeof started>, path: string) => (window.space.get(keyOf(path)) as { text: string } | undefined)?.text
+  const written = (window: ReturnType<typeof started>) => window.core.calls('luoshu.write').map(call => (call.args as { path: string, text: string }).text)
+  // The answers to the action held until let go, the calls done as they are let go or, with first, as they came
+  function holding(window: ReturnType<typeof started>, action: string, only: (args: { key?: string, path?: string }) => boolean = () => true, first = false) {
+    const gates: (() => void)[] = []
+    const answer = window.core.answers[action]!
+    window.core.answers[action] = async (args, sent) => {
+      if (!only(args as { key?: string, path?: string })) return answer(args, sent)
+      const early = first ? await answer(args, sent) : undefined
+      await new Promise<void>(resolve => gates.push(resolve))
+      return early ?? answer(args, sent)
+    }
+    const letGo = () => {
+      window.core.answers[action] = answer
+      for (const gate of gates.splice(0)) gate()
+    }
+    return { gates, letGo }
+  }
+
+  it('saves each note with unsaved text, so the next start reopens nothing', async () => {
+    const window = await typedIn({ 'a.md': 'note a', 'b.md': 'note b' })
+    await window.quit()
+    expect(window.files.get('a.md')?.text).toBe('note a typed')
+    expect(window.files.get('b.md')?.text).toBe('note b typed')
+    expect(window.core.calls('luoshu.write').map(call => [call.args, call.onBehalf])).toEqual([
+      [{ path: 'a.md', text: 'note a typed', baseVersion: 'v-note a' }, undefined], [{ path: 'b.md', text: 'note b typed', baseVersion: 'v-note b' }, undefined],
+    ])
+    expect([...window.space.entries()]).toEqual([[LIST, []]])
+    expect(window.told).toEqual([])
+    const again = await restarted(window)
+    expect(again.notes.opened.size).toBe(0)
+    expect(again.told).toEqual([])
+  })
+
+  it('saves nothing for a note with no unsaved text', async () => {
+    const window = started()
+    await window.notes.open('a.md')
+    window.core.event('core.quitting')
+    await over()
+    expect(written(window)).toEqual([])
+    expect([...window.space.entries()]).toEqual([])
+  })
+
+  it('sends a save once its draft is on disk, waiting on no other note\'s draft', async () => {
+    const window = await typedIn({ 'a.md': 'note a', 'b.md': 'note b' })
+    const { letGo } = holding(window, 'storage.set', args => args.key === keyOf('a.md'))
+    await window.quit()
+    expect(written(window)).toEqual(['note b typed'])
+    letGo()
+    await over()
+    expect(written(window)).toEqual(['note b typed', 'note a typed'])
+    expect([...window.space.entries()]).toEqual([[LIST, []]])
+  })
+
+  it('waits for no other note\'s save, whose draft stays', async () => {
+    const window = await typedIn({ 'a.md': 'note a', 'b.md': 'note b' })
+    holding(window, 'luoshu.write', args => args.path === 'a.md')
+    await window.quit()
+    expect(window.files.get('b.md')?.text).toBe('note b typed')
+    expect(window.space.has(keyOf('b.md'))).toBe(false)
+    expect(drafted(window, 'a.md')).toBe('note a typed')
+    expect(window.space.get(LIST)).toContain('a.md')
+    const again = await restarted(window)
+    expect([...again.notes.opened.values()].map(note => note.path)).toEqual(['a.md'])
+    expect(again.told).toMatchObject([{ kind: 'draft', path: 'a.md', changedSince: false }])
+  })
+
+  it('sends every draft of 60 notes before one is answered, and deletes none until all are kept', async () => {
+    const paths = Array.from({ length: 60 }, (_, n) => `${n}.md`)
+    const window = await typedIn(Object.fromEntries(paths.map(path => [path, path])))
+    const { gates, letGo } = holding(window, 'storage.set', args => args.key !== LIST)
+    await window.quit()
+    expect(gates).toHaveLength(60)
+    gates.shift()!()
+    await over()
+    expect(written(window)).toHaveLength(1)
+    expect(window.core.calls('storage.delete')).toEqual([])
+    letGo()
+    await until(() => expect([...window.space.entries()]).toEqual([[LIST, []]]))
+    expect(paths.map(path => window.files.get(path)?.text)).toEqual(paths.map(path => `${path} typed`))
+    // The list is written as the drafts come and once more as they go
+    expect(window.core.calls('storage.set').filter(call => (call.args as { key: string }).key === LIST)).toHaveLength(2)
+  })
+
+  it('deletes no draft while another note\'s waits for its turn to be kept', async () => {
+    const window = await typedIn({ 'a.md': 'note a', 'b.md': 'note b' })
+    const { letGo } = holding(window, 'storage.get', args => args.key === goneKeyOf('b.md'))
+    void window.notes.reload(window.ids['b.md']!)
+    await over()
+    window.type('b.md', 'note b typed on')
+    await window.quit()
+    expect(window.files.get('a.md')?.text).toBe('note a typed')
+    expect(drafted(window, 'a.md')).toBe('note a typed')
+    letGo()
+    await over()
+    expect(window.files.get('b.md')?.text).toBe('note b typed on')
+    expect(window.space.has(keyOf('a.md')) || window.space.has(keyOf('b.md'))).toBe(false)
+  })
+
+  it.each([['alone', false], ['beside the human\'s', true]])('saves no note holding a plugin\'s edits %s, whose draft names the plugins', async (_name, human) => {
+    const window = await typedIn({ 'a.md': 'note a' })
+    window.notes.edited(window.ids['a.md']!, 'mover')
+    if (human) window.type('a.md', 'note a typed, edited, typed')
+    await window.quit()
+    expect(written(window)).toEqual([])
+    expect(window.files.get('a.md')?.text).toBe('note a')
+    expect(window.space.get(keyOf('a.md'))).toMatchObject({ text: human ? 'note a typed, edited, typed' : 'note a typed', edits: ['mover'] })
+    expect((await restarted(window)).told).toMatchObject([{ kind: 'draft', path: 'a.md' }])
+  })
+
+  it('saves nothing a plugin edited while the draft was on its way', async () => {
+    const window = await typedIn({ 'a.md': 'note a' })
+    const { letGo } = holding(window, 'storage.set', args => args.key === keyOf('a.md'))
+    await window.quit()
+    window.type('a.md', 'edited by a plugin')
+    window.notes.edited(window.ids['a.md']!, 'mover')
+    letGo()
+    await over()
+    expect(written(window)).toEqual([])
+    expect(window.space.get(keyOf('a.md'))).toMatchObject({ text: 'edited by a plugin', edits: ['mover'] })
+  })
+
+  it('keeps what a plugin edited while the save was on its way as a draft over the version saved, and saves it no more', async () => {
+    const window = await typedIn({ 'a.md': 'note a' })
+    const { letGo } = holding(window, 'luoshu.write')
+    await window.quit()
+    window.type('a.md', 'edited by a plugin')
+    window.notes.edited(window.ids['a.md']!, 'mover')
+    letGo()
+    await over()
+    expect(window.files.get('a.md')?.text).toBe('note a typed')
+    expect(window.space.get(keyOf('a.md'))).toMatchObject({ base: 'v-note a typed', text: 'edited by a plugin', edits: ['mover'] })
+    expect(window.space.get(LIST)).toEqual(['a.md'])
+  })
+
+  it('keeps what was typed while the save was on its way before it saves that too', async () => {
+    const window = await typedIn({ 'a.md': 'note a' })
+    const { letGo } = holding(window, 'luoshu.write')
+    await window.quit()
+    window.type('a.md', 'typed on')
+    const stopped = holding(window, 'storage.delete')
+    letGo()
+    await over()
+    expect(written(window)).toEqual(['note a typed', 'typed on'])
+    expect(drafted(window, 'a.md')).toBe('typed on')
+    stopped.letGo()
+    await over()
+    expect(window.files.get('a.md')?.text).toBe('typed on')
+    expect([...window.space.entries()]).toEqual([[LIST, []]])
+  })
+
+  it('keeps what was typed while a save on its way was refused', async () => {
+    const window = await typedIn({ 'a.md': 'note a' })
+    const { letGo } = holding(window, 'luoshu.write')
+    await window.quit()
+    window.saveOutside('a.md', 'theirs')
+    window.type('a.md', 'typed on')
+    letGo()
+    await over()
+    expect(written(window)).toEqual(['note a typed'])
+    expect(drafted(window, 'a.md')).toBe('typed on')
+  })
+
+  it.each([
+    ['stale'], ['locked'], ['not-found'], ['invalid', 'too-large'], ['not-granted'], ['unavailable', 'no-folder'],
+  ])('leaves the draft as it is and shows nothing when the save is refused with %s', async (code, reason?: string) => {
+    const window = await typedIn({ 'a.md': 'note a' })
+    window.core.answers['luoshu.write'] = () => ({ ok: false, refusal: reason === undefined ? { code } : { code, reason } })
+    await window.quit()
+    expect(written(window)).toEqual(['note a typed'])
+    expect(window.space.get(keyOf('a.md'))).toEqual({ path: 'a.md', base: 'v-note a', text: 'note a typed', at: 1000, edits: [] })
+    expect(window.space.get(LIST)).toEqual(['a.md'])
+    expect(window.told).toEqual([])
+    expect((await restarted(window)).told).toMatchObject([{ kind: 'draft', path: 'a.md' }])
+  })
+
+  it('saves a note whose draft is refused, since only the save can hold it', async () => {
+    const window = await typedIn({ 'a.md': 'note a' })
+    window.type('a.md', 'x'.repeat(3000))
+    await window.quit()
+    expect(window.files.get('a.md')?.text).toBe('x'.repeat(3000))
+  })
+
+  it('keeps what is typed as that save is on its way before it saves it too', async () => {
+    const window = await typedIn({ 'a.md': 'note a' })
+    window.type('a.md', 'x'.repeat(3000))
+    const { letGo } = holding(window, 'luoshu.write')
+    await window.quit()
+    window.type('a.md', 'typed on')
+    const set = holding(window, 'storage.set', args => args.key === keyOf('a.md'))
+    letGo()
+    await over()
+    expect(written(window)).toEqual(['x'.repeat(3000)])
+    set.letGo()
+    await over()
+    expect(window.files.get('a.md')?.text).toBe('typed on')
+  })
+
+  it('writes no path for a gone tab, its draft under the gone key', async () => {
+    const window = await typedIn({ 'a.md': 'note a' })
+    window.files.delete('a.md')
+    window.core.event('luoshu.changed', 'a.md')
+    await over()
+    await window.quit()
+    expect(written(window)).toEqual([])
+    expect(window.space.get(goneKeyOf('a.md'))).toMatchObject({ text: 'note a typed' })
+    expect(window.space.get(LIST)).toEqual(['a.md'])
+  })
+
+  it.each([['with no text typed', false], ['beside the text saved', true]])('leaves a draft offered and not answered as it is %s', async (_name, typed) => {
+    const window = started()
+    window.space.set(LIST, ['a.md'])
+    window.space.set(keyOf('a.md'), stored('a.md', 'offered'))
+    const instance = await window.notes.open('a.md')
+    if (typed) {
+      window.views.type(instance, 'typed over it')
+      window.notes.changed(instance)
+    }
+    window.core.event('core.quitting')
+    await over()
+    expect(window.files.get('a.md')?.text).toBe(typed ? 'typed over it' : 'note a')
+    expect([...window.space.entries()]).toEqual([[LIST, ['a.md']], typed ? [offerKeyOf('a.md'), [stored('a.md', 'offered')]] : [keyOf('a.md'), stored('a.md', 'offered')]])
+    const again = await restarted(window)
+    expect(again.told).toMatchObject([{ kind: 'draft', path: 'a.md', at: 500, changedSince: typed }])
+  })
+
+  it('stopped with a save landed and its draft not deleted offers nothing at the next start and opens no tab', async () => {
+    const window = await typedIn({ 'a.md': 'note a', 'b.md': 'note b' })
+    holding(window, 'storage.delete')
+    window.notes.edited(window.ids['b.md']!, 'mover')
+    await window.quit()
+    expect(window.files.get('a.md')?.text).toBe('note a typed')
+    expect(drafted(window, 'a.md')).toBe('note a typed')
+    const again = await restarted(window)
+    expect([...again.notes.opened.values()].map(note => note.path)).toEqual(['b.md'])
+    expect(again.told).toMatchObject([{ kind: 'draft', path: 'b.md' }])
+    expect([...again.space.keys()]).toEqual([LIST, keyOf('b.md')])
+    expect(again.space.get(LIST)).toEqual(['b.md'])
+  })
+
+  it.each([['nothing to a note opened by hand', false], ['only the offer kept aside at the next start', true]])('stopped there offers %s', async (_name, aside) => {
+    const window = await typedIn({ 'a.md': 'note a' })
+    holding(window, 'storage.delete')
+    await window.quit()
+    const again = started({ 'a.md': 'note a typed' })
+    again.space.set(LIST, ['a.md'])
+    again.space.set(keyOf('a.md'), window.space.get(keyOf('a.md')))
+    if (aside) again.space.set(offerKeyOf('a.md'), [stored('a.md', 'offered')])
+    if (aside) await again.notes.reopen(() => {})
+    else await again.notes.open('a.md')
+    await over()
+    expect(again.told).toMatchObject(aside ? [{ kind: 'draft', path: 'a.md', at: 500 }] : [])
+    expect([...again.space.entries()]).toEqual(aside ? [[LIST, ['a.md']], [offerKeyOf('a.md'), [stored('a.md', 'offered')]]] : [[LIST, []]])
+  })
+
+  it('leaves a draft whose text is not the note\'s, and one that can not be deleted, offered at the next start', async () => {
+    const window = started()
+    window.space.set(LIST, ['a.md'])
+    window.space.set(keyOf('a.md'), stored('a.md', 'note a '))
+    expect((await restarted(window)).told).toMatchObject([{ kind: 'draft' }])
+    window.space.set(keyOf('a.md'), stored('a.md', 'note a'))
+    window.core.answers['storage.delete'] = () => ({ ok: false, refusal: { code: 'failed' } })
+    await window.notes.reopen(() => {})
+    expect(window.told).toMatchObject([{ kind: 'draft' }])
+    expect(window.space.has(keyOf('a.md'))).toBe(true)
+  })
+
+  it('leaves at a start a draft that took another text since it was read, and one the human types at', async () => {
+    const window = started()
+    window.space.set(LIST, ['a.md'])
+    window.space.set(keyOf('a.md'), stored('a.md', 'note a'))
+    const read = holding(window, 'luoshu.read')
+    const reopened = window.notes.reopen(() => {})
+    await until(() => expect(read.gates).toHaveLength(1))
+    window.space.set(keyOf('a.md'), stored('a.md', 'other text'))
+    read.letGo()
+    await reopened
+    expect(drafted(window, 'a.md')).toBe('other text')
+
+    const typed = started()
+    typed.space.set(keyOf('a.md'), stored('a.md', 'note a'))
+    const get = holding(typed, 'storage.get', args => args.key === keyOf('a.md'))
+    const opened = typed.notes.open('a.md')
+    await until(() => expect(get.gates).toHaveLength(1))
+    typed.notes.changed([...typed.notes.opened.keys()][0]!)
+    get.letGo()
+    await opened
+    expect(drafted(typed, 'a.md')).toBe('note a')
+  })
+
+  it('opens the note by hand when the start leaves its landed draft unopened meanwhile', async () => {
+    const window = started()
+    window.space.set(LIST, ['a.md'])
+    window.space.set(keyOf('a.md'), stored('a.md', 'note a'))
+    const { gates, letGo } = holding(window, 'luoshu.read')
+    const reopened = window.notes.reopen(() => {})
+    await until(() => expect(gates).toHaveLength(1))
+    const opened = window.notes.open('a.md')
+    letGo()
+    expect(await opened).toMatch(/^n[0-9]+$/)
+    await reopened
+    expect(window.told).toEqual([])
+    expect([...window.space.entries()]).toEqual([[LIST, []]])
+  })
+
+  it('saves over the version of a save under way, what was typed since it too', async () => {
+    const window = await typedIn({ 'a.md': 'note a' })
+    const { letGo } = holding(window, 'luoshu.write')
+    const saving = window.notes.save(window.ids['a.md']!)
+    window.type('a.md', 'typed on')
+    await window.quit()
+    expect(written(window)).toEqual(['note a typed'])
+    expect(drafted(window, 'a.md')).toBe('typed on')
+    letGo()
+    expect(await saving).toBe('saved')
+    await over()
+    expect(window.files.get('a.md')?.text).toBe('typed on')
+    expect([...window.space.entries()]).toEqual([[LIST, []]])
+  })
+
+  it('never loses to a save under way the draft of what was typed since, its own save refused', async () => {
+    const window = await typedIn({ 'a.md': 'note a' })
+    const { letGo } = holding(window, 'luoshu.write')
+    const saving = window.notes.save(window.ids['a.md']!)
+    window.type('a.md', 'typed on')
+    await window.quit()
+    letGo()
+    window.core.answers['luoshu.write'] = () => ({ ok: false, refusal: { code: 'locked' } })
+    expect(await saving).toBe('saved')
+    await over()
+    expect(drafted(window, 'a.md')).toBe('typed on')
+  })
+
+  it('heard twice saves each note once', async () => {
+    const window = await typedIn({ 'a.md': 'note a' })
+    const { letGo } = holding(window, 'luoshu.write')
+    await window.quit()
+    await window.quit()
+    letGo()
+    await over()
+    expect(written(window)).toEqual(['note a typed'])
+    expect([...window.space.entries()]).toEqual([[LIST, []]])
+  })
+
+  // hetu moves the note at its path, or removes it with no path to go to
+  const leaves = (window: Window, to?: string) => {
+    if (to !== undefined) window.files.set(to, window.files.get('a.md')!)
+    window.files.delete('a.md')
+    window.core.event('luoshu.changed', 'a.md')
+    if (to !== undefined) window.core.event('luoshu.changed', to, { from: 'a.md' })
+  }
+
+  it.each([['before it landed', false], ['as it landed', true]])('keeps the draft of a note moved %s, under its new path', async (_name, first) => {
+    const window = await typedIn({ 'a.md': 'note a' })
+    const { letGo } = holding(window, 'luoshu.write', () => true, first)
+    await window.quit()
+    leaves(window, 'b.md')
+    await over()
+    letGo()
+    await over()
+    expect(window.files.get('b.md')?.text).toBe(first ? 'note a typed' : 'note a')
+    expect(window.files.has('a.md')).toBe(false)
+    expect(drafted(window, 'b.md')).toBe('note a typed')
+    expect(window.space.get(LIST)).toEqual(['b.md'])
+    // Only text the note doesn't hold is offered
+    expect((await restarted(window)).told).toMatchObject(first ? [] : [{ kind: 'draft', path: 'b.md' }])
+  })
+
+  it.each([['before it landed', false], ['as it landed', true]])('keeps the draft of a note removed %s, under the gone key', async (_name, first) => {
+    const window = await typedIn({ 'a.md': 'note a' })
+    const { letGo } = holding(window, 'luoshu.write', () => true, first)
+    await window.quit()
+    leaves(window)
+    await over()
+    letGo()
+    await over()
+    expect(window.files.has('a.md')).toBe(false)
+    expect(window.space.get(goneKeyOf('a.md'))).toMatchObject({ text: 'note a typed' })
+    expect((await restarted(window)).told).toMatchObject([{ kind: 'draft', path: 'a.md', gone: true }])
+  })
+})
+
+describe('a save that lands', () => {
+  it('leaves the draft of what was typed while it was on its way', async () => {
+    const { notes, views, core, space } = started()
+    let release = () => {}
+    const gate = new Promise<void>(resolve => {
+      release = resolve
+    })
+    const write = core.answers['luoshu.write']!
+    core.answers['luoshu.write'] = async (args, sent) => {
+      await gate
+      return write(args, sent)
+    }
+    const instance = await notes.open('a.md')
+    views.type(instance, 'one')
+    notes.changed(instance)
+    const saving = notes.save(instance)
+    views.type(instance, 'one two')
+    notes.changed(instance)
+    await vi.advanceTimersByTimeAsync(1000)
+    release()
+    expect(await saving).toBe('saved')
+    expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'one two' })
+    expect(space.get(LIST)).toEqual(['a.md'])
   })
 })
