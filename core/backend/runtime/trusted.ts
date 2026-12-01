@@ -12,10 +12,11 @@ export type MouseInput = { readonly type: string, readonly button?: string }
 // while the security view is on
 export const PRESS_MS = INPUT_DELAY_MS
 
-// The input delay: nothing the human does counts until INPUT_DELAY_MS after the window last showed or gained focus.
-// Input already under way doesn't count either: a key or button pressed during the delay is dropped with its repeats
-// and its release, however late they come, so a click whose press was aimed at something else never lands here. Each
-// release that can act on a control, the left button's or Enter's or Space's, is kept once let through as one press
+// The input delay: no press counts for a call that approves a change until INPUT_DELAY_MS after the window last showed
+// or gained focus. Every input goes on to the page, so the rest of the window acts at once. A press already under way
+// doesn't count either: a key or button that went down in the delay counts for nothing with its release, however late it
+// comes, so a click whose press was aimed at something else approves nothing here. Each release that can act on a
+// control, the left button's or Enter's or Space's, is kept as one press
 export class TrustedInput {
   private readonly clock: () => number
   private armedAt = Number.POSITIVE_INFINITY
@@ -36,24 +37,17 @@ export class TrustedInput {
     return this.clock() >= this.armedAt
   }
 
-  // Whether to drop a key event
-  key(input: KeyInput): boolean {
+  key(input: KeyInput): void {
     const up = input.type === 'keyUp'
-    const dropped = this.press(`key ${input.code}`, !up)
-    if (!dropped && up && (input.key === 'Enter' || input.key === ' ')) this.notePress()
-    return dropped
+    const counts = this.counts(`key ${input.code}`, !up, input.isAutoRepeat === true)
+    if (counts && up && (input.key === 'Enter' || input.key === ' ')) this.notePress()
   }
 
-  // Whether to drop a mouse event. Moves, the wheel and the rest go only once armed
-  mouse(input: MouseInput): boolean {
+  mouse(input: MouseInput): void {
+    if (input.type !== 'mouseDown' && input.type !== 'mouseUp') return
     const button = `button ${input.button ?? 'left'}`
-    if (input.type === 'mouseDown') return this.press(button, true)
-    if (input.type === 'mouseUp') {
-      const dropped = this.press(button, false)
-      if (!dropped && button === 'button left') this.notePress()
-      return dropped
-    }
-    return !this.armed()
+    const up = input.type === 'mouseUp'
+    if (this.counts(button, !up, false) && up && button === 'button left') this.notePress()
   }
 
   // Takes the oldest press let through in the last PRESS_MS, so each counts for one call
@@ -76,14 +70,16 @@ export class TrustedInput {
     this.presses = this.presses.filter(at => at >= since)
   }
 
-  private press(name: string, down: boolean): boolean {
+  // Whether a key or button going down or up counts. One that went down in the delay doesn't count until it goes down
+  // again past it. A release whose down went elsewhere counts past the delay
+  private counts(name: string, down: boolean, repeat: boolean): boolean {
+    if (down && !repeat) this.held.delete(name)
+    if (down && !this.armed()) this.held.add(name)
     if (this.held.has(name)) {
       if (!down) this.held.delete(name)
-      return true
+      return false
     }
-    if (this.armed()) return false
-    if (down) this.held.add(name)
-    return true
+    return this.armed()
   }
 }
 
@@ -94,8 +90,6 @@ export type TrustedLike = {
   focus(): void
   isDestroyed(): boolean
 }
-
-type Prevented = { preventDefault(): void }
 
 // Electron's dialog.showOpenDialog over a parent window, which the tests fake
 export type FolderDialog = (
@@ -136,8 +130,9 @@ export function keepsOpen(state: { due: boolean, quitting: boolean, sessionEndin
   return state.due && !state.quitting && !state.sessionEnding
 }
 
-// The one trusted window: opened by a human's click on a core control, focused when one is open, its input held back by
-// the delay in main where no page code can skip it. A Confirm counts only from it once armed and with a press main let
+// The one trusted window: opened by a human's click on a core control, focused when one is open, what approves a change
+// held back by the delay in main where no page code can skip it. A Confirm counts only from it once armed and with a press
+// main let
 // through just before, which can have been anywhere in the window
 export class TrustedWindow {
   private readonly open: () => TrustedLike
@@ -166,16 +161,12 @@ export class TrustedWindow {
     window.on('closed', () => {
       if (this.current === made) this.current = null
     })
-    window.webContents.on('before-input-event', ((event: Prevented, input: KeyInput) => {
-      if (delay.key(input)) event.preventDefault()
-    }) as (...args: never[]) => void)
-    window.webContents.on('before-mouse-event', ((event: Prevented, input: MouseInput) => {
-      if (delay.mouse(input)) event.preventDefault()
-    }) as (...args: never[]) => void)
+    window.webContents.on('before-input-event', ((_event: unknown, input: KeyInput) => delay.key(input)) as (...args: never[]) => void)
+    window.webContents.on('before-mouse-event', ((_event: unknown, input: MouseInput) => delay.mouse(input)) as (...args: never[]) => void)
     return window
   }
 
-  // Whether a Confirm from caller counts: the trusted window, open and past its delay
+  // Whether a call from caller that approves a change counts: the trusted window, open and past its delay
   armed(caller: Caller): boolean {
     return this.delayOf(caller)?.armed() === true
   }

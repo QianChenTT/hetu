@@ -343,6 +343,16 @@ export class Context {
     }
   }
 
+  // Whether a call the contract marks with this press approves a change now: always, or while changes apply with no
+  // Confirm. An answer that throws or says nothing counts as one
+  approves(press: 'always' | 'while-unasked'): boolean {
+    try {
+      return press === 'always' || this.options.appliesUnasked?.() !== false
+    } catch {
+      return true
+    }
+  }
+
   // Whether the press a call needs is there, taken when it is. A request that waits for its Confirm needs none and
   // takes the one that made it, so that press never counts for the Confirm
   takesPress(caller: Caller, press: 'always' | 'while-unasked'): boolean {
