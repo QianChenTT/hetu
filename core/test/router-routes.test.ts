@@ -84,7 +84,7 @@ describe('the namespace table', () => {
 
   // The trusted window's reads are marked in the contract. Anything else it sends inside its input delay is refused at
   // the floor, before flood control charges it
-  it('refuses the trusted window inside its input delay at the floor for every core action the contract marks as no read', async () => {
+  it('refuses the trusted window inside its input delay at the floor for every core action the contract marks with a press, and no other', async () => {
     const seen: string[] = []
     const { router } = harness({ core: async call => { seen.push(call.action); return null }, armed: () => false })
     const way = windowWay(router, { trusted })
@@ -92,12 +92,12 @@ describe('the namespace table', () => {
       const args = action === 'security.confirm' ? { requestId: 'req-1' } : undefined
       if (spec.from === 'door' || spec.from === 'pair' || !spec.args.safeParse(args).success) continue
       const reply = await way.ask('trusted', action, args)
-      if (spec.reads === true) expect([action, code(reply)]).not.toEqual([action, 'throttled'])
+      if (spec.press === undefined) expect([action, code(reply)]).not.toEqual([action, 'throttled'])
       else expect([action, code(reply)]).toEqual([action, 'throttled'])
     }
     expect(seen).not.toContain('security.confirm')
-    expect(Object.entries(coreActions).filter(([, spec]) => spec.reads === true).map(([action]) => action).sort()).toEqual([
-      'core.self', 'core.status', 'gate.filterReadable', 'gate.reach', 'log.segments', 'log.verify', 'security.list',
+    expect(Object.entries(coreActions).filter(([, spec]) => spec.press !== undefined).map(([action, spec]) => [action, spec.press])).toEqual([
+      ['security.request', 'while-unasked'], ['security.confirm', 'always'], ['app.pickFolder', 'while-unasked'],
     ])
   })
 

@@ -13,11 +13,18 @@ function clocked() {
 }
 
 describe('the input delay', () => {
-  it('takes no input until the window shows', () => {
+  // Whether a whole press and release of a key or a button counts for a call now
+  const clicks = (delay: TrustedInput) => {
+    delay.mouse(mouse('mouseDown'))
+    delay.mouse(mouse('mouseUp'))
+    return delay.takePress()
+  }
+
+  it('counts no press until the window shows', () => {
     const { delay, at } = clocked()
     at(5000)
     expect(delay.armed()).toBe(false)
-    expect(delay.key(key('keyDown', 'Enter'))).toBe(true)
+    expect(clicks(delay)).toBe(false)
   })
 
   it('arms a second after the window shows, and again after each time it gains focus', () => {
@@ -33,45 +40,60 @@ describe('the input delay', () => {
     expect(delay.armed()).toBe(true)
   })
 
-  it('drops a key pressed during the delay with its repeats and its release, however late', () => {
+  it('counts a whole press past the delay and none inside it', () => {
     const { delay, at } = clocked()
     delay.restart()
-    expect(delay.key(key('keyDown', 'Enter'))).toBe(true)
-    at(5000)
-    expect(delay.key(key('keyDown', 'Enter', true))).toBe(true)
-    expect(delay.key(key('keyUp', 'Enter'))).toBe(true)
-    // The next press is the human's own
-    expect(delay.key(key('keyDown', 'Enter'))).toBe(false)
-    expect(delay.key(key('keyUp', 'Enter'))).toBe(false)
-  })
-
-  it('drops the release of a mouse button pressed during the delay, so the click never lands', () => {
-    const { delay, at } = clocked()
-    delay.restart()
-    expect(delay.mouse(mouse('mouseDown'))).toBe(true)
-    at(5000)
-    expect(delay.mouse(mouse('mouseUp'))).toBe(true)
-    expect(delay.mouse(mouse('mouseDown'))).toBe(false)
-    expect(delay.mouse(mouse('mouseUp'))).toBe(false)
-  })
-
-  it('drops every mouse event during the delay, moves and the wheel included', () => {
-    const { delay, at } = clocked()
-    delay.restart()
-    for (const type of ['mouseMove', 'mouseWheel', 'mouseEnter', 'contextMenu']) expect(delay.mouse(mouse(type))).toBe(true)
+    expect(clicks(delay)).toBe(false)
+    at(INPUT_DELAY_MS - 1)
+    expect(clicks(delay)).toBe(false)
     at(INPUT_DELAY_MS)
-    expect(delay.mouse(mouse('mouseMove'))).toBe(false)
+    expect(clicks(delay)).toBe(true)
   })
 
-  it('passes the release of a button pressed while armed, even once a focus restarted the delay', () => {
+  it('counts no release inside the delay, of a press made before it or of one made elsewhere', () => {
     const { delay, at } = clocked()
     delay.restart()
     at(INPUT_DELAY_MS)
-    expect(delay.mouse(mouse('mouseDown', 'right'))).toBe(false)
+    delay.mouse(mouse('mouseDown'))
+    delay.restart()
+    delay.mouse(mouse('mouseUp'))
+    delay.key(key('keyUp', 'Enter'))
+    expect(delay.takePress()).toBe(false)
+  })
+
+  it('counts no press of a key or a button that went down in the delay, its repeats and its late release included', () => {
+    const { delay, at } = clocked()
+    delay.restart()
+    delay.key(key('keyDown', 'Enter'))
+    delay.mouse(mouse('mouseDown'))
+    at(5000)
+    delay.key(key('keyDown', 'Enter', true))
+    delay.key(key('keyUp', 'Enter'))
+    delay.mouse(mouse('mouseUp'))
+    expect(delay.takePress()).toBe(false)
+  })
+
+  it('counts the next press of a key or a button whose release in the delay never came', () => {
+    const { delay, at } = clocked()
+    delay.restart()
+    delay.key(key('keyDown', 'Enter'))
+    delay.mouse(mouse('mouseDown'))
+    at(5000)
+    delay.key(key('keyDown', 'Enter'))
+    delay.key(key('keyUp', 'Enter'))
+    expect(delay.takePress()).toBe(true)
+    expect(clicks(delay)).toBe(true)
+  })
+
+  it('counts the release of a button pressed while armed, even once a focus restarted the delay', () => {
+    const { delay, at } = clocked()
+    delay.restart()
+    at(INPUT_DELAY_MS)
+    delay.mouse(mouse('mouseDown'))
     delay.restart()
     at(5000)
-    // Pressed while armed, so its release is the human's and passes
-    expect(delay.mouse(mouse('mouseUp', 'right'))).toBe(false)
+    delay.mouse(mouse('mouseUp'))
+    expect(delay.takePress()).toBe(true)
   })
 })
 
@@ -118,14 +140,14 @@ describe('the press behind a call', () => {
     expect(delay.takePress()).toBe(false)
   })
 
-  it('is none from a key or a button the delay dropped, its late release included', () => {
+  it('is none from a key or a button that went down in the delay, its late release included', () => {
     const { delay, at, now } = armedNow()
     delay.restart()
     delay.mouse(mouse('mouseDown'))
     delay.key(key('keyDown', 'Enter'))
     delay.mouse(mouse('mouseUp'))
     at(now + INPUT_DELAY_MS)
-    expect(delay.key(key('keyUp', 'Enter'))).toBe(true)
+    delay.key(key('keyUp', 'Enter'))
     expect(delay.takePress()).toBe(false)
   })
 
@@ -246,19 +268,21 @@ describe('the trusted window', () => {
     expect(window.armed(trustedCaller)).toBe(false)
   })
 
-  it('drops the page\'s keyboard and mouse input during the delay', () => {
+  it('lets every input go on to the page, in the delay too, and counts none of it in it', () => {
     const { window, windows, at } = trusted()
     window.show()
     windows[0].emit('show')
-    const pressed = event()
-    windows[0].webContents.emit('before-input-event', pressed, key('keyDown', 'Enter'))
-    const clicked = event()
-    windows[0].webContents.emit('before-mouse-event', clicked, mouse('mouseDown'))
-    expect(pressed.prevented && clicked.prevented).toBe(true)
+    const events = [event(), event(), event(), event()]
+    windows[0].webContents.emit('before-input-event', events[0], key('keyDown', 'Enter'))
+    windows[0].webContents.emit('before-mouse-event', events[1], mouse('mouseDown'))
+    windows[0].webContents.emit('before-mouse-event', events[2], mouse('mouseUp'))
+    windows[0].webContents.emit('before-mouse-event', events[3], mouse('mouseMove'))
+    expect(events.map(each => each.prevented)).toEqual([false, false, false, false])
+    expect(window.takePress(trustedCaller)).toBe(false)
     at(INPUT_DELAY_MS)
-    const later = event()
-    windows[0].webContents.emit('before-input-event', later, key('keyDown', 'KeyG'))
-    expect(later.prevented).toBe(false)
+    windows[0].webContents.emit('before-mouse-event', event(), mouse('mouseDown'))
+    windows[0].webContents.emit('before-mouse-event', event(), mouse('mouseUp'))
+    expect(window.takePress(trustedCaller)).toBe(true)
   })
 })
 

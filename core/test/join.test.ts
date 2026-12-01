@@ -883,17 +883,16 @@ describe('the windows\' own actions', () => {
     await pluginsManager.start()
     window.show()
     fake.emit('show')
-    // The click on Pick a folder counts only once armed
-    expect((await windowWay(router, { trusted }).ask('trusted', 'app.pickFolder')).refusal).toMatchObject({ code: 'throttled' })
-    now = INPUT_DELAY_MS
+    // The folder picked waits for the Confirm, so the pick itself is not held by the delay
     const way = windowWay(router, { trusted })
     const picked = await way.ask('trusted', 'app.pickFolder')
     const held = (picked.result as { held: string }).held
     expect(typeof held).toBe('string')
+    now = INPUT_DELAY_MS
     const list = (await way.ask('trusted', 'security.list')).result as { requests: { id: string, kind: string }[] }
     expect(list.requests).toMatchObject([{ id: held, kind: 'luoshu.pick' }])
-    // The delay the dialog restarted still holds for every input of the page's own, the Confirm included
-    expect((await way.ask('trusted', 'security.request', { change: { kind: 'skipVerification', on: true } })).refusal).toMatchObject({ code: 'throttled' })
+    // The delay the dialog restarted still holds the Confirm, and a request waits for one of its own
+    expect((await way.ask('trusted', 'security.request', { change: { kind: 'skipVerification', on: true } })).ok).toBe(true)
     expect((await way.ask('trusted', 'security.confirm', { requestId: held })).refusal).toMatchObject({ code: 'throttled' })
     now = 2 * INPUT_DELAY_MS
     // The click that opened the dialog came before the delay it restarted, so the Confirm needs a press of its own
@@ -930,8 +929,12 @@ describe('the windows\' own actions', () => {
     await pluginsManager.start()
     window.show()
     fake.emit('show')
-    now = INPUT_DELAY_MS
     const way = windowWay(router, { trusted })
+    // A press in the delay behind it counts for nothing, since the folder picked would apply at once
+    fake.webContents.emit('before-mouse-event', { preventDefault() {} }, { type: 'mouseDown', button: 'left' })
+    fake.webContents.emit('before-mouse-event', { preventDefault() {} }, { type: 'mouseUp', button: 'left' })
+    expect((await way.ask('trusted', 'app.pickFolder')).refusal).toMatchObject({ code: 'throttled' })
+    now = INPUT_DELAY_MS
     expect((await way.ask('trusted', 'app.pickFolder')).refusal).toMatchObject({ code: 'throttled' })
     fake.webContents.emit('before-mouse-event', { preventDefault() {} }, { type: 'mouseUp', button: 'left' })
     expect((await way.ask('trusted', 'app.pickFolder')).result).toEqual({ applied: true })

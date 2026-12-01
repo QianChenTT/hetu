@@ -63,7 +63,7 @@ async function installZip(instance: Instance, trusted: Page, ids: readonly strin
   await tickClass4(trusted, tick => pressArmed(instance, tick))
   const before = await pluginFolders(instance)
   const confirm = firstSeen(confirmOf(trusted).first())
-  await throughDelay(instance, installOf(trusted), { event: 'security.request', kind: 'plugin.install' }, confirm.seen, 'the install\'s Install', { drawnDisabled: install.disabled() })
+  await throughDelay(instance, installOf(trusted), { event: 'security.request', kind: 'plugin.install' }, confirm.seen, 'the install\'s Install', { drawnDisabled: install.disabled() }, false)
   const drawnDisabled = confirm.disabled()
   // Read for a while, as the request's answer can come after its Confirm is drawn
   for (const ends = Date.now() + 600; Date.now() < ends; await new Promise(resolve => setTimeout(resolve, 50))) {
@@ -105,7 +105,7 @@ describe('first run and plugins on the driven build', () => {
     const agreed = await agree(instance, { landed: state => state.files?.rows?.map(row => row.path).join() === 'a.md' })
     expect(agreed.tabs.map(tab => tab.text)).toContain('links · Links')
     const record = await instance.quit()
-    expect(record.harness.filter(step => step !== EMITTED_SHOW)).toEqual([PICKER_FOCUS, EMITTED_FOCUS, PICKER_FOCUS, EMITTED_FOCUS, EMITTED_FOCUS])
+    expect(record.harness.filter(step => step !== EMITTED_SHOW)).toEqual([PICKER_FOCUS, EMITTED_FOCUS, PICKER_FOCUS, EMITTED_FOCUS])
     expect(record.plugins.folders).toEqual(record.plugins.ids)
   })
 

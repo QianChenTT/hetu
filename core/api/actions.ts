@@ -74,12 +74,11 @@ export type RefusedReason = typeof refusedReasons[number]
 export const MAX_REFUSAL_COUNT = 1_000_000
 // The most fields one core.identities call names
 export const MAX_FIELDS_ASKED = 64
-// reads: the trusted window may send it inside its input delay, since it only reads. Anything else the trusted window
-// sends then counts for nothing, a Confirm or a request that applies at once with confirmOff on. live: args.call names a
-// live call delivered to the caller on the same way in, which the part serving the action gets a view of. press: from
-// the trusted window it also needs a press of the human's that main let through to that window just before, always for
-// the Confirm and for a request only while one can apply with no Confirm
-export type CoreAction = { readonly from: CoreFrom, readonly args: z.ZodType, readonly reads?: true, readonly live?: true, readonly press?: 'always' | 'while-unasked' }
+// live: args.call names a live call delivered to the caller on the same way in, which the part serving the action gets
+// a view of. press: from the trusted window it approves a change, always for the Confirm and for a request or a folder
+// pick only while one can apply with no Confirm. Then it counts for nothing inside the window's input delay and needs a
+// press of the human's that main heard in that window just before
+export type CoreAction = { readonly from: CoreFrom, readonly args: z.ZodType, readonly live?: true, readonly press?: 'always' | 'while-unasked' }
 
 // A provider action. capability null is a free action: the caller's own storage and cache and clearing locks, which the
 // provider keys by the caller the router names and a listing. scope names the argument the raw
@@ -128,8 +127,8 @@ const themeVariables = z.record(z.string().max(48).regex(/^--hetu-[a-z][a-z0-9-]
 // link whose release main lists the zip assets of. The core copies the source into a staging folder of its own and
 // answers what it found there. Install then sends plugin.install through security.request, held like every other
 // change, and its one Confirm installs the plugins the human ticked from those staged bytes and approves each with the
-// hash of what it wrote, so the bytes shown are the bytes that run. Each is the trusted window's alone and none is a
-// read, so inside the input delay each counts for nothing. The window never sends a path or a download link: main
+// hash of what it wrote, so the bytes shown are the bytes that run. Each is the trusted window's alone, and
+// none approves a change. The window never sends a path or a download link: main
 // stages what its own dialog picked and keeps a release's zips, so the window names a zip only by its place in the
 // list main answered. The core may drop a staging nobody installed or cancelled, as it does once one is installed
 
@@ -155,21 +154,20 @@ const installTable = {
 
 const coreTable = {
   // The caller as its way in names it
-  'core.self': { from: 'any', args: nothing, reads: true },
+  'core.self': { from: 'any', args: nothing },
   // Only for a live call delivered to the caller on the same way in. Gives back the paths both the caller and the
   // call's own caller may read, never one actionPathProblem refuses, a dot segment among them, gate on or off
   'gate.filterReadable': {
     from: 'any',
     args: z.strictObject({ call: token, paths: z.array(readPath).max(MAX_FILTER_PATHS) }),
-    reads: true,
     live: true,
   },
   // What a window's banner shows, read again whenever core.status is sent
-  'core.status': { from: 'windows', args: nothing, reads: true },
+  'core.status': { from: 'windows', args: nothing },
   // The event log the core writes: each file's chain as history reads it and whether the open file checks out. A
   // window only, until the first-party shipper, which log.read is kept for
-  'log.segments': { from: 'windows', args: nothing, reads: true },
-  'log.verify': { from: 'windows', args: nothing, reads: true },
+  'log.segments': { from: 'windows', args: nothing },
+  'log.verify': { from: 'windows', args: nothing },
   'security.request': { from: 'windows', args: z.strictObject({ change }), press: 'while-unasked' },
   // requestId is the request a needs-confirm refusal or a request named. typed is what the human typed to prove
   // attention, which the core checks where the change asks for it
@@ -179,7 +177,7 @@ const coreTable = {
   // human's click on a core control sends it, a notice's included
   'app.openSecurity': { from: 'windows', args: z.strictObject({ requestId: token.optional() }).optional() },
   // What the trusted window draws: the plugin list, the switches, the requests waiting and the stopped mode
-  'security.list': { from: 'trusted', args: nothing, reads: true },
+  'security.list': { from: 'trusted', args: nothing },
   // The human's stop of a sandboxed plugin, from the plugin list only. A restart widens nothing, so any window may
   'core.stop': { from: 'trusted', args: target },
   'core.restart': { from: 'windows', args: target },
@@ -191,7 +189,7 @@ const coreTable = {
   ...installTable,
   // What a plugin may do with one note through the editor bridge, from the gate: read it, write it and which ui items
   // it holds. The drawer asks before it serves a plugin anything about an open note. With no path, the ui items alone
-  'gate.reach': { from: 'windows', args: z.strictObject({ plugin: pluginId, path: path.optional() }), reads: true },
+  'gate.reach': { from: 'windows', args: z.strictObject({ plugin: pluginId, path: path.optional() }) },
   // Each plugin's declared views and theme with whether it runs, which the drawer reads again on core.status and
   // core.security
   'core.views': { from: 'windows', args: nothing },

@@ -173,23 +173,40 @@ describe('the floor', () => {
     expect(seen.map(call => call.action)).toEqual(['security.confirm'])
   })
 
-  // With confirmOff on a request from the trusted window applies at once, so every action it sends that
-  // changes something waits for the delay like a Confirm. Reads don't
-  it('refuses the trusted window’s other actions before it armed, and answers its reads', async () => {
+  // What approves a change waits for the delay: a Confirm always, and a request or a folder pick while changes apply with
+  // no Confirm. Every other action acts, since the delay is not the whole window's
+  it.each([['asked', false, false], ['applied at once', true, true]] as const)('holds a Confirm before it armed, and a request or a folder pick where changes are %s', async (_name, unasked, holds) => {
     const seen: string[] = []
     let armed = false
-    const { router } = harness({ core: async call => { seen.push(call.action); return null }, armed: () => armed, takePress: () => true })
+    const { router } = harness({ core: async call => { seen.push(call.action); return null }, armed: () => armed, takePress: () => true, appliesUnasked: () => unasked })
+    router.serve('runtime', async call => { seen.push(call.action); return null })
     const way = windowWay(router, { trusted, 'editor-1': editor })
-    for (const [action, args] of securityActions) {
-      if (action === 'security.list') continue
-      expect(code(await way.ask('trusted', action, args))).toBe('throttled')
+    const held = ['security.confirm', ...holds ? ['security.request', 'app.pickFolder'] : []]
+    for (const [action, args] of [...securityActions, ['app.pickFolder', undefined] as const]) {
+      const reply = await way.ask('trusted', action, args)
+      if (held.includes(action)) expect(code(reply), action).toBe('throttled')
+      else expect(reply.ok, action).toBe(true)
     }
-    expect((await way.ask('trusted', 'security.list')).ok).toBe(true)
+    expect(seen.filter(action => held.includes(action))).toEqual([])
     expect((await way.ask('trusted', 'core.status')).ok).toBe(true)
     // The editor has no delay of its own
     expect((await way.ask('editor-1', 'security.request', { change: { kind: 'plugin.on', plugin: 'search' } })).ok).toBe(true)
     armed = true
-    expect((await way.ask('trusted', 'security.request', { change: { kind: 'plugin.on', plugin: 'search' } })).ok).toBe(true)
+    for (const [action, args] of [['security.request', { change: { kind: 'plugin.on', plugin: 'search' } }], ['app.pickFolder', undefined], ['security.confirm', { requestId: 'req-1' }]] as const) {
+      expect((await way.ask('trusted', action, args)).ok, action).toBe(true)
+    }
+  })
+
+  it('holds a request before it armed when nothing says whether changes apply with no Confirm', async () => {
+    const { router } = harness({ core: async () => null, armed: () => false, takePress: () => true })
+    const way = windowWay(router, { trusted })
+    expect(code(await way.ask('trusted', 'security.request', { change: { kind: 'plugin.on', plugin: 'search' } }))).toBe('throttled')
+  })
+
+  it('holds a request before it armed when saying whether changes apply with no Confirm throws', async () => {
+    const { router } = harness({ core: async () => null, armed: () => false, takePress: () => true, appliesUnasked: () => { throw new Error('asked') } })
+    const way = windowWay(router, { trusted })
+    expect(code(await way.ask('trusted', 'security.request', { change: { kind: 'plugin.on', plugin: 'search' } }))).toBe('throttled')
   })
 
   it('refuses every Confirm when nothing says the trusted window armed', async () => {
