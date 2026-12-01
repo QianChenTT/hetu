@@ -61,12 +61,26 @@ const faults: [keyof typeof checks, string, string, RegExp][] = [
   ['V5', 'a word past 8 letters', `${APART}<p data-status="warn">UNPROTECTED</p>`, /p "UNPROTECTED": color #6e5800 with no word/],
   ['V5', 'a tint with no sign', '<p class="del">one hour</p>', /p\.del "one hour": a tint with no \+ or -/],
   ['V5', 'a color in a syntax it can\'t read', '<style>.t { color: oklab(.6 .2 .1) }</style><p class="t">red</p>', /p\.t "red": color oklab\(.*, which can't be read/],
+  ['V7', 'a status in brackets', '<ul role="listbox"><li role="option"><span class="name">a</span><span data-status="warn">[BROKEN]</span></li></ul>', /span "\[BROKEN\]": a bracket on a status/],
+  ['V7', 'a writer in brackets', '<p>[Ana]</p>', /p "\[Ana\]": a bracket on what can't be pressed/],
+  ['V7', 'the current tab in brackets', '<div role="tablist"><button role="tab" aria-selected="true">[ Files ]</button></div>', /button\[tab\] "\[ Files \]": a bracket on a status, a label or a tab/],
+  ['V7', 'a word with no air', '<style>.t::before { content: "[" !important } .t::after { content: "]" !important }</style><button class="t"><span>Save</span></button>', /button\.t "Save": \[Save\] with 0\.\d and -?0\.\d cells inside/],
+  ['V7', 'a mark with air', '<style>.t::before { content: "[ x ]" !important }</style><button class="t" role="switch"><span>Wrap</span></button>', /button\.t\[switch\] "Wrap": \[x\] with [01]\.\d and [01]\.\d cells/],
+  ['V7', 'too much air', '<style>.t { gap: 2ch }</style><button class="t"><span>Save</span></button>', /button\.t "Save": \[Save\] with [23]\.\d and [23]\.\d cells/],
+  ['V7', 'disabled in brackets', '<style>.t::before { content: "[ " !important }</style><button class="t" aria-disabled="true"><span>Save</span></button>', /button\.t "Save"::before: a bracket on what is disabled/],
+  ['V10', 'a row that wraps', '<style>li.t { white-space: normal; height: auto } .t .name { overflow-wrap: anywhere }</style><ul role="listbox"><li role="option" class="t"><span class="name">a</span></li></ul>', /^li\.t\[option\] "a-name.*": wraps, at 13 px$/],
+  ['V10', 'a button that wraps in text that is read', '<style>.t { white-space: normal; height: auto; max-width: 64px }</style><p class="reads">Text <button class="t"><span>Find its release</span></button></p>', /^button\.t "Find.*": wraps, at 13 px$/],
+  ['V10', 'a button that wraps at 18 px alone', '<style>.t { white-space: normal; height: auto; max-width: 160px }</style><button class="t"><span>Find its release</span></button>', /^button\.t "Find its.*": wraps, at 18 px$/],
+  ['V10', 'words over each other', '<style>.t { margin-top: -16px }</style><p>Under</p><p class="t">Over</p>', /p "Under": overlaps p\.t "Over", at 13 px/],
+  ['V10', 'a bracket cut', '<style>.t { overflow: hidden } .t button { max-width: none }</style><div class="t"><button><span>A label that has more words in it than cells</span></button></div>', /^button "A label.*"::after: the bracket \] is cut, at 13 px$/],
   ['V11', 'a transition', '<style>.t { transition: color .2s }</style><p class="t">Slow</p>', /p\.t "Slow": a transition of color/],
   ['V11', 'an animation that is no spinner', '<style>@keyframes t { to { margin-left: 8px } } .t { animation: t 1s infinite }</style><p class="t">Moves</p>', /p\.t "Moves": the animation t/],
   ['V11', 'a spinner with no steps', '<style>.t .spin::before { animation-timing-function: linear }</style><p class="t"><span class="spin"></span></p>', /span\.spin::before: the animation hetu-spin/],
   ['V12', 'a radius', '<style>.t { border-radius: 4px }</style><p class="t">Round</p>', /p\.t "Round": a radius of 4px/],
   ['V12', 'a shadow', '<style>.t { box-shadow: 0 2px 8px var(--i) }</style><p class="t">Lifted</p>', /p\.t "Lifted": a shadow/],
   ['V12', 'a gradient', '<style>.t { background: linear-gradient(var(--t5), var(--t14)) }</style><p class="t">Shaded</p>', /p\.t "Shaded": a gradient/],
+  ['V13', 'columns lined up by counting characters', `<style>li.t { display: block; white-space: pre }</style><ul role="listbox">${[row('aaaa.md', '2m'), row('bbbb.md', '3d')].map(each => each.replace('<li', '<li class="t"').replace('</span><', '</span>    <')).join('')}</ul>`, /li\.t\[option\] ".*": span\.meta "3d" ends at/],
+  ['V13', 'a column padded with spaces in a cell of its own width', `<style>.t .meta { width: 14ch; white-space: pre }</style><ul role="listbox" class="t">${row('a.md', '2m        ')}${row('b.md', '2026-11-18')}</ul>`, /span\.meta "2026-11-18" ends at/],
 ]
 
 async function draw(fault = ''): Promise<void> {
@@ -90,14 +104,14 @@ describe.each(Object.keys(checks) as (keyof typeof checks)[])('%s', id => {
   })
 })
 
-it.each(['V5'] as const)('%s says it examined nothing on a page with nothing for it', async id => {
+it.each(['V5', 'V7', 'V10', 'V13'] as const)('%s says it examined nothing on a page with nothing for it', async id => {
   html = '<!doctype html><html lang="en"><body><p>Text</p></body></html>'
   await page.goto(LOOK)
   expect(await checks[id](page, OPTIONS)).toEqual({ examined: 0, failures: [] })
 })
 
 // The selector throws once the check has changed the page
-it.each(['V4'] as const)('%s leaves the page as it was when it throws', async id => {
+it.each(['V4', 'V10'] as const)('%s leaves the page as it was when it throws', async id => {
   await draw()
   await page.emulateMedia({ colorScheme: 'dark' })
   const state = () => page.evaluate(() => [innerWidth, innerHeight, document.documentElement.style.fontSize, matchMedia('(prefers-color-scheme: dark)').matches])
