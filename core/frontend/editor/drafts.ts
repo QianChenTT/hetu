@@ -1,7 +1,8 @@
 import { actionPathProblem } from '../../api/paths.ts'
+import type { CoreLink, Reply } from './link.ts'
 
-// The drafts as the window's storage space holds them: their keys, the list of the paths holding them and what is read
-// back, which is data. The notes' work on them is in notes.ts
+// The drafts as the window's storage space holds them: their keys, the list of the paths holding them, what is read back,
+// which is data, and the turns their writes and deletes take. The notes' work on them is in notes.ts
 
 // edits names the plugins whose edits the text holds, which the save after a Restore names as onBehalf
 export type Draft = { path: string, base: string, text: string, at: number, edits: string[] }
@@ -46,4 +47,93 @@ export function listOf(value: unknown): Set<string> {
   if (!Array.isArray(value)) return new Set()
   const paths = value.filter((path): path is string => typeof path === 'string' && actionPathProblem(path) === null)
   return new Set(paths.slice(-MAX_LISTED))
+}
+
+// What keeping a text answers while what is stored where it would go can't be read
+export const refusedRead: Reply = { ok: false, refusal: { code: 'failed' } }
+
+// The window's storage space as the notes keep their drafts in it
+export abstract class DraftSpace {
+  protected readonly link: CoreLink
+  // The list of the paths holding drafts once it was read. Its changes and the deletes of drafts run one at a time, with
+  // no draft on its way to storage. Drafts go there side by side between two of them: alone ends with the last of these
+  // turns, turn with the drafts since too
+  private listed: Set<string> | null = null
+  private alone: Promise<unknown> = Promise.resolve()
+  private turn: Promise<unknown> = Promise.resolve()
+
+  constructor(link: CoreLink) {
+    this.link = link
+  }
+
+  // A tab on the path has text that isn't saved
+  protected abstract unsaved(path: string): boolean
+
+  // work in a turn of its own, after every one and every draft sent before it. It never waits on another turn or a tab's
+  // step
+  protected inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.turn.then(work)
+    // Work that failed already answered whoever asked it, so the turn only goes on to the next
+    this.alone = run.catch(() => {})
+    this.turn = this.alone
+    return run
+  }
+
+  // A draft sent after the last turn asked, beside the others sent since
+  protected beside<T>(send: () => Promise<T>): Promise<T> {
+    const run = this.alone.then(send)
+    this.turn = Promise.allSettled([this.turn, run])
+    return run
+  }
+
+  // The list, read once, or null while it can't be, so it is never written over. This and the two below in the turn
+  protected async list(): Promise<Set<string> | null> {
+    if (this.listed !== null) return this.listed
+    const got = await this.link.call('storage.get', { key: LIST })
+    if (got.ok) this.listed = listOf(got.result)
+    return this.listed
+  }
+
+  // Written only with a path it doesn't hold. A refusal keeps no draft from being kept, and the next one asks again
+  protected async enlist(paths: readonly string[]): Promise<void> {
+    const listed = await this.list()
+    if (listed === null || paths.every(path => listed.has(path))) return
+    await this.writeList([...new Set([...listed, ...paths])].slice(-MAX_LISTED))
+  }
+
+  // The path leaves the list once no draft is kept for it and no tab on it has text that will be, whose draft may be
+  // about to be sent
+  protected async unlist(path: string): Promise<void> {
+    const listed = await this.list()
+    if (listed?.has(path) !== true || (await this.keptFor(path))?.length !== 0) return
+    if (this.unsaved(path)) return
+    await this.writeList([...listed].filter(each => each !== path))
+  }
+
+  private async writeList(paths: string[]): Promise<void> {
+    const set = await this.link.call('storage.set', { key: LIST, value: paths })
+    if (set.ok) this.listed = new Set(paths)
+  }
+
+  // The path's drafts, its own key's and the gone key's with the offers kept aside for each, or null when none was found
+  // and one couldn't be read
+  protected async keptFor(path: string): Promise<Draft[] | null> {
+    const found = []
+    for (const key of [await draftKey(path), await goneKey(path)]) found.push(await this.keptAt(key, path), await this.keptAt(offerKey(key), path))
+    const drafts = found.flatMap(kept => kept ?? [])
+    return drafts.length === 0 && found.includes(undefined) ? null : drafts
+  }
+
+  // The path's drafts under the key, the newest last, undefined when they couldn't be read
+  protected async keptAt(key: string, path: string): Promise<Draft[] | undefined> {
+    const got = await this.link.call('storage.get', { key })
+    return got.ok ? draftsOf(got.result).filter(draft => draft.path === path) : undefined
+  }
+
+  // The drafts with those under an offer's key, which is never written over when it couldn't be read. From a turn
+  protected async setAside(key: string, drafts: readonly Draft[]): Promise<Reply> {
+    const held = await this.keptAt(key, drafts[0]!.path)
+    if (held === undefined) return refusedRead
+    return this.link.call('storage.set', { key, value: [...held, ...drafts].sort((a, b) => a.at - b.at) })
+  }
 }
