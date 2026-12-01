@@ -78,7 +78,7 @@ async function start(): Promise<void> {
   // Set once the system said its session ends: a shutdown, a restart or a logoff, which closes windows with no quit
   let sessionEnding = false
   let code = 0
-  // Restart hetu, and quitting after a failure, start a new run once this one has exited
+  // Restart hetu, quitting after a failure and a second start during a quit start a new run once this one has exited
   let again = false
   // A quit after a failure and one that starts hetu again keep the restart marker, a clean one clears it
   const ending = new Ending()
@@ -413,9 +413,13 @@ async function start(): Promise<void> {
       cursorDisplay: screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id,
     })
     // A second hetu on the same data folder quits before ready and this one comes to the front. In the stopped mode that
-    // is the trusted window
+    // is the trusted window. One that comes during a quit has hetu start again once that quit ended, the session's end
+    // aside
     app.on('second-instance', () => {
-      if (quitting.started()) return
+      if (quitting.started()) {
+        again ||= !sessionEnding && relaunches({ packaged: LOCKED, env: process.env })
+        return
+      }
       if (wired.pluginsManager.stopped() !== null) {
         if (!wired.pluginsManager.stoppedBox()) trusted.show()
         return
