@@ -6,7 +6,10 @@ export function useHeight<Drawn extends HTMLElement>(property: string): RefObjec
   const drawn = useRef<Drawn>(null)
   useLayoutEffect(() => {
     const { style } = document.documentElement
-    const observer = new ResizeObserver(() => style.setProperty(property, `${drawn.current?.offsetHeight ?? 0}px`))
+    // One taken out of the page has no height, and what stands under it would cover it
+    const observer = new ResizeObserver(() => {
+      if (drawn.current?.isConnected) style.setProperty(property, `${drawn.current.offsetHeight}px`)
+    })
     observer.observe(drawn.current!)
     return () => {
       observer.disconnect()

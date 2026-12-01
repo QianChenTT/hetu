@@ -4,12 +4,16 @@
 /* Light whatever the system's theme, each hue and its swapped value too */
 :root {
   color-scheme: light;
+  scrollbar-gutter: stable;
   --ground: #fafafa; --ink: #0a0a0a;
   --ok: #006e31; --warn: #6e5800; --deny: #b8141a;
   --ok-x: #00d26a; --warn-x: #ffd400; --deny-x: #ff4d4d;
 }
 body { overflow-wrap: anywhere; }
 header { padding: 0 2ch; }
+/* Measured in the text's own size, so larger text has the tabs above sooner, and with the scrollbar's room
+   always kept, so one that comes moves nothing */
+#window { container-type: inline-size; }
 main { padding: calc(var(--R) / 2) 2ch; }
 
 /* The tabs on the left, the picked one's content on the right. Restart and Quit come after the content and are drawn
@@ -18,8 +22,8 @@ main { padding: calc(var(--R) / 2) 2ch; }
 .side [role="tablist"] { border: 0; }
 .side { margin-bottom: calc(var(--R) / 2); }
 .app-actions { display: flex; flex-direction: column; align-items: flex-start; margin-top: var(--R); }
-@media (min-width: 500px) {
-  main.tabbed { display: grid; grid-template-columns: 35ch minmax(0, 1fr); gap: 2ch; align-items: start; }
+@container (width >= 38.5rem) {
+  main.tabbed { display: grid; grid-template-columns: 35ch minmax(0, 1fr); column-gap: 2ch; align-items: start; }
   .side, .app-actions { grid-area: 1 / 1; position: sticky; top: calc(var(--R) / 2); }
   .side { margin: 0; }
   .side [role="tablist"] { border-right: 1px solid var(--t14); }
@@ -29,23 +33,15 @@ main { padding: calc(var(--R) / 2) 2ch; }
 .tab.tab { flex-wrap: wrap; padding-right: 1ch; }
 
 /* What waits on a tab, its hue with its word. The sheet's .mark is a button of one mark, so what it sets is undone */
-.tab .mark { min-width: 0; margin-left: 1ch; overflow: visible; color: var(--s-warn); text-transform: uppercase; }
+.tab .mark { min-width: 0; margin-left: 1ch; overflow: visible; text-transform: uppercase; }
 /* Under the tab's name, in line with it */
-@media (max-width: 300px) { .tab .mark { margin-left: 2ch; } }
+@container (width < 22.5rem) { .tab .mark { margin-left: 2ch; } }
 .state { text-transform: uppercase; }
 
 /* A bracket round longer text opens at its first line and closes at its last */
 button { height: auto; min-height: var(--R); align-items: flex-start; white-space: normal; text-align: left; }
 button::before, button::after { flex: none; }
 button::after { align-self: flex-end; }
-/* Greyed is never pressed, so nothing about it changes under the pointer */
-button[aria-disabled="true"]:active {
-  --g: var(--ground); --i: var(--ink);
-  background: none !important;
-}
-.tab[aria-selected="true"][aria-disabled="true"]:active { background: var(--t10) !important; }
-button[aria-disabled="true"]:hover:not(:active) { background: none; }
-
 /* A yes or no the size of a row, drawn as the sheet draws a choice */
 input[type="checkbox"] { appearance: none; flex: none; margin: 0; width: max(24px, 3ch); height: var(--R); font: inherit; color: inherit; white-space: pre; }
 input[type="checkbox"]::before { content: "[ ]" / ""; }
@@ -58,7 +54,6 @@ input[type="checkbox"]:checked:is(:disabled, [aria-disabled="true"])::before { c
 .field select { all: unset; flex: 1; min-width: 0; font: inherit; color: inherit; }
 .field select:focus-visible { outline: none; }
 .field:has(select)::after { content: "… ]" / ""; }
-.field:has([aria-disabled="true"]) { background: none; }
 .field:has([aria-disabled="true"])::before { content: "  " / ""; }
 .field:has([aria-disabled="true"])::after { content: "  " / ""; }
 .field:has(select[aria-disabled="true"])::after { content: "…  " / ""; }
@@ -127,8 +122,9 @@ h2 { margin-bottom: calc(var(--R) / 2); border-bottom: 1px solid var(--t14); }
 .decide + p { margin-top: calc(var(--R) / 2); }
 .decide { position: static; gap: 0 1ch; }
 .install-bar { padding: calc(var(--R) / 4) 2ch; border-top: 1px solid var(--t14); background: var(--g); }
-/* A window too low for them and a control beside them scrolls to them */
-@media (min-height: 8em) {
+/* A window too low or too narrow for them and a control beside them scrolls to them. 8em is 128 px and 10em 160, since a media
+   query reads the browser's own size and not the window's */
+@media (min-height: 8em) and (min-width: 10em) {
   .decide, .install-bar { position: sticky; bottom: 0; }
   :root { scroll-padding-bottom: max(var(--install-bar, 0px), var(--decide, 0px)); }
 }

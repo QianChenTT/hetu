@@ -7,6 +7,7 @@ import { Button } from './button.tsx'
 import { useHeight } from './height.ts'
 import type { FoundRow, InstallBox } from './install.ts'
 import { type Choice, choiceChange, type Part, requestKey, type Screen, type Shown, type TrustedPage } from './view.ts'
+import { Word } from './word.tsx'
 
 const WAIT_LINE = 'Ready in a moment, so a click meant for another window can’t approve this'
 const FAILED_LINE = 'hetu couldn’t draw this window, so nothing can be confirmed in it. Restart hetu or quit'
@@ -83,13 +84,18 @@ function Request({ request, behind, page, grey, armed, confirms }: RequestProps)
   )
 }
 
-// The one word of a line that says its state, drawn in capitals and the hue for what needs the human. A hue never
-// stands without its word, so a line with none of these has no hue
-const STATE_WORD = new RegExp(`^Unsigned\\b|\\b(?:unknown|${classNames.join('|')})\\b`)
+// The word of a line that says its state, one of the line's own. A line with none of these has no hue
+const STATE_WORD = new RegExp(`^(?:Unsigned|Refused)\\b|\\b(?:unknown|${classNames.join('|')})\\b`)
 function Stated({ line }: { line: string }) {
   const word = STATE_WORD.exec(line)
   if (word === null) return line
-  return <>{line.slice(0, word.index)}<span className="state" data-status="warn">{word[0]}</span>{line.slice(word.index + word[0].length)}</>
+  return <>{line.slice(0, word.index)}<Word hue={word[0] === 'Refused' ? 'deny' : 'warn'}>{word[0]}</Word>{line.slice(word.index + word[0].length)}</>
+}
+
+// A note the core has no words for starts with the word itself. Keyed by the note, so a screen reader hears the word
+// again with the next one
+function RefusedNote({ note }: { note: string }) {
+  return note.startsWith('Refused') ? <Stated line={note} /> : <><Word hue="deny">REFUSED</Word>{` ${note}`}</>
 }
 
 function Lines({ lines, label, className }: { lines: string[], label: string, className?: string }) {
@@ -112,7 +118,7 @@ function Found({ row, busy, page, grey }: FoundProps) {
       <p className={row.high ? 'high' : undefined}>{row.high ? <Stated line={row.line} /> : row.line}</p>
       <Lines lines={row.grants} label={`What ${row.id} may do`} />
       {row.lines.length > 0 && <Lines lines={row.lines} label={`Why ${row.id} has its class`} className="why" />}
-      {row.problem !== null && <p className="note">{row.problem}</p>}
+      {row.problem !== null && <p className="note"><Word hue="deny">REFUSED</Word>{` ${row.problem}`}</p>}
     </fieldset>
   )
 }
@@ -153,7 +159,7 @@ const boxKey = (box: InstallBox) => (box.step === 'found' ? `found:${box.staged}
 
 // What waits, drawn from what is shown and what is armed alone
 export function Waiting({ shown, armed, page }: { shown: Shown, armed: Armed, page: TrustedPage }) {
-  const { screen, note } = shown
+  const { screen, note, refused } = shown
   const { stopped, request, installing } = screen
   const grey = armed.focus
   const key = request === null ? null : requestKey(request)
@@ -172,7 +178,7 @@ export function Waiting({ shown, armed, page }: { shown: Shown, armed: Armed, pa
         <Installing key={boxKey(installing)} box={installing} page={page} grey={grey} armed={staged} confirms={confirms} />
       )}
       {/* There while empty too, so a screen reader hears it change. It is the one place its words are in */}
-      <p className="note" aria-live="polite">{note}</p>
+      <p className="note" aria-live="polite">{refused && note !== null ? <RefusedNote key={note} note={note} /> : note}</p>
     </>
   )
 }

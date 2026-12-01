@@ -1,11 +1,12 @@
 // The tabs on the left, the picked one's content and Restart and Quit after it. Every string is drawn as text
-import { createContext, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, useContext, useState } from 'react'
+import { createContext, Fragment, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, useContext, useState } from 'react'
 import type { Change } from '../../api/changes.ts'
 import { grantSentence } from '../../api/trusted.ts'
 import { Button } from './button.tsx'
 import { useHeight } from './height.ts'
 import type { Startup } from './startup.ts'
 import { type Limit, limitChange, type PluginAction, type PluginRow, type Screen, type Switch, type Tab, type TrustedPage } from './view.ts'
+import { Word } from './word.tsx'
 
 // What the human left as it is for the window's life: each field half typed by its key and whether Advanced is open
 export type Kept = {
@@ -188,9 +189,11 @@ function Plugins({ shown }: { shown: Screen }) {
   )
 }
 
-// What weakens hetu is folded, each still one click and its Confirm away. The summary says what is off or loosened
+// What weakens hetu is folded, each still one click and its Confirm away. The summary says what failed, then what is
+// off or loosened
 function Advanced({ shown }: { shown: Screen }) {
   const { grey, kept } = useDrawing()
+  const { failed, loosened } = shown.loosened
   return (
     <details className="advanced" open={kept.advanced}>
       <summary
@@ -201,7 +204,8 @@ function Advanced({ shown }: { shown: Screen }) {
         }}
       >
         Advanced
-        {shown.loosened.length > 0 && <span className="loosened">{` · ${shown.loosened.join(' · ')}`}</span>}
+        {failed.length > 0 && <span className="failed">{' · '}<Word hue="deny">FAILED</Word>{` ${failed.join(' · ')}`}</span>}
+        {loosened.length > 0 && <span className="loosened">{' · '}<Word hue="warn">LOOSENED</Word>{` ${loosened.join(' · ')}`}</span>}
       </summary>
       <section className="controls">
         <h2>Security controls</h2>
@@ -321,6 +325,17 @@ export function Panel({ shown }: { shown: Screen }) {
   return <div id="panel" className="panel" role="tabpanel" tabIndex={-1} aria-labelledby={`tab-${shown.tab}`}>{contents[shown.tab](shown)}</div>
 }
 
+// Each count of a tab's mark in its own hue, its text as it is. A count of what failed ends in the word
+function Mark({ mark }: { mark: string }) {
+  return (
+    <span className="mark">
+      {mark.split(' · ').map((count, at) => (
+        <Fragment key={at}>{at > 0 && ' · '}<span data-status={count.endsWith(' failed') ? 'deny' : 'warn'}>{count}</span></Fragment>
+      ))}
+    </span>
+  )
+}
+
 // Up and Down move between the tabs
 export function TabList({ shown }: { shown: Screen }) {
   const { page, grey } = useDrawing()
@@ -342,7 +357,7 @@ export function TabList({ shown }: { shown: Screen }) {
             tabIndex={id === shown.tab ? 0 : -1} aria-disabled={grey || undefined} onClick={() => page.pickTab(id)} onKeyDown={event => move(event, at)}
           >
             {label}
-            {mark !== null && <>{' '}<span className="mark">{mark}</span></>}
+            {mark !== null && <>{' '}<Mark mark={mark} /></>}
           </button>
         ))}
       </div>
