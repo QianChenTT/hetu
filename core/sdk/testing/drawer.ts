@@ -1,10 +1,11 @@
-import { ChangeSet, type ChangeSpec, Text } from '@codemirror/state'
+import { ChangeSet, type ChangeSpec, EditorSelection, Text } from '@codemirror/state'
 import type { Capability } from '../../api/capabilities.ts'
 import { type BridgeEvent, linkAt, type Mark, ownsLink } from '../../api/editor.ts'
 import type { ViewSpec } from '../../api/manifest.ts'
 import { applyOps, parseDrawerCall, type UiEvent, type UiNode } from '../../api/ui.ts'
 import { DRAG_TOKEN_MS, DRAG_TOKENS_PER_PLUGIN, dragTokenOf, FrameInbox, frameAsks, OpenCredit, OpenHold } from '../../api/ui-limits.ts'
 import { markdownLinkAt, noteParser, type Task, taskAt } from '../../frontend/editor/markdown.ts'
+import { rowsOf, shows, type Table, tablesOf } from '../../frontend/editor/table.ts'
 import { Editor } from '../editor.ts'
 import type { Theme } from '../frame.ts'
 import type { Transport } from '../transport.ts'
@@ -18,8 +19,9 @@ import { holds } from './gate.ts'
 // the note's next change. Marks are kept as sent. Where the human is goes as hetu's drawer sends it: the range a note's
 // editor draws only after the plugin asked with editor.viewports and only of a note it reads, each range once. A
 // command goes only when the plugin bound a key to it, with the note, its version and the selection only when it reads
-// the note. A change the test types goes to a plugin that reads the note as CodeMirror's change list and moves its link
-// and task marks as hetu's drawer does. A task mark draws a box where the same parse finds a task's, which the test clicks.
+// the note. A change the test types goes to a plugin that reads the note as CodeMirror's change list and moves its link,
+// task and table marks as hetu's drawer does. A task mark draws a box where the same parse finds a task's, which the test
+// clicks, and a table mark a table where it finds one the human's caret is not in, which the test places, clicks and types.
 // A link click goes as hetu's drawer sends it, to the plugin while it reads the note and
 // holds ui.decoration. A view the manifest draws in a frame takes the worker's posts once the test mounts its frame,
 // which posts to the worker as the frame's script would and keeps what the worker posted. Its open is the human's only
@@ -33,8 +35,8 @@ type Selection = { anchor: number, head: number }[]
 // The range the note's editor draws, stamped in the order the test moved it. It goes in the note's version when sent,
 // as hetu's drawer sends the range the editor still draws
 type Drawn = { from: number, to: number, stamp: number }
-// human: the human opened it, so ui.read reaches it
-type Note = { path: string, text: Text, version: number, drawn: Drawn, human: boolean, selection?: { anchor: number, head: number } }
+// human: the human opened it, so ui.read reaches it. caret: where the human's is, which hetu's drawer starts at the note's
+type Note = { path: string, text: Text, version: number, drawn: Drawn, human: boolean, caret: number, selection?: { anchor: number, head: number } }
 
 // A view's frame as a test plays it. post sends data as @hetu/sdk/frame does, false when hetu's drawer would drop it.
 // received is what the worker posted, oldest first, as the frame reads it. theme and onTheme are the theme as the
@@ -279,7 +281,7 @@ export class FakeDrawer {
     const instance = `n${++this.n}`
     const doc = Text.of(text.split('\n'))
     const note: Note = {
-      path, text: doc, version: 0, drawn: { from: drawn?.from ?? 0, to: drawn?.to ?? doc.length, stamp: ++this.stamped }, human: by === 'human',
+      path, text: doc, version: 0, drawn: { from: drawn?.from ?? 0, to: drawn?.to ?? doc.length, stamp: ++this.stamped }, human: by === 'human', caret: 0,
     }
     this.notes.set(instance, note)
     // With no note in front the first one opened is, whoever opened it
@@ -418,24 +420,57 @@ export class FakeDrawer {
     const task = this.tasks(instance).find(each => each.from === from)
     if (task === undefined) return false
     this.pressedElsewhere()
+    const { note } = this.drawnFrom(instance)
+    const { caret } = note
     this.type(instance, { from: task.at, to: task.at + 1, insert: task.checked ? ' ' : 'x' })
+    note.caret = caret
     return true
   }
 
   private tasks(instance: string): Task[] {
-    const note = this.notes.get(instance)
-    if (note === undefined) throw new Error(`no note ${instance} is open`)
-    if (!this.has('ui.decoration') || !this.reads(note)) return []
+    const { note, marks } = this.drawnFrom(instance)
     const tree = noteParser.parse(note.text.toString())
     const drawn = new Map<number, Task>()
-    for (const [key, marks] of this.marks) {
-      if (!key.startsWith(`${instance} `)) continue
-      for (const mark of marks) {
-        const task = mark.kind === 'task' ? taskAt(tree, note.text, mark.from) : null
-        if (task !== null && mark.kind === 'task' && task.to === mark.to) drawn.set(task.from, task)
-      }
+    for (const mark of marks) {
+      const task = mark.kind === 'task' ? taskAt(tree, note.text, mark.from) : null
+      if (task !== null && mark.kind === 'task' && task.to === mark.to) drawn.set(task.from, task)
     }
     return [...drawn.values()].sort((a, b) => a.from - b.from)
+  }
+
+  // The note and the marks on it drawn, none of a plugin that no longer reads it or holds ui.decoration
+  private drawnFrom(instance: string): { note: Note, marks: Mark[] } {
+    const note = this.notes.get(instance)
+    if (note === undefined) throw new Error(`no note ${instance} is open`)
+    const marks = [...this.marks].flatMap(([key, marks]) => (key.startsWith(`${instance} `) ? marks : []))
+    return { note, marks: this.has('ui.decoration') && this.reads(note) ? marks : [] }
+  }
+
+  // The tables the plugin's table marks draw, as hetu's drawer draws them: where its parse finds a table at exactly the
+  // mark's range in the text as it is now, once each, in the order of the text, with the text of each row's cells. Those
+  // the human's caret is in show their Markdown
+  tables(instance: string): { from: number, to: number, rows: string[][] }[] {
+    return this.grids(instance).map(table => ({ from: table.from, to: table.to, rows: rowsOf(table).map(row => row.map(cell => cell.runs.map(run => run.text).join(''))) }))
+  }
+
+  // The human clicked the first cell of the table drawn from there, which puts the caret at its text and is a press
+  // elsewhere for the frames and links. False when no table is drawn there
+  clickTable(instance: string, from: number): boolean {
+    const table = this.grids(instance).find(each => each.from === from)
+    if (table === undefined) return false
+    this.pressedElsewhere()
+    this.placeCaret(instance, from + rowsOf(table)[0][0].from)
+    return true
+  }
+
+  // The human's caret at a place, by a click or a key. Typing puts it after what was typed
+  placeCaret(instance: string, pos: number): void {
+    this.drawnFrom(instance).note.caret = pos
+  }
+
+  private grids(instance: string): Table[] {
+    const { note, marks } = this.drawnFrom(instance)
+    return tablesOf(marks, note.text, noteParser.parse(note.text.toString())).filter(table => !shows(table, EditorSelection.single(note.caret), note.text.length))
   }
 
   // The human changed the note, its version on by one. A plugin that reads the note hears the change list unless told
@@ -446,7 +481,8 @@ export class FakeDrawer {
     this.answering = null
     const set = ChangeSet.of(changes, note.text.length)
     note.text = set.apply(note.text)
-    this.moveMarks(instance, set, ['link', 'task'])
+    this.moveMarks(instance, set, ['link', 'task', 'table'])
+    set.iterChangedRanges((_fromA, _toA, _fromB, toB) => void (note.caret = toB))
     note.version++
     if (told && this.reads(note)) this.tell({ topic: 'editor.changed', instance, version: note.version, changes: set.toJSON() })
   }
@@ -627,7 +663,8 @@ export class FakeDrawer {
           throw new Refusal('invalid')
         }
         held.text = changes.apply(held.text)
-        this.moveMarks(call.args.instance, changes, ['task'])
+        this.moveMarks(call.args.instance, changes, ['task', 'table'])
+        held.caret = selection?.head ?? changes.mapPos(held.caret)
         if (selection !== undefined) held.selection = { anchor: selection.anchor, head: selection.head }
         held.version++
         this.tell({ topic: 'editor.changed', instance: call.args.instance, version: held.version, changes: changes.toJSON() })

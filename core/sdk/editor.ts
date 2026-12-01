@@ -18,7 +18,8 @@ export type EditorClient = {
   // Replaces the plugin's set of marks of that name, made for version and mapped to the text as it is now. A task mark,
   // { kind: 'task', from, to } over a task's '- [ ] ', has hetu draw its box and turn it on the human's click, told as a
   // change. It draws only where hetu's own parse finds that task at exactly that range, and a hetu older than it refuses
-  // the whole call invalid
+  // the whole call invalid. A table mark, { kind: 'table', from, to } from a GFM table's first row to its last, has hetu
+  // draw the table from the text under the same rules, its Markdown shown while the caret is in it
   decorate(instance: string, version: number, set: string, marks: Mark[]): Promise<void>
   // A change list as CodeMirror's ChangeSet.toJSON writes it, made for version and rebased over what changed since. A
   // selection places the cursor after it, taken only in answer to the command the human just invoked on that note at

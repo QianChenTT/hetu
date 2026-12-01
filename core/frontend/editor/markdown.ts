@@ -32,15 +32,19 @@ export function markdownSupport(): Extension {
   return support
 }
 
-// The range of the Markdown link holding the character at pos: text in brackets with a target in parentheses after it.
-// The parse also calls brackets alone a link, as a wikilink's, a footnote's and a reference's are, which are none here
+// Where a Markdown link's target starts, after the parenthesis before it. Null for a link with none: the parse also calls
+// brackets alone a link, as a wikilink's, a footnote's and a reference's are
+export function linkTarget(link: SyntaxNode): number | null {
+  const open = link.getChildren('LinkMark')[2]
+  // An address in the text is no target
+  return open !== undefined && link.getChildren('URL').some(url => url.from >= open.to) ? open.to : null
+}
+
+// The range of the Markdown link holding the character at pos: text in brackets with a target in parentheses after it
 export function markdownLinkAt(tree: Tree, pos: number): { from: number, to: number } | null {
   let node: SyntaxNode | null = tree.resolveInner(pos, 1)
   while (node !== null && node.name !== 'Link') node = node.parent
-  if (node === null) return null
-  const open = node.getChildren('LinkMark')[2]
-  // An address in the text is no target
-  return open !== undefined && node.getChildren('URL').some(url => url.from >= open.to) ? { from: node.from, to: node.to } : null
+  return node !== null && linkTarget(node) !== null ? { from: node.from, to: node.to } : null
 }
 
 // A note's frontmatter, from a first line of --- to the next such line: where that line ends, -1 for a note with none. The
