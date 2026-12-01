@@ -1,123 +1,105 @@
-body {
-  margin: 0;
-  font-family: system-ui, sans-serif;
-  font-size: 14px;
-  color: #1d1d1d;
-  background: #fafafa;
-}
+/* The look is hetu.css, linked before this. Here is what the sheet has no part for: the fixed light theme, where the
+   window's parts stand and text that always wraps, since a human reads or approves all of it */
 
-header {
-  padding: 8px 16px;
-  background: #1d2b3a;
-  color: #fff;
-  font-size: 12px;
-  letter-spacing: 0.02em;
+/* Light whatever the system's theme, each hue and its swapped value too */
+:root {
+  color-scheme: light;
+  --ground: #fafafa; --ink: #0a0a0a;
+  --ok: #006e31; --warn: #6e5800; --deny: #b8141a;
+  --ok-x: #00d26a; --warn-x: #ffd400; --deny-x: #ff4d4d;
 }
+body { overflow-wrap: anywhere; }
+header { padding: 0 2ch; }
+main { padding: calc(var(--R) / 2) 2ch; }
 
-main {
-  padding: 16px;
-}
-
-/* The tabs on the left, the picked one's content on the right */
-main.tabbed {
-  display: grid;
-  grid-template-columns: 13em minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
-  --tab-height: 2.5em;
-  --side-height: calc(var(--tabs) * var(--tab-height) + 16px);
-}
-
-/* Wide enough for a mark of two counts, in a window that has the room */
+/* The tabs on the left, the picked one's content on the right. Restart and Quit come after the content and are drawn
+   under the tabs, in the tabs' own place in the grid. The column holds a mark of two counts. A window with no room for
+   both columns has the tabs above and Restart and Quit below */
+.side [role="tablist"] { border: 0; }
+.side { margin-bottom: calc(var(--R) / 2); }
+.app-actions { display: flex; flex-direction: column; align-items: flex-start; margin-top: var(--R); }
 @media (min-width: 500px) {
-  main.tabbed {
-    grid-template-columns: 16em minmax(0, 1fr);
-  }
+  main.tabbed { display: grid; grid-template-columns: 35ch minmax(0, 1fr); gap: 2ch; align-items: start; }
+  .side, .app-actions { grid-area: 1 / 1; position: sticky; top: calc(var(--R) / 2); }
+  .side { margin: 0; }
+  .side [role="tablist"] { border-right: 1px solid var(--t14); }
+  .app-actions { top: calc(var(--R) + var(--side, 0px)); margin-top: calc(var(--R) / 2 + var(--side, 0px)); }
+  .content { grid-area: 1 / 2; }
 }
+.tab.tab { flex-wrap: wrap; padding-right: 1ch; }
 
-/* Restart and Quit come after the content and are drawn under the tabs, in the tabs' own place in the grid */
-.side,
-.app-actions {
-  grid-area: 1 / 1;
-  position: sticky;
-  top: 16px;
-}
+/* What waits on a tab, its hue with its word. The sheet's .mark is a button of one mark, so what it sets is undone */
+.tab .mark { min-width: 0; margin-left: 1ch; overflow: visible; color: var(--s-warn); text-transform: uppercase; }
+/* Under the tab's name, in line with it */
+@media (max-width: 300px) { .tab .mark { margin-left: 2ch; } }
+.state { text-transform: uppercase; }
 
-.content {
-  grid-area: 1 / 2;
+/* A bracket round longer text opens at its first line and closes at its last */
+button { height: auto; min-height: var(--R); align-items: flex-start; white-space: normal; text-align: left; }
+button::before, button::after { flex: none; }
+button::after { align-self: flex-end; }
+/* Greyed is never pressed, so nothing about it changes under the pointer */
+button[aria-disabled="true"]:active {
+  --g: var(--ground); --i: var(--ink);
+  background: none !important;
 }
+.tab[aria-selected="true"][aria-disabled="true"]:active { background: var(--t10) !important; }
+button[aria-disabled="true"]:hover:not(:active) { background: none; }
 
-.side [role="tablist"] {
-  display: flex;
-  flex-direction: column;
-  border-right: 1px solid #d5d5d5;
-}
+/* A yes or no the size of a row, drawn as the sheet draws a choice */
+input[type="checkbox"] { appearance: none; flex: none; margin: 0; width: max(24px, 3ch); height: var(--R); font: inherit; color: inherit; white-space: pre; }
+input[type="checkbox"]::before { content: "[ ]" / ""; }
+input[type="checkbox"]:checked::before { content: "[x]" / ""; }
+input[type="checkbox"]:is(:disabled, [aria-disabled="true"])::before { content: " - " / ""; }
+input[type="checkbox"]:checked:is(:disabled, [aria-disabled="true"])::before { content: " x " / ""; }
 
-.tab {
-  box-sizing: border-box;
-  height: var(--tab-height);
-  margin: 0;
-  padding: 8px 12px;
-  border: 0;
-  border-left: 3px solid transparent;
-  background: none;
-  color: inherit;
-  text-align: left;
-  font: inherit;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
+/* A list to pick from is typed into nowhere, so it ends in … as a button that opens one does */
+.field { flex: 1 1 24ch; max-width: 66ch; }
+.field select { all: unset; flex: 1; min-width: 0; font: inherit; color: inherit; }
+.field select:focus-visible { outline: none; }
+.field:has(select)::after { content: "… ]" / ""; }
+.field:has([aria-disabled="true"]) { background: none; }
+.field:has([aria-disabled="true"])::before { content: "  " / ""; }
+.field:has([aria-disabled="true"])::after { content: "  " / ""; }
+.field:has(select[aria-disabled="true"])::after { content: "…  " / ""; }
+label { display: flex; flex-wrap: wrap; gap: 0 1ch; }
+legend label { flex-wrap: nowrap; }
 
-.tab[aria-selected="true"] {
-  border-left-color: #1d2b3a;
-  background: #e8edf2;
-  font-weight: 600;
+/* A fold */
+summary { display: block; width: fit-content; min-height: var(--R); cursor: pointer; }
+summary::before { content: "[+] " / ""; color: var(--t70); }
+details[open] > summary::before { content: "[-] " / ""; }
+summary:hover { background: var(--t5); }
+summary:active {
+  --g: var(--ink); --i: var(--ground);
+  background: var(--g); color: var(--i);
 }
+summary[aria-disabled="true"] { background: none; }
+summary[aria-disabled="true"]::before { content: " +  " / ""; color: inherit; }
+details[open] > summary[aria-disabled="true"]::before { content: " -  " / ""; }
 
-.tab .mark {
-  padding: 0 6px;
-  border-radius: 8px;
-  background: #c9a227;
-  color: #1d1d1d;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.app-actions {
-  top: calc(16px + var(--side-height));
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  margin-top: var(--side-height);
-}
-
-.advanced summary {
-  width: fit-content;
-  cursor: pointer;
-  font-weight: 600;
-}
-
-.loosened {
-  color: #8a1c1c;
-}
-
-section {
-  margin-bottom: 20px;
-}
-
-.stopped,
-.request {
-  padding: 12px 16px;
-  border: 1px solid #c9a227;
-  background: #fff8e1;
-}
-
-.request h1 {
-  margin: 0 0 8px;
-  font-size: 18px;
-}
+/* Text: a group is twice as far from the next as what is in it, a list's lines told apart by a mark */
+.waiting > section { margin-bottom: var(--R); }
+.panel > * + *, .advanced > * + * { margin-top: var(--R); }
+.content p + p, .item, .limit, .identity + .identity { margin-top: calc(var(--R) / 4); }
+.content li { position: relative; padding-left: 2ch; }
+.content ul > li::before { content: "·" / ""; position: absolute; left: 0; }
+h2 { margin-bottom: calc(var(--R) / 2); border-bottom: 1px solid var(--t14); }
+:is(h1, summary, #panel, .stopped, input[type="checkbox"]):focus-visible { outline-offset: 0; }
+/* A button that doesn't fit goes to the next row whole and its words wrap only where a row of its own is too short */
+.plugin, .install-controls, .stopped, .decide, .install-bar, .limit, p:has(> button):not(.identity) { display: flex; flex-wrap: wrap; gap: 0 1ch; }
+:is(.plugin, .install-controls, .stopped) > :not(button), .limit > p { flex: 0 0 100%; min-width: 0; }
+.installing > button { display: flex; }
+.identity > button { margin-left: 1ch; }
+.plugin { padding: calc(var(--R) / 4) 0; border-bottom: 1px solid var(--t14); }
+.item { padding-left: 2ch; }
+.limit .field { flex-basis: 12ch; }
+.install-controls { margin-bottom: calc(var(--R) / 2); }
+.why, .wait { color: var(--t70); }
+/* A line on what was done. The sheet's .note is a note's text, so what it sets is undone */
+.note { max-width: none; font-size: 1rem; }
+.note:not(:empty) { margin-bottom: calc(var(--R) / 2); }
+.note:empty { margin: 0; }
 
 /* A field: a face the system has, fetched from nowhere, in which I, l and 1 differ, wrapped anywhere so a long one
    never pushes its end out of the window */
@@ -131,179 +113,39 @@ section {
   overflow-wrap: anywhere;
 }
 
-.note {
-  color: #8a1c1c;
-}
-
-.note:empty {
-  margin: 0;
-}
-
-.plugin {
-  padding: 6px 0;
-  border-bottom: 1px solid #e3e3e3;
-}
-
-.plugin p {
-  margin: 2px 0;
-}
-
-.item {
-  padding-left: 16px;
-  color: #444;
-}
-
-button {
-  margin: 4px 6px 4px 0;
-}
-
-label {
-  display: block;
-  margin: 8px 0;
-}
-
-.unsigned {
-  font-weight: 600;
-}
-
-.installing fieldset {
-  margin: 8px 0;
-  padding: 6px 12px;
-  border: 1px solid #e3e3e3;
-  background: #fff;
-}
-
-.installing legend label,
-.install-controls label {
-  display: inline;
-}
-
-.installing ul,
-.installing p {
-  overflow-wrap: anywhere;
-}
-
-.install-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  margin: 12px -16px -12px;
-  padding: 6px 16px;
-  border-top: 1px solid #c9a227;
-  background: #fff8e1;
-}
-
-.install-bar .ticked {
-  margin: 0 12px 0 0;
-  white-space: nowrap;
-  font-weight: 600;
-}
-
-/* A window too low for it and a control beside it scrolls to it */
+/* What waits for the human is what floats here */
+.stopped, .request { padding: calc(var(--R) / 2) 2ch; border: 1px solid var(--ink); }
+.request h1 { margin-bottom: calc(var(--R) / 2); }
+.request label { margin-top: calc(var(--R) / 2); }
+.stopped p:last-of-type { margin-bottom: calc(var(--R) / 2); }
+.installing > p { margin-top: calc(var(--R) / 4); }
+.installing fieldset { min-width: 0; margin-top: calc(var(--R) / 2); }
+.installing legend { padding: 0; }
+.installing fieldset > :not(legend) { margin: 0 0 0 calc(max(24px, 3ch) + 1ch); }
+.decide, .install-bar { margin: calc(var(--R) / 2) -2ch calc(var(--R) / -2); }
+.ticked { margin-right: 1ch; }
+.decide + p { margin-top: calc(var(--R) / 2); }
+.decide { position: static; gap: 0 1ch; }
+.install-bar { padding: calc(var(--R) / 4) 2ch; border-top: 1px solid var(--t14); background: var(--g); }
+/* A window too low for them and a control beside them scrolls to them */
 @media (min-height: 8em) {
-  .install-bar {
-    position: sticky;
-    bottom: 0;
-  }
-
-  :root {
-    scroll-padding-bottom: var(--install-bar, 0);
-  }
+  .decide, .install-bar { position: sticky; bottom: 0; }
+  :root { scroll-padding-bottom: max(var(--install-bar, 0px), var(--decide, 0px)); }
 }
 
-.startup {
-  max-width: 44em;
-  padding: 16px 20px;
-  border: 1px solid #b9c6d3;
-  background: #f1f5f9;
-}
-
-.startup h2 {
-  margin-top: 0;
-}
-
-.startup h3 {
-  margin: 12px 0 4px;
-  font-size: 16px;
-}
-
-.startup p {
-  margin: 4px 0;
-}
-
-/* Where the guide stands: each step, the one drawn marked, a done one ticked */
-.guide-steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0 0 8px;
-  padding: 0;
-  list-style: none;
-  font-size: 12px;
-}
-
-.guide-steps button {
-  margin: 0;
-  padding: 2px 8px;
-  border: 1px solid #b9c6d3;
-  border-radius: 10px;
-  background: #fff;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.guide-steps button[aria-current="step"] {
-  border-color: #1d2b3a;
-  font-weight: 600;
-}
-
-.guide-steps li.done-step {
-  color: #2d6a2d;
-}
-
-.guide-moves {
-  margin-top: 16px;
-}
-
-.done {
-  color: #2d6a2d;
-}
-
-.install-controls input {
-  width: 24em;
-  max-width: 100%;
-}
-
-.high {
-  font-weight: 600;
-  color: #8a1c1c;
-}
-
-.why {
-  color: #5a3b00;
-}
+/* The guide's steps are rows, the one drawn marked */
+.startup { max-width: 66ch; }
+.startup h3, .guide-moves { margin-top: calc(var(--R) / 2); }
+.guide-steps li { padding: 0; }
+.guide-steps button { width: 100%; padding-right: 2ch; }
+.guide-steps button::before { content: "\00a0" / ""; width: 2ch; padding-left: .5ch; color: inherit; }
+.guide-steps button::after { content: none; }
+.guide-steps button[aria-current="step"] { background: var(--t10); }
+.guide-steps button[aria-current="step"]::before { content: "\203a" / ""; }
 
 /* Read out by a screen reader and not drawn */
-.status {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-[aria-disabled="true"] {
-  opacity: 0.5;
-}
-
-.wait {
-  margin: 0 0 8px;
-  color: #444;
-}
+.status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Out of sight and of a screen reader's reach, its place kept */
-.wait.past {
-  visibility: hidden;
-}
+.wait { margin-bottom: calc(var(--R) / 2); }
+.wait.past { visibility: hidden; }

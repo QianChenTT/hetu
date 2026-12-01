@@ -3,6 +3,7 @@ import { createContext, type InputHTMLAttributes, type KeyboardEvent, type React
 import type { Change } from '../../api/changes.ts'
 import { grantSentence } from '../../api/trusted.ts'
 import { Button } from './button.tsx'
+import { useHeight } from './height.ts'
 import type { Startup } from './startup.ts'
 import { type Limit, limitChange, type PluginAction, type PluginRow, type Screen, type Switch, type Tab, type TrustedPage } from './view.ts'
 
@@ -30,13 +31,17 @@ export const DrawingContext = createContext<Drawing | null>(null)
 const useDrawing = () => useContext(DrawingContext)!
 
 // name is its data-key, by which focus finds what took its place. held greys it past the delay too
-function Act({ name, label, why, held = false, act, children }: { name?: string, label?: string, why?: string, held?: boolean, act: () => void, children: ReactNode }) {
-  return <Button name={name} label={label} why={why} grey={useDrawing().grey || held} act={act}>{children}</Button>
+function Act({ name, label, why, held = false, asks, act, children }: { name?: string, label?: string, why?: string, held?: boolean, asks?: boolean, act: () => void, children: ReactNode }) {
+  return <Button name={name} label={label} why={why} grey={useDrawing().grey || held} asks={asks} act={act}>{children}</Button>
 }
 
 function Field({ field, value, ...rest }: { field: string, value: string } & InputHTMLAttributes<HTMLInputElement>) {
   const { grey, kept } = useDrawing()
-  return <input {...rest} autoComplete="off" spellCheck={false} aria-disabled={grey || undefined} value={value} onChange={event => kept.keep(field, event.target.value)} />
+  return (
+    <span className="field">
+      <input {...rest} autoComplete="off" spellCheck={false} aria-disabled={grey || undefined} value={value} onChange={event => kept.keep(field, event.target.value)} />
+    </span>
+  )
 }
 
 // A change by what it changes, whichever way it goes
@@ -87,8 +92,8 @@ function InstallControls({ list, words, suggested }: { list: string, words: stri
   const link = kept.drafts[field] ?? suggested
   return (
     <div className="install-controls">
-      <Act act={() => page.installer.pick('zip')}>Install from a zip</Act>
-      <Act act={() => page.installer.pick('folder')}>Install from a folder</Act>
+      <Act asks act={() => page.installer.pick('zip')}>Install from a zip</Act>
+      <Act asks act={() => page.installer.pick('folder')}>Install from a folder</Act>
       <label>
         {`${words} `}
         <Field type="url" data-key={field} field={field} value={link} />
@@ -119,7 +124,7 @@ function Guide({ startup }: { startup: Startup }) {
         <h3>{`Step ${startup.at + 1} of ${startup.steps.length}: ${step.title}`}</h3>
         {step.lines.map((line, at) => <p key={at}>{line}</p>)}
         {step.done !== null && <p className="done">{step.done}</p>}
-        {step.offers === 'folder' && <Act act={() => page.pickFolder()}>Pick a folder</Act>}
+        {step.offers === 'folder' && <Act asks act={() => page.pickFolder()}>Pick a folder</Act>}
         {step.offers === 'install' && <InstallControls list="startup" words="or from a GitHub link, a suggestion to edit or replace" suggested={startup.suggested} />}
       </div>
       <p className="guide-moves">
@@ -234,7 +239,7 @@ function NotesFolder({ shown }: { shown: Screen }) {
       <h2>Notes folder</h2>
       <p>
         {shown.luoshu}
-        <Act act={() => page.pickFolder()}>Pick a folder</Act>
+        <Act asks act={() => page.pickFolder()}>Pick a folder</Act>
       </p>
       {shown.folderWaits && <p>A new folder waits for your Confirm</p>}
     </section>
@@ -281,10 +286,12 @@ function LimitRow({ limit, whoFor }: { limit: Limit, whoFor: string[] }) {
     <div className="limit">
       <p>{[label, `fixed ${limit.fixed}`, ...set].join(' · ')}</p>
       <Field inputMode="numeric" aria-label={`New value for ${label}`} field={value} value={typed} />
-      <select aria-label={`Who ${label} is set for`} aria-disabled={grey || undefined} value={plugin} onChange={event => kept.keep(who, event.target.value)}>
-        <option value="">all plugins</option>
-        {whoFor.map(id => <option key={id} value={id}>{id}</option>)}
-      </select>
+      <span className="field">
+        <select aria-label={`Who ${label} is set for`} aria-disabled={grey || undefined} value={plugin} onChange={event => kept.keep(who, event.target.value)}>
+          <option value="">all plugins</option>
+          {whoFor.map(id => <option key={id} value={id}>{id}</option>)}
+        </select>
+      </span>
       <Act act={ask}>Set</Act>
     </div>
   )
@@ -317,6 +324,7 @@ export function Panel({ shown }: { shown: Screen }) {
 // Up and Down move between the tabs
 export function TabList({ shown }: { shown: Screen }) {
   const { page, grey } = useDrawing()
+  const side = useHeight<HTMLElement>('--side')
   const move = (event: KeyboardEvent, at: number) => {
     const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
     if (step === 0) return
@@ -326,7 +334,7 @@ export function TabList({ shown }: { shown: Screen }) {
     document.getElementById(`tab-${next.id}`)?.focus()
   }
   return (
-    <nav className="side" aria-label="Settings and hetu">
+    <nav ref={side} className="side" aria-label="Settings and hetu">
       <div role="tablist" aria-orientation="vertical" aria-label="Settings">
         {shown.tabs.map(({ id, label, mark }, at) => (
           <button
