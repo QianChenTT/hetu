@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p api && tsc --noEmit -p frontend",
     "test": "vitest run",
     "test:e2e": "vitest run --config test/e2e/vitest.config.ts",
+    "test:look": "node build/main.ts && vitest run --config test/look/vitest.config.ts",
     "test:packaged": "vitest run --config test/packaged/vitest.config.ts",
     "test:installed": "vitest run --config test/installed/vitest.config.ts"
   },
