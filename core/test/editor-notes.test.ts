@@ -1324,10 +1324,12 @@ describe('the notes holding drafts at a start', () => {
     await reopen()
     const [b] = at(notes, 'b.md')
     const [a] = at(notes, 'a.md')
-    expect(told).toEqual([
+    // The two open side by side, so either may be told first
+    expect(told).toHaveLength(2)
+    expect(told).toEqual(expect.arrayContaining([
       { kind: 'draft', instance: b!.instance, path: 'b.md', at: 900, changedSince: false },
       { kind: 'draft', instance: a!.instance, path: 'a.md', at: 100, changedSince: false },
-    ])
+    ]))
     expect(shown).toEqual([b!.instance])
     expect(notes.opened.size).toBe(2)
     expect(space.get(LIST)).toEqual(['b.md', 'a.md'])
