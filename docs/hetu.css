@@ -23,7 +23,7 @@
   --s-ok: var(--ok); --s-warn: var(--warn); --s-deny: var(--deny);
 }
 .swap,
-button:active:not(:disabled),
+button:active:not(:disabled, [aria-disabled=true]),
 :is([role=listbox], [role=tree], [role=grid], .rows):is(:focus-within, .keyed) > :is([aria-selected=true], [aria-current=true]),
 :is([role=listbox], [role=tree], [role=grid]):is(:focus-within, .keyed) :is([role=option], [role=treeitem], [role=row]):is([aria-selected=true], [aria-current=true]) {
   --g: var(--ink); --i: var(--ground);
@@ -53,7 +53,7 @@ button:is(.mark, [role=switch], [role=checkbox], [role=radio], [role=tab])::afte
 button:is(.mark, [role=tab])::before { content: none; }
 .mark { min-width: max(24px, 3ch); justify-content: center; }
 .mark.fold { color: var(--t70); }
-button:hover:not(:disabled, :active) { background: var(--t5); }
+button:hover:not(:disabled, [aria-disabled=true], :active) { background: var(--t5); }
 button:is(:hover, :focus-visible)::before, button:is(:hover, :focus-visible)::after { color: var(--i); }
 /* cannot be pressed, so no bracket. The space stays */
 button:is(:disabled, [aria-disabled=true])::before { content: "  " / ""; } button:is(:disabled, [aria-disabled=true])::after { content: "  " / ""; }
@@ -73,7 +73,7 @@ button[role=radio][aria-checked=true]::before { content: "(o)" / ""; }
 .field input { all: unset; flex: 1; min-width: 0; font: inherit; color: inherit; }
 .field input::placeholder { color: var(--t70); }
 .field input:placeholder-shown { text-overflow: ellipsis; }
-.field:hover { background: var(--t5); }
+.field:hover:not(:has([aria-disabled=true])) { background: var(--t5); }
 .field:has(:disabled), .field:has(:disabled) ::placeholder { color: var(--t40); background: none; } .field:has(:disabled)::before { content: "  "; } .field:has(:disabled)::after { content: "  "; }
 .field:focus-within::before, .field:focus-within::after { color: var(--i); }
 .field:has([aria-invalid=true])::before, .field:has([aria-invalid=true])::after { color: var(--s-deny); }
@@ -161,6 +161,7 @@ button[aria-pressed=true]::before { content: "[x]" / ""; }
 button[aria-pressed]::after { content: none; }
 /* what opens a list or asks more ends in … */
 button:is([role=combobox], [aria-haspopup]):not(.mark)::after { content: "… ]" / ""; }
+button:is([role=combobox], [aria-haspopup]):not(.mark):is(:disabled, [aria-disabled=true])::after { content: "…  " / ""; }
 
 /* a choice that can't be made keeps its answer and loses its brackets */
 button:is([role=switch], [role=checkbox], [role=radio], [aria-pressed]):is(:disabled, [aria-disabled=true])::before { content: " - " / ""; white-space: pre; }
