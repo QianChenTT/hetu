@@ -2,10 +2,10 @@ import { type Draft, draftKey, draftsOf, DraftSpace, goneKey, offerKey, refusedR
 import type { CoreLink, Reply } from './link.ts'
 
 // The editor's open notes: each read through luoshu.read into an instance with an opaque id, saved through luoshu.write
-// with the version it was read at, and kept as a draft in the window's own storage space until a save lands. A note is
-// named by the path the luoshu answered the read with, where the note is, so a note opened under two spellings is one
-// note and a plugin's reach to it is judged on where it is. The views themselves are the page's, reached through
-// Editors so this runs in the tests
+// with the version it was read at, and kept as a draft in the window's own storage space until a save lands. A quit
+// saves each whose unsaved text holds no plugin's edits. A note is named by the path the luoshu answered the read with,
+// where the note is, so a note opened under two spellings is one note and a plugin's reach to it is judged on where it
+// is. The views themselves are the page's, reached through Editors so this runs in the tests
 
 export type Editors = {
   create(instance: string, text: string, path: string): void
@@ -39,6 +39,8 @@ export type OpenNote = {
   dirty: boolean
   // Counts the human's and the plugins' changes, so a save knows whether the text moved while it was on its way
   changes: number
+  // How many of them the draft stored holds, so a quit's save is sent only for text that is on disk
+  kept: number
   // When the last of them was, which is its draft's time
   changedAt: number
   // The plugins whose edits the text holds since it was last saved
@@ -76,6 +78,9 @@ export const DRAFT_PAUSE_MS = 1000
 // The notes opened at once at a start, few of the window's calls under way, which are capped
 const OPENS = 4
 
+// Why a start leaves a note unopened: its draft is the note's own text
+const landedDraft = new NoteRefused('landed')
+
 type Read = { text: string, version: string, path: string }
 
 export class Notes extends DraftSpace {
@@ -88,6 +93,8 @@ export class Notes extends DraftSpace {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
   // The notes whose last save answered locked and that no take over has started on since
   private readonly locked = new Set<string>()
+  // The save last sent of each tab, which a quit's own waits for so it names the version that one made
+  private readonly sent = new Map<string, Promise<unknown>>()
   // Each tab's draft work in turn: a write, a delete or its keys following a move, so none lands under a key the tab
   // left. A step never waits on another step of its own tab
   private readonly chains = new Map<string, Promise<unknown>>()
@@ -111,7 +118,7 @@ export class Notes extends DraftSpace {
   // one by another program luoshu.outside. A move by hetu is luoshu.changed at the end it left, then at its new end
   // naming the one it left
   start(): void {
-    this.link.on('core.quitting', () => void this.keepAll())
+    this.link.on('core.quitting', () => void this.saveAll())
     // With no path the window missed these events, so every open note is read again
     for (const topic of ['luoshu.changed', 'luoshu.outside']) {
       this.link.on(topic, event => {
@@ -125,8 +132,9 @@ export class Notes extends DraftSpace {
 
   // The instance holding the note, read into a new one the first time. Rejects with NoteRefused when it can't be read,
   // or with not-granted when reads, a plugin's open, says no to the path the luoshu resolved. A path an open note is
-  // named by is that note with no read
-  open(path: string, reads?: (resolved: string) => Promise<boolean>): Promise<string> {
+  // named by is that note with no read. A note leave says yes to once it is read stays closed, and an open that waited on
+  // that one reads it again
+  open(path: string, reads?: (resolved: string) => Promise<boolean>, leave: (read: Read) => Promise<boolean> = async () => false): Promise<string> {
     const known = this.byPath.get(path)
     if (known !== undefined) return this.allowed(path, reads).then(() => known)
     const pending = this.opening.get(path)
@@ -134,18 +142,19 @@ export class Notes extends DraftSpace {
       return pending.then(async instance => {
         await this.allowed(this.opened.get(instance)?.path ?? path, reads)
         return instance
-      })
+      }, (err: unknown) => (err === landedDraft ? this.open(path, reads) : Promise.reject(err)))
     }
     const opening = (async () => {
       const read = await this.read(path)
       await this.allowed(read.path, reads)
+      if (await leave(read)) throw landedDraft
       const [key, gone] = await Promise.all([draftKey(read.path), goneKey(read.path)])
       // Another spelling of the note may have opened it while this one read
       const held = this.byPath.get(read.path)
       if (held !== undefined) return held
       const note = this.add(read, key, gone)
       this.byPath.set(read.path, note.instance)
-      await this.offerDraft(note)
+      await this.offerDraft(note, read.text)
       return note.instance
     })().finally(() => this.opening.delete(path))
     this.opening.set(path, opening)
@@ -156,7 +165,7 @@ export class Notes extends DraftSpace {
     const instance = `n${++this.n}`
     this.editors.create(instance, read.text, read.path)
     const note: OpenNote = {
-      instance, path: read.path, key, goneKey, version: read.version, dirty: false, changes: 0, changedAt: 0, edits: new Set(), draft: null, saving: null,
+      instance, path: read.path, key, goneKey, version: read.version, dirty: false, changes: 0, kept: 0, changedAt: 0, edits: new Set(), draft: null, saving: null,
       draftFrom: null, another: false, apart: true, gone: false,
     }
     this.opened.set(instance, note)
@@ -178,19 +187,19 @@ export class Notes extends DraftSpace {
 
   // The draft kept last first, a few at once, so one slow read holds no other back. A path with no draft leaves the list
   private async reopenEach(paths: readonly string[], refused: string[], shown: (instance: string) => void): Promise<void> {
-    const found: { path: string, at: number }[] = []
+    const found: { path: string, kept: Draft[], at: number }[] = []
     await Promise.all(paths.map(path => this.amongOpens(async () => {
       const kept = await this.keptFor(path)
       if (kept === null) refused.push(path)
-      else if (kept.length === 0) await this.inTurn(() => this.unlist(path))
-      else found.push({ path, at: Math.max(...kept.map(draft => draft.at)) })
+      else if (kept.length === 0) await this.inTurn(() => this.unlist([path]))
+      else found.push({ path, kept, at: Math.max(...kept.map(draft => draft.at)) })
     })))
     found.sort((a, b) => b.at - a.at)
     // What each came to, null for one not opened. The first opened is shown once none before it is under way
     const opened: (string | null | undefined)[] = found.map(() => undefined)
     let told = false
-    await Promise.all(found.map(({ path }, n) => this.amongOpens(async () => {
-      opened[n] = await this.reopenOne(path, refused)
+    await Promise.all(found.map(({ path, kept }, n) => this.amongOpens(async () => {
+      opened[n] = await this.reopenOne(path, kept, refused)
       const last = opened.find(instance => instance !== null)
       if (told || last == null) return
       told = true
@@ -198,13 +207,16 @@ export class Notes extends DraftSpace {
     })))
   }
 
-  // A path open already is left to its tab and one whose note is not there opens as a gone tab
-  private async reopenOne(path: string, refused: string[]): Promise<string | null> {
+  // A path open already is left to its tab, one whose only draft is the note's own text stays closed and one whose note is
+  // not there opens as a gone tab
+  private async reopenOne(path: string, kept: readonly Draft[], refused: string[]): Promise<string | null> {
     if (this.holds(path)) return null
     // A path that resolves to another one is no longer where the note is
     let elsewhere = false
     const here = async (resolved: string) => !(elsewhere = resolved !== path)
-    return this.open(path, here).catch((err: unknown) => {
+    const leave = async ({ text }: Read) => kept.length === 1 && kept[0]!.text === text && this.dropLanded(path, text)
+    return this.open(path, here, leave).catch((err: unknown) => {
+      if (err === landedDraft) return null
       if (elsewhere || (err as NoteRefused).code === 'not-found') return this.openGone(path)
       refused.push(path)
       return null
@@ -274,31 +286,12 @@ export class Notes extends DraftSpace {
       if (!note.dirty || await this.keep(note)) this.tellGone(note)
       return 'gone'
     }
-    const text = this.editors.text(instance)
-    const changes = note.changes
-    const edits = [...note.edits].sort()
-    note.saving = text
-    const written = await this.link.call(
-      'luoshu.write',
-      { path: note.path, text, baseVersion: note.version },
-      edits.length > 0 ? { onBehalf: edits.join(',') } : {},
-    ).finally(() => {
-      note.saving = null
-    })
+    const written = await this.send(note)
     // A note that left its path while the save was on its way keeps its draft
     if (written.ok && note.gone) return 'gone'
     if (written.ok) {
-      note.version = (written.result as { version: string }).version
-      // Changes made while the save was on its way keep the note dirty and their plugins named
-      if (note.changes === changes) {
-        note.dirty = false
-        note.edits.clear()
-      }
-      // The text saved is no draft any more. An offer not answered stays, its notice again in place of any other
-      await this.step(note, () => this.inTurn(async () => {
-        if (!note.apart) await this.link.call('storage.delete', { key: note.key })
-        await this.unlist(note.path)
-      }))
+      // An offer not answered stays, its notice again in place of any other
+      await this.dropSaved(note, [note.path])
       this.offer(note)
       return 'saved'
     }
@@ -312,6 +305,40 @@ export class Notes extends DraftSpace {
     }
     this.refused(note, code, written.refusal?.reason)
     return 'refused'
+  }
+
+  // The note's text sent to its path over the version it holds
+  private async send(note: OpenNote): Promise<Reply> {
+    const text = this.editors.text(note.instance)
+    const changes = note.changes
+    const edits = [...note.edits].sort()
+    note.saving = text
+    const sent = this.link.call(
+      'luoshu.write',
+      { path: note.path, text, baseVersion: note.version },
+      edits.length > 0 ? { onBehalf: edits.join(',') } : {},
+    ).finally(() => {
+      note.saving = null
+    })
+    this.sent.set(note.instance, sent)
+    const written = await sent
+    if (!written.ok || note.gone) return written
+    note.version = (written.result as { version: string }).version
+    // Changes made while the save was on its way keep the note dirty and their plugins named
+    if (note.changes === changes) {
+      note.dirty = false
+      note.edits.clear()
+    }
+    return written
+  }
+
+  // The text saved is no draft any more, while the draft of one changed since may hold what isn't saved. The paths leave
+  // the list after it
+  private dropSaved(note: OpenNote, paths: readonly string[]): Promise<void> {
+    return this.step(note, () => this.inTurn(async () => {
+      if (!note.apart && !note.dirty) await this.link.call('storage.delete', { key: note.key })
+      await this.unlist(paths)
+    }))
   }
 
   // The human takes a locked note over: the window clears the lock on that note alone, whoever holds it, then saves
@@ -334,6 +361,41 @@ export class Notes extends DraftSpace {
     const dirty = [...this.opened.values()].filter(note => note.dirty)
     if (dirty.length > 0) void this.inTurn(() => this.enlist(dirty.map(note => note.path)))
     await Promise.all(dirty.map(note => this.keep(note)))
+  }
+
+  // What a quit does: keepAll, each note saved as soon as its own draft is kept. No draft is deleted before every one is
+  // kept, so none waits on another note's, and the list lets go of the paths saved in one write. Whatever the end cuts
+  // off is still a draft, which the next start offers or finds to be the note's own text
+  private async saveAll(): Promise<void> {
+    const dirty = [...this.opened.values()].filter(note => note.dirty)
+    const kept = this.keepAll()
+    const saved = await Promise.all(dirty.map(async note => {
+      const { path } = note
+      await this.chains.get(note.instance)
+      if (!await this.saveKept(note) || note.path !== path) return []
+      await kept
+      await this.dropSaved(note, [])
+      return [path]
+    }))
+    await this.inTurn(() => this.unlist(saved.flat()))
+  }
+
+  // The note's text saved, what is typed meanwhile after it, each once its draft is on disk or was refused. A text holding
+  // a plugin's edits is never sent, only the human's own save sends one, and nothing is told. True once none is left
+  private async saveKept(note: OpenNote): Promise<boolean> {
+    let landed = false
+    let refused = false
+    while (note.dirty && !note.gone && note.edits.size === 0) {
+      if (note.saving !== null) await this.sent.get(note.instance)
+      else if (note.kept !== note.changes && !refused) refused = !await this.keep(note)
+      else {
+        landed = (await this.send(note)).ok
+        refused = false
+        if (!landed) break
+      }
+    }
+    if (note.dirty && note.kept !== note.changes) await this.keep(note)
+    return landed && !note.dirty
   }
 
   // The offered draft into the buffer, as the human would type it, and kept as its text at once, which the place it was
@@ -409,7 +471,7 @@ export class Notes extends DraftSpace {
     if (rest.length === kept.length) return
     if (rest.length > 0) await this.link.call('storage.set', { key, value: rest })
     else await this.link.call('storage.delete', { key })
-    await this.unlist(note.path)
+    await this.unlist([note.path])
   }
 
   // Reads the note again over the buffer, after a stale save or an outside change, and offers a draft still kept. A
@@ -563,7 +625,7 @@ export class Notes extends DraftSpace {
         }
         await this.link.call('storage.delete', { key: old })
       }
-      await this.unlist(from)
+      await this.unlist([from])
       return true
     })
     if (done && note.dirty) await this.write(note)
@@ -602,6 +664,7 @@ export class Notes extends DraftSpace {
   private async write(note: OpenNote): Promise<boolean> {
     if (!note.dirty || !this.opened.has(note.instance)) return true
     const value = this.textOf(note)
+    const { changes } = note
     await this.inTurn(() => this.enlist([value.path]))
     const send = async () => {
       const held = note.apart ? await this.keptAt(note.key, note.path) : []
@@ -616,8 +679,10 @@ export class Notes extends DraftSpace {
     // The keys of a note at its path are its one tab's, so it keeps a draft aside beside the others. Tabs whose note left
     // one path share theirs
     const kept = await (note.gone && note.apart ? this.inTurn(send) : this.beside(send))
-    if (kept.ok) note.apart = false
-    if (!kept.ok) this.refused(note, kept.refusal?.code ?? 'failed', kept.refusal?.reason)
+    if (kept.ok) {
+      note.apart = false
+      note.kept = changes
+    } else this.refused(note, kept.refusal?.code ?? 'failed', kept.refusal?.reason)
     return kept.ok
   }
 
@@ -628,13 +693,14 @@ export class Notes extends DraftSpace {
 
   // The newest by its time of the drafts under the note's own key, the one a tab kept when a note left this path and
   // those kept aside for each. Its own is left out while it holds the text in its tab. The list takes the path of one
-  // kept before there was a list
-  private async offerDraft(note: OpenNote): Promise<void> {
+  // kept before there was a list. With the text the note was just read with, its own draft of that text is none
+  private async offerDraft(note: OpenNote, read?: string): Promise<void> {
     if (note.gone) await this.takeOwn(note)
     let newest: { draft: Draft, key: string } | null = null
     for (const key of [note.key, offerKey(note.key), note.goneKey, offerKey(note.goneKey)]) {
       if (key === note.key && !note.apart) continue
-      const kept = await this.keptAt(key, note.path)
+      let kept = await this.keptAt(key, note.path)
+      if (key === note.key && read !== undefined && kept?.[0]?.text === read && await this.dropLanded(note.path, read)) kept = []
       if (key === note.key) note.apart = kept?.length !== 0
       const draft = kept?.at(-1)
       if (draft !== undefined && draft.at > (newest?.draft.at ?? -Infinity)) newest = { draft, key }

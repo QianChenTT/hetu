@@ -101,13 +101,27 @@ export abstract class DraftSpace {
     await this.writeList([...new Set([...listed, ...paths])].slice(-MAX_LISTED))
   }
 
-  // The path leaves the list once no draft is kept for it and no tab on it has text that will be, whose draft may be
-  // about to be sent
-  protected async unlist(path: string): Promise<void> {
+  // The paths leave the list in one write, each once no draft is kept for it and no tab on it has text that will be, whose
+  // draft may be about to be sent
+  protected async unlist(paths: readonly string[]): Promise<void> {
     const listed = await this.list()
-    if (listed?.has(path) !== true || (await this.keptFor(path))?.length !== 0) return
-    if (this.unsaved(path)) return
-    await this.writeList([...listed].filter(each => each !== path))
+    if (listed === null) return
+    const held = await Promise.all(paths.map(async path => !listed.has(path) || (await this.keptFor(path))?.length !== 0))
+    const left = paths.filter((path, n) => !held[n] && !this.unsaved(path))
+    if (left.length > 0) await this.writeList([...listed].filter(path => !left.includes(path)))
+  }
+
+  // The path's own draft is deleted when it holds the text just read of its note, as a save that landed and stopped
+  // before it deleted the draft leaves it. True when it was
+  protected async dropLanded(path: string, text: string): Promise<boolean> {
+    const key = await draftKey(path)
+    return this.inTurn(async () => {
+      const kept = await this.keptAt(key, path)
+      if (kept?.length !== 1 || kept[0]!.text !== text || this.unsaved(path)) return false
+      const { ok } = await this.link.call('storage.delete', { key })
+      await this.unlist([path])
+      return ok
+    })
   }
 
   private async writeList(paths: string[]): Promise<void> {
