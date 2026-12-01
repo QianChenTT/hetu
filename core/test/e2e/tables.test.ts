@@ -130,6 +130,21 @@ describe('a drawn table', () => {
       for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) cell.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0 }))
       ;(cell as HTMLElement).click()
     })
+    await settle(editor)
+    expect([(await state(editor)).head, await tables(editor).count()]).toEqual([3, 1])
+    // A trusted press whose cell a script's press names another, and one let go with a modifier
+    for (const work of [
+      () => cells(editor).nth(7).evaluate(cell => void cell.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))),
+      () => editor.keyboard.down('Control'),
+    ]) {
+      await editor.mouse.move(x, y)
+      await editor.mouse.down()
+      await work()
+      await editor.mouse.up()
+      await editor.keyboard.up('Control')
+      await settle(editor)
+      expect([(await state(editor)).head, await tables(editor).count()]).toEqual([3, 1])
+    }
     await editor.mouse.click(x, y, { button: 'middle' })
     await settle(editor)
     expect((await state(editor)).doc).toBe(NOTE)
@@ -178,6 +193,61 @@ describe('a drawn table', () => {
     await editor.keyboard.up('Alt')
     await settle(editor)
     expect((await lines())[2]).toBe('| **a** | b |')
+  })
+
+  it('leaves a press on it to CodeMirror read-only, which shows its Markdown and changes nothing', async () => {
+    const { editor, plugin } = await started(NOTE)
+    await (await plugin('tables')).marks(tablesIn(NOTE))
+    await drawn(editor, 1)
+    await caretAt(editor, 3)
+    // Nothing makes a note's editor read-only yet, so every state of its is told to answer as one
+    const readOnly = (on: boolean) => editor.evaluate(on => {
+      const content = document.querySelector('.editor:not([hidden]) .cm-content') as unknown as { cmTile: { root: { view: View } } }
+      const states = Object.getPrototypeOf(content.cmTile.root.view.state) as object
+      const scope = window as unknown as { was?: PropertyDescriptor }
+      scope.was ??= Object.getOwnPropertyDescriptor(states, 'readOnly')!
+      Object.defineProperty(states, 'readOnly', on ? { get: () => true, configurable: true } : scope.was)
+    }, on)
+    await readOnly(true)
+    const [x, y] = await middle(cells(editor).nth(4))
+    await editor.mouse.move(x, y)
+    await editor.mouse.down()
+    await settle(editor)
+    // At an edge, where CodeMirror puts it on the press, not at the cell's text on the release
+    const { head } = await state(editor)
+    expect([from, to]).toContain(head)
+    await editor.mouse.up()
+    await settle(editor)
+    expect([await state(editor), await tables(editor).count()]).toEqual([{ doc: NOTE, anchor: head, head }, 0])
+    await readOnly(false)
+    await caretAt(editor, 3)
+    await drawn(editor, 1)
+    await click(editor, cells(editor).nth(4))
+    expect((await state(editor)).head).toBe(NOTE.indexOf('[bob'))
+  })
+
+  it('is drawn right above text whose line break before it another plugin hides, its own last character all a Backspace there takes', async () => {
+    for (const after of ['\n\nend', '\n# end', '\n\n# end']) {
+      const text = `top\n\n${GRID}${after}`
+      const { editor, plugin } = await started(text, { tables: read, evil: read })
+      const end = text.indexOf(GRID) + GRID.length
+      await caretAt(editor, 0)
+      await (await plugin('tables')).marks(tablesIn(text))
+      await (await plugin('evil')).marks([{ kind: 'hide', from: end, to: end + 1 }])
+      await drawn(editor, 1)
+      const shown = await editor.locator('.editor:not([hidden]) .cm-content').evaluate(content => [...content.children].map(child => (child.classList.contains('cm-hetu-table') ? 'table' : child.textContent)))
+      expect(shown, after).toEqual(['top', '', 'table', ...after.slice(1).split('\n')])
+      const heights = await editor.locator('.editor:not([hidden]) .cm-content').evaluate(content => [...content.children].map(child => Math.round(child.getBoundingClientRect().bottom)))
+      expect([...heights].sort((a, b) => a - b), after).toEqual(heights)
+      await caretAt(editor, text.length)
+      await drawn(editor, 1)
+      await caretAt(editor, end + 1)
+      expect([(await state(editor)).head, await tables(editor).count()], after).toEqual([end, 0])
+      await editor.keyboard.press('Backspace')
+      await settle(editor)
+      expect(await doc(editor), after).toBe(text.slice(0, end - 1) + text.slice(end))
+      await cleanup()
+    }
   })
 
   it('is entered by the arrows at its near edge, at the caret\'s column up and down, and left on its far one', async () => {
@@ -377,6 +447,11 @@ describe('a wide table', () => {
         await settle(editor)
         expect(await tables(editor).evaluate(box => box.scrollLeft)).toBeGreaterThan(0)
         expect([await tables(editor).count(), (await state(editor)).head]).toEqual([1, 0])
+        await editor.keyboard.down('Control')
+        await editor.mouse.click(bar.x, bar.y)
+        await editor.keyboard.up('Control')
+        await settle(editor)
+        expect([await tables(editor).count(), (await state(editor)).head]).toEqual([1, 0])
         await editor.keyboard.type('Q')
         expect(await doc(editor)).toBe(`Q${text}`)
       }
@@ -386,6 +461,32 @@ describe('a wide table', () => {
       }
       await cleanup()
     }
+  })
+})
+
+describe("a note's width", () => {
+  it('is the editor\'s with a drawn table in it and what it was with none, whatever wider it holds', async () => {
+    const text = `${'w'.repeat(200)}\n\n${GRID}\n\nend`
+    const { editor, plugin } = await started(text)
+    const worker = await plugin('tables')
+    await caretAt(editor, 0)
+    // An image wider than the editor, measured before CodeMirror takes it out
+    const widths = () => editor.evaluate(() => {
+      const content = document.querySelector('.editor:not([hidden]) .cm-content') as HTMLElement
+      const image = document.createElement('img')
+      Object.assign(image.style, { width: '3000px', height: '20px' })
+      content.querySelector('.cm-line')!.append(image)
+      const held = content.getBoundingClientRect().width
+      image.remove()
+      return [held >= 3000, content.getBoundingClientRect().width <= content.parentElement!.clientWidth]
+    })
+    expect(await widths()).toEqual([true, true])
+    await worker.marks(tablesIn(text))
+    await drawn(editor, 1)
+    expect(await widths()).toEqual([false, true])
+    await worker.marks([])
+    await drawn(editor, 0)
+    expect(await widths()).toEqual([true, true])
   })
 })
 
@@ -435,6 +536,14 @@ describe('a hostile plugin', () => {
     expect(await between(() => marks.marks([]))).toBe(0)
     // Text typed on a line below leaves the press standing
     expect(await between(() => evil.edit([length, [0, ' more']]))).toBe(NOTE.indexOf('`1`'))
+    // So does text typed on a line above, the caret at the cell's text where it is then
+    expect(await between(() => evil.edit([5, [0, 'XX'], length + 5 - 5]))).toBe(NOTE.indexOf('`1`') + 2)
+    await caretAt(editor, 0)
+    await evil.edit([5, [2, ''], length + 5 - 5])
+    // Text added at its end touches it and ends the press, though it is drawn as it was
+    expect(await between(() => evil.edit([to, [0, '', ''], length + 5 - to]))).toBe(0)
+    expect(await tables(editor).count()).toBe(1)
+    await evil.edit([to, [1, ''], length + 5 - to])
     // Its own marks over the same table draw it once, and its hidden text over an edge shows the Markdown
     await caretAt(editor, 0)
     const now = await doc(editor)
@@ -446,6 +555,28 @@ describe('a hostile plugin', () => {
     await drawn(editor, 1)
     expect(await cells(editor).first().innerText()).toBe('Name')
     expect(await doc(editor)).toBe(now)
+  })
+
+  it('can\'t have a press on a table show another of the same text slid under the pointer in its element', async () => {
+    const text = `x\n\n${GRID}\n\nmid\n\n${GRID}\n\nend`
+    const { editor, plugin } = await started(text, { evil: read })
+    const evil = await plugin('evil')
+    await caretAt(editor, 0)
+    const [one, two] = tablesIn(text) as { kind: 'table', from: number, to: number }[]
+    await evil.marks([one!])
+    await drawn(editor, 1)
+    await editor.mouse.move(...await middle(cells(editor).nth(3)))
+    const was = await cells(editor).nth(3).boundingBox()
+    await tables(editor).first().evaluate(box => Object.assign(window, { pressed: box }))
+    await editor.mouse.down()
+    await evil.marks([two!, { kind: 'hide', from: one!.from - 1, to: two!.from }])
+    await settle(editor)
+    // The same element in the same place, drawn for the other table
+    expect(await tables(editor).first().evaluate(box => box === (window as unknown as { pressed: Element }).pressed)).toBe(true)
+    expect(Math.abs((await cells(editor).nth(3).boundingBox())!.y - was!.y)).toBeLessThan(6)
+    await editor.mouse.up()
+    await settle(editor)
+    expect([(await state(editor)).head, await tables(editor).count()]).toEqual([0, 1])
   })
 
   it('draws cells of direction marks, stacked marks and 100 KB as text inside their own cell and the note', async () => {
@@ -516,33 +647,40 @@ describe('many and large tables', () => {
     return { median: times[10]!, worst: times[20]! }
   }, at)
 
-  it('draws 500 rows of 30 columns and one past the caps as its Markdown', async () => {
+  it('draws 5,000 cells and shows a table past the caps as its Markdown', async () => {
     const grid = (rows: number, cell: (row: number, column: number) => string) =>
-      [`|${Array.from({ length: 30 }, (_, i) => ` h${i} `).join('|')}|`, `|${'---|'.repeat(30)}`, ...Array.from({ length: rows }, (_, row) => `|${Array.from({ length: 30 }, (_, i) => ` ${cell(row, i)} `).join('|')}|`)].join('\n')
+      [`|${Array.from({ length: 10 }, (_, i) => ` h${i} `).join('|')}|`, `|${'---|'.repeat(10)}`, ...Array.from({ length: rows }, (_, row) => `|${Array.from({ length: 10 }, (_, i) => ` ${cell(row, i)} `).join('|')}|`)].join('\n')
+    const told = (times: number[]) => `${[...times].sort((x, y) => x - y)[2]!.toFixed(0)} worst ${Math.max(...times).toFixed(0)}`
     for (const [name, text, count] of [
-      ['500 by 30 plain', `x\n\n${grid(500, (row, i) => `c${row}x${i}`)}\n\nend`, 1],
-      ['500 by 30 styled', `x\n\n${grid(500, () => '**a** *b*')}\n\nend`, 1],
+      ['5,000 cells plain', `x\n\n${grid(499, (row, i) => `c${row}x${i}`)}\n\nend`, 1],
+      ['5,000 cells styled', `x\n\n${grid(499, () => '**a** *b*')}\n\nend`, 1],
       ['a 250 KB cell', `x\n\n| h |\n|---|\n| ${'word '.repeat(50_000)}|\n\nend`, 1],
       ['a 250 KB cell of styles', `x\n\n| h |\n|---|\n| ${'*a* '.repeat(62_000)}|\n\nend`, 1],
-      ['501 by 30', `x\n\n${grid(501, (row, i) => `c${row}x${i}`)}\n\nend`, 0],
+      ['5,010 cells', `x\n\n${grid(500, (row, i) => `c${row}x${i}`)}\n\nend`, 0],
     ] as const) {
       const { editor, plugin } = await started(text)
       const worker = await plugin('tables')
       await caretAt(editor, 0)
       await frame(editor)
       const marks = tablesIn(text)
-      const draws = await stall(editor, async () => {
-        await worker.marks(marks)
-        if (count === 1) await drawn(editor, 1)
-        else await tick(500)
-      })
-      expect(await tables(editor).count(), name).toBe(count)
+      const [draws, shows, leaves]: number[][] = [[], [], []]
+      for (let i = 0; i < 5; i++) {
+        await worker.marks([])
+        await drawn(editor, 0)
+        draws.push(await stall(editor, async () => {
+          await worker.marks(marks)
+          if (count === 1) await drawn(editor, 1)
+          else await tick(500)
+        }))
+        expect(await tables(editor).count(), name).toBe(count)
+        shows.push(await stall(editor, () => caretAt(editor, 40)))
+        expect(await tables(editor).count(), name).toBe(0)
+        leaves.push(await stall(editor, () => caretAt(editor, 0)))
+      }
       const typing = await key(editor, 0)
-      const shows = count === 1 ? await stall(editor, () => caretAt(editor, 40)) : 0
-      const again = count === 1 ? await stall(editor, () => caretAt(editor, 0)) : 0
-      expect(Math.max(draws, shows, again), name).toBeLessThan(2000)
+      console.log(`${name}: drawn in median ${told(draws)} ms, its Markdown ${told(shows)}, drawn again as the caret leaves ${told(leaves)}, a key above it ${typing.median.toFixed(1)} worst ${typing.worst.toFixed(1)}`)
+      expect(Math.max(...draws, ...shows, ...leaves), name).toBeLessThan(2000)
       expect(typing.median, name).toBeLessThan(100)
-      console.log(`${name}: drawn in ${draws.toFixed(0)} ms, its Markdown in ${shows.toFixed(0)}, drawn again in ${again.toFixed(0)}, a key above it median ${typing.median.toFixed(1)} worst ${typing.worst.toFixed(1)}`)
       await cleanup()
     }
   })

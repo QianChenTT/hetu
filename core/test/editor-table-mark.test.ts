@@ -1,5 +1,6 @@
 import { ensureSyntaxTree } from '@codemirror/language'
 import { EditorSelection, EditorState, Text } from '@codemirror/state'
+import { keymap } from '@codemirror/view'
 import { describe, expect, it } from 'vitest'
 import { type Mark, mark, MARKS_PER_SECOND, MAX_MARKS, parseBridgeCall } from '../api/editor.ts'
 import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.ts'
@@ -8,6 +9,7 @@ import { move, remove, removeTo } from '../frontend/editor/hidden-rules.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
 import { markdownSupport, noteParser } from '../frontend/editor/markdown.ts'
 import { MAX_TABLE_CELLS, MAX_TABLE_CHARS, rowsOf, type Table, tablesOf } from '../frontend/editor/table.ts'
+import { tableRules } from '../frontend/editor/table-widget.ts'
 import { Versions } from '../frontend/editor/versions.ts'
 import { fakeCore, settle as turns } from './editor-fakes.ts'
 
@@ -75,13 +77,13 @@ describe('where a table mark draws', () => {
   it('is one with no outer pipes, indented, in a quote, a list and a list item\'s first line, its line taken whole but for a list marker', () => {
     const texts = ['a | b\n-|-\nc | d', '  a | b\n  -|-\n  c | d', '> | a | b |\n> |---|---|\n> | c | d |', '- x\n\n  | a | b |\n  |---|---|\n  | c | d |', '- | a | b |\n  |---|---|\n  | c | d |']
     for (const text of texts) expect(drawnText(text), text).toEqual([[['a', 'b'], ['c', 'd']]])
-    expect(texts.map(text => found(text).map(each => each.start - text.lastIndexOf('\n', each.from) - 1))).toEqual([[0], [0], [0], [0], [2]])
+    expect(texts.map(text => found(text).map(each => each.drawFrom - text.lastIndexOf('\n', each.from) - 1))).toEqual([[0], [0], [0], [0], [2]])
     expect(texts.map(text => found(text)[0]!.quoted)).toEqual([false, false, true, false, false])
   })
 
   it('is nothing that only looks like one', () => {
     const texts = [
-      '| a | b |', '| a | b |\n| c | d |', '| a | b |\n|---|', '| a |\n|---|---|', '```\n| a |\n|---|\n```', '    | a |\n    |---|', '<div>\n| a |\n|---|\n</div>', '---\n| a |\n|---|\n---\n',
+      '| a | b |', '| a | b |\n| c | d |', '| a | b |\n|---|', '| a |\n|---|---|', '```\n| a |\n|---|\n```', '    | a |\n    |---|', '<div>\n| a |\n|---|\n</div>', '---\n| a |\n|---|\n\nx: 1\n---\n',
       '<!--\n| a |\n|---|\n-->', 'a\n-', '\\| a\n|---|', '# | a |\n|---|',
     ]
     for (const text of texts) expect(found(text, everyRange(text)), JSON.stringify(text)).toEqual([])
@@ -99,9 +101,9 @@ describe('where a table mark draws', () => {
 
   it('is none past the caps and drawn at them', () => {
     const grid = (rows: number, columns: number) => [`|${' h |'.repeat(columns)}`, `|${'---|'.repeat(columns)}`, ...Array.from({ length: rows }, () => `|${' x |'.repeat(columns)}`)].join('\n')
-    expect(MAX_TABLE_CELLS).toBe(501 * 30)
-    expect(found(grid(500, 30))).toHaveLength(1)
-    expect(found(grid(501, 30))).toEqual([])
+    expect(MAX_TABLE_CELLS).toBe(5000)
+    expect(found(grid(499, 10))).toHaveLength(1)
+    expect(found(grid(500, 10))).toEqual([])
     expect(found(grid(0, MAX_TABLE_CELLS + 1))).toEqual([])
     const head = '| h |\n|---|\n| '
     expect(found(`${head}${'x'.repeat(MAX_TABLE_CHARS - head.length)}`)).toHaveLength(1)
@@ -216,6 +218,54 @@ describe('a drawn table and the caret', () => {
   })
 })
 
+describe('the arrows up and down into a drawn table', () => {
+  const text = `heading\n${GRID}\n\nend`
+  // A press of the key, on the Mac or the PC, with CodeMirror's own step landing at to. What it did and how often it measured
+  function press(given: readonly Table[], key: string, at: { head: number, anchor?: number, composing?: boolean, to: number }) {
+    const state = EditorState.create({ doc: text, extensions: [tableRules(() => given)], selection: { anchor: at.anchor ?? at.head, head: at.head } })
+    const binding = state.facet(keymap).flat().find(each => each.key === key || each.mac === key)
+    const done: unknown[] = []
+    let measured = 0
+    const view = {
+      state, composing: at.composing === true, dispatch: (spec: { selection: { anchor: number } }) => void done.push(spec.selection.anchor),
+      moveVertically: () => {
+        measured++
+        return { head: at.to }
+      },
+    }
+    return { taken: binding?.run?.(view as never), done, measured }
+  }
+  const given = found(text)
+  const [first, last] = [8, 8 + GRID.length]
+
+  it('are Ctrl-n and Ctrl-p on the Mac too', () => {
+    for (const key of ['ArrowDown', 'Ctrl-n']) expect(press(given, key, { head: 3, to: last + 1 }), key).toEqual({ taken: true, done: [first + 3], measured: 1 })
+    for (const key of ['ArrowUp', 'Ctrl-p']) expect(press(given, key, { head: last + 1, to: 3 }), key).toEqual({ taken: true, done: [last - '| c | d |'.length], measured: 1 })
+    const bindings = EditorState.create({ extensions: [tableRules(() => given)] }).facet(keymap).flat()
+    expect(bindings.map(each => [each.key, each.mac])).toEqual([['ArrowUp', undefined], ['ArrowDown', undefined], [undefined, 'Ctrl-p'], [undefined, 'Ctrl-n']])
+  })
+
+  it('never put the caret before a table drawn after a list marker', () => {
+    const item = 'x\n\n- | a |\n  |---|\n\nend'
+    const [listed] = found(item)
+    const state = EditorState.create({ doc: item, extensions: [tableRules(() => [listed!])], selection: { anchor: 3 } })
+    const done: unknown[] = []
+    const view = { state, composing: false, moveVertically: () => ({ head: item.length }), dispatch: (spec: { selection: { anchor: number } }) => void done.push(spec.selection.anchor) }
+    state.facet(keymap).flat().find(each => each.key === 'ArrowDown')!.run!(view as never)
+    expect(done).toEqual([5])
+  })
+
+  it('measure nothing in a note with no drawn table', () => {
+    for (const key of ['ArrowDown', 'ArrowUp', 'Ctrl-n', 'Ctrl-p']) expect(press([], key, { head: 3, to: last + 1 }), key).toEqual({ taken: false, done: [], measured: 0 })
+  })
+
+  it('leave a step over no table, a selection and a composition to CodeMirror', () => {
+    expect(press(given, 'ArrowDown', { head: 3, to: first - 1 })).toEqual({ taken: false, done: [], measured: 1 })
+    expect(press(given, 'ArrowDown', { head: 3, anchor: 0, to: last + 1 })).toEqual({ taken: false, done: [], measured: 0 })
+    expect(press(given, 'ArrowUp', { head: last + 1, composing: true, to: 3 })).toEqual({ taken: false, done: [], measured: 0 })
+  })
+})
+
 describe('a table mark as the text changes', () => {
   const text = `top\n\n${GRID}\n\nend`
   const marked = () => note(text, marksOf(text), 0)
@@ -263,6 +313,12 @@ describe('a table mark as the text changes', () => {
     expect([a!.eq(c), b!.eq(d)]).toEqual([false, true])
     const [e, f] = widgets(state.update({ changes: { from: 0, insert: 'z' } }).state)
     expect([a!.eq(e), b!.eq(f)]).toEqual([true, true])
+    // The same text, its list marker gone and the quote's drawn over instead
+    const item = 'x\n\n> - | a |\n>   |---|'
+    const inList = note(item, marksOf(item), 0)
+    const [g] = widgets(inList)
+    const [h] = widgets(inList.update({ changes: { from: 5, to: 7 } }).state)
+    expect(g!.eq(h)).toBe(false)
   })
 })
 
@@ -281,6 +337,8 @@ describe("a drawn table and other marks, its plugin's and another's", () => {
     expect(tables(state)).toEqual([{ from, to }])
     expect(hidden(state)).toEqual([{ from: 4, to: 6 }])
     expect(hidden(state.update({ selection: { anchor: from + 1 } }).state)).toHaveLength(5)
+    // Hidden text starting at its end is after it
+    expect(hidden(start([{ kind: 'hide', from: to, to: to + 1 }]))).toEqual([{ from: to, to: to + 1 }])
     const lines = start([{ kind: 'line', from: from + 3, style: 'h1' }, { kind: 'line', from: 0, style: 'h2' }, { kind: 'line', from: to, style: 'quote' }])
     const drawn: number[] = []
     lines.field(pluginMarks).drawn.marks.between(0, text.length, at => void drawn.push(at))
@@ -295,7 +353,7 @@ describe("a drawn table and other marks, its plugin's and another's", () => {
         expect(hidden(state), JSON.stringify(mark)).toEqual([{ from: a, to: b }])
       }
     }
-    for (const [a, b] of [[0, from], [to, text.length], [from, to]] as const) expect(tables(start([{ kind: 'hide', from: a, to: b }])), `${a} ${b}`).toHaveLength(1)
+    for (const [a, b] of [[0, from], [to, text.length], [to, to + 1], [from, to]] as const) expect(tables(start([{ kind: 'hide', from: a, to: b }])), `${a} ${b}`).toHaveLength(1)
   })
 
   it('is drawn under a style or a link over all of it', () => {
