@@ -6,9 +6,11 @@ import { frontmatterEnd, linkTarget } from './markdown.ts'
 // A GFM table as the parse of the note finds it, for the drawer and the SDK's fake alike. A plugin says only where, and
 // every cell drawn is the note's text
 
-// Past either a table is shown as its Markdown: cells, the header's with them, and characters
+// Past any a table is shown as its Markdown: cells, the header's with them, characters and styled runs, which cost the
+// most to draw
 export const MAX_TABLE_CELLS = 5000
-export const MAX_TABLE_CHARS = 32 * 1024
+export const MAX_TABLE_CHARS = 128 * 1024
+const MAX_TABLE_RUNS = 6000
 
 // drawFrom is where it is drawn from: its first line's start, or its own after a list marker. quoted says a quote's marker
 // is drawn over with it. tree and text are the table's own, their places counted from its from
@@ -33,7 +35,16 @@ function tableAt(tree: Tree, doc: Text, from: number, to: number): Table | null 
   if (aligns.length * (doc.lineAt(to).number - line.number) > MAX_TABLE_CELLS) return null
   const before = line.text.slice(0, from - line.from)
   const whole = /^[\s>]*$/.test(before)
-  return { from, to, drawFrom: whole ? line.from : from, quoted: whole && before.includes('>'), aligns, tree: node.tree, text: doc.slice(from, to) }
+  const table: Table = { from, to, drawFrom: whole ? line.from : from, quoted: whole && before.includes('>'), aligns, tree: node.tree, text: doc.slice(from, to) }
+  return styledRuns(table) > MAX_TABLE_RUNS ? null : table
+}
+
+// How many styled runs a table draws, kept while its tree is
+const counts = new WeakMap<Tree, number>()
+function styledRuns(table: Table): number {
+  const count = counts.get(table.tree) ?? rowsOf(table).flat().reduce((sum, cell) => sum + cell.runs.filter(run => run.styles.length > 0).length, 0)
+  counts.set(table.tree, count)
+  return count
 }
 
 // The tables marks draw in the order of the text, once each however many mark one. One whose edge another mark hides text
