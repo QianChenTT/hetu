@@ -393,12 +393,12 @@ describe('the install flow against a fake main', () => {
     expect(last()).toMatchObject({ note: installProblemWords['no-release'], screen: { installing: null } })
     page.installer.pick('zip')
     answer({ problem: 'same-id' })
-    expect(last().note).toBe('It holds two plugins with one id, so nothing was taken')
+    expect(last()).toMatchObject({ note: 'It holds two plugins with one id, so nothing was taken', refused: false })
     const before = sent.length
     page.installer.find('   ')
     expect(sent.slice(before).map(message => message.action)).toEqual(['security.list'])
     answer(calm())
-    expect(last().note).toBe('Paste a link to a GitHub repository or release')
+    expect(last()).toMatchObject({ note: 'Paste a link to a GitHub repository or release', refused: false })
   })
 
   it('asks for the ticked plugins in the order found as a security request, whose Confirm draws the plugins manager’s words alone', () => {
@@ -431,7 +431,7 @@ describe('the install flow against a fake main', () => {
     page.installer.tick('tags', true)
     page.installer.install('s1')
     answer({ applied: true })
-    expect(last()).toMatchObject({ note: 'Installed search, tags', screen: { installing: null } })
+    expect(last()).toMatchObject({ note: 'Installed search, tags', refused: false, screen: { installing: null } })
   })
 
   it('never ticks or sends a plugin that can’t be installed', () => {
@@ -478,7 +478,7 @@ describe('the install flow against a fake main', () => {
     page.installer.install('s2')
     hears(refuse(sent.at(-1)!, 'stale'))
     answer(calm())
-    expect(last()).toMatchObject({ note: 'The settings changed since this was asked. Ask again', screen: { installing: null } })
+    expect(last()).toMatchObject({ note: 'The settings changed since this was asked. Ask again', refused: true, screen: { installing: null } })
     expect(sent.filter(message => message.action === 'core.unstage').map(message => message.args)).toEqual([{ staged: 's2' }])
   })
 

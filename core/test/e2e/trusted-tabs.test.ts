@@ -212,7 +212,7 @@ describe('the Tab order', () => {
     expect(before.under).toBeGreaterThan(8)
     expect(before.under).toBeLessThan(24)
     await page.evaluate(() => window.scrollTo(0, 400))
-    await until(async () => (await places()).top === 16)
+    await until(async () => (await places()).top === 12)
     const after = await places()
     expect(Math.abs(after.under - before.under)).toBeLessThan(2)
     expect(after).toMatchObject({ left: 0, beside: true })
@@ -223,7 +223,7 @@ describe('the marks and the note', () => {
   it('fit beside every tab’s name, and the empty note takes no place', async () => {
     const { app, editor } = await started({ confirmOff: true })
     const page = await opened(app, editor)
-    expect(await tabOf(page, 'Switches').locator('.mark').innerText()).toBe('1 loosened')
+    expect(await tabOf(page, 'Switches').locator('.mark').innerText()).toBe('1 LOOSENED')
     // Two counts, each of two digits, the longest a mark gets
     const widths = await tabOf(page, 'Switches').evaluate(tab => {
       tab.querySelector('.mark')!.textContent = '10 failed · 10 loosened'
@@ -266,13 +266,13 @@ describe('the Advanced section', () => {
     const { dataDir, app, editor } = await started({ confirmOff: true })
     const page = await opened(app, editor)
     await tabOf(page, 'Switches').click()
-    expect(await page.locator('summary').innerText()).toBe('Advanced · Confirm off for this window · 2 unsigned builds trusted')
+    expect(await page.locator('summary').innerText()).toBe('Advanced · LOOSENED Confirm off for this window · 2 unsigned builds trusted')
     await page.locator('summary').click()
     await page.locator('p', { hasText: 'Verification skipped: off' }).getByRole('button', { name: 'Switch on' }).click()
     await until(() => logged(dataDir, 'security.applied', { kind: 'skipVerification' }))
     await until(async () => (await page.locator('summary').innerText()).includes('verification skipped'))
     await page.locator('summary').click()
-    expect(await page.locator('summary').innerText()).toBe('Advanced · Confirm off for this window · verification skipped · 2 unsigned builds trusted')
+    expect(await page.locator('summary').innerText()).toBe('Advanced · LOOSENED Confirm off for this window · verification skipped · 2 unsigned builds trusted')
   })
 })
 

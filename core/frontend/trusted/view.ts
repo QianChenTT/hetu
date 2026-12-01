@@ -55,7 +55,7 @@ export type Screen = {
   controls: PluginRow[]
   confirmOff: Switch
   // What is off, down or loosened among the controls, Confirm off and Dev, so nothing is so unseen while they are folded
-  loosened: string[]
+  loosened: { failed: string[], loosened: string[] }
   // The plugins any command is on for
   switches: Switch[]
   // Dev mode's settings: the hash checks skipped, which plugins load unhashed and the unsigned builds trusted
@@ -224,13 +224,17 @@ function weakenedOf(list: SecurityList): Weakened[] {
   ]
 }
 
-// What the Advanced summary says. Unsigned builds trusted are common, so no mark counts them
-function loosenedOf(list: SecurityList): string[] {
+// What the Advanced summary says, what failed and the rest apart. Unsigned builds trusted are common, so no mark counts them
+function loosenedOf(list: SecurityList): Screen['loosened'] {
   const { allowUnsigned } = list.switches
-  return [
-    ...weakenedOf(list).map(({ what }) => what),
-    ...(allowUnsigned.length > 0 ? [`${allowUnsigned.length} unsigned build${allowUnsigned.length === 1 ? '' : 's'} trusted`] : []),
-  ]
+  const weakened = weakenedOf(list)
+  return {
+    failed: weakened.filter(({ word }) => word === 'failed').map(({ what }) => what),
+    loosened: [
+      ...weakened.filter(({ word }) => word !== 'failed').map(({ what }) => what),
+      ...(allowUnsigned.length > 0 ? [`${allowUnsigned.length} unsigned build${allowUnsigned.length === 1 ? '' : 's'} trusted`] : []),
+    ],
+  }
 }
 
 // The Dev group: the hash checks skipped, dev mode for each plugin-folder plugin, which then loads unhashed and the
@@ -338,8 +342,9 @@ function markOf(words: MarkWord[]): string | null {
 export const requestKey = ({ id, heading, notes, type, revoke }: NonNullable<Screen['request']>): string =>
   JSON.stringify([id, heading, notes, type, revoke])
 
-// What the page draws: the screen, a note on the last answer and the request first in line the human's own ask raised
-export type Shown = { readonly screen: Screen, readonly note: string | null, readonly asked: string | null }
+// What the page draws: the screen, a note on the last answer, whether it says a change was refused and the
+// request first in line the human's own ask raised
+export type Shown = { readonly screen: Screen, readonly note: string | null, readonly refused: boolean, readonly asked: string | null }
 
 // What the page's status line says aloud for what is new since before, null for nothing new. A note is read aloud where
 // it is drawn
@@ -377,6 +382,7 @@ export class TrustedPage extends Store<Shown | null> {
   private readonly pending = new Map<number, (reply: Reply) => void>()
   private last: SecurityList | null = null
   private note: string | null = null
+  private refused = false
   private tab: Tab | null = null
   private step: number | null = null
   private asked: string | null = null
@@ -469,6 +475,7 @@ export class TrustedPage extends Store<Shown | null> {
   // A note of the page's own, such as a value that isn't a number, drawn until the next answer
   say(note: string): void {
     this.note = note
+    this.refused = false
     this.refresh()
   }
 
@@ -492,6 +499,7 @@ export class TrustedPage extends Store<Shown | null> {
     if (said !== undefined) this.note = said
     else if (code === 'throttled' && sent === 'request') this.note = this.inFocusDelay() ? TOO_SOON : REQUEST_REFUSED
     else this.note = typeof code === 'string' ? notes[code] ?? `Refused: ${code}` : null
+    this.refused = typeof code === 'string'
     const held = reply.ok === true ? (reply.result as { held?: unknown } | null | undefined)?.held : null
     this.refresh(typeof held === 'string' ? held : null)
   }
@@ -535,8 +543,8 @@ export class TrustedPage extends Store<Shown | null> {
     if (next.tab === 'start' && next.startup !== null) this.step = next.startup.at
     const old = this.snapshot()
     const same = old !== null && JSON.stringify(old.screen) === JSON.stringify(next)
-    const shown = { screen: same ? old.screen : next, note: this.note, asked: this.asked }
-    if (!same || old.note !== this.note || old.asked !== this.asked) this.change(shown)
+    const shown = { screen: same ? old.screen : next, note: this.note, refused: this.refused, asked: this.asked }
+    if (!same || old.note !== this.note || old.refused !== this.refused || old.asked !== this.asked) this.change(shown)
   }
 
   private heard(message: unknown): void {

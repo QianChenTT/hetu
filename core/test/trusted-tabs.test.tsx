@@ -25,7 +25,7 @@ const list = (over: Partial<SecurityList> = {}): SecurityList => ({
 const past: Armed = { focus: false, request: null, staging: null, confirms: true }
 const none: Kept = { drafts: {}, keep: () => {}, drop: () => {}, advanced: false, fold: () => {} }
 const draw = (tab: Tab, over: Partial<SecurityList> = {}, armed = past, kept: Partial<Kept> = {}, changed: Partial<Screen> = {}) =>
-  renderToStaticMarkup(<WindowBody shown={{ screen: { ...screen(list(over), null, tab), ...changed }, note: null, asked: null }} armed={armed} page={page} kept={{ ...none, ...kept }} said="" />)
+  renderToStaticMarkup(<WindowBody shown={{ screen: { ...screen(list(over), null, tab), ...changed }, note: null, refused: false, asked: null }} armed={armed} page={page} kept={{ ...none, ...kept }} said="" />)
 const panel = (markup: string) => markup.slice(markup.indexOf('<div id="panel"'), markup.indexOf('<div class="app-actions"'))
 const summary = (markup: string) => /<summary[^>]*>(.*?)<\/summary>/.exec(markup)![1]!.split(/<[^>]*>/).join('')
 
@@ -46,8 +46,14 @@ describe('the window around what waits', () => {
     const markup = draw('limits', { plugins: [plugin({ state: 'crashed' })] })
     expect(markup).toContain('<div role="tablist" aria-orientation="vertical" aria-label="Settings">')
     expect([...markup.matchAll(/<button[^>]*role="tab"[^>]*>/g)]).toHaveLength(6)
-    expect(markup).toContain('<button type="button" id="tab-plugins" class="tab" data-key="tab:plugins" role="tab" aria-selected="false" aria-controls="panel" tabindex="-1">Plugins <span class="mark">1 failed</span></button>')
+    expect(markup).toContain('<button type="button" id="tab-plugins" class="tab" data-key="tab:plugins" role="tab" aria-selected="false" aria-controls="panel" tabindex="-1">Plugins <span class="mark"><span data-status="deny">1 failed</span></span></button>')
     expect(markup).toContain('<button type="button" id="tab-limits" class="tab" data-key="tab:limits" role="tab" aria-selected="true" aria-controls="panel" tabindex="0">Limits</button>')
+  })
+
+  it('draws each count of a mark in its own hue, its text as it is', () => {
+    const markup = draw('limits', { plugins: [plugin({ state: 'crashed' }), plugin({ id: 'new-one', state: 'found', reason: 'new', on: false }), gate({ state: 'off', on: false })] })
+    const marks = [...markup.matchAll(/<span class="mark">(.*?)<\/span><\/button>/g)].map(match => match[1]!)
+    expect(marks).toEqual(['<span data-status="warn">1 waiting</span> · <span data-status="deny">1 failed</span>', '<span data-status="warn">1 loosened</span>'])
   })
 
   it('draws no tabs, panel, Restart or Quit in the stopped mode', () => {
@@ -92,7 +98,18 @@ describe('the Switches tab', () => {
     expect(summary(draw('switches', {
       plugins: [plugin({}), gate({ on: false, state: 'off', reason: 'off' }), gate({ id: 'recording', state: 'failed' }), gate({ id: 'lock', on: false, state: 'off' })],
       switches: { devMode: ['search', 'mcp'], execAnyCommand: [], skipVerification: true, allowUnsigned: ['a'.repeat(64)], confirmOff: true },
-    }))).toBe('Advanced · gate off · recording failed · lock off · Confirm off for this window · verification skipped · dev mode for search, mcp · 1 unsigned build trusted')
+    }))).toBe('Advanced · FAILED recording failed · LOOSENED gate off · lock off · Confirm off for this window · verification skipped · dev mode for search, mcp · 1 unsigned build trusted')
+  })
+
+  it('says either word only with what is under it, each in its own hue', () => {
+    const words = (over: Partial<SecurityList>) => [...draw('switches', over).matchAll(/data-status="(\w+)">([A-Z]+)</g)].map(match => `${match[1]} ${match[2]}`)
+    const failed = [gate({ state: 'failed' })]
+    const off = { devMode: [], execAnyCommand: [], skipVerification: true, allowUnsigned: [], confirmOff: false }
+    expect(words({})).toEqual([])
+    expect(words({ plugins: failed })).toEqual(['deny FAILED'])
+    expect(words({ switches: off })).toEqual(['warn LOOSENED'])
+    expect(words({ plugins: failed, switches: off })).toEqual(['deny FAILED', 'warn LOOSENED'])
+    expect(summary(draw('switches', { plugins: failed }))).toBe('Advanced · FAILED gate failed')
   })
 
   it('leaves the plugins any command is on for above the fold', () => {

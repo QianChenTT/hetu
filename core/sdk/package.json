@@ -8,7 +8,8 @@
     "./testing": "./testing/index.ts",
     "./frame": "./frame.ts",
     "./esbuild": "./build/esbuild.ts",
-    "./check-manifest": "./build/check-manifest.ts"
+    "./check-manifest": "./build/check-manifest.ts",
+    "./hetu.css": "./hetu.css"
   },
   "dependencies": {
     "@lezer/common": "^1.5.5",

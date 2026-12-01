@@ -1,5 +1,5 @@
 // The trusted window: what waits above the picked tab, the tabs beside it and what the page does once they are drawn
-import { type CSSProperties, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Boundary } from '../lib/boundary.tsx'
 import type { Armed, Arming } from './arming.ts'
 import { EnterOnRelease } from './enter-on-release.ts'
@@ -47,7 +47,7 @@ export function WindowBody({ shown, armed, page, kept, said }: BodyProps) {
   const screen = shown === null || shown.screen.stopped !== null ? null : shown.screen
   return (
     <DrawingContext value={{ page, grey: armed.focus, kept }}>
-      <main id="root" className={screen === null ? 'stopped-mode' : 'tabbed'} style={screen === null ? undefined : { '--tabs': screen.tabs.length } as CSSProperties}>
+      <main id="root" className={screen === null ? 'stopped-mode' : 'tabbed'}>
         {screen !== null && <TabList shown={screen} />}
         <div className="content">
           <div className="waiting">{shown !== null && <Waiting shown={shown} armed={armed} page={page} />}</div>

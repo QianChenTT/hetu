@@ -1,10 +1,12 @@
 // The tabs on the left, the picked one's content and Restart and Quit after it. Every string is drawn as text
-import { createContext, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, useContext, useState } from 'react'
+import { createContext, Fragment, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, useContext, useState } from 'react'
 import type { Change } from '../../api/changes.ts'
 import { grantSentence } from '../../api/trusted.ts'
 import { Button } from './button.tsx'
+import { useHeight } from './height.ts'
 import type { Startup } from './startup.ts'
 import { type Limit, limitChange, type PluginAction, type PluginRow, type Screen, type Switch, type Tab, type TrustedPage } from './view.ts'
+import { Word } from './word.tsx'
 
 // What the human left as it is for the window's life: each field half typed by its key and whether Advanced is open
 export type Kept = {
@@ -30,13 +32,17 @@ export const DrawingContext = createContext<Drawing | null>(null)
 const useDrawing = () => useContext(DrawingContext)!
 
 // name is its data-key, by which focus finds what took its place. held greys it past the delay too
-function Act({ name, label, why, held = false, act, children }: { name?: string, label?: string, why?: string, held?: boolean, act: () => void, children: ReactNode }) {
-  return <Button name={name} label={label} why={why} grey={useDrawing().grey || held} act={act}>{children}</Button>
+function Act({ name, label, why, held = false, asks, act, children }: { name?: string, label?: string, why?: string, held?: boolean, asks?: boolean, act: () => void, children: ReactNode }) {
+  return <Button name={name} label={label} why={why} grey={useDrawing().grey || held} asks={asks} act={act}>{children}</Button>
 }
 
 function Field({ field, value, ...rest }: { field: string, value: string } & InputHTMLAttributes<HTMLInputElement>) {
   const { grey, kept } = useDrawing()
-  return <input {...rest} autoComplete="off" spellCheck={false} aria-disabled={grey || undefined} value={value} onChange={event => kept.keep(field, event.target.value)} />
+  return (
+    <span className="field">
+      <input {...rest} autoComplete="off" spellCheck={false} aria-disabled={grey || undefined} value={value} onChange={event => kept.keep(field, event.target.value)} />
+    </span>
+  )
 }
 
 // A change by what it changes, whichever way it goes
@@ -87,8 +93,8 @@ function InstallControls({ list, words, suggested }: { list: string, words: stri
   const link = kept.drafts[field] ?? suggested
   return (
     <div className="install-controls">
-      <Act act={() => page.installer.pick('zip')}>Install from a zip</Act>
-      <Act act={() => page.installer.pick('folder')}>Install from a folder</Act>
+      <Act asks act={() => page.installer.pick('zip')}>Install from a zip</Act>
+      <Act asks act={() => page.installer.pick('folder')}>Install from a folder</Act>
       <label>
         {`${words} `}
         <Field type="url" data-key={field} field={field} value={link} />
@@ -119,7 +125,7 @@ function Guide({ startup }: { startup: Startup }) {
         <h3>{`Step ${startup.at + 1} of ${startup.steps.length}: ${step.title}`}</h3>
         {step.lines.map((line, at) => <p key={at}>{line}</p>)}
         {step.done !== null && <p className="done">{step.done}</p>}
-        {step.offers === 'folder' && <Act act={() => page.pickFolder()}>Pick a folder</Act>}
+        {step.offers === 'folder' && <Act asks act={() => page.pickFolder()}>Pick a folder</Act>}
         {step.offers === 'install' && <InstallControls list="startup" words="or from a GitHub link, a suggestion to edit or replace" suggested={startup.suggested} />}
       </div>
       <p className="guide-moves">
@@ -183,9 +189,11 @@ function Plugins({ shown }: { shown: Screen }) {
   )
 }
 
-// What weakens hetu is folded, each still one click and its Confirm away. The summary says what is off or loosened
+// What weakens hetu is folded, each still one click and its Confirm away. The summary says what failed, then what is
+// off or loosened
 function Advanced({ shown }: { shown: Screen }) {
   const { grey, kept } = useDrawing()
+  const { failed, loosened } = shown.loosened
   return (
     <details className="advanced" open={kept.advanced}>
       <summary
@@ -196,7 +204,8 @@ function Advanced({ shown }: { shown: Screen }) {
         }}
       >
         Advanced
-        {shown.loosened.length > 0 && <span className="loosened">{` · ${shown.loosened.join(' · ')}`}</span>}
+        {failed.length > 0 && <span className="failed">{' · '}<Word hue="deny">FAILED</Word>{` ${failed.join(' · ')}`}</span>}
+        {loosened.length > 0 && <span className="loosened">{' · '}<Word hue="warn">LOOSENED</Word>{` ${loosened.join(' · ')}`}</span>}
       </summary>
       <section className="controls">
         <h2>Security controls</h2>
@@ -234,7 +243,7 @@ function NotesFolder({ shown }: { shown: Screen }) {
       <h2>Notes folder</h2>
       <p>
         {shown.luoshu}
-        <Act act={() => page.pickFolder()}>Pick a folder</Act>
+        <Act asks act={() => page.pickFolder()}>Pick a folder</Act>
       </p>
       {shown.folderWaits && <p>A new folder waits for your Confirm</p>}
     </section>
@@ -281,10 +290,12 @@ function LimitRow({ limit, whoFor }: { limit: Limit, whoFor: string[] }) {
     <div className="limit">
       <p>{[label, `fixed ${limit.fixed}`, ...set].join(' · ')}</p>
       <Field inputMode="numeric" aria-label={`New value for ${label}`} field={value} value={typed} />
-      <select aria-label={`Who ${label} is set for`} aria-disabled={grey || undefined} value={plugin} onChange={event => kept.keep(who, event.target.value)}>
-        <option value="">all plugins</option>
-        {whoFor.map(id => <option key={id} value={id}>{id}</option>)}
-      </select>
+      <span className="field">
+        <select aria-label={`Who ${label} is set for`} aria-disabled={grey || undefined} value={plugin} onChange={event => kept.keep(who, event.target.value)}>
+          <option value="">all plugins</option>
+          {whoFor.map(id => <option key={id} value={id}>{id}</option>)}
+        </select>
+      </span>
       <Act act={ask}>Set</Act>
     </div>
   )
@@ -314,9 +325,21 @@ export function Panel({ shown }: { shown: Screen }) {
   return <div id="panel" className="panel" role="tabpanel" tabIndex={-1} aria-labelledby={`tab-${shown.tab}`}>{contents[shown.tab](shown)}</div>
 }
 
+// Each count of a tab's mark in its own hue, its text as it is. A count of what failed ends in the word
+function Mark({ mark }: { mark: string }) {
+  return (
+    <span className="mark">
+      {mark.split(' · ').map((count, at) => (
+        <Fragment key={at}>{at > 0 && ' · '}<span data-status={count.endsWith(' failed') ? 'deny' : 'warn'}>{count}</span></Fragment>
+      ))}
+    </span>
+  )
+}
+
 // Up and Down move between the tabs
 export function TabList({ shown }: { shown: Screen }) {
   const { page, grey } = useDrawing()
+  const side = useHeight<HTMLElement>('--side')
   const move = (event: KeyboardEvent, at: number) => {
     const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
     if (step === 0) return
@@ -326,7 +349,7 @@ export function TabList({ shown }: { shown: Screen }) {
     document.getElementById(`tab-${next.id}`)?.focus()
   }
   return (
-    <nav className="side" aria-label="Settings and hetu">
+    <nav ref={side} className="side" aria-label="Settings and hetu">
       <div role="tablist" aria-orientation="vertical" aria-label="Settings">
         {shown.tabs.map(({ id, label, mark }, at) => (
           <button
@@ -334,7 +357,7 @@ export function TabList({ shown }: { shown: Screen }) {
             tabIndex={id === shown.tab ? 0 : -1} aria-disabled={grey || undefined} onClick={() => page.pickTab(id)} onKeyDown={event => move(event, at)}
           >
             {label}
-            {mark !== null && <>{' '}<span className="mark">{mark}</span></>}
+            {mark !== null && <>{' '}<Mark mark={mark} /></>}
           </button>
         ))}
       </div>

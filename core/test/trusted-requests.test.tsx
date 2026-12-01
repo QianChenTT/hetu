@@ -27,8 +27,8 @@ const found = (over: object = {}): InstallBox => ({
 const past: Armed = { focus: false, request: 'r1', staging: 's1', confirms: true }
 const armedOf = (armed: Armed, drawn: Screen['request'] | undefined): Armed =>
   (armed.request !== null && armed.request === drawn?.id ? { ...armed, request: requestKey(drawn) } : armed)
-const draw = (over: Partial<Screen>, armed: Armed = past, note: string | null = null) =>
-  renderToStaticMarkup(<Waiting shown={{ screen: { ...empty, ...over }, note, asked: null }} armed={armedOf(armed, over.request)} page={page} />)
+const draw = (over: Partial<Screen>, armed: Armed = past, note: string | null = null, refused = false) =>
+  renderToStaticMarkup(<Waiting shown={{ screen: { ...empty, ...over }, note, refused, asked: null }} armed={armedOf(armed, over.request)} page={page} />)
 
 // Each control as its tag and name with how it is marked
 const controls = (markup: string) => [...markup.matchAll(/<(button|input)([^>]*)>([^<]*)/g)].map(([, tag, marks, name]) =>
@@ -120,6 +120,12 @@ describe('what Install found', () => {
     expect(markup).not.toContain('<details')
   })
 
+  it('says the word of a plugin that can’t install beside why, and none on one that can', () => {
+    const [row] = (found() as Extract<InstallBox, { step: 'found' }>).plugins
+    const markup = draw({ installing: found({ plugins: [row, { ...row, id: 'q', problem: 'It can’t be installed' }] }) })
+    expect(markup.match(/<p class="note">.*?<\/p>/g)).toEqual(['<p class="note"><span class="state" data-status="deny">REFUSED</span> It can’t be installed</p>'])
+  })
+
   it('offers Cancel alone when every plugin found is left out', () => {
     const markup = draw({ installing: found({ plugins: [], ready: false, count: '0 of 0 ticked', leftOut: 'Every plugin' }) })
     expect(controls(markup)).toEqual(['Cancel'])
@@ -147,6 +153,16 @@ describe('the note', () => {
     expect(note(draw({}))).toBe('<p class="note" aria-live="polite"></p>')
     expect(note(draw({}, past, 'a note'))).toBe('<p class="note" aria-live="polite">a note</p>')
     expect(note(draw({ stopped: { control: 'log', lines: ['l'], choices: ['quit'] } }))).toBe('<p class="note" aria-live="polite"></p>')
+  })
+
+  // In the element read aloud, so the word is heard with the note
+  it('says REFUSED before one that says a change was refused, or draws its own first word as it', () => {
+    const last = (text: string, refused: boolean) => draw({}, past, text, refused).match(/<p class="note".*<\/p>$/)![0]
+    const word = (text: string) => `<span class="state" data-status="deny">${text}</span>`
+    expect(last('That request is gone', true)).toBe(`<p class="note" aria-live="polite">${word('REFUSED')} That request is gone</p>`)
+    expect(last('Refused: forbidden', true)).toBe(`<p class="note" aria-live="polite">${word('Refused')}: forbidden</p>`)
+    expect(last('Installed a, Refused, unknown', false)).toBe('<p class="note" aria-live="polite">Installed a, Refused, unknown</p>')
+    expect(last('unknown', true)).toBe(`<p class="note" aria-live="polite">${word('REFUSED')} unknown</p>`)
   })
 })
 

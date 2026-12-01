@@ -1,10 +1,13 @@
 // What waits for the human above the tabs: the stopped mode, the request first in line with its Confirm, what Install
 // found and the note. Every string is drawn as text
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
+import { classNames } from '../../api/policy-jobs.ts'
 import type { Armed } from './arming.ts'
 import { Button } from './button.tsx'
+import { useHeight } from './height.ts'
 import type { FoundRow, InstallBox } from './install.ts'
 import { type Choice, choiceChange, type Part, requestKey, type Screen, type Shown, type TrustedPage } from './view.ts'
+import { Word } from './word.tsx'
 
 const WAIT_LINE = 'Ready in a moment, so a click meant for another window can’t approve this'
 const FAILED_LINE = 'hetu couldn’t draw this window, so nothing can be confirmed in it. Restart hetu or quit'
@@ -43,6 +46,13 @@ function Stopped({ stopped, page, grey }: StoppedProps) {
 
 const partOf = (part: Part, at: number) => (part.label ? <span key={at} className="label">{part.text}</span> : part.text)
 
+// What decides: a request's Confirm and Cancel, or Install, Cancel and how many are ticked. It stays at the bottom of the
+// window while what it decides on runs past it. What takes focus is scrolled clear of it, so the page holds its height,
+// which wraps with the window
+function Bar({ className, children }: { className: 'decide' | 'install-bar', children: ReactNode }) {
+  return <div ref={useHeight<HTMLDivElement>(`--${className}`)} className={className}>{children}</div>
+}
+
 // Keyed by the request and what is drawn of it, so the next one, or the same one changed, is new nodes with nothing typed and a press under way on the last lands on
 // nothing. armed is whether its own delay passed and confirms whether its Confirm is past every delay of something new.
 // Until then its Confirm is disabled outright
@@ -58,16 +68,34 @@ function Request({ request, behind, page, grey, armed, confirms }: RequestProps)
       {type !== null && (
         <label>
           {`Type ${type} to confirm `}
-          <input autoComplete="off" spellCheck={false} aria-disabled={held || undefined} value={typed} onChange={event => setTyped(event.target.value)} />
+          <span className="field">
+            <input autoComplete="off" spellCheck={false} aria-disabled={held || undefined} value={typed} onChange={event => setTyped(event.target.value)} />
+          </span>
         </label>
       )}
-      <Button disabled={!confirms} grey={grey || (type !== null && typed !== type)} act={() => page.confirm(id, type === null ? undefined : typed)}>Confirm</Button>
-      <Button grey={held} act={() => page.cancel(id)}>Cancel</Button>
-      {/* A revoke narrows, so it applies at once: the ask goes and the label never asks again */}
-      {revoke !== null && <Button grey={held} act={() => page.ask(revoke)}>Cancel and revoke</Button>}
+      <Bar className="decide">
+        <Button disabled={!confirms} grey={grey || (type !== null && typed !== type)} act={() => page.confirm(id, type === null ? undefined : typed)}>Confirm</Button>
+        <Button grey={held} act={() => page.cancel(id)}>Cancel</Button>
+        {/* A revoke narrows, so it applies at once: the ask goes and the label never asks again */}
+        {revoke !== null && <Button grey={held} act={() => page.ask(revoke)}>Cancel and revoke</Button>}
+      </Bar>
       {behind > 0 && <p>{`${behind} more waiting`}</p>}
     </section>
   )
+}
+
+// The word of a line that says its state, one of the line's own. A line with none of these has no hue
+const STATE_WORD = new RegExp(`^(?:Unsigned|Refused)\\b|\\b(?:unknown|${classNames.join('|')})\\b`)
+function Stated({ line }: { line: string }) {
+  const word = STATE_WORD.exec(line)
+  if (word === null) return line
+  return <>{line.slice(0, word.index)}<Word hue={word[0] === 'Refused' ? 'deny' : 'warn'}>{word[0]}</Word>{line.slice(word.index + word[0].length)}</>
+}
+
+// A note the core has no words for starts with the word itself. Keyed by the note, so a screen reader hears the word
+// again with the next one
+function RefusedNote({ note }: { note: string }) {
+  return note.startsWith('Refused') ? <Stated line={note} /> : <><Word hue="deny">REFUSED</Word>{` ${note}`}</>
 }
 
 function Lines({ lines, label, className }: { lines: string[], label: string, className?: string }) {
@@ -87,28 +115,12 @@ function Found({ row, busy, page, grey }: FoundProps) {
           {` ${row.label}`}
         </label>
       </legend>
-      <p className={row.high ? 'high' : undefined}>{row.line}</p>
+      <p className={row.high ? 'high' : undefined}>{row.high ? <Stated line={row.line} /> : row.line}</p>
       <Lines lines={row.grants} label={`What ${row.id} may do`} />
       {row.lines.length > 0 && <Lines lines={row.lines} label={`Why ${row.id} has its class`} className="why" />}
-      {row.problem !== null && <p className="note">{row.problem}</p>}
+      {row.problem !== null && <p className="note"><Word hue="deny">REFUSED</Word>{` ${row.problem}`}</p>}
     </fieldset>
   )
-}
-
-// Install, Cancel and how many are ticked, which stay at the bottom of the window while the cards run past it. What
-// takes focus is scrolled clear of it, so the page holds its height, which wraps with the window
-function InstallBar({ children }: { children: ReactNode }) {
-  const bar = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const { style } = document.documentElement
-    const observer = new ResizeObserver(() => style.setProperty('--install-bar', `${bar.current?.offsetHeight ?? 0}px`))
-    observer.observe(bar.current!)
-    return () => {
-      observer.disconnect()
-      style.removeProperty('--install-bar')
-    }
-  }, [])
-  return <div ref={bar} className="install-bar">{children}</div>
 }
 
 // A release's zips to pick from, or the plugins found with a box to tick each and its grants as sentences, then
@@ -123,19 +135,19 @@ function Installing({ box, page, grey, armed, confirms }: InstallingProps) {
     <section className="request installing" aria-labelledby="installing-heading">
       <Heading id="installing-heading">{box.step === 'assets' ? box.heading : nothing ? 'Nothing to install' : 'Install these plugins'}</Heading>
       {box.step === 'found' && <p>{box.source}</p>}
-      {box.step === 'found' && !nothing && <p className="unsigned">{box.unsigned}</p>}
+      {box.step === 'found' && !nothing && <p className="unsigned"><Stated line={box.unsigned} /></p>}
       {box.step === 'found' && box.leftOut !== null && <p>{box.leftOut}</p>}
       {box.step === 'assets' && box.assets.map((asset, place) => <Button key={place} grey={held} act={() => page.installer.asset(place)}>{asset.line}</Button>)}
       {box.step === 'found' && !nothing && (
         <>
           {box.plugins.map(row => <Found key={row.id} row={row} busy={box.busy} page={page} grey={held} />)}
           <p>Install asks for your Confirm on each plugin ticked with what it may do. The Confirm copies them into the plugin folder and approves them</p>
-          <InstallBar>
+          <Bar className="install-bar">
             <p className="ticked">{box.count}</p>
             {/* The staging drawn goes with the click, so a newer one never installs from a click on this one */}
             <Button disabled={!confirms} grey={grey || !box.ready || box.busy} act={() => page.installer.install(box.staged)}>Install</Button>
             {cancel}
-          </InstallBar>
+          </Bar>
         </>
       )}
       {(box.step === 'assets' || nothing) && cancel}
@@ -147,7 +159,7 @@ const boxKey = (box: InstallBox) => (box.step === 'found' ? `found:${box.staged}
 
 // What waits, drawn from what is shown and what is armed alone
 export function Waiting({ shown, armed, page }: { shown: Shown, armed: Armed, page: TrustedPage }) {
-  const { screen, note } = shown
+  const { screen, note, refused } = shown
   const { stopped, request, installing } = screen
   const grey = armed.focus
   const key = request === null ? null : requestKey(request)
@@ -166,7 +178,7 @@ export function Waiting({ shown, armed, page }: { shown: Shown, armed: Armed, pa
         <Installing key={boxKey(installing)} box={installing} page={page} grey={grey} armed={staged} confirms={confirms} />
       )}
       {/* There while empty too, so a screen reader hears it change. It is the one place its words are in */}
-      <p className="note" aria-live="polite">{note}</p>
+      <p className="note" aria-live="polite">{refused && note !== null ? <RefusedNote key={note} note={note} /> : note}</p>
     </>
   )
 }

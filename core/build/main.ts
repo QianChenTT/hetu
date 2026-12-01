@@ -17,6 +17,9 @@ const NODE = 'node24.22'
 const CHROMIUM = 'chrome156'
 // The three fixed pages, each served from its folder in dist/frontend
 const PAGES = ['editor', 'trusted', 'workers']
+// The look's sheet, which plugins take from the SDK, copied beside the stylesheet of each page that links it
+const SHEET = path.join(core, 'sdk', 'hetu.css')
+const SHEET_PAGES = ['trusted']
 
 const shared: BuildOptions = { bundle: true, legalComments: 'none', charset: 'utf8', metafile: true, logLevel: 'silent' }
 
@@ -127,6 +130,7 @@ export async function buildMain(outDir: string = path.join(core, 'dist'), kind: 
     for (const name of await readdir(from)) {
       if (name.endsWith('.html') || name.endsWith('.css')) await copyFile(path.join(from, name), path.join(to, name))
     }
+    if (SHEET_PAGES.includes(page)) await copyFile(SHEET, path.join(to, 'hetu.css'))
     const entry = await pageEntry(from)
     if (entry === null) continue
     const bundled = await build(pageOptions(entry, path.join(to, 'page.js'), prelude))
