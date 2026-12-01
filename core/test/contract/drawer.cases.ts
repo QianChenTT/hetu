@@ -1,16 +1,26 @@
 import { expect, it, type TestContext } from 'vitest'
 import { OPEN_GRACE_MS, OPEN_HOLD_MS } from '../../api/ui-limits.ts'
-import type { Ask, Heard } from './drawer-probe.ts'
+import type { Ask, Heard, ProbeLink } from './drawer-probe.ts'
 
 // The drawer as the probe plugin meets it: what its frame asks, what its worker asks and hears, each answer read
 // through the plugin's own port. The probe lists the notes at the top and in own/, reads own/ and reads the others
 // through ui.read, so a.md, c.md and z.md reach it only once the human opened them and hidden/x.md, which it neither
 // lists nor reads, never. A side starts with notes, the probe running and its frame loaded
-export const notes = { 'Welcome.md': 'welcome', 'a.md': 'alpha', 'c.md': 'gamma', 'z.md': 'zeta', 'own/b.md': 'beta', 'hidden/x.md': 'hidden' }
+export const notes = { 'Welcome.md': 'welcome', 'a.md': 'alpha', 'c.md': 'gamma', 'z.md': 'zeta', 'own/b.md': 'see [beta](d.md) or [[wiki]] text[^1]', 'own/d.md': 'delta', 'own/e.md': 'epsilon', 'own/t.md': '---\n- [ ] meta\n---\n\n- [ ] one\n  1. [X] two\n\n> - [ ] three\n\n```\n- [ ] fenced\n```\ntext - [ ] four\n', 'hidden/x.md': 'hidden' }
 
 export type DrawerSide = {
   // The human pressed in the probe's frame, holding the press holdMs before the release, or anywhere else on the page
   press(where: 'frame' | 'elsewhere', holdMs?: number): Promise<void>
+  // The human clicked the middle of the probe's first link in own/b.md, on screen, with Ctrl, Cmd on macOS, or plainly
+  linkClick(how: 'mod' | 'plain'): Promise<void>
+  // The boxes drawn in the note in front, whether each is checked, in the order of the text
+  boxes(): Promise<boolean[]>
+  // The human clicked the nth of them, with Ctrl, Cmd on macOS, or plainly
+  boxClick(nth: number, how: 'mod' | 'plain'): Promise<void>
+  // The path of the note in front
+  front(): Promise<string | null>
+  // The notes the human opened, as a plugin reading them through ui.read alone reaches them
+  humanPaths(): Promise<string[]>
   // The human pressed Enter wherever focus is
   enter(): Promise<void>
   // The human clicked in the probe's frame, whose click asks to open each path, with the ask and the press, or the
@@ -49,6 +59,40 @@ async function reached(side: DrawerSide, wanted: string[]): Promise<void> {
   await side.press('frame')
   await side.frameOpen('z.md')
   await until(() => paths(side), [...wanted, 'z.md'].sort())
+}
+
+// Links over own/b.md's text: in its Markdown link, over more than it, over its wikilink, its footnote and its text
+const spans = { inside: [5, 9], target: [10, 16], wide: [4, 18], wiki: [22, 26], footnote: [33, 37], words: [29, 33] } as const
+const over = (span: keyof typeof spans, id = 'a'): ProbeLink => ({ id, from: spans[span][0], to: spans[span][1] })
+
+// own/b.md open in the background and in front, since no note is, with the probe's links, a click on one opening each path
+async function linked(side: DrawerSide, links: ProbeLink[], opens: string[]): Promise<void> {
+  expect(await side.ask({ op: 'open', path: 'own/b.md' })).toBeNull()
+  await until(() => paths(side), ['own/b.md'])
+  expect(await side.ask({ op: 'link', path: 'own/b.md', links, opens })).toBeNull()
+  await until(() => side.front(), 'own/b.md')
+}
+
+// own/t.md's tasks and what only looks like one: in its frontmatter, its fence and its text
+const text = notes['own/t.md']
+const spanOf = (words: string, width = 6): [number, number] => [text.indexOf(words), text.indexOf(words) + width]
+const tasks = [spanOf('- [ ] one'), spanOf('1. [X] two', 7), spanOf('- [ ] three')]
+const looks = [spanOf('- [ ] meta'), spanOf('- [ ] fenced'), spanOf('- [ ] four'), spanOf('[ ] one', 4)]
+
+// own/t.md open in front with the probe's task marks
+async function tasked(side: DrawerSide, ranges: [number, number][]): Promise<void> {
+  expect(await side.ask({ op: 'open', path: 'own/t.md' })).toBeNull()
+  await until(() => paths(side), ['own/t.md'])
+  expect(await side.ask({ op: 'task', path: 'own/t.md', ranges })).toBeNull()
+  await until(() => side.front(), 'own/t.md')
+}
+
+// The notes the human opened once the steps before had their turn, a fresh press and an open of z.md told after them
+async function humanOnly(side: DrawerSide, wanted: string[]): Promise<void> {
+  await side.wait(OPEN_HOLD_MS + 200)
+  await side.press('frame')
+  await side.frameOpen('z.md')
+  await until(() => side.humanPaths(), [...wanted, 'z.md'].sort())
 }
 
 export function drawerCases(make: MakeDrawer): void {
@@ -161,6 +205,103 @@ export function drawerCases(make: MakeDrawer): void {
     await side.enter()
     await side.frameOpen('c.md')
     await reached(side, ['a.md'])
+  })
+
+  // The human's own click on the plugin's link mark inside a Markdown link gives its worker one open
+  it('brings the worker\'s editor.open right after a Ctrl or Cmd click on its mark in a Markdown link to the front, once each click and not as the human\'s', async context => {
+    const side = await make(context)
+    await linked(side, [over('inside'), over('target', 'b')], ['own/d.md', 'own/e.md'])
+    await side.linkClick('mod')
+    await until(() => side.front(), 'own/d.md')
+    await until(async () => (await heardOf(side)).opens, [null, null])
+    expect((await heardOf(side)).links).toEqual(['a'])
+    await until(() => paths(side), ['own/b.md', 'own/d.md', 'own/e.md'])
+    await side.wait(OPEN_HOLD_MS + 200)
+    expect(await side.front()).toBe('own/d.md')
+    await humanOnly(side, [])
+  })
+
+  it('gives a link click no open past the grace, after a press elsewhere or in the frame nor any of the frame\'s own', async context => {
+    const side = await make(context)
+    await linked(side, [over('inside')], [])
+    await side.linkClick('mod')
+    await side.wait(OPEN_GRACE_MS + 200)
+    await side.ask({ op: 'open', path: 'own/d.md' })
+    for (const where of ['elsewhere', 'frame'] as const) {
+      await side.linkClick('mod')
+      await side.press(where)
+      await side.ask({ op: 'open', path: 'own/d.md' })
+    }
+    await side.linkClick('mod')
+    await side.frameOpen('own/e.md')
+    await until(() => paths(side), ['own/b.md', 'own/d.md', 'own/e.md'])
+    expect((await heardOf(side)).links).toEqual(['a', 'a', 'a', 'a'])
+    await side.wait(OPEN_HOLD_MS + 200)
+    expect(await side.front()).toBe('own/b.md')
+    await humanOnly(side, [])
+  })
+
+  it('gives a link click no open on a tie, a plain click or once an open was refused, which it only lists', async context => {
+    const side = await make(context)
+    await linked(side, [over('inside'), over('inside', 'b')], ['own/d.md'])
+    await side.linkClick('mod')
+    await side.ask({ op: 'open', path: 'own/d.md' })
+    await side.ask({ op: 'link', path: 'own/b.md', links: [over('inside')], opens: ['a.md', 'own/e.md'] })
+    await side.linkClick('plain')
+    await side.ask({ op: 'open', path: 'own/d.md' })
+    expect((await heardOf(side)).links).toEqual([])
+    await side.linkClick('mod')
+    await until(async () => (await heardOf(side)).opens, ['not-granted', null])
+    await side.wait(OPEN_HOLD_MS + 200)
+    expect(await side.front()).toBe('own/b.md')
+    await humanOnly(side, [])
+  })
+
+  it('gives a click on a mark over a wikilink, a footnote, plain text, more than the Markdown link or the whole note no open, laid as the click comes too', async context => {
+    const side = await make(context)
+    await linked(side, [], ['own/d.md'])
+    const whole: ProbeLink = { id: 'a', from: 0, to: notes['own/b.md'].length }
+    const marks = [over('wiki'), over('footnote'), over('words'), over('wide'), whole]
+    for (const [nth, mark] of marks.entries()) {
+      const laid = side.ask({ op: 'link', path: 'own/b.md', links: [mark], opens: ['own/d.md'] })
+      await side.linkClick('mod')
+      expect(await laid).toBeNull()
+      await until(async () => (await heardOf(side)).opens.length, nth + 1)
+      expect(await side.ask({ op: 'link', path: 'own/b.md', links: [], opens: [] })).toBeNull()
+    }
+    expect((await heardOf(side)).links).toEqual(['a', 'a', 'a', 'a', 'a'])
+    await side.wait(OPEN_HOLD_MS + 200)
+    expect(await side.front()).toBe('own/b.md')
+    await humanOnly(side, [])
+  })
+
+  it('draws a box only for a task mark on exactly a task of the parse, refusing no other', async context => {
+    const side = await make(context)
+    await tasked(side, [[0, text.length], ...tasks, ...tasks, ...looks, ...tasks.map(([from, to]): [number, number] => [from, to + 1]), [tasks[0]![0], tasks[0]![1] - 1]])
+    await until(() => side.boxes(), [false, true, false])
+    await tasked(side, [tasks[2]!])
+    await until(() => side.boxes(), [false])
+    await tasked(side, looks)
+    await until(() => side.boxes(), [])
+  })
+
+  it('turns a box on a plain click, told to the worker as a change of one character, and on no click with Ctrl or Cmd', async context => {
+    const side = await make(context)
+    await tasked(side, tasks)
+    await until(() => side.boxes(), [false, true, false])
+    await side.boxClick(0, 'mod')
+    await side.boxClick(1, 'plain')
+    await until(() => side.boxes(), [false, false, false])
+    await side.boxClick(2, 'plain')
+    await until(() => side.boxes(), [false, false, true])
+    await side.boxClick(2, 'plain')
+    await side.boxClick(0, 'plain')
+    await until(() => side.boxes(), [true, false, false])
+    expect(await side.ask({ op: 'read', path: 'own/t.md' })).toBe(text.replace('- [ ] one', '- [x] one').replace('[X]', '[ ]'))
+    const turned = (at: number, to: string) => [at, [1, to], text.length - at - 1]
+    const at = tasks.map(([, to]) => to - 3)
+    await until(async () => (await heardOf(side)).changes, [turned(at[1]!, ' '), turned(at[2]!, 'x'), turned(at[2]!, ' '), turned(at[0]!, 'x')])
+    expect((await heardOf(side)).links).toEqual([])
   })
 
   it('carries the frame\'s posts to the worker and the worker\'s posts to the frame, in order', async context => {

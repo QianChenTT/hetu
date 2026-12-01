@@ -15,7 +15,10 @@ export type EditorClient = {
   // The open notes the plugin reads
   instances(): Promise<BridgeResults['editor.instances']['instances']>
   read(instance: string): Promise<BridgeResults['editor.read']>
-  // Replaces the plugin's set of marks of that name, made for version and mapped to the text as it is now
+  // Replaces the plugin's set of marks of that name, made for version and mapped to the text as it is now. A task mark,
+  // { kind: 'task', from, to } over a task's '- [ ] ', has hetu draw its box and turn it on the human's click, told as a
+  // change. It draws only where hetu's own parse finds that task at exactly that range, and a hetu older than it refuses
+  // the whole call invalid
   decorate(instance: string, version: number, set: string, marks: Mark[]): Promise<void>
   // A change list as CodeMirror's ChangeSet.toJSON writes it, made for version and rebased over what changed since. A
   // selection places the cursor after it, taken only in answer to the command the human just invoked on that note at
@@ -31,7 +34,10 @@ export type EditorClient = {
   // never counts as the human's, so a plugin reading notes through ui.read alone never hears of it. Needs ui.view and
   // luoshu.read on the path and on the note it resolves to, a list or ui.read grant isn't enough. For the human's own
   // open, draw the node the human clicks with drag: { type: 'note', value: path }. A click on it, or Enter on it, opens
-  // the note and shows it, and it counts as the human's when the plugin reads or lists the path
+  // the note and shows it, and it counts as the human's when the plugin reads or lists the path. The first open asked
+  // within 500 ms of the human's Ctrl+click, Cmd+click on macOS, on a link mark inside a Markdown link, [text](target),
+  // holding no other plugin's link mark brings the note to the front with the caret in it. ui.read still never hears of
+  // it. Used up refused or not, ended by a press elsewhere
   open(path: string): Promise<void>
   on(topic: EditorTopic, handler: (event: BridgeEvent) => void): void
 }

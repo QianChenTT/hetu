@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { BrowserWindow, Session, WebContents } from 'electron'
 import { describe, expect, it } from 'vitest'
-import { appMenu, coreKeyOfInput, guardedKeyOf, editorKeyOfInput, frameKeyOfInput, childFrameOf, guardContents, openEditor, openTrusted, quietPlacement, TRUSTED_URL, webPreferences } from '../backend/runtime/windows.ts'
+import { appMenu, coreKeyOfInput, guardedKeyOf, editorKeyOfInput, frameKeyOfInput, childFrameOf, guardContents, openEditor, openTrusted, quietPlacement, TRUSTED_URL, typedInFrame, webPreferences } from '../backend/runtime/windows.ts'
 
 // A web contents as the guard sees it: events to answer, the window open handler and the WebRTC policy
 class FakeContents extends EventEmitter {
@@ -335,6 +335,14 @@ describe('a key main drops before it reaches a frame the page did not let focus 
     expect(guardedKeyOf(press('a'), { focused: null, frame: null }, null, bound, false)).toEqual({ prevented: false, sent: null })
     expect(guardedKeyOf(press('a'), inKanban, kanban, bound, false)).toEqual({ prevented: false, sent: null })
     expect(guardedKeyOf(press('a', { type: 'keyUp' }), inKanban, kanban, bound, false)).toEqual({ prevented: false, sent: null })
+  })
+
+  it('tells a key down typed in a frame, whichever, from a modifier alone, a key up and one typed in the page', () => {
+    for (const key of ['a', 'F2', 'Enter', 'Process', 'Escape']) expect(typedInFrame(press(key), kanban)).toBe(true)
+    expect(typedInFrame(press('A', { shift: true }), kanban)).toBe(true)
+    for (const key of ['Shift', 'Control', 'Alt', 'Meta', 'AltGraph']) expect(typedInFrame(press(key), kanban)).toBe(false)
+    expect(typedInFrame(press('a', { type: 'keyUp' }), kanban)).toBe(false)
+    expect(typedInFrame(press('a'), null)).toBe(false)
   })
 
   it('drops a key down or up headed for a frame not let in, with none let in or another, then has the page take focus back', () => {

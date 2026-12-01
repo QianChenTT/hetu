@@ -1,17 +1,19 @@
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
 import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands'
 import {
   Annotation, type ChangeSet, EditorState, type Extension, Prec, StateEffect, StateField, type Text, Transaction, type TransactionSpec,
 } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, type KeyBinding, keymap } from '@codemirror/view'
-import { type LinkHit, linkAt, type Mark } from '../../api/editor.ts'
+import { type LinkHit, linkAt, type Mark, ownsLink } from '../../api/editor.ts'
 import type { Instance } from './bridge.ts'
 import { hiddenRules, hiddenText, placeCaret } from './hidden-rules.ts'
 import type { Rect } from './drag.ts'
 import { lay } from './layers.ts'
-import { markdownSupport } from './markdown.ts'
+import { carryFrontmatter, markdownLinkAt, markdownSupport } from './markdown.ts'
 import { buried, drawMarks } from './marks.ts'
 import type { Editors } from './notes.ts'
 import type { EditorStore } from './store.ts'
+import { taskClicks, taskUnder } from './task-box.ts'
 import { mapThrough, Versions } from './versions.ts'
 
 // The drawer's editor slots: a CodeMirror view per open note, each laid over the box of the editor slot the layout
@@ -31,8 +33,10 @@ export type ViewHooks = {
   focused?(instance: string): void
   // hetu moved the note an instance holds, which is named by its new path from now on
   moved?(instance: Instance): void
-  // A Ctrl+click, Cmd+click on macOS, on a link mark: the link it landed on or tied when two tied for it
-  link(instance: string, hit: LinkHit | 'tied'): void
+  // A Ctrl+click, Cmd+click on macOS, on a link mark: the link it landed on or tied when two tied for it. human is null
+  // for an event a script made or a click outside a Markdown link of that plugin's alone, else whether the note it opens
+  // may take focus, which a note composed in keeps
+  link(instance: string, hit: LinkHit | 'tied', human: 'focus' | 'stay' | null): void
   // The range of the text the editor draws moved, told once as it is made and again each time it moves. CodeMirror's
   // viewport: the lines on screen with a margin past them and any hidden stretch inside it whole
   viewport(instance: Instance, from: number, to: number): void
@@ -46,11 +50,14 @@ const none: Drawn = { marks: Decoration.none, hidden: Decoration.none }
 
 // The plugins' marks by owner and then by set, mapped through each change
 type Owned = ReadonlyMap<string, ReadonlyMap<string, readonly Mark[]>>
+const anyTask = (owned: Owned) => [...owned.values()].some(sets => [...sets.values()].some(marks => marks.some(mark => mark.kind === 'task')))
 export const setMarks = StateEffect.define<{ owner: string, set: string, marks: Mark[] }>()
 const clearMarks = StateEffect.define<string>()
 
-// An element shown on an Alt+click: one plugin's group, so no plugin's name reaches another's hidden text
-type Shown = { owner: string, group: string }
+// An element shown on an Alt+click: one plugin's group, so no plugin's name reaches another's hidden text, or the range
+// of a task's marker, which the drawer draws and no group holds
+type Shown = { owner: string, group: string } | { from: number, to: number }
+const sameShown = (a: Shown, b: Shown) => ('group' in a ? 'group' in b && a.owner === b.owner && a.group === b.group : 'from' in b && a.from === b.from && a.to === b.to)
 const reveal = StateEffect.define<Shown[]>()
 
 // The span of each of a plugin's groups, from its first mark to its last, a line style taking its whole line
@@ -58,7 +65,7 @@ function hullsOf(sets: ReadonlyMap<string, readonly Mark[]> | undefined, doc: Te
   const hulls = new Map<string, { from: number, to: number }>()
   for (const marks of sets?.values() ?? []) {
     for (const mark of marks) {
-      if (mark.group === undefined || mark.from > doc.length) continue
+      if (mark.kind === 'task' || mark.group === undefined || mark.from > doc.length) continue
       const span = mark.kind === 'line' ? doc.lineAt(mark.from) : mark
       const hull = hulls.get(mark.group)
       hulls.set(mark.group, hull === undefined ? { from: span.from, to: span.to } : { from: Math.min(hull.from, span.from), to: Math.max(hull.to, span.to) })
@@ -67,10 +74,10 @@ function hullsOf(sets: ReadonlyMap<string, readonly Mark[]> | undefined, doc: Te
   return hulls
 }
 
-// What an Alt+click at pos shows: each plugin's innermost group whose span holds pos and the cursor put there. Null when
-// pos is in no group, so the click goes on as a plain one
-export function revealClick(state: EditorState, pos: number): TransactionSpec | null {
-  const shown: Shown[] = []
+// What an Alt+click at pos shows: the task whose box it is on, each plugin's innermost group whose span holds pos and the
+// cursor put there. Null when it is on no box and pos in no group, so the click goes on as a plain one
+export function revealClick(state: EditorState, pos: number, task: { from: number, to: number } | null = null): TransactionSpec | null {
+  const shown: Shown[] = task === null ? [] : [{ from: task.from, to: task.to }]
   for (const [owner, sets] of state.field(pluginMarks).owned) {
     let best: { group: string, size: number } | null = null
     for (const [group, hull] of hullsOf(sets, state.doc)) {
@@ -89,7 +96,9 @@ export const pluginMarks = StateField.define<{ owned: Owned, shown: readonly Sho
     let shown = value.shown
     let moved = false
     if (tr.docChanged) {
+      carryFrontmatter(tr.startState.doc, tr.newDoc, tr.changes)
       owned = new Map([...owned].map(([owner, sets]) => [owner, new Map([...sets].map(([set, marks]) => [set, mapThrough(marks, tr.changes)]))]))
+      shown = shown.map(one => ('from' in one ? { from: tr.changes.mapPos(one.from, -1), to: tr.changes.mapPos(one.to, 1) } : one))
       moved = true
     }
     for (const effect of tr.effects) {
@@ -106,7 +115,7 @@ export const pluginMarks = StateField.define<{ owned: Owned, shown: readonly Sho
         owned = next
         moved = true
       } else if (effect.is(reveal)) {
-        shown = [...shown, ...effect.value.filter(one => !shown.some(had => had.owner === one.owner && had.group === one.group))]
+        shown = [...shown, ...effect.value.filter(one => !shown.some(had => sameShown(had, one)))]
         moved = true
       }
     }
@@ -114,21 +123,24 @@ export const pluginMarks = StateField.define<{ owned: Owned, shown: readonly Sho
     if (shown.length > 0 && (moved || tr.selection !== undefined)) {
       const heads = tr.newSelection.ranges.map(range => range.head)
       const kept = shown.filter(one => {
-        const hull = hullsOf(owned.get(one.owner), tr.state.doc).get(one.group)
+        const hull = 'from' in one ? one : hullsOf(owned.get(one.owner), tr.state.doc).get(one.group)
         return hull !== undefined && heads.some(head => head >= hull.from && head <= hull.to)
       })
       if (kept.length !== shown.length) moved = true
       shown = kept
     }
-    if (!moved) return value
+    // A task mark draws by the parse, which may reach further with no change
+    const tree = syntaxTree(tr.state)
+    if (!moved && (tree === syntaxTree(tr.startState) || !anyTask(owned))) return value
     // A plugin's widget at a point inside its own hidden text is left out, as hidden text would take it off the screen
     const all = [...owned].flatMap(([owner, sets]) => {
       const flat = [...sets.values()].flat()
       const out = buried(flat)
       return flat.filter(mark => !out.has(mark)
-        && ((mark.kind !== 'hide' && mark.kind !== 'widget') || !shown.some(one => one.owner === owner && one.group === mark.group)))
+        && ((mark.kind !== 'hide' && mark.kind !== 'widget') || !shown.some(one => 'group' in one && one.owner === owner && one.group === mark.group))
+        && (mark.kind !== 'task' || !shown.some(one => 'from' in one && one.from <= mark.from && one.to >= mark.to)))
     })
-    return { owned, shown, drawn: all.length === 0 ? none : drawMarks(all, tr.state.doc) }
+    return { owned, shown, drawn: all.length === 0 ? none : drawMarks(all, tr.state.doc, tree) }
   },
   // The drawer's rules for hidden text read the hidden ranges, so no plugin's are atomic
   provide: field => [
@@ -138,8 +150,9 @@ export const pluginMarks = StateField.define<{ owned: Owned, shown: readonly Sho
   ],
 })
 
-// The plugins whose hidden ranges or widgets a change removes text from, in the text before it
-function hiddenBy(owned: Owned, changes: ChangeSet): string[] {
+// The plugins whose hidden ranges or widgets a change removes text from, in the text before it. None for a task mark,
+// whose box is hetu's and stands for the text it covers
+export function hiddenBy(owned: Owned, changes: ChangeSet): string[] {
   const owners: string[] = []
   for (const [owner, sets] of owned) {
     let hit = false
@@ -164,6 +177,20 @@ function charIndexUnder(view: EditorView, x: number, y: number): number | null {
     if (box !== null && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) return at
   }
   return null
+}
+
+// How long a click may wait for the parse to reach the line clicked, past which it counts in no Markdown link
+const PARSE_MS = 100
+
+// The link mark a click on the character at pos lands on, null for none, with whether it counts: it is inside a Markdown
+// link the parse every editor makes finds there, with no other plugin's link mark in that link
+export function linkClickAt(state: EditorState, pos: number): { hit: LinkHit | 'tied', counts: boolean } | null {
+  const { owned } = state.field(pluginMarks)
+  const hit = linkAt(owned, pos)
+  if (hit === null) return null
+  const tree = hit === 'tied' ? null : ensureSyntaxTree(state, state.doc.lineAt(pos).to, PARSE_MS)
+  const link = tree === null ? null : markdownLinkAt(tree, pos)
+  return { hit, counts: hit !== 'tied' && link !== null && ownsLink(owned, hit.owner, pos, link) }
 }
 
 // CodeMirror's own keys, less Mod-i, which selects the syntax node around the cursor and would keep italic's key from
@@ -216,6 +243,7 @@ export class EditorViews implements Editors {
           EditorView.lineWrapping,
           keymap.of(editorKeys),
           Prec.lowest(EditorView.domEventHandlers({ keydown: event => this.hooks.key(id, event) })),
+          taskClicks(),
           // A click into a note another slot shows makes it the current one
           EditorView.domEventHandlers({
             focus: () => {
@@ -231,7 +259,7 @@ export class EditorViews implements Editors {
               if (!event.altKey && (this.mac ? event.metaKey : event.ctrlKey)) return this.linkClick(id, view, event)
               if (!event.altKey) return false
               const pos = view.posAtCoords({ x: event.clientX, y: event.clientY })
-              const spec = pos === null ? null : revealClick(view.state, pos)
+              const spec = pos === null ? null : revealClick(view.state, pos, taskUnder(view, event.target))
               if (spec === null) return false
               event.preventDefault()
               view.dispatch(spec)
@@ -280,10 +308,10 @@ export class EditorViews implements Editors {
 
   private linkClick(id: string, view: EditorView, event: MouseEvent): boolean {
     const char = charIndexUnder(view, event.clientX, event.clientY)
-    const hit = char === null ? null : linkAt(view.state.field(pluginMarks).owned, char)
-    if (hit === null) return false
+    const click = char === null ? null : linkClickAt(view.state, char)
+    if (click === null) return false
     event.preventDefault()
-    this.hooks.link(id, hit)
+    this.hooks.link(id, click.hit, !event.isTrusted || !click.counts ? null : view.compositionStarted ? 'stay' : 'focus')
     return true
   }
 

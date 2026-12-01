@@ -1,4 +1,4 @@
-import { readdir, readFile, writeFile } from 'node:fs/promises'
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ElectronApplication, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -53,7 +53,7 @@ async function started(notes: Record<string, string>) {
   const source = await temp()
   await writeFolder(source, { 'src/worker.ts': fixture })
   const [built] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
-  const granted: Capability[] = [{ type: 'ui.view' }, { type: 'luoshu.read', paths: ['**'] }, { type: 'luoshu.write', paths: ['**'] }]
+  const granted: Capability[] = [{ type: 'ui.view' }, { type: 'luoshu.read', paths: ['**'] }, { type: 'luoshu.write', paths: ['**'] }, { type: 'ui.edit', paths: ['**'] }]
   const root = path.join(dataDir, 'plugins', 'mover')
   await writeFolder(root, filesFor(workerManifest('mover', { capabilities: granted }), { 'worker.js': built.text }))
   // Approved with each item's first use confirmed, so its writes ask nothing
@@ -69,6 +69,29 @@ async function started(notes: Record<string, string>) {
 const shown = (editor: Awaited<ReturnType<typeof editorPage>>) => editor.locator('.editor:not([hidden]) .cm-content')
 const title = (editor: Awaited<ReturnType<typeof editorPage>>) => editor.locator('#title').innerText()
 const tabs = (editor: Awaited<ReturnType<typeof editorPage>>) => editor.locator('[data-hetu-tab^="n"]').allInnerTexts()
+
+// The files of the drafts the editor window keeps, and the draft in each
+const draftFiles = (dataDir: string) => readdir(path.join(dataDir, 'storage', 'window.editor'))
+  .then(names => names.filter(name => name.startsWith('key-draft')), () => [])
+const drafts = async (dataDir: string) => Promise.all((await draftFiles(dataDir)).map(async name => {
+  // One replaced since the listing has no file under its name
+  const line = await readFile(path.join(dataDir, 'storage', 'window.editor', name), 'utf8').catch(() => '{"value":{}}')
+  return (JSON.parse(line.split('\n')[0]!) as { value: { path?: string, text?: string, edits?: string[] } }).value
+}))
+
+async function quit(app: ElectronApplication, editor: Awaited<ReturnType<typeof editorPage>>): Promise<void> {
+  const done = exited(app)
+  await editor.keyboard.press('ControlOrMeta+q')
+  expect(await done).toBe(0)
+}
+
+// hetu ends as a crash ends it, with no core.quitting, so the drafts are what the page kept while it ran
+async function killed(app: ElectronApplication): Promise<void> {
+  const done = exited(app)
+  // Main by its own pid, since Playwright starts it through a shell on Windows and holds that one
+  process.kill(await app.evaluate(() => process.pid), 'SIGKILL')
+  await done
+}
 
 // Opened by hand from a row, as the human opens a note, with text typed after what it holds
 async function typed(editor: Awaited<ReturnType<typeof editorPage>>, name: string, text: string): Promise<void> {
@@ -89,7 +112,8 @@ describe('an open note hetu moved', () => {
     await editor.keyboard.press('ControlOrMeta+s')
     await until(async () => (await readFile(path.join(folder, 'b.md'), 'utf8')) === 'alpha typed')
     expect((await readdir(folder)).sort()).toEqual(['b.md'])
-    expect(await title(editor)).toBe('b.md')
+    await until(async () => (await title(editor)) === 'b.md')
+    expect(await editor.title()).toBe('b - hetu')
   })
 
   it('names its tab and the title by its new path with another note open, and its tab while it is behind', async () => {
@@ -110,14 +134,28 @@ describe('an open note hetu moved', () => {
     expect(await title(editor)).toBe('d.md')
   })
 
-  it('offers the unsaved text at the new path after a quit', async () => {
+  it('saves the unsaved text at the new path with a quit, and offers nothing after', async () => {
+    const { app, editor, folder, dataDir, worker } = await started({ 'a.md': 'alpha' })
+    await typed(editor, 'a.md', ' typed')
+    await drive(worker, async scope => scope.ctx.luoshu.move({ from: 'a.md', to: 'b.md' }))
+    await until(async () => (await title(editor)) === 'b.md (unsaved)')
+    await quit(app, editor)
+    expect(await readdir(folder)).toEqual(['b.md'])
+    expect(await readFile(path.join(folder, 'b.md'), 'utf8')).toBe('alpha typed')
+    const again = await launched(dataDir)
+    await openByHand(again.editor, 'b.md')
+    await until(async () => (await tabs(again.editor)).length > 0)
+    expect(await tabs(again.editor)).toEqual(['b.md'])
+    expect(await again.editor.locator('#note-bar').isVisible()).toBe(false)
+  })
+
+  it('offers the unsaved text at the new path after a kill', async () => {
     const { app, editor, dataDir, worker } = await started({ 'a.md': 'alpha' })
     await typed(editor, 'a.md', ' typed')
     await drive(worker, async scope => scope.ctx.luoshu.move({ from: 'a.md', to: 'b.md' }))
     await until(async () => (await title(editor)) === 'b.md (unsaved)')
-    const done = exited(app)
-    await editor.keyboard.press('ControlOrMeta+q')
-    expect(await done).toBe(0)
+    await until(async () => (await drafts(dataDir)).some(draft => draft.path === 'b.md' && draft.text === 'alpha typed'))
+    await killed(app)
     const again = await launched(dataDir)
     await openByHand(again.editor, 'b.md')
     await until(async () => (await again.editor.locator('#note-text').innerText()).includes('A draft of this note'))
@@ -150,9 +188,140 @@ describe('an open note hetu removed', () => {
     const bar = editor.locator('#note-text')
     await until(async () => (await bar.innerText()) === 'This note was moved or deleted, so this tab can\'t save it. Your text is kept as a draft')
     expect(await title(editor)).toBe('a.md (unsaved)')
+    expect(await editor.title()).toBe('a - hetu')
     await editor.keyboard.press('ControlOrMeta+s')
     await tick(500)
     expect((await readdir(folder)).sort()).toEqual(['z.md'])
     expect(await shown(editor).innerText()).toBe('alpha typed')
+  })
+})
+
+describe('the notes holding drafts at a start', () => {
+  it('open with no click, one of them current, no focus in a note and Restore and Discard in each', async () => {
+    const first = await started({ 'a.md': 'alpha', 'b.md': 'beta', 'c.md': 'gamma' })
+    await typed(first.editor, 'a.md', ' one')
+    await until(async () => (await draftFiles(first.dataDir)).length === 1)
+    await openByHand(first.editor, 'c.md')
+    await typed(first.editor, 'b.md', ' two')
+    await until(async () => (await draftFiles(first.dataDir)).length === 2)
+    await killed(first.app)
+    const { app, editor } = await launched(first.dataDir)
+    await until(async () => (await tabs(editor)).length === 2)
+    expect((await tabs(editor)).sort()).toEqual(['a.md', 'b.md'])
+    await until(async () => ['a.md', 'b.md'].includes(await title(editor)))
+    await until(async () => (await editor.locator('#note-text').innerText()).startsWith('A draft of this note'))
+    expect(await editor.evaluate(() => document.activeElement?.closest('.cm-editor') ?? null)).toBe(null)
+    for (const [name, text, as] of [['a.md', 'alpha', 'alpha one'], ['b.md', 'beta', 'beta two']] as const) {
+      await editor.locator('[data-hetu-tab^="n"]', { hasText: name }).click()
+      await until(async () => (await title(editor)) === name && (await shown(editor).innerText()) === text)
+      expect(await editor.getByRole('button', { name: 'Discard' }).isVisible()).toBe(true)
+      await editor.getByRole('button', { name: 'Restore' }).click()
+      await until(async () => (await shown(editor).innerText()) === as)
+      await editor.keyboard.press('ControlOrMeta+s')
+      await until(async () => (await readFile(path.join(first.folder, name), 'utf8')) === as)
+    }
+    await until(async () => (await draftFiles(first.dataDir)).length === 0)
+    await quit(app, editor)
+    // With no draft kept nothing reopens
+    const last = await launched(first.dataDir)
+    await openByHand(last.editor, 'c.md')
+    await until(async () => (await tabs(last.editor)).length > 0)
+    expect(await tabs(last.editor)).toEqual(['c.md'])
+  })
+
+  it('open as a gone tab with the draft when the note is no longer there, its path never written, until Discard', async () => {
+    const first = await started({ 'a.md': 'alpha', 'z.md': 'zeta' })
+    await typed(first.editor, 'a.md', ' typed')
+    await until(async () => (await drafts(first.dataDir)).some(draft => draft.text === 'alpha typed'))
+    await killed(first.app)
+    await rm(path.join(first.folder, 'a.md'))
+    const second = await launched(first.dataDir)
+    const bar = (editor: typeof first.editor) => editor.locator('#note-text').innerText()
+    const said = /^This note was moved or deleted, so this tab can't save it\. A draft of it from .+ is kept$/
+    await until(async () => said.test(await bar(second.editor)))
+    expect(await title(second.editor)).toBe('a.md')
+    await second.editor.getByRole('button', { name: 'Restore' }).click()
+    await until(async () => (await shown(second.editor).innerText()) === 'alpha typed')
+    await shown(second.editor).click()
+    await second.editor.keyboard.press('ControlOrMeta+s')
+    await until(async () => (await bar(second.editor)) === 'This note was moved or deleted, so this tab can\'t save it. Your text is kept as a draft')
+    expect(await readdir(first.folder)).toEqual(['z.md'])
+    await quit(second.app, second.editor)
+
+    const third = await launched(first.dataDir)
+    await until(async () => said.test(await bar(third.editor)))
+    await third.editor.getByRole('button', { name: 'Discard' }).click()
+    await until(async () => (await draftFiles(first.dataDir)).length === 0)
+    await quit(third.app, third.editor)
+    const last = await launched(first.dataDir)
+    await openByHand(last.editor, 'z.md')
+    await until(async () => (await tabs(last.editor)).length > 0)
+    expect(await tabs(last.editor)).toEqual(['z.md'])
+    expect(await readdir(first.folder)).toEqual(['z.md'])
+  })
+
+  it('open again when the page loads after its renderer crashed', async () => {
+    const { app, editor, dataDir } = await started({ 'a.md': 'alpha' })
+    await typed(editor, 'a.md', ' typed')
+    await until(async () => (await draftFiles(dataDir)).length === 1)
+    // Playwright drives no page whose renderer crashed, so the next load is read through main
+    await app.evaluate(async ({ webContents }) => {
+      const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
+      const gone = new Promise(resolve => contents.once('render-process-gone', resolve))
+      process.kill(contents.getOSProcessId(), 'SIGKILL')
+      await gone
+      contents.reload()
+    })
+    const read = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
+      .executeJavaScript('[document.querySelector("#title")?.textContent, document.querySelector("#note-text")?.textContent]') as Promise<string[]>)
+      .catch(() => [])
+    await until(async () => (await read())[1]?.startsWith('A draft of this note') === true)
+    expect((await read())[0]).toBe('a.md')
+  })
+
+  it('offer theirs again once another notice in its place went with Keep mine', async () => {
+    const first = await started({ 'a.md': 'alpha' })
+    await typed(first.editor, 'a.md', ' typed')
+    await until(async () => (await drafts(first.dataDir)).some(draft => draft.text === 'alpha typed'))
+    await killed(first.app)
+    const { editor } = await launched(first.dataDir)
+    const bar = () => editor.locator('#note-text').innerText()
+    await until(async () => (await bar()).startsWith('A draft of this note'))
+    await shown(editor).click()
+    await editor.keyboard.type('over ')
+    await until(async () => (await title(editor)) === 'a.md (unsaved)')
+    await writeFile(path.join(first.folder, 'a.md'), 'alpha from outside')
+    await until(async () => (await bar()).startsWith('This note changed outside hetu while'))
+    await editor.getByRole('button', { name: 'Keep mine' }).click()
+    await until(async () => (await bar()).startsWith('A draft of this note'))
+    await editor.getByRole('button', { name: 'Restore' }).click()
+    await until(async () => (await shown(editor).innerText()) === 'alpha typed')
+    // The text typed is offered in its turn
+    await until(async () => (await bar()).startsWith('Another draft of this note'))
+  })
+})
+
+describe('a quit', () => {
+  it('saves every note with unsaved text and leaves no draft, the plugin\'s edits in another kept as its draft alone', async () => {
+    const first = await started({ 'a.md': 'alpha', 'b.md': 'beta', 'c.md': 'gamma', 'z.md': 'zeta' })
+    await typed(first.editor, 'a.md', ' one')
+    await typed(first.editor, 'b.md', ' two')
+    await typed(first.editor, 'c.md', ' three')
+    await drive(first.worker, async scope => {
+      for (const { instance, version } of await scope.ctx.editor.instances() as unknown as { instance: string, version: number }[]) {
+        const { text } = await scope.ctx.editor.read(instance) as { text: string }
+        if (text === 'gamma three') await scope.ctx.editor.edit(instance, version, [[0, 'plugin '], text.length])
+      }
+    })
+    await until(async () => (await shown(first.editor).innerText()) === 'plugin gamma three')
+    await quit(first.app, first.editor)
+    const read = (name: string) => readFile(path.join(first.folder, name), 'utf8')
+    expect([await read('a.md'), await read('b.md'), await read('c.md')]).toEqual(['alpha one', 'beta two', 'gamma'])
+    expect(await drafts(first.dataDir)).toMatchObject([{ path: 'c.md', text: 'plugin gamma three', edits: ['mover'] }])
+    const { editor } = await launched(first.dataDir)
+    await until(async () => (await editor.locator('#note-text').innerText()).startsWith('A draft of this note'))
+    await until(async () => (await tabs(editor)).length > 0)
+    expect(await tabs(editor)).toEqual(['c.md'])
+    expect(await shown(editor).innerText()).toBe('gamma')
   })
 })

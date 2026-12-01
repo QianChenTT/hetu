@@ -15,7 +15,8 @@ async function filesRow(editor: Page, name: string) {
   await until(async () => await row.count() === 1, `the ${name} row`)
   return row
 }
-const shownNote = (editor: Page) => editor.locator('[data-hetu-editor]:not([hidden]) [role=textbox]')
+// The shown note's editor, what is on screen of it: the middle of a long note's whole text can lie past its edge
+const shownNote = (editor: Page) => editor.locator('[data-hetu-editor]:not([hidden])')
 const current = (state: State) => state.editors.find(each => each.current)
 const disk = (instance: Instance, name: string) => readFile(path.join(instance.notes, name), 'utf8')
 

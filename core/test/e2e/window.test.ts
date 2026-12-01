@@ -1,9 +1,9 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { Page } from 'playwright'
+import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { StateStore } from '../../backend/boot/state.ts'
-import { cleanup, dataWith, editorPage, launch, logged, repo, setUp, temp, until } from './helpers.ts'
+import { cleanup, dataWith, editorPage, exited, launch, logged, openByHand, repo, setUp, temp, until, writeOpener } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -188,5 +188,144 @@ describe('a window\'s way in', () => {
       document.body.append(frame)
     }))
     expect(inFrame).toBe('undefined')
+  })
+})
+
+// Notes to open by hand, one of them in a folder
+async function noted(names = ['Plans/One.md', 'two.md.md']) {
+  const folder = await temp()
+  await mkdir(path.join(folder, 'Plans'))
+  for (const name of names) await writeFile(path.join(folder, name), 'text')
+  const dataDir = await dataWith({})
+  await new StateStore(dataDir).writeLuoshu({ folder })
+  await setUp(dataDir)
+  await writeOpener(dataDir)
+  const app = await launch(dataDir)
+  return { app, editor: await editorPage(app), dataDir }
+}
+const note = (editor: Page) => editor.locator('.editor:not([hidden]) .cm-content')
+const tab = (editor: Page, name: string) => editor.locator('[data-hetu-tab^="n"]', { hasText: name })
+const osTitle = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) =>
+  BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://editor/')!.getTitle())
+
+describe('the window\'s title', () => {
+  it('is hetu with no note and else the name of the note in front, with no folder, no .md and no unsaved mark', async () => {
+    const { app, editor } = await noted()
+    expect(await osTitle(app)).toBe('hetu')
+    await openByHand(editor, 'Plans/One.md')
+    await until(async () => (await osTitle(app)) === 'One - hetu')
+    await note(editor).click()
+    await editor.keyboard.type('x')
+    await until(async () => (await editor.locator('#title').innerText()) === 'Plans/One.md (unsaved)')
+    expect(await osTitle(app)).toBe('One - hetu')
+    await openByHand(editor, 'two.md.md')
+    await until(async () => (await osTitle(app)) === 'two.md - hetu')
+    await tab(editor, 'Plans/One.md').click()
+    await until(async () => (await osTitle(app)) === 'One - hetu')
+  })
+
+  // A path with a control character is never listed, so no note has one to open
+  it('draws each mark that sets the direction of text as U+FFFD', async () => {
+    const { app, editor } = await noted(['a\u202eb\u2066c\u200fd.md'])
+    await openByHand(editor, 'a\u202eb\u2066c\u200fd.md')
+    await until(async () => (await osTitle(app)) !== 'hetu')
+    expect(await osTitle(app)).toBe('a\ufffdb\ufffdc\ufffdd - hetu')
+  })
+})
+
+// Each call of the window's setDocumentEdited from now on, a line of a file, which a quit leaves there. Electron keeps
+// the dot on macOS alone and answers false elsewhere
+async function dots(app: ElectronApplication, dataDir: string) {
+  const file = path.join(dataDir, 'dots.txt')
+  await writeFile(file, '')
+  await app.evaluate(({ BrowserWindow }, file) => {
+    const { appendFileSync } = process.getBuiltinModule('node:fs')
+    const window = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://editor/')!
+    const real = window.setDocumentEdited.bind(window)
+    window.setDocumentEdited = edited => {
+      appendFileSync(file, `${edited}\n`)
+      real(edited)
+    }
+  }, file)
+  return async () => (await readFile(file, 'utf8')).split('\n').slice(0, -1)
+}
+const dotted = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) =>
+  BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://editor/')!.isDocumentEdited())
+
+describe('macOS\'s edited dot', () => {
+  it('follows the unsaved state of the note in front: typing, a switch to a saved note and back, a save and a reload', async () => {
+    const { app, editor, dataDir } = await noted()
+    const told = await dots(app, dataDir)
+    const mac = process.platform === 'darwin'
+    await openByHand(editor, 'Plans/One.md')
+    await note(editor).click()
+    await editor.keyboard.type('x')
+    await until(async () => (await told()).join() === 'true')
+    expect(await dotted(app)).toBe(mac)
+    // Told once, not at each key
+    await editor.keyboard.type('y')
+    await openByHand(editor, 'two.md.md')
+    await until(async () => (await told()).join() === 'true,false')
+    expect(await dotted(app)).toBe(false)
+    await tab(editor, 'Plans/One.md').click()
+    await until(async () => (await told()).join() === 'true,false,true')
+    await editor.keyboard.press('ControlOrMeta+s')
+    await until(async () => (await told()).join() === 'true,false,true,false')
+    await note(editor).click()
+    await editor.keyboard.type('z')
+    await until(async () => (await told()).join() === 'true,false,true,false,true')
+    await editor.reload()
+    await until(async () => (await told()).at(-1) === 'false')
+  })
+
+  it('goes as hetu quits and nothing the page says after brings it back', async () => {
+    const { app, editor, dataDir } = await noted()
+    const told = await dots(app, dataDir)
+    await openByHand(editor, 'Plans/One.md')
+    await note(editor).click()
+    await editor.keyboard.type('x')
+    await until(async () => (await told()).join() === 'true')
+    const done = exited(app)
+    await app.evaluate(({ app, BrowserWindow }, file) => {
+      const contents = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://editor/')!.webContents
+      app.quit()
+      process.getBuiltinModule('node:fs').appendFileSync(file, 'quit\n')
+      contents.ipc.emit('hetu:edited', { senderFrame: contents.mainFrame }, { edited: true })
+    }, path.join(dataDir, 'dots.txt'))
+    expect(await done).toBe(0)
+    const after = (await told()).slice(1)
+    // At the quit, then at the page's word
+    expect(after.slice(0, 3)).toEqual(['false', 'quit', 'false'])
+    expect(after).not.toContain('true')
+  })
+
+  it('is set by the window\'s own page alone, and cleared by anything but true', async () => {
+    const { app, dataDir } = await noted()
+    const told = await dots(app, dataDir)
+    const say = (sender: 'none' | 'own' | 'frame', message: unknown) => app.evaluate(({ BrowserWindow }, [sender, message]) => {
+      const contents = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://editor/')!.webContents
+      const top = contents.mainFrame
+      const frame = { url: 'hetu://editor/', parent: top, detached: false, isDestroyed: () => false }
+      contents.ipc.emit('hetu:edited', { senderFrame: sender === 'none' ? null : sender === 'own' ? top : frame }, message)
+    }, [sender, message] as const)
+    await say('none', { edited: true })
+    await say('frame', { edited: true })
+    expect(await told()).toEqual([])
+    for (const message of [{ edited: true }, { edited: 'true' }, {}, null]) await say('own', message)
+    expect(await told()).toEqual(['true', 'false', 'false', 'false'])
+  })
+})
+
+describe('the hint with no note open', () => {
+  it('says the key Real text opens by here and where to open a note', async () => {
+    const page = await editorPage(await launch(await dataWith({})))
+    const [here, other] = process.platform === 'darwin' ? ['⌘/', 'Ctrl+/'] : ['Ctrl+/', '⌘/']
+    const hint = (key: string) => `No note is open. Open one from a plugin's view, such as a file list. ${key} shows the real text of a note`
+    expect(await page.locator('#empty').innerText()).toBe(hint(here!))
+    // As on the other systems, by what the page is told it runs on
+    const agent = process.platform === 'darwin' ? 'Windows NT 10.0' : 'Macintosh; Intel Mac OS X'
+    await page.context().addInitScript(agent => Object.defineProperty(navigator, 'userAgent', { get: () => agent }), agent)
+    await page.reload()
+    await until(async () => (await page.locator('#empty').innerText()) === hint(other!))
   })
 })

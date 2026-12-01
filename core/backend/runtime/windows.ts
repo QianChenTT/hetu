@@ -159,6 +159,12 @@ export function childFrameOf(focused: FrameChain | null): string | null {
   return frame.url
 }
 
+// Whether a key let go on is typed in one of the editor page's frames, a modifier alone aside. The page alone never
+// hears it and is told only that one was, never which
+export function typedInFrame(input: Omit<EditorInput, 'code' | 'isAutoRepeat'>, frame: string | null): boolean {
+  return frame !== null && input.type === 'keyDown' && keyName({ key: input.key, ctrlKey: input.control, metaKey: input.meta, altKey: input.alt, shiftKey: input.shift }, false) !== null
+}
+
 export type SentToPage = Exclude<EditorKey, { channel: null }> | { channel: 'hetu:press', sent: { key: true, url: string } } | { channel: 'hetu:key-dropped', sent: null }
 
 // What main does with a key of the editor window's input: prevented keeps it from the page and every frame, sent goes

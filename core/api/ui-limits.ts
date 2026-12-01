@@ -87,7 +87,8 @@ function askOf(message: unknown): FrameAsk | null {
   return null
 }
 
-// How long after the human pressed in a plugin's frame, or let go of that press, an open from its frames is the human's
+// How long after the human pressed in a plugin's frame, or let go of that press, an open from its frames is the human's.
+// After a click on its link mark in a Markdown link, one editor.open by its worker comes to the front
 export const OPEN_GRACE_MS = 500
 // How long an open a frame asked with no credit waits for main's push of the press behind it, which takes a path of its
 // own to the page. Apart from OPEN_GRACE_MS, which counts from a press already there
@@ -98,7 +99,8 @@ export const OPENS_WAITING_PER_FRAME = FRAME_ASKS_PER_SECOND
 
 // Which plugin's frames may open one note as the human's: the plugin whose frame the human last pressed in, or pressed
 // Enter in, for one open within OPEN_GRACE_MS. A press anywhere else ends it. Letting go of the press
-// counts it from then, so a long press opens once too
+// counts it from then, so a long press opens once too. The drawer keeps one of its own for a click on a link mark, whose
+// plugin's worker may open one note in front
 export class OpenCredit {
   protected readonly clock: () => number
   private credit: { owner: string, at: number, used: boolean } | null = null

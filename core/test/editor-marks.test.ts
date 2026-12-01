@@ -1,5 +1,6 @@
 import { EditorState, Text } from '@codemirror/state'
 import type { Decoration, DecorationSet } from '@codemirror/view'
+import { Tree } from '@lezer/common'
 import { describe, expect, it } from 'vitest'
 import type { Mark } from '../api/editor.ts'
 import { pluginMarks, setMarks } from '../frontend/editor/editor.ts'
@@ -17,12 +18,12 @@ function ranges(set: DecorationSet): { from: number, to: number, spec: Decoratio
 
 describe('drawing marks', () => {
   it("draws a style with the drawer's own class and nothing a plugin wrote", () => {
-    const { marks } = drawMarks([{ kind: 'mark', from: 0, to: 5, style: 'strong' }], doc)
+    const { marks } = drawMarks([{ kind: 'mark', from: 0, to: 5, style: 'strong' }], doc, Tree.empty)
     expect(ranges(marks)).toEqual([{ from: 0, to: 5, spec: { class: 'cm-hetu-strong' } }])
   })
 
   it('puts a line style at the start of the line it names', () => {
-    const { marks } = drawMarks([{ kind: 'line', from: 15, style: 'h2' }], doc)
+    const { marks } = drawMarks([{ kind: 'line', from: 15, style: 'h2' }], doc, Tree.empty)
     expect(ranges(marks)).toEqual([{ from: 11, to: 11, spec: { class: 'cm-hetu-line-h2' } }])
   })
 
@@ -32,7 +33,7 @@ describe('drawing marks', () => {
       { kind: 'hide', from: 0, to: 2 },
       { kind: 'mark', from: 3, to: 5, style: 'em' },
     ]
-    const { marks, hidden } = drawMarks(given, doc)
+    const { marks, hidden } = drawMarks(given, doc, Tree.empty)
     const drawn = ranges(hidden)
     expect(drawn.map(r => [r.from, r.to])).toEqual([[0, 2], [11, 12]])
     expect((drawn[1].spec.widget as { text: string }).text).toBe('•')
@@ -44,7 +45,7 @@ describe('drawing marks', () => {
       { kind: 'hide', from: 0, to: 2, group: 'bold0', edge: 'open' },
       { kind: 'hide', from: 5, to: 7, group: 'bold0', edge: 'close' },
       { kind: 'hide', from: 8, to: 9 },
-    ], doc)
+    ], doc, Tree.empty)
     expect(ranges(hidden).map(r => r.spec)).toEqual([
       { class: 'cm-hetu-hidden', group: 'bold0', edge: 'open' },
       { class: 'cm-hetu-hidden', group: 'bold0', edge: 'close' },
@@ -55,7 +56,7 @@ describe('drawing marks', () => {
   // Text hidden with a style stays in the page, so an IME composing beside it reads the text right. A style can't take
   // a line break away, so a range over one is replaced
   it('hides a range within a line with a style and replaces one over a line break', () => {
-    const { hidden } = drawMarks([{ kind: 'hide', from: 0, to: 10 }, { kind: 'hide', from: 8, to: 13, group: 'fence0' }], doc)
+    const { hidden } = drawMarks([{ kind: 'hide', from: 0, to: 10 }, { kind: 'hide', from: 8, to: 13, group: 'fence0' }], doc, Tree.empty)
     const [inline, across] = ranges(hidden)
     expect(inline.spec).toEqual({ class: 'cm-hetu-hidden' })
     expect(across.spec).toEqual({ group: 'fence0' })
@@ -72,7 +73,7 @@ describe('drawing marks', () => {
       { kind: 'hide', from: 20, to: 40 },
       { kind: 'mark', from: 0, to: 99, style: 'em' },
       { kind: 'line', from: 99, style: 'h1' },
-    ], doc)
+    ], doc, Tree.empty)
     expect(ranges(hidden)).toEqual([])
     expect(ranges(marks)).toEqual([])
   })
@@ -100,7 +101,7 @@ describe('drawing marks', () => {
 
   // Typed text lands after a widget at its place, as the versions map it, so the caret there is drawn after it too
   it('draws a widget at a point before a caret at its place and one over a range in place of it', () => {
-    const { hidden } = drawMarks([{ kind: 'widget', from: 3, to: 3, text: '•' }, { kind: 'widget', from: 5, to: 7, text: '—' }], doc)
+    const { hidden } = drawMarks([{ kind: 'widget', from: 3, to: 3, text: '•' }, { kind: 'widget', from: 5, to: 7, text: '—' }], doc, Tree.empty)
     // A side below 0 draws a point before a caret at the same place
     const drawn: [number, number, boolean][] = []
     hidden.between(0, doc.length, (from, to, value) => {
@@ -119,7 +120,7 @@ describe('drawing marks', () => {
       { kind: 'hide', from: 7, to: 6 },
       { kind: 'widget', from: 11, to: 12, text: '•' },
     ] as Mark[]
-    const { marks, hidden } = drawMarks(given, doc)
+    const { marks, hidden } = drawMarks(given, doc, Tree.empty)
     expect(ranges(marks).map(r => [r.from, r.to])).toEqual([[0, 5]])
     expect(ranges(hidden).map(r => [r.from, r.to])).toEqual([[11, 12]])
   })
@@ -127,6 +128,6 @@ describe('drawing marks', () => {
   // Only CodeMirror's range is guarded, so an error in the drawer's own code shows. Hidden text starting past the end of
   // doc reaches doc.lineAt, which throws before any range is made
   it("throws an error from the drawer's own code before CodeMirror's range", () => {
-    expect(() => drawMarks([{ kind: 'hide', from: 30, to: 5 }] as Mark[], doc)).toThrow(/Invalid position 30/)
+    expect(() => drawMarks([{ kind: 'hide', from: 30, to: 5 }] as Mark[], doc, Tree.empty)).toThrow(/Invalid position 30/)
   })
 })

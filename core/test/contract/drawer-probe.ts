@@ -15,21 +15,35 @@ export const probeManifest = {
     { type: 'luoshu.list', paths: ['*.md', 'own/**'] },
     { type: 'luoshu.read', paths: ['own/**'] },
     { type: 'ui.read', paths: ['**'] },
+    { type: 'ui.decoration' },
   ],
+}
+
+// The probe's worker again, reading notes through ui.read alone, so it reaches only the notes the human opened
+export const watcherManifest = {
+  id: 'watcher', name: 'Watcher', version: '1.0.0', api: `^${API_VERSION}`, entries: { worker: 'worker.js' }, capabilities: [{ type: 'ui.read', paths: ['**'] }],
 }
 
 // The frame's page, its style from its own file as the frame's policy takes it
 export const padPage = '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="pad.css"></head><body><div id="pad">pad</div><script src="pad.js"></script></body></html>'
 export const padStyle = 'html, body { margin: 0; height: 100% } #pad { height: 100%; min-height: 120px }'
 
+export type ProbeLink = { id: string, from: number, to: number }
+
 // What a case asks of the worker, each answered through its own port
 export type Ask =
   | { op: 'open', path: string }
   | { op: 'paths' }
+  | { op: 'instances' }
+  // The note's links, a click on one of them opening each path with editor.open
+  | { op: 'link', path: string, links: ProbeLink[], opens: string[] }
+  // The note's task marks, its changes heard from then on
+  | { op: 'task', path: string, ranges: [number, number][] }
   | { op: 'read', path: string }
   | { op: 'post', data: unknown }
   | { op: 'heard' }
-export type Heard = { opened: number, views: string[], messages: unknown[] }
+// opens is what each editor.open a link click set off answered, null or the code it was refused with
+export type Heard = { opened: number, views: string[], messages: unknown[], links: string[], opens: (string | null)[], changes: unknown[] }
 
 // A refusal as its code, so both sides answer plain data
 const asked = async (run: () => Promise<unknown>) => {
@@ -43,15 +57,31 @@ const asked = async (run: () => Promise<unknown>) => {
 export function probe(expose: (ask: (ask: Ask) => Promise<unknown>) => void) {
   return definePlugin({
     start(ctx) {
-      const heard: Heard = { opened: 0, views: [], messages: [] }
+      const heard: Heard = { opened: 0, views: [], messages: [], links: [], opens: [], changes: [] }
+      let follows: string[] = []
       ctx.editor.on('opened', () => void heard.opened++)
       ctx.ui.on('view.opened', event => void heard.views.push(event.instance))
       ctx.ui.on('view.message', event => void heard.messages.push(event.data))
+      ctx.editor.on('link', event => {
+        heard.links.push((event as { id: string }).id)
+        for (const path of follows) void ctx.editor.open(path).then(() => null, (err: { code?: string }) => err.code ?? 'failed').then(code => heard.opens.push(code))
+      })
+      ctx.editor.on('changed', event => void heard.changes.push((event as { changes: unknown }).changes))
       const instanceOf = async (path: string) => (await ctx.editor.instances()).find(each => each.path === path)?.instance
       expose(ask => asked(async () => {
         switch (ask.op) {
           case 'open': return await ctx.editor.open(ask.path) ?? null
           case 'paths': return (await ctx.editor.instances()).map(each => each.path).sort()
+          case 'instances': return (await ctx.editor.instances()).map(({ instance, path }) => ({ instance, path }))
+          case 'link': {
+            follows = ask.opens
+            const { version } = await ctx.editor.read((await instanceOf(ask.path))!)
+            return await ctx.editor.decorate((await instanceOf(ask.path))!, version, 'links', ask.links.map(each => ({ kind: 'link', ...each }))) ?? null
+          }
+          case 'task': {
+            const { version } = await ctx.editor.read((await instanceOf(ask.path))!)
+            return await ctx.editor.decorate((await instanceOf(ask.path))!, version, 'tasks', ask.ranges.map(([from, to]) => ({ kind: 'task', from, to }))) ?? null
+          }
           case 'read': {
             const instance = await instanceOf(ask.path)
             return instance === undefined ? null : (await ctx.editor.read(instance)).text

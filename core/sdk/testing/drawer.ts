@@ -1,9 +1,10 @@
 import { ChangeSet, type ChangeSpec, Text } from '@codemirror/state'
 import type { Capability } from '../../api/capabilities.ts'
-import { type BridgeEvent, linkAt, type Mark } from '../../api/editor.ts'
+import { type BridgeEvent, linkAt, type Mark, ownsLink } from '../../api/editor.ts'
 import type { ViewSpec } from '../../api/manifest.ts'
 import { applyOps, parseDrawerCall, type UiEvent, type UiNode } from '../../api/ui.ts'
-import { DRAG_TOKEN_MS, DRAG_TOKENS_PER_PLUGIN, dragTokenOf, FrameInbox, frameAsks, OpenHold } from '../../api/ui-limits.ts'
+import { DRAG_TOKEN_MS, DRAG_TOKENS_PER_PLUGIN, dragTokenOf, FrameInbox, frameAsks, OpenCredit, OpenHold } from '../../api/ui-limits.ts'
+import { markdownLinkAt, noteParser, type Task, taskAt } from '../../frontend/editor/markdown.ts'
 import { Editor } from '../editor.ts'
 import type { Theme } from '../frame.ts'
 import type { Transport } from '../transport.ts'
@@ -12,13 +13,14 @@ import { holds } from './gate.ts'
 // An editor page's drawer in memory, for a plugin's tests: the plugin's views and skeleton applied as the drawer would,
 // notes the test opens served through the editor bridge, and events the test sends. A note is the human's when the
 // test opens it as the human or presses a node carrying it, never when a plugin opened it with editor.open, which
-// opens it in the background. A plugin reading notes through ui.read alone hears only of the human's. It holds the plugin to its
+// opens it in the background, or in front right after a click on the plugin's mark in a Markdown link. A plugin reading notes through ui.read alone hears only of the human's. It holds the plugin to its
 // manifest's ui items and scopes. Edits are taken only at the note's current version with no rebase and told back as
 // the note's next change. Marks are kept as sent. Where the human is goes as hetu's drawer sends it: the range a note's
 // editor draws only after the plugin asked with editor.viewports and only of a note it reads, each range once. A
 // command goes only when the plugin bound a key to it, with the note, its version and the selection only when it reads
 // the note. A change the test types goes to a plugin that reads the note as CodeMirror's change list and moves its link
-// marks as hetu's drawer does. A link click goes as hetu's drawer sends it, to the plugin while it reads the note and
+// and task marks as hetu's drawer does. A task mark draws a box where the same parse finds a task's, which the test clicks.
+// A link click goes as hetu's drawer sends it, to the plugin while it reads the note and
 // holds ui.decoration. A view the manifest draws in a frame takes the worker's posts once the test mounts its frame,
 // which posts to the worker as the frame's script would and keeps what the worker posted. Its open is the human's only
 // right after the test says the human pressed in the frame, one open each press, as hetu's drawer counts the presses
@@ -79,8 +81,8 @@ export class FakeDrawer {
   // The client the plugin's ctx.editor and ctx.ui use, which the fake core hands to each run of the plugin anew, so a
   // stopped run's handlers hear nothing
   editor = new Editor()
-  // Notes the plugin opened itself, with editor.open or from a frame with no press behind it, each in the background
-  // and never as the human's
+  // Notes the plugin opened itself in the background, with editor.open and no link click behind it or from a frame with no
+  // press, never as the human's
   readonly opened: string[] = []
   readonly marks = new Map<string, Mark[]>()
   // The version each set of marks was sent for, by instance and set
@@ -102,10 +104,14 @@ export class FakeDrawer {
   private readonly themeHeard = new Set<(theme: Theme) => void>()
   // Whether the human just pressed in one of the plugin's frames, and the drag tokens its frames were given
   private credit = openHold()
+  // Whether the human just clicked a link mark of the plugin's
+  private linkCredit = new OpenCredit(() => Date.now())
   // The mounted frame holding focus from the human's press in it, null for none
   private focused: string | null = null
   private readonly dragTokens = new Map<string, { path: string, until: number }>()
   private readonly notes = new Map<string, Note>()
+  // The note in front, undefined once it closed
+  private shown: string | null | undefined = null
   private toPlugin: ((message: unknown) => void) | null = null
   private n = 0
   // What the plugin's port asked for: ranges, with the stamp of the last range sent by instance. The commands it bound
@@ -130,6 +136,7 @@ export class FakeDrawer {
     this.instancesOf.clear()
     this.frames.clear()
     this.credit = openHold()
+    this.linkCredit = new OpenCredit(() => Date.now())
     this.focused = null
     this.dragTokens.clear()
     return this.editor
@@ -193,11 +200,13 @@ export class FakeDrawer {
       },
       pressed: () => {
         this.credit.pressed(SELF)
+        this.linkCredit.pressed(null)
         this.focused = instance
       },
       keyed: () => {
         if (this.focused !== instance || this.frames.get(instance) !== received) return false
         this.credit.keyed(SELF)
+        this.linkCredit.pressed(null)
         return true
       },
       released: () => this.credit.released(SELF),
@@ -226,6 +235,7 @@ export class FakeDrawer {
   // ask after it is the plugin's own, as hetu's drawer counts the presses main pushes
   pressedElsewhere(): void {
     this.credit.pressed(null)
+    this.linkCredit.pressed(null)
     this.focused = null
   }
 
@@ -272,10 +282,19 @@ export class FakeDrawer {
       path, text: doc, version: 0, drawn: { from: drawn?.from ?? 0, to: drawn?.to ?? doc.length, stamp: ++this.stamped }, human: by === 'human',
     }
     this.notes.set(instance, note)
+    // With no note in front the first one opened is, whoever opened it
+    if (by === 'human' || this.shown === null) this.shown = instance
     if (!this.reads(note)) return instance
     this.tell({ topic: 'editor.opened', instance })
     this.sendRange(instance, note)
     return instance
+  }
+
+  // The note in front: the one last opened as the human's or by the plugin's open right after a link click, else the first
+  // opened, null before any. What shows once the note in front closed isn't modelled, so it throws
+  front(): string | null {
+    if (this.shown === undefined) throw new Error('the note in front closed, and what shows then is not modelled')
+    return this.shown
   }
 
   // Whether the human opened the note, so ui.read reaches it
@@ -301,6 +320,17 @@ export class FakeDrawer {
     return true
   }
 
+  // A note the plugin opens right after the human's click on its link mark, in front but not the human's, where its
+  // luoshu.read reaches and nowhere else, false when refused
+  private clickedOpen(path: string): boolean {
+    if (!holds(this.granted, { capability: 'luoshu.read', scope: { paths: [path] } })) return false
+    const open = [...this.notes].find(([, held]) => held.path === path)?.[0]
+    const text = this.luoshuText(path)
+    if (open !== undefined) this.shown = open
+    else if (text !== undefined) this.shown = this.openNote(path, text, undefined, 'plugin')
+    return true
+  }
+
   // A note the human opened from the plugin's view, as hetu's drawer opens it, the human's when the plugin reads or
   // lists it
   private humanOpen(path: string): string | null {
@@ -311,6 +341,7 @@ export class FakeDrawer {
       return text === undefined ? null : this.openNote(path, text, undefined, reaches ? 'human' : 'plugin')
     }
     const [id, held] = open
+    this.shown = id
     if (held.human || !reaches) return id
     // Told once, as hetu's drawer tells each plugin of a note once
     const told = this.reads(held)
@@ -352,20 +383,59 @@ export class FakeDrawer {
 
   // The human Ctrl+clicked, Cmd+clicked on macOS, the character at a place or the first character of the plugin's link of
   // that id. The smallest link holding it is told, none when links of two ids tie for it, as hetu's drawer picks among
-  // every plugin's links. A click on no link goes on as a plain one and changes nothing. False when nothing is sent
+  // every plugin's links. A click on no link goes on as a plain one. One told inside a Markdown link brings the plugin's
+  // next editor.open within OPEN_GRACE_MS to the front, once, until a press elsewhere, as any click here is for the
+  // frames. No other plugin's marks are modelled, which in hetu's drawer end that when they share the Markdown link. False
+  // when nothing is sent
   clickLink(instance: string, at: string | number): boolean {
     const note = this.notes.get(instance)
     if (note === undefined) throw new Error(`no note ${instance} is open`)
+    this.pressedElsewhere()
     // Kept as sent, so a link past the text is left out here as hetu's drawer never holds one
     const sets = new Map([...this.marks].filter(([key]) => key.startsWith(`${instance} `))
       .map(([key, marks]) => [key, marks.filter(mark => mark.kind !== 'link' || mark.to <= note.text.length)]))
     const pos = typeof at === 'number' ? at : [...sets.values()].flat().find(mark => mark.kind === 'link' && mark.id === at)?.from
-    const hit = pos === undefined ? null : linkAt(new Map([['plugin', sets]]), pos)
-    if (hit === null) return false
+    const owned = new Map([[SELF, sets]])
+    const hit = pos === undefined ? null : linkAt(owned, pos)
+    if (pos === undefined || hit === null) return false
     this.answering = null
     if (hit === 'tied' || !this.has('ui.decoration') || !this.reads(note)) return false
+    const link = markdownLinkAt(noteParser.parse(note.text.toString()), pos)
+    if (link !== null && ownsLink(owned, SELF, pos, link)) this.linkCredit.pressed(SELF)
     this.tell({ topic: 'editor.link', instance, version: note.version, id: hit.id })
     return true
+  }
+
+  // The boxes the plugin's task marks draw, as hetu's drawer draws them: where its parse finds a task's marker at exactly
+  // the mark's range in the text as it is now, once each, in the order of the text
+  boxes(instance: string): { from: number, to: number, checked: boolean }[] {
+    return this.tasks(instance).map(({ from, to, checked }) => ({ from, to, checked }))
+  }
+
+  // The human clicked the box starting at from, which turns it as hetu's drawer does: the one character swapped as the
+  // human's change, told as one, and a press elsewhere for the frames and links. False when no box is drawn there
+  clickBox(instance: string, from: number): boolean {
+    const task = this.tasks(instance).find(each => each.from === from)
+    if (task === undefined) return false
+    this.pressedElsewhere()
+    this.type(instance, { from: task.at, to: task.at + 1, insert: task.checked ? ' ' : 'x' })
+    return true
+  }
+
+  private tasks(instance: string): Task[] {
+    const note = this.notes.get(instance)
+    if (note === undefined) throw new Error(`no note ${instance} is open`)
+    if (!this.has('ui.decoration') || !this.reads(note)) return []
+    const tree = noteParser.parse(note.text.toString())
+    const drawn = new Map<number, Task>()
+    for (const [key, marks] of this.marks) {
+      if (!key.startsWith(`${instance} `)) continue
+      for (const mark of marks) {
+        const task = mark.kind === 'task' ? taskAt(tree, note.text, mark.from) : null
+        if (task !== null && mark.kind === 'task' && task.to === mark.to) drawn.set(task.from, task)
+      }
+    }
+    return [...drawn.values()].sort((a, b) => a.from - b.from)
   }
 
   // The human changed the note, its version on by one. A plugin that reads the note hears the change list unless told
@@ -376,23 +446,28 @@ export class FakeDrawer {
     this.answering = null
     const set = ChangeSet.of(changes, note.text.length)
     note.text = set.apply(note.text)
-    // Its links move with the text, one whose text went dropped. Other marks stay as sent
+    this.moveMarks(instance, set, ['link', 'task'])
+    note.version++
+    if (told && this.reads(note)) this.tell({ topic: 'editor.changed', instance, version: note.version, changes: set.toJSON() })
+  }
+
+  // Marks of these kinds moved with the text, one whose text went dropped. Other marks stay as sent
+  private moveMarks(instance: string, set: ChangeSet, kinds: Mark['kind'][]): void {
     for (const [key, marks] of this.marks) {
       if (!key.startsWith(`${instance} `)) continue
       this.marks.set(key, marks.flatMap((mark): Mark[] => {
-        if (mark.kind !== 'link') return [mark]
+        if (mark.kind === 'line' || !kinds.includes(mark.kind)) return [mark]
         const [from, to] = [set.mapPos(mark.from, 1), set.mapPos(mark.to, -1)]
         return to > from ? [{ ...mark, from, to }] : []
       }))
     }
-    note.version++
-    if (told && this.reads(note)) this.tell({ topic: 'editor.changed', instance, version: note.version, changes: set.toJSON() })
   }
 
   // The note closed in the editor, told to the plugin only when it sent marks for it
   closeNote(instance: string): void {
     if (!this.notes.delete(instance)) throw new Error(`no note ${instance} is open`)
     this.sent.delete(instance)
+    if (this.shown === instance) this.shown = undefined
     if (this.marked.delete(instance)) this.tell({ topic: 'editor.closed', instance })
   }
 
@@ -517,8 +592,11 @@ export class FakeDrawer {
         own(call.args.instance)
         return this.draw(call.args.instance, call.args.ops)
       case 'editor.open': {
+        // Used up as it is asked, refused or not, as hetu's drawer counts it
+        const clicked = this.linkCredit.use(SELF)
         need('ui.view')
-        if (!this.pluginOpen(call.args.path)) throw new Refusal('not-granted')
+        const { path } = call.args
+        if (!(clicked ? this.clickedOpen(path) : this.pluginOpen(path))) throw new Refusal('not-granted')
         return null
       }
       case 'editor.instances':
@@ -549,6 +627,7 @@ export class FakeDrawer {
           throw new Refusal('invalid')
         }
         held.text = changes.apply(held.text)
+        this.moveMarks(call.args.instance, changes, ['task'])
         if (selection !== undefined) held.selection = { anchor: selection.anchor, head: selection.head }
         held.version++
         this.tell({ topic: 'editor.changed', instance: call.args.instance, version: held.version, changes: changes.toJSON() })

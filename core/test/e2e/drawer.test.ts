@@ -363,8 +363,8 @@ describe('the drawer', () => {
   it.each([
     ['Ctrl+Q', (editor: Page) => editor.keyboard.press('ControlOrMeta+q')],
     ['a quit from main', (_editor: Page, app: ElectronApplication) => app.evaluate(({ app }) => app.quit())],
-  ] as const)('keeps what was typed just before %s as a draft', async (_name, quit) => {
-    const { app, editor, dataDir } = await started({ notes: { 'a.md': 'base' } })
+  ] as const)('saves what was typed just before %s, with nothing offered after', async (_name, quit) => {
+    const { app, editor, dataDir, folder } = await started({ notes: { 'a.md': 'base' } })
     await open(editor, 'a.md')
     await shown(editor).click()
     await editor.keyboard.press('ControlOrMeta+End')
@@ -372,17 +372,17 @@ describe('the drawer', () => {
     const done = exited(app)
     await quit(editor, app)
     expect(await done).toBe(0)
+    expect(await readFile(path.join(folder, 'a.md'), 'utf8')).toBe('base typed last')
     const again = await launch(dataDir)
     const next = await editorPage(again)
     await until(() => logged(dataDir, 'core.ready'))
     await open(next, 'a.md')
-    await until(async () => (await next.locator('#note-text').innerText()).includes('A draft of this note'))
-    await next.getByRole('button', { name: 'Restore' }).click()
     await until(async () => (await shown(next).innerText()) === 'base typed last')
+    expect(await next.locator('#note-bar').isVisible()).toBe(false)
   })
 
-  it('keeps what was typed just before the editor window closes as a draft, the trusted window open', async () => {
-    const { app, editor, dataDir } = await started({ notes: { 'a.md': 'base' } })
+  it('saves what was typed just before the editor window closes, the trusted window open', async () => {
+    const { app, editor, dataDir, folder } = await started({ notes: { 'a.md': 'base' } })
     // Takes no focus and no click from the person at the machine, the trusted window opened below included
     await app.evaluate(({ app, BrowserWindow }) => {
       if (process.platform === 'darwin') app.setActivationPolicy('prohibited')
@@ -397,7 +397,7 @@ describe('the drawer', () => {
     await editor.keyboard.type(' typed last')
     const done = exited(app)
     // As the window's close button does, with no draft kept yet, read in the same turn of main as the close. So the
-    // draft found below was kept by the quit's grace, not the page's 1 s timer
+    // page's 1 s timer had kept nothing
     const kept = await app.evaluate(({ BrowserWindow }, spaces) => {
       const fs = process.getBuiltinModule('node:fs')
       const drafts = fs.existsSync(spaces) ? fs.readdirSync(spaces).filter(name => name.startsWith('key-draft')) : []
@@ -407,14 +407,8 @@ describe('the drawer', () => {
     expect(kept).toEqual([])
     // Quit's grace and shutdown take well under this. Left open by the trusted window, hetu never exits
     expect(await Promise.race([done, tick(15_000).then(() => 'still running')])).toBe(0)
-    expect((await readdir(path.join(dataDir, 'storage', 'window.editor'))).filter(name => name.startsWith('key-draft'))).toHaveLength(1)
-    const again = await launch(dataDir)
-    const next = await editorPage(again)
-    await until(() => logged(dataDir, 'core.ready'))
-    await open(next, 'a.md')
-    await until(async () => (await next.locator('#note-text').innerText()).includes('A draft of this note'))
-    await next.getByRole('button', { name: 'Restore' }).click()
-    await until(async () => (await shown(next).innerText()) === 'base typed last')
+    expect((await readdir(path.join(dataDir, 'storage', 'window.editor'))).filter(name => name.startsWith('key-draft'))).toEqual([])
+    expect(await readFile(path.join(folder, 'a.md'), 'utf8')).toBe('base typed last')
   })
 
   it("lets a Backspace beside a plugin's hidden text take only the visible character before it, naming no plugin on the save", async () => {

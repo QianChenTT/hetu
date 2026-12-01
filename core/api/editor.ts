@@ -70,6 +70,10 @@ export const mark = z.union([
   // Text drawn as a link, the text itself left as it is. A Ctrl+click on it, Cmd+click on macOS, comes back to the
   // plugin that placed it as editor.link with the id, a name the plugin picks. It was added without a major bump
   z.strictObject({ kind: z.literal('link'), ...range, id: localName, group }).refine(m => m.to > m.from, 'an empty range'),
+  // A task's list marker with its box and the space after it, '- [ ] ' or '1. [x] ', which the drawer draws as a box it
+  // reads from the text and turns on the human's click. It draws only where the drawer's own parse finds a task's at
+  // exactly the range. It was added without a major bump
+  z.strictObject({ kind: z.literal('task'), ...range }).refine(m => m.to > m.from, 'an empty range'),
 ])
 export type Mark = z.infer<typeof mark>
 export type MarkStyle = typeof markStyles[number]
@@ -175,6 +179,21 @@ export function linkAt(owned: ReadonlyMap<string, ReadonlyMap<string, readonly M
   }
   if (best === null) return null
   return best.hits.length === 1 ? best.hits[0] : 'tied'
+}
+
+// Whether a click at pos on owner's link counts inside a Markdown link's range: a link mark of owner's holding pos lies in
+// it and none of another plugin's lies anywhere in it, so no plugin's small mark takes or spends another's click. Several
+// of owner's count as one. For the drawer and the SDK's fake alike
+export function ownsLink(owned: ReadonlyMap<string, ReadonlyMap<string, readonly Mark[]>>, owner: string, pos: number, range: { from: number, to: number }): boolean {
+  let holds = false
+  for (const [by, sets] of owned) {
+    for (const mark of [...sets.values()].flat()) {
+      if (mark.kind !== 'link' || mark.from < range.from || mark.to > range.to) continue
+      if (by !== owner) return false
+      if (pos >= mark.from && pos < mark.to) holds = true
+    }
+  }
+  return holds
 }
 
 // What each verb answers with

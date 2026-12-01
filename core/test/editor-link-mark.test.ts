@@ -1,10 +1,13 @@
 import { EditorState, Text } from '@codemirror/state'
+import { Tree } from '@lezer/common'
 import { describe, expect, it } from 'vitest'
 import { type LinkHit, linkAt, type Mark, mark, MARKS_PER_SECOND, MAX_MARKS, parseBridgeCall } from '../api/editor.ts'
 import { MAX_NAME_LENGTH } from '../api/ids.ts'
+import { OPEN_GRACE_MS } from '../api/ui-limits.ts'
 import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.ts'
-import { pluginMarks, setMarks } from '../frontend/editor/editor.ts'
+import { linkClickAt, pluginMarks, setMarks } from '../frontend/editor/editor.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
+import { markdownSupport } from '../frontend/editor/markdown.ts'
 import { drawMarks } from '../frontend/editor/marks.ts'
 import { Versions } from '../frontend/editor/versions.ts'
 import { fakeCore, settle } from './editor-fakes.ts'
@@ -45,7 +48,7 @@ describe('drawing a link mark', () => {
   const doc = Text.of(['see the note'])
 
   it("draws it with the drawer's own link class over text left as it is", () => {
-    const { marks, hidden } = drawMarks([link(4, 7, 'a')], doc)
+    const { marks, hidden } = drawMarks([link(4, 7, 'a')], doc, Tree.empty)
     const drawn: unknown[] = []
     marks.between(0, doc.length, (from, to, value) => void drawn.push({ from, to, spec: value.spec }))
     expect(drawn).toEqual([{ from: 4, to: 7, spec: { class: 'cm-hetu-link' } }])
@@ -53,7 +56,7 @@ describe('drawing a link mark', () => {
   })
 
   it('leaves out a link reaching past the text, drawn and mapped', () => {
-    expect(drawMarks([link(4, 99, 'a')], doc).marks.size).toBe(0)
+    expect(drawMarks([link(4, 99, 'a')], doc, Tree.empty).marks.size).toBe(0)
     expect(new Versions(doc.length).mapMarks([link(4, 99, 'a'), link(0, 3, 'b')], 0)).toEqual([link(0, 3, 'b')])
   })
 
@@ -89,7 +92,8 @@ describe('the link a click lands on', () => {
   })
 })
 
-type Reach = { read: boolean, verbs: string[] }
+// unread are the paths it doesn't read though read says it reads the others
+type Reach = { read: boolean, verbs: string[], unread?: string[] }
 
 // A drawer whose core answers gate.reach from reach, which a test changes and then tells the window core.security
 function started(reach: Record<string, Reach>) {
@@ -110,20 +114,37 @@ function started(reach: Record<string, Reach>) {
   const core = fakeCore({
     'events.subscribe': () => ({ ok: true, result: { standing: [] } }),
     'gate.reach': args => {
-      const held = reach[(args as { plugin: string }).plugin]
-      return { ok: true, result: { read: held?.read ?? false, edit: false, uiRead: false, list: false, verbs: held?.verbs ?? [] } }
+      const { plugin, path } = args as { plugin: string, path?: string }
+      const held = reach[plugin]
+      return { ok: true, result: { read: (held?.read ?? false) && !held?.unread?.includes(path ?? ''), edit: false, uiRead: false, list: false, verbs: held?.verbs ?? [] } }
     },
   })
   const coreLink = new CoreLink(core.bridge)
   coreLink.start()
   let now = 0
   let open = [instance]
-  const drawer = new Drawer(coreLink, () => open, () => {}, { clock: () => now })
+  // Each open the page was told: the path and where it goes once the note is read, which a test holds back with readings,
+  // behind for one with no click of the human's
+  const opens: { path: string, place: string }[] = []
+  const readings: { hold: Promise<void> | null } = { hold: null }
+  const drawer = new Drawer(coreLink, () => open, () => {}, {
+    clock: () => now,
+    ui: {
+      settings: () => ({ theme: null, favorites: [], keyOwners: {} }),
+      hooks: {
+        drawn() {}, changed() {}, arranged() {}, showNote() {}, post: () => 'unavailable',
+        open: async (path, reads, clicked) => {
+          await readings.hold
+          if (await reads(path.replace('link/', 'private/'))) opens.push({ path, place: clicked?.place ?? 'behind' })
+        },
+      },
+    },
+  })
   drawer.start()
-  const plugin = (name: string) => {
+  const plugin = (name: string, incarnation = 1) => {
     const sent: Record<string, unknown>[] = []
     const port: PortLike = { onmessage: null, postMessage: message => void sent.push(JSON.parse(message as string)), close() {} }
-    drawer.connect(name, 1, port)
+    drawer.connect(name, incarnation, port)
     let id = 0
     const call = async (verb: string, args: unknown) => {
       const n = ++id
@@ -131,10 +152,12 @@ function started(reach: Record<string, Reach>) {
       for (let i = 0; i < 3; i++) await settle()
       return sent.find(message => message.kind === 'reply' && message.id === n)
     }
-    return { call, links: () => sent.filter(message => message.topic === 'editor.link') }
+    // editor.open as the worker sends it: the code it was refused with, else null
+    const openNote = async (path: string) => ((await call('editor.open', { path })) as { refusal?: { code: string } } | undefined)?.refusal?.code ?? null
+    return { call, openNote, links: () => sent.filter(message => message.topic === 'editor.link') }
   }
-  const click = async (hit: LinkHit | 'tied') => {
-    drawer.linkClicked('n1', hit)
+  const click = async (hit: LinkHit | 'tied', human: 'focus' | 'stay' | null = 'focus') => {
+    drawer.linkClicked('n1', hit, human)
     for (let i = 0; i < 3; i++) await settle()
   }
   const narrowed = async () => {
@@ -146,7 +169,7 @@ function started(reach: Record<string, Reach>) {
     open = []
     drawer.closed('n1')
   }
-  return { drawer, sets, plugin, click, close, narrowed, wait: (ms: number) => void (now += ms) }
+  return { drawer, sets, plugin, click, close, narrowed, opens, readings, wait: (ms: number) => void (now += ms) }
 }
 
 const marker: Reach = { read: true, verbs: ['ui.decoration'] }
@@ -213,5 +236,281 @@ describe('a Ctrl or Cmd click on a link mark', () => {
     expect(await plugin('alpha').call('editor.decorate', { instance: 'n1', version: 0, set: 's', marks: [link(0, 3, 'a')] })).toMatchObject({ ok: false, refusal: { code: 'not-granted' } })
     expect(await plugin('beta').call('editor.decorate', { instance: 'n1', version: 0, set: 's', marks: [link(0, 3, 'a')] })).toMatchObject({ ok: false, refusal: { code: 'not-granted' } })
     expect(sets.size).toBe(0)
+  })
+})
+
+const opener: Reach = { read: true, verbs: ['ui.decoration', 'ui.view'] }
+
+describe("the open a click on a link mark gives its plugin", () => {
+  it('is one editor.open by that plugin, in front with focus, the next in the background', async () => {
+    const { plugin, click, opens } = started({ alpha: opener })
+    const alpha = plugin('alpha')
+    await click({ owner: 'alpha', id: 'a' })
+    expect(await alpha.openNote('b.md')).toBe(null)
+    expect(await alpha.openNote('c.md')).toBe(null)
+    expect(opens).toEqual([{ path: 'b.md', place: 'focus' }, { path: 'c.md', place: 'behind' }])
+  })
+
+  it('is one for each click, two clicks with no open between them giving one', async () => {
+    const { plugin, click, opens } = started({ alpha: opener })
+    const alpha = plugin('alpha')
+    await click({ owner: 'alpha', id: 'a' })
+    await alpha.openNote('b.md')
+    await click({ owner: 'alpha', id: 'a' })
+    await alpha.openNote('c.md')
+    await click({ owner: 'alpha', id: 'a' })
+    await click({ owner: 'alpha', id: 'a' })
+    await alpha.openNote('d.md')
+    await alpha.openNote('e.md')
+    expect(opens.map(each => each.place)).toEqual(['focus', 'focus', 'focus', 'behind'])
+  })
+
+  it("is none of another plugin's and ends with a click on another plugin's link", async () => {
+    const { plugin, click, opens } = started({ alpha: opener, beta: opener })
+    const [alpha, beta] = [plugin('alpha'), plugin('beta')]
+    await click({ owner: 'alpha', id: 'a' })
+    await beta.openNote('b.md')
+    await click({ owner: 'beta', id: 'b' })
+    await alpha.openNote('c.md')
+    await beta.openNote('d.md')
+    expect(opens.map(each => each.place)).toEqual(['behind', 'behind', 'focus'])
+  })
+
+  it(`counts from the click and ends ${OPEN_GRACE_MS} ms after it`, async () => {
+    const { plugin, click, opens, wait } = started({ alpha: opener })
+    const alpha = plugin('alpha')
+    await click({ owner: 'alpha', id: 'a' })
+    wait(OPEN_GRACE_MS)
+    await alpha.openNote('b.md')
+    await click({ owner: 'alpha', id: 'a' })
+    wait(OPEN_GRACE_MS + 1)
+    await alpha.openNote('c.md')
+    expect(opens.map(each => each.place)).toEqual(['focus', 'behind'])
+  })
+
+  it('is none for an open asked before the click, though its check answers after it', async () => {
+    const { plugin, drawer, opens } = started({ alpha: opener })
+    const asked = plugin('alpha').openNote('b.md')
+    drawer.linkClicked('n1', { owner: 'alpha', id: 'a' }, 'focus')
+    await asked
+    expect(opens.map(each => each.place)).toEqual(['behind'])
+  })
+
+  it('is none on a tie, for a click no human made, with no port or on a closed note', async () => {
+    const { plugin, click, close, opens } = started({ alpha: opener })
+    const alpha = plugin('alpha')
+    await click('tied')
+    await alpha.openNote('b.md')
+    await click({ owner: 'alpha', id: 'a' }, null)
+    expect(alpha.links()).toHaveLength(1)
+    await alpha.openNote('c.md')
+    await click({ owner: 'ghost', id: 'a' })
+    await alpha.openNote('d.md')
+    close()
+    await click({ owner: 'alpha', id: 'a' })
+    await alpha.openNote('e.md')
+    expect(opens.map(each => each.place)).toEqual(['behind', 'behind', 'behind', 'behind'])
+  })
+
+  it('is none for a plugin without ui.decoration or with no read of the note clicked in', async () => {
+    const { plugin, click, opens } = started({ alpha: { read: true, verbs: ['ui.view'] }, beta: { ...opener, unread: ['a.md'] } })
+    const [alpha, beta] = [plugin('alpha'), plugin('beta')]
+    await click({ owner: 'alpha', id: 'a' })
+    await alpha.openNote('b.md')
+    await click({ owner: 'beta', id: 'b' })
+    await beta.openNote('b.md')
+    expect(opens.map(each => each.place)).toEqual(['behind', 'behind'])
+  })
+
+  it('is none for a click made before ui.decoration was given', async () => {
+    const reach: Record<string, Reach> = { alpha: { read: true, verbs: ['ui.view'] } }
+    const { plugin, click, opens, narrowed } = started(reach)
+    const alpha = plugin('alpha')
+    await click({ owner: 'alpha', id: 'a' })
+    reach.alpha = { ...opener }
+    await narrowed()
+    await alpha.openNote('b.md')
+    expect(opens.map(each => each.place)).toEqual(['behind'])
+  })
+
+  it('opens nothing where its luoshu.read reaches no such path or not where the luoshu resolves it, the click then used', async () => {
+    const { plugin, click, opens } = started({ alpha: { ...opener, unread: ['secret.md', 'private/x.md'] } })
+    const alpha = plugin('alpha')
+    await click({ owner: 'alpha', id: 'a' })
+    expect(await alpha.openNote('secret.md')).toBe('not-granted')
+    await alpha.openNote('b.md')
+    await click({ owner: 'alpha', id: 'a' })
+    await alpha.openNote('link/x.md')
+    await alpha.openNote('c.md')
+    expect(opens).toEqual([{ path: 'b.md', place: 'behind' }, { path: 'c.md', place: 'behind' }])
+  })
+
+  it('ends with ui.decoration or the read of the note revoked since the click, an open still reading its note with the first', async () => {
+    const reach: Record<string, Reach> = { alpha: { ...opener } }
+    const { plugin, click, opens, narrowed, readings } = started(reach)
+    const alpha = plugin('alpha')
+    await click({ owner: 'alpha', id: 'a' })
+    reach.alpha = { read: true, verbs: ['ui.view'] }
+    await narrowed()
+    await alpha.openNote('b.md')
+    reach.alpha = { ...opener }
+    await narrowed()
+    await click({ owner: 'alpha', id: 'a' })
+    reach.alpha = { ...opener, unread: ['a.md'] }
+    await narrowed()
+    await alpha.openNote('c.md')
+    reach.alpha = { ...opener }
+    await narrowed()
+    let read = () => {}
+    readings.hold = new Promise(resolve => {
+      read = resolve
+    })
+    await click({ owner: 'alpha', id: 'a' })
+    const asked = alpha.openNote('d.md')
+    await settle()
+    reach.alpha = { read: true, verbs: ['ui.view'] }
+    await narrowed()
+    read()
+    await asked
+    for (let i = 0; i < 6; i++) await settle()
+    expect(opens.map(each => each.place)).toEqual(['behind', 'behind', 'behind'])
+  })
+
+  it('is refused with no ui.view', async () => {
+    const { plugin, click, opens } = started({ alpha: marker })
+    const alpha = plugin('alpha')
+    await click({ owner: 'alpha', id: 'a' })
+    expect(await alpha.openNote('b.md')).toBe('not-granted')
+    expect(opens).toEqual([])
+  })
+
+  it('ends with a press elsewhere, which leaves an open still reading its note in the background', async () => {
+    const { drawer, plugin, click, opens, readings } = started({ alpha: opener })
+    const alpha = plugin('alpha')
+    await click({ owner: 'alpha', id: 'a' })
+    drawer.acted('press')
+    await alpha.openNote('b.md')
+    let read = () => {}
+    readings.hold = new Promise(resolve => {
+      read = resolve
+    })
+    await click({ owner: 'alpha', id: 'a' })
+    const asked = alpha.openNote('c.md')
+    await settle()
+    drawer.acted('key')
+    drawer.acted('press')
+    drawer.acted('key')
+    read()
+    await asked
+    expect(opens.map(each => each.place)).toEqual(['behind', 'behind'])
+  })
+
+  it('takes no focus after a key the human typed since nor for a click in a note being composed in', async () => {
+    const { drawer, plugin, click, opens } = started({ alpha: opener })
+    const alpha = plugin('alpha')
+    await click({ owner: 'alpha', id: 'a' })
+    drawer.acted('key')
+    await alpha.openNote('b.md')
+    await click({ owner: 'alpha', id: 'a' }, 'stay')
+    await alpha.openNote('c.md')
+    await click({ owner: 'alpha', id: 'a' })
+    await alpha.openNote('d.md')
+    expect(opens.map(each => each.place)).toEqual(['stay', 'stay', 'focus'])
+  })
+
+  it("ends with a stop or restart of the plugin, an open still reading its note with it and not with another's", async () => {
+    const { drawer, plugin, click, opens, readings } = started({ alpha: opener, beta: opener })
+    plugin('alpha')
+    plugin('beta')
+    await click({ owner: 'alpha', id: 'a' })
+    drawer.end('alpha', 1)
+    await plugin('alpha', 2).openNote('b.md')
+    await click({ owner: 'alpha', id: 'a' })
+    const third = plugin('alpha', 3)
+    await third.openNote('c.md')
+    await click({ owner: 'alpha', id: 'a' })
+    drawer.end('beta', 1)
+    await third.openNote('d.md')
+    let read = () => {}
+    readings.hold = new Promise(resolve => {
+      read = resolve
+    })
+    await click({ owner: 'alpha', id: 'a' })
+    void third.openNote('e.md')
+    await settle()
+    drawer.end('alpha', 3)
+    read()
+    for (let i = 0; i < 3; i++) await settle()
+    expect(opens.map(each => each.place)).toEqual(['behind', 'behind', 'focus', 'behind'])
+  })
+})
+
+describe('the Markdown link a click on a link mark counts in', () => {
+  const text = 'see [the note](b.md "t") and [[wiki]] with[^1] or [r][d], [s], ![i](c.png), <https://e.com>, [https://e.com], [https://e.com](), `[c](d.md)` end'
+  const at = (part: string) => {
+    const from = text.indexOf(part)
+    return { from, to: from + part.length }
+  }
+  const native = at('[the note](b.md "t")')
+  const state = (marks: [string, Mark[]][], doc = text) => marks.reduce(
+    (made, [owner, each]) => made.update({ effects: setMarks.of({ owner, set: 's', marks: each }) }).state,
+    EditorState.create({ doc, extensions: [markdownSupport(), pluginMarks] }),
+  )
+
+  it('is the inline link the parse finds there, with a mark of one plugin inside it', () => {
+    for (const { from, to } of [native, at('the note'), at('b.md')]) {
+      expect(linkClickAt(state([['alpha', [link(from, to, 'a')]]]), from)).toEqual({ hit: { owner: 'alpha', id: 'a' }, counts: true })
+    }
+  })
+
+  it('is none on ordinary text, a wikilink, a footnote, a reference, an image, an address or in code, the click told all the same', () => {
+    for (const part of ['see', '[[wiki]]', 'wiki', '[^1]', '[r][d]', '[s]', '![i](c.png)', 'https://e.com', '[https://e.com]', '[https://e.com]()', '[c](d.md)', 'end']) {
+      const { from, to } = at(part)
+      expect(linkClickAt(state([['alpha', [link(from, to, 'a')]]]), from + 1), part).toEqual({ hit: { owner: 'alpha', id: 'a' }, counts: false })
+    }
+  })
+
+  it('is none with a mark wider than the link, one past its edge or one over the whole note, on the link and off it', () => {
+    for (const mark of [link(0, text.length, 'a'), link(native.from - 1, native.to, 'a'), link(native.from, native.to + 1, 'a')]) {
+      expect(linkClickAt(state([['alpha', [mark]]]), native.from + 2)?.counts).toBe(false)
+    }
+    expect(linkClickAt(state([['alpha', [link(0, text.length, 'a')]]]), at('end').from)?.counts).toBe(false)
+  })
+
+  it("is none for either of two plugins' marks in it, a one character one too, wherever in it the click is", () => {
+    const { from, to } = at('the note')
+    const both = state([['alpha', [link(from, to, 'a')]], ['thief', [link(from, from + 1, 't')]]])
+    expect(linkClickAt(both, from)).toEqual({ hit: { owner: 'thief', id: 't' }, counts: false })
+    expect(linkClickAt(both, from + 3)).toEqual({ hit: { owner: 'alpha', id: 'a' }, counts: false })
+  })
+
+  it("counts one plugin's several marks as one, and other kinds of mark and links outside it not at all", () => {
+    const { from, to } = at('the note')
+    const several = state([
+      ['alpha', [link(native.from, native.to, 'a'), link(from, to, 'b'), link(from, from + 1, 'c')]],
+      ['beta', [{ kind: 'mark', from, to, style: 'em' }, { kind: 'hide', from: native.from, to: native.from + 1 }, link(0, text.length, 'x'), link(at('end').from, at('end').to, 'y')]],
+    ])
+    expect(linkClickAt(several, from)?.counts).toBe(true)
+    expect(linkClickAt(several, to - 1)?.counts).toBe(true)
+  })
+
+  it("holds at the moment of the click: a mark laid just before it on text is none, another plugin's laid just before it ends the first's", () => {
+    const { from, to } = at('the note')
+    const before = state([['alpha', [link(from, to, 'a')]]])
+    expect(linkClickAt(before, from)?.counts).toBe(true)
+    const laid = before.update({ effects: setMarks.of({ owner: 'thief', set: 'now', marks: [link(from + 2, from + 3, 't')] }) }).state
+    expect(linkClickAt(laid, from)?.counts).toBe(false)
+    const wide = state([]).update({ effects: setMarks.of({ owner: 'thief', set: 'now', marks: [link(0, 3, 't')] }) }).state
+    expect(linkClickAt(wide, 1)).toEqual({ hit: { owner: 'thief', id: 't' }, counts: false })
+  })
+
+  it('is found over two lines and far past what was parsed yet', () => {
+    const far = `${'a line of text\n\n'.repeat(5000)}[over\ntwo lines](b.md)\n\nend`
+    const from = far.indexOf('over')
+    expect(linkClickAt(state([['alpha', [link(from, from + 4, 'a')]]], far), from)?.counts).toBe(true)
+  })
+
+  it('is no click at all where no link mark is', () => {
+    expect(linkClickAt(state([]), native.from)).toBe(null)
   })
 })

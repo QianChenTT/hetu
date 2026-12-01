@@ -254,8 +254,8 @@ const hitFromPage = async (page: Page, target: Locator, at: { x: number, y: numb
 // Playwright's trial click is no check here, since in a plugin frame it presses for real. emit is an event main emits
 // on the target's window in the same task as the press, as the window gaining focus emits it, so the press lands
 // inside whatever the event starts. A press it starts no delay for is dropped no differently. holdMs holds the press
-// that long before the release, as a long press
-export type ClickOptions = { emit?: 'focus', holdMs?: number }
+// that long before the release, as a long press. mod holds Ctrl, Cmd on macOS
+export type ClickOptions = { emit?: 'focus', holdMs?: number, mod?: boolean }
 export async function click(app: ElectronApplication, target: Locator, timeout = 10_000, options: ClickOptions = {}): Promise<Clicked> {
   const page = target.page()
   const url = page.url()
@@ -289,10 +289,10 @@ export async function click(app: ElectronApplication, target: Locator, timeout =
     }
   }, token)
   const since = await mark(app)
-  const emitted = await app.evaluate(async ({ webContents, BrowserWindow }, [url, x, y, emit, hold]) => {
+  const emitted = await app.evaluate(async ({ webContents, BrowserWindow }, [url, x, y, emit, hold, modifiers]) => {
     const contents = webContents.getAllWebContents().find(each => each.getURL() === url)!
     if (!contents.debugger.isAttached()) contents.debugger.attach('1.3')
-    const send = (type: string, more: object) => contents.debugger.sendCommand('Input.dispatchMouseEvent', { type, x, y, ...more })
+    const send = (type: string, more: object) => contents.debugger.sendCommand('Input.dispatchMouseEvent', { type, x, y, modifiers, ...more })
     let at: number | null = null
     let gap: number | null = null
     try {
@@ -310,7 +310,7 @@ export async function click(app: ElectronApplication, target: Locator, timeout =
       throw new Error(contents.debugger.isAttached() ? `CDP refused the click: ${String(err)}` : `the debugger on ${url} detached: DevTools opened or the page went away`)
     }
     return gap
-  }, [url, intended.x, intended.y, options.emit ?? null, options.holdMs ?? 0] as const)
+  }, [url, intended.x, intended.y, options.emit ?? null, options.holdMs ?? 0, options.mod !== true ? 0 : process.platform === 'darwin' ? 4 : 2] as const)
   if (emitted !== null && emitted >= INPUT_DELAY_MS) throw new Error(`a harness miss: the press reached main ${emitted} ms after the emitted ${options.emit}, past the ${INPUT_DELAY_MS} ms a delay it started runs`)
   let presses: Heard[] = []
   for (const end = Date.now() + 2000; !presses.some(input => input.type === 'mouseUp'); await sleep(25)) {

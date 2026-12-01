@@ -6,8 +6,8 @@ import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
-import { busyClick } from '../tier0/input.ts'
-import { cleanup, editorPage, launch, logged, temp, tick, until, workersPage } from './helpers.ts'
+import { busyClick, typeThroughMain } from '../tier0/input.ts'
+import { cleanup, editorPage, launch, logged, slowReads, temp, tick, until, workersPage } from './helpers.ts'
 
 // A note opened from a plugin's frame: the human's only right after a press or Enter in that plugin's frames, and a
 // note dragged out of a frame by the token main minted for it
@@ -35,7 +35,8 @@ export default definePlugin({
 
 // A frame of note rows, as a file list draws them, and a pad that opens nothing. A click on a row or Enter on it asks
 // hetu to open its note, as @hetu/sdk/frame's open does. Each row asks for a drag token at the start and carries it in
-// a drag. It tells its worker each open it asked and each token answered. Told to, it asks opens on its own
+// a drag. It tells its worker each open it asked and each token answered. Told to, it asks opens on its own, opens a
+// row's note as the press on it starts and takes focus only once its thread is free or not at all, or focuses itself
 const frameScript = `
 var rows = [].slice.call(document.querySelectorAll('button'))
 var pad = document.getElementById('pad')
@@ -44,13 +45,22 @@ var tokens = {}
 var minted = rows.map(function (row) { return row.textContent })
 var many = false
 var moved = 0
+var eager = null
 document.addEventListener('keydown', function (event) { say({ key: event.key }) })
 // Tells the worker the pointer reached the frame, at most every 100 ms, so a test clicks only once input goes in
 document.addEventListener('pointermove', function () { var now = Date.now(); if (now - moved > 100) { moved = now; say({ over: true }) } })
 function say(data) { if (port) port.postMessage(JSON.stringify(data)) }
 function open(path) { port.postMessage({ v: 1, kind: 'open', path: path }); say({ asked: path }) }
 rows.forEach(function (row, at) {
+  row.addEventListener('pointerdown', function () {
+    if (!eager) return
+    open(row.textContent)
+    var end = Date.now() + eager.busy
+    while (Date.now() < end) { /* the frame's thread held */ }
+  })
+  row.addEventListener('mousedown', function (event) { if (eager && eager.refuse) event.preventDefault() })
   row.addEventListener('click', function () {
+    if (eager) return
     open(row.textContent)
     if (many) { open('c.md'); open('d.md') }
   })
@@ -72,6 +82,8 @@ window.addEventListener('message', function (event) {
     if (data.onMove) document.addEventListener('pointermove', function moved() { document.removeEventListener('pointermove', moved); open(data.onMove) })
     if (data.onWheel) document.addEventListener('wheel', function wheeled() { document.removeEventListener('wheel', wheeled); open(data.onWheel) })
     if (data.many) many = true
+    if (data.eager) eager = data.eager
+    if (typeof data.steal === 'number') setTimeout(function () { rows[1].focus(); say({ tried: true }) }, data.steal)
     if (data.mint) port.postMessage({ v: 1, kind: 'drag-token', ask: minted.push(data.mint) - 1, path: data.mint })
   }
   rows.forEach(function (row, at) { port.postMessage({ v: 1, kind: 'drag-token', ask: at, path: row.textContent }) })
@@ -83,7 +95,7 @@ const row = (name: string) => `<button draggable="true">${name}</button>`
 const framePage = `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="board.css"></head><body>${['a.md', 'b.md', 'c.md', 'secret.md'].map(row).join('')}<div id="pad"></div><script src="board.js"></script></body></html>`
 const frameStyle = 'body { margin: 0 } button { display: block; box-sizing: border-box; width: 200px; height: 30px; margin: 0 } #pad { height: 60px }'
 
-type Said = { over?: true, hello?: true, asked?: string, token?: string, is?: string | null, key?: string }
+type Said = { over?: true, hello?: true, asked?: string, token?: string, is?: string | null, key?: string, tried?: true }
 type Heard = { topic: string, instance?: string, data?: unknown, state?: unknown }
 const heard = (worker: Worker) => worker.evaluate('globalThis.heard') as Promise<Heard[]>
 const opened = (worker: Worker) => worker.evaluate('globalThis.opened') as Promise<string[]>
@@ -138,7 +150,7 @@ async function started() {
     await until(async () => (await said(worker)).filter(data => data.token !== undefined).length === 4)
     await until(async () => ((await frameOf(editor, id).boundingBox())?.width ?? 0) > 0)
   }
-  return { app, editor, kanban, board, marks, said }
+  return { app, editor, kanban, board, marks, said, dataDir }
 }
 
 const frameOf = (editor: Page, id: string) => editor.locator(`#editors iframe.hetu-frame[src^="hetu://${id}.views/"]`)
@@ -169,6 +181,14 @@ const tell = (worker: Worker, data: object) => worker.evaluate(async told => {
   const instance = own.heard.find(e => e.topic === 'view.opened')!.instance!
   await own.ctx.ui.views.post(instance, told)
 }, data)
+const shown = (editor: Page) => editor.locator('.editor:not([hidden]) .cm-content')
+// The text of every note open, shown or not
+const texts = (editor: Page) => editor.evaluate(() => [...document.querySelectorAll('.editor .cm-content')].map(each => each.textContent).sort())
+const active = (editor: Page) => editor.evaluate(() => {
+  const at = document.activeElement
+  return at?.closest('.cm-content') != null ? 'note' : at?.id === 'title' ? 'title' : at?.tagName ?? null
+})
+const keysIn = async (said: (worker?: Worker) => Promise<Said[]>, worker?: Worker) => (await said(worker)).flatMap(data => data.key ?? []).join('')
 // The paths of the notes a ui.read plugin heard the human open
 const humanOpened = async (marks: Worker) => {
   const instances = await run<{ instance: string, path: string }[]>(marks, 'return await ctx.editor.instances()')
@@ -389,6 +409,48 @@ describe('a note opened from a frame', () => {
   })
 })
 
+describe('the keys after a press in a frame whose open hid the note focus was in', () => {
+  // a.md and b.md open, b.md in front with focus in it
+  async function inNote() {
+    const made = await started()
+    for (const [at, name] of [[0, 'a.md'], [1, 'b.md']] as const) {
+      const row = await reach(made.editor, made.kanban, 'kanban', at)
+      await made.editor.mouse.click(row.x, row.y)
+      await until(async () => (await title(made.editor)).startsWith(name))
+    }
+    await shown(made.editor).click()
+    await until(async () => (await active(made.editor)) === 'note')
+    await tick(700)
+    return made
+  }
+
+  it('go to the frame when the page hears the open before it sees focus reach the frame, which the core records as no theft', async () => {
+    const { app, editor, kanban, said, dataDir } = await inNote()
+    await tell(kanban, { eager: { busy: 150 } })
+    const row = await reach(editor, kanban, 'kanban', 0)
+    await editor.mouse.click(row.x, row.y)
+    await until(async () => (await title(editor)).startsWith('a.md'))
+    await tick(400)
+    expect(await typeThroughMain(app, 'abc', 20)).toEqual([])
+    await until(async () => (await keysIn(said)) === 'abc')
+    expect(await active(editor)).toBe('IFRAME')
+    expect(await texts(editor)).toEqual(['alpha', 'beta'])
+    expect(await logged(dataDir, 'frame.focus-taken')).toBe(false)
+  })
+
+  it('land in no note and focus ends on the title when the frame takes none from the press', async () => {
+    const { app, editor, kanban, said } = await inNote()
+    await tell(kanban, { eager: { busy: 0, refuse: true } })
+    const row = await reach(editor, kanban, 'kanban', 0)
+    await editor.mouse.click(row.x, row.y)
+    await until(async () => (await title(editor)).startsWith('a.md'))
+    await typeThroughMain(app, 'abcdefghijklmnopqrst', 50)
+    await until(async () => (await active(editor)) === 'title')
+    expect(await texts(editor)).toEqual(['alpha', 'beta'])
+    expect(await keysIn(said)).toBe('')
+  })
+})
+
 // A drag out of a frame as the human's press and moves would start it: Chromium starts the drag, which CDP intercepts and
 // delivers to the page along a path. A real OS drag isn't started, so the OS's own drag loop is left out
 async function dragged(cdp: CDPSession, from: { x: number, y: number }, to: { x: number, y: number }): Promise<string> {
@@ -450,5 +512,129 @@ describe('a note dragged out of a frame', () => {
     await tick(700)
     expect(await notesOpen(editor)).toBe(3)
     expect(await editor.locator('.cm-content', { hasText: 'SECRET' }).count()).toBe(0)
+  })
+})
+
+describe('a note dropped on the editor whose read takes a while', () => {
+  // a.md in front with focus in it and b.md dropped on it, its read 500 ms long
+  async function dropping() {
+    const made = await started()
+    const { app, editor, kanban, board, said } = made
+    const pad = await reach(editor, board, 'board', 'pad')
+    await editor.mouse.click(pad.x, pad.y)
+    const first = await reach(editor, kanban, 'kanban', 0)
+    await editor.mouse.click(first.x, first.y)
+    await until(async () => (await title(editor)).startsWith('a.md'))
+    await shown(editor).click()
+    const box = (await shown(editor).boundingBox())!
+    const cdp = await editor.context().newCDPSession(editor)
+    const from = await reach(editor, kanban, 'kanban', 1)
+    const token = (await said()).find(data => data.token === 'b.md')!.is!
+    await slowReads(app, 500)
+    // The press that starts the drag, the drop it ends in and the release. A drag of Chromium's own, as dragged starts
+    // one, keeps the keys sent after it from every frame
+    const to = { x: box.x + box.width / 2, y: box.y + 10 }
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', clickCount: 1 })
+    await droppedText(cdp, to, `hetu-drag:${token}`)
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: to.x, y: to.y, button: 'left', clickCount: 1 })
+    expect(await title(editor)).toMatch(/^a\.md/)
+    const front = () => until(async () => (await title(editor)).startsWith('b.md'))
+    return { ...made, front }
+  }
+  const letters = 'abcdefghijklmnopqrstuvwxyz'
+
+  it('takes focus once open when nothing came after the drop', async () => {
+    const { app, editor, front } = await dropping()
+    await front()
+    await until(async () => (await active(editor)) === 'note')
+    await typeThroughMain(app, 'q', 20)
+    await until(async () => (await shown(editor).innerText()) === 'qbeta')
+  })
+
+  it('takes none from a frame pressed since, whose keys all reach it', async () => {
+    const { app, editor, kanban, said, front } = await dropping()
+    const pad = await inFrame(editor, 'kanban', 'pad')
+    await editor.mouse.click(pad.x, pad.y)
+    expect(await typeThroughMain(app, letters, 50)).toEqual([])
+    await front()
+    await until(async () => (await keysIn(said, kanban)) === letters)
+    expect(await active(editor)).toBe('IFRAME')
+    expect(await texts(editor)).toEqual(['alpha', 'beta'])
+  })
+
+  it('takes none from a frame pressed while the page works on the open, its press not yet heard', async () => {
+    const { app, editor, kanban, said, front, dataDir } = await dropping()
+    // The page works 300 ms as the note's editor is made
+    await editor.evaluate(() => {
+      const scope = window as unknown as { working: boolean }
+      const observer = new MutationObserver(records => {
+        if (!records.some(record => [...record.addedNodes].some(node => (node as Element).classList?.contains('editor')))) return
+        observer.disconnect()
+        console.log('working')
+        const end = Date.now() + 300
+        while (Date.now() < end) { /* the page's thread held */ }
+        scope.working = true
+      })
+      observer.observe(document.getElementById('editors')!, { childList: true, subtree: true })
+    })
+    // Main's push of the press comes 10 ms after the page is free again
+    await app.evaluate(({ webContents }) => {
+      const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
+      const send = contents.send.bind(contents)
+      contents.send = (channel: string, ...args: unknown[]) => {
+        if (channel !== 'hetu:press') return send(channel, ...args)
+        void contents.executeJavaScript('0').then(() => setTimeout(() => send(channel, ...args), 10))
+      }
+    })
+    const pad = await inFrame(editor, 'kanban', 'pad')
+    await editor.waitForEvent('console', message => message.text() === 'working')
+    await editor.mouse.click(pad.x, pad.y)
+    await front()
+    await tick(400)
+    expect(await typeThroughMain(app, 'abc', 20)).toEqual([])
+    await until(async () => (await keysIn(said, kanban)) === 'abc')
+    expect(await texts(editor)).toEqual(['alpha', 'beta'])
+    expect(await logged(dataDir, 'frame.focus-taken')).toBe(false)
+  })
+
+  it('takes none from the frame it was dragged out of once a key was typed there', async () => {
+    const { app, editor, kanban, said, front } = await dropping()
+    expect(await typeThroughMain(app, letters, 50)).toEqual([])
+    await front()
+    await until(async () => (await keysIn(said, kanban)) === letters)
+    expect(await active(editor)).toBe('IFRAME')
+    expect(await texts(editor)).toEqual(['alpha', 'beta'])
+  })
+
+  it('takes none after a press in the note it was dropped on, whose hidden text gets no key either', async () => {
+    const { app, editor, front } = await dropping()
+    await shown(editor).click()
+    await front()
+    await until(async () => (await active(editor)) === 'title')
+    await typeThroughMain(app, 'abc', 20)
+    await tick(300)
+    expect(await texts(editor)).toEqual(['alpha', 'beta'])
+  })
+
+  it('takes none after focus moved to an element of the page', async () => {
+    const { app, editor, front } = await dropping()
+    await editor.locator('#views').focus()
+    await front()
+    await tick(300)
+    expect(await editor.evaluate(() => document.activeElement?.id)).toBe('views')
+    await typeThroughMain(app, 'ab', 20)
+    expect(await texts(editor)).toEqual(['alpha', 'beta'])
+  })
+
+  it('takes focus all the same when another plugin\'s frame took it meanwhile and the page took it back', async () => {
+    const { app, editor, board, said, front, dataDir } = await dropping()
+    await tell(board, { steal: 0 })
+    await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'board' }))
+    await front()
+    await until(async () => (await active(editor)) === 'note')
+    await tick(300)
+    await typeThroughMain(app, 'q', 20)
+    await until(async () => (await shown(editor).innerText()) === 'qbeta')
+    expect(await keysIn(said, board)).toBe('')
   })
 })
