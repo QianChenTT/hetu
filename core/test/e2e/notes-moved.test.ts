@@ -89,7 +89,7 @@ describe('an open note hetu moved', () => {
     await editor.keyboard.press('ControlOrMeta+s')
     await until(async () => (await readFile(path.join(folder, 'b.md'), 'utf8')) === 'alpha typed')
     expect((await readdir(folder)).sort()).toEqual(['b.md'])
-    expect(await title(editor)).toBe('b.md')
+    await until(async () => (await title(editor)) === 'b.md')
   })
 
   it('names its tab and the title by its new path with another note open, and its tab while it is behind', async () => {
