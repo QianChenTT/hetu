@@ -1,12 +1,12 @@
 diff --git a/footnotes/src/view.ts b/footnotes/src/view.ts
-index 1234d3e..26e2814 100644
+index acfb727..f6d4cdc 100644
 --- a/footnotes/src/view.ts
 +++ b/footnotes/src/view.ts
-@@ -93,7 +93,6 @@ export function viewOf(look: Look): UiNode {
-   const children: UiNode[] = []
-   if (look.status !== null) children.push({ id: 'status', kind: 'text', text: shown(look.status).slice(0, MAX_TEXT), style: { ...NOTE } })
-   if (look.note === null) children.push({ id: 'empty', kind: 'text', text: 'Open a note to see its footnotes', style: { ...NOTE } })
--  else if (look.footnotes.length === 0) children.push({ id: 'empty', kind: 'text', text: 'No footnotes in this note', style: { ...NOTE } })
-   else children.push(...look.footnotes.map(footnote => row(footnote, look)))
-   return { id: 'root', kind: 'box', style: { ...ROOT }, children }
+@@ -67,7 +67,6 @@ export function linesOf(look: Look): Line[] {
+   const lines: Line[] = []
+   if (look.status !== null) lines.push({ kind: 'words', text: shown(look.status).slice(0, MAX_TEXT) })
+   if (look.note === null) lines.push({ kind: 'words', text: 'Open a note to see its footnotes' })
+-  else if (look.footnotes.length === 0) lines.push({ kind: 'words', text: 'No footnotes in this note' })
+   else lines.push(...look.footnotes.map(footnote => row(footnote, look)))
+   return lines
  }
