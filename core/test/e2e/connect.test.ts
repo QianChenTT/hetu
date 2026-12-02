@@ -116,7 +116,7 @@ describe('a connect in the trusted window', () => {
     expect(await handleRefusals(worker)).toEqual([])
   })
 
-  it('hands a Cancel as no once, then a connect waiting when the door restarts is gone and can\'t be confirmed', async () => {
+  it('hands a Cancel as no once, then a connect waiting when the door restarts is gone and can\'t be confirmed (D-768)', async () => {
     const { app, editor, worker } = await started()
     const first = ((await connect(worker, asked(4))).result as { handle: string }).handle
     const { page } = await trustedPage(app, editor)
@@ -140,7 +140,7 @@ describe('a connect in the trusted window', () => {
     await tick(PAST_DELAY)
     // Sent by a script the core counts it for nothing. With a real press just before, it finds the request gone
     expect((await ask(page, 'security.confirm', { requestId: id })).refusal?.code).toBe('throttled')
-    await page.locator('h2').first().click()
+    await page.locator('header').click()
     expect((await ask(page, 'security.confirm', { requestId: id })).refusal?.code).toBe('not-found')
     // The door started again reaches the holder as its second incarnation, which asks about the old handle
     await until(async () => (await reports(worker)).some(report => report.incarnation === 2), 20_000)

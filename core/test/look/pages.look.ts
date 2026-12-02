@@ -63,13 +63,14 @@ describe('the trusted window, each tab with a request and an install to review',
     expect((await ask(editor, 'app.openSecurity')).ok).toBe(true)
     page = await pageAt(app, 'hetu://trusted/')
     await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
-    await until(async () => await page.locator('#panel h2').count() > 0)
+    await until(async () => await page.locator('#panel > *').count() > 0)
     // Past the input delay, which greys every control
     await tick(1300)
     const zip = path.join(await temp(), 'plugins.zip')
     await writeFile(zip, makeZip(NAMES.flatMap((name, at) => Object.entries(filesFor(workerManifest(`named-${at}`, { name, capabilities: [] }), { 'worker.js': '' })).map(([file, data]) => ({ name: `named-${at}/${file}`, data })))))
     await stubPicker(app, zip)
     await page.locator('#tab-plugins').click()
+    await page.getByRole('button', { name: 'Install a plugin', exact: true }).click()
     await page.getByRole('button', { name: 'Install from a zip' }).first().click()
     for (const name of [ID, ...NAMES]) await page.getByText(name).first().waitFor()
     // The fold is opened, since what is in a closed one isn't drawn

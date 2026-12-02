@@ -7,6 +7,7 @@ import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { ask, stubPicker } from '../drive.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
+import { editLimit } from '../trusted-rows.ts'
 import { cleanup, editorPage, exited, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows } from './helpers.ts'
 
 // What waits for the human in the trusted window, drawn by React: a request swapped under a press, the input delay
@@ -39,7 +40,7 @@ async function opened(app: ElectronApplication, editor: Page): Promise<Page> {
   expect((await ask(editor, 'app.openSecurity')).ok).toBe(true)
   const page = await pageAt(app, 'hetu://trusted/')
   await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
-  await until(async () => await page.locator('#panel h2').count() > 0)
+  await until(async () => await page.locator('#panel > *').count() > 0)
   return page
 }
 
@@ -192,7 +193,7 @@ describe('a request that changes under its id', () => {
     const { editor, page } = await waiting()
     const old = (await button(page, 'Confirm').elementHandle())!
     await held(editor, limit(20000))
-    await showing(page, '1 more waiting')
+    await showing(page, `Next: ${limitLine(20000)}`)
     expect(await old.evaluate(node => node.isConnected)).toBe(true)
     expect(await button(page, 'Confirm').isEnabled()).toBe(true)
   })
@@ -206,7 +207,12 @@ describe('a Confirm and an Install on the page together', () => {
     await writeFile(zip, makeZip(Object.entries(files).map(([name, text]) => ({ name, data: text }))))
     await stubPicker(app, zip)
   }
-  const pickZip = (page: Page) => page.getByRole('button', { name: 'Install from a zip' }).first().click()
+  // The install controls stand in a fold the Plugins tab opens, which is open already when no plugin is installed
+  const pickZip = async (page: Page) => {
+    const zip = page.getByRole('button', { name: 'Install from a zip' }).first()
+    if (await zip.count() === 0) await page.getByRole('button', { name: 'Install a plugin', exact: true }).click()
+    await zip.click()
+  }
   const installOf = (page: Page) => page.locator('section.installing').getByRole('button', { name: 'Install', exact: true })
   const confirmOf = (page: Page) => page.locator('section.request:not(.installing)').getByRole('button', { name: 'Confirm', exact: true })
 
@@ -277,6 +283,7 @@ describe('the input delay since the window gained focus', () => {
     const page = await opened(app, editor)
     await showing(page, limitLine(20000))
     await tick(PAST_DELAY)
+    await page.getByRole('button', { name: 'Install a plugin', exact: true }).click()
     const root = page.locator('#root')
     const enabled = () => root.locator('button, input, select').evaluateAll(all => all.filter(each => each.getAttribute('aria-disabled') !== 'true').length)
     const all = await root.locator('button, input, select').count()
@@ -293,18 +300,18 @@ describe('the input delay since the window gained focus', () => {
         const controls = [...document.querySelectorAll<HTMLElement>('#root button, #root input, #root select')]
         const named = (name: string) => controls.find(each => each.textContent === name)!
         named('Cancel').click()
-        named('Limits').click()
+        document.getElementById('tab-limits')!.click()
         const field = document.querySelector<HTMLInputElement>('input[data-key="link:list"]')!
         const typed = field.dispatchEvent(new InputEvent('beforeinput', { data: 'x', bubbles: true, cancelable: true }))
         const arrow = document.getElementById('tab-plugins')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
         setTimeout(() => resolve({
           live: controls.filter(each => each.getAttribute('aria-disabled') !== 'true').length,
           focused: document.activeElement?.textContent, typed, arrow,
-          tab: document.querySelector('[role=tab][aria-selected=true]')?.textContent,
+          tab: document.querySelector('[role=tab][aria-selected=true]')?.id,
         }), 50)
       }))
     })
-    expect(during).toEqual({ live: 0, focused: 'Cancel', typed: false, arrow: false, tab: 'Plugins' })
+    expect(during).toEqual({ live: 0, focused: 'Cancel', typed: false, arrow: false, tab: 'tab-plugins' })
     expect((await button(page, 'Confirm').boundingBox())!.y).toBe(top)
 
     await until(async () => await enabled() === all)
@@ -327,7 +334,7 @@ describe('focus in the trusted window', () => {
     expect(await focused(page)).toBe(`H1 ${limitLine(20000)}`)
     expect(await page.getByRole('status').textContent()).toBe(`Waiting for your Confirm: ${limitLine(20000)}`)
     await held(editor, limit(30000))
-    await showing(page, '1 more waiting')
+    await showing(page, 'Next: ')
     await tick(PAST_DELAY)
     await button(page, 'Cancel').click()
     await showing(page, limitLine(30000))
@@ -345,7 +352,7 @@ describe('focus in the trusted window', () => {
     const page = await opened(app, editor)
     await tick(PAST_DELAY)
     await page.getByRole('tab', { name: 'Limits', exact: true }).click()
-    await showing(page, 'Time to start (ms) · fixed')
+    await editLimit(page, 'Time to start')
     await page.evaluate(() => window.scrollTo(0, 400))
     // The first control drawn below the top of the window, then its place in it once a draw made it anew
     const name = await page.locator('.limit input').evaluateAll(all => all.find(each => each.getBoundingClientRect().top > 200)!.getAttribute('aria-label')!)
@@ -363,6 +370,7 @@ describe('focus in the trusted window', () => {
   it('stays in a field the human types in, the status line saying the request', async () => {
     const { app, editor } = await started()
     const page = await opened(app, editor)
+    await page.getByRole('button', { name: 'Install a plugin', exact: true }).click()
     const link = page.locator('.plugins input[data-key="link:list"]')
     await link.fill('https://a')
     await held(editor, limit(20000))
@@ -382,7 +390,7 @@ describe('the word typed for a request', () => {
     await word.fill('gat')
     await word.evaluate(input => (input as HTMLInputElement).setSelectionRange(1, 1))
     await held(editor, { kind: 'plugin.off', plugin: 'lock' })
-    await showing(page, '1 more waiting')
+    await showing(page, 'Next: ')
     expect(await word.evaluate(input => [(input as HTMLInputElement).value, (input as HTMLInputElement).selectionStart, document.activeElement === input])).toEqual(['gat', 1, true])
     await page.getByRole('tab', { name: 'Limits', exact: true }).click()
     expect(await word.inputValue()).toBe('gat')
@@ -482,7 +490,7 @@ describe('a draw of the trusted page that throws', () => {
     const page = await opened(app, editor)
     await tick(PAST_DELAY)
     await held(editor, limit(20000))
-    await showing(page, 'hetu couldn’t draw this window, so nothing can be confirmed in it. Restart hetu or quit')
+    await showing(page, 'hetu couldn’t draw this window, so nothing can be confirmed in it')
     expect(await page.locator('#root button:visible').allInnerTexts()).toEqual(['Restart hetu', 'Quit'])
     const done = exited(app)
     await page.locator('section.stopped').getByRole('button', { name: 'Quit', exact: true }).click()

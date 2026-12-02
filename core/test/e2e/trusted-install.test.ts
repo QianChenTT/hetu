@@ -30,7 +30,7 @@ async function started(): Promise<{ dataDir: string, app: ElectronApplication, e
   expect((await ask(editor, 'app.openSecurity')).ok).toBe(true)
   const page = await pageAt(app, 'hetu://trusted/')
   await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
-  await until(async () => await page.locator('#panel h2').count() > 0)
+  await until(async () => await page.locator('#panel > *').count() > 0)
   await tick(PAST_DELAY)
   return { dataDir, app, editor, page }
 }
@@ -45,6 +45,10 @@ async function picks(app: ElectronApplication, plugins: Record<string, object>):
 }
 
 const pickZip = (page: Page) => page.getByRole('button', { name: 'Install from a zip' }).first()
+// The install controls stand in a fold the Plugins tab opens, which is open already when no plugin is installed
+const installFold = async (page: Page) => {
+  if (await pickZip(page).count() === 0) await page.getByRole('button', { name: 'Install a plugin', exact: true }).click()
+}
 const box = (page: Page) => page.locator('section.installing')
 const installOf = (page: Page) => box(page).getByRole('button', { name: 'Install', exact: true })
 const cancelOf = (page: Page) => box(page).getByRole('button', { name: 'Cancel', exact: true })
@@ -59,11 +63,12 @@ describe('the plugins found', () => {
   it('start ticked but for class 4, with one installed at its version named and left out of the install', async () => {
     const { app, editor, page } = await started()
     await picks(app, { greeter: { capabilities: [READ] }, runner: { capabilities: [GIT] }, quiet: {} })
+    await installFold(page)
     await pickZip(page).click()
     await until(async () => await box(page).count() === 1)
     expect(await box(page).locator('fieldset').count()).toBe(2)
     expect(await tickOf(page, 'greeter').isChecked()).toBe(true)
-    expect(await box(page).locator('fieldset', { hasText: '(runner)' }).innerText()).toContain('class 4')
+    expect(await box(page).locator('fieldset', { hasText: '(runner)' }).innerText()).toContain('Class 4, Powerful')
     expect(await tickOf(page, 'runner').isChecked()).toBe(false)
     expect(await box(page).innerText()).toContain('Already installed at this version and left out: quiet 1.0.0')
     expect(await box(page).locator('.ticked').innerText()).toBe('1 of 2 ticked')
@@ -85,6 +90,7 @@ describe('the plugins found', () => {
   it('lists one of another version with its tick', async () => {
     const { app, page } = await started()
     await picks(app, { quiet: { version: '1.0.1' } })
+    await installFold(page)
     await pickZip(page).click()
     await until(async () => await box(page).count() === 1)
     expect(await box(page).locator('fieldset').innerText()).toContain('replaces version 1.0.0')
@@ -94,6 +100,7 @@ describe('the plugins found', () => {
   it('offer Cancel alone when every one is installed at its version, which drops the staging', async () => {
     const { dataDir, app, page } = await started()
     await picks(app, { quiet: {} })
+    await installFold(page)
     await pickZip(page).click()
     await until(async () => await box(page).count() === 1)
     expect(await box(page).getByRole('heading').innerText()).toBe('Nothing to install')
@@ -110,6 +117,7 @@ describe('the bar holding Install and Cancel', () => {
   async function reviewing(): Promise<{ page: Page }> {
     const { app, page } = await started()
     await picks(app, eight)
+    await installFold(page)
     await pickZip(page).click()
     await until(async () => await box(page).locator('fieldset').count() === 8)
     await until(() => installOf(page).isEnabled())
@@ -130,7 +138,7 @@ describe('the bar holding Install and Cancel', () => {
     expect(await box(page).locator('.ticked').innerText()).toBe('8 of 8 ticked')
     for (const letter of 'abcdefgh') {
       const card = box(page).locator('fieldset', { hasText: `(card-${letter})` })
-      expect(await card.getByText('class 1, Reader', { exact: true }).isVisible()).toBe(true)
+      expect(await card.getByText('Class 1, Reader', { exact: true }).isVisible()).toBe(true)
       expect(await card.getByRole('list', { name: `What card-${letter} may do` }).getByText('Read the notes at "notes/**"').isVisible()).toBe(true)
     }
     await box(page).evaluate(section => section.scrollIntoView({ block: 'end' }))
@@ -179,13 +187,15 @@ describe('the Install in the bar', () => {
     await page.evaluate(() => {
       const marks: { drawn?: number, first?: boolean[], enabled?: number } = (window as unknown as { marks: object }).marks = {}
       new MutationObserver(() => {
-        const [install, cancel] = document.querySelectorAll<HTMLButtonElement>('.install-bar button')
+        // Cancel stands first, then Install
+        const [cancel, install] = document.querySelectorAll<HTMLButtonElement>('.install-bar button')
         if (install === undefined) return
         marks.drawn ??= performance.now()
         marks.first ??= [install.disabled, cancel!.getAttribute('aria-disabled') === 'true', [...document.querySelectorAll('fieldset input')].every(each => each.getAttribute('aria-disabled') === 'true')]
         if (!install.disabled) marks.enabled ??= performance.now()
       }).observe(document, { subtree: true, childList: true, attributes: true })
     })
+    await installFold(page)
     await pickZip(page).click()
     await until(async () => await installOf(page).count() === 1)
     // A press begun inside the delay and let go after it
@@ -208,6 +218,7 @@ describe('the Install in the bar', () => {
   it.each(['Enter', 'Space', 'the mouse'])('installs nothing of a newer staging by %s let go after the last one was under it', async press => {
     const { app, editor, page } = await started()
     await picks(app, eight)
+    await installFold(page)
     await pickZip(page).click()
     await until(async () => await installOf(page).count() === 1 && await installOf(page).isEnabled())
     await page.evaluate(() => window.scrollTo(0, 0))
@@ -222,6 +233,7 @@ describe('the Install in the bar', () => {
       await installOf(page).focus()
       await send(app, 'keyDown', press)
     }
+    await installFold(page)
     await pickZip(page).evaluate(button => (button as HTMLButtonElement).click())
     await until(async () => await tickOf(page, 'new-card-a').count() === 1)
     expect(await old.evaluate(node => node.isConnected)).toBe(false)
@@ -241,6 +253,7 @@ describe('the Install in the bar', () => {
   it('acts on Enter as it is let go', async () => {
     const { app, editor, page } = await started()
     await picks(app, eight)
+    await installFold(page)
     await pickZip(page).click()
     await until(async () => await installOf(page).count() === 1 && await installOf(page).isEnabled())
     expect(await page.evaluate(() => document.activeElement!.id)).toBe('installing-heading')

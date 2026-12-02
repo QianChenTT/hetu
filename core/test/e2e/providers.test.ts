@@ -7,6 +7,7 @@ import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, hashOf, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
+import { rowOf } from '../trusted-rows.ts'
 import { cleanup, editorPage, launch, logged, pageAt, records, temp, tick, until, visibleWindows, workersPage, openByHand, setUp, writeOpener } from './helpers.ts'
 import { ask, type Reply } from '../drive.ts'
 
@@ -271,10 +272,12 @@ self.onmessage = event => {
     await editor.getByRole('button', { name: 'Plugins and security' }).click()
     const page = await pageAt(app, 'hetu://trusted/')
     await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
-    const row = (id: string) => page.locator('.plugin', { hasText: `${id} ·` })
+    const row = (id: string) => rowOf(page, `folder:${id}`)
     await until(async () => (await row('listener').innerText()).includes('class 3'))
     await tick(PAST_DELAY)
-    await row('reader').getByRole('button', { name: 'Approve' }).click()
+    // The approval may already stand at the top, where the row only points to it
+    const approve = row('reader').getByRole('button', { name: 'Approve reader', exact: true })
+    if (await approve.count() === 1) await approve.click()
     await until(async () => (await page.locator('#root').innerText()).includes('Raises listener from class 3, Network to class 4, Powerful'))
     await tick(PAST_DELAY)
     await page.getByRole('button', { name: 'Confirm' }).click()

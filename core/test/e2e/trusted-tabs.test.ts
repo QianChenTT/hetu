@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { defaultSwitches, StateStore, type Switches } from '../../backend/boot/state.ts'
 import { ask } from '../drive.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
+import { editLimit, rowOf, switchOf } from '../trusted-rows.ts'
 import { cleanup, editorPage, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows } from './helpers.ts'
 
 // The trusted window's tabs: what a press, an Enter, a focus and a field half typed live through, the Tab order, the
@@ -40,7 +41,7 @@ async function opened(app: ElectronApplication, editor: Page): Promise<Page> {
   expect((await ask(editor, 'app.openSecurity')).ok).toBe(true)
   const page = await pageAt(app, 'hetu://trusted/')
   await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
-  await until(async () => await page.locator('#panel h2').count() > 0)
+  await until(async () => await page.locator('#panel > *').count() > 0)
   await tick(PAST_DELAY)
   return page
 }
@@ -52,9 +53,10 @@ const same = (on: Locator) => on.evaluate(element => document.activeElement === 
 const send = (app: ElectronApplication, type: 'keyDown' | 'char' | 'keyUp', keyCode: string) => app.evaluate(({ webContents }, [type, keyCode]) => {
   webContents.getAllWebContents().find(each => each.getURL() === 'hetu://trusted/')!.sendInputEvent({ type, keyCode })
 }, [type, keyCode] as const)
-const readyMsValue = (page: Page) => page.getByLabel('New value for Time to start (ms)', { exact: true })
-const readyMsWho = (page: Page) => page.getByLabel('Who Time to start (ms) is set for', { exact: true })
-const readyMsSet = (page: Page) => page.locator('.limit', { hasText: 'Time to start (ms) ·' }).getByRole('button', { name: 'Set' })
+const readyMsValue = (page: Page) => page.getByLabel('New value for Time to start', { exact: true })
+const readyMsWho = (page: Page) => page.getByLabel('Who Time to start is set for', { exact: true })
+const readyMsSet = (page: Page) => page.locator('.limit', { hasText: 'Time to start' }).getByRole('button', { name: 'Set', exact: true })
+const changeReadyMs = (page: Page) => editLimit(page, 'Time to start')
 const focused = (page: Page) => page.evaluate(() => {
   const active = document.activeElement!
   return `${active.tagName} ${active.id !== '' ? active.id : active.textContent}`
@@ -68,7 +70,8 @@ describe('a request that comes while the human is on a tab', () => {
     await held(editor, limit(40000))
     const page = await opened(app, editor)
     await tabOf(page, 'Limits').click()
-    await readyMsValue(page).fill('20000')
+    await changeReadyMs(page)
+    await readyMsValue(page).fill('20 s')
     await readyMsWho(page).selectOption('reader')
     const set = (await readyMsSet(page).elementHandle())!
     if (press === 'the mouse') {
@@ -79,27 +82,29 @@ describe('a request that comes while the human is on a tab', () => {
       await send(app, 'keyDown', 'Enter')
     }
     await held(editor, limit(50000))
-    await showing(page, '2 more waiting')
+    await showing(page, 'and 1 more waiting')
     expect(await set.evaluate(node => node.isConnected)).toBe(true)
-    expect([await readyMsValue(page).inputValue(), await readyMsWho(page).inputValue()]).toEqual(['20000', 'reader'])
+    expect([await readyMsValue(page).inputValue(), await readyMsWho(page).inputValue()]).toEqual(['20 s', 'reader'])
     if (press === 'the mouse') await page.mouse.up()
     else await send(app, 'keyUp', 'Enter')
-    await showing(page, '3 more waiting')
+    await showing(page, 'and 2 more waiting')
     expect(await requests(editor)).toBe(4)
     // Answered, so nothing typed is left
-    await until(async () => await readyMsValue(page).inputValue() === '')
+    await until(async () => await readyMsValue(page).count() === 0)
+    await changeReadyMs(page)
+    expect(await readyMsValue(page).inputValue()).toBe('')
     expect(await readyMsWho(page).inputValue()).toBe('')
   })
 
   it('takes nothing from a press on a tab', async () => {
     const { app, editor } = await started()
     const page = await opened(app, editor)
-    await tabOf(page, 'Identities').hover()
+    await tabOf(page, 'Notes folder').hover()
     await page.mouse.down()
     await held(editor, limit(20000))
     await showing(page, limitLine(20000))
     await page.mouse.up()
-    await until(async () => await tabOf(page, 'Identities').getAttribute('aria-selected') === 'true')
+    await until(async () => await tabOf(page, 'Notes folder').getAttribute('aria-selected') === 'true')
   })
 })
 
@@ -107,6 +112,7 @@ describe('a field half typed', () => {
   it('is kept with its caret across updates and across a tab picked and back, a value refused kept too', async () => {
     const { app, editor } = await started()
     const page = await opened(app, editor)
+    await page.getByRole('button', { name: 'Install a plugin', exact: true }).click()
     const link = page.locator('.plugins input[data-key="link:list"]')
     await link.fill('https://a/b')
     await link.evaluate(input => (input as HTMLInputElement).setSelectionRange(3, 3))
@@ -114,11 +120,12 @@ describe('a field half typed', () => {
     await showing(page, limitLine(20000))
     expect(await link.evaluate(input => [(input as HTMLInputElement).value, (input as HTMLInputElement).selectionStart, document.activeElement === input])).toEqual(['https://a/b', 3, true])
     await tabOf(page, 'Limits').click()
+    await changeReadyMs(page)
     await readyMsValue(page).fill('ten')
     await readyMsSet(page).click()
-    await showing(page, 'Type a whole number from 1 up')
+    await showing(page, 'Type a time with its unit, such as 30 s')
     // Its words are in the page once
-    expect(await page.evaluate(() => document.body.textContent!.split('Type a whole number from 1 up').length)).toBe(2)
+    expect(await page.evaluate(() => document.body.textContent!.split('Type a time with its unit, such as 30 s').length)).toBe(2)
     expect(await readyMsValue(page).inputValue()).toBe('ten')
     await tabOf(page, 'Plugins').click()
     expect(await link.inputValue()).toBe('https://a/b')
@@ -144,25 +151,26 @@ describe('focus on the tabs', () => {
   it('stays on a control across an update and goes to the one that took its place, a press on it counting for nothing', async () => {
     const { app, editor } = await started()
     const page = await opened(app, editor)
-    const row = page.locator('div.plugin', { hasText: 'reader ·' })
-    const item = row.locator('p.item').first()
+    const row = rowOf(page, 'folder:reader')
+    await row.getByRole('button', { name: 'reader', exact: true }).click()
+    const item = switchOf(row, 'reader: Read all your notes')
     expect(await page.getByRole('button', { name: 'Remove reader', exact: true }).count()).toBe(1)
-    expect(await item.getByRole('button', { name: 'Switch off reader: Read all your notes', exact: true }).count()).toBe(1)
-    await item.getByRole('button', { name: 'Switch off' }).focus()
+    expect(await item.getAttribute('aria-checked')).toBe('true')
+    await item.focus()
     await held(editor, limit(20000))
     await showing(page, limitLine(20000))
     // A heading drawn takes it, back on the item for the rest
-    await item.getByRole('button', { name: 'Switch off' }).focus()
+    await item.focus()
     await held(editor, limit(30000))
-    await showing(page, '1 more waiting')
-    expect(await same(item.getByRole('button', { name: 'Switch off' }))).toBe(true)
+    await showing(page, `Next: ${limitLine(30000)}`)
+    expect(await same(item)).toBe(true)
     // Narrows, so it applies at once and the switch turns
-    const old = (await item.getByRole('button').elementHandle())!
+    const old = (await item.elementHandle())!
     await send(app, 'keyDown', 'Enter')
     await send(app, 'keyUp', 'Enter')
-    await item.getByRole('button', { name: 'Switch on' }).waitFor()
+    await until(async () => await item.getAttribute('aria-checked') === 'false')
     expect(await old.evaluate(node => node.isConnected)).toBe(false)
-    expect(await same(item.getByRole('button', { name: 'Switch on' }))).toBe(true)
+    expect(await same(item)).toBe(true)
   })
 
   it('goes to the panel with its control gone with the tab, never the body', async () => {
@@ -170,7 +178,7 @@ describe('focus on the tabs', () => {
     const page = await opened(app, editor)
     await tabOf(page, 'Get started').click()
     await page.getByRole('button', { name: 'Go to Plugins' }).click()
-    await showing(page, 'reader ·')
+    await rowOf(page, 'folder:reader').waitFor()
     expect(await focused(page)).toBe('DIV panel')
   })
 
@@ -203,16 +211,27 @@ describe('the Tab order', () => {
     expect(await page.evaluate(() => document.activeElement!.closest('#panel') !== null)).toBe(true)
     // Their place, as the window is at its top and scrolled down
     await tabOf(page, 'Limits').click()
+    // Customize draws the whole list, which is long enough to scroll
+    await page.getByRole('radio', { name: 'Customize', exact: true }).click()
     const places = async () => {
       const [side, actions, content] = await Promise.all(['.side', '.app-actions', '#panel'].map(each => page.locator(each).boundingBox()))
       return { left: actions!.x - side!.x, under: actions!.y - (side!.y + side!.height), beside: actions!.x + actions!.width <= content!.x, top: side!.y }
     }
     const before = await places()
     expect(before).toMatchObject({ left: 0, beside: true })
-    expect(before.under).toBeGreaterThan(8)
+    expect(before.under).toBeGreaterThanOrEqual(8)
     expect(before.under).toBeLessThan(24)
     await page.evaluate(() => window.scrollTo(0, 400))
-    await until(async () => (await places()).top === 12)
+    // The tabs stick a line and a half under the window's top, in the sheet's own line
+    const stuck = await page.evaluate(() => {
+      const probe = document.createElement('div')
+      probe.style.height = 'calc(var(--R) * 1.5)'
+      document.body.append(probe)
+      const height = probe.getBoundingClientRect().height
+      probe.remove()
+      return height
+    })
+    await until(async () => (await places()).top === stuck)
     const after = await places()
     expect(Math.abs(after.under - before.under)).toBeLessThan(2)
     expect(after).toMatchObject({ left: 0, beside: true })
@@ -223,7 +242,7 @@ describe('the marks and the note', () => {
   it('fit beside every tab’s name, and the empty note takes no place', async () => {
     const { app, editor } = await started({ confirmOff: true })
     const page = await opened(app, editor)
-    expect(await tabOf(page, 'Switches').locator('.mark').innerText()).toBe('1 LOOSENED')
+    expect(await tabOf(page, 'Switches').locator('.mark').innerText()).toBe('1 LOOSENED')
     // Two counts, each of two digits, the longest a mark gets
     const widths = await tabOf(page, 'Switches').evaluate(tab => {
       tab.querySelector('.mark')!.textContent = '10 failed · 10 loosened'
@@ -239,9 +258,9 @@ describe('the Advanced section', () => {
   it('is folded, opens by a click and by Enter let go, and stays as it was left across tabs and updates', async () => {
     const { app, editor } = await started()
     const page = await opened(app, editor)
-    expect(await page.locator('.plugin', { hasText: 'gate ·' }).count()).toBe(0)
+    expect(await rowOf(page, 'core:gate').count()).toBe(0)
     await tabOf(page, 'Switches').click()
-    const row = page.locator('.plugin', { hasText: 'gate ·' })
+    const row = rowOf(page, 'core:gate')
     expect(await row.isVisible()).toBe(false)
     const summary = page.locator('summary')
     await summary.click()
@@ -266,13 +285,16 @@ describe('the Advanced section', () => {
     const { dataDir, app, editor } = await started({ confirmOff: true })
     const page = await opened(app, editor)
     await tabOf(page, 'Switches').click()
-    expect(await page.locator('summary').innerText()).toBe('Advanced · LOOSENED Confirm off for this window · 2 unsigned builds trusted')
+    expect(await page.locator('summary').innerText()).toBe('Advanced · LOOSENED Confirms off in this window · 2 unsigned builds trusted')
     await page.locator('summary').click()
-    await page.locator('p', { hasText: 'Verification skipped: off' }).getByRole('button', { name: 'Switch on' }).click()
+    const checks = switchOf(page, 'Check plugin files verification skipped')
+    expect(await checks.getAttribute('aria-checked')).toBe('true')
+    await checks.click()
     await until(() => logged(dataDir, 'security.applied', { kind: 'skipVerification' }))
     await until(async () => (await page.locator('summary').innerText()).includes('verification skipped'))
+    expect(await checks.getAttribute('aria-checked')).toBe('false')
     await page.locator('summary').click()
-    expect(await page.locator('summary').innerText()).toBe('Advanced · LOOSENED Confirm off for this window · verification skipped · 2 unsigned builds trusted')
+    expect(await page.locator('summary').innerText()).toBe('Advanced · LOOSENED Confirms off in this window · verification skipped · 2 unsigned builds trusted')
   })
 })
 
@@ -281,7 +303,8 @@ describe('the window’s scroll', () => {
     const { app, editor } = await started()
     const page = await opened(app, editor)
     await tabOf(page, 'Limits').click()
-    await readyMsValue(page).fill('20000')
+    await changeReadyMs(page)
+    await readyMsValue(page).fill('20 s')
     await readyMsSet(page).evaluate(button => button.scrollIntoView({ block: 'center' }))
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200)
     await readyMsSet(page).click()
@@ -309,7 +332,7 @@ describe('a screen that can’t be built', () => {
       }) as typeof JSON.stringify
     })
     await held(editor, limit(30000))
-    await showing(page, 'hetu couldn’t draw this window, so nothing can be confirmed in it. Restart hetu or quit')
+    await showing(page, 'hetu couldn’t draw this window, so nothing can be confirmed in it')
     expect(await page.locator('#root button:visible').allInnerTexts()).toEqual(['Restart hetu', 'Quit'])
     expect(await focused(page)).toMatch(/^SECTION/)
   })
@@ -328,7 +351,8 @@ describe('a tab that can’t be drawn', () => {
       }) as typeof document.createElement
     })
     await tabOf(page, 'Limits').click()
-    await showing(page, 'hetu couldn’t draw this window, so nothing can be confirmed in it. Restart hetu or quit')
+    await changeReadyMs(page)
+    await showing(page, 'hetu couldn’t draw this window, so nothing can be confirmed in it')
     expect(await page.locator('#root button:visible').allInnerTexts()).toEqual(['Restart hetu', 'Quit'])
   })
 })
