@@ -1,45 +1,54 @@
-/* The look is hetu.css, linked before this. Here is what the sheet has no part for: the fixed light theme, where the
-   window's parts stand and text that always wraps, since a human reads or approves all of it */
+/* The look is hetu.css (V2), linked before this. Here is what the sheet has no part for: the fixed dark theme, where the
+   window's parts stand and text that always wraps, since a human reads or approves all of it. Gaps inside a part are 8 px */
 
-/* Light whatever the system's theme, each hue and its swapped value too */
-:root {
-  color-scheme: light;
-  scrollbar-gutter: stable;
-  --ground: #fafafa; --ink: #0a0a0a;
-  --ok: #006e31; --warn: #6e5800; --deny: #b8141a;
-  --ok-x: #00d26a; --warn-x: #ffd400; --deny-x: #ff4d4d;
+/* Dark whatever the system's theme or a theme set on the page, each hue and its swapped value too, which on a swapped
+   surface is the light theme's */
+:root, [data-theme] {
+  color-scheme: dark;
+  --ground: #000; --ink: #fff;
+  --ok: #00d26a; --warn: #ffd400; --deny: #ff4d4d;
+  --ok-x: #006e31; --warn-x: #6e5800; --deny-x: #b8141a;
 }
+:root { scrollbar-gutter: stable; }
 body { overflow-wrap: anywhere; }
-header { padding: 0 2ch; }
+/* The strip stays in view, so nothing under it moves as the page scrolls */
+header { position: sticky; z-index: 1; top: 0; padding: 0 2ch; }
+:root { scroll-padding-top: calc(var(--R) * 1.5 + var(--late, 0px)); }
 /* Measured in the text's own size, so larger text has the tabs above sooner, and with the scrollbar's room
    always kept, so one that comes moves nothing */
 #window { container-type: inline-size; }
-main { padding: calc(var(--R) / 2) 2ch; }
+main { padding: 8px 2ch; }
 
 /* The tabs on the left, the picked one's content on the right. Restart and Quit come after the content and are drawn
-   under the tabs, in the tabs' own place in the grid. The column holds a mark of two counts. A window with no room for
+   under the tabs, in the tabs' own place in the grid. The column holds the longest name with one
+   count, and a mark of two goes under the name. A window with no room for
    both columns has the tabs above and Restart and Quit below */
 .side [role="tablist"] { border: 0; }
 .side { margin-bottom: calc(var(--R) / 2); }
 .app-actions { display: flex; flex-direction: column; align-items: flex-start; margin-top: var(--R); }
 @container (width >= 38.5rem) {
-  main.tabbed { display: grid; grid-template-columns: 35ch minmax(0, 1fr); column-gap: 2ch; align-items: start; }
-  .side, .app-actions { grid-area: 1 / 1; position: sticky; top: calc(var(--R) / 2); }
+  main.tabbed { display: grid; grid-template-columns: 26ch minmax(0, 1fr); column-gap: 2ch; align-items: start; }
+  .side, .app-actions { grid-area: 1 / 1; position: sticky; top: calc(var(--R) * 1.5); }
   .side { margin: 0; }
   .side [role="tablist"] { border-right: 1px solid var(--t14); }
-  .app-actions { top: calc(var(--R) + var(--side, 0px)); margin-top: calc(var(--R) / 2 + var(--side, 0px)); }
+  .app-actions { top: calc(var(--R) * 2 + var(--side, 0px)); margin-top: calc(var(--R) / 2 + var(--side, 0px)); }
   .content { grid-area: 1 / 2; }
 }
-.tab.tab { flex-wrap: wrap; padding-right: 1ch; }
+.tab.tab { flex-wrap: nowrap; justify-content: space-between; gap: 1ch; padding-right: 1ch; }
+/* Greyed it has no cell after it either */
+.tab.tab::after { content: none; }
 
-/* What waits on a tab, its hue with its word. The sheet's .mark is a button of one mark, so what it sets is undone */
-.tab .mark { min-width: 0; margin-left: 1ch; overflow: visible; text-transform: uppercase; }
-/* Under the tab's name, in line with it */
-@container (width < 22.5rem) { .tab .mark { margin-left: 2ch; } }
+/* What waits on a tab, its hue with its word, on the tab's own line at its right end. The sheet's .mark is a button of one
+   mark, so what it sets is undone. Its place is kept while it is empty, so no tab moves as a count comes or goes */
+.tab .mark { min-width: 0; margin: 0 0 0 auto; overflow: visible; display: flex; gap: 1ch; text-transform: uppercase; }
+.tab .mark .more { color: var(--t70); }
+.tab .tab-name { flex: none; margin-right: auto; text-align: left; }
 .state { text-transform: uppercase; }
 
 /* A bracket round longer text opens at its first line and closes at its last */
 button { height: auto; min-height: var(--R); align-items: flex-start; white-space: normal; text-align: left; }
+/* A press lands a little around what is drawn, which takes no room and lights up only the drawn part */
+button:not([role="tab"]) { padding-block: 4px; margin-block: -4px; background-clip: content-box; }
 button::before, button::after { flex: none; }
 button::after { align-self: flex-end; }
 /* A yes or no the size of a row, drawn as the sheet draws a choice */
@@ -49,14 +58,14 @@ input[type="checkbox"]:checked::before { content: "[x]" / ""; }
 input[type="checkbox"]:is(:disabled, [aria-disabled="true"])::before { content: " - " / ""; }
 input[type="checkbox"]:checked:is(:disabled, [aria-disabled="true"])::before { content: " x " / ""; }
 
-/* A list to pick from is typed into nowhere, so it ends in … as a button that opens one does */
+/* A list to pick from is a plain choice of the ones it holds, so its brackets close with no … */
 .field { flex: 1 1 24ch; max-width: 66ch; }
 .field select { all: unset; flex: 1; min-width: 0; font: inherit; color: inherit; }
 .field select:focus-visible { outline: none; }
-.field:has(select)::after { content: "… ]" / ""; }
+.field:has(select)::after { content: " ]" / ""; }
 .field:has([aria-disabled="true"])::before { content: "  " / ""; }
 .field:has([aria-disabled="true"])::after { content: "  " / ""; }
-.field:has(select[aria-disabled="true"])::after { content: "…  " / ""; }
+.field:has(select[aria-disabled="true"])::after { content: "  " / ""; }
 label { display: flex; flex-wrap: wrap; gap: 0 1ch; }
 legend label { flex-wrap: nowrap; }
 
@@ -74,7 +83,7 @@ summary[aria-disabled="true"]::before { content: " +  " / ""; color: inherit; }
 details[open] > summary[aria-disabled="true"]::before { content: " -  " / ""; }
 
 /* Text: a group is twice as far from the next as what is in it, a list's lines told apart by a mark */
-.waiting > section { margin-bottom: var(--R); }
+.waiting section { margin-bottom: var(--R); }
 .panel > * + *, .advanced > * + * { margin-top: var(--R); }
 .content p + p, .item, .limit, .identity + .identity { margin-top: calc(var(--R) / 4); }
 .content li { position: relative; padding-left: 2ch; }
@@ -85,12 +94,11 @@ h2 { margin-bottom: calc(var(--R) / 2); border-bottom: 1px solid var(--t14); }
 .plugin, .install-controls, .stopped, .decide, .install-bar, .limit, p:has(> button):not(.identity) { display: flex; flex-wrap: wrap; gap: 0 1ch; }
 :is(.plugin, .install-controls, .stopped) > :not(button), .limit > p { flex: 0 0 100%; min-width: 0; }
 .installing > button { display: flex; }
-.identity > button { margin-left: 1ch; }
-.plugin { padding: calc(var(--R) / 4) 0; border-bottom: 1px solid var(--t14); }
+.plugin { padding: 8px 0; border-bottom: 1px solid var(--t14); }
 .item { padding-left: 2ch; }
 .limit .field { flex-basis: 12ch; }
 .install-controls { margin-bottom: calc(var(--R) / 2); }
-.why, .wait { color: var(--t70); }
+.why { color: var(--t70); }
 /* A line on what was done. The sheet's .note is a note's text, so what it sets is undone */
 .note { max-width: none; font-size: 1rem; }
 .note:not(:empty) { margin-bottom: calc(var(--R) / 2); }
@@ -104,12 +112,13 @@ h2 { margin-bottom: calc(var(--R) / 2); border-bottom: 1px solid var(--t14); }
 }
 
 .request h1,
-.identity {
+.identity,
+.entry-head > .name {
   overflow-wrap: anywhere;
 }
 
 /* What waits for the human is what floats here */
-.stopped, .request { padding: calc(var(--R) / 2) 2ch; border: 1px solid var(--ink); }
+.stopped, .request { padding: 8px 2ch; border: 1px solid var(--ink); }
 .request h1 { margin-bottom: calc(var(--R) / 2); }
 .request label { margin-top: calc(var(--R) / 2); }
 .stopped p:last-of-type { margin-bottom: calc(var(--R) / 2); }
@@ -117,21 +126,27 @@ h2 { margin-bottom: calc(var(--R) / 2); border-bottom: 1px solid var(--t14); }
 .installing fieldset { min-width: 0; margin-top: calc(var(--R) / 2); }
 .installing legend { padding: 0; }
 .installing fieldset > :not(legend) { margin: 0 0 0 calc(max(24px, 3ch) + 1ch); }
-.decide, .install-bar { margin: calc(var(--R) / 2) -2ch calc(var(--R) / -2); }
+/* What decides: the strip of buttons that ends a request or an install, after a line, the count beside them. It is the last thing
+   in its box and the box has no padding under it, so at the end of the box it stands inside the border and while a long box
+   scrolls it stays at the window's foot, across the box's padding and never over its border */
+.request:has(> :is(.decide, .install-bar):last-child) { padding-bottom: 0; }
+.decide, .install-bar { margin: calc(var(--R) / 2) -2ch 0; border-top: 1px solid var(--t14); padding: 8px 2ch; background: var(--g); }
 .ticked { margin-right: 1ch; }
-.decide + p { margin-top: calc(var(--R) / 2); }
-.decide { position: static; gap: 0 1ch; }
-.install-bar { padding: calc(var(--R) / 4) 2ch; border-top: 1px solid var(--t14); background: var(--g); }
 /* A window too low or too narrow for them and a control beside them scrolls to them. 8em is 128 px and 10em 160, since a media
    query reads the browser's own size and not the window's */
 @media (min-height: 8em) and (min-width: 10em) {
-  .decide, .install-bar { position: sticky; bottom: 0; }
+  .decide, .install-bar { position: sticky; bottom: 0; z-index: 2; }
   :root { scroll-padding-bottom: max(var(--install-bar, 0px), var(--decide, 0px)); }
 }
 
 /* The guide's steps are rows, the one drawn marked */
 .startup { max-width: 66ch; }
-.startup h3, .guide-moves { margin-top: calc(var(--R) / 2); }
+.startup h3 { margin-top: calc(var(--R) / 2); }
+/* Back at the left, Next at the right, the same on every step. What is left to say stands under them */
+.guide-moves { display: flex; justify-content: space-between; gap: 0 2ch; margin-top: var(--R); }
+.guide-end { display: flex; gap: 0 2ch; }
+.guide-step { margin-top: var(--R); }
+.guide-step > * + * { margin-top: calc(var(--R) / 4); }
 .guide-steps li { padding: 0; }
 .guide-steps button { width: 100%; padding-right: 2ch; }
 .guide-steps button::before { content: "\00a0" / ""; width: 2ch; padding-left: .5ch; color: inherit; }
@@ -142,6 +157,124 @@ h2 { margin-bottom: calc(var(--R) / 2); border-bottom: 1px solid var(--t14); }
 /* Read out by a screen reader and not drawn */
 .status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* Out of sight and of a screen reader's reach, its place kept */
-.wait { margin-bottom: calc(var(--R) / 2); }
-.wait.past { visibility: hidden; }
+/* The delay says itself in one place on every screen, the foot of the content, muted, with its room kept while it is gone. While
+   it runs it stands at the bottom of the window, above what decides, so it is read where the eye ends. What decides stands at the
+   window's foot whether it runs or not, so nothing in it moves when the line goes, and where the line meets it, it is under it.
+   The strip that names the window never changes */
+.ready { margin-top: calc(var(--R) / 2); color: var(--t70); }
+.ready.past { visibility: hidden; }
+.content > .ready { position: sticky; bottom: max(var(--install-bar, 0px), var(--decide, 0px)); z-index: 1; padding: 8px 0; background: var(--ground); }
+.stopped-mode > .content > .ready { padding-top: calc(var(--R) / 2); }
+
+/* A line that stands as long as it is true, and the one for a request that came out of view, which stays under the strip */
+.banner, .late { display: flex; flex-wrap: wrap; gap: 0 1ch; align-items: baseline; padding: 8px 0; }
+.plugins > .banner { grid-column: 1 / -1; margin-bottom: calc(var(--R) / 2); }
+.late { position: sticky; top: var(--R); z-index: 1; padding: 8px 1ch; background: var(--ground); border: 1px solid var(--ink); margin-bottom: calc(var(--R) / 2); }
+
+/* The plugin list. A row's columns are as wide in every row, so names, states and actions each stand under one another.
+   What a row says wraps under its name */
+.list-head { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 1ch; margin-bottom: calc(var(--R) / 2); border-bottom: 1px solid var(--t14); }
+.list-head:empty { display: none; }
+/* A group's heading reads as one by capitals and ink over a rule, the rows under it in their own tones */
+.plugins h3 { margin-top: var(--R); padding-bottom: 8px; border-bottom: 1px solid var(--ink); text-transform: uppercase; }
+.list-head + h3, .parts > h3:first-child { margin-top: 0; }
+.plugins > .empty { margin-top: calc(var(--R) / 2); }
+.plugins > .install-controls { padding: 8px 0 calc(var(--R) / 2); margin-bottom: 0; }
+.entry { padding: 8px 0; border-bottom: 1px solid var(--t14); }
+/* One grid for the whole list, each row's head on it through subgrid, so names, classes, states and actions stand in the
+   same columns on every row, each as wide as its widest */
+.plugins { display: grid; grid-template-columns: minmax(12ch, 1fr) 10ch auto; column-gap: 1ch; }
+.plugins > *, .entry > *, .entry > .slot > * { grid-column: 1 / -1; min-width: 0; }
+.plugins > .entry, .entry > .slot:first-child, .entry > .slot:first-child > .entry-head { display: grid; grid-template-columns: subgrid; }
+.entry-head { align-items: start; }
+.entry-head > .risk { grid-area: 2 / 1 / auto / -1; padding-left: 4ch; }
+.entry-head > .risk:empty { display: none; }
+.entry-head > .do { justify-self: end; }
+/* The state has a blank cell on each side, so it never runs into the class or the action */
+.entry-head > .word { padding: 0; }
+/* What can't be undone, ruled off at the row's end */
+.apart > p { margin-bottom: calc(var(--R) / 4); }
+/* The card that stands where a Confirm will, as tall as the heading, the lines it will likely hold and its buttons */
+.request.asking { min-height: calc((var(--lines, 2.5) + 2) * var(--R) + var(--R) * 1.5 + 2px); }
+.request.asking h1 { color: var(--t70); }
+.gone { padding-left: 4ch; }
+.entry-body { padding-left: 4ch; }
+/* A long scope list wraps between its items where it can and inside one only where it must */
+.entry { overflow-wrap: break-word; }
+.entry-body > * + * { margin-top: calc(var(--R) / 4); }
+.entry .note { padding-left: 4ch; margin: calc(var(--R) / 4) 0; }
+.entry-body .note { padding-left: 0; }
+/* A fold's mark keeps its four cells, so the names line up with what stands under them */
+/* Only its mark and the name light up, never the line's empty rest */
+button.twist-name { text-align: left; min-width: 0; justify-self: start; }
+button.twist-name::before { content: "[+] " / ""; flex: none; }
+button.twist-name[aria-expanded="true"]::before { content: "[-] " / ""; }
+button.twist-name::after { content: none; }
+button.twist-name[aria-disabled="true"]::before { content: " +  " / ""; }
+button.twist-name[aria-expanded="true"][aria-disabled="true"]::before { content: " -  " / ""; }
+/* A grant, its switch and its state's word, each in a column */
+.choice { display: grid; grid-template-columns: minmax(0, 1fr) 4ch 6ch; column-gap: 1ch; align-items: start; }
+.choice > p { grid-column: 1; }
+.choices > .slot + .slot, .actions-of > * + * { margin-top: calc(var(--R) / 4); }
+.action { display: grid; grid-template-columns: 15ch minmax(0, 1fr); column-gap: 1ch; align-items: start; }
+.entry-body > .actions-of, .entry-body > .facts { margin-top: calc(var(--R) / 2); }
+.apart { border-top: 1px solid var(--t14); padding-top: calc(var(--R) / 4); }
+.entry .request { margin: calc(var(--R) / 4) 0; }
+.plugins > .foot { margin-top: var(--R); padding: calc(var(--R) / 4) 0 0; }
+.plugins > .fold-line { padding-top: calc(var(--R) / 4); }
+/* Its height counts the gap under what it holds */
+.above { display: flow-root; }
+/* Room for the class in a column of its own */
+@container (width >= 60rem) {
+  .plugins { grid-template-columns: minmax(12ch, 1fr) auto 10ch auto; }
+  .entry-head > .risk, .entry-head > .risk:empty { display: block; grid-area: 1 / 2; padding: 0; }
+}
+/* No room for an action beside a name */
+@container (width < 26rem) {
+  .plugins { grid-template-columns: minmax(0, 1fr) 10ch; }
+  .entry-head > .risk { grid-row: auto; }
+  .entry-head > .do { grid-column: 1 / -1; padding-left: 4ch; justify-self: start; }
+  .action { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* A command grant's commands, each on a line of its own in the fixed-width face, as they are typed */
+.commands { display: block; margin-top: calc(var(--R) / 4); }
+.commands > .label { display: block; padding-left: 2ch; }
+.action.bare { display: block; }
+.action.choose { grid-template-columns: max-content minmax(0, 1fr); margin-top: calc(var(--R) / 4); }
+.stopped .request { margin-top: calc(var(--R) / 2); }
+.choose-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 1ch; row-gap: calc(var(--R) / 4); align-items: start; margin-top: calc(var(--R) / 2); }
+.choose-grid > .action.choose { display: contents; }
+.plan { margin-top: calc(var(--R) / 2); }
+.plan > * + * { margin-top: calc(var(--R) / 4); }
+.content li.lead { padding-left: 0; }
+.content li.lead::before { content: none; }
+.request .asker { margin-bottom: calc(var(--R) / 4); }
+/* A limit: its name, its value right aligned in its unit, what it was set from, then Change. Changing turns the value into a
+   field in the same place with its unit beside it and Set and Cancel for Change */
+.limits p.limit-line { display: grid; grid-template-columns: minmax(0, 1fr) 8ch 8ch auto; column-gap: 1ch; align-items: start; }
+.limit-head { padding-bottom: calc(var(--R) / 4); border-bottom: 1px solid var(--t14); }
+.limit-now, .limit-default, .limit-head > :nth-child(2), .limit-head > :nth-child(3) { text-align: right; }
+.limit-edit { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 0 1ch; align-items: start; }
+.limit-edit .field { flex: 0 1 8ch; }
+.limit-edit .field:has(select) { flex: 1 1 14ch; }
+.limit-acts { display: flex; gap: 0 1ch; }
+.limit-wrong { padding-left: 1ch; }
+.limit-group { margin-top: var(--R); }
+.limit-group > .limit { grid-column: 1 / -1; }
+.limit + .limit { margin-top: 0; }
+.limits .limit-set { padding-left: 2ch; }
+.guide-line { min-height: var(--R); margin-top: calc(var(--R) / 4); }
+.dev-pick { margin-top: calc(var(--R) / 4); }
+.advanced .plugins { margin-top: var(--R); }
+.advanced .plugins > .choice { grid-column: 1 / -1; }
+.request .next { margin-top: calc(var(--R) / 4); }
+@container (width < 26rem) {
+  .limits p.limit-line { grid-template-columns: minmax(0, 1fr) auto; }
+  .limit-edit { grid-column: 1 / -1; }
+  .limit-default, .limit-head > :nth-child(3) { display: none; }
+}
+.apart { display: flex; flex-wrap: wrap; gap: 0 2ch; }
+
+.limits-mode { display: flex; gap: 0 2ch; margin-bottom: var(--R); }
+.limits-mode button[aria-current="step"] { background: var(--t10); }

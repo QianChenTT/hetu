@@ -1,119 +1,29 @@
 // The tabs on the left, the picked one's content and Restart and Quit after it. Every string is drawn as text
-import { createContext, Fragment, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, useContext, useState } from 'react'
+import { Fragment, type KeyboardEvent, type ReactNode } from 'react'
 import type { Change } from '../../api/changes.ts'
-import { grantSentence } from '../../api/trusted.ts'
 import { Button } from './button.tsx'
+import { Act, Field, InstallControls, labelOf, nameOf, Toggle, useDrawing } from './drawing.tsx'
 import { useHeight } from './height.ts'
+import { exampleFor } from './limit-words.ts'
+import { isMac, Parts, Plugins, RowGroup, Slot } from './plugins.tsx'
+import type { PluginAction } from './rows.ts'
 import type { Startup } from './startup.ts'
-import { type Limit, limitChange, type PluginAction, type PluginRow, type Screen, type Switch, type Tab, type TrustedPage } from './view.ts'
+import { FOLDER_PLACE, IDENTITY_PLACE, type IdentityRow, INSTALL_LINE, INSTALL_PLACE, type Limit, limitChange, type Screen, SWITCH_PLACE, type Tab } from './view.ts'
 import { Word } from './word.tsx'
 
-// What the human left as it is for the window's life: each field half typed by its key and whether Advanced is open
-export type Kept = {
-  drafts: Readonly<Record<string, string>>
-  keep(field: string, value: string): void
-  // Only while it still holds the value
-  drop(field: string, value: string): void
-  advanced: boolean
-  fold(open: boolean): void
-}
-
-export function useKept(): Kept {
-  const [drafts, setDrafts] = useState<Kept['drafts']>({})
-  const [advanced, fold] = useState(false)
-  const keep = (field: string, value: string) => setDrafts(all => ({ ...all, [field]: value }))
-  const drop = (field: string, value: string) => setDrafts(all => (all[field] === value ? { ...all, [field]: '' } : all))
-  return { drafts, keep, drop, advanced, fold }
-}
-
-// Any control of the window draws from these. grey is whether the delay since the window showed or gained focus runs
-export type Drawing = { page: TrustedPage, grey: boolean, kept: Kept }
-export const DrawingContext = createContext<Drawing | null>(null)
-const useDrawing = () => useContext(DrawingContext)!
-
-// name is its data-key, by which focus finds what took its place. held greys it past the delay too
-function Act({ name, label, why, held = false, asks, act, children }: { name?: string, label?: string, why?: string, held?: boolean, asks?: boolean, act: () => void, children: ReactNode }) {
-  return <Button name={name} label={label} why={why} grey={useDrawing().grey || held} asks={asks} act={act}>{children}</Button>
-}
-
-function Field({ field, value, ...rest }: { field: string, value: string } & InputHTMLAttributes<HTMLInputElement>) {
-  const { grey, kept } = useDrawing()
-  return (
-    <span className="field">
-      <input {...rest} autoComplete="off" spellCheck={false} aria-disabled={grey || undefined} value={value} onChange={event => kept.keep(field, event.target.value)} />
-    </span>
-  )
-}
-
-// A change by what it changes, whichever way it goes
-function nameOf(change: Change | null): string {
-  return JSON.stringify(change, (key, value: unknown) => (key === 'on' ? undefined : value === 'item.on' || value === 'item.off' ? 'item' : value))
-}
-
-// What a change is for, for its control's label. name is its plugin's
-function subjectOf(change: Change, name: string | undefined): string | null {
-  switch (change.kind) {
-    case 'item.on':
-    case 'item.off': return `${name ?? change.plugin}: ${grantSentence(change.capability)}`
-    case 'devMode': return `dev mode for ${name ?? change.plugin}`
-    case 'exec.anyCommand': return `any command for ${name ?? change.plugin}`
-    case 'skipVerification': return 'verification skipped'
-    case 'identity.revoke': return `${JSON.stringify(change.field)} under ${change.root}`
-    default: return null
-  }
-}
-
-// What its control says with what it is for, its own text first
-function labelOf(text: string, change: Change, name?: string): string | undefined {
-  const subject = subjectOf(change, name)
-  return subject === null ? undefined : `${text} ${subject}`
-}
-
-// A switch's line with the button that asks for its change, a new one once it turned, so a press under way on the last
-// never turns it back
-function SwitchLine({ row, className }: { row: Switch, className?: string }) {
-  const { page } = useDrawing()
-  const { line, change } = row
-  const on = change !== null && (change.kind === 'item.on' || ('on' in change && change.on))
-  const text = on ? 'Switch on' : 'Switch off'
-  return (
-    <p className={className}>
-      {line}
-      {change !== null && <Act key={String(on)} name={nameOf(change)} label={labelOf(text, change, row.name)} act={() => page.ask(change)}>{text}</Act>}
-    </p>
-  )
-}
-
-const switchLines = (rows: readonly Switch[], className?: string) => rows.map((row, at) => <SwitchLine key={row.change === null ? at : nameOf(row.change)} row={row} className={className} />)
-
-// The Install button's controls: main's dialog for a zip or a folder, or a link whose release the core looks up
-function InstallControls({ list, words, suggested }: { list: string, words: string, suggested: string }) {
-  const { page, kept } = useDrawing()
-  const field = `link:${list}`
-  const link = kept.drafts[field] ?? suggested
-  return (
-    <div className="install-controls">
-      <Act asks act={() => page.installer.pick('zip')}>Install from a zip</Act>
-      <Act asks act={() => page.installer.pick('folder')}>Install from a folder</Act>
-      <label>
-        {`${words} `}
-        <Field type="url" data-key={field} field={field} value={link} />
-      </label>
-      <Act act={() => page.installer.find(link)}>Find its release</Act>
-    </div>
-  )
-}
-
 // The startup flow: where it stands, each step's name a button going to it, then one step with what it has done and the
-// control it offers, then Back and Next, a held Next with why under it, and Done and Go to Plugins only once the flow
-// ended. An install stays a request here, so its Confirm is drawn above and waits out the delay
+// control it offers, and last one row of moves that has the same shape on every step: Back at the left, Next at the right,
+// each greyed when it can't act, its reason under them. On the last step, once the flow ended, Next is Done and Go to
+// Plugins stands beside it. While it is due the last step says what is left. An install stays a request here, so its
+// Confirm is drawn above and waits out the delay
 function Guide({ startup }: { startup: Startup }) {
-  const { page, grey } = useDrawing()
+  const { page, grey, notes, confirm } = useDrawing()
   const step = startup.steps[startup.at]!
   const lastStep = startup.at === startup.steps.length - 1
+  const asking = confirm?.slot === FOLDER_PLACE
+  const next = startup.held !== null || (lastStep && startup.due)
   return (
-    <section className="startup" aria-labelledby="startup-heading">
-      <h2 id="startup-heading">Get started with hetu</h2>
+    <section className="startup" aria-label="Get started with hetu">
       <ol className="guide-steps" aria-label="Steps">
         {startup.steps.map(({ title, done }, at) => (
           <li key={at} className={done === null ? undefined : 'done-step'}>
@@ -122,70 +32,49 @@ function Guide({ startup }: { startup: Startup }) {
         ))}
       </ol>
       <div key={startup.at} className="guide-step">
-        <h3>{`Step ${startup.at + 1} of ${startup.steps.length}: ${step.title}`}</h3>
         {step.lines.map((line, at) => <p key={at}>{line}</p>)}
         {step.done !== null && <p className="done">{step.done}</p>}
-        {step.offers === 'folder' && <Act asks act={() => page.pickFolder()}>Pick a folder</Act>}
-        {step.offers === 'install' && <InstallControls list="startup" words="or from a GitHub link, a suggestion to edit or replace" suggested={startup.suggested} />}
+        {step.offers === 'folder' && (asking ? <FolderConfirm /> : <Act asks act={() => page.pickFolder()}>Pick a folder</Act>)}
+        {step.offers === 'install' && <InstallControls list="startup" words="or from a GitHub link, a suggestion to edit or replace" suggested={startup.suggested} mac={isMac() ? INSTALL_LINE : null} />}
+        {step.offers === 'install' && notes.find(note => note.slot === INSTALL_PLACE)?.node}
       </div>
-      <p className="guide-moves">
-        {startup.at > 0 && <Act name="guide-back" act={() => page.guideTo(startup.at - 1)}>Back</Act>}
-        {!lastStep && <Act key="next" name="guide-next" why={startup.held === null ? undefined : 'guide-held'} held={startup.held !== null} act={() => page.guideTo(startup.at + 1)}>Next</Act>}
-        {lastStep && !startup.due && <Act key="done" name="guide-next" act={() => page.leaveGuide()}>Done</Act>}
-        {!startup.due && <Act act={() => page.leaveGuide()}>Go to Plugins</Act>}
-      </p>
-      {startup.held !== null && <p id="guide-held">{startup.held}</p>}
+      <div className="guide-moves">
+        <Act name="guide-back" held={startup.at === 0} act={() => page.guideTo(startup.at - 1)}>Back</Act>
+        <span className="guide-end">
+          {!startup.due && <Act act={() => page.leaveGuide()}>Go to Plugins</Act>}
+          {lastStep && !startup.due
+            ? <Act key="done" name="guide-next" act={() => page.leaveGuide()}>Done</Act>
+            : <Act key="next" name="guide-next" why={next ? 'guide-held' : undefined} held={next} act={() => page.guideTo(startup.at + 1)}>Next</Act>}
+        </span>
+      </div>
+      <p id="guide-held" className="muted guide-line">{startup.held ?? startup.left ?? ''}</p>
     </section>
   )
 }
 
-const actionLabels: Record<PluginAction, string> = {
-  approve: 'Approve', 'switch-on': 'Switch on', 'switch-off': 'Switch off', stop: 'Stop', restart: 'Restart',
-  reset: 'Reset', remove: 'Remove',
+// The folder's Confirm and what answered it, in place of the button that raised it
+function FolderConfirm() {
+  const { confirm, notes } = useDrawing()
+  return <>{confirm?.node}{notes.filter(note => note.slot === FOLDER_PLACE).map(note => note.node)}</>
 }
+
 // The actions that take each other's place
 const actionPlaces: Partial<Record<PluginAction, string>> = { 'switch-on': 'switch', 'switch-off': 'switch', stop: 'run', restart: 'run' }
 
-function act(page: TrustedPage, plugin: string, action: PluginAction): void {
-  if (action === 'stop') return page.stop(plugin)
-  if (action === 'restart') return page.restart(plugin)
-  const kinds = {
-    approve: 'plugin.approve', 'switch-on': 'plugin.on', 'switch-off': 'plugin.off', reset: 'plugin.reset', remove: 'plugin.remove',
-  } as const
-  page.ask({ kind: kinds[action], plugin })
-}
-
-function Row({ row }: { row: PluginRow }) {
+// A setting that guards something by its name, a switch and its state as a word. Its Confirm opens under it, where it was
+// pressed. loose is the state that weakens a check, drawn in warn
+type SettingProps = { slot: string, label: string, on: boolean, loose: boolean, change: Change, name?: string }
+function Setting({ slot, label, on, loose, change, name }: SettingProps) {
   const { page } = useDrawing()
+  const state = loose ? <Word hue="warn">{on ? 'ON' : 'OFF'}</Word> : on ? 'on' : 'off'
   return (
-    <div className="plugin">
-      <p>{row.line}</p>
-      {row.actions.map(action => (
-        <Act key={action} name={`${row.key} ${actionPlaces[action] ?? action}`} label={`${actionLabels[action]} ${row.name}`} act={() => act(page, row.id, action)}>
-          {actionLabels[action]}
-        </Act>
-      ))}
-      {switchLines(row.items.map(({ line, on, capability }) => ({ line, change: { kind: on ? 'item.off' : 'item.on', plugin: row.id, capability } as Change, name: row.name })), 'item')}
-      {switchLines(row.switches, 'item')}
-    </div>
-  )
-}
-
-const rows = (all: readonly PluginRow[]) => all.map(row => <Row key={row.key} row={row} />)
-
-function Plugins({ shown }: { shown: Screen }) {
-  return (
-    <>
-      <section className="plugins">
-        <h2>Plugins</h2>
-        <InstallControls list="list" words="or from a GitHub link" suggested="" />
-        {rows(shown.plugins)}
-      </section>
-      <section className="install">
-        <h2>Install</h2>
-        <p>{shown.installNote}</p>
-      </section>
-    </>
+    <Slot slot={slot}>
+      <div className="choice">
+        <span>{label}</span>
+        <Toggle key={String(on)} name={slot} label={labelOf(label, change, name) ?? label} on={on} act={() => page.ask(change, undefined, slot)} />
+        <span className="muted">{state}</span>
+      </div>
+    </Slot>
   )
 }
 
@@ -194,6 +83,9 @@ function Plugins({ shown }: { shown: Screen }) {
 function Advanced({ shown }: { shown: Screen }) {
   const { grey, kept } = useDrawing()
   const { failed, loosened } = shown.loosened
+  const { verification, on, offered, unsigned } = shown.dev
+  const picking = kept.drafts.devpick === '1'
+  const skipped = verification.change !== null && 'on' in verification.change && !verification.change.on
   return (
     <details className="advanced" open={kept.advanced}>
       <summary
@@ -207,17 +99,23 @@ function Advanced({ shown }: { shown: Screen }) {
         {failed.length > 0 && <span className="failed">{' · '}<Word hue="deny">FAILED</Word>{` ${failed.join(' · ')}`}</span>}
         {loosened.length > 0 && <span className="loosened">{' · '}<Word hue="warn">LOOSENED</Word>{` ${loosened.join(' · ')}`}</span>}
       </summary>
-      <section className="controls">
-        <h2>Security controls</h2>
-        {rows(shown.controls)}
+      <RowGroup rows={shown.controls} title="Security controls" />
+      <section className="plugins">
+        <h3>Confirms and checks</h3>
+        <Setting slot={`${SWITCH_PLACE}confirm`} label="Ask for a Confirm in this window" on={shown.protection.on} loose={!shown.protection.on} change={shown.protection.change} />
+        <Setting slot={`${SWITCH_PLACE}verification`} label="Check plugin files" on={!skipped} loose={skipped} change={verification.change!} />
       </section>
-      <section>
-        <SwitchLine row={shown.confirmOff} />
-      </section>
-      {/* Dev mode is a group of settings, each loosening what loads */}
-      <section>
-        <h2>Dev</h2>
-        {switchLines(shown.dev)}
+      {/* Dev mode loosens what loads, so each plugin it is on for is a row of its own and the rest are offered on request */}
+      <section className="plugins">
+        <h3>Dev</h3>
+        {on.map(row => <Setting key={row.line} slot={`${SWITCH_PLACE}dev ${row.name}`} label={row.line} on loose change={row.change!} name={row.name} />)}
+        <p className="dev-pick">
+          <Act asks={!picking} act={() => kept.keep('devpick', picking ? '' : '1')}>{picking ? 'Close the list' : 'Dev mode for a plugin'}</Act>
+        </p>
+        {picking && (offered.length === 0 ? <p className="muted">No other plugin loads</p> : offered.map(row => (
+          <Setting key={row.line} slot={`${SWITCH_PLACE}dev ${row.name}`} label={row.line} on={false} loose={false} change={row.change!} name={row.name} />
+        )))}
+        <p className="muted">{`Unsigned builds trusted: ${unsigned}`}</p>
       </section>
     </details>
   )
@@ -226,87 +124,160 @@ function Advanced({ shown }: { shown: Screen }) {
 function Switches({ shown }: { shown: Screen }) {
   return (
     <>
-      <section>
-        <h2>Switches</h2>
-        {switchLines(shown.switches)}
-        <p>hetu recommends keeping every security plugin on</p>
-      </section>
+      <Parts shown={shown} />
+      {shown.switches.length > 0 && (
+        <section className="plugins">
+          <h3>Any command</h3>
+          {shown.switches.map((row, at) => <p key={at}>{row.line}</p>)}
+        </section>
+      )}
       <Advanced shown={shown} />
     </>
   )
 }
 
+// The folder is a trust boundary, so the tab says so, shows the path whole and says what a switch does and doesn't do
 function NotesFolder({ shown }: { shown: Screen }) {
-  const { page } = useDrawing()
+  const { page, confirm, notes } = useDrawing()
+  const asking = confirm?.slot === FOLDER_PLACE
+  const none = shown.luoshu === 'none picked'
   return (
     <section className="luoshu">
-      <h2>Notes folder</h2>
-      <p>
-        {shown.luoshu}
-        <Act asks act={() => page.pickFolder()}>Pick a folder</Act>
-      </p>
+      <p>{none ? 'No folder is picked, so hetu has no notes to work on' : 'hetu works on the notes in this folder and reaches nothing outside it'}</p>
+      {!none && <p><span className="label">{shown.luoshu}</span></p>}
+      {asking ? <FolderConfirm /> : <p><Act asks act={() => page.pickFolder()}>{none ? 'Pick a folder' : 'Pick another folder'}</Act></p>}
+      {!asking && notes.filter(note => note.slot === FOLDER_PLACE).map(note => note.node)}
       {shown.folderWaits && <p>A new folder waits for your Confirm</p>}
+      <p className="muted">Another folder doesn’t reach plugins already running, which keep the old one until hetu restarts, and a draft made in one folder is offered again in the other at the same path</p>
     </section>
   )
 }
 
-// A field in quotes is drawn in a fixed-width face that wraps anywhere, so I and l read apart and its end stays in view
-// however long it is
-function Identities({ shown }: { shown: Screen }) {
+// A pair as a plugin's row is drawn: its field in quotes as the name, its state word, Revoke at the right, then what it
+// connects through and each grant it holds on a line of its own. A field in quotes is drawn in a fixed-width face that
+// wraps anywhere, so I and l read apart and its end stays in view however long it is
+function Identity({ row, at }: { row: IdentityRow, at: number }) {
   const { page } = useDrawing()
+  const slot = `${IDENTITY_PLACE}${at}`
+  const { label, state, via, grants, change } = row
+  const head = (
+    <div className="entry-head">
+      <span className="label name">{label}</span>
+      <span className="word">{state}</span>
+      <span className="do">{change !== null && <Act name={nameOf(change)} label={labelOf('Revoke', change)} act={() => page.ask(change, undefined, slot)}>Revoke</Act>}</span>
+    </div>
+  )
   return (
-    <section className="identities">
-      <h2>Identities</h2>
-      <p>{shown.identities.about}</p>
-      {shown.identities.rows.map(({ label, line, change }, at) => (
-        <p key={change === null ? `${at} ${label}` : nameOf(change)} className="identity">
-          <span className="label">{label}</span>
-          {line}
-          {change !== null && <Act name={nameOf(change)} label={labelOf('Revoke', change)} act={() => page.ask(change)}>Revoke</Act>}
-        </p>
-      ))}
+    <section className="entry" data-row={slot}>
+      <Slot slot={slot} head={head} />
+      <div className="entry-body">
+        <p className="muted">{via}</p>
+        {grants.length > 0 && <ul aria-label={`What ${label} may do`}>{grants.map((grant, place) => <li key={place}>{grant}</li>)}</ul>}
+      </div>
     </section>
   )
 }
 
-// Its value and who it is for are kept until the core took the change
+function Identities({ shown }: { shown: Screen }) {
+  const { rows, about, empty } = shown.identities
+  return (
+    <section className="plugins identities">
+      {rows.length === 0 && <p className="muted">{empty}</p>}
+      {rows.map((row, at) => <Identity key={row.label} row={row} at={at} />)}
+      {rows.length > 0 && <p className="muted">{about}</p>}
+    </section>
+  )
+}
+
+// The unit a value is shown in, as its text ends: 4 MB is MB, a count has none
+const unitText = (text: string) => (text.includes(' ') ? text.slice(text.indexOf(' ') + 1) : '')
+
+// A limit by its name, its value in a unit a person reads and, once set, the default it was changed from. Change turns the
+// value into a field in the same place with its unit beside it, then Set and Cancel in place of Change. A value that isn't
+// a number says so under the field. What the person typed stays until the core took the change
 function LimitRow({ limit, whoFor }: { limit: Limit, whoFor: string[] }) {
   const { page, grey, kept } = useDrawing()
   const { constant, label } = limit
-  const [value, who] = [`limit:${constant}`, `who:${constant}`]
+  const [value, who, opened, wrong] = [`limit:${constant}`, `who:${constant}`, `open:${constant}`, `wrong:${constant}`]
+  const open = kept.drafts[opened] === '1'
   const typed = kept.drafts[value] ?? ''
   const picked = kept.drafts[who] ?? ''
   const plugin = whoFor.includes(picked) ? picked : ''
-  const set = [...(limit.all !== null ? [`all: ${limit.all}`] : []), ...limit.plugins.map(one => `${one.plugin}: ${one.value}`)]
+  const now = limit.allText ?? limit.fixedText
+  const unit = unitText(now)
+  // The refusal belongs to the text it was made for, so typing again takes it away
+  const stored = kept.drafts[wrong] ?? ''
+  const refused = stored.startsWith(`${typed}\u0000`) ? stored.slice(typed.length + 1) : null
   const ask = () => {
-    const change = limitChange(constant, typed, plugin === '' ? null : plugin)
-    if (change === null) return page.say('Type a whole number from 1 up')
+    const text = unit === '' || /[a-z]/i.test(typed) ? typed : `${typed} ${unit}`
+    const change = limitChange(constant, text, plugin === '' ? null : plugin)
+    if (change === null) return kept.keep(wrong, `${typed}\u0000${exampleFor(limit.unit)}`)
     page.ask(change, () => {
       kept.drop(value, typed)
       kept.drop(who, picked)
+      kept.keep(opened, '')
     })
   }
   return (
     <div className="limit">
-      <p>{[label, `fixed ${limit.fixed}`, ...set].join(' · ')}</p>
-      <Field inputMode="numeric" aria-label={`New value for ${label}`} field={value} value={typed} />
-      <span className="field">
-        <select aria-label={`Who ${label} is set for`} aria-disabled={grey || undefined} value={plugin} onChange={event => kept.keep(who, event.target.value)}>
-          <option value="">all plugins</option>
-          {whoFor.map(id => <option key={id} value={id}>{id}</option>)}
-        </select>
-      </span>
-      <Act act={ask}>Set</Act>
+      <p className="limit-line">
+        <span>{label}{limit.raised && <>{' '}<Word hue="warn">LOOSENED</Word></>}</span>
+        {open ? (
+          <span className="limit-edit">
+            <Field inputMode="text" aria-label={`New value for ${label}`} placeholder={now.split(' ')[0]} aria-invalid={refused === null ? undefined : true} field={value} value={typed} />
+            {unit !== '' && <span className="muted">{unit}</span>}
+            <span className="field">
+              <select aria-label={`Who ${label} is set for`} aria-disabled={grey || undefined} value={plugin} onChange={event => kept.keep(who, event.target.value)}>
+                <option value="">all plugins</option>
+                {whoFor.map(id => <option key={id} value={id}>{id}</option>)}
+              </select>
+            </span>
+          </span>
+        ) : <span className="limit-now">{now}</span>}
+        {!open && <span className="limit-default muted">{limit.allText === null ? '' : limit.fixedText}</span>}
+        {open
+          ? <span className="limit-acts"><Act act={ask}>Set</Act><Act act={() => kept.keep(opened, '')}>Cancel</Act></span>
+          : <Act asks name={opened} label={`Change ${label}`} act={() => kept.keep(opened, '1')}>Change</Act>}
+      </p>
+      {open && refused !== null && <p className="limit-wrong"><Word hue="deny">REFUSED</Word>{` ${refused}`}</p>}
+      {limit.plugins.length > 0 && <p className="muted limit-set">{[...limit.plugins.map(one => `${one.plugin}: ${one.text}`)].join(' · ')}</p>}
     </div>
   )
 }
 
+// Default or Customize at the top of Limits. Customize is the whole list, and it is where the page opens when a limit is
+// already set. The core has no change that clears a limit, so Default only folds the list: what was set stays set and the
+// line under the choice says how many
 function Limits({ shown }: { shown: Screen }) {
+  const { grey, kept } = useDrawing()
+  const groups = [...new Set(shown.limits.map(limit => limit.group))]
+  const set = shown.limits.filter(limit => limit.allText !== null || limit.plugins.length > 0).length
+  const custom = (kept.drafts['limits-mode'] ?? (set > 0 ? 'customize' : 'default')) === 'customize'
   return (
     <section className="limits">
-      <h2>Limits</h2>
-      <p>Each runs at the fixed value unless you set one, for all plugins or for one. Every change waits for your Confirm</p>
-      {shown.limits.map(limit => <LimitRow key={limit.constant} limit={limit} whoFor={shown.limitFor} />)}
+      <div className="limits-mode" role="group" aria-label="Limits">
+        <Button name="limits-default" current={!custom} grey={grey} act={() => kept.keep('limits-mode', 'default')}>Default</Button>
+        <Button name="limits-customize" current={custom} grey={grey} act={() => kept.keep('limits-mode', 'customize')}>Customize</Button>
+      </div>
+      {!custom && (
+        <p className="muted">
+          {set === 0
+            ? 'Every limit runs at its default'
+            : `${set === 1 ? 'One limit you set keeps' : `${set} limits you set keep`} its value, Customize shows ${set === 1 ? 'it' : 'them'}. The rest run at their default`}
+        </p>
+      )}
+      {custom && (
+        <>
+          <p className="muted">Each runs at its default unless you set a value, for all plugins or for one. Every change waits for your Confirm</p>
+          <p className="muted limit-line limit-head" aria-hidden="true"><span>Limit</span><span>Now</span><span>Default</span><span /></p>
+          {groups.map(group => (
+            <div key={group} className="plugins limit-group">
+              <h3>{group}</h3>
+              {shown.limits.filter(limit => limit.group === group).map(limit => <LimitRow key={limit.constant} limit={limit} whoFor={shown.limitFor} />)}
+            </div>
+          ))}
+        </>
+      )}
     </section>
   )
 }
@@ -322,23 +293,37 @@ const contents: Readonly<Record<Tab, (shown: Screen) => ReactNode>> = {
 }
 
 export function Panel({ shown }: { shown: Screen }) {
-  return <div id="panel" className="panel" role="tabpanel" tabIndex={-1} aria-labelledby={`tab-${shown.tab}`}>{contents[shown.tab](shown)}</div>
+  const { kept } = useDrawing()
+  return <div id="panel" className="panel" role="tabpanel" tabIndex={-1} aria-labelledby={`tab-${shown.tab}`}><Fragment key={`${shown.tab} ${kept.list?.visits ?? 0}`}>{contents[shown.tab](shown)}</Fragment></div>
 }
 
-// Each count of a tab's mark in its own hue, its text as it is. A count of what failed ends in the word
+// A tab's mark is one short line that never changes height: the count of the most severe word, deny before warn, and the
+// rest as +N. What else waits is said in the tab itself
+const SEVERITY = ['failed', 'refused', 'no reply', 'waiting', 'loosened']
 function Mark({ mark }: { mark: string }) {
+  const counts = mark === '' ? [] : mark.split(' · ').map(count => ({ n: Number(count.split(' ')[0]), word: count.slice(count.indexOf(' ') + 1) }))
+    .sort((a, b) => SEVERITY.indexOf(a.word) - SEVERITY.indexOf(b.word))
+  const [top, ...rest] = counts
+  const more = rest.reduce((sum, count) => sum + count.n, 0)
   return (
     <span className="mark">
-      {mark.split(' · ').map((count, at) => (
-        <Fragment key={at}>{at > 0 && ' · '}<span data-status={count.endsWith(' failed') ? 'deny' : 'warn'}>{count}</span></Fragment>
-      ))}
+      {top !== undefined && <span data-status={top.word === 'failed' || top.word === 'refused' ? 'deny' : 'warn'}>{`${top.n}\u00a0${top.word}`}</span>}
+      {more > 0 && <span className="more">{`+${more}`}</span>}
     </span>
   )
 }
 
+// The tabs whose mark can come
+const MARKED: readonly Tab[] = ['plugins', 'switches', 'notes', 'identities', 'limits']
+
 // Up and Down move between the tabs
 export function TabList({ shown }: { shown: Screen }) {
-  const { page, grey } = useDrawing()
+  const { page, grey, kept } = useDrawing()
+  // A press on the tab places its rows anew and goes to the first that needs the human
+  const pick = (id: Tab) => {
+    page.pickTab(id)
+    if (id === 'plugins') kept.keepList?.(list => ({ visits: list.visits + 1 }))
+  }
   const side = useHeight<HTMLElement>('--side')
   const move = (event: KeyboardEvent, at: number) => {
     const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
@@ -354,10 +339,11 @@ export function TabList({ shown }: { shown: Screen }) {
         {shown.tabs.map(({ id, label, mark }, at) => (
           <button
             key={id} type="button" id={`tab-${id}`} className="tab" data-key={`tab:${id}`} role="tab" aria-selected={id === shown.tab} aria-controls="panel"
-            tabIndex={id === shown.tab ? 0 : -1} aria-disabled={grey || undefined} onClick={() => page.pickTab(id)} onKeyDown={event => move(event, at)}
+            aria-label={mark === null ? label : `${label}, ${mark}`}
+            tabIndex={id === shown.tab ? 0 : -1} aria-disabled={grey || undefined} onClick={() => pick(id)} onKeyDown={event => move(event, at)}
           >
-            {label}
-            {mark !== null && <>{' '}<Mark mark={mark} /></>}
+            <span className="tab-name">{label}</span>
+            {mark !== null ? <Mark mark={mark} /> : MARKED.includes(id) && <Mark mark="" />}
           </button>
         ))}
       </div>

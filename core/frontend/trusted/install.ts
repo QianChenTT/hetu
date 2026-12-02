@@ -5,14 +5,15 @@
 // api/trusted.ts's, a plugin's own text only quoted
 import { MAX_LINK_LENGTH, type InstallProblem, type ReleaseAsset, type StagedPlugin, type StagedProblem, type StagedSource } from '../../api/actions.ts'
 import { classNames } from '../../api/policy-jobs.ts'
-import { grantSentence, installProblemWords, sourceLine, UNSIGNED } from '../../api/trusted.ts'
+import { installProblemWords, sourceLine, UNSIGNED } from '../../api/trusted.ts'
+import { grantView, type GrantView } from './grants.ts'
 
 export type InstallFlow =
   | { step: 'assets', release: string, link: string, tag: string, assets: ReleaseAsset[] }
   | { step: 'found', staged: string, source: StagedSource, plugins: StagedPlugin[], picked: ReadonlySet<string>, busy: boolean }
 
 // high marks class 3 and 4 and a class not known. lines are the grant risk classifier's on why
-export type FoundRow = { id: string, label: string, line: string, high: boolean, lines: string[], grants: string[], problem: string | null, picked: boolean }
+export type FoundRow = { id: string, label: string, line: string, high: boolean, lines: string[], grants: GrantView[], problem: string | null, picked: boolean }
 
 // What the box over the plugin list draws: a release's zips to pick from, or the plugins found under their Confirm,
 // ready once one is ticked and busy while it is on its way. leftOut names each one not listed, null for none. With none
@@ -47,10 +48,11 @@ function refusalOf(plugin: StagedPlugin): string | null {
 
 // A type a later major removed is the core's own name and shown as one this hetu no longer has, in place of the rest
 // of the list, which is not what the plugin asked for
-function grantsOf(plugin: StagedPlugin): string[] {
+function grantsOf(plugin: StagedPlugin): GrantView[] {
+  const plain = (sentence: string): GrantView => ({ sentence, commands: [] })
   if (plugin.problem === 'invalid') return []
-  if (plugin.removedTypes.length > 0) return plugin.removedTypes.map(type => `It names ${type}, which this hetu no longer has`)
-  return plugin.capabilities.length === 0 ? ['It asks for nothing'] : plugin.capabilities.map(grantSentence)
+  if (plugin.removedTypes.length > 0) return plugin.removedTypes.map(type => plain(`It names ${type}, which this hetu no longer has`))
+  return plugin.capabilities.length === 0 ? [plain('It asks for nothing')] : plugin.capabilities.map(grantView)
 }
 
 const size = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`)
@@ -77,22 +79,31 @@ function leftOutOf(plugins: StagedPlugin[]): string | null {
   return `${all ? 'Every plugin found is already installed at its version, so there is nothing to install' : 'Already installed at this version and left out'}: ${names.join(', ')}`
 }
 
-// The plugin's name as its author wrote it in quotes, then its id and version as hetu read them
+// The plugin's name as its author wrote it in quotes, then its id and version as hetu read them. A class is said once: line
+// holds it, and the reasons below drop what only says it again. A plugin that can't install has no class line
 function rowOf(plugin: StagedPlugin, picked: ReadonlySet<string>): FoundRow {
   const label = [plugin.name === null ? plugin.id : `${quoted(plugin.name)} (${plugin.id})`, ...(plugin.version === null ? [] : [`version ${plugin.version}`])].join(', ')
   const name = classNameOf(plugin)
-  const high = name === undefined || name === 'Network' || name === 'Powerful'
-  const known = name === undefined ? 'class unknown, counted as 4' : `class ${plugin.class}, ${name}`
+  const high = plugin.problem === null && (name === undefined || name === 'Network' || name === 'Powerful')
+  const known = name === undefined ? 'Class unknown, counted as 4' : `Class ${plugin.class}, ${name}`
+  const classed = plugin.problem === null
   return {
     id: plugin.id,
     label,
-    line: [high ? `Higher risk: ${known}` : known, ...(plugin.replaces === null ? [] : [`replaces version ${plugin.replaces}`])].join(' · '),
+    line: classed ? [known, ...(plugin.replaces === null ? [] : [`replaces version ${plugin.replaces}`])].join(' · ') : '',
     high,
-    lines: plugin.lines,
+    // A reason leads with the class it explains, which the line above says already
+    lines: classed ? plugin.lines.map(reasonOf).filter(line => line !== '') : [],
     grants: grantsOf(plugin),
     problem: refusalOf(plugin),
     picked: canInstall(plugin) && picked.has(plugin.id),
   }
+}
+
+// A reason without the class it starts with, in a capital
+function reasonOf(line: string): string {
+  const reason = line.replace(/^class [^:]+(?::\s*|$)/i, '')
+  return reason.charAt(0).toUpperCase() + reason.slice(1)
 }
 
 export function installBox(flow: InstallFlow | null): InstallBox | null {
@@ -129,7 +140,8 @@ type Reply = { ok?: unknown, result?: unknown, refusal?: { code?: unknown } }
 // again with no answer
 export type InstallHost = {
   call(action: string, args: unknown, then?: (reply: Reply) => void): void
-  settle(reply: Reply, note?: string): void
+  // beside has the note stand beside the control pressed and not above the tabs
+  settle(reply: Reply, note?: string, beside?: boolean): void
   redraw(): void
 }
 
@@ -163,13 +175,13 @@ export class Installer {
   // A release with one zip is staged at once, one with several waits for the human to pick
   find(typed: string): void {
     const link = typed.trim()
-    if (link === '') return this.host.settle({ ok: true }, 'Paste a link to a GitHub repository or release')
-    if (link.length > MAX_LINK_LENGTH || !GITHUB_LINK.test(link)) return this.host.settle({ ok: true }, problems['not-github'])
+    if (link === '') return this.host.settle({ ok: true }, 'Paste a link to a GitHub repository or release', true)
+    if (link.length > MAX_LINK_LENGTH || !GITHUB_LINK.test(link)) return this.host.settle({ ok: true }, problems['not-github'], true)
     const mine = ++this.latest
     this.host.call('core.findRelease', { link }, reply => {
       if (mine !== this.latest) return
       const problem = problemOf(reply.result)
-      if (reply.ok !== true || problem !== undefined) return this.host.settle(reply, problem === undefined ? undefined : problems[problem])
+      if (reply.ok !== true || problem !== undefined) return this.host.settle(reply, problem === undefined ? undefined : problems[problem], true)
       const { release, tag, assets } = reply.result as { release: string, tag: string, assets: ReleaseAsset[] }
       if (assets.length === 1) return this.stage(release, 0)
       this.replace({ step: 'assets', release, link, tag, assets })
@@ -242,7 +254,7 @@ export class Installer {
       return
     }
     if (reply.ok !== true || problem !== undefined || result === null || result.staged === undefined) {
-      return this.host.settle(reply, problem === undefined ? undefined : problems[problem])
+      return this.host.settle(reply, problem === undefined ? undefined : problems[problem], true)
     }
     const picked = new Set(result.plugins.filter(startsTicked).map(plugin => plugin.id))
     this.replace({ step: 'found', staged: result.staged, source: result.source, plugins: result.plugins, picked, busy: false })
