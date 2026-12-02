@@ -55,7 +55,7 @@ const faults: [keyof typeof checks, string, string, RegExp][] = [
   ['V4', 'tone 40 for text', '<style>.t { color: var(--t40) }</style><p class="t">Weak</p>', /p\.t "Weak": 2\.\d+ to 1 on #ffffff, light/],
   ['V4', 'the fill of a box behind the text and not around it', '<style>.b { height: 24px; background: var(--i) } .t { position: relative; margin-top: -24px }</style><div class="b"></div><p class="t">Lost</p>', /p\.t "Lost": 1\.00 to 1 on #000000, light/],
   ['V4', 'text weak in the dark alone', '<style>.t { color: #6e5800 }</style><p class="t">Dark</p>', /^p\.t "Dark": \d\.\d+ to 1 on #000000, dark$/],
-  ['V4', 'a weak placeholder', '<style>.t ::placeholder { color: var(--t40) !important }</style><label class="field t"><input placeholder="Weak"></label>', /input "Weak": \d\.\d+ to 1/],
+  ['V4', 'a weak placeholder', '<style>.t ::placeholder { color: var(--t40) !important }</style><label class="field t"><input placeholder="Weak"></label>', /input "Weak": [23]\.\d+ to 1/],
   ['V4', 'a color in a syntax it can\'t read', '<style>.t { color: color(display-p3 .9 .9 .9) }</style><p class="t">Pale</p>', /p\.t "Pale": NaN to 1/],
   ['V5', 'a hue on a sentence', `${APART}<p data-status="deny">it went wrong</p>`, /p "it went wrong": color #b8141a with no word beside it/],
   ['V5', 'a hue with its word out of sight', `<style>.t { border: 1px solid var(--s-ok); overflow: hidden; height: 24px } .t span { display: block; margin-top: 24px }</style>${APART}<div class="t">Text<span data-status="ok">FITS</span></div>`, /div\.t "Text": border-top-color #006e31 with no word/],

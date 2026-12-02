@@ -81,7 +81,7 @@ export const V2: Check = async (page, options) => {
   return result(texts.length, texts.flatMap(item => [
     ...(close(px(item, 'font-size'), sizeOf(items), 0.05) ? [] : [`${named(item)}: text of ${item.style['font-size']} beside ${sizeOf(items)}px`]),
     // Weight is the one accent: ink weight 600 where a part says strong, 400 anywhere else
-    ...(item.style['font-weight'] === (above(item).some(each => ['b', 'strong'].includes(each.tag) || /strong/.test(each.attributes.class ?? '')) ? '600' : '400') ? [] : [`${named(item)}: weight ${item.style['font-weight']}`]),
+    ...(item.style['font-weight'] === (above(item).some(each => ['b', 'strong'].includes(each.tag) || (each.attributes.class ?? '').split(/\s+/).includes('strong')) ? '600' : '400') ? [] : [`${named(item)}: weight ${item.style['font-weight']}`]),
   ]))
 }
 
