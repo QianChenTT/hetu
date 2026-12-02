@@ -19,7 +19,8 @@ import { armed, EMITTED_SHOW, PICKER_FOCUS, profiles, showUnseen, start, tickCla
 import { counted } from '../log.ts'
 import { listenerOn, parentOf } from '../processes.ts'
 import { agree } from '../state.ts'
-import { drawn, EMITTED_FOCUS, firstSeen, pressArmed, settled, shown, throughDelay } from './trusted.ts'
+import { rowOf, switchOf } from '../../trusted-rows.ts'
+import { drawn, EMITTED_FOCUS, firstSeen, openRow, pressArmed, settled, shown, throughDelay } from './trusted.ts'
 
 const pair = { name: 'pair', plugins: ['file-explorer', 'links'] }
 // The words each check reads, from where the page takes them, so a pin goes red on behaviour and not on wording
@@ -75,11 +76,11 @@ async function installZip(instance: Instance, trusted: Page, ids: readonly strin
 }
 
 describe('first run and plugins on the driven build', () => {
-  it('picks the notes folder and installs the zip through the startup flow, each Confirm counting only after its delay', async context => {
+  it('picks the notes folder and installs the zip through the startup flow, each Confirm counting only after its delay (D-768)', async context => {
     const instance = await start(context, { profile: profiles.shipped, route: 'install', firstRun: true, notes })
     const editor = await instance.editor()
     const trusted = await instance.trusted()
-    await until(async () => await trusted.getByRole('heading', { name: 'Get started with hetu' }).count() === 1, 'the startup flow')
+    await until(async () => await trusted.getByRole('region', { name: 'Get started with hetu' }).count() === 1, 'the startup flow')
     if (!await showUnseen(instance.app)) instance.harnessed(EMITTED_SHOW)
     expect(await editor.getByText(NO_FOLDER).count(), 'the editor saying no folder is picked').toBe(1)
     await agree(instance)
@@ -202,8 +203,8 @@ describe('first run and plugins on the driven build', () => {
     const editor = await instance.editor()
     const trusted = await instance.trusted()
     await pluginsTab(instance, trusted)
-    const row = trusted.locator('div.plugin').filter({ hasText: /^links · / })
-    await pressArmed(instance, row.getByRole('button', { name: 'Remove' }))
+    const row = await openRow(instance, trusted, 'folder:links')
+    await pressArmed(instance, row.getByRole('button', { name: 'Remove links', exact: true }))
     await until(async () => (await shown(trusted)).includes('Remove links with its code, storage and cache'), 'the removal\'s Confirm')
     const gone = async () => !(await pluginFolders(instance)).includes('links')
     await throughDelay(instance, confirmOf(trusted).first(), { event: 'security.confirm', kind: 'plugin.remove', target: 'links' }, gone, 'the removal\'s Confirm')
@@ -215,11 +216,12 @@ describe('first run and plugins on the driven build', () => {
   })
 
   // A Confirm counts only with a press main let through just before. Enter on it acts as it is let go
-  it('takes no Confirm a script sends, then takes Enter on it', async context => {
+  it('takes no Confirm a script sends, then takes Enter on it (D-768)', async context => {
     const instance = await start(context, { profile: pair, route: 'install', notes })
     const trusted = await instance.trusted()
     await pluginsTab(instance, trusted)
-    await pressArmed(instance, trusted.locator('div.plugin').filter({ hasText: /^links · / }).getByRole('button', { name: 'Remove' }))
+    const row = await openRow(instance, trusted, 'folder:links')
+    await pressArmed(instance, row.getByRole('button', { name: 'Remove links', exact: true }))
     const confirm = trusted.locator('section.request', { hasText: 'Remove links with its code, storage and cache' }).getByRole('button', { name: 'Confirm', exact: true })
     await drawn(confirm, 'the removal’s Confirm')
     await until(async () => await confirm.isEnabled(), 'the removal’s Confirm let go by the page')
@@ -307,7 +309,7 @@ describe('first run and plugins on the driven build', () => {
 
     const trusted = await instance.trusted()
     await pluginsTab(instance, trusted)
-    await pressArmed(instance, trusted.locator('div.plugin').filter({ hasText: /^mcp · / }).getByRole('button', { name: 'Switch off mcp', exact: true }))
+    await pressArmed(instance, switchOf(rowOf(trusted, 'folder:mcp'), 'mcp'))
     await until(async () => await door() === 'ECONNREFUSED', 'the door closed with mcp switched off', 10_000)
     await agree(instance)
     const record = await instance.quit()

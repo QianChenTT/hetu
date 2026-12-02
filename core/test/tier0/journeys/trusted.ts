@@ -5,6 +5,7 @@ import { expect } from 'vitest'
 import { Dropped } from '../input.ts'
 import { armed, until, type Instance } from '../instance.ts'
 import { counted, type Logged } from '../log.ts'
+import { rowOf } from '../../trusted-rows.ts'
 
 export const EMITTED_FOCUS = 'emitted focus on the trusted window in the press\'s own task, to press inside its input delay'
 
@@ -43,6 +44,17 @@ export async function pressArmed(instance: Instance, target: Locator): Promise<v
     if (err instanceof Dropped) throw new Error(`the delay never armed: main still dropped the press after the harness read its delay as run out on ${target.page().url()}`)
     throw err
   })
+}
+
+// A plugin's row on the Plugins tab, opened by its fold so the actions it keeps apart are drawn, pressed through main's
+// route. The row's key is `<from>:<id>` as the page makes it, folder:links for a plugin of the plugin folder
+export async function openRow(instance: Instance, trusted: Page, key: string): Promise<Locator> {
+  const row = rowOf(trusted, key)
+  const fold = row.getByRole('button', { name: key.slice(key.indexOf(':') + 1), exact: true })
+  await drawn(fold, `the row of ${key}`)
+  if (await fold.getAttribute('aria-expanded') !== 'true') await pressArmed(instance, fold)
+  await until(async () => await fold.getAttribute('aria-expanded') === 'true', `the row of ${key} open`)
+  return row
 }
 
 // What the page says, for a failure to name what was on screen instead
