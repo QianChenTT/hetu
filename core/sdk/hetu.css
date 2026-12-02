@@ -1,34 +1,49 @@
-/* hetu look V1. Two colors in, everything else derived. The look hangs on what the HTML already says (button,
-   aria-selected, aria-current, disabled, data-status), so a page built from honest HTML looks like hetu */
+/* hetu look V2, the SDK's sheet: the look of hetu's windows and of any plugin that links it. Two colors in, everything else derived. The look hangs on
+   what the HTML already says (button, aria-selected, aria-current, disabled, data-status), so a page built from honest HTML
+   looks like hetu. A part V2 leaves open keeps the drawing V1 gave it, each marked "open in V2", so no part is bare */
 
-:root {
-  --ground: var(--hetu-color-bg, #fafafa);
-  --ink: var(--hetu-color-fg, #0a0a0a);
-  --ok: var(--hetu-color-ok, #006e31);
-  --warn: var(--hetu-color-warn, #6e5800);
-  --deny: var(--hetu-color-deny, #b8141a);
-  /* the same three on a swapped surface */
-  --ok-x: var(--hetu-color-ok-x, #00d26a);
-  --warn-x: var(--hetu-color-warn-x, #ffd400);
-  --deny-x: var(--hetu-color-deny-x, #ff4d4d);
-  --mono: var(--hetu-font-ui, "IBM Plex Mono", ui-monospace, Consolas, "Microsoft YaHei", "PingFang SC", monospace);
-  --serif: var(--hetu-font-title, Newsreader, Georgia, serif);
-  --R: max(24px, round(up, 1.8rem, 4px));
-  font-size: var(--hetu-font-size, 13px);
-}
-
-/* A surface is a ground, an ink and five tones over it. Swapped is the same rule with the two exchanged */
-:root {
+/* THEME. Dark is the default. Light is picked by data-theme="light" on the root, or on any element that should carry it.
+   Each element with data-theme re-derives the surface, so two themes can stand side by side */
+:root, [data-theme] {
+  --ground: var(--hetu-color-bg, #000);
+  --ink: var(--hetu-color-fg, #fff);
+  /* hues for state only, measured on #000 and tones 5, 10 and 14 over it (see the gallery) */
+  --ok: var(--hetu-color-ok, #00d26a);
+  --warn: var(--hetu-color-warn, #ffd400);
+  --deny: var(--hetu-color-deny, #ff4d4d);
+  /* the same three on a swapped surface, which is the other theme's ground, so they take the other theme's value */
+  --ok-x: var(--hetu-color-ok-x, #006e31);
+  --warn-x: var(--hetu-color-warn-x, #6e5800);
+  --deny-x: var(--hetu-color-deny-x, #b8141a);
   --g: var(--ground); --i: var(--ink);
   --s-ok: var(--ok); --s-warn: var(--warn); --s-deny: var(--deny);
 }
+:root[data-theme=light], [data-theme=light] {
+  --ground: var(--hetu-color-bg, #fff);
+  --ink: var(--hetu-color-fg, #000);
+  --ok: var(--hetu-color-ok, #006e31);
+  --warn: var(--hetu-color-warn, #6e5800);
+  --deny: var(--hetu-color-deny, #b8141a);
+  --ok-x: var(--hetu-color-ok-x, #00d26a);
+  --warn-x: var(--hetu-color-warn-x, #ffd400);
+  --deny-x: var(--hetu-color-deny-x, #ff4d4d);
+}
+:root {
+  --mono: var(--hetu-font-ui, "IBM Plex Mono", ui-monospace, Consolas, "Microsoft YaHei", "PingFang SC", monospace);
+  --serif: var(--hetu-font-title, Newsreader, Georgia, serif);
+  --R: max(24px, round(up, 1.8rem, 4px));
+  font-size: var(--hetu-font-size, 12px);
+}
+[data-theme] { background: var(--g); color: var(--i); }
+
+/* A surface is a ground, an ink and tones over it. Swapped is the same rule with the two exchanged */
 .swap,
 button:active:not(:disabled, [aria-disabled=true]),
 :is([role=listbox], [role=tree], [role=grid], .rows):is(:focus-within, .keyed) > :is([aria-selected=true], [aria-current=true]),
 :is([role=listbox], [role=tree], [role=grid]):is(:focus-within, .keyed) :is([role=option], [role=treeitem], [role=row]):is([aria-selected=true], [aria-current=true]) {
   --g: var(--ink); --i: var(--ground);
   --s-ok: var(--ok-x); --s-warn: var(--warn-x); --s-deny: var(--deny-x);
-  background: var(--g) !important; color: var(--i);
+  background-color: var(--g) !important; color: var(--i);
 }
 *, *::before, *::after {
   box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--t40) transparent;
@@ -43,6 +58,8 @@ body { margin: 0; background: var(--g); color: var(--i); font: 1rem/var(--R) var
 ::selection { background: var(--i); color: var(--g); }
 :is(h1, h2, h3, p, ul, ol, table, fieldset) { margin: 0; padding: 0; font: inherit; border: 0; }
 :is(ul, ol) { list-style: none; }
+/* the one accent is ink weight, never a hue */
+:is(strong, b, .strong) { font-weight: 600; }
 
 /* ACT: brackets. A cell of air round a word, none round one mark */
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; height: var(--R); align-items: center; cursor: pointer; white-space: nowrap; max-width: 100%; display: inline-flex; vertical-align: top; }
@@ -53,7 +70,7 @@ button:is(.mark, [role=switch], [role=checkbox], [role=radio], [role=tab])::afte
 button:is(.mark, [role=tab])::before { content: none; }
 .mark { min-width: max(24px, 3ch); justify-content: center; }
 .mark.fold { color: var(--t70); }
-button:hover:not(:disabled, [aria-disabled=true], :active) { background: var(--t5); }
+button:hover:not(:disabled, [aria-disabled=true], :active) { background-color: var(--t5); }
 button:is(:hover, :focus-visible)::before, button:is(:hover, :focus-visible)::after { color: var(--i); }
 /* cannot be pressed, so no bracket. The space stays */
 button:is(:disabled, [aria-disabled=true])::before { content: "  " / ""; } button:is(:disabled, [aria-disabled=true])::after { content: "  " / ""; }
@@ -76,11 +93,11 @@ button[role=radio][aria-checked=true]::before { content: "(o)" / ""; }
 .field:hover:not(:has([aria-disabled=true])) { background: var(--t5); }
 .field:has(:disabled), .field:has(:disabled) ::placeholder { color: var(--t40); background: none; } .field:has(:disabled)::before { content: "  "; } .field:has(:disabled)::after { content: "  "; }
 .field:focus-within::before, .field:focus-within::after { color: var(--i); }
-.field:has([aria-invalid=true])::before, .field:has([aria-invalid=true])::after { color: var(--s-deny); }
 
-/* ITEM: rows and tabs. Current is a mark and a fill, loud only where the keyboard is */
+/* ITEM: rows and tabs. Current where the keyboard is swaps (above). The 2 cells at the front hold a row's mark */
 :is([role=option], [role=treeitem], .rows > li) { display: flex; height: var(--R); align-items: center; white-space: nowrap; min-width: 0; padding-right: 2ch; cursor: default; }
 :is([role=option], [role=treeitem], .rows > li)::before { content: "\00a0" / ""; width: 2ch; padding-left: .5ch; flex: none; }
+/* open in V2, drawn as V1 draws it: current anywhere else is a mark and a fill of tone 10 */
 :is([role=option], [role=treeitem], .rows > li):is([aria-selected=true], [aria-current=true])::before { content: "\203a" / ""; }
 :is([role=option], [role=treeitem], [role=row], .rows > li):is([aria-selected=true], [aria-current=true]) { background: var(--t10); }
 :is([role=option], [role=treeitem], [role=row], .rows > li):not([aria-selected=true], [aria-current=true], [aria-disabled=true]):hover { background: var(--t5); }
@@ -89,6 +106,7 @@ button[role=radio][aria-checked=true]::before { content: "(o)" / ""; }
 .meta { flex: none; color: var(--t70); padding-left: 1ch; }
 [role=tablist] { display: flex; gap: 1ch; height: var(--R); overflow: hidden; border-bottom: 1px solid var(--t14); white-space: nowrap; }
 [role=tab] { flex: none; gap: 1ch; padding: 0 1ch; color: var(--t70); }
+/* open in V2, drawn as V1 draws it: the current tab is ink with a 2 px line under it */
 [role=tab][aria-selected=true] { color: var(--i); box-shadow: inset 0 -2px var(--i); }
 
 /* RANK, STATUS, LABEL, DEPTH */
@@ -97,62 +115,68 @@ button[role=radio][aria-checked=true]::before { content: "(o)" / ""; }
 [data-status=ok] { color: var(--s-ok); }
 [data-status=warn] { color: var(--s-warn); }
 [data-status=deny] { color: var(--s-deny); }
-.badge { background: var(--i); color: var(--g); padding: 0 1ch; line-height: 1.4; text-transform: uppercase; }
+.badge { background: var(--i); color: var(--g); padding: 0 1ch; text-transform: uppercase; }
+/* open in V2, drawn as V1 draws it: a link is underlined, 1 px, 3 px below */
 a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
-.float { background: var(--g); border: 1px solid var(--i); padding: calc(var(--R) / 4) 0; }
+.float { background: var(--g); border: 1px solid var(--i); padding: 8px 0; }
+/* open in V2, drawn as V1 draws it: a rule between groups keeps half a row of room each side */
 hr { border: 0; border-top: 1px solid var(--t14); margin: calc(var(--R) / 2) 0 calc(var(--R) / 2 - 1px); }
+/* open in V2, drawn as V1 draws it: a changed line is a tint of 14% of ok or deny and keeps its + or - */
 .add { background: color-mix(in srgb, var(--s-ok) 14%, var(--g)); }
 .del { background: color-mix(in srgb, var(--s-deny) 14%, var(--g)); }
 
-/* FOCUS: one ring of ink, whatever the rank of the text it is round. Inside the edge of what fills its pane, outside the rest */
+/* a line's edge marks where the line came from (a colored edge). --edge is the component's to set */
+.edge { border-left: 2px solid var(--edge, var(--t14)); padding-left: calc(2ch - 2px); }
+
+/* open in V2, drawn as V1 draws it: focus is one ring of ink, whatever the rank of the text it is round. Inside the edge of what fills its
+   pane, outside the rest. The brackets turn ink as well (above) */
 :focus-visible { outline: 2px solid var(--i); outline-offset: -2px; }
 button:not([role=tab]):focus-visible, a:focus-visible { outline-offset: 0; }
 /* on a swapped row the ring stands 2px in, so a band of ink shows outside it */
 :is([role=option], [role=treeitem], [role=row], .rows > li):is([aria-selected=true], [aria-current=true]):focus-visible { outline-offset: -4px; }
-.field input:focus-visible { outline: none; }
+.field input:focus-visible, .field textarea:focus-visible { outline: none; }
 .field:has(:focus-visible) { outline: 2px solid var(--i); outline-offset: -2px; }
 :is([role=listbox], [role=tree]):focus-visible { outline: none; }
+/* open in V2, drawn as V1 draws it: a refused input's brackets turn deny, the word and why on the next line */
+.field:has([aria-invalid=true])::before, .field:has([aria-invalid=true])::after { color: var(--s-deny); }
 
-/* WIDTH: what gives way first. 36 cells is full, then the hints go, under 26 the metadata but what the list is
-   sorted by. In rem, since a threshold in ch goes stale when the font arrives (a cell is 0.6rem) */
+/* WIDTH: a pane is a container */
 .pane { container-type: inline-size; }
+/* open in V2, drawn as V1 draws it: what gives way first. 36 cells is full, then the hints go, under 26 the metadata but what the list is
+   sorted by. In rem, since a threshold in ch goes stale when the font arrives (a cell is 0.6rem, so 12 px text gives 7.2 px) */
 @container (width < 21.6rem) { .hint { display: none; } }
 @container (width < 15.6rem) { .meta:not(.sorted) { display: none; } }
-.actions { display: flex; flex-wrap: wrap; gap: 0 1ch; }
-/* the foot line: what is cut or refused, whole, at the pane's bottom */
+/* open in V2, drawn as V1 draws it: the foot line, what is cut or refused, whole, at the pane's bottom */
 .foot { border-top: 1px solid var(--t14); padding: calc(var(--R) / 4) 2ch; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 0 1ch; }
 
-/* NOTE TEXT */
-.note { font-size: 1.1538rem; line-height: var(--R); max-width: 66ch; overflow-wrap: anywhere; }
+/* NOTE TEXT: 15 px on the same 24 px line, headings 20, 27 and 36 (a scale of 1.333) */
+.note { font-size: 1.25rem; line-height: var(--R); max-width: 66ch; overflow-wrap: anywhere; }
 .note > * + :not(#_) { margin-top: var(--R); }
 .note :is(h1, h2, h3) { font-family: var(--serif); font-weight: 300; letter-spacing: -.015em; }
-.note h1 { font-size: 2.7692rem; line-height: calc(2 * var(--R)); }
-.note h2 { font-size: 2.0769rem; line-height: calc(1.5 * var(--R)); }
-.note h3 { font-size: 1.5385rem; line-height: var(--R); }
+.note h1 { font-size: 3rem; line-height: calc(2 * var(--R)); }
+.note h2 { font-size: 2.25rem; line-height: calc(1.5 * var(--R)); }
+.note h3 { font-size: 1.6667rem; line-height: var(--R); }
 .note > * + :is(h1, h2):not(#_) { margin-top: calc(2 * var(--R)); }
 .note :is(h1, h2, h3) + :not(#_, h1, h2) { margin-top: calc(var(--R) / 2); }
 .note :is(h4, h5, h6) { margin: 0; font: 600 1em/var(--R) var(--mono); }
 .note :is(code, pre) { font: 1rem/var(--R) var(--mono); background: var(--t5); }
 .note code { padding: 0 .5ch; }
-.note pre { margin: 0; padding: calc(var(--R) / 2) 2ch; overflow: auto; }
+.note pre { margin: 0; padding: 8px 2ch; overflow: auto; }
 .note mark { background: var(--t14); color: inherit; }
-.note blockquote { margin: 0; padding-left: 2ch; border-left: 2px solid var(--t14); color: var(--t70); }
+.note blockquote { margin: 0; padding-left: 2ch; color: var(--t70); }
 .note table { border-collapse: collapse; font-size: 1rem; }
 .note :is(td, th) { text-align: left; font-weight: 400; padding: 0 2ch 0 0; border-bottom: 1px solid var(--t14); }
 .note th { color: var(--t70); }
+.note ul { list-style: none; } .note ul > li { padding-left: 2ch; position: relative; } .note ul > li::before { content: "·"; position: absolute; left: 0; }
+.note ol { list-style: decimal; padding-left: 4ch; }
+.note img { max-width: 100%; border: 1px solid var(--t14); display: block; }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ground: var(--hetu-color-bg, #0b0b0b); --ink: var(--hetu-color-fg, #ececec);
-    --ok: var(--hetu-color-ok, #00d26a); --warn: var(--hetu-color-warn, #ffd400); --deny: var(--hetu-color-deny, #ff4d4d);
-    --ok-x: var(--hetu-color-ok-x, #006e31); --warn-x: var(--hetu-color-warn-x, #6e5800); --deny-x: var(--hetu-color-deny-x, #b8141a);
-  }
-}
 @media (forced-colors: active) {
   :is([role=option], [role=treeitem], [role=row], .rows > li):is([aria-selected=true], [aria-current=true]) { forced-color-adjust: none; background: Highlight !important; color: HighlightText !important; }
 }
 
-/* ---- Added with the gallery: parts hetu has that the first sheet didn't reach, each derived from the same formulas */
+/* ---- parts that came after the first sheet, each derived from the same formulas */
 
 /* a button that stays pressed is a choice, so it shows the choice's mark */
 button[aria-pressed] { gap: 1ch; }
@@ -178,7 +202,7 @@ button:is([role=switch], [role=checkbox], [role=radio], [aria-pressed]):is(:disa
 :is([role=menuitem], [role=option])[data-active-item]:not([aria-disabled=true]) { --g: var(--ink); --i: var(--ground); --s-ok: var(--ok-x); --s-warn: var(--warn-x); --s-deny: var(--deny-x); background: var(--g); color: var(--i); }
 :is([role=menu], [role=listbox], [role=dialog]):focus-visible { outline: none; }
 
-/* tabs down the side are rows */
+/* tabs down the side are rows. Open in V2, drawn as V1 draws it: the current one is a row's current */
 [role=tablist][aria-orientation=vertical] { flex-direction: column; gap: 0; height: auto; border: 0; border-right: 1px solid var(--t14); }
 [role=tablist][aria-orientation=vertical] [role=tab] { padding: 0 2ch 0 0; gap: 0; color: var(--i); }
 [role=tablist][aria-orientation=vertical] [role=tab]::before { content: "\00a0" / ""; width: 2ch; padding-left: .5ch; flex: none; text-align: left; color: inherit; }
@@ -191,37 +215,27 @@ button:is([role=switch], [role=checkbox], [role=radio], [aria-pressed]):is(:disa
 .field.area::after { align-self: end; }
 .field textarea { all: unset; flex: 1; min-width: 0; min-height: calc(3 * var(--R)); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; color: inherit; }
 .field textarea::placeholder { color: var(--t70); }
-.field textarea:focus-visible { outline: none; }
 .field.num { display: inline-flex; width: 8ch; }
 .field.num input { text-align: right; }
 
-/* a line across a pane or the window: banner, notice, status row. Interface lines don't wrap, read ones do */
-.line { display: flex; align-items: center; gap: 0 2ch; min-height: var(--R); padding: 0 2ch; border-bottom: 1px solid var(--t14); min-width: 0; }
-.line.read { flex-wrap: wrap; padding-block: calc(var(--R) / 4); overflow-wrap: anywhere; }
+/* a line across a pane or the window: a notice, a status row, a state that stays true. Quiet text, no rule.
+   Interface lines don't wrap, read ones do */
+.line { display: flex; align-items: center; gap: 0 2ch; min-height: var(--R); padding: 0 2ch; min-width: 0; }
+.line.read { flex-wrap: wrap; padding-block: 8px; overflow-wrap: anywhere; }
 .line.read > span:first-of-type { min-width: 0; }
 
-/* what separates panes: 9px to grab, a hair of 1px at rest */
-[role=separator] { flex: none; width: 9px; margin: 0 -4px; cursor: col-resize; background: linear-gradient(to right, transparent 4px, var(--t14) 4px 5px, transparent 5px); }
-[role=separator][aria-orientation=horizontal] { width: auto; height: 9px; margin: -4px 0; cursor: row-resize; background: linear-gradient(to bottom, transparent 4px, var(--t14) 4px 5px, transparent 5px); }
-[role=separator]:hover, [role=separator]:focus-visible { background: linear-gradient(to right, transparent 3px, var(--i) 3px 5px, transparent 5px); outline: none; }
-[role=separator][aria-orientation=horizontal]:hover, [role=separator][aria-orientation=horizontal]:focus-visible { background: linear-gradient(to bottom, transparent 3px, var(--i) 3px 5px, transparent 5px); }
-.rail { width: 28px; writing-mode: vertical-rl; padding: 1ch 0; line-height: 28px; color: var(--t70); border: 1px solid var(--t14); }
-.zone-fits { background: var(--t10); outline: 2px solid var(--s-ok); outline-offset: -2px; }
-.zone-none { outline: 1px dashed var(--t40); outline-offset: -1px; }
+/* what separates panes: 9px to grab, 1px of tone 14 at rest, 2px of ink on hover or focus. Drawn with a pseudo element, no gradient */
+[role=separator] { flex: none; position: relative; width: 9px; margin: 0 -4px; cursor: col-resize; }
+[role=separator]::before { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: var(--t14); }
+[role=separator][aria-orientation=horizontal] { width: auto; height: 9px; margin: -4px 0; cursor: row-resize; }
+[role=separator][aria-orientation=horizontal]::before { top: 4px; bottom: auto; left: 0; right: 0; width: auto; height: 1px; }
+[role=separator]:hover, [role=separator]:focus-visible { outline: none; }
+[role=separator]:is(:hover, :focus-visible)::before { left: 3px; width: 2px; background: var(--i); }
+[role=separator][aria-orientation=horizontal]:is(:hover, :focus-visible)::before { top: 3px; left: 0; width: auto; height: 2px; }
 
-/* the security window: text wraps, a decision keeps its buttons in view */
-.reads { overflow-wrap: anywhere; }
-.decide { border-top: 1px solid var(--t14); padding: calc(var(--R) / 4) 2ch; display: flex; flex-wrap: wrap; gap: 0 2ch; background: var(--g); position: sticky; bottom: 0; }
-
-/* note text a plugin may mark */
-.note .error { text-decoration: underline wavy var(--s-deny); } .note .warning { text-decoration: underline wavy var(--s-warn); } .note .info { text-decoration: underline dotted; }
-.note ul { list-style: none; } .note ul > li { padding-left: 2ch; position: relative; } .note ul > li::before { content: "·"; position: absolute; left: 0; }
-.note ol { list-style: decimal; padding-left: 4ch; }
-.note img { max-width: 100%; border: 1px solid var(--t14); display: block; }
-.who { display: flex; } .who > :first-child { flex: none; width: 4ch; color: var(--t70); }
-
-/* space, so nobody writes a number: inside a part, above a group, a tree's fold column and its levels, two sides */
-.pad { padding: calc(var(--R) / 2) 2ch; }
+/* space, so nobody writes a number: inside a part, above a group, a tree's fold column and its levels, two sides. 8 px and 8 px */
+.pad { padding: 8px 2ch; }
+/* open in V2, drawn as V1 draws it: the room above a group and a group's padding stay at half a row, which a group needs to read as one */
 .gap { margin-top: calc(var(--R) / 2); }
 .twist { flex: none; width: 4ch; color: var(--t70); }
 /* one for each level, since a style attribute is refused in a frame */
@@ -231,7 +245,8 @@ button:is([role=switch], [role=checkbox], [role=radio], [aria-pressed]):is(:disa
 .split { display: flex; min-width: 0; } .split > * { flex: 1; min-width: 0; } .split > [role=separator] { flex: none; }
 .split.two > * + * { border-left: 1px solid var(--t14); }
 
-/* waiting: one cell, no script. With motion reduced it blinks once a second, since a still one reads as hung */
+/* waiting: one muted line, no bar. Open in V2, drawn as V1 draws it: it shows it is alive by one cell turning, no script. With motion reduced it
+   blinks once a second, since a still one reads as hung. Open in V2, drawn as V1 draws it: nothing else moves and ok has no rule of its own */
 .spin { display: inline-block; width: 1ch; }
 .spin::before { content: "|" / ""; animation: hetu-spin .5s step-end infinite; }
 @keyframes hetu-spin { 0% { content: "|" / ""; } 25% { content: "/" / ""; } 50% { content: "-" / ""; } 75% { content: "\\" / ""; } }
