@@ -43,8 +43,9 @@ function folderLine({ requests }: SecurityList): string[] {
   return [last === 0 ? 'The folder you picked waits for your Confirm' : 'The folder you picked waits for your Confirm, behind what waits first']
 }
 
-// A folder plugin on, classed or holding an item was approved. One off with no class and no items reads as not approved
-const isApproved = (plugin: ListedPlugin) => plugin.from === 'folder' && (plugin.on || plugin.class !== null || plugin.items.length > 0)
+// A folder plugin on, classed or holding an item was approved. One off with no class and no items reads as not approved,
+// and one refused never runs, so it is approved for nothing
+const isApproved = (plugin: ListedPlugin) => plugin.from === 'folder' && plugin.state !== 'refused' && (plugin.on || plugin.class !== null || plugin.items.length > 0)
 
 // How many plugins are approved, null with none or with one left to approve
 function approvedOf({ plugins }: SecurityList): string | null {
