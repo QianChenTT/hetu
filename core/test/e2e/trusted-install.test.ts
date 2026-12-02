@@ -2,7 +2,7 @@ import { readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
-import { INPUT_DELAY_MS } from '../../api/trusted.ts'
+import { FIRST_IN_LINE_MS } from '../../api/trusted.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { ask, stubPicker } from '../drive.ts'
 import { filesFor, workerManifest } from '../plugins-manager-fakes.ts'
@@ -201,7 +201,7 @@ describe('the Install in the bar', () => {
     expect(await pending(editor)).toBe(0)
     const marks = await page.evaluate(() => (window as unknown as { marks: { drawn: number, first: boolean[], enabled: number } }).marks)
     expect(marks.first).toEqual([true, true, true])
-    expect(marks.enabled - marks.drawn).toBeGreaterThanOrEqual(INPUT_DELAY_MS)
+    expect(marks.enabled - marks.drawn).toBeGreaterThanOrEqual(FIRST_IN_LINE_MS)
   })
 
   // Each staging's Install is in the same place at the bottom of the window

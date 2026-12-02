@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { describe, expect, it } from 'vitest'
 import type { Caller } from '../api/envelope.ts'
-import { type FolderDialog, INPUT_DELAY_MS, TrustedInput, keepsOpen, pickFolder, pickPlugins, PRESS_MS, TrustedWindow, type TrustedLike } from '../backend/runtime/trusted.ts'
+import { FIRST_IN_LINE_MS, type FolderDialog, INPUT_DELAY_MS, TrustedInput, keepsOpen, pickFolder, pickPlugins, PRESS_MS, TrustedWindow, type TrustedLike } from '../backend/runtime/trusted.ts'
 
 const key = (type: 'keyDown' | 'keyUp', code: string, isAutoRepeat = false) => ({ type, code, key: code === 'Space' ? ' ' : code.replace('Numpad', ''), isAutoRepeat })
 const mouse = (type: string, button: 'left' | 'right' | 'middle' = 'left') => ({ type, button })
@@ -13,6 +13,12 @@ function clocked() {
 }
 
 describe('the input delay', () => {
+  it('waits 200 ms for focus and keeps a request first in line 1000 ms (D-878)', () => {
+    expect(INPUT_DELAY_MS).toBe(200)
+    expect(FIRST_IN_LINE_MS).toBe(1000)
+    expect(PRESS_MS).toBe(FIRST_IN_LINE_MS)
+  })
+
   // Whether a whole press and release of a key or a button counts for a call now
   const clicks = (delay: TrustedInput) => {
     delay.mouse(mouse('mouseDown'))
@@ -27,7 +33,7 @@ describe('the input delay', () => {
     expect(clicks(delay)).toBe(false)
   })
 
-  it('arms a second after the window shows, and again after each time it gains focus', () => {
+  it('arms INPUT_DELAY_MS after the window shows and again after each time it gains focus (D-878)', () => {
     const { delay, at } = clocked()
     delay.restart()
     at(INPUT_DELAY_MS - 1)
@@ -127,7 +133,7 @@ describe('the press behind a call', () => {
     expect(delay.takePress()).toBe(false)
   })
 
-  it('counts each press once, for PRESS_MS from its release', () => {
+  it('counts each press once, for PRESS_MS from its release (D-768)', () => {
     const { delay, at, now } = armedNow()
     delay.mouse(mouse('mouseUp'))
     delay.mouse(mouse('mouseUp'))
@@ -242,7 +248,7 @@ describe('the trusted window', () => {
     expect(window.armed(trustedCaller)).toBe(false)
   })
 
-  it('takes a press only for the trusted window, as main lets its release through', () => {
+  it('takes a press only for the trusted window, as main lets its release through (D-800)', () => {
     const { window, windows, at } = trusted()
     expect(window.takePress(trustedCaller)).toBe(false)
     window.show()

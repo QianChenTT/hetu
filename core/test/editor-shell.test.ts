@@ -134,7 +134,7 @@ describe('the shell', () => {
   })
 
   // A plugin can time its call under a click, so the click that lands as the notice appears opens nothing
-  it('opens the trusted window from a notice only once the notice has been on screen for the input delay', async () => {
+  it('opens the trusted window from a notice only once the notice has been on screen FIRST_IN_LINE_MS (D-878)', async () => {
     const { sent, hears, shell, now } = started()
     now.at = 5000
     hears({ v: 1, kind: 'reply', id: sent[1].id, ok: true, result: { ...calm, pending: [{ id: 'r1', kind: 'item.on', plugin: 'search' }] } })

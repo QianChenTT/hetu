@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import { FIRST_IN_LINE_MS, INPUT_DELAY_MS } from '../api/trusted.ts'
 import { Arming, type Armed } from '../frontend/trusted/arming.ts'
 
 // A clock and its timers, moved by at. A timer runs at its time or when at passes it
-function started() {
+function started(focusMs = 1000, placedMs = 1000) {
   let now = 0
   let timers: { act: () => void, at: number }[] = []
   const heard: Armed[] = []
-  const arming = new Arming(() => now, 1000, (act, ms) => {
+  const arming = new Arming(() => now, { focusMs, placedMs }, (act, ms) => {
     const timer = { act, at: now + ms }
     timers.push(timer)
     return () => { timers = timers.filter(one => one !== timer) }
@@ -26,6 +27,25 @@ function started() {
 }
 
 describe('when the page arms its controls', () => {
+  it('greys 200 ms after focus and 1000 ms after something new, from the api constants (D-878)', () => {
+    const { arming, at } = started(INPUT_DELAY_MS, FIRST_IN_LINE_MS)
+    expect([INPUT_DELAY_MS, FIRST_IN_LINE_MS]).toEqual([200, 1000])
+    expect(arming.focusDelayRuns()).toBe(true)
+    at(199)
+    expect([arming.focusDelayRuns(), arming.snapshot().focus]).toEqual([true, true])
+    at(200)
+    expect(arming.focusDelayRuns()).toBe(false)
+    at(300)
+    expect(arming.snapshot().focus).toBe(false)
+    at(5000)
+    arming.place('request', 'r1')
+    arming.place('staging', 's1')
+    at(5999)
+    expect(arming.snapshot()).toEqual({ focus: false, request: null, staging: null, confirms: false })
+    at(6100)
+    expect(arming.snapshot()).toEqual({ focus: false, request: 'r1', staging: 's1', confirms: true })
+  })
+
   it('waits the delay after the window shows and after each time it gains focus', () => {
     const { arming, at } = started()
     expect(arming.snapshot().focus).toBe(true)

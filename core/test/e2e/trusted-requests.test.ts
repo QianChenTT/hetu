@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
-import { INPUT_DELAY_MS } from '../../api/trusted.ts'
+import { FIRST_IN_LINE_MS } from '../../api/trusted.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { ask, stubPicker } from '../drive.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
@@ -95,7 +95,7 @@ describe('a request that takes another\'s place under a press', () => {
     expect(await old.evaluate(node => node.isConnected)).toBe(false)
     await until(async () => await button(page, 'Confirm').isEnabled())
     const marks = await page.evaluate(() => (window as unknown as { marks: { drawn: number, enabled: number } }).marks)
-    expect(marks.enabled - marks.drawn).toBeGreaterThanOrEqual(INPUT_DELAY_MS)
+    expect(marks.enabled - marks.drawn).toBeGreaterThanOrEqual(FIRST_IN_LINE_MS)
     if (press === 'the mouse') await page.mouse.up()
     else await send(app, 'keyUp', press)
     await tick(500)
@@ -183,7 +183,7 @@ describe('a request that changes under its id', () => {
     expect(await page.getByText(WAIT_LINE).isVisible()).toBe(false)
     const marks = await page.evaluate(() => (window as unknown as { marks: { drawn: number, disabled: boolean, enabled: number } }).marks)
     expect(marks.disabled).toBe(true)
-    expect(marks.enabled - marks.drawn).toBeGreaterThanOrEqual(INPUT_DELAY_MS)
+    expect(marks.enabled - marks.drawn).toBeGreaterThanOrEqual(FIRST_IN_LINE_MS)
     if (press === 'the mouse') await page.mouse.up()
     else await send(app, 'keyUp', press)
     await tick(500)
@@ -229,7 +229,7 @@ describe('a Confirm and an Install on the page together', () => {
     await until(async () => (await marksOf(page)).enabled !== undefined)
     const marks = await marksOf(page)
     expect(marks.disabled).toBe(true)
-    expect(marks.enabled! - marks.came).toBeGreaterThanOrEqual(INPUT_DELAY_MS)
+    expect(marks.enabled! - marks.came).toBeGreaterThanOrEqual(FIRST_IN_LINE_MS)
   }
 
   it('holds an armed Install for the delay of a new request, and one that went meanwhile', async () => {

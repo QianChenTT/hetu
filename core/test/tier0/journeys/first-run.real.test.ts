@@ -11,7 +11,7 @@ import type { Page } from 'playwright'
 import { describe, expect, it } from 'vitest'
 import type { PendingRequest } from '../../../api/actions.ts'
 import { pipeName } from '../../../api/pipe.ts'
-import { INPUT_DELAY_MS, installProblemWords } from '../../../api/trusted.ts'
+import { FIRST_IN_LINE_MS, installProblemWords } from '../../../api/trusted.ts'
 import { StateStore } from '../../../backend/boot/state.ts'
 import { noticeText } from '../../../frontend/editor/shell.ts'
 import { Dropped } from '../input.ts'
@@ -259,7 +259,7 @@ describe('first run and plugins on the driven build', () => {
     await drawn(firstUse, 'the first-use notice')
     // The notice opens the trusted window only once it has been on screen for the delay, counted from when it was seen
     const seenAt = Date.now()
-    await until(() => Date.now() - seenAt > INPUT_DELAY_MS + 100, 'the notice\'s delay')
+    await until(() => Date.now() - seenAt > FIRST_IN_LINE_MS + 100, 'the notice\'s delay')
     await instance.click(firstUse).catch((err: unknown) => {
       throw err instanceof Dropped ? new Error('main dropped the press on the editor\'s notice, which has no delay') : err
     })
