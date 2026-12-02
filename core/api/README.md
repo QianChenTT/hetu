@@ -4,7 +4,7 @@ The contract every part of hetu shares: data, schemas and pure functions with no
 - `version.ts`: the envelope's version, apart from zod so the SDK loads it without the schemas
 - `changes.ts`: the change kinds a security request carries, whether each widens, narrows or destroys data (`changeEffect`) and what the human types to switch protection off (`mustType`)
 - `describe.ts`: the core's own words for each change, which the trusted window draws above Confirm. A connect with no redirect reads as a program on this computer reaching hetu over the local pipe
-- `trusted.ts`: what the trusted page shares with the core, apart from zod: the input delay and how a capability reads
+- `trusted.ts`: what the trusted page shares with the core, types only so it adds no zod of its own: the two delays, `INPUT_DELAY_MS` after the window shows or gains focus and `FIRST_IN_LINE_MS` for a request first in line, and how a capability reads
 - `capabilities.ts`: the fixed capability list with the install-only types marked and the types a pair may hold (`pairTypes`), which the gate and the ask for a pair's items read
 - `scope.ts`: the scope grammar, the path matcher and the check for characters that could hide on a screen. The matcher matches no path with a dot segment
 - `paths.ts`: `pathProblem` and `actionPathProblem`, the checks for a path as an action takes it, with `MAX_SCOPE_LENGTH`, apart from zod so the SDK hands `actionPathProblem` to plugins. `scope.ts` and `actions.ts` hand them on where they always were

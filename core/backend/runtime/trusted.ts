@@ -133,9 +133,8 @@ export function keepsOpen(state: { due: boolean, quitting: boolean, sessionEndin
 
 // The one trusted window: opened by a human's click on a core control, focused when one is open, what approves a change
 // held back by the focus delay in main where no page code can skip it, and by the first in line wait in the plugins
-// manager. A Confirm counts only from it once armed and with a press
-// main let
-// through just before, which can have been anywhere in the window
+// manager. A Confirm counts only from it once armed and with a press main let through just before, which can have been
+// anywhere in the window
 export class TrustedWindow {
   private readonly open: () => TrustedLike
   private readonly clock: () => number

@@ -49,7 +49,7 @@ export function noticeText(request: PendingRequest): string {
 // Subscribes to core.status and core.quitting, reads the status and draws the banner with a notice per request waiting,
 // then reads it again each time the core says so. The link acks each event, so the window's credits never run out. A
 // notice opens the trusted window only once it has been on screen for FIRST_IN_LINE_MS, so a click a plugin timed to
-// land as it appears opens nothing, and no window opens under a click aimed at the notice as it appeared. The notes keep their drafts on core.quitting
+// land as it appears opens nothing. The notes keep their drafts on core.quitting
 export class Shell {
   private readonly link: CoreLink
   private readonly draw: (lines: BannerLine[], notices: Notice[]) => void
