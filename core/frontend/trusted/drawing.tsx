@@ -39,8 +39,7 @@ export function useKept(): Kept {
 export type Placed = { slot: string, node: ReactNode, answering?: boolean }
 
 // Any control of the window draws from these. grey is whether the delay since the window showed or gained focus runs.
-// moved is told that the page itself brought something else under the pointer
-export type Drawing = { page: TrustedPage, grey: boolean, holding: boolean, kept: Kept, confirm: Placed | null, notes: readonly Placed[], moved(): void }
+export type Drawing = { page: TrustedPage, grey: boolean, holding: boolean, kept: Kept, confirm: Placed | null, notes: readonly Placed[] }
 export const DrawingContext = createContext<Drawing | null>(null)
 export const useDrawing = () => useContext(DrawingContext)!
 

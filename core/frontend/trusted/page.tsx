@@ -19,6 +19,6 @@ if (bridge !== undefined && body !== null) {
   const held = new Held()
   listenToInput(arming, held)
   const page = new TrustedPage(bridge, () => arming.focusDelayRuns())
-  createRoot(body).render(<TrustedWindow page={page} arming={arming} held={held} />)
+  createRoot(body).render(<TrustedWindow page={page} arming={arming} />)
   page.start()
 }

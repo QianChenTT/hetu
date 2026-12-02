@@ -90,7 +90,6 @@ function Request({ refusal, answer, request, heading, behind, next, page, grey, 
   // Read before the draw. A refusal comes in before the buttons, which end the box, so they would go down by its height.
   // Where they stood they stay: the window scrolls by what it took, as far as the page can
   const barTop = useRef<number | null>(null)
-  const moved = useContext(DrawingContext)?.moved
   if (typeof document !== 'undefined') barTop.current = section.current?.querySelector('.decide')?.getBoundingClientRect().top ?? null
   const refused = refusal !== undefined
   useLayoutEffect(() => {
@@ -98,8 +97,7 @@ function Request({ refusal, answer, request, heading, behind, next, page, grey, 
     const by = section.current!.querySelector('.decide')!.getBoundingClientRect().top - barTop.current
     if (by < 1) return
     window.scrollBy(0, by)
-    moved?.()
-  }, [refused, moved])
+  }, [refused])
   return (
     <section ref={section} className="request">
       <Heading name={answer} still>{(heading ?? request.heading).map(partOf)}</Heading>
@@ -328,7 +326,7 @@ export function Answer({ said, page, grey }: { said: Said, page: TrustedPage, gr
 // The request above the tabs. One the human goes to from its row in the list leaves its room here until it was
 // answered, so the list doesn't move under the pointer while it waits. The room then closes and the window scrolls by it
 // where it can, so the row stays where it is
-function Above({ shown, armed, page, moved, refusal }: WaitingProps & { moved: () => void, refusal?: ReactNode }) {
+function Above({ shown, armed, page, refusal }: WaitingProps & { refusal?: ReactNode }) {
   const id = shown.screen.request?.id ?? null
   const place = confirmPlace(shown)
   const box = useRef<HTMLDivElement>(null)
@@ -348,9 +346,8 @@ function Above({ shown, armed, page, moved, refusal }: WaitingProps & { moved: (
   useLayoutEffect(() => {
     if (left === null || place !== null) return
     box.current!.style.minHeight = ''
-    moved()
     leave(null)
-  }, [left, place, moved])
+  }, [left, place])
   return (
     <div ref={box} className="above">
       {place === null && <FirstRequest shown={shown} armed={armed} page={page} refusal={refusal} />}
@@ -376,7 +373,7 @@ export function Ready() {
 // A request nobody raised from a row, named in one line while no part of its box is in view, which takes its room in the
 // content and stays under the strip. Never over a box that is partly in view, and the page is never scrolled for it. Focus
 // goes to it only when the request has just come, so a scroll the person made takes no focus
-function LateLine({ text, moved, focusNow }: { text: string, moved: () => void, focusNow: boolean }) {
+function LateLine({ text, focusNow }: { text: string, focusNow: boolean }) {
   const { grey } = useDrawing()
   const line = useHeight<HTMLParagraphElement>('--late')
   useLayoutEffect(() => {
@@ -388,7 +385,6 @@ function LateLine({ text, moved, focusNow }: { text: string, moved: () => void, 
     if (heading === null) return
     heading.scrollIntoView({ block: 'start' })
     heading.focus({ preventScroll: true })
-    moved()
   }
   return (
     <p ref={line} className="late" tabIndex={-1} data-key="late" aria-live="polite">
@@ -399,7 +395,7 @@ function LateLine({ text, moved, focusNow }: { text: string, moved: () => void, 
   )
 }
 
-function Late({ shown, moved }: { shown: Shown, moved: () => void }) {
+function Late({ shown }: { shown: Shown }) {
   const id = shown.screen.request?.id ?? null
   const place = confirmPlace(shown)
   const [seen, see] = useState(true)
@@ -420,13 +416,13 @@ function Late({ shown, moved }: { shown: Shown, moved: () => void }) {
     return () => watch.disconnect()
   }, [id, place])
   if (id === null || place !== null || seen) return null
-  return <LateLine text={shown.screen.request!.text} moved={moved} focusNow={performance.now() - born.current < 1000} />
+  return <LateLine text={shown.screen.request!.text} focusNow={performance.now() - born.current < 1000} />
 }
 
 export { Late }
 
 // What waits, drawn from what is shown and what is armed alone
-export function Waiting({ shown, armed, page, moved = () => {} }: WaitingProps & { moved?: () => void }) {
+export function Waiting({ shown, armed, page }: WaitingProps) {
   const { stopped, request, installing } = shown.screen
   const grey = armed.focus
   const { staged, confirms } = pastDelay(shown, armed)
@@ -436,7 +432,7 @@ export function Waiting({ shown, armed, page, moved = () => {} }: WaitingProps &
   return (
     <>
       {stopped !== null && <Stopped stopped={stopped} page={page} grey={grey} />}
-      <Above shown={shown} armed={armed} page={page} moved={moved} refusal={inBox ? <Noted note={top.note} refused /> : undefined} />
+      <Above shown={shown} armed={armed} page={page} refusal={inBox ? <Noted note={top.note} refused /> : undefined} />
       {installing !== null && (
         <Installing key={boxKey(installing)} box={installing} page={page} grey={grey} armed={staged} confirms={confirms} />
       )}

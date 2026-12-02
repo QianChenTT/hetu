@@ -25,10 +25,10 @@ export function act(page: TrustedPage, plugin: string, action: PluginAction, fro
 // What was pressed stays in view, shown as asking, with its Confirm opening under it. answers are the places whose answer
 // is drawn here. free leaves keeping its room to the row it is in
 export function Slot({ slot, answers = [slot], free = false, head, children }: { slot: string, answers?: string[], free?: boolean, head?: ReactNode, children?: ReactNode }) {
-  const { confirm, notes, moved } = useDrawing()
+  const { confirm, notes } = useDrawing()
   const here = confirm?.slot === slot
   const answering = notes.some(note => note.slot === slot && note.answering)
-  const box = useStay<HTMLDivElement>((here || answering) && !free, moved)
+  const box = useStay<HTMLDivElement>((here || answering) && !free)
   return (
     <div ref={box} className="slot" data-asking={here || answering || undefined}>
       {head}
@@ -99,18 +99,16 @@ function RowSwitch({ row, line: { change, says, name } }: { row: PluginRow, line
 }
 
 // Its approval stands first at the top of the page already, so its main action goes there and asks nothing
-function review(moved: () => void): void {
+function review(): void {
   const heading = document.querySelector<HTMLElement>('.above .request h1')
   if (heading === null) return
-  const was = window.scrollY
   heading.scrollIntoView({ block: 'start' })
   heading.focus({ preventScroll: true })
-  if (window.scrollY !== was) moved()
 }
 
 function Do({ row, action, slot }: { row: PluginRow, action: PluginAction, slot: string }) {
-  const { page, moved } = useDrawing()
-  if (action === 'approve' && row.review) return <Act key="review" name={slot} label={`Go to the request for ${row.name}`} act={() => review(moved)}>Go to its request</Act>
+  const { page } = useDrawing()
+  if (action === 'approve' && row.review) return <Act key="review" name={slot} label={`Go to the request for ${row.name}`} act={review}>Go to its request</Act>
   // Its approval is asked already and waits behind others, so it says so and offers nothing
   if (action === 'approve' && row.behind > 0) return <span className="muted">{`Waits behind ${row.behind} request${row.behind === 1 ? '' : 's'}`}</span>
   return (
@@ -199,9 +197,9 @@ const of = (notes: readonly Placed[], rowKey: string) => notes.filter(({ slot })
 
 // A plugin's row, or where the row of one removed was, which keeps its place until the list is placed anew
 function Entry({ name, rowKey, row }: { name: string, rowKey: string, row: PluginRow | null }) {
-  const { kept, confirm, notes, moved } = useDrawing()
+  const { kept, confirm, notes } = useDrawing()
   const at = confirm !== null && rowKeyOf(confirm.slot) === rowKey ? confirm.slot : null
-  const box = useStay<HTMLElement>(at !== null || of(notes, rowKey).some(note => note.answering), moved)
+  const box = useStay<HTMLElement>(at !== null || of(notes, rowKey).some(note => note.answering))
   if (row === null) {
     return (
       <section ref={box} className="entry" data-row={rowKey}>
@@ -316,7 +314,7 @@ function GateOff() {
 }
 
 export function Plugins({ shown }: { shown: Screen }) {
-  const { kept, notes, moved } = useDrawing()
+  const { kept, notes } = useDrawing()
   const { visits, landed } = kept.list ?? CLOSED
   const none = !shown.plugins.some(row => row.key.startsWith('folder:'))
   // With no plugin the install area is open, since it is what the empty tab asks for
@@ -324,11 +322,9 @@ export function Plugins({ shown }: { shown: Screen }) {
   // A press on the tab goes to the first row that needs the human
   useLayoutEffect(() => {
     if (visits === landed) return
-    const was = window.scrollY
     document.querySelector<HTMLElement>('[data-needs] [data-head]')?.focus()
-    if (window.scrollY !== was) moved()
     kept.keepList?.(() => ({ landed: visits }))
-  }, [visits, landed, kept, moved])
+  }, [visits, landed, kept])
   const seated = useSeats(shown.plugins)
   const inGroup = (group: Group) => seated.filter(({ seat }) => seat.group === group).sort((a, b) => a.seat.rank - b.seat.rank)
   const [needs, yours] = [inGroup('needs'), inGroup('yours')]

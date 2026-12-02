@@ -292,46 +292,6 @@ describe('the window’s scroll', () => {
     }))
     expect(await focused(page)).toBe(`H1 ${limitLine(20000)}`)
   })
-
-  // As the second press of a double click on what asked. Put in as the window goes to the request, then a real one that
-  // counts by when it started
-  it('takes no press that starts within 500 ms of going to it', async () => {
-    const { app, editor } = await started()
-    const page = await opened(app, editor)
-    await tabOf(page, 'Limits').click()
-    await page.evaluate(() => {
-      const marks: { scrolled?: number, down?: number, put?: string } = (window as unknown as { marks: object }).marks = {}
-      const real = Element.prototype.scrollIntoView
-      Element.prototype.scrollIntoView = function (this: Element, options?: ScrollIntoViewOptions) {
-        const was = window.scrollY
-        real.call(this, options)
-        if (!this.matches('.request h1') || window.scrollY === was) return
-        marks.scrolled = performance.now()
-        setTimeout(() => {
-          const tab = document.getElementById('tab-notes')!
-          for (const [Kind, type] of [[PointerEvent, 'pointerdown'], [MouseEvent, 'mousedown'], [PointerEvent, 'pointerup'], [MouseEvent, 'mouseup'], [PointerEvent, 'click']] as const) {
-            tab.dispatchEvent(new Kind(type, { bubbles: true, cancelable: true }))
-          }
-          setTimeout(() => { marks.put = document.querySelector('[role=tab][aria-selected=true]')!.id }, 20)
-        }, 0)
-      }
-      window.addEventListener('pointerdown', event => { if (event.isTrusted) marks.down = event.timeStamp })
-    })
-    const marks = () => page.evaluate(() => (window as unknown as { marks: { scrolled: number, down: number, put?: string } }).marks)
-    const shown = () => page.locator('[role=tab][aria-selected=true]').getAttribute('id')
-    await readyMsValue(page).fill('20000')
-    await readyMsSet(page).evaluate(button => button.scrollIntoView({ block: 'center' }))
-    await readyMsSet(page).click()
-    await until(async () => (await marks()).put !== undefined)
-    expect((await marks()).put).toBe('tab-limits')
-    await tabOf(page, 'Identities').click()
-    await tick(100)
-    const { scrolled, down } = await marks()
-    expect(await shown()).toBe(down - scrolled < 500 ? 'tab-limits' : 'tab-identities')
-    await tick(600)
-    await tabOf(page, 'Identities').click()
-    await until(async () => await shown() === 'tab-identities')
-  })
 })
 
 describe('a screen that can’t be built', () => {

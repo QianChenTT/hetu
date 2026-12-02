@@ -1,5 +1,5 @@
 // The trusted window: what waits above the picked tab, the tabs beside it and what the page does once they are drawn
-import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Boundary } from '../lib/boundary.tsx'
 import type { Armed, Arming } from './arming.ts'
 import { DrawingContext, type Kept, type Placed, useKept } from './drawing.tsx'
@@ -7,11 +7,11 @@ import { EnterOnRelease } from './enter-on-release.ts'
 import { type Held, HELD_EVENTS } from './held.ts'
 import { Answer, boxKey, Failed, FirstRequest, holdingOf, Late, Ready, Waiting } from './requests.tsx'
 import { rowKeyOf } from './rows.ts'
-import { pointerAt, usePointerKept } from './stay.ts'
+import { pointerAt, usePointerTracked } from './stay.ts'
 import { AppActions, Panel, TabList } from './tabs.tsx'
 import { confirmPlace, newlySaid, placedKey, type Said, saidIn, type Shown, topNote, type TrustedPage } from './view.ts'
 
-type WindowProps = { page: TrustedPage, arming: Arming, held: Held }
+type WindowProps = { page: TrustedPage, arming: Arming }
 
 const CONTROLS = 'button, input, select, summary, label, [tabindex]'
 
@@ -44,7 +44,6 @@ function useKeptFocus(): void {
   })
 }
 
-const NOTHING = () => {}
 
 // The Confirm and the answers that stand in the list
 function placedIn(shown: Shown | null, armed: Armed, page: TrustedPage): { confirm: Placed | null, notes: Placed[] } {
@@ -60,18 +59,18 @@ function placedIn(shown: Shown | null, armed: Armed, page: TrustedPage): { confi
   }
 }
 
-type BodyProps = { shown: Shown | null, armed: Armed, page: TrustedPage, kept: Kept, said: string, moved?: () => void }
+type BodyProps = { shown: Shown | null, armed: Armed, page: TrustedPage, kept: Kept, said: string }
 
 // Restart and Quit come after the content and are placed under the tabs
-export function WindowBody({ shown, armed, page, kept, said, moved = NOTHING }: BodyProps) {
+export function WindowBody({ shown, armed, page, kept, said }: BodyProps) {
   const screen = shown === null || shown.screen.stopped !== null ? null : shown.screen
   return (
-    <DrawingContext value={{ page, grey: armed.focus, holding: holdingOf(shown, armed), kept, moved, ...placedIn(shown, armed, page) }}>
+    <DrawingContext value={{ page, grey: armed.focus, holding: holdingOf(shown, armed), kept, ...placedIn(shown, armed, page) }}>
       <main id="root" className={screen === null ? 'stopped-mode' : 'tabbed'}>
         {screen !== null && <TabList shown={screen} />}
         <div className="content">
-          {shown !== null && screen !== null && <Late shown={shown} moved={moved} />}
-          <div className="waiting">{shown !== null && <Waiting shown={shown} armed={armed} page={page} moved={moved} />}</div>
+          {shown !== null && screen !== null && <Late shown={shown} />}
+          <div className="waiting">{shown !== null && <Waiting shown={shown} armed={armed} page={page} />}</div>
           {screen !== null && <Panel shown={screen} />}
           {/* One place for the delay, the foot of the content, on every screen */}
           <Ready />
@@ -83,7 +82,7 @@ export function WindowBody({ shown, armed, page, kept, said, moved = NOTHING }: 
   )
 }
 
-function Drawn({ page, arming, held }: WindowProps) {
+function Drawn({ page, arming }: WindowProps) {
   const shown = useSyncExternalStore(page.subscribe, page.snapshot)
   const armed = useSyncExternalStore(arming.subscribe, arming.snapshot)
   const kept = useKept()
@@ -95,7 +94,6 @@ function Drawn({ page, arming, held }: WindowProps) {
     before.current = shown
     if (next !== null) say(next)
   }, [shown])
-  const moved = useCallback(() => held.scrolled(performance.now()), [held])
   // The human's own ask, so the window goes to what it raised, once. A scroll brings another control under the pointer.
   // In the list it scrolls no more than shows its end, so the pointer stays on it
   // Before the window goes anywhere on purpose below, so what that does stays
@@ -104,18 +102,15 @@ function Drawn({ page, arming, held }: WindowProps) {
   const box = shown?.screen.installing ?? null
   const boxId = box === null ? null : boxKey(box)
   const refusal = shown !== null && shown.screen.request !== null && confirmPlace(shown) === null && topNote(shown).refused ? topNote(shown).note : null
-  useAnchored(shown, moved, `${boxId}|${refusal}`)
+  useAnchored(shown, `${boxId}|${refusal}`)
   useLayoutEffect(() => {
     if (boxId === null) return
-    const was = window.scrollY
     document.querySelector('.installing h1')?.scrollIntoView({ block: 'start' })
-    if (window.scrollY !== was) moved()
-  }, [boxId, moved])
+  }, [boxId])
   const asked = shown?.asked ?? null
   const place = shown === null ? null : confirmPlace(shown)
   useLayoutEffect(() => {
     if (asked === null) return
-    const was = window.scrollY
     if (place === null) document.querySelector('.waiting .request:not(.installing) h1')?.scrollIntoView({ block: 'nearest' })
     else {
       const box = document.querySelector('.slot > .request')?.getBoundingClientRect()
@@ -126,9 +121,8 @@ function Drawn({ page, arming, held }: WindowProps) {
       const at = pointerAt()
       if (bar !== undefined && at !== null && at.y >= bar.top && at.y <= bar.bottom) window.scrollBy(0, bar.bottom - at.y + 4)
     }
-    if (window.scrollY !== was) moved()
-  }, [asked, place, moved])
-  usePointerKept(shown, moved)
+  }, [asked, place])
+  usePointerTracked()
   // Last, so a slow draw takes nothing from the delay of something new
   const screen = shown?.screen ?? null
   const request = shown === null ? null : placedKey(shown)
@@ -137,7 +131,7 @@ function Drawn({ page, arming, held }: WindowProps) {
     arming.place('request', request)
     arming.place('staging', staged)
   }, [arming, request, staged])
-  return <WindowBody shown={shown} armed={armed} page={page} kept={kept} said={said} moved={moved} />
+  return <WindowBody shown={shown} armed={armed} page={page} kept={kept} said={said} />
 }
 
 function FailedWindow({ page, arming }: WindowProps) {
@@ -159,7 +153,7 @@ export class Failsafe extends Boundary<WindowProps> {
 // What is in view stays where it is when the core's list changes what stands above it, a request that arrived on its own
 // included: the window scrolls by what came or went above the first row in view. A row the human pressed in grows below
 // its head, which stays
-function useAnchored(shown: Shown | null, moved: () => void, still: string): void {
+function useAnchored(shown: Shown | null, still: string): void {
   const anchor = useRef<{ row: Element, top: number } | null>(null)
   const was = useRef(still)
   // Read before the draw. What the person's own press brought back keeps nothing still, so it is not kept off
@@ -181,8 +175,7 @@ function useAnchored(shown: Shown | null, moved: () => void, still: string): voi
     const body = document.getElementById('window')
     if (short > 0 && body !== null) body.style.paddingBottom = `${(parseFloat(body.style.paddingBottom) || 0) + short}px`
     window.scrollBy(0, by)
-    moved()
-  }, [shown, moved])
+  }, [shown])
   useLayoutEffect(() => {
     const top = () => {
       const body = document.getElementById('window')
