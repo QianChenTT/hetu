@@ -11,7 +11,7 @@ const read = (...at: string[]) => readFile(path.join(core, ...at), 'utf8')
 const sheet = () => read('sdk', 'hetu.css')
 const own = async () => (await read('frontend', 'trusted', 'trusted.css')).replaceAll(/\/\*[^]*?\*\//g, '')
 // Each color a stylesheet's root gives outright by its name, the first one written
-const colors = (css: string) => Object.fromEntries([...css.matchAll(/--((?:ground|ink|ok|warn|deny)(?:-x)?):\s*(?:var\([\w-]+,\s*)?(#[0-9a-f]{6})/g)].reverse().map(([, name, color]) => [name, color]))
+const colors = (css: string) => Object.fromEntries([...css.matchAll(/--((?:ground|ink|ok|warn|deny)(?:-x)?):\s*(?:var\([\w-]+,\s*)?(#[0-9a-f]{3,6})/g)].reverse().map(([, name, color]) => [name, color]))
 
 const made: string[] = []
 afterEach(async () => {
@@ -35,15 +35,24 @@ describe('the look’s sheet', () => {
 })
 
 describe('the trusted window’s own stylesheet', () => {
-  it('fixes the sheet’s light colors, hues and their swapped values and holds no other color', async () => {
+  it('fixes its own eight light colors and holds no other color', async () => {
     const css = await own()
-    const light = colors(await sheet())
-    expect(Object.keys(light).sort()).toEqual(['deny', 'deny-x', 'ground', 'ink', 'ok', 'ok-x', 'warn', 'warn-x'])
+    const light = { ground: '#fafafa', ink: '#0a0a0a', ok: '#006e31', warn: '#6e5800', deny: '#b8141a', 'ok-x': '#00d26a', 'warn-x': '#ffd400', 'deny-x': '#ff4d4d' }
     expect(colors(css)).toEqual(light)
     expect(css).toContain('color-scheme: light')
     const used = [...css.matchAll(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\([^)]*\)/gi)].map(([color]) => color)
     expect(used.filter(color => !Object.values(light).includes(color))).toEqual([])
     expect(css).not.toMatch(/\b(?:white|black|red|orange|yellow|green|blue|gr[ae]y|silver)\b\s*[;!}]/)
+  })
+
+  it('takes the eight colours the sheet names, each in both themes', async () => {
+    const names = ['ground', 'ink', 'ok', 'warn', 'deny', 'ok-x', 'warn-x', 'deny-x']
+    const css = (await sheet()).replaceAll(/\/\*[^]*?\*\//g, '')
+    const block = (selector: string) => css.slice(css.indexOf(`${selector} {`)).split('}')[0] ?? ''
+    for (const selector of [':root, [data-theme]', ':root[data-theme=light], [data-theme=light]']) {
+      const body = block(selector)
+      expect(names.filter(name => !new RegExp(`--${name}:`).test(body)), selector).toEqual([])
+    }
   })
 
   it('holds no radius, shadow, gradient, weight, motion or opacity, and no font or file of its own', async () => {

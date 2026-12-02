@@ -52,9 +52,9 @@ const MARKS = {
 type Mark = keyof typeof MARKS | keyof Options
 const THEME = ['--ground', '--ink', '--ok', '--warn', '--deny', '--ok-x', '--warn-x', '--deny-x']
 // The profile's own colors, for a page that names none
-const V1_THEME = {
-  light: ['#fafafa', '#0a0a0a', '#006e31', '#6e5800', '#b8141a', '#00d26a', '#ffd400', '#ff4d4d'],
-  dark: ['#0b0b0b', '#ececec', '#00d26a', '#ffd400', '#ff4d4d', '#006e31', '#6e5800', '#b8141a'],
+const PROFILE_THEME = {
+  light: ['#ffffff', '#000000', '#006e31', '#6e5800', '#b8141a', '#00d26a', '#ffd400', '#ff4d4d'],
+  dark: ['#000000', '#ffffff', '#00d26a', '#ffd400', '#ff4d4d', '#006e31', '#6e5800', '#b8141a'],
 }
 const STYLES = [
   'color', 'background-color', 'background-image', 'font-size', 'font-weight', 'line-height', 'display', 'visibility', 'opacity',
@@ -166,7 +166,7 @@ export const seen = (item: Item): Line[] => item.lines.map(({ text, rect }) => (
 
 export function themeOf(item: Item, scheme: 'light' | 'dark'): Theme {
   const named = above(item).find(each => each.attributes['data-look-theme'] !== undefined)?.attributes['data-look-theme']
-  return named === undefined || named === '' ? V1_THEME[scheme] : named.split('|')
+  return named === undefined || named === '' ? PROFILE_THEME[scheme] : named.split('|')
 }
 
 // An item as a failure names it

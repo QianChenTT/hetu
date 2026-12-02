@@ -109,8 +109,8 @@ export const V10: Check = async (page, options) => {
   const failures: string[] = []
   let examined = 0
   try {
-    for (const size of [13, 18]) {
-      const width = Math.ceil(25 * 7.8 * size / 13 / 8) * 8
+    for (const size of [12, 18]) {
+      const width = Math.ceil(25 * 7.2 * size / 12 / 8) * 8
       await resize(width, `${size}px`)
       const found = await renamed(page, options.names, [LONG], () => narrow(page, options, width))
       examined += found.examined

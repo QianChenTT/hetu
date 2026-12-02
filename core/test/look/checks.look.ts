@@ -41,9 +41,10 @@ const faults: [keyof typeof checks, string, string, RegExp][] = [
   ['V1', 'a control of its own height', '<style>.t { height: 30px }</style><button class="t"><span>High</span></button>', /button\.t "High": 30 px high, not whole rows of 24/],
   ['V1', 'a gap of its own', '<style>.t { margin-top: 10px }</style><p class="t">Text</p>', /p\.t "Text": margin-top 10 px/],
   ['V1', 'a gap of its own in a column', '<style>.t { display: flex; flex-direction: column; gap: 10px }</style><div class="t"><p>One</p><p>Two</p></div>', /div\.t "One": row-gap 10 px/],
-  ['V1', 'a line of its own', '<style>.t { line-height: 1.4 }</style><p class="t">Text</p>', /p\.t "Text": line-height 18\.2px/],
-  ['V2', 'a second size', '<style>.t { font-size: 11px }</style><p class="t">Small</p>', /p\.t "Small": text of 11px beside 13px/],
-  ['V2', 'bold', '<p><b>Bold</b></p>', /b "Bold": weight 700/],
+  ['V1', 'a line of its own', '<style>.t { line-height: 1.4 }</style><p class="t">Text</p>', /p\.t "Text": line-height 16\.8px/],
+  ['V2', 'a second size', '<style>.t { font-size: 11px }</style><p class="t">Small</p>', /p\.t "Small": text of 11px beside 12px/],
+  ['V2', 'bold', '<style>.t { font-weight: 700 }</style><p class="t">Bold</p>', /p\.t "Bold": weight 700/],
+  ['V2', 'a weight of 600 where nothing says strong', '<style>.t { font-weight: 600 }</style><p class="t">Heavy</p>', /p\.t "Heavy": weight 600/],
   ['V3', 'a literal gray', '<style>.t { color: #808080 }</style><p class="t">Gray</p>', /p\.t "Gray": color #808080/],
   ['V3', 'a line in a color of its own', '<style>.t { border: 1px solid #3366cc }</style><p class="t">Line</p>', /p\.t "Line": border-top-color #3366cc/],
   ['V3', 'a gray by opacity', '<style>.t { opacity: .5 }</style><p class="t">Faint</p>', /p\.t "Faint": opacity 0\.5/],
@@ -51,10 +52,10 @@ const faults: [keyof typeof checks, string, string, RegExp][] = [
   ['V3', 'a color in a syntax it can\'t read', '<style>.t { border: 1px solid oklch(.6 .2 30) }</style><p class="t">Line</p>', /p\.t "Line": border-top-color oklch\(.*, which can't be read/],
   ['V3', 'a rule of 1 px in a literal', '<style>.t { border-color: #3366cc }</style><hr class="t">', /hr\.t: border-top-color #3366cc/],
   ['V3', 'a checkbox of the browser', '<label><input type="checkbox"> Yes</label>', /input: drawn by the browser/],
-  ['V4', 'tone 40 for text', '<style>.t { color: var(--t40) }</style><p class="t">Weak</p>', /p\.t "Weak": 2\.\d+ to 1 on #fafafa, light/],
-  ['V4', 'the fill of a box behind the text and not around it', '<style>.b { height: 24px; background: var(--i) } .t { position: relative; margin-top: -24px }</style><div class="b"></div><p class="t">Lost</p>', /p\.t "Lost": 1\.00 to 1 on #0a0a0a, light/],
-  ['V4', 'text weak in the dark alone', '<style>.t { color: #6e5800 }</style><p class="t">Dark</p>', /^p\.t "Dark": \d\.\d+ to 1 on #0b0b0b, dark$/],
-  ['V4', 'a weak placeholder', '<style>.t ::placeholder { color: var(--t40) !important }</style><label class="field t"><input placeholder="Weak"></label>', /input "Weak": 2\.\d+ to 1/],
+  ['V4', 'tone 40 for text', '<style>.t { color: var(--t40) }</style><p class="t">Weak</p>', /p\.t "Weak": 2\.\d+ to 1 on #ffffff, light/],
+  ['V4', 'the fill of a box behind the text and not around it', '<style>.b { height: 24px; background: var(--i) } .t { position: relative; margin-top: -24px }</style><div class="b"></div><p class="t">Lost</p>', /p\.t "Lost": 1\.00 to 1 on #000000, light/],
+  ['V4', 'text weak in the dark alone', '<style>.t { color: #6e5800 }</style><p class="t">Dark</p>', /^p\.t "Dark": \d\.\d+ to 1 on #000000, dark$/],
+  ['V4', 'a weak placeholder', '<style>.t ::placeholder { color: var(--t40) !important }</style><label class="field t"><input placeholder="Weak"></label>', /input "Weak": \d\.\d+ to 1/],
   ['V4', 'a color in a syntax it can\'t read', '<style>.t { color: color(display-p3 .9 .9 .9) }</style><p class="t">Pale</p>', /p\.t "Pale": NaN to 1/],
   ['V5', 'a hue on a sentence', `${APART}<p data-status="deny">it went wrong</p>`, /p "it went wrong": color #b8141a with no word beside it/],
   ['V5', 'a hue with its word out of sight', `<style>.t { border: 1px solid var(--s-ok); overflow: hidden; height: 24px } .t span { display: block; margin-top: 24px }</style>${APART}<div class="t">Text<span data-status="ok">FITS</span></div>`, /div\.t "Text": border-top-color #006e31 with no word/],
@@ -68,11 +69,11 @@ const faults: [keyof typeof checks, string, string, RegExp][] = [
   ['V7', 'a mark with air', '<style>.t::before { content: "[ x ]" !important }</style><button class="t" role="switch"><span>Wrap</span></button>', /button\.t\[switch\] "Wrap": \[x\] with [01]\.\d and [01]\.\d cells/],
   ['V7', 'too much air', '<style>.t { gap: 2ch }</style><button class="t"><span>Save</span></button>', /button\.t "Save": \[Save\] with [23]\.\d and [23]\.\d cells/],
   ['V7', 'disabled in brackets', '<style>.t::before { content: "[ " !important }</style><button class="t" aria-disabled="true"><span>Save</span></button>', /button\.t "Save"::before: a bracket on what is disabled/],
-  ['V10', 'a row that wraps', '<style>li.t { white-space: normal; height: auto } .t .name { overflow-wrap: anywhere }</style><ul role="listbox"><li role="option" class="t"><span class="name">a</span></li></ul>', /^li\.t\[option\] "a-name.*": wraps, at 13 px$/],
-  ['V10', 'a button that wraps in text that is read', '<style>.t { white-space: normal; height: auto; max-width: 64px }</style><p class="reads">Text <button class="t"><span>Find its release</span></button></p>', /^button\.t "Find.*": wraps, at 13 px$/],
+  ['V10', 'a row that wraps', '<style>li.t { white-space: normal; height: auto } .t .name { overflow-wrap: anywhere }</style><ul role="listbox"><li role="option" class="t"><span class="name">a</span></li></ul>', /^li\.t\[option\] "a-name.*": wraps, at 12 px$/],
+  ['V10', 'a button that wraps in text that is read', '<style>.t { white-space: normal; height: auto; max-width: 64px }</style><p class="reads">Text <button class="t"><span>Find its release</span></button></p>', /^button\.t "Find.*": wraps, at 12 px$/],
   ['V10', 'a button that wraps at 18 px alone', '<style>.t { white-space: normal; height: auto; max-width: 160px }</style><button class="t"><span>Find its release</span></button>', /^button\.t "Find its.*": wraps, at 18 px$/],
-  ['V10', 'words over each other', '<style>.t { margin-top: -16px }</style><p>Under</p><p class="t">Over</p>', /p "Under": overlaps p\.t "Over", at 13 px/],
-  ['V10', 'a bracket cut', '<style>.t { overflow: hidden } .t button { max-width: none }</style><div class="t"><button><span>A label that has more words in it than cells</span></button></div>', /^button "A label.*"::after: the bracket \] is cut, at 13 px$/],
+  ['V10', 'words over each other', '<style>.t { margin-top: -16px }</style><p>Under</p><p class="t">Over</p>', /p "Under": overlaps p\.t "Over", at 12 px/],
+  ['V10', 'a bracket cut', '<style>.t { overflow: hidden } .t button { max-width: none }</style><div class="t"><button><span>A label that has more words in it than cells</span></button></div>', /^button "A label.*"::after: the bracket \] is cut, at 12 px$/],
   ['V11', 'a transition', '<style>.t { transition: color .2s }</style><p class="t">Slow</p>', /p\.t "Slow": a transition of color/],
   ['V11', 'an animation that is no spinner', '<style>@keyframes t { to { margin-left: 8px } } .t { animation: t 1s infinite }</style><p class="t">Moves</p>', /p\.t "Moves": the animation t/],
   ['V11', 'a spinner with no steps', '<style>.t .spin::before { animation-timing-function: linear }</style><p class="t"><span class="spin"></span></p>', /span\.spin::before: the animation hetu-spin/],
@@ -84,8 +85,7 @@ const faults: [keyof typeof checks, string, string, RegExp][] = [
 ]
 
 async function draw(fault = ''): Promise<void> {
-  html = `<!doctype html><html lang="en"><head><link rel="stylesheet" href="hetu.css"></head><body>${CLEAN}${fault}</body></html>`
-  await page.emulateMedia({ colorScheme: 'light' })
+  html = `<!doctype html><html lang="en" data-theme="light"><head><link rel="stylesheet" href="hetu.css"></head><body>${CLEAN}${fault}</body></html>`
   await page.goto(LOOK)
 }
 

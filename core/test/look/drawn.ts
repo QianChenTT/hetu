@@ -4,7 +4,8 @@ import { above, type Check, clipped, close, is, type Item, named, near, overlap,
 
 // The checks of sizes, colors and motion: V1 to V5, V11 and V12
 
-const scheme = (page: Page) => page.evaluate(() => (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))
+// Dark is the default and light is picked by data-theme on the root, which the sheet draws whatever the system's theme
+const scheme = (page: Page) => page.evaluate(() => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'))
 
 // ---- colors, each as red, green, blue and alpha
 
@@ -47,7 +48,8 @@ function painted(item: Item): [string, Color, string][] {
 export const V1: Check = async (page, options) => {
   const items = await read(page, options)
   const R = rowOf(items)
-  const sizes = [0, R / 4, R / 2, R, 2 * R]
+  // Every vertical size is R, a share of R or 8 px
+  const sizes = [0, 8, R / 4, R / 2, R, 2 * R]
   return result(items.length, items.filter(each => !each.pseudo).flatMap(item => {
     const failures: string[] = []
     const { display, 'line-height': line, 'writing-mode': writing } = item.style
@@ -78,7 +80,8 @@ export const V2: Check = async (page, options) => {
   const texts = items.filter(item => seen(item).length > 0 && near(item, 'notes') === undefined)
   return result(texts.length, texts.flatMap(item => [
     ...(close(px(item, 'font-size'), sizeOf(items), 0.05) ? [] : [`${named(item)}: text of ${item.style['font-size']} beside ${sizeOf(items)}px`]),
-    ...(item.style['font-weight'] === '400' ? [] : [`${named(item)}: weight ${item.style['font-weight']}`]),
+    // Weight is the one accent: ink weight 600 where a part says strong, 400 anywhere else
+    ...(item.style['font-weight'] === (above(item).some(each => ['b', 'strong'].includes(each.tag) || /strong/.test(each.attributes.class ?? '')) ? '600' : '400') ? [] : [`${named(item)}: weight ${item.style['font-weight']}`]),
   ]))
 }
 
@@ -100,7 +103,7 @@ const contrasts: Check = async (page, options) => {
   const failures: string[] = []
   let examined = 0
   for (const mode of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme: mode })
+    await page.evaluate(to => document.documentElement.setAttribute('data-theme', to), mode)
     const items = await read(page, options)
     const root = items.filter(each => each.tag === 'html' || each.tag === 'body').map(each => color(each.style['background-color']!)).find(of => of[3] !== 0)
     const fills = items.map((item, at) => ({ item, at, of: color(item.style['background-color']!), rect: clipped(item, item.rect) })).filter(({ item, of }) => of[3] !== 0 && item.tag !== 'html' && item.tag !== 'body')
@@ -123,7 +126,11 @@ const contrasts: Check = async (page, options) => {
   return result(examined, failures)
 }
 
-export const V4: Check = (page, options) => scheme(page).then(was => contrasts(page, options).finally(() => page.emulateMedia({ colorScheme: was })))
+// Both themes of the root in turn, the root's own picked theme kept
+export const V4: Check = async (page, options) => {
+  const was = await page.evaluate(() => document.documentElement.getAttribute('data-theme'))
+  return contrasts(page, options).finally(() => page.evaluate(to => (to === null ? document.documentElement.removeAttribute('data-theme') : document.documentElement.setAttribute('data-theme', to)), was))
+}
 
 const WORD = /(?<![A-Za-z])[A-Z]{2,8}(?![A-Za-z])/
 

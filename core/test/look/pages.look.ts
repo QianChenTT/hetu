@@ -17,33 +17,33 @@ import { blankPage, LOOK, UNSCALED } from './page.ts'
 afterAll(cleanup)
 
 const all = Object.entries(checks)
-// A check that found nothing to look at is skipped, which is no pass
-const judged = ({ failures, examined }: Result, skip: (why: string) => void) => {
+// A check that found nothing to look at is skipped, which is no pass. The gallery holds every part, so for it nothing to look at is a failure
+const judged = ({ failures, examined }: Result, skip: (why: string) => void, whole = false) => {
   expect(failures).toEqual([])
-  if (examined === 0) skip('not applicable, the page has nothing for it')
+  if (whole) expect(examined).toBeGreaterThan(0)
+  else if (examined === 0) skip('not applicable, the page has nothing for it')
 }
 
-describe.each(['light', 'dark'] as const)('docs/gallery.html in the %s, every sample of the sheet with the site around them left out', colorScheme => {
+describe.each(['light', 'dark'] as const)('docs/gallery.html in the %s, every cell of the sheet that is drawn in that theme, with the site around them left out', colorScheme => {
   let page: Page
   beforeAll(async () => {
     page = await blankPage(() => '')
-    await page.emulateMedia({ colorScheme })
     await page.goto(`${LOOK}gallery.html`)
-    // Each as wide as the page, so a page of 25 cells holds panes of 25
-    await page.evaluate(async () => {
-      const samples = [...document.querySelectorAll<HTMLElement>('.sample')]
-      document.body.replaceChildren(...samples)
-      for (const { style } of samples) style.borderInline = '0'
+    // The sheet picks its theme by data-theme and each cell of the gallery names its own, so a theme's run takes that theme's cells. Each as wide as the page, so a page of 25 cells holds panes of 25
+    await page.evaluate(async theme => {
+      const cells = [...document.querySelectorAll<HTMLElement>(`.cell[data-theme="${theme}"]`)]
+      document.documentElement.dataset.theme = theme
+      document.body.replaceChildren(...cells)
       Object.assign(document.documentElement.style, { scrollbarGutter: 'auto', scrollbarWidth: 'none' })
       document.body.style.padding = '0'
       await document.fonts.ready
-    })
+    }, colorScheme)
     // The review has a delay of its own
     await tick(1300)
   })
 
   it.for(all)('%s', async ([, check], { skip }) => {
-    judged(await check(page, { notes: '.note', reads: '.reads, .foot, .line.read', names: '.name' }), skip)
+    judged(await check(page, { notes: '.note', reads: '.reads, .foot, .line.read', names: '.name' }), skip, true)
   })
 })
 
