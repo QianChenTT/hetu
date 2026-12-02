@@ -84,6 +84,8 @@ describe('the trusted window, each tab with a request and an install to review',
   it.for(all)('%s', async ([, check], { skip }) => {
     const found: Result[] = []
     for (const tab of tabs) {
+      // The Identities tab is drawn only while a pair is connected or asking
+      if (await page.locator(`#tab-${tab}`).count() === 0) continue
       await page.emulateMedia({ colorScheme: 'light' })
       await page.locator(`#tab-${tab}`).click()
       await until(async () => await page.locator('#panel').getAttribute('aria-labelledby') === `tab-${tab}`)
