@@ -76,8 +76,9 @@ function actionsOf(plugin: ListedPlugin, locked: boolean): PluginAction[] {
   // A refused plugin never runs, so the one thing to do with it is take it away
   if (plugin.state === 'refused') return ['remove']
   actions.push(plugin.on ? 'switch-off' : 'switch-on')
-  // One that stopped answering is ended by hetu soon, so the way on is to start it again, or to stop it
-  if (plugin.state === 'unresponsive' && plugin.on) actions.push('restart', 'stop')
+  // One that stopped answering is ended by hetu soon, so the way on is to start it again, or to stop it, where hetu does
+  // that: core.stop and core.restart take a sandboxed plugin or a utility half and answer not-granted to the rest
+  if (plugin.state === 'unresponsive' && plugin.on && (plugin.place === 'sandboxed' || plugin.place === 'utility')) actions.push('restart', 'stop')
   // A sandboxed plugin or a utility half stops and starts again within a run, a utility half whose bind failed included
   if ((plugin.place === 'sandboxed' || plugin.place === 'utility') && plugin.on) {
     if (plugin.state === 'ready' || plugin.state === 'starting') actions.push('stop')
