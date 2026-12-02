@@ -14,7 +14,7 @@ export function grantLine(line: string): GrantLine {
   const run = RUN.exec(line)
   if (run === null) return { text: line, commands: [] }
   try {
-    const parsed: unknown = JSON.parse(`[${run[1]!.replace(/\]\s*,\s*\[/g, '],[')}]`)
+    const parsed: unknown = JSON.parse(`[${run[1]}]`)
     const commands = (parsed as unknown[]).flatMap(command => (Array.isArray(command) && command.every(word => typeof word === 'string') ? [commandLine(command as string[])] : []))
     if (commands.length === 0 || commands.length !== (parsed as unknown[]).length) return { text: line, commands: [] }
     return { text: `Run ${commands.length === 1 ? 'this command' : 'these commands'} outside the sandbox${run[2]}`, commands }
