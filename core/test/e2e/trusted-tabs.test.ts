@@ -1,7 +1,7 @@
 import path from 'node:path'
 import type { ElectronApplication, Locator, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
-import { defaultSwitches, StateStore, type Switches } from '../../backend/boot/state.ts'
+import { defaultSwitches, type Plugin, StateStore, type Switches } from '../../backend/boot/state.ts'
 import { ask } from '../drive.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
 import { editLimit, rowOf, switchOf } from '../trusted-rows.ts'
@@ -19,14 +19,14 @@ const limit = (value: number) => ({ kind: 'limit.set', constant: 'readyMs', valu
 const limitLine = (value: number) => `Set the limit Time to start (ms) to ${value} for every plugin`
 
 // reader reads notes and reaches the network, each of its items with a switch
-async function started(switches: Partial<Switches> = {}): Promise<{ dataDir: string, app: ElectronApplication, editor: Page }> {
+async function started(switches: Partial<Switches> = {}, reader: Partial<Plugin> = {}): Promise<{ dataDir: string, app: ElectronApplication, editor: Page }> {
   const dataDir = await temp()
   const store = new StateStore(dataDir)
   await store.writeSwitches({ ...defaultSwitches(), ...switches })
   await setUp(dataDir)
   const root = path.join(dataDir, 'plugins', 'reader')
   await writeFolder(root, filesFor(workerManifest('reader', { capabilities: [{ type: 'luoshu.read', paths: ['**'] }] }), { 'worker.js': '' }))
-  await writeApproved(store, 'reader', root, { granted: [{ type: 'luoshu.read', paths: ['**'] }] })
+  await writeApproved(store, 'reader', root, { granted: [{ type: 'luoshu.read', paths: ['**'] }], ...reader })
   const app = await launch(dataDir, { HETU_INSTALL_DIR: await temp(), HETU_NO_RELAUNCH: '1' })
   return { dataDir, app, editor: await editorPage(app) }
 }
@@ -193,6 +193,44 @@ describe('focus on the tabs', () => {
     expect((await ask(page, 'security.cancel', { requestId: id })).ok).toBe(true)
     await until(async () => await page.locator('section.request').count() === 0)
     expect(await focused(page)).toMatch(/^BODY/)
+  })
+})
+
+describe('a plugin switched on in its row', () => {
+  it('opens its Confirm in the row on Space on its switch and switches on Space on that Confirm, main hearing both, a script’s Confirm answering throttled (D-768)', async () => {
+    const { app, editor } = await started({}, { enabled: false })
+    const page = await opened(app, editor)
+    const row = rowOf(page, 'folder:reader')
+    const toggle = switchOf(row, 'reader')
+    expect(await toggle.getAttribute('aria-checked')).toBe('false')
+    await toggle.focus()
+    await send(app, 'keyDown', 'Space')
+    await send(app, 'keyUp', 'Space')
+    const decide = row.locator('section.request .decide')
+    await decide.waitFor()
+    expect(await decide.getByRole('button').allInnerTexts()).toEqual(['Cancel', 'Confirm'])
+    const confirm = decide.getByRole('button', { name: 'Confirm', exact: true })
+    expect(await same(confirm)).toBe(false)
+    await until(() => confirm.isEnabled())
+    for (let at = 0; at < 6 && !await same(confirm); at++) {
+      await send(app, 'keyDown', 'Tab')
+      await send(app, 'keyUp', 'Tab')
+      await tick(50)
+    }
+    expect(await same(confirm)).toBe(true)
+    // The Confirm stands where the switch was, nothing is on yet and a Confirm a script sends for the request answers throttled
+    expect(await toggle.count()).toBe(0)
+    const asked = ((await ask(editor, 'core.status')).result as { pending: { id: string }[] }).pending
+    expect(asked.length).toBe(1)
+    expect((await ask(page, 'security.confirm', { requestId: asked[0]!.id })).refusal?.code).toBe('throttled')
+    expect(await requests(editor)).toBe(1)
+    await tick(PAST_DELAY)
+    await send(app, 'keyDown', 'Space')
+    await send(app, 'keyUp', 'Space')
+    await until(async () => await switchOf(rowOf(page, 'folder:reader'), 'reader').getAttribute('aria-checked') === 'true')
+    expect(await requests(editor)).toBe(0)
+    const listed = (await ask(page, 'security.list')).result as { plugins: { id: string, from: string, on: boolean }[] }
+    expect(listed.plugins.find(each => each.id === 'reader' && each.from === 'folder')?.on).toBe(true)
   })
 })
 
