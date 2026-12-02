@@ -151,7 +151,7 @@ describe('a plugin’s controls', () => {
     const markup = draw('plugins', { plugins: all }, past, opened('folder:search', 'folder:git', 'folder:off-one', 'folder:new-one'))
     // A switch says its state by being checked, so its name is what it is for
     expect(switches(markup)).toEqual([
-      ['git: Run this command outside the sandbox with your rights on this computer', false], ['any command for git', false], ['git', true], ['off-one', false],
+      ['git: Run this command outside the sandbox with your rights on this computer (git status)', false], ['any command for git', false], ['git', true], ['off-one', false],
       ['search', true], ['search: Read the notes at "a\\"b/**"', true], ['search: Keep data of its own', false],
     ])
     expect(names(markup, 'Remove')).toEqual(['Remove new-one', 'Remove git', 'Remove off-one', 'Remove search'])
@@ -170,9 +170,9 @@ describe('a plugin’s controls', () => {
     const markup = draw('switches', { plugins: parts, switches: { devMode: ['git'], execAnyCommand: [], skipVerification: false, allowUnsigned: [], confirmOff: false } }, past, { advanced: true, drafts: { devpick: '1' } })
     const said = switches(markup)
     expect(said.map(([name]) => name).slice(0, 3)).toEqual(['parts-one', 'storage', 'gate'])
-    // The control for Confirm keeps the words drawn beside it, the others say what they are for after theirs
+    // Each switch keeps the words drawn beside it as its name
     expect(said).toContainEqual(['Ask for a Confirm in this window', true])
-    expect(said.some(([name]) => name.startsWith('Check plugin files'))).toBe(true)
+    expect(said).toContainEqual(['Check plugin files', true])
     expect(said.filter(([name]) => name.startsWith('Dev mode for')).map(([name, on]) => [name.split(' ').slice(0, 4).join(' '), on])).toEqual([
       ['Dev mode for git', true], ['Dev mode for search', false], ['Dev mode for off-one', false],
     ])
@@ -180,14 +180,31 @@ describe('a plugin’s controls', () => {
   })
 
   it('name each switch once, by what it switches', () => {
-    const markup = draw('switches', { plugins: all, switches: { devMode: ['git'], execAnyCommand: [], skipVerification: false, allowUnsigned: [], confirmOff: false } }, past, { advanced: true })
-    const said = switches(markup).map(([name]) => name)
-    expect(said).toContain('Dev mode for git')
-    expect(said).toContain('Check plugin files')
-    expect(said).toContain('Ask for a Confirm in this window')
-    expect(said).toContain('storage')
-    // No name says a word of itself twice over
-    expect(said.filter(name => /(\w+ \w+ \w+).*/i.test(name))).toEqual([])
+    const off = { devMode: ['git'], execAnyCommand: [], skipVerification: true, allowUnsigned: [], confirmOff: true }
+    const said = switches(draw('switches', { plugins: all, switches: off }, past, { advanced: true }))
+    // A setting loosened reads unchecked: Check plugin files and Confirm are off, Dev mode for git is on
+    expect(said).toContainEqual(['Dev mode for git', true])
+    expect(said).toContainEqual(['Check plugin files', false])
+    expect(said).toContainEqual(['Ask for a Confirm in this window', false])
+    expect(said).toContainEqual(['storage', true])
+    const calm = switches(draw('switches', { plugins: all, switches: { ...off, devMode: [], skipVerification: false, confirmOff: false } }, past, { advanced: true }))
+    expect(calm).toContainEqual(['Check plugin files', true])
+    expect(calm).toContainEqual(['Ask for a Confirm in this window', true])
+    // No name says three words of itself twice over
+    const doubled = (name: string) => /\b(\w+ \w+ \w+)\b.*\b\1\b/i.test(name)
+    expect(doubled('Dev mode for git dev mode for git')).toBe(true)
+    expect(said.map(([name]) => name).filter(doubled)).toEqual([])
+  })
+
+  it('names the command of a grant that runs one, so two on one plugin read apart', () => {
+    const two = plugin({ id: 'git', items: [{ capability: exec, off: false, firstUse: false }, { capability: { ...exec, commands: [['git', 'log']] }, off: false, firstUse: false }] })
+    const markup = draw('plugins', { plugins: [two] }, past, opened('folder:git'))
+    const grants = switches(markup).map(([name]) => name).filter(name => name.startsWith('git: Run'))
+    expect(grants).toHaveLength(2)
+    expect(grants[0]).toContain('git status')
+    expect(grants[1]).toContain('git log')
+    const every = named(markup)
+    expect(new Set(every.map(each => `${each.kind} ${each.name}`)).size).toBe(every.length)
   })
 
   it('tell apart two rows with one id', () => {
