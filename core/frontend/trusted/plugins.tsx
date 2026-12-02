@@ -73,7 +73,7 @@ function GrantChoice({ row, item }: { row: PluginRow, item: Item }) {
   const slot = slotOf.item(row, item)
   return (
     <Choice
-      slot={slot} sentence={sentence} commands={item.commands} state={state} says={says} label={`${row.name}: ${sentence}`} on={on}
+      slot={slot} sentence={sentence} commands={item.commands} state={state} says={says} label={`${row.name}: ${sentence}${item.commands.length > 0 ? ` (${item.commands.join(', ')})` : ''}`} on={on}
       act={() => page.ask({ kind: on ? 'item.off' : 'item.on', plugin: row.id, capability }, undefined, slot)}
     />
   )
