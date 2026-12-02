@@ -781,7 +781,7 @@ describe('the windows\' own actions', () => {
   it.each([
     ['confirmOff on', { before: (booted: Booted) => { booted.state.switches.confirmOff = true } }],
     ['the security view off', { before: (booted: Booted) => { booted.state.switches.off.push('security-view') } }],
-  ])('apply a request at once with %s only with a press behind it', async (_name, options) => {
+  ])('apply a request at once with %s only with a press behind it (D-768)', async (_name, options) => {
     let presses = 0
     const { router, pluginsManager } = await joined({ ...options, wire: { windows: { serve: async () => null, armed: () => true, takePress: () => presses > 0 && presses-- > 0, dropPresses() {} } } })
     await pluginsManager.start()
@@ -793,7 +793,7 @@ describe('the windows\' own actions', () => {
     expect((await request()).result).toEqual({ applied: true })
   })
 
-  it('hold a request with no press behind it for its Confirm, which needs one of its own', async () => {
+  it('hold a request with no press behind it for its Confirm, which needs one of its own (D-768)', async () => {
     let presses = 0
     const { router, pluginsManager } = await joined({ wire: { windows: { serve: async () => null, armed: () => true, takePress: () => presses > 0 && presses-- > 0, dropPresses() {} } } })
     await pluginsManager.start()
@@ -809,7 +809,7 @@ describe('the windows\' own actions', () => {
   })
 
   // The security view off, a Confirm counts with no wait first in line, so a press made before must not reach the next
-  it.each(['on', 'off'] as const)('take no press made before a request was first in line, the security view %s', async view => {
+  it.each(['on', 'off'] as const)('take no press made before a request was first in line, the security view %s (D-800)', async view => {
     const fake = Object.assign(new EventEmitter(), { webContents: new EventEmitter(), focus() {}, isDestroyed: () => false })
     let now = 0
     const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, clock: () => now })

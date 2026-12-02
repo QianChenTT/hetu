@@ -98,12 +98,12 @@ describe('a request', () => {
     ['an onBehalf with a bidi isolate', call({ onBehalf: 'agent\u2067admin\u2069' })],
     ['an onBehalf over 512 characters', call({ onBehalf: 'a'.repeat(513) })],
     // A pair's field is what the trusted window lists to revoke, so nothing in it may draw as nothing
-    ['an onBehalf with a zero-width space', call({ onBehalf: 'claude​#1' })],
-    ['an onBehalf with a zero-width joiner', call({ onBehalf: 'claude‍#1' })],
-    ['an onBehalf with a byte order mark', call({ onBehalf: '﻿claude#1' })],
-    ['an onBehalf with a line separator', call({ onBehalf: 'claude #1' })],
-    ['an onBehalf with a paragraph separator', call({ onBehalf: 'claude #1' })],
-    ['an onBehalf with a lone surrogate', call({ onBehalf: 'claude\ud800#1' })],
+    ['an onBehalf with a zero-width space (D-602)', call({ onBehalf: 'claude​#1' })],
+    ['an onBehalf with a zero-width joiner (D-602)', call({ onBehalf: 'claude‍#1' })],
+    ['an onBehalf with a byte order mark (D-602)', call({ onBehalf: '﻿claude#1' })],
+    ['an onBehalf with a line separator (D-602)', call({ onBehalf: 'claude #1' })],
+    ['an onBehalf with a paragraph separator (D-602)', call({ onBehalf: 'claude #1' })],
+    ['an onBehalf with a lone surrogate (D-602)', call({ onBehalf: 'claude\ud800#1' })],
     // A pair's grants are keyed by the field up to its first #, so a field starting with one would key on nothing
     ['an onBehalf starting with #', call({ onBehalf: '#7' })],
     // Floor rule 1, a message never names the sender
