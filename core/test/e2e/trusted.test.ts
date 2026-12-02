@@ -243,24 +243,35 @@ describe('a prompt a plugin\'s call raises', () => {
     const page = await trustedPage(app)
     await showing(page, 'Let asker call the plugin "target"')
     // Inside the focus delay: the core refuses a Confirm whatever the page sends, and a click on Cancel acts on nothing.
-    // The delay is INPUT_DELAY_MS, which a click can outlast, so focus is gained again on both sides right before the
-    // press, main's window by an emitted focus as tier 0's throughDelay does and the page by the focus event its own
-    // listener hears. Checked only when the press was made inside the delay by the test's clock. A slower machine skips
-    // that half and the delay itself is held by the unit tests of main's input and the page's arming
-    const gained = Date.now()
+    // The delay is INPUT_DELAY_MS, which a click sent from here can outlast, so focus is gained again on both sides and
+    // the press follows in one page task: main's window by an emitted focus as tier 0's throughDelay does, the page by
+    // the focus event its own listener hears, then the Confirm asked and the greyed Cancel clicked, which the page holds
+    // back. The Confirm is refused whenever it is asked, with no press behind it. The click is made only while the page's
+    // clock still reads inside the delay, checked right before it, so a slow machine skips that half and never lets a
+    // late click cancel the request
     await app.evaluate(({ BrowserWindow }) => {
       for (const window of BrowserWindow.getAllWindows()) if (window.webContents.getURL().startsWith('hetu://trusted/')) window.emit('focus')
     })
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-    const confirmed = (await ask(page, 'security.confirm', { requestId: request.id })).refusal?.code
-    // Forced, since a greyed control is otherwise waited for
-    await page.getByRole('button', { name: 'Cancel' }).click({ force: true })
-    const pressed = Date.now() - gained < INPUT_DELAY_MS - CLOCK_SLACK_MS
+    const pressed = await page.evaluate(async ([id, requestId, within]) => {
+      const gained = performance.now()
+      window.dispatchEvent(new Event('focus'))
+      const bridge = (window as unknown as { hetu: { send(m: unknown): void, listen(f: (m: unknown) => void): void } }).hetu
+      const reply = await new Promise<{ refusal?: { code: string } }>(resolve => {
+        bridge.listen(message => {
+          const one = message as { kind?: string, id?: number }
+          if (one.kind === 'reply' && one.id === id) resolve(message as { refusal?: { code: string } })
+        })
+        bridge.send({ v: 1, kind: 'call', id, action: 'security.confirm', args: { requestId } })
+      })
+      const cancel = [...document.querySelectorAll('button')].find(each => each.textContent === 'Cancel')!
+      while (!cancel.hasAttribute('aria-disabled') && performance.now() - gained < within) await new Promise(resolve => setTimeout(resolve, 1))
+      const clicked = cancel.hasAttribute('aria-disabled') && performance.now() - gained < within
+      if (clicked) cancel.click()
+      return { confirmed: reply.refusal?.code, clicked }
+    }, [9_100_001, request.id, INPUT_DELAY_MS - CLOCK_SLACK_MS] as const)
     await tick(200)
-    if (pressed) {
-      expect(confirmed).toBe('throttled')
-      expect((await ask(editor, 'core.status')).result).toMatchObject({ pending: [{ id: request.id }] })
-    }
+    expect(pressed.confirmed).toBe('throttled')
+    expect((await ask(editor, 'core.status')).result).toMatchObject({ pending: [{ id: request.id }] })
 
     await tick(PAST_DELAY)
     await page.getByRole('button', { name: 'Confirm' }).click()

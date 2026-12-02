@@ -257,7 +257,7 @@ describe('first run and plugins on the driven build', () => {
 
     const firstUse = editor.getByRole('button', { name: notice('item.on', 'file-explorer') })
     await drawn(firstUse, 'the first-use notice')
-    // The notice opens the trusted window only once it has been on screen for the delay, counted from when it was seen
+    // The notice opens the trusted window only once it has been on screen for FIRST_IN_LINE_MS, counted from when it was seen
     const seenAt = Date.now()
     await until(() => Date.now() - seenAt > FIRST_IN_LINE_MS + 100, 'the notice\'s delay')
     await instance.click(firstUse).catch((err: unknown) => {
