@@ -439,7 +439,7 @@ export function newlySaid(shown: Shown | null, before: Shown | null): string | n
 
 // What a refused Confirm or change tells the human
 const notes: Readonly<Record<string, string>> = Object.freeze({
-  throttled: 'Too soon after the window showed or no click or key press came with it. Read the change, then confirm',
+  throttled: 'Too soon after the window showed or this request came first in line, or no click or key press came with it. Read the change, then confirm',
   invalid: 'What you typed doesn’t match',
   stale: 'The settings changed since this was asked. Ask again',
   failed: 'hetu couldn’t record or apply the change, so nothing changed. Try again in a moment',
