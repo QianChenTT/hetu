@@ -35,14 +35,16 @@ describe('the look’s sheet', () => {
 })
 
 describe('the trusted window’s own stylesheet', () => {
-  it('fixes its own eight light colors and holds no other color', async () => {
+  it('fixes the profile’s dark colors, hues and their swapped values and holds no other color', async () => {
     const css = await own()
-    const light = { ground: '#fafafa', ink: '#0a0a0a', ok: '#006e31', warn: '#6e5800', deny: '#b8141a', 'ok-x': '#00d26a', 'warn-x': '#ffd400', 'deny-x': '#ff4d4d' }
-    expect(colors(css)).toEqual(light)
-    expect(css).toContain('color-scheme: light')
-    const used = [...css.matchAll(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\([^)]*\)/gi)].map(([color]) => color)
-    expect(used.filter(color => !Object.values(light).includes(color))).toEqual([])
-    expect(css).not.toMatch(/\b(?:white|black|red|orange|yellow|green|blue|gr[ae]y|silver)\b\s*[;!}]/)
+    const light = colors(await sheet())
+    expect(Object.keys(light).sort()).toEqual(['deny', 'deny-x', 'ground', 'ink', 'ok', 'ok-x', 'warn', 'warn-x'])
+    const dark = { ground: '#000', ink: '#fff', ok: '#00d26a', warn: '#ffd400', deny: '#ff4d4d', 'ok-x': '#006e31', 'warn-x': '#6e5800', 'deny-x': '#b8141a' }
+    expect(colors(css)).toEqual(dark)
+    expect(css).toContain('color-scheme: dark')
+    const used = [...css.matchAll(/#[0-9a-f]{3,8}|(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\([^)]*\)/gi)].map(([color]) => color)
+    expect(used.filter(color => !Object.values(dark).includes(color))).toEqual([])
+    expect(css).not.toMatch(/(?:white|black|red|orange|yellow|green|blue|gr[ae]y|silver)\s*[;!}]/)
   })
 
   it('takes the eight colours the sheet names, each in both themes', async () => {
