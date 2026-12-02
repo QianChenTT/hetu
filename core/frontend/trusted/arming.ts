@@ -1,6 +1,8 @@
-// When the page's controls may be pressed. None for the input delay after the window shows or gains focus. A new
-// request's and a new staging's own only once the delay passed since it was on the page, and neither a Confirm nor an
-// Install once anything new came, which moves the other, so a click aimed at what was there before can't land. Main drops the input in its own delay anyway, this only shows it
+// When the page's controls may be pressed. None for INPUT_DELAY_MS after the window shows or gains focus. A new
+// request's and a new staging's own only once FIRST_IN_LINE_MS passed since it was on the page, and neither a Confirm
+// nor an Install once anything new came, which moves the other, so a click aimed at what was there before can't land.
+// Main refuses an approving call inside INPUT_DELAY_MS and a Confirm until its request was first in line
+// FIRST_IN_LINE_MS, and the page greys with the same two constants so no control looks live while main refuses it
 import { Store } from './store.ts'
 
 export type Kind = 'request' | 'staging'
@@ -13,13 +15,17 @@ export type Armed = { readonly focus: boolean, readonly request: string | null, 
 // Runs act after ms and answers how to call it off
 export type Later = (act: () => void, ms: number) => () => void
 
+// The two delays: after the window shows or gains focus, and after something new is placed. The page reads them from
+// the api, which main reads too
+export type Delays = { readonly focusMs: number, readonly placedMs: number }
+
 // A timer can fire a little before its time by the clock
 const TIMER_SLACK_MS = 10
 
 // A store the page draws from. What is armed is read in the draw, so one drawn for the first time is never armed in it
 export class Arming extends Store<Armed> {
   private readonly clock: () => number
-  private readonly delay: number
+  private readonly delays: Delays
   private readonly later: Later
   // When the delay since the window showed or gained focus ends, the one main holds every input of the page to
   private focusAt: number
@@ -28,18 +34,18 @@ export class Arming extends Store<Armed> {
   private readonly placed = new Map<Kind, { key: string, at: number }>()
   private callOff = () => {}
 
-  constructor(clock: () => number, delay: number, later: Later) {
+  constructor(clock: () => number, delays: Delays, later: Later) {
     super({ focus: true, request: null, staging: null, confirms: true })
     this.clock = clock
-    this.delay = delay
+    this.delays = delays
     this.later = later
-    this.focusAt = clock() + delay
+    this.focusAt = clock() + delays.focusMs
     this.update()
   }
 
   // The window showed or gained focus
   focused(): void {
-    this.focusAt = this.clock() + this.delay
+    this.focusAt = this.clock() + this.delays.focusMs
     this.update()
   }
 
@@ -54,7 +60,7 @@ export class Arming extends Store<Armed> {
     if (key === (this.placed.get(kind)?.key ?? null)) return
     if (key === null) this.placed.delete(kind)
     else {
-      this.confirmsAt = this.clock() + this.delay
+      this.confirmsAt = this.clock() + this.delays.placedMs
       this.placed.set(kind, { key, at: this.confirmsAt })
     }
     this.update()

@@ -1,7 +1,7 @@
 import type { Caller } from '../../api/envelope.ts'
-import { INPUT_DELAY_MS } from '../../api/trusted.ts'
+import { FIRST_IN_LINE_MS, INPUT_DELAY_MS } from '../../api/trusted.ts'
 
-export { INPUT_DELAY_MS }
+export { FIRST_IN_LINE_MS, INPUT_DELAY_MS }
 
 // Keyboard input as before-input-event hands it and mouse input as before-mouse-event does
 export type KeyInput = { readonly type: string, readonly code: string, readonly key?: string, readonly isAutoRepeat?: boolean }
@@ -10,10 +10,11 @@ export type MouseInput = { readonly type: string, readonly button?: string }
 // How long a press counts for the call it makes, from main letting it through. The call comes from the page a few ms
 // later, or once a slow machine's page gets to it. No longer than a request is first in line before its Confirm counts
 // while the security view is on
-export const PRESS_MS = INPUT_DELAY_MS
+export const PRESS_MS = FIRST_IN_LINE_MS
 
-// The input delay: no press counts for a call that approves a change until INPUT_DELAY_MS after the window last showed
-// or gained focus. Every input goes on to the page, so the rest of the window acts at once. A press already under way
+// The focus delay: no press counts for a call that approves a change until INPUT_DELAY_MS after the window last showed
+// or gained focus. A Confirm also waits for its request to be first in line FIRST_IN_LINE_MS, which the plugins manager
+// holds. Every input goes on to the page, so the rest of the window acts at once. A press already under way
 // doesn't count either: a key or button that went down in the delay counts for nothing with its release, however late it
 // comes, so a click whose press was aimed at something else approves nothing here. Each release that can act on a
 // control, the left button's or Enter's or Space's, is kept as one press
@@ -131,7 +132,8 @@ export function keepsOpen(state: { due: boolean, quitting: boolean, sessionEndin
 }
 
 // The one trusted window: opened by a human's click on a core control, focused when one is open, what approves a change
-// held back by the delay in main where no page code can skip it. A Confirm counts only from it once armed and with a press
+// held back by the focus delay in main where no page code can skip it, and by the first in line wait in the plugins
+// manager. A Confirm counts only from it once armed and with a press
 // main let
 // through just before, which can have been anywhere in the window
 export class TrustedWindow {

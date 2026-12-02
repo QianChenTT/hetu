@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client'
-import { INPUT_DELAY_MS } from '../../api/trusted.ts'
+import { FIRST_IN_LINE_MS, INPUT_DELAY_MS } from '../../api/trusted.ts'
 import { Arming } from './arming.ts'
 import { Held } from './held.ts'
 import { listenToInput, TrustedWindow } from './window.tsx'
@@ -15,7 +15,7 @@ function later(act: () => void, ms: number): () => void {
 
 const body = document.getElementById('window')
 if (bridge !== undefined && body !== null) {
-  const arming = new Arming(() => performance.now(), INPUT_DELAY_MS, later)
+  const arming = new Arming(() => performance.now(), { focusMs: INPUT_DELAY_MS, placedMs: FIRST_IN_LINE_MS }, later)
   const held = new Held()
   listenToInput(arming, held)
   const page = new TrustedPage(bridge, () => arming.focusDelayRuns())
