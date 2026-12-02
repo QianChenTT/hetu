@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { ListedPlugin, SecurityList } from '../api/actions.ts'
 import { limitNames } from '../api/limits.ts'
 import type { Armed } from '../frontend/trusted/arming.ts'
-import type { Kept } from '../frontend/trusted/tabs.tsx'
+import type { Kept } from '../frontend/trusted/drawing.tsx'
 import { screen, type Screen, type Tab, TrustedPage } from '../frontend/trusted/view.ts'
 import { WindowBody } from '../frontend/trusted/window.tsx'
 
@@ -154,7 +154,7 @@ describe('a plugin’s controls', () => {
 
   it('name it on the Switches tab, Confirm off for this window keeping its text', () => {
     const markup = draw('switches', { plugins: all, switches: { devMode: ['git'], execAnyCommand: [], skipVerification: false, allowUnsigned: [], confirmOff: false } }, past, { advanced: true })
-    expect(names(markup, 'Switch off')).toEqual(['Switch off gate', 'Switch off dev mode for git'])
+    expect(names(markup, 'Switch off')).toEqual(['Switch off storage', 'Switch off gate', 'Switch off dev mode for git'])
     expect(names(markup, 'Switch on')).toEqual(['Switch on', 'Switch on verification skipped', 'Switch on dev mode for search', 'Switch on dev mode for off-one', 'Switch on dev mode for new-one'])
   })
 
@@ -190,7 +190,7 @@ describe('what was typed and not yet sent', () => {
     expect(field(start({}), 'link:startup')).toContain('value="https://github.com/QianChenTT/hetu-plugins"')
     expect(field(start({ drafts: { 'link:startup': '' } }), 'link:startup')).toContain('value=""')
     expect(field(draw('plugins', {}, past, { drafts: { 'link:list': 'https://a' } }), 'link:list')).toContain('value="https://a"')
-    const limits = draw('limits', {}, past, { drafts: { 'limit:readyMs': '20000', 'who:readyMs': 'gate', 'who:heartbeatMs': 'gone' } })
+    const limits = draw('limits', {}, past, { drafts: { 'limits-mode': 'customize', 'limit:readyMs': '20000', 'who:readyMs': 'gate', 'who:heartbeatMs': 'gone' } })
     const row = (constant: string) => limits.slice(limits.indexOf(`aria-label="New value for ${constant}"`), limits.indexOf('</select>', limits.indexOf(`aria-label="New value for ${constant}"`)))
     expect(row('Time to start (ms)')).toContain('value="20000"')
     expect(row('Time to start (ms)')).toContain('<option value="gate" selected="">gate')
@@ -206,6 +206,29 @@ describe('the Limits tab', () => {
     expect(markup).toContain('aria-label="New value for Time to start (ms)"')
     expect(markup).toContain('aria-label="Who Time to start (ms) is set for"')
     for (const name of limitNames) expect(markup).not.toContain(name)
+  })
+})
+
+describe('the Limits tab choice', () => {
+  const rows = 'aria-label="New value for'
+  const current = (markup: string) => /<button[^>]*role="radio"[^>]*aria-checked="true"[^>]*>([^<]*)<\/button>/.exec(markup)![1]
+  it('opens on Default with one line and no list while no limit is set', () => {
+    const markup = panel(draw('limits'))
+    expect(current(markup)).toBe('Default')
+    expect(markup).toContain('Every limit runs at its default')
+    expect(markup).not.toContain('Change')
+  })
+  it('opens on Customize with the whole list once a limit is set', () => {
+    const markup = panel(draw('limits', { limits: { all: {}, plugins: { gate: { readyMs: 20000 } } } }))
+    expect(current(markup)).toBe('Customize')
+    expect(markup).toContain('Time to start')
+    expect(markup).not.toContain('Every limit runs at its default')
+  })
+  it('shows the list on Customize and says what stays set when Default is picked over a value', () => {
+    expect(panel(draw('limits', {}, past, { drafts: { 'limits-mode': 'customize' } }))).toContain('Time to start')
+    const folded = panel(draw('limits', { limits: { all: { readyMs: 20000 }, plugins: {} } }, past, { drafts: { 'limits-mode': 'default' } }))
+    expect(folded).toContain('One limit you set keeps its value')
+    expect(folded).not.toContain(rows)
   })
 })
 

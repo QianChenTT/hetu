@@ -16,7 +16,6 @@ afterEach(cleanup)
 
 // The input delay and a little more, so a press after it lands
 const PAST_DELAY = 1300
-const WAIT_LINE = 'Ready in a moment, so a click meant for another window can’t approve this'
 
 const limit = (value: number) => ({ kind: 'limit.set', constant: 'readyMs', value, plugin: null })
 const limitLine = (value: number) => `Set the limit Time to start (ms) to ${value} for every plugin`
@@ -178,9 +177,7 @@ describe('a request that changes under its id', () => {
     })
     await remove(press === 'Enter' ? 'Space' : 'Enter')
     expect(await old.evaluate(node => node.isConnected)).toBe(false)
-    expect(await page.getByText(WAIT_LINE).isVisible()).toBe(true)
     await until(async () => await button(page, 'Confirm').isEnabled())
-    expect(await page.getByText(WAIT_LINE).isVisible()).toBe(false)
     const marks = await page.evaluate(() => (window as unknown as { marks: { drawn: number, disabled: boolean, enabled: number } }).marks)
     expect(marks.disabled).toBe(true)
     expect(marks.enabled - marks.drawn).toBeGreaterThanOrEqual(FIRST_IN_LINE_MS)
@@ -274,17 +271,16 @@ describe('a Confirm and an Install on the page together', () => {
 })
 
 describe('the input delay since the window gained focus', () => {
-  it('greys every control with a line, holds each act back and takes focus from none', async () => {
+  it('greys every control, holds each act back and takes focus from none', async () => {
     const { app, editor } = await started()
     const id = await held(editor, limit(20000))
     const page = await opened(app, editor)
     await showing(page, limitLine(20000))
     await tick(PAST_DELAY)
-    const line = page.getByText(WAIT_LINE)
     const root = page.locator('#root')
     const enabled = () => root.locator('button, input, select').evaluateAll(all => all.filter(each => each.getAttribute('aria-disabled') !== 'true').length)
     const all = await root.locator('button, input, select').count()
-    expect([await enabled(), await line.isVisible()]).toEqual([all, false])
+    expect(await enabled()).toBe(all)
     const top = (await button(page, 'Confirm').boundingBox())!.y
 
     const link = page.locator('.plugins input[data-key="link:list"]')
@@ -309,11 +305,9 @@ describe('the input delay since the window gained focus', () => {
       }))
     })
     expect(during).toEqual({ live: 0, focused: 'Cancel', typed: false, arrow: false, tab: 'Plugins' })
-    expect(await line.isVisible()).toBe(true)
     expect((await button(page, 'Confirm').boundingBox())!.y).toBe(top)
 
     await until(async () => await enabled() === all)
-    expect(await line.isVisible()).toBe(false)
     expect(await focused(page)).toBe('BUTTON Cancel')
     expect(await link.inputValue()).toBe('https://a')
     expect(await pending(editor)).toEqual([id])

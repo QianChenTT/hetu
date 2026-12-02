@@ -302,6 +302,6 @@ describe('what Install found', () => {
     await installs(app, page, ['runner'])
     const states = await page.locator('.installing [data-status]').evaluateAll(all => all.map(each => [(each as HTMLElement).innerText, each.textContent, getComputedStyle(each).color]))
     expect(states).toEqual([['UNSIGNED', 'Unsigned', 'rgb(110, 88, 0)'], ['POWERFUL', 'Powerful', 'rgb(110, 88, 0)']])
-    expect(await page.locator('.installing .high').evaluate(each => each.textContent)).toBe('Higher risk: class 4, Powerful')
+    expect(await page.locator('.installing .high').evaluate(each => each.textContent)).toBe('High risk: class 4, Powerful')
   })
 })

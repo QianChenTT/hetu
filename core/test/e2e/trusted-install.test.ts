@@ -167,7 +167,7 @@ describe('the bar holding Install and Cancel', () => {
       walked.push(await covered())
     }
     const ticks = [...'abcdefgh'].map(letter => `tick:card-${letter}`)
-    expect(walked.map(each => each.name)).toEqual([...ticks, 'Install', 'Cancel', 'Install', ...ticks.toReversed()])
+    expect(walked.map(each => each.name)).toEqual([...ticks, 'Cancel', 'Install', 'Cancel', ...ticks.toReversed()])
     expect(walked.filter(each => !each.clear)).toEqual([])
   })
 })

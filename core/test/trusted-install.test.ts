@@ -113,6 +113,11 @@ const found = (over: Partial<StagedPlugin>): StagedPlugin => ({
   ...over,
 })
 
+// A grant as the box draws it, no command
+const plain = (sentence: string) => ({ sentence, commands: [] })
+// What the install controls say, drawn beside them
+const installNote = (shown: { said?: readonly { place: string, note: string | null }[] }) => shown.said?.findLast(one => one.place === 'install')?.note ?? null
+
 describe('what the install box draws', () => {
   const staging = (plugins: StagedPlugin[]) => ({ step: 'found' as const, staged: 's1', busy: false, picked: new Set(['search']), plugins, source: { kind: 'zip' as const, path: 'C:\\plugins.zip' } })
 
@@ -130,10 +135,10 @@ describe('what the install box draws', () => {
     })
     if (box?.step !== 'found') throw new Error('no found box')
     expect(box.plugins).toEqual([
-      { id: 'search', label: '"Search" (search), version 1.2.0', line: 'class 1, Reader', high: false, lines: [], grants: ['Read all your notes'], problem: null, picked: true },
+      { id: 'search', label: '"Search" (search), version 1.2.0', line: 'Class 1, Reader', high: false, lines: [], grants: [plain('Read all your notes')], problem: null, picked: true },
       {
-        id: 'layout', label: '"Layout" (layout), version 0.3.0', line: 'class 0, Contained', high: false, lines: [],
-        grants: ['Show panes and items of its own in the editor window'], problem: null, picked: false,
+        id: 'layout', label: '"Layout" (layout), version 0.3.0', line: 'Class 0, Contained', high: false, lines: [],
+        grants: [plain('Show panes and items of its own in the editor window')], problem: null, picked: false,
       },
     ])
   })
@@ -151,10 +156,10 @@ describe('what the install box draws', () => {
       found({ id: 'broken', name: null, version: null, capabilities: [], class: null, problem: 'invalid' }),
     ]))
     if (box?.step !== 'found') throw new Error('no found box')
-    expect(box.plugins[0]).toMatchObject({ line: 'Higher risk: class unknown, counted as 4 · replaces version 1.0.0', high: true, grants: ['It asks for nothing'] })
-    expect(box.plugins[1]).toMatchObject({ label: 'odd', grants: ['Keep data of its own'], problem: 'It needs a hetu API this hetu doesn’t have, so it can’t be installed', picked: false })
+    expect(box.plugins[0]).toMatchObject({ line: 'Class unknown, counted as 4 · replaces version 1.0.0', high: true, grants: [plain('It asks for nothing')] })
+    expect(box.plugins[1]).toMatchObject({ label: 'odd', grants: [plain('Keep data of its own')], problem: 'It needs a hetu API this hetu doesn’t have, so it can’t be installed', picked: false })
     // A manifest that doesn't check out says nothing of what it asks for
-    expect(box.plugins[2]).toMatchObject({ grants: [], problem: 'Its manifest doesn’t parse or check out, so what it asks for can’t be read and it can’t be installed' })
+    expect(box.plugins[2]).toMatchObject({ grants: [], line: '', high: false, problem: 'Its manifest doesn’t parse or check out, so what it asks for can’t be read and it can’t be installed' })
   })
 
   // D-752: a plugin made for an older hetu needs its author, one made for a newer hetu needs an update of hetu. A
@@ -167,12 +172,12 @@ describe('what the install box draws', () => {
     ]))
     if (box?.step !== 'found') throw new Error('no found box')
     const older = 'It was written for an older hetu than this one, so it can’t be installed. Ask its author for a version made for this hetu'
-    expect(box.plugins[0]).toMatchObject({ grants: ['It names ui.layout, which this hetu no longer has'], problem: older, picked: false })
+    expect(box.plugins[0]).toMatchObject({ grants: [plain('It names ui.layout, which this hetu no longer has')], problem: older, picked: false })
     expect(box.plugins[1]).toMatchObject({
-      grants: ['It names ui.keys, which this hetu no longer has', 'It names ui.layout, which this hetu no longer has'], problem: older,
+      grants: [plain('It names ui.keys, which this hetu no longer has'), plain('It names ui.layout, which this hetu no longer has')], problem: older,
     })
     expect(box.plugins[2]).toMatchObject({
-      grants: ['Read all your notes'], problem: 'It was written for a newer hetu than this one, so it can’t be installed. Update hetu first', picked: false,
+      grants: [plain('Read all your notes')], problem: 'It was written for a newer hetu than this one, so it can’t be installed. Update hetu first', picked: false,
     })
   })
 
@@ -182,7 +187,7 @@ describe('what the install box draws', () => {
     const box = installBox(staging([found({ class: 4, lines }), found({ id: 'net', class: 3 }), found({ id: 'tags', class: 2 })]))
     if (box?.step !== 'found') throw new Error('no found box')
     expect(box.plugins.map(row => [row.line, row.high, row.lines])).toEqual([
-      ['Higher risk: class 4, Powerful', true, lines], ['Higher risk: class 3, Network', true, []], ['class 2, Writer', false, []],
+      ['Class 4, Powerful', true, lines], ['Class 3, Network', true, []], ['Class 2, Writer', false, []],
     ])
   })
 
@@ -225,7 +230,7 @@ describe('what the install box draws', () => {
 
   it('counts a class it doesn’t know as 4 in its words', () => {
     const box = installBox(staging([found({ class: 7 })]))
-    expect(box).toMatchObject({ plugins: [{ line: 'Higher risk: class unknown, counted as 4', high: true }] })
+    expect(box).toMatchObject({ plugins: [{ line: 'Class unknown, counted as 4', high: true }] })
   })
 
   it('isn’t ready with nothing ticked and names a link’s asset with its release', () => {
@@ -390,15 +395,16 @@ describe('the install flow against a fake main', () => {
     const { sent, page, answer, last } = started()
     page.installer.find('https://github.com/someone/nothing')
     answer({ problem: 'no-release' })
-    expect(last()).toMatchObject({ note: installProblemWords['no-release'], screen: { installing: null } })
+    expect(installNote(last())).toBe(installProblemWords['no-release'])
+    expect(last().screen.installing).toBeNull()
     page.installer.pick('zip')
     answer({ problem: 'same-id' })
-    expect(last()).toMatchObject({ note: 'It holds two plugins with one id, so nothing was taken', refused: false })
+    expect(installNote(last())).toBe('It holds two plugins with one id, so nothing was taken')
     const before = sent.length
     page.installer.find('   ')
     expect(sent.slice(before).map(message => message.action)).toEqual(['security.list'])
     answer(calm())
-    expect(last()).toMatchObject({ note: 'Paste a link to a GitHub repository or release', refused: false })
+    expect(installNote(last())).toBe('Paste a link to a GitHub repository or release')
   })
 
   it('asks for the ticked plugins in the order found as a security request, whose Confirm draws the plugins manager’s words alone', () => {
@@ -514,7 +520,7 @@ describe('the install flow against a fake main', () => {
     for (const link of ['https://example.com/someone/plugins', 'github.com/someone/plugins', 'https://github.com/someone', `https://github.com/someone/${'x'.repeat(2048)}`]) {
       page.installer.find(link)
       answer(calm())
-      expect(last().note).toBe(installProblemWords['not-github'])
+      expect(installNote(last())).toBe(installProblemWords['not-github'])
     }
     expect(sent.some(message => message.action === 'core.findRelease')).toBe(false)
   })

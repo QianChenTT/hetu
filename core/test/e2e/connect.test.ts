@@ -91,7 +91,7 @@ describe('a connect in the trusted window', () => {
       'Any program on this computer can connect under that client id and that name, so confirm only a connect you started just now',
       'It reaches no note yet. It asks for items later and each ask waits for your Confirm',
     ])
-    expect(await page.locator('section.request').getByRole('button').allInnerTexts()).toEqual(['Confirm', 'Cancel'])
+    expect(await page.locator('section.request').getByRole('button').allInnerTexts()).toEqual(['Cancel', 'Confirm'])
 
     // Inside the delay the core refuses a Confirm sent anyway. Sent only while the test's clock is in the first half of
     // the delay since the click, the rest left for the call to reach main. A slower machine skips it, the delay checked
