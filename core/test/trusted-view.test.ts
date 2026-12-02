@@ -5,6 +5,7 @@ import type { Capability } from '../api/capabilities.ts'
 import { describeChange } from '../api/describe.ts'
 import { limitNames, defaultLimits } from '../api/limits.ts'
 import { connectChange } from '../backend/plugins-manager/connects.ts'
+import { limitGroups } from '../frontend/trusted/limit-words.ts'
 import { choiceChange, limitChange, newlySaid, screen, TrustedPage, type Screen, type Shown } from '../frontend/trusted/view.ts'
 
 const plugin = (over: Partial<ListedPlugin>): ListedPlugin => ({
@@ -93,6 +94,23 @@ describe('what the trusted window draws', () => {
     expect(actions({ from: 'core', place: 'core', id: 'luoshu', class: null })).toEqual(['switch-off'])
     expect(actions({ from: 'core', place: 'core', id: 'luoshu', state: 'failed', reason: 'start-failed', class: null })).toEqual(['switch-off'])
     expect(actions({ from: 'core', place: 'core', id: 'gate', state: 'off', on: false, security: true, class: null })).toEqual(['switch-on'])
+  })
+
+  it('offers Stop and Restart only on a sandboxed or utility plugin, as core.stop takes them', () => {
+    const offered = (place: ListedPlugin['place']) => {
+      const [row] = screen(calm({ plugins: [plugin({ place, state: 'unresponsive' })] })).plugins
+      return row.actions.filter(action => action === 'restart' || action === 'stop')
+    }
+    expect(offered('sandboxed')).toEqual(['restart', 'stop'])
+    expect(offered('utility')).toEqual(['restart', 'stop'])
+    expect(offered('host')).toEqual([])
+    expect(offered('core')).toEqual([])
+  })
+
+  it('puts every limit the core has in one group', () => {
+    const names = limitGroups.flatMap(group => group.names)
+    expect(new Set(names).size).toBe(names.length)
+    expect([...names].sort()).toEqual([...limitNames].sort())
   })
 
   // A utility half stops and restarts within a run, so a human who freed the port it failed on brings it back here
@@ -585,7 +603,7 @@ describe('the trusted page', () => {
   it('says why a Confirm counted for nothing', () => {
     const { sent, page, hears, drawn } = started()
     for (const [code, note] of [
-      ['throttled', 'Too soon after the window showed or no click or key press came with it. Read the change, then confirm'],
+      ['throttled', 'Too soon after the window showed or this request came first in line, or no click or key press came with it. Read the change, then confirm'],
       ['invalid', 'What you typed doesn’t match'],
       ['stale', 'The settings changed since this was asked. Ask again'],
       ['failed', 'hetu couldn’t record or apply the change, so nothing changed. Try again in a moment'],

@@ -465,7 +465,7 @@ describe('the install flow against a fake main', () => {
     page.installer.install('s1')
     hears(refuse(sent.at(-1)!, 'throttled'))
     answer(calm())
-    expect(last().note).toBe('Too soon after the window showed or no click or key press came with it. Read the change, then confirm')
+    expect(last().note).toBe('Too soon after the window showed or this request came first in line, or no click or key press came with it. Read the change, then confirm')
     expect(last().screen.installing).toMatchObject({ step: 'found' })
   })
 

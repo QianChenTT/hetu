@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
+import { grantSentence } from '../api/trusted.ts'
 import type { Armed } from '../frontend/trusted/arming.ts'
 import type { InstallBox } from '../frontend/trusted/install.ts'
 import { Failed, holdingOf, Waiting } from '../frontend/trusted/requests.tsx'
@@ -96,6 +97,22 @@ describe('a request waiting for its Confirm', () => {
     expect(markup).toContain('<section class="request"><h1 tabindex="-1">Give <span class="label">&quot;&lt;b&gt;x&lt;/b&gt;&quot;</span></h1><p class="muted asker">Not asked in this window. hetu doesn’t say who asked</p><ul><li>&lt;img src=x&gt;</li></ul>')
     expect(markup).toContain('<p class="muted next">Next: Switch lock off, and 1 more waiting</p>')
     expect(markup).not.toContain('autofocus')
+  })
+})
+
+describe('a command grant in a request', () => {
+  // The core words the commands with JSON.stringify of each one joined by a comma and a space, so the page reads them as they are
+  const lines = (commands: string[][]) => {
+    const markup = draw({ request: request({ kind: 'plugin.install', notes: [grantSentence({ type: 'exec', commands, env: [] })] }) })
+    return [...markup.matchAll(/<span class="label">(.*?)<\/span>/g)].map(match => match[1]!.replaceAll('&quot;', '"'))
+  }
+
+  it('draws a command word holding `], [` as the core wrote it (D-676)', () => {
+    expect(lines([['echo', 'a], [b']])).toEqual(['echo "a], [b"'])
+  })
+
+  it('still draws two commands as two lines (D-676)', () => {
+    expect(lines([['git', 'status'], ['git', 'log']])).toEqual(['git status', 'git log'])
   })
 })
 

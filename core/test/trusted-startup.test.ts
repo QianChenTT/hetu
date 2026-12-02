@@ -64,9 +64,19 @@ describe('the startup screen', () => {
     expect(third(plugin({ ...bare, class: 0, state: 'off' }))).toBe('1 plugin approved')
     expect(third(plugin({ ...bare, items: [storage], state: 'off' }))).toBe('1 plugin approved')
     expect(third(plugin({ ...bare, state: 'refused', reason: 'invalid' }))).toBeNull()
-    expect(third(plugin({ ...bare, class: 2, state: 'refused', reason: 'tampered' }))).toBe('1 plugin approved')
+    // A refused plugin never runs, so it is approved for nothing, whatever it was classed or granted before
+    expect(third(plugin({ ...bare, class: 2, state: 'refused', reason: 'tampered' }))).toBeNull()
     expect(third(plugin({}), plugin({ ...bare, id: 'bad', state: 'refused', reason: 'invalid' }))).toBe('1 plugin approved')
     expect(third(plugin({ id: 'gate', from: 'core', place: 'core', class: null }), plugin({ id: 'door', from: 'door', class: null }))).toBeNull()
+  })
+
+  it('counts no refused plugin as approved, items or not', () => {
+    const storage = { capability: { type: 'storage' as const }, off: false, firstUse: false }
+    const refused = (over: Partial<ListedPlugin>) => plugin({ state: 'refused', reason: 'tampered', ...over })
+    for (const one of [refused({ items: [storage] }), refused({ items: [] }), refused({ on: false, class: null, items: [storage] })]) {
+      expect(screen(calm({ plugins: [one] })).startup?.steps[2].done).toBeNull()
+      expect(screen(calm({ plugins: [one, plugin({ id: 'tags' })] })).startup?.steps[2].done).toBe('1 plugin approved')
+    }
   })
 
   it('never marks the last step done', () => {
