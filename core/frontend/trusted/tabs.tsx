@@ -63,13 +63,13 @@ const actionPlaces: Partial<Record<PluginAction, string>> = { 'switch-on': 'swit
 
 // A setting that guards something by its name, a switch and its state as a word. Its Confirm opens under it, where it was
 // pressed. loose is the state that weakens a check, drawn in warn
-type SettingProps = { slot: string, label: string, on: boolean, loose: boolean, change: Change, name?: string }
-function Setting({ slot, label, on, loose, change, name }: SettingProps) {
+type SettingProps = { slot: string, label: string, on: boolean, loose: boolean, change: Change }
+function Setting({ slot, label, on, loose, change }: SettingProps) {
   const { page } = useDrawing()
   const state = loose ? <Word hue="warn">{on ? 'ON' : 'OFF'}</Word> : on ? 'on' : 'off'
   return (
     <Slot slot={slot}>
-      <SwitchRow name={slot} label={labelOf(label, change, name) ?? label} on={on} state={state} act={() => page.ask(change, undefined, slot)}>{label}</SwitchRow>
+      <SwitchRow name={slot} label={label} on={on} state={state} act={() => page.ask(change, undefined, slot)}>{label}</SwitchRow>
     </Slot>
   )
 }
@@ -104,12 +104,12 @@ function Advanced({ shown }: { shown: Screen }) {
       {/* Dev mode loosens what loads, so each plugin it is on for is a row of its own and the rest are offered on request */}
       <section className="plugins">
         <h3>Dev</h3>
-        {on.map(row => <Setting key={row.line} slot={`${SWITCH_PLACE}dev ${row.name}`} label={row.line} on loose change={row.change!} name={row.name} />)}
+        {on.map(row => <Setting key={row.line} slot={`${SWITCH_PLACE}dev ${row.name}`} label={row.line} on loose change={row.change!} />)}
         <p className="dev-pick">
           <Act asks={!picking} act={() => kept.keep('devpick', picking ? '' : '1')}>{picking ? 'Close the list' : 'Dev mode for a plugin'}</Act>
         </p>
         {picking && (offered.length === 0 ? <p className="muted">No other plugin loads</p> : offered.map(row => (
-          <Setting key={row.line} slot={`${SWITCH_PLACE}dev ${row.name}`} label={row.line} on={false} loose={false} change={row.change!} name={row.name} />
+          <Setting key={row.line} slot={`${SWITCH_PLACE}dev ${row.name}`} label={row.line} on={false} loose={false} change={row.change!} />
         )))}
         <p className="muted">{`Unsigned builds trusted: ${unsigned}`}</p>
       </section>
