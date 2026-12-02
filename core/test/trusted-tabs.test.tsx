@@ -179,10 +179,21 @@ describe('a plugin’s controls', () => {
     // A plugin that waits for Approve loads nothing, so Dev mode isn't offered for new-one
   })
 
+  it('name each switch once, by what it switches', () => {
+    const markup = draw('switches', { plugins: all, switches: { devMode: ['git'], execAnyCommand: [], skipVerification: false, allowUnsigned: [], confirmOff: false } }, past, { advanced: true })
+    const said = switches(markup).map(([name]) => name)
+    expect(said).toContain('Dev mode for git')
+    expect(said).toContain('Check plugin files')
+    expect(said).toContain('Ask for a Confirm in this window')
+    expect(said).toContain('storage')
+    // No name says a word of itself twice over
+    expect(said.filter(name => /(\w+ \w+ \w+).*/i.test(name))).toEqual([])
+  })
+
   it('tell apart two rows with one id', () => {
     const twins = [plugin({ id: 'history', from: 'core', place: 'core', class: null }), plugin({ id: 'history', on: false, state: 'refused', reason: 'reserved-id' })]
     // The part is on the Switches tab and the refused plugin of the folder, which offers Remove alone, on Plugins
-    expect(switches(draw('switches', { plugins: twins }))).toEqual([['history (ships with hetu)', true], ['Ask for a Confirm in this window', true], ['Check plugin files verification skipped', true]])
+    expect(switches(draw('switches', { plugins: twins }))).toEqual([['history (ships with hetu)', true], ['Ask for a Confirm in this window', true], ['Check plugin files', true]])
     expect(names(draw('plugins', { plugins: twins }, past, opened('folder:history')), 'Remove')).toEqual(['Remove history (plugin folder)'])
   })
 
