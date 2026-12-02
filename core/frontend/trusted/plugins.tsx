@@ -1,7 +1,7 @@
 // The Plugins tab: what needs the human first, then the plugins of the plugin folder. Every string is drawn as text,
 // and so are the parts of hetu the Switches tab draws with the same rows
 import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from 'react'
-import { Act, CLOSED, Fold, InstallControls, type Placed, subjectOf, Toggle, useDrawing } from './drawing.tsx'
+import { Act, CLOSED, Fold, goToFirstRequest, InstallControls, type Placed, subjectOf, SwitchRow, Toggle, useDrawing } from './drawing.tsx'
 import { Banner } from './banner.tsx'
 import { effectOf, type Group, type Item, type PluginAction, type PluginRow, restOf, rowKeyOf, slotOf, slotsOf, type Switch } from './rows.ts'
 import { useStay } from './stay.ts'
@@ -45,17 +45,12 @@ type ChoiceProps = { slot: string, sentence: string, commands?: string[], state:
 function Choice({ slot, sentence, commands = [], state, says, label, on, act }: ChoiceProps) {
   return (
     <Slot slot={slot}>
-      <div className="choice">
-        {/* What switching it does stays on its own line, so no grant has a line between it and the next switch */}
-        <span>
-          {sentence}
-          {says.map((line, at) => <span key={at} className="muted">{` · ${line}`}</span>)}
-          <Commands commands={commands} />
-        </span>
-        {/* A new one once it turned, so a press under way on the last never turns it back */}
-        <Toggle key={String(on)} name={slot} label={label} on={on} act={act} />
-        <span className="muted">{state}</span>
-      </div>
+      {/* What switching it does stays on its own line, so no grant has a line between it and the next switch */}
+      <SwitchRow name={slot} label={label} on={on} state={state} act={act}>
+        {sentence}
+        {says.map((line, at) => <span key={at} className="muted">{` · ${line}`}</span>)}
+        <Commands commands={commands} />
+      </SwitchRow>
     </Slot>
   )
 }
@@ -98,17 +93,9 @@ function RowSwitch({ row, line: { change, says, name } }: { row: PluginRow, line
   )
 }
 
-// Its approval stands first at the top of the page already, so its main action goes there and asks nothing
-function review(): void {
-  const heading = document.querySelector<HTMLElement>('.above .request h1')
-  if (heading === null) return
-  heading.scrollIntoView({ block: 'start' })
-  heading.focus({ preventScroll: true })
-}
-
 function Do({ row, action, slot }: { row: PluginRow, action: PluginAction, slot: string }) {
   const { page } = useDrawing()
-  if (action === 'approve' && row.review) return <Act key="review" name={slot} label={`Go to the request for ${row.name}`} act={review}>Go to its request</Act>
+  if (action === 'approve' && row.review) return <Act key="review" name={slot} label={`Go to the request for ${row.name}`} act={goToFirstRequest}>Go to its request</Act>
   // Its approval is asked already and waits behind others, so it says so and offers nothing
   if (action === 'approve' && row.behind > 0) return <span className="muted">{`Waits behind ${row.behind} request${row.behind === 1 ? '' : 's'}`}</span>
   // A plugin, a part or a control is switched by the sheet's switch, so its mark never changes width. Its Confirm is the same

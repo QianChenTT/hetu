@@ -2,7 +2,7 @@
 import { Fragment, type KeyboardEvent, type ReactNode } from 'react'
 import type { Change } from '../../api/changes.ts'
 import { Button } from './button.tsx'
-import { Act, Field, InstallControls, labelOf, nameOf, Toggle, useDrawing } from './drawing.tsx'
+import { Act, Field, InstallControls, labelOf, nameOf, SwitchRow, useDrawing } from './drawing.tsx'
 import { useHeight } from './height.ts'
 import { exampleFor } from './limit-words.ts'
 import { isMac, Parts, Plugins, RowGroup, Slot } from './plugins.tsx'
@@ -69,11 +69,7 @@ function Setting({ slot, label, on, loose, change, name }: SettingProps) {
   const state = loose ? <Word hue="warn">{on ? 'ON' : 'OFF'}</Word> : on ? 'on' : 'off'
   return (
     <Slot slot={slot}>
-      <div className="choice">
-        <span>{label}</span>
-        <Toggle key={String(on)} name={slot} label={labelOf(label, change, name) ?? label} on={on} act={() => page.ask(change, undefined, slot)} />
-        <span className="muted">{state}</span>
-      </div>
+      <SwitchRow name={slot} label={labelOf(label, change, name) ?? label} on={on} state={state} act={() => page.ask(change, undefined, slot)}>{label}</SwitchRow>
     </Slot>
   )
 }

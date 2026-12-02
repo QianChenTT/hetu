@@ -64,6 +64,28 @@ export function Toggle({ name, label, on, act }: { name: string, label: string, 
   return <button type="button" role="switch" aria-checked={on} data-key={name} aria-label={label} aria-disabled={useDrawing().grey || undefined} onClick={act} />
 }
 
+// A choice's row: what it says, its switch and the switch's state as a word. The switch is a new one once it turned, so a
+// press under way on the last never turns it back
+type SwitchRowProps = { name: string, label: string, on: boolean, state: ReactNode, act: () => void, children: ReactNode }
+export function SwitchRow({ name, label, on, state, act, children }: SwitchRowProps) {
+  return (
+    <div className="choice">
+      <span>{children}</span>
+      <Toggle key={String(on)} name={name} label={label} on={on} act={act} />
+      <span className="muted">{state}</span>
+    </div>
+  )
+}
+
+// The request first in line stands at the top of the page already, so a way to it scrolls its heading to the top and
+// focuses it
+export function goToFirstRequest(): void {
+  const heading = document.querySelector<HTMLElement>('.above .request h1')
+  if (heading === null) return
+  heading.scrollIntoView({ block: 'start' })
+  heading.focus({ preventScroll: true })
+}
+
 // A fold's button, its mark the sheet's. head has the arrow keys move between it and the list's others
 type FoldProps = { name: string, open: boolean, head?: boolean, children: ReactNode, toggle: () => void }
 export function Fold({ name, open, head, children, toggle }: FoldProps) {

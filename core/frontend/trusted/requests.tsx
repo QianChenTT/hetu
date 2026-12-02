@@ -8,7 +8,7 @@ import { classLine, grantLine, type GrantLine, plansOf, type Plan } from './conf
 import { Commands } from './plugins.tsx'
 import type { FoundRow, InstallBox } from './install.ts'
 import { rowKeyOf } from './rows.ts'
-import { DrawingContext, useDrawing } from './drawing.tsx'
+import { DrawingContext, goToFirstRequest, useDrawing } from './drawing.tsx'
 import { type Choice, choiceChange, confirmPlace, type Part, placedKey, type Said, type Screen, type Shown, STOPPED_PLACE, topNote, type TrustedPage } from './view.ts'
 import { Word } from './word.tsx'
 
@@ -373,17 +373,11 @@ function LateLine({ text, focusNow }: { text: string, focusNow: boolean }) {
     const heading = document.querySelector('.above .request h1')
     if (focusNow && document.activeElement === heading) line.current?.focus({ preventScroll: true })
   }, [focusNow, line])
-  const show = () => {
-    const heading = document.querySelector<HTMLElement>('.above .request h1')
-    if (heading === null) return
-    heading.scrollIntoView({ block: 'start' })
-    heading.focus({ preventScroll: true })
-  }
   return (
     <p ref={line} className="late" tabIndex={-1} data-key="late" aria-live="polite">
       <Word hue="warn">WAITING</Word>
       {` ${text}`}
-      <Button grey={grey} act={show}>Show it</Button>
+      <Button grey={grey} act={goToFirstRequest}>Show it</Button>
     </p>
   )
 }
