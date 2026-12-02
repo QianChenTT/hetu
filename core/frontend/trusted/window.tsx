@@ -5,7 +5,7 @@ import type { Armed, Arming } from './arming.ts'
 import { DrawingContext, type Kept, type Placed, useKept } from './drawing.tsx'
 import { EnterOnRelease } from './enter-on-release.ts'
 import { type Held, HELD_EVENTS } from './held.ts'
-import { Answer, boxKey, Failed, FirstRequest, holdingOf, Late, Ready, Waiting } from './requests.tsx'
+import { Answer, boxKey, Failed, FirstRequest, holdingOf, Late, Waiting } from './requests.tsx'
 import { rowKeyOf } from './rows.ts'
 import { pointerAt, usePointerTracked } from './stay.ts'
 import { AppActions, Panel, TabList } from './tabs.tsx'
@@ -72,8 +72,6 @@ export function WindowBody({ shown, armed, page, kept, said }: BodyProps) {
           {shown !== null && screen !== null && <Late shown={shown} />}
           <div className="waiting">{shown !== null && <Waiting shown={shown} armed={armed} page={page} />}</div>
           {screen !== null && <Panel shown={screen} />}
-          {/* One place for the delay, the foot of the content, on every screen */}
-          <Ready />
         </div>
         {screen !== null && <AppActions />}
       </main>

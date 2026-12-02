@@ -58,11 +58,11 @@ input[type="checkbox"]:checked::before { content: "[x]" / ""; }
 input[type="checkbox"]:is(:disabled, [aria-disabled="true"])::before { content: " - " / ""; }
 input[type="checkbox"]:checked:is(:disabled, [aria-disabled="true"])::before { content: " x " / ""; }
 
-/* A list to pick from is a plain choice of the ones it holds, so its brackets close with no … */
+/* A list to pick from opens a list of the ones it holds, so its brackets close with a … as a dropdown does */
 .field { flex: 1 1 24ch; max-width: 66ch; }
 .field select { all: unset; flex: 1; min-width: 0; font: inherit; color: inherit; }
 .field select:focus-visible { outline: none; }
-.field:has(select)::after { content: " ]" / ""; }
+.field:has(select)::after { content: " … ]" / ""; }
 .field:has([aria-disabled="true"])::before { content: "  " / ""; }
 .field:has([aria-disabled="true"])::after { content: "  " / ""; }
 .field:has(select[aria-disabled="true"])::after { content: "  " / ""; }
@@ -157,15 +157,6 @@ h2 { margin-bottom: calc(var(--R) / 2); border-bottom: 1px solid var(--t14); }
 /* Read out by a screen reader and not drawn */
 .status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* The delay says itself in one place on every screen, the foot of the content, muted, with its room kept while it is gone. While
-   it runs it stands at the bottom of the window, above what decides, so it is read where the eye ends. What decides stands at the
-   window's foot whether it runs or not, so nothing in it moves when the line goes, and where the line meets it, it is under it.
-   The strip that names the window never changes */
-.ready { margin-top: calc(var(--R) / 2); color: var(--t70); }
-.ready.past { visibility: hidden; }
-.content > .ready { position: sticky; bottom: max(var(--install-bar, 0px), var(--decide, 0px)); z-index: 1; padding: 8px 0; background: var(--ground); }
-.stopped-mode > .content > .ready { padding-top: calc(var(--R) / 2); }
-
 /* A line that stands as long as it is true, and the one for a request that came out of view, which stays under the strip */
 .banner, .late { display: flex; flex-wrap: wrap; gap: 0 1ch; align-items: baseline; padding: 8px 0; }
 .plugins > .banner { grid-column: 1 / -1; margin-bottom: calc(var(--R) / 2); }
@@ -258,6 +249,8 @@ button.twist-name[aria-expanded="true"][aria-disabled="true"]::before { content:
 .limit-edit { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 0 1ch; align-items: start; }
 .limit-edit .field { flex: 0 1 8ch; }
 .limit-edit .field:has(select) { flex: 1 1 14ch; }
+/* Room for eight digits between its brackets */
+.limit-edit .field.num { flex: 0 1 12ch; width: 12ch; }
 .limit-acts { display: flex; gap: 0 1ch; }
 .limit-wrong { padding-left: 1ch; }
 .limit-group { margin-top: var(--R); }
@@ -277,4 +270,3 @@ button.twist-name[aria-expanded="true"][aria-disabled="true"]::before { content:
 .apart { display: flex; flex-wrap: wrap; gap: 0 2ch; }
 
 .limits-mode { display: flex; gap: 0 2ch; margin-bottom: var(--R); }
-.limits-mode button[aria-current="step"] { background: var(--t10); }

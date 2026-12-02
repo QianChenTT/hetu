@@ -192,6 +192,15 @@ function Identities({ shown }: { shown: Screen }) {
 // The unit a value is shown in, as its text ends: 4 MB is MB, a count has none
 const unitText = (text: string) => (text.includes(' ') ? text.slice(text.indexOf(' ') + 1) : '')
 
+// Up and Down step a whole number by one and stop at 1. Typed that isn't a number steps from the value it replaces
+function stepNumber(event: KeyboardEvent<HTMLInputElement>, grey: boolean, typed: string, now: string, put: (text: string) => void): void {
+  const by = event.key === 'ArrowUp' ? 1 : event.key === 'ArrowDown' ? -1 : 0
+  if (by === 0) return
+  event.preventDefault()
+  const from = /^\d+$/.test(typed) ? Number(typed) : /^\d+$/.test(now) ? Number(now) : 1
+  if (!grey) put(String(Math.max(1, from + by)))
+}
+
 // A limit by its name, its value in a unit a person reads and, once set, the default it was changed from. Change turns the
 // value into a field in the same place with its unit beside it, then Set and Cancel in place of Change. A value that isn't
 // a number says so under the field. What the person typed stays until the core took the change
@@ -224,7 +233,10 @@ function LimitRow({ limit, whoFor }: { limit: Limit, whoFor: string[] }) {
         <span>{label}{limit.raised && <>{' '}<Word hue="warn">LOOSENED</Word></>}</span>
         {open ? (
           <span className="limit-edit">
-            <Field inputMode="text" aria-label={`New value for ${label}`} placeholder={now.split(' ')[0]} aria-invalid={refused === null ? undefined : true} field={value} value={typed} />
+            <Field
+              num inputMode="numeric" role="spinbutton" aria-valuemin={1} aria-valuenow={/^\d+$/.test(typed) ? Number(typed) : undefined}
+              onKeyDown={event => stepNumber(event, grey, typed, now.split(' ')[0]!, text => kept.keep(value, text))}
+              aria-label={`New value for ${label}`} placeholder={now.split(' ')[0]} aria-invalid={refused === null ? undefined : true} field={value} value={typed} />
             {unit !== '' && <span className="muted">{unit}</span>}
             <span className="field">
               <select aria-label={`Who ${label} is set for`} aria-disabled={grey || undefined} value={plugin} onChange={event => kept.keep(who, event.target.value)}>
@@ -245,6 +257,24 @@ function LimitRow({ limit, whoFor }: { limit: Limit, whoFor: string[] }) {
   )
 }
 
+// One of several, drawn as the sheet's radio. Only the picked one is in the tab order, the arrow keys move between them
+function Radio({ name, value, on, grey, pick, children }: { name: string, value: string, on: boolean, grey: boolean, pick: () => void, children: ReactNode }) {
+  return <button type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} data-key={name} data-value={value} aria-disabled={grey || undefined} onClick={pick}>{children}</button>
+}
+
+// The arrow keys pick the radio before or after the one with the focus and move the focus to it, wrapping at the ends. A
+// press in the delay does nothing, as a click does not
+function step(event: KeyboardEvent<HTMLElement>, grey: boolean, pick: (value: string) => void): void {
+  const by = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 0
+  if (by === 0 || !(event.target instanceof HTMLElement) || event.target.getAttribute('role') !== 'radio') return
+  event.preventDefault()
+  if (grey) return
+  const all = [...event.currentTarget.querySelectorAll<HTMLElement>('[role=radio]')]
+  const next = all[(all.indexOf(event.target) + by + all.length) % all.length]!
+  pick(next.dataset.value!)
+  next.focus()
+}
+
 // Default or Customize at the top of Limits. Customize is the whole list, and it is where the page opens when a limit is
 // already set. The core has no change that clears a limit, so Default only folds the list: what was set stays set and the
 // line under the choice says how many
@@ -255,9 +285,9 @@ function Limits({ shown }: { shown: Screen }) {
   const custom = (kept.drafts['limits-mode'] ?? (set > 0 ? 'customize' : 'default')) === 'customize'
   return (
     <section className="limits">
-      <div className="limits-mode" role="group" aria-label="Limits">
-        <Button name="limits-default" current={!custom} grey={grey} act={() => kept.keep('limits-mode', 'default')}>Default</Button>
-        <Button name="limits-customize" current={custom} grey={grey} act={() => kept.keep('limits-mode', 'customize')}>Customize</Button>
+      <div className="limits-mode" role="radiogroup" aria-label="Limits" onKeyDown={event => step(event, grey, mode => kept.keep('limits-mode', mode))}>
+        <Radio name="limits-default" value="default" on={!custom} grey={grey} pick={() => kept.keep('limits-mode', 'default')}>Default</Radio>
+        <Radio name="limits-customize" value="customize" on={custom} grey={grey} pick={() => kept.keep('limits-mode', 'customize')}>Customize</Radio>
       </div>
       {!custom && (
         <p className="muted">

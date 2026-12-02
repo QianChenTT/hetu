@@ -111,6 +111,11 @@ function Do({ row, action, slot }: { row: PluginRow, action: PluginAction, slot:
   if (action === 'approve' && row.review) return <Act key="review" name={slot} label={`Go to the request for ${row.name}`} act={review}>Go to its request</Act>
   // Its approval is asked already and waits behind others, so it says so and offers nothing
   if (action === 'approve' && row.behind > 0) return <span className="muted">{`Waits behind ${row.behind} request${row.behind === 1 ? '' : 's'}`}</span>
+  // A plugin, a part or a control is switched by the sheet's switch, so its mark never changes width. Its Confirm is the same
+  // one the button asked, since the press goes through act
+  if (action === 'switch-on' || action === 'switch-off') {
+    return <Toggle key={action} name={slot} label={row.name} on={action === 'switch-off'} act={() => act(page, row.id, action, slot)} />
+  }
   return (
     <Act key={action} name={slot} label={`${actionLabels[action]} ${row.name}`} asks={UNDOABLE.includes(action)} act={() => act(page, row.id, action, slot)}>{actionLabels[action]}</Act>
   )

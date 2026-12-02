@@ -49,10 +49,11 @@ export function Act({ name, label, why, held = false, asks, act, children }: Act
   return <Button name={name} label={label} why={why} grey={useDrawing().grey || held} asks={asks} act={act}>{children}</Button>
 }
 
-export function Field({ field, value, ...rest }: { field: string, value: string } & InputHTMLAttributes<HTMLInputElement>) {
+// num is a number, drawn right-aligned in the sheet's narrow field
+export function Field({ field, value, num = false, ...rest }: { field: string, value: string, num?: boolean } & InputHTMLAttributes<HTMLInputElement>) {
   const { grey, kept } = useDrawing()
   return (
-    <span className="field">
+    <span className={num ? 'field num' : 'field'}>
       <input {...rest} autoComplete="off" spellCheck={false} aria-disabled={grey || undefined} value={value} onChange={event => kept.keep(field, event.target.value)} />
     </span>
   )

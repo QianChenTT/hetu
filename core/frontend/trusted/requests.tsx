@@ -13,7 +13,6 @@ import { type Choice, choiceChange, confirmPlace, type Part, placedKey, type Sai
 import { Word } from './word.tsx'
 
 // What the controls say while they take no press, in the foot of the window and never in the strip that names it
-const WAIT_LINE = 'Ready in 200 ms, so a click meant for another window does nothing here'
 const FAILED_LINE = 'hetu couldn’t draw this window, so nothing can be confirmed in it'
 
 // Where a human types or picks, which nothing new takes focus from
@@ -67,7 +66,7 @@ function Stopped({ stopped, page, grey }: StoppedProps) {
 
 const partOf = (part: Part, at: number) => (part.label ? <span key={at} className="label">{part.text}</span> : part.text)
 
-// What decides: a request's Confirm and Cancel, or Install, Cancel and how many are ticked. It stays at the bottom of the
+// What decides: a request's Cancel and Confirm, or how many are ticked, Cancel and Install, the safe answer first. It stays at the bottom of the
 // window while what it decides on runs past it. What takes focus is scrolled clear of it, so the page holds its height,
 // which wraps with the window. It is the last thing in its box: what can't be acted on stands before it, and the box's
 // border is drawn under it, never over
@@ -114,8 +113,8 @@ function Request({ refusal, answer, request, heading, behind, next, page, grey, 
       )}
       {refusal}
       <Bar className="decide">
-        <Button name={answer} disabled={!confirms} grey={grey || (type !== null && typed !== type)} act={() => page.confirm(id, type === null ? undefined : typed)}>Confirm</Button>
         <Button name={answer} grey={held} act={() => page.cancel(id)}>Cancel</Button>
+        <Button name={answer} disabled={!confirms} grey={grey || (type !== null && typed !== type)} act={() => page.confirm(id, type === null ? undefined : typed)}>Confirm</Button>
         {/* A revoke narrows, so it applies at once: the ask goes and the label never asks again */}
         {revoke !== null && <Button grey={held} act={() => page.ask(revoke)}>Cancel and revoke</Button>}
       </Bar>
@@ -123,7 +122,7 @@ function Request({ refusal, answer, request, heading, behind, next, page, grey, 
   )
 }
 
-// A line of the core's words about a Confirm. A line that is a class is plain, with Higher risk beside it where the class
+// A line of the core's words about a Confirm. A line that is a class is plain, with High risk beside it where the class
 // is one of higher risk. A grant that runs commands has each as a line. Where several lines start with "It asks to" the start
 // is said once
 const ASKS = 'It asks to '
@@ -149,7 +148,7 @@ function Notes({ lines }: { lines: string[] }) {
           <Fragment key={at}>
             {asks && at === first && <li className="lead muted">It asks to</li>}
             <li>
-              {cls?.high === true && <><Word hue="warn">Higher risk</Word>{' '}</>}
+              {cls?.high === true && <><Word hue="warn">High risk</Word>{' '}</>}
               <Stated line={grant.text} />
               <Commands commands={grant.commands} />
             </li>
@@ -160,13 +159,13 @@ function Notes({ lines }: { lines: string[] }) {
   )
 }
 
-// A plugin to install as one thing, in the card and in the Confirm: its head, its class with Higher risk where it is one,
+// A plugin to install as one thing, in the card and in the Confirm: its head, its class with High risk where it is one,
 // each grant with commands as command lines, then why the class is what it is
 type Planned = { class: string | null, high: boolean, grants: GrantLine[], why: string[], label: string }
 function PlanBody({ class: classText, high, grants, why, label }: Planned) {
   return (
     <>
-      {classText !== null && <p>{high && <><Word hue="warn">Higher risk</Word>{' '}</>}{classText}</p>}
+      {classText !== null && <p>{high && <><Word hue="warn">High risk</Word>{' '}</>}{classText}</p>}
       <ul aria-label={`What ${label} may do`}>
         {grants.map((grant, at) => <li key={at}>{grant.text}<Commands commands={grant.commands} /></li>)}
       </ul>
@@ -251,8 +250,8 @@ function Installing({ box, page, grey, armed, confirms }: InstallingProps) {
           <Bar className="install-bar">
             <p className="ticked">{box.count}</p>
             {/* The staging drawn goes with the click, so a newer one never installs from a click on this one */}
-            <Button disabled={!confirms} grey={grey || !box.ready || box.busy} act={() => page.installer.install(box.staged)}>Install</Button>
             {cancel}
+            <Button disabled={!confirms} grey={grey || !box.ready || box.busy} act={() => page.installer.install(box.staged)}>Install</Button>
           </Bar>
         </>
       )}
@@ -362,12 +361,6 @@ export function holdingOf(shown: Shown | null, armed: Armed): boolean {
   const { request, installing } = shown.screen
   const { confirms } = pastDelay(shown, armed)
   return armed.focus || (!confirms && (request !== null || installing?.step === 'found'))
-}
-
-// The delay says itself where the presses are, in a muted line that keeps its room, so the strip that names the window
-// never changes
-export function Ready() {
-  return <p ref={useHeight<HTMLParagraphElement>('--ready')} className={useContext(DrawingContext)?.holding ? 'ready' : 'ready past'}>{WAIT_LINE}</p>
 }
 
 // A request nobody raised from a row, named in one line while no part of its box is in view, which takes its room in the
