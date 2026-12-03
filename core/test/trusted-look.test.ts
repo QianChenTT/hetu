@@ -61,6 +61,16 @@ describe('the trusted window’s own stylesheet', () => {
     expect(await own()).not.toMatch(/border-radius|box-shadow|text-shadow|gradient\(|font-weight|\bbold\b|transition|animation|opacity|@font-face|url\(/)
   })
 
+  // The check of the design profile reads a press as whole rows of 24 px with no gap of 4 px, and every word of an id is read
+  it('gives a press no padding or margin of its own, wraps a fold’s name anywhere and lets a tab’s mark go under its name', async () => {
+    const css = await own()
+    expect(css).not.toMatch(/margin-block:\s*-|padding-block:\s*4px/)
+    const rule = (selector: string) => new RegExp(`(?:^|\n)${selector.replaceAll('.', '\\.')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
+    expect(rule('button.twist-name')).toContain('overflow-wrap: anywhere')
+    expect(rule('.tab.tab')).toContain('flex-wrap: wrap')
+    expect(rule('.tab .mark')).toContain('overflow-wrap: normal')
+  })
+
   it('cuts no text', async () => {
     const rules = [...(await own()).matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, , body]) => /text-overflow|overflow: hidden|white-space: nowrap/.test(body!))
     // The status line, which is read out and not drawn
