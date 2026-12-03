@@ -74,8 +74,31 @@ jobs:
       - name: size limits
         run: npm run lint
 
+  # Whether a pull request changes anything but Markdown and docs/. One that doesn't skips e2e, package and tier0, which
+  # no doc can break. test still runs, as the main ruleset requires it. A push to main and a run by hand run everything
+  changes:
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$PR" ]; then echo "code=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # A rename counts by both names, so a file moved out of docs/ still runs everything
+          gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)' > files.txt
+          if [ ! -s files.txt ] || grep -qvE '(\.md$|^docs/)' files.txt; then code=true; else code=false; fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   # The built app on both systems, driven by Playwright
   e2e:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -102,6 +125,8 @@ jobs:
   # the installed checks against %LOCALAPPDATA%\Programs\hetu and uninstalls it. The runner is elevated, which a
   # person's shell isn't
   package:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -252,7 +277,8 @@ jobs:
   # they get a job of their own that keeps no cache and no artifact, and no step prints what a plugin's file or page
   # holds. Skipped on a fork's and Dependabot's pull requests, which get no deploy key, and failed anywhere else without it
   tier0:
-    if: github.event_name == 'push' || (github.actor != 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository)
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && (github.event_name == 'push' || (github.actor != 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository))
     strategy:
       fail-fast: false
       matrix:
