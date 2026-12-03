@@ -3,7 +3,6 @@
 // quoted scope
 import { type HeldRequest, type ListedIdentity, type ListedPlugin, type SecurityList, START_HUNG, type StoppedMode } from '../../api/actions.ts'
 import { changeEffect, type Change } from '../../api/changes.ts'
-import { describeChange } from '../../api/describe.ts'
 import { limitNames, defaultLimits, type LimitName } from '../../api/limits.ts'
 import { isRead, limitLabels, waitsForApprove } from '../../api/trusted.ts'
 import { grantView } from './grants.ts'
@@ -12,6 +11,7 @@ import { installBox, Installer, installSay, type InstallBox, type InstallFlow } 
 import { failed, nameIn, type PluginRow, rowKeyOf, rowOf, slotOf, slotsOf, type Switch, wayOn, wordOf } from './rows.ts'
 import { folderWaits, startupScreen, type Startup } from './startup.ts'
 import { Flag, Store } from './store.ts'
+import { CANCELLED, CONFIRMED, done, inList, notes, READ_OFF, REQUEST_REFUSED, sizeOf, TOO_SOON } from './words.ts'
 
 export type Bridge = {
   send(message: unknown): void
@@ -435,49 +435,6 @@ export function newlySaid(shown: Shown | null, before: Shown | null): string | n
   if (box !== installSay(before?.screen.installing ?? null)) return box
   // Nothing waits any more, so the line no longer says one does
   return request === null && was !== null ? '' : null
-}
-
-// What a refused Confirm or change tells the human
-const notes: Readonly<Record<string, string>> = Object.freeze({
-  throttled: 'Too soon after the window showed or this request came first in line, or no click or key press came with it. Read the change, then confirm',
-  invalid: 'What you typed doesn’t match',
-  stale: 'The settings changed since this was asked. Ask again',
-  failed: 'hetu couldn’t record or apply the change, so nothing changed. Try again in a moment',
-  'not-found': 'That request is gone',
-})
-
-// What a press in the list that hetu turned down tells the human there, beside the row's own state: what refused and one
-// way on. The rest are said as anywhere else
-const inList: Readonly<Record<string, string>> = Object.freeze({
-  unavailable: 'hetu can’t start it now. Try again in a moment',
-  'switched-off': 'It is switched off. Switch it on to start it',
-  stopped: 'hetu is closing, so nothing starts now',
-  'not-granted': 'Only hetu’s own parts are stopped and started this way. Use its switch',
-  'not-found': 'hetu no longer lists this plugin. Pick the tab again to see the list as it is',
-  stale: 'The settings changed since this was asked, so nothing changed. Ask again to see it as it is now',
-})
-
-// What a refused request tells the human. A Confirm refused too soon has its own words in notes
-const TOO_SOON = 'Too soon after the window showed or gained focus. Wait a moment, then ask again'
-// Said nowhere: a plugin whose approval waits behind another says so on its row
-const REQUEST_REFUSED = 'Too many requests are waiting or no click or key press came with this one. Answer or cancel some, then ask again'
-
-// What a Confirm or a press applied, said where it was pressed. A switch says it itself
-const done: Readonly<Partial<Record<Change['kind'], string>>> = Object.freeze({
-  'plugin.approve': 'Approved', 'plugin.on': 'Switched on', 'plugin.off': 'Switched off', 'plugin.reset': 'Reset', 'plugin.remove': 'Removed',
-})
-// What switching a read grant off tells the person where they pressed, since it applies with no Confirm and takes nothing back
-const READ_OFF = 'It keeps what it already read'
-const CONFIRMED = 'Confirmed'
-const CANCELLED = 'Cancelled, nothing changed'
-
-// The lines a Confirm for a change takes below its heading: the core's notes, which the page has the words of, and for an
-// approval what it asks for, which only the core reads, so a usual count
-const APPROVAL_LINES = 4
-// A list of notes takes half a line of its own below the heading
-function sizeOf(change: Change): number {
-  const lines = describeChange(change).notes.length + (change.kind === 'plugin.approve' ? APPROVAL_LINES : 0)
-  return lines === 0 ? 0 : lines + 0.5
 }
 
 // How long a press in the list may go without its answer before what it may have raised is drawn above the tabs
