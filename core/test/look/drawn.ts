@@ -4,7 +4,8 @@ import { above, type Check, clipped, close, is, type Item, named, near, overlap,
 
 // The checks of sizes, colors and motion: V1 to V5, V11 and V12
 
-const scheme = (page: Page) => page.evaluate(() => (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))
+// Dark is the default and light is picked by data-theme on the root, which the sheet draws whatever the system's theme
+const scheme = (page: Page) => page.evaluate(() => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'))
 
 // ---- colors, each as red, green, blue and alpha
 
@@ -47,11 +48,16 @@ function painted(item: Item): [string, Color, string][] {
 export const V1: Check = async (page, options) => {
   const items = await read(page, options)
   const R = rowOf(items)
-  const sizes = [0, R / 4, R / 2, R, 2 * R]
+  // Every vertical size is R, a share of R or 8 px
+  const sizes = [0, 8, R / 4, R / 2, R, 2 * R]
   return result(items.length, items.filter(each => !each.pseudo).flatMap(item => {
     const failures: string[] = []
     const { display, 'line-height': line, 'writing-mode': writing } = item.style
-    const { w, h } = item.rect
+    const { w, h: box } = item.rect
+    // A press may reach up to 8 px past what is drawn above and below, its padding drawn out by a negative margin and its
+    // fill kept to the content box. What is measured is then the drawn box and the reach is no gap of its own
+    const reaches = is(item, 'press') && item.style['background-clip'] === 'content-box'
+    const h = box - (reaches ? px(item, 'padding-top') + px(item, 'padding-bottom') : 0)
     const divider = item.attributes.role === 'separator'
     const flat = writing === 'horizontal-tb'
     // A link in running text and a key named beside its control are no targets. A divider has 9 px to grab
@@ -62,7 +68,8 @@ export const V1: Check = async (page, options) => {
     // A line of 1 px takes its place out of the space beside it
     const edges = px(item, 'border-top-width') + px(item, 'border-bottom-width')
     const gaps = [...['margin', 'padding'].flatMap(space => [`${space}-top`, `${space}-bottom`]), ...(display!.endsWith('grid') || (display!.endsWith('flex') && (item.style['flex-wrap'] !== 'nowrap' || item.style['flex-direction']!.startsWith('column'))) ? ['row-gap'] : [])]
-    for (const property of display === 'inline' || divider || !flat || is(item, 'measured') ? [] : gaps) {
+    const vertical = ['margin-top', 'margin-bottom', 'padding-top', 'padding-bottom']
+    for (const property of display === 'inline' || divider || !flat || is(item, 'measured') ? [] : gaps.filter(each => !(reaches && vertical.includes(each) && Math.abs(px(item, each)) <= 8))) {
       // A part drawn out to the edge of what holds it takes its padding back
       const value = Math.abs(px(item, property))
       if (!Number.isNaN(value) && !sizes.some(size => close(value, size) || close(value + edges, size))) failures.push(`${property} ${value} px, not one of ${sizes.join(' ')}`)
@@ -78,7 +85,8 @@ export const V2: Check = async (page, options) => {
   const texts = items.filter(item => seen(item).length > 0 && near(item, 'notes') === undefined)
   return result(texts.length, texts.flatMap(item => [
     ...(close(px(item, 'font-size'), sizeOf(items), 0.05) ? [] : [`${named(item)}: text of ${item.style['font-size']} beside ${sizeOf(items)}px`]),
-    ...(item.style['font-weight'] === '400' ? [] : [`${named(item)}: weight ${item.style['font-weight']}`]),
+    // Weight is the one accent: ink weight 600 where a part says strong, 400 anywhere else
+    ...(item.style['font-weight'] === (above(item).some(each => ['b', 'strong'].includes(each.tag) || (each.attributes.class ?? '').split(/\s+/).includes('strong')) ? '600' : '400') ? [] : [`${named(item)}: weight ${item.style['font-weight']}`]),
   ]))
 }
 
@@ -100,7 +108,7 @@ const contrasts: Check = async (page, options) => {
   const failures: string[] = []
   let examined = 0
   for (const mode of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme: mode })
+    await page.evaluate(to => document.documentElement.setAttribute('data-theme', to), mode)
     const items = await read(page, options)
     const root = items.filter(each => each.tag === 'html' || each.tag === 'body').map(each => color(each.style['background-color']!)).find(of => of[3] !== 0)
     const fills = items.map((item, at) => ({ item, at, of: color(item.style['background-color']!), rect: clipped(item, item.rect) })).filter(({ item, of }) => of[3] !== 0 && item.tag !== 'html' && item.tag !== 'body')
@@ -123,7 +131,11 @@ const contrasts: Check = async (page, options) => {
   return result(examined, failures)
 }
 
-export const V4: Check = (page, options) => scheme(page).then(was => contrasts(page, options).finally(() => page.emulateMedia({ colorScheme: was })))
+// Both themes of the root in turn, the root's own picked theme kept
+export const V4: Check = async (page, options) => {
+  const was = await page.evaluate(() => document.documentElement.getAttribute('data-theme'))
+  return contrasts(page, options).finally(() => page.evaluate(to => (to === null ? document.documentElement.removeAttribute('data-theme') : document.documentElement.setAttribute('data-theme', to)), was))
+}
 
 const WORD = /(?<![A-Za-z])[A-Z]{2,8}(?![A-Za-z])/
 

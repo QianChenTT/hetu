@@ -216,7 +216,7 @@ describe('the floor', () => {
   })
 
   // A script in the trusted page can send anything once the delay passed, so a Confirm needs the human's press too
-  it('refuses a Confirm with no press behind it, and takes one press for one Confirm', async () => {
+  it('refuses a Confirm with no press behind it, and takes one press for one Confirm (D-768)', async () => {
     const seen: string[] = []
     let presses = 0
     const { router } = harness({ core: async call => { seen.push(call.action); return null }, armed: () => true, takePress: caller => caller.kind === 'window' && caller.role === 'trusted' && presses-- > 0 })

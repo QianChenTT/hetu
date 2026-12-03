@@ -1,6 +1,6 @@
 import type { ElectronApplication, Page, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
-import { INPUT_DELAY_MS } from '../../api/trusted.ts'
+import { FIRST_IN_LINE_MS } from '../../api/trusted.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { command, fakeDoor, handleRefusals, installDoor, outcome, reports, startedWith, writeHolder } from './door-driver.ts'
 import { cleanup, logged, pageAt, temp, tick, until, visibleWindows, setUp } from './helpers.ts'
@@ -91,13 +91,13 @@ describe('a connect in the trusted window', () => {
       'Any program on this computer can connect under that client id and that name, so confirm only a connect you started just now',
       'It reaches no note yet. It asks for items later and each ask waits for your Confirm',
     ])
-    expect(await page.locator('section.request').getByRole('button').allInnerTexts()).toEqual(['Confirm', 'Cancel'])
+    expect(await page.locator('section.request').getByRole('button').allInnerTexts()).toEqual(['Cancel', 'Confirm'])
 
     // Inside the delay the core refuses a Confirm sent anyway. Sent only while the test's clock is in the first half of
     // the delay since the click, the rest left for the call to reach main. A slower machine skips it, the delay checked
     // by the marks below
     const id = ((await ask(editor, 'core.status')).result as { pending: { id: string }[] }).pending[0]!.id
-    if (Date.now() - clicked < INPUT_DELAY_MS / 2) {
+    if (Date.now() - clicked < FIRST_IN_LINE_MS / 2) {
       expect((await ask(page, 'security.confirm', { requestId: id })).refusal?.code).toBe('throttled')
       expect(await collect(worker, handle)).toEqual({ answer: 'waiting' })
     }
@@ -106,7 +106,7 @@ describe('a connect in the trusted window', () => {
     const confirm = page.getByRole('button', { name: 'Confirm' })
     await until(async () => (await marksOf(page)).enabled !== undefined)
     const marks = await marksOf(page)
-    expect(marks.enabled! - marks.shown!).toBeGreaterThanOrEqual(INPUT_DELAY_MS)
+    expect(marks.enabled! - marks.shown!).toBeGreaterThanOrEqual(FIRST_IN_LINE_MS)
 
     await tick(PAST_DELAY)
     await confirm.click()
@@ -116,7 +116,7 @@ describe('a connect in the trusted window', () => {
     expect(await handleRefusals(worker)).toEqual([])
   })
 
-  it('hands a Cancel as no once, then a connect waiting when the door restarts is gone and can\'t be confirmed', async () => {
+  it('hands a Cancel as no once, then a connect waiting when the door restarts is gone and can\'t be confirmed (D-768)', async () => {
     const { app, editor, worker } = await started()
     const first = ((await connect(worker, asked(4))).result as { handle: string }).handle
     const { page } = await trustedPage(app, editor)
@@ -140,7 +140,7 @@ describe('a connect in the trusted window', () => {
     await tick(PAST_DELAY)
     // Sent by a script the core counts it for nothing. With a real press just before, it finds the request gone
     expect((await ask(page, 'security.confirm', { requestId: id })).refusal?.code).toBe('throttled')
-    await page.locator('h2').first().click()
+    await page.locator('header').click()
     expect((await ask(page, 'security.confirm', { requestId: id })).refusal?.code).toBe('not-found')
     // The door started again reaches the holder as its second incarnation, which asks about the old handle
     await until(async () => (await reports(worker)).some(report => report.incarnation === 2), 20_000)

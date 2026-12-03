@@ -16,8 +16,8 @@ export const APPROVE_LINE = 'Approve what you installed in its Confirm at the to
 // offers is the control the step draws: the folder dialog, the Install button's controls or none
 export type StartupStep = { title: string, lines: string[], done: string | null, offers: 'folder' | 'install' | null }
 // at is the step drawn. due says the flow has not ended, so the guide draws no way out. held is why Next is held on the
-// step drawn, null for a Next that goes on
-export type Startup = { steps: StartupStep[], at: number, suggested: string, due: boolean, held: string | null }
+// step drawn, null for a Next that goes on. left is what the last step says is left while the guide is due, null for none
+export type Startup = { steps: StartupStep[], at: number, suggested: string, due: boolean, held: string | null, left: string | null }
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
@@ -27,8 +27,10 @@ export function startupScreen(list: SecurityList, at: number | null): Startup | 
   const steps = stepsOf(list)
   const first = steps.findIndex(step => step.done === null)
   const drawn = at ?? (first === -1 ? 0 : first)
-  const held = drawn === 0 && list.luoshu === null ? 'Pick a folder and confirm it to go on' : null
-  return { steps, at: drawn, suggested: SUGGESTED_LINK, due: list.startupDue, held }
+  const held = drawn === 0 && list.luoshu === null ? 'Pick a folder and confirm it to go on'
+    : drawn === 1 && pluginsInFolder(list) === 0 ? 'Install a plugin to go on' : null
+  const left = list.startupDue && drawn === steps.length - 1 ? 'Install a plugin to finish' : null
+  return { steps, at: drawn, suggested: SUGGESTED_LINK, due: list.startupDue, held, left }
 }
 
 // Whether a folder picked waits for its Confirm
@@ -38,11 +40,12 @@ export const folderWaits = (list: SecurityList) => list.requests.some(request =>
 function folderLine({ requests }: SecurityList): string[] {
   const last = requests.findLastIndex(request => request.kind === 'luoshu.pick')
   if (last === -1) return []
-  return [last === 0 ? 'The folder you picked waits for your Confirm above' : 'The folder you picked waits for your Confirm, behind what waits above']
+  return [last === 0 ? 'The folder you picked waits for your Confirm' : 'The folder you picked waits for your Confirm, behind what waits first']
 }
 
-// A folder plugin on, classed or holding an item was approved. One off with no class and no items reads as not approved
-const isApproved = (plugin: ListedPlugin) => plugin.from === 'folder' && (plugin.on || plugin.class !== null || plugin.items.length > 0)
+// A folder plugin on, classed or holding an item was approved. One off with no class and no items reads as not approved,
+// and one refused never runs, so it is approved for nothing
+const isApproved = (plugin: ListedPlugin) => plugin.from === 'folder' && plugin.state !== 'refused' && (plugin.on || plugin.class !== null || plugin.items.length > 0)
 
 // How many plugins are approved, null with none or with one left to approve
 function approvedOf({ plugins }: SecurityList): string | null {
@@ -77,7 +80,7 @@ function stepsOf(list: SecurityList): StartupStep[] {
       {
         title: 'What a grant is',
         lines: [
-          'A grant is one thing a plugin may do, such as read the notes in one folder. A plugin gets only the grants you approved and runs in a sandbox of its own',
+          'A grant is one thing a plugin may do, such as read the notes in one folder. A plugin gets only the grants you approved and runs in a sandbox of its own, unless a grant says it runs commands outside it',
           'Each grant has its own switch in the plugin list. Switching one off applies at once',
         ],
         done: null,

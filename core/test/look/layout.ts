@@ -52,13 +52,13 @@ const MARKS = {
 type Mark = keyof typeof MARKS | keyof Options
 const THEME = ['--ground', '--ink', '--ok', '--warn', '--deny', '--ok-x', '--warn-x', '--deny-x']
 // The profile's own colors, for a page that names none
-const V1_THEME = {
-  light: ['#fafafa', '#0a0a0a', '#006e31', '#6e5800', '#b8141a', '#00d26a', '#ffd400', '#ff4d4d'],
-  dark: ['#0b0b0b', '#ececec', '#00d26a', '#ffd400', '#ff4d4d', '#006e31', '#6e5800', '#b8141a'],
+const PROFILE_THEME = {
+  light: ['#ffffff', '#000000', '#006e31', '#6e5800', '#b8141a', '#00d26a', '#ffd400', '#ff4d4d'],
+  dark: ['#000000', '#ffffff', '#00d26a', '#ffd400', '#ff4d4d', '#006e31', '#6e5800', '#b8141a'],
 }
 const STYLES = [
   'color', 'background-color', 'background-image', 'font-size', 'font-weight', 'line-height', 'display', 'visibility', 'opacity',
-  'overflow-x', 'overflow-y', 'position', 'margin-top', 'margin-bottom', 'padding-top', 'padding-bottom', 'row-gap', 'flex-wrap', 'flex-direction', 'writing-mode',
+  'overflow-x', 'overflow-y', 'position', 'margin-top', 'margin-bottom', 'padding-top', 'padding-bottom', 'background-clip', 'row-gap', 'flex-wrap', 'flex-direction', 'writing-mode',
   'box-shadow', 'text-shadow', 'filter', 'backdrop-filter', 'appearance', 'text-decoration-line', 'text-decoration-color',
   'transition-property', 'transition-duration', 'animation-name', 'animation-timing-function',
   ...['border-top', 'border-right', 'border-bottom', 'border-left', 'outline'].flatMap(edge => [`${edge}-width`, `${edge}-style`, `${edge}-color`]),
@@ -166,7 +166,7 @@ export const seen = (item: Item): Line[] => item.lines.map(({ text, rect }) => (
 
 export function themeOf(item: Item, scheme: 'light' | 'dark'): Theme {
   const named = above(item).find(each => each.attributes['data-look-theme'] !== undefined)?.attributes['data-look-theme']
-  return named === undefined || named === '' ? V1_THEME[scheme] : named.split('|')
+  return named === undefined || named === '' ? PROFILE_THEME[scheme] : named.split('|')
 }
 
 // An item as a failure names it

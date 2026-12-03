@@ -2,11 +2,12 @@ import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
-import { INPUT_DELAY_MS } from '../../api/trusted.ts'
+import { FIRST_IN_LINE_MS } from '../../api/trusted.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { ask, stubPicker } from '../drive.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
+import { editLimit, openInstall } from '../trusted-rows.ts'
 import { cleanup, editorPage, exited, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows } from './helpers.ts'
 
 // What waits for the human in the trusted window, drawn by React: a request swapped under a press, the input delay
@@ -16,7 +17,6 @@ afterEach(cleanup)
 
 // The input delay and a little more, so a press after it lands
 const PAST_DELAY = 1300
-const WAIT_LINE = 'Ready in a moment, so a click meant for another window can’t approve this'
 
 const limit = (value: number) => ({ kind: 'limit.set', constant: 'readyMs', value, plugin: null })
 const limitLine = (value: number) => `Set the limit Time to start (ms) to ${value} for every plugin`
@@ -40,11 +40,13 @@ async function opened(app: ElectronApplication, editor: Page): Promise<Page> {
   expect((await ask(editor, 'app.openSecurity')).ok).toBe(true)
   const page = await pageAt(app, 'hetu://trusted/')
   await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
-  await until(async () => await page.locator('#panel h2').count() > 0)
+  await until(async () => await page.locator('#panel > *').count() > 0)
   return page
 }
 
 const showing = (page: Page, line: string) => until(async () => (await page.locator('#root').innerText()).includes(line))
+// The line under the request that says what waits behind it, the whole line
+const showingNext = (page: Page, line: string) => until(async () => (await page.locator('section.request p.next').allInnerTexts()).includes(line))
 const button = (page: Page, name: string) => page.locator('section.request').getByRole('button', { name, exact: true })
 const pending = async (editor: Page) => ((await ask(editor, 'core.status')).result as { pending: { id: string }[] }).pending.map(one => one.id)
 // What has focus: its tag, then its id or its text
@@ -95,7 +97,7 @@ describe('a request that takes another\'s place under a press', () => {
     expect(await old.evaluate(node => node.isConnected)).toBe(false)
     await until(async () => await button(page, 'Confirm').isEnabled())
     const marks = await page.evaluate(() => (window as unknown as { marks: { drawn: number, enabled: number } }).marks)
-    expect(marks.enabled - marks.drawn).toBeGreaterThanOrEqual(INPUT_DELAY_MS)
+    expect(marks.enabled - marks.drawn).toBeGreaterThanOrEqual(FIRST_IN_LINE_MS)
     if (press === 'the mouse') await page.mouse.up()
     else await send(app, 'keyUp', press)
     await tick(500)
@@ -178,12 +180,10 @@ describe('a request that changes under its id', () => {
     })
     await remove(press === 'Enter' ? 'Space' : 'Enter')
     expect(await old.evaluate(node => node.isConnected)).toBe(false)
-    expect(await page.getByText(WAIT_LINE).isVisible()).toBe(true)
     await until(async () => await button(page, 'Confirm').isEnabled())
-    expect(await page.getByText(WAIT_LINE).isVisible()).toBe(false)
     const marks = await page.evaluate(() => (window as unknown as { marks: { drawn: number, disabled: boolean, enabled: number } }).marks)
     expect(marks.disabled).toBe(true)
-    expect(marks.enabled - marks.drawn).toBeGreaterThanOrEqual(INPUT_DELAY_MS)
+    expect(marks.enabled - marks.drawn).toBeGreaterThanOrEqual(FIRST_IN_LINE_MS)
     if (press === 'the mouse') await page.mouse.up()
     else await send(app, 'keyUp', press)
     await tick(500)
@@ -195,7 +195,7 @@ describe('a request that changes under its id', () => {
     const { editor, page } = await waiting()
     const old = (await button(page, 'Confirm').elementHandle())!
     await held(editor, limit(20000))
-    await showing(page, '1 more waiting')
+    await showingNext(page, `Next: ${limitLine(20000)}`)
     expect(await old.evaluate(node => node.isConnected)).toBe(true)
     expect(await button(page, 'Confirm').isEnabled()).toBe(true)
   })
@@ -209,7 +209,10 @@ describe('a Confirm and an Install on the page together', () => {
     await writeFile(zip, makeZip(Object.entries(files).map(([name, text]) => ({ name, data: text }))))
     await stubPicker(app, zip)
   }
-  const pickZip = (page: Page) => page.getByRole('button', { name: 'Install from a zip' }).first().click()
+  const pickZip = async (page: Page) => {
+    await openInstall(page)
+    await page.getByRole('button', { name: 'Install from a zip' }).first().click()
+  }
   const installOf = (page: Page) => page.locator('section.installing').getByRole('button', { name: 'Install', exact: true })
   const confirmOf = (page: Page) => page.locator('section.request:not(.installing)').getByRole('button', { name: 'Confirm', exact: true })
 
@@ -229,7 +232,7 @@ describe('a Confirm and an Install on the page together', () => {
     await until(async () => (await marksOf(page)).enabled !== undefined)
     const marks = await marksOf(page)
     expect(marks.disabled).toBe(true)
-    expect(marks.enabled! - marks.came).toBeGreaterThanOrEqual(INPUT_DELAY_MS)
+    expect(marks.enabled! - marks.came).toBeGreaterThanOrEqual(FIRST_IN_LINE_MS)
   }
 
   it('holds an armed Install for the delay of a new request, and one that went meanwhile', async () => {
@@ -274,17 +277,17 @@ describe('a Confirm and an Install on the page together', () => {
 })
 
 describe('the input delay since the window gained focus', () => {
-  it('greys every control with a line, holds each act back and takes focus from none', async () => {
+  it('greys every control, holds each act back and takes focus from none', async () => {
     const { app, editor } = await started()
     const id = await held(editor, limit(20000))
     const page = await opened(app, editor)
     await showing(page, limitLine(20000))
     await tick(PAST_DELAY)
-    const line = page.getByText(WAIT_LINE)
+    await openInstall(page)
     const root = page.locator('#root')
     const enabled = () => root.locator('button, input, select').evaluateAll(all => all.filter(each => each.getAttribute('aria-disabled') !== 'true').length)
     const all = await root.locator('button, input, select').count()
-    expect([await enabled(), await line.isVisible()]).toEqual([all, false])
+    expect(await enabled()).toBe(all)
     const top = (await button(page, 'Confirm').boundingBox())!.y
 
     const link = page.locator('.plugins input[data-key="link:list"]')
@@ -297,23 +300,21 @@ describe('the input delay since the window gained focus', () => {
         const controls = [...document.querySelectorAll<HTMLElement>('#root button, #root input, #root select')]
         const named = (name: string) => controls.find(each => each.textContent === name)!
         named('Cancel').click()
-        named('Limits').click()
+        document.getElementById('tab-limits')!.click()
         const field = document.querySelector<HTMLInputElement>('input[data-key="link:list"]')!
         const typed = field.dispatchEvent(new InputEvent('beforeinput', { data: 'x', bubbles: true, cancelable: true }))
         const arrow = document.getElementById('tab-plugins')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
         setTimeout(() => resolve({
           live: controls.filter(each => each.getAttribute('aria-disabled') !== 'true').length,
           focused: document.activeElement?.textContent, typed, arrow,
-          tab: document.querySelector('[role=tab][aria-selected=true]')?.textContent,
+          tab: document.querySelector('[role=tab][aria-selected=true]')?.id,
         }), 50)
       }))
     })
-    expect(during).toEqual({ live: 0, focused: 'Cancel', typed: false, arrow: false, tab: 'Plugins' })
-    expect(await line.isVisible()).toBe(true)
+    expect(during).toEqual({ live: 0, focused: 'Cancel', typed: false, arrow: false, tab: 'tab-plugins' })
     expect((await button(page, 'Confirm').boundingBox())!.y).toBe(top)
 
     await until(async () => await enabled() === all)
-    expect(await line.isVisible()).toBe(false)
     expect(await focused(page)).toBe('BUTTON Cancel')
     expect(await link.inputValue()).toBe('https://a')
     expect(await pending(editor)).toEqual([id])
@@ -333,7 +334,7 @@ describe('focus in the trusted window', () => {
     expect(await focused(page)).toBe(`H1 ${limitLine(20000)}`)
     expect(await page.getByRole('status').textContent()).toBe(`Waiting for your Confirm: ${limitLine(20000)}`)
     await held(editor, limit(30000))
-    await showing(page, '1 more waiting')
+    await showingNext(page, `Next: ${limitLine(30000)}`)
     await tick(PAST_DELAY)
     await button(page, 'Cancel').click()
     await showing(page, limitLine(30000))
@@ -351,7 +352,7 @@ describe('focus in the trusted window', () => {
     const page = await opened(app, editor)
     await tick(PAST_DELAY)
     await page.getByRole('tab', { name: 'Limits', exact: true }).click()
-    await showing(page, 'Time to start (ms) · fixed')
+    await editLimit(page, 'Time to start')
     await page.evaluate(() => window.scrollTo(0, 400))
     // The first control drawn below the top of the window, then its place in it once a draw made it anew
     const name = await page.locator('.limit input').evaluateAll(all => all.find(each => each.getBoundingClientRect().top > 200)!.getAttribute('aria-label')!)
@@ -369,6 +370,7 @@ describe('focus in the trusted window', () => {
   it('stays in a field the human types in, the status line saying the request', async () => {
     const { app, editor } = await started()
     const page = await opened(app, editor)
+    await openInstall(page)
     const link = page.locator('.plugins input[data-key="link:list"]')
     await link.fill('https://a')
     await held(editor, limit(20000))
@@ -388,7 +390,7 @@ describe('the word typed for a request', () => {
     await word.fill('gat')
     await word.evaluate(input => (input as HTMLInputElement).setSelectionRange(1, 1))
     await held(editor, { kind: 'plugin.off', plugin: 'lock' })
-    await showing(page, '1 more waiting')
+    await showingNext(page, 'Next: Switch lock off')
     expect(await word.evaluate(input => [(input as HTMLInputElement).value, (input as HTMLInputElement).selectionStart, document.activeElement === input])).toEqual(['gat', 1, true])
     await page.getByRole('tab', { name: 'Limits', exact: true }).click()
     expect(await word.inputValue()).toBe('gat')
@@ -488,7 +490,7 @@ describe('a draw of the trusted page that throws', () => {
     const page = await opened(app, editor)
     await tick(PAST_DELAY)
     await held(editor, limit(20000))
-    await showing(page, 'hetu couldn’t draw this window, so nothing can be confirmed in it. Restart hetu or quit')
+    await showing(page, 'hetu couldn’t draw this window, so nothing can be confirmed in it')
     expect(await page.locator('#root button:visible').allInnerTexts()).toEqual(['Restart hetu', 'Quit'])
     const done = exited(app)
     await page.locator('section.stopped').getByRole('button', { name: 'Quit', exact: true }).click()

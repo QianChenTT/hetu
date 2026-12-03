@@ -523,10 +523,10 @@
         "core/backend/runtime/workers.ts",
         "core/frontend/trusted/view.ts"
       ],
-      "hash": "9822d75529b1f113",
+      "hash": "c45710cdb2adfb49",
       "at": [
         "core/backend/runtime/workers.ts:148-153",
-        "core/frontend/trusted/view.ts:543-548"
+        "core/frontend/trusted/view.ts:795-800"
       ],
       "judged": "not yet"
     },
@@ -595,10 +595,10 @@
         "core/frontend/editor/link.ts",
         "core/frontend/trusted/view.ts"
       ],
-      "hash": "93706e48cf1c1cb9",
+      "hash": "3f05b34632d8603e",
       "at": [
         "core/frontend/editor/link.ts:5-10",
-        "core/frontend/trusted/view.ts:11-16"
+        "core/frontend/trusted/view.ts:16-21"
       ],
       "judged": "not yet"
     },

@@ -6,16 +6,18 @@ import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { ask, stubPicker } from '../drive.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
+import { editLimit, openInstall } from '../trusted-rows.ts'
 import { cleanup, editorPage, launch, pageAt, setUp, temp, tick, until, visibleWindows } from './helpers.ts'
 
-// How the trusted window is drawn: light whatever the system's theme, its strip, its brackets, nothing cut or out of the
+// How the trusted window is drawn: dark whatever the system’s theme, its strip, its brackets, nothing cut or out of the
 // window at any width and what decides kept in view
 
 afterEach(cleanup)
 
 // The input delay and a little more, so a press after it lands
 const PAST_DELAY = 1300
-const TABS = ['start', 'plugins', 'switches', 'notes', 'identities', 'limits'] as const
+// No pair is connected, so the Identities tab isn't drawn
+const TABS = ['start', 'plugins', 'switches', 'notes', 'limits'] as const
 const LONG = `reader-${'x'.repeat(57)}`
 const READ = { type: 'luoshu.read' as const, paths: ['notes/**'] }
 
@@ -35,7 +37,7 @@ async function started(dark: boolean): Promise<{ app: ElectronApplication, edito
   await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
   // Playwright stands light in for the system's theme until told not to
   await page.emulateMedia({ colorScheme: null })
-  await until(async () => await page.locator('#panel h2').count() > 0)
+  await until(async () => await page.locator('#panel > *').count() > 0)
   await tick(PAST_DELAY)
   expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(dark)
   return { app, editor, page }
@@ -51,6 +53,7 @@ async function installs(app: ElectronApplication, page: Page, ids: string[]): Pr
   await writeFile(zip, makeZip(ids.flatMap(id => Object.entries(filesFor(workerManifest(id, { capabilities: [{ type: 'exec', commands: [['git', 'status']], env: [] }] }), { 'worker.js': '' }))
     .map(([name, text]) => ({ name: `${id}/${name}`, data: text })))))
   await stubPicker(app, zip)
+  await openInstall(page)
   await page.getByRole('button', { name: 'Install from a zip' }).first().click()
   await until(async () => await page.locator('section.installing').count() === 1)
   await tick(PAST_DELAY)
@@ -79,10 +82,11 @@ describe('the trusted window with the system dark', () => {
       seen.push(await colors(page))
       drawn.push(seen)
       const strip = await page.locator('header').evaluate(each => [getComputedStyle(each).backgroundColor, getComputedStyle(each).color])
-      expect(strip).toEqual(['rgb(10, 10, 10)', 'rgb(250, 250, 250)'])
-      expect(await page.evaluate(() => [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.documentElement).colorScheme])).toEqual(['rgb(250, 250, 250)', 'light'])
+      // The window is dark whatever the system is: its strip is swapped, ink on the ground
+      expect(strip).toEqual(['rgb(255, 255, 255)', 'rgb(0, 0, 0)'])
+      expect(await page.evaluate(() => [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.documentElement).colorScheme])).toEqual(['rgb(0, 0, 0)', 'dark'])
       const hues = await page.evaluate(() => ['ok', 'warn', 'deny', 'ok-x', 'warn-x', 'deny-x'].map(name => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`)))
-      expect(hues).toEqual(['#006e31', '#6e5800', '#b8141a', '#00d26a', '#ffd400', '#ff4d4d'])
+      expect(hues).toEqual(['#00d26a', '#ffd400', '#ff4d4d', '#006e31', '#6e5800', '#b8141a'])
       await cleanup()
     }
     expect(drawn[1]).toEqual(drawn[0])
@@ -92,6 +96,7 @@ describe('the trusted window with the system dark', () => {
 describe('a control', () => {
   it('has its brackets while it can be pressed, none while greyed and its place in the Tab order in both', async () => {
     const { app, editor, page } = await started(false)
+    await openInstall(page)
     expect(await around(page, '.app-actions button')).toEqual(['[ ', ' ]'])
     expect(await around(page, '.install-controls button')).toEqual(['[ ', '… ]'])
     expect(await around(page, '.install-controls .field')).toEqual(['[ ', ' ]'])
@@ -115,6 +120,11 @@ describe('a control', () => {
     await gateOff(editor, page)
     expect(await around(page, '.decide button')).toEqual(['  ', '  '])
     await tick(PAST_DELAY)
+    // Cancel stands first, and Confirm waits for the typed word
+    expect(await around(page, '.decide button:nth-child(1)')).toEqual(['[ ', ' ]'])
+    // Confirm has its brackets once the word it waits for is typed
+    const word = JSON.parse((await page.locator('section.request:not(.installing) .label').first().innerText())) as string
+    await page.getByLabel(`Type ${word} to confirm`).fill(word)
     expect(await around(page, '.decide button:nth-child(2)')).toEqual(['[ ', ' ]'])
   })
 
@@ -150,6 +160,7 @@ describe('a control', () => {
     await page.mouse.down()
     expect(await ground('#tab-plugins')).toBe(current)
     await page.mouse.up()
+    await openInstall(page)
     const field = page.locator('.install-controls .field').first()
     await field.hover()
     expect(await ground('.install-controls .field')).not.toBe('rgba(0, 0, 0, 0)')
@@ -160,17 +171,35 @@ describe('a control', () => {
   it('that takes focus by a key has a ring of ink', async () => {
     const { page } = await started(false)
     await page.locator('#tab-limits').click()
-    await page.locator('#tab-limits').press('Tab')
-    const rings: unknown[] = []
-    for (let at = 0; at < 4; at++) {
-      rings.push(await page.evaluate(() => {
+    // Limits opens on Default, so Customize and a limit's field are what put a radio, a button, a number field and a select in the walk
+    await editLimit(page, 'Time to start')
+    // The page is dark, so its ink is the light of its own sheet
+    const ink = await page.evaluate(() => {
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--ink)'
+      document.body.append(probe)
+      const color = getComputedStyle(probe).color
+      probe.remove()
+      return color
+    })
+    expect(ink).toBe('rgb(255, 255, 255)')
+    await page.locator('#tab-limits').focus()
+    await page.keyboard.press('Tab')
+    const rings: string[][] = []
+    for (let at = 0; at < 40; at++) {
+      const ring = await page.evaluate(() => {
         const on = document.activeElement!
-        const ring = getComputedStyle(on.closest('.field') ?? on)
-        return [on.tagName, ring.outlineStyle, ring.outlineWidth, ring.outlineColor]
-      }))
+        const style = getComputedStyle(on.closest('.field') ?? on)
+        return [on.getAttribute('role') ?? on.tagName.toLowerCase(), style.outlineStyle, style.outlineWidth, style.outlineColor]
+      })
+      rings.push(ring)
+      if (await page.evaluate(() => document.activeElement!.closest('.app-actions') !== null)) break
       await page.keyboard.press('Tab')
     }
-    expect(rings).toEqual(['INPUT', 'SELECT', 'BUTTON', 'INPUT'].map(tag => [tag, 'solid', '2px', 'rgb(10, 10, 10)']))
+    // Every control the Tab key reaches, the radio in the order once, the number field and the select of the open limit
+    expect(rings.map(([kind]) => kind)).toEqual(expect.arrayContaining(['radio', 'spinbutton', 'select', 'button']))
+    expect(rings.filter(([kind]) => kind === 'radio')).toHaveLength(1)
+    for (const [kind, style, width, color] of rings) expect([kind, style, width, color], kind).toEqual([kind, 'solid', '2px', ink])
   })
 })
 
@@ -192,12 +221,24 @@ describe('the window’s text', () => {
         if (box.right > clientWidth + 1) found.push(`past the window: ${name}`)
         if (!each.matches('input, select') && getComputedStyle(each).display !== 'inline' && each.clientWidth > 0 && each.scrollWidth > each.clientWidth + 1) found.push(`cut: ${name}`)
         if (each.matches('button, input, select, summary') && (box.height < 24 || box.width < 24)) found.push(`small: ${name}`)
-        if (each.matches('button:not([role=tab])') && box.height > parseFloat(getComputedStyle(each).minHeight)) {
+        if (each.matches('button:not([role=tab])')) {
           const button = each as HTMLElement
           const parent = getComputedStyle(button.parentElement!)
-          const room = button.parentElement!.clientWidth - parseFloat(parent.paddingLeft) - parseFloat(parent.paddingRight)
+          let room = button.parentElement!.clientWidth - parseFloat(parent.paddingLeft) - parseFloat(parent.paddingRight)
+          // In a grid it has the columns it is placed in, since the others hold the row's state and actions beside it
+          if (parent.display === 'grid') {
+            const tracks = parent.gridTemplateColumns.split(' ').map(parseFloat)
+            const gap = parseFloat(parent.columnGap) || 0
+            const origin = button.parentElement!.getBoundingClientRect().left + parseFloat(parent.paddingLeft)
+            const at = tracks.findIndex((_, track) => Math.abs(origin + tracks.slice(0, track).reduce((sum, width) => sum + width + gap, 0) - box.left) < 1)
+            const end = getComputedStyle(button).gridColumnEnd
+            const span = end === '-1' ? tracks.length - at : Number(/^span (\d+)$/.exec(end)?.[1] ?? 1)
+            if (at >= 0) room = tracks.slice(at, at + span).reduce((sum, width) => sum + width, 0) + gap * (span - 1)
+          }
+          // It wraps when it is taller than it is on one line, which it needn't when it fits a row of its own
           button.style.cssText = 'white-space: nowrap; width: max-content; max-width: none'
-          if (button.offsetWidth <= room) found.push(`wraps with room: ${name}`)
+          const single = button.getBoundingClientRect().height
+          if (button.offsetWidth <= room && box.height > single + 1) found.push(`wraps with room: ${name}`)
           button.style.cssText = ''
         }
       }
@@ -219,9 +260,14 @@ describe('the window’s text', () => {
 describe('a request’s Confirm and Cancel', () => {
   it('stay in view while the request runs past the window, the field above scrolled clear of them', async () => {
     const { editor, page } = await started(false)
-    await page.setViewportSize({ width: 624, height: 260 })
     await gateOff(editor, page)
     await tick(PAST_DELAY)
+    // A window a little lower than the request is tall, so it runs past the bottom
+    const tall = await page.locator('section.request').evaluate(each => each.getBoundingClientRect().height)
+    await page.setViewportSize({ width: 624, height: Math.max(120, Math.floor(tall * 0.8)) })
+    // The window scrolled to the bar by itself, so the top is where the request starts
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await tick(300)
     expect(await page.locator('section.request').evaluate(each => each.getBoundingClientRect().bottom > window.innerHeight)).toBe(true)
     const inView = await page.locator('.decide button').evaluateAll(all => all.map(each => {
       const { left, right, top, bottom } = each.getBoundingClientRect()
@@ -232,7 +278,7 @@ describe('a request’s Confirm and Cancel', () => {
     const places = () => page.locator('.decide button').evaluateAll(all => all.map(each => each.getBoundingClientRect().top))
     const before = await places()
     expect((await ask(editor, 'security.request', { change: { kind: 'limit.set', constant: 'readyMs', value: 20000, plugin: null } })).ok).toBe(true)
-    await until(async () => (await page.locator('section.request').innerText()).includes('1 more waiting'))
+    await until(async () => (await page.locator('section.request p.next').allInnerTexts()).includes('Next: Set the limit Time to start (ms) to 20000 for every plugin'))
     expect(await places()).toEqual(before)
     // A window whose bottom edge is just under the field, so the bar stands over it until it takes focus
     await page.evaluate(() => window.scrollTo(0, 0))
@@ -262,17 +308,21 @@ describe('a request’s Confirm and Cancel', () => {
 describe('a note', () => {
   it('that a change was refused says the word in the hue with the note read aloud, and one on what was typed doesn’t', async () => {
     const { page } = await started(false)
-    const note = () => page.locator('.waiting > .note').evaluate(each => [each.getAttribute('aria-live'), each.textContent, ...[...each.querySelectorAll('[data-status]')].map(word => `${(word as HTMLElement).innerText} ${getComputedStyle(word).color}`)])
+    // The core's refusal is a note of its own, what was typed that doesn't parse is said under the field, each with its word in deny
+    const said = (selector: string) => page.locator(selector).first().evaluate(each => [each.textContent, ...[...each.querySelectorAll('[data-status]')].map(word => `${(word as HTMLElement).innerText} ${getComputedStyle(word).color}`)])
     await page.locator('#tab-limits').click()
-    const row = page.locator('.limit', { hasText: 'Time to start (ms) ·' })
-    await row.locator('input').fill('99999999999')
-    await row.getByRole('button').click()
-    await until(async () => (await note())[1] !== '')
-    expect(await note()).toEqual(['polite', 'REFUSED What you typed doesn’t match', 'REFUSED rgb(184, 20, 26)'])
+    await editLimit(page, 'Time to start')
+    const row = page.locator('.limit', { hasText: 'Time to start' })
+    await row.locator('input').fill('99999999999 s')
+    await row.getByRole('button', { name: 'Set', exact: true }).click()
+    await page.locator('p.note [data-status]').waitFor()
+    expect(await said('p.note:has([data-status])')).toEqual(['REFUSED What you typed doesn’t match', 'REFUSED rgb(255, 77, 77)'])
+    // The note is read aloud where it is drawn
+    expect(await page.locator('p.note:has([data-status])').first().getAttribute('aria-live')).toBe('polite')
     await row.locator('input').fill('ten')
-    await row.getByRole('button').click()
-    await until(async () => !(await note())[1]!.includes('match'))
-    expect(await note()).toEqual(['polite', 'Type a whole number from 1 up'])
+    await row.getByRole('button', { name: 'Set', exact: true }).click()
+    await page.locator('.limit-wrong').waitFor()
+    expect(await said('.limit-wrong')).toEqual(['REFUSED Type a time with its unit, such as 30 s', 'REFUSED rgb(255, 77, 77)'])
   })
 })
 
@@ -282,8 +332,8 @@ describe('a tab’s mark', () => {
     const mark = page.locator('#tab-plugins .mark')
     await until(async () => await mark.count() === 1)
     const drawn = await mark.evaluate(each => [each.textContent, getComputedStyle(each).color, ...[...each.children].map(count => `${(count as HTMLElement).innerText} ${getComputedStyle(count).color}`)])
-    expect(drawn).toEqual(['1 failed', 'rgb(10, 10, 10)', '1 FAILED rgb(184, 20, 26)'])
-    expect(await page.locator('#tab-switches .mark').evaluate(each => [...each.children].map(count => `${(count as HTMLElement).innerText} ${getComputedStyle(count).color}`))).toEqual(['1 LOOSENED rgb(110, 88, 0)'])
+    expect(drawn).toEqual(['1 failed', 'rgb(255, 255, 255)', '1 FAILED rgb(255, 77, 77)'])
+    expect(await page.locator('#tab-switches .mark').evaluate(each => [...each.children].map(count => `${(count as HTMLElement).innerText} ${getComputedStyle(count).color}`))).toEqual(['1 LOOSENED rgb(255, 212, 0)'])
   })
 })
 
@@ -292,7 +342,7 @@ describe('what is loosened', () => {
     const { page } = await started(false)
     await page.locator('#tab-switches').click()
     const drawn = await page.locator('.loosened').evaluate(each => [each.textContent, getComputedStyle(each).color, ...[...each.querySelectorAll('[data-status]')].flatMap(word => [word.textContent, getComputedStyle(word).color])])
-    expect(drawn).toEqual([' · LOOSENED verification skipped · 2 unsigned builds trusted', 'rgb(10, 10, 10)', 'LOOSENED', 'rgb(110, 88, 0)'])
+    expect(drawn).toEqual([' · LOOSENED verification skipped · 2 unsigned builds trusted', 'rgb(255, 255, 255)', 'LOOSENED', 'rgb(255, 212, 0)'])
   })
 })
 
@@ -301,7 +351,9 @@ describe('what Install found', () => {
     const { app, page } = await started(false)
     await installs(app, page, ['runner'])
     const states = await page.locator('.installing [data-status]').evaluateAll(all => all.map(each => [(each as HTMLElement).innerText, each.textContent, getComputedStyle(each).color]))
-    expect(states).toEqual([['UNSIGNED', 'Unsigned', 'rgb(110, 88, 0)'], ['POWERFUL', 'Powerful', 'rgb(110, 88, 0)']])
-    expect(await page.locator('.installing .high').evaluate(each => each.textContent)).toBe('Higher risk: class 4, Powerful')
+    expect(states).toEqual([['HIGH RISK', 'High risk', 'rgb(255, 212, 0)']])
+    // Unsigned is a label hetu vouches for, drawn swapped
+    expect(await page.locator('.installing .badge').evaluate(each => [each.textContent, getComputedStyle(each).backgroundColor, getComputedStyle(each).color])).toEqual(['Unsigned', 'rgb(255, 255, 255)', 'rgb(0, 0, 0)'])
+    expect(await page.locator('.installing p', { hasText: 'High risk' }).evaluate(each => each.textContent)).toBe('High risk Class 4, Powerful')
   })
 })

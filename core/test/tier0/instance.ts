@@ -421,7 +421,7 @@ export async function tickClass4(trusted: Page, press: (tick: Locator) => Promis
   const unticked = box.locator('fieldset').filter({ has: trusted.getByRole('checkbox', { checked: false }) })
   for (let left = await unticked.count(); left > 0; left--) {
     const row = await unticked.first().innerText()
-    if (!row.includes('class 4')) throw new Error(`a plugin under class 4 was found unticked: ${row}`)
+    if (!/\bclass 4\b/i.test(row)) throw new Error(`a plugin under class 4 was found unticked: ${row}`)
     const tick = box.locator(`[data-key="${await unticked.first().getByRole('checkbox').getAttribute('data-key')}"]`)
     await press(tick)
     await until(async () => await unticked.count() === left - 1, 'the plugin ticked')

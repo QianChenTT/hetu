@@ -5,6 +5,7 @@ import type { Capability } from '../api/capabilities.ts'
 import { describeChange } from '../api/describe.ts'
 import { limitNames, defaultLimits } from '../api/limits.ts'
 import { connectChange } from '../backend/plugins-manager/connects.ts'
+import { limitGroups } from '../frontend/trusted/limit-words.ts'
 import { choiceChange, limitChange, newlySaid, screen, TrustedPage, type Screen, type Shown } from '../frontend/trusted/view.ts'
 
 const plugin = (over: Partial<ListedPlugin>): ListedPlugin => ({
@@ -53,8 +54,8 @@ describe('what the trusted window draws', () => {
       ],
     }))
     expect(drawn.controls.map(row => row.line)).toEqual(['gate · ships with hetu · core · ready · security'])
+    expect(drawn.parts.map(row => row.line)).toEqual(['history · ships with hetu · core · failed (start-failed)'])
     expect(drawn.plugins.map(row => row.line)).toEqual([
-      'history · ships with hetu · core · failed (start-failed)',
       'search · plugin folder · sandboxed · crashed (flood) · class 1, Reader',
       'tool · plugin folder · sandboxed · ready · class unknown, counted as 4',
       'writer · plugin folder · sandboxed · ready · class 4, Powerful',
@@ -80,12 +81,12 @@ describe('what the trusted window draws', () => {
 
   it('offers each plugin what fits its state: approve, switch, stop, restart, recover and remove', () => {
     const actions = (over: Partial<ListedPlugin>) => {
-      const { plugins, controls } = screen(calm({ plugins: [plugin(over)] }))
-      return [...plugins, ...controls][0].actions
+      const { plugins, parts, controls } = screen(calm({ plugins: [plugin(over)] }))
+      return [...plugins, ...parts, ...controls][0].actions
     }
     expect(actions({ state: 'found', reason: 'new', on: false })).toEqual(['approve', 'remove'])
     expect(actions({})).toEqual(['switch-off', 'stop', 'reset', 'remove'])
-    expect(actions({ state: 'unresponsive' })).toEqual(['switch-off', 'stop', 'reset', 'remove'])
+    expect(actions({ state: 'unresponsive' })).toEqual(['switch-off', 'restart', 'stop', 'reset', 'remove'])
     expect(actions({ state: 'crashed' })).toEqual(['switch-off', 'restart', 'reset', 'remove'])
     expect(actions({ on: false, state: 'off' })).toEqual(['switch-on', 'reset', 'remove'])
     expect(actions({ id: 'layout' })).toEqual(['switch-off', 'stop', 'reset', 'remove'])
@@ -95,10 +96,27 @@ describe('what the trusted window draws', () => {
     expect(actions({ from: 'core', place: 'core', id: 'gate', state: 'off', on: false, security: true, class: null })).toEqual(['switch-on'])
   })
 
+  it('offers Stop and Restart only on a sandboxed or utility plugin, as core.stop takes them', () => {
+    const offered = (place: ListedPlugin['place']) => {
+      const [row] = screen(calm({ plugins: [plugin({ place, state: 'unresponsive' })] })).plugins
+      return row.actions.filter(action => action === 'restart' || action === 'stop')
+    }
+    expect(offered('sandboxed')).toEqual(['restart', 'stop'])
+    expect(offered('utility')).toEqual(['restart', 'stop'])
+    expect(offered('host')).toEqual([])
+    expect(offered('core')).toEqual([])
+  })
+
+  it('puts every limit the core has in one group', () => {
+    const names = limitGroups.flatMap(group => group.names)
+    expect(new Set(names).size).toBe(names.length)
+    expect([...names].sort()).toEqual([...limitNames].sort())
+  })
+
   // A utility half stops and restarts within a run, so a human who freed the port it failed on brings it back here
   it('offers a utility half Stop while it runs and Restart once it stopped, crashed or failed, drawing why', () => {
     const http = (over: Partial<ListedPlugin>) => plugin({ id: 'mcp-http-handler', from: 'door', place: 'utility', class: null, ...over })
-    const actions = (over: Partial<ListedPlugin>) => screen(calm({ plugins: [http(over)] })).plugins[0].actions
+    const actions = (over: Partial<ListedPlugin>) => screen(calm({ plugins: [http(over)] })).parts[0].actions
     expect(actions({})).toEqual(['switch-off', 'stop', 'reset'])
     expect(actions({ state: 'starting' })).toEqual(['switch-off', 'stop', 'reset'])
     expect(actions({ state: 'failed', reason: 'port-taken' })).toEqual(['switch-off', 'restart', 'reset'])
@@ -106,7 +124,7 @@ describe('what the trusted window draws', () => {
     expect(actions({ state: 'stopped', reason: 'human' })).toEqual(['switch-off', 'restart', 'reset'])
     expect(actions({ on: false, state: 'off' })).toEqual(['switch-on', 'reset'])
     const drawn = screen(calm({ plugins: [http({ state: 'failed', reason: 'port-taken' })] }))
-    expect(drawn.plugins[0].line).toBe('mcp-http-handler · ships with hetu · utility · failed (port-taken)')
+    expect(drawn.parts[0].line).toBe('mcp-http-handler · ships with hetu · utility · failed (port-taken)')
   })
 
   it('lists a plugin’s items with their switches and says when one switched off is still reached through another', () => {
@@ -120,14 +138,15 @@ describe('what the trusted window draws', () => {
       })],
     }))
     expect(drawn.plugins[0].items).toMatchObject([
-      { line: 'Read all your notes · on · off stops new reads, keeps what it already has', on: true },
-      { line: 'Read the notes at "notes/**" · off · stops new reads, keeps what it already has · another grant of this kind still on may cover the same', on: false },
+      { line: 'Read all your notes · on', on: true },
+      { line: 'Read the notes at "notes/**" · off · another grant of this kind still on may cover the same', on: false },
       { line: 'Keep data of its own · asks at first use', on: false },
     ])
   })
 
-  // The gate off lapses each item's switch, so its off would stop nothing
-  it('says what switching off an item that reads stops and what it leaves, but while the gate is off', () => {
+  // What switching a read off keeps is said where it was pressed, so the row says nothing of it. The gate off lapses each
+  // item's switch, so each says its switch binds nothing
+  it('says nothing of what a read keeps at rest, and that no switch binds while the gate is off', () => {
     const lines = (off: boolean, capability: Capability, gateOn = true, firstUse = false) => screen(calm({
       plugins: [
         plugin({ items: [{ capability, off, firstUse }] }),
@@ -139,12 +158,20 @@ describe('what the trusted window draws', () => {
       { type: 'luoshu.read', paths }, { type: 'luoshu.list', paths }, { type: 'ui.read', paths }, { type: 'history', access: 'read', paths }, { type: 'log.read' },
     ]
     for (const capability of reads) {
-      expect(lines(false, capability)).toMatch(/ · on · off stops new reads, keeps what it already has$/)
-      expect(lines(true, capability)).toMatch(/ · off · stops new reads, keeps what it already has$/)
+      expect(lines(false, capability)).toMatch(/ · on$/)
+      expect(lines(true, capability)).toMatch(/ · off$/)
       expect(lines(false, capability, false)).toMatch(/ · on$/)
       expect(lines(true, capability, false)).toMatch(/ · off$/)
       expect(lines(false, capability, true, true)).toMatch(/ · asks at first use$/)
     }
+    const says = (gateOn: boolean) => screen(calm({
+      plugins: [
+        plugin({ items: [{ capability: reads[0]!, off: false, firstUse: false }] }),
+        plugin({ id: 'gate', from: 'core', place: 'core', security: true, class: null, on: gateOn }),
+      ],
+    })).plugins[0].items[0].says
+    expect(says(true)).toEqual([])
+    expect(says(false)).toEqual(['not checked while the gate is off'])
     const others: Capability[] = [
       { type: 'ui.keystream' }, { type: 'luoshu.write', paths }, { type: 'ui.edit', paths }, { type: 'history', access: 'commit', paths }, { type: 'storage' },
       { type: 'events.subscribe', topics: ['luoshu.changed'] },
@@ -153,7 +180,7 @@ describe('what the trusted window draws', () => {
   })
 
   it('names a row by its id, with where it is from when another row has that id', () => {
-    const names = (plugins: ListedPlugin[]) => screen(calm({ plugins })).plugins.map(row => row.name)
+    const names = (plugins: ListedPlugin[]) => screen(calm({ plugins })).parts.concat(screen(calm({ plugins })).plugins).map(row => row.name)
     const history = plugin({ id: 'history', from: 'core', place: 'core', class: null })
     expect(names([history, plugin({})])).toEqual(['history', 'search'])
     expect(names([history, plugin({ id: 'history', state: 'refused', reason: 'reserved-id' })])).toEqual(['history (ships with hetu)', 'history (plugin folder)'])
@@ -162,31 +189,34 @@ describe('what the trusted window draws', () => {
   })
 
   it('gives each switch for all of hetu its state and the change its button asks for', () => {
-    expect(screen(calm()).confirmOff).toEqual({ line: 'Confirm off for this window: off', change: { kind: 'confirmOff', on: true } })
+    expect(screen(calm()).protection).toEqual({ on: true, change: { kind: 'confirmOff', on: true } })
     expect(screen(calm()).switches).toEqual([])
     const drawn = screen(calm({
       switches: { devMode: ['search'], execAnyCommand: ['git'], skipVerification: true, allowUnsigned: ['a'.repeat(64)], confirmOff: true },
     }))
-    expect(drawn.confirmOff).toEqual({ line: 'Confirm off for this window: on', change: { kind: 'confirmOff', on: false } })
-    expect(drawn.switches).toEqual([{ line: 'any command: git', change: null }])
+    expect(drawn.protection).toEqual({ on: false, change: { kind: 'confirmOff', on: false } })
+    expect(drawn.switches).toEqual([{ line: 'Any command is on for git', change: null }])
   })
 
   // Dev mode is a group of settings, not a part of its own: which plugins load unhashed, the hash checks skipped and the
   // unsigned builds trusted
   it('draws a Dev group with each folder plugin\'s dev mode, the hash checks skipped and the unsigned builds trusted', () => {
-    expect(screen(calm({ plugins: [plugin({ id: 'search' }), plugin({ id: 'gate', from: 'core', place: 'core', security: true, class: null })] })).dev).toEqual([
-      { line: 'Verification skipped: off', change: { kind: 'skipVerification', on: true } },
-      { line: 'dev mode for search: off', change: { kind: 'devMode', plugin: 'search', on: true }, name: 'search' },
-    ])
+    expect(screen(calm({ plugins: [plugin({ id: 'search' }), plugin({ id: 'gate', from: 'core', place: 'core', security: true, class: null })] })).dev).toEqual({
+      verification: { line: 'Verification skipped', change: { kind: 'skipVerification', on: true } },
+      on: [],
+      offered: [{ line: 'Dev mode for search', change: { kind: 'devMode', plugin: 'search', on: true }, name: 'search' }],
+      unsigned: 0,
+    })
     const drawn = screen(calm({
       plugins: [plugin({ id: 'search' })],
       switches: { devMode: ['search'], execAnyCommand: [], skipVerification: true, allowUnsigned: ['a'.repeat(64)], confirmOff: false },
     }))
-    expect(drawn.dev).toEqual([
-      { line: 'Verification skipped: on', change: { kind: 'skipVerification', on: false } },
-      { line: 'dev mode for search: on', change: { kind: 'devMode', plugin: 'search', on: false }, name: 'search' },
-      { line: 'unsigned builds trusted: 1', change: null },
-    ])
+    expect(drawn.dev).toEqual({
+      verification: { line: 'Verification skipped', change: { kind: 'skipVerification', on: false } },
+      on: [{ line: 'Dev mode for search', change: { kind: 'devMode', plugin: 'search', on: false }, name: 'search' }],
+      offered: [],
+      unsigned: 1,
+    })
   })
 
   // With the security view off nothing asks for a control's typed word, so no control's switch can be pressed off
@@ -199,7 +229,7 @@ describe('what the trusted window draws', () => {
       ],
     }))
     expect(drawn.controls.map(row => [row.id, row.actions])).toEqual([['gate', []], ['security-view', ['switch-on']]])
-    expect(drawn.plugins.map(row => [row.id, row.actions])).toEqual([['storage', ['switch-off']]])
+    expect(drawn.parts.map(row => [row.id, row.actions])).toEqual([['storage', ['switch-off']]])
     expect(drawn.controls[0].line).toContain('locked while the security view is off')
     const on = screen(calm({ plugins: [plugin({ id: 'gate', from: 'core', place: 'core', security: true, class: null })] }))
     expect(on.controls[0].actions).toEqual(['switch-off'])
@@ -207,8 +237,23 @@ describe('what the trusted window draws', () => {
 
   it('says the heartbeat\'s off waits for a Confirm, though it is no security control', () => {
     const drawn = screen(calm({ plugins: [plugin({ id: 'heartbeat', from: 'core', place: 'core', class: null }), plugin({ id: 'storage', from: 'core', place: 'core', class: null })] }))
-    expect(drawn.plugins[0].line).toBe('heartbeat · ships with hetu · core · ready · its off waits for a Confirm')
-    expect(drawn.plugins[1].line).toBe('storage · ships with hetu · core · ready')
+    expect(drawn.parts[0].line).toBe('heartbeat · ships with hetu · core · ready · its off waits for a Confirm')
+    expect(drawn.parts[1].line).toBe('storage · ships with hetu · core · ready')
+  })
+
+  it('counts a part of hetu that failed on the Switches tab and the plugins alone on the Plugins tab', () => {
+    const drawn = screen(calm({
+      plugins: [
+        plugin({ id: 'history', from: 'core', place: 'core', state: 'failed', reason: 'start-failed', class: null }),
+        plugin({ id: 'storage', from: 'core', place: 'core', class: null }),
+        plugin({ id: 'search', state: 'crashed', reason: 'flood' }),
+        plugin({ id: 'new-one', on: false, state: 'found', reason: 'new' }),
+      ],
+    }))
+    expect(drawn.parts.map(row => row.id)).toEqual(['history', 'storage'])
+    expect(drawn.plugins.map(row => row.id)).toEqual(['search', 'new-one'])
+    expect(drawn.tabs.find(tab => tab.id === 'plugins')?.mark).toBe('1 waiting · 1 failed')
+    expect(drawn.tabs.find(tab => tab.id === 'switches')?.mark).toBe('1 failed')
   })
 
   it('says the macOS install is not protected from programs running as the human', () => {
@@ -216,8 +261,8 @@ describe('what the trusted window draws', () => {
   })
 
   it('names the notes folder, or says none is picked', () => {
-    expect(screen(calm()).luoshu).toBe('Notes folder: none picked')
-    expect(screen(calm({ luoshu: '/Users/someone/notes' })).luoshu).toBe('Notes folder: /Users/someone/notes')
+    expect(screen(calm()).luoshu).toBe('none picked')
+    expect(screen(calm({ luoshu: '/Users/someone/notes' })).luoshu).toBe('/Users/someone/notes')
   })
 
   it('says a new folder waits only while one does, behind other requests too', () => {
@@ -239,18 +284,20 @@ describe('what the trusted window draws', () => {
     }))
     expect(drawn.plugins.map(row => row.switches)).toEqual([
       [],
-      [{ line: 'any command: off', change: { kind: 'exec.anyCommand', plugin: 'git', on: true }, name: 'git' }],
+      [{ line: 'Any command: off', change: { kind: 'exec.anyCommand', plugin: 'git', on: true }, name: 'git', says: 'git can run anything you can run' }],
     ])
   })
 
   it('lists each limit with the fixed value and the values set for all and for each plugin', () => {
     const drawn = screen(calm({ limits: { all: { readyMs: 20000 }, plugins: { search: { readyMs: 5000, callsInFlight: 8 } } } }))
-    expect(drawn.limits.map(limit => limit.constant)).toEqual(limitNames)
+    expect([...drawn.limits.map(limit => limit.constant)].sort()).toEqual([...limitNames].sort())
     expect(drawn.limits.find(limit => limit.constant === 'readyMs')).toEqual({
-      constant: 'readyMs', label: 'Time to start (ms)', fixed: defaultLimits.readyMs, all: 20000, plugins: [{ plugin: 'search', value: 5000 }],
+      constant: 'readyMs', label: 'Time to start', group: 'Starting and stopping', unit: 'ms', fixed: defaultLimits.readyMs, fixedText: '10 s', all: 20000, allText: '20 s',
+      plugins: [{ plugin: 'search', value: 5000, text: '5 s' }], raised: true,
     })
     expect(drawn.limits.find(limit => limit.constant === 'callsInFlight')).toEqual({
-      constant: 'callsInFlight', label: 'Calls under way at once', fixed: defaultLimits.callsInFlight, all: null, plugins: [{ plugin: 'search', value: 8 }],
+      constant: 'callsInFlight', label: 'Calls under way at once', group: 'Calls', unit: 'count', fixed: defaultLimits.callsInFlight, fixedText: '64', all: null, allText: null,
+      plugins: [{ plugin: 'search', value: 8, text: '8' }], raised: false,
     })
   })
 
@@ -261,9 +308,12 @@ describe('what the trusted window draws', () => {
   })
 
   it('turns what the human typed for a limit into its change, or nothing for what isn’t a positive whole number', () => {
-    expect(limitChange('readyMs', '20000', null)).toEqual({ kind: 'limit.set', constant: 'readyMs', value: 20000, plugin: null })
+    expect(limitChange('readyMs', '20 s', null)).toEqual({ kind: 'limit.set', constant: 'readyMs', value: 20000, plugin: null })
+    expect(limitChange('argumentBytes', '2 MB', null)).toEqual({ kind: 'limit.set', constant: 'argumentBytes', value: 2097152, plugin: null })
+    // A size or a time without its unit would read two ways
+    expect(limitChange('readyMs', '20000', null)).toBeNull()
     expect(limitChange('callsInFlight', ' 8 ', 'search')).toEqual({ kind: 'limit.set', constant: 'callsInFlight', value: 8, plugin: 'search' })
-    for (const typed of ['', '0', '-5', '1.5', '1e3', 'ten', '99999999999999999999']) expect(limitChange('readyMs', typed, null)).toBeNull()
+    for (const typed of ['', '0', '-5', '1.5', '1e3', 'ten', '99999999999999999999']) expect(limitChange('callsInFlight', typed, null)).toBeNull()
   })
 
   it('draws the field in an ask\'s heading as a part of its own and every other heading whole', () => {
@@ -334,7 +384,7 @@ describe('what the trusted window draws', () => {
     const rule = (selector: string) => ruleIn(css, selector)
     expect(rule('.label')).toMatch(/font-family:[^;]*\bmonospace;/)
     expect(rule('.label')).toMatch(/overflow-wrap: anywhere;/)
-    expect(css).toMatch(/\.request h1,\s*\.identity \{\s*overflow-wrap: anywhere;/)
+    expect(css).toMatch(/\.request h1,\s*\.identity,\s*\.entry-head > \.name \{\s*overflow-wrap: anywhere;/)
     expect(css).not.toMatch(/@font-face|url\(/)
   })
 
@@ -346,10 +396,12 @@ describe('what the trusted window draws', () => {
       plugins: [plugin({ items: items.map(capability => ({ capability, off: false, firstUse: false })) })],
       identities: [{ root: 'mcp-http-handler', field: 'client#1', items: [items[0]], revoked: false }],
     }))
+    // A command is a line of its own as it is typed, the sentence above it
     expect(drawn.plugins[0].items.map(item => item.line)).toEqual([
-      'Call the plugin "notes" · on', 'Hear the events "notes.saved" · on', 'Run the command ["git","status"] outside the sandbox with your rights on this computer, with "HOME" from your environment · on',
+      'Run this command outside the sandbox with your rights on this computer, with HOME from your environment · on', 'Call the plugin "notes" · on', 'Hear the events "notes.saved" · on',
     ])
-    expect(drawn.identities.rows[0].line).toContain('Call the plugin "notes"')
+    expect(drawn.plugins[0].items[0].commands).toEqual(['git status'])
+    expect(drawn.identities.rows[0].grants).toContain('Call the plugin "notes"')
   })
 
   it('lists each pair by its field in quotes under its root plugin with its items and a Revoke, a revoked one with no button, then what the list holds', () => {
@@ -362,12 +414,14 @@ describe('what the trusted window draws', () => {
     expect(drawn.identities).toEqual({
       rows: [
         {
-          label: '"client#1"', line: ' under mcp-http-handler · Read the notes at "inbox/**" · Create, change, move and delete the notes at "say \\"hi\\"/**"',
+          label: '"client#1"', state: 'on', via: 'connects through the plugin mcp-http-handler',
+          grants: ['Read the notes at "inbox/**"', 'Create, change, move and delete the notes at "say \\"hi\\"/**"'],
           change: { kind: 'identity.revoke', root: 'mcp-http-handler', field: 'client#1' },
         },
-        { label: '"https://claude.ai/oauth/claude-code-client-metadata#3"', line: ' under mcp-http-handler · revoked until hetu quits', change: null },
+        { label: '"https://claude.ai/oauth/claude-code-client-metadata#3"', state: 'revoked', via: 'connects through the plugin mcp-http-handler', grants: [], change: null },
       ],
-      about: 'Each is the field a plugin sets on the calls it makes for one of its clients, under that plugin. What it holds and a revoke last until hetu quits',
+      about: 'Programs connected to hetu this run, what each may do and its Revoke. Both last until hetu quits',
+      empty: 'Nothing is connected to hetu this run',
     })
     expect(screen(calm()).identities.rows).toEqual([])
   })
@@ -385,11 +439,12 @@ describe('what the trusted window draws', () => {
       expect(drawn.stopped).toEqual({
         control: 'install',
         lines: [
-          'hetu stopped: its install list doesn’t check out',
+          'hetu’s install list doesn’t check out, so hetu stopped',
           'hetu already started again once after a failure, so it didn’t start again on its own',
           'Repair hetu with its installer to get its files back',
         ],
         choices: ['quit'],
+        says: { quit: 'closes hetu' },
       })
     })
 
@@ -398,11 +453,15 @@ describe('what the trusted window draws', () => {
       expect(drawn.stopped).toEqual({
         control: 'gate',
         lines: [
-          'hetu stopped: gate failed at start',
-          'Try again starts hetu again, for a failure that has passed',
-          'Start with it switched off runs hetu with gate off until you switch it on, after its Confirm and its name typed',
+          'The gate didn’t start, so hetu stopped',
+          'The gate checks every call a plugin makes against what it was granted',
         ],
         choices: ['retry', 'switch-off', 'quit'],
+        says: {
+          retry: 'starts hetu again, for a failure that has passed',
+          'switch-off': 'starts hetu without the gate, so every plugin can then do everything its grants name with nothing checked, until you switch the gate on. Asks you to type gate',
+          quit: 'closes hetu',
+        },
       })
       expect(choiceChange('gate', 'switch-off')).toEqual({ kind: 'plugin.off', plugin: 'gate' })
       expect(choiceChange('gate', 'retry')).toBe(null)
@@ -419,11 +478,17 @@ describe('what the trusted window draws', () => {
       expect(drawn.stopped).toEqual({
         control: 'log',
         lines: [
-          'hetu stopped: the event log can’t write',
+          'The event log can’t write, so hetu stopped',
+          'The event log records every change of what plugins may do',
           'hetu already started again once after a failure, so it didn’t start again on its own',
-          'Free space or fix the data folder’s permissions, or stop recording to start without the log',
+          'Free space or fix the data folder’s permissions, then press Try again',
         ],
-        choices: ['switch-off', 'quit'],
+        choices: ['retry', 'switch-off', 'quit'],
+        says: {
+          retry: 'starts hetu again, once you freed space or fixed the folder',
+          'switch-off': 'starts hetu without the log, so nothing is recorded until you switch recording on. Asks you to confirm',
+          quit: 'closes hetu',
+        },
       })
     })
   })
@@ -538,10 +603,10 @@ describe('the trusted page', () => {
   it('says why a Confirm counted for nothing', () => {
     const { sent, page, hears, drawn } = started()
     for (const [code, note] of [
-      ['throttled', 'Too soon after the window showed or no click or key press came with it. Read the change, then confirm'],
+      ['throttled', 'Too soon after the window showed or this request came first in line, or no click or key press came with it. Read the change, then confirm'],
       ['invalid', 'What you typed doesn’t match'],
       ['stale', 'The settings changed since this was asked. Ask again'],
-      ['failed', 'hetu couldn’t record or apply the change, so nothing changed'],
+      ['failed', 'hetu couldn’t record or apply the change, so nothing changed. Try again in a moment'],
       ['not-found', 'That request is gone'],
       ['forbidden', 'Refused: forbidden'],
     ]) {
@@ -614,7 +679,7 @@ describe('the trusted page', () => {
   it('draws one tab at a time, Plugins first once a plugin is installed, and keeps the tab picked across answers', () => {
     const { page, hears, sent, drawn } = started(calm({ plugins: [plugin({ id: 'search' })] }))
     expect(drawn.at(-1)?.screen.tab).toBe('plugins')
-    expect(drawn.at(-1)?.screen.tabs.map(tab => tab.label)).toEqual(['Get started', 'Plugins', 'Switches', 'Notes folder', 'Identities', 'Limits'])
+    expect(drawn.at(-1)?.screen.tabs.map(tab => tab.label)).toEqual(['Get started', 'Plugins', 'Switches', 'Notes folder', 'Limits'])
     const before = sent.length
     page.pickTab('limits')
     expect(drawn.at(-1)?.screen.tab).toBe('limits')
@@ -627,7 +692,7 @@ describe('the trusted page', () => {
 
   it('marks the Plugins tab with how many plugins wait for the human and how many failed, each by its own word', () => {
     const marks = (list: SecurityList) => screen(list).tabs.map(tab => tab.mark)
-    expect(marks(calm())).toEqual([null, null, null, null, null, null])
+    expect(marks(calm())).toEqual([null, null, null, null, null])
     const waiting = calm({
       plugins: [
         plugin({ id: 'new-one', state: 'found', reason: 'new', on: false }),
@@ -635,17 +700,17 @@ describe('the trusted page', () => {
         plugin({ id: 'fine' }),
       ],
     })
-    expect(marks(waiting)).toEqual([null, '1 waiting · 1 failed', null, null, null, null])
+    expect(marks(waiting)).toEqual([null, '1 waiting · 1 failed', null, null, null])
     // Nothing waits for an Approve, so nothing says waiting
     const failed = (['crashed', 'failed', 'unresponsive'] as const).map(state => plugin({ id: state, state }))
-    expect(marks(calm({ plugins: [...failed, plugin({ id: 'off', state: 'off', on: false }), plugin({ id: 'stopped', state: 'stopped', reason: 'human' })] })).at(1)).toBe('3 failed')
+    expect(marks(calm({ plugins: [...failed, plugin({ id: 'off', state: 'off', on: false }), plugin({ id: 'stopped', state: 'stopped', reason: 'human' })] })).at(1)).toBe('2 failed · 1 no reply')
     expect(marks(calm({ plugins: [plugin({ id: 'a', state: 'failed' }), plugin({ id: 'new-one', state: 'found', reason: 'new', on: false })] })).at(1)).toBe('1 waiting · 1 failed')
   })
 
   it('marks the Switches tab with the security controls off or not ready, the Plugins tab with the rest', () => {
     const control = (over: Partial<ListedPlugin>) => plugin({ from: 'core', place: 'core', security: true, class: null, ...over })
     const drawn = screen(calm({ plugins: [plugin({ state: 'crashed' }), control({ id: 'recording', state: 'failed' }), control({ id: 'gate' }), control({ id: 'lock', state: 'off', on: false })] }))
-    expect(drawn.tabs.map(tab => tab.mark)).toEqual([null, '1 failed', '1 failed · 1 loosened', null, null, null])
+    expect(drawn.tabs.map(tab => tab.mark)).toEqual([null, '1 failed', '1 failed · 1 loosened', null, null])
     expect(drawn.loosened).toEqual({ failed: ['recording failed'], loosened: ['lock off'] })
   })
 
@@ -657,15 +722,15 @@ describe('the trusted page', () => {
     expect(mark({ skipVerification: true })).toBe('1 loosened')
     expect(mark({ devMode: ['a', 'b'] })).toBe('1 loosened')
     const unsigned = drawn({ allowUnsigned: ['a'.repeat(64)] })
-    expect(unsigned.tabs.map(tab => tab.mark)).toEqual([null, null, null, null, null, null])
+    expect(unsigned.tabs.map(tab => tab.mark)).toEqual([null, null, null, null, null])
     expect(unsigned.loosened).toEqual({ failed: [], loosened: ['1 unsigned build trusted'] })
     const all = drawn({ confirmOff: true, skipVerification: true, devMode: ['a'], allowUnsigned: ['b'] }, [plugin({ id: 'gate', from: 'core', place: 'core', security: true, class: null, state: 'crashed' })])
-    expect(all.loosened).toEqual({ failed: ['gate crashed'], loosened: ['Confirm off for this window', 'verification skipped', 'dev mode for a', '1 unsigned build trusted'] })
-    expect(all.tabs.map(tab => tab.mark)).toEqual([null, null, '1 failed · 3 loosened', null, null, null])
+    expect(all.loosened).toEqual({ failed: ['gate crashed'], loosened: ['Confirms off in this window', 'verification skipped', 'dev mode for a', '1 unsigned build trusted'] })
+    expect(all.tabs.map(tab => tab.mark)).toEqual([null, null, '1 failed · 3 loosened', null, null])
     // One switched off says off, whatever its last state
-    expect(drawn({}, [plugin({ id: 'gate', security: true, on: false, state: 'failed' })]).tabs.map(tab => tab.mark)).toEqual([null, null, '1 loosened', null, null, null])
+    expect(drawn({}, [plugin({ id: 'gate', security: true, on: false, state: 'failed' })]).tabs.map(tab => tab.mark)).toEqual([null, null, '1 loosened', null, null])
     // A control still starting guards nothing yet
-    expect(drawn({}, [plugin({ id: 'gate', security: true, state: 'starting' })]).tabs.map(tab => tab.mark)).toEqual([null, null, '1 loosened', null, null, null])
+    expect(drawn({}, [plugin({ id: 'gate', security: true, state: 'starting' })]).tabs.map(tab => tab.mark)).toEqual([null, null, '1 loosened', null, null])
   })
 
   it('keeps every plugin with its security controls to set a limit for', () => {
@@ -680,7 +745,7 @@ describe('the trusted page', () => {
       hears({ v: 1, kind: 'event', topic: 'core.security', seq: 4 })
       hears(replyTo(sent.at(-1)!, calm({ requests })))
     }
-    const change = limitChange('readyMs', '20000', null)!
+    const change = limitChange('readyMs', '20 s', null)!
     // Drawn by its event before the answer came, then told apart by the answer
     page.ask(change)
     const asked = sent.at(-1)!
@@ -712,7 +777,7 @@ describe('the trusted page', () => {
     const { page, hears, sent } = started()
     let taken = 0
     const ask = () => {
-      page.ask(limitChange('readyMs', '20000', null)!, () => taken++)
+      page.ask(limitChange('readyMs', '20 s', null)!, () => taken++)
       return sent.at(-1)!
     }
     hears(refuse(ask(), 'throttled'))
@@ -769,14 +834,27 @@ describe('the trusted page', () => {
     const { page, hears, sent, drawn } = started()
     page.pickTab('identities')
     hears({ v: 1, kind: 'event', topic: 'core.security', seq: 4 })
-    hears(replyTo(sent.at(-1)!, calm({ requests: [{ id: 'r1', kind: 'plugin.off', plugin: 'gate', text: 'Switch gate off', notes: [], type: 'gate', root: null, field: null }] })))
+    hears(replyTo(sent.at(-1)!, calm({ identities: [{ root: 'mcp-http-handler', field: 'client#1', items: [], revoked: false }], requests: [{ id: 'r1', kind: 'plugin.off', plugin: 'gate', text: 'Switch gate off', notes: [], type: 'gate', root: null, field: null }] })))
     expect(drawn.at(-1)?.screen.tab).toBe('identities')
     expect(drawn.at(-1)?.screen.request).not.toBeNull()
   })
 
+  it('shows the Identities tab only while a program is connected or a request for one waits, and while the human stays on it with a pair listed', () => {
+    const labels = (list: SecurityList, tab: Parameters<typeof screen>[2] = null) => screen(list, null, tab).tabs.map(each => each.label)
+    const pair = { root: 'mcp-http-handler', field: 'client#1', items: [], revoked: false }
+    expect(labels(calm())).not.toContain('Identities')
+    expect(labels(calm({ identities: [pair] }))).toContain('Identities')
+    const asked = { id: 'r2', kind: 'identity.ask', plugin: null, text: 'A program asks to connect', notes: [], type: null, root: 'mcp-http-handler', field: 'client#2' } as unknown as SecurityList['requests'][number]
+    expect(labels(calm({ requests: [asked] }))).toContain('Identities')
+    const revoked = calm({ identities: [{ ...pair, revoked: true }] })
+    expect(labels(revoked)).not.toContain('Identities')
+    expect(labels(revoked, 'identities')).toContain('Identities')
+    expect(screen(calm(), null, 'identities').tab).not.toBe('identities')
+  })
+
   it('asks for a limit as a request, which waits for the Confirm', () => {
     const { sent, page } = started()
-    page.ask(limitChange('readyMs', '20000', 'search')!)
+    page.ask(limitChange('readyMs', '20 s', 'search')!)
     expect(sent.at(-1)).toMatchObject({ action: 'security.request', args: { change: { kind: 'limit.set', constant: 'readyMs', value: 20000, plugin: 'search' } } })
   })
 

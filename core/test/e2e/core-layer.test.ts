@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
-import { INPUT_DELAY_MS } from '../../api/trusted.ts'
+import { FIRST_IN_LINE_MS } from '../../api/trusted.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { ask } from '../drive.ts'
@@ -179,8 +179,8 @@ describe('a draw of the core layer that throws', () => {
     await until(async () => (await readFile(path.join(folder, 'a.md'), 'utf8')) === '1alpha')
     await until(async () => !(await editor.locator('#note-bar').isVisible()))
     // A part that failed holds back no request's notice either
-    // A notice takes a press once it has been on screen for the input delay
-    await editor.waitForTimeout(2 * INPUT_DELAY_MS)
+    // A notice takes a press once it has been on screen for FIRST_IN_LINE_MS
+    await editor.waitForTimeout(2 * FIRST_IN_LINE_MS)
     await notice(editor, 'limit.set').click()
     await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
   })

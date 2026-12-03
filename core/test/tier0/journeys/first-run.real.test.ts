@@ -11,7 +11,7 @@ import type { Page } from 'playwright'
 import { describe, expect, it } from 'vitest'
 import type { PendingRequest } from '../../../api/actions.ts'
 import { pipeName } from '../../../api/pipe.ts'
-import { INPUT_DELAY_MS, installProblemWords } from '../../../api/trusted.ts'
+import { FIRST_IN_LINE_MS, installProblemWords } from '../../../api/trusted.ts'
 import { StateStore } from '../../../backend/boot/state.ts'
 import { noticeText } from '../../../frontend/editor/shell.ts'
 import { Dropped } from '../input.ts'
@@ -19,7 +19,8 @@ import { armed, EMITTED_SHOW, PICKER_FOCUS, profiles, showUnseen, start, tickCla
 import { counted } from '../log.ts'
 import { listenerOn, parentOf } from '../processes.ts'
 import { agree } from '../state.ts'
-import { drawn, EMITTED_FOCUS, firstSeen, pressArmed, settled, shown, throughDelay } from './trusted.ts'
+import { openInstall, rowOf, switchOf } from '../../trusted-rows.ts'
+import { drawn, EMITTED_FOCUS, firstSeen, openRow, pressArmed, settled, shown, throughDelay } from './trusted.ts'
 
 const pair = { name: 'pair', plugins: ['file-explorer', 'links'] }
 // The words each check reads, from where the page takes them, so a pin goes red on behaviour and not on wording
@@ -75,11 +76,11 @@ async function installZip(instance: Instance, trusted: Page, ids: readonly strin
 }
 
 describe('first run and plugins on the driven build', () => {
-  it('picks the notes folder and installs the zip through the startup flow, each Confirm counting only after its delay', async context => {
+  it('picks the notes folder and installs the zip through the startup flow, each Confirm counting only after its delay (D-768)', async context => {
     const instance = await start(context, { profile: profiles.shipped, route: 'install', firstRun: true, notes })
     const editor = await instance.editor()
     const trusted = await instance.trusted()
-    await until(async () => await trusted.getByRole('heading', { name: 'Get started with hetu' }).count() === 1, 'the startup flow')
+    await until(async () => await trusted.getByRole('region', { name: 'Get started with hetu' }).count() === 1, 'the startup flow')
     if (!await showUnseen(instance.app)) instance.harnessed(EMITTED_SHOW)
     expect(await editor.getByText(NO_FOLDER).count(), 'the editor saying no folder is picked').toBe(1)
     await agree(instance)
@@ -109,7 +110,7 @@ describe('first run and plugins on the driven build', () => {
     expect(record.plugins.folders).toEqual(record.plugins.ids)
   })
 
-  // The note under the requests is read aloud where it is drawn, so the status line a screen reader reads holds none of it
+  // The note where the press was made is not read aloud, so the status line a screen reader reads holds its words once
   it('says a broken zip is no zip, once (T-56), then leaves out every plugin of the same zip, installed at its version', async context => {
     const instance = await start(context, { profile: pair, route: 'install', notes })
     const trusted = await instance.trusted()
@@ -117,17 +118,21 @@ describe('first run and plugins on the driven build', () => {
     const broken = path.join(instance.folder, 'broken.zip')
     await writeFile(broken, 'not a zip\n')
     await instance.picker(broken, { focusTrusted: true })
+    await openInstall(trusted)
     await pressArmed(instance, fromZip(trusted))
-    // The note under the requests and the status line, each read as its own element
+    // The note where the press was made and the status line, each read as its own element. The note is not live and has no
+    // Dismiss, so the status line is the one a screen reader reads
     const places = () => trusted.evaluate(words => [...document.querySelectorAll('p.note, [role=status]')]
-      .filter(element => element.textContent === words).map(element => (element.getAttribute('role') === 'status' ? 'status line' : 'note')), installProblemWords.invalid)
-    await until(async () => (await places()).length > 0, 'the broken zip\'s words')
-    expect(await places(), 'T-56: the broken zip\'s words').toEqual(['note'])
+      .filter(element => (element.getAttribute('role') === 'status' ? element.textContent === words : element.textContent?.includes(words) === true))
+      .map(element => (element.getAttribute('role') === 'status' ? 'status line' : element.hasAttribute('aria-live') ? 'live note' : 'note')), installProblemWords.invalid)
+    await until(async () => (await places()).length > 1, 'the broken zip\'s words')
+    expect(await places(), 'T-56: the broken zip\'s words, read aloud once').toEqual(['note', 'status line'])
     expect(await installOf(trusted).count()).toBe(0)
     expect(await pluginFolders(instance)).toEqual(['file-explorer', 'links'])
 
     // The same zip over the installed plugins: each is named as left out, Install isn't offered, and both go on running
     await instance.picker(instance.zip, { focusTrusted: true })
+    await openInstall(trusted)
     await pressArmed(instance, fromZip(trusted))
     const box = trusted.locator('section.installing')
     await drawn(box.getByRole('heading', { name: 'Nothing to install' }), 'nothing to install from the same zip')
@@ -202,8 +207,8 @@ describe('first run and plugins on the driven build', () => {
     const editor = await instance.editor()
     const trusted = await instance.trusted()
     await pluginsTab(instance, trusted)
-    const row = trusted.locator('div.plugin').filter({ hasText: /^links · / })
-    await pressArmed(instance, row.getByRole('button', { name: 'Remove' }))
+    const row = await openRow(instance, trusted, 'folder:links')
+    await pressArmed(instance, row.getByRole('button', { name: 'Remove links', exact: true }))
     await until(async () => (await shown(trusted)).includes('Remove links with its code, storage and cache'), 'the removal\'s Confirm')
     const gone = async () => !(await pluginFolders(instance)).includes('links')
     await throughDelay(instance, confirmOf(trusted).first(), { event: 'security.confirm', kind: 'plugin.remove', target: 'links' }, gone, 'the removal\'s Confirm')
@@ -215,17 +220,18 @@ describe('first run and plugins on the driven build', () => {
   })
 
   // A Confirm counts only with a press main let through just before. Enter on it acts as it is let go
-  it('takes no Confirm a script sends, then takes Enter on it', async context => {
+  it('takes no Confirm a script sends, then takes Enter on it (D-768)', async context => {
     const instance = await start(context, { profile: pair, route: 'install', notes })
     const trusted = await instance.trusted()
     await pluginsTab(instance, trusted)
-    await pressArmed(instance, trusted.locator('div.plugin').filter({ hasText: /^links · / }).getByRole('button', { name: 'Remove' }))
+    const row = await openRow(instance, trusted, 'folder:links')
+    await pressArmed(instance, row.getByRole('button', { name: 'Remove links', exact: true }))
     const confirm = trusted.locator('section.request', { hasText: 'Remove links with its code, storage and cache' }).getByRole('button', { name: 'Confirm', exact: true })
     await drawn(confirm, 'the removal’s Confirm')
     await until(async () => await confirm.isEnabled(), 'the removal’s Confirm let go by the page')
     const records = { event: 'security.confirm', kind: 'plugin.remove', target: 'links' }
     await confirm.evaluate(button => (button as HTMLButtonElement).click())
-    await until(async () => (await shown(trusted)).includes('no click or key press came with it'), 'the page saying no press came with the Confirm')
+    await until(async () => (await trusted.locator('body').innerText()).includes('no click or key press came with it'), 'the page saying no press came with the Confirm')
     expect(await counted(instance.data, records), 'a script’s Confirm logged').toBe(0)
     expect(await pluginFolders(instance)).toContain('links')
 
@@ -257,9 +263,9 @@ describe('first run and plugins on the driven build', () => {
 
     const firstUse = editor.getByRole('button', { name: notice('item.on', 'file-explorer') })
     await drawn(firstUse, 'the first-use notice')
-    // The notice opens the trusted window only once it has been on screen for the delay, counted from when it was seen
+    // The notice opens the trusted window only once it has been on screen for FIRST_IN_LINE_MS, counted from when it was seen
     const seenAt = Date.now()
-    await until(() => Date.now() - seenAt > INPUT_DELAY_MS + 100, 'the notice\'s delay')
+    await until(() => Date.now() - seenAt > FIRST_IN_LINE_MS + 100, 'the notice\'s delay')
     await instance.click(firstUse).catch((err: unknown) => {
       throw err instanceof Dropped ? new Error('main dropped the press on the editor\'s notice, which has no delay') : err
     })
@@ -307,7 +313,7 @@ describe('first run and plugins on the driven build', () => {
 
     const trusted = await instance.trusted()
     await pluginsTab(instance, trusted)
-    await pressArmed(instance, trusted.locator('div.plugin').filter({ hasText: /^mcp · / }).getByRole('button', { name: 'Switch off mcp', exact: true }))
+    await pressArmed(instance, switchOf(rowOf(trusted, 'folder:mcp'), 'mcp'))
     await until(async () => await door() === 'ECONNREFUSED', 'the door closed with mcp switched off', 10_000)
     await agree(instance)
     const record = await instance.quit()

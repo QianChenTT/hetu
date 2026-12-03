@@ -159,7 +159,7 @@ describe('an install whose staging moved', () => {
     expect(made.pluginsManager.pending()).toEqual([])
   })
 
-  it('answers stale when the staging holds another manifest under the handle by the Confirm', async () => {
+  it('answers stale when the staging holds another manifest under the handle by the Confirm (D-676)', async () => {
     const made = await started([staged('search')])
     const id = heldId(await made.pluginsManager.request(install([{ id: 'search', digest: DIGEST }]), trusted))
     made.fake.held.set('s1', { source: { kind: 'zip', path: '/tmp/p.zip' }, plugins: [staged('search', { digest: OTHER })] })
@@ -372,7 +372,7 @@ describe('an install confirmed', () => {
     expect(await storedClass(made, 'sender')).toBeUndefined()
   })
 
-  it('fails and installs nothing when the staged bytes no longer hash to what was shown', async () => {
+  it('fails and installs nothing when the staged bytes no longer hash to what was shown (D-676)', async () => {
     const made = await started([staged('search')])
     const id = heldId(await made.pluginsManager.request(install([{ id: 'search', digest: DIGEST }]), trusted))
     made.fake.stagings.read = async () => null

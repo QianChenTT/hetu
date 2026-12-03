@@ -1,6 +1,6 @@
 import { roleActions, type CoreStatus, type StateKind, type StoppedMode } from '../../api/actions.ts'
 import { changeEffect, IDENTITY_ASK_PAUSE_MS, type Change } from '../../api/changes.ts'
-import { INPUT_DELAY_MS } from '../../api/trusted.ts'
+import { FIRST_IN_LINE_MS } from '../../api/trusted.ts'
 import { type Caller } from '../../api/envelope.ts'
 import { defaultLimits, MAX_TIMER_MS, type LimitName } from '../../api/limits.ts'
 import {
@@ -42,7 +42,7 @@ export type PluginsManagerOptions = {
   // The log failed while hetu ran: the runtime quits with an error and starts hetu again, or opens only the trusted
   // window once the plugins manager stopped in the stopped mode
   onFailure?: (failure: Failure) => void
-  // How long a request must be first in line before its Confirm counts. The input delay unless a test names another
+  // How long a request must be first in line before its Confirm counts. FIRST_IN_LINE_MS unless a test names another
   confirmDelayMs?: number
   // Another request is first in line or none is
   firstChanged?: () => void
@@ -261,7 +261,7 @@ export abstract class PluginsBase {
       changed: () => this.refresh(),
       ...(options.firstChanged !== undefined ? { firstChanged: options.firstChanged } : {}),
       clock: () => this.clock(),
-      delayMs: options.confirmDelayMs ?? INPUT_DELAY_MS,
+      delayMs: options.confirmDelayMs ?? FIRST_IN_LINE_MS,
       ...(options.confirmRecordMs !== undefined ? { recordMs: options.confirmRecordMs } : {}),
       declined: (plugin, change) => {
         if (change.kind === 'item.on') this.declinedAsks.add(`${plugin}

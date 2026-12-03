@@ -9,6 +9,7 @@ import { DOOR_FILE } from '../../backend/plugins-manager/verify.ts'
 import { hashFiles, readFiles } from '../../lib/hash-files.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { entryFor, filesFor, workerManifest, writeFolder } from '../plugins-manager-fakes.ts'
+import { rowOf } from '../trusted-rows.ts'
 import { cleanup, editorPage, launch, logged, pageAt, records, repo, temp, tick, until, workersPage, setUp } from './helpers.ts'
 import { ask } from '../drive.ts'
 
@@ -179,8 +180,13 @@ describe('the door', () => {
     await until(() => logged(dataDir, 'plugin.failed', { plugin: 'mcp-http-handler', reason: 'port-taken' }))
     expect((await ask(editor, 'app.openSecurity')).ok).toBe(true)
     const trusted = await pageAt(app, 'hetu://trusted/')
-    const row = trusted.locator('div.plugin', { hasText: 'mcp-http-handler · ships with hetu' })
-    await until(async () => (await row.locator('p').first().textContent()) === 'mcp-http-handler · ships with hetu · utility · failed (port-taken)')
+    // A part hetu ships stands on the Switches tab
+    await trusted.getByRole('tab', { name: /^Switches/ }).click()
+    const row = rowOf(trusted, 'door:mcp-http-handler')
+    const word = row.locator('.word')
+    await until(async () => (await word.textContent()) === 'failed' && (await row.innerText()).includes('Another program holds its port. Close the program that holds its port, then restart it'))
+    await row.getByRole('button', { name: 'mcp-http-handler', exact: true }).click()
+    expect(await row.innerText()).toContain('Ships with hetu, runs in a process of its own')
     await new Promise<void>(resolve => holder.close(() => resolve()))
     holders.splice(holders.indexOf(holder), 1)
     expect(await canConnect()).toBe(false)
@@ -189,7 +195,7 @@ describe('the door', () => {
     await row.getByRole('button', { name: 'Restart mcp-http-handler', exact: true }).click()
     await until(() => canConnect())
     expect(await post(['Host: 127.0.0.1:4747', 'Authorization: Bearer any'])).toBe(401)
-    await until(async () => (await row.locator('p').first().textContent()) === 'mcp-http-handler · ships with hetu · utility · ready')
+    await until(async () => (await word.textContent()) === 'on')
   })
 
   it('leaves no utility working folder and the port free after a clean quit', async () => {

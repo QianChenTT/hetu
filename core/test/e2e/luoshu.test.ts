@@ -51,13 +51,13 @@ describe('the luoshu in the install', () => {
     await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
     await tick(PAST_DELAY)
     await trusted.getByRole('tab', { name: 'Notes folder', exact: true }).click()
-    await until(async () => (await trusted.locator('#root').innerText()).includes('Notes folder: none picked'))
+    await until(async () => (await trusted.locator('#root').innerText()).includes('No folder is picked, so hetu has no notes to work on'))
     // The startup screen's first step offers the same dialog, so the Notes section's button is the one clicked
     await trusted.locator('section.luoshu').getByRole('button', { name: 'Pick a folder' }).click()
     await until(async () => (await trusted.locator('#root').innerText()).includes(`Use "${notes}" as the notes folder`))
     await tick(PAST_DELAY)
     await trusted.getByRole('button', { name: 'Confirm' }).click()
-    await until(async () => (await trusted.locator('#root').innerText()).includes(`Notes folder: ${notes}`))
+    await until(async () => (await trusted.locator('section.luoshu .label').allInnerTexts()).includes(notes))
     expect((await new StateStore(dataDir).load()).state.luoshu).toEqual({ folder: notes })
 
     const read = await ask(editor, 'luoshu.read', { path: 'a.md' })

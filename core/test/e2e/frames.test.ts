@@ -8,6 +8,7 @@ import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { partition } from '../../backend/runtime/sessions.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
+import { rowOf } from '../trusted-rows.ts'
 import { cleanup, editorPage, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows, workersPage, openByHand, writeOpener } from './helpers.ts'
 
 afterEach(cleanup)
@@ -299,7 +300,10 @@ describe('a host for each plugin\'s frames', () => {
     const trusted = await pageAt(app, 'hetu://trusted/')
     await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
     await tick(PAST_DELAY)
-    await trusted.locator('.plugin', { hasText: 'kanban ·' }).getByRole('button', { name: 'Stop' }).click()
+    // Stop stands in the row once it is opened
+    const kanbanRow = rowOf(trusted, 'folder:kanban')
+    await kanbanRow.getByRole('button', { name: 'kanban', exact: true }).click()
+    await kanbanRow.getByRole('button', { name: 'Stop kanban', exact: true }).click()
     await until(() => logged(dataDir, 'plugin.stopped', { plugin: 'kanban' }))
     await until(async () => (await status(app, 'hetu://kanban.views/icon/icon.svg')) === 404)
     for (const frame of kanban) expect(await status(app, script(frame.url))).toBe(404)

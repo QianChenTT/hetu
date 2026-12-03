@@ -213,7 +213,7 @@ describe('a staged update', () => {
     expect((await new StateStore(made.dataDir).load()).state.plugins.alpha.version).toBe('1.0.0')
   })
 
-  it('puts in place the bytes it hashed, whatever the staged folder holds by the Confirm', async () => {
+  it('puts in place the bytes it hashed, whatever the staged folder holds by the Confirm (D-676)', async () => {
     const made = await running()
     const next = worker('alpha', { version: '1.1.0' })
     const dir = await stage(made, next)

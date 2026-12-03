@@ -1,7 +1,7 @@
 // The window shell's logic, kept apart from the DOM so it runs in tests. The page hands it the window's link to the core
 // and a function that draws the banner's lines as text
 import type { CoreStatus, PendingRequest } from '../../api/actions.ts'
-import { INPUT_DELAY_MS } from '../../api/trusted.ts'
+import { FIRST_IN_LINE_MS } from '../../api/trusted.ts'
 import type { CoreLink } from './link.ts'
 
 // What the banner calls a core module switched off, by its id where the id isn't a plain word
@@ -48,7 +48,7 @@ export function noticeText(request: PendingRequest): string {
 
 // Subscribes to core.status and core.quitting, reads the status and draws the banner with a notice per request waiting,
 // then reads it again each time the core says so. The link acks each event, so the window's credits never run out. A
-// notice opens the trusted window only once it has been on screen for the input delay, so a click a plugin timed to
+// notice opens the trusted window only once it has been on screen for FIRST_IN_LINE_MS, so a click a plugin timed to
 // land as it appears opens nothing. The notes keep their drafts on core.quitting
 export class Shell {
   private readonly link: CoreLink
@@ -77,7 +77,7 @@ export class Shell {
   open(requestId?: string): void {
     if (requestId === undefined) return void this.link.call('app.openSecurity')
     const shown = this.shownAt.get(requestId)
-    if (shown === undefined || this.clock() - shown < INPUT_DELAY_MS) return
+    if (shown === undefined || this.clock() - shown < FIRST_IN_LINE_MS) return
     void this.link.call('app.openSecurity', { requestId })
   }
 
