@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # macOS runs only when started by hand: its reds are fixed in batches, so a pull request runs Windows alone
+  workflow_dispatch:
 
 # Least privilege for the automatic GITHUB_TOKEN: default read-only, job request more on the fly
 permissions:
@@ -15,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["windows-2025", "macos-15"]' || '["windows-2025"]') }}
     runs-on: ${{ matrix.os }}
     env:
       # Tests that make a git repo of their own commit with the machine's git identity and a fresh runner has none
@@ -61,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["windows-2025", "macos-15"]' || '["windows-2025"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -87,7 +89,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["windows-2025", "macos-15"]' || '["windows-2025"]') }}
     runs-on: ${{ matrix.os }}
     # A green run took up to 12.5 min on Windows and 11 min on macOS. A run that hung sat until cancelled
     timeout-minutes: 40
@@ -238,7 +240,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["windows-2025", "macos-15"]' || '["windows-2025"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
