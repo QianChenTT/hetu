@@ -1,0 +1,25 @@
+# core/test
+
+The tests of hetu's core, in suites by what they start. Each suite has its own vitest config and command, all run from the repo root
+
+| Suite | Where | What it starts | Command | In CI |
+|---|---|---|---|---|
+| Unit | `test/*.test.ts`, `contract/`, `door/`, `modules/` and tier 0's plain tests | nothing, fakes in place of Electron and the disk | `npm test` | every pull request |
+| End to end | `e2e/` | the built app, one file at a time | `npm run test:e2e` | every pull request |
+| Packaged | `packaged/` | the packed build as a plain process | `npm run test:packaged` | every pull request |
+| Installed | `installed/` | the install | `npm run test:installed -w hetu-core` | no |
+| Tier 0 | `tier0/*.real.test.ts`, `tier0/journeys/` | the driven build with the shipped plugins zip, which it refuses when the zip is stale | `npm run tier0` | every pull request |
+| Look | `look/*.look.ts` | Electron's Chromium with a page of `docs/hetu.css` or the trusted window | `npm run test:look -w hetu-core` | no, run by hand |
+
+Windows runs every suite on each pull request. macOS runs only when CI is started by hand
+
+## Look
+
+The look suite measures what a page drew instead of comparing screenshots, so a defect is never frozen into a baseline. It reads each element's box, styles and lines of text from Chromium's own layout (`layout.ts`) and checks them against rules
+
+- `checks.ts`, `drawn.ts` and `placed.ts` hold the design profile's checks a script can make, named by their ids there (V1 to V13). `checks.look.ts` proves each one on a clean gallery page and on that page with one fault planted
+- `gaps.ts` holds the trusted window's own rules: `placesOf` reads where the shared parts stand so a tab switch moves none of them, and `blanks` finds empty stretches of the content taller than a row
+- `pages.look.ts` runs all of them on the gallery and on every tab of the trusted window, with a request and an install to review, while switching tabs and with a Confirm raised
+
+A page that breaks a rule on purpose is named as an exception agreed before the build, and a check is never loosened to make a test pass. A check that found nothing to look at is skipped, which counts as no pass
+
