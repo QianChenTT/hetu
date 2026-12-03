@@ -120,8 +120,8 @@ describe('first run and plugins on the driven build', () => {
     await instance.picker(broken, { focusTrusted: true })
     await openInstall(trusted)
     await pressArmed(instance, fromZip(trusted))
-    // The note where the press was made and the status line, each read as its own element. The note ends with its Dismiss
-    // and is not live, so the status line is the one a screen reader reads
+    // The note where the press was made and the status line, each read as its own element. The note is not live and has no
+    // Dismiss, so the status line is the one a screen reader reads
     const places = () => trusted.evaluate(words => [...document.querySelectorAll('p.note, [role=status]')]
       .filter(element => (element.getAttribute('role') === 'status' ? element.textContent === words : element.textContent?.includes(words) === true))
       .map(element => (element.getAttribute('role') === 'status' ? 'status line' : element.hasAttribute('aria-live') ? 'live note' : 'note')), installProblemWords.invalid)

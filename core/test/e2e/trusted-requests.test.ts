@@ -45,6 +45,8 @@ async function opened(app: ElectronApplication, editor: Page): Promise<Page> {
 }
 
 const showing = (page: Page, line: string) => until(async () => (await page.locator('#root').innerText()).includes(line))
+// The line under the request that says what waits behind it, the whole line
+const showingNext = (page: Page, line: string) => until(async () => (await page.locator('section.request p.next').allInnerTexts()).includes(line))
 const button = (page: Page, name: string) => page.locator('section.request').getByRole('button', { name, exact: true })
 const pending = async (editor: Page) => ((await ask(editor, 'core.status')).result as { pending: { id: string }[] }).pending.map(one => one.id)
 // What has focus: its tag, then its id or its text
@@ -193,7 +195,7 @@ describe('a request that changes under its id', () => {
     const { editor, page } = await waiting()
     const old = (await button(page, 'Confirm').elementHandle())!
     await held(editor, limit(20000))
-    await showing(page, `Next: ${limitLine(20000)}`)
+    await showingNext(page, `Next: ${limitLine(20000)}`)
     expect(await old.evaluate(node => node.isConnected)).toBe(true)
     expect(await button(page, 'Confirm').isEnabled()).toBe(true)
   })
@@ -332,7 +334,7 @@ describe('focus in the trusted window', () => {
     expect(await focused(page)).toBe(`H1 ${limitLine(20000)}`)
     expect(await page.getByRole('status').textContent()).toBe(`Waiting for your Confirm: ${limitLine(20000)}`)
     await held(editor, limit(30000))
-    await showing(page, `Next: ${limitLine(30000)}`)
+    await showingNext(page, `Next: ${limitLine(30000)}`)
     await tick(PAST_DELAY)
     await button(page, 'Cancel').click()
     await showing(page, limitLine(30000))
@@ -388,7 +390,7 @@ describe('the word typed for a request', () => {
     await word.fill('gat')
     await word.evaluate(input => (input as HTMLInputElement).setSelectionRange(1, 1))
     await held(editor, { kind: 'plugin.off', plugin: 'lock' })
-    await showing(page, 'Next: Switch lock off')
+    await showingNext(page, 'Next: Switch lock off')
     expect(await word.evaluate(input => [(input as HTMLInputElement).value, (input as HTMLInputElement).selectionStart, document.activeElement === input])).toEqual(['gat', 1, true])
     await page.getByRole('tab', { name: 'Limits', exact: true }).click()
     expect(await word.inputValue()).toBe('gat')

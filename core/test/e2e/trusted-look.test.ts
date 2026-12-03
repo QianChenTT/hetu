@@ -278,7 +278,7 @@ describe('a request’s Confirm and Cancel', () => {
     const places = () => page.locator('.decide button').evaluateAll(all => all.map(each => each.getBoundingClientRect().top))
     const before = await places()
     expect((await ask(editor, 'security.request', { change: { kind: 'limit.set', constant: 'readyMs', value: 20000, plugin: null } })).ok).toBe(true)
-    await until(async () => (await page.locator('section.request').innerText()).includes('Next: Set the limit Time to start (ms) to 20000 for every plugin'))
+    await until(async () => (await page.locator('section.request p.next').allInnerTexts()).includes('Next: Set the limit Time to start (ms) to 20000 for every plugin'))
     expect(await places()).toEqual(before)
     // A window whose bottom edge is just under the field, so the bar stands over it until it takes focus
     await page.evaluate(() => window.scrollTo(0, 0))
