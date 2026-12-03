@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { defaultSwitches, type Plugin, StateStore, type Switches } from '../../backend/boot/state.ts'
 import { ask } from '../drive.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
-import { editLimit, rowOf, switchOf } from '../trusted-rows.ts'
+import { editLimit, openInstall, rowOf, switchOf } from '../trusted-rows.ts'
 import { cleanup, editorPage, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows } from './helpers.ts'
 
 // The trusted window's tabs: what a press, an Enter, a focus and a field half typed live through, the Tab order, the
@@ -112,7 +112,7 @@ describe('a field half typed', () => {
   it('is kept with its caret across updates and across a tab picked and back, a value refused kept too', async () => {
     const { app, editor } = await started()
     const page = await opened(app, editor)
-    await page.getByRole('button', { name: 'Install a plugin', exact: true }).click()
+    await openInstall(page)
     const link = page.locator('.plugins input[data-key="link:list"]')
     await link.fill('https://a/b')
     await link.evaluate(input => (input as HTMLInputElement).setSelectionRange(3, 3))
@@ -257,7 +257,7 @@ describe('the Tab order', () => {
     }
     const before = await places()
     expect(before).toMatchObject({ left: 0, beside: true })
-    expect(before.under).toBeGreaterThanOrEqual(8)
+    expect(before.under).toBeGreaterThan(8)
     expect(before.under).toBeLessThan(24)
     await page.evaluate(() => window.scrollTo(0, 400))
     // The tabs stick a line and a half under the window's top, in the sheet's own line
@@ -325,7 +325,7 @@ describe('the Advanced section', () => {
     await tabOf(page, 'Switches').click()
     expect(await page.locator('summary').innerText()).toBe('Advanced · LOOSENED Confirms off in this window · 2 unsigned builds trusted')
     await page.locator('summary').click()
-    const checks = switchOf(page, 'Check plugin files verification skipped')
+    const checks = switchOf(page, 'Check plugin files')
     expect(await checks.getAttribute('aria-checked')).toBe('true')
     await checks.click()
     await until(() => logged(dataDir, 'security.applied', { kind: 'skipVerification' }))

@@ -11,6 +11,7 @@ import { cleanup, editorPage, launch, pageAt, setUp, temp, tick, until, visibleW
 import { checks } from './checks.ts'
 import { type Result, result } from './layout.ts'
 import { blankPage, LOOK, UNSCALED } from './page.ts'
+import { openInstall } from '../trusted-rows.ts'
 
 // The checks on what hetu ships: the sheet's own gallery and the trusted window. Each failure is named by its element
 
@@ -70,7 +71,7 @@ describe('the trusted window, each tab with a request and an install to review',
     await writeFile(zip, makeZip(NAMES.flatMap((name, at) => Object.entries(filesFor(workerManifest(`named-${at}`, { name, capabilities: [] }), { 'worker.js': '' })).map(([file, data]) => ({ name: `named-${at}/${file}`, data })))))
     await stubPicker(app, zip)
     await page.locator('#tab-plugins').click()
-    await page.getByRole('button', { name: 'Install a plugin', exact: true }).click()
+    await openInstall(page)
     await page.getByRole('button', { name: 'Install from a zip' }).first().click()
     for (const name of [ID, ...NAMES]) await page.getByText(name).first().waitFor()
     // The fold is opened, since what is in a closed one isn't drawn

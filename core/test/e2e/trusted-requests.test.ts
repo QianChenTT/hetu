@@ -7,7 +7,7 @@ import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { ask, stubPicker } from '../drive.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
-import { editLimit } from '../trusted-rows.ts'
+import { editLimit, openInstall } from '../trusted-rows.ts'
 import { cleanup, editorPage, exited, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows } from './helpers.ts'
 
 // What waits for the human in the trusted window, drawn by React: a request swapped under a press, the input delay
@@ -207,11 +207,9 @@ describe('a Confirm and an Install on the page together', () => {
     await writeFile(zip, makeZip(Object.entries(files).map(([name, text]) => ({ name, data: text }))))
     await stubPicker(app, zip)
   }
-  // The install controls stand in a fold the Plugins tab opens, which is open already when no plugin is installed
   const pickZip = async (page: Page) => {
-    const zip = page.getByRole('button', { name: 'Install from a zip' }).first()
-    if (await zip.count() === 0) await page.getByRole('button', { name: 'Install a plugin', exact: true }).click()
-    await zip.click()
+    await openInstall(page)
+    await page.getByRole('button', { name: 'Install from a zip' }).first().click()
   }
   const installOf = (page: Page) => page.locator('section.installing').getByRole('button', { name: 'Install', exact: true })
   const confirmOf = (page: Page) => page.locator('section.request:not(.installing)').getByRole('button', { name: 'Confirm', exact: true })
@@ -283,7 +281,7 @@ describe('the input delay since the window gained focus', () => {
     const page = await opened(app, editor)
     await showing(page, limitLine(20000))
     await tick(PAST_DELAY)
-    await page.getByRole('button', { name: 'Install a plugin', exact: true }).click()
+    await openInstall(page)
     const root = page.locator('#root')
     const enabled = () => root.locator('button, input, select').evaluateAll(all => all.filter(each => each.getAttribute('aria-disabled') !== 'true').length)
     const all = await root.locator('button, input, select').count()
@@ -334,7 +332,7 @@ describe('focus in the trusted window', () => {
     expect(await focused(page)).toBe(`H1 ${limitLine(20000)}`)
     expect(await page.getByRole('status').textContent()).toBe(`Waiting for your Confirm: ${limitLine(20000)}`)
     await held(editor, limit(30000))
-    await showing(page, 'Next: ')
+    await showing(page, `Next: ${limitLine(30000)}`)
     await tick(PAST_DELAY)
     await button(page, 'Cancel').click()
     await showing(page, limitLine(30000))
@@ -370,7 +368,7 @@ describe('focus in the trusted window', () => {
   it('stays in a field the human types in, the status line saying the request', async () => {
     const { app, editor } = await started()
     const page = await opened(app, editor)
-    await page.getByRole('button', { name: 'Install a plugin', exact: true }).click()
+    await openInstall(page)
     const link = page.locator('.plugins input[data-key="link:list"]')
     await link.fill('https://a')
     await held(editor, limit(20000))
@@ -390,7 +388,7 @@ describe('the word typed for a request', () => {
     await word.fill('gat')
     await word.evaluate(input => (input as HTMLInputElement).setSelectionRange(1, 1))
     await held(editor, { kind: 'plugin.off', plugin: 'lock' })
-    await showing(page, 'Next: ')
+    await showing(page, 'Next: Switch lock off')
     expect(await word.evaluate(input => [(input as HTMLInputElement).value, (input as HTMLInputElement).selectionStart, document.activeElement === input])).toEqual(['gat', 1, true])
     await page.getByRole('tab', { name: 'Limits', exact: true }).click()
     expect(await word.inputValue()).toBe('gat')

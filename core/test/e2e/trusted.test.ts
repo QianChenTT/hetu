@@ -7,7 +7,7 @@ import { defaultSwitches, StateStore, type Plugin, type Switches } from '../../b
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, hashOf, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
-import { editLimit, rowOf, switchOf } from '../trusted-rows.ts'
+import { editLimit, openInstall, rowOf, switchOf } from '../trusted-rows.ts'
 import { cleanup, editorPage, exited, launch, logged, pageAt, records, temp, tick, until, visibleWindows, workersPage } from './helpers.ts'
 import { ask, stubPicker } from '../drive.ts'
 
@@ -402,7 +402,7 @@ describe('the switches and limits', () => {
     await editor.getByRole('button', { name: 'Plugins and security' }).click()
     const page = await trustedPage(app)
     // The note about the install folder is drawn on macOS only, under the install controls the fold holds
-    await page.getByRole('button', { name: 'Install a plugin', exact: true }).click()
+    await openInstall(page)
     await until(async () => (await page.locator('.install-controls').count()) === 1)
     const mac = await page.evaluate(() => /Mac/.test(navigator.platform))
     expect((await page.locator('.install-controls').innerText()).includes('On macOS, programs running as you can change hetu’s install')).toBe(mac)
@@ -603,9 +603,8 @@ describe('a plugin’s class', () => {
     const writer = rowOf(page, 'folder:writer')
     await until(async () => (await writer.locator('.word').textContent()) === 'waiting')
     await tick(PAST_DELAY)
-    // The approval may already stand at the top, where the row only points to it
-    const approve = writer.getByRole('button', { name: 'Approve writer', exact: true })
-    if (await approve.count() === 1) await approve.click()
+    // hetu raises the approval of a plugin it found, which stands at the top, so the row points to it
+    await writer.getByRole('button', { name: 'Go to the request for writer', exact: true }).click()
     await showing(page, 'Class 4, Powerful: it can read notes and reach the network, so it could send notes out')
     await showing(page, 'Through the plugins it calls it can send data to and get data from "example.com" over the network')
     await tick(PAST_DELAY)
@@ -762,7 +761,7 @@ describe('the Install button', () => {
     const page = await trustedPage(app)
     await tick(PAST_DELAY)
     // Cancel drops the staging main made
-    await page.getByRole('button', { name: 'Install a plugin', exact: true }).click()
+    await openInstall(page)
     await page.getByRole('button', { name: 'Install from a zip' }).first().click()
     await showing(page, '"Greeter" (greeter), version 1.0.0')
     await page.locator('section.installing').getByRole('button', { name: 'Cancel' }).click()
@@ -794,7 +793,7 @@ describe('the trusted page across a redraw', () => {
     await tick(PAST_DELAY)
     await editor.getByRole('button', { name: 'Plugins and security' }).click()
     const page = await trustedPage(app)
-    await page.getByRole('button', { name: 'Install a plugin', exact: true }).click()
+    await openInstall(page)
     const field = page.locator('.plugins input[data-key="link:list"]')
     await until(async () => await field.count() === 1)
     await field.fill('https://github.com/someone/plu')

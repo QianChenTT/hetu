@@ -16,3 +16,10 @@ export async function editLimit(page: Page, label: string): Promise<void> {
   if (await customize.getAttribute('aria-checked') !== 'true') await customize.click()
   await page.getByRole('button', { name: `Change ${label}`, exact: true }).click()
 }
+
+// The Install controls sit in a fold on the Plugins tab, open of itself with no plugin installed. One already open is
+// left as it is, so the call may come twice
+export async function openInstall(page: Page): Promise<void> {
+  const fold = page.getByRole('button', { name: 'Install a plugin', exact: true })
+  if (await fold.count() > 0 && await fold.getAttribute('aria-expanded') !== 'true') await fold.click()
+}
