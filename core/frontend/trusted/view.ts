@@ -381,6 +381,10 @@ const listed = ({ screen }: Shown, slot: string): PluginRow | undefined =>
   screen.stopped !== null ? undefined
     : (screen.tab === 'plugins' ? screen.plugins : screen.tab === 'switches' ? [...screen.parts, ...screen.controls] : []).find(row => row.key === rowKeyOf(slot))
 
+// Whether a place is in a row of the list the picked tab draws, which sits under what waits above the tabs and moves when
+// that closes. A place outside a list, the notes folder's, a setting's or the stopped mode's, is drawn where it was pressed
+export const inRow = (shown: Shown, place: string): boolean => listed(shown, place) !== undefined
+
 // Where in the list the request first in line stands: where the human pressed for it, or that row's head once what was
 // pressed is gone. null has it above the tabs, as every request the human's own press didn't raise or find
 export function confirmPlace(shown: Shown): string | null {
@@ -524,14 +528,14 @@ export class TrustedPage extends Store<Shown | null> {
 
   // A press under way, until the list read after its answer is drawn or it goes unanswered for too long. Answers how to
   // end it
-  private press(one: Underway | null): () => void {
+  private press(one: Underway | null, waits = ANSWER_MS): () => void {
     if (one === null) return () => {}
     this.underway.add(one)
-    const late = setTimeout(() => {
+    const late = waits === Infinity ? null : setTimeout(() => {
       if (this.underway.delete(one)) this.redraw()
-    }, ANSWER_MS)
+    }, waits)
     return () => {
-      clearTimeout(late)
+      if (late !== null) clearTimeout(late)
       this.underway.delete(one)
     }
   }
@@ -582,7 +586,9 @@ export class TrustedPage extends Store<Shown | null> {
   // Confirm takes the place of the button that was pressed. A cancelled dialog asks for nothing
   pickFolder(): void {
     const stopped = this.last?.stopped ?? null
-    const answered = this.press({ asks: { kind: 'luoshu.pick', folder: '' }, before: new Set(this.last?.requests.map(({ id }) => id)) })
+    // The person takes as long as they take in the dialog, so this press has no time of its own: main answers when it closes,
+    // and a request it raised after a wait would else be drawn above the tabs and moved here
+    const answered = this.press({ asks: { kind: 'luoshu.pick', folder: '' }, before: new Set(this.last?.requests.map(({ id }) => id)) }, Infinity)
     this.call('app.pickFolder', undefined, reply => {
       if (reply.ok !== true || reply.result !== null) this.settleRequest(reply, stopped, FOLDER_PLACE, undefined, answered)
       else answered()

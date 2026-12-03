@@ -9,7 +9,7 @@ import { Commands } from './plugins.tsx'
 import type { FoundRow, InstallBox } from './install.ts'
 import { rowKeyOf } from './rows.ts'
 import { DrawingContext, goToFirstRequest, useDrawing } from './drawing.tsx'
-import { type Choice, choiceChange, confirmPlace, type Part, placedKey, type Said, type Screen, type Shown, STOPPED_PLACE, topNote, type TrustedPage } from './view.ts'
+import { type Choice, choiceChange, confirmPlace, inRow, type Part, placedKey, type Said, type Screen, type Shown, STOPPED_PLACE, topNote, type TrustedPage } from './view.ts'
 import { Word } from './word.tsx'
 
 // What the controls say while they take no press, in the foot of the window and never in the strip that names it
@@ -324,10 +324,12 @@ export function Answer({ said, page, grey }: { said: Said, page: TrustedPage, gr
 
 // The request above the tabs. One the human goes to from its row in the list leaves its room here until it was
 // answered, so the list doesn't move under the pointer while it waits. The room then closes and the window scrolls by it
-// where it can, so the row stays where it is
+// where it can, so the row stays where it is. A Confirm that goes to a place outside a list, the notes folder's for one,
+// leaves no room and no line, since it is drawn where it was asked for
 function Above({ shown, armed, page, refusal }: WaitingProps & { refusal?: ReactNode }) {
   const id = shown.screen.request?.id ?? null
   const place = confirmPlace(shown)
+  const row = place !== null && inRow(shown, place)
   const box = useRef<HTMLDivElement>(null)
   const was = useRef<{ id: string, height: number } | null>(null)
   const [left, leave] = useState<string | null>(null)
@@ -336,10 +338,14 @@ function Above({ shown, armed, page, refusal }: WaitingProps & { refusal?: React
       box.current!.style.minHeight = ''
       was.current = { id, height: box.current!.offsetHeight }
       leave(null)
-    } else if (place !== null && was.current?.id === id) {
+    } else if (place !== null && row && was.current?.id === id) {
       box.current!.style.minHeight = `${was.current!.height}px`
       was.current = null
       leave(rowKeyOf(place))
+    } else if (place !== null && !row) {
+      box.current!.style.minHeight = ''
+      was.current = null
+      leave(null)
     }
   })
   useLayoutEffect(() => {

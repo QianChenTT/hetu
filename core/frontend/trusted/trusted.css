@@ -18,6 +18,9 @@ header { position: sticky; z-index: 1; top: 0; padding: 0 2ch; }
    always kept, so one that comes moves nothing */
 #window { container-type: inline-size; }
 main { padding: 8px 2ch; }
+/* Where the content starts under the strip. What sticks under it holds off by exactly this, so one that is pushed down
+   in a tall tab and clamped by the box in a short one is where it rests in both and no tab moves it */
+:root { --rest: calc(var(--R) + 8px); }
 
 /* The tabs on the left, the picked one's content on the right. Restart and Quit come after the content and are drawn
    under the tabs, in the tabs' own place in the grid. The column holds the longest name with one
@@ -28,10 +31,10 @@ main { padding: 8px 2ch; }
 .app-actions { display: flex; flex-direction: column; align-items: flex-start; margin-top: var(--R); }
 @container (width >= 38.5rem) {
   main.tabbed { display: grid; grid-template-columns: 26ch minmax(0, 1fr); column-gap: 2ch; align-items: start; }
-  .side, .app-actions { grid-area: 1 / 1; position: sticky; top: calc(var(--R) * 1.5); }
+  .side, .app-actions { grid-area: 1 / 1; position: sticky; top: var(--rest); }
   .side { margin: 0; }
   .side [role="tablist"] { border-right: 1px solid var(--t14); }
-  .app-actions { top: calc(var(--R) * 2 + var(--side, 0px)); margin-top: calc(var(--R) / 2 + var(--side, 0px)); }
+  .app-actions { top: calc(var(--rest) + var(--R) / 2 + var(--side, 0px)); margin-top: calc(var(--R) / 2 + var(--side, 0px)); }
   .content { grid-area: 1 / 2; }
 }
 .tab.tab { flex-wrap: wrap; justify-content: space-between; gap: 1ch; padding-right: 1ch; }
