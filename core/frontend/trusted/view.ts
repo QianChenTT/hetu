@@ -350,8 +350,10 @@ export const requestKey = ({ id, heading, notes, type, revoke }: NonNullable<Scr
 
 // An answer at the place it was pressed at, its note null while it is on its way. It stays until the tab is picked again
 // or the same place answers anew, so a press never takes a line away above what was pressed. One that went through is
-// quiet: the switch, the state or the row that changed says it and only the status line reads it out
-// again is the change a refused Confirm's request was for, asked again from its place. size is the lines of the Confirm a
+// quiet: the switch, the state or the row that changed says it and only the status line reads it out. A note beside the
+// Install controls for a press that found nothing is not quiet though the reply went through: it is drawn with no
+// Dismiss and stays until the tab is picked again or that place answers anew. again is the change a refused Confirm's
+// request was for, asked again from its place. size is the lines of the Confirm a
 // press on its way will likely raise, for the card that stands in for it
 export type Said = { readonly place: string, readonly note: string | null, readonly refused: boolean, readonly quiet?: boolean, readonly again?: Change, readonly size?: number }
 
