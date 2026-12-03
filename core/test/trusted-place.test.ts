@@ -179,6 +179,25 @@ describe('a request the press did not raise', () => {
   })
 })
 
+describe('the notes folder pick', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('is not drawn above the tabs when the dialog was open longer than a press waits, and the Confirm stands in the tab', () => {
+    vi.useFakeTimers()
+    const { page, drawn, lists, answer, event, take } = made([], 'notes')
+    const change: Change = { kind: 'luoshu.pick', folder: 'C:\notes' }
+    page.pickFolder()
+    const dialog = take('app.pickFolder')
+    vi.advanceTimersByTime(5000)
+    event()
+    lists(list([held('r1', change)]))
+    answer(dialog, { held: 'r1' })
+    lists(list([held('r1', change)]))
+    expect(above(drawn)).toEqual([])
+    expect(confirmPlace(page.snapshot()!)).toBe('folder pick')
+  })
+})
+
 describe('an answer in the list', () => {
   it('stays through a press elsewhere, so nothing above that press moves, and goes with the tab picked again', () => {
     const { page, lists, answer, take } = made()
