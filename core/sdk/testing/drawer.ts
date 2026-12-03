@@ -576,6 +576,7 @@ export class FakeDrawer {
     else waiting.push(send)
   }
 
+  // eslint-disable-next-line max-lines-per-function -- over the limit before the check, split when next changed
   private answer(call: NonNullable<ReturnType<typeof parseDrawerCall>>): unknown {
     const need = (item: string) => {
       if (!this.has(item)) throw new Refusal('not-granted')

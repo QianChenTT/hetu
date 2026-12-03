@@ -24,6 +24,7 @@ const whileOff: Readonly<Record<string, string>> = Object.freeze({
 const RECOMMEND = 'hetu recommends keeping every security plugin on'
 const HEARTBEAT_OFF = 'Nothing then pings a plugin or ends a utility process that hangs, so a call to a hung plugin waits its whole deadline'
 
+// eslint-disable-next-line max-lines-per-function -- over the limit before the check, split when next changed
 export function describeChange(change: Change): Described {
   switch (change.kind) {
     case 'plugin.approve':

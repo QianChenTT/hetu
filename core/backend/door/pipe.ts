@@ -88,10 +88,12 @@ const listen = (server: net.Server, at: string) => new Promise<void>((resolve, r
 // Opens the pipe on its name or rejects. A name another server holds is never shared: on Windows the first server of a
 // pipe name keeps it. Elsewhere a socket is taken away only when no server answers on it, one a run that crashed left,
 // and anything at the name that is no socket stays
+// eslint-disable-next-line max-lines-per-function -- over the limit before the check, split when next changed
 export async function openPipe(options: PipeOptions): Promise<Pipe> {
   const { path: at, take, refused } = options
   const sockets = new Set<net.Socket>()
 
+  // eslint-disable-next-line max-lines-per-function -- over the limit before the check, split when next changed
   const served = (socket: net.Socket) => {
     sockets.add(socket)
     socket.on('error', () => {})

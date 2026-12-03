@@ -69,6 +69,7 @@ function arrangementOf(value: unknown): Arrangement {
   return parsed.success ? parsed.data : emptyArrangement()
 }
 
+// eslint-disable-next-line max-lines-per-function -- over the limit before the check, split when next changed
 export function startLayout(options: LayoutOptions): Layout {
   let loaded = false
   let arrangement = emptyArrangement()

@@ -102,6 +102,7 @@ function namedBy(arg: string): string[] | null {
 // that plugin run any command. A program runs by its real path with no shell, in an environment built from empty with
 // only the variables its item names, in a new empty folder of exec's own, and neither the program nor any argument may
 // name a file in the notes folder or in hetu's data, where a plugin could have written it
+// eslint-disable-next-line max-lines-per-function -- over the limit before the check, split when next changed
 export function createExec(options: ExecOptions = {}): Exec {
   const ambient = options.ambient ?? process.env
   const lookup = options.path ?? ambient.PATH ?? ambient.Path

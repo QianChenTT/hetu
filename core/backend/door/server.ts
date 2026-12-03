@@ -59,6 +59,7 @@ function rawAnswer(status: number, extra: Readonly<Record<string, string>> = {})
 
 // Opens the door on 127.0.0.1 and the port given, or rejects. A port that is taken is never traded for another, since
 // every URL a harness keeps names this one
+// eslint-disable-next-line max-lines-per-function -- over the limit before the check, split when next changed
 export function openDoor(options: DoorOptions): Promise<Door> {
   const times: DoorTimes = { headersMs: doorLimits.headersMs, requestMs: doorLimits.requestMs, keepAliveMs: doorLimits.keepAliveMs, checkMs: 1000, ...options.limits }
   const { take } = options

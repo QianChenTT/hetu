@@ -47,6 +47,7 @@ function loaded(options: Pick<UpdaterOptions, 'key' | 'pem'>, log: (line: string
 
 // The state of the last check, held for the trusted window, the checks the timer runs and a check on demand. A failed
 // check is quiet, a line in the log and nothing more. A refused one is a core record, update.refused with its reason
+// eslint-disable-next-line max-lines-per-function -- over the limit before the check, split when next changed
 export function createUpdater(options: UpdaterOptions): Updater {
   const log = options.log ?? (line => console.error(line))
   const running = versionParts(options.running)

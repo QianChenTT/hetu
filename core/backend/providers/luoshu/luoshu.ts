@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- over the limit before the check, split when next changed */
 import { createHash, randomBytes } from 'node:crypto'
 import { constants, createReadStream, watch, type BigIntStats, type FSWatcher } from 'node:fs'
 import { link, lstat, mkdir, open, readdir, realpath, rename, rm, stat, unlink, type FileHandle } from 'node:fs/promises'
@@ -85,6 +86,7 @@ function respelled(from: Canonical, input: string): Canonical {
 // the canonical one with the canonicaliser and holds the latch on its key until perform or release, so no other hetu
 // write to that name runs in between. A move holds the latches of both ends, taken in key order so two moves can't each
 // hold the latch the other waits on. perform acts on the paths prepare resolved, kept by callId
+// eslint-disable-next-line max-lines-per-function -- over the limit before the check, split when next changed
 export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
   const pageSize = options.pageSize ?? LIST_PAGE
   const publish = options.publish ?? (() => {})

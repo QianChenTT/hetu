@@ -29,6 +29,7 @@ export type Clients = {
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
+// eslint-disable-next-line max-lines-per-function -- over the limit before the check, split when next changed
 export function clientsOf(options: ClientsOptions): Clients {
   const { call } = options
   const answerEveryMs = options.answerEveryMs ?? 500

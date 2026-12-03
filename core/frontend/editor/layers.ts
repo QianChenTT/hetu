@@ -156,6 +156,7 @@ export class Layers {
   }
 
   // Everything laid out again: what the base layer holds, each view in its slot, each lifted element over its box
+  // eslint-disable-next-line max-lines-per-function -- over the limit before the check, split when next changed
   place(): void {
     const { base, stage } = this.parts
     const skeleton = this.ui.drawing() !== null ? this.skeleton : null

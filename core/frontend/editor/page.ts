@@ -60,6 +60,7 @@ function track(start: PointerEvent, moved: (event: PointerEvent, dragging: boole
   window.addEventListener('pointercancel', up, true)
 }
 
+// eslint-disable-next-line max-lines-per-function -- over the limit before the check, split when next changed
 function start(bridge: Bridge): void {
   const link = new CoreLink(bridge)
   link.start()
