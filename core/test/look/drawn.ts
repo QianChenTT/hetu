@@ -53,7 +53,11 @@ export const V1: Check = async (page, options) => {
   return result(items.length, items.filter(each => !each.pseudo).flatMap(item => {
     const failures: string[] = []
     const { display, 'line-height': line, 'writing-mode': writing } = item.style
-    const { w, h } = item.rect
+    const { w, h: box } = item.rect
+    // A press may reach up to 8 px past what is drawn above and below, its padding drawn out by a negative margin and its
+    // fill kept to the content box. What is measured is then the drawn box and the reach is no gap of its own
+    const reaches = is(item, 'press') && item.style['background-clip'] === 'content-box'
+    const h = box - (reaches ? px(item, 'padding-top') + px(item, 'padding-bottom') : 0)
     const divider = item.attributes.role === 'separator'
     const flat = writing === 'horizontal-tb'
     // A link in running text and a key named beside its control are no targets. A divider has 9 px to grab
@@ -64,7 +68,8 @@ export const V1: Check = async (page, options) => {
     // A line of 1 px takes its place out of the space beside it
     const edges = px(item, 'border-top-width') + px(item, 'border-bottom-width')
     const gaps = [...['margin', 'padding'].flatMap(space => [`${space}-top`, `${space}-bottom`]), ...(display!.endsWith('grid') || (display!.endsWith('flex') && (item.style['flex-wrap'] !== 'nowrap' || item.style['flex-direction']!.startsWith('column'))) ? ['row-gap'] : [])]
-    for (const property of display === 'inline' || divider || !flat || is(item, 'measured') ? [] : gaps) {
+    const vertical = ['margin-top', 'margin-bottom', 'padding-top', 'padding-bottom']
+    for (const property of display === 'inline' || divider || !flat || is(item, 'measured') ? [] : gaps.filter(each => !(reaches && vertical.includes(each) && Math.abs(px(item, each)) <= 8))) {
       // A part drawn out to the edge of what holds it takes its padding back
       const value = Math.abs(px(item, property))
       if (!Number.isNaN(value) && !sizes.some(size => close(value, size) || close(value + edges, size))) failures.push(`${property} ${value} px, not one of ${sizes.join(' ')}`)

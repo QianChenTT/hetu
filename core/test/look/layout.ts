@@ -58,7 +58,7 @@ const PROFILE_THEME = {
 }
 const STYLES = [
   'color', 'background-color', 'background-image', 'font-size', 'font-weight', 'line-height', 'display', 'visibility', 'opacity',
-  'overflow-x', 'overflow-y', 'position', 'margin-top', 'margin-bottom', 'padding-top', 'padding-bottom', 'row-gap', 'flex-wrap', 'flex-direction', 'writing-mode',
+  'overflow-x', 'overflow-y', 'position', 'margin-top', 'margin-bottom', 'padding-top', 'padding-bottom', 'background-clip', 'row-gap', 'flex-wrap', 'flex-direction', 'writing-mode',
   'box-shadow', 'text-shadow', 'filter', 'backdrop-filter', 'appearance', 'text-decoration-line', 'text-decoration-color',
   'transition-property', 'transition-duration', 'animation-name', 'animation-timing-function',
   ...['border-top', 'border-right', 'border-bottom', 'border-left', 'outline'].flatMap(edge => [`${edge}-width`, `${edge}-style`, `${edge}-color`]),

@@ -39,6 +39,9 @@ const APART = '<p>&nbsp;</p><p>&nbsp;</p>'
 const faults: [keyof typeof checks, string, string, RegExp][] = [
   ['V1', 'a low target', '<style>.t { height: 20px }</style><button class="t"><span>Low</span></button>', /button\.t "Low": a target of \d+ by 20 px/],
   ['V1', 'a control of its own height', '<style>.t { height: 30px }</style><button class="t"><span>High</span></button>', /button\.t "High": 30 px high, not whole rows of 24/],
+  ['V1', 'a button drawn 32 px tall', '<style>.t { height: 32px }</style><button class="t"><span>Tall</span></button>', /button\.t "Tall": 32 px high, not whole rows of 24/],
+  ['V1', 'a hit area grown with its fill drawn whole', '<style>.t { height: auto; padding-block: 4px; margin-block: -4px }</style><button class="t"><span>Grown</span></button>', /button\.t "Grown": 32 px high, not whole rows of 24/],
+  ['V1', 'a hit area grown by a gap of 10 px', '<style>.t { height: auto; padding-block: 10px; margin-block: -10px; background-clip: content-box }</style><button class="t"><span>Wide</span></button>', /button\.t "Wide": (padding-top|margin-top) 10 px/],
   ['V1', 'a gap of its own', '<style>.t { margin-top: 10px }</style><p class="t">Text</p>', /p\.t "Text": margin-top 10 px/],
   ['V1', 'a gap of its own in a column', '<style>.t { display: flex; flex-direction: column; gap: 10px }</style><div class="t"><p>One</p><p>Two</p></div>', /div\.t "One": row-gap 10 px/],
   ['V1', 'a line of its own', '<style>.t { line-height: 1.4 }</style><p class="t">Text</p>', /p\.t "Text": line-height 16\.8px/],
@@ -88,6 +91,13 @@ async function draw(fault = ''): Promise<void> {
   html = `<!doctype html><html lang="en" data-theme="light"><head><link rel="stylesheet" href="hetu.css"></head><body>${CLEAN}${fault}</body></html>`
   await page.goto(LOOK)
 }
+
+// A press may reach 4 px beyond what is drawn, the fill kept to the content box, so its drawn box is what the rows measure
+it('V1 measures a press by its drawn box, not by the hit area around it', async () => {
+  await draw('<style>.t { height: auto; padding-block: 4px; margin-block: -4px; background-clip: content-box }</style><button class="t"><span>Reach</span></button>')
+  const { failures } = await checks.V1(page, OPTIONS)
+  expect(failures.filter(failure => failure.includes('"Reach"'))).toEqual([])
+})
 
 describe.each(Object.keys(checks) as (keyof typeof checks)[])('%s', id => {
   it('passes the clean page', async () => {
