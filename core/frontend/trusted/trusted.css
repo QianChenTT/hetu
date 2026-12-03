@@ -34,21 +34,19 @@ main { padding: 8px 2ch; }
   .app-actions { top: calc(var(--R) * 2 + var(--side, 0px)); margin-top: calc(var(--R) / 2 + var(--side, 0px)); }
   .content { grid-area: 1 / 2; }
 }
-.tab.tab { flex-wrap: nowrap; justify-content: space-between; gap: 1ch; padding-right: 1ch; }
+.tab.tab { flex-wrap: wrap; justify-content: space-between; gap: 1ch; padding-right: 1ch; }
 /* Greyed it has no cell after it either */
 .tab.tab::after { content: none; }
 
 /* What waits on a tab, its hue with its word, on the tab's own line at its right end. The sheet's .mark is a button of one
    mark, so what it sets is undone. Its place is kept while it is empty, so no tab moves as a count comes or goes */
-.tab .mark { min-width: 0; margin: 0 0 0 auto; overflow: visible; display: flex; gap: 1ch; text-transform: uppercase; }
+.tab .mark { min-width: 0; margin: 0 0 0 auto; overflow: visible; overflow-wrap: normal; display: flex; gap: 1ch; text-transform: uppercase; }
 .tab .mark .more { color: var(--t70); }
 .tab .tab-name { flex: none; margin-right: auto; text-align: left; }
 .state { text-transform: uppercase; }
 
 /* A bracket round longer text opens at its first line and closes at its last */
 button { height: auto; min-height: var(--R); align-items: flex-start; white-space: normal; text-align: left; }
-/* A press lands a little around what is drawn, which takes no room and lights up only the drawn part */
-button:not([role="tab"]) { padding-block: 4px; margin-block: -4px; background-clip: content-box; }
 button::before, button::after { flex: none; }
 button::after { align-self: flex-end; }
 /* A yes or no the size of a row, drawn as the sheet draws a choice */
@@ -197,7 +195,7 @@ h2 { margin-bottom: calc(var(--R) / 2); border-bottom: 1px solid var(--t14); }
 .entry-body .note { padding-left: 0; }
 /* A fold's mark keeps its four cells, so the names line up with what stands under them */
 /* Only its mark and the name light up, never the line's empty rest */
-button.twist-name { text-align: left; min-width: 0; justify-self: start; }
+button.twist-name { text-align: left; min-width: 0; justify-self: start; overflow-wrap: anywhere; }
 button.twist-name::before { content: "[+] " / ""; flex: none; }
 button.twist-name[aria-expanded="true"]::before { content: "[-] " / ""; }
 button.twist-name::after { content: none; }
