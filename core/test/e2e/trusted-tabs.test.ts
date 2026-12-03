@@ -260,10 +260,10 @@ describe('the Tab order', () => {
     expect(before.under).toBeGreaterThan(8)
     expect(before.under).toBeLessThan(24)
     await page.evaluate(() => window.scrollTo(0, 400))
-    // The tabs stick a line and a half under the window's top, in the sheet's own line
+    // The tabs stick where they rest under the window's top, in the sheet's own line
     const stuck = await page.evaluate(() => {
       const probe = document.createElement('div')
-      probe.style.height = 'calc(var(--R) * 1.5)'
+      probe.style.height = 'var(--rest)'
       document.body.append(probe)
       const height = probe.getBoundingClientRect().height
       probe.remove()
