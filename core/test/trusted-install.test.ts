@@ -409,16 +409,19 @@ describe('the install flow against a fake main', () => {
 
   it('draws what a link or a source gave nothing for, since a quiet note is drawn nowhere', () => {
     const { page, answer, last } = started()
-    const drawn = (shown: { said?: readonly { place: string, quiet?: boolean }[] }) => shown.said?.findLast(one => one.place === 'install')?.quiet !== true
+    const drawn = (shown: { said?: readonly { place: string, quiet?: boolean }[] }) => {
+      const one = shown.said?.findLast(each => each.place === 'install')
+      expect(one).toBeDefined()
+      expect(one?.quiet).not.toBe(true)
+    }
     page.installer.find('https://github.com/someone/nothing')
     answer({ problem: 'no-release' })
-    expect(drawn(last())).toBe(true)
+    drawn(last())
     page.installer.pick('zip')
     answer({ problem: 'same-id' })
-    expect(drawn(last())).toBe(true)
+    drawn(last())
     page.installer.find('   ')
-    answer(calm())
-    expect(drawn(last())).toBe(true)
+    drawn(last())
   })
 
   it('asks for the ticked plugins in the order found as a security request, whose Confirm draws the plugins manager’s words alone', () => {
