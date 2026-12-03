@@ -488,7 +488,8 @@ export class TrustedPage extends Store<Shown | null> {
       call: (action, args, then) => this.call(action, args, then),
       settle: (reply, note, beside) => {
         this.drop(INSTALL_PLACE)
-        this.settle(reply, 'other', note, beside === true ? INSTALL_PLACE : null)
+        // A note beside the controls says what the press gave nothing for, so it is drawn and not quiet
+        this.settle(reply, 'other', note, beside === true ? INSTALL_PLACE : null, undefined, undefined, beside === true)
       },
       redraw: () => this.redraw(),
     })
