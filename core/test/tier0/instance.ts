@@ -55,11 +55,26 @@ const DOOR_LOCK = path.join(LOCKS, 'door.lock')
 
 export async function runFacts() {
   const stamp = await readBuildStamp(drivenOut())
+  const plugins = await pluginsProvenance(pluginsDir(), pluginsZip())
+  // A run on a zip that isn't the checkout's own build proves nothing about the plugins the pin names, so it stops
+  // here instead of passing on old plugins
+  if (!plugins.consistent) throw new Error(staleZip(plugins))
   return {
     build: { ...stamp, app: drivenApp() },
     os: { platform: process.platform, release: os.release(), arch: process.arch },
-    plugins: await pluginsProvenance(pluginsDir(), pluginsZip()),
+    plugins,
   }
+}
+
+// What makes a plugins zip not the checkout's own build, and how to rebuild it
+export function staleZip(plugins: PluginsProvenance): string {
+  const why = [
+    plugins.sums === 'missing' ? 'no SHA256SUMS names it' : null,
+    plugins.builtFiles === 'differ' ? 'its files differ from the checkout\x27s built ones' : null,
+    plugins.newerThanTree ? null : 'a file the checkout tracks is newer than it',
+    plugins.dirty ? 'the checkout has changes' : null,
+  ].filter(each => each !== null)
+  return `${plugins.zip} is not a build of ${plugins.commit.slice(0, 7)}: ${why.join(', ')}. Run npm run pack in the plugins checkout`
 }
 export type RunFacts = { build: BuildStamp & { app: string }, os: { platform: string, release: string, arch: string }, plugins: PluginsProvenance }
 
