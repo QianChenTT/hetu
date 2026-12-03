@@ -12,6 +12,9 @@ updates:
     ignore:
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # The root typescript is 6 for typescript-eslint, which caps its peer below 6.1. core keeps its own 7 for the compiler
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
 
   # Action SHAs in .github/workflows
   - package-ecosystem: github-actions

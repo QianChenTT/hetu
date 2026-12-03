@@ -56,6 +56,22 @@ jobs:
       - name: check copies
         run: npm run check:copies
 
+  # D-560 size limits: no file over 800 lines, no function over 80, tests left out. A function or file that needs more
+  # carries a disable comment saying why. Ubuntu is the cheapest runner and the check reads source only
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: install packages
+        run: npm ci --ignore-scripts
+      - name: size limits
+        run: npm run lint
+
   # The built app on both systems, driven by Playwright
   e2e:
     strategy:
