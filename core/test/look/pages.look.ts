@@ -96,17 +96,24 @@ describe('the trusted window, each tab with a request and an install to review',
     }
     judged(result(found.reduce((all, { examined }) => all + examined, 0), found.flatMap(({ failures }) => failures)), skip)
   })
+
+  it('draws no blank stretch taller than a row on the Plugins tab with the review of an install above it', async () => {
+    await page.locator('#tab-plugins').click()
+    await until(async () => await page.locator('#panel').getAttribute('aria-labelledby') === 'tab-plugins')
+    judged(await blanks(page), () => {}, true)
+  })
 })
 
 describe('the trusted window, switching tabs and a Confirm raised in a tab', () => {
   let app: ElectronApplication
+  let editor: Page
   let page: Page
   beforeAll(async () => {
     const dataDir = await temp()
     await new StateStore(dataDir).writeSwitches(defaultSwitches())
     await setUp(dataDir)
     app = await launch(dataDir, { HETU_INSTALL_DIR: await temp(), HETU_NO_RELAUNCH: '1' }, UNSCALED)
-    const editor = await editorPage(app)
+    editor = await editorPage(app)
     expect((await ask(editor, 'app.openSecurity')).ok).toBe(true)
     page = await pageAt(app, 'hetu://trusted/')
     await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
@@ -156,6 +163,26 @@ describe('the trusted window, switching tabs and a Confirm raised in a tab', () 
       await picked(tab)
       found.push(await blanks(page))
     }
+    judged(result(found.reduce((all, { examined }) => all + examined, 0), found.flatMap(({ failures }) => failures)), () => {}, true)
+  })
+
+  it('draws no blank stretch taller than a row with the limits opened to Customize, the Install controls open or a Confirm above the tabs', async () => {
+    const found: Result[] = []
+    await picked('limits')
+    await page.getByRole('radio', { name: 'Customize' }).click()
+    await tick(100)
+    found.push(await blanks(page))
+    await picked('plugins')
+    await openInstall(page)
+    await tick(100)
+    found.push(await blanks(page))
+    // A Confirm another window raised, above the tabs
+    expect((await ask(editor, 'security.request', { change: { kind: 'luoshu.pick', folder: await temp() } })).ok).toBe(true)
+    await until(async () => await page.locator('.waiting .request').count() === 1)
+    await tick(1300)
+    found.push(await blanks(page))
+    await page.locator('.waiting .request').getByRole('button', { name: 'Cancel' }).click()
+    await until(async () => await page.locator('.waiting .request').count() === 0)
     judged(result(found.reduce((all, { examined }) => all + examined, 0), found.flatMap(({ failures }) => failures)), () => {}, true)
   })
 

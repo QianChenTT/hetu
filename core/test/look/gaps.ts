@@ -37,16 +37,20 @@ function inkOf(item: Item, row: number, ground: string): Rect[] {
 }
 
 // Stretches of the content, from its top to its bottom, across its whole width, where nothing is drawn and that are taller
-// than one row. A space of a row is the gap a group keeps from the next. Where a hidden thing leaves room it is the room
-export async function blanks(page: Page, scope = '.content'): Promise<Result> {
+// than one row. A space of a row is the gap a group keeps from the next. A reserved line, named by its selector, counts as drawn
+export async function blanks(page: Page, { scope = '.content', reserved = '#guide-held' } = {}): Promise<Result> {
+  // From the top, where what sticks under the strip stands in its own slot and leaves none empty
+  await page.evaluate(() => scrollTo(0, 0))
   const items = await read(page)
+  // A line that keeps its room empty on purpose, so it can show without moving anything, is named and counts as drawn
+  const kept = await page.evaluate(selector => [...document.querySelectorAll(selector)].map(each => { const { x, y, width, height } = each.getBoundingClientRect(); return { x: x + scrollX, y: y + scrollY, w: width, h: height } }), reserved)
   const area = items.find(item => item.tag === 'div' && item.attributes.class?.split(' ').includes(scope.slice(1)))
   if (area === undefined) return result(0, [`${scope} isn't drawn`])
   const row = rowOf(items)
   const ground = items.find(item => item.tag === 'body')!.style['background-color']!
   const { y: top, h: height } = area.rect
   const inside = items.filter(item => item !== area && above(item).includes(area))
-  const ink = inside.flatMap(item => inkOf(item, row, ground!)).filter(rect => rect.h > 0 && rect.w > 0).map(({ y, h }): [number, number] => [Math.max(y, top), Math.min(y + h, top + height)])
+  const ink = [...inside.flatMap(item => inkOf(item, row, ground!)), ...kept].filter(rect => rect.h > 0 && rect.w > 0).map(({ y, h }): [number, number] => [Math.max(y, top), Math.min(y + h, top + height)])
     .filter(([from, to]) => to > from).sort((a, b) => a[0] - b[0])
   const failures: string[] = []
   let reached = top

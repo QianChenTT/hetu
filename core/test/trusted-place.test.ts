@@ -42,7 +42,7 @@ function made(first: HeldRequest[] = [], tab: Tab = 'plugins') {
   page.pickTab(tab)
   drawn.length = 0
   return {
-    page, drawn, lists, answer, event: () => hears({ v: 1, kind: 'event', topic: 'core.status', seq: 1 }),
+    page, drawn, lists, answer, refuse: (one: Message, code: string) => hears({ v: 1, kind: 'reply', id: one.id, ok: false, refusal: { code } }), event: () => hears({ v: 1, kind: 'event', topic: 'core.status', seq: 1 }),
     take: (action: string) => sent.splice(sent.findIndex(one => one.action === action), 1)[0]!,
   }
 }
@@ -195,6 +195,21 @@ describe('the notes folder pick', () => {
     lists(list([held('r1', change)]))
     expect(above(drawn)).toEqual([])
     expect(confirmPlace(page.snapshot()!)).toBe('folder pick')
+  })
+})
+
+describe('a Cancel of a request that shows a refusal', () => {
+  it('takes the refusal away with the press, so the window closes up in one step and not when the core answers', () => {
+    const { page, lists, refuse, take } = made()
+    const change: Change = { kind: 'plugin.off', plugin: 'heartbeat' }
+    lists(list([held('r1', change)]))
+    page.confirm('r1')
+    refuse(take('security.confirm'), 'stale')
+    lists(list([held('r1', change)]))
+    expect(page.snapshot()!.refused).toBe(true)
+    page.cancel('r1')
+    expect(page.snapshot()!.note).toBeNull()
+    expect(page.snapshot()!.refused).toBe(false)
   })
 })
 
