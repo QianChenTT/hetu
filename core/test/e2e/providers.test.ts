@@ -275,9 +275,8 @@ self.onmessage = event => {
     const row = (id: string) => rowOf(page, `folder:${id}`)
     await until(async () => (await row('listener').innerText()).includes('class 3'))
     await tick(PAST_DELAY)
-    // The approval may already stand at the top, where the row only points to it
-    const approve = row('reader').getByRole('button', { name: 'Approve reader', exact: true })
-    if (await approve.count() === 1) await approve.click()
+    // hetu raises the approval of a plugin it found, which stands at the top, so the row points to it
+    await row('reader').getByRole('button', { name: 'Go to the request for reader', exact: true }).click()
     await until(async () => (await page.locator('#root').innerText()).includes('Raises listener from class 3, Network to class 4, Powerful'))
     await tick(PAST_DELAY)
     await page.getByRole('button', { name: 'Confirm' }).click()

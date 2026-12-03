@@ -6,10 +6,10 @@ import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { ask, stubPicker } from '../drive.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
-import { editLimit } from '../trusted-rows.ts'
+import { editLimit, openInstall } from '../trusted-rows.ts'
 import { cleanup, editorPage, launch, pageAt, setUp, temp, tick, until, visibleWindows } from './helpers.ts'
 
-// How the trusted window is drawn: light whatever the system's theme, its strip, its brackets, nothing cut or out of the
+// How the trusted window is drawn: dark whatever the system’s theme, its strip, its brackets, nothing cut or out of the
 // window at any width and what decides kept in view
 
 afterEach(cleanup)
@@ -46,11 +46,6 @@ async function started(dark: boolean): Promise<{ app: ElectronApplication, edito
 const gateOff = async (editor: Page, page: Page) => {
   expect((await ask(editor, 'security.request', { change: { kind: 'plugin.off', plugin: 'gate' } })).ok).toBe(true)
   await until(async () => await page.locator('section.request:not(.installing)').count() === 1)
-}
-
-// The install controls stand in a fold the Plugins tab opens
-const openInstall = async (page: Page) => {
-  if (await page.locator('.install-controls').count() === 0) await page.getByRole('button', { name: 'Install a plugin', exact: true }).click()
 }
 
 async function installs(app: ElectronApplication, page: Page, ids: string[]): Promise<void> {
@@ -127,6 +122,10 @@ describe('a control', () => {
     await tick(PAST_DELAY)
     // Cancel stands first, and Confirm waits for the typed word
     expect(await around(page, '.decide button:nth-child(1)')).toEqual(['[ ', ' ]'])
+    // Confirm has its brackets once the word it waits for is typed
+    const word = JSON.parse((await page.locator('section.request:not(.installing) .label').first().innerText())) as string
+    await page.getByLabel(`Type ${word} to confirm`).fill(word)
+    expect(await around(page, '.decide button:nth-child(2)')).toEqual(['[ ', ' ]'])
   })
 
   // Put in by the test, since the window has no button that lists
@@ -225,7 +224,17 @@ describe('the window’s text', () => {
         if (each.matches('button:not([role=tab])')) {
           const button = each as HTMLElement
           const parent = getComputedStyle(button.parentElement!)
-          const room = button.parentElement!.clientWidth - parseFloat(parent.paddingLeft) - parseFloat(parent.paddingRight)
+          let room = button.parentElement!.clientWidth - parseFloat(parent.paddingLeft) - parseFloat(parent.paddingRight)
+          // In a grid it has the columns it is placed in, since the others hold the row's state and actions beside it
+          if (parent.display === 'grid') {
+            const tracks = parent.gridTemplateColumns.split(' ').map(parseFloat)
+            const gap = parseFloat(parent.columnGap) || 0
+            const origin = button.parentElement!.getBoundingClientRect().left + parseFloat(parent.paddingLeft)
+            const at = tracks.findIndex((_, track) => Math.abs(origin + tracks.slice(0, track).reduce((sum, width) => sum + width + gap, 0) - box.left) < 1)
+            const end = getComputedStyle(button).gridColumnEnd
+            const span = end === '-1' ? tracks.length - at : Number(/^span (\d+)$/.exec(end)?.[1] ?? 1)
+            if (at >= 0) room = tracks.slice(at, at + span).reduce((sum, width) => sum + width, 0) + gap * (span - 1)
+          }
           // It wraps when it is taller than it is on one line, which it needn't when it fits a row of its own
           button.style.cssText = 'white-space: nowrap; width: max-content; max-width: none'
           const single = button.getBoundingClientRect().height
@@ -269,7 +278,7 @@ describe('a request’s Confirm and Cancel', () => {
     const places = () => page.locator('.decide button').evaluateAll(all => all.map(each => each.getBoundingClientRect().top))
     const before = await places()
     expect((await ask(editor, 'security.request', { change: { kind: 'limit.set', constant: 'readyMs', value: 20000, plugin: null } })).ok).toBe(true)
-    await until(async () => (await page.locator('section.request').innerText()).includes('Next: '))
+    await until(async () => (await page.locator('section.request').innerText()).includes('Next: Set the limit Time to start (ms) to 20000 for every plugin'))
     expect(await places()).toEqual(before)
     // A window whose bottom edge is just under the field, so the bar stands over it until it takes focus
     await page.evaluate(() => window.scrollTo(0, 0))
@@ -308,6 +317,8 @@ describe('a note', () => {
     await row.getByRole('button', { name: 'Set', exact: true }).click()
     await page.locator('p.note [data-status]').waitFor()
     expect(await said('p.note:has([data-status])')).toEqual(['REFUSED What you typed doesn’t match', 'REFUSED rgb(255, 77, 77)'])
+    // The note is read aloud where it is drawn
+    expect(await page.locator('p.note:has([data-status])').first().getAttribute('aria-live')).toBe('polite')
     await row.locator('input').fill('ten')
     await row.getByRole('button', { name: 'Set', exact: true }).click()
     await page.locator('.limit-wrong').waitFor()
