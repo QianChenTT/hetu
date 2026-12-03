@@ -32,7 +32,6 @@ const refuse = (code: RefusalCode) => frozen({ code })
 
 const isState = (value: unknown): value is PolicyJobState => (policyJobStates as readonly unknown[]).includes(value)
 
-// eslint-disable-next-line max-lines-per-function -- over the limit before the check, split when next changed
 export function createGateActions(options: GateActionsOptions): GateActions {
   // The gate's time spent for each principal in the current second
   const seconds = new Map<string, { second: number, spent: number }>()

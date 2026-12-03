@@ -57,7 +57,6 @@ type Repo = { dir: string, git: string, env: Env }
 // git never sees the notes folder: it runs with --git-dir alone from an empty folder of history's own, takes each
 // note's bytes on stdin and never a path to open, so no config, hook, filter or nested repo under the notes is read.
 // prepare canonicalises each path, so the gate decides on the name the note really has
-// eslint-disable-next-line max-lines-per-function -- over the limit before the check, split when next changed
 export function createHistory(options: HistoryOptions = {}): History {
   const fileBytes = options.fileBytes ?? HISTORY_FILE_BYTES
   const commitBytes = options.commitBytes ?? HISTORY_COMMIT_BYTES

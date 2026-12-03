@@ -14,7 +14,7 @@
   "scripts": {
     "test": "npm test -w core --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "lint": "eslint .",
+    "lint": "eslint . && eslint -c eslint.warn.config.js .",
     "check:copies": "node scripts/check-copies.ts",
     "build:main": "node core/build/main.ts",
     "test:e2e": "npm run build:main && npm run test:e2e -w hetu-core",

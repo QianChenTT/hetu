@@ -48,7 +48,6 @@ function tell(err: unknown): void {
   dialog.showErrorBox('hetu could not start', reason(err))
 }
 
-// eslint-disable-next-line max-lines-per-function -- over the limit before the check, split when next changed
 async function start(): Promise<void> {
   let installDir: string
   let codeDir: string

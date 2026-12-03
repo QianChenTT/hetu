@@ -35,7 +35,6 @@ function clientOf(call: CallHead): string {
 
 // Paths, expiry and holders in memory for the run, so a restart frees every lock. Expired locks go as they are read and
 // nothing runs on a timer, so an expiry is told only once a check, a lock action or another folder meets it
-// eslint-disable-next-line max-lines-per-function -- over the limit before the check, split when next changed
 export function createLock(options: LockOptions): Lock {
   const table = new Map<string, Held>()
   let opening: (Opening & { folder: string }) | null = null

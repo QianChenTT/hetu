@@ -210,7 +210,6 @@ export class TreeView {
     return this.render(this.tree)
   }
 
-  // eslint-disable-next-line max-lines-per-function -- over the limit before the check, split when next changed
   private build(node: UiNode, seen: Set<string>): HTMLElement {
     seen.add(node.id)
     let held = this.held.get(node.id)

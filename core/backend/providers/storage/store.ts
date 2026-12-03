@@ -35,7 +35,6 @@ export type Storage = Provider & {
 // storage.* and cache.* for every caller, each in the space spaceOf names under storage/ and cache/. A stored key is one
 // JSON line naming the key, then its hash line. The cache has no hash line and is rebuildable. Calls on one space run
 // one at a time, so a set counted against the quota can't race another. Spaces don't wait on each other
-// eslint-disable-next-line max-lines-per-function -- over the limit before the check, split when next changed
 export function createStorage(options: { quotas?: Quotas } = {}): Storage {
   const quotas = options.quotas ?? fixedQuotas
   let dataDir: string | null = null
