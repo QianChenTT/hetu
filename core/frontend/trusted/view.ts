@@ -489,7 +489,7 @@ export class TrustedPage extends Store<Shown | null> {
       settle: (reply, note, beside) => {
         this.drop(INSTALL_PLACE)
         // A note beside the controls says what the press gave nothing for, so it is drawn and not quiet
-        this.settle(reply, 'other', note, beside === true ? INSTALL_PLACE : null, undefined, undefined, beside === true)
+        this.settle(reply, 'other', note, { from: beside === true ? INSTALL_PLACE : null, loud: beside === true })
       },
       redraw: () => this.redraw(),
     })
@@ -510,14 +510,14 @@ export class TrustedPage extends Store<Shown | null> {
       // A choice in the stopped mode applied, so hetu starts again with it
       if (reply.ok === true && stopped !== null) this.call('app.relaunch')
       const said = reply.ok === true && from !== null && kind !== undefined ? done[kind] ?? CONFIRMED : undefined
-      this.settle(reply, 'other', said, from, answered, reply.ok === true ? undefined : this.changes.get(requestId))
+      this.settle(reply, 'other', said, { from, answered, again: reply.ok === true ? undefined : this.changes.get(requestId) })
     })
   }
 
   cancel(requestId: string): void {
     const from = this.fromOf(requestId)
     const answered = this.answering(requestId, from)
-    this.call('security.cancel', { requestId }, reply => this.settle(reply, 'other', reply.ok === true && from !== null ? CANCELLED : undefined, from, answered))
+    this.call('security.cancel', { requestId }, reply => this.settle(reply, 'other', reply.ok === true && from !== null ? CANCELLED : undefined, { from, answered }))
   }
 
   // A press under way, until the list read after its answer is drawn or it goes unanswered for too long. Answers how to
@@ -565,11 +565,11 @@ export class TrustedPage extends Store<Shown | null> {
   }
 
   stop(plugin: string, from: string | null = null): void {
-    this.call('core.stop', { plugin }, reply => this.settle(reply, 'other', reply.ok === true && from !== null ? 'Stopped' : undefined, from))
+    this.call('core.stop', { plugin }, reply => this.settle(reply, 'other', reply.ok === true && from !== null ? 'Stopped' : undefined, { from }))
   }
 
   restart(plugin: string, from: string | null = null): void {
-    this.call('core.restart', { plugin }, reply => this.settle(reply, 'other', reply.ok === true && from !== null ? 'Restarted' : undefined, from))
+    this.call('core.restart', { plugin }, reply => this.settle(reply, 'other', reply.ok === true && from !== null ? 'Restarted' : undefined, { from }))
   }
 
   relaunch(): void {
@@ -644,12 +644,12 @@ export class TrustedPage extends Store<Shown | null> {
   private settleRequest(reply: Reply, stopped: StoppedMode | null, from: string | null = null, did?: string, answered?: () => void, loud = false): void {
     const applied = reply.ok === true && (reply.result as { applied?: unknown } | null)?.applied === true
     if (applied && stopped !== null) this.call('app.relaunch')
-    this.settle(reply, 'request', applied && from !== null ? did : undefined, from, answered, undefined, loud)
+    this.settle(reply, 'request', applied && from !== null ? did : undefined, { from, answered, loud })
   }
 
   // said is a note of the caller's own for an answer the core gave, from the place in the list or of the Install
   // controls it was pressed at
-  private settle(reply: Reply, sent: 'request' | 'other' = 'other', said?: string, from: string | null = null, answered: () => void = () => {}, again?: Change, loud = false): void {
+  private settle(reply: Reply, sent: 'request' | 'other' = 'other', said?: string, { from = null, answered = () => {}, again, loud = false }: { from?: string | null, answered?: () => void, again?: Change, loud?: boolean } = {}): void {
     const code = reply.ok === true ? null : reply.refusal?.code
     // A Confirm answers throttled when it came too soon or with no press main heard. A request answers throttled inside
     // the input delay as well as when its sender's places are full or no press came with it, the delay told apart by the
