@@ -523,6 +523,9 @@ export class TrustedPage extends Store<Shown | null> {
   cancel(requestId: string): void {
     const from = this.fromOf(requestId)
     const answered = this.answering(requestId, from)
+    // What the page said of this request goes with the press, so the window closes up in one step and not again once the
+    // core has answered
+    if (from === null && this.above !== null) this.redraw(() => this.put(null, false, null))
     this.call('security.cancel', { requestId }, reply => this.settle(reply, 'other', reply.ok === true && from !== null ? CANCELLED : undefined, { from, answered }))
   }
 

@@ -173,7 +173,8 @@ h2 { margin-bottom: calc(var(--R) / 2); border-bottom: 1px solid var(--t14); }
 .plugins h3 { margin-top: var(--R); padding-bottom: 8px; border-bottom: 1px solid var(--ink); text-transform: uppercase; }
 .list-head + h3, .parts > h3:first-child { margin-top: 0; }
 .plugins > .empty { margin-top: calc(var(--R) / 2); }
-.plugins > .install-controls { padding: 8px 0 calc(var(--R) / 2); margin-bottom: 0; }
+/* The next group's heading keeps the one row between them, so no padding here stacks on it */
+.plugins > .install-controls { padding: 0; margin-bottom: 0; }
 .entry { padding: 8px 0; border-bottom: 1px solid var(--t14); }
 /* One grid for the whole list, each row's head on it through subgrid, so names, classes, states and actions stand in the
    same columns on every row, each as wide as its widest */
@@ -257,6 +258,8 @@ button.twist-name[aria-expanded="true"][aria-disabled="true"]::before { content:
 .limit-acts { display: flex; gap: 0 1ch; }
 .limit-wrong { padding-left: 1ch; }
 .limit-group { margin-top: var(--R); }
+/* The row between groups is the group's own, the heading's would double it */
+.limit-group > h3:first-child { margin-top: 0; }
 .limit-group > .limit { grid-column: 1 / -1; }
 .limit + .limit { margin-top: 0; }
 .limits .limit-set { padding-left: 2ch; }
