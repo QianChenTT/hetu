@@ -407,6 +407,20 @@ describe('the install flow against a fake main', () => {
     expect(installNote(last())).toBe('Paste a link to a GitHub repository or release')
   })
 
+  it('draws what a link or a source gave nothing for, since a quiet note is drawn nowhere', () => {
+    const { page, answer, last } = started()
+    const drawn = (shown: { said?: readonly { place: string, quiet?: boolean }[] }) => shown.said?.findLast(one => one.place === 'install')?.quiet !== true
+    page.installer.find('https://github.com/someone/nothing')
+    answer({ problem: 'no-release' })
+    expect(drawn(last())).toBe(true)
+    page.installer.pick('zip')
+    answer({ problem: 'same-id' })
+    expect(drawn(last())).toBe(true)
+    page.installer.find('   ')
+    answer(calm())
+    expect(drawn(last())).toBe(true)
+  })
+
   it('asks for the ticked plugins in the order found as a security request, whose Confirm draws the plugins manager’s words alone', () => {
     const { sent, page, answer, hears, last } = started()
     page.installer.pick('zip')
