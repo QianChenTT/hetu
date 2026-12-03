@@ -61,10 +61,12 @@ describe('the trusted window’s own stylesheet', () => {
     expect(await own()).not.toMatch(/border-radius|box-shadow|text-shadow|gradient\(|font-weight|\bbold\b|transition|animation|opacity|@font-face|url\(/)
   })
 
-  // The check of the design profile reads a press as whole rows of 24 px with no gap of 4 px, and every word of an id is read
-  it('gives a press no padding or margin of its own, wraps a fold’s name anywhere and lets a tab’s mark go under its name', async () => {
+  // A press reaches 4 px past what is drawn and its fill stays on the drawn part, and every word of an id is read
+  it('lets a press reach past its fill, wraps a fold’s name anywhere and lets a tab’s mark go under its name', async () => {
     const css = await own()
-    expect(css).not.toMatch(/margin-block:\s*-|padding-block:\s*4px/)
+    expect(css).toContain('button:not([role="tab"]) { padding-block: 4px; margin-block: -4px; background-clip: content-box; }')
+    // A shorthand would set the clip back to the border box and light the whole hit area
+    expect([...css.matchAll(/([^{}]*button[^{}]*)\{([^{}]*)\}/g)].filter(([, , body]) => /(?:^|[;\s])background:/.test(body!)).map(([, selector]) => selector!.trim())).toEqual([])
     const rule = (selector: string) => new RegExp(`(?:^|\n)${selector.replaceAll('.', '\\.')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
     expect(rule('button.twist-name')).toContain('overflow-wrap: anywhere')
     expect(rule('.tab.tab')).toContain('flex-wrap: wrap')
