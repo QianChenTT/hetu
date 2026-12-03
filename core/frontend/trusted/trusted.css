@@ -47,6 +47,8 @@ main { padding: 8px 2ch; }
 
 /* A bracket round longer text opens at its first line and closes at its last */
 button { height: auto; min-height: var(--R); align-items: flex-start; white-space: normal; text-align: left; }
+/* A press lands a little around what is drawn, which takes no room and lights up only the drawn part */
+button:not([role="tab"]) { padding-block: 4px; margin-block: -4px; background-clip: content-box; }
 button::before, button::after { flex: none; }
 button::after { align-self: flex-end; }
 /* A yes or no the size of a row, drawn as the sheet draws a choice */
@@ -149,7 +151,7 @@ h2 { margin-bottom: calc(var(--R) / 2); border-bottom: 1px solid var(--t14); }
 .guide-steps button { width: 100%; padding-right: 2ch; }
 .guide-steps button::before { content: "\00a0" / ""; width: 2ch; padding-left: .5ch; color: inherit; }
 .guide-steps button::after { content: none; }
-.guide-steps button[aria-current="step"] { background: var(--t10); }
+.guide-steps button[aria-current="step"] { background-color: var(--t10); }
 .guide-steps button[aria-current="step"]::before { content: "\203a" / ""; }
 
 /* Read out by a screen reader and not drawn */
