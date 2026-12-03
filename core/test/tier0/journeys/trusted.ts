@@ -50,7 +50,8 @@ export async function pressArmed(instance: Instance, target: Locator): Promise<v
 // route. The row's key is `<from>:<id>` as the page makes it, folder:links for a plugin of the plugin folder
 export async function openRow(instance: Instance, trusted: Page, key: string): Promise<Locator> {
   const row = rowOf(trusted, key)
-  const fold = row.getByRole('button', { name: key.slice(key.indexOf(':') + 1), exact: true })
+  // The row's own head, found by the row and not by a name, which two plugins may share
+  const fold = row.locator('[data-head]')
   await drawn(fold, `the row of ${key}`)
   if (await fold.getAttribute('aria-expanded') !== 'true') await pressArmed(instance, fold)
   await until(async () => await fold.getAttribute('aria-expanded') === 'true', `the row of ${key} open`)

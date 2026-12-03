@@ -19,7 +19,7 @@ import { armed, EMITTED_SHOW, PICKER_FOCUS, profiles, showUnseen, start, tickCla
 import { counted } from '../log.ts'
 import { listenerOn, parentOf } from '../processes.ts'
 import { agree } from '../state.ts'
-import { rowOf, switchOf } from '../../trusted-rows.ts'
+import { openInstall, rowOf, switchOf } from '../../trusted-rows.ts'
 import { drawn, EMITTED_FOCUS, firstSeen, openRow, pressArmed, settled, shown, throughDelay } from './trusted.ts'
 
 const pair = { name: 'pair', plugins: ['file-explorer', 'links'] }
@@ -110,7 +110,7 @@ describe('first run and plugins on the driven build', () => {
     expect(record.plugins.folders).toEqual(record.plugins.ids)
   })
 
-  // The note under the requests is read aloud where it is drawn, so the status line a screen reader reads holds none of it
+  // The note where the press was made is not read aloud, so the status line a screen reader reads holds its words once
   it('says a broken zip is no zip, once (T-56), then leaves out every plugin of the same zip, installed at its version', async context => {
     const instance = await start(context, { profile: pair, route: 'install', notes })
     const trusted = await instance.trusted()
@@ -118,17 +118,21 @@ describe('first run and plugins on the driven build', () => {
     const broken = path.join(instance.folder, 'broken.zip')
     await writeFile(broken, 'not a zip\n')
     await instance.picker(broken, { focusTrusted: true })
+    await openInstall(trusted)
     await pressArmed(instance, fromZip(trusted))
-    // The note under the requests and the status line, each read as its own element
+    // The note where the press was made and the status line, each read as its own element. The note ends with its Dismiss
+    // and is not live, so the status line is the one a screen reader reads
     const places = () => trusted.evaluate(words => [...document.querySelectorAll('p.note, [role=status]')]
-      .filter(element => element.textContent === words).map(element => (element.getAttribute('role') === 'status' ? 'status line' : 'note')), installProblemWords.invalid)
-    await until(async () => (await places()).length > 0, 'the broken zip\'s words')
-    expect(await places(), 'T-56: the broken zip\'s words').toEqual(['note'])
+      .filter(element => (element.getAttribute('role') === 'status' ? element.textContent === words : element.textContent?.includes(words) === true))
+      .map(element => (element.getAttribute('role') === 'status' ? 'status line' : element.hasAttribute('aria-live') ? 'live note' : 'note')), installProblemWords.invalid)
+    await until(async () => (await places()).length > 1, 'the broken zip\'s words')
+    expect(await places(), 'T-56: the broken zip\'s words, read aloud once').toEqual(['note', 'status line'])
     expect(await installOf(trusted).count()).toBe(0)
     expect(await pluginFolders(instance)).toEqual(['file-explorer', 'links'])
 
     // The same zip over the installed plugins: each is named as left out, Install isn't offered, and both go on running
     await instance.picker(instance.zip, { focusTrusted: true })
+    await openInstall(trusted)
     await pressArmed(instance, fromZip(trusted))
     const box = trusted.locator('section.installing')
     await drawn(box.getByRole('heading', { name: 'Nothing to install' }), 'nothing to install from the same zip')
@@ -227,7 +231,7 @@ describe('first run and plugins on the driven build', () => {
     await until(async () => await confirm.isEnabled(), 'the removal’s Confirm let go by the page')
     const records = { event: 'security.confirm', kind: 'plugin.remove', target: 'links' }
     await confirm.evaluate(button => (button as HTMLButtonElement).click())
-    await until(async () => (await shown(trusted)).includes('no click or key press came with it'), 'the page saying no press came with the Confirm')
+    await until(async () => (await trusted.locator('body').innerText()).includes('no click or key press came with it'), 'the page saying no press came with the Confirm')
     expect(await counted(instance.data, records), 'a script’s Confirm logged').toBe(0)
     expect(await pluginFolders(instance)).toContain('links')
 
