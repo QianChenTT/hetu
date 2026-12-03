@@ -364,15 +364,11 @@ export function holdingOf(shown: Shown | null, armed: Armed): boolean {
 }
 
 // A request nobody raised from a row, named in one line while no part of its box is in view, which takes its room in the
-// content and stays under the strip. Never over a box that is partly in view, and the page is never scrolled for it. Focus
-// goes to it only when the request has just come, so a scroll the person made takes no focus
-function LateLine({ text, focusNow }: { text: string, focusNow: boolean }) {
+// content and stays under the strip. Never over a box that is partly in view, and the page is never scrolled for it. It
+// takes no focus: the request's heading has it, and a line that took it would leave it on the page when the box came into view
+function LateLine({ text }: { text: string }) {
   const { grey } = useDrawing()
   const line = useHeight<HTMLParagraphElement>('--late')
-  useLayoutEffect(() => {
-    const heading = document.querySelector('.above .request h1')
-    if (focusNow && document.activeElement === heading) line.current?.focus({ preventScroll: true })
-  }, [focusNow, line])
   return (
     <p ref={line} className="late" tabIndex={-1} data-key="late" aria-live="polite">
       <Word hue="warn">WAITING</Word>
@@ -386,10 +382,6 @@ function Late({ shown }: { shown: Shown }) {
   const id = shown.screen.request?.id ?? null
   const place = confirmPlace(shown)
   const [seen, see] = useState(true)
-  const born = useRef(0)
-  useLayoutEffect(() => {
-    born.current = performance.now()
-  }, [id])
   useLayoutEffect(() => {
     const box = document.querySelector('.above .request')
     if (id === null || place !== null || box === null || typeof IntersectionObserver === 'undefined') {
@@ -403,7 +395,7 @@ function Late({ shown }: { shown: Shown }) {
     return () => watch.disconnect()
   }, [id, place])
   if (id === null || place !== null || seen) return null
-  return <LateLine text={shown.screen.request!.text} focusNow={performance.now() - born.current < 1000} />
+  return <LateLine text={shown.screen.request!.text} />
 }
 
 export { Late }
