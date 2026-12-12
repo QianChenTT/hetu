@@ -332,6 +332,8 @@ describe('a tab’s mark', () => {
     const { page } = await started(false)
     const mark = page.locator('#tab-plugins .mark')
     await until(async () => await mark.count() === 1)
+    // The editor shows once the core is up, so the trusted window can open before the worker that never says ready runs out its deadline and the mark says it failed (EP-46.1)
+    await until(async () => ((await mark.textContent()) ?? '') !== '')
     const drawn = await mark.evaluate(each => [each.textContent, getComputedStyle(each).color, ...[...each.children].map(count => `${(count as HTMLElement).innerText} ${getComputedStyle(count).color}`)])
     expect(drawn).toEqual(['1 failed', 'rgb(255, 255, 255)', '1 FAILED rgb(255, 77, 77)'])
     expect(await page.locator('#tab-switches .mark').evaluate(each => [...each.children].map(count => `${(count as HTMLElement).innerText} ${getComputedStyle(count).color}`))).toEqual(['1 LOOSENED rgb(255, 212, 0)'])
