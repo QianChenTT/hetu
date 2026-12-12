@@ -57,30 +57,68 @@ describe('the import boundaries', () => {
     expect(await rulesBroken({}, ['core', 'scripts'])).toEqual([])
   })
 
-  // One plant or more for each rule, the old hand-written tests' cases among them
-  it.each([
-    ['core/backend/router/bus.ts', "import { boot } from '../boot/boot.ts'", ['arrows: router', 'door: boot']],
-    ['core/backend/plugins-manager/graph.ts', "import {\n  a, // the router's; own\n  type b,\n} from '../boot/boot.ts'", ['door: boot']],
+  // One plant or more for each rule. Every row of the hand-written tests the config replaced is here, read again by
+  // dependency-cruiser: the arrows and headers, the widget library and core/api's own catches. A row that named a file
+  // since gone names one that is there, since an import of no file breaks other rules too
+  it.each<[string, string, string[], Record<string, string>?]>([
+    ['core/backend/router/bus.ts', "import { boot } from '../boot/boot.ts'", ['arrows: router', 'header: boot']],
+    ['core/backend/plugins-manager/graph.ts', "import type { Booted } from '../boot/boot.ts'", ['header: boot']],
+    ['core/backend/plugins-manager/graph.ts', "import {\n  a, // the router's; own\n  type b,\n} from '../boot/boot.ts'", ['header: boot']],
+    ['core/backend/runtime/windows.ts', "import { coreKeyOf } from '../../frontend/editor/store.ts'", ['arrows: runtime']],
+    ['core/frontend/trusted/view.ts', "import type { Port } from '../../backend/router/header.ts'", ['arrows: page:trusted']],
+    ['core/api/ids.ts', "export * from '../lib/disk.ts'", ['arrows: contract', 'contract: zod alone']],
+    ['core/backend/policy/gate/gate.ts', "import { clean } from '../../../lib/clean-env.ts'", ['arrows: gate']],
+    ['core/backend/providers/luoshu/luoshu.ts', "import type { Exec } from '../exec/header.ts'", ['arrows: luoshu']],
+    ['core/backend/router/router.ts', "import { x } from '../../test/hold.ts'", ['arrows: router', 'tooling: not shipped']],
+    ['core/frontend/trusted/planted.tsx', "import { Row } from '../editor/menu.tsx'\nexport const View = () => <p title=\"a\">it's <Row /></p>", ['arrows: page:trusted']],
+    ['core/frontend/trusted/planted.tsx', "import { Menu } from '../ui/menu.tsx'", ['arrows: page:trusted']],
+    ['core/frontend/lib/planted.ts', "import type { Layer } from '../ui/open-layers.ts'", ['arrows: page-lib']],
+    ['core/backend/runtime/planted.ts', "import type { Layer } from '../../frontend/ui/open-layers.ts'", ['arrows: runtime']],
     ['core/backend/runtime/planted.ts', "import { runInUtility } from '../../sdk/utility.ts'", ['arrows: runtime']],
-    ['core/backend/main.ts', "import { Layer } from '../frontend/ui/open-layers.ts'", ['arrows: ui from tests alone']],
+    ['core/frontend/ui/planted.tsx', "import { theme } from '../editor/theme.ts'", ['arrows: ui']],
+    ['core/backend/main.ts', "import { Layer } from '../frontend/ui/open-layers.ts'", ['ui: editor and tests alone']],
+    ['core/build/planted.ts', "import { Layer } from '../frontend/ui/open-layers.ts'", ['ui: editor and tests alone']],
     ['core/backend/main.ts', "import { x } from '../test/shipped-files.ts'", ['tooling: not shipped']],
+    ['core/frontend/editor/planted.tsx', "import { Menu } from '@ariakit/react/menu'", ['widgets: ariakit in ui alone']],
+    ['core/frontend/editor/planted.ts', "import type { Store } from '@ariakit/store'", ['widgets: ariakit in ui alone']],
     ['core/frontend/lib/planted.ts', "export * from '@ariakit/react'", ['widgets: ariakit in ui alone']],
+    ['core/test/planted.ts', "import '@ariakit/react'", ['widgets: ariakit in ui alone']],
+    // hetu's own package names read as the parts they name
     ['core/backend/door/keeper.ts', "import { x } from 'hetu-core/lib/disk.ts'", ['arrows: door']],
     ['core/backend/door/keeper.ts', "import { x } from '@hetu/sdk/testing'", ['arrows: door', 'tooling: not shipped']],
+    ['core/backend/door/keeper.ts', "import { x } from '@hetu/sdk/esbuild'", ['arrows: door', 'tooling: not shipped']],
+    // A header is the part's own header.ts, not one of that name in a folder below
+    ['core/backend/plugins-manager/graph.ts', "import type { X } from '../router/sub/header.ts'", ['header: router'], { 'core/backend/router/sub/header.ts': 'export type X = 1' }],
     ['core/lib/planted.ts', "import { x } from './missing.ts'", ['arrows: lib', 'no part: imported', 'unresolved']],
     ['core/backend/newpart/x.ts', 'export const x = 1', ['no part: alone']],
     ['core/backend/newpart/x.ts', "import { isDotName } from '../../api/scope.ts'", ['no part: importing']],
-    ['core/api/planted.ts', 'import type { Stats } from "node:fs"', ['contract: zod alone']],
+    // core/api imports only zod and its own files
+    ['core/api/planted.ts', "import { readFile } from 'node:fs/promises'", ['bundled: own files by relative path', 'contract: zod alone']],
+    ['core/api/planted.ts', "import path from 'path'", ['bundled: own files by relative path', 'contract: zod alone']],
+    ['core/api/planted.ts', 'import type { Stats } from "node:fs"', ['bundled: own files by relative path', 'contract: zod alone']],
+    ['core/api/planted.ts', "import {\n  retried,\n  syncDir,\n} from '../lib/disk.ts'", ['arrows: contract', 'contract: zod alone']],
+    ['core/api/planted.ts', "export * from '../backend/boot/state.ts'", ['arrows: contract', 'contract: zod alone', 'header: boot']],
+    ['core/api/planted.ts', "export { x } from './missing.ts'", ['arrows: contract', 'bundled: own files by relative path', 'contract: zod alone', 'no part: imported', 'unresolved']],
+    ['core/api/planted.ts', "import './side-effect.js'", ['arrows: contract', 'bundled: own files by relative path', 'contract: zod alone', 'no part: imported', 'unresolved']],
     ['core/api/planted.ts', "import 'zod/v4/core'", ['contract: zod alone']],
+    ['core/api/planted.ts', "const fs = await import('node:fs')", ['bundled: own files by relative path', 'contract: zod alone']],
+    ['core/api/planted.ts', "const fs = require('fs')", ['bundled: own files by relative path', 'contract: zod alone']],
+    ['core/api/planted.ts', "import { isDotName } from 'hetu-core/api/scope.ts'", ['bundled: own files by relative path']],
+    // What a plugin bundles from the SDK imports only core/api and the SDK's own files, each by a relative path
     ['core/sdk/planted.ts', "import { z } from 'zod'", ['sdk: contract alone']],
-  ])('refuses %s importing %j', async (file, source, rules) => {
-    expect(await rulesBroken({ [file]: source })).toEqual(rules)
+    ['core/sdk/planted.ts', "import { isDotName } from 'hetu-core/api/scope.ts'", ['bundled: own files by relative path']],
+    ['core/sdk/planted.ts', "import { x } from '@hetu/sdk/frame'", ['bundled: own files by relative path']],
+  ])('refuses %s importing %j', async (file, source, rules, more = {}) => {
+    expect(await rulesBroken({ [file]: source, ...more }, [file])).toEqual(rules)
   })
 
   it.each([
     ['core/backend/plugins-manager/graph.ts', "import type { Booted } from '../boot/header.ts'"],
+    ['core/backend/wire.ts', "import { Router } from './router/router.ts'"],
+    ['core/frontend/ui/menu.tsx', "import { Menu } from '@ariakit/react/menu'"],
     ['core/frontend/editor/planted.tsx', "import { Menu } from '../ui/menu.tsx'"],
     ['core/test/planted.tsx', "import { Menu } from '../frontend/ui/menu.tsx'"],
+    ['core/backend/router/bus.ts', "import { pathProblem } from '../../api/scope.ts'"],
     ['core/backend/runtime/utility-child.ts', "import { runInUtility } from '../../sdk/utility.ts'"],
     ['core/backend/door/keeper.ts', "import { definePlugin } from '@hetu/sdk'"],
     ['core/api/planted.ts', "import { z } from 'zod'\nimport { isDotName } from './scope.ts'"],
