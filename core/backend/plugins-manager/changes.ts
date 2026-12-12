@@ -144,15 +144,15 @@ export abstract class PluginsChanges extends PluginsInventory {
   apply(input: Change): Promise<void> {
     return this.serial(async () => {
       const change = input.kind === 'identity.ask' ? identityAsk.parse(input) : changeSchema.parse(input)
-      // From the early editor, a plugin change before the scan ended would be replaced by the scan's record of the plugin
-      // The stopped mode never scans and keeps every change
-      if (change.kind.startsWith('plugin.') && this.phase === 'all' && !this.scanned) throw { code: 'unavailable' }
       await this.applyNow(change, true)
     })
   }
 
   // confirm is whether the human clicked the change's Confirm, false for one Confirm-off or its narrowing applied at once
   protected async applyNow(change: Change, confirm: boolean): Promise<void | 'unchanged'> {
+    // From the early editor, a plugin change before the scan ended would be replaced by the scan's record of the plugin
+    // Here and not in apply, so a request the human Confirms waits as well. The stopped mode never scans and keeps every change
+    if (change.kind.startsWith('plugin.') && this.phase === 'all' && !this.scanned) throw { code: 'unavailable' }
     // The human chose in the stopped mode, so the next failure restarts hetu again
     // A marker that can't be cleared stops the next failure in the stopped mode as this one did
     if (this.phase === 'stopped') await clearFailedOnce(this.dataDir).catch(() => {})

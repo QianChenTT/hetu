@@ -325,10 +325,11 @@ export class Requests {
     }
     try {
       await this.host.applyNow(change, fields.by === 'confirm')
-    } catch {
+    } catch (err) {
       if (stopping) this.host.recording.resume()
       void this.host.record('security.failed', fields)
-      throw { code: 'failed' }
+      // A change refused for the start's sake stays held, so its Confirm can come again once the start ended
+      throw (err as { code?: unknown } | null)?.code === 'unavailable' ? err : { code: 'failed' }
     }
     void this.host.record('security.applied', fields)
   }
