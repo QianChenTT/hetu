@@ -1,5 +1,4 @@
 import { appendFileSync } from 'node:fs'
-import type { TestModule } from 'vitest/node'
 
 // EP-23.3.6, a stopgap while the waits are fixed: on CI a failed e2e test runs once more, so one flake doesn't hold a
 // merge, and every test that needed it is named here, so a test that keeps flaking still shows. Locally nothing retries.
@@ -56,7 +55,7 @@ const escapeMarkdown = (text: string) => text.replace(/[\\`|*_<>[\]]/g, char => 
 export const summaryLines = (lines: RetryLine[]) => lines.map(line => `- ${escapeMarkdown(plain(line))}`)
 
 export class RetryLog {
-  onTestRunEnd(modules: ReadonlyArray<TestModule>) {
+  onTestRunEnd(modules: ReadonlyArray<Module>) {
     const lines = retryLines(modules)
     if (lines.length === 0) return
     for (const line of lines) console.log(plain(line))
