@@ -27,7 +27,7 @@ import { bytesReader } from './providers/luoshu/bytes.ts'
 import { checkSender, type SenderFrame, WindowWay, type WindowContents } from './runtime/window-way.ts'
 import { keepsOpen, pickFolder, pickPlugins, TrustedWindow } from './runtime/trusted.ts'
 import { InstallStagings } from './plugins-manager/stagings.ts'
-import { appMenu, guardedKeyOf, guardContents, openEditor, openTrusted, childFrameOf, quietPlacement, typedInFrame } from './runtime/windows.ts'
+import { appMenu, guardedKeyOf, guardContents, openAtStart, openEditor, openTrusted, childFrameOf, quietPlacement, typedInFrame } from './runtime/windows.ts'
 import { openWorkersRenderer, WorkerRenderer, WorkerRenderers } from './runtime/workers.ts'
 import type { Updater } from './updater/header.ts'
 import { createUpdater } from './updater/updater.ts'
@@ -47,6 +47,14 @@ function tell(err: unknown): void {
   console.error(`hetu could not start: ${reason(err)}`)
   dialog.showErrorBox('hetu could not start', reason(err))
 }
+
+// Where a window a human sees opens, quiet in a run from the source that asks for it
+const placement = () => quietPlacement({
+  packaged: LOCKED,
+  env: process.env,
+  displays: screen.getAllDisplays(),
+  cursorDisplay: screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id,
+})
 
 async function start(): Promise<void> {
   let installDir: string
@@ -415,12 +423,6 @@ async function start(): Promise<void> {
       window.on('close', event => quitting.editorClosing(window, event))
       return window
     }
-    const placement = () => quietPlacement({
-      packaged: LOCKED,
-      env: process.env,
-      displays: screen.getAllDisplays(),
-      cursorDisplay: screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id,
-    })
     // A second hetu on the same data folder quits before ready and this one comes to the front. In the stopped mode that
     // is the trusted window. One that comes during a quit has hetu start again once that quit ended, the session's end
     // aside
@@ -443,17 +445,18 @@ async function start(): Promise<void> {
 
     // The built-ins main decides with are frozen for the run before the core modules start
     freezeIntrinsics()
-    await wired.pluginsManager.start()
-    if (quitting.started()) return
-    // A control failed at start: only the trusted window opens, or the native box with the security view off
-    const stopped = wired.pluginsManager.stopped()
-    if (stopped !== null) onFailure({ action: 'stopped', mode: stopped, box: wired.pluginsManager.stoppedBox() })
-    else {
-      editor = show(editorWindow())
-      updater.ready()
-      // Over the editor, on the startup flow every install goes through
-      if (wired.pluginsManager.startupDue()) trusted.show()
-    }
+    await openAtStart(wired.pluginsManager, {
+      quitting: () => quitting.started(),
+      // A control failed at start: only the trusted window opens, or the native box with the security view off
+      onStopped: mode => onFailure({ action: 'stopped', mode, box: wired.pluginsManager.stoppedBox() }),
+      editorShown: () => editor !== null && !editor.isDestroyed(),
+      openEditor: () => { editor = show(editorWindow()) },
+      ready: () => {
+        updater?.ready()
+        // Over the editor, on the startup flow every install goes through
+        if (wired.pluginsManager.startupDue()) trusted.show()
+      },
+    })
   } catch (err) {
     tell(err)
     code = 1
