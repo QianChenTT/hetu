@@ -72,6 +72,8 @@ describe('the wait check itself', () => {
     ['a member call', 'await page.waitForTimeout(300)'],
     ['an until with a limit', 'await until(() => ready(), 5000)'],
     ['an until with a message and a limit', "await until(() => ready(), 'it is ready', 5_000)"],
+    ['a pollUntil with a bare number as its timeout', 'await pollUntil(() => ready(), { timeout: 5000, interval: 50 })'],
+    ['a pollUntil with a number after its check', 'await pollUntil(() => ready(), 5000)'],
     ['vi.waitFor with a number', 'await vi.waitFor(() => ready(), 3000)'],
     ['a Playwright timeout', "await page.locator('p').waitFor({ timeout: 2000 })"],
     ['a vi.waitFor timeout', 'await vi.waitFor(() => ready(), { timeout: 1000, interval: 20 })'],
@@ -105,6 +107,7 @@ describe('the wait check itself', () => {
     expect(waitsIn(at, "it('does it', async () => {}, 15_000)")[0].form).toBe('test-limit')
     expect(waitsIn(at, 'const end = Date.now() + 5000')[0].form).toBe('limit')
     expect(waitsIn(at, 'await until(ready, 5000)')[0].form).toBe('poll')
+    expect(waitsIn(at, 'await pollUntil(ready, 5000)')[0].form).toBe('poll')
   })
 
   it('names the planted wait by its line', () => {
@@ -117,6 +120,7 @@ describe('the wait check itself', () => {
     ['a limit on a constant', 'await page.locator(\'p\').waitFor({ timeout: WINDOW_PAINTED })'],
     ['a test limit on a constant', "it('does it', async () => {}, HOLD_TIMEOUT)"],
     ['a yield', 'await new Promise(resolve => setTimeout(resolve, 0))'],
+    ['a pollUntil on a constant', 'await pollUntil(() => ready(), { timeout: DRAWN, interval: 50 })'],
     ['an until on its default', 'await until(() => ready())'],
     ['a number that is not a wait', 'expect(rows).toHaveLength(500)\nconst timeoutMs = 500'],
     ['an it with a body only', "it('does it', async () => {})"],

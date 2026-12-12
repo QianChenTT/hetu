@@ -1,19 +1,21 @@
-import { describe, expect, it } from 'vitest'
-import { pollUntil } from './poll-until.ts'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { PollTimeout, pollUntil } from './poll-until.ts'
 
 // The one polling wait every test helper hands over to. The limits below are short on purpose: each case is about what
 // the wait does at its limit, not about how long a real wait takes
 
 // A short limit and a short interval, so a failing case ends in a fraction of a second
 const quick = { timeout: 200, interval: 10 } // short so the failing cases end fast
+// A long limit for the cases that must end at once: a throw that waited it out would show
+const long = { timeout: 5_000, interval: 10 } // far longer than any case takes
+// On the fake clock a limit costs no real time
+const clocked = { timeout: 300 } // the fake clock runs it at once
 
 describe('pollUntil', () => {
   it('passes as soon as the check holds', async () => {
     let calls = 0
-    const started = Date.now()
     await pollUntil(() => ++calls === 3, { ...quick, timeout: 5_000 }) // a long limit that a pass must not use up
     expect(calls).toBe(3)
-    expect(Date.now() - started).toBeLessThan(2_000)
   })
 
   it('passes at once for a check that already holds', async () => {
@@ -32,11 +34,9 @@ describe('pollUntil', () => {
   })
 
   it('fails at its limit naming what it waited for and how long', async () => {
-    const started = Date.now()
     const failure = await pollUntil(() => false, { ...quick, what: 'the row to show' }).catch((err: unknown) => err)
-    expect(failure).toBeInstanceOf(Error)
+    expect(failure).toBeInstanceOf(PollTimeout)
     expect((failure as Error).message).toBe('waited 0.2 s for the row to show')
-    expect(Date.now() - started).toBeLessThan(2_000)
   })
 
   it('names the check\'s own source text when it has no what', async () => {
@@ -54,33 +54,56 @@ describe('pollUntil', () => {
     expect((failure as Error).message.length).toBeLessThan(400)
   })
 
-  it('carries the message of an error the check threw', async () => {
-    const failure = await pollUntil(() => { throw new Error('the page is closed') }, { ...quick, what: 'the title' }).catch((err: unknown) => err)
-    expect((failure as Error).message).toBe('waited 0.2 s for the title, the check threw: the page is closed')
-  })
-
-  it('keeps polling through a throw and passes once the check holds', async () => {
+  it('fails at once with the error a check threw, not at its limit', async () => {
     let calls = 0
-    await pollUntil(() => {
-      if (++calls < 3) throw new Error('not yet')
-      return true
-    }, quick)
-    expect(calls).toBe(3)
+    const failure = await pollUntil(() => { calls++; throw new Error('the page is closed') }, { ...long, what: 'the title' }).catch((err: unknown) => err)
+    expect(calls).toBe(1)
+    expect(failure).not.toBeInstanceOf(PollTimeout)
+    expect((failure as Error).message).toBe('the check for the title threw: the page is closed')
+    expect(((failure as Error).cause as Error).message).toBe('the page is closed')
   })
 
-  it('says nothing of an error when the last answer was a plain no', async () => {
+  it('fails at once on an async check that rejects, naming the check\'s source text without a what', async () => {
+    let calls = 0
+    const failure = await pollUntil(async () => { calls++; throw new Error('gone') }, long).catch((err: unknown) => err)
+    expect(calls).toBe(1)
+    expect((failure as Error).message).toContain('threw: gone')
+    expect((failure as Error).message).toContain('calls++')
+  })
+
+  it('keeps asking through plain no answers and fails at once when a later ask throws', async () => {
     let calls = 0
     const failure = await pollUntil(() => {
-      if (++calls === 1) throw new Error('first only')
+      if (++calls === 3) throw new Error('it broke')
       return false
-    }, { ...quick, what: 'it' }).catch((err: unknown) => err)
-    expect((failure as Error).message).toBe('waited 0.2 s for it')
+    }, { ...long, what: 'it' }).catch((err: unknown) => err)
+    expect(calls).toBe(3)
+    expect((failure as Error).message).toBe('the check for it threw: it broke')
   })
 
-  it('polls by the interval it is given', async () => {
-    let calls = 0
-    await pollUntil(() => { calls++; return false }, { timeout: 300, interval: 100, what: 'nothing' }).catch(() => undefined) // a slow poll to count
-    expect(calls).toBeLessThanOrEqual(5)
-    expect(calls).toBeGreaterThan(1)
+  it('fails at its limit, naming what it waited for, on an async check that never settles', async () => {
+    const failure = await pollUntil(() => new Promise<boolean>(() => {}), { ...quick, what: 'a reply that never comes' }).catch((err: unknown) => err)
+    expect(failure).toBeInstanceOf(PollTimeout)
+    expect((failure as Error).message).toBe('waited 0.2 s for a reply that never comes')
+  })
+
+  describe('the interval, on vitest\'s fake timers', () => {
+    afterEach(() => { vi.useRealTimers() })
+
+    it('asks again once per interval until the limit', async () => {
+      vi.useFakeTimers()
+      let calls = 0
+      const failure = await pollUntil(() => { calls++; return false }, { ...clocked, interval: 100, what: 'nothing' }).catch((err: unknown) => err)
+      expect(failure).toBeInstanceOf(PollTimeout)
+      // The first ask at once, then one at each interval that ends before the limit does
+      expect(calls).toBe(3)
+    })
+
+    it('asks more often for a shorter interval', async () => {
+      vi.useFakeTimers()
+      let calls = 0
+      await pollUntil(() => { calls++; return false }, { ...clocked, interval: 50, what: 'nothing' }).catch(() => undefined)
+      expect(calls).toBe(6)
+    })
   })
 })
