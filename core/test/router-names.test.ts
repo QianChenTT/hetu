@@ -85,6 +85,11 @@ describe('the router names check itself', () => {
     ['const action = `lock.set`', `${at}:1 'lock.set' names lock, a part not on the list`],
     ["const table = { 'history.read': 1 }", `${at}:1 'history.read' names history, a part not on the list`],
     ["switch (id) {\n  case 'heartbeat': break\n}", `${at}:2 'heartbeat' names heartbeat, a part not on the list`],
+    // A name built by + or ${} from pieces that count nothing alone
+    ["const action = 'lo' + 'ck.set'", `${at}:1 built 'lock.set' names lock, a part not on the list`],
+    ["const action = 'luoshu.' + 'wr' + 'ite'", `${at}:1 built 'luoshu.write' names luoshu, a part not on the list`],
+    ["const action = `luo${'shu'}.write`", `${at}:1 built 'luoshu.write' names luoshu, a part not on the list`],
+    ["const action = `${'hist' + 'ory'}.${'re' + 'ad'}`", `${at}:1 built 'history.read' names history, a part not on the list`],
   ])('fails %j', (source, problem) => {
     expect(problems(source)).toEqual([problem])
   })
@@ -147,6 +152,9 @@ describe('the router names check itself', () => {
     "if (code === 'locked') {}",
     "import { LOCK_GUARD } from './elsewhere.ts'\nf(LOCK_GUARD)",
     "const LOCK_GUARD = 'x'\nf(c.gate)",
+    "const action = 'a' + 'b'",
+    'const action = `${prefix}.set`',
+    "const n = 1 + 2\nconst action = 'x' + n",
   ])('counts nothing in %j', source => {
     expect(problems(source)).toEqual([])
   })

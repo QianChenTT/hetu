@@ -8,7 +8,9 @@ import { shippedFiles } from './shipped-files.ts'
 
 // An open call's fields are readonly and tsc fails any write but a cast to Writable<...>, which drops only readonly.
 // An owner's setter writes its own field through that cast. Every other cast is a clash: it carries its why on its
-// line and is on the list below, so a growing list says the rule needs updating (D-628, D-632)
+// line and is on the list below, so a growing list says the rule needs updating (D-628, D-632). Readonly and Writable
+// cover typed writes only, so the router's files also fail an Object.assign on anything but a fresh object and any
+// as any or as unknown as, each with its why on its line and on a list of its own
 
 const repo = path.join(import.meta.dirname, '..', '..')
 // Every shipped file of core, since a Writable of its own elsewhere is a clash all the same
@@ -31,21 +33,38 @@ export const callers: Readonly<Record<string, readonly string[]>> = {
   setScope: ['core/backend/router/route.ts'],
 }
 
+// Each loose write in the router as file and its line's text, why included. Empty today
+export const loose: readonly string[] = []
+
 export type Cast = { file: string, line: number, text: string, setter: boolean, why: string | null }
 
 type Fn = Node & { type: 'FunctionDeclaration' | 'FunctionExpression' | 'ArrowFunctionExpression', id?: { name: string } | null, params: Node[], body: Node & { body?: Node[] } }
 const isFn = (node: Node): node is Fn => ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'].includes(node.type)
 
-// Each Writable cast in a file. A setter's own write is the one statement of set<Field> in the field's owner, writing
-// that field of the setter's first parameter, so a write in a nested function, a loop or beside other code is a clash
-export function castsIn(file: string, source: string): Cast[] {
+// One parse of a file for both scans: the tree, whether an offset is inside a comment and the line and text of an offset.
+// The plain code keeps every character where it was, so offsets in the source are the tree's
+function read(file: string, source: string) {
   const comments: [number, number][] = []
   const program = parse(plainCode(file, source), {
     ecmaVersion: 'latest', sourceType: 'module', locations: true, onComment: (_block, _text, start, end) => comments.push([start, end]),
   })
-  // The plain code keeps every character where it was, so offsets in the source are the tree's
+  const lines = source.split('\n')
+  return {
+    program,
+    inComment: (index: number) => comments.some(([start, end]) => index >= start && index < end),
+    lineOf: (index: number) => {
+      const line = source.slice(0, index).split('\n').length
+      return { line, text: lines[line - 1].trim() }
+    },
+  }
+}
+
+// Each Writable cast in a file. A setter's own write is the one statement of set<Field> in the field's owner, writing
+// that field of the setter's first parameter, so a write in a nested function, a loop or beside other code is a clash
+export function castsIn(file: string, source: string): Cast[] {
+  const { program, inComment, lineOf } = read(file, source)
   const at = [...source.matchAll(/\bWritable</g)].map(match => match.index)
-    .filter(index => !comments.some(([start, end]) => index >= start && index < end) && !/\btype\s+$/.test(source.slice(0, index)))
+    .filter(index => !inComment(index) && !/\btype\s+$/.test(source.slice(0, index)))
   const setters = new Set<number>()
   ancestor(program, {
     AssignmentExpression(node, _state, above) {
@@ -65,30 +84,62 @@ export function castsIn(file: string, source: string): Cast[] {
         && first?.type === 'Identifier' && left.object.type === 'Identifier' && left.object.name === first.name) setters.add(index)
     },
   })
-  const lines = source.split('\n')
   return at.map(index => {
-    const line = source.slice(0, index).split('\n').length
-    const text = lines[line - 1].trim()
+    const { line, text } = lineOf(index)
     const why = /\/\/ clash:(.*)$/.exec(text)?.[1].trim() ?? null
     return { file, line, text, setter: setters.has(index), why }
   })
 }
 
-// What fails: a clash with no why or one under 10 characters, a clash off the list and a listed one gone from the code
-export function clashProblems(casts: readonly Cast[], listed: readonly string[]): string[] {
-  const found = casts.filter(cast => !cast.setter)
+// What fails: a cast with no why or one under 10 characters, one off the list and a listed one gone from the code
+function listProblems(found: readonly Cast[], listed: readonly string[], what: string, tag: string): string[] {
   const problems: string[] = []
   for (const cast of found) {
     const at = `${cast.file}:${cast.line} ${cast.text}`
-    if (cast.why === null) problems.push(`${at} casts to Writable with no // clash: <why>`)
+    if (cast.why === null) problems.push(`${at} ${what} with no // ${tag}: <why>`)
     else if (cast.why.length < 10) problems.push(`${at} has a why under 10 characters`)
-    if (!listed.includes(`${cast.file} ${cast.text}`)) problems.push(`${at} is a clash off the list: add it, a growing list says the rule needs updating`)
+    if (!listed.includes(`${cast.file} ${cast.text}`)) problems.push(`${at} is a ${tag} off the list: add it, a growing list says the rule needs updating`)
   }
   for (const entry of listed) {
     if (!found.some(cast => `${cast.file} ${cast.text}` === entry)) problems.push(`${entry} is on the list and no longer in the code: remove the entry`)
   }
   return problems
 }
+
+export const clashProblems = (casts: readonly Cast[], listed: readonly string[]): string[] =>
+  listProblems(casts.filter(cast => !cast.setter), listed, 'casts to Writable', 'clash')
+
+// Each loose write in a router file: an Object.assign whose first argument is not a fresh object or array, which can
+// be a Pending whatever it is called, and each as any or as unknown as, which tsc takes for any type and so for a
+// write to a readonly field. Other files are none of this check's
+export function looseIn(file: string, source: string): Cast[] {
+  if (!file.startsWith(router)) return []
+  const { program, inComment, lineOf } = read(file, source)
+  const starts = new Set<number>()
+  for (const match of source.matchAll(/\bas\s+(?:any\b|unknown\s+as\b)/g)) {
+    if (!inComment(match.index)) starts.add(match.index)
+  }
+  simple(program, {
+    CallExpression(node) {
+      const { callee } = node
+      const first = node.arguments[0]
+      if (callee.type !== 'MemberExpression' || callee.computed || callee.object.type !== 'Identifier' || callee.object.name !== 'Object') return
+      if (callee.property.type !== 'Identifier' || callee.property.name !== 'assign') return
+      if (first !== undefined && (first.type === 'ObjectExpression' || first.type === 'ArrayExpression')) return
+      starts.add(node.start)
+    },
+  })
+  // Two writes on one line are one finding, since the list holds the line's text and its one why
+  const byLine = new Map<number, Cast>()
+  for (const index of [...starts].sort((a, b) => a - b)) {
+    const { line, text } = lineOf(index)
+    if (!byLine.has(line)) byLine.set(line, { file, line, text, setter: false, why: /\/\/ loose:(.*)$/.exec(text)?.[1].trim() ?? null })
+  }
+  return [...byLine.values()]
+}
+
+export const looseProblems = (found: readonly Cast[], listed: readonly string[]): string[] =>
+  listProblems(found, listed, 'writes loosely', 'loose')
 
 // What fails: a file naming another file's exported setter off that setter's list, an exported setter with no list
 // and a listed caller that no longer names it. A setter is a router file's set<Name>, a setVariable in core/lib is not
@@ -125,6 +176,7 @@ export function setterProblems(sources: ReadonlyMap<string, string>, listed: Rea
 
 const sources = new Map(files.map(file => [file, readFileSync(path.join(repo, file), 'utf8')]))
 const casts = files.flatMap(file => castsIn(file, sources.get(file)!))
+const looseFound = files.flatMap(file => looseIn(file, sources.get(file)!))
 // The setter callers check reads every shipped file of core, each through read so a sample can plant one
 const scanned = (read: (file: string) => string) => new Map(files.map(file => [file, read(file)]))
 
@@ -140,6 +192,10 @@ describe('the casts that drop readonly', () => {
 
   it('has every clash with its why and on the list', () => {
     expect(clashProblems(casts, clashes)).toEqual([])
+  })
+
+  it('has every loose write of the router with its why and on the list', () => {
+    expect(looseProblems(looseFound, loose)).toEqual([])
   })
 
   it('lets a setter be called only by its owner and the files on its list', () => {
@@ -213,6 +269,70 @@ describe('the clash casts check itself', () => {
     'pending.children.add(child)',
   ])('counts nothing in %j', source => {
     expect(castsIn(at, source)).toEqual([])
+  })
+})
+
+describe('the loose writes check itself', () => {
+  const at = 'core/backend/router/route.ts'
+  const found = (source: string, file = at) => looseIn(file, source).map(cast => `${cast.line} ${cast.text}`)
+
+  it.each([
+    ['an Object.assign on a variable', 'Object.assign(pending, { scope: undefined })'],
+    ['an Object.assign on a call result', 'Object.assign(openOf(id), { done: true })'],
+    ['an as any', 'const open = pending as any'],
+    ['an as unknown as', 'const open = pending as unknown as { scope: unknown }'],
+    ['an Object.assign of spread arguments', 'Object.assign(...args)'],
+    ['an Object.assign with no argument', 'Object.assign()'],
+    ['a string holding as any', "const note = 'cast it as any'"],
+  ])('fails %s with no why, and lists it', (_name, text) => {
+    expect(found(`const x = 1\n${text}\n`)).toEqual([`2 ${text}`])
+    expect(looseProblems(looseIn(at, text), [])).toEqual([
+      `${at}:1 ${text} writes loosely with no // loose: <why>`,
+      `${at}:1 ${text} is a loose off the list: add it, a growing list says the rule needs updating`,
+    ])
+  })
+
+  it('fails a why under 10 characters, passes one once listed and fails a listed one gone', () => {
+    const text = 'Object.assign(pending, { done: true }) // loose: short'
+    expect(looseProblems(looseIn(at, text), [`${at} ${text}`])).toEqual([`${at}:1 ${text} has a why under 10 characters`])
+    const why = 'Object.assign(pending, { done: true }) // loose: the test fake builds a call'
+    expect(looseProblems(looseIn(at, why), [`${at} ${why}`])).toEqual([])
+    expect(looseProblems(looseIn(at, 'const x = 1'), [`${at} ${why}`])).toEqual([`${at} ${why} is on the list and no longer in the code: remove the entry`])
+  })
+
+  it('fails an as and any split across lines, at the line of the as', () => {
+    const source = 'const x = 1\nconst open = pending as\n  any\n'
+    expect(found(source)).toEqual(['2 const open = pending as'])
+    expect(found('const open = pending as\n  unknown as { scope: unknown }')).toEqual(['1 const open = pending as'])
+  })
+
+  it('reads two loose writes on one line as one finding with one entry and one why', () => {
+    const text = 'const both = [pending as any, other as any] // loose: the fake builds both'
+    expect(looseIn(at, text)).toEqual([{ file: at, line: 1, text, setter: false, why: 'the fake builds both' }])
+    expect(looseProblems(looseIn(at, text), [`${at} ${text}`])).toEqual([])
+    expect(looseProblems(looseIn(at, text.replace(/ \/\/.*/, '')), []).length).toBe(2)
+  })
+
+  it('reads a .tsx file of the router at its own line', () => {
+    const source = 'export const View = () => (\n  <p>{(pending as any).scope}</p>\n)\n'
+    expect(found(source, 'core/backend/router/view.tsx')).toEqual(['2 <p>{(pending as any).scope}</p>'])
+  })
+
+  it.each([
+    'const copy = Object.assign({}, base, { done: true })',
+    'const rows = Object.assign([], rows)',
+    '// a write by Object.assign(pending, x) or as any is a loose one\nconst x = 1',
+    'const x = value as string',
+    'const x = value as unknown',
+    'const alias = pending.assign(x)',
+    "Object['assign'](pending, x)",
+    'const { assign } = Object\nassign(pending, x)',
+  ])('counts nothing in %j', source => {
+    expect(found(source)).toEqual([])
+  })
+
+  it('leaves a file outside the router alone', () => {
+    expect(found('Object.assign(pending, {})\nconst x = y as any', 'core/backend/main.ts')).toEqual([])
   })
 })
 
