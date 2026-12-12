@@ -1,13 +1,16 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire, stripTypeScriptTypes } from 'node:module'
 import { parse } from 'acorn'
+import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { shippedFiles } from './shipped-files.ts'
 
-// What .dependency-cruiser.cjs can't hold about hetu's parts, read from its tables: every part has files, a door's
-// header.ts holds nothing but types, interfaces and constant values, and code is loaded another way than a static import
-// only by the joins, tooling and the one file listed for it. dependency-cruiser reads an import() or require() only when
+// What .dependency-cruiser.cjs can't hold about hetu's parts, read from its tables: every part has files, every shipped
+// file is in a part, every file listed as an exception is there, each header.ts holds nothing but types, interfaces
+// and constant values, and code is loaded another way than a static import only by the joins, tooling and the one file
+// listed for it. dependency-cruiser reads a file in no part only by its imports, so one that imports nothing and is
+// imported by a test alone passes it, and its required rules hold only for a file that is there. dependency-cruiser reads an import() or require() only when
 // it names a file, so a computed one is caught here by its text
 
 const core = path.join(import.meta.dirname, '..')
@@ -16,10 +19,10 @@ const repo = path.join(core, '..')
 type Tables = {
   parts: readonly { part: string, under: string }[]
   arrows: Readonly<Record<string, readonly string[]>>
-  doors: readonly string[]
+  headers: readonly string[]
   exceptions: Readonly<Record<string, { may: readonly string[], dynamic?: true, why: string }>>
 }
-const { parts, arrows, doors, exceptions } = (createRequire(import.meta.url)(path.join(repo, '.dependency-cruiser.cjs')) as { tables: Tables }).tables
+const { parts, arrows, headers, exceptions } = (createRequire(import.meta.url)(path.join(repo, '.dependency-cruiser.cjs')) as { tables: Tables }).tables
 
 const posix = (file: string) => file.split(path.sep).join('/')
 
@@ -87,12 +90,30 @@ export function headerProblems(file: string, source: string): string[] {
   return problems
 }
 
+// The shipped files in no part
+export function unplaced(files: readonly string[]): string[] {
+  return files.filter(file => partOf(file) === null)
+}
+
+// The files listed as exceptions that are not in the tree at root, so a new file under an old name can't inherit one
+export function missingExceptions(root: string): string[] {
+  return Object.keys(exceptions).filter(file => !existsSync(path.join(root, file)))
+}
+
 const files = shippedFiles({ kinds: ['ts', 'js'] })
 
 describe('the parts', () => {
   it('has files to check in every part', () => {
     const seen = new Set(files.map(partOf))
     for (const part of Object.keys(arrows).filter(part => part !== 'tooling')) expect(seen, part).toContain(part)
+  })
+
+  it('places every shipped file in a part', () => {
+    expect(unplaced(files)).toEqual([])
+  })
+
+  it('lists as exceptions only files that are there', () => {
+    expect(missingExceptions(repo)).toEqual([])
   })
 
   it('loads code another way than a static import only in the joins and the file listed for it', () => {
@@ -109,8 +130,8 @@ describe('the parts', () => {
   })
 })
 
-describe('one door per part, header.ts', () => {
-  it.each([...doors])('%s has a header.ts holding definitions only', part => {
+describe('one header per part, header.ts', () => {
+  it.each([...headers])('%s has a header.ts holding definitions only', part => {
     const under = parts.find(entry => entry.part === part)!.under
     const header = path.join(repo, under, 'header.ts')
     expect(headerProblems(`${under}header.ts`, readFileSync(header, 'utf8'))).toEqual([])
@@ -126,6 +147,24 @@ describe('one door per part, header.ts', () => {
 })
 
 describe('the check itself', () => {
+  // Planted in a tree of its own, never the repo: a file in no part that imports nothing, imported by a test alone, and
+  // an exception's file gone
+  it('finds a shipped file in no part and an exception whose file is gone', () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'hetu-parts-'))
+    try {
+      for (const dir of ['core/api', 'core/lib', 'core/sdk', 'core/frontend', 'core/backend', 'core/test']) mkdirSync(path.join(root, dir), { recursive: true })
+      mkdirSync(path.join(root, 'core/backend/newpart'))
+      writeFileSync(path.join(root, 'core/backend/newpart/x.ts'), 'export const x = 1')
+      writeFileSync(path.join(root, 'core/test/x.test.ts'), "import { x } from '../backend/newpart/x.ts'")
+      mkdirSync(path.join(root, 'core/backend/runtime'))
+      writeFileSync(path.join(root, 'core/backend/runtime/hosts.ts'), 'export const x = 1')
+      expect(unplaced(shippedFiles({ kinds: ['ts', 'js'], root }))).toEqual(['core/backend/newpart/x.ts'])
+      expect(missingExceptions(root)).toEqual(['core/backend/runtime/utility-child.ts'])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it.each([
     ['core/lib/disk.ts', "const fs = await import('node:fs')", 'core/lib/disk.ts: <dynamic import>'],
     ['core/frontend/trusted/planted.tsx', "const row = await import('./row.tsx')\nexport const view = <p>{row}</p>", 'core/frontend/trusted/planted.tsx: <dynamic import>'],
