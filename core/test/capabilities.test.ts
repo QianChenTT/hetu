@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { folderManifest, installManifest, supportsApi } from '../api/manifest.ts'
-import { capabilityText } from '../api/trusted.ts'
+import { grantSentence } from '../api/trusted.ts'
 import {
   capabilities, capability, capabilityKey, capabilityTypes, type Capability, folderCapabilities, folderCapability,
   askOnUpdateTypes, installOnlyTypes, isInstallOnly, MAX_CAPABILITIES, MAX_SCOPES_PER_TYPE, MAX_TEXT_LENGTH, pairCapability, text,
@@ -80,21 +80,21 @@ describe('the fixed list', () => {
   it('takes ui.edit only with paths, judged as any scope is', () => {
     expect(capability.safeParse({ type: 'ui.edit' }).success).toBe(false)
     expect(capability.safeParse({ type: 'ui.edit', paths: ['notes/../a.md'] }).success).toBe(false)
-    expect(capabilityText({ type: 'ui.edit', paths: ['notes/**', '**'] })).toBe('ui.edit on "notes/**", "**"')
+    expect(grantSentence({ type: 'ui.edit', paths: ['notes/**', '**'] })).toBe('Edit all your notes while you have them open, for you to save')
   })
 
   it('quotes each target, topic and variable name as it quotes a path, so none reads as words of the screen', () => {
-    expect(capabilityText({ type: 'plugin.call', targets: ['search', 'press-confirm-to-finish'] })).toBe('plugin.call to "search", "press-confirm-to-finish"')
-    expect(capabilityText({ type: 'events.subscribe', topics: ['luoshu.changed'] })).toBe('events.subscribe to "luoshu.changed"')
-    expect(capabilityText({ type: 'exec', commands: [['git', 'status']], env: ['HOME'] })).toBe('exec of ["git","status"] with "HOME" from your environment')
-    expect(capabilityText({ type: 'net.fetch', hosts: ['example.com'] })).toBe('net.fetch to "example.com"')
+    expect(grantSentence({ type: 'plugin.call', targets: ['search', 'press-confirm-to-finish'] })).toBe('Call the plugins "search", "press-confirm-to-finish"')
+    expect(grantSentence({ type: 'events.subscribe', topics: ['x.changed'] })).toBe('Hear the events "x.changed"')
+    expect(grantSentence({ type: 'exec', commands: [['git', 'status']], env: ['HOME'] })).toBe('Run the command ["git","status"] outside the sandbox with your rights on this computer, with "HOME" from your environment')
+    expect(grantSentence({ type: 'net.fetch', hosts: ['example.com'] })).toBe('Send data to and get data from "example.com" over the network')
   })
 
   // Locks only the notes it names, so it reads as a write does
   it('takes lock.set only with paths and shows them', () => {
     expect(capability.safeParse({ type: 'lock.set' }).success).toBe(false)
     expect(capability.safeParse({ type: 'lock.set', paths: ['notes/../a.md'] }).success).toBe(false)
-    expect(capabilityText({ type: 'lock.set', paths: ['projects/**'] })).toBe('lock.set on "projects/**"')
+    expect(grantSentence({ type: 'lock.set', paths: ['projects/**'] })).toBe('Lock the notes at "projects/**" so nothing else changes them for a while')
   })
 
   // The role the door calls: held whole, asked for by a plugin-folder plugin and never by a pair, its Confirm saying what
@@ -104,12 +104,12 @@ describe('the fixed list', () => {
     expect(folderCapability.safeParse({ type: 'door.handle' }).success).toBe(true)
     expect(isInstallOnly('door.handle')).toBe(false)
     expect(pairCapability.safeParse({ type: 'door.handle' }).success).toBe(false)
-    expect(capabilityText({ type: 'door.handle' })).toBe('door.handle, answering every request MCP clients send through hetu\'s door')
+    expect(grantSentence({ type: 'door.handle' })).toBe('Answer the requests other programs on this computer send to hetu')
   })
 
   it('takes ui.read only with paths and shows them', () => {
     expect(capability.safeParse({ type: 'ui.read' }).success).toBe(false)
-    expect(capabilityText({ type: 'ui.read', paths: ['**'] })).toBe('ui.read on "**"')
+    expect(grantSentence({ type: 'ui.read', paths: ['**'] })).toBe('Read all your notes while you have them open')
   })
 
   it.each(everyType)('takes $type', granted => {
