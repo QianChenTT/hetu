@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { BrowserWindow, Session, WebContents } from 'electron'
 import { describe, expect, it } from 'vitest'
-import { appMenu, coreKeyOfInput, guardedKeyOf, editorKeyOfInput, frameKeyOfInput, childFrameOf, guardContents, openEditor, openTrusted, quietPlacement, TRUSTED_URL, typedInFrame, webPreferences } from '../backend/runtime/windows.ts'
+import type { StoppedMode } from '../api/actions.ts'
+import { appMenu, coreKeyOfInput, guardedKeyOf, editorKeyOfInput, frameKeyOfInput, childFrameOf, guardContents, openEditor, openTrusted, openAtStart, quietPlacement, TRUSTED_URL, typedInFrame, webPreferences } from '../backend/runtime/windows.ts'
 
 // A web contents as the guard sees it: events to answer, the window open handler and the WebRTC policy
 class FakeContents extends EventEmitter {
@@ -404,5 +405,90 @@ describe('a key main drops before it reaches a frame the page did not let focus 
     expect(childFrameOf(frame)).toBe(kanban)
     expect(childFrameOf(inner)).toBe(kanban)
     expect(childFrameOf({ url: 'about:blank', parent: inner })).toBe(kanban)
+  })
+})
+
+// main's start, as the plugins manager and main's windows answer it, writing down each step
+function starting(options: { stopped?: StoppedMode, throws?: boolean, quitting?: boolean, editor?: boolean } = {}) {
+  const did: string[] = []
+  let up: () => void = () => {}
+  let end: () => void = () => {}
+  let fail: (err: unknown) => void = () => {}
+  let stopped: StoppedMode | null = null
+  let editor = options.editor ?? false
+  const pluginsManager = {
+    start: () => new Promise<void>((resolve, reject) => {
+      end = resolve
+      fail = reject
+    }),
+    coreUp: () => new Promise<void>(resolve => { up = resolve }),
+    stopped: () => stopped,
+  }
+  const run = openAtStart(pluginsManager, {
+    quitting: () => options.quitting ?? false,
+    onStopped: mode => did.push(`stopped ${mode.control}`),
+    editorShown: () => editor,
+    openEditor: () => {
+      did.push('editor')
+      editor = true
+    },
+    ready: () => did.push('ready'),
+  })
+  return {
+    did, run,
+    coreUp: () => {
+      if (options.stopped !== undefined) stopped = options.stopped
+      up()
+    },
+    end: () => (options.throws === true ? fail(new Error('start threw')) : end()),
+  }
+}
+const settled = () => new Promise(resolve => setTimeout(resolve, 0))
+
+describe('the windows at start', () => {
+  it('opens the editor once the core is up and the rest only once the start ended (EP-46.1)', async () => {
+    const { did, coreUp, end, run } = starting()
+    await settled()
+    expect(did).toEqual([])
+    coreUp()
+    await settled()
+    expect(did).toEqual(['editor'])
+    end()
+    await run
+    expect(did).toEqual(['editor', 'ready'])
+  })
+
+  it('opens no second editor when a second start opened one during the start (EP-13.7)', async () => {
+    const { did, coreUp, end, run } = starting({ editor: true })
+    coreUp()
+    end()
+    await run
+    expect(did).toEqual(['ready'])
+  })
+
+  it('opens no editor in the stopped mode and nothing more once the start ended (EP-46.1)', async () => {
+    const mode: StoppedMode = { control: 'gate', why: 'start-failed', reason: 'state-changed', again: false }
+    const { did, coreUp, end, run } = starting({ stopped: mode })
+    coreUp()
+    end()
+    await run
+    expect(did).toEqual(['stopped gate'])
+  })
+
+  it('opens nothing once a quit started (EP-46.1)', async () => {
+    const { did, coreUp, end, run } = starting({ quitting: true })
+    coreUp()
+    end()
+    await run
+    expect(did).toEqual([])
+  })
+
+  it('rejects with the start\'s throw after the editor opened, so main\'s catch still hears it (EP-46.1)', async () => {
+    const { did, coreUp, end, run } = starting({ throws: true })
+    coreUp()
+    await settled()
+    end()
+    await expect(run).rejects.toThrow('start threw')
+    expect(did).toEqual(['editor'])
   })
 })
