@@ -281,6 +281,9 @@ describe('the loose writes check itself', () => {
     ['an Object.assign on a call result', 'Object.assign(openOf(id), { done: true })'],
     ['an as any', 'const open = pending as any'],
     ['an as unknown as', 'const open = pending as unknown as { scope: unknown }'],
+    ['an Object.assign of spread arguments', 'Object.assign(...args)'],
+    ['an Object.assign with no argument', 'Object.assign()'],
+    ['a string holding as any', "const note = 'cast it as any'"],
   ])('fails %s with no why, and lists it', (_name, text) => {
     expect(found(`const x = 1\n${text}\n`)).toEqual([`2 ${text}`])
     expect(looseProblems(looseIn(at, text), [])).toEqual([
@@ -297,6 +300,19 @@ describe('the loose writes check itself', () => {
     expect(looseProblems(looseIn(at, 'const x = 1'), [`${at} ${why}`])).toEqual([`${at} ${why} is on the list and no longer in the code: remove the entry`])
   })
 
+  it('fails an as and any split across lines, at the line of the as', () => {
+    const source = 'const x = 1\nconst open = pending as\n  any\n'
+    expect(found(source)).toEqual(['2 const open = pending as'])
+    expect(found('const open = pending as\n  unknown as { scope: unknown }')).toEqual(['1 const open = pending as'])
+  })
+
+  it('reads two loose writes on one line as one finding with one entry and one why', () => {
+    const text = 'const both = [pending as any, other as any] // loose: the fake builds both'
+    expect(looseIn(at, text)).toEqual([{ file: at, line: 1, text, setter: false, why: 'the fake builds both' }])
+    expect(looseProblems(looseIn(at, text), [`${at} ${text}`])).toEqual([])
+    expect(looseProblems(looseIn(at, text.replace(/ \/\/.*/, '')), []).length).toBe(2)
+  })
+
   it('reads a .tsx file of the router at its own line', () => {
     const source = 'export const View = () => (\n  <p>{(pending as any).scope}</p>\n)\n'
     expect(found(source, 'core/backend/router/view.tsx')).toEqual(['2 <p>{(pending as any).scope}</p>'])
@@ -309,6 +325,8 @@ describe('the loose writes check itself', () => {
     'const x = value as string',
     'const x = value as unknown',
     'const alias = pending.assign(x)',
+    "Object['assign'](pending, x)",
+    'const { assign } = Object\nassign(pending, x)',
   ])('counts nothing in %j', source => {
     expect(found(source)).toEqual([])
   })
