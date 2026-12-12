@@ -5,7 +5,8 @@ import { providerActions, roleActions } from '../api/actions.ts'
 import { providerActionNames } from '../sdk/client.ts'
 import { roleActionNames } from '../sdk/serving.ts'
 
-// The SDK's files import only core/api and the SDK's own, held by .dependency-cruiser.cjs ("sdk: contract alone").
+// The SDK's files import only core/api and the SDK's own, by a relative path, held by .dependency-cruiser.cjs ("sdk:
+// contract alone" and "bundled: own files by relative path").
 // What a plugin bundles from them is checked here, where the bundle is built
 const sdk = path.join(import.meta.dirname, '..', 'sdk')
 
