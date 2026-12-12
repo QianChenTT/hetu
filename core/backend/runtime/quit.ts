@@ -99,7 +99,7 @@ export function closeBecomesQuit(state: { byMain: boolean, quitting: boolean, fa
   return state.quitting || state.failing ? 'hold' : 'quit'
 }
 
-export type Closable = { close(): void, isDestroyed(): boolean }
+export type Closable = { close(): void, hide(): void, isDestroyed(): boolean }
 
 // What a quit needs from main
 export type QuitRunParts<W> = {
@@ -117,7 +117,7 @@ export type QuitRunParts<W> = {
 }
 
 // The one quit of a run, kept apart from Electron so it runs in tests. Every window it closes is marked first, so only
-// closes main makes itself go through while it runs
+// closes main makes itself go through while it runs. A quit that gives a grace hides the windows at once
 export class QuitRun<W extends Closable> {
   private run: Promise<void> | null = null
   private failing = false
@@ -137,7 +137,10 @@ export class QuitRun<W extends Closable> {
   start(): void {
     if (this.run !== null) return
     this.run = Promise.resolve().then(async () => {
-      if (this.parts.announce()) await this.parts.wait(DRAFT_GRACE_MS)
+      if (this.parts.announce()) {
+        for (const window of this.parts.windows()) if (!window.isDestroyed()) window.hide()
+        await this.parts.wait(DRAFT_GRACE_MS)
+      }
       for (const window of this.parts.windows()) this.close(window)
       await this.parts.finish()
     }).then(() => this.parts.exit(null), (err: unknown) => this.parts.exit(err))
