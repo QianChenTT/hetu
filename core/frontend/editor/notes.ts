@@ -114,11 +114,12 @@ export class Notes extends DraftSpace {
     this.clock = clock
   }
 
-  // core.quitting comes on the shell's subscription. A save by hetu, this window's own included, is luoshu.changed and
-  // one by another program luoshu.outside. A move by hetu is luoshu.changed at the end it left, then at its new end
-  // naming the one it left
+  // core.quitting comes on the shell's subscription. Once the quit's save settled, kept or not, the window says its drafts
+  // are kept, so the quit goes on without waiting out its grace. A save by hetu, this window's own included, is
+  // luoshu.changed and one by another program luoshu.outside. A move by hetu is luoshu.changed at the end it left, then
+  // at its new end naming the one it left
   start(): void {
-    this.link.on('core.quitting', () => void this.saveAll())
+    this.link.on('core.quitting', () => void this.saveAll().then(() => null, () => null).then(() => this.link.call('editor.draftsKept')))
     // With no path the window missed these events, so every open note is read again
     for (const topic of ['luoshu.changed', 'luoshu.outside']) {
       this.link.on(topic, event => {

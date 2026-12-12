@@ -1,4 +1,5 @@
 import { stoppedCause, type StoppedMode } from '../../api/actions.ts'
+import type { Caller } from '../../api/envelope.ts'
 import type { Failure } from './header.ts'
 
 // What Quit needs from the joined core and from boot
@@ -105,6 +106,8 @@ export type Closable = { close(): void, hide(): void, isDestroyed(): boolean }
 export type QuitRunParts<W> = {
   // The windows a human sees
   windows(): Iterable<W>
+  // How many editor windows are open, each of which says once its drafts are kept
+  editors(): number
   // Tells the windows hetu quits when they get a grace to keep their drafts, true when told
   announce(): boolean
   wait(ms: number): Promise<void>
@@ -117,10 +120,14 @@ export type QuitRunParts<W> = {
 }
 
 // The one quit of a run, kept apart from Electron so it runs in tests. Every window it closes is marked first, so only
-// closes main makes itself go through while it runs. A quit that gives a grace hides the windows at once
+// closes main makes itself go through while it runs. A quit that gives a grace hides the windows at once and goes on
+// once every open editor said its drafts are kept, or when the grace ends
 export class QuitRun<W extends Closable> {
   private run: Promise<void> | null = null
   private failing = false
+  // The editors' drafts-kept answers in this quit, and its end of the grace once every open editor gave one
+  private kept = 0
+  private readonly allKept = Promise.withResolvers<void>()
   private readonly byMain = new WeakSet<W>()
   private readonly parts: QuitRunParts<W>
 
@@ -139,11 +146,25 @@ export class QuitRun<W extends Closable> {
     this.run = Promise.resolve().then(async () => {
       if (this.parts.announce()) {
         for (const window of this.parts.windows()) if (!window.isDestroyed()) window.hide()
-        await this.parts.wait(DRAFT_GRACE_MS)
+        this.keptAll()
+        await Promise.race([this.parts.wait(DRAFT_GRACE_MS), this.allKept.promise])
       }
       for (const window of this.parts.windows()) this.close(window)
       await this.parts.finish()
     }).then(() => this.parts.exit(null), (err: unknown) => this.parts.exit(err))
+  }
+
+  // An editor window said its drafts are kept after core.quitting. No other window and no plugin ends the grace. One
+  // before this quit started counts for nothing
+  draftsKept(caller: Caller): void {
+    if (caller.kind !== 'window' || caller.role !== 'editor') throw { code: 'not-granted' }
+    if (this.run === null) return
+    this.kept++
+    this.keptAll()
+  }
+
+  private keptAll(): void {
+    if (this.kept >= this.parts.editors()) this.allKept.resolve()
   }
 
   // A window main closes itself, which closes with no quit

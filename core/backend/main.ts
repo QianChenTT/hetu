@@ -91,8 +91,11 @@ async function start(): Promise<void> {
   // A quit after a failure and one that starts hetu again keep the restart marker, a clean one clears it
   const ending = new Ending()
   const seen = new Set<BrowserWindow>()
+  // How many editor windows are open, once the trusted window is known
+  let editorsOpen = () => 0
   const quitting = new QuitRun<BrowserWindow>({
     windows: () => seen,
+    editors: () => editorsOpen(),
     // A quit the human asked for: windows hear core.quitting and get a moment to keep their drafts, as after a failure
     announce: () => {
       if (!ending.asked() || routerOf === null || ![...seen].some(window => !window.isDestroyed())) return false
@@ -218,6 +221,7 @@ async function start(): Promise<void> {
       },
     })
     let editor: BrowserWindow | null = null
+    editorsOpen = () => [...seen].filter(window => window !== trusted.window && !window.isDestroyed()).length
     // Closed by main, so with no quit
     const closeAllButTrusted = () => {
       for (const window of seen) if (window !== trusted.window) quitting.close(window)
@@ -239,7 +243,7 @@ async function start(): Promise<void> {
       showBox: mode => (dialog.showMessageBoxSync({ type: 'error', defaultId: 0, ...stoppedBox(mode) }) === 1 ? 'retry' : 'quit'),
       closeEditors: closeAllButTrusted,
       holdCloses: () => quitting.failed(),
-      editorsOpen: () => [...seen].some(window => window !== trusted.window && !window.isDestroyed()),
+      editorsOpen: () => editorsOpen() > 0,
       packaged: LOCKED,
       env: process.env,
       later: (run, ms) => setTimeout(run, ms).unref?.(),
@@ -339,6 +343,8 @@ async function start(): Promise<void> {
             again = relaunches({ packaged: LOCKED, env: process.env })
             app.quit()
           } else if (call.action === 'app.quit') app.quit()
+          // The editor kept its drafts after core.quitting, so the quit goes on without waiting out its grace
+          else if (call.action === 'editor.draftsKept') quitting.draftsKept(call.caller)
           else throw { code: 'unavailable' }
           return null
         },
