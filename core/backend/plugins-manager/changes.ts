@@ -484,7 +484,8 @@ export abstract class PluginsChanges extends PluginsInventory {
 
   protected async installNow(change: Extract<Change, { kind: 'plugin.install' }>, confirm: boolean): Promise<void> {
     if (this.closing) throw { code: 'stopped' }
-    if (this.phase !== 'all') throw { code: 'unavailable' }
+    // Not before the plugin folder was scanned, whose record of each plugin would replace the one an install made
+    if (this.phase !== 'all' || !this.scanned) throw { code: 'unavailable' }
     const staging = this.stagingOf(change)
     await this.noUnapproved(change)
     const stagings = this.stagings!

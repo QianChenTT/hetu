@@ -277,9 +277,10 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
     }
   }
 
-  // The stagings, unavailable where none are wired and until every plugin may start, so the stopped mode installs nothing
+  // The stagings, unavailable where none are wired and until every plugin may start and the plugin folder was scanned, so
+  // the stopped mode installs nothing and no install lands before the scan knows the folder
   protected installs(): Stagings {
-    if (this.stagings === null || this.phase !== 'all') throw { code: 'unavailable' }
+    if (this.stagings === null || this.phase !== 'all' || !this.scanned) throw { code: 'unavailable' }
     return this.stagings
   }
 
@@ -382,6 +383,7 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
     await this.serial(() => this.classAll('start'))
     this.classedAtStart = true
     await this.scan()
+    this.scanned = true
     this.startup = !this.list().some(row => row.from === 'folder')
     this.replan()
     await this.settled()

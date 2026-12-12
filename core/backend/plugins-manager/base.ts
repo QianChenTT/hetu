@@ -201,6 +201,8 @@ export abstract class PluginsBase {
   protected readonly stagings: Stagings | null
   // The pass at start has classed every entry, so the grant risk classifier switched on from here on classes them again
   protected classedAtStart = false
+  // The start scanned the plugin folder, so an install lands on what the scan knew and the scan never replaces it
+  protected scanned = false
 
   constructor(options: PluginsManagerOptions) {
     const { booted } = options
