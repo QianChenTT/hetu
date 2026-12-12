@@ -143,7 +143,11 @@ export abstract class PluginsChanges extends PluginsInventory {
   // directly. An ask for a pair's items, which only the core raises, applies as its Confirm would
   apply(input: Change): Promise<void> {
     return this.serial(async () => {
-      await this.applyNow(input.kind === 'identity.ask' ? identityAsk.parse(input) : changeSchema.parse(input), true)
+      const change = input.kind === 'identity.ask' ? identityAsk.parse(input) : changeSchema.parse(input)
+      // From the early editor, a plugin change before the scan ended would be replaced by the scan's record of the plugin
+      // The stopped mode never scans and keeps every change
+      if (change.kind.startsWith('plugin.') && this.phase === 'all' && !this.scanned) throw { code: 'unavailable' }
+      await this.applyNow(change, true)
     })
   }
 
