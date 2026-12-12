@@ -371,6 +371,8 @@ export class Notes extends DraftSpace {
   private async saveAll(): Promise<void> {
     const dirty = [...this.opened.values()].filter(note => note.dirty)
     const kept = this.keepAll()
+    // Its failure is read below once every save settled, so it is no unhandled rejection while they run
+    kept.catch(() => {})
     const saved = await Promise.allSettled(dirty.map(async note => {
       const { path } = note
       await this.chains.get(note.instance)
