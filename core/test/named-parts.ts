@@ -2,13 +2,15 @@ import { readdirSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parse, type Node, type Program } from 'acorn'
-import { simple } from 'acorn-walk'
+import { ancestor, simple } from 'acorn-walk'
 import { plainCode } from './plain-code.ts'
 
 // Where a file names a part, for the checks that count them. A name counts as a string or as a constant of a core/api
 // module that holds exactly one name: imported by its name, read off a namespace import or a const holding one,
 // destructured from one or handed on by another file's export. The sources of imports and exports name modules and
-// don't count. Beyond the check: an array of names indexed, a name built by + or ${}, a local shadowing a constant
+// don't count. A name built by + or ${} counts when every piece is a string, a number or another such build, and a
+// built name holding a counted constant counts already through the constant. Beyond the check: an array of names
+// indexed, a name built from a variable that is no counted constant, a local shadowing a constant
 
 const repo = path.join(import.meta.dirname, '..', '..')
 const isApi = (module: string) => /^core\/api\/[^/]+\.ts$/.test(module)
@@ -99,6 +101,29 @@ function scan(file: string, program: Program, known: Known, held: ReadonlyMap<st
       },
     })
   }
+  // The text a + chain or a template builds when every piece is a string, a number or such a build, else undefined
+  const built = (node: Node): string | undefined => {
+    if (node.type === 'Literal') {
+      const value = (node as Node & { value: unknown }).value
+      return typeof value === 'string' || typeof value === 'number' ? String(value) : undefined
+    }
+    if (node.type === 'BinaryExpression' && (node as Node & { operator: string }).operator === '+') {
+      const { left, right } = node as Node & { left: Node, right: Node }
+      const [a, b] = [built(left), built(right)]
+      return a === undefined || b === undefined ? undefined : a + b
+    }
+    if (node.type !== 'TemplateLiteral') return undefined
+    const { quasis, expressions } = node as unknown as { quasis: { value: { cooked: string } }[], expressions: Node[] }
+    let text = quasis[0].value.cooked
+    for (const [index, expression] of expressions.entries()) {
+      const piece = built(expression)
+      if (piece === undefined) return undefined
+      text += piece + quasis[index + 1].value.cooked
+    }
+    return text
+  }
+  const isBuild = (node: Node) => node.type === 'BinaryExpression' ? (node as Node & { operator: string }).operator === '+'
+    : node.type === 'TemplateLiteral' && (node as unknown as { expressions: Node[] }).expressions.length > 0
   const literal = (node: Node, value: unknown) => {
     if (typeof value === 'string' && !sources.has(node)) add(node, `'${value}'`, known.get(value))
   }
@@ -106,6 +131,17 @@ function scan(file: string, program: Program, known: Known, held: ReadonlyMap<st
   const key = (node: { computed: boolean, key: Node }) => {
     if (!node.computed && node.key.type === 'Literal') literal(node.key, (node.key as Node & { value: unknown }).value)
   }
+  // A build counts at its widest piece that is still one build, so its parts and the rest of a chain don't count twice
+  const build = (node: Node, _state: unknown, above: Node[]) => {
+    const parent = above[above.length - 2]
+    if (parent !== undefined && isBuild(parent) && built(parent) !== undefined) return
+    const text = built(node)
+    if (text !== undefined) add(node, `built '${text}'`, known.get(text))
+  }
+  ancestor(program, {
+    BinaryExpression: build,
+    TemplateLiteral: (node, state, above) => { if (node.expressions.length > 0) build(node, state, above as Node[]) },
+  })
   simple(program, {
     Literal(node) { literal(node, node.value) },
     TemplateLiteral(node) { if (node.expressions.length === 0) literal(node, node.quasis[0].value.cooked) },
