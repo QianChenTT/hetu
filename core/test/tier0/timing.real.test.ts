@@ -11,6 +11,7 @@ import { baselineFile, check, DRIVEN, MEASURES, mediansLine, notesFolder, prepar
 const RUNS = 5
 
 describe('tier 0 timing', () => {
+  // Known red on macOS since 2026-11-29: the first note's text does not reach the editor within 30 s of its row's click ("waited 30 s for Welcome's text in the editor") on some runs, last seen 2026-12-03. Fixed in the batch round for macOS reds, not per PR (EP-28.25)
   it(`starts, opens the first note and quits ${RUNS} times cold and warm on the shipped plugins and stays within the baseline`, async context => {
     // A baseline that can't serve fails before a run is spent on it
     const baseline = await readBaseline()
