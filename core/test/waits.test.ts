@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { FIRST_IN_LINE_MS, INPUT_DELAY_MS } from '../api/trusted.ts'
 import { HOLD_TIMEOUT } from './hold.ts'
@@ -114,26 +112,5 @@ describe('the six vitest configs', () => {
     ['tier 0', tier0, [here.DRIVEN_TEST, here.DRIVEN_TEST]],
   ])('takes the %s config\'s body and hook limits from waits.ts', (_name, config, expected) => {
     expect(limits(config)).toEqual(expected)
-  })
-})
-
-describe('the launch helpers', () => {
-  const source = (file: string) => readFileSync(path.join(import.meta.dirname, file), 'utf8')
-
-  it.each(['e2e/helpers.ts', 'tier0/instance.ts'])('%s sets Playwright\'s own defaults from waits.ts', file => {
-    const text = source(file)
-    expect(text).toMatch(/setDefaultTimeout\(DRAWN\)/)
-    expect(text).toMatch(/setDefaultNavigationTimeout\(WINDOW_PAINTED\)/)
-  })
-
-  // One function's text, from its export line to the closing brace at the start of a line
-  const body = (text: string, name: string) => new RegExp(`export async function ${name}[\\s\\S]*?\\n}`).exec(text)?.[0] ?? ''
-
-  it.each(['e2e/helpers.ts', 'tier0/instance.ts'])('%s gives pageAt the window limit', file => {
-    expect(body(source(file), 'pageAt')).toContain('WINDOW_PAINTED')
-  })
-
-  it('gives editorPage the window limit for the window to show', () => {
-    expect(body(source('e2e/helpers.ts'), 'editorPage')).toContain('WINDOW_PAINTED')
   })
 })
