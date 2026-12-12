@@ -5,7 +5,7 @@ import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
-import { cleanup, drivenApp, editorPage, launch, logged, pageAt, records, temp, until, visibleWindows } from './helpers.ts'
+import { cleanup, drivenApp, editorPage, launch, logged, pageAt, records, setUp, temp, until, visibleWindows } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -82,7 +82,9 @@ describe('the start', () => {
 
   // A second start during the start opens the editor itself, which main's own open after the core is up reuses
   it.skipIf(drivenApp !== undefined)('opens one editor when a second start came while hetu started (EP-13.7)', async () => {
+    // A plugin installed, so no startup flow opens the trusted window beside it
     const dataDir = await temp()
+    await setUp(dataDir)
     // Playwright drops NODE_OPTIONS, so the hook goes in as Electron's own -r
     const app = await launch(dataDir, {}, ['-r', path.join(import.meta.dirname, 'second-start.cjs')])
     await until(() => logged(dataDir, 'core.ready'))
