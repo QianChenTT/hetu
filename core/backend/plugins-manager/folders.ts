@@ -5,6 +5,7 @@ import { pluginId } from '../../api/ids.ts'
 import { retried, syncDir } from '../../lib/disk.ts'
 import type { PluginFile } from '../../lib/hash-files.ts'
 import { replaceFile } from '../../lib/hashed-file.ts'
+import { spaceFolder } from '../../lib/space-folder.ts'
 
 // The plugins manager's folders in the data folder
 export const folders = {
@@ -14,8 +15,8 @@ export const folders = {
   installs: (dataDir: string) => path.join(dataDir, 'staging', 'installs'),
   failedOnce: (dataDir: string) => path.join(dataDir, 'failed-once'),
   starting: (dataDir: string) => path.join(dataDir, 'starting'),
-  cache: (dataDir: string, id: string) => path.join(dataDir, 'cache', id),
-  storage: (dataDir: string, id: string) => path.join(dataDir, 'storage', id),
+  cache: (dataDir: string, id: string) => spaceFolder(dataDir, 'cache', id),
+  storage: (dataDir: string, id: string) => spaceFolder(dataDir, 'storage', id),
 }
 
 const token = () => randomBytes(8).toString('hex')
