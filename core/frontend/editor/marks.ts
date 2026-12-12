@@ -24,6 +24,12 @@ class TextWidget extends WidgetType {
     span.textContent = this.text
     return span
   }
+
+  // An Alt+click on the bullet reaches the editor's handler, which shows the list item's marks. Every other event stays
+  // the widget's own, as CodeMirror's default
+  ignoreEvent(event: Event): boolean {
+    return !(event.type === 'mousedown' && (event as MouseEvent).altKey)
+  }
 }
 
 const hiddenStyle = Decoration.mark({ class: 'cm-hetu-hidden' })
