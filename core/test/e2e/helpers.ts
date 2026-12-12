@@ -9,6 +9,7 @@ import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { quiet, standIns } from '../drive.ts'
 import { assertBuilt } from './built.ts'
+import { DRAWN, WINDOW_PAINTED } from '../waits.ts'
 
 export const repo = path.join(import.meta.dirname, '..', '..', '..')
 export const electronPath = createRequire(import.meta.url)('electron') as string
@@ -142,6 +143,10 @@ export async function launch(
   const app = await (drivenApp === undefined
     ? electron.launch({ args: [...failFast, ...switches, options.app ?? repo], env: environment })
     : electron.launch({ executablePath: drivenApp, args: switches, env: environment }))
+  // Playwright's own limits for an action on a page (a click, a fill, a locator's wait) and for a page load, for every window the app
+  // opens, from the wait constants
+  app.context().setDefaultTimeout(DRAWN)
+  app.context().setDefaultNavigationTimeout(WINDOW_PAINTED)
   running.push(app)
   // An app some tests start to see it quit at once has no windows left to keep quiet, so a failure is told, not thrown
   if (environment.HETU_QUIET_WINDOWS === 'hidden' && options.takesFocus !== true) {
@@ -170,7 +175,7 @@ export async function pageAt(app: ElectronApplication, url: string): Promise<Pag
   await until(() => {
     found = app.windows().find(page => page.url() === url)
     return found !== undefined
-  })
+  }, WINDOW_PAINTED)
   await found!.waitForLoadState()
   return found!
 }
@@ -178,7 +183,7 @@ export async function pageAt(app: ElectronApplication, url: string): Promise<Pag
 // The editor once its window shows, which waits for its first paint and can come after its page loaded
 export async function editorPage(app: ElectronApplication): Promise<Page> {
   const page = await pageAt(app, 'hetu://editor/')
-  await until(async () => (await visibleWindows(app)).includes('hetu://editor/'))
+  await until(async () => (await visibleWindows(app)).includes('hetu://editor/'), WINDOW_PAINTED)
   return page
 }
 // A plugin's worker host page, each plugin in a renderer of its own

@@ -14,6 +14,7 @@ import { executableIn } from '../../build/package.ts'
 import { unpackZip } from '../../backend/plugins-manager/unpack.ts'
 import { quiet, stubPicker, type Quieted } from '../drive.ts'
 import { writeApproved } from '../plugins-manager-fakes.ts'
+import { DRAWN, WINDOW_PAINTED } from '../waits.ts'
 import { makeZip } from '../zip-maker.ts'
 import { click, detachDebuggers, drag, Dropped, keys, press, readFocus, ROUTES, typeThroughMain, watchInput, type Clicked, type ClickOptions, type Dragged, type DragOptions, type Focus } from './input.ts'
 import { logged } from './log.ts'
@@ -247,6 +248,10 @@ export async function start(context: TestContext, options: Options = {}): Promis
   // A restart of the same data folder finds the core.ready records of the runs before it
   const readyBefore = await readyCount(data)
   const app = await electron.launch({ executablePath: facts.build.app, args: [], env: { ...processEnv(), HETU_DATA_DIR: data, HETU_QUIET_WINDOWS: 'hidden' } })
+  // Playwright's own limits for an action on a page and for a page load, for every window the app opens, from the wait
+  // constants
+  app.context().setDefaultTimeout(DRAWN)
+  app.context().setDefaultNavigationTimeout(WINDOW_PAINTED)
   held.app = app
   // Held from the start, since Playwright lets go of its handle once the app is gone
   const child = app.process()
@@ -528,7 +533,7 @@ export async function until(check: () => Promise<boolean> | boolean, what: strin
 
 export async function pageAt(app: ElectronApplication, url: string): Promise<Page> {
   let found: Page | undefined
-  await until(() => (found = app.windows().find(page => page.url() === url)) !== undefined, url)
+  await until(() => (found = app.windows().find(page => page.url() === url)) !== undefined, url, WINDOW_PAINTED)
   await found!.waitForLoadState()
   return found!
 }
