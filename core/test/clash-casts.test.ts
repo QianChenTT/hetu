@@ -41,16 +41,30 @@ export type Cast = { file: string, line: number, text: string, setter: boolean, 
 type Fn = Node & { type: 'FunctionDeclaration' | 'FunctionExpression' | 'ArrowFunctionExpression', id?: { name: string } | null, params: Node[], body: Node & { body?: Node[] } }
 const isFn = (node: Node): node is Fn => ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'].includes(node.type)
 
-// Each Writable cast in a file. A setter's own write is the one statement of set<Field> in the field's owner, writing
-// that field of the setter's first parameter, so a write in a nested function, a loop or beside other code is a clash
-export function castsIn(file: string, source: string): Cast[] {
+// One parse of a file for both scans: the tree, whether an offset is inside a comment and the line and text of an offset.
+// The plain code keeps every character where it was, so offsets in the source are the tree's
+function read(file: string, source: string) {
   const comments: [number, number][] = []
   const program = parse(plainCode(file, source), {
     ecmaVersion: 'latest', sourceType: 'module', locations: true, onComment: (_block, _text, start, end) => comments.push([start, end]),
   })
-  // The plain code keeps every character where it was, so offsets in the source are the tree's
+  const lines = source.split('\n')
+  return {
+    program,
+    inComment: (index: number) => comments.some(([start, end]) => index >= start && index < end),
+    lineOf: (index: number) => {
+      const line = source.slice(0, index).split('\n').length
+      return { line, text: lines[line - 1].trim() }
+    },
+  }
+}
+
+// Each Writable cast in a file. A setter's own write is the one statement of set<Field> in the field's owner, writing
+// that field of the setter's first parameter, so a write in a nested function, a loop or beside other code is a clash
+export function castsIn(file: string, source: string): Cast[] {
+  const { program, inComment, lineOf } = read(file, source)
   const at = [...source.matchAll(/\bWritable</g)].map(match => match.index)
-    .filter(index => !comments.some(([start, end]) => index >= start && index < end) && !/\btype\s+$/.test(source.slice(0, index)))
+    .filter(index => !inComment(index) && !/\btype\s+$/.test(source.slice(0, index)))
   const setters = new Set<number>()
   ancestor(program, {
     AssignmentExpression(node, _state, above) {
@@ -70,10 +84,8 @@ export function castsIn(file: string, source: string): Cast[] {
         && first?.type === 'Identifier' && left.object.type === 'Identifier' && left.object.name === first.name) setters.add(index)
     },
   })
-  const lines = source.split('\n')
   return at.map(index => {
-    const line = source.slice(0, index).split('\n').length
-    const text = lines[line - 1].trim()
+    const { line, text } = lineOf(index)
     const why = /\/\/ clash:(.*)$/.exec(text)?.[1].trim() ?? null
     return { file, line, text, setter: setters.has(index), why }
   })
@@ -102,13 +114,10 @@ export const clashProblems = (casts: readonly Cast[], listed: readonly string[])
 // write to a readonly field. Other files are none of this check's
 export function looseIn(file: string, source: string): Cast[] {
   if (!file.startsWith(router)) return []
-  const comments: [number, number][] = []
-  const program = parse(plainCode(file, source), {
-    ecmaVersion: 'latest', sourceType: 'module', locations: true, onComment: (_block, _text, start, end) => comments.push([start, end]),
-  })
+  const { program, inComment, lineOf } = read(file, source)
   const starts = new Set<number>()
   for (const match of source.matchAll(/\bas\s+(?:any\b|unknown\s+as\b)/g)) {
-    if (!comments.some(([start, end]) => match.index >= start && match.index < end)) starts.add(match.index)
+    if (!inComment(match.index)) starts.add(match.index)
   }
   simple(program, {
     CallExpression(node) {
@@ -120,12 +129,13 @@ export function looseIn(file: string, source: string): Cast[] {
       starts.add(node.start)
     },
   })
-  const lines = source.split('\n')
-  return [...starts].sort((a, b) => a - b).map(index => {
-    const line = source.slice(0, index).split('\n').length
-    const text = lines[line - 1].trim()
-    return { file, line, text, setter: false, why: /\/\/ loose:(.*)$/.exec(text)?.[1].trim() ?? null }
-  })
+  // Two writes on one line are one finding, since the list holds the line's text and its one why
+  const byLine = new Map<number, Cast>()
+  for (const index of [...starts].sort((a, b) => a - b)) {
+    const { line, text } = lineOf(index)
+    if (!byLine.has(line)) byLine.set(line, { file, line, text, setter: false, why: /\/\/ loose:(.*)$/.exec(text)?.[1].trim() ?? null })
+  }
+  return [...byLine.values()]
 }
 
 export const looseProblems = (found: readonly Cast[], listed: readonly string[]): string[] =>
@@ -166,8 +176,8 @@ export function setterProblems(sources: ReadonlyMap<string, string>, listed: Rea
 
 const sources = new Map(files.map(file => [file, readFileSync(path.join(repo, file), 'utf8')]))
 const casts = files.flatMap(file => castsIn(file, sources.get(file)!))
-// The setter callers check reads every shipped file of core, each through read so a sample can plant one
 const looseFound = files.flatMap(file => looseIn(file, sources.get(file)!))
+// The setter callers check reads every shipped file of core, each through read so a sample can plant one
 const scanned = (read: (file: string) => string) => new Map(files.map(file => [file, read(file)]))
 
 describe('the casts that drop readonly', () => {

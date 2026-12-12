@@ -10,7 +10,8 @@ import { plainCode } from './plain-code.ts'
 // destructured from one or handed on by another file's export. The sources of imports and exports name modules and
 // don't count. A name built by + or ${} counts when every piece is a string, a number or another such build, and a
 // built name holding a counted constant counts already through the constant. Beyond the check: an array of names
-// indexed, a name built from a variable that is no counted constant, a local shadowing a constant
+// indexed, a name built from a variable that is no counted constant, a name built by .concat, .join, a case change or
+// String.fromCharCode, a local shadowing a constant
 
 const repo = path.join(import.meta.dirname, '..', '..')
 const isApi = (module: string) => /^core\/api\/[^/]+\.ts$/.test(module)
