@@ -137,6 +137,19 @@ describe('a tier 0 instance', () => {
     await instance.quit()
   })
 
+  // The editor shows once the core modules are up while the plugins keep starting behind it (EP-46.1), their views laid
+  // out and drawing nothing until each plugin started. A test starts from a started hetu, as it did when the editor came
+  // last, so start returns once this launch's core.ready is logged, on a restart of the same data folder too
+  it('returns from start once every plugin started, at a first start and at a restart of its data folder', async context => {
+    const ready = async (data: string) => (await logged(data)).filter(record => record.event === 'core.ready').length
+    const instance = await start(context, { seeded: true })
+    expect(await ready(instance.data), 'core.ready at the first start').toBe(1)
+    await instance.quit()
+    const again = await start(context, { after: instance })
+    expect(await ready(again.data), 'core.ready at the restart').toBe(2)
+    await again.quit()
+  })
+
   it('marks a profile holding mcp as one that runs alone', () => {
     expect(isSerial(profiles.door.plugins)).toBe(true)
     expect(isSerial(profiles.bare.plugins)).toBe(false)
