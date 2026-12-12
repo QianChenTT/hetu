@@ -7,7 +7,7 @@ import path from 'node:path'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import type { TestContext } from 'vitest'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
-import { DRAFT_GRACE_MS } from '../../backend/runtime/quit.ts'
+import { DRAFT_GRACE_CAP_MS } from '../../backend/runtime/quit.ts'
 import { quiet, type Quieted } from '../drive.ts'
 import { writeApproved } from '../plugins-manager-fakes.ts'
 import { drivenApp, pageAt, processEnv, sleep, START_LOCK, until } from './instance.ts'
@@ -22,7 +22,7 @@ export const MEASURES = {
   shown: 'first boot.check stamp to main calling show or showInactive on the editor window, read in main',
   editor: 'the editor window made, which main does once the core started, to that show call: its page loaded and drawn',
   firstNote: 'pointerdown on the explorer\'s row (the frame\'s clock) to the note\'s text in the shown editor (the page\'s clock)',
-  quit: `app.quit() in main (main's clock) to the process exit seen by the test, less the ${DRAFT_GRACE_MS} ms draft grace: core.stopping, windows closed, the process gone`,
+  quit: `app.quit() in main (main's clock) to the process exit seen by the test, less the ${DRAFT_GRACE_CAP_MS} ms draft grace: core.stopping, windows closed, the process gone`,
 } as const
 export type Measure = keyof typeof MEASURES
 // cold: the first start on a data folder, with no Chromium caches and no earlier log. warm: a restart of the same folder
@@ -132,7 +132,7 @@ export async function timedRun(context: TestContext, data: string, kind: Kind, r
     }
     const stopping = await logStamps(data, asked, ['core.stopping'])
     const boot = stamps['boot.check']
-    const ms = { ready: stamps['core.ready'] - boot, shown: shown - boot, editor: shown - made, firstNote, quit: ended - asked - DRAFT_GRACE_MS }
+    const ms = { ready: stamps['core.ready'] - boot, shown: shown - boot, editor: shown - made, firstNote, quit: ended - asked - DRAFT_GRACE_CAP_MS }
     const bad = Object.entries(ms).filter(([, value]) => !(Number.isFinite(value) && value > 0))
     if (bad.length > 0) throw new Error(`a ${kind} run timed ${bad.map(([name, value]) => `${name} at ${value} ms`).join(', ')}, not times above 0`)
     const after = machineNow()

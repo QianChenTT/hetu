@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Caller } from '../api/envelope.ts'
-import { afterFailure, closeBecomesQuit, DRAFT_GRACE_MS, Ending, QUIT_GRACE_MS, QuitRun, quitInOrder, relaunch, relaunches, stoppedBox, type FailureParts } from '../backend/runtime/quit.ts'
+import { afterFailure, closeBecomesQuit, DRAFT_GRACE_CAP_MS, Ending, QUIT_GRACE_MS, QuitRun, quitInOrder, relaunch, relaunches, stoppedBox, type FailureParts } from '../backend/runtime/quit.ts'
 
 const never = () => new Promise<void>(() => {})
 const later = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
@@ -167,11 +167,11 @@ describe('a quit and the editor window closing', () => {
     editor.close()
     expect(editor.closed).toBe(false)
     await settled()
-    expect(did).toEqual(['before-quit', 'announce', 'hide editor', `wait ${DRAFT_GRACE_MS}`])
+    expect(did).toEqual(['before-quit', 'announce', 'hide editor', `wait ${DRAFT_GRACE_CAP_MS}`])
     endGrace()
     await settled()
     expect(editor.closed).toBe(true)
-    expect(did).toEqual(['before-quit', 'announce', 'hide editor', `wait ${DRAFT_GRACE_MS}`, 'shutdown', 'exit'])
+    expect(did).toEqual(['before-quit', 'announce', 'hide editor', `wait ${DRAFT_GRACE_CAP_MS}`, 'shutdown', 'exit'])
   })
 
   it('holds a human close during the grace and starts no second quit, so the grace runs out in full', async () => {
@@ -209,7 +209,7 @@ describe('a quit and the editor window closing', () => {
     const trusted = opened('trusted')
     run.start()
     await settled()
-    expect(did).toEqual(['announce', 'hide editor', 'hide trusted', `wait ${DRAFT_GRACE_MS}`])
+    expect(did).toEqual(['announce', 'hide editor', 'hide trusted', `wait ${DRAFT_GRACE_CAP_MS}`])
     expect([editor.hidden, trusted.hidden]).toEqual([true, true])
     expect([editor.closed, trusted.closed]).toEqual([false, false])
     endGrace()
@@ -233,7 +233,7 @@ describe('a quit and the editor window closing', () => {
     run.draftsKept(editorCaller)
     await settled()
     expect(editor.closed).toBe(true)
-    expect(did).toEqual(['announce', 'hide editor', `wait ${DRAFT_GRACE_MS}`, 'shutdown', 'exit'])
+    expect(did).toEqual(['announce', 'hide editor', `wait ${DRAFT_GRACE_CAP_MS}`, 'shutdown', 'exit'])
   })
 
   it('waits until every open editor said its drafts are kept (EP-46.1)', async () => {
@@ -353,7 +353,7 @@ describe('after a failure', () => {
       },
       closeEditors: () => { did.push('close editors') },
       holdCloses: () => { did.push('hold') },
-      editorsOpen: () => false,
+      anyEditorOpen: () => false,
       packaged: false,
       env: {},
       later: (run, ms) => { timers.push({ ms, run }) },
@@ -402,17 +402,17 @@ describe('after a failure', () => {
   })
 
   it('gives an open editor the draft grace before the box closes it, holding a human close meanwhile', () => {
-    const { made, did, timers } = parts({ editorsOpen: () => true })
+    const { made, did, timers } = parts({ anyEditorOpen: () => true })
     afterFailure({ action: 'stopped', mode: { control: 'log', why: 'failed', reason: 'log-failing', again: true }, box: true }, made)
     expect(did).toEqual(['hold', 'announce'])
-    expect(timers.map(timer => timer.ms)).toEqual([DRAFT_GRACE_MS])
+    expect(timers.map(timer => timer.ms)).toEqual([DRAFT_GRACE_CAP_MS])
     timers[0].run()
     expect(did).toEqual(['hold', 'announce', 'close editors', 'box log', 'quit 1 false'])
   })
 
   it('joins a quit the human started in the box path\'s grace with exit code 1, showing no box', () => {
     let quitting = false
-    const { made, did, timers } = parts({ editorsOpen: () => true, quitting: () => quitting })
+    const { made, did, timers } = parts({ anyEditorOpen: () => true, quitting: () => quitting })
     afterFailure({ action: 'stopped', mode: { control: 'log', why: 'failed', reason: 'log-failing', again: true }, box: true }, made)
     quitting = true
     timers[0].run()
