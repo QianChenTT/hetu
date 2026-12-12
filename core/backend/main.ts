@@ -92,10 +92,10 @@ async function start(): Promise<void> {
   const ending = new Ending()
   const seen = new Set<BrowserWindow>()
   // How many editor windows are open, once the trusted window is known
-  let editorsOpen = () => 0
+  let editorCount = () => 0
   const quitting = new QuitRun<BrowserWindow>({
     windows: () => seen,
-    editors: () => editorsOpen(),
+    editors: () => editorCount(),
     // A quit the human asked for: windows hear core.quitting and get a moment to keep their drafts, as after a failure
     announce: () => {
       if (!ending.asked() || routerOf === null || ![...seen].some(window => !window.isDestroyed())) return false
@@ -221,7 +221,7 @@ async function start(): Promise<void> {
       },
     })
     let editor: BrowserWindow | null = null
-    editorsOpen = () => [...seen].filter(window => window !== trusted.window && !window.isDestroyed()).length
+    editorCount = () => [...seen].filter(window => window !== trusted.window && !window.isDestroyed()).length
     // Closed by main, so with no quit
     const closeAllButTrusted = () => {
       for (const window of seen) if (window !== trusted.window) quitting.close(window)
@@ -243,7 +243,7 @@ async function start(): Promise<void> {
       showBox: mode => (dialog.showMessageBoxSync({ type: 'error', defaultId: 0, ...stoppedBox(mode) }) === 1 ? 'retry' : 'quit'),
       closeEditors: closeAllButTrusted,
       holdCloses: () => quitting.failed(),
-      editorsOpen: () => editorsOpen() > 0,
+      anyEditorOpen: () => editorCount() > 0,
       packaged: LOCKED,
       env: process.env,
       later: (run, ms) => setTimeout(run, ms).unref?.(),

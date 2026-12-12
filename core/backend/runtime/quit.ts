@@ -88,8 +88,9 @@ export class Ending {
 
 // How long windows hear core.quitting before a quit after a failure goes on, so the editor can keep a draft
 export const QUIT_GRACE_MS = 2000
-// How long a quit the human asked for waits after core.quitting before its windows close, for the same drafts
-export const DRAFT_GRACE_MS = 750
+// The most a quit the human asked for waits after core.quitting before its windows close, for the same drafts. It goes on
+// sooner once every open editor said its drafts are kept. The native box of the stopped mode waits it in full
+export const DRAFT_GRACE_CAP_MS = 750
 
 // What a close of the editor window does. A close main makes itself goes on, as Quit closing the windows and the
 // stopped mode leaving only the trusted window. A human close during a quit or once a failure is on its way to quitting
@@ -100,7 +101,7 @@ export function closeBecomesQuit(state: { byMain: boolean, quitting: boolean, fa
   return state.quitting || state.failing ? 'hold' : 'quit'
 }
 
-export type Closable = { close(): void, hide(): void, isDestroyed(): boolean }
+export type QuitWindow = { close(): void, hide(): void, isDestroyed(): boolean }
 
 // What a quit needs from main
 export type QuitRunParts<W> = {
@@ -122,7 +123,7 @@ export type QuitRunParts<W> = {
 // The one quit of a run, kept apart from Electron so it runs in tests. Every window it closes is marked first, so only
 // closes main makes itself go through while it runs. A quit that gives a grace hides the windows at once and goes on
 // once every open editor said its drafts are kept, or when the grace ends
-export class QuitRun<W extends Closable> {
+export class QuitRun<W extends QuitWindow> {
   private run: Promise<void> | null = null
   private failing = false
   // The editors' drafts-kept answers in this quit, and its end of the grace once every open editor gave one
@@ -147,7 +148,7 @@ export class QuitRun<W extends Closable> {
       if (this.parts.announce()) {
         for (const window of this.parts.windows()) if (!window.isDestroyed()) window.hide()
         this.keptAll()
-        await Promise.race([this.parts.wait(DRAFT_GRACE_MS), this.allKept.promise])
+        await Promise.race([this.parts.wait(DRAFT_GRACE_CAP_MS), this.allKept.promise])
       }
       for (const window of this.parts.windows()) this.close(window)
       await this.parts.finish()
@@ -202,7 +203,7 @@ export type FailureParts = {
   closeEditors(): void
   // From here a human close of the editor waits for this failure's quit
   holdCloses(): void
-  editorsOpen(): boolean
+  anyEditorOpen(): boolean
   packaged: boolean
   env: Record<string, string | undefined>
   later(run: () => void, ms: number): void
@@ -250,9 +251,9 @@ export function afterFailure(
       parts.quit(1, retry && relaunches({ packaged: parts.packaged, env: parts.env }))
     }
     // An open editor hears core.quitting and gets the draft grace a Quit gives, since the box blocks main once shown
-    if (!parts.editorsOpen()) return boxed()
+    if (!parts.anyEditorOpen()) return boxed()
     parts.announce()
-    parts.later(boxed, DRAFT_GRACE_MS)
+    parts.later(boxed, DRAFT_GRACE_CAP_MS)
     return
   }
   if (failure.action === 'stopped') {
