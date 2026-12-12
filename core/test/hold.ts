@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { TEST_HOOKS } from './waits.ts'
 
 export const onWindows = process.platform === 'win32'
 
@@ -48,5 +49,6 @@ export async function releaseAll(): Promise<void> {
 }
 
 // PowerShell takes a second or more to start. On a busy shared Windows runner the first test of a file to hold one took
-// 10 s and once more than 15 s where the holds after it took about 2 s at most, so a test that holds a file gets 30 s
-export const HOLD_TIMEOUT = 30_000
+// 10 s and once more than 15 s where the holds after it took about 2 s at most, so a test that holds a file gets the
+// limit of a hook, which starts and stops processes too: 30 s locally and longer under CI
+export const HOLD_TIMEOUT = TEST_HOOKS
