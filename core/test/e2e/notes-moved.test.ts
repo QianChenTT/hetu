@@ -81,7 +81,10 @@ const drafts = async (dataDir: string) => Promise.all((await draftFiles(dataDir)
 
 async function quit(app: ElectronApplication, editor: Awaited<ReturnType<typeof editorPage>>): Promise<void> {
   const done = exited(app)
-  await editor.keyboard.press('ControlOrMeta+q')
+  // A quit with no draft to keep can end before the key comes up, closing the page under the press (EP-46.1)
+  await editor.keyboard.press('ControlOrMeta+q').catch((err: unknown) => {
+    if (!editor.isClosed() && app.process().exitCode === null && !String(err).includes('has been closed')) throw err
+  })
   expect(await done).toBe(0)
 }
 
