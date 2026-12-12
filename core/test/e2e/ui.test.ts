@@ -304,6 +304,7 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
     expect(await said(editor)).toEqual(['closed text', 'closed ask'])
   })
 
+  // Known red on macOS since 2026-11-30: the test fails on some runs, last seen 2026-12-03. Fixed in the batch round for macOS reds, not per PR (EP-28.25)
   it('close one at a time on Escape, the last opened first, and not on one a handler claimed', async () => {
     const { editor } = await started()
     await named(editor, 'look-button').click()

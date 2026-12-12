@@ -908,6 +908,7 @@ describe('a view frame', () => {
 
   // The page hears nothing when focus moves from one frame to another, so a hold started afresh on each move would
   // see the other frame each time it ends and never end
+  // Known red on macOS since 2026-11-29: the pull back is measured late ("expected a time to be less than" another a few ms apart) on some runs, last seen 2026-11-29. Fixed in the batch round for macOS reds, not per PR (EP-28.25)
   it('is pulled back once the hold ends when two frames of its plugin the human pressed in take focus from each other in turns, which the core records', async () => {
     const { editor, workers, said, dataDir } = await framed(['kanban'], true)
     // A second view on the same frame page, since the layout moves the instances of one view together as tabs, one
