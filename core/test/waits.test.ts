@@ -1,8 +1,16 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { FIRST_IN_LINE_MS, INPUT_DELAY_MS } from '../api/trusted.ts'
 import { HOLD_TIMEOUT } from './hold.ts'
 import * as exported from './waits.ts'
 import { waitsFor } from './waits.ts'
+import unit from '../vitest.config.ts'
+import e2e from './e2e/vitest.config.ts'
+import installed from './installed/vitest.config.ts'
+import look from './look/vitest.config.ts'
+import packaged from './packaged/vitest.config.ts'
+import tier0 from './tier0/vitest.config.ts'
 
 // waits.ts itself: its two sets of values and fast-fail mode. The check that no wait carries a bare number is
 // wait-detector.test.ts
@@ -14,7 +22,7 @@ const names = Object.keys(local) as (keyof typeof local)[]
 describe('the wait constants', () => {
   it('holds the generic constants and the trusted delays', () => {
     expect(names).toEqual(expect.arrayContaining([
-      'DRAWN', 'CORE_ANSWER', 'WINDOW_PAINTED', 'APP_STARTED', 'SETTLED', 'TEST_BODY', 'TEST_HOOKS', 'INPUT_DELAY_WAIT', 'FIRST_IN_LINE_WAIT',
+      'DRAWN', 'CORE_ANSWER', 'WINDOW_PAINTED', 'APP_STARTED', 'SETTLED', 'TEST_BODY', 'TEST_HOOKS', 'DRIVEN_TEST', 'DRIVEN_SHORT', 'INPUT_DELAY_WAIT', 'FIRST_IN_LINE_WAIT',
     ]))
   })
 
@@ -77,5 +85,53 @@ describe('fast-fail mode', () => {
 
   it.each(['0', '', 'true', 'yes'])('is on only for HETU_FAST_FAIL=1, not %j', value => {
     expect(waitsFor({ HETU_FAST_FAIL: value })).toEqual(local)
+  })
+})
+
+describe('the driven suites', () => {
+  it('holds what each config used before the constants, so nothing loosens on a capable machine', () => {
+    expect(local.DRIVEN_TEST).toBe(120_000)
+    expect(local.DRIVEN_SHORT).toBe(60_000)
+  })
+
+  it('keeps the short driven limit under the full one', () => {
+    for (const set of [local, ci, waitsFor({ HETU_FAST_FAIL: '1' })]) expect(set.DRIVEN_SHORT).toBeLessThan(set.DRIVEN_TEST)
+  })
+})
+
+describe('the six vitest configs', () => {
+  const limits = (config: { test?: { testTimeout?: number, hookTimeout?: number } }) => [config.test?.testTimeout, config.test?.hookTimeout]
+  const here = waitsFor(process.env)
+
+  it.each([
+    ['unit', unit, [here.TEST_BODY, here.TEST_HOOKS]],
+    ['e2e', e2e, [here.DRIVEN_TEST, here.DRIVEN_TEST]],
+    ['installed', installed, [here.DRIVEN_TEST, here.DRIVEN_SHORT]],
+    ['look', look, [here.DRIVEN_SHORT, here.DRIVEN_TEST]],
+    ['packaged', packaged, [here.DRIVEN_TEST, here.DRIVEN_SHORT]],
+    ['tier 0', tier0, [here.DRIVEN_TEST, here.DRIVEN_TEST]],
+  ])('takes the %s config\'s body and hook limits from waits.ts', (_name, config, expected) => {
+    expect(limits(config)).toEqual(expected)
+  })
+})
+
+describe('the launch helpers', () => {
+  const source = (file: string) => readFileSync(path.join(import.meta.dirname, file), 'utf8')
+
+  it.each(['e2e/helpers.ts', 'tier0/instance.ts'])('%s sets Playwright\'s own defaults from waits.ts', file => {
+    const text = source(file)
+    expect(text).toMatch(/setDefaultTimeout\(DRAWN\)/)
+    expect(text).toMatch(/setDefaultNavigationTimeout\(WINDOW_PAINTED\)/)
+  })
+
+  // One function's text, from its export line to the closing brace at the start of a line
+  const body = (text: string, name: string) => new RegExp(`export async function ${name}[\\s\\S]*?\\n}`).exec(text)?.[0] ?? ''
+
+  it.each(['e2e/helpers.ts', 'tier0/instance.ts'])('%s gives pageAt the window limit', file => {
+    expect(body(source(file), 'pageAt')).toContain('WINDOW_PAINTED')
+  })
+
+  it('gives editorPage the window limit for the window to show', () => {
+    expect(body(source('e2e/helpers.ts'), 'editorPage')).toContain('WINDOW_PAINTED')
   })
 })
