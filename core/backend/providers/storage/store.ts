@@ -4,6 +4,7 @@ import { quotas as fixedQuotas, spaceOf } from '../../../api/storage.ts'
 import type { Call, Prepared, Provider, ProviderRefusal } from '../../../api/policy-jobs.ts'
 import { retried } from '../../../lib/disk.ts'
 import { checkHash, replaceFile, withHash } from '../../../lib/hashed-file.ts'
+import { spaceFolder } from '../../../lib/space-folder.ts'
 
 type Kind = 'storage' | 'cache'
 type Quota = { readonly bytes: number, readonly keys: number }
@@ -100,7 +101,7 @@ export function createStorage(options: { quotas?: Quotas } = {}): Storage {
 
     clear(kind: Kind, space: string): Promise<void> {
       if (dataDir === null) return Promise.resolve()
-      const dir = path.join(dataDir, kind, space)
+      const dir = spaceFolder(dataDir, kind, space)
       return inOrder(`${kind}/${space}`, async () => {
         await retried(() => rm(dir, { recursive: true, force: true }))
         swept.delete(dir)
@@ -121,7 +122,7 @@ export function createStorage(options: { quotas?: Quotas } = {}): Storage {
       const { key, value } = (call.args ?? {}) as { key?: unknown, value?: unknown }
       if (typeof key !== 'string' || !keyName.test(key)) throw refused('invalid')
       if (verb === 'set' && value === undefined) throw refused('invalid')
-      const dir = path.join(root, kind, space)
+      const dir = spaceFolder(root, kind, space)
       const name = fileOf(key)
       const file = path.join(dir, name)
       return inOrder(`${kind}/${space}`, async () => {

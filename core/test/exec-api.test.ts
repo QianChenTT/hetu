@@ -7,7 +7,7 @@ import {
   MAX_COMMIT_PATHS, MAX_LOG_PAGE,
 } from '../api/exec.ts'
 import { signatureOf } from '../api/policy-jobs.ts'
-import { capabilityText } from '../api/trusted.ts'
+import { grantSentence } from '../api/trusted.ts'
 
 const exec = (env: string[], commands: string[][] = [['git', 'status']]) => ({ type: 'exec', commands, env })
 
@@ -58,15 +58,15 @@ describe('a command as one key', () => {
 
 describe('an exec item on the approval screen', () => {
   it('shows each command as its argument array, so two that run differently never read alike', () => {
-    const one = capabilityText({ type: 'exec', commands: [['git', 'commit -m x']], env: [] })
-    const other = capabilityText({ type: 'exec', commands: [['git', 'commit', '-m', 'x']], env: [] })
-    expect(one).toBe('exec of ["git","commit -m x"]')
-    expect(other).toBe('exec of ["git","commit","-m","x"]')
+    const one = grantSentence({ type: 'exec', commands: [['git', 'commit -m x']], env: [] })
+    const other = grantSentence({ type: 'exec', commands: [['git', 'commit', '-m', 'x']], env: [] })
+    expect(one).toContain('Run the command ["git","commit -m x"] outside')
+    expect(other).toContain('Run the command ["git","commit","-m","x"] outside')
   })
 
   it('names the variables it passes through, each in quotes as the manifest wrote it', () => {
-    expect(capabilityText({ type: 'exec', commands: [['git', 'status'], ['git', 'log']], env: ['HOME', 'PATH'] }))
-      .toBe('exec of ["git","status"], ["git","log"] with "HOME", "PATH" from your environment')
+    expect(grantSentence({ type: 'exec', commands: [['git', 'status'], ['git', 'log']], env: ['HOME', 'PATH'] }))
+      .toBe('Run the commands ["git","status"], ["git","log"] outside the sandbox with your rights on this computer, with "HOME", "PATH" from your environment')
   })
 })
 
