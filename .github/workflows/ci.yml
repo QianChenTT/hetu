@@ -37,6 +37,11 @@ jobs:
         run: npm ci --ignore-scripts
       - name: typecheck
         run: npm run typecheck
+      # D-556's arrows and D-557's headers, read by dependency-cruiser from .dependency-cruiser.cjs, which the script names
+      # with --config. In this job because the hand-written import tests it replaced ran here and the job is a required
+      # check
+      - name: import boundaries
+        run: npm run lint:boundaries
       # A runner's volumes may make no 8.3 short names, and the canonicaliser's tests need them to prove that a short
       # name like GIT~1 can't reach .git. The probe folder fails the step if it gets no short name of its own
       - name: turn on 8.3 short names
