@@ -306,11 +306,11 @@ describe('the fail-safe at start', () => {
     expect(await exists(path.join(made.dataDir, 'failed-once'))).toBe(false)
   })
 
-  // main waits for the core up before it opens the editor, so a start that stops there still lets main go on (EP-46.1)
-  it('lets main\'s wait for the core up settle with the stopped mode already set', async () => {
+  // main opens the editor only once the core is up, so a start that stops before it opens none (EP-46.1)
+  it('settles main\'s wait for the core as ended, with the stopped mode already set (EP-46.1)', async () => {
     const made = await harness({ ...plugins(), modules: { gate: failing() } })
     const starting = made.pluginsManager.start()
-    await made.pluginsManager.coreUp()
+    expect(await made.pluginsManager.pastCore()).toBe('ended')
     expect(made.pluginsManager.stopped()).toEqual({ control: 'gate', why: 'start-failed', reason: 'state-changed', again: false })
     await starting
   })

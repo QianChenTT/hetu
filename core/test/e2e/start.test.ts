@@ -80,8 +80,8 @@ describe('the start', () => {
     await until(async () => (await editor.locator('#editors .hetu-surface', { hasText: 'Drawn late' }).count()) === 1)
   })
 
-  // A second start during the start opens the editor itself, which main's own open after the core is up reuses
-  it.skipIf(drivenApp !== undefined)('opens one editor when a second start came while hetu started (EP-13.7)', async () => {
+  // A second start before the core is up opens nothing, and the editor shows once the core is up as on any start
+  it.skipIf(drivenApp !== undefined)('opens one editor when a second start came while hetu started, none of it the second start\'s (EP-13.7, EP-46.1)', async () => {
     // A plugin installed, so no startup flow opens the trusted window beside it
     const dataDir = await temp()
     await setUp(dataDir)
@@ -91,6 +91,7 @@ describe('the start', () => {
     await editorPage(app)
     // The second start came before any window opened, so before main's own open
     expect(await app.evaluate(() => (globalThis as { secondStart?: number }).secondStart)).toBe(0)
+    expect(await app.evaluate(() => (globalThis as { afterSecond?: number }).afterSecond)).toBe(0)
     const editors = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(window => window.webContents.getURL() === 'hetu://editor/').length)
     expect(editors).toBe(1)
     expect(await visibleWindows(app)).toEqual(['hetu://editor/'])

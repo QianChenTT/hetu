@@ -478,7 +478,7 @@ describe('the core up before the plugins', () => {
     const made = await harness({ folder: { alpha: worker('alpha') }, entries: { alpha: signed() }, behave: { alpha: { ready: false } } })
     let ended = false
     const starting = made.pluginsManager.start().then(() => { ended = true })
-    await made.pluginsManager.coreUp()
+    expect(await made.pluginsManager.pastCore()).toBe('up')
     expect(made.modules.state('gate')).toBe('on')
     expect(made.pluginsManager.stopped()).toBe(null)
     expect(made.link.events('core.ready')).toEqual([])
@@ -493,18 +493,19 @@ describe('the core up before the plugins', () => {
   it('settles before any folder plugin starts', async () => {
     const made = await harness({ folder: { alpha: worker('alpha') }, entries: { alpha: signed() } })
     const starting = made.pluginsManager.start()
-    await made.pluginsManager.coreUp()
+    expect(await made.pluginsManager.pastCore()).toBe('up')
     expect(made.runtime.order()).toEqual([])
     await starting
     expect(made.runtime.order()).toEqual(['alpha'])
   })
 
-  it('settles when the start throws, which the start itself still rejects with', async () => {
+  // A start that throws before the core is up opens no editor, so main's catch alone hears it
+  it('settles as ended when the start throws, which the start itself still rejects with (EP-46.1)', async () => {
     const made = await harness({ folder: { alpha: worker('alpha') }, entries: { alpha: signed() } })
     const broken = made.pluginsManager as unknown as { readDoor(): Promise<void> }
     broken.readDoor = async () => { throw new Error('door unreadable') }
     const starting = made.pluginsManager.start()
-    await made.pluginsManager.coreUp()
+    expect(await made.pluginsManager.pastCore()).toBe('ended')
     await expect(starting).rejects.toThrow('door unreadable')
     expect(made.runtime.order()).toEqual([])
   })
