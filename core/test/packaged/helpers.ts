@@ -6,7 +6,7 @@ import { FuseState, FuseV1Options, pathToFuseFile } from '@electron/fuses'
 import { stateDir } from '../../backend/lib/data-dir.ts'
 import type { FuseName } from '../../build/fuses.ts'
 import { executableIn } from '../../build/package.ts'
-import { pollUntil } from '../poll-until.ts'
+import { PollTimeout, pollUntil } from '../poll-until.ts'
 import { APP_STARTED } from '../waits.ts'
 
 export const repo = path.join(import.meta.dirname, '..', '..', '..')
@@ -181,11 +181,16 @@ export async function start(options: {
     exited = true
   })
   const done = options.until ?? (all => all.some(record => record.event === 'core.ready'))
-  // Running out of time is an outcome here (killed says so), not a failure
+  // Running out of time is an outcome here (killed says so), not a failure. Any other error, such as a predicate that
+  // throws, ends the process and goes up
   await pollUntil(async () => {
     if (exited) return true
     return done(await records(dataDir))
-  }, { timeout: options.ms ?? APP_STARTED, interval: 250, what: 'the process to end or its records to hold' }).catch(() => undefined)
+  }, { timeout: options.ms ?? APP_STARTED, interval: 250, what: 'the process to end or its records to hold' }).catch((err: unknown) => {
+    if (err instanceof PollTimeout) return
+    if (child.pid !== undefined) end(child.pid)
+    throw err
+  })
   const killed = !exited
   if (killed && child.pid !== undefined) end(child.pid)
   await new Promise(resolve => (exited ? resolve(null) : child.once('exit', resolve)))

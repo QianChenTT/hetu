@@ -14,6 +14,7 @@ import { FIRST_IN_LINE_MS, INPUT_DELAY_MS } from '../api/trusted.ts'
 type Set = {
   DRAWN: number
   CORE_ANSWER: number
+  FAKE_ANSWER: number
   WINDOW_PAINTED: number
   APP_STARTED: number
   SETTLED: number
@@ -31,6 +32,10 @@ const LOCAL: Set = {
   // A core answer: one call to the core and its reply, or the event it raises, once the core runs. A request over the
   // door, a change notice, a stored value read back. No window or process start in it
   CORE_ANSWER: 5_000,
+  // A fake's answer: an in-process fake (the fakes of plugins-manager-fakes.ts) answers from memory with no process, no
+  // file and no window in the way. Its limit is under CORE_ANSWER, so a fake that never answers shows sooner than a
+  // core that is slow
+  FAKE_ANSWER: 3_000,
   // A window open and painted: a window or frame is made and its page has loaded and drawn its first frame. Counted
   // from the call that makes it, so it holds the page's load and first render
   WINDOW_PAINTED: 15_000,
@@ -67,6 +72,7 @@ const ON_CI: Set = {
   // takes one
   DRAWN: 15_000,
   CORE_ANSWER: 15_000,
+  FAKE_ANSWER: 8_000,
   WINDOW_PAINTED: 45_000,
   APP_STARTED: 90_000,
   SETTLED: 25_000,
@@ -93,6 +99,7 @@ export function waitsFor(env: NodeJS.ProcessEnv) {
   return {
     DRAWN: limit(set.DRAWN),
     CORE_ANSWER: limit(set.CORE_ANSWER),
+    FAKE_ANSWER: limit(set.FAKE_ANSWER),
     WINDOW_PAINTED: limit(set.WINDOW_PAINTED),
     APP_STARTED: limit(set.APP_STARTED),
     SETTLED: limit(set.SETTLED),
@@ -113,4 +120,4 @@ export function waitsFor(env: NodeJS.ProcessEnv) {
   }
 }
 
-export const { DRAWN, CORE_ANSWER, WINDOW_PAINTED, APP_STARTED, SETTLED, TEST_BODY, TEST_HOOKS, DRIVEN_TEST, DRIVEN_SHORT, TRUSTED_MARGIN, INPUT_DELAY_WAIT, FIRST_IN_LINE_WAIT } = waitsFor(process.env)
+export const { DRAWN, CORE_ANSWER, FAKE_ANSWER, WINDOW_PAINTED, APP_STARTED, SETTLED, TEST_BODY, TEST_HOOKS, DRIVEN_TEST, DRIVEN_SHORT, TRUSTED_MARGIN, INPUT_DELAY_WAIT, FIRST_IN_LINE_WAIT } = waitsFor(process.env)

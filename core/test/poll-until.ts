@@ -24,25 +24,37 @@ const sourceOf = (check: () => unknown) => {
 
 const secondsOf = (ms: number) => `${Number((ms / 1000).toFixed(1))} s`
 
+// The limit ran out with the check still saying no (or never answering). Callers that treat running out of time as an
+// outcome catch this class alone, so a check that throws is never taken for it
+export class PollTimeout extends Error {}
+
 // What the check answered when it didn't throw: no
 class NotYet extends Error {}
 
-// Resolves when check returns something true, sync or async. A check that throws is asked again, as one that said no
+// What the check threw, handed out of vi.waitFor as a plain answer so vi.waitFor doesn't ask again
+type Threw = { error: unknown }
+
+// Resolves when check returns something true, sync or async. Only a false answer is "not yet": a check that throws
+// fails the wait at once with its error, so a red shows in seconds and not at the limit
 export async function pollUntil(check: () => unknown, { timeout, interval, what }: PollOptions): Promise<void> {
-  let last: unknown = new NotYet()
+  const name = () => what ?? sourceOf(check)
+  let threw: Threw | undefined
   try {
     await vi.waitFor(async () => {
-      last = new NotYet()
+      let answer: unknown
       try {
-        if (!(await check())) throw last
+        answer = await check()
       } catch (err) {
-        last = err
-        throw err
+        threw = { error: err }
+        return
       }
+      if (!answer) throw new NotYet()
     }, { timeout, interval })
   } catch {
-    const threw = last instanceof NotYet ? undefined : last
-    const reason = threw === undefined ? '' : `, the check threw: ${threw instanceof Error ? threw.message : String(threw)}`
-    throw new Error(`waited ${secondsOf(timeout)} for ${what ?? sourceOf(check)}${reason}`, threw === undefined ? undefined : { cause: threw })
+    throw new PollTimeout(`waited ${secondsOf(timeout)} for ${name()}`)
+  }
+  if (threw !== undefined) {
+    const { error } = threw
+    throw new Error(`the check for ${name()} threw: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
   }
 }

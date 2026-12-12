@@ -28,7 +28,7 @@ import { routerOptions } from '../backend/wire.ts'
 import type { Field } from '../lib/event-log.ts'
 import { hashFiles, readFiles } from '../lib/hash-files.ts'
 import { pollUntil } from './poll-until.ts'
-import { CORE_ANSWER } from './waits.ts'
+import { FAKE_ANSWER } from './waits.ts'
 
 export type Message = Record<string, unknown>
 export type Files = Record<string, string>
@@ -37,12 +37,8 @@ export const tick = (ms = 5) => new Promise(resolve => setTimeout(resolve, ms))
 
 const keyOf = (caller: Caller) => JSON.stringify(caller)
 
-// What the fakes' until waits at most: the core's answer limit, never over the 3 s it was before, since a fake answers
-// from memory
-const FAKES_ANSWER = Math.min(CORE_ANSWER, 3_000)
-
-// Waits until check holds, FAKES_ANSWER by default. A failure names the check's source text and the limit
-export const until = (check: () => boolean, ms = FAKES_ANSWER): Promise<void> => pollUntil(check, { timeout: ms, interval: 2 })
+// Waits until check holds, FAKE_ANSWER by default. A failure names the check's source text and the limit
+export const until = (check: () => boolean, ms = FAKE_ANSWER): Promise<void> => pollUntil(check, { timeout: ms, interval: 2 })
 
 // The router's door and recording as the plugins manager uses them, around a real router for the ways in. send,
 // changed, stopping and limit are recorded, drain and resume recording's, faked here. What the plugins manager hands in
