@@ -5,7 +5,7 @@ import * as exported from './waits.ts'
 import { waitsFor } from './waits.ts'
 
 // waits.ts itself: its two sets of values and fast-fail mode. The check that no wait carries a bare number is
-// waits-literal.test.ts
+// wait-detector.test.ts
 
 const local = waitsFor({})
 const ci = waitsFor({ CI: 'true' })
@@ -46,27 +46,29 @@ describe('the wait constants', () => {
 describe('fast-fail mode', () => {
   const fast = (env: NodeJS.ProcessEnv) => waitsFor({ ...env, HETU_FAST_FAIL: '1' })
 
-  it('divides each constant by 3 and floors it at 1 s', () => {
-    for (const [base, quick] of [[local, fast({})], [ci, fast({ CI: 'true' })]] as const) {
-      for (const name of names) {
-        // The trusted waits are a delay plus a margin: only the margin is a limit, the delay is a fact
-        const fixed = name === 'INPUT_DELAY_WAIT' ? INPUT_DELAY_MS : name === 'FIRST_IN_LINE_WAIT' ? FIRST_IN_LINE_MS : 0
-        const limit = base[name] - fixed
-        expect(quick[name] - fixed, name).toBe(Math.min(limit, Math.max(Math.round(limit / 3), 1000)))
-      }
-    }
+  // Each value written out: a third of the limit rounded, and never under 1 s, so a 500 ms margin stays 500 ms (a floor
+  // never raises a limit). The two trusted waits are their delay, 200 ms and 1000 ms, plus the margin
+  it('gives each constant its third on a capable machine', () => {
+    expect(fast({})).toEqual({
+      DRAWN: 1667, CORE_ANSWER: 1667, WINDOW_PAINTED: 5000, APP_STARTED: 10000, SETTLED: 3333, TEST_BODY: 6667, TEST_HOOKS: 10000,
+      TRUSTED_MARGIN: 500, INPUT_DELAY_WAIT: 700, FIRST_IN_LINE_WAIT: 1500,
+    })
   })
 
-  it('divides a long constant exactly by 3', () => {
-    expect(fast({}).TEST_BODY).toBe(Math.round(local.TEST_BODY / 3))
-    expect(fast({ CI: 'true' }).APP_STARTED).toBe(Math.round(ci.APP_STARTED / 3))
+  it('gives each constant its third under CI', () => {
+    expect(fast({ CI: 'true' })).toEqual({
+      DRAWN: 5000, CORE_ANSWER: 5000, WINDOW_PAINTED: 15000, APP_STARTED: 30000, SETTLED: 8333, TEST_BODY: 13333, TEST_HOOKS: 20000,
+      TRUSTED_MARGIN: 1000, INPUT_DELAY_WAIT: 1200, FIRST_IN_LINE_WAIT: 2000,
+    })
   })
 
-  it('floors a short constant at 1 s', () => {
-    expect(fast({}).DRAWN).toBe(1667)
-    expect(fast({ CI: 'true' }).DRAWN).toBe(Math.max(Math.round(ci.DRAWN / 3), 1000))
-    expect(fast({}).TRUSTED_MARGIN).toBeGreaterThanOrEqual(500)
-    expect(fast({}).TRUSTED_MARGIN).toBeLessThanOrEqual(local.TRUSTED_MARGIN)
+  it('floors a third under 1 s at 1 s', () => {
+    // CI's margin is 2000 ms, a third is 667 ms, so the floor holds it at 1000 ms
+    expect(fast({ CI: 'true' }).TRUSTED_MARGIN).toBe(1000)
+  })
+
+  it('leaves the folded-in HOLD_TIMEOUT at 10 s, the hooks constant under fast-fail', () => {
+    expect(fast({}).TEST_HOOKS).toBe(10000)
   })
 
   it('never raises a constant', () => {
