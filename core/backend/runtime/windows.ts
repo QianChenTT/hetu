@@ -2,7 +2,6 @@ import type { BrowserWindow, Session, WebContents, WebPreferences } from 'electr
 import { type CoreKey, coreKeyOf, keyName } from '../../api/keys.ts'
 import { SCHEME } from './before-ready.ts'
 import { frameOwner, ticketUrlOf } from '../../api/ids.ts'
-import type { StoppedMode } from '../../api/actions.ts'
 
 export const EDITOR_URL = `${SCHEME}://editor/`
 
@@ -85,28 +84,6 @@ export function openEditor(
   window.once('ready-to-show', () => (placement.quiet ? window.showInactive() : window.show()))
   window.loadURL(EDITOR_URL).catch((err: unknown) => console.error(`the editor page didn't load: ${String(err)}`))
   return window
-}
-
-// The windows main opens at start. The editor shows once the core modules are up, while the door and the plugin
-// folder's plugins start behind it, so a plugin that never says ready holds only itself. A second start during the
-// start may have opened it already. A control that failed at start leaves the stopped mode instead. What waits on the
-// plugin folder's scan, the updater and the startup flow, comes once the start ended, which rejects with its throw
-export async function openAtStart(
-  pluginsManager: { start(): Promise<void>, coreUp(): Promise<void>, stopped(): StoppedMode | null },
-  main: { quitting(): boolean, onStopped(mode: StoppedMode): void, editorShown(): boolean, openEditor(): void, ready(): void },
-): Promise<void> {
-  const starting = pluginsManager.start()
-  // Awaited below, where its throw reaches the caller. Until then a throw has no one waiting on it
-  starting.catch(() => {})
-  await pluginsManager.coreUp()
-  if (!main.quitting()) {
-    const stopped = pluginsManager.stopped()
-    if (stopped !== null) main.onStopped(stopped)
-    else if (!main.editorShown()) main.openEditor()
-  }
-  await starting
-  if (main.quitting() || pluginsManager.stopped() !== null) return
-  main.ready()
 }
 
 export const TRUSTED_URL = `${SCHEME}://trusted/`

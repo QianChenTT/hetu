@@ -315,12 +315,12 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
 
   // ---- boot
 
-  // Settles once the core modules started and the fail-safe checks passed, before the door and the plugin folder's
-  // plugins start, or once the start ended before that: in the stopped mode, in a shutdown or on a throw. main shows the
-  // editor on it, so a plugin that never says ready holds only itself
-  private readonly coreStarted = Promise.withResolvers<void>()
+  // up once the core modules started and the fail-safe checks passed, before the door and the plugin folder's plugins
+  // start. ended once the start ended before that: in the stopped mode, in a shutdown or on a throw. main shows the
+  // editor on up alone, so a plugin that never says ready holds only itself
+  private readonly coreStarted = Promise.withResolvers<'up' | 'ended'>()
 
-  coreUp(): Promise<void> {
+  pastCore(): Promise<'up' | 'ended'> {
     return this.coreStarted.promise
   }
 
@@ -331,7 +331,7 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
     try {
       await this.starting()
     } finally {
-      this.coreStarted.resolve()
+      this.coreStarted.resolve('ended')
     }
   }
 
@@ -374,7 +374,7 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
     // written, so it never starts again on its own
     const failed = controls.filter(isModule).find(id => this.modules.state(id) === 'failed')
     if (failed !== undefined) return this.enterStopped({ control: failed, why: 'start-failed', reason: this.modules.reason(failed), again: false })
-    this.coreStarted.resolve()
+    this.coreStarted.resolve('up')
     this.phase = 'all'
     this.replan()
     await this.settled()
