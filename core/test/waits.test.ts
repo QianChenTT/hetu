@@ -59,6 +59,7 @@ describe('fast-fail mode', () => {
   it('gives each constant its third on a capable machine', () => {
     expect(fast({})).toEqual({
       DRAWN: 1667, CORE_ANSWER: 1667, WINDOW_PAINTED: 5000, APP_STARTED: 10000, SETTLED: 3333, TEST_BODY: 6667, TEST_HOOKS: 10000,
+      DRIVEN_TEST: 40000, DRIVEN_SHORT: 20000,
       TRUSTED_MARGIN: 500, INPUT_DELAY_WAIT: 700, FIRST_IN_LINE_WAIT: 1500,
     })
   })
@@ -66,6 +67,7 @@ describe('fast-fail mode', () => {
   it('gives each constant its third under CI', () => {
     expect(fast({ CI: 'true' })).toEqual({
       DRAWN: 5000, CORE_ANSWER: 5000, WINDOW_PAINTED: 15000, APP_STARTED: 30000, SETTLED: 8333, TEST_BODY: 13333, TEST_HOOKS: 20000,
+      DRIVEN_TEST: 80000, DRIVEN_SHORT: 40000,
       TRUSTED_MARGIN: 1000, INPUT_DELAY_WAIT: 1200, FIRST_IN_LINE_WAIT: 2000,
     })
   })
