@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { Caller } from '../api/envelope.ts'
 import { afterFailure, closeBecomesQuit, DRAFT_GRACE_MS, Ending, QUIT_GRACE_MS, QuitRun, quitInOrder, relaunch, relaunches, stoppedBox, type FailureParts } from '../backend/runtime/quit.ts'
 
 const never = () => new Promise<void>(() => {})
@@ -100,13 +101,14 @@ describe('closing the editor window', () => {
 
 // Electron's quit as main runs it: a window's close() raises its close event at once, and app.quit() raises
 // before-quit at once, the harshest timing either can have
-function electronLike(options: { announced: boolean }) {
+function electronLike(options: { announced: boolean, editors?: number }) {
   const did: string[] = []
   let grace: (() => void) | null = null
-  type Fake = { name: string, closed: boolean, close(): void, isDestroyed(): boolean }
+  type Fake = { name: string, closed: boolean, hidden: boolean, close(): void, hide(): void, isDestroyed(): boolean }
   const windows: Fake[] = []
   const run: QuitRun<Fake> = new QuitRun<Fake>({
     windows: () => windows,
+    editors: () => options.editors ?? 1,
     announce: () => {
       did.push('announce')
       return options.announced
@@ -125,18 +127,39 @@ function electronLike(options: { announced: boolean }) {
   const editor: Fake = {
     name: 'editor',
     closed: false,
+    hidden: false,
     close() {
       let prevented = false
       run.editorClosing(editor, { preventDefault: () => { prevented = true } })
       if (!prevented) editor.closed = true
     },
+    hide() {
+      did.push('hide editor')
+      editor.hidden = true
+    },
     isDestroyed: () => editor.closed,
   }
   windows.push(editor)
-  return { run, editor, did, endGrace: () => grace?.() }
+  // The trusted window, open beside the editor
+  const opened = (name: string): Fake => {
+    const window: Fake = {
+      name, closed: false, hidden: false,
+      close() { window.closed = true },
+      hide() {
+        did.push(`hide ${name}`)
+        window.hidden = true
+      },
+      isDestroyed: () => window.closed,
+    }
+    windows.push(window)
+    return window
+  }
+  return { run, editor, did, opened, endGrace: () => grace?.() }
 }
 
 const settled = () => new Promise(resolve => setTimeout(resolve, 0))
+// The editor window's load, the one caller whose drafts-kept answer counts
+const editorCaller: Caller = { kind: 'window', role: 'editor', n: 1 }
 
 describe('a quit and the editor window closing', () => {
   it('turns a human close into the one quit, which closes the window after the draft grace', async () => {
@@ -144,11 +167,11 @@ describe('a quit and the editor window closing', () => {
     editor.close()
     expect(editor.closed).toBe(false)
     await settled()
-    expect(did).toEqual(['before-quit', 'announce', `wait ${DRAFT_GRACE_MS}`])
+    expect(did).toEqual(['before-quit', 'announce', 'hide editor', `wait ${DRAFT_GRACE_MS}`])
     endGrace()
     await settled()
     expect(editor.closed).toBe(true)
-    expect(did).toEqual(['before-quit', 'announce', `wait ${DRAFT_GRACE_MS}`, 'shutdown', 'exit'])
+    expect(did).toEqual(['before-quit', 'announce', 'hide editor', `wait ${DRAFT_GRACE_MS}`, 'shutdown', 'exit'])
   })
 
   it('holds a human close during the grace and starts no second quit, so the grace runs out in full', async () => {
@@ -179,6 +202,84 @@ describe('a quit and the editor window closing', () => {
     await settled()
     expect(editor.closed).toBe(false)
     expect(did).toEqual([])
+  })
+
+  it('hides every window the moment it tells them hetu quits, before the grace, and closes them once it ends (EP-46.1)', async () => {
+    const { run, editor, did, opened, endGrace } = electronLike({ announced: true })
+    const trusted = opened('trusted')
+    run.start()
+    await settled()
+    expect(did).toEqual(['announce', 'hide editor', 'hide trusted', `wait ${DRAFT_GRACE_MS}`])
+    expect([editor.hidden, trusted.hidden]).toEqual([true, true])
+    expect([editor.closed, trusted.closed]).toEqual([false, false])
+    endGrace()
+    await settled()
+    expect([editor.closed, trusted.closed]).toEqual([true, true])
+  })
+
+  it('hides no window it gives no grace, closing them at once instead (EP-46.1)', async () => {
+    const { run, editor, did } = electronLike({ announced: false })
+    run.start()
+    await settled()
+    expect(editor.hidden).toBe(false)
+    expect(editor.closed).toBe(true)
+    expect(did).toEqual(['announce', 'shutdown', 'exit'])
+  })
+
+  it('goes on before the grace ends once the editor said its drafts are kept (EP-46.1)', async () => {
+    const { run, editor, did } = electronLike({ announced: true })
+    run.start()
+    await settled()
+    run.draftsKept(editorCaller)
+    await settled()
+    expect(editor.closed).toBe(true)
+    expect(did).toEqual(['announce', 'hide editor', `wait ${DRAFT_GRACE_MS}`, 'shutdown', 'exit'])
+  })
+
+  it('waits until every open editor said its drafts are kept (EP-46.1)', async () => {
+    const { run, did } = electronLike({ announced: true, editors: 2 })
+    run.start()
+    await settled()
+    run.draftsKept(editorCaller)
+    await settled()
+    expect(did).not.toContain('shutdown')
+    run.draftsKept(editorCaller)
+    await settled()
+    expect(did).toContain('exit')
+  })
+
+  it('counts no drafts-kept answer from before the quit started, so the grace still runs (EP-46.1)', async () => {
+    const { run, did, endGrace } = electronLike({ announced: true })
+    run.draftsKept(editorCaller)
+    run.start()
+    await settled()
+    expect(did).not.toContain('shutdown')
+    endGrace()
+    await settled()
+    expect(did).toContain('exit')
+  })
+
+  it('goes on at once with no editor open to keep drafts, the trusted window alone (EP-46.1)', async () => {
+    const { run, did } = electronLike({ announced: true, editors: 0 })
+    run.start()
+    await settled()
+    expect(did).toContain('exit')
+  })
+
+  it('refuses a drafts-kept answer from any caller but an editor window, so no plugin or other window ends the grace (EP-46.1)', async () => {
+    const { run, did, endGrace } = electronLike({ announced: true })
+    run.start()
+    await settled()
+    const others: Caller[] = [
+      { kind: 'window', role: 'trusted', n: 1 },
+      { kind: 'plugin', id: 'kanban', half: 'worker', incarnation: 1 },
+    ]
+    for (const caller of others) expect(() => run.draftsKept(caller)).toThrow(expect.objectContaining({ code: 'not-granted' }))
+    await settled()
+    expect(did).not.toContain('shutdown')
+    endGrace()
+    await settled()
+    expect(did).toContain('exit')
   })
 
   it('lets a window main closes itself close with no quit', async () => {

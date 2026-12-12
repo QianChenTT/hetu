@@ -1,10 +1,11 @@
 import path from 'node:path'
+import type { Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
-import { cleanup, drivenApp, editorPage, launch, logged, records, temp, until, visibleWindows } from './helpers.ts'
+import { cleanup, drivenApp, editorPage, launch, logged, pageAt, records, temp, until, visibleWindows } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -94,3 +95,27 @@ describe('the start', () => {
   })
 })
 
+// What a window says of its own page's call, the bridge's reply
+const asked = (page: Page, action: string) => page.evaluate(name => new Promise<{ ok?: boolean, refusal?: { code: string } }>(resolve => {
+  const bridge = (window as unknown as { hetu: { send(message: unknown): void, listen(listener: (message: unknown) => void): void } }).hetu
+  const id = 1_000_000
+  bridge.listen(message => {
+    const got = message as { kind?: string, id?: number, ok?: boolean, refusal?: { code: string } }
+    if (got.kind === 'reply' && got.id === id) resolve(got)
+  })
+  bridge.send({ v: 1, kind: 'call', id, action: name, args: {} })
+}), action)
+
+describe('the drafts-kept answer', () => {
+  it('is taken from the editor alone and refused from the trusted window, ending nothing outside a quit (EP-46.1)', async () => {
+    // No plugin installed, so the trusted window opens over the editor on the startup flow
+    const dataDir = await temp()
+    const app = await launch(dataDir)
+    const editor = await editorPage(app)
+    const trusted = await pageAt(app, 'hetu://trusted/')
+    expect((await asked(trusted, 'editor.draftsKept')).refusal?.code).toBe('not-granted')
+    expect((await asked(editor, 'editor.draftsKept')).ok).toBe(true)
+    expect(app.process().exitCode).toBe(null)
+    expect((await visibleWindows(app)).sort()).toEqual(['hetu://editor/', 'hetu://trusted/'])
+  })
+})

@@ -43,6 +43,7 @@ describe('the core actions', () => {
       'editor.viewKeys': 'windows',
       'editor.image': 'windows',
       'editor.theme': 'windows',
+      'editor.draftsKept': 'windows',
       'editor.dragToken': 'windows',
       'editor.dropToken': 'windows',
       'core.refused': 'door',

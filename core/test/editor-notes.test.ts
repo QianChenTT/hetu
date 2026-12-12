@@ -418,6 +418,45 @@ describe('drafts', () => {
     expect([...space.keys()]).toEqual([LIST, keyOf('a.md')])
   })
 
+  // main's quit goes on once the editor said so, the draft grace its cap (EP-46.1)
+  it('tells the core its drafts are kept once its quit save settled, not before (EP-46.1)', async () => {
+    const { notes, views, core } = started({ 'a.md': 'a' })
+    const a = await notes.open('a.md')
+    views.type(a, 'a typed')
+    notes.changed(a)
+    let land: () => void = () => {}
+    const write = core.answers['luoshu.write']!
+    core.answers['luoshu.write'] = (args, sent) => new Promise(resolve => { land = () => resolve(write(args, sent) as Answer) })
+    core.event('core.quitting')
+    await flush()
+    expect(core.calls('editor.draftsKept')).toEqual([])
+    land()
+    // The list's write after the save waits on a draft key's hash, which settles outside the faked timers
+    for (let turn = 0; turn < 50 && core.calls('editor.draftsKept').length === 0; turn++) {
+      await new Promise(resolve => setImmediate(resolve))
+      await flush()
+    }
+    expect(core.calls('editor.draftsKept')).toHaveLength(1)
+  })
+
+  it('tells the core its drafts are kept with nothing to keep (EP-46.1)', async () => {
+    const { core } = started()
+    core.event('core.quitting')
+    await flush()
+    expect(core.calls('editor.draftsKept')).toHaveLength(1)
+  })
+
+  it('tells the core its drafts are kept once a save the core refused settled (EP-46.1)', async () => {
+    const { notes, views, core } = started({ 'a.md': 'a' })
+    const a = await notes.open('a.md')
+    views.type(a, 'a typed')
+    notes.changed(a)
+    core.answers['luoshu.write'] = () => ({ ok: false, refusal: { code: 'not-granted' } })
+    core.event('core.quitting')
+    await flush()
+    expect(core.calls('editor.draftsKept')).toHaveLength(1)
+  })
+
   it('tells when a draft past the cap is not kept', async () => {
     const { notes, views, told, space } = started()
     const instance = await notes.open('a.md')
