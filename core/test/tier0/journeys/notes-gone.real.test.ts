@@ -99,6 +99,7 @@ describe('an open note leaving its path on the driven build', () => {
     await again.quit()
   })
 
+  // Known red on macOS since 2026-12-03: the Files row of the note is not scrolled into view within 10 s on some runs, last seen 2026-12-03. Fixed in the batch round for macOS reds, not per PR (EP-28.25)
   it('deletes an open note from Files into the bin', async context => {
     const instance = await start(context, { seeded: true })
     const editor = await instance.editor()

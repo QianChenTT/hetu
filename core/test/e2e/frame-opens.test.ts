@@ -266,6 +266,7 @@ describe('a note opened from a frame', () => {
     expect(await humanOpened(marks)).toEqual(['a.md'])
   })
 
+  // Known red on macOS since 2026-11-30: the test fails on some runs, last seen 2026-12-01. Fixed in the batch round for macOS reds, not per PR (EP-28.25)
   it('gives the next key to a note whose tab was clicked, then to the frame again once it is clicked, pulling no focus back', async () => {
     const { editor, said } = await started()
     for (const [at, name] of [[0, 'a.md'], [1, 'b.md']] as const) {
@@ -311,6 +312,7 @@ describe('a note opened from a frame', () => {
     contents.emit('before-input-event', { preventDefault: () => {} }, input)
   })
 
+  // Known red on macOS since 2026-11-30: the test fails on some runs, last seen 2026-12-03. Fixed in the batch round for macOS reds, not per PR (EP-28.25)
   it('puts focus on the title when the press was in the frame main itself shows, the next keys landing in no note', async () => {
     const { editor, said } = await started()
     const pressRow = async (frame: string, at: number) => {
@@ -342,6 +344,7 @@ describe('a note opened from a frame', () => {
     }
   })
 
+  // Known red on macOS since 2026-11-30: the test fails on some runs, last seen 2026-12-01. Fixed in the batch round for macOS reds, not per PR (EP-28.25)
   it('opens in main while main shows a view, the current note again too, the next key still the frame\'s', async () => {
     const { editor, said } = await started()
     for (const [at, name, key] of [[0, 'a.md', 'x'], [0, 'a.md', 'y'], [1, 'b.md', 'z']] as const) {
@@ -366,6 +369,7 @@ describe('a note opened from a frame', () => {
     }
   })
 
+  // Known red on macOS since 2026-11-30: the test fails on some runs, last seen 2026-12-01. Fixed in the batch round for macOS reds, not per PR (EP-28.25)
   it('has the real text follow it, a path picked in its list held no longer', async () => {
     const { editor, said } = await started()
     const press = async (at: number) => {

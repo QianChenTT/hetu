@@ -204,6 +204,7 @@ describe('a control', () => {
 })
 
 describe('the window’s text', () => {
+  // Known red on macOS since 2026-12-01: the 277 by 420 window at 18 px finds a fault ("wraps with room: BUTTON. Pick the notes folder") on some runs, last seen 2026-12-03. Fixed in the batch round for macOS reds, not per PR (EP-28.25)
   it.each([[624, 681, 13], [500, 400, 13], [380, 420, 13], [200, 320, 13], [624, 681, 18], [500, 400, 18], [277, 420, 18]])('is whole and inside a window of %i by %i with text of %i px', async (width, height, size) => {
     const { app, editor, page } = await started(false)
     await page.evaluate(px => document.documentElement.style.setProperty('--hetu-font-size', px), `${size}px`)

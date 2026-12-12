@@ -523,6 +523,7 @@ describe('a view frame', () => {
     expect(await logged(dataDir, 'frame.focus-taken')).toBe(false)
   })
 
+  // Known red on macOS since 2026-11-29: at a key each 0 ms a wait in this test runs out ("nothing arrived in time") on some runs, last seen 2026-12-03. Fixed in the batch round for macOS reds, not per PR (EP-28.25)
   it.each(typingPaces)('gets none of the typing at a key each $gap ms when it focuses itself after the human pressed in it and then back in the note, which the core records', async ({ gap, text, steal, from }) => {
     const { app, editor, workers, said, dataDir } = await framed()
     await open(editor, 'a.md')
@@ -555,6 +556,7 @@ describe('a view frame', () => {
   }
   const allTexts = (editor: Page) => editor.evaluate(() => [...document.querySelectorAll('.editor .cm-content')].map(each => each.textContent).join(''))
 
+  // Known red on macOS since 2026-11-29: at a key each 0 ms a wait in this test runs out ("nothing arrived in time") on some runs, last seen 2026-12-03. Fixed in the batch round for macOS reds, not per PR (EP-28.25)
   it.each(typingPaces)('gets none of the typing at a key each $gap ms when a press it took no focus from opened a note and it focuses itself after the human pressed in that note, which the core records', async ({ gap, text, steal, from }) => {
     const { app, editor, workers, said, dataDir } = await openedOnPress()
     await shown(editor).click()
@@ -906,6 +908,7 @@ describe('a view frame', () => {
 
   // The page hears nothing when focus moves from one frame to another, so a hold started afresh on each move would
   // see the other frame each time it ends and never end
+  // Known red on macOS since 2026-11-29: the pull back is measured late ("expected a time to be less than" another a few ms apart) on some runs, last seen 2026-11-29. Fixed in the batch round for macOS reds, not per PR (EP-28.25)
   it('is pulled back once the hold ends when two frames of its plugin the human pressed in take focus from each other in turns, which the core records', async () => {
     const { editor, workers, said, dataDir } = await framed(['kanban'], true)
     // A second view on the same frame page, since the layout moves the instances of one view together as tabs, one
