@@ -1,13 +1,13 @@
 import { FIRST_IN_LINE_MS, INPUT_DELAY_MS } from '../api/trusted.ts'
 
 // How long a test waits for something, from one place. A test that waits takes its time from here and says in a comment
-// on its line when it can't. A bare number in a wait fails waits-literal.test.ts. A wait ends the moment the thing it
+// on its line when it can't. A bare number in a wait fails wait-detector.test.ts. A wait ends the moment the thing it
 // waits for happens, so a longer limit costs nothing on a pass: it only decides how long a hang takes to show. The limits
 // are generous so that a slow runner is never mistaken for a hang, and a red test fails in seconds under fast-fail mode
 //
 // Two sets of values: local, for a capable machine, and a longer one when the CI environment variable is set (GitHub
-// sets it). HETU_FAST_FAIL=1 divides every limit by 3 with a floor of 1 s, for a red sweep that wants each failure
-// in seconds. A sweep that is meant to go green runs without it. No library
+// sets it). HETU_FAST_FAIL=1 divides every limit by 3 with a floor of 1 s, for a red sweep that wants each failure in
+// seconds. A sweep that is meant to go green runs without it. No library
 //
 // A wait that fits none of the constants below waits on the wrong thing: wait on its event or a value polled instead
 
@@ -44,6 +44,8 @@ const LOCAL: Set = {
   TEST_BODY: 20_000,
   // A test's hooks: the limit for a beforeAll, afterAll, beforeEach or afterEach (hookTimeout). Setup and teardown make
   // and remove folders, start and stop processes and are slower than a body
+  // HOLD_TIMEOUT in hold.ts is this constant: 30 s locally, 60 s on CI and 10 s under fast-fail, which is fine for a red
+  // sweep only, where a hold test that waits out a held file has to fail fast
   TEST_HOOKS: 30_000,
   // The margin added to each trusted delay below: what a slow machine needs on top of the delay's own time
   TRUSTED_MARGIN: 500,
