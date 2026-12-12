@@ -9,7 +9,7 @@ import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { quiet, standIns } from '../drive.ts'
 import { assertBuilt } from './built.ts'
-import { DRAWN, WINDOW_PAINTED } from '../waits.ts'
+import { WINDOW_PAINTED } from '../waits.ts'
 
 export const repo = path.join(import.meta.dirname, '..', '..', '..')
 export const electronPath = createRequire(import.meta.url)('electron') as string
@@ -144,8 +144,9 @@ export async function launch(
     ? electron.launch({ args: [...failFast, ...switches, options.app ?? repo], env: environment })
     : electron.launch({ executablePath: drivenApp, args: switches, env: environment }))
   // Playwright's own limits for an action on a page (a click, a fill, a locator's wait) and for a page load, for every window the app
-  // opens, from the wait constants
-  app.context().setDefaultTimeout(DRAWN)
+  // opens, from the wait constants. The default holds the slowest common wait, a window or a plugin's frame starting, so it is the
+  // window limit. A wait on a thing drawn passes DRAWN itself
+  app.context().setDefaultTimeout(WINDOW_PAINTED)
   app.context().setDefaultNavigationTimeout(WINDOW_PAINTED)
   running.push(app)
   // An app some tests start to see it quit at once has no windows left to keep quiet, so a failure is told, not thrown
