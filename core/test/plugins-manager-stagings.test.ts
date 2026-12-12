@@ -358,4 +358,17 @@ describe('an install while the start runs', () => {
     expect((await made.store.load()).state.plugins.search).toMatchObject({ granted: [notes] })
     await until(() => made.runtime.order().includes('search'))
   })
+
+  // A change from the early editor would land before the scan, whose know() would replace the record the change made (EP-46.1)
+  it('refuses a plugin.off as unavailable while a door that never says ready holds the start, and applies it once the start ended (EP-46.1)', async () => {
+    const base = await tempBase()
+    const made = await harness({ base, door: DOOR_CODE, behave: { [doorId]: { ready: false } } })
+    const starting = made.pluginsManager.start()
+    expect(await made.pluginsManager.pastCore()).toBe('up')
+    await until(() => made.runtime.order().includes(doorId))
+    expect(await code(made.pluginsManager.apply({ kind: 'plugin.off', plugin: doorId }))).toBe('unavailable')
+    await starting
+    await made.pluginsManager.apply({ kind: 'plugin.off', plugin: doorId })
+    expect(made.pluginsManager.list().find(row => row.id === doorId)).toMatchObject({ state: 'off' })
+  })
 })
