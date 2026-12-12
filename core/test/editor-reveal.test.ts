@@ -134,3 +134,27 @@ describe('a shown element', () => {
     expect(hidden(state)).toEqual([[0, 2], [6, 8]])
   })
 })
+
+// Core's tests run with no DOM, so the widget is read from the decoration the drawer builds and asked what it does with a
+// mousedown. Whether CodeMirror then hands that mousedown on is left to Prove
+describe('a bullet drawn over a list marker', () => {
+  type Widget = { ignoreEvent: (event: Event) => boolean }
+  const widgetOf = (state: EditorState): Widget | undefined => {
+    const found: Widget[] = []
+    state.field(pluginMarks).drawn.hidden.between(0, state.doc.length, (_from, _to, value) => {
+      const widget = (value.spec as { widget?: Widget }).widget
+      if (widget !== undefined) found.push(widget)
+    })
+    return found[0]
+  }
+  const bullet = noteOf('- item', ['marks', [{ kind: 'widget', from: 0, to: 1, text: '•' }]])
+
+  it('lets an Alt mousedown reach the editor and leaves a plain click and any other event as they were', () => {
+    const widget = widgetOf(bullet)!
+    expect(widget).toBeDefined()
+    expect(widget.ignoreEvent({ type: 'mousedown', altKey: true } as MouseEvent)).toBe(false)
+    expect(widget.ignoreEvent({ type: 'mousedown', altKey: false } as MouseEvent)).toBe(true)
+    expect(widget.ignoreEvent({ type: 'click', altKey: true } as MouseEvent)).toBe(true)
+    expect(widget.ignoreEvent({ type: 'keydown', altKey: true } as KeyboardEvent)).toBe(true)
+  })
+})
