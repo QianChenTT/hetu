@@ -366,11 +366,12 @@ export class Notes extends DraftSpace {
 
   // What a quit does: keepAll, each note saved as soon as its own draft is kept. No draft is deleted before every one is
   // kept, so none waits on another note's, and the list lets go of the paths saved in one write. Whatever the end cuts
-  // off is still a draft, which the next start offers or finds to be the note's own text
+  // off is still a draft, which the next start offers or finds to be the note's own text. It ends once every note's save
+  // and every draft settled, so one that fails cuts no other short, and then rejects with the first failure
   private async saveAll(): Promise<void> {
     const dirty = [...this.opened.values()].filter(note => note.dirty)
     const kept = this.keepAll()
-    const saved = await Promise.all(dirty.map(async note => {
+    const saved = await Promise.allSettled(dirty.map(async note => {
       const { path } = note
       await this.chains.get(note.instance)
       if (!await this.saveKept(note) || note.path !== path) return []
@@ -378,7 +379,10 @@ export class Notes extends DraftSpace {
       await this.dropSaved(note, [])
       return [path]
     }))
-    await this.inTurn(() => this.unlist(saved.flat()))
+    await Promise.allSettled([kept])
+    await this.inTurn(() => this.unlist(saved.flatMap(one => (one.status === 'fulfilled' ? one.value : []))))
+    const failed = saved.find(one => one.status === 'rejected')
+    if (failed !== undefined) throw failed.reason
   }
 
   // The note's text saved, what is typed meanwhile after it, each once its draft is on disk or was refused. A text holding
