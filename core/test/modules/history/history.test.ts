@@ -66,6 +66,23 @@ describe('a commit', () => {
     expect(await ask(history, 'history.read', { path: 'a.md', commit })).toEqual({ text: 'note a', version: sha256('note a') })
   })
 
+  // History hands git no path to open: the note's bytes go in on stdin and its path is only an entry in the index. So a
+  // path past Windows' 260 characters needs no long path setting, and this holds that it commits and reads back
+  it('commits a note whose path is over 260 characters, lists it and reads it back', async () => {
+    const folders = ['one', 'two', 'three'].map(name => `${name}-${'d'.repeat(90)}`)
+    const name = [...folders, 'deep note.md'].join('/')
+    expect(name.length).toBeGreaterThan(260)
+    await mkdir(path.join(where.notes, ...folders), { recursive: true })
+    await note(where, name, 'a note far down')
+    // Shows the path is long on disk too, not only as the index entry
+    expect(path.join(where.notes, ...name.split('/')).length).toBeGreaterThan(300)
+    const history = await started(where)
+    const commit = await commitOf(history, [name], 'deep')
+    expect(commit).toMatch(/^[0-9a-f]{40}$/)
+    expect(await logOf(history, name)).toMatchObject([{ commit, message: 'deep' }])
+    expect(await ask(history, 'history.read', { path: name, commit })).toEqual({ text: 'a note far down', version: sha256('a note far down') })
+  })
+
   it('answers null and writes nothing when the notes hold nothing the last commit doesn\'t', async () => {
     const history = await started(where)
     const first = await commitOf(history, ['a.md'])
