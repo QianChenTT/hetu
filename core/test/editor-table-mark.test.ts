@@ -4,7 +4,7 @@ import { keymap } from '@codemirror/view'
 import { describe, expect, it } from 'vitest'
 import { type Mark, mark, MARKS_PER_SECOND, MAX_MARKS, parseBridgeCall } from '../api/editor.ts'
 import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.ts'
-import { hiddenBy, pluginMarks, setMarks } from '../frontend/editor/editor.ts'
+import { hiddenBy, pluginMarks, revealClick, setMarks } from '../frontend/editor/editor.ts'
 import { move, remove, removeTo } from '../frontend/editor/hidden-rules.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
 import { markdownSupport, noteParser } from '../frontend/editor/markdown.ts'
@@ -478,5 +478,23 @@ describe('a decorate call with table marks', () => {
     expect(await decorate(many(MAX_MARKS + 1))).toBe('invalid')
     for (let spent = 0; spent < MARKS_PER_SECOND; spent += MAX_MARKS) expect(await decorate(many(MAX_MARKS))).toBe(null)
     expect(await decorate(many(1))).toBe('throttled')
+  })
+})
+
+describe("a quote's Alt+click beside a drawn table", () => {
+  it("leaves the table drawn over its rows' markers", () => {
+    const text = '> quote\n> | a |\n> |---|\n> | c |'
+    const marks: Mark[] = [0, 8, 16, 24].flatMap(from => [
+      { kind: 'hide', from, to: from + 2, group: 'q', edge: 'open' } as Mark,
+      { kind: 'line', from, style: 'quote', group: 'q' } as Mark,
+    ])
+    let state = note(text, [...marks, table(10, text.length)], 4)
+    expect(hidden(state)).toEqual([{ from: 0, to: 2 }])
+    expect(tables(state)).toEqual([{ from: 8, to: 31 }])
+    const spec = revealClick(state, 4)
+    expect(spec).not.toBe(null)
+    state = state.update(spec!).state
+    expect(hidden(state)).toEqual([])
+    expect(tables(state)).toEqual([{ from: 8, to: 31 }])
   })
 })
