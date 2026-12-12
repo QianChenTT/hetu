@@ -14,7 +14,8 @@ import { executableIn } from '../../build/package.ts'
 import { unpackZip } from '../../backend/plugins-manager/unpack.ts'
 import { quiet, stubPicker, type Quieted } from '../drive.ts'
 import { writeApproved } from '../plugins-manager-fakes.ts'
-import { WINDOW_PAINTED } from '../waits.ts'
+import { pollUntil } from '../poll-until.ts'
+import { SETTLED, WINDOW_PAINTED } from '../waits.ts'
 import { makeZip } from '../zip-maker.ts'
 import { click, detachDebuggers, drag, Dropped, keys, press, readFocus, ROUTES, typeThroughMain, watchInput, type Clicked, type ClickOptions, type Dragged, type DragOptions, type Focus } from './input.ts'
 import { logged } from './log.ts'
@@ -525,12 +526,8 @@ export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, 
 
 const readyCount = async (data: string) => (await logged(data)).filter(record => record.event === 'core.ready').length
 
-export async function until(check: () => Promise<boolean> | boolean, what: string, ms = 30_000): Promise<void> {
-  for (let waited = 0; !(await check()); waited += 50) {
-    if (waited > ms) throw new Error(`waited ${ms / 1000} s for ${what}`)
-    await sleep(50)
-  }
-}
+// Waits until check holds, SETTLED by default (it was 30 s). A failure names what it waited for and the limit
+export const until = (check: () => Promise<boolean> | boolean, what: string, ms = SETTLED): Promise<void> => pollUntil(check, { timeout: ms, interval: 50, what })
 
 export async function pageAt(app: ElectronApplication, url: string): Promise<Page> {
   let found: Page | undefined

@@ -9,7 +9,8 @@ import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { quiet, standIns } from '../drive.ts'
 import { assertBuilt } from './built.ts'
-import { WINDOW_PAINTED } from '../waits.ts'
+import { pollUntil } from '../poll-until.ts'
+import { SETTLED, WINDOW_PAINTED } from '../waits.ts'
 
 export const repo = path.join(import.meta.dirname, '..', '..', '..')
 export const electronPath = createRequire(import.meta.url)('electron') as string
@@ -163,12 +164,8 @@ export async function launch(
 export const exists = (file: string) => stat(file).then(() => true, () => false)
 export const tick = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
-export async function until(check: () => Promise<boolean> | boolean, ms = 30_000): Promise<void> {
-  for (let waited = 0; !(await check()); waited += 50) {
-    if (waited > ms) throw new Error('nothing arrived in time')
-    await tick(50)
-  }
-}
+// Waits until check holds, SETTLED by default (it was 30 s). A failure names the check's source text and the limit
+export const until = (check: () => Promise<boolean> | boolean, ms = SETTLED): Promise<void> => pollUntil(check, { timeout: ms, interval: 50 })
 
 // A page by its URL, once the app has opened it. The hidden renderer is a window too
 export async function pageAt(app: ElectronApplication, url: string): Promise<Page> {
