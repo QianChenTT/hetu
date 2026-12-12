@@ -371,4 +371,21 @@ describe('an install while the start runs', () => {
     await made.pluginsManager.apply({ kind: 'plugin.off', plugin: doorId })
     expect(made.pluginsManager.list().find(row => row.id === doorId)).toMatchObject({ state: 'off' })
   })
+
+  // A request held for the human is applied by its Confirm directly, so the same wait counts there and the request stays held (EP-46.1)
+  it('refuses the Confirm of a held plugin.* request as unavailable while a door that never says ready holds the start, keeps it held, and applies it once the start ended (EP-46.1)', async () => {
+    const base = await tempBase()
+    const made = await harness({ base, door: DOOR_CODE, folder: { search: plugin('search') }, behave: { [doorId]: { ready: false } } })
+    const starting = made.pluginsManager.start()
+    expect(await made.pluginsManager.pastCore()).toBe('up')
+    await until(() => made.runtime.order().includes(doorId))
+    const answer = await made.pluginsManager.request({ kind: 'plugin.remove', plugin: 'search' }, trusted)
+    if (!('held' in answer)) throw new Error('applied at once')
+    expect(await code(made.pluginsManager.confirm(answer.held, {}))).toBe('unavailable')
+    expect(made.pluginsManager.pending().map(one => one.id)).toContain(answer.held)
+    await starting
+    await made.pluginsManager.confirm(answer.held, {})
+    expect(made.pluginsManager.pending().map(one => one.id)).not.toContain(answer.held)
+    expect(made.pluginsManager.list().find(row => row.id === 'search')).toBeUndefined()
+  })
 })
