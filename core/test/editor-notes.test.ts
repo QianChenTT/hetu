@@ -439,6 +439,40 @@ describe('drafts', () => {
     expect(core.calls('editor.draftsKept')).toHaveLength(1)
   })
 
+  // One note's save that fails cuts no other short: the quit waits for every write still on its way (EP-46.1)
+  it('tells the core its drafts are kept only once every note settled, one of two failing (EP-46.1)', async () => {
+    const { notes, views, core, files } = started({ 'a.md': 'a', 'b.md': 'b' })
+    const a = await notes.open('a.md')
+    const b = await notes.open('b.md')
+    views.type(a, 'a typed')
+    notes.changed(a)
+    views.type(b, 'b typed')
+    notes.changed(b)
+    // b's save fails outright, a's write waits until the test lands it
+    const text = views.editors.text
+    views.editors.text = instance => {
+      if (instance === b) throw new Error('b unreadable')
+      return text(instance)
+    }
+    let land: () => void = () => {}
+    const write = core.answers['luoshu.write']!
+    core.answers['luoshu.write'] = (args, sent) => new Promise(resolve => { land = () => resolve(write(args, sent) as Answer) })
+    core.event('core.quitting')
+    for (let turn = 0; turn < 20; turn++) {
+      await new Promise(resolve => setImmediate(resolve))
+      await flush()
+    }
+    expect(core.calls('luoshu.write')).toHaveLength(1)
+    expect(core.calls('editor.draftsKept')).toEqual([])
+    land()
+    for (let turn = 0; turn < 50 && core.calls('editor.draftsKept').length === 0; turn++) {
+      await new Promise(resolve => setImmediate(resolve))
+      await flush()
+    }
+    expect(files.get('a.md')?.text).toBe('a typed')
+    expect(core.calls('editor.draftsKept')).toHaveLength(1)
+  })
+
   it('tells the core its drafts are kept with nothing to keep (EP-46.1)', async () => {
     const { core } = started()
     core.event('core.quitting')
