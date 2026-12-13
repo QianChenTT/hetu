@@ -83,6 +83,7 @@ describe('a change asked for while the install list is tampered', () => {
   it('refuses a relaunch, which no other stopped mode does', async () => {
     const tampered = await listTampered()
     expect(() => tampered.pluginsManager.canRelaunch()).toThrowError(expect.objectContaining({ code: 'not-granted' }))
+    expect(() => tampered.pluginsManager.beforeWindowAction('app.relaunch', undefined)).toThrowError(expect.objectContaining({ code: 'not-granted' }))
     const failed = await logFailed()
     expect(() => failed.pluginsManager.canRelaunch()).not.toThrow()
   })

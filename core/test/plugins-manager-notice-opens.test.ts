@@ -60,4 +60,14 @@ describe('opening the trusted window from a notice', () => {
     await pluginsManager.cancel(id)
     expect(code(() => pluginsManager.noticeOpens(id))).toBe('not-found')
   })
+
+  it('is checked through what main asks before a window\'s action, a click naming no request and any other action passing', async () => {
+    const { pluginsManager, clock, raise } = await started()
+    const id = await raise({ kind: 'skipVerification', on: true })
+    expect(code(() => pluginsManager.beforeWindowAction('app.openSecurity', { requestId: id }))).toBe('throttled')
+    expect(code(() => pluginsManager.beforeWindowAction('app.openSecurity', undefined))).toBeNull()
+    expect(code(() => pluginsManager.beforeWindowAction('app.quit', { requestId: id }))).toBeNull()
+    clock.now += FIRST_IN_LINE_MS
+    expect(code(() => pluginsManager.beforeWindowAction('app.openSecurity', { requestId: id }))).toBeNull()
+  })
 })

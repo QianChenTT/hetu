@@ -295,18 +295,6 @@
         "core/backend/plugins-manager/requests.ts",
         "core/backend/plugins-manager/requests.ts"
       ],
-      "hash": "0945904caf56f734",
-      "at": [
-        "core/backend/plugins-manager/requests.ts:208-212",
-        "core/backend/plugins-manager/requests.ts:286-290"
-      ],
-      "judged": "not yet"
-    },
-    {
-      "files": [
-        "core/backend/plugins-manager/requests.ts",
-        "core/backend/plugins-manager/requests.ts"
-      ],
       "hash": "53ae8bfbeb5ba176",
       "at": [
         "core/backend/plugins-manager/requests.ts:196-200",
