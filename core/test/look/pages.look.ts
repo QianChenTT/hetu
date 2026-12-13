@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { ElectronApplication, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
-import { tabs } from '../../frontend/trusted/view.ts'
+import { ANSWER_MS, tabs } from '../../frontend/trusted/view.ts'
 import { ask, openTrusted, stubPicker } from '../drive.ts'
 import { filesFor, workerManifest, writeFolder } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
@@ -19,8 +19,9 @@ import { openInstall } from '../trusted-rows.ts'
 
 afterAll(cleanup)
 
-// How long the stubbed folder dialog takes to answer, a person's time in it
-const DIALOG_MS = 2600
+// How long the stubbed folder dialog takes to answer, a person's time in it: past the trusted view's ANSWER_MS, the time
+// a press waits for its answer, so the dialog answers late. It follows ANSWER_MS if that moves
+const DIALOG_MS = ANSWER_MS + 600
 
 const all = Object.entries(checks)
 // A check that found nothing to look at is skipped, which is no pass. The gallery holds every part, so for it nothing to look at is a failure
