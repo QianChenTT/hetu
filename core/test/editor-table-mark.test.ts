@@ -380,21 +380,32 @@ describe('many tables', () => {
   const many = (n: number) => `x\n\n${Array.from({ length: n }, (_, i) => `| a${i} | b |\n|---|---|\n| c | **d** |`).join('\n\n')}`
   // What a key costs: the thread's CPU time over 11 keys, each key's mean of it. The CPU time is what the work takes, which
   // a runner busy with other work leaves alone, where the clock's time of a key grows by every turn the thread waits for a
-  // processor (a median of the clock read 165 ms of 26 ms under load). The clock's reading is logged beside it
+  // processor (a median of the clock read 165 ms of 26 ms under load). The clock's reading and the worst key are logged beside it
   const KEYS = 11
+  // The worst key is logged beside the mean, by CPU time and by the clock, as the median and worst were before. A key's own
+  // CPU reading is as coarse as the system's tick, 15.6 ms on Windows, so the worst of it is a reading and not a bound
   const spent = (state: EditorState, key: (state: EditorState) => EditorState) => {
     const wallFrom = performance.now()
     const cpuFrom = process.threadCpuUsage()
-    for (let i = 0; i < KEYS; i++) state = key(state)
+    let worstCpu = 0
+    let worstWall = 0
+    for (let i = 0; i < KEYS; i++) {
+      const keyWall = performance.now()
+      const keyCpu = process.threadCpuUsage()
+      state = key(state)
+      const used = process.threadCpuUsage(keyCpu)
+      worstCpu = Math.max(worstCpu, (used.user + used.system) / 1000)
+      worstWall = Math.max(worstWall, performance.now() - keyWall)
+    }
     const cpu = process.threadCpuUsage(cpuFrom)
-    return { state, cpu: (cpu.user + cpu.system) / 1000 / KEYS, wall: (performance.now() - wallFrom) / KEYS }
+    return { state, cpu: (cpu.user + cpu.system) / 1000 / KEYS, wall: (performance.now() - wallFrom) / KEYS, worstCpu, worstWall }
   }
   const cost = (name: string, text: string, marks: Mark[]) => {
     const state = note(text, marks, 0)
     ensureSyntaxTree(state, state.doc.length, 10_000)
     const warm = state.update({ changes: { from: 0, insert: 'z' } }).state
-    const { state: last, cpu, wall } = spent(warm, each => each.update({ changes: { from: 0, insert: 'z' } }).state)
-    console.log(`a key, ${name}: ${cpu.toFixed(2)} ms of CPU, ${wall.toFixed(2)} ms by the clock`)
+    const { state: last, cpu, wall, worstCpu, worstWall } = spent(warm, each => each.update({ changes: { from: 0, insert: 'z' } }).state)
+    console.log(`a key, ${name}: ${cpu.toFixed(2)} ms of CPU, ${wall.toFixed(2)} ms by the clock, worst ${worstCpu.toFixed(2)} ms of CPU and ${worstWall.toFixed(2)} ms by the clock`)
     return { cpu, state: last }
   }
 
@@ -411,8 +422,8 @@ describe('many tables', () => {
     const at = `x\n\n|${'h|'.repeat(10)}\n|${'-|'.repeat(10)}\n${Array.from({ length: 499 }, (_, row) => `|${Array.from({ length: 10 }, (_, i) => `${row * 10 + i < 4900 ? '*a*' : ''} ${cell}|`).join('')}`).join('\n')}`
     const start = note(at, marksOf(at), 0)
     ensureSyntaxTree(start, start.doc.length, 10_000)
-    const { state, cpu, wall } = spent(start, each => each.update({ changes: { from: at.length - 4, insert: 'z' } }).state)
-    console.log(`a key in a table of ${at.length} characters: ${cpu.toFixed(1)} ms of CPU, ${wall.toFixed(1)} ms by the clock`)
+    const { state, cpu, wall, worstCpu, worstWall } = spent(start, each => each.update({ changes: { from: at.length - 4, insert: 'z' } }).state)
+    console.log(`a key in a table of ${at.length} characters: ${cpu.toFixed(1)} ms of CPU, ${wall.toFixed(1)} ms by the clock, worst ${worstCpu.toFixed(1)} ms of CPU and ${worstWall.toFixed(1)} ms by the clock`)
     expect(cpu).toBeLessThan(100)
     expect(tables(state)).toHaveLength(1)
   })
