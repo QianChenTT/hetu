@@ -58,6 +58,7 @@ body {
 #bar {
   anchor-name: --bar;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 6px 12px;
@@ -65,17 +66,19 @@ body {
   font-size: 13px;
 }
 
-/* The bar stands in the system's title bar's place: its empty part drags the window, what is pressed in it doesn't */
+/* The bar stands in the system's title bar's place: its title and empty part drag the window, what is pressed in it
+   doesn't */
 #bar { -webkit-app-region: drag; }
 
-#bar :is(button, [tabindex]) { -webkit-app-region: no-drag; }
+#bar :is(button, input, a) { -webkit-app-region: no-drag; }
 
 /* On macOS the system's own buttons sit over the bar's left end */
 .system-buttons #bar { padding-left: 80px; }
 
 /* The window's own minimize, maximize and close at the bar's right end. Maximize and Restore share a cell as wide as the
-   longer, so Close stays put when one becomes the other */
-.window-controls { display: flex; gap: 8px; margin-left: 8px; }
+   longer, so Close stays put when one becomes the other. A bar too narrow for one row wraps, never past the window's
+   edge, and they keep to its right end */
+.window-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 
 .window-controls .window-size { min-width: 12ch; }
 

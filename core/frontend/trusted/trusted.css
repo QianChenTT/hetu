@@ -16,20 +16,22 @@ header { position: sticky; z-index: 1; top: 0; padding: 0 2ch; }
 /* The strip stands in the system's title bar's place: its words and empty part drag the window, its buttons don't. The
    window's own minimize, maximize and close stand at its right end. Maximize and Restore share a cell as wide as the
    longer, so Close stays put. On macOS the system's own buttons sit over its left end */
-header.swap { display: flex; align-items: center; -webkit-app-region: drag; }
+header.swap { display: flex; flex-wrap: wrap; align-items: center; -webkit-app-region: drag; }
+.loose-strip header.swap { position: static; }
 header.swap button { -webkit-app-region: no-drag; }
 .system-buttons header.swap { padding-left: 80px; }
-#who { flex: 1; min-width: 0; }
-.window-controls { display: flex; gap: 0 1ch; margin-left: 1ch; }
+/* The words take the row and wrap to one of their own before the buttons crowd them */
+#who { flex: 1 1 auto; min-width: 0; }
+.window-controls { display: flex; flex-wrap: wrap; gap: 0 1ch; margin-left: auto; }
 .window-controls .window-size { min-width: 12ch; }
-:root { scroll-padding-top: calc(var(--R) * 1.5 + var(--late, 0px)); }
+:root { scroll-padding-top: calc(var(--head, var(--R)) + var(--R) / 2 + var(--late, 0px)); }
 /* Measured in the text's own size, so larger text has the tabs above sooner, and with the scrollbar's room
    always kept, so one that comes moves nothing */
 #window { container-type: inline-size; }
 main { padding: 8px 2ch; }
 /* Where the content starts under the strip. What sticks under it holds off by exactly this, so one that is pushed down
    in a tall tab and clamped by the box in a short one is where it rests in both and no tab moves it */
-:root { --rest: calc(var(--R) + 8px); }
+:root { --rest: calc(var(--head, var(--R)) + 8px); }
 
 /* The tabs on the left, the picked one's content on the right. Restart and Quit come after the content and are drawn
    under the tabs, in the tabs' own place in the grid. The column holds the longest name with one

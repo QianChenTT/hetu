@@ -9,6 +9,19 @@ import { systemButtons, WindowControls, WindowShape } from '../lib/window-bar.ts
 // The preload's bridge, there only in the window's top frame
 const bridge = (window as unknown as { hetu?: Bridge }).hetu
 
+// The strip's height in --head, which places what sticks under it and scrolls focus clear of it. In a window too small
+// for the strip to stand over a third of it, the strip goes with the page, so it never covers what it stands over
+function holdStrip(strip: HTMLElement): void {
+  const { style, classList } = document.documentElement
+  const measure = () => {
+    const loose = strip.offsetHeight * 3 > window.innerHeight
+    classList.toggle('loose-strip', loose)
+    style.setProperty('--head', loose ? '0px' : `${strip.offsetHeight}px`)
+  }
+  new ResizeObserver(measure).observe(strip)
+  window.addEventListener('resize', measure)
+}
+
 function later(act: () => void, ms: number): () => void {
   const timer = setTimeout(act, ms)
   return () => clearTimeout(timer)
@@ -26,5 +39,7 @@ if (bridge !== undefined && body !== null) {
   if (systemButtons()) document.documentElement.classList.add('system-buttons')
   const bar = document.getElementById('window-bar')
   if (bar !== null) createRoot(bar).render(<WindowControls shape={new WindowShape(page.windowLink)} />)
+  const strip = document.querySelector('header.swap')
+  if (strip instanceof HTMLElement) holdStrip(strip)
   page.start()
 }
