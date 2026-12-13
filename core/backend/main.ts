@@ -27,7 +27,7 @@ import { DragTokens } from './runtime/drag-tokens.ts'
 import { ViewImages } from './runtime/images.ts'
 import { bytesReader } from './providers/luoshu/bytes.ts'
 import { checkSender, type SenderFrame, WindowWay, type WindowContents } from './runtime/window-way.ts'
-import { isWindowButton, pressButton, tellShape } from './runtime/window-buttons.ts'
+import { callerWindow, isWindowButton, pressButton, tellMaximized } from './runtime/window-buttons.ts'
 import { keepsOpen, pickFolder, pickPlugins, TrustedWindow } from './runtime/trusted.ts'
 import { InstallStagings } from './plugins-manager/stagings.ts'
 import { appMenu, guardedKeyOf, guardContents, openEditor, openTrusted, childFrameOf, quietPlacement, typedInFrame } from './runtime/windows.ts'
@@ -85,7 +85,7 @@ function pageWord(call: Call, parts: { views: ViewFiles, viewKeys: Map<string, R
 // maximized or restored and once for each page it loads
 function wayIn(window: BrowserWindow, role: WindowRole, router: Router): void {
   new WindowWay(window.webContents as unknown as WindowContents, role, router)
-  tellShape(window, window.webContents, maximized => router.windowShaped(role, maximized))
+  tellMaximized(window, window.webContents, maximized => router.windowMaximized(role, maximized))
 }
 
 async function start(): Promise<void> {
@@ -348,8 +348,8 @@ async function start(): Promise<void> {
             return dropped
           }
           if (pageWord(call, { views, viewKeys, recording: () => recording })) return null
-          // On the calling window alone, which is the trusted one or else the editor
-          if (isWindowButton(call.action)) return pressButton(call.action, call.caller.kind === 'window' && call.caller.role === 'trusted' ? trusted.window as BrowserWindow | null : editor ?? null)
+          // On the calling window alone
+          if (isWindowButton(call.action)) return pressButton(call.action, callerWindow(call.caller, { editor: editor ?? null, trusted: trusted.window as BrowserWindow | null }))
           beforeWindowAction(pluginsManager, call.action, call.args)
           if (call.action === 'app.openSecurity') trusted.show()
           else if (call.action === 'app.relaunch') {

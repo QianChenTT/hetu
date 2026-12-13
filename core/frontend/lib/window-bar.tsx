@@ -9,30 +9,33 @@ import { coreTopic } from '../../api/actions.ts'
 
 export const WINDOW_ACTIONS = { minimize: 'app.minimize', maximize: 'app.maximize', close: 'app.close' } as const
 
-// The page's way to its core: a call with its args, and core.window heard with what it carries
-export type WindowLink = {
+// The page's way to its core: a call with its args, and core.window heard with what it carries. A word with no
+// maximized is the bus saying it dropped core.window's events
+export type BarLink = {
   call: (action: string, args?: unknown) => unknown
   on: (topic: string, heard: (event: { maximized?: unknown }) => void) => void
 }
 
 // Where the system keeps a window's own buttons in its title bar, which hetu hides and leaves in place
-export const systemButtons = (): boolean => typeof navigator !== 'undefined' && /Mac/.test(navigator.userAgent)
+export const systemDrawsButtons = (): boolean => typeof navigator !== 'undefined' && /Mac/.test(navigator.userAgent)
 
-export class WindowShape {
+export class WindowState {
   private maximized = false
   private readonly listeners = new Set<() => void>()
-  private readonly link: WindowLink
+  private readonly link: BarLink
   // Whether hetu draws the buttons, false where the system keeps its own
-  readonly own: boolean
+  readonly drawn: boolean
 
-  constructor(link: WindowLink, own = !systemButtons()) {
+  constructor(link: BarLink, drawn = !systemDrawsButtons()) {
     this.link = link
-    this.own = own
-    if (!own) return
+    this.drawn = drawn
+    if (!drawn) return
+    // A drop lost what main said, so the page subscribes again and main's last word comes back at once
     link.on(coreTopic.window, event => {
       if (typeof event.maximized === 'boolean') this.set(event.maximized)
+      else this.listen()
     })
-    void link.call('events.subscribe', { topics: [coreTopic.window] })
+    this.listen()
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -46,6 +49,10 @@ export class WindowShape {
     void this.link.call(WINDOW_ACTIONS[act])
   }
 
+  private listen(): void {
+    void this.link.call('events.subscribe', { topics: [coreTopic.window] })
+  }
+
   private set(maximized: boolean): void {
     if (this.maximized === maximized) return
     this.maximized = maximized
@@ -54,17 +61,17 @@ export class WindowShape {
 }
 
 // Maximize and Restore share one cell as wide as the longer word, so Close never moves when one becomes the other
-export function WindowButtons({ shape, maximized }: { shape: WindowShape, maximized: boolean }) {
+export function WindowButtons({ state, maximized }: { state: WindowState, maximized: boolean }) {
   return (
     <span className="window-controls" role="group" aria-label="Window">
-      <button type="button" data-hetu="window-minimize" onClick={() => shape.press('minimize')}>Minimize</button>
-      <button type="button" data-hetu="window-maximize" className="window-size" onClick={() => shape.press('maximize')}>{maximized ? 'Restore' : 'Maximize'}</button>
-      <button type="button" data-hetu="window-close" onClick={() => shape.press('close')}>Close</button>
+      <button type="button" data-hetu="window-minimize" onClick={() => state.press('minimize')}>Minimize</button>
+      <button type="button" data-hetu="window-maximize" className="window-size" onClick={() => state.press('maximize')}>{maximized ? 'Restore' : 'Maximize'}</button>
+      <button type="button" data-hetu="window-close" onClick={() => state.press('close')}>Close</button>
     </span>
   )
 }
 
-export function WindowControls({ shape }: { shape: WindowShape }) {
-  const maximized = useSyncExternalStore(shape.subscribe, shape.snapshot, shape.snapshot)
-  return shape.own ? <WindowButtons shape={shape} maximized={maximized} /> : null
+export function WindowControls({ state }: { state: WindowState }) {
+  const maximized = useSyncExternalStore(state.subscribe, state.snapshot, state.snapshot)
+  return state.drawn ? <WindowButtons state={state} maximized={maximized} /> : null
 }

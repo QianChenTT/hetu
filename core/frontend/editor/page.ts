@@ -17,7 +17,7 @@ import { type NoteRefused, Notes } from './notes.ts'
 import { openFailedText, type NoteAction } from './note-bar.ts'
 import { FOCUS_HOLD_MS, FOCUS_WATCH_MS, Frames } from './frames.ts'
 import { onOwnMessage } from '../lib/own-messages.ts'
-import { systemButtons, WindowShape } from '../lib/window-bar.tsx'
+import { systemDrawsButtons, WindowState } from '../lib/window-bar.tsx'
 import { OpenLayers } from '../ui/open-layers.ts'
 import { RawSource, rawBox } from './raw.ts'
 import { Settings } from './settings.ts'
@@ -34,7 +34,7 @@ import { type Clicked, SKELETON } from './ui-port.ts'
 const bridge = (window as unknown as { hetu?: Bridge }).hetu
 const mac = /Mac/.test(navigator.userAgent)
 // The system's own window buttons sit over the bar's left end, which keeps room for them
-if (systemButtons()) document.documentElement.classList.add('system-buttons')
+if (systemDrawsButtons()) document.documentElement.classList.add('system-buttons')
 // The nonce main put on this script and named in the page's policy, read while the script runs
 const styleNonce = (document.currentScript as HTMLScriptElement | null)?.nonce ?? ''
 
@@ -740,7 +740,7 @@ function start(bridge: Bridge): void {
   // Drawn at once, so the stage is first placed under it
   const coreLayer = createRoot(element('core-layer'))
   flushSync(() => coreLayer.render(createElement(CoreLayer, {
-    store, shell, title, views: createRef<HTMLButtonElement>(), act: (id, action) => noteActions[action](id), toNote, layers: { openLayers, menu: menuActs, pickRaw }, windowShape: new WindowShape(link),
+    store, shell, title, views: createRef<HTMLButtonElement>(), act: (id, action) => noteActions[action](id), toNote, layers: { openLayers, menu: menuActs, pickRaw }, windowState: new WindowState(link),
   })))
   openLayers.start()
   // The tabs are drawn by placing

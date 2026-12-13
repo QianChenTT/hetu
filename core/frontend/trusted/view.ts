@@ -11,7 +11,7 @@ import { installBox, Installer, installSay, type InstallBox, type InstallFlow } 
 import { failed, nameIn, type PluginRow, rowKeyOf, rowOf, slotOf, slotsOf, type Switch, wayOn, wordOf } from './rows.ts'
 import { folderWaits, startupScreen, type Startup } from './startup.ts'
 import { type Choice, stoppedScreen, type StoppedScreen } from './stopped.ts'
-import type { WindowLink } from '../lib/window-bar.tsx'
+import type { BarLink } from '../lib/window-bar.tsx'
 import { Flag, Store } from './store.ts'
 import { CANCELLED, CONFIRMED, done, inList, notes, READ_OFF, REQUEST_REFUSED, sizeOf, TOO_SOON } from './words.ts'
 
@@ -426,7 +426,10 @@ const ANSWER_MS = 2000
 // How long a press waits for its answer before the card that stands for its Confirm is drawn, F8's 300 ms
 const CARD_MS = 300
 
-type Reply = { kind?: unknown, id?: unknown, ok?: unknown, result?: unknown, refusal?: { code?: unknown }, topic?: unknown, seq?: unknown, maximized?: unknown }
+type Reply = {
+  kind?: unknown, id?: unknown, ok?: unknown, result?: unknown, refusal?: { code?: unknown }, topic?: unknown, seq?: unknown, maximized?: unknown,
+  topics?: unknown
+}
 
 type Underway =
   | { asks: Change, before: ReadonlySet<string> }
@@ -464,7 +467,7 @@ export class TrustedPage extends Store<Shown | null> {
   readonly installer: Installer
   // What the window's own bar asks of main, and its handlers of core.window, which main sends this window alone
   private readonly windowHeard: ((event: { maximized?: unknown }) => void)[] = []
-  readonly windowLink: WindowLink = { call: (action, args) => this.call(action, args), on: (_topic, heard) => void this.windowHeard.push(heard) }
+  readonly barLink: BarLink = { call: (action, args) => this.call(action, args), on: (_topic, heard) => void this.windowHeard.push(heard) }
 
   // inFocusDelay says whether the input delay since the window showed or gained focus still runs
   constructor(bridge: Bridge, inFocusDelay: () => boolean = () => false) {
@@ -760,6 +763,9 @@ export class TrustedPage extends Store<Shown | null> {
       if (typeof got.seq === 'number') this.bridge.send({ v: 1, kind: 'ack', seq: got.seq })
       if (got.topic !== coreTopic.window) this.refresh()
       else for (const heard of this.windowHeard) heard({ maximized: got.maximized })
+    } else if (got.kind === 'event' && got.topic === 'events.dropped' && Array.isArray(got.topics) && got.topics.includes(coreTopic.window)) {
+      // core.window's events were lost, so the bar hears a word with no maximized and asks again
+      for (const heard of this.windowHeard) heard({})
     }
   }
 }

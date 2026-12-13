@@ -205,7 +205,7 @@ export class Context {
   readonly wayClosed: WayClosed[] = []
   readonly heard: Heard[] = []
   // Main's last word on whether each window is maximized, which a page of that window hears once it subscribes
-  readonly shapes = new Map<WindowRole, boolean>()
+  readonly maximized = new Map<WindowRole, boolean>()
 
   constructor(options: RouterOptions, bus: (c: Context) => Bus) {
     this.options = options

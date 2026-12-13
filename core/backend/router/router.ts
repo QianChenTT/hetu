@@ -60,9 +60,9 @@ export class Router implements RouterDoor {
 
   // Main's word that a window was maximized or restored, or loaded a page: core.window to that window's pages alone,
   // never to another window or a plugin. Kept, so a page of the window that subscribes later hears it then
-  windowShaped(role: WindowRole, maximized: boolean): void {
+  windowMaximized(role: WindowRole, maximized: boolean): void {
     if (this.c.closed) return
-    this.c.shapes.set(role, maximized)
+    this.c.maximized.set(role, maximized)
     this.c.bus.emit(coreTopic.window, { maximized }, caller => caller.kind === 'window' && caller.role === role)
   }
 

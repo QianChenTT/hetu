@@ -464,19 +464,20 @@ body {
   display: none;
 }
 
-/* The views menu, in the core layer. It starts below the bar, wherever the banner and the notices put it, but never so
-   low that under 160px are left, where it covers them instead. Its insets hold it to 80vh and the window, and it is no
-   taller than what they leave */
+/* The views menu, in the core layer. It starts below the bar, but never so low that under 160px are left, where it
+   covers what is under the bar instead. Never over the bar itself, however many rows the bar wraps to, and no part of
+   it drags the window. Its insets hold it to 80vh and the window, and it is no taller than what they leave */
 #menu {
   position: fixed;
   position-anchor: --bar;
-  top: max(13px, min(anchor(bottom) + 13px, 100vh - 173px));
+  top: max(anchor(bottom), min(anchor(bottom) + 13px, 100vh - 173px));
   right: 16px;
   bottom: max(13px, anchor(bottom) - 13px - 80vh);
   align-self: start;
   width: min(420px, 90vw);
   max-height: stretch;
   z-index: 2147483645;
+  -webkit-app-region: no-drag;
   display: flex;
   flex-direction: column;
   background: #ffffff;

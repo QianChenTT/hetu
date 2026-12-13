@@ -22,7 +22,9 @@ header.swap button { -webkit-app-region: no-drag; }
 .system-buttons header.swap { padding-left: 80px; }
 /* The words take the row and wrap to one of their own before the buttons crowd them */
 #who { flex: 1 1 auto; min-width: 0; }
-.window-controls { display: flex; flex-wrap: wrap; gap: 0 1ch; margin-left: auto; }
+/* The buttons keep to the strip's right end, on a row of their own too once it wraps */
+#window-bar { margin-left: auto; }
+.window-controls { display: flex; flex-wrap: wrap; gap: 0 1ch; }
 .window-controls .window-size { min-width: 12ch; }
 :root { scroll-padding-top: calc(var(--head, var(--R)) + var(--R) / 2 + var(--late, 0px)); }
 /* Measured in the text's own size, so larger text has the tabs above sooner, and with the scrollbar's room
@@ -171,10 +173,11 @@ h2 { margin-bottom: calc(var(--R) / 2); border-bottom: 1px solid var(--t14); }
 /* Read out by a screen reader and not drawn */
 .status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* A line that stands as long as it is true, and the one for a request that came out of view, which stays under the strip */
+/* A line that stands as long as it is true, and the one for a request that came out of view, which stays under the strip
+   however many rows it takes */
 .banner, .late { display: flex; flex-wrap: wrap; gap: 0 1ch; align-items: baseline; padding: 8px 0; }
 .plugins > .banner { grid-column: 1 / -1; margin-bottom: calc(var(--R) / 2); }
-.late { position: sticky; top: var(--R); z-index: 1; padding: 8px 1ch; background: var(--ground); border: 1px solid var(--ink); margin-bottom: calc(var(--R) / 2); }
+.late { position: sticky; top: var(--head, var(--R)); z-index: 1; padding: 8px 1ch; background: var(--ground); border: 1px solid var(--ink); margin-bottom: calc(var(--R) / 2); }
 
 /* The plugin list. A row's columns are as wide in every row, so names, states and actions each stand under one another.
    What a row says wraps under its name */

@@ -89,7 +89,7 @@ function events(c: Context, pending: Pending, spec: EventAction, args: unknown, 
     alive: () => way.open && c.ways.get(way.key) === way,
   }
   const standing = c.bus.subscribe(holder, topics, free, down)
-  shapeOnSubscribe(c, way.caller, topics)
+  replayMaximized(c, way.caller, topics)
   if (standing.length > 0) {
     const live = topics.filter(topic => !standing.includes(topic))
     setScope(pending, live.length > 0 ? frozen({ topics: live }) : undefined)
@@ -102,9 +102,9 @@ function events(c: Context, pending: Pending, spec: EventAction, args: unknown, 
 
 // A window's page that subscribes to core.window hears main's last word on its window at once, so one loaded after the
 // window was maximized reads Restore
-function shapeOnSubscribe(c: Context, caller: Caller, topics: readonly string[]): void {
+function replayMaximized(c: Context, caller: Caller, topics: readonly string[]): void {
   if (caller.kind !== 'window' || !topics.includes(coreTopic.window)) return
-  const maximized = c.shapes.get(caller.role)
+  const maximized = c.maximized.get(caller.role)
   if (maximized !== undefined) c.bus.emit(coreTopic.window, { maximized }, to => to === caller)
 }
 
