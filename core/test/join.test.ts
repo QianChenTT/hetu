@@ -24,6 +24,8 @@ import {
   allowAll, DOOR_CODE, FakeRuntime, filesFor, hashOf, reasonOf, tempBase, workerManifest, writeDoor, writeFolder,
   type Files, type Message, writeApproved,
 } from './plugins-manager-fakes.ts'
+import { pollUntil } from './poll-until.ts'
+import { CORE_ANSWER, SETTLED } from './waits.ts'
 
 const open: (() => Promise<void>)[] = []
 
@@ -34,12 +36,8 @@ afterEach(async () => {
 const tick = (ms = 10) => new Promise(resolve => setTimeout(resolve, ms))
 const exists = (file: string) => stat(file).then(() => true, () => false)
 
-async function until(check: () => boolean, ms = 10_000): Promise<void> {
-  for (let waited = 0; !check(); waited += 5) {
-    if (waited > ms) throw new Error('nothing arrived in time')
-    await tick(5)
-  }
-}
+// Waits until check holds, by the clock. A failure names the check's source text and the limit
+const until = (check: () => boolean, ms = SETTLED): Promise<void> => pollUntil(check, { timeout: ms, interval: 5 })
 
 // The joined core over a real boot: a temp data folder holding approved folder plugins, the door's code when a test
 // hands one, the fake runtime and the core modules, a gate that allows everything and the real others unless modules
@@ -1151,7 +1149,7 @@ describe('the door through the joined core', () => {
     expect(pluginsManager.plugin('mcp')).toMatchObject({ state: 'ready' })
     const mcp = runtime.half('mcp')
     const asked = post(port, 'not json {')
-    await until(() => mcp.inbox.some(message => message.kind === 'call' && message.action === 'door.handle'), 5000)
+    await until(() => mcp.inbox.some(message => message.kind === 'call' && message.action === 'door.handle'))
     const delivered = mcp.inbox.find(message => message.kind === 'call' && message.action === 'door.handle')!
     expect(delivered.caller).toEqual({ kind: 'plugin', id: 'mcp-http-handler', half: 'host', incarnation: 1 })
     expect(delivered.onBehalf).toBe('https://client.example/metadata#1')
@@ -1204,7 +1202,7 @@ describe('the door through the joined core', () => {
   // The floor admits only a utility half's call to the role, so neither a grant on mcp nor mcp's own action reaches it
   it('refuses another plugin\'s worker holding plugin.call on mcp at door.handle\'s floor, the gate never asked', async () => {
     const { runtime, decisions } = await door()
-    const reply = await runtime.half('beta').ask('door.handle', { body: '{}', headers: {} }, 1000, { onBehalf: 'claude-code#1' })
+    const reply = await runtime.half('beta').ask('door.handle', { body: '{}', headers: {} }, CORE_ANSWER, { onBehalf: 'claude-code#1' })
     expect(code(reply!)).toBe('not-granted')
     expect(code((await runtime.half('beta').ask('mcp.handle', { body: '{}', headers: {} }))!)).toBe('not-found')
     expect(decisions.filter(decision => decision.caller === 'beta' && decision.target === undefined)).toEqual([])

@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { Call, LiveCall } from '../api/policy-jobs.ts'
 import type { Recording } from '../backend/recording/header.ts'
 import { cleanup, code, editor, type FakeLog, harness, type HarnessOptions, host, tick, windowWay, worker, type Side } from './router-fakes.ts'
+import { pollUntil } from './poll-until.ts'
+import { FAKE_ANSWER } from './waits.ts'
 
 afterEach(cleanup)
 
@@ -288,12 +290,8 @@ async function handled(door: Side, mcp: Side, label: string | null = 'client#1')
 }
 
 
-async function until(check: () => boolean, ms = 2000): Promise<void> {
-  for (let waited = 0; !check(); waited += 5) {
-    if (waited > ms) throw new Error('nothing arrived in time')
-    await tick(5)
-  }
-}
+// Waits until check holds, by the clock. A failure names the check's source text and the limit
+const until = (check: () => boolean, ms = FAKE_ANSWER): Promise<void> => pollUntil(check, { timeout: ms, interval: 5 })
 
 async function written(recording: Recording, log: FakeLog) {
   await recording.flush()

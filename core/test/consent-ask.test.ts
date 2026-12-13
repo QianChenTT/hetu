@@ -10,6 +10,7 @@ import type { Call } from '../api/policy-jobs.ts'
 import { defaultSwitches, StateStore } from '../backend/boot/state.ts'
 import { connectChange, Connects, type ConnectAsked } from '../backend/plugins-manager/connects.ts'
 import { allowAll, cleanup, DOOR_CODE, entryFor, filesFor, harness, hashOf, workerManifest } from './plugins-manager-fakes.ts'
+import { TEST_BODY } from './waits.ts'
 
 // A client's connect a utility half asks for: the consent.ask kind, its words, the request the plugins manager holds
 // for it and the answer the same plugin collects
@@ -219,7 +220,7 @@ async function started(delayMs = 0) {
   await made.pluginsManager.start()
   let n = 0
   const serve = (caller: Caller, action: string, args: unknown, onBehalf?: string) => made.pluginsManager.serve({
-    callId: `call-${++n}`, caller, action, args, deadline: Date.now() + 30_000, ...(onBehalf !== undefined ? { onBehalf, root: door } : { root: caller }),
+    callId: `call-${++n}`, caller, action, args, deadline: Date.now() + TEST_BODY, ...(onBehalf !== undefined ? { onBehalf, root: door } : { root: caller }),
   } as Call)
   // core.consentAsk and core.consentAnswer as the router hands them over once its floor let a utility half through
   const connect = async (over: Partial<ConnectAsked> = {}, from = door) => (await serve(from, 'core.consentAsk', { ...asked, ...over }) as { handle: string }).handle

@@ -4,6 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu } from '../../../backend/providers/luoshu/luoshu.ts'
+import { TEST_BODY } from '../../waits.ts'
 
 // What another program does right after a move's link, and the unlinks of one path that fail and how
 const disk = {
@@ -65,7 +66,7 @@ async function moved(): Promise<unknown> {
   luoshu.role.open({ folder, dataDir: path.join(base, 'data'), installDir: path.join(base, 'install') })
   const call: Call = {
     callId: `c${++n}`, caller: { kind: 'plugin', id: 'beta', half: 'worker', incarnation: 1 }, root: { kind: 'plugin', id: 'beta', half: 'worker', incarnation: 1 }, action: 'luoshu.move',
-    args: { from: 'box/m.md', to: 'taken.md' }, deadline: Date.now() + 30000, judge: () => ({ code: 'not-granted' }),
+    args: { from: 'box/m.md', to: 'taken.md' }, deadline: Date.now() + TEST_BODY, judge: () => ({ code: 'not-granted' }),
   }
   const prepared = await luoshu.provider.prepare(call) as Prepared
   try {
@@ -103,7 +104,7 @@ describe.runIf(foldsCase)('a move whose link is taken back', () => {
     expect(answer.refused).toBeInstanceOf(Error)
     expect((answer.refused as Error).message).toMatch(/taken back/)
     expect(await readFile(at('taken.md'), 'utf8')).toBe('OWN')
-  }, 15_000)
+  }, TEST_BODY)
 
   it.runIf(process.platform === 'win32')('takes the link back once an unlink held for a moment goes through', async () => {
     disk.afterLink = swapFrom

@@ -16,13 +16,14 @@ import {
   workerManifest, type Files,
 } from './plugins-manager-fakes.ts'
 import { storageModule } from './modules-fakes.ts'
+import { TEST_BODY } from './waits.ts'
 
 afterEach(cleanup)
 
 const editor: Caller = { kind: 'window', role: 'editor', n: 1 }
 const trusted: Caller = { kind: 'window', role: 'trusted', n: 1 }
 const worker = (id: string): Files => filesFor(workerManifest(id))
-const call = (caller: Caller, action: string, args?: unknown) => ({ callId: 'c1', caller, root: caller, action, args, deadline: Date.now() + 30_000 })
+const call = (caller: Caller, action: string, args?: unknown) => ({ callId: 'c1', caller, root: caller, action, args, deadline: Date.now() + TEST_BODY })
 const exists = (file: string) => stat(file).then(() => true, () => false)
 const plugins = () => ({ folder: { alpha: worker('alpha') }, entries: { alpha: (root: string) => entryFor(root) } })
 // The gate whose first grants snapshot throws, which stops hetu in the stopped mode at start

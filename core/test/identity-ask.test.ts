@@ -7,6 +7,7 @@ import type { Caller } from '../api/envelope.ts'
 import type { Call } from '../api/policy-jobs.ts'
 import { EventLog } from '../lib/event-log.ts'
 import { allowAll, cleanup, DOOR_CODE, entryFor, filesFor, harness, until, workerManifest, type FakeLink } from './plugins-manager-fakes.ts'
+import { TEST_BODY } from './waits.ts'
 
 // A pair's items as the plugins manager holds them: asked for by the plugin the root of a chain called, confirmed by the
 // human, kept in memory for the run and handed to the gate keyed by the root plugin and the field
@@ -49,7 +50,7 @@ async function started(base?: string) {
   await made.pluginsManager.start()
   let n = 0
   const serve = (caller: Caller, action: string, args: unknown, extra: Partial<Call> = {}) => made.pluginsManager.serve({
-    callId: `call-${++n}`, caller, root: caller, action, args, deadline: Date.now() + 30_000, ...extra,
+    callId: `call-${++n}`, caller, root: caller, action, args, deadline: Date.now() + TEST_BODY, ...extra,
   } as Call)
   // core.identityAsk as the router hands it over once its floor passed: from the plugin the root called, the chain's
   // root and the field it set

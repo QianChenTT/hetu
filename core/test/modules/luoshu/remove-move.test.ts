@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Caller } from '../../../api/envelope.ts'
 import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu, type LuoshuOptions } from '../../../backend/providers/luoshu/luoshu.ts'
+import { TEST_BODY } from '../../waits.ts'
 
 const onWindows = process.platform === 'win32'
 const foldsCase = onWindows || process.platform === 'darwin'
@@ -57,7 +58,7 @@ function opened(options: LuoshuOptions = {}, trash?: Bin): Opened {
   return Object.assign(made, { heard, binned })
 }
 
-const callOf = (action: string, args: unknown): Call => ({ callId: `c${++n}`, caller, root: caller, action, args, deadline: Date.now() + 30000 })
+const callOf = (action: string, args: unknown): Call => ({ callId: `c${++n}`, caller, root: caller, action, args, deadline: Date.now() + TEST_BODY })
 
 // prepare then perform, as the router makes a call. A refusal from either comes back as the value thrown or given
 async function ask(made: Luoshu, action: string, args: unknown): Promise<unknown> {

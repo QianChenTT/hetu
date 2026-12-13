@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu } from '../../../backend/providers/luoshu/luoshu.ts'
+import { TEST_BODY } from '../../waits.ts'
 
 // What another program does to the disk once a write's temp file is open, after the version check and before the note
 // lands, and what the disk answers a link or an unlink with
@@ -90,7 +91,7 @@ function opened(): Luoshu {
 async function write(luoshu: Luoshu, file: string, text: string, baseVersion?: string): Promise<unknown> {
   const call: Call = {
     callId: `c${++n}`, caller: { kind: 'plugin', id: 'beta', half: 'worker', incarnation: 1 }, root: { kind: 'plugin', id: 'beta', half: 'worker', incarnation: 1 }, action: 'luoshu.write',
-    args: baseVersion === undefined ? { path: file, text } : { path: file, text, baseVersion }, deadline: Date.now() + 30000,
+    args: baseVersion === undefined ? { path: file, text } : { path: file, text, baseVersion }, deadline: Date.now() + TEST_BODY,
     judge: () => ({ code: 'not-granted' }),
   }
   const prepared = await luoshu.provider.prepare(call)
@@ -286,7 +287,7 @@ describe('on a volume with no hard links', () => {
     const luoshu = opened()
     const call: Call = {
       callId: `c${++n}`, caller: { kind: 'plugin', id: 'beta', half: 'worker', incarnation: 1 }, root: { kind: 'plugin', id: 'beta', half: 'worker', incarnation: 1 }, action: 'luoshu.move',
-      args: { from: 'box/m.md', to: 'taken.md' }, deadline: Date.now() + 30000, judge: () => ({ code: 'not-granted' }),
+      args: { from: 'box/m.md', to: 'taken.md' }, deadline: Date.now() + TEST_BODY, judge: () => ({ code: 'not-granted' }),
     }
     const prepared = await luoshu.provider.prepare(call) as Prepared
     expect(await luoshu.provider.perform(call, prepared)).toBeNull()

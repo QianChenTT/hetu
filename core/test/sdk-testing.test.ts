@@ -17,18 +17,16 @@ import { CoreLink } from '../frontend/editor/link.ts'
 import { Versions } from '../frontend/editor/versions.ts'
 import { Editor, type EditorClient } from '../sdk/editor.ts'
 import { fakeCore as editorCore } from './editor-fakes.ts'
+import { pollUntil } from './poll-until.ts'
+import { FAKE_ANSWER, TEST_BODY } from './waits.ts'
 
 const cores: FakeCore[] = []
 afterEach(async () => {
   for (const core of cores.splice(0)) await core.close()
 })
 
-async function until(check: () => boolean, ms = 2000): Promise<void> {
-  for (let waited = 0; !check(); waited += 5) {
-    if (waited > ms) throw new Error('nothing arrived in time')
-    await tick(5)
-  }
-}
+// Waits until check holds, by the clock. A failure names the check's source text and the limit
+const until = (check: () => boolean, ms = FAKE_ANSWER): Promise<void> => pollUntil(check, { timeout: ms, interval: 5 })
 
 const manifest = (over: object = {}) => ({
   id: 'reader',
@@ -293,7 +291,7 @@ describe('the fake luoshu\'s move against the luoshu plugin', () => {
     async function move(provider: Provider, from: string, to: string): Promise<unknown> {
       const call: Call = {
         callId: `m${++n}`, caller: { kind: 'window', role: 'editor', n: 0 }, root: { kind: 'window', role: 'editor', n: 0 }, action: 'luoshu.move',
-        args: { from, to }, deadline: Date.now() + 30000,
+        args: { from, to }, deadline: Date.now() + TEST_BODY,
       }
       const prepared = await provider.prepare(call)
       if (!('scope' in prepared)) return { refused: prepared }

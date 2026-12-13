@@ -5,6 +5,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EventLog } from '../lib/event-log.ts'
 import { HOLD_TIMEOUT, holdOpen, onWindows, release, releaseAfter, releaseAll } from './hold.ts'
+import { DRIVEN_SHORT, TEST_BODY } from './waits.ts'
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 const ZERO = '0'.repeat(64)
@@ -913,7 +914,7 @@ describe.runIf(onWindows)('a segment another program holds open', { timeout: HOL
     }
     expect(log.healthy).toBe(false)
     expect(await segments()).toEqual(['events-1.jsonl'])
-  }, 15_000)
+  }, TEST_BODY)
 
   it('waits out a lock on a read-only segment it reads, a read is not blocked by the attribute', async () => {
     await put(1, joined(chain(1, 3)))
@@ -946,7 +947,7 @@ describe.runIf(onWindows)('a segment another program holds open', { timeout: HOL
     }
     expect(Date.now() - started).toBeLessThan(4500)
     expect(log.healthy).toBe(false)
-  }, 15_000)
+  }, TEST_BODY)
 
   it('waits out a short lock when it verifies', async () => {
     const log = await opened()
@@ -1031,8 +1032,8 @@ describe('rotation', () => {
   })
 
   // 64 lines of about 200 KB make a file of 13 MB, past where a size cap would usually start a new one. The Windows
-  // runner's disk takes about 3 s to write them, so the test waits longer than the default
-  it('keeps a busy session in one segment however large it grows', { timeout: 20_000 }, async () => {
+  // runner's disk takes about 3 s to write them, which the test body limit holds
+  it('keeps a busy session in one segment however large it grows', async () => {
     const log = await opened()
     const wide = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`f${i}`, 'x'.repeat(4096)]))
     for (let n = 1; n <= 64; n++) await log.append('test.line', { n, ...wide })
@@ -1190,7 +1191,7 @@ describe('a segment of any size', () => {
 
   // fs.readFile refuses a file past 2 GiB, which kept the log from opening or appending ever again. The file is
   // extended past 2 GiB with zeros, which takes no time and, where the disk allows it, no space
-  it('opens a newest segment past 2 GiB and lists it in history', { timeout: 60_000 }, async () => {
+  it('opens a newest segment past 2 GiB and lists it in history', { timeout: DRIVEN_SHORT }, async () => {
     const lines = chain(1, 3)
     await put(1, joined(lines))
     const handle = await open(segmentFile(1), 'r+')

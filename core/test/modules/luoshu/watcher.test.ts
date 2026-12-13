@@ -5,6 +5,8 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu } from '../../../backend/providers/luoshu/luoshu.ts'
+import { pollUntil } from '../../poll-until.ts'
+import { SETTLED, TEST_BODY } from '../../waits.ts'
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 const tick = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
@@ -38,15 +40,11 @@ async function watching(): Promise<Luoshu & { heard: [string, string][] }> {
   return made
 }
 
-async function until(check: () => boolean, ms = 5000): Promise<void> {
-  for (let waited = 0; !check(); waited += 25) {
-    if (waited > ms) throw new Error('nothing arrived in time')
-    await tick(25)
-  }
-}
+// Waits until check holds, by the clock. A failure names the check's source text and the limit
+const until = (check: () => boolean, ms = SETTLED): Promise<void> => pollUntil(check, { timeout: ms, interval: 25 })
 
 async function write(luoshu: Luoshu, at: string, text: string, baseVersion?: string): Promise<unknown> {
-  const call: Call = { callId: `w${++n}`, caller: { kind: 'window', role: 'editor', n: 0 }, root: { kind: 'window', role: 'editor', n: 0 }, action: 'luoshu.write', args: { path: at, text, baseVersion }, deadline: Date.now() + 30000 }
+  const call: Call = { callId: `w${++n}`, caller: { kind: 'window', role: 'editor', n: 0 }, root: { kind: 'window', role: 'editor', n: 0 }, action: 'luoshu.write', args: { path: at, text, baseVersion }, deadline: Date.now() + TEST_BODY }
   const prepared = await luoshu.provider.prepare(call)
   return luoshu.provider.perform(call, prepared as Prepared)
 }

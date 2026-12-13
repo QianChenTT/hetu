@@ -7,6 +7,7 @@ import type { ExecResult } from '../../../api/actions.ts'
 import type { Caller } from '../../../api/envelope.ts'
 import type { Call, ExecGrant, ExecView } from '../../../api/policy-jobs.ts'
 import { createExec, type Exec, type ExecOptions } from '../../../backend/providers/exec/exec.ts'
+import { TEST_BODY } from '../../waits.ts'
 
 const node = process.execPath
 const onWindows = process.platform === 'win32'
@@ -52,7 +53,7 @@ async function started(view: ExecView | null, options: ExecOptions = {}): Promis
   return exec
 }
 
-const callOf = (command: unknown, caller: Caller = git, deadline = Date.now() + 30000, signal?: AbortSignal): Call =>
+const callOf = (command: unknown, caller: Caller = git, deadline = Date.now() + TEST_BODY, signal?: AbortSignal): Call =>
   ({ callId: `c${++n}`, caller, root: caller, action: 'exec.run', args: { command }, deadline, ...(signal !== undefined ? { signal } : {}) })
 
 // prepare then perform, as the router makes a call, the command it judged laid over the prepared scope

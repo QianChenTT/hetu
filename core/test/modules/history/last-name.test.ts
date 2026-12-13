@@ -5,6 +5,7 @@ import { promisify } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { ask, callOf, cleanup, commitOf, logOf, place, started, type Place } from './helpers.ts'
+import { TEST_BODY } from '../../waits.ts'
 
 const run = promisify(execFile)
 
@@ -95,7 +96,7 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
     expect(await made).toEqual({ refused: { code: 'not-granted' } })
     expect(asked).toEqual([['box/N.md']])
     expect(await logOf(history, 'box')).toEqual([])
-  }, 20_000)
+  }, TEST_BODY)
 
   it('refuses a commit with no judge on the call when the note was made under another case', async () => {
     const where = await place()
@@ -156,5 +157,5 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
     await git(['update-ref', 'refs/heads/main', old])
     expect((await logOf(history, 'box/n.md')).map(listed => listed.commit)).toEqual([old])
     expect(await ask(history, 'history.read', { path: 'box/n.md', commit: old })).toMatchObject({ text: 'OTHER NOTE' })
-  }, 20_000)
+  }, TEST_BODY)
 })

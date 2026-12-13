@@ -5,18 +5,16 @@ import { Refused } from '../sdk/refused.ts'
 import type { IncomingCall } from '../sdk/serving.ts'
 import { cleanup, code, harness, host, tick, worker } from './router-fakes.ts'
 import { sdkTransport } from './sdk-fakes.ts'
+import { pollUntil } from './poll-until.ts'
+import { FAKE_ANSWER } from './waits.ts'
 
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
 })
 
-async function until(check: () => boolean, ms = 2000): Promise<void> {
-  for (let waited = 0; !check(); waited += 5) {
-    if (waited > ms) throw new Error('nothing arrived in time')
-    await tick(5)
-  }
-}
+// Waits until check holds, by the clock. A failure names the check's source text and the limit
+const until = (check: () => boolean, ms = FAKE_ANSWER): Promise<void> => pollUntil(check, { timeout: ms, interval: 5 })
 
 // search serves query (and other, which it never provides) through the SDK. tester calls it from its own port
 async function serving(handler: (call: IncomingCall, args: unknown, ctx: PluginContext) => unknown, testerGrants: Capability[] = []) {

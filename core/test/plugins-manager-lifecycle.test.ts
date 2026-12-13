@@ -5,6 +5,7 @@ import {
   cleanup, entryFor, fakeExec, fakeHistory, fakeLuoshu, filesFor, harness, reasonOf, stateOf, tick, until, workerManifest, type Files,
   type Harness,
 } from './plugins-manager-fakes.ts'
+import { FAKE_ANSWER } from './waits.ts'
 
 afterEach(cleanup)
 
@@ -185,6 +186,7 @@ describe('a dead incarnation', () => {
     const dead = made.runtime.half('mapper')
     expect(made.link.ended).toContainEqual({ caller: wkr('mapper'), code: 'crashed' })
     dead.ready()
+    // A dead half answers nothing, so the wait runs to its limit, and 100 ms is enough to say so
     expect(await dead.ask('core.self', undefined, 100)).toBe(null)
     await tick(20)
     expect(stateOf(made.pluginsManager, 'mapper')).toBe('crashed')
@@ -370,7 +372,7 @@ describe('the heartbeat', () => {
     await made.pluginsManager.start()
     made.runtime.behave.mapper = { pong: false }
     await until(() => stateOf(made.pluginsManager, 'mapper') === 'unresponsive')
-    const reply = await made.runtime.half('outline').ask('mapper.query', {}, 200)
+    const reply = await made.runtime.half('outline').ask('mapper.query', {}, FAKE_ANSWER)
     expect((reply?.refusal as { code: string }).code).toBe('timeout')
   })
 

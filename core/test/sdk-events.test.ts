@@ -3,18 +3,16 @@ import { definePlugin, type PluginContext, run } from '../sdk/plugin.ts'
 import type { Refused } from '../sdk/refused.ts'
 import { cleanup, harness, tick, worker } from './router-fakes.ts'
 import { sdkTransport, type TransportOptions } from './sdk-fakes.ts'
+import { pollUntil } from './poll-until.ts'
+import { FAKE_ANSWER } from './waits.ts'
 
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
 })
 
-async function until(check: () => boolean, ms = 2000): Promise<void> {
-  for (let waited = 0; !check(); waited += 5) {
-    if (waited > ms) throw new Error('nothing arrived in time')
-    await tick(5)
-  }
-}
+// Waits until check holds, by the clock. A failure names the check's source text and the limit
+const until = (check: () => boolean, ms = FAKE_ANSWER): Promise<void> => pollUntil(check, { timeout: ms, interval: 5 })
 
 type Sent = { kind: string, action?: string, args?: { topics?: string[] }, seq?: number }
 
@@ -170,9 +168,9 @@ describe('an ack the router lost', () => {
     await tick(100)
     expect(lost).toBe(true)
     expect(seen).toHaveLength(4)
-    await until(() => resyncs.length === 1, 4000)
+    await until(() => resyncs.length === 1)
     await publish('notes/after.md')
-    await until(() => seen.includes('notes/after.md'), 2000)
+    await until(() => seen.includes('notes/after.md'))
   })
 })
 

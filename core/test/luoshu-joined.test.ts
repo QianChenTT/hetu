@@ -19,6 +19,7 @@ import type { UiHooks } from '../frontend/editor/ui-port.ts'
 import { Versions } from '../frontend/editor/versions.ts'
 import { cleanup, FakeGuard, harness, windowWay } from './router-fakes.ts'
 import { FakeRuntime, filesFor, tempBase, tick, workerManifest, writeFolder, writeApproved } from './plugins-manager-fakes.ts'
+import { DRIVEN_SHORT } from './waits.ts'
 
 const open: (() => Promise<void>)[] = []
 const versionOf = (text: string) => createHash('sha256').update(text).digest('hex')
@@ -502,7 +503,7 @@ describe('indexing a vault through the router with the log on', () => {
     expect(written.filter(record => record.event === 'audit.call' && record.action === 'luoshu.read').length).toBeGreaterThan(0)
     expect(totalMs).toBeLessThan(BUDGET_TOTAL_MS)
     expect(saveMs).toBeLessThan(BUDGET_SAVE_MS)
-  }, 60_000)
+  }, DRIVEN_SHORT)
 })
 
 // About 205 ms and 13 ms on the PC this was built on, alone. Under the full suite's load the run took 2.35 s there, so

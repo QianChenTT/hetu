@@ -10,6 +10,7 @@ import { createGate } from '../backend/policy/gate/gate.ts'
 import { createHistory } from '../backend/providers/history/history.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
 import { FakeRuntime, filesFor, tempBase, until, workerManifest, writeFolder, writeApproved } from './plugins-manager-fakes.ts'
+import { DRIVEN_SHORT, TEST_BODY } from './waits.ts'
 
 const open: (() => Promise<void>)[] = []
 
@@ -67,7 +68,7 @@ async function world(folders: Record<string, Capability[]>) {
   await pluginsManager.start()
   await pluginsManager.settled()
   for (const id of Object.keys(folders)) await until(() => pluginsManager.plugin(id)?.state === 'ready')
-  const ask = async (id: string, action: string, args: unknown) => (await runtime.half(id).ask(action, args, 15_000)) as Reply | null
+  const ask = async (id: string, action: string, args: unknown) => (await runtime.half(id).ask(action, args, TEST_BODY)) as Reply | null
   return { ask, before }
 }
 
@@ -95,5 +96,5 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
       expect((await ask('alpha', 'luoshu.move', { from: `r${i}/N.md`, to: `r${i}/kept.md` }))?.ok).toBe(true)
       expect(await ask('beta', 'history.log', { path: `r${i}/n.md` })).toMatchObject({ ok: true, result: { commits: [] } })
     }
-  }, 60_000)
+  }, DRIVEN_SHORT)
 })

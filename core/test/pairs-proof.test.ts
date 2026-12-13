@@ -13,6 +13,7 @@ import {
   DOOR_CODE, entryFor, FakeRuntime, filesFor, hashOf, tempBase, throwingClassifier, tick, workerManifest, writeDoor, writeFolder,
   type Half, type Message,
 } from './plugins-manager-fakes.ts'
+import { TEST_BODY } from './waits.ts'
 
 const open: (() => Promise<void>)[] = []
 afterEach(async () => {
@@ -91,7 +92,7 @@ async function world(options: { items?: Capability[], history?: boolean } = {}) 
     open.unshift(async () => end?.())
     await pluginsManager.start()
     await pluginsManager.settled()
-    const list = async () => await pluginsManager.serve({ callId: 'list', caller: trusted, action: 'security.list', args: undefined, deadline: Date.now() + 30_000 } as Call) as SecurityList
+    const list = async () => await pluginsManager.serve({ callId: 'list', caller: trusted, action: 'security.list', args: undefined, deadline: Date.now() + TEST_BODY } as Call) as SecurityList
     return { pluginsManager, runtime, list, door: runtime.half('mcp-http-handler', 1, 'utility') }
   }
   return { start, update, stored: async () => (await new StateStore(dataDir).load()).state.plugins.mcp }
@@ -269,7 +270,7 @@ describe('a connect in the joined core', () => {
     // A connect waiting when the handler restarts is gone and can't be confirmed
     const waiting = handleOf(await ask(run.door, 'core.consentAsk', asked(4, NEW)))
     const id = run.pluginsManager.pending()[0]!.id
-    await run.pluginsManager.serve({ callId: 'restart', caller: trusted, action: 'core.restart', args: { plugin: 'mcp-http-handler' }, deadline: Date.now() + 30_000 } as Call)
+    await run.pluginsManager.serve({ callId: 'restart', caller: trusted, action: 'core.restart', args: { plugin: 'mcp-http-handler' }, deadline: Date.now() + TEST_BODY } as Call)
     await run.pluginsManager.settled()
     const door = latest(run.runtime, 'mcp-http-handler', 'utility')
     expect(run.pluginsManager.pending()).toEqual([])

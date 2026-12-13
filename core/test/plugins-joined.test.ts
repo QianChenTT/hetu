@@ -8,6 +8,7 @@ import { wireCore } from '../backend/wire.ts'
 import {
   FakeRuntime, filesFor, hashOf, oldFirstPartyEntry, plant, tempBase, until, workerManifest, writeFolder, writeApproved,
 } from './plugins-manager-fakes.ts'
+import { TEST_BODY } from './waits.ts'
 
 // Folder plugins on the joined core over a real boot, the core modules as they ship and the log on
 
@@ -54,7 +55,7 @@ async function joined(fill: (dataDir: string, store: StateStore) => Promise<void
     return text.split('\n').slice(0, -1).map(line => JSON.parse(line) as Record<string, unknown>)
   }
   // A call from a folder plugin's worker
-  const call = async (id: string, action: string, args: unknown) => (await runtime.half(id).ask(action, args, 15_000)) as Reply | null
+  const call = async (id: string, action: string, args: unknown) => (await runtime.half(id).ask(action, args, TEST_BODY)) as Reply | null
   return { booted, pluginsManager, modules, runtime, dataDir, records, call }
 }
 

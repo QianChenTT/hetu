@@ -15,6 +15,7 @@ import type { CoreLog, Recording } from '../backend/recording/header.ts'
 import { createRecording } from '../backend/recording/recording.ts'
 import { createGateActions } from '../backend/policy/gate/actions.ts'
 import type { Asks, RouterOptions, Served } from '../backend/router/header.ts'
+import { FAKE_ANSWER } from './waits.ts'
 
 export const worker = (id: string, incarnation = 1): Caller => ({ kind: 'plugin', id, half: 'worker', incarnation })
 export const host = (id: string, incarnation = 1): Caller => ({ kind: 'plugin', id, half: 'host', incarnation })
@@ -329,7 +330,7 @@ export class Side {
     return id
   }
 
-  waitFor(match: (message: Message) => boolean, ms = 2000): Promise<Message> {
+  waitFor(match: (message: Message) => boolean, ms = FAKE_ANSWER): Promise<Message> {
     const found = this.inbox.find(match)
     if (found !== undefined) return Promise.resolve(found)
     return new Promise((resolve, reject) => {

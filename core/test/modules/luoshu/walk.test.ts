@@ -4,6 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu } from '../../../backend/providers/luoshu/luoshu.ts'
+import { TEST_BODY } from '../../waits.ts'
 
 // The walk's stat of a.md waits until the test lets it go, standing in for a large folder on a busy machine
 const held = vi.hoisted(() => ({ name: '', release: () => {}, reached: false }))
@@ -48,7 +49,7 @@ describe('the walk taken when the watch began', () => {
     made = createLuoshu({ publish: () => {}, settleMs: 100 })
     made.role.open({ folder, dataDir: path.join(base, 'data'), installDir: path.join(base, 'install') })
     await vi.waitFor(() => expect(held.reached).toBe(true))
-    const call: Call = { callId: 'w1', caller: { kind: 'window', role: 'editor', n: 0 }, root: { kind: 'window', role: 'editor', n: 0 }, action: 'luoshu.write', args: { path: 'b.md', text: 'saved' }, deadline: Date.now() + 30000 }
+    const call: Call = { callId: 'w1', caller: { kind: 'window', role: 'editor', n: 0 }, root: { kind: 'window', role: 'editor', n: 0 }, action: 'luoshu.write', args: { path: 'b.md', text: 'saved' }, deadline: Date.now() + TEST_BODY }
     const saving = (async () => made!.provider.perform(call, await made!.provider.prepare(call) as Prepared))()
     const answer = await Promise.race([saving, new Promise(resolve => setTimeout(() => resolve('still waiting'), 2000))])
     expect(answer).toEqual({ version: expect.any(String) })

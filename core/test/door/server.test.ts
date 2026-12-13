@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { doorLimits, type Refusal, type RefusalReason, type TokenSeam } from '../../backend/door/checks.ts'
 import { rate } from '../../backend/door/rate.ts'
 import { type Answer, type Door, openDoor, type Passed } from '../../backend/door/server.ts'
+import { TEST_BODY } from '../waits.ts'
 
 // Every test drives the door with raw sockets, so any Host, header or framing can be sent as written and nothing is
 // normalised on the way
@@ -795,7 +796,7 @@ describe('counts', () => {
     expect(header(all[99], 'connection')).toBe('close')
     expect(all.slice(100).map(response => response.status)).toEqual([503])
     expect(passed).toHaveLength(100)
-  }, 10_000)
+  }, TEST_BODY)
 
   it('holds 64 connections and drops more with no answer', async () => {
     const { port } = await made()

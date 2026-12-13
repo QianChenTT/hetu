@@ -10,6 +10,7 @@ import { resolveDataDir, stateDir } from '../backend/lib/data-dir.ts'
 import { EventLog } from '../lib/event-log.ts'
 import { hashFiles, readFiles } from '../lib/hash-files.ts'
 import { HOLD_TIMEOUT, holdOpen, onWindows, release, releaseAfter, releaseAll } from './hold.ts'
+import { TEST_BODY } from './waits.ts'
 
 let base: string
 let running: Booted[] = []
@@ -571,7 +572,7 @@ describe('one hetu per folder', () => {
     } finally {
       await release(holder)
     }
-  }, 15_000)
+  }, TEST_BODY)
 
   it('lets go of its lock when the checks throw', async () => {
     vi.spyOn(StateStore.prototype, 'load').mockRejectedValueOnce(new Error('broken'))

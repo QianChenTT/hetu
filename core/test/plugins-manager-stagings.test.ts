@@ -10,6 +10,7 @@ import { InstallStagings, MAX_STAGINGS } from '../backend/plugins-manager/stagin
 import { doorId } from '../api/ids.ts'
 import { cleanup, DOOR_CODE, filesFor, harness, tempBase, tick, until, workerManifest, writeFolder, type Files } from './plugins-manager-fakes.ts'
 import { makeZip } from './zip-maker.ts'
+import { TEST_BODY } from './waits.ts'
 
 afterEach(cleanup)
 
@@ -235,7 +236,7 @@ async function joined(fetch?: Fetch) {
   const base = await tempBase()
   const stagings = new InstallStagings({ dataDir: path.join(base, 'data'), ...(fetch === undefined ? {} : { fetch }) })
   const pm = await harness({ base, pluginsManager: { stagings } })
-  const serve = (action: string, args?: unknown) => pm.pluginsManager.serve({ callId: 'c1', caller: trusted, root: trusted, action, args, deadline: Date.now() + 30_000 })
+  const serve = (action: string, args?: unknown) => pm.pluginsManager.serve({ callId: 'c1', caller: trusted, root: trusted, action, args, deadline: Date.now() + TEST_BODY })
   return { ...pm, stagings, serve }
 }
 
@@ -329,7 +330,7 @@ describe('the install actions main serves', () => {
   it('answers unavailable with no stagings wired', async () => {
     const made = await harness()
     await made.pluginsManager.start()
-    const serve = (action: string, args?: unknown) => made.pluginsManager.serve({ callId: 'c1', caller: trusted, root: trusted, action, args, deadline: Date.now() + 30_000 })
+    const serve = (action: string, args?: unknown) => made.pluginsManager.serve({ callId: 'c1', caller: trusted, root: trusted, action, args, deadline: Date.now() + TEST_BODY })
     expect(await code(serve('core.stage', { release: 'g1', zip: 0 }))).toBe('unavailable')
     expect(await code(serve('core.unstage', { staged: 'g1' }))).toBe('unavailable')
   })

@@ -3,6 +3,8 @@ import { definePlugin, type PluginContext, type PluginSpec, run } from '../sdk/p
 import { Refused } from '../sdk/refused.ts'
 import { cleanup, harness, tick, worker } from './router-fakes.ts'
 import { sdkTransport } from './sdk-fakes.ts'
+import { pollUntil } from './poll-until.ts'
+import { FAKE_ANSWER } from './waits.ts'
 
 afterEach(() => {
   cleanup()
@@ -13,12 +15,8 @@ const init = (over: object = {}) => ({
   v: 1, kind: 'init', id: 'search', incarnation: 1, api: 1, deps: {}, lastStop: null, previousVersion: null, ...over,
 })
 
-async function until(check: () => boolean, ms = 2000): Promise<void> {
-  for (let waited = 0; !check(); waited += 5) {
-    if (waited > ms) throw new Error('nothing arrived in time')
-    await tick(5)
-  }
-}
+// Waits until check holds, by the clock. A failure names the check's source text and the limit
+const until = (check: () => boolean, ms = FAKE_ANSWER): Promise<void> => pollUntil(check, { timeout: ms, interval: 5 })
 
 // search running the spec on an in-process handle, as a host half runs on its link
 function running(spec: PluginSpec, first: object | null = init()) {

@@ -5,6 +5,8 @@ import { attempt, Refused } from '../sdk/refused.ts'
 import { Sender } from '../sdk/transport.ts'
 import { cleanup, harness, tick, worker } from './router-fakes.ts'
 import { clientOn, sdkTransport, type TransportOptions } from './sdk-fakes.ts'
+import { pollUntil } from './poll-until.ts'
+import { FAKE_ANSWER } from './waits.ts'
 
 afterEach(cleanup)
 
@@ -78,12 +80,8 @@ describe('a call through the SDK', () => {
   })
 })
 
-async function until(check: () => boolean, ms = 2000): Promise<void> {
-  for (let waited = 0; !check(); waited += 5) {
-    if (waited > ms) throw new Error('nothing arrived in time')
-    await tick(5)
-  }
-}
+// Waits until check holds, by the clock. A failure names the check's source text and the limit
+const until = (check: () => boolean, ms = FAKE_ANSWER): Promise<void> => pollUntil(check, { timeout: ms, interval: 5 })
 
 // search as a running plugin, so the limits the runtime knows reach its calls
 async function plugin(limits: RunOptions['limits'] = {}, way: TransportOptions = {}) {
@@ -141,7 +139,7 @@ describe('what a call hides', () => {
     expect(await Promise.all(reads)).toHaveLength(5)
   })
 
-  it('paces its messages under messagesPerSecond', { timeout: 10_000 }, async () => {
+  it('paces its messages under messagesPerSecond', async () => {
     const parts = await plugin({ messagesPerSecond: 20 })
     // The router counts messages as they arrive, and a busy runner hands over messages sent apart in a bunch. 24
     // leaves room for that and still drops a burst of 40 sent at once
