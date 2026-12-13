@@ -330,6 +330,19 @@ describe("hetu's layout", () => {
     expect(await divider.evaluate(element => element.nextElementSibling!.getBoundingClientRect().height)).toBe(50)
   })
 
+  it('says where a view that stopped is restarted or switched on', async () => {
+    const { app, editor, dataDir } = await started({ plugins: { board: { granted: viewer, manifest: { views: view('cards') } } } })
+    // The page holds the view once it is drawn, a plugin that ended before its port came leaves nothing to mark down
+    await until(async () => (await pressed(editor).count()) === 1)
+    await app.evaluate(({ BrowserWindow }) => {
+      process.kill(BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://workers/?for=board')!.webContents.getOSProcessId(), 'SIGKILL')
+    })
+    // The core's record of the crash comes first, the note is drawn once the page has heard the plugin is down
+    await until(() => logged(dataDir, 'plugin.crashed', { plugin: 'board' }))
+    await until(async () => (await editor.locator('.hetu-down').count()) === 1)
+    expect(await editor.locator('.hetu-down').innerText()).toBe("board isn't running. Restart it, or switch it on, in the trusted window's Plugins tab")
+  })
+
   it('folds the side whose views rank lowest in a narrow window, and a favorite keeps its side open', async () => {
     const { app, editor } = await started({ plugins: { board: { granted: viewer, manifest: { views: { ...view('alpha'), ...view('beta') } } } } })
     await until(async () => (await pressed(editor).count()) === 2)

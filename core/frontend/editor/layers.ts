@@ -341,7 +341,7 @@ export class Layers {
     if (note === undefined) {
       note = document.createElement('div')
       note.className = 'hetu-down'
-      note.textContent = `${owner} isn't running`
+      note.textContent = `${owner} isn't running. Restart it, or switch it on, in the trusted window's Plugins tab`
       this.parts.lifted.append(note)
       this.downs.set(instance, note)
     }
