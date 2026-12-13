@@ -86,6 +86,12 @@ describe('the names docs/flows.md gives for a path', () => {
     expect(flowNameProblems('`core/a/route.ts` `cal`', root())).toHaveLength(1)
   })
 
+  it('match a name holding a regex character only as itself', () => {
+    const dollar = repoWith({ 'core/a/one.ts': 'const $el = 1\n', 'core/a/two.ts': 'const el = 1\n' })
+    expect(flowNameProblems('`core/a/one.ts` `$el`', dollar)).toEqual([])
+    expect(flowNameProblems('`core/a/two.ts` `$el`', dollar)).toEqual(['docs/flows.md gives `$el` for `core/a/two.ts`, which no longer holds `$el`'])
+  })
+
   it('are reported by generate from the repo\'s own docs/flows.md', () => {
     const readme = '# A\n\nThe a folder.\n'
     const repo = repoWith({ 'core/a/README.md': readme, 'core/a/route.ts': 'export function call() {}\n', 'docs/flows.md': '`core/a/route.ts` `renamed`' })
