@@ -47,7 +47,7 @@ describe('the stage the package is built from', () => {
     await stageInstall(stage, { locked: true })
     expect(await readdir(stage)).toEqual(['app'])
     const app = await files(path.join(stage, 'app'))
-    expect(app.filter(file => !file.startsWith('frontend/'))).toEqual([DOOR_FILE, NOTICES_FILE, 'editor-preload.js', 'main.js', 'package.json', 'utility.js', 'workers-preload.js'].sort())
+    expect(app.filter(file => !file.startsWith('frontend/'))).toEqual([DOOR_FILE, NOTICES_FILE, 'editor-preload.js', 'main.js', 'package.json', 'trusted-preload.js', 'utility.js', 'workers-preload.js'].sort())
     expect(app.filter(file => file.startsWith('frontend/')).every(file => /^frontend\/(editor|trusted|workers)\/[\w.-]+\.(html|css|js)$/.test(file))).toBe(true)
     expect(app.filter(file => /node_modules|\.map$|\.tsx?$|(^|\/)log\//.test(file))).toEqual([])
   }, STAGE_MS)
