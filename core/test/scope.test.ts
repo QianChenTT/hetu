@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { compileScopes, MAX_SCOPE_LENGTH, pathProblem, scope, scopeMatches, scopeProblem } from '../api/scope.ts'
 
-const fold = { foldCase: true }
-const exact = { foldCase: false }
-const matches = (grant: string, path: string, options = fold) => scopeMatches(grant, path, options)
+const matches = (grant: string, path: string) => scopeMatches(grant, path)
 
 describe('the scope grammar', () => {
   it.each([
@@ -160,7 +158,6 @@ describe('matching', () => {
     ['a*b*', 'ab'],
   ])('%j matches %j', (grant, path) => {
     expect(matches(grant, path)).toBe(true)
-    expect(matches(grant, path, exact)).toBe(true)
   })
 
   it.each([
@@ -222,8 +219,7 @@ describe('matching', () => {
     ])('%j never reaches %j, a path with a dot segment', (grant, path) => {
       expect(scopeProblem(grant)).toBeNull()
       expect(matches(grant, path)).toBe(false)
-      expect(matches(grant, path, exact)).toBe(false)
-      expect(compileScopes([grant, '**'], fold)(path)).toBe(false)
+      expect(compileScopes([grant, '**'])(path)).toBe(false)
     })
 
     // HFS+ skips these when it compares names, so each path opens .obsidian there
@@ -238,7 +234,7 @@ describe('matching', () => {
           expect(pathProblem(path), path).toBeNull()
           expect(matches('**', path), path).toBe(false)
           expect(matches('*/**', path), path).toBe(false)
-          expect(compileScopes(['**', '*/**', 'notes/*/x.md'], fold)(path), path).toBe(false)
+          expect(compileScopes(['**', '*/**', 'notes/*/x.md'])(path), path).toBe(false)
         }
       }
     })
@@ -269,7 +265,6 @@ describe('matching', () => {
     ['.G*/**', '.G\u202eIT/config'],
   ])('%j never reaches %j', (grant, path) => {
     expect(matches(grant, path)).toBe(false)
-    expect(matches(grant, path, exact)).toBe(false)
   })
 
   it.each([['.gitignore', '.gitignore'], ['.github/**', '.github/x.yml'], ['notes/.git-notes/*', 'notes/.git-notes/a']])(
@@ -286,9 +281,9 @@ describe('case', () => {
     ['notes/*.md', 'NOTES/A.MD'],
     ['Notes/A.md', 'notes/a.md'],
     ['04 - daily/*.md', '04 - Daily/2026-11-02.md'],
-  ])('folds ASCII letters when asked: %j matches %j', (grant, path) => {
-    expect(matches(grant, path, fold)).toBe(true)
-    expect(matches(grant, path, exact)).toBe(false)
+  ])('never folds case: %j does not match %j', (grant, path) => {
+    expect(matches(grant, path)).toBe(false)
+    expect(compileScopes([grant])(path)).toBe(false)
   })
 
   it.each([
@@ -305,12 +300,11 @@ describe('case', () => {
     ['caf\u00e9.md', 'CAF\u00c9.md', '\u00c9 is not \u00e9, a deny where NTFS would fold'],
   ])('keeps %j from %j: %s', (grant, path) => {
     expect(scopeProblem(grant)).toBeNull()
-    expect(matches(grant, path, fold)).toBe(false)
-    expect(matches(grant, path, exact)).toBe(false)
+    expect(matches(grant, path)).toBe(false)
   })
 
   // @ and ` differ by the same bit as A and a, so do ^ and ~
-  it('folds only letters, never other characters a case bit apart', () => {
+  it('never matches characters a case bit apart', () => {
     expect(matches('a@b', 'a`b')).toBe(false)
     expect(matches('a`b', 'a@b')).toBe(false)
     expect(matches('a^b', 'a~b')).toBe(false)
@@ -382,11 +376,11 @@ describe('patterns that made glob libraries slow', () => {
 })
 
 // The same rules as a plain recursion over both levels, which the greedy walk must agree with on any input
-function reference(grant: string, path: string, foldCase: boolean): boolean {
+function reference(grant: string, path: string): boolean {
   if (scopeProblem(grant) !== null || pathProblem(path) !== null) return false
   const segments = path.split('/')
   if (segments.some(segment => segment.startsWith('.'))) return false
-  const same = (a: string, b: string) => a === b || (foldCase && /[a-z]/i.test(a) && a.toLowerCase() === b.toLowerCase())
+  const same = (a: string, b: string) => a === b
   const segment = (p: string, s: string): boolean => {
     if (p.startsWith('*') && s.startsWith('.')) return false
     const memo = new Map<number, boolean>()
@@ -431,9 +425,8 @@ describe('against a plain recursion', () => {
     for (let n = 0; n < 20000; n++) {
       const grant = Array.from({ length: 1 + random(4) }, () => random(4) === 0 ? '**' : word('ab*.A')).join('/')
       const path = Array.from({ length: 1 + random(5) }, () => word('abA.')).join('/')
-      const foldCase = random(2) === 0
-      const answer = scopeMatches(grant, path, { foldCase })
-      expect({ grant, path, foldCase, answer }).toEqual({ grant, path, foldCase, answer: reference(grant, path, foldCase) })
+      const answer = scopeMatches(grant, path)
+      expect({ grant, path, answer }).toEqual({ grant, path, answer: reference(grant, path) })
       agreed++
       grants.add(grant)
       if (answer) matched++
@@ -459,24 +452,23 @@ describe('scopes compiled once', () => {
       const grants = Array.from({ length: random(4) }, () =>
         Array.from({ length: 1 + random(3) }, () => random(4) === 0 ? '**' : word('ab*.A:')).join('/'))
       const path = Array.from({ length: 1 + random(4) }, () => random(9) === 0 ? '.git' : word('abA.:')).join('/')
-      const foldCase = random(2) === 0
-      const answer = compileScopes(grants, { foldCase })(path)
-      const expected = grants.some(grant => scopeMatches(grant, path, { foldCase }))
-      expect({ grants, path, foldCase, answer }).toEqual({ grants, path, foldCase, answer: expected })
+      const answer = compileScopes(grants)(path)
+      const expected = grants.some(grant => scopeMatches(grant, path))
+      expect({ grants, path, answer }).toEqual({ grants, path, answer: expected })
       if (answer) matched++
     }
     expect(matched).toBeGreaterThan(100)
   })
 
   it('leaves out a scope outside the grammar and still matches the rest', () => {
-    const matches = compileScopes(['notes/**', 'a\b/**', ''], { foldCase: false })
+    const matches = compileScopes(['notes/**', 'a\b/**', ''])
     expect(matches('notes/a.md')).toBe(true)
     expect(matches('a\b/c.md')).toBe(false)
   })
 
   it('matches nothing for no scopes, a .git segment or a path outside the grammar', () => {
-    expect(compileScopes([], { foldCase: false })('a.md')).toBe(false)
-    const all = compileScopes(['**', '*/**'], { foldCase: true })
+    expect(compileScopes([])('a.md')).toBe(false)
+    const all = compileScopes(['**', '*/**'])
     expect(all('a.md')).toBe(true)
     expect(all('notes/.GIT/config')).toBe(false)
     expect(all('notes//a.md')).toBe(false)
@@ -487,7 +479,7 @@ describe('scopes compiled once', () => {
   it('checks each scope\'s grammar once, when compiled, and never again as it matches', () => {
     const scopes = Array.from({ length: 64 }, (_, i) => `folder${i}/**`)
     const normalize = vi.spyOn(String.prototype, 'normalize')
-    const matches = compileScopes(scopes, { foldCase: false })
+    const matches = compileScopes(scopes)
     expect(normalize).toHaveBeenCalledTimes(64)
     normalize.mockClear()
     for (let i = 0; i < 100; i++) expect(matches(`folder${i % 70}/a.md`)).toBe(i % 70 < 64)

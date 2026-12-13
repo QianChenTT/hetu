@@ -130,14 +130,13 @@ export type GrantedItem = { readonly capability: Capability, readonly off: boole
 
 // What the plugins manager pushes to the gate, numbered so the router can refuse an answer made on an older one. plugins holds
 // each plugin's grants as items, a folder plugin's from its entry and a core plugin's from its manifest, and leaves
-// out a plugin holding nothing. Windows' grants are core/api's own and never here. foldCase is whether the luoshu's
-// volume ignores case. execAny names the plugins the human let exec run any command for, past their declared lists.
+// out a plugin holding nothing. Windows' grants are core/api's own and never here. Grants match with case exact, so
+// the snapshot carries nothing about the volume. execAny names the plugins the human let exec run any command for, past their declared lists.
 // pairs holds each pair's own items by the root plugin's id and then the field, none of them the root plugin's own.
 // revoked names the fields the human revoked under each root plugin's id for this run. A view with no pairs gives
 // every pair nothing
 export type GrantsSnapshot = {
   readonly n: number
-  readonly foldCase: boolean
   readonly plugins: Readonly<Record<string, readonly GrantedItem[]>>
   readonly execAny: readonly string[]
   readonly pairs?: Readonly<Record<string, Readonly<Record<string, readonly GrantedItem[]>>>>

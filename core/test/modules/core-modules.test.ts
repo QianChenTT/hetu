@@ -30,7 +30,7 @@ afterEach(async () => {
   await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
-const snapshot = (n = 1): GrantsSnapshot => ({ n, foldCase: false, plugins: Object.create(null), execAny: [] })
+const snapshot = (n = 1): GrantsSnapshot => ({ n, plugins: Object.create(null), execAny: [] })
 
 // What the plugins manager hands, with every fault and every change of state kept
 function handing(folder: string | null = null, readyMs = 10000) {

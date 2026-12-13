@@ -280,7 +280,7 @@ describe("the grants snapshot's grants", () => {
     const { gate } = await started()
     const view = gate.seen[0]
     expect(view.n).toBe(1)
-    expect(view.foldCase).toBe(false)
+    expect('foldCase' in view).toBe(false)
     expect(view.plugins.alpha).toEqual([item(read), item(panel)])
     // A plugin holding nothing is left out, the door too, and an id every object has finds nothing
     expect(Object.keys(view.plugins).sort()).toEqual(['alpha'])

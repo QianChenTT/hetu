@@ -66,7 +66,7 @@ function gated() {
   const items = (...paths: string[]) => [{ capability: { type: 'luoshu.read' as const, paths }, off: false, firstUse: false }]
   const table = <T>(entries: Record<string, T>): Record<string, T> => Object.assign(Object.create(null), entries)
   gate.stateChanged({
-    n: 1, foldCase: false, execAny: [],
+    n: 1, execAny: [],
     plugins: table({
       'mcp-http-handler': [{ capability: { type: 'plugin.call', targets: ['mcp'] }, off: false, firstUse: false }],
       mcp: [

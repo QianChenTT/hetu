@@ -39,11 +39,13 @@ export function scopeProblem(scope: string): string | null {
   return null
 }
 
-// ASCII letters fold and nothing else does. JavaScript's own case mapping folds the Kelvin sign into k and ß into ss,
-// names NTFS keeps apart, so a grant would reach a file the grant doesn't name
-function sameUnit(a: number, b: number, foldCase: boolean): boolean {
+// Whether two code units are the same ASCII letter in either case. Only the .git check asks it, which folds so a deny
+// holds on a volume that ignores case. Grants never fold: they match the disk's own case, so a grant spelled unlike the
+// disk refuses and never reaches more. JavaScript's own case mapping folds the Kelvin sign into k and ß into ss, names
+// NTFS keeps apart, so nothing here uses it
+function sameLetter(a: number, b: number): boolean {
   if (a === b) return true
-  if (!foldCase || (a ^ b) !== 0x20) return false
+  if ((a ^ b) !== 0x20) return false
   const lower = a | 0x20
   return lower >= 0x61 && lower <= 0x7a
 }
@@ -52,12 +54,12 @@ function sameUnit(a: number, b: number, foldCase: boolean): boolean {
 // canonicaliser both ask this one check
 export function isGitName(segment: string): boolean {
   const name = withoutIgnorable(segment)
-  return name.length === 4 && [...'.git'].every((char, i) => sameUnit(name.charCodeAt(i), char.charCodeAt(0), true))
+  return name.length === 4 && [...'.git'].every((char, i) => sameLetter(name.charCodeAt(i), char.charCodeAt(0)))
 }
 
 // One path segment against one scope segment. A * matches any run of characters but never a leading dot. Greedy with
 // a return to the last *, so the cost stays within the product of the two lengths, no regex and no recursion
-function segmentMatches(pattern: string, segment: string, foldCase: boolean): boolean {
+function segmentMatches(pattern: string, segment: string): boolean {
   if (pattern.charCodeAt(0) === STAR && segment.charCodeAt(0) === DOT) return false
   let p = 0
   let s = 0
@@ -67,7 +69,7 @@ function segmentMatches(pattern: string, segment: string, foldCase: boolean): bo
     if (p < pattern.length && pattern.charCodeAt(p) === STAR) {
       star = p++
       mark = s
-    } else if (p < pattern.length && sameUnit(pattern.charCodeAt(p), segment.charCodeAt(s), foldCase)) {
+    } else if (p < pattern.length && pattern.charCodeAt(p) === segment.charCodeAt(s)) {
       p++
       s++
     } else if (star !== -1) {
@@ -83,7 +85,7 @@ function segmentMatches(pattern: string, segment: string, foldCase: boolean): bo
 
 // The same walk one level up, with ** for * and segments for characters. ** first matches nothing and takes one more
 // segment each time the rest fails, never a dot segment
-function segmentsMatch(patterns: string[], segments: string[], foldCase: boolean): boolean {
+function segmentsMatch(patterns: string[], segments: string[]): boolean {
   let p = 0
   let s = 0
   let star = -1
@@ -92,7 +94,7 @@ function segmentsMatch(patterns: string[], segments: string[], foldCase: boolean
     if (p < patterns.length && patterns[p] === '**') {
       star = p++
       mark = s
-    } else if (p < patterns.length && segmentMatches(patterns[p], segments[s], foldCase)) {
+    } else if (p < patterns.length && segmentMatches(patterns[p], segments[s])) {
       p++
       s++
     } else if (star !== -1 && segments[mark].charCodeAt(0) !== DOT) {
@@ -106,27 +108,25 @@ function segmentsMatch(patterns: string[], segments: string[], foldCase: boolean
   return p === patterns.length
 }
 
-// Whether a path lies inside a scope. Both must be in their grammar or nothing matches. foldCase is for a volume that
-// ignores case, which the matcher can't see from here. A path with a .git segment or any other dot segment matches no
+// Whether a path lies inside a scope. Both must be in their grammar or nothing matches. Case is exact. A path with a .git segment or any other dot segment matches no
 // scope at all, a scope naming one included
-export function scopeMatches(scope: string, path: string, options: { foldCase: boolean }): boolean {
+export function scopeMatches(scope: string, path: string): boolean {
   if (scopeProblem(scope) !== null || pathProblem(path) !== null) return false
   const segments = path.split('/')
   if (segments.some(isGitName) || segments.some(isDotName)) return false
-  return segmentsMatch(scope.split('/'), segments, options.foldCase)
+  return segmentsMatch(scope.split('/'), segments)
 }
 
 // Whether a path lies inside any of the scopes, each scope's grammar checked once here and not on every match, so a
 // gate can compile its grants once per grants snapshot. A scope outside the grammar is left out and matches nothing.
 // Answers as scopeMatches does against each scope in turn
-export function compileScopes(scopes: readonly string[], options: { foldCase: boolean }): (path: string) => boolean {
+export function compileScopes(scopes: readonly string[]): (path: string) => boolean {
   const compiled = scopes.filter(scope => scopeProblem(scope) === null).map(scope => scope.split('/'))
-  const { foldCase } = options
   return path => {
     if (compiled.length === 0 || pathProblem(path) !== null) return false
     const segments = path.split('/')
     if (segments.some(isGitName) || segments.some(isDotName)) return false
-    return compiled.some(patterns => segmentsMatch(patterns, segments, foldCase))
+    return compiled.some(patterns => segmentsMatch(patterns, segments))
   }
 }
 

@@ -344,7 +344,7 @@ export abstract class PluginsChanges extends PluginsInventory {
     }
     // Each pair's items and the pairs revoked in the run, from memory
     const { pairs, revoked } = this.pairsSnapshot()
-    return frozen({ n: this.n, foldCase: false, plugins, execAny: [...this.state.switches.execAnyCommand], pairs, revoked })
+    return frozen({ n: this.n, plugins, execAny: [...this.state.switches.execAnyCommand], pairs, revoked })
   }
 
   // What exec checks a command against on its own, read from the grants snapshot: each plugin's exec items that are on. Exec

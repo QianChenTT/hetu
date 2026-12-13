@@ -69,7 +69,7 @@ describe.each([
   }],
   ['the gate module', (grants: Grants): Gate => {
     const gate = createGate()
-    gate.stateChanged({ n: 1, foldCase: false, execAny: [], plugins: each(grants.plugins, items), pairs: each(grants.pairs ?? {}, fields => each(fields, items)) })
+    gate.stateChanged({ n: 1, execAny: [], plugins: each(grants.plugins, items), pairs: each(grants.pairs ?? {}, fields => each(fields, items)) })
     return gate
   }],
 ])('%s', (_, make) => gateCases(make))
@@ -130,7 +130,7 @@ describe.each(lockMakers)('%s', (_, make) => lockCases(make))
 describe('what the fakes refuse', () => {
   it('ModeGate refuses a grants snapshot, its grants coming from the test', () => {
     const gate: Gate = new ModeGate('reader', 'manifest', [])
-    expect(() => gate.stateChanged({ n: 2, foldCase: true, execAny: [], plugins: {} }))
+    expect(() => gate.stateChanged({ n: 2, execAny: [], plugins: {} }))
       .toThrow('the fake gate takes grants from the test and does not model a grants snapshot')
   })
 })

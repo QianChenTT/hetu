@@ -22,7 +22,7 @@ export function holds(granted: readonly Capability[], access: Pick<Access, 'capa
   // Every part covered by some item, none at all for an empty or missing list
   const each = <T>(parts: readonly T[] | undefined, covers: (item: Capability, part: T) => boolean) =>
     Array.isArray(parts) && parts.length > 0 && parts.every(part => items.some(item => covers(item, part)))
-  const inPaths = (item: Capability, path: string) => 'paths' in item && item.paths.some(grant => scopeMatches(grant, path, { foldCase: false }))
+  const inPaths = (item: Capability, path: string) => 'paths' in item && item.paths.some(grant => scopeMatches(grant, path))
   switch (capability) {
     case 'luoshu.read': case 'luoshu.write': case 'luoshu.list': case 'ui.edit': case 'ui.read': case 'lock.set':
       return each(scope.paths, inPaths)
@@ -55,7 +55,7 @@ export const pairKey = (pair: Pair) => `${pair.plugin}\n${pair.field}`
 
 // The gate the mode gives the plugin under test. Every other plugin gets the grants the test named for it, and each
 // pair the grants the test named for it by pairKey. The mode never reaches a pair's grants. A window holds core/api's
-// fixed window grants, as at the gate. Switches, a first use that asks, a volume that folds case and a revoked pair are
+// fixed window grants, as at the gate. Switches, a first use that asks and a revoked pair are
 // not modelled: grants come from the test, never from a grants snapshot, so stateChanged refuses one
 export class ModeGate implements Gate {
   readonly grants = new Map<string, readonly Capability[]>()

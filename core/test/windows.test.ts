@@ -71,7 +71,7 @@ describe('window grants', () => {
   // would take **/.*/** and **/.*/**/.*/** beside **
   it('stops the editor at dot files and dot folders', () => {
     const scopes = (type: string) => windowGrants.editor.flatMap(granted => granted.type === type && 'paths' in granted ? granted.paths : [])
-    const reaches = (type: string, path: string) => scopes(type).some(grant => scopeMatches(grant, path, { foldCase: false }))
+    const reaches = (type: string, path: string) => scopes(type).some(grant => scopeMatches(grant, path))
     for (const type of ['luoshu.read', 'luoshu.write', 'history']) {
       expect(reaches(type, 'notes/a.md')).toBe(true)
       for (const path of ['.scratch.md', 'notes/.todo.md', '.trash/a.md', 'notes/.trash/a.md', '.obsidian/app.json']) {

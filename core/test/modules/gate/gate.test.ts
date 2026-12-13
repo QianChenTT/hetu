@@ -13,7 +13,7 @@ const item = (capability: Capability, more: Partial<GrantedItem> = {}): GrantedI
   ({ capability, off: false, firstUse: false, ...more })
 
 function view(plugins: Record<string, GrantedItem[]>, more: Partial<GrantsSnapshot> = {}): GrantsSnapshot {
-  return { n: 1, foldCase: false, plugins: Object.assign(Object.create(null), plugins), execAny: [], ...more }
+  return { n: 1, plugins: Object.assign(Object.create(null), plugins), execAny: [], ...more }
 }
 
 function access(caller: Caller, capability: Access['capability'], scope: Scope, stage: Access['stage'] = 'canonical'): Access {
@@ -174,10 +174,12 @@ describe('deciding', () => {
     expect(gate.decide(access(constructor, 'luoshu.read', { paths: ['notes/a.md'] }))).toMatchObject({ code: 'not-granted' })
   })
 
-  it('matches with case unless the grants snapshot says the volume folds case', () => {
+  it('matches with case, whatever a grants snapshot says about the volume', () => {
     const grant = { alpha: [item({ type: 'luoshu.read', paths: ['Notes/**'] })] }
     expect(gateOn(grant).decide(access(alpha, 'luoshu.read', { paths: ['notes/a.md'] }))).toMatchObject({ code: 'not-granted' })
-    expect(gateOn(grant, { foldCase: true }).decide(access(alpha, 'luoshu.read', { paths: ['notes/a.md'] }))).toMatchObject({ allow: true })
+    expect(gateOn(grant).decide(access(alpha, 'luoshu.read', { paths: ['Notes/a.md'] }))).toMatchObject({ allow: true })
+    // A snapshot carrying the retired field is read and the field changes nothing
+    expect(gateOn(grant, { foldCase: true } as never).decide(access(alpha, 'luoshu.read', { paths: ['notes/a.md'] }))).toMatchObject({ code: 'not-granted' })
   })
 
   it('decides on the newest grants snapshot it was given', () => {
@@ -318,12 +320,11 @@ describe('reading on another\'s behalf', () => {
 describe('the grants snapshot', () => {
   it('throws on one it can\'t read, which marks the gate failed', () => {
     const gate = createGate()
-    expect(() => gate.stateChanged({ n: 1.5, foldCase: false, plugins: {}, execAny: [] })).toThrow()
-    expect(() => gate.stateChanged({ n: 1, foldCase: false, plugins: {}, execAny: 'alpha' } as never)).toThrow()
-    expect(() => gate.stateChanged({ n: 1, foldCase: false, plugins: {}, execAny: [7] } as never)).toThrow()
-    expect(() => gate.stateChanged({ n: 1, foldCase: false, plugins: {} } as never)).toThrow()
-    expect(() => gate.stateChanged({ n: 1, foldCase: 'no', plugins: {} } as never)).toThrow()
-    expect(() => gate.stateChanged({ n: 1, foldCase: false } as never)).toThrow()
+    expect(() => gate.stateChanged({ n: 1.5, plugins: {}, execAny: [] })).toThrow()
+    expect(() => gate.stateChanged({ n: 1, plugins: {}, execAny: 'alpha' } as never)).toThrow()
+    expect(() => gate.stateChanged({ n: 1, plugins: {}, execAny: [7] } as never)).toThrow()
+    expect(() => gate.stateChanged({ n: 1, plugins: {} } as never)).toThrow()
+    expect(() => gate.stateChanged({ n: 1 } as never)).toThrow()
     expect(() => gate.stateChanged(view({ alpha: [{ capability: notes } as never] }))).toThrow()
   })
 
