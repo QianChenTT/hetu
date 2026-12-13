@@ -955,9 +955,9 @@ describe("the bridge's drawer end", () => {
 // A reach the core refused or failed to answer says nothing about what the plugin may do, so it is asked again
 describe('a reach the core did not answer', () => {
   // The first gate.reach about a note answers throttled, the rest as the table does
-  function throttledOnce() {
+  function throttledOnce(verbs = ['ui.decoration']) {
     const made = note('n1', 'a.md', 'hello')
-    const wrapped = started({ alpha: { read: ['a.md'], verbs: ['ui.decoration'] } }, [made])
+    const wrapped = started({ alpha: { read: ['a.md'], verbs } }, [made])
     const answer = wrapped.core.answers['gate.reach']
     let throttled = 0
     wrapped.core.answers['gate.reach'] = (args, sent) => {
@@ -988,6 +988,54 @@ describe('a reach the core did not answer', () => {
     await settle()
     await settle()
     expect(alpha.events().map(message => message.topic)).toEqual(['editor.opened', 'editor.changed'])
+  })
+
+  // EP-55.1: a key or command naming the note is an event about it, so editor.opened goes first as for any other
+  it('tells editor.opened before a command naming the note to a plugin never told it opened', async () => {
+    const { drawer } = throttledOnce(['ui.command'])
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    expect(await alpha.call('editor.bind', { bindings: [{ key: 'Mod-k', command: 'kill' }] })).toMatchObject({ ok: true })
+    expect(alpha.events()).toEqual([])
+    expect(drawer.key('n1', 'Mod-k')).toBe(true)
+    await settle()
+    await settle()
+    expect(alpha.events()).toEqual([
+      { v: 1, kind: 'event', topic: 'editor.opened', instance: 'n1' },
+      { v: 1, kind: 'event', topic: 'editor.command', command: 'kill', instance: 'n1', version: 0, selection: [{ anchor: 1, head: 2 }] },
+    ])
+    drawer.key('n1', 'Mod-k')
+    await settle()
+    expect(alpha.events().map(message => message.topic)).toEqual(['editor.opened', 'editor.command', 'editor.command'])
+    expect(alpha.events()[2]).toEqual({ v: 1, kind: 'event', topic: 'editor.command', command: 'kill', instance: 'n1', version: 0, selection: [{ anchor: 1, head: 2 }] })
+  })
+
+  it('tells editor.opened before a streamed key to a plugin never told the note opened', async () => {
+    const { drawer } = throttledOnce(['ui.keystream'])
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    expect(await alpha.call('editor.keystream', { on: true })).toMatchObject({ ok: true })
+    expect(alpha.events()).toEqual([])
+    drawer.key('n1', 'a')
+    await settle()
+    await settle()
+    expect(alpha.events()).toEqual([
+      { v: 1, kind: 'event', topic: 'editor.opened', instance: 'n1' },
+      { v: 1, kind: 'event', topic: 'editor.key', instance: 'n1', key: 'a' },
+    ])
+  })
+
+  it('sends a command no note and no editor.opened for a note that closed while the core answered', async () => {
+    const { drawer, notes } = throttledOnce(['ui.command'])
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    expect(await alpha.call('editor.bind', { bindings: [{ key: 'Mod-k', command: 'kill' }] })).toMatchObject({ ok: true })
+    drawer.key('n1', 'Mod-k')
+    notes.splice(0, 1)
+    drawer.closed('n1')
+    await settle()
+    await settle()
+    expect(alpha.events()).toEqual([{ v: 1, kind: 'event', topic: 'editor.command', command: 'kill', instance: null }])
   })
 
   it('tells editor.opened for no note that closed while its retried reach was pending', async () => {
@@ -1139,6 +1187,72 @@ describe('a reach the core did not answer', () => {
     await settle()
     await settle()
     expect(alpha.events()).toEqual([])
+  })
+
+  // The first gate.reach about the note is held until released, its answer the one the table gave when it was asked
+  function heldOnce(verbs: string[]) {
+    const reach: Record<string, Reach> = { alpha: { read: ['a.md'], verbs } }
+    const wrapped = started(reach, [note('n1', 'a.md', 'hello')])
+    const answer = wrapped.core.answers['gate.reach']
+    let release = () => {}
+    let held = false
+    wrapped.core.answers['gate.reach'] = (args, sent) => {
+      const given = answer(args, sent)
+      if ((args as { path?: string }).path === undefined || held) return given
+      held = true
+      return new Promise(resolve => {
+        release = () => resolve(given)
+      })
+    }
+    return { ...wrapped, reach, release: () => release() }
+  }
+
+  // EP-55.1: an answer older than the latest core.security says nothing about the note, so the key asks again
+  it('sends a command no note for a grant revoked while the core answered', async () => {
+    const { drawer, reach, release } = heldOnce(['ui.command'])
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    expect(await alpha.call('editor.bind', { bindings: [{ key: 'Mod-k', command: 'kill' }] })).toMatchObject({ ok: true })
+    expect(drawer.key('n1', 'Mod-k')).toBe(true)
+    reach.alpha.read = []
+    drawer.forget()
+    await settle()
+    release()
+    await settle()
+    await settle()
+    expect(alpha.events()).toEqual([{ v: 1, kind: 'event', topic: 'editor.command', command: 'kill', instance: null }])
+  })
+
+  it('sends no streamed key for a grant revoked while the core answered', async () => {
+    const { drawer, reach, release } = heldOnce(['ui.keystream'])
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    expect(await alpha.call('editor.keystream', { on: true })).toMatchObject({ ok: true })
+    drawer.key('n1', 'a')
+    reach.alpha.read = []
+    drawer.forget()
+    await settle()
+    release()
+    await settle()
+    await settle()
+    expect(alpha.events()).toEqual([])
+  })
+
+  it('sends the command once with the note when core.security came but the grant stands', async () => {
+    const { drawer, release } = heldOnce(['ui.command'])
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    expect(await alpha.call('editor.bind', { bindings: [{ key: 'Mod-k', command: 'kill' }] })).toMatchObject({ ok: true })
+    drawer.key('n1', 'Mod-k')
+    drawer.forget()
+    await settle()
+    release()
+    await settle()
+    await settle()
+    expect(alpha.events()).toEqual([
+      { v: 1, kind: 'event', topic: 'editor.opened', instance: 'n1' },
+      { v: 1, kind: 'event', topic: 'editor.command', command: 'kill', instance: 'n1', version: 0, selection: [{ anchor: 1, head: 2 }] },
+    ])
   })
 
   it('asks again when the core answered with the wrong shape, as for an answer it failed to give', async () => {
