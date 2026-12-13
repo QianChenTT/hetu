@@ -520,7 +520,7 @@ describe('the Markdown link a click on a link mark counts in', () => {
     const cpu0 = cpu()
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => from0 + (cpu() - cpu0))
     try {
-      expect(linkClickAt(laid, from)?.counts).toBe(true)
+      expect(linkClickAt(laid, from)?.counts, 'the parse reaching the link within PARSE_MS (100 ms of CPU time)').toBe(true)
     } finally {
       clock.mockRestore()
     }
