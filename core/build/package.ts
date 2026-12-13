@@ -10,7 +10,7 @@ import { writeUpdateAndSums } from './update-file.ts'
 const repo = path.join(import.meta.dirname, '..', '..')
 const require = createRequire(import.meta.url)
 const electronVersion = (require('electron/package.json') as { version: string }).version
-// The Electron the lock file fetched and checksummed and the tests ran, so packaging downloads no second one
+// The Electron the lock file pinned and the tests ran, so packaging downloads no second one
 const electronDist = path.join(path.dirname(require.resolve('electron/package.json')), 'dist')
 
 // The setup's id, which names its registry keys. Fixed for good: a new one would install a second hetu beside the first.
@@ -140,6 +140,9 @@ export async function packageHetu(kind: PackageKind): Promise<{ appOutDir: strin
   const fuses = kind.locked ? FUSES : { ...FUSES, EnableNodeCliInspectArguments: true }
   const platform = process.platform === 'win32' ? Platform.WINDOWS : process.platform === 'darwin' ? Platform.MAC : Platform.LINUX
   const arch = process.platform === 'darwin' ? Arch.arm64 : Arch.x64
+  // From Electron 42 npm ci fetches no binary: the package fetches it, checked against its checksums, the first time it
+  // is required. electronDist reads the folder directly, so a fresh checkout has none until this runs
+  require('electron')
   const made = await build({
     targets: platform.createTarget(kind.target === 'installer' && process.platform === 'win32' ? ['nsis'] : ['dir'], arch),
     config: configFor(stage, kind, fuses),

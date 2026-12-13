@@ -89,8 +89,8 @@ jobs:
           fi
       - name: install packages
         run: npm ci --ignore-scripts
-      # The one install script run: Electron's, which fetches its binary and checks it against the checksums its package
-      # ships, the package itself pinned by the lock file
+      # Electron's binary, fetched and checked against the checksums its package ships, the package itself pinned by the
+      # lock file. From Electron 42 no install script fetches it, the first require would, so it is fetched here up front
       - name: fetch Electron
         run: node node_modules/electron/install.js
       - name: build the setup
