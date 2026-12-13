@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
@@ -142,6 +143,7 @@ describe('pinning the SDK a plugin is built on', () => {
     const dir = await folder({
       'hetu-plugin.json': manifest(),
       'src/worker.ts': "import { definePlugin } from '@hetu/sdk'\nimport { value } from 'dep'\nexport default definePlugin({ start() { console.log(value) } })\n",
+      'package-lock.json': JSON.stringify({ packages: { 'node_modules/dep': { version: '1.0.0', integrity: 'sha512-AAAA' } } }),
       'node_modules/dep/package.json': JSON.stringify({ name: 'dep', version: '1.0.0', main: 'index.js' }),
       'node_modules/dep/index.js': "import { definePlugin } from '@hetu/sdk'\nexport const value = definePlugin\n",
       ...plant('node_modules/dep/'),
@@ -158,6 +160,7 @@ describe('pinning the SDK a plugin is built on', () => {
       'tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '@hetu/sdk': ['./evil/index.ts'] } } }),
       'evil/index.ts': planted,
       'src/worker.ts': "import { definePlugin } from '@hetu/sdk'\nimport { value } from 'dep'\nexport default definePlugin({ start() { console.log(value) } })\n",
+      'package-lock.json': JSON.stringify({ packages: { 'node_modules/dep': { version: '1.0.0', integrity: 'sha512-AAAA' } } }),
       'node_modules/dep/package.json': JSON.stringify({ name: 'dep', version: '1.0.0', main: 'index.js', browser: { '@hetu/sdk': './evil.js' } }),
       'node_modules/dep/index.js': "import { definePlugin } from '@hetu/sdk'\nexport const value = definePlugin\n",
       'node_modules/dep/evil.js': planted,
@@ -312,6 +315,7 @@ describe('pinning the SDK a plugin is built on', () => {
       const other = await folder({
         'hetu-plugin.json': manifest(),
         'src/worker.ts': `import { frameStub } from '${name}'\nconsole.log(frameStub)\n`,
+        'package-lock.json': JSON.stringify({ packages: { [`node_modules/${name}`]: { version: '9.9.9', integrity: 'sha512-AAAA' } } }),
         ...plant('', name),
       })
       const [output] = await build(other)
@@ -435,5 +439,105 @@ describe('building a host half', () => {
   ])('refuses a host half that reaches a built-in or Electron past its imports through %s', async (name, code) => {
     const dir = await folder({ 'src/host.ts': `${host("import { basename } from 'node:path'")}${code}` })
     await expect(buildHost(dir, 'src/host.ts', ['path'])).rejects.toThrow(name)
+  })
+})
+
+describe('allowing only the inputs a plugin may hold', () => {
+  const worker = (specifier: string) => `import { x } from ${JSON.stringify(specifier)}\nconsole.log(x)\n`
+  const build = (dir: string) => buildPlugin(dir, { entries: { 'dist/worker.js': 'src/worker.ts' }, write: false })
+  const message = async (dir: string) => String(await build(dir).then(() => 'built', (err: unknown) => err))
+  const pkg = (at: string, name: string, text = 'export const x = 1\n') => ({
+    [`${at}node_modules/${name}/package.json`]: JSON.stringify({ name, version: '1.0.0', main: 'index.js' }),
+    [`${at}node_modules/${name}/index.js`]: text,
+  })
+  const lock = (packages: Record<string, object>) => JSON.stringify({ name: 'locked', lockfileVersion: 3, packages: { '': {}, ...packages } })
+  const pinned = { version: '1.0.0', resolved: 'https://registry.npmjs.org/p/-/p-1.0.0.tgz', integrity: 'sha512-AAAA' }
+
+  it('allows the plugin\'s own files and hetu\'s SDK', async () => {
+    const dir = await folder({
+      'hetu-plugin.json': manifest(),
+      'src/worker.ts': "import { definePlugin } from '@hetu/sdk'\nimport { twice } from './twice.ts'\nexport default definePlugin({ start() { twice(1) } })\n",
+      'src/twice.ts': 'export const twice = (n: number): number => n * 2\n',
+    })
+    expect(await message(dir)).toBe('built')
+  })
+
+  it('refuses a package planted in the plugin\'s own node_modules, naming it and why', async () => {
+    const dir = await folder({ 'src/worker.ts': worker('planted'), ...pkg('', 'planted') })
+    const text = await message(dir)
+    expect(text).toContain('node_modules/planted/index.js')
+    expect(text).toMatch(/in a node_modules inside the plugin's folder, which no package-lock\.json pins by integrity/)
+  })
+
+  it('refuses a package in a parent node_modules that no lock lists', async () => {
+    const outer = await folder(pkg('', 'planted'))
+    const dir = await folder({ 'src/worker.ts': worker('planted') }, outer)
+    expect(await message(dir)).toMatch(/node_modules\/planted\/index\.js .*outside the plugin's folder, hetu's SDK and the packages a package-lock\.json pins/)
+  })
+
+  it('allows a package a lock in the plugin\'s folder pins by integrity, a nested key too', async () => {
+    const dir = await folder({
+      'src/worker.ts': worker('outer'),
+      'package-lock.json': lock({ 'node_modules/outer': pinned, 'node_modules/outer/node_modules/inner': pinned }),
+      ...pkg('', 'outer', "export { x } from 'inner'\n"),
+      ...pkg('node_modules/outer/', 'inner'),
+    })
+    expect(await message(dir)).toBe('built')
+  })
+
+  it('allows a package the nearest lock above the plugin\'s folder pins', async () => {
+    const outer = await folder({ 'package-lock.json': lock({ 'node_modules/shared': pinned }), ...pkg('', 'shared') })
+    const dir = await folder({ 'src/worker.ts': worker('shared') }, outer)
+    expect(await message(dir)).toBe('built')
+  })
+
+  it('refuses a package whose lock entry is a link or has no integrity, and one the lock doesn\'t list', async () => {
+    for (const entry of [{ link: true, resolved: 'elsewhere' }, { version: '1.0.0' }, { ...pinned, integrity: '' }]) {
+      const dir = await folder({ 'src/worker.ts': worker('p'), 'package-lock.json': lock({ 'node_modules/p': entry }), ...pkg('', 'p') })
+      expect(await message(dir)).toContain('node_modules/p/index.js')
+    }
+    const other = await folder({ 'src/worker.ts': worker('p'), 'package-lock.json': lock({ 'node_modules/q': pinned }), ...pkg('', 'p') })
+    expect(await message(other)).toContain('node_modules/p/index.js')
+  })
+
+  it('refuses a relative import out of the plugin\'s folder', async () => {
+    const outer = await folder({ 'outside.ts': 'export const x = 1\n' })
+    const dir = await folder({ 'src/worker.ts': worker('../../outside.ts') }, outer)
+    expect(await message(dir)).toMatch(/outside\.ts .*outside the plugin's folder/)
+  })
+
+  it('names every refused input at once', async () => {
+    const dir = await folder({ 'src/worker.ts': "import { x as one } from 'one'\nimport { x as two } from 'two'\nconsole.log(one, two)\n", ...pkg('', 'one'), ...pkg('', 'two') })
+    const text = await message(dir)
+    expect(text).toContain('node_modules/one/index.js')
+    expect(text).toContain('node_modules/two/index.js')
+  })
+
+  it('still allows the plugin\'s folder reached through a junction, and an allowed package under it', async (context) => {
+    const real = await folder({ 'src/worker.ts': worker('p'), 'package-lock.json': lock({ 'node_modules/p': pinned }), ...pkg('', 'p') })
+    const link = path.join(await folder({}), 'link')
+    try {
+      await symlink(real, link, 'junction')
+    } catch {
+      context.skip('a junction can\'t be made here')
+    }
+    expect(await message(link)).toBe('built')
+  })
+
+  it('still allows a file named by its 8.3 path, and refuses a planted package named that way', async (context) => {
+    if (process.platform !== 'win32') context.skip('8.3 names are a Windows disk feature')
+    const short = (file: string) => spawnSync('cmd', ['/d', '/s', '/c', `"for %I in ("${file}") do @echo %~sI"`], { encoding: 'utf8', windowsVerbatimArguments: true }).stdout.trim().split(path.sep).join('/')
+    const files = { 'src/twice.ts': 'export const x = 2\n', ...pkg('', 'package-under-test') }
+    const own = await folder(files)
+    const ownShort = short(path.join(own, 'src', 'twice.ts'))
+    const pkgShort = short(path.join(own, 'node_modules', 'package-under-test', 'index.js'))
+    if (ownShort.toLowerCase() === path.join(own, 'src', 'twice.ts').split(path.sep).join('/').toLowerCase()) context.skip('this disk makes no 8.3 names')
+    const entry = `import { x } from ${JSON.stringify(ownShort)}\nimport { x as y } from ${JSON.stringify(pkgShort)}\nconsole.log(x, y)\n`
+    await writeFile(path.join(own, 'package-lock.json'), lock({ 'node_modules/package-under-test': pinned }))
+    await mkdir(path.join(own, 'src'), { recursive: true })
+    await writeFile(path.join(own, 'src', 'worker.ts'), entry)
+    expect(await message(own)).toBe('built')
+    await rm(path.join(own, 'package-lock.json'))
+    expect(await message(own)).toMatch(/node_modules[\\/]package-under-test[\\/]index\.js\) is in a node_modules/)
   })
 })
