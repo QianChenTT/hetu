@@ -42,7 +42,7 @@ function access(caller: Caller, capability: Capability, given?: Pair, stage: Acc
 function gateWith(more: Partial<GrantsSnapshot> = {}) {
   const gate = createGate()
   gate.stateChanged({
-    n: 3, foldCase: false, execAny: [],
+    n: 3, execAny: [],
     plugins: table({ mcp: everything.map(item), search: everything.map(item) }),
     pairs: table({
       'mcp-http-handler': table({ 'client#1': everything.map(item), 'client#2': [item({ type: 'luoshu.read', paths: ['inbox/**'] })] }),

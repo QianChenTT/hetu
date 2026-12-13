@@ -23,7 +23,7 @@ function access(caller: Caller, field: string | undefined, capability: Access['c
 function gateWith(more: Partial<GrantsSnapshot> = {}) {
   const gate = createGate()
   gate.stateChanged({
-    n: 4, foldCase: false, execAny: [],
+    n: 4, execAny: [],
     plugins: table({ mcp: [item(read('inbox/**', 'private/**'))], search: [item(read('**'))] }),
     pairs: pairs({ 'client#1': [item(read('inbox/**', 'secret/**'))], 'client#3': [item(read('private/**'))] }),
     ...more,

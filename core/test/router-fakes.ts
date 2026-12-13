@@ -94,13 +94,13 @@ export function holds(granted: readonly Capability[], access: Pick<Access, 'capa
     if (item.type !== access.capability) return false
     if (item.type === 'luoshu.read' || item.type === 'luoshu.write' || item.type === 'luoshu.list' || item.type === 'ui.edit' || item.type === 'ui.read' || item.type === 'lock.set') {
       const paths = access.scope.paths ?? []
-      return paths.every(path => item.paths.some(grant => scopeMatches(grant, path, { foldCase: false })))
+      return paths.every(path => item.paths.some(grant => scopeMatches(grant, path)))
     }
     if (item.type === 'plugin.call') return access.scope.target !== undefined && item.targets.includes(access.scope.target)
     if (item.type === 'events.subscribe') return (access.scope.topics ?? []).every(topic => item.topics.includes(topic))
     if (item.type === 'history') {
       const paths = access.scope.paths ?? []
-      return item.access === access.scope.access && paths.every(path => item.paths.some(grant => scopeMatches(grant, path, { foldCase: false })))
+      return item.access === access.scope.access && paths.every(path => item.paths.some(grant => scopeMatches(grant, path)))
     }
     if (item.type === 'exec') return item.commands.some(command => JSON.stringify(command) === JSON.stringify(access.scope.command))
     return true
