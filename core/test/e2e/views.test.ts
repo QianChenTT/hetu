@@ -193,9 +193,24 @@ describe("hetu's layout", () => {
     await editor.keyboard.press('Enter')
     await until(async () => (await editor.locator('#title').innerText()) === 'a.md')
     expect(await tabs.evaluateAll(all => all.map(each => each.getAttribute('aria-selected')))).toEqual(['true', 'false'])
+    // A click picks a tab and leaves focus off the title, for the note to take
+    await editor.locator('#editors .hetu-title', { hasText: 'b.md' }).click()
+    await until(async () => (await editor.locator('#title').innerText()) === 'b.md')
+    expect(await editor.evaluate(() => document.activeElement?.classList.contains('hetu-title'))).toBe(false)
     await editor.locator('#editors .hetu-title', { hasText: 'b.md' }).focus()
     await editor.keyboard.press('Space')
     await until(async () => (await editor.locator('#title').innerText()) === 'b.md')
+  })
+
+  it('reads a down view as the selected tab of its strip', async () => {
+    const { app, editor } = await started({ plugins: { board: { granted: viewer, manifest: { views: view('cards') } } } })
+    const tab = editor.locator('#editors .hetu-title[role="tab"]', { hasText: 'cards' })
+    await until(async () => (await tab.count()) === 1)
+    await app.evaluate(({ BrowserWindow }) => {
+      process.kill(BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://workers/?for=board')!.webContents.getOSProcessId(), 'SIGKILL')
+    })
+    await until(async () => (await editor.locator('.hetu-down').count()) === 1)
+    expect(await tab.getAttribute('aria-selected')).toBe('true')
   })
 
   it('moves a divider from the keyboard by a step, announces its size and keeps it the way a drag does', async () => {
@@ -204,17 +219,18 @@ describe("hetu's layout", () => {
     await until(async () => (await divider.count()) === 1)
     expect(await divider.getAttribute('role')).toBe('separator')
     expect(await divider.getAttribute('aria-orientation')).toBe('vertical')
+    expect(await divider.getAttribute('aria-label')).toMatch(/^Resize (left|right) side$/)
     await divider.focus()
     const before = (await divider.boundingBox())!
     const now = Number(await divider.getAttribute('aria-valuenow'))
     expect(now).toBeGreaterThan(0)
     expect(Number(await divider.getAttribute('aria-valuemin'))).toBeLessThanOrEqual(now)
     expect(Number(await divider.getAttribute('aria-valuemax'))).toBeGreaterThan(now)
-    await editor.keyboard.press('ArrowRight')
-    await editor.keyboard.press('ArrowRight')
-    await until(async () => Math.abs((await divider.boundingBox())!.x - (before.x + 40)) < 2)
-    await until(async () => Number(await divider.getAttribute('aria-valuenow')) === now + 40)
-    await editor.keyboard.press('ArrowLeft')
+    // Presses with no wait between them, as a held key arrives: each steps from the size the one before left
+    for (let press = 0; press < 5; press++) await editor.keyboard.press('ArrowRight')
+    await until(async () => Math.abs((await divider.boundingBox())!.x - (before.x + 100)) < 2)
+    await until(async () => Number(await divider.getAttribute('aria-valuenow')) === now + 100)
+    for (let press = 0; press < 4; press++) await editor.keyboard.press('ArrowLeft')
     await until(async () => Math.abs((await divider.boundingBox())!.x - (before.x + 20)) < 2)
     expect(await editor.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('separator')
     await app.close()
