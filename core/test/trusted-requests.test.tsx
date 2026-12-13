@@ -5,7 +5,7 @@ import type { Armed } from '../frontend/trusted/arming.ts'
 import type { InstallBox } from '../frontend/trusted/install.ts'
 import { Answer, Failed, holdingOf, Waiting } from '../frontend/trusted/requests.tsx'
 import { requestKey, type Said, screen, type Screen, TrustedPage } from '../frontend/trusted/view.ts'
-import { Failsafe } from '../frontend/trusted/window.tsx'
+import { Failsafe, pressedBack } from '../frontend/trusted/window.tsx'
 
 // What the trusted window draws of what waits for the human, drawn to markup with no DOM. Focus, the swap of a request
 // and what a press does are end to end
@@ -227,6 +227,26 @@ describe('a note beside the Install controls', () => {
     const shown = { screen: { ...empty, tab: 'switches' as const }, note: null, refused: false, asked: null, said: [{ place: 'install', note: 'GitHub could not be reached', denied: 'FAILED' as const }] }
     const markup = renderToStaticMarkup(<Waiting shown={shown} armed={past} page={page} />)
     expect(markup).toContain(`<p class="note" aria-live="polite">${word('FAILED')} GitHub could not be reached</p>`)
+  })
+})
+
+// What the person's own press brought back keeps nothing still, so the window lets it grow below what was pressed. What
+// came on its own, a request or a change in the core's list, keeps the first row in view where it was
+describe('what keeps the first row still', () => {
+  const shown = (over: Partial<Screen>, said: Said[] = []) => ({ screen: { ...empty, tab: 'plugins' as const, ...over }, note: null, refused: false, asked: null, said })
+  const note: Said = { place: 'install', note: 'Not a link to GitHub', denied: 'REFUSED' }
+  it('keeps the row for a request that came unpressed and for a change in the list', () => {
+    const before = pressedBack(shown({}))
+    expect(pressedBack(shown({ request: request() }))).toBe(before)
+    expect(pressedBack(shown({ gateOff: true, behind: 2 }))).toBe(before)
+    expect(pressedBack(shown({ request: request() }, [note]))).toBe(pressedBack(shown({}, [note])))
+  })
+
+  it('lets it go for a note beside Install that came or changed, but not for one drawn above the tabs', () => {
+    const before = pressedBack(shown({}))
+    expect(pressedBack(shown({}, [note]))).not.toBe(before)
+    expect(pressedBack(shown({}, [{ ...note, note: 'GitHub could not be reached', denied: 'FAILED' }]))).not.toBe(pressedBack(shown({}, [note])))
+    expect(pressedBack(shown({ tab: 'switches' }, [note]))).toBe(pressedBack(shown({ tab: 'switches' })))
   })
 })
 
