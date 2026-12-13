@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { BrowserWindow, Session, WebContents } from 'electron'
 import { describe, expect, it } from 'vitest'
-import { appMenu, coreKeyOfInput, guardedKeyOf, editorKeyOfInput, frameKeyOfInput, childFrameOf, guardContents, openEditor, openTrusted, quietPlacement, TRUSTED_URL, typedInFrame, webPreferences } from '../backend/runtime/windows.ts'
+import { appMenu, coreKeyOfInput, ownBar, guardedKeyOf, editorKeyOfInput, frameKeyOfInput, childFrameOf, guardContents, openEditor, openTrusted, quietPlacement, TRUSTED_URL, typedInFrame, webPreferences } from '../backend/runtime/windows.ts'
 
 // A web contents as the guard sees it: events to answer, the window open handler and the WebRTC policy
 class FakeContents extends EventEmitter {
@@ -134,6 +134,27 @@ describe('quiet windows for runs from the source', () => {
       expect('opacity' in options).toBe(false)
       expect('focusable' in options).toBe(false)
     }
+  })
+
+  // hetu's own bar stands in the title bar's place (D-904)
+  it('opens both windows with no title bar of the system\'s on Windows and Linux and on macOS its title bar hidden, its own buttons kept', () => {
+    expect(ownBar('win32')).toEqual({ frame: false })
+    expect(ownBar('linux')).toEqual({ frame: false })
+    expect(ownBar('darwin')).toEqual({ titleBarStyle: 'hidden' })
+    const made: Record<string, unknown>[] = []
+    class FakeWindow extends EventEmitter {
+      webContents = {}
+      constructor(options: Record<string, unknown>) {
+        super()
+        made.push(options)
+      }
+      show() {}
+      showInactive() {}
+      loadURL() { return Promise.resolve() }
+    }
+    openEditor(FakeWindow as unknown as typeof BrowserWindow, {} as Session, false)
+    openTrusted(FakeWindow as unknown as typeof BrowserWindow, {} as Session, false, { quiet: true, at: { x: -32000, y: -32000 }, hide: { opacity: 0 } })
+    for (const options of made) expect(options).toMatchObject(ownBar(process.platform))
   })
 
   // The packaged build ignores the switch only if main passes its locked flag, which no test of quietPlacement alone sees

@@ -3,7 +3,8 @@ import path from 'node:path'
 import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { StateStore } from '../../backend/boot/state.ts'
-import { cleanup, dataWith, editorPage, exited, launch, logged, openByHand, repo, setUp, temp, until, writeOpener } from './helpers.ts'
+import { cleanup, dataWith, editorPage, exited, launch, logged, openByHand, pageAt, repo, setUp, temp, until, writeOpener } from './helpers.ts'
+import { ask, openTrusted } from '../drive.ts'
 
 afterEach(cleanup)
 
@@ -327,5 +328,107 @@ describe('the hint with no note open', () => {
     await page.context().addInitScript(agent => Object.defineProperty(navigator, 'userAgent', { get: () => agent }), agent)
     await page.reload()
     await until(async () => (await page.locator('#empty').innerText()) === hint(other!))
+  })
+})
+
+// A window's own Minimize, Maximize and Close (D-904): main acts on the calling window alone and only for its own top
+// frame (threat model row 101)
+describe('the window\'s own buttons', () => {
+  type Shape = { minimized: boolean, maximized: boolean, gone: boolean }
+  const shapes = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => Object.fromEntries(BrowserWindow.getAllWindows()
+    .filter(window => /^hetu:\/\/(editor|trusted)\/$/.test(window.webContents.getURL()))
+    .map(window => [window.webContents.getURL(), { minimized: window.isMinimized(), maximized: window.isMaximized(), gone: window.isDestroyed() }]))) as Promise<Record<string, Shape>>
+  const still: Shape = { minimized: false, maximized: false, gone: false }
+
+  it('are refused from a plugin\'s frame, a frame on the window\'s own host and a frame on another host, which change no window', async () => {
+    const app = await launch(await dataWith({}))
+    const editor = await editorPage(app)
+    await openTrusted(editor)
+    const trusted = await pageAt(app, 'hetu://trusted/')
+    const answered = await app.evaluate(async ({ BrowserWindow }) => {
+      const answers: unknown[] = []
+      for (const window of BrowserWindow.getAllWindows()) {
+        const url = window.webContents.getURL()
+        if (url !== 'hetu://editor/' && url !== 'hetu://trusted/') continue
+        const contents = window.webContents
+        const top = contents.mainFrame
+        const frame = (at: string, parent: unknown) => ({ url: at, parent, detached: false, isDestroyed: () => false, send: (_channel: string, reply: unknown) => answers.push(reply) })
+        const senders = [
+          frame('hetu://alpha.views/0123456789abcdef0123456789abcdef/board.html', top),
+          frame(url, top),
+          frame(url === 'hetu://editor/' ? 'hetu://trusted/' : 'hetu://editor/', null),
+          frame('hetu://alpha.views/0123456789abcdef0123456789abcdef/board.html', null),
+        ]
+        let id = 700
+        for (const sender of senders) {
+          for (const action of ['app.minimize', 'app.maximize', 'app.close']) contents.ipc.emit('hetu:window', { senderFrame: sender }, { v: 1, kind: 'call', id: id++, action })
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      return answers
+    })
+    expect(answered).toEqual([])
+    expect(await shapes(app)).toEqual({ 'hetu://editor/': still, 'hetu://trusted/': still })
+    // The control: the same action from a window's own top frame, through its bridge, acts on that window and no other
+    expect((await ask(trusted, 'app.minimize')).ok).toBe(true)
+    await until(async () => (await shapes(app))['hetu://trusted/']!.minimized)
+    expect((await shapes(app))['hetu://editor/']).toEqual(still)
+    expect((await ask(editor, 'app.minimize')).ok).toBe(true)
+    await until(async () => (await shapes(app))['hetu://editor/']!.minimized)
+  })
+
+  it.skipIf(process.platform === 'darwin')('maximize the editor window at Maximize and restore it at Restore, which follows the window however it changed', async () => {
+    const app = await launch(await dataWith({}))
+    const editor = await editorPage(app)
+    // A maximized window covers a display, so it takes no click from the person at the machine while it does
+    await app.evaluate(({ BrowserWindow }) => { for (const window of BrowserWindow.getAllWindows()) window.setIgnoreMouseEvents(true) })
+    const size = editor.locator('#bar [data-hetu="window-maximize"]')
+    const reads = (word: string) => until(async () => (await size.innerText()) === word)
+    const maximized = async () => (await shapes(app))['hetu://editor/']!.maximized
+    try {
+      await reads('Maximize')
+      await size.click()
+      await until(maximized)
+      await reads('Restore')
+      await size.click()
+      await until(async () => !(await maximized()))
+      await reads('Maximize')
+      // As Win+Up, a snap or a double click on the bar does, with no press of the button
+      const main = (act: 'maximize' | 'unmaximize') => app.evaluate(({ BrowserWindow }, act) => {
+        BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://editor/')![act]()
+      }, act)
+      await main('maximize')
+      await reads('Restore')
+      // A page loaded while the window is maximized reads Restore from the start
+      await editor.reload()
+      await editor.waitForLoadState()
+      await reads('Restore')
+      await main('unmaximize')
+      await reads('Maximize')
+    } finally {
+      await app.evaluate(({ BrowserWindow }) => { for (const window of BrowserWindow.getAllWindows()) if (window.isMaximized()) window.unmaximize() })
+    }
+  })
+
+  it('leave the system\'s own buttons where macOS keeps them and draw none of hetu\'s there, the bar keeping room for them', async () => {
+    const app = await launch(await dataWith({}))
+    const editor = await editorPage(app)
+    const buttons = editor.locator('#bar .window-controls button')
+    const own = process.platform === 'darwin' ? [] : ['Minimize', 'Maximize', 'Close']
+    await until(async () => (await buttons.count()) === own.length)
+    expect(await buttons.allInnerTexts()).toEqual(own)
+    // The bar is the window's top row, its title and empty part dragging the window and its buttons not
+    expect(await editor.evaluate(() => {
+      const bar = document.getElementById('bar')!
+      const region = (node: Element) => getComputedStyle(node).getPropertyValue('-webkit-app-region') || getComputedStyle(node).getPropertyValue('app-region')
+      return [bar.getBoundingClientRect().top < 1, region(bar), region(document.getElementById('title')!) !== 'no-drag', [...bar.querySelectorAll('button')].every(node => region(node) === 'no-drag')]
+    })).toEqual([true, 'drag', true, true])
+    const agent = process.platform === 'darwin' ? 'Windows NT 10.0' : 'Macintosh; Intel Mac OS X'
+    await editor.context().addInitScript(agent => Object.defineProperty(navigator, 'userAgent', { get: () => agent }), agent)
+    await editor.reload()
+    await editor.waitForLoadState()
+    const other = process.platform === 'darwin' ? ['Minimize', 'Maximize', 'Close'] : []
+    await until(async () => (await editor.locator('#bar').count()) === 1 && (await buttons.count()) === other.length)
+    expect(await editor.evaluate(() => document.documentElement.classList.contains('system-buttons'))).toBe(process.platform !== 'darwin')
   })
 })

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { Banner, Bar, CoreLayerBody, failedParts, HideControl, NoteBar, Notices, PageLayers, Part } from '../frontend/editor/core-layer.tsx'
 import { Layers } from '../frontend/ui/layer.tsx'
 import { OpenLayers } from '../frontend/ui/open-layers.ts'
+import { WindowButtons, WindowControls, WindowState } from '../frontend/lib/window-bar.tsx'
 import type { NoteNotice } from '../frontend/editor/notes.ts'
 import { EditorStore } from '../frontend/editor/store.ts'
 
@@ -23,8 +24,10 @@ function made(nameOf: (instance: string) => string | null = id => `${id}.md`) {
   const toNote = () => void did.push('to-note')
   const menu = { pickTheme: () => {}, favorite: () => {}, show: () => {}, hide: () => {}, ownKey: () => {} }
   const layers = { openLayers: new OpenLayers(() => {}), menu, pickRaw: () => {} }
-  const draw = () => renderToStaticMarkup(<CoreLayerBody state={store.snapshot()} store={store} shell={shell} title={title} views={views} act={act} toNote={toNote} layers={layers} />)
-  return { store, shell, title, views, act, toNote, layers, did, draw }
+  // The window's own buttons, each press told as its action
+  const windowState = new WindowState({ call: action => void (action.startsWith('app.') && did.push(action)), on: () => {} }, true)
+  const draw = () => renderToStaticMarkup(<CoreLayerBody state={store.snapshot()} store={store} shell={shell} title={title} views={views} act={act} toNote={toNote} layers={layers} windowState={windowState} />)
+  return { store, shell, title, views, act, toNote, layers, windowState, did, draw }
 }
 
 type Drawn = ReactElement<Record<string, unknown>>
@@ -36,12 +39,15 @@ function under(node: ReactNode): Drawn[] {
 }
 const buttonsIn = (node: ReactNode) => under(node).filter(each => each.type === 'button')
 const press = (button: Drawn, isTrusted = true) => (button.props.onClick as (event: object) => void)({ nativeEvent: { isTrusted } })
+const WINDOW_CONTROLS = '<span class="window-controls" role="group" aria-label="Window"><button type="button" data-hetu="window-minimize">Minimize</button>'
+  + '<button type="button" data-hetu="window-maximize" class="window-size">Maximize</button><button type="button" data-hetu="window-close">Close</button></span>'
 
 describe('the core layer', () => {
   it('draws the elements, ids, classes and marks the page had, in the order it had them', () => {
-    expect(made().draw()).toBe('<ul id="banner" tabindex="-1" hidden=""></ul><div id="notices" hidden=""></div>'
-      + '<header id="bar"><span id="title" data-hetu="note-title" tabindex="-1">No note open</span>'
-      + '<button type="button" id="raw-open">Real text</button><button type="button" id="views">Views</button><button type="button" id="security">Plugins and security</button></header>'
+    // The bar first, the window's top row in the system's title bar's place (D-904)
+    expect(made().draw()).toBe('<header id="bar"><span id="title" data-hetu="note-title" tabindex="-1">No note open</span>'
+      + '<button type="button" id="raw-open">Real text</button><button type="button" id="views">Views</button><button type="button" id="security">Plugins and security</button>' + WINDOW_CONTROLS + '</header>'
+      + '<ul id="banner" tabindex="-1" hidden=""></ul><div id="notices" hidden=""></div>'
       + '<div id="note-bar" data-hetu="note-bar" hidden=""><span id="note-text"></span><span id="note-actions"></span></div><div id="page-layers"></div>')
   })
 
@@ -127,11 +133,11 @@ describe('what a redraw keeps', () => {
 
 describe('the core layer\'s buttons', () => {
   it('open the request a notice names and the plugin list, and toggle each layer', () => {
-    const { store, shell, title, views, did } = made()
+    const { store, shell, title, views, windowState, did } = made()
     press(buttonsIn(Notices({ shell, notices: [{ id: 'r1', text: 'a' }] }))[0]!)
     expect(did).toEqual([['open', 'r1']])
     did.length = 0
-    const body = Bar({ state: store.snapshot(), store, shell, title, views })
+    const body = Bar({ state: store.snapshot(), store, shell, title, views, windowState })
     expect(buttonsIn(body).find(each => each.props.id === 'views')!.props.ref).toBe(views)
     const button = (id: string) => buttonsIn(body).find(each => each.props.id === id)!
     press(button('security'))
@@ -157,36 +163,42 @@ describe('a part of the core layer whose draw throws', () => {
   it.each([
     ['banner', `<div id="banner"><span id="banner-failed" role="alert" tabindex="-1">hetu couldn’t draw its warnings here. ${AFTER}</span></div>`],
     ['notices', '<div id="notices"><span id="notices-failed" role="alert" tabindex="-1">hetu couldn’t draw the requests that wait here. Plugins and security shows them</span></div>'],
-    ['bar', `<header id="bar"><span id="core-failed" role="alert" tabindex="-1">hetu couldn’t draw this bar, so its title and buttons are missing. ${AFTER}</span><button type="button" id="security">Plugins and security</button></header>`],
+    ['bar', `<header id="bar"><span id="core-failed" role="alert" tabindex="-1">hetu couldn’t draw this bar, so its title and buttons are missing. ${AFTER}</span><button type="button" id="security">Plugins and security</button>${WINDOW_CONTROLS}</header>`],
     ['noteBar', `<div id="note-bar" data-hetu="note-bar"><span id="note-bar-failed" role="alert" tabindex="-1">hetu couldn’t draw what it says of this note, so its buttons are missing. ${AFTER}</span></div>`],
     ['menu', `<span id="menu-failed" role="alert" tabindex="-1">hetu couldn’t draw the Views menu. ${AFTER}</span>`],
     ['realText', `<span id="real-text-failed" role="alert" tabindex="-1">hetu couldn’t draw Real text. ${AFTER}</span>`],
     ['pageLayers', `<span id="page-layers-failed" role="alert" tabindex="-1">hetu couldn’t draw the Views menu and Real text. ${AFTER}</span>`],
   ] as const)('leaves the words of the %s in its place', (name, words) => {
-    const { shell } = made()
+    const { shell, windowState } = made()
     expect(Part.getDerivedStateFromError()).toEqual({ failed: true })
-    const part = new Part({ name, shell, draw: () => 'drawn' })
+    const part = new Part({ name, shell, windowState, draw: () => 'drawn' })
     expect(renderToStaticMarkup(part.render())).toBe('drawn')
     part.state = { failed: true }
     expect(renderToStaticMarkup(part.render())).toBe(words)
   })
 
-  it('keeps the way to the trusted window in the bar', () => {
-    const { shell, title, did } = made()
-    press(buttonsIn(failedParts.bar({ words: title, shell }))[0]!)
-    expect(did).toEqual([['open', undefined]])
+  it('keeps the way to the trusted window and the window\'s own buttons in the bar, Close among them', () => {
+    const { shell, title, windowState, did } = made()
+    const failed = failedParts.bar({ words: title, shell, windowState })
+    press(buttonsIn(failed)[0]!)
+    expect(under(failed).find(each => each.type === WindowControls)!.props.state).toBe(windowState)
+    for (const button of buttonsIn(WindowButtons({ state: windowState, maximized: false }))) press(button)
+    expect(did).toEqual([['open', undefined], 'app.minimize', 'app.maximize', 'app.close'])
+    expect(renderToStaticMarkup(failed)).toContain('<button type="button" data-hetu="window-close">Close</button>')
   })
 
   it('is one of the five, each drawn in its own', () => {
-    const { store, shell, title, views, act, toNote, layers } = made()
-    const body = CoreLayerBody({ state: store.snapshot(), store, shell, title, views, act, toNote, layers })
+    const { store, shell, title, views, act, toNote, layers, windowState } = made()
+    const body = CoreLayerBody({ state: store.snapshot(), store, shell, title, views, act, toNote, layers, windowState })
     const all = body as Drawn
     // The window's one layers around every part, its element holding the page's own
     expect([all.type, all.props.layers, all.props.id]).toEqual([Layers, layers.openLayers, 'page-layers'])
     const parts = [...under(all).slice(1), all.props.within as Drawn]
-    expect(parts.map(each => [each.type, each.props.name])).toEqual([[Part, 'banner'], [Part, 'notices'], [Part, 'bar'], [Part, 'noteBar'], [Part, 'pageLayers']])
+    expect(parts.map(each => [each.type, each.props.name])).toEqual([[Part, 'bar'], [Part, 'banner'], [Part, 'notices'], [Part, 'noteBar'], [Part, 'pageLayers']])
     // The bar's words take the title's ref, so focus meant for the title has somewhere to go
-    expect(parts.map(each => each.props.words)).toEqual([undefined, undefined, title, undefined, undefined])
+    expect(parts.map(each => each.props.words)).toEqual([title, undefined, undefined, undefined, undefined])
+    // The bar's fallback keeps the window's own buttons, so the window can still be closed
+    expect(parts.map(each => each.props.windowState)).toEqual([windowState, undefined, undefined, undefined, undefined])
     expect((parts.at(-1)!.props.draw as () => Drawn)().type).toBe(PageLayers)
   })
 })

@@ -782,6 +782,38 @@ describe('core.*', () => {
     expect(way.events().map(message => message.topic)).toEqual(['core.quitting'])
   })
 
+  // A window's own Maximize reads Restore by what main says of that window alone (D-904, threat model row 101)
+  const maximizedOf = (events: Message[]) => events.map(({ topic, maximized }) => [topic, maximized])
+  it('sends core.window to the window main names alone, never to another window or a plugin', async () => {
+    const { router, way, trustedWay, search } = setup()
+    await way.ask('editor-1', 'events.subscribe', { topics: ['core.window', 'core.status'] })
+    await trustedWay.ask('trusted', 'events.subscribe', { topics: ['core.window'] })
+    expect(code(await search.ask('events.subscribe', { topics: ['core.window'] }))).toBe('not-granted')
+    router.windowMaximized('editor', true)
+    router.windowMaximized('editor', false)
+    router.windowMaximized('trusted', true)
+    expect(maximizedOf(way.events())).toEqual([['core.window', true], ['core.window', false]])
+    expect(maximizedOf(trustedWay.events())).toEqual([['core.window', true]])
+    expect([...way.events(), ...trustedWay.events()].every(message => !('path' in message) && eventShape.safeParse(message).success)).toBe(true)
+    await settle()
+    expect(search.events()).toEqual([])
+  })
+
+  it('tells each load of a window main\'s last word on that window once it subscribes, and nothing before main gave one', async () => {
+    const { router, way, trustedWay } = setup()
+    await trustedWay.ask('trusted', 'events.subscribe', { topics: ['core.window'] })
+    expect(trustedWay.events()).toEqual([])
+    router.windowMaximized('editor', false)
+    router.windowMaximized('editor', true)
+    await way.ask('editor-1', 'events.subscribe', { topics: ['core.window'] })
+    expect(maximizedOf(way.events())).toEqual([['core.window', true]])
+    const next = windowWay(router, { 'editor-2': { kind: 'window', role: 'editor', n: 2 } })
+    router.windowMaximized('editor', false)
+    await next.ask('editor-2', 'events.subscribe', { topics: ['core.window'] })
+    expect(maximizedOf(next.events())).toEqual([['core.window', false]])
+    expect(trustedWay.events()).toEqual([])
+  })
+
   it('refuses a core topic the core never sends', async () => {
     const { way } = setup()
     expect(code(await way.ask('editor-1', 'events.subscribe', { topics: ['core.secret'] }))).toBe('invalid')

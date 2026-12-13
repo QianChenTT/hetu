@@ -350,6 +350,8 @@ describe('what the bus pushes and hears', () => {
     ['an event with a path', pushed()],
     ['an event with no path', { v: 1, kind: 'event', seq: 3, topic: 'search.indexed' }],
     ['a core topic', { v: 1, kind: 'event', seq: 1, topic: 'core.status' }],
+    ['a window maximized', { v: 1, kind: 'event', seq: 1, topic: 'core.window', maximized: true }],
+    ['a window restored', { v: 1, kind: 'event', seq: 2, topic: 'core.window', maximized: false }],
     ['a note locked with its end', locks()],
     ['a note unlocked', locks({ locked: false, until: null })],
     ['a move\'s new end naming the end it left', pushed({ topic: 'luoshu.changed', from: 'notes/old.md' })],
@@ -380,6 +382,10 @@ describe('what the bus pushes and hears', () => {
     ['from on another topic', pushed({ topic: 'luoshu.outside', from: 'notes/old.md' })],
     ['from with no path', pushed({ topic: 'luoshu.changed', path: undefined, from: 'notes/old.md' })],
     ['from with a dot segment', pushed({ topic: 'luoshu.changed', from: 'notes/../old.md' })],
+    ['core.window with no state', { v: 1, kind: 'event', seq: 1, topic: 'core.window' }],
+    ['core.window with a state that is no yes or no', { v: 1, kind: 'event', seq: 1, topic: 'core.window', maximized: 'yes' }],
+    ['core.window with a path', { v: 1, kind: 'event', seq: 1, topic: 'core.window', maximized: true, path: 'notes/a.md' }],
+    ['a window state on another topic', { v: 1, kind: 'event', seq: 1, topic: 'core.status', maximized: true }],
   ])('refuses an event with %s', (_name, message) => {
     expect(event.safeParse(message).success).toBe(false)
   })

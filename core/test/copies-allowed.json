@@ -463,10 +463,10 @@
         "core/backend/runtime/windows.ts",
         "core/backend/runtime/windows.ts"
       ],
-      "hash": "0aafe74dc29d4973",
+      "hash": "392261d5b76b35fc",
       "at": [
-        "core/backend/runtime/windows.ts:68-76",
-        "core/backend/runtime/windows.ts:92-100"
+        "core/backend/runtime/windows.ts:81-89",
+        "core/backend/runtime/windows.ts:108-116"
       ],
       "judged": "not yet"
     },
@@ -583,10 +583,10 @@
         "core/frontend/editor/link.ts",
         "core/frontend/trusted/view.ts"
       ],
-      "hash": "3f05b34632d8603e",
+      "hash": "81a0b341b3989512",
       "at": [
         "core/frontend/editor/link.ts:5-10",
-        "core/frontend/trusted/view.ts:16-21"
+        "core/frontend/trusted/view.ts:18-23"
       ],
       "judged": "not yet"
     },

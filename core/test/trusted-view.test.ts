@@ -589,6 +589,20 @@ describe('the trusted page', () => {
     expect(sent.slice(2)).toEqual([{ v: 1, kind: 'ack', seq: 3 }, expect.objectContaining({ action: 'security.list' })])
   })
 
+  // The window's own bar hears core.window, which main sends this window alone (D-904)
+  it('hands core.window to its bar, acked, and a drop of core.window\'s events as a word with no maximized', () => {
+    const { sent, page, hears } = started()
+    const heard: { maximized?: unknown }[] = []
+    page.barLink.on('core.window', event => void heard.push(event))
+    hears({ v: 1, kind: 'event', topic: 'core.window', seq: 4, maximized: true })
+    expect(sent.slice(2)).toEqual([{ v: 1, kind: 'ack', seq: 4 }])
+    hears({ v: 1, kind: 'event', topic: 'events.dropped', topics: ['core.status'] })
+    hears({ v: 1, kind: 'event', topic: 'events.dropped', topics: ['core.security', 'core.window'] })
+    hears({ v: 1, kind: 'event', topic: 'events.dropped', topics: 'core.window' })
+    expect(heard).toEqual([{ maximized: true }, {}])
+    expect(sent).toHaveLength(3)
+  })
+
   // The page draws again only for a new object, so an event that changed nothing redraws nothing
   it('shows the same object until something changed, the same screen under a new note, and tells its listeners only then', () => {
     const { sent, page, drawn, hears } = started()

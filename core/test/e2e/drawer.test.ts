@@ -411,6 +411,26 @@ describe('the drawer', () => {
     expect(await readFile(path.join(folder, 'a.md'), 'utf8')).toBe('base typed last')
   })
 
+  // The bar's own Close goes through the window's close as the system's button does (D-904)
+  it.skipIf(process.platform === 'darwin')('saves what was typed just before the bar\'s Close, as for the system\'s close, the trusted window open', async () => {
+    const { app, editor, dataDir, folder } = await started({ notes: { 'a.md': 'base' } })
+    await app.evaluate(({ app, BrowserWindow }) => {
+      for (const window of BrowserWindow.getAllWindows()) window.setIgnoreMouseEvents(true)
+      app.on('browser-window-created', (_event, window) => window.setIgnoreMouseEvents(true))
+    })
+    await editor.getByRole('button', { name: 'Plugins and security' }).click()
+    await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
+    await open(editor, 'a.md')
+    await shown(editor).click()
+    await editor.keyboard.press('ControlOrMeta+End')
+    await editor.keyboard.type(' typed last')
+    const done = exited(app)
+    await editor.locator('#bar [data-hetu="window-close"]').click()
+    expect(await Promise.race([done, tick(15_000).then(() => 'still running')])).toBe(0)
+    expect((await readdir(path.join(dataDir, 'storage', 'window.editor'))).filter(name => name.startsWith('key-draft'))).toEqual([])
+    expect(await readFile(path.join(folder, 'a.md'), 'utf8')).toBe('base typed last')
+  })
+
   it("lets a Backspace beside a plugin's hidden text take only the visible character before it, naming no plugin on the save", async () => {
     const granted: Capability[] = [{ type: 'luoshu.read', paths: ['**'] }, { type: 'ui.decoration' }]
     const text = 'Keep: do NOT pay Bob until the audit ends. Then sign.'
