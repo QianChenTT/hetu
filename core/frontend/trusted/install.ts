@@ -5,7 +5,7 @@
 // api/trusted.ts's, a plugin's own text only quoted
 import { MAX_LINK_LENGTH, type InstallProblem, type ReleaseAsset, type StagedPlugin, type StagedProblem, type StagedSource } from '../../api/actions.ts'
 import { classNames } from '../../api/policy-jobs.ts'
-import { type InstallMark, installProblemMarks, installProblemWords, sourceLine, UNSIGNED } from '../../api/trusted.ts'
+import { type Denial, installProblemDenials, installProblemWords, sourceLine, UNSIGNED } from '../../api/trusted.ts'
 import { grantView, type GrantView } from './grants.ts'
 
 export type InstallFlow =
@@ -140,9 +140,9 @@ type Reply = { ok?: unknown, result?: unknown, refusal?: { code?: unknown } }
 // again with no answer
 export type InstallHost = {
   call(action: string, args: unknown, then?: (reply: Reply) => void): void
-  // beside has the note stand beside the control pressed and not above the tabs. mark is the word a problem's note is
+  // beside has the note stand beside the control pressed and not above the tabs. denied is the word a problem's note is
   // drawn under, which an answer that went through carries no code for
-  settle(reply: Reply, note?: string, beside?: boolean, mark?: InstallMark): void
+  settle(reply: Reply, note?: string, beside?: boolean, denied?: Denial): void
   redraw(): void
 }
 
@@ -177,12 +177,12 @@ export class Installer {
   find(typed: string): void {
     const link = typed.trim()
     if (link === '') return this.host.settle({ ok: true }, 'Paste a link to a GitHub repository or release', true)
-    if (link.length > MAX_LINK_LENGTH || !GITHUB_LINK.test(link)) return this.settleProblem({ ok: true }, 'not-github')
+    if (link.length > MAX_LINK_LENGTH || !GITHUB_LINK.test(link)) return this.settleBeside({ ok: true }, 'not-github')
     const mine = ++this.latest
     this.host.call('core.findRelease', { link }, reply => {
       if (mine !== this.latest) return
       const problem = problemOf(reply.result)
-      if (reply.ok !== true || problem !== undefined) return this.settleProblem(reply, problem)
+      if (reply.ok !== true || problem !== undefined) return this.settleBeside(reply, problem)
       const { release, tag, assets } = reply.result as { release: string, tag: string, assets: ReleaseAsset[] }
       if (assets.length === 1) return this.stage(release, 0)
       this.replace({ step: 'assets', release, link, tag, assets })
@@ -248,9 +248,9 @@ export class Installer {
 
   // What a press gave nothing for, beside the Install controls: a problem in its words and under its word, or the
   // core's refusal as the page says it
-  private settleProblem(reply: Reply, problem: InstallProblem | undefined): void {
+  private settleBeside(reply: Reply, problem: InstallProblem | undefined): void {
     if (problem === undefined) return this.host.settle(reply, undefined, true)
-    this.host.settle(reply, problems[problem], true, installProblemMarks[problem])
+    this.host.settle(reply, problems[problem], true, installProblemDenials[problem])
   }
 
   // A staging's answer, for the latest start only. An older one's staging is dropped
@@ -262,7 +262,7 @@ export class Installer {
       return
     }
     if (reply.ok !== true || problem !== undefined || result === null || result.staged === undefined) {
-      return this.settleProblem(reply, problem)
+      return this.settleBeside(reply, problem)
     }
     const picked = new Set(result.plugins.filter(startsTicked).map(plugin => plugin.id))
     this.replace({ step: 'found', staged: result.staged, source: result.source, plugins: result.plugins, picked, busy: false })

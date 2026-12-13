@@ -176,11 +176,13 @@ export const installProblemWords: Readonly<Record<InstallProblem, string>> = Obj
   none: 'No plugin in it. A plugin’s folder holds hetu-plugin.json',
 })
 
-// The word in deny a problem's note is drawn under (D-858): REFUSED when a check of hetu's said no to what came, FAILED
-// when hetu couldn't get it. null for the human's own stop, which is a plain note. A new problem has no word until one
+// The word in deny a note is drawn under (D-858): REFUSED when a check of hetu's said no to what came, FAILED when hetu
+// couldn't get it. null for a note drawn plain
+export type Denial = 'REFUSED' | 'FAILED' | null
+
+// The denial of each problem. null for the human's own stop, which is a plain note. A new problem has no word until one
 // is picked here
-export type InstallMark = 'REFUSED' | 'FAILED' | null
-export const installProblemMarks: Readonly<Record<InstallProblem, InstallMark>> = Object.freeze({
+export const installProblemDenials: Readonly<Record<InstallProblem, Denial>> = Object.freeze({
   'not-github': 'REFUSED',
   'off-github': 'REFUSED',
   'no-release': 'REFUSED',

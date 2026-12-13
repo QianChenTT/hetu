@@ -4,7 +4,7 @@
 import { type HeldRequest, type ListedIdentity, type ListedPlugin, type SecurityList, START_HUNG, type StoppedMode } from '../../api/actions.ts'
 import { changeEffect, type Change } from '../../api/changes.ts'
 import { limitNames, defaultLimits, type LimitName } from '../../api/limits.ts'
-import { type InstallMark, isRead, limitLabels, waitsForApprove } from '../../api/trusted.ts'
+import { type Denial, isRead, limitLabels, waitsForApprove } from '../../api/trusted.ts'
 import { grantView } from './grants.ts'
 import { limitGroups, parseLimit, unitOf, valueText, type LimitUnit } from './limit-words.ts'
 import { installBox, Installer, installSay, type InstallBox, type InstallFlow } from './install.ts'
@@ -352,18 +352,17 @@ export const requestKey = ({ id, heading, notes, type, revoke }: NonNullable<Scr
 // or the same place answers anew, so a press never takes a line away above what was pressed. One that went through is
 // quiet: the switch, the state or the row that changed says it and only the status line reads it out. A note beside the
 // Install controls for a press that found nothing is not quiet though the reply went through: one a check of hetu's said
-// no to or hetu couldn't get is refused, the others are drawn with no Dismiss and stay until the tab is picked again or
-// that place answers anew. again is the change a refused Confirm's
-// request was for, asked again from its place. size is the lines of the Confirm a
-// press on its way will likely raise, for the card that stands in for it. failed draws a refused note under FAILED, for
-// what hetu couldn't get and no check of its own said no to (D-858)
+// no to or hetu couldn't get is denied, the others are drawn with no Dismiss and stay until the tab is picked again or
+// that place answers anew. denied is the word in deny a note is drawn under with Dismiss, REFUSED for what the core or a
+// check of hetu's turned down and FAILED for what hetu couldn't get (D-858), null for a plain one. again is the change a
+// refused Confirm's request was for, asked again from its place. size is the lines of the Confirm a press on its way will
+// likely raise, for the card that stands in for it
 export type Said = {
-  readonly place: string, readonly note: string | null, readonly refused: boolean, readonly failed?: true, readonly quiet?: boolean, readonly again?: Change
-  readonly size?: number
+  readonly place: string, readonly note: string | null, readonly denied: Denial, readonly quiet?: boolean, readonly again?: Change, readonly size?: number
 }
 
-// The word in deny of a refused note: FAILED for what hetu couldn't get, REFUSED for the rest (D-858)
-export const deniedWord = ({ failed }: { failed?: true }) => (failed === true ? 'FAILED' : 'REFUSED')
+// The word drawn and said before a denied note, none for one the page has no words for, which starts with Refused itself
+export const wordBefore = ({ note, denied }: Pick<Said, 'note' | 'denied'>): Denial => (note?.startsWith('Refused') === true ? null : denied)
 
 // What the page draws: the screen, a note above the tabs on the last answer, whether it says a change was refused and
 // the request first in line the human's own ask raised. from is the place in the list that ask was pressed at, null for
@@ -418,10 +417,19 @@ export function saidIn({ said = [], screen: { tab, stopped } }: Shown): readonly
   })
 }
 
-// The note above the tabs: the page's own or an answer whose place isn't drawn
-export function topNote(shown: Shown): { note: string | null, refused: boolean, failed?: true } {
+// The note above the tabs: the page's own, denied for a refused change, or an answer whose place isn't drawn, with that place
+export function topNote(shown: Shown): { note: string | null, denied: Denial, place: string | null } {
   const drawn = saidIn(shown)
-  return shown.said?.findLast(one => one.note !== null && one.quiet !== true && !drawn.includes(one)) ?? shown
+  return shown.said?.findLast(one => one.note !== null && one.quiet !== true && !drawn.includes(one))
+    ?? { note: shown.note, denied: shown.refused ? 'REFUSED' : null, place: null }
+}
+
+// The refusal of a Confirm, said in the box of the request waiting above the tabs, null for none. A note of the Install
+// controls whose tab was left before it came refused no Confirm, so it stays out of the box
+export function confirmRefusal(shown: Shown): string | null {
+  if (shown.screen.request === null || confirmPlace(shown) !== null) return null
+  const { note, denied, place } = topNote(shown)
+  return denied !== null && place !== INSTALL_PLACE ? note : null
 }
 
 // The request drawn with where it stands, so one that moved is a new one to the delay of its Confirm
@@ -441,9 +449,10 @@ export function newlySaid(shown: Shown | null, before: Shown | null): string | n
   if (request !== null && (was === null || requestKey(request) !== requestKey(was))) return `Waiting for your Confirm: ${request.text}`
   const said = saidIn(shown).findLast(({ note }) => note !== null)
   if (said !== undefined && !before?.said?.includes(said)) {
-    if (said.place === INSTALL_PLACE) return said.refused ? `${deniedWord(said)} ${said.note}` : said.note
+    const word = wordBefore(said)
+    if (said.place === INSTALL_PLACE) return word !== null ? `${word} ${said.note}` : said.note
     const who = said.place.startsWith(IDENTITY_PLACE) ? 'Identities' : rowKeyOf(said.place).split(':')[1]
-    return `${who}: ${said.refused ? 'refused, ' : ''}${said.note}`
+    return `${who}: ${word !== null ? 'refused, ' : ''}${said.note}`
   }
   const box = installSay(installing)
   if (box !== installSay(before?.screen.installing ?? null)) return box
@@ -500,10 +509,10 @@ export class TrustedPage extends Store<Shown | null> {
     this.inFocusDelay = inFocusDelay
     this.installer = new Installer({
       call: (action, args, then) => this.call(action, args, then),
-      settle: (reply, note, beside, mark) => {
+      settle: (reply, note, beside, denied) => {
         this.drop(INSTALL_PLACE)
         // A note beside the controls says what the press gave nothing for, so it is drawn and not quiet
-        this.settle(reply, 'other', note, { from: beside === true ? INSTALL_PLACE : null, loud: beside === true, mark })
+        this.settle(reply, 'other', note, { from: beside === true ? INSTALL_PLACE : null, loud: beside === true, denied })
       },
       redraw: () => this.redraw(),
     })
@@ -533,7 +542,7 @@ export class TrustedPage extends Store<Shown | null> {
     const answered = this.answering(requestId, from)
     // What the page said of this request goes with the press, so the window closes up in one step and not again once the
     // core has answered
-    if (from === null && this.above !== null) this.redraw(() => this.put(null, false, null))
+    if (from === null && this.above !== null) this.redraw(() => this.put(null, null, null))
     this.call('security.cancel', { requestId }, reply => this.settle(reply, 'other', reply.ok === true && from !== null ? CANCELLED : undefined, { from, answered }))
   }
 
@@ -554,7 +563,7 @@ export class TrustedPage extends Store<Shown | null> {
   // An answer to a request in the list keeps its place drawn while its change applies, though its row may go before the
   // core answers
   private answering(requestId: string, place: string | null): () => void {
-    if (place !== null) this.put(null, false, place)
+    if (place !== null) this.put(null, null, place)
     return this.press(place === null ? null : { answers: requestId, place })
   }
 
@@ -570,7 +579,7 @@ export class TrustedPage extends Store<Shown | null> {
     // One that will wait for a Confirm stands as a card of about its size once the answer is late. One that applies at once, or
     // answers inside that time, shows nothing, so the row moves once, when its Confirm comes
     const card = from !== null && changeEffect(change) !== 'narrows'
-      ? setTimeout(() => this.redraw(() => this.put(null, false, from, false, undefined, sizeOf(change))), CARD_MS) : null
+      ? setTimeout(() => this.redraw(() => this.put(null, null, from, { size: sizeOf(change) })), CARD_MS) : null
     this.call('security.request', { change }, reply => {
       if (card !== null) clearTimeout(card)
       if (reply.ok === true) taken()
@@ -635,7 +644,7 @@ export class TrustedPage extends Store<Shown | null> {
 
   // A note of the page's own, such as a value that isn't a number, drawn until the next answer
   say(note: string): void {
-    this.put(note, false, null)
+    this.put(note, null, null)
     this.refresh()
   }
 
@@ -646,15 +655,14 @@ export class TrustedPage extends Store<Shown | null> {
   // A choice in the stopped mode that applied at once, with confirmOff on, starts hetu again as a Confirm does
   // place is null for above the tabs. A note above the tabs stays through an answer in the list, so nothing above what was
   // pressed goes
-  private put(note: string | null, refused: boolean, place: string | null, quiet = false, again?: Change, size?: number, mark?: InstallMark): void {
+  private put(note: string | null, denied: Denial, place: string | null, { quiet = false, again, size }: { quiet?: boolean, again?: Change, size?: number } = {}): void {
     if (place === null) {
       this.above = note
-      this.refused = refused
+      this.refused = denied !== null
       return
     }
     this.drop(place)
-    const marks = { ...(mark === 'FAILED' ? { failed: true } as const : {}), ...(quiet ? { quiet } : {}), ...(again !== undefined ? { again } : {}), ...(size !== undefined ? { size } : {}) }
-    this.said = [...this.said, { place, note, refused, ...marks }]
+    this.said = [...this.said, { place, note, denied, ...(quiet ? { quiet } : {}), ...(again !== undefined ? { again } : {}), ...(size !== undefined ? { size } : {}) }]
   }
 
   private drop(place: string): void {
@@ -667,12 +675,11 @@ export class TrustedPage extends Store<Shown | null> {
     this.settle(reply, 'request', applied && from !== null ? did : undefined, { from, answered, loud })
   }
 
-  // said is a note of the caller's own for an answer the core gave, from the place in the list or of the Install
-  // controls it was pressed at. mark is the word an Install problem is drawn under, which an answer that went through
-  // has no code for
+  // said is a note of the caller's own for an answer the core gave, from the place in the list or of the Install controls
+  // it was pressed at. denied is the word an Install problem is drawn under, which an answer that went through has no code for
   private settle(
     reply: Reply, sent: 'request' | 'other' = 'other', said?: string,
-    { from = null, answered = () => {}, again, loud = false, mark }: { from?: string | null, answered?: () => void, again?: Change, loud?: boolean, mark?: InstallMark } = {},
+    { from = null, answered = () => {}, again, loud = false, denied: word = null }: { from?: string | null, answered?: () => void, again?: Change, loud?: boolean, denied?: Denial } = {},
   ): void {
     const code = reply.ok === true ? null : reply.refusal?.code
     // A Confirm answers throttled when it came too soon or with no press main heard. A request answers throttled inside
@@ -681,8 +688,8 @@ export class TrustedPage extends Store<Shown | null> {
     const note = said !== undefined ? said
       : code === 'throttled' && sent === 'request' ? (this.inFocusDelay() ? TOO_SOON : REQUEST_REFUSED)
         : typeof code === 'string' ? (from !== null ? code === 'unavailable' ? this.cannotStart(from) : inList[code] : undefined) ?? notes[code] ?? `Refused: ${code}` : null
-    const refused = typeof code === 'string' || (mark !== undefined && mark !== null)
-    if (note !== null || from === null) this.put(note, refused, from, said !== undefined && !refused && !loud, again, undefined, mark)
+    const denied = word ?? (typeof code === 'string' ? 'REFUSED' : null)
+    if (note !== null || from === null) this.put(note, denied, from, { quiet: said !== undefined && denied === null && !loud, again })
     else {
       // What stood there while it asked goes in the same draw as what takes its place
       const then = answered

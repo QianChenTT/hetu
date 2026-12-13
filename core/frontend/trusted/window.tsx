@@ -9,7 +9,7 @@ import { Answer, boxKey, Failed, FirstRequest, holdingOf, Late, Waiting } from '
 import { rowKeyOf } from './rows.ts'
 import { pointerAt, usePointerTracked } from './stay.ts'
 import { AppActions, Panel, TabList } from './tabs.tsx'
-import { confirmPlace, newlySaid, placedKey, type Said, saidIn, type Shown, topNote, type TrustedPage } from './view.ts'
+import { confirmPlace, confirmRefusal, newlySaid, placedKey, type Said, saidIn, type Shown, type TrustedPage } from './view.ts'
 
 type WindowProps = { page: TrustedPage, arming: Arming }
 
@@ -99,7 +99,7 @@ function Drawn({ page, arming }: WindowProps) {
   // goes to it and keeps nothing else still
   const box = shown?.screen.installing ?? null
   const boxId = box === null ? null : boxKey(box)
-  const refusal = shown !== null && shown.screen.request !== null && confirmPlace(shown) === null && topNote(shown).refused ? topNote(shown).note : null
+  const refusal = shown === null ? null : confirmRefusal(shown)
   useAnchored(shown, `${boxId}|${refusal}`)
   useLayoutEffect(() => {
     if (boxId === null) return
