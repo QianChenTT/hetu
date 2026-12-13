@@ -2643,6 +2643,59 @@ describe('a save from outside while the human composes', () => {
     expect(told).toHaveLength(1)
   })
 
+  // As an editor keeps a file changed on disk: the text kept is no longer the note's, so it is unsaved from then on
+  async function toldClean() {
+    const window = started()
+    const { notes, views, core, told, saveOutside } = window
+    const instance = await notes.open('a.md')
+    views.composing.add(instance)
+    saveOutside('a.md', 'theirs')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    await vi.advanceTimersByTimeAsync(HELD_MS)
+    expect(told).toEqual([{ kind: 'outside', instance, path: 'a.md', clean: true }])
+    views.composing.delete(instance)
+    notes.compositionEnded(instance)
+    await flush()
+    return { ...window, instance }
+  }
+
+  it('makes a clean buffer unsaved with Keep mine on its held notice, so a later outside save keeps it and tells', async () => {
+    const { notes, views, core, told, saveOutside, space, instance } = await toldClean()
+    notes.noticeWent(instance)
+    expect(notes.opened.get(instance)?.dirty).toBe(true)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'note a' })
+    saveOutside('a.md', 'theirs, newer')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    expect(views.replaced).toEqual([])
+    expect(views.texts.get(instance)).toBe('note a')
+    expect(told.at(-1)).toEqual({ kind: 'outside', instance, path: 'a.md' })
+  })
+
+  it('keeps a clean buffer and tells it dirty when an outside save comes with its held notice still up', async () => {
+    const { notes, views, core, told, saveOutside, instance } = await toldClean()
+    saveOutside('a.md', 'theirs, newer')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    expect(views.replaced).toEqual([])
+    expect(views.texts.get(instance)).toBe('note a')
+    expect(notes.opened.get(instance)?.dirty).toBe(true)
+    expect(told.at(-1)).toEqual({ kind: 'outside', instance, path: 'a.md' })
+  })
+
+  it('lets a later outside save replace a buffer Reload took the new text into from its held notice', async () => {
+    const { notes, views, core, saveOutside, instance } = await toldClean()
+    await notes.reload(instance)
+    expect(views.texts.get(instance)).toBe('theirs')
+    saveOutside('a.md', 'theirs, newer')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    expect(views.texts.get(instance)).toBe('theirs, newer')
+    expect(notes.opened.get(instance)?.dirty).toBe(false)
+  })
+
   it('holds the replace of a buffer the window\'s own save left clean mid-composition', async () => {
     const { notes, views, core, told, saveOutside } = started()
     const instance = await notes.open('a.md')

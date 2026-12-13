@@ -103,6 +103,24 @@ describe('a save from outside while the human composes', () => {
     expect(await doc(editor)).toBe('helloni world')
     expect(words).toBe('This note changed outside hetu while you were typing. Reload takes the new text, Keep mine keeps yours')
   })
+
+  // As an editor keeps a file changed on disk: the text Keep mine kept is unsaved, so a later outside save keeps it too
+  it('marks the kept text unsaved, so a later outside save keeps it and tells', async () => {
+    const { app, editor, dataDir, folder } = await started('hello world', {})
+    await caretAt(editor, 5)
+    await compose(app, 'ni')
+    await settle(editor)
+    await saved(editor, dataDir, 1)
+    await writeFile(path.join(folder, 'a.md'), 'from outside')
+    const keepMine = editor.locator('#note-bar').getByRole('button', { name: 'Keep mine' })
+    await until(() => keepMine.isVisible(), HELD_MS + 10_000)
+    await keepMine.click()
+    await until(async () => (await editor.locator('#title').innerText()) === 'a.md (unsaved)')
+    await writeFile(path.join(folder, 'a.md'), 'from outside, newer')
+    await until(async () => (await editor.locator('#note-text').innerText()).includes('while it has unsaved text'))
+    await settle(editor)
+    expect(await doc(editor)).toBe('helloni world')
+  })
 })
 
 // The views' side alone, on an editor of the test page's own whose hooks it records: whether a note composes, and the
