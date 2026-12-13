@@ -25,6 +25,17 @@ export default definePlugin({
     const topics = ['view.opened', 'view.shown', 'view.hidden', 'view.event', 'view.message', 'view.command'] as const
     for (const topic of topics) ctx.ui.on(topic, event => heard.push(event))
     ctx.ui.on('view.opened', event => {
+      // A view named halves draws a split 400 px high, its first child bordered 1 px and set 200 px
+      if (event.view === 'halves') {
+        void ctx.ui.views.draw(event.instance, {
+          kind: 'split', id: 'halves', direction: 'column', resizable: true, sizes: [200, 0], min: [50, 50], style: { height: '400px' },
+          children: [
+            { kind: 'box', id: 'top', style: { 'border-top': '1px solid #888888' } },
+            { kind: 'box', id: 'rest' },
+          ],
+        }).catch(() => {})
+        return
+      }
       void ctx.ui.views.draw(event.instance, {
         kind: 'box', id: 'root', style: { padding: '8px', display: 'flex', 'flex-direction': 'column', gap: '6px' },
         children: [
@@ -161,6 +172,162 @@ describe("hetu's layout", () => {
     const again = await running(dataDir, ['board'])
     await until(async () => (await again.editor.locator('#base .hetu-divider').count()) >= 1)
     await until(async () => Math.abs((await again.editor.locator('#base .hetu-divider').first().boundingBox())!.x - (divider.x + 100)) < 4)
+  })
+
+  it('draws the note tabs as a tablist the arrow keys walk, one tab in the Tab order, and Enter picks', async () => {
+    const { editor } = await started({ notes: { 'a.md': 'alpha', 'b.md': 'beta' }, plugins: { board: { granted: viewer, manifest: { views: view('cards') } } } })
+    await open(editor, 'a.md')
+    await open(editor, 'b.md')
+    const tabs = editor.locator('#editors .hetu-title[data-strip="tabs-main"]')
+    await until(async () => (await tabs.count()) === 2)
+    expect(await tabs.allInnerTexts()).toEqual(['a.md', 'b.md'])
+    const strip = editor.locator('#base [role="tablist"][aria-owns*="t-n1"]')
+    expect(await strip.count()).toBe(1)
+    const owned = (await strip.getAttribute('aria-owns'))!.split(' ')
+    expect(owned).toEqual(await tabs.evaluateAll(all => all.map(each => each.id)))
+    expect(await tabs.evaluateAll(all => all.map(each => each.getAttribute('aria-selected')))).toEqual(['false', 'true'])
+    expect(await tabs.evaluateAll(all => all.map(each => (each as HTMLElement).tabIndex))).toEqual([-1, 0])
+    await tabs.nth(1).focus()
+    await editor.keyboard.press('ArrowLeft')
+    const focusedTab = () => editor.evaluate(() => document.activeElement?.textContent ?? '')
+    expect(await focusedTab()).toBe('a.md')
+    // Moving focus picks nothing, the roving tab stop follows it
+    expect(await editor.locator('#title').innerText()).toBe('b.md')
+    expect(await tabs.evaluateAll(all => all.map(each => (each as HTMLElement).tabIndex))).toEqual([0, -1])
+    await editor.keyboard.press('ArrowLeft')
+    expect(await focusedTab()).toBe('b.md')
+    await editor.keyboard.press('Home')
+    expect(await focusedTab()).toBe('a.md')
+    await editor.keyboard.press('End')
+    expect(await focusedTab()).toBe('b.md')
+    await editor.keyboard.press('Home')
+    await editor.keyboard.press('Enter')
+    await until(async () => (await editor.locator('#title').innerText()) === 'a.md')
+    expect(await tabs.evaluateAll(all => all.map(each => each.getAttribute('aria-selected')))).toEqual(['true', 'false'])
+    // A click picks a tab and leaves focus off the title, for the note to take
+    await editor.locator('#editors .hetu-title', { hasText: 'b.md' }).click()
+    await until(async () => (await editor.locator('#title').innerText()) === 'b.md')
+    expect(await editor.evaluate(() => document.activeElement?.classList.contains('hetu-title'))).toBe(false)
+    await editor.locator('#editors .hetu-title', { hasText: 'b.md' }).focus()
+    await editor.keyboard.press('Space')
+    await until(async () => (await editor.locator('#title').innerText()) === 'b.md')
+  })
+
+  it('reads a down view as the selected tab of its strip', async () => {
+    const { app, editor } = await started({ plugins: { board: { granted: viewer, manifest: { views: view('cards') } } } })
+    const tab = editor.locator('#editors .hetu-title[role="tab"]', { hasText: 'cards' })
+    await until(async () => (await tab.count()) === 1)
+    await app.evaluate(({ BrowserWindow }) => {
+      process.kill(BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://workers/?for=board')!.webContents.getOSProcessId(), 'SIGKILL')
+    })
+    await until(async () => (await editor.locator('.hetu-down').count()) === 1)
+    expect(await tab.getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('moves a divider from the keyboard by a step, announces its size and keeps it the way a drag does', async () => {
+    const { app, editor, dataDir } = await started({ plugins: { board: { granted: viewer, manifest: { views: view('cards') } } } })
+    const divider = editor.locator('#base .hetu-divider').first()
+    await until(async () => (await divider.count()) === 1)
+    expect(await divider.getAttribute('role')).toBe('separator')
+    expect(await divider.getAttribute('aria-orientation')).toBe('vertical')
+    expect(await divider.getAttribute('aria-label')).toMatch(/^Resize (left|right) side$/)
+    await divider.focus()
+    const before = (await divider.boundingBox())!
+    const now = Number(await divider.getAttribute('aria-valuenow'))
+    expect(now).toBeGreaterThan(0)
+    expect(Number(await divider.getAttribute('aria-valuemin'))).toBeLessThanOrEqual(now)
+    expect(Number(await divider.getAttribute('aria-valuemax'))).toBeGreaterThan(now)
+    // Presses with no wait between them, as a held key arrives: each steps from the size the one before left
+    for (let press = 0; press < 5; press++) await editor.keyboard.press('ArrowRight')
+    await until(async () => Math.abs((await divider.boundingBox())!.x - (before.x + 100)) < 2)
+    await until(async () => Number(await divider.getAttribute('aria-valuenow')) === now + 100)
+    for (let press = 0; press < 4; press++) await editor.keyboard.press('ArrowLeft')
+    await until(async () => Math.abs((await divider.boundingBox())!.x - (before.x + 20)) < 2)
+    expect(await editor.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('separator')
+    await app.close()
+    const again = await running(dataDir, ['board'])
+    await until(async () => (await again.editor.locator('#base .hetu-divider').count()) >= 1)
+    await until(async () => Math.abs((await again.editor.locator('#base .hetu-divider').first().boundingBox())!.x - (before.x + 20)) < 4)
+  })
+
+  // The bottom panel drew its border outside the size the split set, so a step taken from the drawn size was 19 px one
+  // way and 21 the other, and the error added up
+  it('steps the divider above the bottom panel exactly 20 px a press, one at a time and in a burst', async () => {
+    const { editor } = await started({ plugins: { footnotes: { granted: viewer, manifest: { views: view('footnotes') } } } })
+    const divider = editor.locator('#base [role="separator"][aria-label="Resize bottom panel"]')
+    await until(async () => (await divider.count()) === 1)
+    await until(async () => divider.getAttribute('aria-valuenow').then(value => value !== null))
+    await divider.focus()
+    const top = async () => (await divider.boundingBox())!.y
+    const size = async () => Number(await divider.getAttribute('aria-valuenow'))
+    const at = async (y: number, now: number) => {
+      await until(async () => Math.abs((await top()) - y) < 0.01 && (await size()) === now).catch(async () => {
+        throw new Error(`expected the divider at ${y} announcing ${now}, drawn at ${await top()} announcing ${await size()}`)
+      })
+    }
+    const y0 = await top()
+    const now0 = await size()
+    // One press, then the next once the last settled
+    for (let press = 1; press <= 3; press++) {
+      await editor.keyboard.press('ArrowDown')
+      await at(y0 + 20 * press, now0 + 20 * press)
+    }
+    for (let press = 1; press <= 5; press++) {
+      await editor.keyboard.press('ArrowUp')
+      await at(y0 + 60 - 20 * press, now0 + 60 - 20 * press)
+    }
+    // Presses with no wait between them, as a held key arrives
+    for (let press = 0; press < 3; press++) await editor.keyboard.press('ArrowDown')
+    await at(y0 + 20, now0 + 20)
+    for (let press = 0; press < 5; press++) await editor.keyboard.press('ArrowUp')
+    await at(y0 - 80, now0 - 80)
+    // Held to the minimums: the note keeps 120 px and the bottom panel 80
+    for (let press = 0; press < 80; press++) await editor.keyboard.press('ArrowUp')
+    await until(async () => (await size()) === 120)
+    expect(Number(await divider.getAttribute('aria-valuemin'))).toBe(120)
+    for (let press = 0; press < 300; press++) await editor.keyboard.press('ArrowDown')
+    await until(async () => (await size()) === Number(await divider.getAttribute('aria-valuemax')))
+    expect((await divider.evaluate(element => element.nextElementSibling!.getBoundingClientRect().height))).toBe(80)
+    expect(await editor.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('separator')
+  })
+
+  // A split steps and drags from the sizes it set, so a child drawn 1 px over its size by a border does not move the
+  // divider 1 px more than asked each time
+  it("steps and drags a plugin's split from the sizes it set when a child has a 1 px border", async () => {
+    const { editor } = await started({ plugins: { board: { granted: viewer, manifest: { views: view('halves') } } } })
+    const divider = editor.locator('#editors .hetu-divider-column')
+    await until(async () => (await divider.count()) === 1)
+    await until(async () => divider.getAttribute('aria-valuenow').then(value => value !== null))
+    const size = async () => Number(await divider.getAttribute('aria-valuenow'))
+    const at = async (now: number) => {
+      await until(async () => (await size()) === now).catch(async () => {
+        throw new Error(`expected the divider announcing ${now}, announcing ${await size()}`)
+      })
+    }
+    await at(200)
+    expect(Number(await divider.getAttribute('aria-valuemin'))).toBe(50)
+    await divider.focus()
+    for (let press = 1; press <= 3; press++) {
+      await editor.keyboard.press('ArrowDown')
+      await at(200 + 20 * press)
+    }
+    for (let press = 1; press <= 3; press++) {
+      await editor.keyboard.press('ArrowUp')
+      await at(260 - 20 * press)
+    }
+    // A drag of 30 px sets 230
+    const box = (await divider.boundingBox())!
+    await editor.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await editor.mouse.down()
+    await editor.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 30, { steps: 6 })
+    await editor.mouse.up()
+    await at(230)
+    // Held to the minimums, 50 px each side
+    for (let press = 0; press < 20; press++) await editor.keyboard.press('ArrowUp')
+    await at(50)
+    for (let press = 0; press < 30; press++) await editor.keyboard.press('ArrowDown')
+    await until(async () => (await size()) === Number(await divider.getAttribute('aria-valuemax')))
+    expect(await divider.evaluate(element => element.nextElementSibling!.getBoundingClientRect().height)).toBe(50)
   })
 
   it('folds the side whose views rank lowest in a narrow window, and a favorite keeps its side open', async () => {

@@ -128,6 +128,18 @@ function dropBand(zone: 'left' | 'right' | 'bottom'): UiNode {
   return { kind: 'box', id: `band-${zone}`, zone, style: { position: 'absolute', 'pointer-events': 'none', ...at } }
 }
 
+// The ids of the layout's tab strips, the three columns' and the bottom panel's
+export const STRIP_IDS = ['tabs-left', 'tabs-right', 'tabs-main', 'tabs-bottom'] as const
+const stripId = (column: Column): (typeof STRIP_IDS)[number] => `tabs-${column}`
+
+// What a divider of the layout resizes, in plain words, from the ids of the two children it sits between. Null for a
+// split the layout didn't draw
+export function dividerName(before: string | undefined, after: string | undefined): string | null {
+  const named = (id: string | undefined) => (id === 'col-left' || id === 'rail-left' ? 'left side' : id === 'col-right' || id === 'rail-right' ? 'right side' : id === 'col-bottom' ? 'bottom panel' : null)
+  const name = named(before) ?? named(after)
+  return name === null ? null : `Resize ${name}`
+}
+
 function tab(id: string, of: string, active: boolean): UiNode {
   return { kind: 'box', id: `tab-${id}`, style: tabStyle(active), children: [{ kind: 'title', id: `t-${id}`, of, style: { flex: '1', 'min-width': '0' } }] }
 }
@@ -140,7 +152,7 @@ function sideColumn(side: Side, views: readonly LayoutView[], active: string | n
     zone: side,
     style: { display: 'flex', 'flex-direction': 'column', 'min-width': '0', height: '100%' },
     children: [
-      { kind: 'box', id: `tabs-${side}`, style: tabStrip, children: views.map(view => tab(view.instance, view.instance, view === shown)) },
+      { kind: 'box', id: stripId(side), style: tabStrip, children: views.map(view => tab(view.instance, view.instance, view === shown)) },
       ...(shown === undefined ? [] : [{ kind: 'slot', id: `s-${shown.instance}`, instance: shown.instance, style: { flex: '1', 'min-height': '0' } } as UiNode]),
     ],
   }
@@ -179,7 +191,7 @@ function underTheNote(shown: UiNode, arrangement: Arrangement, views: readonly L
     zone: 'bottom',
     style: { display: 'flex', 'flex-direction': 'column', 'min-height': '0', height: '100%', 'border-top': border },
     children: [
-      { kind: 'box', id: 'tabs-bottom', style: tabStrip, children: [...views.map(view => tab(view.instance, view.instance, open && view === active)), toggle] },
+      { kind: 'box', id: stripId('bottom'), style: tabStrip, children: [...views.map(view => tab(view.instance, view.instance, open && view === active)), toggle] },
       ...(open ? [{ kind: 'slot', id: `s-${active.instance}`, instance: active.instance, style: { flex: '1', 'min-height': '0' } } as UiNode] : []),
     ],
   }
@@ -195,7 +207,8 @@ function underTheNote(shown: UiNode, arrangement: Arrangement, views: readonly L
     direction: 'column',
     resizable: true,
     style: { flex: '1', 'min-height': '0' },
-    children: [shown, panel],
+    // The panel's border is inside the height the split sets, so it draws at that height
+    children: [shown, { ...panel, style: { ...panel.style, 'box-sizing': 'border-box' } } as UiNode],
     sizes: [0, arrangement.bottom.height],
     min: [EDITOR_MIN, BOTTOM_MIN],
   }
@@ -220,7 +233,7 @@ export function skeleton(arrangement: Arrangement, state: LayoutState, folded: R
     zone: 'main',
     style: { display: 'flex', 'flex-direction': 'column', 'min-width': '0', height: '100%' },
     children: [
-      { kind: 'box', id: 'tabs-main', style: tabStrip, children: mainTabs },
+      { kind: 'box', id: stripId('main'), style: tabStrip, children: mainTabs },
       underTheNote(shownInMain, arrangement, columnViews(arrangement, live, 'bottom')),
     ],
   }

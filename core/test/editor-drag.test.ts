@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { accepts, DragGesture, fraction, splitSizes, zoneAt } from '../frontend/editor/drag.ts'
+import { accepts, DragGesture, dividerRange, fraction, splitSizes, stepSizes, zoneAt } from '../frontend/editor/drag.ts'
 
 const rect = (left: number, top: number, width: number, height: number) => ({ left, top, width, height })
 
@@ -59,5 +59,26 @@ describe('a drag gesture', () => {
     const gesture = new DragGesture(10, 10)
     gesture.move(11, 11)
     expect(gesture.end()).toBe('click')
+  })
+})
+
+describe('a divider stepped', () => {
+  it('moves the two children beside it and holds them to their minimums, as a drag does', () => {
+    expect(stepSizes([200, 600], [100, 100], 0, 20)).toEqual([220, 580])
+    expect(stepSizes([200, 600], [100, 100], 0, -20)).toEqual([180, 620])
+    expect(stepSizes([110, 690], [100, 100], 0, -20)).toEqual([100, 700])
+    expect(stepSizes([690, 110], [100, 100], 0, 20)).toEqual([700, 100])
+    expect(stepSizes([200, 600, 300], [100, 320, 100], 1, 20)).toEqual([200, 620, 280])
+  })
+
+  it('rounds the sizes it leaves and the delta to whole pixels', () => {
+    expect(stepSizes([200.4, 599.6], undefined, 0, 20)).toEqual([220, 580])
+    expect(stepSizes([200.4, 599.6], undefined, 0, 19.6)).toEqual([220, 580])
+  })
+
+  it('says where the divider stands between its two neighbours', () => {
+    expect(dividerRange([200, 600, 300], [100, 320, 100], 0)).toEqual({ now: 200, min: 100, max: 480 })
+    expect(dividerRange([200, 600, 300], [100, 320, 100], 1)).toEqual({ now: 600, min: 320, max: 800 })
+    expect(dividerRange([200, 600], undefined, 0)).toEqual({ now: 200, min: 0, max: 800 })
   })
 })

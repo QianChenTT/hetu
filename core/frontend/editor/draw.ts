@@ -1,4 +1,7 @@
 import type { NodeEventType, Payload, PayloadType, UiNode } from '../../api/ui.ts'
+import { dividerRange, stepSizes } from './drag.ts'
+import { dividerDelta } from './keys.ts'
+import { dividerName } from './layout/arrange.ts'
 
 // One plugin's tree drawn with the drawer's own elements. Nodes are kept by id, so a redraw changes elements in place
 // and an input keeps its focus and what is typed. Styles go in as values with style.setProperty, already checked
@@ -18,6 +21,8 @@ export type DrawHooks = {
   payloadActivated(node: string, payload: Payload): void
   // A split's divider was pressed
   divider(node: string, index: number, event: PointerEvent, split: HTMLElement): void
+  // An arrow key moved a split's divider, to these sizes, which the owner hears as it hears a drag's end
+  dividerMoved(node: string, sizes: number[]): void
   // Where an icon of the owner's own files loads from
   iconUrl(src: string): string
   // A URL main minted for one load of a note's image for the owner, null when it minted none
@@ -390,22 +395,74 @@ export class TreeView {
       this.place(this.heldOf(child), { row: false, style: { flex, [min]: `${node.min?.[at] ?? 0}px` } })
       ordered.push(child)
       if (!last && node.resizable === true) {
-        let divider = element.querySelector<HTMLElement>(`:scope > [data-divider="${at}"]`)
-        if (divider === null) {
-          divider = document.createElement('div')
-          divider.dataset.divider = String(at)
-          divider.className = `hetu-divider hetu-divider-${node.direction}`
-          const index = at
-          divider.addEventListener('pointerdown', event => {
-            if (!event.isTrusted || event.button !== 0) return
-            event.preventDefault()
-            this.hooks.divider(node.id, index, event, element)
-          })
-        }
+        const divider = element.querySelector<HTMLElement>(`:scope > [data-divider="${at}"]`) ?? this.divider(node, at, element)
+        const label = dividerName(this.heldOf(child).node.id, children[at + 1] === undefined ? undefined : this.heldOf(children[at + 1] as HTMLElement).node.id) ?? `Resize panels ${at + 1} and ${at + 2}`
+        if (divider.getAttribute('aria-label') !== label) divider.setAttribute('aria-label', label)
         ordered.push(divider)
       }
     })
     this.writes += this.sync(element, ordered)
+  }
+
+  // A split's divider after child at. The window splitter pattern: a separator, its size the child before it, moved by
+  // arrows. It joins the Tab order once it announces a size, since a separator with no value says nothing
+  private divider(node: Extract<UiNode, { kind: 'split' }>, at: number, split: HTMLElement): HTMLElement {
+    const divider = document.createElement('div')
+    divider.dataset.divider = String(at)
+    divider.className = `hetu-divider hetu-divider-${node.direction}`
+    divider.setAttribute('role', 'separator')
+    divider.setAttribute('aria-orientation', node.direction === 'row' ? 'vertical' : 'horizontal')
+    divider.addEventListener('focus', () => this.announce(divider))
+    divider.addEventListener('keydown', event => {
+      const delta = event.isTrusted && !event.altKey && !event.ctrlKey && !event.metaKey ? dividerDelta(event.key, node.direction) : null
+      if (delta === null) return
+      event.preventDefault()
+      const sizes = this.stepped(divider, delta)
+      if (sizes !== null) this.hooks.dividerMoved(node.id, sizes)
+      requestAnimationFrame(() => this.announce(divider))
+    })
+    divider.addEventListener('pointerdown', event => {
+      if (!event.isTrusted || event.button !== 0) return
+      event.preventDefault()
+      this.hooks.divider(node.id, at, event, split)
+    })
+    return divider
+  }
+
+  // The split a divider is in and what it was drawn from, null for a divider outside any split of this tree
+  private splitOf(divider: HTMLElement): { split: HTMLElement, spec: Extract<UiNode, { kind: 'split' }> } | null {
+    const split = divider.parentElement
+    const spec = split === null ? null : this.node((tags.get(split) as Tagged | undefined)?.id ?? '')
+    return split === null || spec?.kind !== 'split' ? null : { split, spec }
+  }
+
+  // The size a divider announces: the child before it and the room it has, read from where the children are now. A
+  // divider with nothing laid out says nothing and stays out of the Tab order
+  announce(divider: HTMLElement): void {
+    const at = this.splitOf(divider)
+    const sizes = at === null ? [] : setSizesOf(splitChildren(at.split), at.spec.direction, at.spec)
+    if (at === null || sizes.every(size => size === 0)) return
+    const { now, min, max } = dividerRange(sizes, at.spec.min, Number(divider.dataset.divider))
+    divider.setAttribute('aria-valuenow', String(now))
+    divider.setAttribute('aria-valuemin', String(min))
+    divider.setAttribute('aria-valuemax', String(max))
+    divider.tabIndex = 0
+  }
+
+  // The sizes of a split once an arrow key moved a divider one step, set on its children at once as a drag sets them, so
+  // a key held down steps from the new size and not the one drawn before
+  private stepped(divider: HTMLElement, delta: number): number[] | null {
+    const at = this.splitOf(divider)
+    if (at === null) return null
+    const children = splitChildren(at.split)
+    const sizes = stepSizes(setSizesOf(children, at.spec.direction, at.spec), at.spec.min, Number(divider.dataset.divider), delta)
+    sizeChildren(children, at.spec, sizes)
+    return sizes
+  }
+
+  // Every divider of the tree announcing where it stands, which the page asks once the boxes are laid out
+  announceDividers(): void {
+    for (const divider of this.root.querySelectorAll<HTMLElement>('[data-divider]')) this.announce(divider)
   }
 
   // What the tree holds for an element it built this draw
@@ -561,6 +618,52 @@ export class TreeView {
   accepts(id: string): readonly PayloadType[] {
     return this.held.get(id)?.node.accepts ?? []
   }
+}
+
+// The children of a split drawn by the drawer, its dividers left out
+export function splitChildren(split: HTMLElement): HTMLElement[] {
+  return [...split.children].filter(child => !(child as HTMLElement).dataset.divider) as HTMLElement[]
+}
+
+// How big each child is drawn along the split, in pixels
+export function sizesOf(children: readonly HTMLElement[], direction: 'row' | 'column'): number[] {
+  return children.map(child => (direction === 'row' ? child.getBoundingClientRect().width : child.getBoundingClientRect().height))
+}
+
+// The sizes a split last set on its children: each child's flex basis where it was given one in pixels, the filler what
+// the split has left for it. A child with nothing set yet is read as drawn. A step or a drag starts from these, since a
+// border or padding makes a child draw over its set size and a step from the drawn size would carry the difference
+export function setSizesOf(children: readonly HTMLElement[], direction: 'row' | 'column', spec: Extract<UiNode, { kind: 'split' }>): number[] {
+  const drawn = sizesOf(children, direction)
+  const filler = fillerOf(spec.sizes, children.length)
+  const sizes = children.map((child, at) => {
+    const basis = child.style.flexGrow === '0' ? /^(\d+(?:\.\d+)?)px$/.exec(child.style.flexBasis) : null
+    return basis === null ? (drawn[at] as number) : Number(basis[1])
+  })
+  const room = roomOf(children[0]?.parentElement ?? null, direction)
+  const others = sizes.reduce((sum, size, at) => (at === filler ? sum : sum + size), 0)
+  sizes[filler] = room === null ? drawn[filler] as number : Math.max(0, room - others)
+  return sizes
+}
+
+// What a split has along its direction for its children: its inside less what its dividers and gaps take, null before
+// it is laid out
+function roomOf(split: HTMLElement | null, direction: 'row' | 'column'): number | null {
+  if (split === null) return null
+  const look = getComputedStyle(split)
+  const row = direction === 'row'
+  const inside = (row ? split.clientWidth : split.clientHeight) - Number.parseFloat(row ? look.paddingLeft : look.paddingTop) - Number.parseFloat(row ? look.paddingRight : look.paddingBottom)
+  const kids = [...split.children] as HTMLElement[]
+  const dividers = kids.filter(kid => kid.dataset.divider !== undefined).reduce((sum, kid) => sum + (row ? kid.getBoundingClientRect().width : kid.getBoundingClientRect().height), 0)
+  const gap = Number.parseFloat(row ? look.columnGap : look.rowGap) || 0
+  const room = inside - dividers - gap * (kids.length - 1)
+  return Number.isFinite(room) && room > 0 ? room : null
+}
+
+// The children sized as a divider's move leaves them, the one that takes what the others leave still taking it
+export function sizeChildren(children: readonly HTMLElement[], spec: Extract<UiNode, { kind: 'split' }>, sizes: readonly number[]): void {
+  const filler = fillerOf(spec.sizes, children.length)
+  children.forEach((child, at) => child.style.setProperty('flex', at === filler ? '1 1 0' : `0 0 ${sizes[at]}px`))
 }
 
 // The child of a split that takes the space the others leave: the one sized 0, else the last

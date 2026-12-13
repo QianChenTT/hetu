@@ -47,6 +47,20 @@ export function splitSizes(sizes: readonly number[], min: readonly number[] | un
   return next
 }
 
+// The sizes of a split's children once a divider moved by delta, whole pixels as a drag or an arrow key leaves them. The
+// one step both go through
+export function stepSizes(from: readonly number[], min: readonly number[] | undefined, index: number, delta: number): number[] {
+  return splitSizes(from, min, index, Math.round(delta)).map(size => Math.round(size))
+}
+
+// What a divider announces: the size of the child before it and the least and most that child can take with the one
+// after it held to its minimum
+export function dividerRange(sizes: readonly number[], min: readonly number[] | undefined, index: number): { now: number, min: number, max: number } {
+  const before = sizes[index] ?? 0
+  const after = sizes[index + 1] ?? 0
+  return { now: before, min: min?.[index] ?? 0, max: before + after - (min?.[index + 1] ?? 0) }
+}
+
 // A press that becomes a drag once it travelled past the threshold. A press released before then is a click
 export class DragGesture {
   private readonly x: number

@@ -1,6 +1,8 @@
 import type { LayoutState, UiNode } from '../../api/ui.ts'
 import { type DrawHooks, TreeView } from './draw.ts'
 import type { Rect } from './drag.ts'
+import { picksTab, tabTarget } from './keys.ts'
+import { STRIP_IDS } from './layout/arrange.ts'
 import { LAYOUT_OWNER, SKELETON, type UiPort } from './ui-port.ts'
 
 // The editor window's layers below the core layer. The base layer holds the layout's skeleton, or the drawer's plain
@@ -66,6 +68,8 @@ export class Layers {
   private plainHeld: { node: UiNode, element: HTMLElement }[] = []
   private plainKey = ''
   private queued = false
+  // Each strip's title elements in the order drawn, which the arrow keys move along
+  private readonly strips = new Map<string, HTMLElement[]>()
 
   constructor(parts: LayersParts, deps: { ui: UiPort, editors: EditorsLike, frames: FramesLike | null, titles: TitleSource, hooks: Hooks }) {
     this.parts = parts
@@ -171,6 +175,8 @@ export class Layers {
     // Views over their slots in the lifted layer, frames among them. Items share a box of the drawer's over theirs
     const shown = new Map<string, Rect>()
     const framed = new Set<string>()
+    // A down view in its slot, which its tab shows as selected though nothing of it is shown
+    const noted = new Set<string>()
     const laid = new Set<HTMLElement>()
     const items = this.ui.views.all().filter(held => held.spec.kind === 'item' && !held.down)
       .sort((a, b) => this.rankOf(a.owner, a.view) - this.rankOf(b.owner, b.view))
@@ -204,6 +210,7 @@ export class Layers {
       if (held === null || shown.has(instance)) continue
       if (held.down) {
         const note = this.downNote(instance, held.owner)
+        noted.add(instance)
         lay(note, at)
         laid.add(note)
         continue
@@ -246,12 +253,7 @@ export class Layers {
     lay(this.parts.empty, emptyAt)
 
     // Titles over theirs, drawn by the drawer
-    const titled = new Set<string>()
-    for (const { node, element } of placeholders) {
-      if (node.kind !== 'title') continue
-      titled.add(node.id)
-      lay(this.title(node.id, node.of, skeleton?.owner ?? ''), box(element))
-    }
+    const titled = this.layTitles(placeholders, skeleton, lay, box, of => (of.startsWith('v') ? shown.has(of) || noted.has(of) : placed.has(of)))
     for (const [id, element] of this.lifted) {
       if (titled.has(id)) continue
       element.remove()
@@ -259,6 +261,7 @@ export class Layers {
     }
 
     this.popovers([skeleton, ...[...shown.keys()].map(instance => this.views.get(instance) ?? null)], box)
+    for (const tree of [skeleton, ...this.views.values()]) tree?.announceDividers()
 
     const slots: Record<string, { width: number, height: number }> = {}
     for (const { node, element } of placeholders) {
@@ -350,6 +353,12 @@ export class Layers {
     if (element === undefined) {
       element = document.createElement('div')
       element.className = 'hetu-title'
+      element.id = `hetu-title-${id}`
+      element.addEventListener('keydown', event => this.titleKey(element as HTMLElement, id, event))
+      // A mouse press picks a tab and leaves focus where it is, as a title with no tab stop did: the note takes it once picked
+      element.addEventListener('mousedown', event => {
+        if (event.isTrusted) event.preventDefault()
+      })
       element.addEventListener('pointerdown', event => {
         const instance = element?.dataset.of
         if (event.isTrusted && event.button === 0 && instance?.startsWith('v') === true) this.hooks.titlePressed(instance, event)
@@ -368,6 +377,80 @@ export class Layers {
     if (element.textContent !== text) element.textContent = text
     element.title = text
     return element
+  }
+
+  // Each title the layout placed, drawn over its place and set up as a tab, the ids of those drawn
+  private layTitles(placeholders: { node: UiNode, element: HTMLElement }[], skeleton: TreeView | null, lay: (element: HTMLElement, at: Rect) => void, box: (element: HTMLElement) => Rect, selected: (of: string) => boolean): Set<string> {
+    const titled = new Set<string>()
+    const tabs: { element: HTMLElement, place: HTMLElement, selected: boolean }[] = []
+    for (const { node, element } of placeholders) {
+      if (node.kind !== 'title') continue
+      titled.add(node.id)
+      const title = this.title(node.id, node.of, skeleton?.owner ?? '')
+      lay(title, box(element))
+      tabs.push({ element: title, place: element, selected: selected(node.of) })
+    }
+    this.markTabs(skeleton, tabs)
+    return titled
+  }
+
+  // The titles the layout placed in a tab strip are its tabs, the strip their tablist, and the one that takes the Tab key
+  // is the one with focus, else the one selected. A title outside a strip is a button, and with no layout drawing none
+  // is reachable (WAI-ARIA tabs). The strip owns its titles by id, since they are drawn in a layer of their own
+  private markTabs(skeleton: TreeView | null, titles: { element: HTMLElement, place: HTMLElement, selected: boolean }[]): void {
+    const inStrip = new Set<HTMLElement>()
+    this.strips.clear()
+    for (const id of STRIP_IDS) {
+      const strip = skeleton?.element(id) ?? null
+      if (strip === null) continue
+      const own = titles.filter(title => strip.contains(title.place))
+      if (own.length === 0) {
+        strip.removeAttribute('role')
+        strip.removeAttribute('aria-owns')
+        continue
+      }
+      strip.setAttribute('role', 'tablist')
+      strip.setAttribute('aria-owns', own.map(title => title.element.id).join(' '))
+      const stop = own.find(title => title.element === document.activeElement) ?? own.find(title => title.selected) ?? own[0] as (typeof own)[number]
+      this.strips.set(id, own.map(title => title.element))
+      for (const title of own) {
+        inStrip.add(title.element)
+        title.element.dataset.strip = id
+        title.element.setAttribute('role', 'tab')
+        title.element.setAttribute('aria-selected', String(title.selected))
+        title.element.tabIndex = title === stop ? 0 : -1
+      }
+    }
+    for (const { element } of titles) {
+      if (inStrip.has(element)) continue
+      delete element.dataset.strip
+      element.removeAttribute('aria-selected')
+      if (skeleton === null) {
+        element.removeAttribute('role')
+        element.removeAttribute('tabindex')
+      } else {
+        element.setAttribute('role', 'button')
+        element.tabIndex = 0
+      }
+    }
+  }
+
+  // Arrows, Home and End move focus along the strip a title is in, Enter and Space pick it as a click does. No other key
+  // does anything, and none goes to a frame
+  private titleKey(element: HTMLElement, id: string, event: KeyboardEvent): void {
+    if (!event.isTrusted || event.altKey || event.ctrlKey || event.metaKey) return
+    if (picksTab(event.key)) {
+      event.preventDefault()
+      if (!event.repeat) this.hooks.titleClicked(element.dataset.layout ?? '', id)
+      return
+    }
+    const strip = this.strips.get(element.dataset.strip ?? '')
+    const to = strip === undefined ? null : tabTarget(event.key, strip.indexOf(element), strip.length)
+    const next = to === null ? undefined : strip?.[to]
+    if (next === undefined) return
+    event.preventDefault()
+    for (const each of strip ?? []) each.tabIndex = each === next ? 0 : -1
+    next.focus()
   }
 
   private popovers(trees: (TreeView | null)[], box: (element: HTMLElement) => Rect): void {

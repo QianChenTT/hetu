@@ -286,6 +286,11 @@ body {
   cursor: default;
 }
 
+.hetu-title:focus-visible {
+  outline: 2px solid var(--hetu-color-accent, #1a5fb4);
+  outline-offset: -2px;
+}
+
 .hetu-down {
   padding: 12px;
   color: #666666;
@@ -367,6 +372,19 @@ body {
 
 .hetu-divider-column {
   cursor: row-resize;
+}
+
+/* A focused divider is drawn as a hovered one is: 2px of ink in the middle of its band, which takes no room of its own */
+.hetu-divider:focus-visible {
+  outline: none;
+}
+
+.hetu-divider-row:focus-visible {
+  background: linear-gradient(var(--hetu-color-fg, #1f1f1f), var(--hetu-color-fg, #1f1f1f)) center / 2px 100% no-repeat, var(--hetu-color-border, #dddddd);
+}
+
+.hetu-divider-column:focus-visible {
+  background: linear-gradient(var(--hetu-color-fg, #1f1f1f), var(--hetu-color-fg, #1f1f1f)) center / 100% 2px no-repeat, var(--hetu-color-border, #dddddd);
 }
 
 /* The drawer's own arrangement with no layout drawing: the views in one column beside the editor */

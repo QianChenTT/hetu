@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { LayoutState, LayoutView, UiNode } from '../api/ui.ts'
-import { type Arrangement, DROP_BAND, dropView, emptyArrangement, keyOf, place, rank, skeleton, STRIP } from '../frontend/editor/layout/arrange.ts'
+import { type Arrangement, DROP_BAND, dividerName, dropView, emptyArrangement, keyOf, place, rank, skeleton, STRIP } from '../frontend/editor/layout/arrange.ts'
 
 const view = (instance: string, view: string, extra: Partial<LayoutView> = {}): LayoutView => ({
   instance, owner: 'p', view, kind: 'view', title: view, size: {}, priority: null, favorite: null, down: false, ...extra,
@@ -230,5 +230,19 @@ describe('dropping a view', () => {
   it('clears what the column it left showed, when that was the view', () => {
     expect(dropView(arrangement, views, 'p/c', 'left', 0).active.right).toBeNull()
     expect(dropView(arrangement, views, 'p/a', 'right', 0).active.left).toBe('p/b')
+  })
+})
+
+describe('what a divider resizes', () => {
+  it('names the side or the bottom panel it sits beside, whichever child is the one that is not main', () => {
+    expect(dividerName('col-left', 'col-main')).toBe('Resize left side')
+    expect(dividerName('rail-left', 'col-main')).toBe('Resize left side')
+    expect(dividerName('col-main', 'col-right')).toBe('Resize right side')
+    expect(dividerName('under', 'col-bottom')).toBe('Resize bottom panel')
+  })
+
+  it('names nothing for a split the layout did not draw', () => {
+    expect(dividerName('a', 'b')).toBe(null)
+    expect(dividerName(undefined, undefined)).toBe(null)
   })
 })
