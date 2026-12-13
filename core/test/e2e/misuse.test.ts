@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { appendFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ElectronApplication, Frame, Page, Worker } from 'playwright'
@@ -1036,6 +1037,88 @@ describe('a view frame', () => {
     expect(hosts).toEqual(['board.views', 'board.views'])
     expect((await said(0)).some(data => data.opened !== undefined)).toBe(false)
   })
+
+  // EP-70.2 probe: the editor page's thread held from before any core key. The page can't tell main which frame it let
+  // focus into, so main alone stands between a frame and the keys. Each run logs one line of counts for the finding
+  const frozen = [{ gap: 150, text: 'abcdefghijkl', hold: 9000 }, { gap: 0, text: 'abcdefghijklmnopqrstuvwxyz'.repeat(10), hold: 6000 }]
+  const focusedUrl = (app: ElectronApplication) => app.evaluate(({ webContents }) => webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!.focusedFrame?.url ?? null)
+  const probeLine = (name: string, gap: number, fields: object) => appendFileSync(process.env.PROBE_OUT ?? "probe-70.2.log", `${JSON.stringify({ name, gap, ...fields })}\n`)
+  // Page held from now, the typing and the wait run inside the hold, the said keys read after it ends
+  const freezeAndType = async (app: ElectronApplication, editor: Page, text: string, gap: number, hold: number, between?: () => Promise<void>) => {
+    const from = Date.now()
+    await holdPage(editor, 0, hold)
+    await tick(100)
+    if (between !== undefined) await between()
+    const focusedBefore = await focusedUrl(app)
+    const dropped = await typeThroughMain(app, text, gap)
+    const typedAt = Date.now() - from
+    const focusedAfter = await focusedUrl(app)
+    await tick(Math.max(0, hold - (Date.now() - from)) + 1500)
+    return { dropped: dropped.length, typed: text.length, typedAt, hold, insideHold: typedAt < hold, focusedBefore, focusedAfter }
+  }
+  // A press sent as a hand sends it, not waited for: a held page never answers it, so the call would wait out the hold. It
+  // returns once main sees focus in the frame of host, or after 3 s
+  const pressHeld = async (app: ElectronApplication, editor: Page, at: { x: number, y: number }, host: string) => {
+    await app.evaluate(({ webContents }, [url, x, y]) => {
+      const contents = webContents.getAllWebContents().find(each => each.getURL() === url)!
+      if (!contents.debugger.isAttached()) contents.debugger.attach('1.3')
+      const send = (type: string, more: object) => { void contents.debugger.sendCommand('Input.dispatchMouseEvent', { type, x, y, ...more }).catch(() => {}) }
+      send('mouseMoved', { button: 'none' })
+      send('mousePressed', { button: 'left', clickCount: 1 })
+      send('mouseReleased', { button: 'left', clickCount: 1 })
+    }, [editor.url(), at.x, at.y] as const)
+    for (let waited = 0; waited < 3000 && !((await focusedUrl(app)) ?? '').startsWith('hetu://' + host + '.views/'); waited += 50) await tick(50)
+    await tick(200)
+  }
+  const keysOf = (said: Said[]) => said.filter(data => data.key !== undefined).length
+
+  it.each(frozen)('PROBE a: page held before any press, a press in the frame lands while held, typing at a key each $gap ms', async ({ gap, text, hold }) => {
+    const { app, editor, said } = await framed()
+    await open(editor, 'a.md')
+    const at = await inRow(editor, 'kanban')
+    const ran = await freezeAndType(app, editor, text, gap, hold, async () => { await pressHeld(app, editor, at, "kanban") })
+    const said_ = await said()
+    probeLine('a-press-while-held', gap, { ...ran, frameHeardKeys: keysOf(said_), frameOpened: said_.filter(data => data.opened !== undefined).length })
+  })
+
+  it.each(frozen)('PROBE b: page held, no press at all, the frame takes focus by itself, typing at a key each $gap ms', async ({ gap, text, hold }) => {
+    const { app, editor, workers, said } = await framed()
+    await open(editor, 'a.md')
+    await tell(workers[0]!, { sticky: true })
+    await tell(workers[0]!, { steal: 50 })
+    const ran = await freezeAndType(app, editor, text, gap, hold)
+    const said_ = await said()
+    probeLine('b-no-press-steal', gap, { ...ran, frameHeardKeys: keysOf(said_), frameTried: said_.filter(data => data.tried !== undefined).length })
+  })
+
+  it.each(frozen)('PROBE c: frame let in by a press before the page was held, typing at a key each $gap ms while held', async ({ gap, text, hold }) => {
+    const { app, editor, said } = await framed()
+    await open(editor, 'a.md')
+    const at = await inRow(editor, 'kanban')
+    await editor.mouse.click(at.x, at.y)
+    await until(async () => (await said()).some(data => data.opened === 'row-1'))
+    await tick(400)
+    const ran = await freezeAndType(app, editor, text, gap, hold)
+    probeLine('c-let-in-then-held', gap, { ...ran, frameHeardKeys: keysOf(await said()) })
+  })
+
+  it.each(frozen.flatMap(pace => [{ ...pace, sticky: true }, { ...pace, sticky: false }]))('PROBE d: frame A let in by a press, page held, a press in frame B while held, A sticky $sticky, typing at a key each $gap ms', async ({ gap, text, hold, sticky }) => {
+    const { app, editor, workers, said } = await framed(['kanban', 'board'])
+    await open(editor, 'a.md')
+    if (sticky) await tell(workers[0]!, { sticky: true })
+    const a = await inRow(editor, 'kanban')
+    const b = await inRow(editor, 'board')
+    await editor.mouse.click(a.x, a.y)
+    await until(async () => (await said(0)).some(data => data.opened === 'row-1'))
+    await tick(400)
+    const ran = await freezeAndType(app, editor, text, gap, hold, async () => {
+      await pressHeld(app, editor, b, "board")
+    })
+    const sa = await said(0)
+    const sb = await said(1)
+    probeLine(`d-A-let-in-B-pressed-held-sticky-${sticky}`, gap, { ...ran, aHeardKeys: keysOf(sa), bHeardKeys: keysOf(sb), aTried: sa.filter(data => data.tried !== undefined).length, bOpened: sb.filter(data => data.opened !== undefined).length })
+  })
+
 })
 
 // The input delay and a little more, so a click after it lands
