@@ -19,6 +19,7 @@ function started(files: Record<string, string>) {
   const notes = new Notes(link, {
     create: (instance, text) => void texts.set(instance, text),
     text: instance => texts.get(instance) ?? '',
+    composing: instance => (texts.has(instance) ? false : null),
     replace: (instance, text) => void texts.set(instance, text),
     destroy: instance => void texts.delete(instance),
     moved: () => {},
