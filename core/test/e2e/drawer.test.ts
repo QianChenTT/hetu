@@ -7,6 +7,7 @@ import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
+import { CORE_ANSWER, DRAWN, SETTLED } from '../waits.ts'
 import { cleanup, editorPage, exited, launch, logged, records, temp, tick, until, visibleWindows, workersPage, openByHand, writeOpener } from './helpers.ts'
 
 afterEach(cleanup)
@@ -95,9 +96,13 @@ export default definePlugin({
         if (inFlight > 0) await new Promise<void>(resolve => {
           idle = resolve
         })
+        // The flood's marks are cleared once the core takes the empty set, asked again until it does, for a core answer at most
+        const giveUp = Date.now() + ${CORE_ANSWER}
         for (;;) {
           const cleared = await ctx.editor.decorate(open.instance, version, 'flood', []).then(() => true, () => false)
           if (cleared) return
+          if (Date.now() > giveUp) throw new Error('waited ${CORE_ANSWER} ms for the core to take the empty set of flood marks')
+          // The retry interval of a refused call, not a wait on a limit
           await new Promise(resolve => setTimeout(resolve, 200))
         }
       }
@@ -265,6 +270,7 @@ describe('the drawer', () => {
   it('shows the markers with no hidden marks installed', async () => {
     const { editor } = await started({ notes: { 'a.md': '**bold** text' } })
     await open(editor, 'a.md')
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(500)
     expect(await shown(editor).innerText()).toBe('**bold** text')
   })
@@ -333,6 +339,7 @@ describe('the drawer', () => {
     await editor.keyboard.press('ControlOrMeta+z')
     await until(async () => (await shown(editor).innerText()) === 'line one\nline two\nline three changed')
     await editor.keyboard.press('ControlOrMeta+z')
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(300)
     expect(await shown(editor).innerText()).toBe('line one\nline two\nline three changed')
   })
@@ -406,7 +413,7 @@ describe('the drawer', () => {
     }, path.join(dataDir, 'storage', 'window.editor'))
     expect(kept).toEqual([])
     // Quit's grace and shutdown take well under this. Left open by the trusted window, hetu never exits
-    expect(await Promise.race([done, tick(15_000).then(() => 'still running')])).toBe(0)
+    expect(await Promise.race([done, tick(SETTLED).then(() => 'still running')])).toBe(0)
     expect((await readdir(path.join(dataDir, 'storage', 'window.editor'))).filter(name => name.startsWith('key-draft'))).toEqual([])
     expect(await readFile(path.join(folder, 'a.md'), 'utf8')).toBe('base typed last')
   })
@@ -463,6 +470,7 @@ describe('the drawer', () => {
     const worker = await pluginWorker(app, 'marker')
     await until(async () => (await drive(worker, async scope => scope.editor.instances().then(list => (list as unknown[]).length, () => -1))) === 1)
     await app.evaluate(({ webContents }) => webContents.getAllWebContents().find(contents => contents.getURL() === 'hetu://editor/')!.forcefullyCrashRenderer())
+    // The page is gone and loads again, a call made while it loads is what the next lines check
     await tick(1000)
     // A call made while the page is gone waits, and fails unavailable once a new page load's port comes
     await drive(worker, async scope => {
@@ -545,6 +553,7 @@ describe('the drawer', () => {
       return [Number(held[0].slice(5)), Number(held.at(-1)!.slice(5))]
     }
     await until(async () => (await last())?.from === 0)
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(500)
     const [top, bottom] = await drawn()
     expect(top).toBe(0)
@@ -595,6 +604,7 @@ describe('the drawer', () => {
       return Number(shown.at(-1)!.textContent!.slice(5))
     })
     await until(async () => (await last())?.from === 0)
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(500)
     const bottom = await screen()
     expect(bottom).toBeGreaterThan(10)
@@ -699,7 +709,7 @@ describe('the drawer', () => {
           Object.assign(window, { expect: next, length })
         }, [letter, 'plain'.length + count] as const)
         await editor.keyboard.press(letter)
-        await until(async () => (await editor.evaluate(() => (window as unknown as { timings: unknown[] }).timings.length)) === i + 1, 15_000)
+        await until(async () => (await editor.evaluate(() => (window as unknown as { timings: unknown[] }).timings.length)) === i + 1, DRAWN)
         await tick(next - Date.now())
       }
       const timings = await editor.evaluate(() => (window as unknown as { timings: { typed: number, marked: number }[] }).timings)
@@ -725,9 +735,11 @@ describe('the drawer', () => {
     await drive(painter, async scope => (scope as unknown as { redraw: (on: boolean) => void }).redraw(false))
     sitting.view.load = { draws: drawsAfter.draws - drawsBefore.draws, refused: drawsAfter.refusedDraws - drawsBefore.refusedDraws }
     expect(sitting.view.load.draws).toBeGreaterThan(0)
+    // The measured load runs for this long before the next one starts, a run of a fixed length
     await tick(500)
 
     await drive(flooder, async scope => (scope as unknown as { flood: (on: boolean) => Promise<void> }).flood(true))
+    // The flood runs for this long before its start is counted, a run of a fixed length
     await tick(500)
     const floodBefore = await counts(flooder)
     sitting.flood = await keys()
@@ -735,6 +747,7 @@ describe('the drawer', () => {
     await drive(flooder, async scope => (scope as unknown as { flood: (on: boolean) => Promise<void> }).flood(false))
     sitting.flood.load = { drawn: floodAfter.drawn - floodBefore.drawn, throttled: floodAfter.throttled - floodBefore.throttled }
     expect(sitting.flood.load.throttled).toBeGreaterThan(0)
+    // The measured load runs for this long before the next one starts, a run of a fixed length
     await tick(500)
 
     // Each note rewritten in turn, about 470 a second, each read again by the indexing load
@@ -749,11 +762,13 @@ describe('the drawer', () => {
         }
       }
     })()
+    // The search load runs for this long before it is counted, a run of a fixed length
     await tick(1000)
     sitting.search = await keys()
     const readsTyped = await reads()
     rewriting = false
     await rewrites
+    // The reads that were already asked finish in this time, no event says when the last one did
     await tick(2000)
     sitting.search.load = { reads: readsTyped - readsBefore }
     expect(sitting.search.load.reads).toBeGreaterThan(0)

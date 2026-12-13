@@ -9,12 +9,10 @@ import { partition } from '../../backend/runtime/sessions.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { rowOf } from '../trusted-rows.ts'
+import { DRAWN, FIRST_IN_LINE_WAIT } from '../waits.ts'
 import { cleanup, editorPage, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows, workersPage, openByHand, writeOpener } from './helpers.ts'
 
 afterEach(cleanup)
-
-// The trusted window takes no click within its input delay
-const PAST_DELAY = 1300
 
 const sdk = path.join(import.meta.dirname, '..', '..', 'sdk', 'index.ts').split(path.sep).join('/')
 
@@ -102,6 +100,7 @@ async function showEach(editor: Page): Promise<void> {
   const count = await titles.count()
   for (let at = 0; at < count; at++) {
     await titles.nth(at).click()
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(200)
   }
 }
@@ -182,6 +181,7 @@ describe('view frames', () => {
     await post(worker, 'go')
     await until(() => logged(dataDir, 'frame.navigated', { plugin: 'kanban' }))
     await until(async () => (await editor.locator('#editors iframe.hetu-frame').count()) === 0)
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(500)
     expect(await messages(worker)).toHaveLength(1)
     await found('navigated after load', { removed: true, recorded: true, hellos: (await messages(worker)).length })
@@ -191,6 +191,7 @@ describe('view frames', () => {
     const early = 'location.replace("elsewhere.html")'
     const { editor, worker, dataDir } = await started({ html: page('early.js'), files: { 'early.js': early } })
     await until(async () => (await editor.locator('#editors iframe.hetu-frame').count()) === 1)
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(1500)
     const result = {
       hellos: (await messages(worker)).length,
@@ -217,6 +218,7 @@ describe('view frames', () => {
 
   it('probes module scripts in a view', async () => {
     const { worker } = await started({ html: page('module.js', 'type="module" '), files: { 'module.js': board } })
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(3000)
     const ran = (await messages(worker)).length > 0
     await found('module scripts', { ran })
@@ -230,12 +232,13 @@ describe('view frames', () => {
       return (contents?.mainFrame.framesInSubtree ?? []).map(frame => ({ url: frame.url.replace(/[0-9a-f]{32}/, '<token>'), processId: frame.processId, osProcessId: frame.osProcessId }))
     })
     await post(worker, 'spin')
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(500)
     await openByHand(editor, 'a.md')
     const before = Date.now()
     await editor.locator('.editor:not([hidden]) .cm-content').click()
     await editor.keyboard.type('still typing')
-    await until(async () => (await editor.locator('.editor:not([hidden]) .cm-content').innerText()) === 'still typing', 5000)
+    await until(async () => (await editor.locator('.editor:not([hidden]) .cm-content').innerText()) === 'still typing', DRAWN)
     const typedMs = Date.now() - before
     await found('frame freeze', { processes, typedMs })
     const editorProcess = processes.find(frame => frame.url === 'hetu://editor/')?.osProcessId
@@ -295,11 +298,11 @@ describe('a host for each plugin\'s frames', () => {
     expect(await status(app, 'hetu://kanban.views/icon/icon.svg')).toBe(200)
     expect(await status(app, 'hetu://my--board.views/icon/icon.svg')).toBe(200)
 
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await editor.getByRole('button', { name: 'Plugins and security' }).click()
     const trusted = await pageAt(app, 'hetu://trusted/')
     await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     // Stop stands in the row once it is opened
     const kanbanRow = rowOf(trusted, 'folder:kanban')
     await kanbanRow.getByRole('button', { name: 'kanban', exact: true }).click()
@@ -374,6 +377,7 @@ describe('the theme in a frame', () => {
     })
     await until(async () => (await messages(worker)).length === 3)
     expect((await messages(worker))[2]).toEqual({ connected: variables, sheet: '#202020' })
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(300)
     expect(await messages(worker)).toHaveLength(3)
   })

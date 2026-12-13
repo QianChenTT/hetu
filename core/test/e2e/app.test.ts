@@ -166,6 +166,7 @@ describe('hetu as an Electron app', () => {
     expect(await page.evaluate(() => Notification.requestPermission())).toBe('denied')
     const media = await page.evaluate(() => navigator.mediaDevices.getUserMedia({ audio: true }).then(() => 'granted', (err: Error) => err.name))
     expect(media).toBe('NotAllowedError')
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(300)
     expect(page.url()).toBe('hetu://editor/')
     expect(network.hits()).toBe(0)

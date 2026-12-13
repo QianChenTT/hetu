@@ -86,6 +86,7 @@ describe('the human\'s open', () => {
     await until(async () => (await row('a.md').count()) === 1)
     await drive(opener, scope => scope.ctx.editor.open('b.md'))
     await until(async () => (await drive(opener, scope => scope.heard.length)) === 1)
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(500)
     expect(await drive(marks, scope => scope.heard)).toEqual([])
     expect(await drive(marks, scope => scope.ctx.editor.instances())).toEqual([])
@@ -133,8 +134,10 @@ describe('a row dropped on the editor whose read takes a while', () => {
     const { editor, shown, inFront, texts } = await dropped()
     await (how === 'press' ? shown.click() : editor.keyboard.press('ArrowRight'))
     await inFront()
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(300)
     await editor.keyboard.type('abc')
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(300)
     expect(await texts()).toEqual(['alpha', 'beta'])
   })
@@ -204,6 +207,7 @@ describe("the human's click on a plugin's link mark", () => {
     await link.click({ modifiers: ['ControlOrMeta'] })
     await until(async () => (await title(editor)).startsWith('b.md'))
     await until(async () => (await notesOpen(editor)) === 3)
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(700)
     expect(await human()).toEqual(['a.md'])
     expect(await title(editor)).toMatch(/^b\.md/)
@@ -222,6 +226,7 @@ describe("the human's click on a plugin's link mark", () => {
       await modClick(editor, part)
       await until(async () => (await links()) === nth + 1)
       await until(async () => (await notesOpen(editor)) === 2)
+      // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
       await tick(400)
       expect(await title(editor)).toMatch(/^a\.md/)
     }
@@ -234,6 +239,7 @@ describe("the human's click on a plugin's link mark", () => {
     await until(async () => (await notesOpen(editor)) === 2)
     await modClick(editor, 'al')
     await until(async () => (await links()) === 1)
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(400)
     expect(await title(editor)).toMatch(/^a\.md/)
   })
@@ -259,6 +265,7 @@ describe("the human's click on a plugin's link mark", () => {
     await until(async () => (await links()) === 2)
     await tick(50)
     await editor.locator('#title').click()
+    // The click on the title is watched for this long for a failure, which no event announces
     await tick(2500)
     expect(await failed()).toBe(false)
   })
@@ -282,6 +289,7 @@ describe("the human's click on a plugin's link mark", () => {
     await editor.locator('#title').click()
     await drive(linker, scope => scope.ctx.editor.open!('c.md'))
     await until(async () => (await links()) === 2 && (await notesOpen(editor)) === 3)
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(300)
     expect(await title(editor)).toMatch(/^a\.md/)
     expect(await human()).toEqual(['a.md'])
@@ -302,10 +310,12 @@ describe("the human's click on a plugin's link mark", () => {
     }, [box.x + box.width / 2, box.y + box.height / 2, process.platform === 'darwin' ? 4 : 2] as const)
     expect(composing).toBe(true)
     await until(async () => (await title(editor)).startsWith('b.md'))
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(500)
     expect(await human()).toEqual(['a.md'])
     expect(await inNote(editor)).toBe(false)
     await editor.keyboard.type('q')
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(300)
     expect(await shown(editor).innerText()).toBe('beta')
     expect(await editor.evaluate(() => [...document.querySelectorAll('.editor[hidden] .cm-content')].map(each => each.textContent))).toEqual(['[alpha](b.md) wordsni'])

@@ -10,6 +10,7 @@ import { hashFiles, readFiles } from '../../lib/hash-files.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { entryFor, filesFor, workerManifest, writeFolder } from '../plugins-manager-fakes.ts'
 import { rowOf } from '../trusted-rows.ts'
+import { INPUT_DELAY_WAIT } from '../waits.ts'
 import { cleanup, editorPage, launch, logged, pageAt, records, repo, temp, tick, until, workersPage, setUp } from './helpers.ts'
 import { ask, openTrusted } from '../drive.ts'
 
@@ -121,6 +122,7 @@ describe('the door', () => {
     expect(await canConnect()).toBe(false)
     const { dataDir } = await started('none')
     await until(() => logged(dataDir, 'plugin.started', { plugin: 'mcp-http-handler' }))
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(500)
     expect(await canConnect()).toBe(false)
     expect(await logged(dataDir, 'plugin.failed', { plugin: 'mcp-http-handler' })).toBe(false)
@@ -131,6 +133,7 @@ describe('the door', () => {
     const { dataDir } = await started('unsigned')
     await until(() => logged(dataDir, 'plugin.refused', { plugin: 'mcp', reason: 'unsigned' }))
     await until(() => logged(dataDir, 'plugin.started', { plugin: 'mcp-http-handler' }))
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(500)
     expect(await canConnect()).toBe(false)
     expect(await logged(dataDir, 'plugin.started', { plugin: 'mcp' })).toBe(false)
@@ -154,6 +157,7 @@ describe('the door', () => {
     // The shipped seam refuses every token
     expect(await post(['Host: 127.0.0.1:4747', 'Authorization: Bearer any'])).toBe(401)
     await until(async () => (await records(dataDir)).filter(record => record.event === 'mcp-http-handler.refused').length === 3)
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(1500)
     const refused = (await records(dataDir)).filter(record => record.event === 'mcp-http-handler.refused')
     expect(refused.map(record => [record.reason, record.count]).sort()).toEqual([['host', 2], ['origin', 1], ['token', 1]])
@@ -191,7 +195,7 @@ describe('the door', () => {
     holders.splice(holders.indexOf(holder), 1)
     expect(await canConnect()).toBe(false)
     // Past the trusted window's input delay, inside which a click counts for nothing
-    await tick(2000)
+    await tick(INPUT_DELAY_WAIT)
     await row.getByRole('button', { name: 'Restart mcp-http-handler', exact: true }).click()
     await until(() => canConnect())
     expect(await post(['Host: 127.0.0.1:4747', 'Authorization: Bearer any'])).toBe(401)

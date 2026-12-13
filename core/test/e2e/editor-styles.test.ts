@@ -6,6 +6,7 @@ import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
+import { DRAWN } from '../waits.ts'
 import { cleanup, editorPage, launch, logged, temp, tick, until, workersPage, openByHand, writeOpener } from './helpers.ts'
 
 afterEach(cleanup)
@@ -115,7 +116,7 @@ describe('the editor\'s own styles', () => {
     await editor.keyboard.press('ControlOrMeta+End')
     const atEnd = (now: Seen) => now.viewport.to === now.length && now.viewport.from > 0 && now.scroller.scrollTop > 0
       && now.last?.text === `line ${LINES - 1} of a long note` && now.last.bottom <= now.scroller.bottom + 1 && now.last.top >= now.scroller.top
-    await until(async () => atEnd(await seen(editor)), 5000)
+    await until(async () => atEnd(await seen(editor)), DRAWN)
     // Still there once the editor has measured again, the slot itself never scrolled
     await tick(1000)
     const end = await seen(editor)
@@ -129,7 +130,7 @@ describe('the editor\'s own styles', () => {
     })
     const holdsMiddle = (now: Seen) => now.middle !== null && now.middle.line > LINES / 4 && now.middle.line < LINES * 3 / 4
       && now.viewport.from <= now.middle.from && now.viewport.to > now.middle.from
-    await until(async () => holdsMiddle(await seen(editor)), 5000)
+    await until(async () => holdsMiddle(await seen(editor)), DRAWN)
     const middle = await seen(editor)
     expect(middle.viewport.from).toBeGreaterThan(0)
     expect(middle.viewport.to).toBeLessThan(middle.length)
@@ -275,6 +276,7 @@ describe('a link mark', () => {
     expect(await head()).toBe(before)
 
     await drawn.click()
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(300)
     const placed = await head()
     expect(placed).toBeGreaterThan(4)

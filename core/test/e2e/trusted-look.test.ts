@@ -7,27 +7,30 @@ import { ask, openTrusted, stubPicker } from '../drive.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
 import { editLimit, openInstall } from '../trusted-rows.ts'
-import { cleanup, editorPage, launch, pageAt, setUp, temp, tick, until, visibleWindows } from './helpers.ts'
+import { FIRST_IN_LINE_WAIT } from '../waits.ts'
+import { cleanup, editorPage, launch, pageAt, setUp, temp, tick, until, visibleWindows, QUIET } from './helpers.ts'
 
 // How the trusted window is drawn: dark whatever the system’s theme, its strip, its brackets, nothing cut or out of the
 // window at any width and what decides kept in view
 
 afterEach(cleanup)
 
-// The input delay and a little more, so a press after it lands
-const PAST_DELAY = 1300
 // No pair is connected, so the Identities tab isn't drawn
 const TABS = ['start', 'plugins', 'switches', 'notes', 'limits'] as const
 const LONG = `reader-${'x'.repeat(57)}`
 const READ = { type: 'luoshu.read' as const, paths: ['notes/**'] }
 
-async function started(dark: boolean): Promise<{ app: ElectronApplication, editor: Page, page: Page }> {
+// failing makes the plugin one that never says ready, so it fails once its readyMs (a second here) has run out and the
+// tab's mark has a failed plugin to count. Any other plugin is a quiet one that starts at once, since the editor window
+// waits for every plugin's start and a fixed 10 s of it is no limit that waits.ts can divide
+async function started(dark: boolean, failing = false): Promise<{ app: ElectronApplication, editor: Page, page: Page }> {
   const dataDir = await temp()
   const store = new StateStore(dataDir)
-  await store.writeSwitches({ ...defaultSwitches(), skipVerification: true })
+  const base = { ...defaultSwitches(), skipVerification: true }
+  await store.writeSwitches(failing ? { ...base, limits: { all: { readyMs: 1000 }, plugins: {} } } : base)
   await setUp(dataDir)
   const root = path.join(dataDir, 'plugins', LONG)
-  await writeFolder(root, filesFor(workerManifest(LONG, { capabilities: [READ] }), { 'worker.js': '' }))
+  await writeFolder(root, filesFor(workerManifest(LONG, { capabilities: [READ] }), { 'worker.js': failing ? '' : QUIET }))
   await writeApproved(store, LONG, root, { granted: [READ] })
   const app = await launch(dataDir, { HETU_INSTALL_DIR: await temp(), HETU_NO_RELAUNCH: '1' })
   await app.evaluate(({ nativeTheme }, theme) => { nativeTheme.themeSource = theme }, dark ? 'dark' as const : 'light' as const)
@@ -38,7 +41,7 @@ async function started(dark: boolean): Promise<{ app: ElectronApplication, edito
   // Playwright stands light in for the system's theme until told not to
   await page.emulateMedia({ colorScheme: null })
   await until(async () => await page.locator('#panel > *').count() > 0)
-  await tick(PAST_DELAY)
+  await tick(FIRST_IN_LINE_WAIT)
   expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(dark)
   return { app, editor, page }
 }
@@ -56,7 +59,7 @@ async function installs(app: ElectronApplication, page: Page, ids: string[]): Pr
   await openInstall(page)
   await page.getByRole('button', { name: 'Install from a zip' }).first().click()
   await until(async () => await page.locator('section.installing').count() === 1)
-  await tick(PAST_DELAY)
+  await tick(FIRST_IN_LINE_WAIT)
 }
 
 // Every color the page draws with, and what it draws before and after a control
@@ -78,7 +81,7 @@ describe('the trusted window with the system dark', () => {
         seen.push(await colors(page))
       }
       await gateOff(editor, page)
-      await tick(PAST_DELAY)
+      await tick(FIRST_IN_LINE_WAIT)
       seen.push(await colors(page))
       drawn.push(seen)
       const strip = await page.locator('header').evaluate(each => [getComputedStyle(each).backgroundColor, getComputedStyle(each).color])
@@ -116,10 +119,10 @@ describe('a control', () => {
       return { tick: read('fieldset input')[0], button: read('.app-actions button'), opens: read('.install-controls button'), field: read('.install-controls .field'), index: document.querySelector<HTMLElement>('.app-actions button')!.tabIndex }
     })
     expect(greyed).toEqual({ tick: '" x " / ""', button: ['"  " / ""', '"  " / ""'], opens: ['"  " / ""', '"…  " / ""'], field: ['"  " / ""', '"  " / ""'], index: 0 })
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await gateOff(editor, page)
     expect(await around(page, '.decide button')).toEqual(['  ', '  '])
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     // Cancel stands first, and Confirm waits for the typed word
     expect(await around(page, '.decide button:nth-child(1)')).toEqual(['[ ', ' ]'])
     // Confirm has its brackets once the word it waits for is typed
@@ -262,12 +265,13 @@ describe('a request’s Confirm and Cancel', () => {
   it('stay in view while the request runs past the window, the field above scrolled clear of them', async () => {
     const { editor, page } = await started(false)
     await gateOff(editor, page)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     // A window a little lower than the request is tall, so it runs past the bottom
     const tall = await page.locator('section.request').evaluate(each => each.getBoundingClientRect().height)
     await page.setViewportSize({ width: 624, height: Math.max(120, Math.floor(tall * 0.8)) })
     // The window scrolled to the bar by itself, so the top is where the request starts
     await page.evaluate(() => window.scrollTo(0, 0))
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(300)
     expect(await page.locator('section.request').evaluate(each => each.getBoundingClientRect().bottom > window.innerHeight)).toBe(true)
     const inView = await page.locator('.decide button').evaluateAll(all => all.map(each => {
@@ -329,7 +333,7 @@ describe('a note', () => {
 
 describe('a tab’s mark', () => {
   it('has deny for what failed and warn for the rest, its separator plain and its text as it is', async () => {
-    const { page } = await started(false)
+    const { page } = await started(false, true)
     const mark = page.locator('#tab-plugins .mark')
     await until(async () => await mark.count() === 1)
     // The editor shows once the core is up, so the trusted window can open before the worker that never says ready runs out its deadline and the mark says it failed (EP-46.1)

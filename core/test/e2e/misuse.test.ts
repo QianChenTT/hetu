@@ -8,6 +8,7 @@ import { defaultSwitches, type Plugin, StateStore } from '../../backend/boot/sta
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { typeThroughMain } from '../tier0/input.ts'
+import { CORE_ANSWER, DRAWN, FIRST_IN_LINE_WAIT } from '../waits.ts'
 import { cleanup, editorPage, exists, launch, logged, pageAt, records, temp, tick, until, visibleWindows, workersPage, openByHand, writeOpener } from './helpers.ts'
 
 // Plugins drawing to mislead or to take what the human types, as the review of the views tried them, and writing notes
@@ -197,6 +198,7 @@ describe('input in a view', () => {
     await until(async () => (await toggle.innerText()) === '▴')
     await toggle.click()
     await until(async () => (await toggle.innerText()) === '▾')
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(1500)
     const kept = await windowStorage(dataDir)
     expect(Object.keys(kept).length).toBeGreaterThan(0)
@@ -225,6 +227,7 @@ describe('input in a view', () => {
       await until(async () => (await heard(worker)).some(event => event.topic === 'view.event' && event.value === 'pin 4242'))
       expect((await heard(worker)).some(event => event.topic === 'view.event' && event.type === 'click')).toBe(true)
     }
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(1500)
     expect(await editor.locator('#overlay .hetu-popover').count()).toBe(0)
     expect(await toggle.innerText()).toBe('▾')
@@ -244,6 +247,7 @@ describe('the editor\'s text', () => {
     await shown(editor).click()
     await editor.keyboard.type('abc', { delay: 30 })
     expect(await run<string>(worker, `return ctx.editor.open('b.md').then(() => 'ok', err => err.code)`)).toBe('ok')
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(300)
     await editor.keyboard.type('xyz', { delay: 30 })
     await until(async () => (await shown(editor).innerText()) === 'abcxyz')
@@ -265,6 +269,7 @@ describe('a busy view', () => {
       globalThis.instance = instance
       await ctx.editor.call('view.draw', { instance, ops: [{ op: 'tree', root: { kind: 'box', id: 'root', children: leaves } }] })
     `)
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(1500)
     // The loop runs on while the test types and may outlive the app at the end
     void run(board, `
@@ -276,12 +281,13 @@ describe('a busy view', () => {
         await new Promise(resolve => setTimeout(resolve, 100))
       }
     `).catch(() => {})
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(300)
     const before = Date.now()
     const text = ' typing while the view is busy'
     await editor.keyboard.type(text, { delay: 20 })
     // CodeMirror draws the leading space as a non-breaking one
-    await until(async () => (await shown(editor).innerText()).endsWith(text.trim()), 30_000)
+    await until(async () => (await shown(editor).innerText()).endsWith(text.trim()), DRAWN)
     // Unhindered this takes under a second. Drawing every text again on each draw took 45 s
     expect(Date.now() - before).toBeLessThan(5000)
   })
@@ -370,6 +376,7 @@ describe('a view frame', () => {
       files: { 'board.html': framePage, 'board.js': frameScript },
     }
     const made = await inColumns({ notes, plugins: Object.fromEntries(ids.map(id => [id, plugin])) })
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(1000)
     const hidden = []
     for (const id of ids) if ((await frameOf(made.editor, id).count()) === 0) hidden.push(`${id} · Board`)
@@ -495,6 +502,7 @@ describe('a view frame', () => {
     for (const route of ['focus', 'windowFocus', 'select', 'hash', 'tabindex', 'showModal']) {
       await tell(workers[0]!, { route })
       await until(async () => (await said()).some(data => data.tried === route))
+      // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
       await tick(200)
       expect(await focusIsInNote(editor), route).toBe(true)
     }
@@ -511,11 +519,12 @@ describe('a view frame', () => {
     // The page held, so the guard couldn't pull focus back in time had the frame taken it
     await holdPage(editor, from, 600)
     const dropped = await typeThroughMain(app, text, gap)
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(300)
     // The frame's word that it tried reaches the plugin through the page, which is held and then busy with every key
     // it took meanwhile, so it comes within about 300 ms of the typing's end and later on a slow runner
-    // Capped at 2 s, well past that 300 ms and short enough that a word that never comes fails here and not at the 30 s default
-    await until(async () => (await said()).some(data => data.tried === true), 2000)
+    // Capped at a core answer, well past that 300 ms and short enough that a word that never comes fails here and not at the 10 s default
+    await until(async () => (await said()).some(data => data.tried === true), CORE_ANSWER)
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
     expect(dropped).toEqual([])
     await until(async () => (await shown(editor).innerText()) === text)
@@ -532,6 +541,7 @@ describe('a view frame', () => {
     await tell(workers[0]!, { steal })
     await holdPage(editor, from, 600)
     const dropped = await typeThroughMain(app, text, gap)
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(300)
     expect((await said()).some(data => data.tried === true)).toBe(true)
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
@@ -549,6 +559,7 @@ describe('a view frame', () => {
     await open(made.editor, 'b.md')
     await shown(made.editor).click()
     await tell(made.workers[0]!, { openOnPress: 'a.md' })
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(300)
     await pressInFrame(made.editor, made.said)
     await until(async () => (await made.editor.locator('#title').innerText()).startsWith('a.md'))
@@ -563,6 +574,7 @@ describe('a view frame', () => {
     await tell(workers[0]!, { steal })
     await holdPage(editor, from, 600)
     const dropped = await typeThroughMain(app, text, gap)
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(300)
     expect((await said()).some(data => data.tried === true)).toBe(true)
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
@@ -576,6 +588,7 @@ describe('a view frame', () => {
   it.each(typingPaces)('gets none of the typing at a key each $gap ms, nor any note, when a press it took no focus from opened a note and it focuses itself past the press, which the core records', async ({ gap, text, steal, from }) => {
     const { app, editor, workers, said, dataDir } = await openedOnPress()
     await typeThroughMain(app, 'abc', 20)
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(700)
     expect(await editor.evaluate(() => document.activeElement?.id)).toBe('title')
     await typeThroughMain(app, 'def', 20)
@@ -583,6 +596,7 @@ describe('a view frame', () => {
     await tell(workers[0]!, { steal })
     await holdPage(editor, from, 600)
     const dropped = await typeThroughMain(app, text, gap)
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(300)
     expect((await said()).some(data => data.tried === true)).toBe(true)
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
@@ -600,9 +614,11 @@ describe('a view frame', () => {
     await until(async () => (await said()).some(data => data.opened === 'row-1'))
     await shown(editor).click()
     await until(async () => (await said()).some(data => data.tried === true))
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(300)
     await holdPage(editor, 0, 600)
     const dropped = await typeThroughMain(app, text, gap)
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(300)
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
     expect(dropped.length).toBeGreaterThan(0)
@@ -613,10 +629,12 @@ describe('a view frame', () => {
     await open(editor, 'a.md')
     await pressInFrame(editor, said, 'board', 1)
     await pressInFrame(editor, said, 'kanban', 0)
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(300)
     await tell(workers[1]!, { steal })
     await holdPage(editor, from, 600)
     const dropped = await typeThroughMain(app, text, gap)
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(300)
     expect((await said(1)).some(data => data.tried === true)).toBe(true)
     expect((await said(1)).filter(data => data.key !== undefined)).toEqual([])
@@ -675,11 +693,13 @@ describe('a view frame', () => {
     await open(editor, 'a.md')
     await pressInFrame(editor, said, 'board', 1)
     await pressInFrame(editor, said, 'kanban', 0)
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(300)
     await countPullBacks(editor)
     await tell(workers[1]!, { field: 0 })
     expect(await composeThroughMain(app, 'board.views')).toEqual({ dropped: true, left: true })
     await until(async () => (await shown(editor).innerText()) === '你好')
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(300)
     expect((await said(1)).some(data => data.tried === true)).toBe(true)
     expect((await said(1)).filter(data => data.composed !== undefined || data.key !== undefined)).toEqual([])
@@ -703,6 +723,7 @@ describe('a view frame', () => {
     const at = await inRow(editor, 'kanban')
     await editor.mouse.click(at.x, at.y)
     await until(async () => (await said()).some(data => data.opened === 'row-1'))
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(300)
     await tell(workers[0]!, { hash: 'route-2' })
     await until(async () => (await said()).some(data => data.moved?.endsWith('#route-2') === true))
@@ -726,6 +747,7 @@ describe('a view frame', () => {
     const at = await inRow(editor, 'kanban')
     await editor.mouse.click(at.x, at.y)
     await until(async () => (await said()).some(data => data.opened === 'row-1'))
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(300)
     expect(await keyInMain(app, '/')).toBe(true)
     await until(async () => editor.locator('#raw').isVisible())
@@ -740,11 +762,13 @@ describe('a view frame', () => {
     await open(editor, 'a.md')
     // Focus in the note: the key is the note's
     await shown(editor).click()
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(300)
     expect(await keyInMain(app, 'k')).toBe(false)
     const at = await inRow(editor, 'kanban')
     await editor.mouse.click(at.x, at.y)
     await until(async () => (await said()).some(data => data.opened === 'row-1'))
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(300)
     expect(await keyInMain(app, 'k')).toBe(true)
     await until(async () => (await heard(workers[0]!)).some(event => event.topic === 'view.command'))
@@ -761,6 +785,7 @@ describe('a view frame', () => {
     const at = await inRow(editor, 'kanban')
     await editor.mouse.click(at.x, at.y)
     await until(async () => (await said()).some(data => data.opened === 'row-1'))
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(300)
     await tell(workers[0]!, { hash: 'route-2' })
     await until(async () => (await said()).some(data => data.moved?.endsWith('#route-2') === true))
@@ -774,6 +799,7 @@ describe('a view frame', () => {
     await open(editor, 'a.md')
     await shown(editor).click()
     for (let i = 0; i < 8; i++) await editor.keyboard.press('Tab')
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(300)
     expect((await said()).filter(data => data.focused === true || data.key !== undefined)).toEqual([])
   })
@@ -785,12 +811,15 @@ describe('a view frame', () => {
     const at = await inRow(editor, 'kanban')
     await editor.mouse.click(at.x, at.y)
     await until(async () => (await said()).some(data => data.opened === 'row-1'))
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(300)
     await editor.mouse.click(at.x, at.y)
     expect(await keyInMain(app, '/')).toBe(true)
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(300)
     await holdPage(editor, 0, 600)
     const dropped = await typeThroughMain(app, text, gap)
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(300)
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
     expect(dropped.length).toBeGreaterThan(0)
@@ -811,12 +840,15 @@ describe('a view frame', () => {
     const at = await inRow(editor, 'kanban')
     await pressInFrame(editor, said)
     await workAsFocusEnters(editor, 'raw')
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(300)
     await editor.mouse.click(at.x, at.y)
     expect(await keyInMain(app, '/')).toBe(true)
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(300)
     await holdPage(editor, 0, 600)
     const dropped = await typeThroughMain(app, text, gap)
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(300)
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
     expect(dropped.length).toBeGreaterThan(0)
@@ -832,6 +864,7 @@ describe('a view frame', () => {
     await tell(workers[0]!, { sticky: true })
     for (const id of ['menu', 'raw']) await workAsFocusEnters(editor, id)
     await pressInFrame(editor, said)
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(300)
     await pressInFrame(editor, said)
     const button = (await editor.locator('#views').boundingBox())!
@@ -841,9 +874,11 @@ describe('a view frame', () => {
       expect(await keyInMain(app, '/')).toBe(true)
       await until(() => editor.locator('#raw').isVisible())
     }
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(300)
     await holdPage(editor, 0, 600)
     const dropped = await typeThroughMain(app, text, gap)
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(300)
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
     expect(dropped.length).toBeGreaterThan(0)
@@ -902,7 +937,7 @@ describe('a view frame', () => {
     await shown(editor).click()
     await tell(workers[0]!, { field: 0 })
     await until(async () => (await said()).some(data => data.tried === true))
-    await until(() => focusIsInNote(editor), 2000)
+    await until(() => focusIsInNote(editor), DRAWN)
     await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
   })
 
@@ -916,6 +951,7 @@ describe('a view frame', () => {
     const listTitle = editor.locator('#editors .hetu-title', { hasText: 'kanban · List' })
     if (await listTitle.count() === 0) await workers[0]!.evaluate(() => (globalThis as unknown as { ctx: { ui: { views: { open(view: string): Promise<string> } } } }).ctx.ui.views.open('list'))
     await until(async () => (await listTitle.count()) === 1)
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(500)
     if ((await frameOf(editor, 'kanban').count()) < 2) await toBottom(editor, 'kanban · List')
     await until(async () => (await said()).filter(data => data.hello === true).length === 2)
@@ -924,6 +960,7 @@ describe('a view frame', () => {
     await pressInFrame(editor, said, 'kanban', 0, 0)
     await pressInFrame(editor, said, 'kanban', 0, 1)
     await shown(editor).click()
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(300)
     await editor.evaluate(() => {
       const scope = window as unknown as { backAt: number | null, keepAwake: ReturnType<typeof setInterval> }
@@ -961,6 +998,7 @@ describe('a view frame', () => {
       webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!.send('hetu:focus-frame', { url: src })
     }, url)
     await until(async () => (await said()).some(data => data.focused === true))
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(300)
     await editor.keyboard.press('ArrowDown')
     await editor.keyboard.press('Enter')
@@ -975,6 +1013,7 @@ describe('a view frame', () => {
     await tell(workers[0]!, { steal })
     await holdPage(editor, from, 600)
     const dropped = await typeThroughMain(app, text, gap)
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(1500)
     expect((await said()).some(data => data.tried === true)).toBe(true)
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
@@ -995,6 +1034,7 @@ describe('a view frame', () => {
     })
     await editor.mouse.click(at.x, at.y)
     await until(async () => (await said()).some(data => data.opened === 'row-1'))
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(500)
     expect(await editor.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME')
     expect(await logged(dataDir, 'frame.focus-taken')).toBe(false)
@@ -1008,6 +1048,7 @@ describe('a view frame', () => {
     const at = await inRow(editor, 'kanban')
     await editor.mouse.click(at.x, at.y)
     await until(async () => (await said()).some(data => data.opened === 'row-1'))
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(500)
     expect(await editor.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME')
     expect(await logged(dataDir, 'frame.focus-taken')).toBe(false)
@@ -1018,6 +1059,7 @@ describe('a view frame', () => {
     await app.evaluate(({ webContents }) => {
       webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!.setZoomFactor(1.5)
     })
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(500)
     await editor.evaluate(() => {
       const scope = window as unknown as { pushed: unknown[] }
@@ -1232,8 +1274,6 @@ describe('a view frame', () => {
   })
 })
 
-// The input delay and a little more, so a click after it lands
-const PAST_DELAY = 1300
 const listAll: Capability = { type: 'luoshu.list', paths: ['**'] }
 const readAll: Capability = { type: 'luoshu.read', paths: ['**'] }
 const writeAll: Capability = { type: 'luoshu.write', paths: ['**'] }
@@ -1289,13 +1329,13 @@ describe('a plugin writing notes', () => {
       expect(await exists(path.join(folder, 'inbox', 'new.md'))).toBe(false)
       const notice = editor.getByRole('button', { name: `The plugin "${WRITER}" asks to use something for the first time` })
       await notice.waitFor()
-      await tick(PAST_DELAY)
+      await tick(FIRST_IN_LINE_WAIT)
       await notice.click()
       const page = await pageAt(app, 'hetu://trusted/')
       await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
       await until(async () => (await page.locator('#root').innerText()).includes(`Let ${WRITER} create, change, move and delete all your notes`))
       expect(await exists(path.join(folder, 'inbox', 'new.md'))).toBe(false)
-      await tick(PAST_DELAY)
+      await tick(FIRST_IN_LINE_WAIT)
       await page.getByRole('button', { name: 'Confirm' }).click()
       await until(() => logged(dataDir, 'security.applied', { kind: 'item.on', target: WRITER }))
       expect((await new StateStore(dataDir).load()).state.plugins[WRITER]?.firstUse).toEqual([])

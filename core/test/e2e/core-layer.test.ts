@@ -93,6 +93,7 @@ describe('a status redraw of the core layer', () => {
     await shows(editor, unsigned(1))
     expect(await hide(editor, 1).evaluate(node => node === document.activeElement)).toBe(true)
     await editor.keyboard.up('Space')
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await editor.waitForTimeout(300)
     expect(await lines(editor)).toContain(unsigned(1))
   })

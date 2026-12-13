@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { CORE_ANSWER } from '../waits.ts'
 import { cleanup, dataWith, exited, launch, logged, records, until, visibleWindows, workersPage } from './helpers.ts'
 
 afterEach(cleanup)
@@ -48,6 +49,7 @@ describe('sandboxed plugins as workers', () => {
       process.kill(contents.getOSProcessId(), 'SIGKILL')
     })
     await until(() => logged(dataDir, 'renderer.gone', { plugins: 'one' }))
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await new Promise(resolve => setTimeout(resolve, 500))
     expect(await logged(dataDir, 'plugin.crashed', { plugin: 'two' })).toBe(false)
     expect((await workersPage(app, 'two')).workers()).toHaveLength(1)
@@ -105,7 +107,7 @@ describe('sandboxed plugins as workers', () => {
       closedAt = Date.now()
     })
     await until(() => logged(dataDir, 'plugin.crashed', { plugin: 'spins', reason: 'start-timeout' }))
-    await until(() => closedAt > 0, 5000)
+    await until(() => closedAt > 0, CORE_ANSWER)
     const crashed = (await records(dataDir)).find(record => record.event === 'plugin.crashed' && record.plugin === 'spins')!
     expect(closedAt - at(crashed)).toBeLessThan(1500)
   })

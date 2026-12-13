@@ -304,6 +304,7 @@ describe('a drawn table', () => {
       await (await plugin('tables')).marks(tablesIn(text))
       await caretAt(editor, 0)
       await editor.keyboard.press('ControlOrMeta+a')
+      // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
       await tick(200)
       expect([await tables(editor).count(), await copied(editor)], text).toEqual([count, text])
       await cleanup()
@@ -542,6 +543,7 @@ describe('a hostile plugin', () => {
       table(one, one + GRID.indexOf('\n')), table(fenced, fenced + GRID.length), table(one - 1, one + GRID.length),
     ]
     expect(await evil.marks(bad)).toBe(null)
+    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
     await tick(300)
     expect(await tables(editor).count()).toBe(0)
     expect(await evil.heard()).toEqual([])
@@ -711,7 +713,7 @@ describe('many and large tables', () => {
         draws.push(await stall(editor, async () => {
           await worker.marks(marks)
           if (count === 1) await drawn(editor, 1)
-          else await tick(500)
+          else await tick(500) // A table that is not drawn is told by its not showing up, the draw is given this long to come
         }))
         expect(await tables(editor).count(), name).toBe(count)
         shows.push(await stall(editor, () => caretAt(editor, 40)))

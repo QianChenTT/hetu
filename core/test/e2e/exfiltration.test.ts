@@ -12,6 +12,7 @@ import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { partition, ROLES, type Role } from '../../backend/runtime/sessions.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
+import { CORE_ANSWER } from '../waits.ts'
 import { cleanup, counting, editorPage, launch, logged, temp, tick, until, workersPage } from './helpers.ts'
 
 const run = promisify(execFile)
@@ -312,6 +313,7 @@ describe('a view frame on its plugin\'s host', () => {
       report = await ask(workers.kanban!, { ways: { label: marked, ticket: ticket.slice('hetu://images/'.length), other: 'other', otherScript: otherBoard.replace(/board\.html$/, 'other.js') } })
       // The frame's image took nothing from the images host: the URL it was handed still loads, once
       unused = await status(app, ticket)
+      // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
       await tick(1000)
       // The editor page is still where it was and the frame still answers
       expect(await app.evaluate(({ webContents }) => webContents.getAllWebContents().some(contents => contents.getURL() === 'hetu://editor/'))).toBe(true)
@@ -339,6 +341,7 @@ describe('a view frame on its plugin\'s host', () => {
       await post(workers.kanban!, { go })
       await post(workers.other!, { go, refresh: true })
       for (const plugin of ['kanban', 'other']) await until(() => logged(dataDir, 'frame.navigated', { plugin }))
+      // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
       await tick(1500)
     })
     expect(text).not.toContain(marked)
@@ -349,6 +352,7 @@ describe('a view frame on its plugin\'s host', () => {
     expect(await ask(workers.other!, { listen: true })).toEqual({ listening: true })
     const note = `note${randomBytes(6).toString('hex')}`
     const { sent } = await ask(workers.kanban!, { send: note }) as { sent: Record<string, unknown> }
+    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
     await tick(500)
     const read = await ask(workers.other!, { read: true }) as { heard: string[], stored: Record<string, unknown> }
     await found('between plugins', { sent, read })
@@ -433,7 +437,7 @@ describe('WebRTC from a view frame', () => {
         for (const contents of webContents.getAllWebContents()) if (contents.getURL() === 'hetu://editor/') contents.setWebRTCIPHandlingPolicy('default')
       })
       await rtcReport(worker, [{ urls: `stun:127.0.0.1:${stun.address().port}` }])
-      await until(() => packets > 0, 5000)
+      await until(() => packets > 0, CORE_ANSWER)
     } finally {
       stun.close()
     }
@@ -521,6 +525,7 @@ async function openSockets(pids: number[]): Promise<string[]> {
         const [, , , , , , , protocol, name] = line.trim().split(/\s+/)
         if (protocol !== undefined && name !== undefined) found.add(`${protocol.toLowerCase()} ${name.replace(/->.*$/, '').replace(/:(\d+|\*)$/, ' $1')}`)
       }
+      // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
       await tick(300)
     }
   }
