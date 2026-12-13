@@ -121,16 +121,31 @@ function pinnedPackages(folder: string): string[] {
 const hetuSource = [sdkFolder, path.join(sdkFolder, '..', 'api')]
 const hetuLock = lockFolder(import.meta.dirname)
 
-// Every input a plugin's bundles hold must be, by its real path, in one of three places. The plugin's own folder, outside
-// any node_modules in it. hetu's own source (hetuSource), outside any node_modules in it. Or a package installed from a
+// An extra folder of the plugin's own source, as the plugin's build names it relative to the plugin's folder (a plugin
+// repo's shared code beside its plugins). The build script is reviewed code, so it names its own extra folders. A folder
+// that doesn't exist or sits inside a node_modules fails the build, since it would allow what a node_modules holds
+function sourceFolder(root: string, source: string): string {
+  let real: string
+  try {
+    real = realForm(path.resolve(root, source))
+  } catch {
+    throw new Error(`the source folder ${source} doesn't exist`)
+  }
+  if (inNodeModules(real)) throw new Error(`the source folder ${source} is inside a node_modules`)
+  return real
+}
+
+// Every input a plugin's bundles hold must be, by its real path, in one of three places. The plugin's own folder and each extra
+// source folder its build names, outside any node_modules in them. hetu's own source (hetuSource), outside any node_modules in it. Or a package installed from a
 // registry and pinned by hash: a node_modules/<name> key with an integrity field in hetu's own package-lock.json or in the
 // nearest one at or above the plugin's folder, the input under that lock's folder and key. Anything else is refused by
 // the form of its path alone, so a spelling of a name, a relative path, an 8.3 name, a junction or a symlink gets nowhere.
 // An overwritten file inside an allowed package isn't caught: the lock pins the package's hash and npm ci restores the
 // files from it, so a copy of the repo that isn't reinstalled is a copy of the install, and what holds it is the install
-export function refusedInputs(inputs: readonly string[], root: string): string[] {
+export function refusedInputs(inputs: readonly string[], root: string, sources: readonly string[] = []): string[] {
   const pluginRoot = realForm(root)
-  const sources = hetuSource.filter(existsSync).map(realForm)
+  const own = [pluginRoot, ...sources.map(source => sourceFolder(root, source))]
+  const hetuFolders = hetuSource.filter(existsSync).map(realForm)
   const locks = [...new Set([hetuLock, lockFolder(pluginRoot)].filter((dir): dir is string => dir !== null))]
   const packages = locks.flatMap(pinnedPackages)
   return [...new Set(inputs)].flatMap(input => {
@@ -141,14 +156,17 @@ export function refusedInputs(inputs: readonly string[], root: string): string[]
     } catch {
       return [`${input} isn't a file that can be found, so it can't be allowed`]
     }
-    const own = below(real, pluginRoot)
-    if (own !== null && !inNodeModules(own)) return []
-    for (const folder of sources) {
+    const inPlugin = below(real, pluginRoot)
+    for (const folder of own) {
+      const rest = below(real, folder)
+      if (rest !== null && !inNodeModules(rest)) return []
+    }
+    for (const folder of hetuFolders) {
       const rest = below(real, folder)
       if (rest !== null && !inNodeModules(rest)) return []
     }
     if (packages.some(folder => below(real, folder) !== null)) return []
-    return [`${input} (${real}) is ${own !== null
+    return [`${input} (${real}) is ${inPlugin !== null
       ? 'in a node_modules inside the plugin\'s folder, which no package-lock.json pins by integrity'
       : 'outside the plugin\'s folder, hetu\'s SDK and the packages a package-lock.json pins by integrity'}`]
   })
@@ -203,8 +221,9 @@ export type BuiltOutput = { path: string, text: string, bytes: number, inputs: s
 // Builds each entry and checks each bundle with checkBundle. Throws with every problem found, writes nothing then
 export async function buildPlugin(
   root: string,
-  options: { entries: Record<string, string>, workers?: readonly string[], write?: boolean },
+  options: { entries: Record<string, string>, workers?: readonly string[], write?: boolean, sources?: readonly string[] },
 ): Promise<BuiltOutput[]> {
+  refusedInputs([], root, options.sources)
   const result = await build({ ...bundleOptions(root, options.entries, options.workers), write: false })
   const outputs = (result.outputFiles ?? []).map(file => {
     const relative = path.relative(root, file.path).split(path.sep).join('/')
@@ -215,7 +234,7 @@ export async function buildPlugin(
   if (problems.length > 0) throw new Error(`the bundle holds code a plugin may not run:\n${problems.join('\n')}`)
   const scoped = [...new Set(outputs.flatMap(output => inputsInHetuScope(output.inputs, root)))]
   if (scoped.length > 0) throw new Error(`the bundle holds a package that is not hetu's own:\n${scoped.join('\n')}`)
-  const refused = refusedInputs(outputs.flatMap(output => output.inputs), root)
+  const refused = refusedInputs(outputs.flatMap(output => output.inputs), root, options.sources)
   if (refused.length > 0) throw new Error(`the bundle holds inputs a plugin build doesn't allow:\n${refused.join('\n')}`)
   if (options.write !== false) {
     for (const output of outputs) {
