@@ -25,6 +25,17 @@ export default definePlugin({
     const topics = ['view.opened', 'view.shown', 'view.hidden', 'view.event', 'view.message', 'view.command'] as const
     for (const topic of topics) ctx.ui.on(topic, event => heard.push(event))
     ctx.ui.on('view.opened', event => {
+      // A view named halves draws a split 400 px high, its first child bordered 1 px and set 200 px
+      if (event.view === 'halves') {
+        void ctx.ui.views.draw(event.instance, {
+          kind: 'split', id: 'halves', direction: 'column', resizable: true, sizes: [200, 0], min: [50, 50], style: { height: '400px' },
+          children: [
+            { kind: 'box', id: 'top', style: { 'border-top': '1px solid #888888' } },
+            { kind: 'box', id: 'rest' },
+          ],
+        }).catch(() => {})
+        return
+      }
       void ctx.ui.views.draw(event.instance, {
         kind: 'box', id: 'root', style: { padding: '8px', display: 'flex', 'flex-direction': 'column', gap: '6px' },
         children: [
@@ -270,7 +281,53 @@ describe("hetu's layout", () => {
     await at(y0 + 20, now0 + 20)
     for (let press = 0; press < 5; press++) await editor.keyboard.press('ArrowUp')
     await at(y0 - 80, now0 - 80)
+    // Held to the minimums: the note keeps 120 px and the bottom panel 80
+    for (let press = 0; press < 80; press++) await editor.keyboard.press('ArrowUp')
+    await until(async () => (await size()) === 120)
+    expect(Number(await divider.getAttribute('aria-valuemin'))).toBe(120)
+    for (let press = 0; press < 300; press++) await editor.keyboard.press('ArrowDown')
+    await until(async () => (await size()) === Number(await divider.getAttribute('aria-valuemax')))
+    expect((await divider.evaluate(element => element.nextElementSibling!.getBoundingClientRect().height))).toBe(80)
     expect(await editor.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('separator')
+  })
+
+  // A split steps and drags from the sizes it set, so a child drawn 1 px over its size by a border does not move the
+  // divider 1 px more than asked each time
+  it("steps and drags a plugin's split from the sizes it set when a child has a 1 px border", async () => {
+    const { editor } = await started({ plugins: { board: { granted: viewer, manifest: { views: view('halves') } } } })
+    const divider = editor.locator('#editors .hetu-divider-column')
+    await until(async () => (await divider.count()) === 1)
+    await until(async () => divider.getAttribute('aria-valuenow').then(value => value !== null))
+    const size = async () => Number(await divider.getAttribute('aria-valuenow'))
+    const at = async (now: number) => {
+      await until(async () => (await size()) === now).catch(async () => {
+        throw new Error(`expected the divider announcing ${now}, announcing ${await size()}`)
+      })
+    }
+    await at(200)
+    expect(Number(await divider.getAttribute('aria-valuemin'))).toBe(50)
+    await divider.focus()
+    for (let press = 1; press <= 3; press++) {
+      await editor.keyboard.press('ArrowDown')
+      await at(200 + 20 * press)
+    }
+    for (let press = 1; press <= 3; press++) {
+      await editor.keyboard.press('ArrowUp')
+      await at(260 - 20 * press)
+    }
+    // A drag of 30 px sets 230
+    const box = (await divider.boundingBox())!
+    await editor.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await editor.mouse.down()
+    await editor.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 30, { steps: 6 })
+    await editor.mouse.up()
+    await at(230)
+    // Held to the minimums, 50 px each side
+    for (let press = 0; press < 20; press++) await editor.keyboard.press('ArrowUp')
+    await at(50)
+    for (let press = 0; press < 30; press++) await editor.keyboard.press('ArrowDown')
+    await until(async () => (await size()) === Number(await divider.getAttribute('aria-valuemax')))
+    expect(await divider.evaluate(element => element.nextElementSibling!.getBoundingClientRect().height)).toBe(50)
   })
 
   it('folds the side whose views rank lowest in a narrow window, and a favorite keeps its side open', async () => {
