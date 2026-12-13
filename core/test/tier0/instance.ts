@@ -16,6 +16,7 @@ import { quiet, stubPicker, type Quieted } from '../drive.ts'
 import { writeApproved } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
 import { click, detachDebuggers, Dropped, keys, press, readFocus, ROUTES, typeThroughMain, watchInput, type Clicked, type ClickOptions, type Focus } from './input.ts'
+import { logged } from './log.ts'
 import { takeLock } from './lock.ts'
 import { seed } from './seed.ts'
 import { waitForMemory } from './memory.ts'
@@ -241,6 +242,8 @@ export async function start(context: TestContext, options: Options = {}): Promis
   let tracing = false
   let record: RunRecord | null = null
   const begun = Date.now()
+  // A restart of the same data folder finds the core.ready records of the runs before it
+  const readyBefore = await readyCount(data)
   const app = await electron.launch({ executablePath: facts.build.app, args: [], env: { ...processEnv(), HETU_DATA_DIR: data, HETU_QUIET_WINDOWS: 'hidden' } })
   held.app = app
   // Held from the start, since Playwright lets go of its handle once the app is gone
@@ -336,8 +339,11 @@ export async function start(context: TestContext, options: Options = {}): Promis
     ended: () => closed,
     quit: () => held.quit!(),
   }
-  // The next start reads free memory with this instance up
+  // The next start reads free memory with this instance up. The editor shows once the core modules are up while the
+  // plugins keep starting behind it, their views drawing nothing until each started, so a test starts once this launch
+  // logged core.ready, every plugin started, as it did when the editor came last
   await instance.editor()
+  await until(async () => await readyCount(data) > readyBefore, 'core.ready in the event log, every plugin started')
   await releaseStart()
   if (route === 'install' && options.firstRun !== true) await installThroughTrusted(instance, installed.zip, ids, harness)
   return instance
@@ -503,6 +509,8 @@ function run() {
 
 export const processEnv = () => Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined))
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+const readyCount = async (data: string) => (await logged(data)).filter(record => record.event === 'core.ready').length
 
 export async function until(check: () => Promise<boolean> | boolean, what: string, ms = 30_000): Promise<void> {
   for (let waited = 0; !(await check()); waited += 50) {

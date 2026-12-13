@@ -28,6 +28,7 @@ import { checkSender, type SenderFrame, WindowWay, type WindowContents } from '.
 import { keepsOpen, pickFolder, pickPlugins, TrustedWindow } from './runtime/trusted.ts'
 import { InstallStagings } from './plugins-manager/stagings.ts'
 import { appMenu, guardedKeyOf, guardContents, openEditor, openTrusted, childFrameOf, quietPlacement, typedInFrame } from './runtime/windows.ts'
+import { startWindows } from './runtime/start-windows.ts'
 import { openWorkersRenderer, WorkerRenderer, WorkerRenderers } from './runtime/workers.ts'
 import type { Updater } from './updater/header.ts'
 import { createUpdater } from './updater/updater.ts'
@@ -47,6 +48,14 @@ function tell(err: unknown): void {
   console.error(`hetu could not start: ${reason(err)}`)
   dialog.showErrorBox('hetu could not start', reason(err))
 }
+
+// Where a window a human sees opens, quiet in a run from the source that asks for it
+const placement = () => quietPlacement({
+  packaged: LOCKED,
+  env: process.env,
+  displays: screen.getAllDisplays(),
+  cursorDisplay: screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id,
+})
 
 async function start(): Promise<void> {
   let installDir: string
@@ -83,8 +92,11 @@ async function start(): Promise<void> {
   // A quit after a failure and one that starts hetu again keep the restart marker, a clean one clears it
   const ending = new Ending()
   const seen = new Set<BrowserWindow>()
+  // How many editor windows are open, once the trusted window is known
+  let editorCount = () => 0
   const quitting = new QuitRun<BrowserWindow>({
     windows: () => seen,
+    editors: () => editorCount(),
     // A quit the human asked for: windows hear core.quitting and get a moment to keep their drafts, as after a failure
     announce: () => {
       if (!ending.asked() || routerOf === null || ![...seen].some(window => !window.isDestroyed())) return false
@@ -209,7 +221,9 @@ async function start(): Promise<void> {
         return window
       },
     })
-    let editor: BrowserWindow | null = null
+    // undefined until the first editor opened, null once main closed it
+    let editor: BrowserWindow | null | undefined
+    editorCount = () => [...seen].filter(window => window !== trusted.window && !window.isDestroyed()).length
     // Closed by main, so with no quit
     const closeAllButTrusted = () => {
       for (const window of seen) if (window !== trusted.window) quitting.close(window)
@@ -231,7 +245,7 @@ async function start(): Promise<void> {
       showBox: mode => (dialog.showMessageBoxSync({ type: 'error', defaultId: 0, ...stoppedBox(mode) }) === 1 ? 'retry' : 'quit'),
       closeEditors: closeAllButTrusted,
       holdCloses: () => quitting.failed(),
-      editorsOpen: () => [...seen].some(window => window !== trusted.window && !window.isDestroyed()),
+      anyEditorOpen: () => editorCount() > 0,
       packaged: LOCKED,
       env: process.env,
       later: (run, ms) => setTimeout(run, ms).unref?.(),
@@ -331,6 +345,8 @@ async function start(): Promise<void> {
             again = relaunches({ packaged: LOCKED, env: process.env })
             app.quit()
           } else if (call.action === 'app.quit') app.quit()
+          // The editor kept its drafts after core.quitting, so the quit goes on without waiting out its grace
+          else if (call.action === 'editor.draftsKept') quitting.draftsKept(call.caller)
           else throw { code: 'unavailable' }
           return null
         },
@@ -415,15 +431,9 @@ async function start(): Promise<void> {
       window.on('close', event => quitting.editorClosing(window, event))
       return window
     }
-    const placement = () => quietPlacement({
-      packaged: LOCKED,
-      env: process.env,
-      displays: screen.getAllDisplays(),
-      cursorDisplay: screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id,
-    })
     // A second hetu on the same data folder quits before ready and this one comes to the front. In the stopped mode that
     // is the trusted window. One that comes during a quit has hetu start again once that quit ended, the session's end
-    // aside
+    // aside. One before the first editor opened opens nothing, since the start opens it once the core is up
     app.on('second-instance', () => {
       if (quitting.started()) {
         again ||= !sessionEnding && relaunches({ packaged: LOCKED, env: process.env })
@@ -433,8 +443,8 @@ async function start(): Promise<void> {
         if (!wired.pluginsManager.stoppedBox()) trusted.show()
         return
       }
-      if (editor === null || editor.isDestroyed()) {
-        editor = show(editorWindow())
+      if (editor === null || editor === undefined || editor.isDestroyed()) {
+        if (editor !== undefined) editor = show(editorWindow())
         return
       }
       if (editor.isMinimized()) editor.restore()
@@ -443,17 +453,18 @@ async function start(): Promise<void> {
 
     // The built-ins main decides with are frozen for the run before the core modules start
     freezeIntrinsics()
-    await wired.pluginsManager.start()
-    if (quitting.started()) return
-    // A control failed at start: only the trusted window opens, or the native box with the security view off
-    const stopped = wired.pluginsManager.stopped()
-    if (stopped !== null) onFailure({ action: 'stopped', mode: stopped, box: wired.pluginsManager.stoppedBox() })
-    else {
-      editor = show(editorWindow())
-      updater.ready()
-      // Over the editor, on the startup flow every install goes through
-      if (wired.pluginsManager.startupDue()) trusted.show()
-    }
+    await startWindows(wired.pluginsManager, {
+      quitting: () => quitting.started(),
+      // A control failed at start: only the trusted window opens, or the native box with the security view off
+      onStopped: mode => onFailure({ action: 'stopped', mode, box: wired.pluginsManager.stoppedBox() }),
+      editorShown: () => editor?.isDestroyed() === false,
+      openEditor: () => { editor = show(editorWindow()) },
+      ready: () => {
+        updater?.ready()
+        // Over the editor, on the startup flow every install goes through
+        if (wired.pluginsManager.startupDue()) trusted.show()
+      },
+    })
   } catch (err) {
     tell(err)
     code = 1

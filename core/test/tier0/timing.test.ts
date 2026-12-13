@@ -6,7 +6,7 @@ import { check, lastRecords, logStamps, summarize, type Baseline, type Kind, typ
 
 const machine = { freeGb: 6, load: 4, others: 2 }
 const sample = (kind: Kind, ms: Partial<Record<Measure, number>>): Sample => ({
-  kind, ms: { ready: 575, shown: 700, editor: 147, firstNote: 11, quit: 280, ...ms }, quitTotalMs: 1030, stoppingMs: 858,
+  kind, ms: { ready: 575, shown: 700, editor: 147, firstNote: 11, quit: 280, ...ms }, quitTotalMs: 280, stoppingMs: 858,
   before: machine, after: machine, othersRose: false,
 })
 const five = (values: Partial<Record<Measure, number>>[]) => values.map(ms => sample('cold', ms))
@@ -60,7 +60,7 @@ describe('tier 0 timing\'s check', () => {
     expect(check(busy, f6)).toEqual(['cold.editor: slowest 1653 ms (median 1651 ms, first 1649 ms), past its baseline 147 ms × 2 = 294 ms'])
   })
 
-  it('fails 1000 ms of added work at the quit, which is timed without the draft grace', () => {
+  it('fails 1000 ms of added work at the quit', () => {
     const slow = summarize(five([1, 2, 3, 4, 5].map(() => ({ quit: 1280 }))))
     expect(check(set(), slow)).toEqual(['cold.quit: slowest 1280 ms (median 1280 ms, first 1280 ms), past its baseline 280 ms × 2 = 560 ms'])
   })

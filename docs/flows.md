@@ -29,13 +29,13 @@ Example: `core/backend/wire.ts:100` makes the holder. `:110` hands luoshu a publ
 
 `core/api` holds the data every part agrees on, written as zod schemas. A zod schema is a runtime parser: `schema.safeParse(value)` answers `{ success, data }` and never throws. Anything that crosses a trust boundary is parsed once at the edge by one of these schemas and read as typed data after.
 
-Example: `core/api/envelope.ts:60` is `callEnvelope`, the exact fields of a call. The router parses every incoming call with it at `core/backend/router/shape.ts:26`. Each provider action's arguments have their own schema in the table at `core/api/actions.ts:222`, applied at `core/backend/router/shape.ts:47`.
+Example: `core/api/envelope.ts:60` is `callEnvelope`, the exact fields of a call. The router parses every incoming call with it at `core/backend/router/shape.ts:26`. Each provider action's arguments have their own schema in the table at `core/api/actions.ts:280`, applied at `core/backend/router/shape.ts:47`.
 
 ### The grants snapshot
 
 The plugins manager owns every grant. On each change it builds a numbered, frozen copy of what every plugin holds, the grants snapshot. It pushes that snapshot to the gate. The gate answers each decision with the number of the snapshot it decided on (`view`). The router refuses any answer whose number is not the current one, so a decision made on old grants never lets a call on.
 
-Example: the shape is `GrantsSnapshot` at `core/api/policy-jobs.ts:138`. It is built at `core/backend/plugins-manager/changes.ts:228`, numbered by `n` in `bump` at `core/backend/plugins-manager/base.ts:492` and compared at `core/backend/router/provide.ts:107`.
+Example: the shape is `GrantsSnapshot` at `core/api/policy-jobs.ts:138`. It is built at `core/backend/plugins-manager/changes.ts:328`, numbered by `n` in `bump` at `core/backend/plugins-manager/base.ts:529` and compared at `core/backend/router/provide.ts:107`.
 
 ### The abort signal on a call
 
@@ -160,12 +160,12 @@ sequenceDiagram
 - A new exit between `prepare` and `perform` in `core/backend/router/provide.ts:197-233` that doesn't call `release()` leaves the note's latch held. Every later call on that note then waits in `prepare` until its own deadline
 - Anything awaited between the canonical judgement (`core/backend/router/provide.ts:217`) and `perform` (`:233`) lets the grants snapshot move in between. Only the frozen `prepared` should reach `perform`, never the object `prepare` returned
 - `decideFor` trusts only `allow === true` with `view` equal to the current snapshot (`core/backend/router/provide.ts:103-108`). Reading the answer loosely, or dropping the view check, turns an old or malformed answer into a yes
-- A new provider action needs its row in `core/api/actions.ts:222`. A row with `capability: null` is `free` at the floor (`core/backend/router/shape.ts:102`) and skips the gate
+- A new provider action needs its row in `core/api/actions.ts:280`. A row with `capability: null` is `free` at the floor (`core/backend/router/shape.ts:102`) and skips the gate
 - Flood control's answers are read so a throw or an odd value drops or fails the message (`core/backend/router/door.ts:186-190`, `core/backend/router/open-calls.ts:24-33`). A refactor that defaults to `pass` fails open
 
 ## Flow 2: the editor saving a note
 
-**Starts:** the human saves in the editor window, which calls `Notes.save` (`core/frontend/editor/notes.ts:167`).
+**Starts:** the human saves in the editor window, which calls `Notes.save` (`core/frontend/editor/notes.ts:281`).
 **Ends:** the note is on disk under its new version, the window gets the version back, luoshu publishes `luoshu.changed` with the path and the bus delivers it to every subscriber the gate lets list that path. No history commit happens on this path.
 
 ```mermaid
@@ -221,7 +221,7 @@ sequenceDiagram
 
 ### Call path
 
-1. `core/frontend/editor/notes.ts:167` `Notes.save`: sends `luoshu.write` with the path, text and `baseVersion` (`:176-180`). `onBehalf` names the plugins that edited the note through the drawer
+1. `core/frontend/editor/notes.ts:281` `Notes.save`: `send` at `:312` sends `luoshu.write` with the path, text and `baseVersion` (`:317-320`). `onBehalf` names the plugins that edited the note through the drawer
 2. `core/frontend/editor/link.ts:34` `CoreLink.call`: `{ v: 1, kind: 'call', id, action, args, onBehalf }`
 3. `core/frontend/editor/preload.ts:6` `send`: `ipcRenderer.send('hetu:window', message)`, the page's only way to main
 4. `core/backend/runtime/window-way.ts:60` the IPC listener in `WindowWay`: names the load `n` and hands the message to the router's `window` way
@@ -237,7 +237,7 @@ sequenceDiagram
 14. `core/backend/providers/luoshu/luoshu.ts:308` `publish('changed', path)`: the closure from `core/backend/modules/modules.ts:420` `luoshuPublish` (only `changed` and `outside`, a throw never fails the write) to `core/backend/wire.ts:110` and `core/backend/router/router.ts:64` `publishCore`
 15. `core/backend/providers/luoshu/luoshu.ts:713` frees the latch in `finally`
 16. `core/backend/router/open-calls.ts:111` `finish`: the reply with the new version, the audit record with `onBehalf` (`:132`)
-17. `core/frontend/editor/notes.ts:183-192`: the page keeps the version and drops the draft. On `stale` or `locked` it keeps the draft and tells the human (`:196-200`)
+17. `core/frontend/editor/notes.ts:327` and `:295`: the page keeps the version and drops the draft. On `stale` or `locked` it keeps the draft and tells the human (`:301-304`)
 18. `core/backend/router/bus.ts:132` `publish`: for each live subscription of `luoshu.changed`, a path goes nowhere while the gate is down (`:138`) and only to subscribers whose `canList` answers true (`:143`), through `core/backend/router/provide.ts:150` `listable` to `core/backend/policy/gate/gate.ts:164` `canList`
 19. `core/backend/router/bus.ts:252` `deliver`: one credit per event, past the credits it drops and later sends one `events.dropped`
 20. A plugin's side: a plugin subscribed to `luoshu.changed` (judged under `events.subscribe` at `core/backend/router/shape.ts:148`), hears the event in `core/sdk/events.ts:99` `receive`, acks at `:161` and reads the note again through flow 1
@@ -329,47 +329,47 @@ sequenceDiagram
 The plugin's ask:
 
 1. `core/backend/policy/gate/gate.ts:118` in `judgeItems`: at stage `canonical` an item on the `firstUse` list answers `{ ask: key, view }`
-2. `core/backend/router/provide.ts:77` `decideFor` calls `raise` at `:111` (defined at `:119`), which calls the plugins manager's `asks` handed in at `core/backend/plugins-manager/plugins-manager.ts:29`
+2. `core/backend/router/provide.ts:77` `decideFor` calls `raise` at `:111` (defined at `:119`), which calls the plugins manager's `asks` handed in at `core/backend/plugins-manager/plugins-manager.ts:31`
 3. `core/backend/plugins-manager/identities.ts:40` `asks.raise`: only a plugin's own granted item that asks, `declined` after a Cancel this run (`:46`), else `requests.raise` of `item.on` at `:48` within `firstUseAsks`
-4. `core/backend/plugins-manager/requests.ts:150` `raise` and `hold` at `:157`: the same change finds the open request, past the plugin's places is `throttled` (`:164`), else a request id with the state's fingerprint (`:166`) and a `security.request` record (`:172`)
+4. `core/backend/plugins-manager/requests.ts:153` `raise` and `hold` at `:160`: the same change finds the open request, past the plugin's places is `throttled` (`:167`), else a request id with the state's fingerprint (`:168-169`) and a `security.request` record (`:175`)
 5. `core/backend/router/provide.ts:112`: the call answers `needs-confirm` with the request id
 
 The human's request:
 
-6. `core/frontend/trusted/view.ts:559` `ask`: `security.request` with the change. The floor admits it from any window (`core/api/actions.ts:133`)
-7. `core/backend/plugins-manager/plugins-manager.ts:43` `serve` to `core/backend/plugins-manager/changes.ts:24` `request`, parsed by the change schema
-8. `core/backend/plugins-manager/requests.ts:126` `request` asks `asked` at `:238`, which asks `core/backend/security-view/security-view.ts:12` `asked` with one of three answers. `apply`: a narrowing applies at once with its record after (`requests.ts:130-133`). `land`: from the trusted window with `confirmOff` on and no word to type, the `security.confirm` record lands and the change applies at once through `landThenApply` (`:136-139`). `hold`: anything else waits for the Confirm (`:140`)
+6. `core/frontend/trusted/view.ts:559` `ask`: `security.request` with the change. The floor admits it from any window (`core/api/actions.ts:171`)
+7. `core/backend/plugins-manager/plugins-manager.ts:39` `serve` to `core/backend/plugins-manager/changes.ts:34` `request`, parsed by the change schema
+8. `core/backend/plugins-manager/requests.ts:129` `request` asks `asked` at `:242`, which asks `core/backend/security-view/security-view.ts:12` `asked` with one of three answers. `apply`: a narrowing applies at once with its record after (`requests.ts:133-137`). `land`: from the trusted window with `confirmOff` on and no word to type, the `security.confirm` record lands and the change applies at once through `landThenApply` (`:139-142`). `hold`: anything else waits for the Confirm (`:143`)
 
 The Confirm:
 
 9. `core/frontend/trusted/view.ts:510` `confirm`: `security.confirm` with the request id and any typed word
 10. `core/backend/router/shape.ts:89-99` `floorOf`: `from: 'trusted'` only. Inside the trusted window's focus delay, `INPUT_DELAY_MS` (`core/api/trusted.ts:13`), it answers `throttled` (`armed` at `core/backend/runtime/trusted.ts:37`), as does a request or a folder pick while one can apply with no Confirm. Every other call goes on. Past it the Confirm also takes a press main heard in the window in the last second (`takePress` at `core/backend/runtime/trusted.ts:55`) and answers `throttled` with none. A request or a folder pick needs one too while it can apply with no Confirm (`appliesUnasked` at `core/backend/plugins-manager/changes.ts:27`)
-11. `core/backend/plugins-manager/plugins-manager.ts:45-46` to `core/backend/plugins-manager/changes.ts:36` to `core/backend/plugins-manager/requests.ts:208` `confirm`, inside `exclusive`, one change at a time
-12. `core/backend/plugins-manager/requests.ts:215` `confirmed` asks `core/backend/security-view/security-view.ts:18` `confirms`: first in line for `FIRST_IN_LINE_MS` (`core/api/trusted.ts:18`) and the word typed for a security control's off (`security-view.ts:31`)
-13. `core/backend/plugins-manager/requests.ts:220`: the fingerprint read again, a moved state is `stale`
-14. `core/backend/plugins-manager/requests.ts:303` `landThenApply`: the `security.confirm` record must land (`:313`), a lost record applies nothing (`:317`), then `applyNow` at `:323`
-15. `core/backend/plugins-manager/changes.ts:58` `applyNow`: `item.on` goes to `switchItem` at `:204` (no classing, the entry's item leaves `firstUse`), `grant.widen` and `grant.narrow` to `grant` at `:130`
-16. `core/backend/plugins-manager/changes.ts:143` `classes` at `core/backend/plugins-manager/classes.ts:83`: `askClasses` at `:60` calls the classifier at `:65` (`core/backend/policy/grant-risk-classifier/decide.ts:9` `classes`) and checks the answer with `checkedAnswer` at `:69` (`core/api/classes.ts:86`). Down, or an answer the check refuses, counts as the highest class with every item asking
+11. `core/backend/plugins-manager/plugins-manager.ts:47-49` to `core/backend/plugins-manager/changes.ts:129` to `core/backend/plugins-manager/requests.ts:212` `confirm`, inside `exclusive`, one change at a time
+12. `core/backend/plugins-manager/requests.ts:264` `confirmed` asks `core/backend/security-view/security-view.ts:18` `confirms`: first in line for `FIRST_IN_LINE_MS` (`core/api/trusted.ts:18`) and the word typed for a security control's off (`security-view.ts:31`)
+13. `core/backend/plugins-manager/requests.ts:223`: the fingerprint read again, a moved state is `stale`
+14. `core/backend/plugins-manager/requests.ts:307` `landThenApply`: the `security.confirm` record must land (`:317`), a lost record applies nothing (`:322`), then `applyNow` at `:327`. A change refused `unavailable` because the start has not scanned the plugin folder yet stays held, so its Confirm can come again (`:332`)
+15. `core/backend/plugins-manager/changes.ts:152` `applyNow`, which refuses a `plugin.` change `unavailable` until the start scanned the plugin folder (`:155`): `item.on` goes to `switchItem` at `:208` (no classing, the entry's item leaves `firstUse`), `grant.widen` and `grant.narrow` to `grant` at `:211`
+16. `core/backend/plugins-manager/changes.ts:243` `classes` at `core/backend/plugins-manager/classes.ts:83`: `askClasses` at `:60` calls the classifier at `:65` (`core/backend/policy/grant-risk-classifier/decide.ts:9` `classes`) and checks the answer with `checkedAnswer` at `:69` (`core/api/classes.ts:86`). Down, or an answer the check refuses, counts as the highest class with every item asking
 17. `core/backend/plugins-manager/classes.ts:111` `decided`: each entry's class and asks with whether it `rises`, read from the stored class numbers
-18. `core/backend/plugins-manager/changes.ts:145-148`: `settle(others, true)` writes entries that rise first (`core/backend/plugins-manager/classes.ts:243`), then the plugin's own entry through `core/backend/boot/state.ts:317` `writePlugin`, then `settle(others, false)` for the ones that fall
-19. `core/backend/plugins-manager/changes.ts:149-150` `raiseOwed` then `bump`
-20. `core/backend/plugins-manager/base.ts:492` `bump`: `n` plus one, `modules.bumped` at `core/backend/modules/modules.ts:249` pushes to the gate at `:347`, which reads `grantsSnapshot` (`core/backend/plugins-manager/changes.ts:228`) into `stateChanged` (`core/backend/policy/gate/gate.ts:177`)
+18. `core/backend/plugins-manager/changes.ts:245-248`: `settle(others, true)` writes entries that rise first (`core/backend/plugins-manager/classes.ts:243`), then the plugin's own entry through `core/backend/boot/state.ts:317` `writePlugin`, then `settle(others, false)` for the ones that fall
+19. `core/backend/plugins-manager/changes.ts:249-250` `raiseOwed` then `bump`
+20. `core/backend/plugins-manager/base.ts:529` `bump`: `n` plus one, `modules.bumped` at `core/backend/modules/modules.ts:249` pushes to the gate at `:347`, which reads `grantsSnapshot` (`core/backend/plugins-manager/changes.ts:328`) into `stateChanged` (`core/backend/policy/gate/gate.ts:177`)
 21. `core/backend/plugins-manager/lifecycle.ts:226` `refresh` calls `link.changed()` at `:234`, which is `core/backend/router/router.ts:75` `changed`: `bus.sync` asks again about subscriptions, then `rejudge` at `:85`
 22. `core/backend/router/provide.ts:288` `rejudge`: every open call the gate let on is judged again on its frozen scope, no prompt raised. A refusal calls `revoke` (`:292`) with `stale`, or `policy-down` when the gate can't judge
 23. `core/backend/router/open-calls.ts:179` `revoke`: a call not yet in perform stops at once with the code (`:185`). One in perform gets its signal aborted (`:187`) and answers the code if its perform throws (`core/backend/router/provide.ts:237`)
 
 ### Where a change here usually goes wrong
 
-- The write order: entries that rise before the change's own write, entries that fall after (`core/backend/plugins-manager/classes.ts:243-254`, `core/backend/plugins-manager/changes.ts:145-148`). A failed write then leaves a class too high, never too low. Reordering them, or awaiting the falling writes as the rising ones are, breaks that
-- Record before apply: `landThenApply` applies nothing when the `security.confirm` record is lost (`core/backend/plugins-manager/requests.ts:317`). The one exception is switching recording off (`stopping`), which applies even with its record lost, since the log it switches off is what can't write. A shortcut that applies first loses the trail for exactly the widening changes
-- The fingerprint must cover every file the change reads (`core/backend/plugins-manager/base.ts:234-238`, `core/backend/boot/state.ts:335`). A new change kind that reads another file needs it there, or a Confirm applies over an edit made after the request
-- Every applied change that moves grants must end in `bump` (`core/backend/plugins-manager/base.ts:492`). A path that writes an entry without it leaves the gate on the old snapshot and open calls never judged again
+- The write order: entries that rise before the change's own write, entries that fall after (`core/backend/plugins-manager/classes.ts:243-254`, `core/backend/plugins-manager/changes.ts:245-248`). A failed write then leaves a class too high, never too low. Reordering them, or awaiting the falling writes as the rising ones are, breaks that
+- Record before apply: `landThenApply` applies nothing when the `security.confirm` record is lost (`core/backend/plugins-manager/requests.ts:322`). The one exception is switching recording off (`stopping`), which applies even with its record lost, since the log it switches off is what can't write. A shortcut that applies first loses the trail for exactly the widening changes
+- The fingerprint must cover every file the change reads (`core/backend/plugins-manager/base.ts:242-247`, `core/backend/boot/state.ts:335`). A new change kind that reads another file needs it there, or a Confirm applies over an edit made after the request
+- Every applied change that moves grants must end in `bump` (`core/backend/plugins-manager/base.ts:529`). A path that writes an entry without it leaves the gate on the old snapshot and open calls never judged again
 - `rejudge` uses the frozen scope the gate let on and raises no prompt (`core/backend/router/provide.ts:288-294`). Passing a live object or allowing a prompt there opens an ask loop on every grant change
 
 ## Flow 4: boot to ready
 
-**Starts:** Electron loads `core/backend/main.ts`. `beforeReady` runs synchronously (`:312`). The top-level code then runs the stdio shim (`:320`) when hetu was started as one, else calls `void start()` (`:321`) when `beforeReady` returned something other than `null`. `start` is at `:44`.
-**Ends:** either `core.ready` is recorded with every policy job's state and the editor window opens, or hetu is in the stopped mode with only the trusted window, or the native box when the security view is off. The stopped mode after a fail-safe control (the gate, flood control or the lock) failed at start, or left a start marker that shows its start hung main the run before, offers three answers: Try again, Start with it switched off and Quit.
+**Starts:** Electron loads `core/backend/main.ts`. `beforeReady` runs synchronously (`:478`). The top-level code then runs the stdio shim (`:486`) when hetu was started as one, else calls `void start()` (`:487`) when `beforeReady` returned something other than `null`. `start` is at `:60`.
+**Ends:** either the editor window opens once the core modules are up and the fail-safe checks passed, while the door and the plugin folder's plugins still start behind it, and `core.ready` is recorded with every policy job's state once every plugin settled, after which the update check and the startup flow run, or hetu is in the stopped mode with only the trusted window, or the native box when the security view is off. The stopped mode after a fail-safe control (the gate, flood control or the lock) failed at start, or left a start marker that shows its start hung main the run before, offers three answers: Try again, Start with it switched off and Quit.
 
 ```mermaid
 sequenceDiagram
@@ -381,7 +381,7 @@ sequenceDiagram
     participant M as core modules
     participant G as gate
     participant FC as flood control
-    participant RT as runtime (quit.ts, windows)
+    participant RT as runtime (start-windows.ts, quit.ts, windows)
     participant TW as trusted window
 
     MAIN->>BOOT: boot()
@@ -392,7 +392,8 @@ sequenceDiagram
     BOOT-->>MAIN: Booted
     MAIN->>WIRE: wireCore
     WIRE->>WIRE: modules, recording, router, plugins manager
-    MAIN->>PM: start()
+    MAIN->>RT: startWindows
+    RT->>PM: start(), then waits for pastCore
     PM->>PM: readDoor, door.js read once
     PM->>PM: start markers the run before left
     alt a control's start hung main the run before
@@ -405,6 +406,8 @@ sequenceDiagram
     alt a fail-safe control failed
         M->>M: every other module left never begun
         PM->>PM: enterStopped
+        PM-->>RT: pastCore ended
+        RT->>MAIN: onStopped
         MAIN->>RT: afterFailure
         alt security view off
             RT->>RT: native box, Quit or Try again
@@ -413,52 +416,57 @@ sequenceDiagram
         end
     else
         M->>M: classifier, storage, luoshu, history, exec, heartbeat, recording, security view
+        PM-->>RT: pastCore up
+        RT->>MAIN: openEditor
+        MAIN->>RT: editor window with its window way
         PM->>PM: replan, pump, mint each half's port, the door first in its utility process
         PM->>PM: classAll, scan, replan, settled
         PM->>PM: core.ready
-        MAIN->>RT: editor window with its window way
+        RT->>MAIN: ready, the update check and the startup flow
     end
 ```
 
 ### Call path
 
-1. `core/backend/main.ts:312` `beforeReady` (`core/backend/runtime/before-ready.ts`), then `runShim` at `:320` for the stdio shim (`core/backend/runtime/shim.ts:235`, flow 5) or `void start()` at `:321` when it returned something other than `null`, which runs `start` at `:44`
-2. `core/backend/main.ts:48` `installDirFor` (`core/backend/runtime/before-ready.ts:73`): the install folder and the folder of the code built beside `main.js`, inside `app.asar` in a packaged build. The plugins manager gets `door.js` in that folder as `doorFile` (`core/backend/main.ts:194`)
-3. `core/backend/main.ts:55` `boot` at `core/backend/boot/boot.ts:128`: the data folder, the lock at `:131` (one hetu per data folder), then the call to `checked` at `:133` inside the `try` after the lock (`checked` is defined at `:140`)
+1. `core/backend/main.ts:478` `beforeReady` (`core/backend/runtime/before-ready.ts`), then `runShim` at `:486` for the stdio shim (`core/backend/runtime/shim.ts:235`, flow 5) or `void start()` at `:487` when it returned something other than `null`, which runs `start` at `:60`
+2. `core/backend/main.ts:64` `installDirFor` (`core/backend/runtime/before-ready.ts:73`): the install folder and the folder of the code built beside `main.js`, inside `app.asar` in a packaged build. The plugins manager gets `door.js` in that folder as `doorFile` (`core/backend/main.ts:259`)
+3. `core/backend/main.ts:71` `boot` at `core/backend/boot/boot.ts:128`: the data folder, the lock at `:131` (one hetu per data folder), then the call to `checked` at `:133` inside the `try` after the lock (`checked` is defined at `:140`)
 4. `core/backend/boot/boot.ts:144` `log.open()`: the event log. A log that can't open leaves notes usable and `logHealthy` false
 5. `core/backend/boot/boot.ts:150` `store.load()` at `core/backend/boot/state.ts:350`: each file alone through `readChecked` at `:199`, the hash line checked before parsing (`:208`), a later format read as `newer` and never written over (`:217`), format 2 (`OLDER` at `:15`) read by the older schema (`:218-221`)
 6. `core/backend/boot/boot.ts:156-162`: a missing switches file is `gone` and suspect when hetu ran here before
 7. `core/backend/boot/boot.ts:169-176`: default switches written before anything is logged
 8. `core/backend/boot/boot.ts:180` `store.upgrade` at `core/backend/boot/state.ts:357`: each file the load read in format 2 written back in format 3 (`FORMAT` at `:14`), a failed write left for the next start
 9. `core/backend/boot/boot.ts:185-201`: `boot.check`, `boot.suspect`, `boot.default-written` and `boot.upgraded` records, unless recording is switched off
-10. `core/backend/main.ts:105` `app.whenReady`, sessions locked down at `:109-116`
-11. `core/backend/main.ts:191` `wireCore` at `core/backend/wire.ts:97`: `buildModules` at `:104`, `createRecording` at `:115`, `createGateActions` at `:124`, `new Router` at `:133`, the served parts at `:143-145`, `new PluginsManager` at `:146`, `router.read` at `:161`
-12. `core/backend/main.ts:295` `freezeIntrinsics`: the built-ins main decides with are frozen before any module starts
-13. `core/backend/main.ts:296` `pluginsManager.start` at `core/backend/plugins-manager/plugins-manager.ts:230`
-14. `core/backend/plugins-manager/plugins-manager.ts:231` `readDoor` (`core/backend/plugins-manager/inventory.ts:17`): `door.js` read once, its record built in code by `doorRead` (`core/backend/plugins-manager/verify.ts:63`) with no manifest read and no hash to check it against. Code that can't be read leaves the door refused `missing` and the start goes on without it
-15. `core/backend/plugins-manager/plugins-manager.ts:236-246`: the fail-safe controls are the judging modules and every expected guard (`failSafeControls` at `core/api/ids.ts:123`), today the gate, flood control and the lock. A start marker the run before left (`readStartMarkers` at `core/backend/plugins-manager/folders.ts:125`) names a control whose start hung main and enters the stopped mode before any module begins (`:244`). One of a control the human switched off is cleared instead (`:240-242`). An expected guard no core module holds that reads neither on nor off stops hetu too (`:245-246`). The lock guard expected on every write, remove and move (`core/api/ids.ts:90-92`) is a core module's, so it starts with the modules
-16. `core/backend/plugins-manager/plugins-manager.ts:247` `modules.start` at `core/backend/modules/modules.ts:177`: the fail-safe controls first and alone (`:184-189`), in the order of `coreModuleIds` (`core/api/ids.ts:130`): `gate`, `flood-control`, `lock`
+10. `core/backend/main.ts:139` `app.whenReady`, sessions locked down at `:145` and `:170`
+11. `core/backend/main.ts:256` `wireCore` at `core/backend/wire.ts:97`: `buildModules` at `:104`, `createRecording` at `:115`, `createGateActions` at `:124`, `new Router` at `:133`, the served parts at `:143-145`, `new PluginsManager` at `:146`, `router.read` at `:161`
+12. `core/backend/main.ts:455` `freezeIntrinsics`: the built-ins main decides with are frozen before any module starts
+13. `core/backend/main.ts:456` `startWindows` (`core/backend/runtime/start-windows.ts:25`) calls `pluginsManager.start` (`:26`) at `core/backend/plugins-manager/plugins-manager.ts:331`, which runs `starting` at `:339` and, however it ends, settles `pastCore` as `ended` if it had not said `up` (`:334-336`), then waits for `pastCore` (`start-windows.ts:29`)
+14. `core/backend/plugins-manager/plugins-manager.ts:340` `readDoor` (`core/backend/plugins-manager/inventory.ts:17`): `door.js` read once, its record built in code by `doorRead` (`core/backend/plugins-manager/verify.ts:63`) with no manifest read and no hash to check it against. Code that can't be read leaves the door refused `missing` and the start goes on without it
+15. `core/backend/plugins-manager/plugins-manager.ts:343-356`: the fail-safe controls are the judging modules and every expected guard (`failSafeControls` at `core/api/ids.ts:123`), today the gate, flood control and the lock. A start marker the run before left (`readStartMarkers` at `core/backend/plugins-manager/folders.ts:125`) names a control whose start hung main and enters the stopped mode before any module begins (`:354`). One of a control the human switched off is cleared instead (`:350-352`). An expected guard no core module holds that reads neither on nor off stops hetu too (`:355-356`). The lock guard expected on every write, remove and move (`core/api/ids.ts:90-92`) is a core module's, so it starts with the modules
+16. `core/backend/plugins-manager/plugins-manager.ts:357` `modules.start` at `core/backend/modules/modules.ts:177`: the fail-safe controls first and alone (`:184-189`), in the order of `coreModuleIds` (`core/api/ids.ts:130`): `gate`, `flood-control`, `lock`
 17. `core/backend/modules/modules.ts:209` `marked`: for each fail-safe control that is on, one at a time, its start marker written and synced (`:213`, `writeStartMarker` at `core/backend/plugins-manager/folders.ts:107`), `begin` at `:293` within `readyMs`, `push` at `:342` and the marker cleared once that push returned (`:216`). A start that hangs main leaves its marker for the next launch. The gate's push is `stateChanged(grants())` at `:347` and the lock's hands it the notes folder (`:352-355`). A throw or a start past `readyMs` marks it failed (`:313-314`, `:358-360`). Flood control has no start and no push
 18. `core/backend/modules/modules.ts:187-188`: a fail-safe control failed leaves every other module never begun, except recording and the security view, which last with flood control and the lock (`:24`)
 19. `core/backend/modules/modules.ts:189` `bring(rest)` at `:198`: `run` at `:322` opens storage, starts history (finds git) and exec, opens the heartbeat at `:326` (`core/backend/heartbeat/heartbeat.ts:32`). Push hands luoshu and history the notes folder (`modules.ts:349-355`)
-20. `core/backend/plugins-manager/plugins-manager.ts:266-267`: a fail-safe control that failed calls `enterStopped` at `core/backend/plugins-manager/lifecycle.ts:63`, which stops every plugin and closes the modules, gate last (`:69`)
-21. `core/backend/main.ts:299-300`: the stopped mode goes to `afterFailure` at `core/backend/runtime/quit.ts:134`. With the security view off, the native box (`:138-143`, buttons from `stoppedBox` at `:113`) offers Quit or Try again. Otherwise only the trusted window opens (`:145-148`)
+20. `core/backend/plugins-manager/plugins-manager.ts:376-377`: a fail-safe control that failed calls `enterStopped` at `core/backend/plugins-manager/lifecycle.ts:63`, which stops every plugin and closes the modules, gate last (`:69`)
+21. `core/backend/runtime/start-windows.ts:35-37`: a start that ended in the stopped mode before the core was up tells main through `onStopped` (`core/backend/main.ts:459`), which goes to `afterFailure` at `core/backend/runtime/quit.ts:236` by `onFailure` (`core/backend/main.ts:234`). With the security view off, the native box (`:240-258`, buttons from `stoppedBox` at `:215`) offers Quit or Try again. Otherwise only the trusted window opens (`:259-263`)
 22. The three answers in the trusted window: `stoppedScreen` at `core/frontend/trusted/view.ts:146` offers `retry`, `switch-off` and `quit` (`:156`), drawn by `Stopped` at `core/frontend/trusted/requests.tsx:38`
-    - Try again: `relaunch` at `core/frontend/trusted/view.ts:584`, served by `core/backend/main.ts:223-226` (`app.relaunch`). The quit that follows clears every start marker (`core/backend/runtime/quit.ts:82`, `core/backend/plugins-manager/lifecycle.ts:120`)
-    - Start with it switched off: `choiceChange` at `core/frontend/trusted/view.ts:176` asks for `plugin.off` of the control, which needs its id typed (flow 3), then `applyNow` clears the restart marker (`core/backend/plugins-manager/changes.ts:61`) with the control's start marker (`:68`) and the page calls `app.relaunch` (`view.ts:517`)
-    - Quit: `quit` at `core/frontend/trusted/view.ts:634`, served by `core/backend/main.ts:227`. A clean Quit keeps a start marker, so the next launch stops in the fail-safe again
-23. `core/backend/plugins-manager/plugins-manager.ts:268-270`: otherwise `replan` (`core/backend/plugins-manager/lifecycle.ts:157`), `pump` (`:294`), `launch` (`:355`) and `mint` (`:366`), which makes each half's port, registers it with the router in the same step and sends `init` (`:403`). The door ranks before every plugin (`core/backend/plugins-manager/base.ts:459`) and its port is registered as the utility process the core started (`lifecycle.ts:380`), a worker's as a plain port (`:389`)
-24. `core/backend/plugins-manager/plugins-manager.ts:272-276`: `classAll`, `scan` of the plugin folder (`core/backend/plugins-manager/inventory.ts:34`), `replan`, `settled`
-25. `core/backend/plugins-manager/plugins-manager.ts:277`: the `core.ready` record with every policy job's state
-26. `core/backend/main.ts:301` the editor window: `editorWindow` at `:244` opens it and binds its `WindowWay` at `:247`
+    - Try again: `relaunch` at `core/frontend/trusted/view.ts:584`, served by `core/backend/main.ts:343-346` (`app.relaunch`). The quit that follows clears every start marker (`core/backend/runtime/quit.ts:84`, `core/backend/plugins-manager/lifecycle.ts:120`)
+    - Start with it switched off: `choiceChange` at `core/frontend/trusted/view.ts:176` asks for `plugin.off` of the control, which needs its id typed (flow 3), then `applyNow` clears the restart marker (`core/backend/plugins-manager/changes.ts:158`) with the control's start marker (`:165`) and the page calls `app.relaunch` (`view.ts:517`)
+    - Quit: `quit` at `core/frontend/trusted/view.ts:634`, served by `core/backend/main.ts:347`. A clean Quit keeps a start marker, so the next launch stops in the fail-safe again
+23. `core/backend/plugins-manager/plugins-manager.ts:378` otherwise `pastCore` says `up`, and `startWindows` opens the editor at `core/backend/runtime/start-windows.ts:30` unless a quit began or an editor is open already: `openEditor` at `core/backend/main.ts:461` runs `editorWindow` at `:379` and binds its `WindowWay` at `:382`. No plugin has started yet, so a plugin that never says ready holds only itself. A second start before this opens nothing (`core/backend/main.ts:437-452`)
+24. `core/backend/plugins-manager/plugins-manager.ts:379-380`: `phase` becomes `all`, then `replan` (`core/backend/plugins-manager/lifecycle.ts:157`), `pump` (`:294`), `launch` (`:355`) and `mint` (`:366`), which makes each half's port, registers it with the router in the same step and sends `init` (`:403`). The door ranks before every plugin (`core/backend/plugins-manager/base.ts:496`) and its port is registered as the utility process the core started (`lifecycle.ts:380`), a worker's as a plain port (`:389`)
+25. `core/backend/plugins-manager/plugins-manager.ts:383-389`: `classAll`, `scan` of the plugin folder (`core/backend/plugins-manager/inventory.ts:34`), then `scanned` is set (`:386`), `replan`, `settled`. Until `scanned`, a `plugin.` change and an install answer `unavailable` (`core/backend/plugins-manager/changes.ts:155`, `:492`, `core/backend/plugins-manager/plugins-manager.ts:283`), since the scan would replace what they wrote
+26. `core/backend/plugins-manager/plugins-manager.ts:390`: the `core.ready` record with every policy job's state
+27. `core/backend/runtime/start-windows.ts:39-40`: once the start ended with no quit and no stop, an editor not yet open opens now (only a start that ended before the core was up gets here without one) and `ready` runs (`core/backend/main.ts:462-466`): the updater's `ready` and, while no plugin is installed, the startup flow in the trusted window over the editor
 
 ### Where a change here usually goes wrong
 
 - The fail-safe controls start first and alone, each marked on disk across its start (`core/backend/modules/modules.ts:184-189`, `:209-218`). A module that judges yes or no but is left out of `judgingModuleIds` (`core/api/ids.ts:100`) can fail or hang at start with hetu running on without it
 - State files are checked by their hash line before any parse (`core/backend/boot/state.ts:208`) and a newer format is never written over (`:217`, `:295`). A format change needs `FORMAT`, `OLDER`, the older schema and `upgrade` moved together
 - Defaults are written before anything is logged (`core/backend/boot/boot.ts:164-176`). Logging first lets a crash in between make the next boot read a new install as a wipe
-- `freezeIntrinsics` runs before `pluginsManager.start` (`core/backend/main.ts:295-296`). Any module code that runs earlier, at import or in `wireCore`, sees unfrozen built-ins
-- An expected guard nobody holds stops every start (`core/backend/plugins-manager/plugins-manager.ts:245-246`). Adding one to `core/api/ids.ts:90-92` before its module exists locks hetu in the stopped mode
+- `freezeIntrinsics` runs before `startWindows` starts the plugins manager (`core/backend/main.ts:455-456`). Any module code that runs earlier, at import or in `wireCore`, sees unfrozen built-ins
+- An expected guard nobody holds stops every start (`core/backend/plugins-manager/plugins-manager.ts:355-356`). Adding one to `core/api/ids.ts:90-92` before its module exists locks hetu in the stopped mode
+- The editor opens as soon as `pastCore` says `up` (`core/backend/plugins-manager/plugins-manager.ts:378`), before the door and the plugin folder's plugins start. A step put in the start before that line delays the window, and anything the start does after it runs with the editor open: a change that reads the plugin folder must wait for `scanned` as `applyNow` and `installNow` do (`core/backend/plugins-manager/changes.ts:155`, `:492`), or the scan replaces what it wrote
 
 ## Flow 5: an MCP client's call under a pair
 
@@ -542,16 +550,16 @@ sequenceDiagram
 8. `core/sdk/calls.ts:150`: `onBehalf` goes on the envelope. The utility half posts through `core/sdk/utility.ts:18` `utilityTransport`. Main reads its port through `core/backend/runtime/electron.ts:15` `asPort` with the byte budget at `:43`
 9. `core/backend/router/door.ts:159-161`: anything heard from a utility half counts as alive for the heartbeat
 10. `core/backend/router/shape.ts:25` `shape`: a root call keeps the `onBehalf` it sent (`:35`), held to `label` at `core/api/envelope.ts:34`
-11. `core/backend/router/shape.ts:88-94` `floorOf`: `door.handle` is a role (`core/api/actions.ts:317`) marked `from: 'door'`, which `admits` takes only on a way the plugins manager registered as the utility process it started (`:126`, `isDoor` at `:133`), never by the caller's id or place. A role that names a label is refused without one (`:54`). The floor decides the call and no gate step judges it. The door holds no grant
+11. `core/backend/router/shape.ts:88-94` `floorOf`: `door.handle` is a role (`core/api/actions.ts:375`) marked `from: 'door'`, which `admits` takes only on a way the plugins manager registered as the utility process it started (`:126`, `isDoor` at `:133`), never by the caller's id or place. A role that names a label is refused without one (`:54`). The floor decides the call and no gate step judges it. The door holds no grant
 12. `core/backend/router/open-calls.ts:42` `admitted`: the root call has no parent, so no pair
-13. `core/backend/router/route.ts:51` routes a role to `role` at `:136`: `holderOf` (`core/backend/plugins-manager/base.ts:306`) names the one plugin whose grants hold the `door.handle` item, switched on, neither refused nor off. **Not built** past here: no plugin holds it, so the call answers `unavailable` (`route.ts:138`), which the door turns into 503 (`core/backend/door/mcp.ts:31`) and the pipe into a JSON-RPC error (`core/backend/door/pipe.ts:140`)
+13. `core/backend/router/route.ts:51` routes a role to `role` at `:136`: `holderOf` (`core/backend/plugins-manager/base.ts:341`) names the one plugin whose grants hold the `door.handle` item, switched on, neither refused nor off. **Not built** past here: no plugin holds it, so the call answers `unavailable` (`route.ts:138`), which the door turns into 503 (`core/backend/door/mcp.ts:31`) and the pipe into a JSON-RPC error (`core/backend/door/pipe.ts:140`)
 14. With a holder ready, `handOn` sends the call, `onBehalf` and `root` down to it (`core/backend/router/route.ts:165-168`) and the SDK's `core/sdk/serving.ts:57` `deliver` gives the handler a client whose calls carry `parent` (`:70`)
 15. `core/backend/router/shape.ts:33-35`: a sub-call takes its parent's `onBehalf` and may not set its own (`:56`)
 16. `core/backend/router/open-calls.ts:42` `admitted`: under a parent, `pair = pairOf(root.caller, onBehalf)` (`core/backend/router/context.ts:125`), the root's id, the door's `mcp-http-handler`, and the label's grant key, the client id before its `#` (`core/api/envelope.ts:38` `grantKeyOf`), so every session of one client shares one pair
 17. `core/backend/router/provide.ts:84-87` `decideFor`: the `Access` carries the pair. `core/backend/policy/gate/gate.ts:152` `decide` judges the caller's items and the pair's items (`pairItems` at `:137`, nothing for a revoked pair at `:139`). A pair refusal is always `not-granted` (`:156`). Once the pair allows, the caller's own decision is returned (`:157`), so an ask is only ever for the caller's own item, as the comment at `:149-151` says
-18. `core/api/actions.ts:172` `core.identityAsk` has `from: 'pair'`. `core/backend/router/shape.ts:127` admits it only through `rootCalled` at `:140`: the parent was delivered to this caller, has no parent of its own and carries a pair
-19. `core/backend/plugins-manager/plugins-manager.ts:55` to `core/backend/plugins-manager/identities.ts:86` `identityAsk`: the pair from the call, never an argument (`:89`), `not-granted` once revoked (`:90`), `throttled` during the pause after a Cancel (`:92`), `granted` when it holds every item (`:96`), else a request raised under the root's own places (`:108`) and `{ asked: 'waiting' }`
-20. The human's Confirm runs flow 3 into `core/backend/plugins-manager/changes.ts:119-120` and `identityGrant` at `core/backend/plugins-manager/identities.ts:113`, which adds the items for this run only and calls `bump` (`:120`). The snapshot carries them from `pairsSnapshot` at `:182` and the gate compiles them at `core/backend/policy/gate/gate.ts:195`
+18. `core/api/actions.ts:230` `core.identityAsk` has `from: 'pair'`. `core/backend/router/shape.ts:127` admits it only through `rootCalled` at `:140`: the parent was delivered to this caller, has no parent of its own and carries a pair
+19. `core/backend/plugins-manager/plugins-manager.ts:58` to `core/backend/plugins-manager/identities.ts:86` `identityAsk`: the pair from the call, never an argument (`:89`), `not-granted` once revoked (`:90`), `throttled` during the pause after a Cancel (`:92`), `granted` when it holds every item (`:96`), else a request raised under the root's own places (`:108`) and `{ asked: 'waiting' }`
+20. The human's Confirm runs flow 3 into `core/backend/plugins-manager/changes.ts:219-220` and `identityGrant` at `core/backend/plugins-manager/identities.ts:113`, which adds the items for this run only and calls `bump` (`:120`). The snapshot carries them from `pairsSnapshot` at `:182` and the gate compiles them at `core/backend/policy/gate/gate.ts:195`
 21. `core/backend/providers/history/history.ts:276` in `commit` reads the names from `signatureOf` (`core/api/policy-jobs.ts:40`): with a plugin root and an `onBehalf`, the committer is the root, the door's `mcp-http-handler`, and the author is the label
 22. A revoke: `identityRevoke` at `core/backend/plugins-manager/identities.ts:127` marks the pair revoked for the run and calls `bump` (`:138`), so `rejudge` (`core/backend/router/provide.ts:288`) stops the pair's open calls as `stale`. On the pipe the next poll closes the client's connections (step 5)
 

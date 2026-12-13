@@ -277,9 +277,10 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
     }
   }
 
-  // The stagings, unavailable where none are wired and until every plugin may start, so the stopped mode installs nothing
+  // The stagings, unavailable where none are wired and until every plugin may start and the plugin folder was scanned, so
+  // the stopped mode installs nothing and no install lands before the scan knows the folder
   protected installs(): Stagings {
-    if (this.stagings === null || this.phase !== 'all') throw { code: 'unavailable' }
+    if (this.stagings === null || this.phase !== 'all' || !this.scanned) throw { code: 'unavailable' }
     return this.stagings
   }
 
@@ -315,10 +316,27 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
 
   // ---- boot
 
+  // up once the core modules started and the fail-safe checks passed, before the door and the plugin folder's plugins
+  // start. ended once the start ended before that: in the stopped mode, in a shutdown or on a throw. main shows the
+  // editor on up alone, so a plugin that never says ready holds only itself
+  private readonly coreStarted = Promise.withResolvers<'up' | 'ended'>()
+
+  pastCore(): Promise<'up' | 'ended'> {
+    return this.coreStarted.promise
+  }
+
   // In boot's order: the door's code read, the core modules started, the door started, every plugin-folder entry
   // classed again, the plugin folder scanned and its plugins started in graph order. core.ready closes it with every
   // policy job's state, unless a shutdown began on the way
   async start(): Promise<void> {
+    try {
+      await this.starting()
+    } finally {
+      this.coreStarted.resolve('ended')
+    }
+  }
+
+  private async starting(): Promise<void> {
     await this.readDoor()
     await dropRetired(this.dataDir).catch(() => this.note('fault', { plugin: null, step: 'retired' }))
     this.failedBefore = await readFailedOnce(this.dataDir)
@@ -357,6 +375,7 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
     // written, so it never starts again on its own
     const failed = controls.filter(isModule).find(id => this.modules.state(id) === 'failed')
     if (failed !== undefined) return this.enterStopped({ control: failed, why: 'start-failed', reason: this.modules.reason(failed), again: false })
+    this.coreStarted.resolve('up')
     this.phase = 'all'
     this.replan()
     await this.settled()
@@ -364,6 +383,7 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
     await this.serial(() => this.classAll('start'))
     this.classedAtStart = true
     await this.scan()
+    this.scanned = true
     this.startup = !this.list().some(row => row.from === 'folder')
     this.replan()
     await this.settled()

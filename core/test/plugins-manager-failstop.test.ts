@@ -306,6 +306,15 @@ describe('the fail-safe at start', () => {
     expect(await exists(path.join(made.dataDir, 'failed-once'))).toBe(false)
   })
 
+  // main opens the editor only once the core is up, so a start that stops before it opens none (EP-46.1)
+  it('settles main\'s wait for the core as ended, with the stopped mode already set (EP-46.1)', async () => {
+    const made = await harness({ ...plugins(), modules: { gate: failing() } })
+    const starting = made.pluginsManager.start()
+    expect(await made.pluginsManager.pastCore()).toBe('ended')
+    expect(made.pluginsManager.stopped()).toEqual({ control: 'gate', why: 'start-failed', reason: 'state-changed', again: false })
+    await starting
+  })
+
   it('starts again with the gate switched off once its off applied in the stopped mode with its typed word', async () => {
     const base = await tempBase()
     const made = await harness({ base, ...plugins(), modules: { gate: failing() } })
@@ -421,7 +430,7 @@ describe('the fail-safe at start', () => {
     if (box) {
       afterFailure({ action: 'stopped', mode, box }, {
         quitting: () => false, announce: () => {}, quit: (code, again) => { quits.push(`quit ${code} ${again}`) },
-        ending, showTrusted: () => {}, showBox: () => 'retry', closeEditors: () => {}, holdCloses: () => {}, editorsOpen: () => false, packaged: false, env: {}, later: () => {},
+        ending, showTrusted: () => {}, showBox: () => 'retry', closeEditors: () => {}, holdCloses: () => {}, anyEditorOpen: () => false, packaged: false, env: {}, later: () => {},
       })
       expect(quits).toEqual(['quit 1 true'])
     } else ending.relaunch()
@@ -521,7 +530,7 @@ describe('the fail-safe at start', () => {
       if (box) {
         afterFailure({ action: 'stopped', mode, box }, {
           quitting: () => false, announce: () => {}, quit: () => {},
-          ending, showTrusted: () => {}, showBox: () => 'retry', closeEditors: () => {}, holdCloses: () => {}, editorsOpen: () => false, packaged: false, env: {}, later: () => {},
+          ending, showTrusted: () => {}, showBox: () => 'retry', closeEditors: () => {}, holdCloses: () => {}, anyEditorOpen: () => false, packaged: false, env: {}, later: () => {},
         })
       } else ending.relaunch()
       await made.pluginsManager.shutdown()

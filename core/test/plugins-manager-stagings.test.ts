@@ -7,7 +7,8 @@ import type { Caller } from '../api/envelope.ts'
 import { API_VERSION } from '../api/manifest.ts'
 import type { Fetch } from '../backend/lib/github.ts'
 import { InstallStagings, MAX_STAGINGS } from '../backend/plugins-manager/stagings.ts'
-import { cleanup, filesFor, harness, tempBase, tick, until, workerManifest, writeFolder, type Files } from './plugins-manager-fakes.ts'
+import { doorId } from '../api/ids.ts'
+import { cleanup, DOOR_CODE, filesFor, harness, tempBase, tick, until, workerManifest, writeFolder, type Files } from './plugins-manager-fakes.ts'
 import { makeZip } from './zip-maker.ts'
 
 afterEach(cleanup)
@@ -331,5 +332,60 @@ describe('the install actions main serves', () => {
     const serve = (action: string, args?: unknown) => made.pluginsManager.serve({ callId: 'c1', caller: trusted, root: trusted, action, args, deadline: Date.now() + 30_000 })
     expect(await code(serve('core.stage', { release: 'g1', zip: 0 }))).toBe('unavailable')
     expect(await code(serve('core.unstage', { staged: 'g1' }))).toBe('unavailable')
+  })
+})
+
+// The editor shows once the core is up, so the trusted window can be opened while the start still runs. An install then
+// would land before the plugin folder's scan, whose record of the plugin would replace the install's (EP-46.1)
+describe('an install while the start runs', () => {
+  it('is unavailable while a slow door holds the start before the scan, and lands once the start ended (EP-46.1)', async () => {
+    const base = await tempBase()
+    const stagings = new InstallStagings({ dataDir: path.join(base, 'data') })
+    // The door takes init and never says ready, so the start waits out its ready deadline before the scan
+    const made = await harness({ base, door: DOOR_CODE, behave: { [doorId]: { ready: false } }, pluginsManager: { stagings } })
+    const starting = made.pluginsManager.start()
+    expect(await made.pluginsManager.pastCore()).toBe('up')
+    await until(() => made.runtime.order().includes(doorId))
+    const early = handleOf(await stagings.stagePicked('folder', await picked(base, plugin('search', { capabilities: [notes] }))))
+    const digest = stagings.held(early)!.plugins[0].digest
+    expect(() => made.pluginsManager.canStage()).toThrow()
+    expect(await code(made.pluginsManager.apply({ kind: 'plugin.install', staged: early, plugins: [{ id: 'search', digest }] }))).toBe('unavailable')
+    expect((await made.store.load()).state.plugins.search).toBeUndefined()
+    await starting
+    const staged = await made.pluginsManager.stagedAnswer(await stagings.stagePicked('folder', await picked(base, plugin('search', { capabilities: [notes] }), 'again')))
+    if (!('staged' in staged)) throw new Error('nothing staged')
+    await made.pluginsManager.apply({ kind: 'plugin.install', staged: staged.staged, plugins: [{ id: 'search', digest: staged.plugins[0].digest }] })
+    expect((await made.store.load()).state.plugins.search).toMatchObject({ granted: [notes] })
+    await until(() => made.runtime.order().includes('search'))
+  })
+
+  // A change from the early editor would land before the scan, whose know() would replace the record the change made (EP-46.1)
+  it('refuses a plugin.off as unavailable while a door that never says ready holds the start, and applies it once the start ended (EP-46.1)', async () => {
+    const base = await tempBase()
+    const made = await harness({ base, door: DOOR_CODE, behave: { [doorId]: { ready: false } } })
+    const starting = made.pluginsManager.start()
+    expect(await made.pluginsManager.pastCore()).toBe('up')
+    await until(() => made.runtime.order().includes(doorId))
+    expect(await code(made.pluginsManager.apply({ kind: 'plugin.off', plugin: doorId }))).toBe('unavailable')
+    await starting
+    await made.pluginsManager.apply({ kind: 'plugin.off', plugin: doorId })
+    expect(made.pluginsManager.list().find(row => row.id === doorId)).toMatchObject({ state: 'off' })
+  })
+
+  // A request held for the human is applied by its Confirm directly, so the same wait counts there and the request stays held (EP-46.1)
+  it('refuses the Confirm of a held plugin.* request as unavailable while a door that never says ready holds the start, keeps it held, and applies it once the start ended (EP-46.1)', async () => {
+    const base = await tempBase()
+    const made = await harness({ base, door: DOOR_CODE, folder: { search: plugin('search') }, behave: { [doorId]: { ready: false } } })
+    const starting = made.pluginsManager.start()
+    expect(await made.pluginsManager.pastCore()).toBe('up')
+    await until(() => made.runtime.order().includes(doorId))
+    const answer = await made.pluginsManager.request({ kind: 'plugin.remove', plugin: 'search' }, trusted)
+    if (!('held' in answer)) throw new Error('applied at once')
+    expect(await code(made.pluginsManager.confirm(answer.held, {}))).toBe('unavailable')
+    expect(made.pluginsManager.pending().map(one => one.id)).toContain(answer.held)
+    await starting
+    await made.pluginsManager.confirm(answer.held, {})
+    expect(made.pluginsManager.pending().map(one => one.id)).not.toContain(answer.held)
+    expect(made.pluginsManager.list().find(row => row.id === 'search')).toBeUndefined()
   })
 })

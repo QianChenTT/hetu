@@ -208,6 +208,9 @@ const coreTable = {
   // The theme the editor page set, at its start and on each change, which main serves at the root of each frame's
   // ticket as hetu-theme.css. Offered to frames, never checked in one
   'editor.theme': { from: 'windows', args: z.strictObject({ variables: themeVariables }) },
+  // The editor page kept its drafts after core.quitting, so a quit need not wait out its grace. Only the editor window
+  // may say it, main refuses any other window
+  'editor.draftsKept': { from: 'windows', args: nothing },
   // A one-time token for dragging a note out of one of a plugin's frames, inside that plugin's luoshu.read scope. Only
   // the editor window gets one
   'editor.dragToken': { from: 'windows', args: z.strictObject({ plugin: pluginId, path }) },
@@ -519,6 +522,7 @@ export type ActionResults = InstallResults & {
   'editor.viewKeys': null
   'editor.image': { url: string }
   'editor.theme': null
+  'editor.draftsKept': null
   'editor.dragToken': { token: string }
   'editor.dropToken': { plugin: string, path: string }
   // null when the notes hold nothing the last commit doesn't

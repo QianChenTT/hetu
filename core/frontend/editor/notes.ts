@@ -114,11 +114,12 @@ export class Notes extends DraftSpace {
     this.clock = clock
   }
 
-  // core.quitting comes on the shell's subscription. A save by hetu, this window's own included, is luoshu.changed and
-  // one by another program luoshu.outside. A move by hetu is luoshu.changed at the end it left, then at its new end
-  // naming the one it left
+  // core.quitting comes on the shell's subscription. Once the quit's save settled, kept or not, the window says its drafts
+  // are kept, so the quit goes on without waiting out its grace. A save by hetu, this window's own included, is
+  // luoshu.changed and one by another program luoshu.outside. A move by hetu is luoshu.changed at the end it left, then
+  // at its new end naming the one it left
   start(): void {
-    this.link.on('core.quitting', () => void this.saveAll())
+    this.link.on('core.quitting', () => void this.saveAll().then(() => null, () => null).then(() => this.link.call('editor.draftsKept')))
     // With no path the window missed these events, so every open note is read again
     for (const topic of ['luoshu.changed', 'luoshu.outside']) {
       this.link.on(topic, event => {
@@ -365,11 +366,14 @@ export class Notes extends DraftSpace {
 
   // What a quit does: keepAll, each note saved as soon as its own draft is kept. No draft is deleted before every one is
   // kept, so none waits on another note's, and the list lets go of the paths saved in one write. Whatever the end cuts
-  // off is still a draft, which the next start offers or finds to be the note's own text
+  // off is still a draft, which the next start offers or finds to be the note's own text. It ends once every note's save
+  // and every draft settled, so one that fails cuts no other short, and then rejects with the first failure
   private async saveAll(): Promise<void> {
     const dirty = [...this.opened.values()].filter(note => note.dirty)
     const kept = this.keepAll()
-    const saved = await Promise.all(dirty.map(async note => {
+    // Its failure is read below once every save settled, so it is no unhandled rejection while they run
+    kept.catch(() => {})
+    const saved = await Promise.allSettled(dirty.map(async note => {
       const { path } = note
       await this.chains.get(note.instance)
       if (!await this.saveKept(note) || note.path !== path) return []
@@ -377,7 +381,10 @@ export class Notes extends DraftSpace {
       await this.dropSaved(note, [])
       return [path]
     }))
-    await this.inTurn(() => this.unlist(saved.flat()))
+    await Promise.allSettled([kept])
+    await this.inTurn(() => this.unlist(saved.flatMap(one => (one.status === 'fulfilled' ? one.value : []))))
+    const failed = saved.find(one => one.status === 'rejected')
+    if (failed !== undefined) throw failed.reason
   }
 
   // The note's text saved, what is typed meanwhile after it, each once its draft is on disk or was refused. A text holding
