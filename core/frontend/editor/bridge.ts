@@ -54,6 +54,9 @@ export const RESERVED_KEYS: readonly string[] = Object.freeze([
 // read is the plugin's luoshu.read and uiRead its ui.read, which counts only for a note the human opened
 type Reach = { read: boolean, edit: boolean, uiRead: boolean, list: boolean, verbs: readonly string[] }
 const none: Reach = Object.freeze({ read: false, edit: false, uiRead: false, list: false, verbs: Object.freeze([]) })
+// What a reach the core refused or failed to answer is: it fails closed like none for every send, but says nothing of what
+// the plugin may do, so a check that finds it takes nothing back
+const unanswered: Reach = Object.freeze({ read: false, edit: false, uiRead: false, list: false, verbs: Object.freeze([]) })
 
 // A range of a note's text its editor draws, in the version it was drawn at, stamped in the order the page told them
 type Drawn = { version: number, from: number, to: number, stamp: number }
@@ -360,7 +363,7 @@ export class Drawer {
     for (const id of [...conn.marked]) {
       const instance = this.find(id)
       const reach = instance === undefined ? none : await this.reachOf(conn.plugin, instance.path)
-      if (!this.live(conn) || (instance !== undefined && this.readsWith(reach, instance) && reach.verbs.includes('ui.decoration'))) continue
+      if (!this.live(conn) || reach === unanswered || (instance !== undefined && this.readsWith(reach, instance) && reach.verbs.includes('ui.decoration'))) continue
       instance?.clearMarks(conn.plugin)
       conn.marked.delete(id)
       conn.sets.delete(id)
@@ -368,6 +371,7 @@ export class Drawer {
     for (const instance of [...this.instances()]) {
       const reach = await this.reachOf(conn.plugin, instance.path)
       if (!this.live(conn) || this.reaches !== asked) return
+      if (reach === unanswered) continue
       if (this.readsWith(reach, instance)) void this.tell(conn, instance, { topic: 'editor.opened', instance: instance.id })
       else this.untell(conn, instance.id)
     }
@@ -405,19 +409,20 @@ export class Drawer {
     const key = path === undefined ? plugin : `${plugin}\u0000${path}`
     let asked = this.reaches.get(key)
     if (asked === undefined) {
-      const kept = this.reaches
-      // An answer the core refused or failed to give isn't kept, so the next ask goes to the core again
-      const unkept = (): Reach => {
-        if (kept.get(key) === asked) kept.delete(key)
-        return none
+      const asking = this.reaches
+      // An answer the core refused or failed to give, or gave in a shape that can't be read, isn't kept, so the next ask
+      // goes to the core again
+      const dropUnanswered = (): Reach => {
+        if (asking.get(key) === asked) asking.delete(key)
+        return unanswered
       }
       asked = this.link.call('gate.reach', path === undefined ? { plugin } : { plugin, path }).then(got => {
-        if (!got.ok) return unkept()
+        if (!got.ok) return dropUnanswered()
         const { read, edit, uiRead, list, verbs } = got.result as Reach
         return {
           read: read === true, edit: edit === true, uiRead: uiRead === true, list: list === true, verbs: Array.isArray(verbs) ? verbs : [],
         }
-      }, unkept)
+      }).catch(dropUnanswered)
       this.reaches.set(key, asked)
     }
     return asked
@@ -430,25 +435,31 @@ export class Drawer {
   }
 
   // An event about an instance, to the plugin only when it reads the note. editor.opened goes once and brings the last
-  // range the editor drew to a plugin that asked for ranges. An event held back forgets the note as told, so the plugin
-  // hears editor.opened again once it reads the note: at the next check, or now when a newer core.security came while
-  // the core answered
+  // range the editor drew to a plugin that asked for ranges. Any event to a plugin not yet told the note opened brings
+  // editor.opened first. An event held back for a reach that says no forgets the note as told, so the plugin hears
+  // editor.opened again once it reads the note: at the next check, or now when a newer core.security came while the core
+  // answered. A reach the core did not answer holds the event back and forgets nothing. A newer core.security while the
+  // core answered asks again before anything goes
   private async tell(conn: Connection, instance: Instance, body: EventBody): Promise<void> {
     const asked = this.reaches
     const reach = await this.reachOf(conn.plugin, instance.path)
-    if (!this.live(conn)) return
+    if (!this.live(conn) || reach === unanswered) return
+    if (this.reaches !== asked && this.readsWith(reach, instance)) {
+      void this.tell(conn, instance, body)
+      return
+    }
     if (!this.readsWith(reach, instance)) {
       this.untell(conn, instance.id)
       if (this.reaches !== asked && this.find(instance.id) === instance) void this.tell(conn, instance, { topic: 'editor.opened', instance: instance.id })
       return
     }
     const opening = body.topic === 'editor.opened'
-    const first = !conn.told.has(instance.id)
-    if (opening && !first) return
+    const untold = !conn.told.has(instance.id)
+    if (opening && !untold) return
     // The note closed while the core was answering: no opened goes for it, which no closed would pair
-    if (first && this.find(instance.id) !== instance) return
+    if (untold && this.find(instance.id) !== instance) return
     // A plugin never told the note opened hears that first, whichever event about the note finds it reading the note
-    if (first) {
+    if (untold) {
       conn.told.add(instance.id)
       conn.port.postMessage(JSON.stringify(event({ topic: 'editor.opened', instance: instance.id })))
       this.sendRange(conn, instance, reach, this.viewports.get(instance.id))
@@ -457,7 +468,14 @@ export class Drawer {
   }
 
   private async tellRange(conn: Connection, instance: Instance, range: Drawn | undefined): Promise<void> {
-    this.sendRange(conn, instance, await this.reachOf(conn.plugin, instance.path), range)
+    if (range === undefined) return
+    const reach = await this.reachOf(conn.plugin, instance.path)
+    // A plugin that reads the note and was never told it opened hears that first, as any event about the note brings it
+    if (this.live(conn) && !conn.told.has(instance.id) && this.readsWith(reach, instance)) {
+      void this.tell(conn, instance, { topic: 'editor.opened', instance: instance.id })
+      return
+    }
+    this.sendRange(conn, instance, reach, range)
   }
 
   // A range the instance's editor drew, to a plugin that asked for ranges, was told the note opened and reads it with
