@@ -31,6 +31,12 @@ export type DrawerSide = {
   // The human clicked in the probe's frame, whose click asks to open each path, with the ask and the press, or the
   // release of one held holdMs, reaching the page so close that either may come first
   lateClick(paths: string[], holdMs?: number): Promise<void>
+  // The human pressed in the probe's frame as press does, its click asking to open each path from the frame's own
+  // handler, as a control in a plugin's frame asks the moment it is clicked
+  pressOpening(paths: string[], holdMs?: number): Promise<void>
+  // The human pressed Enter wherever focus is, a keydown reaching the probe's frame asking to open each path from the
+  // frame's own handler
+  enterOpening(paths: string[]): Promise<void>
   // What the frame's script does through @hetu/sdk/frame
   frameOpen(path: string): Promise<void>
   framePost(data: unknown): Promise<void>
