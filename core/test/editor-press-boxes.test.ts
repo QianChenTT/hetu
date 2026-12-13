@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { placesOf, type Styled } from '../frontend/editor/press-boxes.ts'
+import { describe, expect, it, vi } from 'vitest'
+import { placesOf, watchOver, type Styled } from '../frontend/editor/press-boxes.ts'
 
 // A page drawn as the editor's is, with no DOM: each element its box, its style and its children
 type Fake = { box: [number, number, number, number], styled: Partial<Styled>, children: Fake[], parentElement: Fake | null, ownerDocument: unknown, url?: string }
@@ -24,7 +24,7 @@ const pageOf = (body: Fake) => {
   }
   all(body)
 }
-const places = (lifted: Fake) => placesOf(lifted as unknown as Element, element => (element as unknown as Fake).url ?? null, element => ({ ...drawn, ...(element as unknown as Fake).styled }))
+const places = (lifted: Fake, topLayer: (element: Element) => boolean = () => false) => placesOf(lifted as unknown as Element, element => (element as unknown as Fake).url ?? null, element => ({ ...drawn, ...(element as unknown as Fake).styled }), topLayer)
 
 const kanban = 'hetu://kanban.views/0123456789abcdef0123456789abcdef/board.html'
 const board = 'hetu://board.views/fedcba9876543210fedcba9876543210/index.html'
@@ -95,5 +95,33 @@ describe('what a press on the page could land on from the frames up, as main is 
   it('takes what a box with no pointer events holds that does take them, as a drag\'s marks or the overlay\'s popovers', () => {
     const boxes = places(page([], [], [el([0, 0, 1000, 600], { position: 'fixed', pointerEvents: 'none' }, [el([10, 300, 100, 100], { position: 'fixed' })])]))
     expect(boxes).toContainEqual({ url: null, left: 10, top: 300, width: 100, height: 100 })
+  })
+
+  it('takes an element in the top layer within the page and not within what clips its ancestors', () => {
+    const dialog = el([100, 10, 200, 100], { position: 'absolute' })
+    const clipped = (topLayer: boolean) => {
+      const layer = page([], [el([0, 40, 1000, 560], { position: 'absolute', overflowX: 'hidden', overflowY: 'hidden' }, [dialog])])
+      return places(layer, element => topLayer && element === (dialog as unknown as Element))
+    }
+    expect(clipped(false).filter(box => box.top === 10)).toEqual([])
+    expect(clipped(true)).toContainEqual({ url: null, left: 100, top: 10, width: 200, height: 100 })
+  })
+})
+
+describe('how main hears of a box drawn without a press', () => {
+  it('calls changed from the observer\'s own callback, with no wait for a frame', () => {
+    let deliver: (records: { target: unknown }[]) => void = () => undefined
+    vi.stubGlobal('MutationObserver', class { constructor(callback: typeof deliver) { deliver = callback } observe() {} })
+    const raf = vi.fn()
+    vi.stubGlobal('requestAnimationFrame', raf)
+    const layer = { contains: (target: unknown) => target === 'inside' }
+    const changed = vi.fn()
+    watchOver({} as HTMLElement, [layer as unknown as Element], changed)
+    deliver([{ target: 'inside' }])
+    expect(changed).not.toHaveBeenCalled()
+    deliver([{ target: 'inside' }, { target: 'menu' }])
+    expect(changed).toHaveBeenCalledTimes(1)
+    expect(raf).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
   })
 })

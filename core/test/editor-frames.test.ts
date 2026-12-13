@@ -737,6 +737,17 @@ describe('where the frames sit, as main is told (D-909)', () => {
     expect(placed).toHaveLength(5)
   })
 
+  it('tells main of a change over the frames at once, with no wait for a frame to be drawn', async () => {
+    const { frames, placed, view } = await letIn(shown)
+    const raf = vi.fn()
+    vi.stubGlobal('requestAnimationFrame', raf)
+    view.innerWidth = 1200
+    frames.overChanged()
+    expect(placed.at(-1)).toEqual({ width: 1200, height: 600, boxes: [{ url, left: 10, top: 20, width: 300, height: 400 }] })
+    expect(raf).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
   it('tells main of no frame hidden by the layout or not yet loaded', async () => {
     const { placed } = await letIn()
     expect(placed).toEqual([{ width: 1000, height: 600, boxes: [] }])
