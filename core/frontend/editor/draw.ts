@@ -440,7 +440,7 @@ export class TreeView {
   // divider with nothing laid out says nothing and stays out of the Tab order
   announce(divider: HTMLElement): void {
     const at = this.splitOf(divider)
-    const sizes = at === null ? [] : sizesOf(splitChildren(at.split), at.spec.direction)
+    const sizes = at === null ? [] : setSizesOf(splitChildren(at.split), at.spec.direction, at.spec)
     if (at === null || sizes.every(size => size === 0)) return
     const { now, min, max } = dividerRange(sizes, at.spec.min, Number(divider.dataset.divider))
     divider.setAttribute('aria-valuenow', String(now))
@@ -455,7 +455,7 @@ export class TreeView {
     const at = this.splitOf(divider)
     if (at === null) return null
     const children = splitChildren(at.split)
-    const sizes = stepSizes(sizesOf(children, at.spec.direction), at.spec.min, Number(divider.dataset.divider), delta)
+    const sizes = stepSizes(setSizesOf(children, at.spec.direction, at.spec), at.spec.min, Number(divider.dataset.divider), delta)
     sizeChildren(children, at.spec, sizes)
     return sizes
   }
@@ -628,6 +628,36 @@ export function splitChildren(split: HTMLElement): HTMLElement[] {
 // How big each child is drawn along the split, in pixels
 export function sizesOf(children: readonly HTMLElement[], direction: 'row' | 'column'): number[] {
   return children.map(child => (direction === 'row' ? child.getBoundingClientRect().width : child.getBoundingClientRect().height))
+}
+
+// The sizes a split last set on its children: each child's flex basis where it was given one in pixels, the filler what
+// the split has left for it. A child with nothing set yet is read as drawn. A step or a drag starts from these, since a
+// border or padding makes a child draw over its set size and a step from the drawn size would carry the difference
+export function setSizesOf(children: readonly HTMLElement[], direction: 'row' | 'column', spec: Extract<UiNode, { kind: 'split' }>): number[] {
+  const drawn = sizesOf(children, direction)
+  const filler = fillerOf(spec.sizes, children.length)
+  const sizes = children.map((child, at) => {
+    const basis = child.style.flexGrow === '0' ? /^(\d+(?:\.\d+)?)px$/.exec(child.style.flexBasis) : null
+    return basis === null ? (drawn[at] as number) : Number(basis[1])
+  })
+  const room = roomOf(children[0]?.parentElement ?? null, direction)
+  const others = sizes.reduce((sum, size, at) => (at === filler ? sum : sum + size), 0)
+  sizes[filler] = room === null ? drawn[filler] as number : Math.max(0, room - others)
+  return sizes
+}
+
+// What a split has along its direction for its children: its inside less what its dividers and gaps take, null before
+// it is laid out
+function roomOf(split: HTMLElement | null, direction: 'row' | 'column'): number | null {
+  if (split === null) return null
+  const look = getComputedStyle(split)
+  const row = direction === 'row'
+  const inside = (row ? split.clientWidth : split.clientHeight) - Number.parseFloat(row ? look.paddingLeft : look.paddingTop) - Number.parseFloat(row ? look.paddingRight : look.paddingBottom)
+  const kids = [...split.children] as HTMLElement[]
+  const dividers = kids.filter(kid => kid.dataset.divider !== undefined).reduce((sum, kid) => sum + (row ? kid.getBoundingClientRect().width : kid.getBoundingClientRect().height), 0)
+  const gap = Number.parseFloat(row ? look.columnGap : look.rowGap) || 0
+  const room = inside - dividers - gap * (kids.length - 1)
+  return Number.isFinite(room) && room > 0 ? room : null
 }
 
 // The children sized as a divider's move leaves them, the one that takes what the others leave still taking it

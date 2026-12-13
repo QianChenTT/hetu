@@ -5,7 +5,7 @@ import type { CoreViewsPlugin } from '../../api/actions.ts'
 import { DEFAULT_LINK_COLOR, type Payload, tokenNames } from '../../api/ui.ts'
 import { Drawer, type PortLike } from './bridge.ts'
 import { accepts, type Rect, DragGesture, fraction, stepSizes, zoneAt } from './drag.ts'
-import { type DrawHooks, sizeChildren, sizesOf, splitChildren, taggedOf } from './draw.ts'
+import { type DrawHooks, setSizesOf, sizeChildren, splitChildren, taggedOf } from './draw.ts'
 import { CoreLayer } from './core-layer.tsx'
 import { EditorViews } from './editor.ts'
 import { viewsHost } from '../../api/ids.ts'
@@ -316,7 +316,7 @@ function start(bridge: Bridge): void {
     const spec = theLayers.treeOf(owner, surface).node(node)
     if (spec?.kind !== 'split') return
     const children = splitChildren(split)
-    const from = sizesOf(children, spec.direction)
+    const from = setSizesOf(children, spec.direction, spec)
     let sizes = from.map(size => Math.round(size))
     track(start, event => {
       sizes = stepSizes(from, spec.min, index, spec.direction === 'row' ? event.clientX - start.clientX : event.clientY - start.clientY)
