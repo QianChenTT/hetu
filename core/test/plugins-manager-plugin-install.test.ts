@@ -257,7 +257,7 @@ describe('an install of several plugins', () => {
     const words = await wordsOf(made, ['reader', 'sender'])
     expect(words.get('reader')).toContain(PAIR)
     expect(words.get('sender')).toContain(PAIR)
-    expect(words.get('sender')).toContain('Plugins that read and are connected to it through plugin.call: reader')
+    expect(words.get('sender')).toContain('Plugins that read and are linked to it by calls, either way round: reader')
   })
 
   it('follows a subscription from the plugin that owns the topic to the one that hears it', async () => {

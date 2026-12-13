@@ -171,7 +171,7 @@ describe('the pair rule over where data moves', () => {
     expect(caps.screen({ granted: [fetchOne, call], reachable: [read], callers, flow: flow({ upstream: [reader], downstream: [reader] }) })).toEqual([
       'Class 4, Powerful: it can read notes and reach the network, so it could send notes out',
       'Through the plugins it calls it can read the notes at "notes/**"',
-      'Plugins that read and are connected to it through plugin.call: notes',
+      'Plugins that read and are linked to it by calls, either way round: notes',
     ])
   })
 })
@@ -188,7 +188,7 @@ describe('the screen under the core\'s words', () => {
     const callers = [{ id: 'notes-ai', granted: [read] }, { id: 'calc', granted: [{ type: 'storage' } as Capability] }, { id: 'search', granted: [list] }]
     expect(caps.screen({ granted: [fetchOne], reachable: [], callers })).toEqual([
       'Class 3, Network',
-      'Plugins that read and are connected to it through plugin.call: notes-ai, search',
+      'Plugins that read and are linked to it by calls, either way round: notes-ai, search',
     ])
     expect(caps.screen({ granted: [write], reachable: [], callers })).toEqual(['Class 2, Writer'])
   })

@@ -42,7 +42,7 @@ describe('an approval\'s answer', () => {
 
   it('names the plugins that read and can reach a network plugin', () => {
     expect(approval({ notes: [read, calls('sync')], sync: [fetchOne] }, 'sync').notes)
-      .toContain('Plugins that read and are connected to it through plugin.call: notes')
+      .toContain('Plugins that read and are linked to it by calls, either way round: notes')
   })
 })
 
@@ -92,7 +92,7 @@ describe('the plugins connected through plugin.call', () => {
     const plugins = rows({ reader: [[read, calls('bridge')], 1], bridge: [[storage], 0] })
     const sender = classes(change('approve', 'sender', [fetchOne, calls('bridge')], plugins))
     expect(sender.plugins[0]).toMatchObject({ id: 'sender', class: 4 })
-    expect(sender.lines).toContain('Plugins that read and are connected to it through plugin.call: reader')
+    expect(sender.lines).toContain('Plugins that read and are linked to it by calls, either way round: reader')
     const all = [...plugins, { id: 'sender', granted: [fetchOne, calls('bridge')], stored: stored(4) }]
     expect(verdictOf(change('widen', 'bridge', [storage, { type: 'ui.view' }], all), 'bridge')!.class).toBe(4)
   })
