@@ -77,7 +77,7 @@ export async function openByHand(editor: Page, name: string): Promise<void> {
   const row = editor.locator('#editors').getByRole('button', { name, exact: true })
   await until(async () => (await row.count()) === 1 && await row.isVisible())
   await row.click()
-  await until(async () => (await editor.locator('#title').innerText()).startsWith(name))
+  await until(async () => (await editor.locator('#title').innerText()).startsWith(name), `the title to start with ${name}`)
 }
 
 // A set-up hetu: an approved plugin holding nothing that answers the lifecycle and never draws. A plugin installed ends
@@ -170,7 +170,7 @@ export const tick = (ms: number) => new Promise(resolve => setTimeout(resolve, m
 // when the caller gives one, else the check's source text, which holds a variable's name and not its value. So a check
 // that reads a variable from outside it, such as a url or a name, gives a what that holds the value
 export function until(check: () => Promise<boolean> | boolean, what?: string): Promise<void>
-export function until(check: () => Promise<boolean> | boolean, ms: number, what?: string): Promise<void>
+export function until(check: () => Promise<boolean> | boolean, ms: number | undefined, what?: string): Promise<void>
 export function until(check: () => Promise<boolean> | boolean, limit?: number | string, what?: string): Promise<void> {
   const timeout = typeof limit === 'number' ? limit : SETTLED
   return pollUntil(check, { timeout, interval: 50, what: typeof limit === 'string' ? limit : what })
