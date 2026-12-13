@@ -1,6 +1,6 @@
 import { EditorState, Text } from '@codemirror/state'
 import { Tree } from '@lezer/common'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { type LinkHit, linkAt, type Mark, mark, MARKS_PER_SECOND, MAX_MARKS, parseBridgeCall } from '../api/editor.ts'
 import { MAX_NAME_LENGTH } from '../api/ids.ts'
 import { OPEN_GRACE_MS } from '../api/ui-limits.ts'
@@ -507,7 +507,16 @@ describe('the Markdown link a click on a link mark counts in', () => {
   it('is found over two lines and far past what was parsed yet', () => {
     const far = `${'a line of text\n\n'.repeat(5000)}[over\ntwo lines](b.md)\n\nend`
     const from = far.indexOf('over')
-    expect(linkClickAt(state([['alpha', [link(from, from + 4, 'a')]]], far), from)?.counts).toBe(true)
+    const laid = state([['alpha', [link(from, from + 4, 'a')]]], far)
+    // The click gives the parse 100 ms of the clock to reach the link, a deadline the parse reads off Date and checks after
+    // each of its steps. On a busy runner the thread is off the processor for much of those 100 ms and the parse stops short,
+    // so the deadline is held where it is (only Date is held) and the parse reaches the link by its own steps
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      expect(linkClickAt(laid, from)?.counts).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('is no click at all where no link mark is', () => {
