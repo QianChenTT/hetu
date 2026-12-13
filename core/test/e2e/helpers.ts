@@ -8,6 +8,7 @@ import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { quiet, standIns } from '../drive.ts'
+import { assertBuilt } from './built.ts'
 
 export const repo = path.join(import.meta.dirname, '..', '..', '..')
 export const electronPath = createRequire(import.meta.url)('electron') as string
@@ -129,6 +130,8 @@ export function env(extra: Record<string, string>): Record<string, string> {
 export async function launch(
   dataDir: string, extra: Record<string, string> = {}, switches: string[] = [], options: { takesFocus?: boolean, app?: string } = {},
 ): Promise<ElectronApplication> {
+  // A main that is not built opens an error dialog on the desktop that no test ends, so a run from the source stops first
+  if (drivenApp === undefined) await assertBuilt(options.app ?? repo)
   // A run from the source loads fail-fast.cjs first, so main throwing ends the run instead of opening a dialog on the
   // desktop. A packed build takes no NODE_OPTIONS
   const failFast: Record<string, string> = drivenApp === undefined ? { NODE_OPTIONS: `--require=${JSON.stringify(path.join(import.meta.dirname, 'fail-fast.cjs'))}` } : {}
