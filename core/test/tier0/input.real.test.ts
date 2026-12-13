@@ -205,13 +205,15 @@ describe('main\'s input route on the driven build', () => {
       }, [x, y, dx] as const)
     }
     const valueOf = async (divider: Locator) => Number(await divider.getAttribute('aria-valuenow'))
-    // Counts the editor page's pointerups from now on
-    const countUps = (editor: Page) => editor.evaluate(() => {
-      const scope = window as unknown as { tier0Ups: number }
-      scope.tier0Ups = 0
-      window.addEventListener('pointerup', () => { scope.tier0Ups++ }, true)
+    // Records the editor page's pointerdowns and pointerups from now on, with where each was
+    type Pointers = { downs: { x: number, y: number }[], ups: { x: number, y: number }[] }
+    const recordPointers = (editor: Page) => editor.evaluate(() => {
+      const scope = window as unknown as { tier0Pointers: { downs: { x: number, y: number }[], ups: { x: number, y: number }[] } }
+      scope.tier0Pointers = { downs: [], ups: [] }
+      window.addEventListener('pointerdown', event => { scope.tier0Pointers.downs.push({ x: event.clientX, y: event.clientY }) }, true)
+      window.addEventListener('pointerup', event => { scope.tier0Pointers.ups.push({ x: event.clientX, y: event.clientY }) }, true)
     })
-    const ups = (editor: Page) => editor.evaluate(() => (window as unknown as { tier0Ups: number }).tier0Ups)
+    const pointers = (editor: Page) => editor.evaluate(() => (window as unknown as { tier0Pointers: Pointers }).tier0Pointers)
     const settle = () => new Promise(resolve => setTimeout(resolve, 600))
 
     it('moves the left divider by exactly the drag over the Files frame and leaves it there after a click on the note', async context => {
@@ -223,17 +225,42 @@ describe('main\'s input route on the driven build', () => {
       const left = await instance.drag(divider, { x: -30, y: 0 })
       await settle()
       expect(await valueOf(divider)).toBe(start0 - 30)
-      expect(left.heard.down.x - left.heard.up.x).toBeCloseTo(30, 0)
       await instance.drag(divider, { x: 30, y: 0 })
       await settle()
       expect(await valueOf(divider)).toBe(start0)
       await instance.click(shownNote(editor))
       await settle()
       expect(await valueOf(divider)).toBe(start0)
-      // The route's own record names the drag and refuses a start inside a frame
-      await expect(instance.drag(explorerOf(editor)!.locator('[role=treeitem]').first(), { x: -30, y: 0 })).rejects.toThrow(/inside the plugin frame/)
       const record = await instance.quit()
       expect(record.input).toContain(ROUTES.drag)
+    })
+
+    it('refuses a drag from a target inside a plugin frame', async context => {
+      const instance = await start(context, { seeded: true })
+      const editor = await instance.editor()
+      await expect(instance.drag(await filesRow(editor, 'Welcome'), { x: -30, y: 0 })).rejects.toThrow(/inside the plugin frame/)
+      await instance.quit()
+    })
+
+    it('hears a drag at zoom 1.5 where the page took it, the pointer events a drag of exactly 30 page pixels', async context => {
+      const instance = await start(context, { seeded: true })
+      const editor = await instance.editor()
+      for (const name of ['Welcome.md', 'README notes.md']) await openFromFiles(instance, editor, name)
+      await instance.app.evaluate(({ webContents }) => webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!.setZoomFactor(1.5))
+      const divider = editor.locator('#base .hetu-divider[aria-label="Resize left side"]')
+      await settle()
+      await recordPointers(editor)
+      const dragged = await instance.drag(divider, { x: -30, y: 0 })
+      await settle()
+      const got = await pointers(editor)
+      expect(got.downs).toHaveLength(1)
+      expect(got.ups).toHaveLength(1)
+      expect(got.downs[0]!.x - got.ups[0]!.x).toBe(30)
+      expect(Math.abs(got.downs[0]!.x - dragged.from.x)).toBeLessThanOrEqual(1)
+      expect(Math.abs(got.ups[0]!.x - dragged.to.x)).toBeLessThanOrEqual(1)
+      expect(Math.abs(dragged.heard.down.x - got.downs[0]!.x)).toBeLessThanOrEqual(1)
+      expect(Math.abs(dragged.heard.up.x - got.ups[0]!.x)).toBeLessThanOrEqual(1)
+      await instance.quit()
     })
 
     it('is lost by the CDP route over the frame, the editor page never hearing the release, which a Chromium update may change', async context => {
@@ -242,11 +269,16 @@ describe('main\'s input route on the driven build', () => {
       for (const name of ['Welcome.md', 'README notes.md']) await openFromFiles(instance, editor, name)
       const divider = editor.locator('#base .hetu-divider[aria-label="Resize left side"]')
       await instance.click(shownNote(editor))
-      await countUps(editor)
+      await recordPointers(editor)
       const start0 = await valueOf(divider)
+      // Aimed at the middle of the divider once it holds still, and the press hitting it is its pointerdown below
+      const still = async () => { const first = await divider.boundingBox(); await settle(); return JSON.stringify(first) === JSON.stringify(await divider.boundingBox()) }
+      await until(still, 'the divider to hold still')
       await cdpDrag(instance.app, divider, -30)
       await settle()
-      expect(await ups(editor)).toBe(0)
+      const got = await pointers(editor)
+      expect(got.downs).toHaveLength(1)
+      expect(got.ups).toHaveLength(0)
       expect(await valueOf(divider)).toBe(start0)
       await instance.quit()
     })
