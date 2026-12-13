@@ -3,7 +3,7 @@ import { defaultSwitches, StateStore, type Switches } from '../../backend/boot/s
 import { baseEnv } from '../../lib/clean-env.ts'
 import { command, fakeDoor, handleRefusals, installDoor, reports, send, startedWith, writeHolder } from './door-driver.ts'
 import { INPUT_DELAY_WAIT } from '../waits.ts'
-import { cleanup, logged, pageAt, records, temp, tick, until } from './helpers.ts'
+import { cleanup, logged, pageAt, records, temp, tick, until, visibleWindows } from './helpers.ts'
 import { ask, openTrusted } from '../drive.ts'
 
 // The utility place's proof: a fake door in the door's utility process, driven through door.handle by a folder plugin
@@ -130,7 +130,9 @@ describe('a utility half', () => {
     expect(await ask(editor, 'core.restart', { plugin: 'mcp-http-handler' })).toMatchObject({ ok: false, refusal: { code: 'not-granted' } })
     await openTrusted(editor)
     const trusted = await pageAt(app, 'hetu://trusted/')
-    // Past the trusted window's input delay, inside which a request counts for nothing
+    // The input delay arms when the window shows and takes focus, not when its page loads, so it is waited on once the
+    // window is visible. Past it a request counts, inside it nothing does
+    await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
     await tick(INPUT_DELAY_WAIT)
     expect((await ask(trusted, 'core.restart', { plugin: 'mcp-http-handler' })).ok).toBe(true)
     await until(async () => (await records(dataDir)).filter(record => record.event === 'plugin.started' && record.plugin === 'mcp-http-handler').length === 2)
@@ -146,7 +148,9 @@ describe('a utility half', () => {
     const { pid } = await hello(worker)
     await openTrusted(editor)
     const trusted = await pageAt(app, 'hetu://trusted/')
-    // Past the trusted window's input delay, inside which a request counts for nothing
+    // The input delay arms when the window shows and takes focus, not when its page loads, so it is waited on once the
+    // window is visible. Past it a request counts, inside it nothing does
+    await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
     await tick(INPUT_DELAY_WAIT)
     const change = { kind: 'limit.set', constant: 'messagesPerSecond', value: 10, plugin: 'mcp-http-handler' }
     // With confirmOff on it applies at once, so it needs a real press just before
