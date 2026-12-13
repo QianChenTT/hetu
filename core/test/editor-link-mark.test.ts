@@ -508,14 +508,21 @@ describe('the Markdown link a click on a link mark counts in', () => {
     const far = `${'a line of text\n\n'.repeat(5000)}[over\ntwo lines](b.md)\n\nend`
     const from = far.indexOf('over')
     const laid = state([['alpha', [link(from, from + 4, 'a')]]], far)
-    // The click gives the parse 100 ms of the clock to reach the link, a deadline the parse reads off Date and checks after
-    // each of its steps. On a busy runner the thread is off the processor for much of those 100 ms and the parse stops short,
-    // so the deadline is held where it is (only Date is held) and the parse reaches the link by its own steps
-    vi.useFakeTimers({ toFake: ['Date'] })
+    // The click gives the parse 100 ms to reach the link, a deadline the parse reads off Date.now() and checks after each
+    // of its steps. On a busy runner the thread is off the processor for much of those 100 ms and the clock runs on, so
+    // the parse stops short of the link. The clock the parse reads is the thread's CPU time instead, which a busy runner
+    // leaves alone: a parse that needs more than its 100 ms of work, or a budget cut below it, still ends short and goes red
+    const cpu = () => {
+      const used = process.threadCpuUsage()
+      return (used.user + used.system) / 1000
+    }
+    const from0 = Date.now()
+    const cpu0 = cpu()
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => from0 + (cpu() - cpu0))
     try {
       expect(linkClickAt(laid, from)?.counts).toBe(true)
     } finally {
-      vi.useRealTimers()
+      clock.mockRestore()
     }
   })
 
