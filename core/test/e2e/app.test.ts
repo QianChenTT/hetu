@@ -5,7 +5,7 @@ import { build } from 'esbuild'
 import { afterEach, describe, expect, it } from 'vitest'
 import { coreModuleIds } from '../../api/ids.ts'
 import {
-  appCommand, cleanup, counting, editorPage, electronPath, env, events, exists, exited, launch, records, repo, sandboxArgs, temp, tick, until,
+  appCommand, assertAppBuilt, cleanup, counting, editorPage, electronPath, env, events, exists, exited, launch, records, repo, sandboxArgs, temp, tick, until,
   visibleWindows,
   setUp,
 } from './helpers.ts'
@@ -82,6 +82,7 @@ describe('hetu as an Electron app', () => {
     await setUp(dataDir)
     const first = await launch(dataDir)
     await editorPage(first)
+    await assertAppBuilt()
     const second = spawn(appCommand[0], [...sandboxArgs, ...appCommand[1]], { env: env({ HETU_DATA_DIR: dataDir }), stdio: 'ignore' })
     const code = await new Promise<number | null>(resolve => second.once('exit', resolve))
     expect(code).toBe(0)
