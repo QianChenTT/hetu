@@ -192,7 +192,10 @@ export class OpenHold extends OpenCredit {
 
   // A busy page runs a timer late, so a push that comes past the hold finds what it may no longer credit
   private endOverdue(): void {
-    for (const each of this.waiting.filter(each => this.clock() - each.at > OPEN_HOLD_MS)) this.end(each, false)
+    for (const each of this.waiting.filter(each => this.clock() - each.at > OPEN_HOLD_MS)) {
+      // An end before this one may have ended or dropped it
+      if (this.waiting.includes(each)) this.end(each, false)
+    }
   }
 
   private end(one: Waiting, human: boolean): void {
