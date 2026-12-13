@@ -68,7 +68,7 @@ const limits = z.strictObject({
 // What each file holds, in the shape callers see. The writers take exactly this shape and add the format number
 const switches = z.strictObject({
   off: list(coreId), // a core module or core plugin not named here is on, so a lost entry can't read as off
-  devMode: list(anyPlugin), // load unhashed with live reload
+  devMode: list(anyPlugin), // load unhashed. No live reload is built
   skipVerification: z.boolean(), // core plugins only: allowUnsigned pins a folder plugin's build by its hash
   allowUnsigned: z.array(sha256Hex), // builds pinned by content hash
   confirmOff: z.boolean(), // only for changes made in the trusted window's own plugin list
