@@ -990,6 +990,74 @@ describe('a reach the core did not answer', () => {
     expect(alpha.events().map(message => message.topic)).toEqual(['editor.opened', 'editor.changed'])
   })
 
+  // EP-55.1: a key or command naming the note is an event about it, so editor.opened goes first as for any other
+  it('tells editor.opened before a command naming the note to a plugin never told it opened', async () => {
+    const made = note('n1', 'a.md', 'hello')
+    const { core, drawer } = started({ alpha: { read: ['a.md'], verbs: ['ui.command'] } }, [made])
+    const answer = core.answers['gate.reach']
+    let throttled = 0
+    core.answers['gate.reach'] = (args, sent) => {
+      if ((args as { path?: string }).path !== undefined && throttled++ === 0) return { ok: false, refusal: { code: 'throttled' } }
+      return answer(args, sent)
+    }
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    expect(await alpha.call('editor.bind', { bindings: [{ key: 'Mod-k', command: 'kill' }] })).toMatchObject({ ok: true })
+    expect(alpha.events()).toEqual([])
+    expect(drawer.key('n1', 'Mod-k')).toBe(true)
+    await settle()
+    await settle()
+    expect(alpha.events()).toEqual([
+      { v: 1, kind: 'event', topic: 'editor.opened', instance: 'n1' },
+      { v: 1, kind: 'event', topic: 'editor.command', command: 'kill', instance: 'n1', version: 0, selection: [{ anchor: 1, head: 2 }] },
+    ])
+    drawer.key('n1', 'Mod-k')
+    await settle()
+    expect(alpha.events().map(message => message.topic)).toEqual(['editor.opened', 'editor.command', 'editor.command'])
+  })
+
+  it('tells editor.opened before a streamed key to a plugin never told the note opened', async () => {
+    const made = note('n1', 'a.md', 'hello')
+    const { core, drawer } = started({ alpha: { read: ['a.md'], verbs: ['ui.keystream'] } }, [made])
+    const answer = core.answers['gate.reach']
+    let throttled = 0
+    core.answers['gate.reach'] = (args, sent) => {
+      if ((args as { path?: string }).path !== undefined && throttled++ === 0) return { ok: false, refusal: { code: 'throttled' } }
+      return answer(args, sent)
+    }
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    expect(await alpha.call('editor.keystream', { on: true })).toMatchObject({ ok: true })
+    expect(alpha.events()).toEqual([])
+    drawer.key('n1', 'a')
+    await settle()
+    await settle()
+    expect(alpha.events()).toEqual([
+      { v: 1, kind: 'event', topic: 'editor.opened', instance: 'n1' },
+      { v: 1, kind: 'event', topic: 'editor.key', instance: 'n1', key: 'a' },
+    ])
+  })
+
+  it('sends a command no note and no editor.opened for a note that closed while the core answered', async () => {
+    const notes = [note('n1', 'a.md', 'hello')]
+    const { core, drawer } = started({ alpha: { read: ['a.md'], verbs: ['ui.command'] } }, notes)
+    const answer = core.answers['gate.reach']
+    let throttled = 0
+    core.answers['gate.reach'] = (args, sent) => {
+      if ((args as { path?: string }).path !== undefined && throttled++ === 0) return { ok: false, refusal: { code: 'throttled' } }
+      return answer(args, sent)
+    }
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    expect(await alpha.call('editor.bind', { bindings: [{ key: 'Mod-k', command: 'kill' }] })).toMatchObject({ ok: true })
+    drawer.key('n1', 'Mod-k')
+    notes.splice(0, 1)
+    drawer.closed('n1')
+    await settle()
+    await settle()
+    expect(alpha.events()).toEqual([{ v: 1, kind: 'event', topic: 'editor.command', command: 'kill', instance: null }])
+  })
+
   it('tells editor.opened for no note that closed while its retried reach was pending', async () => {
     const { drawer, notes, made } = throttledOnce()
     const alpha = port()
