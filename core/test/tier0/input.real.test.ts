@@ -1,8 +1,9 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { Frame, Page } from 'playwright'
+import type { ElectronApplication, Frame, Locator, Page } from 'playwright'
 import { describe, expect, it } from 'vitest'
 import { click, heard, mark, ROUTES } from './input.ts'
+import { openFromFiles, shownNote } from './journeys/steps.ts'
 import { start, until, type Instance } from './instance.ts'
 
 const notes = { 'a.md': '# a\n\nbody a\n', 'b.md': '# b\n\nbody b\n', 'c.md': '# c\n\nbody c\n' }
@@ -181,5 +182,73 @@ describe('main\'s input route on the driven build', () => {
     await until(async () => (await title(editor)) === 'b.md', 'b.md in the note bar at zoom 1.5')
     expect(Math.abs(clicked.page.y - clicked.intended.y)).toBeLessThanOrEqual(1)
     await instance.quit()
+  })
+
+  describe('a divider drag over a plugin frame', () => {
+    // The drag the click route would send: CDP mouse events to the window's target, each hit-tested on its own
+    const cdpDrag = async (app: ElectronApplication, target: Locator, dx: number) => {
+      const box = (await target.boundingBox())!
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+      await app.evaluate(async ({ webContents }, [x, y, dx]) => {
+        const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
+        if (!contents.debugger.isAttached()) contents.debugger.attach('1.3')
+        const send = (type: string, more: object) => contents.debugger.sendCommand('Input.dispatchMouseEvent', { type, ...more })
+        const wait = () => new Promise(resolve => setTimeout(resolve, 30))
+        await send('mouseMoved', { x, y, button: 'none' })
+        await send('mousePressed', { x, y, button: 'left', clickCount: 1, buttons: 1 })
+        for (let i = 1; i <= 6; i++) {
+          await wait()
+          await send('mouseMoved', { x: x + dx * i / 6, y, button: 'left', buttons: 1 })
+        }
+        await wait()
+        await send('mouseReleased', { x: x + dx, y, button: 'left', clickCount: 1, buttons: 0 })
+      }, [x, y, dx] as const)
+    }
+    const valueOf = async (divider: Locator) => Number(await divider.getAttribute('aria-valuenow'))
+    // Counts the editor page's pointerups from now on
+    const countUps = (editor: Page) => editor.evaluate(() => {
+      const scope = window as unknown as { tier0Ups: number }
+      scope.tier0Ups = 0
+      window.addEventListener('pointerup', () => { scope.tier0Ups++ }, true)
+    })
+    const ups = (editor: Page) => editor.evaluate(() => (window as unknown as { tier0Ups: number }).tier0Ups)
+    const settle = () => new Promise(resolve => setTimeout(resolve, 600))
+
+    it('moves the left divider by exactly the drag over the Files frame and leaves it there after a click on the note', async context => {
+      const instance = await start(context, { seeded: true })
+      const editor = await instance.editor()
+      for (const name of ['Welcome.md', 'README notes.md']) await openFromFiles(instance, editor, name)
+      const divider = editor.locator('#base .hetu-divider[aria-label="Resize left side"]')
+      const start0 = await valueOf(divider)
+      const left = await instance.drag(divider, { x: -30, y: 0 })
+      await settle()
+      expect(await valueOf(divider)).toBe(start0 - 30)
+      expect(left.heard.down.x - left.heard.up.x).toBeCloseTo(30, 0)
+      await instance.drag(divider, { x: 30, y: 0 })
+      await settle()
+      expect(await valueOf(divider)).toBe(start0)
+      await instance.click(shownNote(editor))
+      await settle()
+      expect(await valueOf(divider)).toBe(start0)
+      // The route's own record names the drag and refuses a start inside a frame
+      await expect(instance.drag(explorerOf(editor)!.locator('[role=treeitem]').first(), { x: -30, y: 0 })).rejects.toThrow(/inside the plugin frame/)
+      const record = await instance.quit()
+      expect(record.input).toContain(ROUTES.drag)
+    })
+
+    it('is lost by the CDP route over the frame, the editor page never hearing the release, which a Chromium update may change', async context => {
+      const instance = await start(context, { seeded: true })
+      const editor = await instance.editor()
+      for (const name of ['Welcome.md', 'README notes.md']) await openFromFiles(instance, editor, name)
+      const divider = editor.locator('#base .hetu-divider[aria-label="Resize left side"]')
+      await instance.click(shownNote(editor))
+      await countUps(editor)
+      const start0 = await valueOf(divider)
+      await cdpDrag(instance.app, divider, -30)
+      await settle()
+      expect(await ups(editor)).toBe(0)
+      expect(await valueOf(divider)).toBe(start0)
+      await instance.quit()
+    })
   })
 })
