@@ -190,8 +190,6 @@ export class Frames {
   onPlaced: ((places: FramePlaces) => void) | null = null
   // What main was told last of where the frames sit, as JSON
   private lastPlaced: string | null = null
-  // A word on where the frames sit waiting for the page to draw
-  private placing = false
   // Told the URL main served the frame from when it took focus on its own, so the page gives it back to the note.
   // again says the same frame still holds it from a theft already told
   onTheft: ((url: string, again: boolean) => void) | null = null
@@ -390,7 +388,6 @@ export class Frames {
   // page's own coordinates and with the page's size, so main tests a press it pushes against them before the page hears
   // it. The layout calls it once it placed everything, the frames among the rest
   placed(): void {
-    this.placing = false
     const view = this.host.ownerDocument?.defaultView
     const boxes = placesOf(this.host, element => this.at(element)?.[1].url ?? null)
     const places = { width: view?.innerWidth ?? 0, height: view?.innerHeight ?? 0, boxes }
@@ -401,11 +398,10 @@ export class Frames {
   }
 
   // Something of the page's own drawn over the frames may have changed, such as a menu or a dialog opening, so main
-  // is told again once the page drew it
+  // is told again at once, since the page's observer calls this in a microtask that comes before any input task, and a
+  // frame's wait would let a press reach a frame under it unheard. The observer already merges a batch of changes
   overChanged(): void {
-    if (this.placing) return
-    this.placing = true
-    requestAnimationFrame(() => void this.placed())
+    this.placed()
   }
 
   private watching(on: boolean): void {
