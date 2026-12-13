@@ -251,7 +251,8 @@ export class Drawer {
   // with the note's instance, the selection at the key and its version only when it reads the note. True says the key
   // was taken. A key two plugins bind goes to the one the human picked in the views menu, else to neither.
   // Otherwise each plugin holding the key stream that reads the note hears the key. Either one naming the note is an
-  // event about it, so a plugin never told the note opened hears that first
+  // event about it, so a plugin never told the note opened hears that first. Each is judged on an answer no newer
+  // core.security came during
   key(instance: string | null, key: string): boolean {
     if (RESERVED_KEYS.includes(key)) return false
     const open = instance === null ? undefined : this.find(instance)
@@ -265,21 +266,22 @@ export class Drawer {
       // Where the human was when the key came, sent once the core says the plugin reads the note
       const at = open === undefined ? undefined : { version: open.versions.version, selection: open.selection() }
       conn.answering = open === undefined || at === undefined ? null : { instance: open.id, version: at.version, selection: JSON.stringify(at.selection), at: this.clock() }
-      const told = open === undefined ? Promise.resolve(none) : this.reachOf(conn.plugin, open.path)
-      void told.then(reach => {
+      const send = (reach: Reach): void => {
         if (!this.live(conn)) return
-        const body: EventBody = open !== undefined && at !== undefined && this.readsWith(reach, open) && this.toldOpened(conn, open, reach)
+        const body: EventBody = open !== undefined && at !== undefined && this.readsWith(reach, open) && this.tellOpenedFirst(conn, open, reach)
           ? { topic: 'editor.command', command, instance: open.id, ...at }
           : { topic: 'editor.command', command, instance: null }
         conn.port.postMessage(JSON.stringify(event(body)))
-      })
+      }
+      if (open === undefined) void Promise.resolve(none).then(send)
+      else this.withCurrentReach(conn.plugin, open.path, send)
       return true
     }
     if (open === undefined) return false
     for (const conn of this.connections.values()) {
       if (!conn.keystream) continue
-      void this.reachOf(conn.plugin, open.path).then(reach => {
-        if (this.live(conn) && this.readsWith(reach, open) && reach.verbs.includes('ui.keystream') && this.toldOpened(conn, open, reach)) {
+      this.withCurrentReach(conn.plugin, open.path, reach => {
+        if (this.live(conn) && this.readsWith(reach, open) && reach.verbs.includes('ui.keystream') && this.tellOpenedFirst(conn, open, reach)) {
           conn.port.postMessage(JSON.stringify(event({ topic: 'editor.key', instance: open.id, key })))
         }
       })
@@ -429,6 +431,16 @@ export class Drawer {
     return asked
   }
 
+  // Gives use the reach as the latest core.security has it: an answer a newer core.security came during is asked
+  // again, so a grant taken back while the core answered never lets anything about the note go
+  private withCurrentReach(plugin: string, path: string, use: (reach: Reach) => void): void {
+    const asked = this.reaches
+    void this.reachOf(plugin, path).then(reach => {
+      if (this.reaches !== asked) this.withCurrentReach(plugin, path, use)
+      else use(reach)
+    })
+  }
+
   // Whether a plugin with this reach reads the instance: its luoshu.read on the note, or its ui.read on a note the human
   // opened
   private readsWith(reach: Reach, instance: Instance): boolean {
@@ -456,14 +468,14 @@ export class Drawer {
     }
     const opening = body.topic === 'editor.opened'
     if (opening && conn.told.has(instance.id)) return
-    if (!this.toldOpened(conn, instance, reach)) return
+    if (!this.tellOpenedFirst(conn, instance, reach)) return
     if (!opening) conn.port.postMessage(JSON.stringify(event(body)))
   }
 
   // A plugin that reads the note with this reach and was never told it opened hears that now, with the last range drawn,
   // before any event about the note. False when the note closed while the core was answering: no opened goes for it,
   // which no closed would pair, and nothing else naming it goes either
-  private toldOpened(conn: Connection, instance: Instance, reach: Reach): boolean {
+  private tellOpenedFirst(conn: Connection, instance: Instance, reach: Reach): boolean {
     if (conn.told.has(instance.id)) return true
     if (this.find(instance.id) !== instance) return false
     conn.told.add(instance.id)
