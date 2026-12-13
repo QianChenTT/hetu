@@ -207,7 +207,9 @@ function underTheNote(shown: UiNode, arrangement: Arrangement, views: readonly L
     direction: 'column',
     resizable: true,
     style: { flex: '1', 'min-height': '0' },
-    children: [shown, panel],
+    // The border counts in the height the split sets. Outside it the panel drew 1 px over, and a step taken from the
+    // drawn size came 19 px one way and 21 the other
+    children: [shown, { ...panel, style: { ...panel.style, 'box-sizing': 'border-box' } } as UiNode],
     sizes: [0, arrangement.bottom.height],
     min: [EDITOR_MIN, BOTTOM_MIN],
   }
