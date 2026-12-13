@@ -21,8 +21,10 @@ const LONG = `reader-${'x'.repeat(57)}`
 const READ = { type: 'luoshu.read' as const, paths: ['notes/**'] }
 
 // failing makes the plugin one that never says ready, so it fails once its readyMs (a second here) has run out and the
-// tab's mark has a failed plugin to count. Any other plugin is a quiet one that starts at once, since the editor window
-// waits for every plugin's start and a fixed 10 s of it is no limit that waits.ts can divide
+// window draws a failed plugin: the tab's mark, the row with its reason and its Restart button. A test of what the window
+// draws takes it, since a check of the trust path is never narrowed to save the second. Any other plugin is a quiet one
+// that starts at once, since the editor window waits for every plugin's start and a fixed 10 s of it is no limit that
+// waits.ts can divide
 async function started(dark: boolean, failing = false): Promise<{ app: ElectronApplication, editor: Page, page: Page }> {
   const dataDir = await temp()
   const store = new StateStore(dataDir)
@@ -74,7 +76,8 @@ describe('the trusted window with the system dark', () => {
   it('draws each tab and a held request in the colors it has with the system light, its strip swapped', async () => {
     const drawn: string[][][] = []
     for (const dark of [false, true]) {
-      const { editor, page } = await started(dark)
+      // The failed plugin is drawn, its mark and its row, since a color of them is a color the window has
+      const { editor, page } = await started(dark, true)
       const seen: string[][] = []
       for (const tab of TABS) {
         await page.locator(`#tab-${tab}`).click()
@@ -209,7 +212,8 @@ describe('a control', () => {
 describe('the window’s text', () => {
   // Known red on macOS since 2026-12-01: the 277 by 420 window at 18 px finds a fault ("wraps with room: BUTTON. Pick the notes folder") on some runs, last seen 2026-12-03. Fixed in the batch round for macOS reds, not per PR (EP-28.25)
   it.each([[624, 681, 13], [500, 400, 13], [380, 420, 13], [200, 320, 13], [624, 681, 18], [500, 400, 18], [277, 420, 18]])('is whole and inside a window of %i by %i with text of %i px', async (width, height, size) => {
-    const { app, editor, page } = await started(false)
+    // The failed plugin is drawn, its row with the reason and the Restart button, which are text that must stay whole at each size
+    const { app, editor, page } = await started(false, true)
     await page.evaluate(px => document.documentElement.style.setProperty('--hetu-font-size', px), `${size}px`)
     await page.setViewportSize({ width, height })
     // Nothing that holds text runs past its own edge or the window's, every target has its size and a button's words
