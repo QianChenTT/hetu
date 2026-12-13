@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { SecurityList, Staged, StagedPlugin } from '../api/actions.ts'
+import { installProblems, type SecurityList, type Staged, type StagedPlugin } from '../api/actions.ts'
 import { capabilityTypes, type Capability } from '../api/capabilities.ts'
-import { grantSentence, installProblemWords } from '../api/trusted.ts'
+import { grantSentence, installProblemMarks, installProblemWords } from '../api/trusted.ts'
 import { installBox, type InstallFlow, installSay, type InstallBox } from '../frontend/trusted/install.ts'
 import { type Shown, TrustedPage } from '../frontend/trusted/view.ts'
 
@@ -117,6 +117,7 @@ const found = (over: Partial<StagedPlugin>): StagedPlugin => ({
 const plain = (sentence: string) => ({ sentence, commands: [] })
 // What the install controls say, drawn beside them
 const installNote = (shown: { said?: readonly { place: string, note: string | null }[] }) => shown.said?.findLast(one => one.place === 'install')?.note ?? null
+const installSaid = (shown: Shown) => shown.said?.findLast(one => one.place === 'install')
 
 describe('what the install box draws', () => {
   const staging = (plugins: StagedPlugin[]) => ({ step: 'found' as const, staged: 's1', busy: false, picked: new Set(['search']), plugins, source: { kind: 'zip' as const, path: 'C:\\plugins.zip' } })
@@ -244,6 +245,17 @@ describe('what the install box draws', () => {
       heading: 'Pick a zip from the release "v2" of "https://github.com/someone/plugins"',
       assets: [{ line: '"a.zip", 2 KB' }, { line: '"b.zip", 3.0 MB' }],
     })
+  })
+})
+
+// D-858: a check of hetu's that said no is REFUSED, hetu not getting it is FAILED and the human's own stop is plain
+describe('the word a problem with a link or a source is drawn under', () => {
+  it('is REFUSED for a check, FAILED for what hetu couldn’t get and none for a stop', () => {
+    const by = (word: string | null) => installProblems.filter(problem => installProblemMarks[problem] === word)
+    expect(by('FAILED')).toEqual(['rate-limited', 'offline', 'not-found', 'timed-out', 'bad-answer'])
+    expect(by(null)).toEqual(['cancelled'])
+    expect(by('REFUSED')).toEqual(installProblems.filter(problem => !['rate-limited', 'offline', 'not-found', 'timed-out', 'bad-answer', 'cancelled'].includes(problem)))
+    expect(by('REFUSED')).toHaveLength(15)
   })
 })
 
@@ -405,6 +417,56 @@ describe('the install flow against a fake main', () => {
     expect(sent.slice(before).map(message => message.action)).toEqual(['security.list'])
     answer(calm())
     expect(installNote(last())).toBe('Paste a link to a GitHub repository or release')
+  })
+
+  // D-858: a refusal and a failure are drawn in deny with Dismiss, so nothing taken never reads as a plain note beside
+  // Install. The human's own stop and an empty link stay plain
+  it('marks a problem from each source REFUSED or FAILED in deny and leaves a stop and an empty link plain', () => {
+    const { page, answer, last } = started()
+    const mark = () => {
+      const said = installSaid(last())
+      return said === undefined ? 'none' : !said.refused ? 'plain' : said.failed === true ? 'FAILED' : 'REFUSED'
+    }
+    const link = 'https://github.com/someone/plugins'
+    const twoZips = { release: 'g1', tag: 'v1', assets: [{ name: 'a.zip', bytes: 1 }, { name: 'b.zip', bytes: 1 }] }
+    const seen: string[] = []
+    for (const problem of ['no-release', 'offline', 'cancelled'] as const) {
+      page.installer.find(link)
+      answer({ problem })
+      seen.push(`findRelease ${problem} ${mark()}`)
+    }
+    for (const problem of ['digest-mismatch', 'timed-out', 'cancelled'] as const) {
+      page.installer.find(link)
+      answer(twoZips)
+      page.installer.asset(0)
+      answer({ problem })
+      seen.push(`stage ${problem} ${mark()}`)
+    }
+    for (const problem of ['too-big', 'rate-limited', 'cancelled'] as const) {
+      page.installer.pick('zip')
+      answer({ problem })
+      seen.push(`stagePicked ${problem} ${mark()}`)
+    }
+    page.installer.find('https://example.com/someone/plugins')
+    answer(calm())
+    seen.push(`page not-github ${mark()}`)
+    page.installer.find('  ')
+    answer(calm())
+    seen.push(`page empty ${mark()}`)
+    expect(seen).toEqual([
+      'findRelease no-release REFUSED', 'findRelease offline FAILED', 'findRelease cancelled plain',
+      'stage digest-mismatch REFUSED', 'stage timed-out FAILED', 'stage cancelled plain',
+      'stagePicked too-big REFUSED', 'stagePicked rate-limited FAILED', 'stagePicked cancelled plain',
+      'page not-github REFUSED', 'page empty plain',
+    ])
+  })
+
+  it('keeps the words of a marked problem as they are, the mark drawn apart', () => {
+    const { page, answer, last } = started()
+    page.installer.find('https://github.com/someone/plugins')
+    answer({ problem: 'offline' })
+    expect(installSaid(last())).toMatchObject({ note: installProblemWords.offline, refused: true, failed: true })
+    expect(installSaid(last())?.quiet).not.toBe(true)
   })
 
   it('draws what a link or a source gave nothing for, since a quiet note is drawn nowhere', () => {

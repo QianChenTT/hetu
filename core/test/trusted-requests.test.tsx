@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { grantSentence } from '../api/trusted.ts'
 import type { Armed } from '../frontend/trusted/arming.ts'
 import type { InstallBox } from '../frontend/trusted/install.ts'
-import { Failed, holdingOf, Waiting } from '../frontend/trusted/requests.tsx'
+import { Answer, Failed, holdingOf, Waiting } from '../frontend/trusted/requests.tsx'
 import { requestKey, screen, type Screen, TrustedPage } from '../frontend/trusted/view.ts'
 import { Failsafe } from '../frontend/trusted/window.tsx'
 
@@ -178,6 +178,31 @@ describe('the note', () => {
     expect(last('Refused: forbidden', true)).toBe(`<p class="note" aria-live="polite">${word('Refused')}: forbidden</p>`)
     expect(last('Installed a, Refused, unknown', false)).toBe('<p class="note" aria-live="polite">Installed a, Refused, unknown</p>')
     expect(last('unknown', true)).toBe(`<p class="note" aria-live="polite">${word('REFUSED')} unknown</p>`)
+  })
+})
+
+// D-858: a note beside Install for what was refused or failed carries its word in deny and Dismiss, a stop or a prompt
+// neither
+describe('a note beside the Install controls', () => {
+  const beside = (said: { note: string, refused: boolean, failed?: true }) => renderToStaticMarkup(<Answer said={{ place: 'install', ...said }} page={page} grey={false} />)
+  const word = (text: string) => `<span class="state" data-status="deny">${text}</span>`
+  it('draws REFUSED or FAILED before the note with Dismiss, and a plain one alone', () => {
+    const refused = beside({ note: 'It is too big', refused: true })
+    expect(refused).toContain(`${word('REFUSED')} It is too big`)
+    expect(controls(refused)).toEqual(['Dismiss'])
+    const failed = beside({ note: 'GitHub could not be reached', refused: true, failed: true })
+    expect(failed).toContain(`${word('FAILED')} GitHub could not be reached`)
+    expect(failed).not.toContain('REFUSED')
+    expect(controls(failed)).toEqual(['Dismiss'])
+    const plain = beside({ note: 'The download was stopped', refused: false })
+    expect(plain).not.toContain('data-status')
+    expect(controls(plain)).toEqual([])
+  })
+
+  it('draws FAILED above the tabs too, where a note beside Install goes when its place isn’t shown', () => {
+    const shown = { screen: { ...empty, tab: 'switches' as const }, note: null, refused: false, asked: null, said: [{ place: 'install', note: 'GitHub could not be reached', refused: true, failed: true as const }] }
+    const markup = renderToStaticMarkup(<Waiting shown={shown} armed={past} page={page} />)
+    expect(markup).toContain(`<p class="note" aria-live="polite">${word('FAILED')} GitHub could not be reached</p>`)
   })
 })
 

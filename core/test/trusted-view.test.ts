@@ -515,6 +515,14 @@ describe('what the status line says', () => {
     expect(newlySaid(shown([asks('r1', 'Switch gate off')], 'a note'), shown([], 'a note'))).toBe('Waiting for your Confirm: Switch gate off')
   })
 
+  // D-858: the word drawn before a note beside Install is heard with it, a plain note alone
+  it('is a note beside Install with the word it is drawn under', () => {
+    const beside = (said: { note: string, refused: boolean, failed?: true }): Shown => ({ ...shown([]), screen: screen(calm(), null, 'plugins'), said: [{ place: 'install', ...said }] })
+    expect(newlySaid(beside({ note: 'It is too big', refused: true }), shown([]))).toBe('REFUSED It is too big')
+    expect(newlySaid(beside({ note: 'GitHub could not be reached', refused: true, failed: true }), shown([]))).toBe('FAILED GitHub could not be reached')
+    expect(newlySaid(beside({ note: 'The download was stopped', refused: false }), shown([]))).toBe('The download was stopped')
+  })
+
   it('is what Install found, once', () => {
     const installing = { step: 'assets' as const, heading: 'Pick a zip', assets: [] }
     const box: Shown = { screen: { ...screen(calm()), installing }, note: null, refused: false, asked: null }
