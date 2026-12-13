@@ -8,7 +8,7 @@ import { defaultSwitches, type Plugin, StateStore } from '../../backend/boot/sta
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { typeThroughMain } from '../tier0/input.ts'
-import { CORE_ANSWER, DRAWN, FIRST_IN_LINE_WAIT } from '../waits.ts'
+import { CORE_ANSWER, DRAWN, FIRST_IN_LINE_WAIT, SETTLED } from '../waits.ts'
 import { cleanup, editorPage, exists, launch, logged, pageAt, records, temp, tick, until, visibleWindows, workersPage, openByHand, writeOpener } from './helpers.ts'
 
 // Plugins drawing to mislead or to take what the human types, as the review of the views tried them, and writing notes
@@ -198,10 +198,9 @@ describe('input in a view', () => {
     await until(async () => (await toggle.innerText()) === '▴')
     await toggle.click()
     await until(async () => (await toggle.innerText()) === '▾')
-    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
-    await tick(1500)
+    // The window's storage is written some time after the last fold, by a timer with no event, so it is polled for
+    await until(async () => Object.keys(await windowStorage(dataDir)).length > 0, SETTLED)
     const kept = await windowStorage(dataDir)
-    expect(Object.keys(kept).length).toBeGreaterThan(0)
     const drawn = await editor.locator('#base').innerHTML()
 
     const surface = (name: string) => editor.locator('#editors .hetu-surface:not([hidden])', { hasText: `Fixture view ${name}` })
@@ -937,7 +936,8 @@ describe('a view frame', () => {
     await shown(editor).click()
     await tell(workers[0]!, { field: 0 })
     await until(async () => (await said()).some(data => data.tried === true))
-    await until(() => focusIsInNote(editor), DRAWN)
+    // The pull back comes once the hold ends, which is 50 ms after the move (FOCUS_HOLD_MS). The 2 s this check had before the waits moved is kept in place of DRAWN (5 s) so that a frame keeping focus for seconds is red. Fast-fail does not divide it
+    await until(() => focusIsInNote(editor), 2000)
     await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
   })
 
