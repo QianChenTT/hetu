@@ -265,6 +265,11 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
     this.installs()
   }
 
+  // Throws not-granted while the install list is tampered, so main starts hetu again from no choice the page offers
+  canRelaunch(): void {
+    if (this.stoppedMode?.why === 'tampered') throw { code: 'not-granted' }
+  }
+
   // A manifest naming a type a later major removed was read without it, so its list goes out empty rather than as
   // what it asked for
   protected stagedRow({ id, digest, manifest, problem, removedTypes }: StagedRead, asks: ReadonlyMap<string, readonly Capability[]>): StagedPlugin {

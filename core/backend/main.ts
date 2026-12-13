@@ -348,6 +348,7 @@ async function start(): Promise<void> {
             }
             trusted.show()
           } else if (call.action === 'app.relaunch') {
+            pluginsManager?.canRelaunch()
             ending.relaunch()
             again = relaunches({ packaged: LOCKED, env: process.env })
             app.quit()
