@@ -2,7 +2,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { check, lastRecords, logStamps, summarize, type Baseline, type Kind, type Measure, type Sample } from './timing.ts'
+import { startQueueWait } from './instance.ts'
+import { waitsFor } from '../waits.ts'
+import { check, lastRecords, logStamps, mainProcessesIn, summarize, type Baseline, type Kind, type Measure, type Sample } from './timing.ts'
 
 const machine = { freeGb: 6, load: 4, others: 2 }
 const sample = (kind: Kind, ms: Partial<Record<Measure, number>>): Sample => ({
@@ -79,5 +81,39 @@ describe('tier 0 timing\'s check', () => {
       'cold.editor: 147 ms with no baseline',
     ])
     expect(check(set({ factor: 0 }), summarize(five([{}])))).toEqual(['baseline factor: 0 is not a factor above 1'])
+  })
+})
+
+describe('tier 0 timing\'s count of other hetu or Electron processes', () => {
+  it('counts a Windows main process by a command line with no --type= and leaves its helpers out', () => {
+    const listing = [
+      '"C:\\hetu\\hetu.exe"',
+      '"C:\\hetu\\hetu.exe" --type=gpu-process --field-trial-handle=1',
+      '"C:\\hetu\\hetu.exe" --type=renderer --lang=en-US',
+      '"C:\\code\\node_modules\\electron\\dist\\electron.exe" -r C:\\code\\fail-fast.cjs C:\\code',
+      '"C:\\code\\node_modules\\electron\\dist\\electron.exe" --type=utility --utility-sub-type=node.mojom.NodeService',
+      '',
+    ].join('\r\n')
+    expect(mainProcessesIn(listing, 'win32')).toBe(2)
+    expect(mainProcessesIn('', 'win32')).toBe(0)
+  })
+
+  it('counts a macOS main process by its comm path and leaves helpers out', () => {
+    const listing = ['/Applications/hetu.app/Contents/MacOS/hetu', '/x/Electron.app/Contents/MacOS/Electron', '/x/hetu Helper (Renderer).app/Contents/MacOS/hetu Helper (Renderer)', '/bin/zsh'].join('\n')
+    expect(mainProcessesIn(listing, 'darwin')).toBe(2)
+  })
+})
+
+describe('tier 0\'s wait for the start lock', () => {
+  it('ends before the test limit with a start left in it, on CI, here and under fast-fail, so the lock\'s own message shows first', () => {
+    for (const env of [{}, { CI: 'true' }, { HETU_FAST_FAIL: '1' }, { CI: 'true', HETU_FAST_FAIL: '1' }]) {
+      const waits = waitsFor(env)
+      expect(startQueueWait(waits), JSON.stringify(env)).toBeLessThanOrEqual(waits.DRIVEN_TEST - waits.APP_STARTED)
+    }
+  })
+
+  it('keeps the wait of two starts ahead and one memory wait where the test limit has the room', () => {
+    const local = waitsFor({})
+    expect(startQueueWait(local)).toBe(2 * local.APP_STARTED + local.APP_STARTED)
   })
 })
