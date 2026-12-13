@@ -138,9 +138,9 @@ export async function buildMain(outDir: string = path.join(core, 'dist'), kind: 
     bundles.push({ metafile: bundled.metafile!, from: process.cwd() })
   }
 
-  // The worker host page's preload and the window shell's, each beside main.js
+  // The worker host page's preload, the window shell's and the trusted page's, each beside main.js
   const preloadImports: string[] = []
-  for (const page of ['workers', 'editor']) {
+  for (const page of ['workers', 'editor', 'trusted']) {
     const preload = await build({
       ...shared,
       entryPoints: [path.join(frontend, page, 'preload.ts')],

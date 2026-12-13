@@ -40,6 +40,7 @@ const here = import.meta.dirname
 const pages = path.join(here, 'frontend')
 const workersPreload = path.join(here, 'workers-preload.js')
 const editorPreload = path.join(here, 'editor-preload.js')
+const trustedPreload = path.join(here, 'trusted-preload.js')
 
 const reason = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
@@ -210,7 +211,7 @@ async function start(): Promise<void> {
     // main, so a Confirm counts only once it armed
     const trusted = new TrustedWindow({
       open: () => {
-        const window = show(openTrusted(BrowserWindow, sessions.trusted, LOCKED, placement(), editorPreload))
+        const window = show(openTrusted(BrowserWindow, sessions.trusted, LOCKED, placement(), trustedPreload))
         if (router !== null) new WindowWay(window.webContents as unknown as WindowContents, 'trusted', router)
         // The startup flow has no way out until a plugin is installed, so the window stays. Quit still ends hetu, which
         // exits once its parts stopped whatever windows are left. The session ending lets it close
