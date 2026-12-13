@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { FRAME_ASKS_PER_SECOND, FRAME_MESSAGES_PER_SECOND, FrameInbox, frameAsks, MAX_FRAME_MESSAGE, OPEN_GRACE_MS, OpenCredit, DRAG_PREFIX, dragTokenOf } from '../api/ui-limits.ts'
+import { FRAME_ASKS_PER_SECOND, FRAME_MESSAGES_PER_SECOND, FrameInbox, frameAsks, MAX_FRAME_MESSAGE, OPEN_GRACE_MS, OpenCredit, DRAG_PREFIX, dragTokenOf, type FramePlaces } from '../api/ui-limits.ts'
 import { createFrameElement, FOCUS_GRACE_MS, FOCUS_HOLD_MS, FocusGuard, FrameLoads, Frames } from '../frontend/editor/frames.ts'
 import type { Rect } from '../frontend/editor/drag.ts'
 import type { CoreLink } from '../frontend/editor/link.ts'
@@ -393,17 +393,32 @@ const url = `hetu://kanban.views/${'0'.repeat(32)}/board.html`
 // A page with a note and one frame, let in by a press and told to main
 async function letIn(box: Rect | null = null) {
   vi.useFakeTimers()
-  const element = { dataset: {}, style: {}, setAttribute: () => {}, addEventListener: () => {}, blur: () => {} }
+  const element = { dataset: {}, style: {}, setAttribute: () => {}, addEventListener: () => {}, blur: () => {}, remove: () => {}, getBoundingClientRect: () => ({ left: 10, top: 20, width: 300, height: 400 }) }
   const body = {}
-  const page = { body, activeElement: body as object | null, createElement: () => element, elementFromPoint: () => element }
+  const note = {}
+  // What a press lands on, the frame unless a test points elsewhere
+  const under = { at: element as object }
+  const page = { body, activeElement: body as object | null, createElement: () => element, elementFromPoint: () => under.at }
   vi.stubGlobal('document', page)
   const link = { call: async () => ({ ok: true, result: { url } }) } as unknown as CoreLink
-  const frames = new Frames(link, { append: () => {} } as unknown as HTMLElement, () => {}, () => false)
+  const view = { innerWidth: 1000, innerHeight: 600, addEventListener: () => {} }
+  const frames = new Frames(link, { append: () => {}, ownerDocument: { defaultView: view } } as unknown as HTMLElement, () => {}, () => false)
   const told: (string | null)[] = []
-  frames.onLetIn = at => void told.push(at)
+  // Each word to main with the number of the last press the page heard
+  const seen: number[] = []
+  frames.onLetIn = (at, heard) => {
+    told.push(at)
+    seen.push(heard)
+  }
+  const placed: FramePlaces[] = []
+  frames.onPlaced = places => void placed.push(places)
   frames.place('kanban', 'v1', 'board', box)
   await vi.advanceTimersByTimeAsync(0)
-  const press = () => frames.pushed({ down: true, x: 1, y: 1 })
+  let presses = 0
+  const press = (on: object = element) => {
+    under.at = on
+    frames.pushed({ down: true, x: 1, y: 1, n: ++presses })
+  }
   const move = (to: object | null, rested = false) => {
     page.activeElement = to
     frames.focusMoved(rested)
@@ -412,7 +427,7 @@ async function letIn(box: Rect | null = null) {
   move(element)
   vi.advanceTimersByTime(0)
   expect(told).toEqual([url])
-  return { frames, told, move, press, element, body, note: {} }
+  return { frames, told, seen, placed, view, move, press, element, body, note }
 }
 
 describe('what main is told as focus moves', () => {
@@ -466,6 +481,47 @@ describe('what main is told as focus moves', () => {
     vi.advanceTimersByTime(1000)
     expect(told).toEqual([url])
   })
+
+  it('tells main the frame let in again after each press in it, with the number of that press, and nothing more while focus stays (D-909)', async () => {
+    const { told, seen, press, move, element } = await letIn()
+    press()
+    expect(told).toEqual([url, url])
+    move(element)
+    vi.advanceTimersByTime(1000)
+    expect(told).toEqual([url, url])
+    press()
+    press()
+    expect(told).toEqual([url, url, url, url])
+    expect(seen).toEqual([1, 2, 3, 4])
+  })
+
+  it('tells main nothing on a press in a frame with none let in, until focus reaches it (D-909)', async () => {
+    const { told, seen, press, move, note, element } = await letIn()
+    move(note)
+    press()
+    expect(told).toEqual([url, null])
+    move(element)
+    vi.advanceTimersByTime(0)
+    expect(told).toEqual([url, null, url])
+    expect(seen).toEqual([1, 1, 2])
+  })
+
+  it('tells main none let in at once on a press on the page itself, a press on the page with none let in telling nothing (D-909)', async () => {
+    const { told, seen, press, note } = await letIn()
+    press(note)
+    expect(told).toEqual([url, null])
+    expect(seen).toEqual([1, 2])
+    press(note)
+    expect(told).toEqual([url, null])
+  })
+
+  it('takes the number of a press from main\'s push of its press down only, and none from a release or Enter (D-909)', async () => {
+    const { frames, seen, press, element } = await letIn()
+    frames.pushed({ down: false, x: 1, y: 1, n: 9 })
+    frames.pushed({ key: true, url, n: 9 })
+    press(element)
+    expect(seen).toEqual([1, 2])
+  })
 })
 
 describe("focus the page rests on its own title as a press is on its way to a frame", () => {
@@ -498,6 +554,7 @@ describe("focus the page rests on its own title as a press is on its way to a fr
     expect(told).toEqual([url, null, url])
   })
 
+  // Each first press lands in the frame let in, which main is told again since main forgets it on any press (D-909)
   it("lets it in no more than with no press once focus moved on in the page, 500 ms passed or the frame isn't on screen", async () => {
     const moved = await letIn(shown)
     moved.press()
@@ -505,21 +562,21 @@ describe("focus the page rests on its own title as a press is on its way to a fr
     moved.move(moved.note)
     moved.move(moved.element)
     vi.advanceTimersByTime(1000)
-    expect(moved.told).toEqual([url, null])
+    expect(moved.told).toEqual([url, url, null])
     const late = await letIn(shown)
     late.press()
     late.move({}, true)
     vi.advanceTimersByTime(FOCUS_GRACE_MS + 1)
     late.move(late.element)
     vi.advanceTimersByTime(1000)
-    expect(late.told).toEqual([url, null])
+    expect(late.told).toEqual([url, url, null])
     const hidden = await letIn()
     hidden.press()
     expect(hidden.frames.pressOnItsWay()).toBe(false)
     hidden.move({}, true)
     hidden.move(hidden.element)
     vi.advanceTimersByTime(1000)
-    expect(hidden.told).toEqual([url, null])
+    expect(hidden.told).toEqual([url, url, null])
   })
 
   it('takes a frame that had no press as its own move, as before', async () => {
@@ -641,5 +698,40 @@ describe('a note dragged out of a frame', () => {
     for (const text of ['', token, `${DRAG_PREFIX}`, `${DRAG_PREFIX}${token}0`, `${DRAG_PREFIX}${token.toUpperCase()}`, ` ${DRAG_PREFIX}${token}`, `hetu-note:${token}`, `${DRAG_PREFIX}${token}\n`]) {
       expect(dragTokenOf(text)).toBeNull()
     }
+  })
+})
+
+describe('where the frames sit, as main is told (D-909)', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+  const shown = { left: 0, top: 0, width: 1, height: 1 }
+
+  it('tells main each frame on screen by its URL and box, with the page\'s size, once it is loaded and as the layout places it', async () => {
+    const { placed } = await letIn(shown)
+    expect(placed).toEqual([{ width: 1000, height: 600, frames: [{ url, left: 10, top: 20, width: 300, height: 400 }] }])
+  })
+
+  it('tells main again only when that changed: a frame hidden, a page of another size, the frame gone', async () => {
+    const { frames, placed, view } = await letIn(shown)
+    frames.forget(new Set(['v1']))
+    expect(placed).toHaveLength(1)
+    frames.place('kanban', 'v1', 'board', null)
+    frames.forget(new Set(['v1']))
+    expect(placed.at(-1)).toEqual({ width: 1000, height: 600, frames: [] })
+    frames.place('kanban', 'v1', 'board', shown)
+    frames.forget(new Set(['v1']))
+    view.innerWidth = 1200
+    frames.forget(new Set(['v1']))
+    expect(placed.at(-1)).toEqual({ width: 1200, height: 600, frames: [{ url, left: 10, top: 20, width: 300, height: 400 }] })
+    frames.remove('v1', false)
+    expect(placed.at(-1)).toEqual({ width: 1200, height: 600, frames: [] })
+    expect(placed).toHaveLength(5)
+  })
+
+  it('tells main of no frame hidden by the layout or not yet loaded', async () => {
+    const { placed } = await letIn()
+    expect(placed).toEqual([{ width: 1000, height: 600, frames: [] }])
   })
 })

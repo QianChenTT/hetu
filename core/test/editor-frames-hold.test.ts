@@ -238,7 +238,7 @@ describe('a frame\'s open on the page', () => {
         const stub = { removed: false } as Stub
         stubs.push(stub)
         elements.push({
-          style: {}, dataset: {}, setAttribute: () => {}, remove: () => { stub.removed = true },
+          style: {}, dataset: {}, setAttribute: () => {}, remove: () => { stub.removed = true }, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1, height: 1 }),
           addEventListener: (_type: string, run: () => void) => { stub.onload = run },
           contentWindow: { postMessage: (_data: unknown, _to: string, ports: MessagePort[]) => { stub.port = ports[0]! } },
         })
