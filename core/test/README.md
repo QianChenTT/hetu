@@ -20,6 +20,7 @@ The look suite measures what a page drew instead of comparing screenshots, so a 
 - `checks.ts`, `drawn.ts` and `placed.ts` hold the design profile's checks a script can make, named by their ids there (V1 to V13). `checks.look.ts` proves each one on a clean gallery page and on that page with one fault planted
 - `gaps.ts` holds the trusted window's own rules: `placesOf` reads where the shared parts stand so a tab switch moves none of them, and `blanks` finds empty stretches of the content taller than a row
 - `pages.look.ts` runs all of them on the gallery and on every tab of the trusted window, with a request and an install to review, while switching tabs and with a Confirm raised
+- `page.ts` opens the blank Electron window every look page draws in (`quietWindow`), placed the way hetu's own windows are in a quiet run: off every display, see-through and never focused, but shown, since a hidden window draws about 2 frames a second on a heavy page and every click then waits. `page.look.ts` checks it draws at frame rate and sits off screen at the size asked
 
 A page that breaks a rule on purpose is named as an exception agreed before the build, and a check is never loosened to make a test pass. A check that found nothing to look at is skipped, which counts as no pass
 
