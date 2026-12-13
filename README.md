@@ -29,6 +29,7 @@ Hetu and Luoshu are the two diagrams of an old Chinese story, the Yellow River C
 - [docs/flows.md](docs/flows.md): five flows to know before reading the code
 - [fixtures/](fixtures/): test notes and artifacts. `fixtures/artifact-starter/` keeps the retired editor's artifact code (the line parser, the sandboxed frame and its grants) as starter code for the artifact embed. It ran against the retired daemon's REST API and runs nowhere now
 - [scripts/e2e-packaged.ts](scripts/e2e-packaged.ts): drives a packed build that isn't locked
+- [scripts/attach.ts](scripts/attach.ts): `npm run attach` starts hetu from the source, or the driven build with `--driven`, with a debugging port and prints its endpoint, so a Playwright MCP started with `--cdp-endpoint` can drive the running app. A locked build refuses the port
 - `playground_vault/`: a local notes folder to try hetu on, not tracked here
 
 ## Run
