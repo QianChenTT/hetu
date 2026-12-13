@@ -9,7 +9,7 @@ import { Answer, boxKey, Failed, FirstRequest, holdingOf, Late, Waiting } from '
 import { rowKeyOf } from './rows.ts'
 import { pointerAt, usePointerTracked } from './stay.ts'
 import { AppActions, Panel, TabList } from './tabs.tsx'
-import { confirmPlace, newlySaid, placedKey, type Said, saidIn, type Shown, topNote, type TrustedPage } from './view.ts'
+import { confirmPlace, confirmRefusal, INSTALL_PLACE, newlySaid, placedKey, type Said, saidIn, type Shown, type TrustedPage } from './view.ts'
 
 type WindowProps = { page: TrustedPage, arming: Arming }
 
@@ -95,12 +95,9 @@ function Drawn({ page, arming }: WindowProps) {
   // The human's own ask, so the window goes to what it raised, once. A scroll brings another control under the pointer.
   // In the list it scrolls no more than shows its end, so the pointer stays on it
   // Before the window goes anywhere on purpose below, so what that does stays
-  // What the person's own press brought back, a refusal in its box or the plugins it found, is where they look, so the window
-  // goes to it and keeps nothing else still
   const box = shown?.screen.installing ?? null
   const boxId = box === null ? null : boxKey(box)
-  const refusal = shown !== null && shown.screen.request !== null && confirmPlace(shown) === null && topNote(shown).refused ? topNote(shown).note : null
-  useAnchored(shown, `${boxId}|${refusal}`)
+  useAnchored(shown, pressedBack(shown))
   useLayoutEffect(() => {
     if (boxId === null) return
     document.querySelector('.installing h1')?.scrollIntoView({ block: 'start' })
@@ -146,6 +143,16 @@ export class Failsafe extends Boundary<WindowProps> {
   protected override fallback() {
     return <FailedWindow {...this.props} />
   }
+}
+
+// What the person's own press brought back, the plugins it found, a refusal in its box or the note beside the Install
+// controls, is where they look, so the window goes to it and keeps nothing else still. A note beside Install that is drawn
+// above the tabs, its tab left, came there on its own
+export function pressedBack(shown: Shown | null): string {
+  if (shown === null) return JSON.stringify(null)
+  const { installing } = shown.screen
+  const install = saidIn(shown).find(({ place }) => place === INSTALL_PLACE)?.note ?? null
+  return JSON.stringify([installing === null ? null : boxKey(installing), confirmRefusal(shown), install])
 }
 
 // What is in view stays where it is when the core's list changes what stands above it, a request that arrived on its own

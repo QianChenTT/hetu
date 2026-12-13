@@ -177,6 +177,34 @@ describe('the bar holding Install and Cancel', () => {
   })
 })
 
+describe('a note beside the Install controls', () => {
+  // The note answers the person's own press, so it grows below Find its release, which stays under the pointer, and
+  // its REFUSED is in sight and not under the header (D-856, D-858)
+  it('lands below Find its release with its word in sight in a window of 624 by 681', async () => {
+    const { page } = await started()
+    await page.setViewportSize({ width: 624, height: 681 })
+    await openInstall(page)
+    await page.locator('.plugins input[data-key="link:list"]').fill('https://gitlab.com/owner/repo')
+    const find = page.getByRole('button', { name: 'Find its release', exact: true }).first()
+    await find.click()
+    const word = page.locator('[data-key="install answer"] [data-status="deny"]')
+    await until(async () => await word.count() === 1)
+    await tick(300)
+    const look = await page.evaluate(() => {
+      const head = document.querySelector('header')!.getBoundingClientRect().bottom
+      const word = document.querySelector('[data-key="install answer"] [data-status="deny"]')!
+      const at = word.getBoundingClientRect()
+      const note = document.querySelector('[data-key="install answer"]')!.getBoundingClientRect()
+      const find = [...document.querySelectorAll('.plugins button')].find(each => each.textContent === 'Find its release')!.getBoundingClientRect()
+      return {
+        word: word.textContent, seen: document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2) === word,
+        noteInView: note.top >= head && note.bottom <= window.innerHeight, findBelowHead: find.top >= head,
+      }
+    })
+    expect(look).toEqual({ word: 'REFUSED', seen: true, noteInView: true, findBelowHead: true })
+  })
+})
+
 describe('the Install in the bar', () => {
   it('is drawn disabled with its controls greyed, waits out the delay and takes no focus', async () => {
     const { app, editor, page } = await started()

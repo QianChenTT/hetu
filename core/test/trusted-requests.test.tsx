@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { grantSentence } from '../api/trusted.ts'
 import type { Armed } from '../frontend/trusted/arming.ts'
 import type { InstallBox } from '../frontend/trusted/install.ts'
-import { Failed, holdingOf, Waiting } from '../frontend/trusted/requests.tsx'
-import { requestKey, screen, type Screen, TrustedPage } from '../frontend/trusted/view.ts'
-import { Failsafe } from '../frontend/trusted/window.tsx'
+import { Answer, Failed, holdingOf, Waiting } from '../frontend/trusted/requests.tsx'
+import { requestKey, type Said, screen, type Screen, TrustedPage } from '../frontend/trusted/view.ts'
+import { Failsafe, pressedBack } from '../frontend/trusted/window.tsx'
 
 // What the trusted window draws of what waits for the human, drawn to markup with no DOM. Focus, the swap of a request
 // and what a press does are end to end
@@ -178,6 +178,75 @@ describe('the note', () => {
     expect(last('Refused: forbidden', true)).toBe(`<p class="note" aria-live="polite">${word('Refused')}: forbidden</p>`)
     expect(last('Installed a, Refused, unknown', false)).toBe('<p class="note" aria-live="polite">Installed a, Refused, unknown</p>')
     expect(last('unknown', true)).toBe(`<p class="note" aria-live="polite">${word('REFUSED')} unknown</p>`)
+  })
+})
+
+// D-858: a note beside Install for what was refused or failed carries its word in deny and Dismiss, a stop or a prompt
+// neither
+describe('a note beside the Install controls', () => {
+  const beside = (said: Omit<Said, 'place'>) => renderToStaticMarkup(<Answer said={{ place: 'install', ...said }} page={page} grey={false} />)
+  const word = (text: string) => `<span class="state" data-status="deny">${text}</span>`
+  it('draws REFUSED or FAILED before the note with Dismiss, and a plain one alone', () => {
+    const refused = beside({ note: 'It is too big', denied: 'REFUSED' })
+    expect(refused).toContain(`${word('REFUSED')} It is too big`)
+    expect(controls(refused)).toEqual(['Dismiss'])
+    const failed = beside({ note: 'GitHub could not be reached', denied: 'FAILED' })
+    expect(failed).toContain(`${word('FAILED')} GitHub could not be reached`)
+    expect(failed).not.toContain('REFUSED')
+    expect(controls(failed)).toEqual(['Dismiss'])
+    const plain = beside({ note: 'The download was stopped', denied: null })
+    expect(plain).not.toContain('data-status')
+    expect(controls(plain)).toEqual([])
+  })
+
+  // A refusal the page has no words for starts with Refused itself, which is its word
+  it('draws a refusal the page has no words for under its own first word alone, with Dismiss', () => {
+    const odd = beside({ note: 'Refused: odd', denied: 'REFUSED' })
+    expect(odd).toContain(`${word('Refused')}: odd`)
+    expect(odd).not.toContain('REFUSED')
+    expect(controls(odd)).toEqual(['Dismiss'])
+  })
+
+  // An Install note whose tab was left before it came refused no Confirm, so it is never drawn in the box of a request
+  // waiting above the tabs, where a refused Confirm is said
+  it('draws FAILED outside the box of a request waiting above the tabs, and a Confirm’s refusal in it', () => {
+    const waiting = (said: Said) => renderToStaticMarkup(<Waiting shown={{ screen: { ...empty, tab: 'switches', request: request() }, note: null, refused: false, asked: null, said: [said] }} armed={past} page={page} />)
+    const parts = (markup: string) => {
+      const at = markup.lastIndexOf('<p class="note" aria-live="polite">')
+      return { box: markup.slice(0, at), below: markup.slice(at) }
+    }
+    const install = parts(waiting({ place: 'install', note: 'GitHub could not be reached', denied: 'FAILED' }))
+    expect(install.box).not.toContain('GitHub could not be reached')
+    expect(install.below).toBe(`<p class="note" aria-live="polite">${word('FAILED')} GitHub could not be reached</p>`)
+    const confirm = parts(waiting({ place: 'identity:0', note: 'That request is gone', denied: 'REFUSED' }))
+    expect(confirm.box).toContain(`${word('REFUSED')} That request is gone`)
+    expect(confirm.below).toBe('<p class="note" aria-live="polite"></p>')
+  })
+
+  it('draws FAILED above the tabs too, where a note beside Install goes when its place isn’t shown', () => {
+    const shown = { screen: { ...empty, tab: 'switches' as const }, note: null, refused: false, asked: null, said: [{ place: 'install', note: 'GitHub could not be reached', denied: 'FAILED' as const }] }
+    const markup = renderToStaticMarkup(<Waiting shown={shown} armed={past} page={page} />)
+    expect(markup).toContain(`<p class="note" aria-live="polite">${word('FAILED')} GitHub could not be reached</p>`)
+  })
+})
+
+// What the person's own press brought back keeps nothing still, so the window lets it grow below what was pressed. What
+// came on its own, a request or a change in the core's list, keeps the first row in view where it was
+describe('what keeps the first row still', () => {
+  const shown = (over: Partial<Screen>, said: Said[] = []) => ({ screen: { ...empty, tab: 'plugins' as const, ...over }, note: null, refused: false, asked: null, said })
+  const note: Said = { place: 'install', note: 'Not a link to GitHub', denied: 'REFUSED' }
+  it('keeps the row for a request that came unpressed and for a change in the list', () => {
+    const before = pressedBack(shown({}))
+    expect(pressedBack(shown({ request: request() }))).toBe(before)
+    expect(pressedBack(shown({ gateOff: true, behind: 2 }))).toBe(before)
+    expect(pressedBack(shown({ request: request() }, [note]))).toBe(pressedBack(shown({}, [note])))
+  })
+
+  it('lets it go for a note beside Install that came or changed, but not for one drawn above the tabs', () => {
+    const before = pressedBack(shown({}))
+    expect(pressedBack(shown({}, [note]))).not.toBe(before)
+    expect(pressedBack(shown({}, [{ ...note, note: 'GitHub could not be reached', denied: 'FAILED' }]))).not.toBe(pressedBack(shown({}, [note])))
+    expect(pressedBack(shown({ tab: 'switches' }, [note]))).toBe(pressedBack(shown({ tab: 'switches' })))
   })
 })
 

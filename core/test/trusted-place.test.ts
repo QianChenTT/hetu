@@ -3,6 +3,7 @@ import type { HeldRequest, ListedPlugin, SecurityList } from '../api/actions.ts'
 import type { Change } from '../api/changes.ts'
 import { describeChange } from '../api/describe.ts'
 import { confirmPlace, saidIn, type Shown, type Tab, TrustedPage } from '../frontend/trusted/view.ts'
+import { sizeOf } from '../frontend/trusted/words.ts'
 
 // Where the Confirm of a press in the plugin list stands, whichever of the core's event and its answer comes first
 
@@ -110,12 +111,12 @@ describe.each(presses)('a press in a row for %s', (_, change, from) => {
     lists(list([mine], plugins.filter(one => !('plugin' in change) || one.id !== change.plugin)))
     event()
     lists(list([], plugins.filter(one => !('plugin' in change) || one.id !== change.plugin)))
-    expect(saidIn(page.snapshot()!)).toEqual([{ place: from, note: null, refused: false }])
+    expect(saidIn(page.snapshot()!)).toEqual([{ place: from, note: null, denied: null }])
     answer(confirm, null)
     lists(list([], plugins))
     expect(above(drawn)).toEqual([])
     // Quiet, since what changed says it, but read out
-    expect(saidIn(page.snapshot()!)).toEqual([{ place: from, note: expect.any(String), refused: false, quiet: true }])
+    expect(saidIn(page.snapshot()!)).toEqual([{ place: from, note: expect.any(String), denied: null, quiet: true }])
   })
 })
 
@@ -176,6 +177,42 @@ describe('a request the press did not raise', () => {
     vi.advanceTimersByTime(2000)
     expect(page.snapshot()!.screen.request!.id).toBe('r1')
     expect(confirmPlace(page.snapshot()!)).toBeNull()
+  })
+})
+
+describe('a press whose answer is late', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('stands as a card the size of the Confirm it will likely raise, and leaves nothing once it applied', () => {
+    vi.useFakeTimers()
+    const { page, answer, lists, take } = made()
+    const change: Change = { kind: 'plugin.remove', plugin: 'git' }
+    page.ask(change, undefined, 'folder:git remove')
+    const ask = take('security.request')
+    vi.advanceTimersByTime(300)
+    const card = page.snapshot()!.said!.find(one => one.place === 'folder:git remove')
+    expect(card).toMatchObject({ note: null, denied: null, size: sizeOf(change) })
+    expect(card!.size).toBeGreaterThan(0)
+    answer(ask, { applied: true })
+    lists(list([]))
+    expect(page.snapshot()!.said!.find(one => one.place === 'folder:git remove')?.size).toBeUndefined()
+  })
+})
+
+describe('a limit set from Limits with confirmOff on', () => {
+  it('is taken once it applied though a refused script ask stands above the tabs, with no note left there', () => {
+    const { page, answer, lists, refuse, take } = made([], 'limits')
+    page.ask({ kind: 'skipVerification', on: true })
+    refuse(take('security.request'), 'throttled')
+    lists(list([]))
+    expect(page.snapshot()!.refused).toBe(true)
+    let taken = false
+    page.ask({ kind: 'limit.set', constant: 'readyMs', value: 20_000, plugin: null }, () => { taken = true })
+    answer(take('security.request'), { applied: true })
+    lists(list([]))
+    expect(taken).toBe(true)
+    expect(page.snapshot()!.note).toBeNull()
+    expect(page.snapshot()!.refused).toBe(false)
   })
 })
 

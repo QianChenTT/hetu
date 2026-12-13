@@ -11,7 +11,7 @@ import type { Page } from 'playwright'
 import { describe, expect, it } from 'vitest'
 import type { PendingRequest } from '../../../api/actions.ts'
 import { pipeName } from '../../../api/pipe.ts'
-import { FIRST_IN_LINE_MS, installProblemWords } from '../../../api/trusted.ts'
+import { FIRST_IN_LINE_MS, installProblemDenials, installProblemWords } from '../../../api/trusted.ts'
 import { StateStore } from '../../../backend/boot/state.ts'
 import { noticeText } from '../../../frontend/editor/shell.ts'
 import { Dropped } from '../input.ts'
@@ -120,11 +120,12 @@ describe('first run and plugins on the driven build', () => {
     await instance.picker(broken, { focusTrusted: true })
     await openInstall(trusted)
     await pressArmed(instance, fromZip(trusted))
-    // The note where the press was made and the status line, each read as its own element. The note is not live and has no
-    // Dismiss, so the status line is the one a screen reader reads
-    const places = () => trusted.evaluate(words => [...document.querySelectorAll('p.note, [role=status]')]
-      .filter(element => (element.getAttribute('role') === 'status' ? element.textContent === words : element.textContent?.includes(words) === true))
-      .map(element => (element.getAttribute('role') === 'status' ? 'status line' : element.hasAttribute('aria-live') ? 'live note' : 'note')), installProblemWords.invalid)
+    // The note where the press was made and the status line, each read as its own element. The note is drawn under its
+    // REFUSED with a Dismiss but is not live, so the status line, which says the word too, is the one a screen reader reads
+    const places = () => trusted.evaluate(([word, words]) => [...document.querySelectorAll('p.note, [role=status]')]
+      .filter(element => (element.getAttribute('role') === 'status' ? element.textContent === `${word} ${words}` : element.textContent?.includes(words) === true))
+      .map(element => (element.getAttribute('role') === 'status' ? 'status line' : element.hasAttribute('aria-live') ? 'live note' : 'note')),
+    [installProblemDenials.invalid, installProblemWords.invalid] as const)
     await until(async () => (await places()).length > 1, 'the broken zip\'s words')
     expect(await places(), 'T-56: the broken zip\'s words, read aloud once').toEqual(['note', 'status line'])
     expect(await installOf(trusted).count()).toBe(0)
