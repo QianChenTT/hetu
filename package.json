@@ -17,6 +17,8 @@
     "lint": "eslint . && eslint -c eslint.warn.config.js .",
     "lint:boundaries": "depcruise --config .dependency-cruiser.cjs core scripts",
     "check:copies": "node scripts/check-copies.ts",
+    "map": "node scripts/code-map.ts",
+    "check:map": "node scripts/code-map.ts --check",
     "build:main": "node core/build/main.ts",
     "test:e2e": "npm run build:main && npm run test:e2e -w hetu-core",
     "package:dir": "node core/build/package.ts dir",
