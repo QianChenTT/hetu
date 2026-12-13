@@ -157,10 +157,12 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
     const theirs = { path: 'inbox/b.md', text: 'beta note' }
     let second: Promise<Reply | null> = Promise.resolve(null)
     // beta's write is prepared before alpha's makes the folder, as when both are sent at once, then performed after it
-    // The wait for its prepare is bounded, since a provider may hold that prepare until the folder is made
     before.set(labelOf('luoshu.write', mine), async () => {
       second = ask('beta', 'luoshu.write', theirs)
-      await Promise.race([when(`prepared ${labelOf('luoshu.write', theirs)}`), tick(CORE_ANSWER)])
+      // The wait for its prepare is bounded, since a provider may hold that prepare until the folder is made. The bound is
+      // 300 ms and not CORE_ANSWER: on the held path it runs out while alpha's own ask is still waiting, and a bound as
+      // long as that ask's makes alpha's ask run out first and answer null
+      await Promise.race([when(`prepared ${labelOf('luoshu.write', theirs)}`), tick(300)])
     })
     before.set(labelOf('luoshu.write', theirs), () => when(`performed ${labelOf('luoshu.write', mine)}`))
     expect((await ask('alpha', 'luoshu.write', mine))?.ok).toBe(true)
@@ -176,7 +178,8 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
     let second: Promise<Reply | null> = Promise.resolve(null)
     before.set(labelOf('luoshu.write', mine), async () => {
       second = ask('alpha', 'luoshu.write', theirs)
-      await Promise.race([when(`prepared ${labelOf('luoshu.write', theirs)}`), tick(CORE_ANSWER)])
+      // The same 300 ms bound as in the test above, for the same reason: it stays under alpha's own ask
+      await Promise.race([when(`prepared ${labelOf('luoshu.write', theirs)}`), tick(300)])
     })
     before.set(labelOf('luoshu.write', theirs), () => when(`performed ${labelOf('luoshu.write', mine)}`))
     expect((await ask('alpha', 'luoshu.write', mine))?.ok).toBe(true)

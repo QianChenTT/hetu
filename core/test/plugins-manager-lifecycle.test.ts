@@ -372,7 +372,9 @@ describe('the heartbeat', () => {
     await made.pluginsManager.start()
     made.runtime.behave.mapper = { pong: false }
     await until(() => stateOf(made.pluginsManager, 'mapper') === 'unresponsive')
-    const reply = await made.runtime.half('outline').ask('mapper.query', {}, FAKE_ANSWER)
+    // At once is the claim: the refusal comes with no wait for the call's deadline, so 200 ms is the claim and not a
+    // hang limit. A router that answers after a second or two fails here
+    const reply = await made.runtime.half('outline').ask('mapper.query', {}, 200)
     expect((reply?.refusal as { code: string }).code).toBe('timeout')
   })
 

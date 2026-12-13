@@ -4,7 +4,6 @@ import { LIST_PAGE, MAX_FILTER_PATHS } from '../api/actions.ts'
 import { MAX_TIMER_MS } from '../api/limits.ts'
 import type { RouterOptions } from '../backend/router/header.ts'
 import { cleanup, code, editor, FakeGuard, harness, type HarnessOptions, tick, until, windowWay, worker, type Side } from './router-fakes.ts'
-import { FAKE_ANSWER } from './waits.ts'
 
 afterEach(cleanup)
 
@@ -400,7 +399,8 @@ describe('deadlines and cancel', () => {
     parts.scribe.call('search.query')
     const got = await parts.search.delivered('search.query')
     end(parts)
-    await parts.search.waitFor(message => message.kind === 'cancel' && message.callId === got.callId, FAKE_ANSWER)
+    // At once is the claim: the cancel goes out with the end of the call, so 500 ms is the claim and not a hang limit
+    await parts.search.waitFor(message => message.kind === 'cancel' && message.callId === got.callId, 500)
   })
 
   it('lets go of no latch for a prepare that refused after its call was stopped', async () => {
