@@ -5,8 +5,8 @@ import { ancestor, full } from 'acorn-walk'
 import { plainCode } from './plain-code.ts'
 
 // What a wait is: a call that sleeps or polls with a time written as a number, or a limit written as a number. A name
-// that the file itself declares once as a const bound to a number counts as that number (const HALF = 500). A time from
-// waits.ts, from another name or computed isn't a bare number. A number of 0 is a yield to the event loop, not a wait
+// that the file itself declares as a const bound to a number counts as that number (const HALF = 500), looked up by scope.
+// A time from waits.ts, from another name or computed isn't a bare number. A number of 0 is a yield to the event loop, not a wait
 //   delay       setTimeout, setInterval, sleep, delay, tick, later, wait, pause or waitForTimeout given a number as its first or second
 //               argument, and a call to any function of the scanned files that hands its parameter to setTimeout as the
 //               delay (a helper such as const nap = ms => new Promise(r => setTimeout(r, ms))), at that parameter
@@ -16,7 +16,8 @@ import { plainCode } from './plain-code.ts'
 //               Date.now() + n or performance.now() + n
 //   test-limit  the number last in it(...), test(...), a describe or a hook, which is that test's limit
 // A wait is explained when a comment of at least 10 characters sits on its line, on the first line of the call it is in,
-// or on the comment lines directly above either. A comment that is only a tool directive (eslint-, @ts-, prettier-ignore,
+// or on the comment lines directly above either, or at the declaration of a const the number is written through (the
+// same places). A comment that is only a tool directive (eslint-, @ts-, prettier-ignore,
 // istanbul) explains nothing
 
 export type Wait = { file: string, line: number, text: string, form: 'delay' | 'poll' | 'limit' | 'test-limit', why: string | null }
@@ -31,19 +32,18 @@ const POLL = new Set(['until', 'waitUntil', 'waitFor', 'pollUntil'])
 const LIMIT = new Set(['timeout', 'testTimeout', 'hookTimeout', 'actionTimeout', 'navigationTimeout'])
 const TEST = new Set(['it', 'test', 'describe', 'suite', 'beforeAll', 'afterAll', 'beforeEach', 'afterEach'])
 
-// The number a node writes out of numbers alone, else null. A name in consts is the number it is bound to
-type Consts = Map<string, number>
-function numberOf(node: Node, consts: Consts = new Map()): number | null {
+// The number a node writes out of numbers alone, else null. A use of a const in uses is the number it is bound to
+function numberOf(node: Node, uses: ConstUses = new Map()): number | null {
   const any = node as Node & { value?: unknown, operator?: string, argument?: Node, left?: Node, right?: Node, name?: string }
   if (node.type === 'Literal') return typeof any.value === 'number' ? any.value : null
-  if (node.type === 'Identifier') return consts.get(any.name!) ?? null
+  if (node.type === 'Identifier') return uses.get(node)?.value ?? null
   if (node.type === 'UnaryExpression' && (any.operator === '-' || any.operator === '+')) {
-    const inner = numberOf(any.argument!, consts)
+    const inner = numberOf(any.argument!, uses)
     return inner === null ? null : any.operator === '-' ? -inner : inner
   }
   if (node.type === 'BinaryExpression') {
-    const left = numberOf(any.left!, consts)
-    const right = numberOf(any.right!, consts)
+    const left = numberOf(any.left!, uses)
+    const right = numberOf(any.right!, uses)
     if (left === null || right === null) return null
     return { '+': left + right, '-': left - right, '*': left * right, '/': left / right, '**': left ** right }[any.operator!] ?? null
   }
@@ -93,12 +93,25 @@ function mentions(node: Node, name: string): boolean {
   return found
 }
 
-// The names a file declares once, as a const bound to a number written out of numbers alone. A name that is declared any
-// other way anywhere in the file (a let, a parameter, a function, an import, a second const of another value) is left
-// out, because a use of it could be the other one
-export function constsIn(file: Parsed): Consts {
-  const consts: Consts = new Map()
-  const barred = new Set<string>()
+const SCOPES = new Set(['Program', 'FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression', 'BlockStatement', 'ForStatement', 'ForInStatement', 'ForOfStatement', 'SwitchStatement', 'CatchClause', 'StaticBlock'])
+const FUNCTIONS = new Set(['Program', 'FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])
+
+// A use of a name that is a const bound to a number: the number and the declaration that binds it
+export type ConstUse = { value: number, declaration: Node }
+export type ConstUses = Map<Node, ConstUse>
+
+// The uses in a file of a name that is a const bound to a number written out of numbers alone (const HALF = 500). Each
+// use is looked up by scope, from the innermost out, so a name another declaration of the same scope chain takes over (a
+// parameter, a let, a function, an import, a const of another value) is that one, and one declared twice in a scope is
+// no number. The same name in another scope doesn't touch it
+export function constUsesIn(file: Parsed): ConstUses {
+  type Declared = { value: number, declaration: Node } | null
+  const scopes = new Map<Node, Map<string, Declared>>()
+  const declare = (scope: Node, name: string, declared: Declared) => {
+    const table = scopes.get(scope) ?? new Map<string, Declared>()
+    scopes.set(scope, table)
+    table.set(name, table.has(name) ? null : declared)
+  }
   const names = (pattern: Node | null | undefined, into: string[] = []): string[] => {
     if (pattern === null || pattern === undefined) return into
     const any = pattern as Node & { name?: string, properties?: Node[], elements?: (Node | null)[], argument?: Node, left?: Node, value?: Node }
@@ -109,26 +122,45 @@ export function constsIn(file: Parsed): Consts {
     else if (any.type === 'AssignmentPattern') names(any.left, into)
     return into
   }
-  const bar = (pattern: Node | null | undefined) => { for (const name of names(pattern)) barred.add(name) }
-  full(file.program, node => {
-    const any = node as Node & { kind?: string, declarations?: (Node & { id: Node, init?: Node | null })[], params?: Node[], id?: Node | null, param?: Node | null, local?: Node }
-    if (node.type === 'VariableDeclaration') {
-      for (const each of any.declarations!) {
+  const other = (scope: Node | undefined, pattern: Node | null | undefined) => { if (scope !== undefined) for (const name of names(pattern)) declare(scope, name, null) }
+  // The nearest scope above the node, and the nearest function or the program above it
+  const scopeOf = (up: Node[], from: Set<string>) => [...up.slice(0, -1)].reverse().find(each => from.has(each.type))
+  const uses: ConstUses = new Map()
+  const references: [Node, Node[]][] = []
+  ancestor(file.program as never, {
+    VariableDeclaration(node: Node, _state: unknown, up: Node[]) {
+      const any = node as Node & { kind: string, declarations: (Node & { id: Node, init?: Node | null })[] }
+      const scope = scopeOf(up, any.kind === 'var' ? FUNCTIONS : SCOPES)
+      if (scope === undefined) return
+      for (const each of any.declarations) {
         const value = each.id.type === 'Identifier' && any.kind === 'const' && each.init ? numberOf(each.init) : null
-        if (value === null) { bar(each.id); continue }
-        const name = (each.id as Node & { name: string }).name
-        if (consts.has(name) && consts.get(name) !== value) barred.add(name)
-        consts.set(name, value)
+        if (value === null) other(scope, each.id)
+        else declare(scope, (each.id as Node & { name: string }).name, { value, declaration: each })
       }
-    } else if (node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression' || node.type === 'ArrowFunctionExpression') {
-      for (const param of any.params!) bar(param)
-      if (node.type !== 'ArrowFunctionExpression') bar(any.id)
-    } else if (node.type === 'ClassDeclaration' || node.type === 'ClassExpression') bar(any.id)
-    else if (node.type === 'CatchClause') bar(any.param)
-    else if (node.type === 'ImportSpecifier' || node.type === 'ImportDefaultSpecifier' || node.type === 'ImportNamespaceSpecifier') bar(any.local)
+    },
+    Function(node: Node, _state: unknown, up: Node[]) {
+      const any = node as Node & { params: Node[], id?: Node | null }
+      for (const param of any.params) other(node, param)
+      if (any.id) other(node.type === 'FunctionDeclaration' ? scopeOf(up, SCOPES) : node, any.id)
+    },
+    Class(node: Node, _state: unknown, up: Node[]) { other(scopeOf(up, SCOPES), (node as Node & { id?: Node | null }).id) },
+    CatchClause(node: Node) { other(node, (node as Node & { param?: Node | null }).param) },
+    ImportSpecifier(node: Node, _state: unknown, up: Node[]) { other(scopeOf(up, new Set(['Program'])), (node as Node & { local: Node }).local) },
+    ImportDefaultSpecifier(node: Node, _state: unknown, up: Node[]) { other(scopeOf(up, new Set(['Program'])), (node as Node & { local: Node }).local) },
+    ImportNamespaceSpecifier(node: Node, _state: unknown, up: Node[]) { other(scopeOf(up, new Set(['Program'])), (node as Node & { local: Node }).local) },
+    Identifier(node: Node, _state: unknown, up: Node[]) { references.push([node, [...up]]) },
   })
-  for (const name of barred) consts.delete(name)
-  return consts
+  for (const [node, up] of references) {
+    const name = (node as Node & { name: string }).name
+    for (const scope of [...up].reverse()) {
+      const table = scopes.get(scope)
+      if (table === undefined || !table.has(name)) continue
+      const declared = table.get(name)!
+      if (declared !== null) uses.set(node, declared)
+      break
+    }
+  }
+  return uses
 }
 
 // The functions of a file that give a parameter to setTimeout as its delay, each by the parameter's place. The delay is
@@ -164,8 +196,8 @@ export function helpersIn(file: Parsed): Helpers {
 export function waitsOf(file: Parsed, others: Helpers = new Map()): Wait[] {
   const { source, comments } = file
   const helpers: Helpers = new Map([...others, ...helpersIn(file)])
-  const consts = constsIn(file)
-  const written = (node: Node | undefined) => node !== undefined && (numberOf(node, consts) ?? 0) !== 0
+  const uses = constUsesIn(file)
+  const written = (node: Node | undefined) => node !== undefined && (numberOf(node, uses) ?? 0) !== 0
   const lines = source.split('\n')
   const starts = [0]
   for (const line of lines) starts.push(starts[starts.length - 1] + line.length + 1)
@@ -186,10 +218,13 @@ export function waitsOf(file: Parsed, others: Helpers = new Map()): Wait[] {
     return above.length > 0 ? above.join(' ') : null
   }
   const found: Wait[] = []
-  // The why of the number's line, else of the first line of the call it is in
+  // The why of the number's line, else of the first line of the call it is in, else of the declaration of a const it
+  // is written through
   const add = (at: Node, form: Wait['form'], call?: Node) => {
     const line = lineOf(at.start)
-    found.push({ file: file.file, line, text: lines[line - 1].trim(), form, why: whyAt(at.start) ?? (call === undefined ? null : whyAt(call.start)) })
+    let declared: string | null = null
+    full(at, each => { const use = uses.get(each); if (declared === null && use !== undefined) declared = whyAt(use.declaration.start) })
+    found.push({ file: file.file, line, text: lines[line - 1].trim(), form, why: whyAt(at.start) ?? (call === undefined ? null : whyAt(call.start)) ?? declared })
   }
   const isNow = (node: Node) => {
     if (node.type !== 'CallExpression') return false
