@@ -343,6 +343,12 @@ export class EditorViews implements Editors {
     return this.open.get(id)?.view.state.sliceDoc() ?? ''
   }
 
+  // Whether the human composes with an input method in the note's view, from the composition's start, null once no view
+  // holds it
+  composing(id: string): boolean | null {
+    return this.open.get(id)?.view.compositionStarted ?? null
+  }
+
   // One change over the span that differs, so lines outside it keep their place and the cursor stays. A change from
   // outside stays out of undo
   replace(id: string, text: string, remote: boolean): void {

@@ -29,6 +29,8 @@ const views = new EditorViews(host, new EditorStore(() => null), {
     views.show(id)
   },
   composing: (id: string) => made.get(id)?.composing() ?? null,
+  // As the notes ask it, null once no view holds the note
+  viewComposing: (id: string) => views.composing(id),
   text: (id: string) => made.get(id)?.text() ?? null,
   destroy: (id: string) => views.destroy(id),
   released,

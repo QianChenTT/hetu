@@ -7,7 +7,7 @@ import { Drawer, type PortLike } from './bridge.ts'
 import { accepts, type Rect, DragGesture, fraction, splitSizes, zoneAt } from './drag.ts'
 import { type DrawHooks, fillerOf, taggedOf } from './draw.ts'
 import { CoreLayer } from './core-layer.tsx'
-import { EditorViews } from './editor.ts'
+import { EditorViews, type ViewHooks } from './editor.ts'
 import { viewsHost } from '../../api/ids.ts'
 import { CORE_KEY_NAMES, type CoreKey, coreKeyOf, keyName } from '../../api/keys.ts'
 import { Layers } from './layers.ts'
@@ -60,6 +60,51 @@ function track(start: PointerEvent, moved: (event: PointerEvent, dragging: boole
   window.addEventListener('pointercancel', up, true)
 }
 
+// What the views tell the page: the drawer, the notes, the store and the layers each hear their part. parts answers the
+// ones made after the views, read each time a hook runs
+function viewHooks(store: EditorStore, parts: () => { notes: Notes | null, drawer: Drawer | null, layers: Layers | null }, drawRawSoon: () => void, endNotice: (id: string) => void): ViewHooks {
+  return {
+    created: instance => {
+      parts().drawer?.opened(instance)
+      // The notes hold it once this call is over
+      queueMicrotask(() => store.noteAt(instance.id, instance.path))
+    },
+    viewport: (instance, from, to) => parts().drawer?.viewport(instance, from, to),
+    // A composition's end lets go the plugins' edits held for the note, then an outside save that waited on it, which
+    // goes on even when the drawer's throws
+    releaseHeld: instance => {
+      try {
+        parts().drawer?.releaseHeld(instance)
+      } finally {
+        parts().notes?.compositionEnded(instance)
+      }
+    },
+    changed: (instance, changes, by, hid) => {
+      parts().drawer?.changed(instance, changes)
+      if (by !== 'outside') parts().notes?.changed(instance.id)
+      if (by === 'human') store.typed(instance.id)
+      else if (by === 'plugin') store.noteChanged(instance.id)
+      for (const plugin of hid) parts().notes?.edited(instance.id, plugin)
+      parts().layers?.schedule()
+      drawRawSoon()
+    },
+    key: (instance, event) => {
+      const name = keyName(event, mac)
+      const { drawer } = parts()
+      return name !== null && drawer !== null && drawer.key(instance, name)
+    },
+    focused: () => parts().layers?.schedule(),
+    link: (instance, hit, human) => parts().drawer?.linkClicked(instance, hit, human),
+    // Each plugin's reach to the note is judged again at its new path. A gone or locked notice no longer holds
+    moved: instance => {
+      parts().drawer?.forget()
+      const notice = store.snapshot().notices.get(instance.id)?.kind
+      if (notice === 'gone' || notice === 'locked') endNotice(instance.id)
+      store.noteAt(instance.id, instance.path)
+    },
+  }
+}
+
 function start(bridge: Bridge): void {
   const link = new CoreLink(bridge)
   link.start()
@@ -79,36 +124,7 @@ function start(bridge: Bridge): void {
   let drawer: Drawer | null = null
   let layers: Layers | null = null
   let frames: Frames | null = null
-  const views = new EditorViews(element('editors'), store, {
-    created: instance => {
-      drawer?.opened(instance)
-      // The notes hold it once this call is over
-      queueMicrotask(() => store.noteAt(instance.id, instance.path))
-    },
-    viewport: (instance, from, to) => drawer?.viewport(instance, from, to), releaseHeld: instance => drawer?.releaseHeld(instance),
-    changed: (instance, changes, by, hid) => {
-      drawer?.changed(instance, changes)
-      if (by !== 'outside') notes?.changed(instance.id)
-      if (by === 'human') store.typed(instance.id)
-      else if (by === 'plugin') store.noteChanged(instance.id)
-      for (const plugin of hid) notes?.edited(instance.id, plugin)
-      layers?.schedule()
-      drawRawSoon()
-    },
-    key: (instance, event) => {
-      const name = keyName(event, mac)
-      return name !== null && drawer !== null && drawer.key(instance, name)
-    },
-    focused: () => layers?.schedule(),
-    link: (instance, hit, human) => drawer?.linkClicked(instance, hit, human),
-    // Each plugin's reach to the note is judged again at its new path. A gone or locked notice no longer holds
-    moved: instance => {
-      drawer?.forget()
-      const notice = store.snapshot().notices.get(instance.id)?.kind
-      if (notice === 'gone' || notice === 'locked') endNotice(instance.id)
-      store.noteAt(instance.id, instance.path)
-    },
-  }, styleNonce, mac)
+  const views = new EditorViews(element('editors'), store, viewHooks(store, () => ({ notes, drawer, layers }), drawRawSoon, endNotice), styleNonce, mac)
   const theNotes = new Notes(link, views, notice => store.setNotice(notice))
   notes = theNotes
   const theDrawer = new Drawer(link, () => views.instances(), (instance, plugin) => theNotes.edited(instance, plugin), {
