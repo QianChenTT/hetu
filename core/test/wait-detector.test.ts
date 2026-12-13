@@ -94,6 +94,13 @@ describe('the wait check itself', () => {
     ['a sleep through a function helper of the file', 'async function nap(ms) { await new Promise(resolve => setTimeout(resolve, ms)) }\nawait nap(700)'],
     ['a helper that scales its parameter', 'function nap(ms) { setTimeout(() => {}, ms * 2) }\nnap(700)'],
     ['a helper that takes the time second', "function pace(label, ms) { setTimeout(() => {}, ms) }\npace('a', 300)"],
+    ['a setInterval sleep', 'setInterval(() => poke(), 500)'],
+    ['a setInterval from node:timers/promises', 'for await (const tick of setInterval(250)) poke(tick)'],
+    ['a sleep through a local constant', 'const HALF = 500\nawait new Promise(resolve => setTimeout(resolve, HALF))'],
+    ['a setInterval through a local constant', 'const EVERY = 2 * 100\nsetInterval(() => poke(), EVERY)'],
+    ['a constant of a function body', 'async function go() {\n  const HALF = 500\n  await sleep(HALF)\n}'],
+    ['a poll limit through a local constant', 'const LONG = 5000\nawait until(() => ready(), LONG)'],
+    ['a helper called with a local constant', 'const nap = (ms) => new Promise(resolve => setTimeout(resolve, ms))\nconst HALF = 500\nawait nap(HALF)'],
   ])('finds %s', (_name, source) => {
     expect(bare(source)).toHaveLength(source.includes('hookTimeout') ? 2 : 1)
   })
@@ -108,6 +115,11 @@ describe('the wait check itself', () => {
     expect(waitsIn(at, 'const end = Date.now() + 5000')[0].form).toBe('limit')
     expect(waitsIn(at, 'await until(ready, 5000)')[0].form).toBe('poll')
     expect(waitsIn(at, 'await pollUntil(ready, 5000)')[0].form).toBe('poll')
+  })
+
+  it('names the line of the use of a local constant, and takes its why there', () => {
+    expect(bare('const HALF = 500\n\nawait sleep(HALF)\n')).toEqual([{ file: at, line: 3, text: 'await sleep(HALF)', form: 'delay', why: null }])
+    expect(bare(`const HALF = 500\nawait sleep(HALF) // ${why}`)).toEqual([])
   })
 
   it('names the planted wait by its line', () => {
@@ -129,6 +141,11 @@ describe('the wait check itself', () => {
     ['a time taken from now', 'const age = Date.now() - 5000'],
     ['a helper called with a constant', 'const nap = (ms) => new Promise(resolve => setTimeout(resolve, ms))\nawait nap(DRAWN)'],
     ['a function that does not give its parameter to a timer', 'function tock(ms) { return ms }\ntock(5000)'],
+    ['a constant that is a yield', 'const NONE = 0\nawait sleep(NONE)'],
+    ['a constant that is not a number', 'const HALF = pick()\nawait sleep(HALF)'],
+    ['a name declared as a number and as something else', 'const HALF = 500\nfunction other() { const HALF = pick(); return sleep(HALF) }'],
+    ['a let that changes', 'let HALF = 500\nHALF = pick()\nawait sleep(HALF)'],
+    ['an imported constant', "import { HALF } from './waits.ts'\nawait sleep(HALF)"],
   ])('leaves %s', (_name, source) => {
     expect(waitsIn(at, source)).toEqual([])
   })
