@@ -465,12 +465,13 @@ body {
 }
 
 /* The views menu, in the core layer. It starts below the bar, but never so low that under 160px are left, where it
-   covers what is under the bar instead. Never over the bar itself, however many rows the bar wraps to, and no part of
-   it drags the window. Its insets hold it to 80vh and the window, and it is no taller than what they leave */
+   covers what is under the bar instead. It stays off the bar however many rows the bar wraps to, unless the window is
+   too short for both, and no part of it drags the window. Its insets hold it to 80vh and the window, and it is no
+   taller than what they leave */
 #menu {
   position: fixed;
   position-anchor: --bar;
-  top: max(anchor(bottom), min(anchor(bottom) + 13px, 100vh - 173px));
+  top: max(min(anchor(bottom), max(13px, 100vh - 173px)), min(anchor(bottom) + 13px, 100vh - 173px));
   right: 16px;
   bottom: max(13px, anchor(bottom) - 13px - 80vh);
   align-self: start;
