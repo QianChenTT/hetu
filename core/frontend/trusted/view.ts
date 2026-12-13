@@ -454,6 +454,9 @@ export class TrustedPage extends Store<Shown | null> {
   private step: number | null = null
   private asked: string | null = null
   private from: string | null = null
+  // The number the last security.list read took and the newest one applied, so a late older reply is ignored
+  private reads = 0
+  private applied = 0
   private said: readonly Said[] = []
   // Presses in the list the core hasn't answered yet: what each asked for with the requests there before it, or the
   // request it answered and the place that stands at
@@ -684,20 +687,30 @@ export class TrustedPage extends Store<Shown | null> {
   // held is the request an ask of the human's own answered with, theirs to see only if it is first in line by now. One
   // further back comes up when others go, which a plugin can time
   private refresh(held: string | null = null, from: string | null = null, answered: () => void = () => {}): void {
+    // Each read takes a number as it is sent: a reply older than the newest one applied is ignored, so a late answer
+    // never draws over a newer list
+    const read = ++this.reads
     this.call('security.list', undefined, reply => {
       // A press is over with the list read after its answer, whatever that held
       answered()
       if (reply.ok !== true) return this.redraw()
+      // A reply older than the newest applied draws from that newer list, but what its own press held is still kept
+      const stale = read < this.applied
       this.redraw(() => {
         const list = reply.result as SecurityList
         const first = list.requests[0]?.id
+        if (held !== null) {
+          this.own.add(held)
+          if (first === held) {
+            this.asked = held
+            this.from = from
+          }
+        }
+        if (stale) return
+        this.applied = read
         this.last = list
-        if (held !== null) this.own.add(held)
-        if (held === null) return
-        if (first === held) {
-          this.asked = held
-          this.from = from
-        } else if (from !== null) this.drop(from)
+        if (held === null || first === held) return
+        if (from !== null) this.drop(from)
         else if (this.asked !== first) this.asked = null
       })
     })
