@@ -10,7 +10,7 @@ import { DOOR_FILE } from '../../backend/plugins-manager/verify.ts'
 import { hashFiles, readFiles } from '../../lib/hash-files.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
-import { appCommand, cleanup, editorPage, env, launch, logged, pageAt, repo, sandboxArgs, temp, tick, until, visibleWindows } from './helpers.ts'
+import { appCommand, assertAppBuilt, cleanup, editorPage, env, launch, logged, pageAt, repo, sandboxArgs, temp, tick, until, visibleWindows } from './helpers.ts'
 
 // The shim's proof: hetu.exe --mcp-stdio twice against a running hetu with the shipped http and a fake mcp in the
 // test install only. The first claude-code session waits for one Confirm in the trusted window, the second joins with
@@ -78,7 +78,8 @@ const pipeAnswers = () => new Promise<boolean>(resolve => {
 type Shim = { lines: () => unknown[], strays: () => string[], stderr: () => string, send: (message: unknown) => void, end: () => void, exit: Promise<number | null> }
 
 // hetu --mcp-stdio as an MCP client starts it, on the test's data folder, each stdout line read as JSON
-function shim(dataDir: string, installDir: string): Shim {
+async function shim(dataDir: string, installDir: string): Promise<Shim> {
+  await assertAppBuilt()
   const [command, args] = appCommand
   const child = spawn(command, [...sandboxArgs, ...args, '--mcp-stdio'], {
     env: env({ HETU_DATA_DIR: dataDir, HETU_INSTALL_DIR: installDir }), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
@@ -120,7 +121,7 @@ describe('hetu --mcp-stdio', () => {
     await until(() => logged(dataDir, 'plugin.started', { plugin: 'mcp' }))
     await until(() => pipeAnswers())
 
-    const first = shim(dataDir, installDir)
+    const first = await shim(dataDir, installDir)
     first.send(initialize)
     const notice = editor.getByRole('button', { name: 'A security change is waiting: consent.ask "mcp-http-handler"' })
     await notice.waitFor()
@@ -145,7 +146,7 @@ describe('hetu --mcp-stdio', () => {
     expect(first.lines()[1]).toEqual({ jsonrpc: '2.0', id: 2, result: { onBehalf: one } })
 
     // The second session of a client confirmed in this run joins with no connect of its own
-    const second = shim(dataDir, installDir)
+    const second = await shim(dataDir, installDir)
     second.send(initialize)
     await until(() => second.lines().length === 1, 20_000)
     const two = label(second.lines()[0])

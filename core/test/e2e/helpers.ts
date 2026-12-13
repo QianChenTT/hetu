@@ -16,6 +16,8 @@ export const electronPath = createRequire(import.meta.url)('electron') as string
 export const drivenApp = process.env.HETU_E2E_APP
 // How a test starts hetu itself: the packed build with nothing after its name, or electron with the repo
 export const appCommand: [string, string[]] = drivenApp === undefined ? [electronPath, [repo]] : [drivenApp, []]
+// For a test that starts appCommand itself: a run from the source stops first when main is not built
+export const assertAppBuilt = async () => { if (drivenApp === undefined) await assertBuilt(repo) }
 // Ubuntu 24.04 keeps unprivileged user namespaces from Chromium's sandbox, so a start on Linux goes without it, as
 // Playwright's own starts do there
 export const sandboxArgs = process.platform === 'linux' ? ['--no-sandbox'] : []
