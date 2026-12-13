@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CoreStatus } from '../api/actions.ts'
-import { changeKinds } from '../api/changes.ts'
+import { type ChangeKind, changeKinds } from '../api/changes.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
 import { settle } from './editor-fakes.ts'
 import { type BannerLine, bannerLines, noticeText, Shell, type Notice } from '../frontend/editor/shell.ts'
@@ -39,15 +39,15 @@ describe('the banner', () => {
       suspect: ['switches', 'plugins'],
     }).map(line => line.text)).toEqual([
       'state files that failed their check at start: switches, plugins',
-      'gate: off', 'grant-risk-classifier: absent', 'Plugins stopped: "git", "search"', 'dev mode: notes', '2 plugin builds trusted with no signature',
+      'gate: off', 'grant-risk-classifier: absent', 'Plugins not running: "git", "search"', 'dev mode: notes', '2 plugin builds trusted with no signature',
       'verification skipped', 'flood-control off', 'heartbeat off', 'recording off', 'security-view off', 'notes access off', "the log can't write",
       'no notes folder is picked yet',
     ])
   })
 
-  it('says in words which plugins stopped', () => {
-    expect(bannerLines({ ...calm, crashed: ['git'] }).map(line => line.text)).toEqual(['A plugin stopped: "git"'])
-    expect(bannerLines({ ...calm, crashed: ['git', 'search'] }).map(line => line.text)).toEqual(['Plugins stopped: "git", "search"'])
+  it('says in words which plugins are not running', () => {
+    expect(bannerLines({ ...calm, crashed: ['git'] }).map(line => line.text)).toEqual(['Plugin not running: "git"'])
+    expect(bannerLines({ ...calm, crashed: ['git', 'search'] }).map(line => line.text)).toEqual(['Plugins not running: "git", "search"'])
   })
 
   it('says a notes folder not picked in words that name the step', () => {
@@ -106,18 +106,40 @@ describe('the notices', () => {
     expect(noticeText({ id: 'r1', kind: 'luoshu.pick', plugin: null })).toBe('A notes folder is waiting for you to confirm')
   })
 
-  // The words of a kind that names no plugin hold for one that does, and never show a kind's id
-  it('says every kind in words, with the plugin when one is named and never the kind id', () => {
-    for (const kind of changeKinds) {
-      for (const plugin of [null, 'alpha']) {
-        const text = noticeText({ id: 'r', kind, plugin })
-        expect(text, `${kind} ${plugin}`).not.toContain(kind)
-        expect(text, `${kind} ${plugin}`).not.toMatch(/[a-z]\.[a-z]|·/)
-        if (plugin !== null && !['plugin.install', 'identity.revoke', 'luoshu.pick', 'skipVerification', 'confirmOff', 'allowUnsigned'].includes(kind)) {
-          expect(text, kind).toContain('"alpha"')
-        }
-      }
-    }
+  // Every kind against its literal sentence. A plugin's id shows in quotes where the change names one
+  const sentences: [ChangeKind, string | null, string][] = [
+    ['plugin.approve', 'alpha', 'New plugin found: "alpha"'],
+    ['plugin.update', 'alpha', 'An update for "alpha" is waiting'],
+    ['plugin.install', null, 'Plugins to install are waiting for you to confirm'],
+    ['plugin.on', 'alpha', 'Switching on "alpha" is waiting for you'],
+    ['plugin.off', 'alpha', 'Switching off "alpha" is waiting for you'],
+    ['plugin.remove', 'alpha', 'Removing "alpha" is waiting for you'],
+    ['plugin.clearStorage', 'alpha', 'Clearing the storage of "alpha" is waiting for you'],
+    ['plugin.reset', 'alpha', 'Resetting "alpha" is waiting for you'],
+    ['grant.widen', 'alpha', 'A wider grant for "alpha" is waiting for you'],
+    ['grant.narrow', 'alpha', 'A narrower grant for "alpha" is waiting for you'],
+    ['item.on', 'alpha', 'The plugin "alpha" asks to use something for the first time'],
+    ['item.off', 'alpha', 'Stopping "alpha" from using something is waiting for you'],
+    ['luoshu.pick', null, 'A notes folder is waiting for you to confirm'],
+    ['devMode', 'alpha', 'A dev mode change for "alpha" is waiting for you'],
+    ['exec.anyCommand', 'alpha', 'A change to the commands exec runs for "alpha" is waiting for you'],
+    ['skipVerification', null, 'Skipping the hash checks at every start is waiting for you'],
+    ['confirmOff', null, 'Applying changes made in the trusted window without a Confirm is waiting for you'],
+    ['allowUnsigned', null, 'Trusting an unsigned build is waiting for you'],
+    ['limit.set', 'alpha', 'A limit change for "alpha" is waiting for you'],
+    ['limit.set', null, 'A limit change for every plugin is waiting for you'],
+    ['identity.revoke', null, 'Revoking a client is waiting for you'],
+    ['class.raised', 'alpha', 'The plugin "alpha" moved up a class with no Confirm'],
+    ['identity.ask', 'alpha', 'A client asks for access through "alpha"'],
+    ['consent.ask', 'alpha', 'A client asks to connect through "alpha"'],
+  ]
+
+  it.each(sentences)('says %s with %s as %j', (kind, plugin, text) => {
+    expect(noticeText({ id: 'r', kind, plugin })).toBe(text)
+  })
+
+  it('has a sentence for every kind', () => {
+    expect(new Set(sentences.map(([kind]) => kind))).toEqual(new Set([...changeKinds, 'class.raised', 'identity.ask', 'consent.ask']))
   })
 })
 
@@ -228,7 +250,7 @@ describe('the shell', () => {
     await answered(made, unsigned)
     made.shell.hideUnsigned(2)
     await changed(made, { ...unsigned, crashed: ['git'] })
-    expect(texts(made)).toEqual(['A plugin stopped: "git"', ...others])
+    expect(texts(made)).toEqual(['Plugin not running: "git"', ...others])
   })
 
   it.each([1, 3])('shows the line again once the count is %i and keeps it when the count goes back', async count => {
