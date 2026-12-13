@@ -88,7 +88,7 @@ export function flowNameProblems(flows: string, root = repo): string[] {
       continue
     }
     const last = name.replace(/\(.*$/, '').split('.').pop() ?? ''
-    if (!new RegExp(`(?<![\\w$])${last.replace(/\$/g, '\\$')}(?![\\w$])`).test(text)) {
+    if (!new RegExp(`(?<![\\w$])${last.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w$])`).test(text)) {
       problems.add(`docs/flows.md gives \`${name}\` for \`${file}\`, which no longer holds \`${last}\``)
     }
   }
