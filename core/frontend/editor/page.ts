@@ -89,7 +89,7 @@ function start(bridge: Bridge): void {
       // The notes hold it once this call is over
       queueMicrotask(() => store.noteAt(instance.id, instance.path))
     },
-    viewport: (instance, from, to) => drawer?.viewport(instance, from, to), composed: instance => drawer?.composed(instance),
+    viewport: (instance, from, to) => drawer?.viewport(instance, from, to), releaseHeld: instance => drawer?.releaseHeld(instance),
     changed: (instance, changes, by, hid) => {
       drawer?.changed(instance, changes)
       if (by !== 'outside') notes?.changed(instance.id)
@@ -116,7 +116,7 @@ function start(bridge: Bridge): void {
   const theNotes = new Notes(link, views, notice => store.setNotice(notice))
   notes = theNotes
   const theDrawer = new Drawer(link, () => views.instances(), (instance, plugin) => theNotes.edited(instance, plugin), {
-    mac, composing: instance => views.composing(instance),
+    mac,
     ui: {
       settings: () => settings.value,
       hooks: {
