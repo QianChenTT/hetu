@@ -90,20 +90,24 @@ describe('pollUntil', () => {
   describe('the interval, on vitest\'s fake timers', () => {
     afterEach(() => { vi.useRealTimers() })
 
-    it('asks again once per interval until the limit', async () => {
+    // vi.waitFor ends at its limit by the real clock and advances the fake clock one interval at each real tick, so how
+    // many asks fit in the limit depends on how busy the machine is. What the interval decides holds on any machine: the
+    // fake clock moves by exactly one interval between one ask and the next
+    const gaps = async (interval: number) => {
       vi.useFakeTimers()
-      let calls = 0
-      const failure = await pollUntil(() => { calls++; return false }, { ...clocked, interval: 100, what: 'nothing' }).catch((err: unknown) => err)
+      const at: number[] = []
+      const failure = await pollUntil(() => { at.push(Date.now()); return false }, { ...clocked, interval, what: 'nothing' }).catch((err: unknown) => err)
       expect(failure).toBeInstanceOf(PollTimeout)
-      // The first ask at once, then one at each interval that ends before the limit does
-      expect(calls).toBe(3)
+      expect(at.length, 'asks made').toBeGreaterThanOrEqual(2)
+      return at.slice(1).map((time, i) => time - at[i]!)
+    }
+
+    it('asks again once per interval until the limit', async () => {
+      expect(new Set(await gaps(100))).toEqual(new Set([100]))
     })
 
     it('asks more often for a shorter interval', async () => {
-      vi.useFakeTimers()
-      let calls = 0
-      await pollUntil(() => { calls++; return false }, { ...clocked, interval: 50, what: 'nothing' }).catch(() => undefined)
-      expect(calls).toBe(6)
+      expect(new Set(await gaps(50))).toEqual(new Set([50]))
     })
   })
 })
