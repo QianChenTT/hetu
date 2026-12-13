@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { accepts, DragGesture, fraction, splitSizes, zoneAt } from '../frontend/editor/drag.ts'
+import { accepts, DIVIDER_STEP, DragGesture, dividerDelta, dividerRange, fraction, picksTab, splitSizes, tabTarget, zoneAt } from '../frontend/editor/drag.ts'
 
 const rect = (left: number, top: number, width: number, height: number) => ({ left, top, width, height })
 
@@ -59,5 +59,52 @@ describe('a drag gesture', () => {
     const gesture = new DragGesture(10, 10)
     gesture.move(11, 11)
     expect(gesture.end()).toBe('click')
+  })
+})
+
+describe('a divider moved from the keyboard', () => {
+  it('moves a step with Left and Right across a row, Up and Down along a column, and leaves other keys alone', () => {
+    expect(dividerDelta('ArrowRight', 'row')).toBe(DIVIDER_STEP)
+    expect(dividerDelta('ArrowLeft', 'row')).toBe(-DIVIDER_STEP)
+    expect(dividerDelta('ArrowDown', 'column')).toBe(DIVIDER_STEP)
+    expect(dividerDelta('ArrowUp', 'column')).toBe(-DIVIDER_STEP)
+    expect(dividerDelta('ArrowUp', 'row')).toBe(null)
+    expect(dividerDelta('ArrowLeft', 'column')).toBe(null)
+    expect(dividerDelta('Enter', 'row')).toBe(null)
+  })
+
+  it('goes through the sizes a drag does, so a step holds the neighbours to their minimums', () => {
+    expect(splitSizes([200, 600], [100, 100], 0, DIVIDER_STEP)).toEqual([200 + DIVIDER_STEP, 600 - DIVIDER_STEP])
+    expect(splitSizes([110, 690], [100, 100], 0, -DIVIDER_STEP)).toEqual([100, 700])
+    expect(splitSizes([690, 110], [100, 100], 0, DIVIDER_STEP)).toEqual([700, 100])
+  })
+
+  it('says where the divider stands between its two neighbours', () => {
+    expect(dividerRange([200, 600, 300], [100, 320, 100], 0)).toEqual({ now: 200, min: 100, max: 480 })
+    expect(dividerRange([200, 600, 300], [100, 320, 100], 1)).toEqual({ now: 600, min: 320, max: 800 })
+    expect(dividerRange([200, 600], undefined, 0)).toEqual({ now: 200, min: 0, max: 800 })
+  })
+})
+
+describe('the keys of a tab strip', () => {
+  it('moves focus one tab with Left and Right, wrapping, and to the first and last with Home and End', () => {
+    expect(tabTarget('ArrowRight', 0, 3)).toBe(1)
+    expect(tabTarget('ArrowRight', 2, 3)).toBe(0)
+    expect(tabTarget('ArrowLeft', 1, 3)).toBe(0)
+    expect(tabTarget('ArrowLeft', 0, 3)).toBe(2)
+    expect(tabTarget('Home', 2, 3)).toBe(0)
+    expect(tabTarget('End', 0, 3)).toBe(2)
+  })
+
+  it('leaves every other key, and a strip with no tab, alone', () => {
+    expect(tabTarget('ArrowDown', 0, 3)).toBe(null)
+    expect(tabTarget('Tab', 0, 3)).toBe(null)
+    expect(tabTarget('ArrowRight', 0, 0)).toBe(null)
+  })
+
+  it('picks the focused tab with Enter or Space only', () => {
+    expect(picksTab('Enter')).toBe(true)
+    expect(picksTab(' ')).toBe(true)
+    expect(picksTab('a')).toBe(false)
   })
 })
