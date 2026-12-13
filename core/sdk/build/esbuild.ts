@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { builtinModules } from 'node:module'
 import path from 'node:path'
@@ -22,6 +23,34 @@ export const refuseNodeImports: Plugin = {
       ? { errors: [{ text: `${args.path} is a Node built-in, which a worker or a view can't import` }] }
       : undefined))
   },
+}
+
+// What a plugin imports as @hetu/sdk is this SDK and no other copy. esbuild would take the nearest node_modules, so a
+// node_modules/@hetu/sdk in the plugin's package, or in a dependency's, would replace it in the shipped worker. This
+// resolves the name and each subpath the SDK's package.json exports to the file in this folder, before esbuild's own
+// resolution, which a tsconfig's paths, a dependency's browser field and NODE_PATH would otherwise steer. A subpath the
+// SDK doesn't export is refused
+const sdkFolder = path.join(import.meta.dirname, '..')
+const sdkExports = (JSON.parse(readFileSync(path.join(sdkFolder, 'package.json'), 'utf8')) as { exports: Record<string, string> }).exports
+
+export const pinSdk: Plugin = {
+  name: 'hetu-pin-sdk',
+  setup(builder) {
+    builder.onResolve({ filter: /^@hetu\/sdk(\/|$)/ }, args => {
+      const key = '.' + args.path.slice('@hetu/sdk'.length)
+      return Object.hasOwn(sdkExports, key)
+        ? { path: path.join(sdkFolder, sdkExports[key]) }
+        : { errors: [{ text: `${args.path} isn't a path @hetu/sdk exports` }] }
+    })
+  },
+}
+
+// An input that sits in a node_modules/@hetu folder is a package that took hetu's scope, from a plugin's package or a
+// dependency's. The SDK reaches hetu's own files by their real paths, so none of its inputs does. This catches what
+// pinSdk doesn't pin by name: @hetu/api, any other @hetu name and a path into a planted node_modules/@hetu/sdk. A
+// package that isn't named @hetu and carries the SDK's code is for the allowlist, not this check
+export function checkScopedInputs(inputs: readonly string[]): string[] {
+  return inputs.filter(input => /(^|\/)node_modules\/@hetu\//.test(input.split(path.sep).join('/'))).map(input => `${input} is a package in hetu's own scope`)
 }
 
 const WORKER = 'hetu-worker:'
@@ -64,7 +93,7 @@ export function bundleOptions(root: string, entries: Record<string, string>, wor
     charset: 'utf8',
     metafile: true,
     logLevel: 'silent',
-    plugins: [runsInWorker(root), refuseNodeImports],
+    plugins: [pinSdk, runsInWorker(root), refuseNodeImports],
   }
 }
 
@@ -83,6 +112,8 @@ export async function buildPlugin(
   })
   const problems = outputs.flatMap(output => checkBundle(output.text).map(problem => `${output.path}:${problem}`))
   if (problems.length > 0) throw new Error(`the bundle holds code a plugin may not run:\n${problems.join('\n')}`)
+  const scoped = [...new Set(outputs.flatMap(output => checkScopedInputs(output.inputs)))]
+  if (scoped.length > 0) throw new Error(`the bundle holds a package that is not hetu's own:\n${scoped.join('\n')}`)
   if (options.write !== false) {
     for (const output of outputs) {
       const file = path.join(root, output.path)
