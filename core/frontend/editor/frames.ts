@@ -1,5 +1,6 @@
 import { ticketUrlOf } from '../../api/ids.ts'
 import { dragTokenOf, type FrameAsks, FrameInbox, frameAsks, OpenHold } from '../../api/ui-limits.ts'
+import { later } from '../lib/later.ts'
 import { lay } from './layers.ts'
 import type { CoreLink } from './link.ts'
 import type { Rect } from './drag.ts'
@@ -165,10 +166,7 @@ export class Frames {
   private readonly navigated = new Set<string>()
   private readonly gone: (instance: string) => boolean
   private readonly guard = new FocusGuard()
-  private readonly credit = new OpenHold(() => performance.now(), (run, ms) => {
-    const timer = setTimeout(run, ms)
-    return () => clearTimeout(timer)
-  })
+  private readonly credit = new OpenHold(() => performance.now(), later)
   private checking = false
   private watch: ReturnType<typeof setInterval> | null = null
   // The look at the end of a frame's hold
