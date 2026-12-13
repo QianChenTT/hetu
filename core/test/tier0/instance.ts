@@ -45,18 +45,20 @@ export const profiles = {
 } as const satisfies Record<string, Profile>
 // How long a start waits for memory: an instance running is at most a start away from its editor and gives its memory
 // back when its test ends, so the limit is a start. A start that waits it out is skipped for memory
-export const MEMORY_WAIT = APP_STARTED
-// How long a start waits for the start lock. The two instances ahead of it each hold it from their launch until their
-// editor shows, a start each. A holder also waits for memory inside the lock, up to MEMORY_WAIT, and then skips and lets
-// go, so one such holder is counted on top. The door wait is outside the lock: the door lock is taken first
-// A wait that outlasted the test's own limit would never be read: vitest's timeout message would come first. So the wait
-// stops a start before the limit, which leaves the start that follows the lock its time. On CI the three starts come to
-// 270 s, over the 240 s limit, and the wait is cut to 150 s there
-export const startQueueWait = (waits: { APP_STARTED: number, DRIVEN_TEST: number }) => Math.min(2 * waits.APP_STARTED + waits.APP_STARTED, waits.DRIVEN_TEST - waits.APP_STARTED)
-export const START_QUEUE_WAIT = startQueueWait({ APP_STARTED, DRIVEN_TEST })
-// How long a start waits for the door lock, which a test holds from its start until it ends. Half of tier 0's test limit,
-// so a start that cannot get the door fails on the lock's own message, with time left in the test, and never on vitest's
-export const DOOR_WAIT = DRIVEN_TEST / 2
+export const memoryWait = (waits: { APP_STARTED: number }) => waits.APP_STARTED
+export const MEMORY_WAIT = memoryWait({ APP_STARTED })
+// How long a start waits for the door lock and for the start lock, both inside the test's limit with a start left in it,
+// so the lock's own message shows first and vitest's timeout message never does. The room is the limit less that start,
+// shared as: the door wait is half the room (the door lock is taken first and only by a profile holding the door), and
+// the start queue wait is what the queue ahead needs, the two instances ahead each holding the lock a start and one
+// holder's memory wait on top, but no more than the room the door wait left. On the local values that is 45 s and 90 s,
+// on CI 75 s and 150 s, where the queue's own need of 270 s is cut to the room
+export const lockWaits = (waits: { APP_STARTED: number, DRIVEN_TEST: number }, doorWaited = 0) => {
+  const room = waits.DRIVEN_TEST - waits.APP_STARTED
+  return { door: room / 2, queue: Math.min(2 * waits.APP_STARTED + memoryWait(waits), room - doorWaited) }
+}
+export const DOOR_WAIT = lockWaits({ APP_STARTED, DRIVEN_TEST }).door
+export const START_QUEUE_WAIT = lockWaits({ APP_STARTED, DRIVEN_TEST }).queue
 // How long a quit may take before it counts as hung and the app is killed. It bounds a quit, which is a few seconds
 // of work, not a start. A slow quit on a loaded machine is a finding for the timing lane and is not loosened for
 export const QUIT_HANG = 20_000
@@ -217,8 +219,9 @@ export async function start(context: TestContext, options: Options = {}): Promis
   // The door lock goes first, so a test waiting on the door holds no start lock and the starts behind it go on. Whether
   // the profile holds the door is known from its plugin list, before the zip is read
   const serial = profile.plugins !== 'all-but-mcp' && isSerial(profile.plugins)
+  const doorFrom = Date.now()
   if (serial) held.releases.push(await takeLock(DOOR_LOCK, { signal: context.signal, ms: DOOR_WAIT }))
-  const releaseStart = await takeLock(START_LOCK, { signal: context.signal, ms: START_QUEUE_WAIT })
+  const releaseStart = await takeLock(START_LOCK, { signal: context.signal, ms: lockWaits({ APP_STARTED, DRIVEN_TEST }, Date.now() - doorFrom).queue })
   held.releases.push(releaseStart)
   const memory = await waitForMemory({ free: options.free, floor: MIN_FREE_GB, waitMs: options.memoryWaitMs ?? MEMORY_WAIT })
   if (!memory.ok) {
