@@ -239,6 +239,40 @@ describe("hetu's layout", () => {
     await until(async () => Math.abs((await again.editor.locator('#base .hetu-divider').first().boundingBox())!.x - (before.x + 20)) < 4)
   })
 
+  // The bottom panel drew its border outside the size the split set, so a step taken from the drawn size was 19 px one
+  // way and 21 the other, and the error added up
+  it('steps the divider above the bottom panel exactly 20 px a press, one at a time and in a burst', async () => {
+    const { editor } = await started({ plugins: { footnotes: { granted: viewer, manifest: { views: view('footnotes') } } } })
+    const divider = editor.locator('#base [role="separator"][aria-label="Resize bottom panel"]')
+    await until(async () => (await divider.count()) === 1)
+    await until(async () => divider.getAttribute('aria-valuenow').then(value => value !== null))
+    await divider.focus()
+    const top = async () => (await divider.boundingBox())!.y
+    const size = async () => Number(await divider.getAttribute('aria-valuenow'))
+    const at = async (y: number, now: number) => {
+      await until(async () => Math.abs((await top()) - y) < 0.01 && (await size()) === now).catch(async () => {
+        throw new Error(`expected the divider at ${y} announcing ${now}, drawn at ${await top()} announcing ${await size()}`)
+      })
+    }
+    const y0 = await top()
+    const now0 = await size()
+    // One press, then the next once the last settled
+    for (let press = 1; press <= 3; press++) {
+      await editor.keyboard.press('ArrowDown')
+      await at(y0 + 20 * press, now0 + 20 * press)
+    }
+    for (let press = 1; press <= 5; press++) {
+      await editor.keyboard.press('ArrowUp')
+      await at(y0 + 60 - 20 * press, now0 + 60 - 20 * press)
+    }
+    // Presses with no wait between them, as a held key arrives
+    for (let press = 0; press < 3; press++) await editor.keyboard.press('ArrowDown')
+    await at(y0 + 20, now0 + 20)
+    for (let press = 0; press < 5; press++) await editor.keyboard.press('ArrowUp')
+    await at(y0 - 80, now0 - 80)
+    expect(await editor.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('separator')
+  })
+
   it('folds the side whose views rank lowest in a narrow window, and a favorite keeps its side open', async () => {
     const { app, editor } = await started({ plugins: { board: { granted: viewer, manifest: { views: { ...view('alpha'), ...view('beta') } } } } })
     await until(async () => (await pressed(editor).count()) === 2)
