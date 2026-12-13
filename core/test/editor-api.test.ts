@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  editorVerbs, front, FRONT_MS, frontEvent, lineStyles, mark, markStyles, MAX_BINDINGS, MAX_MARKS, parseBridgeCall, refused, reply,
+  editorVerbs, FRONT_MS, frontEvent, frontWord, lineStyles, mark, markStyles, MAX_BINDINGS, MAX_MARKS, parseBridgeCall, refused, reply,
   verbNeeds,
 } from '../api/editor.ts'
 
@@ -147,8 +147,8 @@ describe('the note in front', () => {
   const head = { v: 1, kind: 'event', topic: 'editor.front' }
 
   it('names an open note by its instance and path, or none', () => {
-    expect(front.parse({ seq: 0, note: null })).toEqual({ seq: 0, note: null })
-    expect(front.parse({ seq: 3, note: { instance: 'n1', path: 'notes/a.md' } })).toEqual({ seq: 3, note: { instance: 'n1', path: 'notes/a.md' } })
+    expect(frontWord.parse({ seq: 1, note: null })).toEqual({ seq: 1, note: null })
+    expect(frontWord.parse({ seq: 3, note: { instance: 'n1', path: 'notes/a.md' } })).toEqual({ seq: 3, note: { instance: 'n1', path: 'notes/a.md' } })
     expect(frontEvent.parse({ ...head, seq: 1, note: { instance: 'n2', path: 'b.md' } }).note).toEqual({ instance: 'n2', path: 'b.md' })
     expect(frontEvent.parse({ ...head, seq: 2, note: null }).note).toBe(null)
   })
@@ -158,6 +158,7 @@ describe('the note in front', () => {
   })
 
   it.each([
+    ['a zero seq, since seq counts from 1', { seq: 0, note: null }],
     ['a negative seq', { seq: -1, note: null }],
     ['a fractional seq', { seq: 1.5, note: null }],
     ['a seq as text', { seq: '1', note: null }],
@@ -174,7 +175,7 @@ describe('the note in front', () => {
     ['a path with a backslash', { seq: 1, note: { instance: 'n1', path: 'a\\b.md' } }],
     ['a path with a lone surrogate', { seq: 1, note: { instance: 'n1', path: 'a\ud800.md' } }],
   ])('refuses %s', (_name, given) => {
-    expect(front.safeParse(given).success).toBe(false)
+    expect(frontWord.safeParse(given).success).toBe(false)
     expect(frontEvent.safeParse({ ...head, ...given }).success).toBe(false)
   })
 
