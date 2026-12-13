@@ -65,6 +65,20 @@ body {
   font-size: 13px;
 }
 
+/* The bar stands in the system's title bar's place: its empty part drags the window, what is pressed in it doesn't */
+#bar { -webkit-app-region: drag; }
+
+#bar :is(button, [tabindex]) { -webkit-app-region: no-drag; }
+
+/* On macOS the system's own buttons sit over the bar's left end */
+.system-buttons #bar { padding-left: 80px; }
+
+/* The window's own minimize, maximize and close at the bar's right end. Maximize and Restore share a cell as wide as the
+   longer, so Close stays put when one becomes the other */
+.window-controls { display: flex; gap: 8px; margin-left: 8px; }
+
+.window-controls .window-size { min-width: 12ch; }
+
 #title {
   flex: 1;
   overflow: hidden;

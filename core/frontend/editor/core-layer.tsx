@@ -4,6 +4,7 @@
 // nothing
 import { Component, createRef, type MouseEvent, type ReactNode, type RefObject, useSyncExternalStore } from 'react'
 import { Boundary } from '../lib/boundary.tsx'
+import { WindowControls, type WindowShape } from '../lib/window-bar.tsx'
 import { Layers } from '../ui/layer.tsx'
 import type { OpenLayers } from '../ui/open-layers.ts'
 import { type MenuActs, ViewsMenu } from './menu.tsx'
@@ -24,7 +25,7 @@ type Title = RefObject<HTMLElement | null>
 type LayerActs = { openLayers: OpenLayers, menu: MenuActs, pickRaw: (path: string | null) => void }
 // The Views button
 type ViewsButton = RefObject<HTMLButtonElement | null>
-type CoreLayerProps = NoteBarActs & { store: EditorStore, shell: ShellActs, title: Title, views: ViewsButton, layers: LayerActs }
+type CoreLayerProps = NoteBarActs & { store: EditorStore, shell: ShellActs, title: Title, views: ViewsButton, layers: LayerActs, windowShape: WindowShape }
 
 // A press of the mouse leaves focus where it is
 function keepFocus(event: MouseEvent): void {
@@ -51,7 +52,7 @@ abstract class FocusHeld<Props, Box extends HTMLElement> extends Component<Props
 }
 
 // Focus in the banner stays on its control. When that went it goes to the hide control now there, else to the banner or,
-// with no line left, to the title under it. Neither takes a press, so a held Enter presses nothing more
+// with no line left, to the title above it. Neither takes a press, so a held Enter presses nothing more
 export class Banner extends FocusHeld<{ shell: ShellActs, lines: readonly BannerLine[], title: Title }, HTMLUListElement> {
   override componentDidUpdate(_props: unknown, _state: unknown, held: Element | null): void {
     const list = this.box.current
@@ -103,29 +104,34 @@ export class NoteBar extends FocusHeld<NoteBarActs & { notice: NoteNotice | null
 
 const securityButton = (shell: ShellActs) => <button type="button" id="security" onClick={() => shell.open()}>Plugins and security</button>
 
-type BarProps = { state: EditorState, store: EditorStore, shell: ShellActs, title: Title, views: ViewsButton }
-export function Bar({ state, store, shell, title, views }: BarProps) {
+// The window's own bar, its top row in place of the system's title bar. Its empty part drags the window, what is
+// pressed in it doesn't
+type BarProps = { state: EditorState, store: EditorStore, shell: ShellActs, title: Title, views: ViewsButton, windowShape: WindowShape }
+export function Bar({ state, store, shell, title, views, windowShape }: BarProps) {
   return (
     <header id="bar">
       <span ref={title} id="title" data-hetu="note-title" tabIndex={-1}>{titleText(state)}</span>
       <button type="button" id="raw-open" onClick={() => store.toggle('raw')}>Real text</button>
       <button ref={views} type="button" id="views" onClick={() => store.toggle('menu')}>Views</button>
       {securityButton(shell)}
+      <WindowControls shape={windowShape} />
     </header>
   )
 }
 
 // What stands in each part's place once it failed, drawn with nothing the part draws with, so what threw can't throw again
 const AFTER = 'Your notes still work below. Save them, then quit and start hetu again'
-type FailedProps = { words: RefObject<HTMLElement | null>, shell: ShellActs }
+// windowShape is there for the bar, whose window buttons stay when it failed, so the window can still be closed
+type FailedProps = { words: RefObject<HTMLElement | null>, shell: ShellActs, windowShape?: WindowShape }
 const alert = (id: string, words: FailedProps['words'], text: string) => <span ref={words} id={id} role="alert" tabIndex={-1}>{text}</span>
 export const failedParts = {
   banner: ({ words }: FailedProps) => <div id="banner">{alert('banner-failed', words, `hetu couldn’t draw its warnings here. ${AFTER}`)}</div>,
   notices: ({ words }: FailedProps) => <div id="notices">{alert('notices-failed', words, 'hetu couldn’t draw the requests that wait here. Plugins and security shows them')}</div>,
-  bar: ({ words, shell }: FailedProps) => (
+  bar: ({ words, shell, windowShape }: FailedProps) => (
     <header id="bar">
       {alert('core-failed', words, `hetu couldn’t draw this bar, so its title and buttons are missing. ${AFTER}`)}
       {securityButton(shell)}
+      {windowShape !== undefined && <WindowControls shape={windowShape} />}
     </header>
   ),
   noteBar: ({ words }: FailedProps) => <div id="note-bar" data-hetu="note-bar">{alert('note-bar-failed', words, `hetu couldn’t draw what it says of this note, so its buttons are missing. ${AFTER}`)}</div>,
@@ -138,7 +144,7 @@ const Drawn = ({ draw }: { draw: () => ReactNode }) => draw()
 
 // A part whose draw throws leaves its words, the other parts, the notes and the frames as they were. Focus goes to the
 // words when it was on what went. words is their ref when someone else holds it too
-type PartProps = { name: keyof typeof failedParts, shell: ShellActs, draw: () => ReactNode, words?: RefObject<HTMLElement | null> }
+type PartProps = { name: keyof typeof failedParts, shell: ShellActs, draw: () => ReactNode, words?: RefObject<HTMLElement | null>, windowShape?: WindowShape }
 export class Part extends Boundary<PartProps> {
   private readonly words = this.props.words ?? createRef<HTMLElement>()
 
@@ -157,7 +163,7 @@ export class Part extends Boundary<PartProps> {
 
   protected override fallback() {
     const Failed = failedParts[this.props.name]
-    return <Failed words={this.words} shell={this.props.shell} />
+    return <Failed words={this.words} shell={this.props.shell} windowShape={this.props.windowShape} />
   }
 }
 
@@ -171,13 +177,14 @@ export function PageLayers({ state, store, shell, views, layers }: Pick<CoreLaye
   )
 }
 
-export function CoreLayerBody({ state, store, shell, title, views, act, toNote, layers }: CoreLayerProps & { state: EditorState }) {
+export function CoreLayerBody({ state, store, shell, title, views, act, toNote, layers, windowShape }: CoreLayerProps & { state: EditorState }) {
   const pageLayers = <Part name="pageLayers" shell={shell} draw={() => <PageLayers state={state} store={store} shell={shell} views={views} layers={layers} />} />
   return (
     <Layers layers={layers.openLayers} id="page-layers" within={pageLayers}>
+      {/* The window's top row, in the system's title bar's place */}
+      <Part name="bar" shell={shell} words={title} windowShape={windowShape} draw={() => <Bar state={state} store={store} shell={shell} title={title} views={views} windowShape={windowShape} />} />
       <Part name="banner" shell={shell} draw={() => <Banner shell={shell} lines={state.banner.lines} title={title} />} />
       <Part name="notices" shell={shell} draw={() => <Notices shell={shell} notices={state.banner.notices} />} />
-      <Part name="bar" shell={shell} words={title} draw={() => <Bar state={state} store={store} shell={shell} title={title} views={views} />} />
       <Part name="noteBar" shell={shell} draw={() => <NoteBar notice={noticeOf(state)} act={act} toNote={toNote} />} />
     </Layers>
   )

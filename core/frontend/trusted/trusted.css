@@ -13,6 +13,15 @@
 body { overflow-wrap: anywhere; }
 /* The strip stays in view, so nothing under it moves as the page scrolls */
 header { position: sticky; z-index: 1; top: 0; padding: 0 2ch; }
+/* The strip stands in the system's title bar's place: its words and empty part drag the window, its buttons don't. The
+   window's own minimize, maximize and close stand at its right end. Maximize and Restore share a cell as wide as the
+   longer, so Close stays put. On macOS the system's own buttons sit over its left end */
+header.swap { display: flex; align-items: center; -webkit-app-region: drag; }
+header.swap button { -webkit-app-region: no-drag; }
+.system-buttons header.swap { padding-left: 80px; }
+#who { flex: 1; min-width: 0; }
+.window-controls { display: flex; gap: 0 1ch; margin-left: 1ch; }
+.window-controls .window-size { min-width: 12ch; }
 :root { scroll-padding-top: calc(var(--R) * 1.5 + var(--late, 0px)); }
 /* Measured in the text's own size, so larger text has the tabs above sooner, and with the scrollbar's room
    always kept, so one that comes moves nothing */
