@@ -15,7 +15,7 @@ import { unpackZip } from '../../backend/plugins-manager/unpack.ts'
 import { quiet, stubPicker, type Quieted } from '../drive.ts'
 import { writeApproved } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
-import { click, detachDebuggers, Dropped, keys, press, readFocus, ROUTES, typeThroughMain, watchInput, type Clicked, type ClickOptions, type Focus } from './input.ts'
+import { click, detachDebuggers, drag, Dropped, keys, press, readFocus, ROUTES, typeThroughMain, watchInput, type Clicked, type ClickOptions, type Dragged, type DragOptions, type Focus } from './input.ts'
 import { logged } from './log.ts'
 import { takeLock } from './lock.ts'
 import { seed } from './seed.ts'
@@ -137,6 +137,8 @@ export type Instance = {
   trusted(): Promise<Page>
   // A click through main's input route, which main heard and the target got, answering where main heard it
   click(target: Locator, options?: ClickOptions): Promise<Clicked>
+  // A drag from the middle of a target in the page by delta through sendInputEvent, never one inside a plugin frame
+  drag(target: Locator, delta: { x: number, y: number }, options?: DragOptions): Promise<Dragged>
   // Text typed and a chord pressed in a page's window through main's before-input-event
   keys(page: Page, text: string): Promise<void>
   press(page: Page, chord: string): Promise<void>
@@ -315,6 +317,11 @@ export async function start(context: TestContext, options: Options = {}): Promis
       input.add(ROUTES.mouse)
       presses.push({ url, intended: clicked.intended, heard: clicked.page })
       return clicked
+    },
+    drag: async (target, delta, options) => {
+      const dragged = await drag(app, target, delta, options)
+      input.add(ROUTES.drag)
+      return dragged
     },
     keys: async (page, text) => {
       await keys(app, page, text)
