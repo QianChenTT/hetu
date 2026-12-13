@@ -177,21 +177,23 @@ export const moduleTopics: Readonly<Record<string, ModuleTopic>> = Object.freeze
   'lock.changed': Object.freeze({ hears: 'read', fields: lockFields }),
 }))
 
-// An event as the bus pushes it: a topic and maybe a path, never content, and lock.changed its lock's state too. seq
-// counts the subscriber's events from 1 and is what an ack names. A topic in the events namespace is a signal and never
-// an event
+// An event as the bus pushes it: a topic and maybe a path, never content, lock.changed its lock's state too and
+// core.window whether the window it goes to is maximized. seq counts the subscriber's events from 1 and is what an ack
+// names. A topic in the events namespace is a signal and never an event
 const eventHead = { v: z.literal(VERSION), kind: z.literal('event'), seq: z.int().positive() }
+const withFields = new Set(['lock.changed', 'core.window'])
 const pathEvent = z.strictObject({
   ...eventHead,
-  topic: qualifiedName.refine(topic => !topic.startsWith('events.'), 'a signal').refine(topic => topic !== 'lock.changed', 'carries fields'),
+  topic: qualifiedName.refine(topic => !topic.startsWith('events.'), 'a signal').refine(topic => !withFields.has(topic), 'carries fields'),
   path: eventPath.optional(),
 })
+const windowEvent = z.strictObject({ ...eventHead, topic: z.literal('core.window'), maximized: z.boolean() })
 const movedEvent = z.strictObject({ ...eventHead, topic: z.literal('luoshu.changed'), path: eventPath, from: eventPath })
 const lockChangedEvent = z.union([
   z.strictObject({ ...eventHead, topic: z.literal('lock.changed'), path: eventPath, locked: z.literal(true), until: z.int().nonnegative() }),
   z.strictObject({ ...eventHead, topic: z.literal('lock.changed'), path: eventPath, locked: z.literal(false), until: z.null() }),
 ])
-export const event = z.union([pathEvent, movedEvent, lockChangedEvent])
+export const event = z.union([pathEvent, movedEvent, lockChangedEvent, windowEvent])
 export type BusEvent = z.infer<typeof event>
 
 // A signal carries no seq, since no ack frees it. The topics it names are the subscriber's own

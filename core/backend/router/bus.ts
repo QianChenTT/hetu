@@ -166,11 +166,12 @@ export class Bus {
     return held.length === 0 ? fields : Object.fromEntries(Object.entries(fields).filter(([name]) => !held.includes(name)))
   }
 
-  // A core topic, to the windows that hear it and never to a plugin
-  emit(topic: string): void {
+  // A core topic, to the windows that hear it and never to a plugin, with fields when it carries them. to narrows it to
+  // the windows it is about
+  emit(topic: string, fields?: Readonly<Record<string, unknown>>, to: (caller: Caller) => boolean = () => true): void {
     for (const subscriber of [...this.byTopic.get(topic) ?? []]) {
       if (subscriber.caller.kind !== 'window' || subscriber.topics.get(topic)?.live !== true || !subscriber.alive()) continue
-      this.deliver(subscriber, topic, undefined)
+      if (to(subscriber.caller)) this.deliver(subscriber, topic, undefined, fields)
     }
   }
 

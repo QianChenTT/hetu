@@ -1,5 +1,5 @@
-import { roleActions, type EventAction } from '../../api/actions.ts'
-import { answer as answerSchema, calleeRefusalCodes, VERSION } from '../../api/envelope.ts'
+import { coreTopic, roleActions, type EventAction } from '../../api/actions.ts'
+import { answer as answerSchema, calleeRefusalCodes, VERSION, type Caller } from '../../api/envelope.ts'
 import { frozen } from '../../api/plain.ts'
 import type { PluginInfo } from '../../api/policy-jobs.ts'
 import type { Served } from './header.ts'
@@ -89,6 +89,7 @@ function events(c: Context, pending: Pending, spec: EventAction, args: unknown, 
     alive: () => way.open && c.ways.get(way.key) === way,
   }
   const standing = c.bus.subscribe(holder, topics, free, down)
+  shapeOnSubscribe(c, way.caller, topics)
   if (standing.length > 0) {
     const live = topics.filter(topic => !standing.includes(topic))
     setScope(pending, live.length > 0 ? frozen({ topics: live }) : undefined)
@@ -97,6 +98,14 @@ function events(c: Context, pending: Pending, spec: EventAction, args: unknown, 
     c.coalesced('events.waiting', { ...whoOf(way.caller), ...topicsOf(standing) }, { by: whoOf(way.caller), join: joinTopics })
   }
   finish(c, pending, { ok: true, result: { standing } })
+}
+
+// A window's page that subscribes to core.window hears main's last word on its window at once, so one loaded after the
+// window was maximized reads Restore
+function shapeOnSubscribe(c: Context, caller: Caller, topics: readonly string[]): void {
+  if (caller.kind !== 'window' || !topics.includes(coreTopic.window)) return
+  const maximized = c.shapes.get(caller.role)
+  if (maximized !== undefined) c.bus.emit(coreTopic.window, { maximized }, to => to === caller)
 }
 
 // 6 route to a part handed in, then 10 perform by it. An action that names a live call goes on only while that call
