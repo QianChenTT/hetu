@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { executableIn } from '../../build/package.ts'
 import { FUSES, type FuseName } from '../../build/fuses.ts'
 import { appDir, asarHeader, cleanup, electronCopyIn, endedRefused, exitText, fuseFileIn, fuseFileOf, fuseText, homeEnv, linkedCopy, plistAsarHash, repo, resourcesOf, start, temp, type Started } from './helpers.ts'
+import { APP_STARTED, SETTLED } from '../waits.ts'
 
 // The packed build as it ships, started as a plain process: what Playwright can't drive, since a locked build refuses
 // the switches Playwright starts it with
@@ -52,7 +53,7 @@ describe('a start', () => {
 // A locked build exits 1 before ready, so it writes no event and opens no DevTools port
 async function refused(args: string[], extra: Record<string, string> = {}, executable?: string) {
   const { env } = await homeEnv(extra)
-  const started = await start({ env, args, ms: 20_000, ...(executable === undefined ? {} : { executable }) })
+  const started = await start({ env, args, ...(executable === undefined ? {} : { executable }) })
   expect(started.code, `${args.join(' ')}: ${exitText(started)}`).toBe(1)
   expect(started.stderr).not.toMatch(/DevTools listening|Debugger listening/)
   expect(started.records).toEqual([])
@@ -110,9 +111,9 @@ describe('the fuses hold', () => {
   it('runs no script as plain Node through ELECTRON_RUN_AS_NODE', async () => {
     const { script, marker } = await markerScript()
     const env = async () => (await homeEnv({ ELECTRON_RUN_AS_NODE: '1' })).env
-    await start({ env: await env(), args: [script], ms: 15_000 })
+    await start({ env: await env(), args: [script] })
     expect(await exists(marker)).toBe(false)
-    await start({ env: await env(), args: [script], ms: 15_000, executable: await withFuse('RunAsNode', true) })
+    await start({ env: await env(), args: [script], executable: await withFuse('RunAsNode', true) })
     expect(await exists(marker)).toBe(true)
   })
 
@@ -120,15 +121,15 @@ describe('the fuses hold', () => {
     const { script, marker } = await markerScript()
     const env = async () => (await homeEnv({ NODE_OPTIONS: `--require=${script}` })).env
     const name = process.platform === 'win32' ? 'electron.exe' : 'electron'
-    await start({ env: await env(), ms: 20_000, executable: await withFuse('EnableNodeOptionsEnvironmentVariable', false, name) })
+    await start({ env: await env(), executable: await withFuse('EnableNodeOptionsEnvironmentVariable', false, name) })
     expect(await exists(marker)).toBe(false)
-    const control = await start({ env: await env(), ms: 20_000, executable: await withFuse('EnableNodeOptionsEnvironmentVariable', true, name) })
+    const control = await start({ env: await env(), executable: await withFuse('EnableNodeOptionsEnvironmentVariable', true, name) })
     expect(await exists(marker), control.stderr).toBe(true)
   })
 
   it('opens no debugger for --inspect', async () => {
-    expect((await start({ args: ['--inspect=0'], ms: 15_000 })).stderr).not.toContain('Debugger listening')
-    expect((await start({ args: ['--inspect=0'], ms: 15_000, executable: await withFuse('EnableNodeCliInspectArguments', true) })).stderr).toContain('Debugger listening')
+    expect((await start({ args: ['--inspect=0'] })).stderr).not.toContain('Debugger listening')
+    expect((await start({ args: ['--inspect=0'], executable: await withFuse('EnableNodeCliInspectArguments', true) })).stderr).toContain('Debugger listening')
   })
 
   it('never loads an app folder put where app.asar was', async () => {
@@ -141,9 +142,9 @@ describe('the fuses hold', () => {
       await writeFile(path.join(resources, 'app', 'main.cjs'), `require(${JSON.stringify(script)})\n`)
       return executable
     }
-    await start({ ms: 10_000, executable: await plant(await withFuse('OnlyLoadAppFromAsar', true)) })
+    await start({ ms: SETTLED, executable: await plant(await withFuse('OnlyLoadAppFromAsar', true)) })
     expect(await exists(marker)).toBe(false)
-    await start({ ms: 10_000, executable: await plant(await withFuse('OnlyLoadAppFromAsar', false)) })
+    await start({ ms: SETTLED, executable: await plant(await withFuse('OnlyLoadAppFromAsar', false)) })
     expect(await exists(marker)).toBe(true)
   })
 })
@@ -235,7 +236,7 @@ describe.runIf(process.platform !== 'linux')('a changed app.asar', () => {
   // tell a refusal from another crash, stderr must name the integrity failure too
   it.each(['content', 'header'] as const)('ends the app when its %s changed, and the same copy starts with the check off', async where => {
     const refusing = await changed(where, true)
-    const refusedStart = await start({ dir: refusing.copy, ms: 20_000 })
+    const refusedStart = await start({ dir: refusing.copy })
     const off = await changed(where, false)
     const offStart = await start({ dir: off.copy })
     const text = await report(where, refusing, refusedStart, off, offStart)
@@ -275,6 +276,6 @@ describe('start\'s wait', () => {
 
   it('lets a predicate\'s error go up and not read as running out of time', async () => {
     const { env } = await homeEnv()
-    await expect(start({ ...idle, env, ms: 30_000, until: () => { throw new Error('the predicate broke') } })).rejects.toThrow('the predicate broke') // a long limit that the throw must not wait out
+    await expect(start({ ...idle, env, ms: APP_STARTED, until: () => { throw new Error('the predicate broke') } })).rejects.toThrow('the predicate broke') // a long limit that the throw must not wait out
   })
 })
