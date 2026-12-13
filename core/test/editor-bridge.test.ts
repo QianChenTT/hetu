@@ -1021,7 +1021,7 @@ describe('a reach the core did not answer', () => {
 
   it('tells a plugin that reads nothing of the note nothing, however often it asks', async () => {
     const made = note('n1', 'a.md', 'hello')
-    const { drawer } = started({ alpha: { read: [], verbs: ['ui.decoration'] } }, [made])
+    const { core, drawer } = started({ alpha: { read: [], verbs: ['ui.decoration'] } }, [made])
     const alpha = port()
     drawer.connect('alpha', 1, alpha.port)
     await settle()
@@ -1030,5 +1030,133 @@ describe('a reach the core did not answer', () => {
     drawer.changed(made.instance, made.type(6, '?'))
     await settle()
     expect(alpha.events()).toEqual([])
+    expect(core.calls('gate.reach').filter(call => (call.args as { plugin: string, path?: string }).plugin === 'alpha' && (call.args as { path?: string }).path === 'a.md')).toHaveLength(1)
+  })
+
+  it('tells editor.opened then the range to a plugin that reads the note and hears only a viewport', async () => {
+    const { drawer, notes } = throttledOnce()
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    await settle()
+    await settle()
+    expect(await alpha.call('editor.viewports', { on: true })).toMatchObject({ ok: true })
+    drawer.viewport(notes[0].instance, 0, 5)
+    await settle()
+    await settle()
+    expect(alpha.events().map(message => message.topic)).toEqual(['editor.opened', 'editor.viewport'])
+  })
+
+  it('tells no editor.opened for a viewport of a note that closed while its retried reach was pending', async () => {
+    const { drawer, notes } = throttledOnce()
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    await settle()
+    await settle()
+    expect(await alpha.call('editor.viewports', { on: true })).toMatchObject({ ok: true })
+    drawer.viewport(notes[0].instance, 0, 5)
+    notes.splice(0, 1)
+    drawer.closed('n1')
+    await settle()
+    await settle()
+    expect(alpha.events()).toEqual([])
+  })
+
+  // The next gate.reach about a note answers throttled once the flag is set
+  function throttledWhile() {
+    const made = note('n1', 'a.md', 'hello')
+    const wrapped = started({ alpha: { read: ['a.md'], verbs: ['ui.decoration'] } }, [made])
+    const answer = wrapped.core.answers['gate.reach']
+    const flag = { up: false, once: false }
+    wrapped.core.answers['gate.reach'] = (args, sent) => {
+      if ((flag.up || flag.once) && (args as { path?: string }).path !== undefined) {
+        flag.once = false
+        return { ok: false, refusal: { code: 'throttled' } }
+      }
+      return answer(args, sent)
+    }
+    return { ...wrapped, made, flag }
+  }
+
+  it('keeps the marks and the told state of a plugin whose recheck reach was throttled', async () => {
+    const { drawer, notes, made, flag } = throttledWhile()
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    await settle()
+    expect(await alpha.call('editor.decorate', { instance: 'n1', version: made.instance.versions.version, set: 's', marks: [{ kind: 'hide', from: 0, to: 1 }] })).toMatchObject({ ok: true })
+    flag.up = true
+    drawer.forget()
+    await settle()
+    await settle()
+    flag.up = false
+    expect(made.marks.get('alpha')?.get('s')).toHaveLength(1)
+    drawer.changed(notes[0].instance, made.type(5, '!'))
+    await settle()
+    await settle()
+    notes.splice(0, 1)
+    drawer.closed('n1')
+    expect(alpha.events().map(message => message.topic)).toEqual(['editor.opened', 'editor.changed', 'editor.closed'])
+  })
+
+  it('tells no second editor.opened when an event finds its reach unanswered', async () => {
+    const { drawer, notes, made, flag } = throttledWhile()
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    await settle()
+    // A forget empties the reaches, so the event's ask is the first the core answers throttled
+    flag.once = true
+    drawer.forget()
+    drawer.changed(notes[0].instance, made.type(5, '!'))
+    await settle()
+    await settle()
+    drawer.changed(notes[0].instance, made.type(6, '?'))
+    await settle()
+    await settle()
+    expect(alpha.events().map(message => message.topic)).toEqual(['editor.opened', 'editor.changed'])
+  })
+
+  it('sends nothing for a grant revoked while the core answered', async () => {
+    const reach: Record<string, Reach> = { alpha: { read: ['a.md'], verbs: ['ui.decoration'] } }
+    const made = note('n1', 'a.md', 'hello')
+    const { core, drawer } = started(reach, [made])
+    const answer = core.answers['gate.reach']
+    let release = () => {}
+    let held = false
+    core.answers['gate.reach'] = (args, sent) => {
+      const given = answer(args, sent)
+      if ((args as { path?: string }).path === undefined || held) return given
+      held = true
+      return new Promise(resolve => {
+        release = () => resolve(given)
+      })
+    }
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    await settle()
+    reach.alpha.read = []
+    drawer.forget()
+    await settle()
+    release()
+    await settle()
+    await settle()
+    expect(alpha.events()).toEqual([])
+  })
+
+  it('asks again when the core answered with the wrong shape, as for an answer it failed to give', async () => {
+    const made = note('n1', 'a.md', 'hello')
+    const { core, drawer, notes } = started({ alpha: { read: ['a.md'], verbs: ['ui.decoration'] } }, [made])
+    const answer = core.answers['gate.reach']
+    let shaped = 0
+    core.answers['gate.reach'] = (args, sent) => {
+      if ((args as { path?: string }).path !== undefined && shaped++ === 0) return { ok: true, result: null }
+      return answer(args, sent)
+    }
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    await settle()
+    await settle()
+    drawer.changed(notes[0].instance, made.type(5, '!'))
+    await settle()
+    await settle()
+    expect(alpha.events().map(message => message.topic)).toEqual(['editor.opened', 'editor.changed'])
   })
 })
