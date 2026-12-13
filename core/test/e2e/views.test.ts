@@ -332,6 +332,8 @@ describe("hetu's layout", () => {
 
   it('says where a view that stopped is restarted or switched on', async () => {
     const { app, editor, dataDir } = await started({ plugins: { board: { granted: viewer, manifest: { views: view('cards') } } } })
+    // The page holds the view once it is drawn, a plugin that ended before its port came leaves nothing to mark down
+    await until(async () => (await pressed(editor).count()) === 1)
     await app.evaluate(({ BrowserWindow }) => {
       process.kill(BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://workers/?for=board')!.webContents.getOSProcessId(), 'SIGKILL')
     })
