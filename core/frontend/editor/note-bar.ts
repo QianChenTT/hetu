@@ -52,6 +52,9 @@ export function noteBar(notice: NoteNotice): { text: string, actions: NoteAction
     case 'stale':
       return { text: 'This note changed outside hetu since it was opened, so it wasn\'t saved. Your text is kept as a draft', actions: ['reload'] }
     case 'outside':
+      if (notice.clean === true) {
+        return { text: 'This note changed outside hetu while you were typing. Reload takes the new text, Keep mine keeps yours', actions: ['reload', 'keep-mine'] }
+      }
       return { text: 'This note changed outside hetu while it has unsaved text. Reload keeps your text as a draft', actions: ['reload', 'keep-mine'] }
     case 'locked':
       return { text: 'This note is locked, so it wasn\'t saved. Your text is kept as a draft. Take over frees it and saves', actions: ['take-over', 'dismiss'] }

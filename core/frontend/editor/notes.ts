@@ -25,7 +25,7 @@ export type Editors = {
 export type NoteNotice =
   // gone marks one offered on a tab whose note is not at its path, another one offered after an answered one
   | { kind: 'draft', instance: string, path: string, at: number, changedSince: boolean, gone?: true, another?: true }
-  | { kind: 'stale' | 'outside' | 'locked', instance: string, path: string }
+  | { kind: 'stale' | 'locked', instance: string, path: string } | { kind: 'outside', instance: string, path: string, clean?: true }
   // kept says whether the tab's unsaved text is kept as a draft
   | { kind: 'gone', instance: string, path: string, kept: boolean }
   | { kind: 'refused', instance: string, path: string, code: string, reason?: string }
@@ -553,12 +553,12 @@ export class Notes extends DraftSpace {
     this.editors.replace(note.instance, read.text, true)
   }
 
-  // Timing: a replace held HELD_MS tells the tab outside with its text kept, so a composition whose end never comes leaves
-  // the human Reload rather than older text with nothing said
+  // Timing: a replace held HELD_MS is dropped and the tab told outside with its text kept, clean with nothing unsaved, so
+  // no draft is promised. The human's button decides, and the composition's end, its click's too, replaces nothing
   private holdReplace(note: OpenNote): void {
-    this.replaceAfterComposing.hold(note.instance, () => {
-      if (this.opened.get(note.instance) === note && !note.gone) this.tell({ kind: 'outside', instance: note.instance, path: note.path })
-    })
+    this.replaceAfterComposing.hold(note.instance, () => this.opened.get(note.instance) === note && !note.gone && this.tell({
+      kind: 'outside', instance: note.instance, path: note.path, ...note.dirty || note.saving !== null ? {} : { clean: true },
+    }))
   }
 
   // The composition in the instance ended or its view went, as the page tells the held edits. An outside save waiting on
