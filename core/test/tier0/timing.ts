@@ -9,8 +9,8 @@ import type { TestContext } from 'vitest'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { quiet, type Quieted } from '../drive.ts'
 import { writeApproved } from '../plugins-manager-fakes.ts'
-import { drivenApp, pageAt, processEnv, sleep, START_LOCK, START_QUEUE_WAIT, until } from './instance.ts'
-import { APP_STARTED, SETTLED, WINDOW_PAINTED } from '../waits.ts'
+import { drivenApp, pageAt, processEnv, sleep, QUIT_HANG, START_LOCK, START_QUEUE_WAIT, until } from './instance.ts'
+import { SETTLED, WINDOW_PAINTED } from '../waits.ts'
 import { takeLock } from './lock.ts'
 import { freeGb } from './memory.ts'
 
@@ -124,11 +124,11 @@ export async function timedRun(context: TestContext, data: string, kind: Kind, r
       return at
     })
     let timer: NodeJS.Timeout | undefined
-    const ended = await Promise.race([exit, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), APP_STARTED) })])
+    const ended = await Promise.race([exit, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), QUIT_HANG) })])
     clearTimeout(timer)
     if (ended === null) {
       child.kill('SIGKILL')
-      throw new Error(`the quit took over ${APP_STARTED / 1000} s and the app was killed. The log's last records: ${await lastRecords(data, 6)}`)
+      throw new Error(`the quit took over ${QUIT_HANG / 1000} s and the app was killed. The log's last records: ${await lastRecords(data, 6)}`)
     }
     const stopping = await logStamps(data, asked, ['core.stopping'])
     const boot = stamps['boot.check']
