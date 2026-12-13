@@ -450,7 +450,7 @@ describe('allowing only the inputs a plugin may hold', () => {
     [`${at}node_modules/${name}/package.json`]: JSON.stringify({ name, version: '1.0.0', main: 'index.js' }),
     [`${at}node_modules/${name}/index.js`]: text,
   })
-  const lock = (packages: Record<string, object>) => JSON.stringify({ name: 'locked', lockfileVersion: 3, packages: { '': {}, ...packages } })
+  const lock = (packages: Record<string, unknown>) => JSON.stringify({ name: 'locked', lockfileVersion: 3, packages: { '': {}, ...packages } })
   const pinned = { version: '1.0.0', resolved: 'https://registry.npmjs.org/p/-/p-1.0.0.tgz', integrity: 'sha512-AAAA' }
 
   it('allows the plugin\'s own files and hetu\'s SDK', async () => {
@@ -617,6 +617,23 @@ describe('allowing only the inputs a plugin may hold', () => {
         expect(await message(await planted({ 'node_modules/evil': entry })), JSON.stringify(entry)).toContain('node_modules/evil/index.js')
       }
       expect(await message(await planted({ 'node_modules/evil': { ...pinned, integrity: 'sha384-AAAA+/==' } }))).toBe('built')
+    })
+
+    it('counts the rest of a lock when one entry is of another shape', async () => {
+      const dir = await folder({
+        'src/worker.ts': worker('good'),
+        'package-lock.json': lock({ 'node_modules/odd': { integrity: null }, 'node_modules/also-odd': 'yes', 'node_modules/good': pinned }),
+        ...pkg('', 'good'),
+        ...pkg('', 'odd'),
+      })
+      expect(await message(dir)).toBe('built')
+      const odd = await folder({
+        'src/worker.ts': worker('odd'),
+        'package-lock.json': lock({ 'node_modules/odd': { integrity: null }, 'node_modules/good': pinned }),
+        ...pkg('', 'good'),
+        ...pkg('', 'odd'),
+      })
+      expect(await message(odd)).toContain('node_modules/odd/index.js')
     })
 
     it('refuses a lock of another shape', async () => {
