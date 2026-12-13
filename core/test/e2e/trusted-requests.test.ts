@@ -42,9 +42,9 @@ async function opened(app: ElectronApplication, editor: Page): Promise<Page> {
   return page
 }
 
-const showing = (page: Page, line: string) => until(async () => (await page.locator('#root').innerText()).includes(line))
+const showing = (page: Page, line: string) => until(async () => (await page.locator('#root').innerText()).includes(line), `${line} in the window`)
 // The line under the request that says what waits behind it, the whole line
-const showingNext = (page: Page, line: string) => until(async () => (await page.locator('section.request p.next').allInnerTexts()).includes(line))
+const showingNext = (page: Page, line: string) => until(async () => (await page.locator('section.request p.next').allInnerTexts()).includes(line), `${line} in the request's next lines`)
 const button = (page: Page, name: string) => page.locator('section.request').getByRole('button', { name, exact: true })
 const pending = async (editor: Page) => ((await ask(editor, 'core.status')).result as { pending: { id: string }[] }).pending.map(one => one.id)
 // What has focus: its tag, then its id or its text

@@ -164,7 +164,7 @@ export async function command(worker: Worker, name: string, args: unknown = {}, 
   await until(async () => {
     found = (await reports(worker)).find(report => report.n === n)
     return found !== undefined
-  }, ms)
+  }, ms, `the worker's report number ${n}`)
   return found!
 }
 

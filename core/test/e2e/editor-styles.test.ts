@@ -54,7 +54,7 @@ async function started(notes: Record<string, string>, plugins: Record<string, Fi
     })
   })
   await until(() => logged(dataDir, 'core.ready'))
-  for (const id of Object.keys(plugins)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }))
+  for (const id of Object.keys(plugins)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
   return { app, editor, refused }
 }
 

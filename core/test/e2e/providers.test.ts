@@ -57,7 +57,7 @@ async function started(setup: Setup): Promise<{ app: ElectronApplication, editor
   const app = await launch(dataDir)
   const editor = await editorPage(app)
   await until(() => logged(dataDir, 'core.ready'))
-  for (const id of Object.keys(setup.plugins ?? {})) await until(() => logged(dataDir, 'plugin.started', { plugin: id }))
+  for (const id of Object.keys(setup.plugins ?? {})) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
   return { app, editor, dataDir, folder }
 }
 

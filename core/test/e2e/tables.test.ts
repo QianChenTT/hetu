@@ -25,7 +25,7 @@ function tablesIn(text: string): Mark[] {
 const tables = (editor: Page) => editor.locator('.editor:not([hidden]) .cm-hetu-table')
 const cells = (editor: Page, nth = 0) => tables(editor).nth(nth).locator('th, td')
 const drawn = async (editor: Page, count: number) => {
-  await until(async () => (await tables(editor).count()) === count)
+  await until(async () => (await tables(editor).count()) === count, `${count} tables`)
   await settle(editor)
 }
 const middle = async (element: Locator) => {

@@ -68,7 +68,7 @@ async function started(plugins: Record<string, { granted: Capability[], views?: 
   const app = await launch(dataDir)
   const editor = await editorPage(app)
   await until(() => logged(dataDir, 'core.ready'))
-  for (const id of Object.keys(plugins)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }))
+  for (const id of Object.keys(plugins)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
   return { app, editor }
 }
 
@@ -224,7 +224,7 @@ describe("the human's click on a plugin's link mark", () => {
     const { editor, human, links } = await linked(['b.md'], { part: '[alpha](b.md) words' })
     for (const [nth, part] of ['words', 'alph'].entries()) {
       await modClick(editor, part)
-      await until(async () => (await links()) === nth + 1)
+      await until(async () => (await links()) === nth + 1, `${nth + 1} links`)
       await until(async () => (await notesOpen(editor)) === 2)
       // A late move of the front note would show within this time, so 400 ms is given before the front title is read as still a.md
       await tick(400)

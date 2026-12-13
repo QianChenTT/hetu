@@ -53,7 +53,7 @@ describe('the luoshu in the install', () => {
     await until(async () => (await trusted.locator('#root').innerText()).includes('No folder is picked, so hetu has no notes to work on'))
     // The startup screen's first step offers the same dialog, so the Notes section's button is the one clicked
     await trusted.locator('section.luoshu').getByRole('button', { name: 'Pick a folder' }).click()
-    await until(async () => (await trusted.locator('#root').innerText()).includes(`Use "${notes}" as the notes folder`))
+    await until(async () => (await trusted.locator('#root').innerText()).includes(`Use "${notes}" as the notes folder`), `the page to offer "${notes}" as the notes folder`)
     await tick(FIRST_IN_LINE_WAIT)
     await trusted.getByRole('button', { name: 'Confirm' }).click()
     await until(async () => (await trusted.locator('section.luoshu .label').allInnerTexts()).includes(notes))

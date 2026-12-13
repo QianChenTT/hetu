@@ -72,13 +72,13 @@ async function started(plugins: Record<string, Record<string, string>>, setup: {
   }
   const app = await launch(dataDir)
   const editor = await editorPage(app)
-  for (const id of Object.keys(plugins)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }))
+  for (const id of Object.keys(plugins)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
   const workers: Record<string, Worker> = {}
   for (const id of Object.keys(plugins)) {
     const host = await workersPage(app, id)
     await until(() => host.workers().length === 1)
     workers[id] = host.workers()[0] as Worker
-    await until(async () => (await messages(workers[id]!)).length >= 1)
+    await until(async () => (await messages(workers[id]!)).length >= 1, `${id} to have sent a message`)
   }
   return { app, editor, dataDir, workers }
 }
@@ -95,7 +95,7 @@ const post = (worker: Worker, data: unknown) => worker.evaluate(async sent => {
 async function ask(worker: Worker, data: unknown): Promise<Record<string, unknown>> {
   const before = (await messages(worker)).length
   await post(worker, data)
-  await until(async () => (await messages(worker)).length > before)
+  await until(async () => (await messages(worker)).length > before, `more than ${before} messages from the worker`)
   return (await messages(worker))[before] as Record<string, unknown>
 }
 
@@ -340,7 +340,7 @@ describe('a view frame on its plugin\'s host', () => {
       // Each page sends a beacon as it goes, one by a link followed and one by a meta refresh
       await post(workers.kanban!, { go })
       await post(workers.other!, { go, refresh: true })
-      for (const plugin of ['kanban', 'other']) await until(() => logged(dataDir, 'frame.navigated', { plugin }))
+      for (const plugin of ['kanban', 'other']) await until(() => logged(dataDir, 'frame.navigated', { plugin }), `plugin ${plugin} to navigate its frame`)
       // The two beacons go out as the pages navigate and what is read next is that none reached the network log, which no event announces, so 1.5 s is given for a late one to be logged
       await tick(1500)
     })
@@ -416,7 +416,7 @@ async function rtcReport(worker: Worker, servers: object[], mdns?: string): Prom
   await until(async () => (await messages(worker)).length >= 1)
   const before = (await messages(worker)).filter(isReport).length
   await post(worker, mdns === undefined ? { servers } : { servers, mdns })
-  await until(async () => (await messages(worker)).filter(isReport).length > before, GATHER_MS + CORE_ANSWER)
+  await until(async () => (await messages(worker)).filter(isReport).length > before, GATHER_MS + CORE_ANSWER, `more than ${before} reports from the worker`)
   return (await messages(worker)).filter(isReport)[before] as RtcReport
 }
 

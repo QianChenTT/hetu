@@ -108,7 +108,7 @@ describe('a connect in the trusted window', () => {
 
     await tick(FIRST_IN_LINE_WAIT)
     await confirm.click()
-    await until(() => logged(dataDir, 'security.applied', { kind: 'consent.ask', target: 'mcp-http-handler', field: `${CLAUDE}#3`, by: 'confirm' }))
+    await until(() => logged(dataDir, 'security.applied', { kind: 'consent.ask', target: 'mcp-http-handler', field: `${CLAUDE}#3`, by: 'confirm' }), `a consent.ask applied for ${CLAUDE}#3`)
     expect(await collect(worker, handle)).toEqual({ answer: 'yes' })
     expect(await collect(worker, handle)).toEqual({ answer: 'gone' })
     expect(await handleRefusals(worker)).toEqual([])

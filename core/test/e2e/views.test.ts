@@ -78,7 +78,7 @@ async function running(dataDir: string, plugins: string[]): Promise<{ app: Elect
   const app = await launch(dataDir)
   const editor = await editorPage(app)
   await until(() => logged(dataDir, 'core.ready'))
-  for (const id of plugins) await until(() => logged(dataDir, 'plugin.started', { plugin: id }))
+  for (const id of plugins) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
   return { app, editor }
 }
 
@@ -262,7 +262,7 @@ describe("hetu's layout", () => {
     const top = async () => (await divider.boundingBox())!.y
     const size = async () => Number(await divider.getAttribute('aria-valuenow'))
     const at = async (y: number, now: number) => {
-      await until(async () => Math.abs((await top()) - y) < 0.01 && (await size()) === now).catch(async () => {
+      await until(async () => Math.abs((await top()) - y) < 0.01 && (await size()) === now, `the divider at ${y} announcing ${now}`).catch(async () => {
         throw new Error(`expected the divider at ${y} announcing ${now}, drawn at ${await top()} announcing ${await size()}`)
       })
     }
@@ -301,7 +301,7 @@ describe("hetu's layout", () => {
     await until(async () => divider.getAttribute('aria-valuenow').then(value => value !== null))
     const size = async () => Number(await divider.getAttribute('aria-valuenow'))
     const at = async (now: number) => {
-      await until(async () => (await size()) === now).catch(async () => {
+      await until(async () => (await size()) === now, `the divider to announce ${now}`).catch(async () => {
         throw new Error(`expected the divider announcing ${now}, announcing ${await size()}`)
       })
     }
@@ -664,7 +664,7 @@ describe('the current note', () => {
       expect(await focusedIn(editor)).toBe(true)
       await editor.keyboard.type(key)
       expect(await shown(editor).innerText()).toContain(key)
-      await until(async () => (await title(editor)) === `${name} (unsaved)`)
+      await until(async () => (await title(editor)) === `${name} (unsaved)`, `the title to be "${name} (unsaved)"`)
     }
   })
 })
@@ -703,11 +703,11 @@ describe('a note the human opens while main shows a view', () => {
       await toMain(editor, 'board · Cards')
       if (how === 'click') await row(editor, name).click()
       else await row(editor, name).press('Enter')
-      await until(async () => (await editor.locator('#title').innerText()).startsWith(name))
+      await until(async () => (await editor.locator('#title').innerText()).startsWith(name), `the title to start with ${name}`)
       await until(() => inNote(editor))
       expect(await shown(editor).innerText()).toContain(`text of ${name}`)
       await editor.keyboard.type('T')
-      await until(async () => (await tab(editor, name).innerText()) === `${name} (unsaved)`)
+      await until(async () => (await tab(editor, name).innerText()) === `${name} (unsaved)`, `the tab ${name} to read "${name} (unsaved)"`)
       await until(async () => (await shown(editor).innerText()).startsWith('T'))
       await editor.keyboard.press('ControlOrMeta+z')
     }
@@ -886,12 +886,12 @@ describe('the page\'s own layers', () => {
     for (const [button, layer] of [['#views', menu(editor)], ['#raw-open', raw(editor)]] as const) {
       expect(await layer.count()).toBe(0)
       await editor.locator(button).click()
-      await until(() => layer.isVisible(), DRAWN)
+      await until(() => layer.isVisible(), DRAWN, `the layer of ${button} to show`)
       expect(await layer.evaluate(element => element.closest('#core-layer > #page-layers') !== null)).toBe(true)
       expect(await layer.getAttribute('role')).toBe('dialog')
       expect(await around()).toEqual(before)
       await editor.keyboard.press('Escape')
-      await until(async () => (await layer.count()) === 0, DRAWN)
+      await until(async () => (await layer.count()) === 0, DRAWN, `the layer of ${button} to be gone`)
     }
   })
 
@@ -914,7 +914,7 @@ describe('the page\'s own layers', () => {
     // Held as a hand holds it, so main's word of the press comes before the click
     for (const opens of [true, false, true, false]) {
       await editor.locator('#views').click({ delay: 150 })
-      await until(async () => (await menu(editor).count()) === (opens ? 1 : 0), DRAWN)
+      await until(async () => (await menu(editor).count()) === (opens ? 1 : 0), DRAWN, `the menu to be ${opens ? 'open' : 'shut'}`)
       // A late change of the menu after the click would show within this time, so 200 ms is given before it is counted as open or closed as the click made it
       await tick(200)
       expect(await menu(editor).count()).toBe(opens ? 1 : 0)
@@ -938,14 +938,14 @@ describe('the page\'s own layers', () => {
     await open(editor, 'a.md')
     for (const [button, layer] of [['#views', menu(editor)], ['#raw-open', raw(editor)]] as const) {
       await editor.locator(button).click()
-      await until(() => layer.isVisible(), DRAWN)
+      await until(() => layer.isVisible(), DRAWN, `the layer of ${button} to show`)
       await layer.evaluate(element => element.addEventListener('keydown', event => event.preventDefault(), { once: true }))
       await editor.keyboard.press('Escape')
       // A layer whose key event was prevented must stay open past the Escape and a late close would show within this time, so 200 ms is given before it is read as visible
       await tick(200)
       expect(await layer.isVisible()).toBe(true)
       await editor.keyboard.down('Escape')
-      await until(async () => (await layer.count()) === 0, DRAWN)
+      await until(async () => (await layer.count()) === 0, DRAWN, `the layer of ${button} to be gone`)
       await until(() => inNote(editor), DRAWN)
       await editor.keyboard.up('Escape')
     }
@@ -995,9 +995,9 @@ describe('the page\'s own layers', () => {
       await editor.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
       await until(async () => (await editor.evaluate(() => document.activeElement?.tagName)) === 'IFRAME', DRAWN)
       await editor.locator(button).click()
-      await until(() => layer.isVisible(), DRAWN)
+      await until(() => layer.isVisible(), DRAWN, `the layer of ${button} to show`)
       await editor.keyboard.press('Escape')
-      await until(async () => (await layer.count()) === 0, DRAWN)
+      await until(async () => (await layer.count()) === 0, DRAWN, `the layer of ${button} to be gone`)
       await until(() => inNote(editor), DRAWN)
       // A late move of focus out of the note after the layer closed would show within this time, so 800 ms is given before the focus is read as still in the note
       await tick(800)

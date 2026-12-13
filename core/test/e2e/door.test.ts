@@ -187,7 +187,7 @@ describe('the door', () => {
     await trusted.getByRole('tab', { name: /^Switches/ }).click()
     const row = rowOf(trusted, 'door:mcp-http-handler')
     const word = row.locator('.word')
-    await until(async () => (await word.textContent()) === 'failed' && (await row.innerText()).includes('Another program holds its port. Close the program that holds its port, then restart it'))
+    await until(async () => (await word.textContent()) === 'failed' && (await row.innerText()).includes('Another program holds its port. Close the program that holds its port, then restart it'), 'the row to say failed with the port held by another program')
     await row.getByRole('button', { name: 'mcp-http-handler', exact: true }).click()
     expect(await row.innerText()).toContain('Ships with hetu, runs in a process of its own')
     await new Promise<void>(resolve => holder.close(() => resolve()))
