@@ -152,6 +152,7 @@ function start(bridge: Bridge): void {
       if (payload.type === 'note') void openNote(payload.value, owner)
     },
     divider: (node, index, event, split) => dividerDrag(owner, surface, node, index, event, split),
+    dividerMoved: (node, sizes) => ui.resized(owner, surface, node, sizes),
     iconUrl: src => `hetu://${viewsHost(owner)}/icon/${src}`,
     imageUrl: async path => {
       const got = await link.call('editor.image', { plugin: owner, path })
@@ -319,8 +320,7 @@ function start(bridge: Bridge): void {
     const from = children.map(child => (across ? child.getBoundingClientRect().width : child.getBoundingClientRect().height))
     let sizes = from.map(size => Math.round(size))
     track(start, event => {
-      const delta = across ? event.clientX - start.clientX : event.clientY - start.clientY
-      sizes = splitSizes(from, spec.min, index, Math.round(delta)).map(size => Math.round(size))
+      sizes = splitSizes(from, spec.min, index, Math.round(across ? event.clientX - start.clientX : event.clientY - start.clientY)).map(size => Math.round(size))
       const filler = fillerOf(spec.sizes, children.length)
       children.forEach((child, at) => child.style.setProperty('flex', at === filler ? '1 1 0' : `0 0 ${sizes[at]}px`))
       theLayers.schedule()

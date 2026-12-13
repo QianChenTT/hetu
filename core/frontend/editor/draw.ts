@@ -1,4 +1,5 @@
 import type { NodeEventType, Payload, PayloadType, UiNode } from '../../api/ui.ts'
+import { dividerDelta, dividerRange, splitSizes } from './drag.ts'
 
 // One plugin's tree drawn with the drawer's own elements. Nodes are kept by id, so a redraw changes elements in place
 // and an input keeps its focus and what is typed. Styles go in as values with style.setProperty, already checked
@@ -18,6 +19,8 @@ export type DrawHooks = {
   payloadActivated(node: string, payload: Payload): void
   // A split's divider was pressed
   divider(node: string, index: number, event: PointerEvent, split: HTMLElement): void
+  // An arrow key moved a split's divider, to these sizes, which the owner hears as it hears a drag's end
+  dividerMoved(node: string, sizes: number[]): void
   // Where an icon of the owner's own files loads from
   iconUrl(src: string): string
   // A URL main minted for one load of a note's image for the owner, null when it minted none
@@ -395,7 +398,21 @@ export class TreeView {
           divider = document.createElement('div')
           divider.dataset.divider = String(at)
           divider.className = `hetu-divider hetu-divider-${node.direction}`
+          // The window splitter pattern: a separator in the Tab order, its size the child before it, moved by arrows
+          divider.setAttribute('role', 'separator')
+          divider.setAttribute('aria-orientation', node.direction === 'row' ? 'vertical' : 'horizontal')
+          divider.setAttribute('aria-label', 'Resize')
+          divider.tabIndex = 0
           const index = at
+          divider.addEventListener('focus', () => this.measure(divider as HTMLElement))
+          divider.addEventListener('keydown', event => {
+            const delta = event.isTrusted && !event.altKey && !event.ctrlKey && !event.metaKey ? dividerDelta(event.key, node.direction) : null
+            if (delta === null) return
+            event.preventDefault()
+            const sizes = this.stepped(divider as HTMLElement, delta)
+            if (sizes !== null) this.hooks.dividerMoved(node.id, sizes)
+            requestAnimationFrame(() => this.measure(divider as HTMLElement))
+          })
           divider.addEventListener('pointerdown', event => {
             if (!event.isTrusted || event.button !== 0) return
             event.preventDefault()
@@ -406,6 +423,37 @@ export class TreeView {
       }
     })
     this.writes += this.sync(element, ordered)
+  }
+
+  // The size a divider announces: the child before it and the room it has, read from where the children are now
+  measure(divider: HTMLElement): void {
+    const at = this.childSizes(divider)
+    if (at === null || at.sizes.every(size => size === 0)) return
+    const { now, min, max } = dividerRange(at.sizes, at.min, Number(divider.dataset.divider))
+    divider.setAttribute('aria-valuenow', String(now))
+    divider.setAttribute('aria-valuemin', String(min))
+    divider.setAttribute('aria-valuemax', String(max))
+  }
+
+  // The sizes of the children of the split a divider is in, as drawn, and the least each can take
+  private childSizes(divider: HTMLElement): { sizes: number[], min: number[] | undefined } | null {
+    const split = divider.parentElement
+    const spec = split === null ? null : this.node((tags.get(split) as Tagged | undefined)?.id ?? '')
+    if (split === null || spec?.kind !== 'split') return null
+    const row = spec.direction === 'row'
+    const children = [...split.children].filter(child => !(child as HTMLElement).dataset.divider)
+    return { sizes: children.map(child => (row ? child.getBoundingClientRect().width : child.getBoundingClientRect().height)), min: spec.min }
+  }
+
+  // The sizes of a split once an arrow key moved a divider one step, the way a drag of that travel leaves them
+  private stepped(divider: HTMLElement, delta: number): number[] | null {
+    const at = this.childSizes(divider)
+    return at === null ? null : splitSizes(at.sizes, at.min, Number(divider.dataset.divider), delta).map(size => Math.round(size))
+  }
+
+  // Every divider of the tree announcing where it stands, which the page asks once the boxes are laid out
+  measureDividers(): void {
+    for (const divider of this.root.querySelectorAll<HTMLElement>('[data-divider]')) this.measure(divider)
   }
 
   // What the tree holds for an element it built this draw
