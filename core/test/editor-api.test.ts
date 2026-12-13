@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
-  editorVerbs, lineStyles, mark, markStyles, MAX_BINDINGS, MAX_MARKS, parseBridgeCall, refused, reply, verbNeeds,
+  editorVerbs, front, FRONT_MS, frontEvent, lineStyles, mark, markStyles, MAX_BINDINGS, MAX_MARKS, parseBridgeCall, refused, reply,
+  verbNeeds,
 } from '../api/editor.ts'
 
 const call = (verb: string, args: unknown, id = 1) => JSON.stringify({ v: 1, kind: 'call', id, verb, args })
 
 describe("the bridge's verbs", () => {
   it('names each verb with what it needs: a read of the note, ui.edit on it for an edit and a ui item', () => {
-    expect(editorVerbs).toEqual(['editor.instances', 'editor.read', 'editor.decorate', 'editor.edit', 'editor.bind', 'editor.keystream', 'editor.viewports'])
+    expect(editorVerbs).toEqual([
+      'editor.instances', 'editor.read', 'editor.decorate', 'editor.edit', 'editor.bind', 'editor.keystream', 'editor.viewports', 'editor.follow',
+    ])
     expect(verbNeeds['editor.instances']).toEqual({ read: false, edit: false, ui: null })
     expect(verbNeeds['editor.read']).toEqual({ read: true, edit: false, ui: null })
     expect(verbNeeds['editor.decorate']).toEqual({ read: true, edit: false, ui: 'ui.decoration' })
@@ -16,6 +19,9 @@ describe("the bridge's verbs", () => {
     expect(verbNeeds['editor.keystream']).toEqual({ read: false, edit: false, ui: 'ui.keystream' })
     // The range goes only to a plugin that reads its note, checked at each send, so the ask needs nothing of its own
     expect(verbNeeds['editor.viewports']).toEqual({ read: false, edit: false, ui: null })
+    // The note in front goes only to a plugin that reads it, checked at each word, so the ask names no note and needs no
+    // ui item (D-899)
+    expect(verbNeeds['editor.follow']).toEqual({ read: false, edit: false, ui: null })
   })
 
   it('is frozen, so a slip in the page or a host half changes nothing it decides', () => {
@@ -95,6 +101,8 @@ describe('a call on the bridge', () => {
     expect(parseBridgeCall(call('editor.bind', { bindings: [{ key: 'Mod-Shift-k', command: 'kill' }] }))?.verb).toBe('editor.bind')
     expect(parseBridgeCall(call('editor.keystream', { on: true }))?.verb).toBe('editor.keystream')
     expect(parseBridgeCall(call('editor.viewports', { on: false }))?.args).toEqual({ on: false })
+    expect(parseBridgeCall(call('editor.follow', { on: true }))?.args).toEqual({ on: true })
+    expect(parseBridgeCall(call('editor.follow', { on: false }))?.verb).toBe('editor.follow')
   })
 
   it.each([
@@ -119,6 +127,9 @@ describe('a call on the bridge', () => {
     ['a key stream switch that is no boolean', call('editor.keystream', { on: 'yes' })],
     ['a viewport switch that is no boolean', call('editor.viewports', { on: 1 })],
     ['a viewport switch naming a note', call('editor.viewports', { on: true, instance: 'n1' })],
+    ['a follow switch that is no boolean', call('editor.follow', { on: 'yes' })],
+    ['a follow switch naming a note', call('editor.follow', { on: true, instance: 'n1' })],
+    ['a follow with no args', call('editor.follow', undefined)],
   ])('answers null for %s', (_name, text) => {
     expect(parseBridgeCall(text)).toBe(null)
   })
@@ -128,5 +139,51 @@ describe('what the drawer sends back', () => {
   it('answers a call with its result or a refusal code, never text', () => {
     expect(reply(4, { version: 2 })).toEqual({ v: 1, kind: 'reply', id: 4, ok: true, result: { version: 2 } })
     expect(refused(4, 'stale')).toEqual({ v: 1, kind: 'reply', id: 4, ok: false, refusal: { code: 'stale' } })
+  })
+})
+
+// The note in front as one plugin may know it, the answer to editor.follow and what editor.front carries (D-899)
+describe('the note in front', () => {
+  const head = { v: 1, kind: 'event', topic: 'editor.front' }
+
+  it('names an open note by its instance and path, or none', () => {
+    expect(front.parse({ seq: 0, note: null })).toEqual({ seq: 0, note: null })
+    expect(front.parse({ seq: 3, note: { instance: 'n1', path: 'notes/a.md' } })).toEqual({ seq: 3, note: { instance: 'n1', path: 'notes/a.md' } })
+    expect(frontEvent.parse({ ...head, seq: 1, note: { instance: 'n2', path: 'b.md' } }).note).toEqual({ instance: 'n2', path: 'b.md' })
+    expect(frontEvent.parse({ ...head, seq: 2, note: null }).note).toBe(null)
+  })
+
+  it('holds a word to one in 50 ms per plugin', () => {
+    expect(FRONT_MS).toBe(50)
+  })
+
+  it.each([
+    ['a negative seq', { seq: -1, note: null }],
+    ['a fractional seq', { seq: 1.5, note: null }],
+    ['a seq as text', { seq: '1', note: null }],
+    ['no seq', { note: null }],
+    ['no note', { seq: 1 }],
+    ['a field past seq and note', { seq: 1, note: null, reason: 'closed' }],
+    ['a note with a field past instance and path', { seq: 1, note: { instance: 'n1', path: 'a.md', version: 2 } }],
+    ['a note with no path', { seq: 1, note: { instance: 'n1' } }],
+    ['an instance id outside the grammar', { seq: 1, note: { instance: '../a', path: 'a.md' } }],
+    ['a path with a dot segment', { seq: 1, note: { instance: 'n1', path: '../a.md' } }],
+    ['an absolute path', { seq: 1, note: { instance: 'n1', path: '/etc/a.md' } }],
+    ['an empty path', { seq: 1, note: { instance: 'n1', path: '' } }],
+    ['a path with a NUL', { seq: 1, note: { instance: 'n1', path: 'a\u0000b.md' } }],
+    ['a path with a backslash', { seq: 1, note: { instance: 'n1', path: 'a\\b.md' } }],
+    ['a path with a lone surrogate', { seq: 1, note: { instance: 'n1', path: 'a\ud800.md' } }],
+  ])('refuses %s', (_name, given) => {
+    expect(front.safeParse(given).success).toBe(false)
+    expect(frontEvent.safeParse({ ...head, ...given }).success).toBe(false)
+  })
+
+  it.each([
+    ['another topic', { ...head, topic: 'editor.opened', seq: 1, note: null }],
+    ['another kind', { ...head, kind: 'reply', seq: 1, note: null }],
+    ['another version', { ...head, v: 2, seq: 1, note: null }],
+    ['an instance beside the note', { ...head, seq: 1, note: null, instance: 'n1' }],
+  ])('refuses an event with %s', (_name, given) => {
+    expect(frontEvent.safeParse(given).success).toBe(false)
   })
 })
