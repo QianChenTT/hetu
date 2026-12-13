@@ -405,13 +405,19 @@ export class Drawer {
     const key = path === undefined ? plugin : `${plugin}\u0000${path}`
     let asked = this.reaches.get(key)
     if (asked === undefined) {
+      const kept = this.reaches
+      // An answer the core refused or failed to give isn't kept, so the next ask goes to the core again
+      const unkept = (): Reach => {
+        if (kept.get(key) === asked) kept.delete(key)
+        return none
+      }
       asked = this.link.call('gate.reach', path === undefined ? { plugin } : { plugin, path }).then(got => {
-        if (!got.ok) return none
+        if (!got.ok) return unkept()
         const { read, edit, uiRead, list, verbs } = got.result as Reach
         return {
           read: read === true, edit: edit === true, uiRead: uiRead === true, list: list === true, verbs: Array.isArray(verbs) ? verbs : [],
         }
-      }, () => none)
+      }, unkept)
       this.reaches.set(key, asked)
     }
     return asked
@@ -436,12 +442,18 @@ export class Drawer {
       if (this.reaches !== asked && this.find(instance.id) === instance) void this.tell(conn, instance, { topic: 'editor.opened', instance: instance.id })
       return
     }
-    if (body.topic === 'editor.opened') {
-      if (conn.told.has(instance.id)) return
+    const opening = body.topic === 'editor.opened'
+    const first = !conn.told.has(instance.id)
+    if (opening && !first) return
+    // The note closed while the core was answering: no opened goes for it, which no closed would pair
+    if (first && this.find(instance.id) !== instance) return
+    // A plugin never told the note opened hears that first, whichever event about the note finds it reading the note
+    if (first) {
       conn.told.add(instance.id)
+      conn.port.postMessage(JSON.stringify(event({ topic: 'editor.opened', instance: instance.id })))
+      this.sendRange(conn, instance, reach, this.viewports.get(instance.id))
     }
-    conn.port.postMessage(JSON.stringify(event(body)))
-    if (body.topic === 'editor.opened') this.sendRange(conn, instance, reach, this.viewports.get(instance.id))
+    if (!opening) conn.port.postMessage(JSON.stringify(event(body)))
   }
 
   private async tellRange(conn: Connection, instance: Instance, range: Drawn | undefined): Promise<void> {
