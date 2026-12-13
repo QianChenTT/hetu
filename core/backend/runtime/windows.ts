@@ -2,7 +2,7 @@ import type { BrowserWindow, Session, WebContents, WebPreferences } from 'electr
 import { type CoreKey, coreKeyOf, keyName } from '../../api/keys.ts'
 import { SCHEME } from './before-ready.ts'
 import { frameOwner, ticketUrlOf } from '../../api/ids.ts'
-import { type FramePlaces, MAX_FRAME_PLACES } from '../../api/ui-limits.ts'
+import { type FramePlace, type FramePlaces, MAX_FRAME_PLACES } from '../../api/ui-limits.ts'
 
 export const EDITOR_URL = `${SCHEME}://editor/`
 
@@ -178,34 +178,40 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
 
 // The page's word on where its frames sit, null for anything else, which leaves no frame let in past the next press
 export function framePlacesOf(told: unknown): FramePlaces | null {
-  const { width, height, frames } = (typeof told === 'object' && told !== null ? told : {}) as Record<string, unknown>
-  if (!finite(width) || !finite(height) || !Array.isArray(frames) || frames.length > MAX_FRAME_PLACES) return null
-  const placed: FramePlaces['frames'] = []
-  for (const frame of frames as unknown[]) {
-    const { url, left, top, width: wide, height: high } = (typeof frame === 'object' && frame !== null ? frame : {}) as Record<string, unknown>
-    if (typeof url !== 'string' || !finite(left) || !finite(top) || !finite(wide) || !finite(high)) return null
+  const { width, height, boxes } = (typeof told === 'object' && told !== null ? told : {}) as Record<string, unknown>
+  if (!finite(width) || !finite(height) || !Array.isArray(boxes) || boxes.length > MAX_FRAME_PLACES) return null
+  const placed: FramePlace[] = []
+  for (const box of boxes as unknown[]) {
+    const { url, left, top, width: wide, height: high } = (typeof box === 'object' && box !== null ? box : {}) as Record<string, unknown>
+    if ((typeof url !== 'string' && url !== null) || !finite(left) || !finite(top) || !finite(wide) || !finite(high)) return null
     placed.push({ url, left, top, width: wide, height: high })
   }
-  return { width, height, frames: placed }
+  return { width, height, boxes: placed }
 }
 
 // A press main pushed to the page, at its point on the page and with the page's size then, both in the page's own
 // coordinates
 export type PagePress = { x: number, y: number, width: number, height: number }
 
-// The frame let in after a press main pushed. A press inside the box of the frame let in, as the page last placed it,
-// keeps it. A press anywhere else, another frame or the page, ends it at once. So does any press while the page is
-// held, which main can tell only by the page's size: its frames were placed at a size other than the window's now, so
-// the window was resized or zoomed and the page hasn't placed them again. With no word yet on where frames sit, every
-// press ends it. Main never lets a frame in by itself: only the page's word does, matched on the frame's ticket
+const holds = (box: FramePlace, press: PagePress) => press.x >= box.left && press.x < box.left + box.width && press.y >= box.top && press.y < box.top + box.height
+
+// The frame let in after a press main pushed. A press the frame let in takes, as the page last placed its boxes, keeps
+// it: inside its box and inside no box drawn over it, another frame sharing its place or anything of the page's own such
+// as a menu, a popover or a dialog. A press anywhere else ends it at once. So does any press while the page is held,
+// which main can tell only by the page's size: its frames were placed at a size other than the window's now, so the
+// window was resized or zoomed and the page hasn't placed them again. With no word yet on where frames sit, or with the
+// frame let in in no box or in more than one, every press ends it. Main never lets a frame in by itself: only the
+// page's word does, matched on the frame's ticket
 export function letInAfterPress(letIn: string | null, press: PagePress, places: FramePlaces | null): string | null {
   if (letIn === null || places === null) return null
   if (Math.abs(places.width - press.width) > 1 || Math.abs(places.height - press.height) > 1) return null
   const ticket = ticketUrlOf(letIn)
-  const frame = ticket === null ? undefined : places.frames.find(each => ticketUrlOf(each.url) === ticket)
-  if (frame === undefined) return null
-  const inside = press.x >= frame.left && press.x < frame.left + frame.width && press.y >= frame.top && press.y < frame.top + frame.height
-  return inside ? letIn : null
+  if (ticket === null) return null
+  const ranks = places.boxes.flatMap((box, rank) => (box.url !== null && ticketUrlOf(box.url) === ticket ? [rank] : []))
+  if (ranks.length !== 1) return null
+  const rank = ranks[0]!
+  if (!holds(places.boxes[rank]!, press)) return null
+  return places.boxes.slice(rank + 1).some(over => holds(over, press)) ? null : letIn
 }
 
 // What main knows of the frame the editor page let focus into. The page's word lets a frame in, the press it last

@@ -1,6 +1,7 @@
 import { ticketUrlOf } from '../../api/ids.ts'
 import { dragTokenOf, type FrameAsks, FrameInbox, frameAsks, type FramePlaces, OpenHold } from '../../api/ui-limits.ts'
 import { lay } from './layers.ts'
+import { placesOf } from './press-boxes.ts'
 import type { CoreLink } from './link.ts'
 import type { Rect } from './drag.ts'
 
@@ -189,6 +190,8 @@ export class Frames {
   onPlaced: ((places: FramePlaces) => void) | null = null
   // What main was told last of where the frames sit, as JSON
   private lastPlaced: string | null = null
+  // A word on where the frames sit waiting for the page to draw
+  private placing = false
   // Told the URL main served the frame from when it took focus on its own, so the page gives it back to the note.
   // again says the same frame still holds it from a theft already told
   onTheft: ((url: string, again: boolean) => void) | null = null
@@ -383,21 +386,26 @@ export class Frames {
     this.onLetIn?.(url, this.seen)
   }
 
-  // Main told where each frame on screen sits whenever that changed, in the page's own coordinates and with the page's
-  // size, so main tests a press it pushes against them before the page hears it
-  private reportPlaces(): void {
-    const frames: FramePlaces['frames'] = []
-    for (const held of this.mounted.values()) {
-      if (held.element === null || held.url === null || held.box === null) continue
-      const { left, top, width, height } = held.element.getBoundingClientRect()
-      frames.push({ url: held.url, left, top, width, height })
-    }
+  // Main told where each frame on screen sits whenever that changed, and what a press could land on over it, in the
+  // page's own coordinates and with the page's size, so main tests a press it pushes against them before the page hears
+  // it. The layout calls it once it placed everything, the frames among the rest
+  placed(): void {
+    this.placing = false
     const view = this.host.ownerDocument?.defaultView
-    const places = { width: view?.innerWidth ?? 0, height: view?.innerHeight ?? 0, frames }
+    const boxes = placesOf(this.host, element => this.at(element)?.[1].url ?? null)
+    const places = { width: view?.innerWidth ?? 0, height: view?.innerHeight ?? 0, boxes }
     const text = JSON.stringify(places)
     if (text === this.lastPlaced) return
     this.lastPlaced = text
     this.onPlaced?.(places)
+  }
+
+  // Something of the page's own drawn over the frames may have changed, such as a menu or a dialog opening, so main
+  // is told again once the page drew it
+  overChanged(): void {
+    if (this.placing) return
+    this.placing = true
+    requestAnimationFrame(() => void this.placed())
   }
 
   private watching(on: boolean): void {
@@ -438,7 +446,6 @@ export class Frames {
         this.lay(held)
       }
     }
-    this.reportPlaces()
   }
 
   // A message from the owner's worker to its frame, once the frame has its port
@@ -463,7 +470,7 @@ export class Frames {
     // A frame holding focus as it goes holds it no longer, so a later frame given the same instance isn't let in by it
     if (this.guard.letIn() === instance) this.guard.left()
     this.reportLetIn()
-    this.reportPlaces()
+    this.placed()
     if (held.url !== null) void this.link.call('editor.frameGone', { url: held.url, navigated })
   }
 
@@ -486,7 +493,7 @@ export class Frames {
     this.loads.started(instance)
     this.host.append(element)
     this.lay(held)
-    this.reportPlaces()
+    this.placed()
   }
 
   private loaded(instance: string, held: Mounted): void {

@@ -16,11 +16,14 @@ export const MAX_OPTIONS = 200
 // A frame's message either way, as plain data
 export const MAX_FRAME_MESSAGE = 64 * 1024
 export const FRAME_MESSAGES_PER_SECOND = 100
-// Where the editor page's frames sit, as the page tells main: each by the URL main served it from and its box in the
-// page's own coordinates, and the size of the page they were measured at. A frame hidden or not yet loaded isn't among
-// them. Past MAX_FRAME_PLACES frames main takes the word as none
-export type FramePlaces = { width: number, height: number, frames: { url: string, left: number, top: number, width: number, height: number }[] }
-export const MAX_FRAME_PLACES = 256
+// Where the editor page's frames sit, as the page tells main, with whatever a press there could hit instead, each box in
+// the page's own coordinates, and the size of the page they were measured at. The boxes go in the order they are drawn,
+// the lowest first: a frame on screen by the URL main served it from, anything else the page draws over the floor of
+// its layout with a url of null. A frame hidden or not yet given its URL isn't among them. Past MAX_FRAME_PLACES boxes
+// main takes the word as none
+export type FramePlace = { url: string | null, left: number, top: number, width: number, height: number }
+export type FramePlaces = { width: number, height: number, boxes: FramePlace[] }
+export const MAX_FRAME_PLACES = 1024
 
 // At most so many of something a second, counted from the first in each second
 class PerSecond {
