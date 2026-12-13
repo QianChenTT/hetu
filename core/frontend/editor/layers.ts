@@ -1,6 +1,8 @@
 import type { LayoutState, UiNode } from '../../api/ui.ts'
 import { type DrawHooks, TreeView } from './draw.ts'
-import { picksTab, type Rect, tabTarget } from './drag.ts'
+import type { Rect } from './drag.ts'
+import { picksTab, tabTarget } from './keys.ts'
+import { STRIP_IDS } from './layout/arrange.ts'
 import { LAYOUT_OWNER, SKELETON, type UiPort } from './ui-port.ts'
 
 // The editor window's layers below the core layer. The base layer holds the layout's skeleton, or the drawer's plain
@@ -30,9 +32,6 @@ export type TitleSource = {
 }
 
 export type LayersParts = { stage: HTMLElement, base: HTMLElement, lifted: HTMLElement, overlay: HTMLElement, empty: HTMLElement }
-
-// The layout's tab strips, whose titles are tabs: the three columns' and the bottom panel's
-const TAB_STRIPS = ['tabs-left', 'tabs-right', 'tabs-main', 'tabs-bottom']
 
 // Writes to the page one owner's redraws may make in a second
 export const DRAW_WRITES_PER_SECOND = 20_000
@@ -176,6 +175,8 @@ export class Layers {
     // Views over their slots in the lifted layer, frames among them. Items share a box of the drawer's over theirs
     const shown = new Map<string, Rect>()
     const framed = new Set<string>()
+    // A down view in its slot, which its tab shows as selected though nothing of it is shown
+    const noted = new Set<string>()
     const laid = new Set<HTMLElement>()
     const items = this.ui.views.all().filter(held => held.spec.kind === 'item' && !held.down)
       .sort((a, b) => this.rankOf(a.owner, a.view) - this.rankOf(b.owner, b.view))
@@ -209,6 +210,7 @@ export class Layers {
       if (held === null || shown.has(instance)) continue
       if (held.down) {
         const note = this.downNote(instance, held.owner)
+        noted.add(instance)
         lay(note, at)
         laid.add(note)
         continue
@@ -251,7 +253,7 @@ export class Layers {
     lay(this.parts.empty, emptyAt)
 
     // Titles over theirs, drawn by the drawer
-    const titled = this.layTitles(placeholders, skeleton, lay, box, of => (of.startsWith('v') ? shown.has(of) : placed.has(of)))
+    const titled = this.layTitles(placeholders, skeleton, lay, box, of => (of.startsWith('v') ? shown.has(of) || noted.has(of) : placed.has(of)))
     for (const [id, element] of this.lifted) {
       if (titled.has(id)) continue
       element.remove()
@@ -259,7 +261,7 @@ export class Layers {
     }
 
     this.popovers([skeleton, ...[...shown.keys()].map(instance => this.views.get(instance) ?? null)], box)
-    for (const tree of [skeleton, ...this.views.values()]) tree?.measureDividers()
+    for (const tree of [skeleton, ...this.views.values()]) tree?.announceDividers()
 
     const slots: Record<string, { width: number, height: number }> = {}
     for (const { node, element } of placeholders) {
@@ -353,6 +355,10 @@ export class Layers {
       element.className = 'hetu-title'
       element.id = `hetu-title-${id}`
       element.addEventListener('keydown', event => this.titleKey(element as HTMLElement, id, event))
+      // A mouse press picks a tab and leaves focus where it is, as a title with no tab stop did: the note takes it once picked
+      element.addEventListener('mousedown', event => {
+        if (event.isTrusted) event.preventDefault()
+      })
       element.addEventListener('pointerdown', event => {
         const instance = element?.dataset.of
         if (event.isTrusted && event.button === 0 && instance?.startsWith('v') === true) this.hooks.titlePressed(instance, event)
@@ -384,17 +390,17 @@ export class Layers {
       lay(title, box(element))
       tabs.push({ element: title, place: element, selected: selected(node.of) })
     }
-    this.tabs(skeleton, tabs)
+    this.markTabs(skeleton, tabs)
     return titled
   }
 
   // The titles the layout placed in a tab strip are its tabs, the strip their tablist, and the one that takes the Tab key
   // is the one with focus, else the one selected. A title outside a strip is a button, and with no layout drawing none
   // is reachable (WAI-ARIA tabs). The strip owns its titles by id, since they are drawn in a layer of their own
-  private tabs(skeleton: TreeView | null, titles: { element: HTMLElement, place: HTMLElement, selected: boolean }[]): void {
+  private markTabs(skeleton: TreeView | null, titles: { element: HTMLElement, place: HTMLElement, selected: boolean }[]): void {
     const inStrip = new Set<HTMLElement>()
     this.strips.clear()
-    for (const id of TAB_STRIPS) {
+    for (const id of STRIP_IDS) {
       const strip = skeleton?.element(id) ?? null
       if (strip === null) continue
       const own = titles.filter(title => strip.contains(title.place))

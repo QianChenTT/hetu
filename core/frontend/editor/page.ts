@@ -4,8 +4,8 @@ import { createRoot } from 'react-dom/client'
 import type { CoreViewsPlugin } from '../../api/actions.ts'
 import { DEFAULT_LINK_COLOR, type Payload, tokenNames } from '../../api/ui.ts'
 import { Drawer, type PortLike } from './bridge.ts'
-import { accepts, type Rect, DragGesture, fraction, splitSizes, zoneAt } from './drag.ts'
-import { type DrawHooks, fillerOf, taggedOf } from './draw.ts'
+import { accepts, type Rect, DragGesture, fraction, stepSizes, zoneAt } from './drag.ts'
+import { type DrawHooks, sizeChildren, sizesOf, splitChildren, taggedOf } from './draw.ts'
 import { CoreLayer } from './core-layer.tsx'
 import { EditorViews } from './editor.ts'
 import { viewsHost } from '../../api/ids.ts'
@@ -315,14 +315,12 @@ function start(bridge: Bridge): void {
   function dividerDrag(owner: string, surface: string, node: string, index: number, start: PointerEvent, split: HTMLElement): void {
     const spec = theLayers.treeOf(owner, surface).node(node)
     if (spec?.kind !== 'split') return
-    const children = [...split.children].filter(child => !(child as HTMLElement).dataset.divider) as HTMLElement[]
-    const across = spec.direction === 'row'
-    const from = children.map(child => (across ? child.getBoundingClientRect().width : child.getBoundingClientRect().height))
+    const children = splitChildren(split)
+    const from = sizesOf(children, spec.direction)
     let sizes = from.map(size => Math.round(size))
     track(start, event => {
-      sizes = splitSizes(from, spec.min, index, Math.round(across ? event.clientX - start.clientX : event.clientY - start.clientY)).map(size => Math.round(size))
-      const filler = fillerOf(spec.sizes, children.length)
-      children.forEach((child, at) => child.style.setProperty('flex', at === filler ? '1 1 0' : `0 0 ${sizes[at]}px`))
+      sizes = stepSizes(from, spec.min, index, spec.direction === 'row' ? event.clientX - start.clientX : event.clientY - start.clientY)
+      sizeChildren(children, spec, sizes)
       theLayers.schedule()
     }, (_event, how) => {
       if (how !== 'cancel') ui.resized(owner, surface, node, sizes)

@@ -47,14 +47,10 @@ export function splitSizes(sizes: readonly number[], min: readonly number[] | un
   return next
 }
 
-// How far one press of an arrow key moves a divider, in pixels
-export const DIVIDER_STEP = 20
-
-// The travel an arrow key means for a divider of a split in this direction, null for any other key. Left and Right move
-// a divider between columns, Up and Down one between rows (WAI-ARIA window splitter)
-export function dividerDelta(key: string, direction: 'row' | 'column'): number | null {
-  const [less, more] = direction === 'row' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']
-  return key === less ? -DIVIDER_STEP : key === more ? DIVIDER_STEP : null
+// The sizes of a split's children once a divider moved by delta, whole pixels as a drag or an arrow key leaves them. The
+// one step both go through
+export function stepSizes(from: readonly number[], min: readonly number[] | undefined, index: number, delta: number): number[] {
+  return splitSizes(from, min, index, Math.round(delta)).map(size => Math.round(size))
 }
 
 // What a divider announces: the size of the child before it and the least and most that child can take with the one
@@ -64,20 +60,6 @@ export function dividerRange(sizes: readonly number[], min: readonly number[] | 
   const after = sizes[index + 1] ?? 0
   return { now: before, min: min?.[index] ?? 0, max: before + after - (min?.[index + 1] ?? 0) }
 }
-
-// The tab a key moves focus to in a strip of count tabs with focus on at, null for a key the strip leaves alone.
-// Left and Right wrap round (WAI-ARIA tabs)
-export function tabTarget(key: string, at: number, count: number): number | null {
-  if (count === 0) return null
-  if (key === 'ArrowRight') return (at + 1) % count
-  if (key === 'ArrowLeft') return (at - 1 + count) % count
-  if (key === 'Home') return 0
-  if (key === 'End') return count - 1
-  return null
-}
-
-// Whether a key picks the focused tab
-export const picksTab = (key: string): boolean => key === 'Enter' || key === ' '
 
 // A press that becomes a drag once it travelled past the threshold. A press released before then is a click
 export class DragGesture {
