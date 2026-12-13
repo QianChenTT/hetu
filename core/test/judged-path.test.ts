@@ -137,7 +137,7 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
     expect(await read).toMatchObject(notGranted)
     // As the gate answers when asked about the folder as it is now
     expect(await ask('beta', 'luoshu.read', { path: 'box7/n.md' })).toMatchObject(notGranted)
-  }, LONG_TEST_BODY)
+  })
 
   it('gives no read sent beside a write that makes the folder under another case the note the write made', async () => {
     const { ask } = await world({ alpha: ['**'], beta: ['box*/**'] })
@@ -169,7 +169,7 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
     expect(await second).toMatchObject(notGranted)
     expect(await names(at('Inbox'))).toEqual(['a.md'])
     expect(await ask('alpha', 'luoshu.read', { path: 'Inbox/a.md' })).toMatchObject({ ok: true, result: { text: 'alpha note', path: 'Inbox/a.md' } })
-  }, LONG_TEST_BODY)
+  })
 
   it('writes both notes when the plugin holds every spelling, sent together into a new folder spelled in two cases', async () => {
     const { at, ask, before, when } = await world({ alpha: ['**'] })
@@ -186,7 +186,7 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
     expect((await second)?.ok).toBe(true)
     expect(await names(at('Inbox'))).toEqual(['a.md', 'b.md'])
     expect(await ask('alpha', 'luoshu.read', { path: 'Inbox/b.md' })).toMatchObject({ ok: true, result: { text: 'two', path: 'Inbox/b.md' } })
-  }, LONG_TEST_BODY)
+  })
 
   it('writes every note sent together into new folders spelled in several cases by a plugin holding every spelling', async () => {
     const { ask } = await world({ alpha: ['**'] })
@@ -194,7 +194,7 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
       const replies = await Promise.all(paths.map(at => ask('alpha', 'luoshu.write', { path: at, text: 'x' })))
       expect(replies.map(reply => reply?.ok)).toEqual(paths.map(() => true))
     }
-  }, LONG_TEST_BODY)
+  })
 
   it('reads a note whose folder another program renamed in case after prepare for a plugin holding both spellings', async () => {
     const { at, ask, before } = await world({ alpha: ['**'] })
@@ -202,7 +202,7 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
     await writeFile(at('plain', 'b.md'), 'note b')
     before.set(labelOf('luoshu.read', { path: 'plain/b.md' }), () => renamed(at('plain'), at('Plain')))
     expect(await ask('alpha', 'luoshu.read', { path: 'plain/b.md' })).toMatchObject({ ok: true, result: { text: 'note b', path: 'Plain/b.md' } })
-  }, LONG_TEST_BODY)
+  })
 
   it('refuses a read of a note whose folder another program renamed in case after prepare to a plugin granted the old case only', async () => {
     const { at, ask, before } = await world({ alpha: ['plain/**'] })
@@ -210,7 +210,7 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
     await writeFile(at('plain', 'b.md'), 'note b')
     before.set(labelOf('luoshu.read', { path: 'plain/b.md' }), () => renamed(at('plain'), at('Plain')))
     expect(await ask('alpha', 'luoshu.read', { path: 'plain/b.md' })).toMatchObject(notGranted)
-  }, LONG_TEST_BODY)
+  })
 })
 
 // Folders NTFS keeps apart whose paths give one key. Elsewhere the pairs are one name or the junction can't be made
@@ -247,5 +247,5 @@ describe.runIf(process.platform === 'win32')('a folder swapped for a junction to
       expect(await names(at('plain'))).toEqual(['a.md'])
     }
     expect(await readFile(at(sibling, 'b.md'), 'utf8')).toBe('SIBLING SECRET')
-  }, LONG_TEST_BODY)
+  })
 })
