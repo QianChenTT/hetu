@@ -5,6 +5,7 @@ import type { StoppedMode } from '../api/actions.ts'
 import type { Change } from '../api/changes.ts'
 import type { Caller } from '../api/envelope.ts'
 import type { Failure } from '../backend/runtime/header.ts'
+import { beforeWindowAction } from '../backend/plugins-manager/plugins-manager.ts'
 import { allowAll, cleanup, entryFor, filesFor, harness, until, workerManifest } from './plugins-manager-fakes.ts'
 
 // What the core refuses while hetu is stopped, so the stopped page is not the only holder of what it offers (EP-29.5):
@@ -102,5 +103,14 @@ describe('a change asked for in the other states', () => {
     expect(stopped.pluginsManager.stopped()).toMatchObject({ control: 'gate', why: 'start-failed' })
     expect(typeof ((await stopped.pluginsManager.request({ kind: 'plugin.off', plugin: 'gate' }, trusted)) as { held: string }).held).toBe('string')
     expect(() => stopped.pluginsManager.canRelaunch()).not.toThrow()
+  })
+})
+
+describe('main\'s check before a window\'s action with no plugins manager', () => {
+  it('fails closed with unavailable for the two actions it guards and passes the rest', () => {
+    for (const action of ['app.openSecurity', 'app.relaunch']) {
+      expect(() => beforeWindowAction(null, action, undefined)).toThrowError(expect.objectContaining({ code: 'unavailable' }))
+    }
+    expect(() => beforeWindowAction(null, 'app.quit', undefined)).not.toThrow()
   })
 })

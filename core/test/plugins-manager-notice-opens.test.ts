@@ -44,12 +44,29 @@ describe('opening the trusted window from a notice', () => {
     clock.now += FIRST_IN_LINE_MS
     const second = await raise({ kind: 'confirmOff', on: true })
     expect(code(() => pluginsManager.noticeOpens(first))).toBeNull()
-    expect(code(() => pluginsManager.noticeOpens(second))).toBe('throttled')
+    expect(code(() => pluginsManager.noticeOpens('no-such-request'))).toBe('not-found')
     clock.now += FIRST_IN_LINE_MS
     expect(code(() => pluginsManager.noticeOpens(second))).toBeNull()
     // The first leaves, so the second is first in line from now and its own raise time still stands
     await pluginsManager.cancel(first)
     expect(code(() => pluginsManager.noticeOpens(second))).toBeNull()
+  })
+
+  it('checks the first in line whatever the click names, a click naming none and one naming a later request included', async () => {
+    const { pluginsManager, clock, raise } = await started()
+    const first = await raise({ kind: 'skipVerification', on: true })
+    const second = await raise({ kind: 'confirmOff', on: true })
+    expect(code(() => pluginsManager.noticeOpens(undefined))).toBe('throttled')
+    expect(code(() => pluginsManager.noticeOpens(second))).toBe('throttled')
+    expect(code(() => pluginsManager.beforeWindowAction('app.openSecurity', undefined))).toBe('throttled')
+    expect(code(() => pluginsManager.beforeWindowAction('app.openSecurity', {}))).toBe('throttled')
+    clock.now += FIRST_IN_LINE_MS
+    expect(code(() => pluginsManager.noticeOpens(undefined))).toBeNull()
+    expect(code(() => pluginsManager.noticeOpens(second))).toBeNull()
+    await pluginsManager.cancel(first)
+    await pluginsManager.cancel(second)
+    // Nothing held, so the shell's plugin-list button opens it
+    expect(code(() => pluginsManager.noticeOpens(undefined))).toBeNull()
   })
 
   it('refuses not-found for a request that is not held, one answered or never raised', async () => {
@@ -61,13 +78,15 @@ describe('opening the trusted window from a notice', () => {
     expect(code(() => pluginsManager.noticeOpens(id))).toBe('not-found')
   })
 
-  it('is checked through what main asks before a window\'s action, a click naming no request and any other action passing', async () => {
+  it('is checked through what main asks before a window\'s action, an action that is none of the two passing, and a click naming none passing while nothing is held', async () => {
     const { pluginsManager, clock, raise } = await started()
     const id = await raise({ kind: 'skipVerification', on: true })
     expect(code(() => pluginsManager.beforeWindowAction('app.openSecurity', { requestId: id }))).toBe('throttled')
-    expect(code(() => pluginsManager.beforeWindowAction('app.openSecurity', undefined))).toBeNull()
     expect(code(() => pluginsManager.beforeWindowAction('app.quit', { requestId: id }))).toBeNull()
     clock.now += FIRST_IN_LINE_MS
     expect(code(() => pluginsManager.beforeWindowAction('app.openSecurity', { requestId: id }))).toBeNull()
+    // Nothing held, so a click naming none is the shell's plugin-list button
+    await pluginsManager.cancel(id)
+    expect(code(() => pluginsManager.beforeWindowAction('app.openSecurity', undefined))).toBeNull()
   })
 })
