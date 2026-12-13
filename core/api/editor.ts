@@ -157,18 +157,20 @@ export function refused(id: number, code: RefusalCode): BridgeReply {
 }
 
 // The note in front as one plugin may know it: the note the human works in when the plugin reads it, else null. null
-// says only "nothing you may know of": no note open and a note the plugin doesn't read look the same (D-899). seq counts
-// the words on one port from 1, the answer to editor.follow included, so a word older than one applied is dropped. A
-// stop is answered with null on the next seq. path is the note's path now, so a move of the note in front is told again
-export const front = z.strictObject({
-  seq: z.int().min(0),
+// says only "nothing you may know of": no note open and a note the plugin doesn't read look the same (D-899). seq is
+// positive and counts the words on one port from 1, the answer to editor.follow included, so a word older than one
+// applied is dropped. A stop is answered with null on the next seq. path is the note's path now, so a move of the note
+// in front is told again
+export const frontWord = z.strictObject({
+  seq: z.int().positive(),
   note: z.strictObject({ instance, path: eventPath }).nullable(),
 })
-export type Front = z.infer<typeof front>
-export const frontEvent = z.strictObject({ v: z.literal(VERSION), kind: z.literal('event'), topic: z.literal('editor.front'), ...front.shape })
+export type Front = z.infer<typeof frontWord>
+export const frontEvent = z.strictObject({ v: z.literal(VERSION), kind: z.literal('event'), topic: z.literal('editor.front'), ...frontWord.shape })
 
-// The least time between two front words to one plugin. A held Ctrl+Tab sends the first at once and the last when it
-// rests, so no plugin hears more than 20 a second
+// The least time between two front words to one plugin, answers to editor.follow included. A held Ctrl+Tab sends the
+// first at once and the last when it rests, so no plugin hears a new front more than 20 times a second. A close of the
+// instance last told is told at once, one word per close
 export const FRONT_MS = 50
 
 // What the drawer tells a plugin unasked. Each event about an instance goes only to plugins that read its note. A
@@ -187,7 +189,7 @@ export type BridgeEvent = { v: typeof VERSION, kind: 'event' } & (
   | { topic: 'editor.key', instance: string, key: string }
   | { topic: 'editor.viewport', instance: string, version: number, from: number, to: number }
   | { topic: 'editor.link', instance: string, version: number, id: string }
-  | { topic: 'editor.front', seq: number, note: { instance: string, path: string } | null }
+  | ({ topic: 'editor.front' } & Front)
 )
 
 export type LinkHit = { readonly owner: string, readonly id: string }
