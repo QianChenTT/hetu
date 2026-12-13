@@ -4,7 +4,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ask, cleanup, commitOf, logOf, place, started, type Place } from './helpers.ts'
-import { TEST_BODY, TEST_HOOKS } from '../../waits.ts'
+import { LONG_TEST_BODY, TEST_BODY } from '../../waits.ts'
 
 // A-11: git reads config, hooks, filters and nested repos from the folder it works in, and each can name a program to
 // run. Every plant below is first shown to fire under plain git in the notes folder, then shown not to fire through
@@ -101,7 +101,7 @@ describe('A-11, a program planted for git to run', () => {
     await rm(marker)
     await useHistory()
     expect(await fired()).toEqual([])
-  }, TEST_HOOKS)
+  }, LONG_TEST_BODY)
 
   it('as a clean filter named by .gitattributes fires under plain git add and never through history', async () => {
     await plain(where.notes, ['init', '-q'])

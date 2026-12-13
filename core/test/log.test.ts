@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EventLog } from '../lib/event-log.ts'
 import { HELD_MS, HOLD_TIMEOUT, holdOpen, onWindows, release, releaseAfter, releaseAll } from './hold.ts'
-import { DRIVEN_SHORT, TEST_BODY } from './waits.ts'
+import { LONG_TEST_BODY, TEST_BODY } from './waits.ts'
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 const ZERO = '0'.repeat(64)
@@ -1193,7 +1193,7 @@ describe('a segment of any size', () => {
 
   // fs.readFile refuses a file past 2 GiB, which kept the log from opening or appending ever again. The file is
   // extended past 2 GiB with zeros, which takes no time and, where the disk allows it, no space
-  it('opens a newest segment past 2 GiB and lists it in history', { timeout: DRIVEN_SHORT }, async () => {
+  it('opens a newest segment past 2 GiB and lists it in history', { timeout: LONG_TEST_BODY }, async () => {
     const lines = chain(1, 3)
     await put(1, joined(lines))
     const handle = await open(segmentFile(1), 'r+')

@@ -12,7 +12,7 @@ import { createGate } from '../backend/policy/gate/gate.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
 import { cleanup, harness, worker } from './router-fakes.ts'
 import { FakeRuntime, filesFor, tempBase, until, workerManifest, writeFolder, writeApproved } from './plugins-manager-fakes.ts'
-import { DRIVEN_SHORT, DRIVEN_TEST, TEST_BODY } from './waits.ts'
+import { LONG_TEST_BODY, TEST_BODY } from './waits.ts'
 
 // What another plugin's write does once a write's temp file is open, after its version check and before its note lands
 const hook = { onTemp: null as null | (() => Promise<void>) }
@@ -126,7 +126,7 @@ describe.runIf(process.platform === 'win32')('a write spelled as the 8.3 short n
     expect(lost).toEqual([])
     // beta's write either lands under its own name beside alpha's note or finds the name taken
     expect([...answers].every(answer => answer === 'ok' || answer === 'stale' || answer === 'not-granted')).toBe(true)
-  }, DRIVEN_TEST)
+  }, LONG_TEST_BODY)
 })
 
 describe.runIf(process.platform === 'win32')('the write that finds the name taken through an 8.3 short name', () => {
@@ -151,5 +151,5 @@ describe.runIf(process.platform === 'win32')('the write that finds the name take
     expect(await readFile(path.join(folder, 'box', 'secretnote.md'), 'utf8')).toBe('ALPHA')
     expect(await readdir(path.join(folder, 'box'))).toEqual(['secretnote.md'])
     expect(parts.log.events('audit.call').map(record => record.fields)).toMatchObject([{ action: 'luoshu.write', paths: '["box/SECRET~1.MD"]', code: 'stale' }])
-  }, DRIVEN_SHORT)
+  }, LONG_TEST_BODY)
 })

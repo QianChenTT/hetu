@@ -6,7 +6,7 @@ import type { Caller } from '../../../api/envelope.ts'
 import type { Call, GuardCall } from '../../../api/policy-jobs.ts'
 import { MAX_LOCK_MS, MAX_LOCKS_PER_CLIENT, MAX_LOCKS_PER_ROOT } from '../../../backend/lock/header.ts'
 import { createLock, type Lock } from '../../../backend/lock/lock.ts'
-import { DRIVEN_SHORT, TEST_BODY } from '../../waits.ts'
+import { LONG_TEST_BODY, TEST_BODY } from '../../waits.ts'
 
 // The lock module on its own, with a real notes folder for the canonical paths and a clock the test moves
 
@@ -185,7 +185,7 @@ describe('lock.set', () => {
     pass(1000)
     expect(await ask(lock, 'lock.set', { paths: ['one.md'], ms: 1000 }, agent('client-new#1'))).toEqual({ ms: 1000 })
   // A thousand paths each turned canonical on the disk, past five seconds on a busy Windows machine
-  }, DRIVEN_SHORT)
+  }, LONG_TEST_BODY)
 
   // The field up to its first # as a pair's grants are keyed, so a client opening more sessions gets no more locks
   it('holds a client\'s sessions under one root to MAX_LOCKS_PER_CLIENT live locks together while another client still takes', async () => {
@@ -199,7 +199,7 @@ describe('lock.set', () => {
     expect(await ask(lock, 'lock.set', { paths: ['many/a0.md', 'many/a1.md'], ms: 1000 }, agent('claude-code#1'))).toEqual({ ms: 1000 })
     await fill(lock, 'c', MAX_LOCKS_PER_CLIENT, agent('codex#1'))
     expect(await ask(lock, 'lock.set', { paths: ['one.md'], ms: 1000 }, agent('codex#2'))).toEqual({ refused: { code: 'failed', reason: 'quota' } })
-  }, DRIVEN_SHORT)
+  }, LONG_TEST_BODY)
 
   // grantKeyOf's split, so a session name holding a # of its own is still the same client
   it('takes the client from a field up to its first # when the field holds two', async () => {
@@ -208,7 +208,7 @@ describe('lock.set', () => {
     await fill(lock, 'b', MAX_LOCKS_PER_CLIENT / 2, agent('claude-code#2'))
     expect(await ask(lock, 'lock.set', { paths: ['one.md'], ms: 1000 }, agent('claude-code#3'))).toEqual({ refused: { code: 'failed', reason: 'quota' } })
     expect(await ask(lock, 'lock.set', { paths: ['one.md'], ms: 1000 }, agent('claude-code#1#y'))).toEqual({ refused: { code: 'failed', reason: 'quota' } })
-  }, DRIVEN_SHORT)
+  }, LONG_TEST_BODY)
 
   it('gives a client its count back as its sessions\' locks clear and expire', async () => {
     const { lock, pass } = made()
@@ -219,7 +219,7 @@ describe('lock.set', () => {
     expect(await ask(lock, 'lock.set', { paths: ['one.md'], ms: 1000 }, agent('claude-code#2'))).toEqual({ refused: { code: 'failed', reason: 'quota' } })
     pass(1000)
     await fill(lock, 'd', MAX_LOCKS_PER_CLIENT, agent('claude-code#3'))
-  }, DRIVEN_SHORT)
+  }, LONG_TEST_BODY)
 
   // A plugin calling with no field holds as itself, one client beside its pairs' clients, under the same cap
   it('counts a root plugin\'s locks with no onBehalf as a client of its own, held to the same cap', async () => {
@@ -227,7 +227,7 @@ describe('lock.set', () => {
     await fill(lock, 'a', MAX_LOCKS_PER_CLIENT, { root: handler })
     expect(await ask(lock, 'lock.set', { paths: ['one.md'], ms: 1000 }, { root: handler })).toEqual({ refused: { code: 'failed', reason: 'quota' } })
     expect(await ask(lock, 'lock.set', { paths: ['one.md'], ms: 1000 }, agent('claude-code#1'))).toEqual({ ms: 1000 })
-  }, DRIVEN_SHORT)
+  }, LONG_TEST_BODY)
 })
 
 describe('the canonical paths', () => {

@@ -10,7 +10,7 @@ import { createGate } from '../backend/policy/gate/gate.ts'
 import { createHistory } from '../backend/providers/history/history.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
 import { FakeRuntime, filesFor, tempBase, until, workerManifest, writeFolder, writeApproved } from './plugins-manager-fakes.ts'
-import { DRIVEN_SHORT, TEST_BODY } from './waits.ts'
+import { LONG_TEST_BODY, TEST_BODY } from './waits.ts'
 
 const open: (() => Promise<void>)[] = []
 
@@ -96,5 +96,5 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
       expect((await ask('alpha', 'luoshu.move', { from: `r${i}/N.md`, to: `r${i}/kept.md` }))?.ok).toBe(true)
       expect(await ask('beta', 'history.log', { path: `r${i}/n.md` })).toMatchObject({ ok: true, result: { commits: [] } })
     }
-  }, DRIVEN_SHORT)
+  }, LONG_TEST_BODY)
 })

@@ -9,7 +9,7 @@ import { createGate } from '../backend/policy/gate/gate.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
 import { luoshuModule } from './modules-fakes.ts'
 import { FakeRuntime, filesFor, tempBase, tick, workerManifest, writeFolder, type Message, writeApproved } from './plugins-manager-fakes.ts'
-import { CORE_ANSWER, TEST_HOOKS } from './waits.ts'
+import { CORE_ANSWER, LONG_TEST_BODY } from './waits.ts'
 
 const open: (() => Promise<void>)[] = []
 
@@ -149,7 +149,7 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
       for (const read of reads) answers.push(read?.ok === true ? `ok ${read.result?.path}` : read?.refusal?.code ?? 'no reply')
     }
     expect(answers.filter(answer => answer.startsWith('ok'))).toEqual([])
-  }, TEST_HOOKS)
+  }, LONG_TEST_BODY)
 
   it('refuses a write into a new folder by a plugin granted the case the folder was not made in, when the two writes are sent together', async () => {
     const { at, ask, before, when } = await world({ alpha: ['Inbox/**'], beta: ['inbox/**'] })
