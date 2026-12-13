@@ -339,8 +339,15 @@ async function start(): Promise<void> {
             if (call.caller.kind === 'window' && call.caller.role === 'editor') views.theme(variables)
             return null
           }
-          if (call.action === 'app.openSecurity') trusted.show()
-          else if (call.action === 'app.relaunch') {
+          if (call.action === 'app.openSecurity') {
+            // A click on a notice names its request, which must have waited its first in line time here in main too
+            const requestId = (call.args as { requestId?: string } | undefined)?.requestId
+            if (requestId !== undefined) {
+              if (pluginsManager === null) throw { code: 'unavailable' }
+              pluginsManager.noticeOpens(requestId)
+            }
+            trusted.show()
+          } else if (call.action === 'app.relaunch') {
             ending.relaunch()
             again = relaunches({ packaged: LOCKED, env: process.env })
             app.quit()

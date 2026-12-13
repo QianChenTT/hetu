@@ -138,6 +138,11 @@ export abstract class PluginsChanges extends PluginsInventory {
     return this.requests.pending()
   }
 
+  // Main's check before a click on a notice opens the trusted window at request id, which throws the refusal
+  noticeOpens(id: string): void {
+    this.requests.opens(id)
+  }
+
   // Applies a change exactly as stored through the one StateStore. A write that fails applies nothing. Each applied
   // change raises the grants snapshot by one. Requests reach it through the Confirm, tests and the plugins manager's own reconcile
   // directly. An ask for a pair's items, which only the core raises, applies as its Confirm would
