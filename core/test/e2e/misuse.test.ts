@@ -460,6 +460,23 @@ describe('a view frame', () => {
       while (Date.now() < end) { /* the page's thread held */ }
     }, wait)
   }, [after, ms] as const)
+  // Holds the page's thread for ms from the moment focus leaves its document for a frame. The page takes focus back in a
+  // turn after its own blur, so the hold comes first and only main stands between the frame and the keys typed meanwhile
+  const holdPageOnBlur = (editor: Page, ms: number) => editor.evaluate(hold => {
+    window.addEventListener('blur', () => {
+      const end = Date.now() + hold
+      while (Date.now() < end) { /* the page's thread held */ }
+    }, { capture: true, once: true })
+  }, ms)
+  // Armed now, the returned wait ends once main hears the editor window's next key, the start of the typing after it
+  const armFirstKey = async (app: ElectronApplication) => {
+    await app.evaluate(({ webContents }) => {
+      const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
+      const scope = globalThis as unknown as { firstKey: Promise<void> }
+      scope.firstKey = new Promise(resolve => contents.once('before-input-event', () => resolve()))
+    })
+    return () => app.evaluate(() => (globalThis as unknown as { firstKey: Promise<void> }).firstKey)
+  }
   // A key each 150 ms, or a burst long enough to run past a frame taking focus and the page pulling it back
   const typingPaces = [{ gap: 150, text: 'abcdefghijkl', steal: 300, from: 150 }, { gap: 0, text: 'abcdefghijklmnopqrstuvwxyz'.repeat(10), steal: 50, from: 0 }]
   // The text with the keys at the places main dropped them taken out
@@ -583,8 +600,10 @@ describe('a view frame', () => {
     await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
   })
 
-  // The press lets the frame in for 500 ms, as one that opens nothing does
-  it.each(typingPaces)('gets none of the typing at a key each $gap ms, nor any note, when a press it took no focus from opened a note and it focuses itself past the press, which the core records', async ({ gap, text, steal, from }) => {
+  // The press lets the frame in for 500 ms, as one that opens nothing does. The frame is told to take focus once main
+  // heard the typing's first key and the page is held from the moment it does, so the steal lands within the typing
+  // however late a loaded runner starts it
+  it.each(typingPaces)('gets none of the typing at a key each $gap ms, nor any note, when a press it took no focus from opened a note and it focuses itself past the press, which the core records', async ({ gap, text }) => {
     const { app, editor, workers, said, dataDir } = await openedOnPress()
     await typeThroughMain(app, 'abc', 20)
     // A late move of focus into the frame after the typing would show within this time, so 700 ms is given before the focus is read as on the title
@@ -592,9 +611,12 @@ describe('a view frame', () => {
     expect(await editor.evaluate(() => document.activeElement?.id)).toBe('title')
     await typeThroughMain(app, 'def', 20)
     expect(await allTexts(editor)).toBe('')
-    await tell(workers[0]!, { steal })
-    await holdPage(editor, from, 600)
-    const dropped = await typeThroughMain(app, text, gap)
+    await holdPageOnBlur(editor, 600)
+    const firstKey = await armFirstKey(app)
+    const typing = typeThroughMain(app, text, gap)
+    await Promise.race([firstKey(), typing])
+    await tell(workers[0]!, { steal: 0 })
+    const dropped = await typing
     // A key that reached the frame late would show within this time, so 300 ms is given before the frame's keys are read as none
     await tick(300)
     expect((await said()).some(data => data.tried === true)).toBe(true)
