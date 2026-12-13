@@ -134,12 +134,13 @@ export async function launch(
 ): Promise<ElectronApplication> {
   // A main that is not built opens an error dialog on the desktop that no test ends, so a run from the source stops first
   if (drivenApp === undefined) await assertBuilt(options.app ?? repo)
-  // A run from the source loads fail-fast.cjs first, so main throwing ends the run instead of opening a dialog on the
-  // desktop. A packed build takes no NODE_OPTIONS
-  const failFast: Record<string, string> = drivenApp === undefined ? { NODE_OPTIONS: `--require=${JSON.stringify(path.join(import.meta.dirname, 'fail-fast.cjs'))}` } : {}
-  const environment = env({ HETU_DATA_DIR: dataDir, HETU_QUIET_WINDOWS: process.env.HETU_QUIET_WINDOWS === '1' ? '1' : 'hidden', ...failFast, ...extra })
+  // Playwright deletes NODE_OPTIONS from the environment it starts Electron with, so the hook goes in as Electron's own
+  // -r, before the app. A run from the source loads fail-fast.cjs first, so main throwing ends the run instead of
+  // opening a dialog on the desktop. A packed build takes neither
+  const failFast = drivenApp === undefined ? ['-r', path.join(import.meta.dirname, 'fail-fast.cjs')] : []
+  const environment = env({ HETU_DATA_DIR: dataDir, HETU_QUIET_WINDOWS: process.env.HETU_QUIET_WINDOWS === '1' ? '1' : 'hidden', ...extra })
   const app = await (drivenApp === undefined
-    ? electron.launch({ args: [...switches, options.app ?? repo], env: environment })
+    ? electron.launch({ args: [...failFast, ...switches, options.app ?? repo], env: environment })
     : electron.launch({ executablePath: drivenApp, args: switches, env: environment }))
   running.push(app)
   // An app some tests start to see it quit at once has no windows left to keep quiet, so a failure is told, not thrown
