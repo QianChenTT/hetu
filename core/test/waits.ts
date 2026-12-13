@@ -131,3 +131,8 @@ export function waitsFor(env: NodeJS.ProcessEnv) {
 }
 
 export const { DRAWN, CORE_ANSWER, FAKE_ANSWER, WINDOW_PAINTED, APP_STARTED, SETTLED, TEST_BODY, LONG_TEST_BODY, TEST_HOOKS, DRIVEN_TEST, DRIVEN_SHORT, TRUSTED_MARGIN, INPUT_DELAY_WAIT, FIRST_IN_LINE_WAIT } = waitsFor(process.env)
+
+// The slack on a delay timed by the page's own clock. A MutationObserver marks a control drawn in its callback, which
+// runs once the draw that greys it ends, so the mark can come a few ms after the page's delay began. Not a wait, so
+// fast-fail leaves it as it is
+export const PAGE_MARK_SLACK = 50

@@ -3,10 +3,11 @@
 import type { Locator, Page } from 'playwright'
 import { expect } from 'vitest'
 import { Dropped } from '../input.ts'
-import { armed, sleep, until, type Instance } from '../instance.ts'
+import { armed, until, type Instance } from '../instance.ts'
 import { counted, type Logged } from '../log.ts'
 import { rowOf } from '../../trusted-rows.ts'
-import { CORE_ANSWER, DRAWN } from '../../waits.ts'
+import { FIRST_IN_LINE_MS } from '../../../api/trusted.ts'
+import { CORE_ANSWER, DRAWN, PAGE_MARK_SLACK } from '../../waits.ts'
 
 export const EMITTED_FOCUS = 'emitted focus on the trusted window in the press\'s own task, to press inside its input delay'
 
@@ -14,8 +15,6 @@ export const EMITTED_FOCUS = 'emitted focus on the trusted window in the press\'
 // after one change come a few ms apart, as after an install its two plugins starting redraw it about 10 ms apart
 export const QUIET_MS = 250
 const QUIET_WAIT_MS = DRAWN
-// How often pressDrawing reads a control while the press that draws it runs, as until polls
-const READ_MS = 50
 
 // Waits until the page has added or removed no element for QUIET_MS. The trusted window draws itself whole on each
 // change it hears, replacing every control, so a press during a draw goes to the copy that took the control's place
@@ -86,32 +85,64 @@ export function firstSeen(target: Locator): { seen: () => Promise<boolean>, disa
   }
 }
 
-// A press that draws a control with a delay check of its own, Remove drawing its Confirm. Whether the page drew it
-// disabled is read from before the press and on through it, so the read comes within a poll of the draw however long
-// the press takes to return, and the page's grey of FIRST_IN_LINE_MS can't pass unseen (T-50). Answers that read, for
-// throughDelay's drawnDisabled
-export async function pressDrawing(instance: Instance, pressed: Locator, drawing: Locator, what: string): Promise<boolean | null> {
-  expect(await drawing.count(), `${what} drawn before the press that draws it`).toBe(0)
-  const first = firstSeen(drawing)
-  let returned = false
-  const reading = (async () => {
-    while (!returned && !await first.seen()) await sleep(READ_MS)
-  })()
-  await Promise.all([reading, pressArmed(instance, pressed).finally(() => { returned = true })])
-  await until(first.seen, what, DRAWN).catch(async () => {
-    throw new Error(`never saw ${what}. The trusted window shows: ${await shown(drawing.page())}`)
+// The Confirm of the request whose box says asking, the removal's by its words as the window draws them
+export const requestConfirm = (page: Page, asking: string) => page.locator('section.request', { hasText: asking }).getByRole('button', { name: 'Confirm', exact: true })
+
+// What the page notes of a request's Confirm by its own clock: when it was first drawn, whether it was disabled then and
+// when it first wasn't
+type GreyRecord = { inserted: number | null, disabled: boolean | null, live: number | null }
+const GREY_RECORD = 'hetuGreyRecord'
+
+// What pressDrawing read, for throughDelay: whether the page drew the Confirm disabled and how long it held it so
+export type Drawing = { drawnDisabled: boolean | null, greyMs: () => Promise<number | null> }
+
+// A press that draws a request's Confirm, Remove drawing the removal's. A MutationObserver set in the page before the
+// press, as settled keeps one, notes the Confirm as it is drawn and as it is let go, so no read comes late under any
+// load (T-50). The page's grey of FIRST_IN_LINE_MS is the Confirm's disabled, so that is what it reads. The first one
+// drawn counts, as a redraw that replaces it keeps its delay
+export async function pressDrawing(instance: Instance, pressed: Locator, asking: string, what: string): Promise<Drawing> {
+  const page = pressed.page()
+  expect(await requestConfirm(page, asking).count(), `${what} drawn before the press that draws it`).toBe(0)
+  await page.evaluate(([key, words]) => {
+    const record: GreyRecord = { inserted: null, disabled: null, live: null }
+    Object.assign(window, { [key]: record })
+    const confirm = () => [...document.querySelectorAll('section.request')]
+      .filter(section => section.textContent?.includes(words))
+      .flatMap(section => [...section.querySelectorAll('button')])
+      .find(button => button.textContent === 'Confirm')
+    const observer = new MutationObserver(() => {
+      const button = confirm()
+      if (button === undefined) return
+      const now = performance.now()
+      record.inserted ??= now
+      record.disabled ??= button.disabled
+      if (button.disabled) return
+      record.live = now
+      observer.disconnect()
+    })
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['disabled'] })
+  }, [GREY_RECORD, asking] as const)
+  const read = () => page.evaluate(key => (window as unknown as Record<string, GreyRecord>)[key], GREY_RECORD)
+  await pressArmed(instance, pressed)
+  await until(async () => (await read()).inserted !== null, what, DRAWN).catch(async () => {
+    throw new Error(`never saw ${what}. The trusted window shows: ${await shown(page)}`)
   })
-  return first.disabled()
+  const greyMs = async () => {
+    const { inserted, live } = await read()
+    return inserted === null || live === null ? null : live - inserted
+  }
+  return { drawnDisabled: (await read()).disabled, greyMs }
 }
 
 // The delay check of a control that waits it out, a Confirm or Install. Drawn just now, the page holds it disabled for
-// the delay, read as soon as it is seen. drawnNow false skips that for one drawn while the window was behind, and
-// drawnDisabled hands in a read taken earlier. Once the page lets it go, a press with focus emitted on the window in
+// the delay, read as soon as it is seen. drawnNow false skips that for one drawn while the window was behind,
+// drawnDisabled hands in a read taken earlier and greyMs how long the page held it disabled from its draw, which must
+// be FIRST_IN_LINE_MS. Once the page lets it go, a press with focus emitted on the window in
 // its own task, as the window gaining focus restarts main's delay, counts for nothing: main hears it and the router
 // refuses what it sends, with nothing logged. approves false skips that for a control whose press waits for a Confirm of
 // its own, which the delay doesn't hold. A press after the delay is logged once and lands. Only the focus restart is pressed inside here: the show and load restarts
 // need the window really shown, so they are on Han's screen list
-export async function throughDelay(instance: Instance, target: Locator, records: Logged, landed: () => Promise<boolean>, what: string, drawnNow: boolean | { drawnDisabled: boolean | null } = true, approves = true): Promise<void> {
+export async function throughDelay(instance: Instance, target: Locator, records: Logged, landed: () => Promise<boolean>, what: string, drawnNow: boolean | { drawnDisabled: boolean | null, greyMs?: () => Promise<number | null> } = true, approves = true): Promise<void> {
   const first = firstSeen(target)
   await until(first.seen, what, DRAWN).catch(async () => {
     throw new Error(`never saw ${what}. The trusted window shows: ${await shown(target.page())}`)
@@ -119,6 +150,9 @@ export async function throughDelay(instance: Instance, target: Locator, records:
   const disabled = typeof drawnNow === 'object' ? drawnNow.drawnDisabled : drawnNow ? first.disabled() : null
   if (drawnNow !== false) expect(disabled, `${what} drawn disabled for the delay`).toBe(true)
   await until(async () => await target.isEnabled(), `${what} let go by the page`)
+  if (typeof drawnNow === 'object' && drawnNow.greyMs !== undefined) {
+    expect(await drawnNow.greyMs(), `${what} held disabled for FIRST_IN_LINE_MS from its draw`).toBeGreaterThanOrEqual(FIRST_IN_LINE_MS - PAGE_MARK_SLACK)
+  }
   const before = await counted(instance.data, records)
   if (approves) {
     instance.harnessed(EMITTED_FOCUS)
