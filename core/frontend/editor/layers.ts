@@ -82,6 +82,9 @@ export class Layers {
     this.plain.className = 'hetu-plain'
     const observer = new ResizeObserver(() => this.schedule())
     observer.observe(parts.stage)
+    // A window resized or zoomed places everything again, the stage's size changed or not, so main hears where the
+    // frames sit at the page's new size
+    parts.stage.ownerDocument?.defaultView?.addEventListener('resize', () => this.schedule())
     parts.base.addEventListener('scroll', () => this.schedule(), { capture: true, passive: true })
   }
 

@@ -2,6 +2,7 @@ import type { BrowserWindow, Session, WebContents, WebPreferences } from 'electr
 import { type CoreKey, coreKeyOf, keyName } from '../../api/keys.ts'
 import { SCHEME } from './before-ready.ts'
 import { frameOwner, ticketUrlOf } from '../../api/ids.ts'
+import { type FramePlaces, MAX_FRAME_PLACES } from '../../api/ui-limits.ts'
 
 export const EDITOR_URL = `${SCHEME}://editor/`
 
@@ -172,6 +173,79 @@ export function typedInFrame(input: Omit<EditorInput, 'code' | 'isAutoRepeat'>, 
 }
 
 export type SentToPage = Exclude<EditorKey, { channel: null }> | { channel: 'hetu:press', sent: { key: true, url: string } } | { channel: 'hetu:key-dropped', sent: null }
+
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+
+// The page's word on where its frames sit, null for anything else, which leaves no frame let in past the next press
+export function framePlacesOf(told: unknown): FramePlaces | null {
+  const { width, height, frames } = (typeof told === 'object' && told !== null ? told : {}) as Record<string, unknown>
+  if (!finite(width) || !finite(height) || !Array.isArray(frames) || frames.length > MAX_FRAME_PLACES) return null
+  const placed: FramePlaces['frames'] = []
+  for (const frame of frames as unknown[]) {
+    const { url, left, top, width: wide, height: high } = (typeof frame === 'object' && frame !== null ? frame : {}) as Record<string, unknown>
+    if (typeof url !== 'string' || !finite(left) || !finite(top) || !finite(wide) || !finite(high)) return null
+    placed.push({ url, left, top, width: wide, height: high })
+  }
+  return { width, height, frames: placed }
+}
+
+// A press main pushed to the page, at its point on the page and with the page's size then, both in the page's own
+// coordinates
+export type PagePress = { x: number, y: number, width: number, height: number }
+
+// The frame let in after a press main pushed. A press inside the box of the frame let in, as the page last placed it,
+// keeps it. A press anywhere else, another frame or the page, ends it at once. So does any press while the page is
+// held, which main can tell only by the page's size: its frames were placed at a size other than the window's now, so
+// the window was resized or zoomed and the page hasn't placed them again. With no word yet on where frames sit, every
+// press ends it. Main never lets a frame in by itself: only the page's word does, matched on the frame's ticket
+export function letInAfterPress(letIn: string | null, press: PagePress, places: FramePlaces | null): string | null {
+  if (letIn === null || places === null) return null
+  if (Math.abs(places.width - press.width) > 1 || Math.abs(places.height - press.height) > 1) return null
+  const ticket = ticketUrlOf(letIn)
+  const frame = ticket === null ? undefined : places.frames.find(each => ticketUrlOf(each.url) === ticket)
+  if (frame === undefined) return null
+  const inside = press.x >= frame.left && press.x < frame.left + frame.width && press.y >= frame.top && press.y < frame.top + frame.height
+  return inside ? letIn : null
+}
+
+// What main knows of the frame the editor page let focus into. The page's word lets a frame in, the press it last
+// heard of numbered, and main takes it only once the page heard every press main pushed, so a word older than a press
+// never undoes what that press ended. Main tests each press itself against where the page last placed its frames
+export class LetIn {
+  private url: string | null = null
+  private places: FramePlaces | null = null
+  private presses = 0
+
+  // The frame let in, null for none, so a key headed for any frame is dropped
+  current(): string | null {
+    return this.url
+  }
+
+  // The page's word: the URL main served the frame from, or none, and the number of the last press it heard
+  told(told: unknown): void {
+    const { url, seen } = (typeof told === 'object' && told !== null ? told : {}) as Record<string, unknown>
+    if (typeof url !== 'string') this.url = null
+    else if (seen === this.presses) this.url = url
+  }
+
+  // The page's word on where its frames sit
+  placed(told: unknown): void {
+    this.places = framePlacesOf(told)
+  }
+
+  // A press main pushes to the page, tested before the page hears it. Its number goes with it
+  pressed(press: PagePress): number {
+    this.url = letInAfterPress(this.url, press, this.places)
+    return ++this.presses
+  }
+
+  // The page went, and with it every frame and press it heard
+  unloaded(): void {
+    this.url = null
+    this.places = null
+    this.presses = 0
+  }
+}
 
 // What main does with a key of the editor window's input: prevented keeps it from the page and every frame, sent goes
 // to the page. focus.focused is the URL of the frame holding focus and focus.frame the page's own frame it is in or

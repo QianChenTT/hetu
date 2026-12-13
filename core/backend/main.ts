@@ -30,7 +30,7 @@ import { checkSender, type SenderFrame, WindowWay, type WindowContents } from '.
 import { callerWindow, isWindowButton, pressButton, tellMaximized } from './runtime/window-buttons.ts'
 import { keepsOpen, pickFolder, pickPlugins, TrustedWindow } from './runtime/trusted.ts'
 import { InstallStagings } from './plugins-manager/stagings.ts'
-import { appMenu, guardedKeyOf, guardContents, openEditor, openTrusted, childFrameOf, quietPlacement, typedInFrame } from './runtime/windows.ts'
+import { appMenu, guardedKeyOf, guardContents, LetIn, openEditor, openTrusted, childFrameOf, quietPlacement, typedInFrame } from './runtime/windows.ts'
 import { startWindows } from './runtime/start-windows.ts'
 import { openWorkersRenderer, WorkerRenderer, WorkerRenderers } from './runtime/workers.ts'
 import type { Updater } from './updater/header.ts'
@@ -393,20 +393,21 @@ async function start(): Promise<void> {
       const contents = window.webContents
       wayIn(window, 'editor', wired.router)
       // A frame's token ends with the page that framed it
-      // The frame the page let focus into last, by a press in it or the core's own move, as the page told it. null for
-      // none, so a key headed for any frame before the page's word is dropped
-      let letIn: string | null = null
-      contents.ipc.on('hetu:focus-let-in', (event, told: { url?: unknown } | null) => {
-        if (!checkSender(event.senderFrame as SenderFrame | null, contents.mainFrame, 'editor')) return
-        letIn = typeof told?.url === 'string' ? told.url : null
-      })
+      // The frame the page let focus into last, by a press in it or the core's own move, as the page told it, until a
+      // press main pushes lands outside it by where the page placed its frames. None at first, so a key headed for any
+      // frame before the page's word is dropped. Main hears the page's word on it, with the last press the page heard,
+      const letIn = new LetIn()
+      // and where the page placed its frames, each word from the page's own frame only
+      const fromPage = (event: { senderFrame: unknown }) => checkSender(event.senderFrame as SenderFrame | null, contents.mainFrame, 'editor')
+      contents.ipc.on('hetu:focus-let-in', (event, told: unknown) => fromPage(event) && letIn.told(told))
+      contents.ipc.on('hetu:frames-at', (event, told: unknown) => fromPage(event) && letIn.placed(told))
       // macOS's edited dot, which follows the note in front as the page told it until a quit starts. Nothing elsewhere
       contents.ipc.on('hetu:edited', (event, told: { edited?: unknown } | null) => {
         if (!checkSender(event.senderFrame as SenderFrame | null, contents.mainFrame, 'editor')) return
         if (!window.isDestroyed()) window.setDocumentEdited(told?.edited === true && !quitting.started())
       })
       const unloaded = () => {
-        letIn = null
+        letIn.unloaded()
         if (!window.isDestroyed()) window.setDocumentEdited(false)
         drawers.unloaded(contents)
         views.unloaded()
@@ -424,20 +425,21 @@ async function start(): Promise<void> {
       contents.on('before-input-event', (event, input) => {
         const focused = contents.focusedFrame
         const focus = { focused: focused?.url ?? null, frame: childFrameOf(focused) }
-        const { prevented, sent } = guardedKeyOf(input, focus, letIn, viewKeys, process.platform === 'darwin')
+        const { prevented, sent } = guardedKeyOf(input, focus, letIn.current(), viewKeys, process.platform === 'darwin')
         if (prevented) event.preventDefault()
         if (contents.isDestroyed()) return
         if (sent !== null) contents.send(sent.channel, sent.sent)
         else if (!prevented && typedInFrame(input, focus.frame)) contents.send('hetu:frame-key')
       })
       // Each press and release to the page at once, a frame's included, which the page alone never hears. A press in a
-      // frame comes with the frame's own x and y, so the point on the page is taken from the screen
+      // frame comes with the frame's own x and y, so the point on the page is taken from the screen. A press is tested
+      // for the frame let in before the page hears it and goes numbered
       contents.on('before-mouse-event', (_event, mouse) => {
-        if ((mouse.type !== 'mouseDown' && mouse.type !== 'mouseUp') || mouse.globalX === undefined || mouse.globalY === undefined) return
-        if (contents.isDestroyed()) return
+        if ((mouse.type !== 'mouseDown' && mouse.type !== 'mouseUp') || mouse.globalX === undefined || mouse.globalY === undefined || contents.isDestroyed()) return
         const content = window.getContentBounds()
         const zoom = contents.getZoomFactor()
-        contents.send('hetu:press', { down: mouse.type === 'mouseDown', x: (mouse.globalX - content.x) / zoom, y: (mouse.globalY - content.y) / zoom })
+        const at = { x: (mouse.globalX - content.x) / zoom, y: (mouse.globalY - content.y) / zoom }
+        contents.send('hetu:press', mouse.type === 'mouseUp' ? { down: false, ...at } : { down: true, ...at, n: letIn.pressed({ ...at, width: content.width / zoom, height: content.height / zoom }) })
       })
       // Closing the editor quits hetu the way Quit does, the trusted window open or not, so the page keeps its drafts first
       window.on('close', event => quitting.editorClosing(window, event))
