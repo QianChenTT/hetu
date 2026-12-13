@@ -78,6 +78,10 @@ jobs:
         run: npm ci --ignore-scripts
       - name: size limits
         run: npm run lint
+      # docs/code-map.md must match what npm run map writes, no folder README may name a file the repo doesn't hold and no
+      # name docs/flows.md gives for a path may be gone from that file. Reads source only
+      - name: code map
+        run: npm run check:map
 
   # Whether a pull request changes anything but Markdown and docs/. One that doesn't skips e2e, package and tier0, which
   # no doc can break. test still runs, as the main ruleset requires it. A push to main and a run by hand run everything
