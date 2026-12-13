@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { screenText } from './capabilities.ts'
-import type { RefusalCode } from './envelope.ts'
+import { eventPath, type RefusalCode } from './envelope.ts'
 import { defaultLimits } from './limits.ts'
 import { localName } from './ids.ts'
 import { frozen, plain, table } from './plain.ts'
@@ -12,14 +12,16 @@ import { VERSION } from './version.ts'
 // the ui item named here. Instances and versions are the drawer's: an instance is one open note and its version counts the changes made
 // to it since it opened
 
-export const editorVerbs = frozen(['editor.instances', 'editor.read', 'editor.decorate', 'editor.edit', 'editor.bind', 'editor.keystream', 'editor.viewports'] as const)
+export const editorVerbs = frozen(['editor.instances', 'editor.read', 'editor.decorate', 'editor.edit', 'editor.bind', 'editor.keystream', 'editor.viewports',
+  'editor.follow'] as const)
 export type EditorVerb = typeof editorVerbs[number]
 
 export type VerbNeeds = { readonly read: boolean, readonly edit: boolean, readonly ui: 'ui.decoration' | 'ui.command' | 'ui.keystream' | null }
 
 // instances lists only notes the plugin reads, so it needs no read of its own. bind and keys name no note: a command
 // says which instance it came from and a key event goes only to a plugin that reads the focused note. viewports names
-// no note either and needs no ui item: each range goes only to a plugin that reads its note, checked at each send
+// no note either and needs no ui item: each range goes only to a plugin that reads its note, checked at each send.
+// follow is the same: each word of the note in front names it only to a plugin that reads it, checked at each word
 export const verbNeeds: Readonly<Record<EditorVerb, VerbNeeds>> = table({
   'editor.instances': { read: false, edit: false, ui: null },
   'editor.read': { read: true, edit: false, ui: null },
@@ -28,6 +30,7 @@ export const verbNeeds: Readonly<Record<EditorVerb, VerbNeeds>> = table({
   'editor.bind': { read: false, edit: false, ui: 'ui.command' },
   'editor.keystream': { read: false, edit: false, ui: 'ui.keystream' },
   'editor.viewports': { read: false, edit: false, ui: null },
+  'editor.follow': { read: false, edit: false, ui: null },
 })
 
 // The looks a mark may ask for, drawn with the drawer's own classes. A plugin sends no class and no CSS
@@ -121,6 +124,8 @@ export const bridgeCall = z.discriminatedUnion('verb', [
   z.strictObject({ ...head, verb: z.literal('editor.keystream'), args: z.strictObject({ on: z.boolean() }) }),
   // Asks for the range each open note's editor draws, or stops them
   z.strictObject({ ...head, verb: z.literal('editor.viewports'), args: z.strictObject({ on: z.boolean() }) }),
+  // Asks to be told the note in front, or stops it. Answered with the front as of the answer
+  z.strictObject({ ...head, verb: z.literal('editor.follow'), args: z.strictObject({ on: z.boolean() }) }),
 ])
 export type BridgeCall = z.infer<typeof bridgeCall>
 
@@ -151,13 +156,29 @@ export function refused(id: number, code: RefusalCode): BridgeReply {
   return { v: VERSION, kind: 'reply', id, ok: false, refusal: { code } }
 }
 
+// The note in front as one plugin may know it: the note the human works in when the plugin reads it, else null. null
+// says only "nothing you may know of": no note open and a note the plugin doesn't read look the same (D-899). seq counts
+// the words on one port from 1, the answer to editor.follow included, so a word older than one applied is dropped. A
+// stop is answered with null on the next seq. path is the note's path now, so a move of the note in front is told again
+export const front = z.strictObject({
+  seq: z.int().min(0),
+  note: z.strictObject({ instance, path: eventPath }).nullable(),
+})
+export type Front = z.infer<typeof front>
+export const frontEvent = z.strictObject({ v: z.literal(VERSION), kind: z.literal('event'), topic: z.literal('editor.front'), ...front.shape })
+
+// The least time between two front words to one plugin. A held Ctrl+Tab sends the first at once and the last when it
+// rests, so no plugin hears more than 20 a second
+export const FRONT_MS = 50
+
 // What the drawer tells a plugin unasked. Each event about an instance goes only to plugins that read its note. A
 // command names its note, the selection at the key and the version it was taken at only to a plugin that reads the
 // note. The viewport is the range of the text the editor draws, told only to a plugin that asked with editor.viewports,
 // once a note is told opened and again each time it moves. The selection, the viewport and its verb came within API
 // version 3 as additions, which an SDK without them drops or reads past and never asks for. A link click names the note,
 // its version at the click and the link's id only to the plugin whose link mark it landed on while that plugin reads the
-// note. It was added without a major bump
+// note. It was added without a major bump. editor.front tells a plugin that asked with editor.follow the note in front
+// each time it changes, added the same way
 export type BridgeEvent = { v: typeof VERSION, kind: 'event' } & (
   | { topic: 'editor.opened' | 'editor.closed', instance: string }
   | { topic: 'editor.changed', instance: string, version: number, changes: ChangeJson }
@@ -166,6 +187,7 @@ export type BridgeEvent = { v: typeof VERSION, kind: 'event' } & (
   | { topic: 'editor.key', instance: string, key: string }
   | { topic: 'editor.viewport', instance: string, version: number, from: number, to: number }
   | { topic: 'editor.link', instance: string, version: number, id: string }
+  | { topic: 'editor.front', seq: number, note: { instance: string, path: string } | null }
 )
 
 export type LinkHit = { readonly owner: string, readonly id: string }
@@ -211,4 +233,5 @@ export type BridgeResults = {
   'editor.bind': null
   'editor.keystream': null
   'editor.viewports': null
+  'editor.follow': Front
 }

@@ -145,7 +145,7 @@ export const busSignals = frozen(['events.dropped', 'events.ended'] as const)
 export type BusSignal = typeof busSignals[number]
 
 // A path an event names, in the grammar a request's path holds
-const eventPath = z.string().superRefine((value, ctx) => {
+export const eventPath = z.string().superRefine((value, ctx) => {
   const problem = pathProblem(value)
   if (problem !== null) ctx.addIssue({ code: 'custom', message: problem })
 })
