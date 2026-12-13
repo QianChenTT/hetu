@@ -14,6 +14,8 @@ import { cleanup, editorPage, launch, logged, openByHand, setUp, temp, until, vi
 
 afterEach(cleanup)
 
+// The window's own buttons at the bar's end, none on macOS, where the system keeps its own (D-904)
+const OWN_BUTTONS = process.platform === 'darwin' ? [] : ['Minimize', 'Maximize', 'Close']
 const unsigned = (count: number) => `${count} plugin build${count === 1 ? '' : 's'} trusted with no signature`
 const lines = (page: Page) => page.locator('#banner li').evaluateAll(items => items.map(item => item.firstChild!.textContent))
 const shows = (page: Page, line: string) => until(async () => (await lines(page)).includes(line))
@@ -157,7 +159,7 @@ describe('a draw of the core layer that throws', () => {
     // The core keys and the page's other layers work without it
     await editor.keyboard.press('ControlOrMeta+/')
     await until(async () => (await editor.locator('#raw-text').innerText()) === 'alpha one two')
-    expect(await editor.locator('#bar').getByRole('button').allInnerTexts()).toEqual(['Real text', 'Views', 'Plugins and security'])
+    expect(await editor.locator('#bar').getByRole('button').allInnerTexts()).toEqual(['Real text', 'Views', 'Plugins and security', ...OWN_BUTTONS])
     expect(await editor.locator('#title').innerText()).toBe('a.md')
   })
 
@@ -212,7 +214,7 @@ describe('the Views menu under the bar', () => {
     expect(menu.top).toBeGreaterThanOrEqual(bar.bottom)
     expect(menu.bottom).toBeLessThanOrEqual(await editor.evaluate(() => window.innerHeight))
     expect(menu.right).toBe(await editor.evaluate(() => document.documentElement.clientWidth) - 16)
-    expect(await reached(editor)).toEqual([true, true, true])
+    expect(await reached(editor)).toEqual(['Real text', 'Views', 'Plugins and security', ...OWN_BUTTONS].map(() => true))
   }
 
   it('starts below it with a banner, with a notice more and in a small window holding more than fits', async () => {
@@ -227,7 +229,8 @@ describe('the Views menu under the bar', () => {
     await asked(editor, limit)
     await until(async () => (await notice(editor, 'limit.set').count()) === 1)
     await below(editor)
-    expect((await box(editor, '#menu')).top).toBeGreaterThan(first.top)
+    // The bar is the window's top row, so a notice comes under it and the menu stays where it was (D-904)
+    expect((await box(editor, '#menu')).top).toBe(first.top)
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://editor/')!.setContentSize(420, 320))
     await until(() => editor.evaluate(() => window.innerWidth < 500 && window.innerHeight < 400))
     await editor.evaluate(() => {
@@ -279,7 +282,8 @@ describe('the Views menu under the bar', () => {
     }
     for (const room of [100, 0]) {
       await fill(room)
-      expect((await box(editor, '#bar')).bottom).toBeGreaterThan(await editor.evaluate(() => window.innerHeight) - 160)
+      // The bar stays the window's top row above them, in the system's title bar's place (D-904)
+      expect((await box(editor, '#bar')).top).toBeLessThan(1)
       await usable()
     }
     // A window smaller than that height

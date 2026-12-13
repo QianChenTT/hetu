@@ -29,6 +29,9 @@ describe('the core actions', () => {
       'core.stop': 'trusted',
       'core.restart': 'windows',
       'app.quit': 'windows',
+      'app.minimize': 'windows',
+      'app.maximize': 'windows',
+      'app.close': 'windows',
       'app.relaunch': 'trusted',
       'app.pickFolder': 'trusted',
       'app.stagePicked': 'trusted',
@@ -113,6 +116,12 @@ describe('the core actions', () => {
     ['core.restart', { plugin: 'search' }, true],
     ['app.quit', undefined, true],
     ['app.quit', { code: 1 }, false],
+    ['app.minimize', undefined, true],
+    ['app.minimize', { window: 'trusted' }, false],
+    ['app.maximize', undefined, true],
+    ['app.maximize', { maximized: true }, false],
+    ['app.close', undefined, true],
+    ['app.close', { window: 2 }, false],
     ['app.relaunch', undefined, true],
     ['gate.reach', { plugin: 'search', path: 'notes/a.md' }, true],
     ['gate.reach', { plugin: 'search', path: 'notes/../a.md' }, false],
@@ -232,9 +241,9 @@ describe('the core actions', () => {
 })
 
 describe('the bus\'s actions', () => {
-  it('serves subscribe, unsubscribe and publish in events, with the two topics the core sends', () => {
+  it('serves subscribe, unsubscribe and publish in events, with the topics the core sends', () => {
     expect(Object.keys(eventActions)).toEqual(['events.subscribe', 'events.unsubscribe', 'events.publish'])
-    expect(coreTopics).toEqual(['core.status', 'core.security', 'core.quitting'])
+    expect(coreTopics).toEqual(['core.status', 'core.security', 'core.quitting', 'core.window'])
     expect(Object.isFrozen(eventActions) && Object.isFrozen(coreTopics)).toBe(true)
     expect(Object.getPrototypeOf(eventActions)).toBeNull()
     // Acknowledging is the ack message, never a call
@@ -534,10 +543,10 @@ describe('the state lists', () => {
 // editor.frame, recording's log.* and the plugins manager's core.* and security.*
 describe('the core actions by their server', () => {
   it('names the gate module\'s and the runtime\'s actions in their own namespaces', () => {
-    for (const action of ['gate.filterReadable', 'gate.reach', 'app.quit', 'app.relaunch', 'app.pickFolder', 'app.openSecurity']) {
+    for (const action of ['gate.filterReadable', 'gate.reach', 'app.quit', 'app.relaunch', 'app.pickFolder', 'app.openSecurity', 'app.minimize', 'app.maximize', 'app.close']) {
       expect(coreActions[action], action).toBeDefined()
     }
-    for (const action of ['core.filterReadable', 'editor.reach', 'core.quit', 'core.relaunch', 'core.pickFolder', 'security.open']) {
+    for (const action of ['core.filterReadable', 'editor.reach', 'core.quit', 'core.relaunch', 'core.pickFolder', 'security.open', 'window.minimize', 'window.maximize', 'window.close']) {
       expect(coreActions[action], action).toBeUndefined()
     }
     expect(coreNamespaces).toEqual(expect.arrayContaining(['gate', 'app']))

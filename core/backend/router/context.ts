@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import type { CoreAction, EventAction, ProviderAction, RoleAction } from '../../api/actions.ts'
 import type { CapabilityType } from '../../api/capabilities.ts'
-import { grantKeyOf, reasonCodes, refusalCodes, type Caller, type ReasonCode, type RefusalCode } from '../../api/envelope.ts'
+import { grantKeyOf, reasonCodes, refusalCodes, type Caller, type ReasonCode, type RefusalCode, type WindowRole } from '../../api/envelope.ts'
 import { frozen } from '../../api/plain.ts'
 import { guards as expectedGuards, type GuardableAction, type Part } from '../../api/ids.ts'
 import { pluginStates, policyJobStates, type LiveCall, type Pair, type PluginInfo, type PluginTable, type Scope, type PolicyJobState } from '../../api/policy-jobs.ts'
@@ -204,6 +204,8 @@ export class Context {
   asks: Asks | null = null
   readonly wayClosed: WayClosed[] = []
   readonly heard: Heard[] = []
+  // Main's last word on whether each window is maximized, which a page of that window hears once it subscribes
+  readonly maximized = new Map<WindowRole, boolean>()
 
   constructor(options: RouterOptions, bus: (c: Context) => Bus) {
     this.options = options

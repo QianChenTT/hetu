@@ -20,11 +20,14 @@ import { afterFailure, Ending, quitInOrder, QuitRun, relaunches, stoppedBox, typ
 import { lockDown, partition, ROLES, type Role } from './runtime/sessions.ts'
 import { runShim, shimArgv, shimError } from './runtime/shim.ts'
 import { frameOwner } from '../api/ids.ts'
+import type { WindowRole } from '../api/envelope.ts'
+import type { Call } from '../api/policy-jobs.ts'
 import { ViewFiles } from './runtime/views.ts'
 import { DragTokens } from './runtime/drag-tokens.ts'
 import { ViewImages } from './runtime/images.ts'
 import { bytesReader } from './providers/luoshu/bytes.ts'
 import { checkSender, type SenderFrame, WindowWay, type WindowContents } from './runtime/window-way.ts'
+import { callerWindow, isWindowButton, pressButton, tellMaximized } from './runtime/window-buttons.ts'
 import { keepsOpen, pickFolder, pickPlugins, TrustedWindow } from './runtime/trusted.ts'
 import { InstallStagings } from './plugins-manager/stagings.ts'
 import { appMenu, guardedKeyOf, guardContents, openEditor, openTrusted, childFrameOf, quietPlacement, typedInFrame } from './runtime/windows.ts'
@@ -56,6 +59,34 @@ const placement = () => quietPlacement({
   displays: screen.getAllDisplays(),
   cursorDisplay: screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id,
 })
+
+// What the editor page says of its frames, its views' keys and its theme, which main keeps. false for any other action
+function pageWord(call: Call, parts: { views: ViewFiles, viewKeys: Map<string, ReadonlySet<string>>, recording: () => Recording | null }): boolean {
+  const { views, viewKeys } = parts
+  if (call.action === 'editor.frameGone') {
+    const { url, navigated } = call.args as { url: string, navigated: boolean }
+    const gone = views.gone(url)
+    if (gone !== null && navigated) parts.recording()?.coalesced('frame.navigated', { plugin: gone.plugin })
+  } else if (call.action === 'editor.focusTaken') {
+    const plugin = frameOwner(new URL((call.args as { url: string }).url).hostname)
+    if (plugin !== null) parts.recording()?.coalesced('frame.focus-taken', { plugin })
+  } else if (call.action === 'editor.viewKeys') {
+    const { plugin, keys } = call.args as { plugin: string, keys: string[] }
+    if (keys.length === 0) viewKeys.delete(plugin)
+    else viewKeys.set(plugin, new Set(keys))
+  } else if (call.action === 'editor.theme') {
+    // Served at the root of each frame's ticket. Only the editor window draws frames
+    if (call.caller.kind === 'window' && call.caller.role === 'editor') views.theme((call.args as { variables: Record<string, string> }).variables)
+  } else return false
+  return true
+}
+
+// A window's way into the router, made before its page loads, and core.window told to its pages whenever it is
+// maximized or restored and once for each page it loads
+function wayIn(window: BrowserWindow, role: WindowRole, router: Router): void {
+  new WindowWay(window.webContents as unknown as WindowContents, role, router)
+  tellMaximized(window, window.webContents, maximized => router.windowMaximized(role, maximized))
+}
 
 async function start(): Promise<void> {
   let installDir: string
@@ -211,7 +242,7 @@ async function start(): Promise<void> {
     const trusted = new TrustedWindow({
       open: () => {
         const window = show(openTrusted(BrowserWindow, sessions.trusted, LOCKED, placement(), path.join(here, 'trusted-preload.js')))
-        if (router !== null) new WindowWay(window.webContents as unknown as WindowContents, 'trusted', router)
+        if (router !== null) wayIn(window, 'trusted', router)
         // The startup flow has no way out until a plugin is installed, so the window stays. Quit still ends hetu, which
         // exits once its parts stopped whatever windows are left. The session ending lets it close
         window.on('session-end', () => { sessionEnding = true })
@@ -316,29 +347,9 @@ async function start(): Promise<void> {
             if (dropped === null) throw { code: 'not-found' }
             return dropped
           }
-          if (call.action === 'editor.frameGone') {
-            const { url, navigated } = call.args as { url: string, navigated: boolean }
-            const gone = views.gone(url)
-            if (gone !== null && navigated) recording?.coalesced('frame.navigated', { plugin: gone.plugin })
-            return null
-          }
-          if (call.action === 'editor.focusTaken') {
-            const plugin = frameOwner(new URL((call.args as { url: string }).url).hostname)
-            if (plugin !== null) recording?.coalesced('frame.focus-taken', { plugin })
-            return null
-          }
-          if (call.action === 'editor.viewKeys') {
-            const { plugin, keys } = call.args as { plugin: string, keys: string[] }
-            if (keys.length === 0) viewKeys.delete(plugin)
-            else viewKeys.set(plugin, new Set(keys))
-            return null
-          }
-          // The theme the editor page set, served at the root of each frame's ticket. Only the editor window draws frames
-          if (call.action === 'editor.theme') {
-            const { variables } = call.args as { variables: Record<string, string> }
-            if (call.caller.kind === 'window' && call.caller.role === 'editor') views.theme(variables)
-            return null
-          }
+          if (pageWord(call, { views, viewKeys, recording: () => recording })) return null
+          // On the calling window alone
+          if (isWindowButton(call.action)) return pressButton(call.action, callerWindow(call.caller, { editor: editor ?? null, trusted: trusted.window as BrowserWindow | null }))
           beforeWindowAction(pluginsManager, call.action, call.args)
           if (call.action === 'app.openSecurity') trusted.show()
           else if (call.action === 'app.relaunch') {
@@ -380,7 +391,7 @@ async function start(): Promise<void> {
     const editorWindow = () => {
       const window = openEditor(BrowserWindow, sessions.editor, LOCKED, placement(), editorPreload)
       const contents = window.webContents
-      new WindowWay(contents as unknown as WindowContents, 'editor', wired.router)
+      wayIn(window, 'editor', wired.router)
       // A frame's token ends with the page that framed it
       // The frame the page let focus into last, by a press in it or the core's own move, as the page told it. null for
       // none, so a key headed for any frame before the page's word is dropped

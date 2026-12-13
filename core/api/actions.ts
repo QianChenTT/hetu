@@ -44,9 +44,9 @@ export const MAX_LOCK_PATHS = 64
 export const MAX_CALL_TOPICS = 64
 
 // The topics the core sends, to windows only and never with a path: core.status says to read core.status again,
-// core.security that a security change was applied and core.quitting that hetu ends after a short grace, so a window can
-// keep a draft
-export const coreTopic = frozen({ status: 'core.status', security: 'core.security', quitting: 'core.quitting' } as const)
+// core.security that a security change was applied, core.quitting that hetu ends after a short grace, so a window can
+// keep a draft, and core.window, to one window alone, whether that window is maximized
+export const coreTopic = frozen({ status: 'core.status', security: 'core.security', quitting: 'core.quitting', window: 'core.window' } as const)
 export const coreTopics = frozen(Object.values(coreTopic))
 export type CoreTopic = typeof coreTopics[number]
 
@@ -182,6 +182,11 @@ const coreTable = {
   'core.stop': { from: 'trusted', args: target },
   'core.restart': { from: 'windows', args: target },
   'app.quit': { from: 'windows', args: nothing },
+  // A window's own Minimize, Maximize (Restore while maximized) and Close, which act on the calling window alone. Close
+  // goes the way the system's own close button does
+  'app.minimize': { from: 'windows', args: nothing },
+  'app.maximize': { from: 'windows', args: nothing },
+  'app.close': { from: 'windows', args: nothing },
   'app.relaunch': { from: 'trusted', args: nothing },
   // The OS folder dialog over the trusted window, the folder picked then asked for as luoshu.pick in main, which waits
   // for the Confirm. Answers as security.request does, or null when the human cancelled
@@ -514,6 +519,9 @@ export type ActionResults = InstallResults & {
   // when its lock ends in milliseconds since the epoch. A path no lock holds is left out
   'lock.held': { locks: { path: string, until: number }[] }
   'app.pickFolder': { applied: true } | { held: string } | null
+  'app.minimize': null
+  'app.maximize': null
+  'app.close': null
   'gate.reach': { read: boolean, edit: boolean, uiRead: boolean, list: boolean, verbs: string[] }
   'core.views': { plugins: CoreViewsPlugin[] }
   'editor.frame': { url: string }

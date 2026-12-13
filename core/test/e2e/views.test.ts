@@ -834,7 +834,7 @@ describe('the page\'s own layers', () => {
     expect(await alert.innerText()).toBe('hetu couldn’t draw the Views menu. Your notes still work below. Save them, then quit and start hetu again')
     expect(await alert.isVisible()).toBe(true)
     expect(await menu(editor).count()).toBe(0)
-    expect(await editor.locator('#bar').getByRole('button').allInnerTexts()).toEqual(['Real text', 'Views', 'Plugins and security'])
+    expect(await editor.locator('#bar').getByRole('button').allInnerTexts()).toEqual(['Real text', 'Views', 'Plugins and security', ...(process.platform === 'darwin' ? [] : ['Minimize', 'Maximize', 'Close'])])
     await editor.locator('#raw-open').click()
     await until(async () => (await editor.locator('#raw-text').innerText()) === '1alpha', 5000)
     await editor.keyboard.press('Escape')

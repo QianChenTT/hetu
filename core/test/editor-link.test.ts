@@ -42,6 +42,17 @@ describe("the window's link to the core", () => {
     expect(core.sent.map(message => message.kind)).toEqual(['ack', 'call', 'ack'])
   })
 
+  it('hands on whether this window is maximized from core.window, acked like any event, and nothing else that comes with it', () => {
+    const core = fakeCore()
+    const link = new CoreLink(core.bridge)
+    const heard: unknown[] = []
+    link.on('core.window', event => heard.push(event))
+    link.start()
+    for (const extra of [{ maximized: true }, { maximized: false }, { maximized: 'yes', text: 'x' }]) core.hears({ v: 1, kind: 'event', seq: 1, topic: 'core.window', ...extra })
+    expect(heard).toEqual([{ topic: 'core.window', maximized: true }, { topic: 'core.window', maximized: false }, { topic: 'core.window' }])
+    expect(core.sent.map(message => message.kind)).toEqual(['ack', 'ack', 'ack'])
+  })
+
   it('subscribes to topics and keeps a handler that throws from stopping the others', async () => {
     const core = fakeCore({ 'events.subscribe': () => ({ ok: true, result: { standing: [] } }) })
     const link = new CoreLink(core.bridge)

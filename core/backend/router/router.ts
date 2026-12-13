@@ -1,4 +1,4 @@
-import { moduleTopics, type Caller } from '../../api/envelope.ts'
+import { moduleTopics, type Caller, type WindowRole } from '../../api/envelope.ts'
 import type { LimitName } from '../../api/limits.ts'
 import { actionPathProblem, coreTopic } from '../../api/actions.ts'
 import type { Part } from '../../api/ids.ts'
@@ -56,6 +56,14 @@ export class Router implements RouterDoor {
   // hetu is about to quit, so windows that hear core.quitting can keep a draft within the grace main gives them
   quitting(): void {
     if (!this.c.closed) this.c.bus.emit(coreTopic.quitting)
+  }
+
+  // Main's word that a window was maximized or restored, or loaded a page: core.window to that window's pages alone,
+  // never to another window or a plugin. Kept, so a page of the window that subscribes later hears it then
+  windowMaximized(role: WindowRole, maximized: boolean): void {
+    if (this.c.closed) return
+    this.c.maximized.set(role, maximized)
+    this.c.bus.emit(coreTopic.window, { maximized }, caller => caller.kind === 'window' && caller.role === role)
   }
 
   // A core module's publish, as events.publish delivers one: <owner>.<topic> for a path, with the fields the contract's

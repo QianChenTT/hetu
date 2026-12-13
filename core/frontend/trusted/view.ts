@@ -1,7 +1,7 @@
 // The trusted window's logic, kept apart from the DOM so it runs in tests. The page hands it the preload's bridge and
 // draws what it shows as text. Every word on it is the core's or this file's, a plugin's only as an id or a
 // quoted scope
-import { type HeldRequest, type ListedIdentity, type ListedPlugin, type SecurityList, START_HUNG, type StoppedMode } from '../../api/actions.ts'
+import { coreTopic, type HeldRequest, type ListedIdentity, type ListedPlugin, type SecurityList, type StoppedMode } from '../../api/actions.ts'
 import { changeEffect, type Change } from '../../api/changes.ts'
 import { limitNames, defaultLimits, type LimitName } from '../../api/limits.ts'
 import { type Denial, isRead, limitLabels, waitsForApprove } from '../../api/trusted.ts'
@@ -10,6 +10,8 @@ import { limitGroups, parseLimit, unitOf, valueText, type LimitUnit } from './li
 import { installBox, Installer, installSay, type InstallBox, type InstallFlow } from './install.ts'
 import { failed, nameIn, type PluginRow, rowKeyOf, rowOf, slotOf, slotsOf, type Switch, wayOn, wordOf } from './rows.ts'
 import { folderWaits, startupScreen, type Startup } from './startup.ts'
+import { type Choice, stoppedScreen, type StoppedScreen } from './stopped.ts'
+import type { BarLink } from '../lib/window-bar.tsx'
 import { Flag, Store } from './store.ts'
 import { CANCELLED, CONFIRMED, done, inList, notes, READ_OFF, REQUEST_REFUSED, sizeOf, TOO_SOON } from './words.ts'
 
@@ -18,7 +20,7 @@ export type Bridge = {
   listen(listener: (message: unknown) => void): void
 }
 
-export type Choice = 'retry' | 'switch-off' | 'quit'
+export type { Choice } from './stopped.ts'
 
 // A run of text, a field in quotes being drawn apart from the words around it
 export type Part = { text: string, label: boolean }
@@ -42,7 +44,7 @@ export type Limit = {
 }
 
 export type Screen = {
-  stopped: { control: string, lines: string[], choices: Choice[], says?: Partial<Record<Choice, string>> } | null
+  stopped: StoppedScreen | null
   // The oldest request waiting with its heading in parts and for an ask for a pair's items the revoke of the pair its heading
   // shows, then how many wait behind it
   request: (HeldRequest & { heading: Part[], revoke: Change | null, asker: string }) | null
@@ -128,47 +130,6 @@ function requestOf(request: HeldRequest, own: ReadonlySet<string>): NonNullable<
   const revoke: Change | null = request.kind === 'identity.ask' && request.root !== null && request.field !== null
     ? { kind: 'identity.revoke', root: request.root, field: request.field } : null
   return { ...request, heading: headingOf(request), revoke, asker: askerOf(request, own) }
-}
-
-// The log failing, an install list that doesn't check out and a control that judges yes or no failing at start stop
-// hetu. The list is hetu's own files damaged, which only its installer puts back. A control that failed at start is
-// tried again or switched off, which counts as the human's switch. The first line is the failure, then what the control
-// does, then each choice with what it does
-const whatItDoes: Readonly<Record<string, string>> = {
-  gate: 'The gate checks every call a plugin makes against what it was granted',
-  log: 'The event log records every change of what plugins may do',
-}
-// What starting without a control means, in a person's words, for the controls that can fail at start
-const withoutIt: Readonly<Record<string, string>> = {
-  gate: 'every plugin can then do everything its grants name with nothing checked, until you switch the gate on',
-  log: 'nothing is recorded until you switch recording on',
-}
-function stoppedScreen(mode: StoppedMode): Screen['stopped'] {
-  const hung = mode.reason === START_HUNG
-  const lines = [mode.why === 'start-failed'
-    ? (hung ? `The ${mode.control}’s start hung, so hetu stopped` : `The ${mode.control} didn’t start, so hetu stopped`)
-    : mode.control === 'log' ? 'The event log can’t write, so hetu stopped' : 'hetu’s install list doesn’t check out, so hetu stopped']
-  const does = whatItDoes[mode.control]
-  if (does !== undefined) lines.push(does)
-  const without = `starts hetu without the ${mode.control === 'log' ? 'log' : mode.control}, so ${withoutIt[mode.control] ?? 'nothing it checks is checked'}. Asks you to type ${mode.control === 'log' ? 'recording' : mode.control}`
-  if (mode.why === 'start-failed') {
-    return {
-      control: mode.control, lines, choices: ['retry', 'switch-off', 'quit'],
-      says: { retry: hung ? 'starts hetu again, which may hang again' : 'starts hetu again, for a failure that has passed', 'switch-off': without, quit: 'closes hetu' },
-    }
-  }
-  const log = mode.control === 'log'
-  if (mode.again) lines.push('hetu already started again once after a failure, so it didn’t start again on its own')
-  lines.push(log
-    ? 'Free space or fix the data folder’s permissions, then press Try again'
-    : 'Repair hetu with its installer to get its files back')
-  const choices: Choice[] = log ? ['retry', 'switch-off', 'quit'] : ['quit']
-  return {
-    control: mode.control, lines, choices,
-    says: log
-      ? { retry: 'starts hetu again, once you freed space or fixed the folder', 'switch-off': without.replace('Asks you to type recording', 'Asks you to confirm'), quit: 'closes hetu' }
-      : { quit: 'closes hetu' },
-  }
 }
 
 // The stopped mode's switch-off as the change it asks for: the log goes off by switching recording off and a control
@@ -465,7 +426,10 @@ const ANSWER_MS = 2000
 // How long a press waits for its answer before the card that stands for its Confirm is drawn, F8's 300 ms
 const CARD_MS = 300
 
-type Reply = { kind?: unknown, id?: unknown, ok?: unknown, result?: unknown, refusal?: { code?: unknown }, topic?: unknown, seq?: unknown }
+type Reply = {
+  kind?: unknown, id?: unknown, ok?: unknown, result?: unknown, refusal?: { code?: unknown }, topic?: unknown, seq?: unknown, maximized?: unknown,
+  topics?: unknown
+}
 
 type Underway =
   | { asks: Change, before: ReadonlySet<string> }
@@ -501,6 +465,9 @@ export class TrustedPage extends Store<Shown | null> {
   // Building what the page draws threw, so nothing it shows may stand
   readonly broken = new Flag()
   readonly installer: Installer
+  // What the window's own bar asks of main, and its handlers of core.window, which main sends this window alone
+  private readonly windowHeard: ((event: { maximized?: unknown }) => void)[] = []
+  readonly barLink: BarLink = { call: (action, args) => this.call(action, args), on: (_topic, heard) => void this.windowHeard.push(heard) }
 
   // inFocusDelay says whether the input delay since the window showed or gained focus still runs
   constructor(bridge: Bridge, inFocusDelay: () => boolean = () => false) {
@@ -792,9 +759,13 @@ export class TrustedPage extends Store<Shown | null> {
       const then = this.pending.get(got.id)
       this.pending.delete(got.id)
       then?.(got)
-    } else if (got.kind === 'event' && (got.topic === 'core.status' || got.topic === 'core.security')) {
+    } else if (got.kind === 'event' && (got.topic === 'core.status' || got.topic === 'core.security' || got.topic === coreTopic.window)) {
       if (typeof got.seq === 'number') this.bridge.send({ v: 1, kind: 'ack', seq: got.seq })
-      this.refresh()
+      if (got.topic !== coreTopic.window) this.refresh()
+      else for (const heard of this.windowHeard) heard({ maximized: got.maximized })
+    } else if (got.kind === 'event' && got.topic === 'events.dropped' && Array.isArray(got.topics) && got.topics.includes(coreTopic.window)) {
+      // core.window's events were lost, so the bar hears a word with no maximized and asks again
+      for (const heard of this.windowHeard) heard({})
     }
   }
 }

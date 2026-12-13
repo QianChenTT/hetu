@@ -9,11 +9,13 @@ export type Bridge = {
 
 export type Reply = { ok: boolean, result?: unknown, refusal?: { code: string, reason?: string } }
 
-// from names where a moved note came from, on luoshu.changed at the move's new end
-export type CoreEvent = { topic: string, path?: string, from?: string }
+// from names where a moved note came from, on luoshu.changed at the move's new end. maximized is whether this window
+// is, on core.window
+export type CoreEvent = { topic: string, path?: string, from?: string, maximized?: boolean }
 
 type Heard = {
-  v?: unknown, kind?: unknown, id?: unknown, ok?: unknown, result?: unknown, refusal?: unknown, topic?: unknown, seq?: unknown, path?: unknown, from?: unknown
+  v?: unknown, kind?: unknown, id?: unknown, ok?: unknown, result?: unknown, refusal?: unknown, topic?: unknown, seq?: unknown, path?: unknown, from?: unknown,
+  maximized?: unknown
 }
 
 export class CoreLink {
@@ -73,7 +75,7 @@ export class CoreLink {
       return
     }
     if (typeof got.seq === 'number') this.bridge.send({ v: 1, kind: 'ack', seq: got.seq })
-    if (typeof got.path !== 'string') return this.tell({ topic: got.topic })
+    if (typeof got.path !== 'string') return this.tell(typeof got.maximized === 'boolean' ? { topic: got.topic, maximized: got.maximized } : { topic: got.topic })
     this.tell(typeof got.from === 'string' ? { topic: got.topic, path: got.path, from: got.from } : { topic: got.topic, path: got.path })
   }
 

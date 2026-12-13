@@ -71,6 +71,12 @@ export function quietPlacement(options: {
   return other === undefined ? { quiet: true } : { quiet: true, at: { x: other.workArea.x + 40, y: other.workArea.y + 40 } }
 }
 
+// hetu's own bar stands in the title bar's place (D-904): no frame of the system's on Windows and Linux. On macOS the
+// title bar is hidden and its own three buttons stay at the left, where people there look for them
+export function ownBar(platform: string): { frame: false } | { titleBarStyle: 'hidden' } {
+  return platform === 'darwin' ? { titleBarStyle: 'hidden' } : { frame: false }
+}
+
 // The editor window on its shell, shown once it has drawn. preload is the shell's, which gives the top frame its bridge
 export function openEditor(
   Window: typeof BrowserWindow,
@@ -80,7 +86,7 @@ export function openEditor(
   preload?: string,
 ): BrowserWindow {
   const preferences = preload === undefined ? webPreferences(session, packaged) : { ...webPreferences(session, packaged), preload }
-  const window = new Window({ width: 1100, height: 760, show: false, title: 'hetu', webPreferences: preferences, ...placement.at, ...placement.hide })
+  const window = new Window({ width: 1100, height: 760, show: false, title: 'hetu', ...ownBar(process.platform), webPreferences: preferences, ...placement.at, ...placement.hide })
   window.once('ready-to-show', () => (placement.quiet ? window.showInactive() : window.show()))
   window.loadURL(EDITOR_URL).catch((err: unknown) => console.error(`the editor page didn't load: ${String(err)}`))
   return window
@@ -107,7 +113,7 @@ export function openTrusted(
   preload?: string,
 ): BrowserWindow {
   const preferences = preload === undefined ? webPreferences(session, packaged) : { ...webPreferences(session, packaged), preload }
-  const window = new Window({ width: 640, height: 720, show: false, title: 'hetu: security', webPreferences: preferences, ...placement.at, ...placement.hide })
+  const window = new Window({ width: 640, height: 720, show: false, title: 'hetu: security', ...ownBar(process.platform), webPreferences: preferences, ...placement.at, ...placement.hide })
   window.once('ready-to-show', () => (placement.quiet ? window.showInactive() : window.show()))
   window.loadURL(TRUSTED_URL).catch((err: unknown) => console.error(`the trusted page didn't load: ${String(err)}`))
   return window

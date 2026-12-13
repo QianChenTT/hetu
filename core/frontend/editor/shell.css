@@ -58,12 +58,34 @@ body {
 #bar {
   anchor-name: --bar;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
+  --bar-end: 12px;
+  padding: 6px var(--bar-end) 6px 12px;
   border-bottom: 1px solid #dddddd;
   font-size: 13px;
 }
+
+/* The bar stands in the system's title bar's place: its title and empty part drag the window, what is pressed in it
+   doesn't */
+#bar { -webkit-app-region: drag; }
+
+#bar :is(button, input, a) { -webkit-app-region: no-drag; }
+
+/* On macOS the system's own buttons sit over the bar's left end */
+.system-buttons #bar { padding-left: 80px; }
+
+/* The window's own minimize, maximize and close at the bar's right end. Maximize and Restore share a cell as wide as the
+   longer, so Close stays put when one becomes the other. A bar too narrow for one row wraps, never past the window's
+   edge, and they keep to its right end */
+/* Close takes the bar's own end and top, so a press flung into the window's top right corner lands on it as on Windows' own:
+   the controls reach out over the bar's end padding and the last button carries it as its own, and it alone reaches over the bar's top and bottom padding */
+.window-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin: 0 calc(-1 * var(--bar-end)) 0 auto; }
+
+.window-controls button:last-child { align-self: stretch; margin: -6px 0; padding-right: var(--bar-end); }
+
+.window-controls .window-size { min-width: 12ch; }
 
 #title {
   flex: 1;
@@ -447,19 +469,21 @@ body {
   display: none;
 }
 
-/* The views menu, in the core layer. It starts below the bar, wherever the banner and the notices put it, but never so
-   low that under 160px are left, where it covers them instead. Its insets hold it to 80vh and the window, and it is no
+/* The views menu, in the core layer. It starts below the bar, but never so low that under 160px are left, where it
+   covers what is under the bar instead. It stays off the bar however many rows the bar wraps to, unless the window is
+   too short for both, and no part of it drags the window. Its insets hold it to 80vh and the window, and it is no
    taller than what they leave */
 #menu {
   position: fixed;
   position-anchor: --bar;
-  top: max(13px, min(anchor(bottom) + 13px, 100vh - 173px));
+  top: max(min(anchor(bottom), max(13px, 100vh - 173px)), min(anchor(bottom) + 13px, 100vh - 173px));
   right: 16px;
   bottom: max(13px, anchor(bottom) - 13px - 80vh);
   align-self: start;
   width: min(420px, 90vw);
   max-height: stretch;
   z-index: 2147483645;
+  -webkit-app-region: no-drag;
   display: flex;
   flex-direction: column;
   background: #ffffff;

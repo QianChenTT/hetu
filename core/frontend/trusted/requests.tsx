@@ -395,7 +395,8 @@ function Late({ shown }: { shown: Shown }) {
       see(true)
       return
     }
-    const header = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0
+    // A strip scrolled away with the page, as one too tall for a small window is, covers nothing
+    const header = Math.max(0, document.querySelector('header')?.getBoundingClientRect().bottom ?? 0)
     // Any part of the box in view is in view
     const watch = new IntersectionObserver(entries => see(entries.at(-1)!.isIntersecting), { rootMargin: `-${Math.ceil(header)}px 0px 0px 0px` })
     watch.observe(box)
