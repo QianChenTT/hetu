@@ -1,7 +1,9 @@
-import type { Worker } from 'playwright'
+import path from 'node:path'
+import type { Page, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
-import { cleanup, until, workersPage } from './helpers.ts'
+import { cleanup, drivenApp, editorPage, launch, setUp, temp, until, workersPage } from './helpers.ts'
 import { caretAt, commit, compose, doc, edits, settle, started, type View } from './marking.ts'
+import { appWithPage } from './test-page.ts'
 
 // EP-19.14 (C11): a plugin's edit sent while the human composes with an input method waits for the composition to end,
 // then lands beside the composed text, which stays whole
@@ -48,5 +50,43 @@ describe('an edit while the human composes', () => {
     expect(answer).toMatchObject({ ok: true })
     expect(await composing()).toBe(false)
     expect(await doc(editor)).toBe('hello你好 world!')
+  })
+})
+
+// The views' side alone, on an editor of the test page's own whose hooks it records: whether a note composes, and the
+// drawer told to let a note's held edits go at a composition's end and when its view goes
+describe.skipIf(drivenApp !== undefined)('what the views tell the drawer of a composition', () => {
+  type ComposePage = { open(id: string, text: string): void, composing(id: string): boolean | null, text(id: string): string | null, destroy(id: string): void, released: string[] }
+  const on = <T>(editor: Page, run: (page: ComposePage) => T) => editor.evaluate(`(${run.toString()})(window.composePage)`) as Promise<T>
+
+  async function opened() {
+    const dataDir = await temp()
+    await setUp(dataDir)
+    const app = await launch(dataDir, {}, [], { app: await appWithPage(path.join(import.meta.dirname, 'compose-page.ts')) })
+    const editor = await editorPage(app)
+    await until(() => editor.evaluate(() => 'composePage' in window))
+    await on(editor, page => page.open('t1', 'hello'))
+    return { app, editor }
+  }
+
+  it('says a note composes from the composition\'s start and lets its held edits go once it ended', async () => {
+    const { app, editor } = await opened()
+    expect(await on(editor, page => page.composing('t1'))).toBe(false)
+    await compose(app, 'ni')
+    expect(await on(editor, page => page.composing('t1'))).toBe(true)
+    expect(await on(editor, page => page.released)).toEqual([])
+    await commit(app, '你')
+    await until(async () => (await on(editor, page => page.released)).length === 1)
+    expect(await on(editor, page => page.released)).toEqual(['t1'])
+    expect(await on(editor, page => page.composing('t1'))).toBe(false)
+    expect(await on(editor, page => page.text('t1'))).toBe('你hello')
+  })
+
+  it('lets the held edits go when the view goes mid-composition', async () => {
+    const { app, editor } = await opened()
+    await compose(app, 'ni')
+    expect(await on(editor, page => page.composing('t1'))).toBe(true)
+    await on(editor, page => page.destroy('t1'))
+    expect(await on(editor, page => page.released)).toEqual(['t1'])
   })
 })

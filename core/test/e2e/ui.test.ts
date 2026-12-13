@@ -1,14 +1,13 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { build } from 'esbuild'
 import type { Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
-import { buildMain, pageOptions } from '../../build/main.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
-import { cleanup, drivenApp, editorPage, launch, logged, repo, temp, tick, until } from './helpers.ts'
+import { cleanup, drivenApp, editorPage, launch, logged, temp, tick, until } from './helpers.ts'
+import { appWithPage } from './test-page.ts'
 
 // The widgets in the built app, under the editor page's policy, beside a plugin's frame and pressed through main. The
 // editor page's own script is built once more with ui-page.tsx around it, which hetu ships nowhere. Read by role and by
@@ -27,18 +26,6 @@ document.addEventListener('pointerdown', function (event) { field.focus(); event
 `
 const frameHtml = '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="board.css"></head><body><input><script src="board.js"></script></body></html>'
 
-// The app as built, its editor page's script the test page's
-async function appWithPage(): Promise<string> {
-  const app = await temp()
-  const { version } = JSON.parse(await readFile(path.join(repo, 'package.json'), 'utf8')) as { version: string }
-  await writeFolder(app, { 'package.json': JSON.stringify({ name: 'hetu', version, type: 'module', main: 'core/dist/main.js' }) })
-  const dist = path.join(app, 'core', 'dist')
-  await mkdir(dist, { recursive: true })
-  await buildMain(dist)
-  await build(pageOptions(path.join(import.meta.dirname, 'ui-page.tsx'), path.join(dist, 'frontend', 'editor', 'page.js'), ''))
-  return app
-}
-
 async function started() {
   const folder = await temp()
   await writeFile(path.join(folder, 'a.md'), 'alpha')
@@ -54,7 +41,7 @@ async function started() {
   const root = path.join(dataDir, 'plugins', 'kanban')
   await writeFolder(root, filesFor(manifest, { 'worker.js': built!.text, 'board.html': frameHtml, 'board.js': frameScript, 'board.css': 'body { margin: 0; height: 100vh }' }))
   await writeApproved(store, 'kanban', root, { granted })
-  const app = await launch(dataDir, {}, [], { app: await appWithPage() })
+  const app = await launch(dataDir, {}, [], { app: await appWithPage(path.join(import.meta.dirname, 'ui-page.tsx')) })
   const editor = await editorPage(app)
   const frame = editor.locator('#editors iframe.hetu-frame')
   await until(async () => ((await frame.boundingBox())?.width ?? 0) > 0)

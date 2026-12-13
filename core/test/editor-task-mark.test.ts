@@ -289,7 +289,7 @@ describe('a decorate call with task marks', () => {
   function plugin(reach: { read: boolean, verbs: string[] }) {
     const set: Mark[][] = []
     const instance: Instance = {
-      id: 'n1', path: 'a.md', versions: new Versions(20), text: () => '- [ ] one and others', selection: () => [{ anchor: 0, head: 0 }], apply() {},
+      id: 'n1', path: 'a.md', versions: new Versions(20), text: () => '- [ ] one and others', selection: () => [{ anchor: 0, head: 0 }], composing: () => false, apply() {},
       setMarks: (_owner, _set, marks) => void set.push(marks), clearMarks() {},
     }
     const core = fakeCore({
