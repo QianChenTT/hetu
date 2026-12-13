@@ -7,6 +7,7 @@ import { tabs } from '../../frontend/trusted/view.ts'
 import { ask, openTrusted, stubPicker } from '../drive.ts'
 import { filesFor, workerManifest, writeFolder } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
+import { CORE_ANSWER, FIRST_IN_LINE_WAIT, INPUT_DELAY_WAIT } from '../waits.ts'
 import { cleanup, editorPage, launch, pageAt, setUp, temp, tick, until, visibleWindows } from '../e2e/helpers.ts'
 import { checks } from './checks.ts'
 import { blanks, placesOf } from './gaps.ts'
@@ -17,6 +18,9 @@ import { openInstall } from '../trusted-rows.ts'
 // The checks on what hetu ships: the sheet's own gallery and the trusted window. Each failure is named by its element
 
 afterAll(cleanup)
+
+// How long the stubbed folder dialog takes to answer, a person's time in it
+const DIALOG_MS = 2600
 
 const all = Object.entries(checks)
 // A check that found nothing to look at is skipped, which is no pass. The gallery holds every part, so for it nothing to look at is a failure
@@ -41,7 +45,7 @@ describe.each(['light', 'dark'] as const)('docs/gallery.html in the %s, every ce
       await document.fonts.ready
     }, colorScheme)
     // The review has a delay of its own
-    await tick(1300)
+    await tick(FIRST_IN_LINE_WAIT)
   })
 
   it.for(all)('%s', async ([, check], { skip }) => {
@@ -67,7 +71,7 @@ describe('the trusted window, each tab with a request and an install to review',
     await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
     await until(async () => await page.locator('#panel > *').count() > 0)
     // Past the input delay, which greys every control
-    await tick(1300)
+    await tick(INPUT_DELAY_WAIT)
     const zip = path.join(await temp(), 'plugins.zip')
     await writeFile(zip, makeZip(NAMES.flatMap((name, at) => Object.entries(filesFor(workerManifest(`named-${at}`, { name, capabilities: [] }), { 'worker.js': '' })).map(([file, data]) => ({ name: `named-${at}/${file}`, data })))))
     await stubPicker(app, zip)
@@ -80,7 +84,7 @@ describe('the trusted window, each tab with a request and an install to review',
     await page.locator('summary').click()
     await until(async () => await page.locator('details[open]').count() > 0)
     // The review has a delay of its own
-    await tick(1300)
+    await tick(FIRST_IN_LINE_WAIT)
   })
 
   it.for(all)('%s', async ([, check], { skip }) => {
@@ -119,12 +123,13 @@ describe('the trusted window, switching tabs and a Confirm raised in a tab', () 
     await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
     await until(async () => await page.locator('#panel > *').count() > 0)
     // Past the input delay, which greys every control
-    await tick(1300)
+    await tick(INPUT_DELAY_WAIT)
   })
 
   const picked = async (tab: string) => {
     await page.locator(`#tab-${tab}`).click()
     await until(async () => await page.locator('#panel').getAttribute('aria-labelledby') === `tab-${tab}`)
+    // A beat for the tab's content to settle before the next read
     await tick(100)
   }
 
@@ -170,16 +175,19 @@ describe('the trusted window, switching tabs and a Confirm raised in a tab', () 
     const found: Result[] = []
     await picked('limits')
     await page.getByRole('radio', { name: 'Customize' }).click()
+    // A beat for the opened limits to draw
     await tick(100)
     found.push(await blanks(page))
     await picked('plugins')
     await openInstall(page)
+    // A beat for the Install controls to draw
     await tick(100)
     found.push(await blanks(page))
     // A Confirm another window raised, above the tabs
     expect((await ask(editor, 'security.request', { change: { kind: 'luoshu.pick', folder: await temp() } })).ok).toBe(true)
     await until(async () => await page.locator('.waiting .request').count() === 1)
-    await tick(1300)
+    // A Confirm first in line has a delay of its own
+    await tick(FIRST_IN_LINE_WAIT)
     found.push(await blanks(page))
     await page.locator('.waiting .request').getByRole('button', { name: 'Cancel' }).click()
     await until(async () => await page.locator('.waiting .request').count() === 0)
@@ -189,15 +197,17 @@ describe('the trusted window, switching tabs and a Confirm raised in a tab', () 
   it('closes up around a Confirm for the notes folder that the dialog raised late, with no room kept or line pointing at it', async () => {
     const folder = await temp()
     // The person takes their time in the dialog, longer than a press waits for its answer
-    await app.evaluate(({ dialog }, picked) => {
+    await app.evaluate(({ dialog }, [picked, slow]) => {
       dialog.showOpenDialog = (async () => {
-        await new Promise(resolve => setTimeout(resolve, 2600))
+        await new Promise(resolve => setTimeout(resolve, slow))
         return { canceled: false, filePaths: [picked] }
       }) as typeof dialog.showOpenDialog
-    }, folder)
+    }, [folder, DIALOG_MS] as const)
     await picked('notes')
     await page.locator('section.luoshu').getByRole('button', { name: 'Pick a folder' }).click()
-    await until(async () => await page.locator('#panel .request').count() === 1, 15_000)
+    // The dialog's own delay and then the core's answer
+    await until(async () => await page.locator('#panel .request').count() === 1, DIALOG_MS + CORE_ANSWER)
+    // Quiet before a check that nothing was raised in the waiting strip
     await tick(500)
     expect(await page.locator('.waiting .request').count()).toBe(0)
     expect(await blanks(page)).toEqual({ failures: [], examined: expect.any(Number) })
