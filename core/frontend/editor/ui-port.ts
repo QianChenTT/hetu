@@ -49,7 +49,8 @@ export const LAYOUT_OWNER = 'hetu'
 
 type Options = {
   send(owner: string, body: ViewBody): void
-  reach(owner: string, path: string): Promise<UiReach>
+  // The owner's reach on a path, or with none its own as the latest change of grants has it
+  reach(owner: string, path?: string): Promise<UiReach>
   hooks: UiHooks
   // A binding's key as the page names keys, and whether the drawer keeps it for itself
   normal(key: string): string
@@ -64,6 +65,9 @@ export class UiPort {
   // Owners connected holding ui.view
   private readonly viewers = new Set<string>()
   private readonly bindings = new Map<string, Map<string, string>>()
+  // What the human did in each owner's views, still waiting on its reach, and how many times each owner's port ended
+  private readonly pending = new Map<string, Promise<void>>()
+  private readonly ends = new Map<string, number>()
   private lastState = ''
   // Told the keys an owner's views bound, named the page's way, each time they change
   onBindings: ((owner: string, keys: string[]) => void) | null = null
@@ -103,6 +107,7 @@ export class UiPort {
   }
 
   ended(owner: string): void {
+    this.ends.set(owner, (this.ends.get(owner) ?? 0) + 1)
     this.viewers.delete(owner)
     this.dropViews(owner)
     this.surfaces.drop(owner)
@@ -190,7 +195,7 @@ export class UiPort {
     const owner = this.views.owner(instance)
     const command = owner === null ? undefined : this.bindings.get(owner)?.get(key)
     if (owner === null || command === undefined || !this.viewers.has(owner)) return false
-    this.options.send(owner, { topic: 'view.command', instance, command })
+    this.human(owner, { topic: 'view.command', instance, command }, () => this.views.owner(instance) === owner)
     return true
   }
 
@@ -201,7 +206,7 @@ export class UiPort {
       if (owner === LAYOUT_OWNER) this.arrange(layout => layout.event(node, type))
       return
     }
-    if (this.views.owner(surface) === owner && this.viewers.has(owner)) this.options.send(owner, { topic: 'view.event', instance: surface, node, type, ...extra })
+    if (this.views.owner(surface) === owner) this.human(owner, { topic: 'view.event', instance: surface, node, type, ...extra }, () => this.views.owner(surface) === owner)
   }
 
   // A split the human resized, to its owner
@@ -210,12 +215,28 @@ export class UiPort {
       if (owner === LAYOUT_OWNER) this.arrange(layout => layout.resized(node, sizes))
       return
     }
-    if (this.views.owner(surface) === owner) this.options.send(owner, { topic: 'view.resized', instance: surface, node, sizes })
+    if (this.views.owner(surface) === owner) this.human(owner, { topic: 'view.resized', instance: surface, node, sizes }, () => this.views.owner(surface) === owner)
   }
 
   // What a view's frame sent, to the frame's owner's worker
   frameMessage(owner: string, instance: string, data: unknown): void {
-    if (this.views.owner(instance) === owner && this.viewers.has(owner)) this.options.send(owner, { topic: 'view.message', instance, data })
+    if (this.views.owner(instance) === owner) this.human(owner, { topic: 'view.message', instance, data }, () => this.views.owner(instance) === owner)
+  }
+
+  // What the human did in a view goes to its owner only while the reach at the send holds ui.view, so none goes while
+  // the core is too busy to say. Each owner's go in the order they came, none to a port that ended since
+  private human(owner: string, body: ViewBody, still: () => boolean): void {
+    if (!this.viewers.has(owner)) return
+    const ends = this.ends.get(owner)
+    const next = (this.pending.get(owner) ?? Promise.resolve()).then(async () => {
+      const reach = await this.options.reach(owner).catch(() => null)
+      if (reach?.verbs.includes('ui.view') !== true || this.ends.get(owner) !== ends || !this.viewers.has(owner) || !still()) return
+      this.options.send(owner, body)
+    })
+    this.pending.set(owner, next)
+    void next.then(() => {
+      if (this.pending.get(owner) === next) this.pending.delete(owner)
+    })
   }
 
   // A view the human dragged onto one of the layout's zones, x and y where in the zone from 0 to 1

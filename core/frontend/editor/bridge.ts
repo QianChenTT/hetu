@@ -92,8 +92,9 @@ type Connection = {
   spent: { start: number, marks: number, chars: number, nodes: number }
   // The last command the human invoked through its binding, which one edit may place the cursor in answer to: its note,
   // version and selection and when the key came. Any other key, a binding changed, a refused edit with a cursor and
-  // ANSWER_MS gone close it, as a move of the caret or a change does at the edit
-  answering: { instance: string, version: number, selection: string, at: number } | null
+  // ANSWER_MS gone close it, as a move of the caret or a change does at the edit. sent says the command went naming the
+  // note, which no edit may answer before
+  answering: { instance: string, version: number, selection: string, at: number, sent: boolean } | null
 }
 
 class Refusal {
@@ -145,7 +146,7 @@ export class Drawer {
     this.settings = options.ui?.settings ?? noSettings
     this.ui = new UiPort({
       send: (owner, body) => this.tellOwner(owner, body),
-      reach: (owner, path) => this.reachOf(owner, path),
+      reach: (owner, path) => path === undefined ? new Promise(resolve => this.withCurrentReach(owner, undefined, resolve)) : this.reachOf(owner, path),
       hooks: options.ui?.hooks ?? noHooks,
       normal: key => normalKey(key, this.mac),
       reserved: key => RESERVED_KEYS.includes(key),
@@ -272,7 +273,7 @@ export class Drawer {
       const command = conn.bindings.get(key) as string
       // Where the human was when the key came, sent once the core says the plugin reads the note
       const at = open === undefined ? undefined : { version: open.versions.version, selection: open.selection() }
-      const answering = open === undefined || at === undefined ? null : { instance: open.id, version: at.version, selection: JSON.stringify(at.selection), at: this.clock() }
+      const answering = open === undefined || at === undefined ? null : { instance: open.id, version: at.version, selection: JSON.stringify(at.selection), at: this.clock(), sent: false }
       conn.answering = answering
       // Nothing goes and no edit answers the key unless the reach at the send holds ui.command, the note's when a note is
       // open and the plugin's own when none is. A reach the core did not answer holds none
@@ -286,6 +287,7 @@ export class Drawer {
           ? { topic: 'editor.command', command, instance: open.id, ...at }
           : { topic: 'editor.command', command, instance: null }
         conn.port.postMessage(JSON.stringify(event(body)))
+        if (answering !== null && body.instance !== null) answering.sent = true
       }
       this.withCurrentReach(conn.plugin, open?.path, send)
       return true
@@ -367,12 +369,12 @@ export class Drawer {
   }
 
   // Gives a plugin that just connected the views its reach holds. A reach the core did not answer holds nothing back and
-  // is asked again after a wait
+  // is asked again after a wait. An answer a newer core.security came during is left to that one's check
   private hold(conn: Connection, asked: Map<string, Promise<Reach>>, wait: number): void {
     void this.reachOf(conn.plugin).then(reach => {
       if (!this.live(conn)) return
       if (reach === unanswered) this.retry(conn, asked, wait, next => this.hold(conn, asked, next))
-      else this.ui.held(conn.plugin, reach.verbs)
+      else if (this.reaches === asked) this.ui.held(conn.plugin, reach.verbs)
     })
   }
 
@@ -386,7 +388,8 @@ export class Drawer {
   }
 
   // A note the plugin no longer reads is forgotten as told, so once it reads the note again it hears editor.opened, reads
-  // the text afresh and hears the range drawn then. A check overtaken by a newer core.security leaves told to the newer.
+  // the text afresh and hears the range drawn then. A check overtaken by a newer core.security leaves told and what the
+  // plugin holds to the newer.
   // A reach about the plugin itself the core did not answer takes nothing back and is asked again after a wait: its
   // views stay, every call is still held to the reach at the call and every key to the reach at the send
   private async recheck(conn: Connection, wait = RETRY_MS): Promise<void> {
@@ -395,6 +398,7 @@ export class Drawer {
     if (!this.live(conn)) return
     if (held === unanswered) this.retry(conn, asked, wait, next => void this.recheck(conn, next))
     else {
+      if (this.reaches !== asked) return
       this.ui.held(conn.plugin, held.verbs)
       if (!held.verbs.includes('ui.decoration')) this.endClick(conn.plugin)
       if (!held.verbs.includes('ui.command')) [conn.bindings, conn.answering] = [new Map(), null]
@@ -646,7 +650,7 @@ export class Drawer {
         }
         if (selection !== undefined) {
           const late = asked === null || this.clock() - asked.at > ANSWER_MS
-          if (late || asked.instance !== instance.id || asked.version !== call.args.version) throw new Refusal('not-granted')
+          if (late || !asked.sent || asked.instance !== instance.id || asked.version !== call.args.version) throw new Refusal('not-granted')
           if (instance.versions.version !== call.args.version) throw new Refusal('stale')
           if (JSON.stringify(instance.selection()) !== asked.selection) throw new Refusal('not-granted')
         }

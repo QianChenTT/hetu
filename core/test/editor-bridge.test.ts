@@ -1448,13 +1448,17 @@ describe("a plugin's own reach the core did not answer", () => {
     expect(timers.due).toEqual([])
   })
 
-  it('leaves the asking again to the check a newer core.security started', async () => {
+  it('leaves the asking again to the check a newer core.security started, one chain at a time', async () => {
     const { drawer, flag, timers, asksAboutPlugin } = throttledPlugin(['ui.command'])
     await bound(drawer)
     flag.plugin = true
+    // Two at once: the older check's busy answer lands after the newer started, so only the newer waits to ask
+    drawer.forget()
     drawer.forget()
     await settle()
     await settle()
+    expect(timers.due).toHaveLength(1)
+    // A newer one while a wait is due: the older wait asks nothing when it ends
     drawer.forget()
     await settle()
     await settle()
@@ -1462,7 +1466,39 @@ describe("a plugin's own reach the core did not answer", () => {
     const asked = asksAboutPlugin()
     timers.run()
     await settle()
+    await settle()
     expect(asksAboutPlugin()).toBe(asked + 1)
+    expect(timers.due).toHaveLength(1)
+  })
+
+  // The edit's ask about the note and the key's send wait on the same answer, which says no ui.command
+  it('lets no edit place the cursor in answer to a command still waiting on its reach that then does not go', async () => {
+    const reach: Record<string, Reach> = { alpha: { read: ['a.md'], edit: ['a.md'], verbs: ['ui.command', 'ui.edit'] } }
+    const made = note('n1', 'a.md', 'hello')
+    const { core, drawer } = started(reach, [made])
+    const answer = core.answers['gate.reach']
+    let release = () => {}
+    let held = false
+    core.answers['gate.reach'] = (args, sent) => {
+      if ((args as { path?: string }).path === undefined || held) return answer(args, sent)
+      held = true
+      return new Promise(resolve => {
+        release = () => resolve(answer(args, sent))
+      })
+    }
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    expect(await alpha.call('editor.bind', { bindings: [{ key: 'Mod-k', command: 'kill' }] })).toMatchObject({ ok: true })
+    expect(drawer.key('n1', 'Mod-k')).toBe(true)
+    const changes = ChangeSet.of({ from: 1, insert: 'x' }, 5).toJSON()
+    alpha.port.onmessage?.({ data: JSON.stringify({ v: 1, kind: 'call', id: 99, verb: 'editor.edit', args: { instance: 'n1', version: 0, changes, selection: { anchor: 2, head: 2 } } }) })
+    await settle()
+    reach.alpha.verbs = ['ui.edit']
+    release()
+    await settle()
+    await settle()
+    expect(alpha.events().filter(event => event.topic === 'editor.command')).toEqual([])
+    expect(alpha.sent.find(message => message.kind === 'reply' && message.id === 99)).toMatchObject({ ok: false, refusal: { code: 'not-granted' } })
   })
 
   it('asks again when the first reach at connect was throttled, and holds nothing back meanwhile', async () => {
