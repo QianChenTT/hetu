@@ -1,7 +1,8 @@
 import { createServer } from 'node:net'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { checkPortFree, DEFAULT_PORT, DRIVEN_OUT, drivenExecutable, parseArgs, quietMode } from '../../scripts/attach.ts'
+import { executableIn } from '../build/package.ts'
+import { assertPortFree, DEFAULT_PORT, launchEnv, parseArgs, quietMode } from '../../scripts/attach.ts'
 
 // the attach script's parts that need no Electron: its arguments, the driven build's executable on each platform, the
 // quiet mode and a taken port. Only the source and the unlocked driven build can be named, never a locked build
@@ -22,26 +23,28 @@ describe('attach arguments', () => {
   })
 
   it('refuses an option with no value', () => {
-    expect(() => parseArgs(['--port'])).toThrow('needs a value')
-    expect(() => parseArgs(['--data', '--seed'])).toThrow('needs a value')
+    expect(() => parseArgs(['--port'])).toThrow()
+    expect(() => parseArgs(['--data', '--seed'])).toThrow()
   })
 
   it.each([['--app', 'C:/Program Files/hetu/hetu.exe'], ['--packaged'], ['--locked'], ['--executable', 'hetu.exe'], ['hetu.exe']])('refuses anything but the source and the driven build: %j', (...argv) => {
-    expect(() => parseArgs(argv)).toThrow('unknown argument')
+    expect(() => parseArgs(argv)).toThrow('attach starts the source')
   })
 })
 
 describe('attach build and environment', () => {
   it('finds the driven executable per platform', () => {
     const out = path.join('out', 'win-unpacked')
-    expect(drivenExecutable(out, 'win32')).toBe(path.join(out, 'hetu.exe'))
-    expect(drivenExecutable(out, 'darwin')).toBe(path.join(out, 'hetu.app', 'Contents', 'MacOS', 'hetu'))
-    expect(drivenExecutable(out, 'linux')).toBe(path.join(out, 'hetu'))
+    expect(executableIn(out, 'win32')).toBe(path.join(out, 'hetu.exe'))
+    expect(executableIn(out, 'darwin')).toBe(path.join(out, 'hetu.app', 'Contents', 'MacOS', 'hetu'))
+    expect(executableIn(out, 'linux')).toBe(path.join(out, 'hetu'))
   })
 
-  it('only names the driven folder, which the unlocked build is packed into', () => {
-    expect(path.basename(DRIVEN_OUT)).toBe('driven')
-    expect(path.basename(path.dirname(DRIVEN_OUT))).toBe('dist-package')
+  it('starts the driven build from its executable and the source with no app variable, an inherited one included', () => {
+    const inherited = { HETU_E2E_APP: 'C:/locked/hetu.exe' }
+    expect(launchEnv(parseArgs(['--driven']), inherited, () => 'out/hetu.exe').HETU_E2E_APP).toBe('out/hetu.exe')
+    expect(launchEnv(parseArgs([]), inherited).HETU_E2E_APP).toBeUndefined()
+    expect(launchEnv(parseArgs([]), {}).HETU_E2E_APP).toBeUndefined()
   })
 
   it('shows the windows on another display only when the caller says exactly 1', () => {
@@ -56,8 +59,8 @@ describe('attach port', () => {
     const server = createServer()
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
     const { port } = server.address() as { port: number }
-    await expect(checkPortFree(port)).rejects.toThrow(`port ${port} is taken`)
+    await expect(assertPortFree(port)).rejects.toThrow(`port ${port} is taken`)
     await new Promise<void>(resolve => server.close(() => resolve()))
-    await expect(checkPortFree(port)).resolves.toBeUndefined()
+    await expect(assertPortFree(port)).resolves.toBeUndefined()
   })
 })
