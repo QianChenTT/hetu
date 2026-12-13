@@ -1055,10 +1055,11 @@ describe('a view frame', () => {
     return { dropped: dropped.length, insideHold }
   }
   // A press sent as a hand sends it, not waited for: a held page never answers it, so the call would wait out the hold. It
-  // returns once main saw the press go down and then focus in the frame of host, or after 3 s. A frame that takes focus
-  // back at once may hold it too briefly for a look every 50 ms to catch it anywhere else
-  const pressHeld = async (app: ElectronApplication, editor: Page, at: { x: number, y: number }, host: string) => {
-    await app.evaluate(({ webContents }, [url, x, y]) => {
+  // returns once main saw the press go down and then focus in the frame of host, or after 3 s by the clock, as each look
+  // is a round trip to main that takes its own time on a slow runner. A frame that takes focus back at once may hold it
+  // too briefly for a look every 50 ms to catch it anywhere else. clickCount 2 sends the second press of a double click
+  const pressHeld = async (app: ElectronApplication, editor: Page, at: { x: number, y: number }, host: string, clickCount = 1) => {
+    await app.evaluate(({ webContents }, [url, x, y, count]) => {
       const contents = webContents.getAllWebContents().find(each => each.getURL() === url)!
       const scope = globalThis as unknown as { pressSeen: boolean }
       scope.pressSeen = false
@@ -1071,11 +1072,12 @@ describe('a view frame', () => {
       if (!contents.debugger.isAttached()) contents.debugger.attach('1.3')
       const send = (type: string, more: object) => { void contents.debugger.sendCommand('Input.dispatchMouseEvent', { type, x, y, ...more }).catch(() => {}) }
       send('mouseMoved', { button: 'none' })
-      send('mousePressed', { button: 'left', clickCount: 1 })
-      send('mouseReleased', { button: 'left', clickCount: 1 })
-    }, [editor.url(), at.x, at.y] as const)
+      send('mousePressed', { button: 'left', clickCount: count })
+      send('mouseReleased', { button: 'left', clickCount: count })
+    }, [editor.url(), at.x, at.y, clickCount] as const)
     const pressSeen = () => app.evaluate(() => (globalThis as unknown as { pressSeen: boolean }).pressSeen)
-    for (let waited = 0; waited < 3000 && !((await pressSeen()) && ((await focusedUrl(app)) ?? '').startsWith(`hetu://${host}.views/`)); waited += 50) await tick(50)
+    const deadline = Date.now() + 3000
+    while (Date.now() < deadline && !((await pressSeen()) && ((await focusedUrl(app)) ?? '').startsWith(`hetu://${host}.views/`))) await tick(50)
     await tick(200)
     expect(await pressSeen()).toBe(true)
     expect(await focusedUrl(app)).toMatch(new RegExp(`^hetu://${host}\\.views/`))
@@ -1163,6 +1165,70 @@ describe('a view frame', () => {
     const text = 'abcdefghijkl'
     expect(await typeThroughMain(app, text, 20)).toEqual([])
     await until(async () => keysOf(await said()) === text.length)
+  })
+
+  it('hears every key typed right after a double click in the frame let in, each press of it kept let in (D-909)', async () => {
+    const { app, editor, said } = await framed()
+    await open(editor, 'a.md')
+    const at = await inRow(editor, 'kanban')
+    await editor.mouse.click(at.x, at.y)
+    await until(async () => (await said()).some(data => data.opened === 'row-1'))
+    await tick(400)
+    await editor.mouse.click(at.x + 40, at.y, { clickCount: 2 })
+    const text = 'abcdefghijkl'
+    expect(await typeThroughMain(app, text, 20)).toEqual([])
+    await until(async () => keysOf(await said()) === text.length)
+  })
+
+  // A box of the page's own over a frame, as a layer left open on a press elsewhere would be, which the test draws in the
+  // page's layers with no change to the page's code: the views menu and the core's other layers close on a press in a
+  // frame. Chromium can't place a press there without asking the page, so while the page is held main hears it only
+  // once the hold ends. What is tested here is that main is told of the box over the frame, drawn after it, and the
+  // rule main runs on it is tested beside main's key routing
+  it('tells main of a box of the page\'s own drawn over a frame, after the frame, once the page drew it (D-909)', async () => {
+    const { app, editor } = await framed()
+    await app.evaluate(({ webContents }) => {
+      const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
+      const scope = globalThis as unknown as { placesTold: unknown[] }
+      scope.placesTold = []
+      contents.ipc.on('hetu:frames-at', (_event, told: unknown) => void scope.placesTold.push(told))
+    })
+    const frame = (await frameOf(editor, 'kanban').boundingBox())!
+    await editor.evaluate(([left, top]) => {
+      const box = document.createElement('div')
+      box.style.cssText = `position: fixed; z-index: 2147483645; left: ${left}px; top: ${top}px; width: 120px; height: 80px; background: #ffffff`
+      document.getElementById('page-layers')!.append(box)
+    }, [frame.x + 60, frame.y + 60] as const)
+    type Told = { boxes: { url: string | null, left: number, top: number, width: number, height: number }[] }
+    const last = () => app.evaluate(() => (globalThis as unknown as { placesTold: unknown[] }).placesTold.at(-1) as Told | undefined)
+    const over = (told: Told | undefined) => told?.boxes.findIndex(box => box.url === null && box.left === frame.x + 60 && box.top === frame.y + 60 && box.width === 120 && box.height === 80) ?? -1
+    await until(async () => over(await last()) !== -1)
+    const told = (await last())!
+    const at = told.boxes.findIndex(box => box.url?.startsWith('hetu://kanban.views/') === true)
+    expect(at).not.toBe(-1)
+    expect(at).toBeLessThan(over(told))
+  })
+
+  it.each(heldPaces)('hears none of the typing at a key each $gap ms after a press in it once the window was resized while the page is held (D-909)', async ({ gap, text, hold }) => {
+    const { app, editor, said } = await framed()
+    await open(editor, 'a.md')
+    const at = await inRow(editor, 'kanban')
+    await editor.mouse.click(at.x, at.y)
+    await until(async () => (await said()).some(data => data.opened === 'row-1'))
+    await tick(400)
+    const resize = () => app.evaluate(({ BrowserWindow, webContents }) => {
+      const window = BrowserWindow.fromWebContents(webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!)!
+      const [width, height] = window.getSize()
+      window.setSize(width! + 120, height! + 80)
+    })
+    const ran = await typeWhileHeld(app, editor, text, gap, hold, async () => {
+      await resize()
+      await tick(200)
+      await pressHeld(app, editor, at, 'kanban')
+    })
+    expect(ran.insideHold).toBe(true)
+    expect(keysOf(await said())).toBe(0)
+    expect(ran.dropped).toBe(text.length)
   })
 })
 

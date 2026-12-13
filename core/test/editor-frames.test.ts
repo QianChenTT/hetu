@@ -248,7 +248,7 @@ describe('the theme the frames are offered', () => {
 
   it('sends main a theme again after a refusal and not after an answer', async () => {
     const { link, sent } = linked([false])
-    const frames = new Frames(link, {} as HTMLElement, () => {}, () => false)
+    const frames = new Frames(link, { children: [], parentElement: null, getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }) } as unknown as HTMLElement, () => {}, () => false)
     const theme = { '--hetu-color-bg': '#ffffff' }
     frames.theme(theme)
     await settle()
@@ -275,7 +275,9 @@ describe('a frame removed for navigating', () => {
         return { ok: false, refusal: { code: 'invalid' } }
       },
     } as unknown as CoreLink
-    const frames = new Frames(link, {} as HTMLElement, () => {}, instance => closed.has(instance))
+    // A layer holding nothing, as no frame loads
+    const host = { children: [], parentElement: null, getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }) }
+    const frames = new Frames(link, host as unknown as HTMLElement, () => {}, instance => closed.has(instance))
     const box = { left: 0, top: 0, width: 10, height: 10 }
     return { frames, asked, closed, box }
   }
@@ -393,16 +395,20 @@ const url = `hetu://kanban.views/${'0'.repeat(32)}/board.html`
 // A page with a note and one frame, let in by a press and told to main
 async function letIn(box: Rect | null = null) {
   vi.useFakeTimers()
-  const element = { dataset: {}, style: {}, setAttribute: () => {}, addEventListener: () => {}, blur: () => {}, remove: () => {}, getBoundingClientRect: () => ({ left: 10, top: 20, width: 300, height: 400 }) }
+  // The layer holding the frame, the page's whole size, and nothing else drawn
+  const children: object[] = []
+  const element = { dataset: {}, style: {}, hidden: false, children: [], setAttribute: () => {}, addEventListener: () => {}, blur: () => {}, remove: () => void children.splice(children.indexOf(element), 1), getBoundingClientRect: () => ({ left: 10, top: 20, width: 300, height: 400 }) }
   const body = {}
   const note = {}
   // What a press lands on, the frame unless a test points elsewhere
   const under = { at: element as object }
   const page = { body, activeElement: body as object | null, createElement: () => element, elementFromPoint: () => under.at }
   vi.stubGlobal('document', page)
+  vi.stubGlobal('getComputedStyle', (of: { hidden?: boolean }) => ({ display: of.hidden === true ? 'none' : 'block', position: 'absolute', pointerEvents: 'auto', visibility: 'visible', overflowX: 'hidden', overflowY: 'hidden', contain: 'paint', zIndex: '1' }))
   const link = { call: async () => ({ ok: true, result: { url } }) } as unknown as CoreLink
   const view = { innerWidth: 1000, innerHeight: 600, addEventListener: () => {} }
-  const frames = new Frames(link, { append: () => {}, ownerDocument: { defaultView: view } } as unknown as HTMLElement, () => {}, () => false)
+  const host = { append: (child: object) => void children.push(child), children, parentElement: null, ownerDocument: { defaultView: view, body: { children: [] } }, getBoundingClientRect: () => ({ left: 0, top: 0, width: 2000, height: 2000 }) }
+  const frames = new Frames(link, host as unknown as HTMLElement, () => {}, () => false)
   const told: (string | null)[] = []
   // Each word to main with the number of the last press the page heard
   const seen: number[] = []
@@ -554,7 +560,8 @@ describe("focus the page rests on its own title as a press is on its way to a fr
     expect(told).toEqual([url, null, url])
   })
 
-  // Each first press lands in the frame let in, which main is told again since main forgets it on any press (D-909)
+  // Each first press lands in the frame let in, which main is told again with the press's number, so a word main set
+  // aside as older than the press comes right (D-909)
   it("lets it in no more than with no press once focus moved on in the page, 500 ms passed or the frame isn't on screen", async () => {
     const moved = await letIn(shown)
     moved.press()
@@ -710,28 +717,28 @@ describe('where the frames sit, as main is told (D-909)', () => {
 
   it('tells main each frame on screen by its URL and box, with the page\'s size, once it is loaded and as the layout places it', async () => {
     const { placed } = await letIn(shown)
-    expect(placed).toEqual([{ width: 1000, height: 600, frames: [{ url, left: 10, top: 20, width: 300, height: 400 }] }])
+    expect(placed).toEqual([{ width: 1000, height: 600, boxes: [{ url, left: 10, top: 20, width: 300, height: 400 }] }])
   })
 
   it('tells main again only when that changed: a frame hidden, a page of another size, the frame gone', async () => {
     const { frames, placed, view } = await letIn(shown)
-    frames.forget(new Set(['v1']))
+    frames.placed()
     expect(placed).toHaveLength(1)
     frames.place('kanban', 'v1', 'board', null)
-    frames.forget(new Set(['v1']))
-    expect(placed.at(-1)).toEqual({ width: 1000, height: 600, frames: [] })
+    frames.placed()
+    expect(placed.at(-1)).toEqual({ width: 1000, height: 600, boxes: [] })
     frames.place('kanban', 'v1', 'board', shown)
-    frames.forget(new Set(['v1']))
+    frames.placed()
     view.innerWidth = 1200
-    frames.forget(new Set(['v1']))
-    expect(placed.at(-1)).toEqual({ width: 1200, height: 600, frames: [{ url, left: 10, top: 20, width: 300, height: 400 }] })
+    frames.placed()
+    expect(placed.at(-1)).toEqual({ width: 1200, height: 600, boxes: [{ url, left: 10, top: 20, width: 300, height: 400 }] })
     frames.remove('v1', false)
-    expect(placed.at(-1)).toEqual({ width: 1200, height: 600, frames: [] })
+    expect(placed.at(-1)).toEqual({ width: 1200, height: 600, boxes: [] })
     expect(placed).toHaveLength(5)
   })
 
   it('tells main of no frame hidden by the layout or not yet loaded', async () => {
     const { placed } = await letIn()
-    expect(placed).toEqual([{ width: 1000, height: 600, frames: [] }])
+    expect(placed).toEqual([{ width: 1000, height: 600, boxes: [] }])
   })
 })

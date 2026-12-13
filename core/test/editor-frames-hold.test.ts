@@ -252,7 +252,9 @@ describe('a frame\'s open on the page', () => {
     } as unknown as CoreLink
     const gone = new Set<string>()
     const opened: string[] = []
-    const frames = new Frames(link, { append: () => {} } as unknown as HTMLElement, () => {}, instance => gone.has(instance))
+    // A layer that holds none of the frames appended, so main is told of no box
+    const emptyLayer = { children: [], parentElement: null, getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }) }
+    const frames = new Frames(link, { append: () => {}, ...emptyLayer } as unknown as HTMLElement, () => {}, instance => gone.has(instance))
     // Each check asked as a waiting open is made the human's, refused for a note in refused
     const checked: string[] = []
     const refused = new Set<string>()

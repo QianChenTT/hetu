@@ -444,7 +444,9 @@ describe('a key main drops before it reaches a frame the page did not let focus 
 // Kanban's frame on the left, board's beside it, in a page 1000 by 600
 const kanbanAt = 'hetu://kanban.views/0123456789abcdef0123456789abcdef/board.html'
 const boardAt = 'hetu://board.views/fedcba9876543210fedcba9876543210/index.html'
-const side = { width: 1000, height: 600, frames: [{ url: kanbanAt, left: 0, top: 0, width: 300, height: 600 }, { url: boardAt, left: 300, top: 0, width: 300, height: 600 }] }
+const side = { width: 1000, height: 600, boxes: [{ url: kanbanAt, left: 0, top: 0, width: 300, height: 600 }, { url: boardAt, left: 300, top: 0, width: 300, height: 600 }] }
+// Something of the page's own, such as a menu, over the top of kanban's frame
+const menu = { url: null, left: 100, top: 0, width: 400, height: 200 }
 const at = (x: number, y: number) => ({ x, y, width: 1000, height: 600 })
 
 describe('the frame let in after a press main pushes, by where the page placed its frames (D-909)', () => {
@@ -474,11 +476,11 @@ describe('the frame let in after a press main pushes, by where the page placed i
   })
 
   it('ends it on a press once the frame closed, the page placing the others without it', () => {
-    expect(letInAfterPress(kanbanAt, at(150, 300), { ...side, frames: side.frames.slice(1) })).toBe(null)
-    expect(letInAfterPress(kanbanAt, at(150, 300), { ...side, frames: [] })).toBe(null)
+    expect(letInAfterPress(kanbanAt, at(150, 300), { ...side, boxes: side.boxes.slice(1) })).toBe(null)
+    expect(letInAfterPress(kanbanAt, at(150, 300), { ...side, boxes: [] })).toBe(null)
   })
 
-  it('ends it on a press inside it while the page is held after a resize or zoom, its frames placed at another size', () => {
+  it('ends it on a press inside it before the page placed its frames at the window\'s size now, after a resize or zoom', () => {
     expect(letInAfterPress(kanbanAt, { x: 150, y: 300, width: 1200, height: 600 }, side)).toBe(null)
     expect(letInAfterPress(kanbanAt, { x: 150, y: 300, width: 1000, height: 500 }, side)).toBe(null)
     expect(letInAfterPress(kanbanAt, { x: 150, y: 300, width: 1000.8, height: 599.2 }, side)).toBe(kanbanAt)
@@ -488,19 +490,44 @@ describe('the frame let in after a press main pushes, by where the page placed i
     expect(letInAfterPress(null, at(150, 300), side)).toBe(null)
     expect(letInAfterPress(null, at(450, 300), side)).toBe(null)
     const bare = 'hetu://kanban.views/board.html'
-    expect(letInAfterPress(bare, at(150, 300), { ...side, frames: [{ ...side.frames[0]!, url: bare }] })).toBe(null)
+    expect(letInAfterPress(bare, at(150, 300), { ...side, boxes: [{ ...side.boxes[0]!, url: bare }] })).toBe(null)
   })
 
-  it('takes the page\'s word on where frames sit only as plain numbers and URLs, and none past the cap', () => {
+  it('ends it on a press on anything drawn over it, the page\'s own or a frame sharing its place, and keeps it beside what is drawn over it', () => {
+    const covered = { ...side, boxes: [...side.boxes, menu] }
+    expect(letInAfterPress(kanbanAt, at(150, 100), covered)).toBe(null)
+    expect(letInAfterPress(kanbanAt, at(50, 100), covered)).toBe(kanbanAt)
+    expect(letInAfterPress(kanbanAt, at(150, 300), covered)).toBe(kanbanAt)
+    expect(letInAfterPress(boardAt, at(450, 100), covered)).toBe(null)
+    // Two frames in one place: the one drawn later takes every press there, the one under it none
+    const shared = { ...side, boxes: [side.boxes[0]!, { ...side.boxes[0]!, url: boardAt }] }
+    expect(letInAfterPress(kanbanAt, at(150, 300), shared)).toBe(null)
+    expect(letInAfterPress(boardAt, at(150, 300), shared)).toBe(boardAt)
+  })
+
+  it('keeps it on a press over what is drawn under it, the frame drawn later than another or the page\'s own', () => {
+    const under = { ...side, boxes: [menu, { ...side.boxes[0]!, url: boardAt }, side.boxes[0]!] }
+    expect(letInAfterPress(kanbanAt, at(150, 100), under)).toBe(kanbanAt)
+  })
+
+  it('ends it on any press when the frame let in is in no box or in more than one, which leaves where it sits in doubt', () => {
+    const twice = { ...side, boxes: [side.boxes[0]!, { ...side.boxes[0]!, url: `${kanbanAt}#x`, left: 600 }] }
+    expect(letInAfterPress(kanbanAt, at(150, 300), twice)).toBe(null)
+    expect(letInAfterPress(kanbanAt, at(650, 300), twice)).toBe(null)
+    expect(letInAfterPress(kanbanAt, at(150, 300), { ...side, boxes: [menu] })).toBe(null)
+  })
+
+  it('takes the page\'s word on where frames sit only as plain numbers and URLs or none, and none past the cap', () => {
     expect(framePlacesOf(side)).toEqual(side)
-    for (const told of [null, 'x', {}, { ...side, width: '1000' }, { ...side, height: Number.NaN }, { ...side, frames: {} },
-      { ...side, frames: [{ ...side.frames[0]!, left: Infinity }] }, { ...side, frames: [{ ...side.frames[0]!, url: 1 }] }, { ...side, frames: [null] }]) {
+    expect(framePlacesOf({ ...side, boxes: [menu] })).toEqual({ ...side, boxes: [menu] })
+    for (const told of [null, 'x', {}, { ...side, width: '1000' }, { ...side, height: Number.NaN }, { ...side, boxes: {} }, { width: 1000, height: 600, frames: side.boxes },
+      { ...side, boxes: [{ ...side.boxes[0]!, left: Infinity }] }, { ...side, boxes: [{ ...side.boxes[0]!, url: 1 }] }, { ...side, boxes: [{ ...menu, url: undefined }] }, { ...side, boxes: [null] }]) {
       expect(framePlacesOf(told)).toBe(null)
     }
-    const many = Array.from({ length: MAX_FRAME_PLACES + 1 }, () => side.frames[0]!)
-    expect(framePlacesOf({ ...side, frames: many.slice(1) })).not.toBe(null)
-    expect(framePlacesOf({ ...side, frames: many })).toBe(null)
-    expect(framePlacesOf({ ...side, frames: [{ ...side.frames[0]!, extra: 1 }] })).toEqual({ ...side, frames: [side.frames[0]] })
+    const many = Array.from({ length: MAX_FRAME_PLACES + 1 }, () => side.boxes[0]!)
+    expect(framePlacesOf({ ...side, boxes: many.slice(1) })).not.toBe(null)
+    expect(framePlacesOf({ ...side, boxes: many })).toBe(null)
+    expect(framePlacesOf({ ...side, boxes: [{ ...side.boxes[0]!, extra: 1 }] })).toEqual({ ...side, boxes: [side.boxes[0]] })
   })
 })
 
