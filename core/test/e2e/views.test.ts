@@ -330,13 +330,13 @@ describe("hetu's layout", () => {
     expect(await divider.evaluate(element => element.nextElementSibling!.getBoundingClientRect().height)).toBe(50)
   })
 
-  it('says where a view that stopped can be started', async () => {
+  it('says where a view that stopped is restarted or switched on', async () => {
     const { app, editor } = await started({ plugins: { board: { granted: viewer, manifest: { views: view('cards') } } } })
     await app.evaluate(({ BrowserWindow }) => {
       process.kill(BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://workers/?for=board')!.webContents.getOSProcessId(), 'SIGKILL')
     })
     await until(async () => (await editor.locator('.hetu-down').count()) === 1)
-    expect(await editor.locator('.hetu-down').innerText()).toBe("board isn't running. It can be started in the trusted window, in the Plugins tab")
+    expect(await editor.locator('.hetu-down').innerText()).toBe("board isn't running. Restart it, or switch it on, in the trusted window's Plugins tab")
   })
 
   it('folds the side whose views rank lowest in a narrow window, and a favorite keeps its side open', async () => {
