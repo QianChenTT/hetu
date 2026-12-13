@@ -176,6 +176,34 @@ export const installProblemWords: Readonly<Record<InstallProblem, string>> = Obj
   none: 'No plugin in it. A plugin’s folder holds hetu-plugin.json',
 })
 
+// The word in deny a problem's note is drawn under (D-858): REFUSED when a check of hetu's said no to what came, FAILED
+// when hetu couldn't get it. null for the human's own stop, which is a plain note. A new problem has no word until one
+// is picked here
+export type InstallMark = 'REFUSED' | 'FAILED' | null
+export const installProblemMarks: Readonly<Record<InstallProblem, InstallMark>> = Object.freeze({
+  'not-github': 'REFUSED',
+  'off-github': 'REFUSED',
+  'no-release': 'REFUSED',
+  'not-found': 'FAILED',
+  'no-zip': 'REFUSED',
+  'digest-mismatch': 'REFUSED',
+  'rate-limited': 'FAILED',
+  offline: 'FAILED',
+  'timed-out': 'FAILED',
+  cancelled: null,
+  'bad-answer': 'FAILED',
+  invalid: 'REFUSED',
+  name: 'REFUSED',
+  duplicate: 'REFUSED',
+  special: 'REFUSED',
+  encrypted: 'REFUSED',
+  'too-many': 'REFUSED',
+  'too-big': 'REFUSED',
+  'not-a-folder': 'REFUSED',
+  'same-id': 'REFUSED',
+  none: 'REFUSED',
+})
+
 // What an install says of the plugins it takes, which no signature proves yet
 export const UNSIGNED = 'Unsigned: nothing proves who made these plugins. Install only what comes from a source you trust'
 

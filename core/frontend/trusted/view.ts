@@ -4,7 +4,7 @@
 import { type HeldRequest, type ListedIdentity, type ListedPlugin, type SecurityList, START_HUNG, type StoppedMode } from '../../api/actions.ts'
 import { changeEffect, type Change } from '../../api/changes.ts'
 import { limitNames, defaultLimits, type LimitName } from '../../api/limits.ts'
-import { isRead, limitLabels, waitsForApprove } from '../../api/trusted.ts'
+import { type InstallMark, isRead, limitLabels, waitsForApprove } from '../../api/trusted.ts'
 import { grantView } from './grants.ts'
 import { limitGroups, parseLimit, unitOf, valueText, type LimitUnit } from './limit-words.ts'
 import { installBox, Installer, installSay, type InstallBox, type InstallFlow } from './install.ts'
@@ -351,11 +351,19 @@ export const requestKey = ({ id, heading, notes, type, revoke }: NonNullable<Scr
 // An answer at the place it was pressed at, its note null while it is on its way. It stays until the tab is picked again
 // or the same place answers anew, so a press never takes a line away above what was pressed. One that went through is
 // quiet: the switch, the state or the row that changed says it and only the status line reads it out. A note beside the
-// Install controls for a press that found nothing is not quiet though the reply went through: it is drawn with no
-// Dismiss and stays until the tab is picked again or that place answers anew. again is the change a refused Confirm's
+// Install controls for a press that found nothing is not quiet though the reply went through: one a check of hetu's said
+// no to or hetu couldn't get is refused, the others are drawn with no Dismiss and stay until the tab is picked again or
+// that place answers anew. again is the change a refused Confirm's
 // request was for, asked again from its place. size is the lines of the Confirm a
-// press on its way will likely raise, for the card that stands in for it
-export type Said = { readonly place: string, readonly note: string | null, readonly refused: boolean, readonly quiet?: boolean, readonly again?: Change, readonly size?: number }
+// press on its way will likely raise, for the card that stands in for it. failed draws a refused note under FAILED, for
+// what hetu couldn't get and no check of its own said no to (D-858)
+export type Said = {
+  readonly place: string, readonly note: string | null, readonly refused: boolean, readonly failed?: true, readonly quiet?: boolean, readonly again?: Change
+  readonly size?: number
+}
+
+// The word in deny of a refused note: FAILED for what hetu couldn't get, REFUSED for the rest (D-858)
+export const deniedWord = ({ failed }: { failed?: true }) => (failed === true ? 'FAILED' : 'REFUSED')
 
 // What the page draws: the screen, a note above the tabs on the last answer, whether it says a change was refused and
 // the request first in line the human's own ask raised. from is the place in the list that ask was pressed at, null for
@@ -411,7 +419,7 @@ export function saidIn({ said = [], screen: { tab, stopped } }: Shown): readonly
 }
 
 // The note above the tabs: the page's own or an answer whose place isn't drawn
-export function topNote(shown: Shown): { note: string | null, refused: boolean } {
+export function topNote(shown: Shown): { note: string | null, refused: boolean, failed?: true } {
   const drawn = saidIn(shown)
   return shown.said?.findLast(one => one.note !== null && one.quiet !== true && !drawn.includes(one)) ?? shown
 }
@@ -433,7 +441,7 @@ export function newlySaid(shown: Shown | null, before: Shown | null): string | n
   if (request !== null && (was === null || requestKey(request) !== requestKey(was))) return `Waiting for your Confirm: ${request.text}`
   const said = saidIn(shown).findLast(({ note }) => note !== null)
   if (said !== undefined && !before?.said?.includes(said)) {
-    if (said.place === INSTALL_PLACE) return said.note
+    if (said.place === INSTALL_PLACE) return said.refused ? `${deniedWord(said)} ${said.note}` : said.note
     const who = said.place.startsWith(IDENTITY_PLACE) ? 'Identities' : rowKeyOf(said.place).split(':')[1]
     return `${who}: ${said.refused ? 'refused, ' : ''}${said.note}`
   }
@@ -492,10 +500,10 @@ export class TrustedPage extends Store<Shown | null> {
     this.inFocusDelay = inFocusDelay
     this.installer = new Installer({
       call: (action, args, then) => this.call(action, args, then),
-      settle: (reply, note, beside) => {
+      settle: (reply, note, beside, mark) => {
         this.drop(INSTALL_PLACE)
         // A note beside the controls says what the press gave nothing for, so it is drawn and not quiet
-        this.settle(reply, 'other', note, { from: beside === true ? INSTALL_PLACE : null, loud: beside === true })
+        this.settle(reply, 'other', note, { from: beside === true ? INSTALL_PLACE : null, loud: beside === true, mark })
       },
       redraw: () => this.redraw(),
     })
@@ -638,14 +646,15 @@ export class TrustedPage extends Store<Shown | null> {
   // A choice in the stopped mode that applied at once, with confirmOff on, starts hetu again as a Confirm does
   // place is null for above the tabs. A note above the tabs stays through an answer in the list, so nothing above what was
   // pressed goes
-  private put(note: string | null, refused: boolean, place: string | null, quiet = false, again?: Change, size?: number): void {
+  private put(note: string | null, refused: boolean, place: string | null, quiet = false, again?: Change, size?: number, mark?: InstallMark): void {
     if (place === null) {
       this.above = note
       this.refused = refused
       return
     }
     this.drop(place)
-    this.said = [...this.said, { place, note, refused, ...(quiet ? { quiet } : {}), ...(again !== undefined ? { again } : {}), ...(size !== undefined ? { size } : {}) }]
+    const marks = { ...(mark === 'FAILED' ? { failed: true } as const : {}), ...(quiet ? { quiet } : {}), ...(again !== undefined ? { again } : {}), ...(size !== undefined ? { size } : {}) }
+    this.said = [...this.said, { place, note, refused, ...marks }]
   }
 
   private drop(place: string): void {
@@ -659,8 +668,12 @@ export class TrustedPage extends Store<Shown | null> {
   }
 
   // said is a note of the caller's own for an answer the core gave, from the place in the list or of the Install
-  // controls it was pressed at
-  private settle(reply: Reply, sent: 'request' | 'other' = 'other', said?: string, { from = null, answered = () => {}, again, loud = false }: { from?: string | null, answered?: () => void, again?: Change, loud?: boolean } = {}): void {
+  // controls it was pressed at. mark is the word an Install problem is drawn under, which an answer that went through
+  // has no code for
+  private settle(
+    reply: Reply, sent: 'request' | 'other' = 'other', said?: string,
+    { from = null, answered = () => {}, again, loud = false, mark }: { from?: string | null, answered?: () => void, again?: Change, loud?: boolean, mark?: InstallMark } = {},
+  ): void {
     const code = reply.ok === true ? null : reply.refusal?.code
     // A Confirm answers throttled when it came too soon or with no press main heard. A request answers throttled inside
     // the input delay as well as when its sender's places are full or no press came with it, the delay told apart by the
@@ -668,7 +681,8 @@ export class TrustedPage extends Store<Shown | null> {
     const note = said !== undefined ? said
       : code === 'throttled' && sent === 'request' ? (this.inFocusDelay() ? TOO_SOON : REQUEST_REFUSED)
         : typeof code === 'string' ? (from !== null ? code === 'unavailable' ? this.cannotStart(from) : inList[code] : undefined) ?? notes[code] ?? `Refused: ${code}` : null
-    if (note !== null || from === null) this.put(note, typeof code === 'string', from, said !== undefined && typeof code !== 'string' && !loud, again)
+    const refused = typeof code === 'string' || (mark !== undefined && mark !== null)
+    if (note !== null || from === null) this.put(note, refused, from, said !== undefined && !refused && !loud, again, undefined, mark)
     else {
       // What stood there while it asked goes in the same draw as what takes its place
       const then = answered

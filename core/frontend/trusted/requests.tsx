@@ -9,7 +9,7 @@ import { Commands } from './plugins.tsx'
 import type { FoundRow, InstallBox } from './install.ts'
 import { rowKeyOf } from './rows.ts'
 import { DrawingContext, goToFirstRequest, useDrawing } from './drawing.tsx'
-import { type Choice, choiceChange, confirmPlace, inRow, type Part, placedKey, type Said, type Screen, type Shown, STOPPED_PLACE, topNote, type TrustedPage } from './view.ts'
+import { type Choice, choiceChange, confirmPlace, deniedWord, inRow, type Part, placedKey, type Said, type Screen, type Shown, STOPPED_PLACE, topNote, type TrustedPage } from './view.ts'
 import { Word } from './word.tsx'
 
 // What the controls say while they take no press, in the foot of the window and never in the strip that names it
@@ -196,8 +196,8 @@ function Stated({ line }: { line: string }) {
 
 // A note the core has no words for starts with the word itself. Keyed by the note, so a screen reader hears the word
 // again with the next one
-function RefusedNote({ note }: { note: string }) {
-  return note.startsWith('Refused') ? <Stated line={note} /> : <><Word hue="deny">REFUSED</Word>{` ${note}`}</>
+function RefusedNote({ note, failed }: { note: string, failed?: true }) {
+  return note.startsWith('Refused') ? <Stated line={note} /> : <><Word hue="deny">{deniedWord({ failed })}</Word>{` ${note}`}</>
 }
 
 function Lines({ lines, label, className }: { lines: string[], label: string, className?: string }) {
@@ -294,9 +294,9 @@ const answerAt = (place: string) => `${place} answer`
 
 // A note with the word of a refusal, read aloud where it is drawn but at its place in the list, whose words the status
 // line says
-export function Noted({ note, refused, place }: Omit<Said, 'place'> & { place?: string }) {
+export function Noted({ note, refused, failed, place }: Omit<Said, 'place'> & { place?: string }) {
   const listed = place === undefined ? { 'aria-live': 'polite' as const } : { tabIndex: -1, 'data-key': answerAt(place) }
-  return <p className="note" {...listed}>{refused && note !== null ? <RefusedNote key={note} note={note} /> : note}</p>
+  return <p className="note" {...listed}>{refused && note !== null ? <RefusedNote key={note} note={note} failed={failed} /> : note}</p>
 }
 
 // A press in the list: asking while its answer is on its way, then what hetu turned down in a word apart from a row's
@@ -315,7 +315,7 @@ export function Answer({ said, page, grey }: { said: Said, page: TrustedPage, gr
   }
   return (
     <p className="note" tabIndex={-1} data-key={answerAt(place)}>
-      {said.refused ? <><Word hue="deny">REFUSED</Word>{` ${note}`}</> : note}
+      {said.refused ? <><Word hue="deny">{deniedWord(said)}</Word>{` ${note}`}</> : note}
       {again !== undefined && <>{' '}<Button name={`${place} again`} grey={grey} act={() => page.ask(again, undefined, place)}>Ask again</Button></>}
       {said.refused && <>{' '}<Button name={`${place} dismiss`} grey={grey} act={() => page.dismiss(place)}>Dismiss</Button></>}
     </p>
@@ -422,7 +422,7 @@ export function Waiting({ shown, armed, page }: WaitingProps) {
         <Installing key={boxKey(installing)} box={installing} page={page} grey={grey} armed={staged} confirms={confirms} />
       )}
       {/* There while empty too, so a screen reader hears it change. It is the one place its words are in */}
-      <Noted note={inBox ? null : top.note} refused={inBox ? false : top.refused} />
+      <Noted note={inBox ? null : top.note} refused={inBox ? false : top.refused} failed={inBox ? undefined : top.failed} />
     </>
   )
 }
