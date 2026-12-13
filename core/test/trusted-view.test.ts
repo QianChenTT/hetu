@@ -596,11 +596,37 @@ describe('the trusted page', () => {
     page.barLink.on('core.window', event => void heard.push(event))
     hears({ v: 1, kind: 'event', topic: 'core.window', seq: 4, maximized: true })
     expect(sent.slice(2)).toEqual([{ v: 1, kind: 'ack', seq: 4 }])
-    hears({ v: 1, kind: 'event', topic: 'events.dropped', topics: ['core.status'] })
-    hears({ v: 1, kind: 'event', topic: 'events.dropped', topics: ['core.security', 'core.window'] })
+    hears({ v: 1, kind: 'event', topic: 'events.dropped', topics: ['core.window'] })
+    hears({ v: 1, kind: 'event', topic: 'events.dropped', topics: ['plugin.other'] })
     hears({ v: 1, kind: 'event', topic: 'events.dropped', topics: 'core.window' })
     expect(heard).toEqual([{ maximized: true }, {}])
     expect(sent).toHaveLength(3)
+  })
+
+  // The list is stale after a lost word, so a drop is read like the word itself
+  it.each([['core.status'], ['core.security'], ['core.security', 'core.status']])(
+    'reads the list once when a drop names %s', (...topics) => {
+      const { sent, hears } = started()
+      hears({ v: 1, kind: 'event', topic: 'events.dropped', topics })
+      expect(sent.slice(2)).toEqual([expect.objectContaining({ action: 'security.list' })])
+    })
+
+  it('hands a drop naming core.window and core.security to the bar and reads the list once', () => {
+    const { sent, page, hears } = started()
+    const heard: { maximized?: unknown }[] = []
+    page.barLink.on('core.window', event => void heard.push(event))
+    hears({ v: 1, kind: 'event', topic: 'events.dropped', topics: ['core.window', 'core.security'] })
+    expect(heard).toEqual([{}])
+    expect(sent.slice(2)).toHaveLength(1)
+  })
+
+  it('does nothing for a drop with no topics list or none of the three', () => {
+    const { sent, hears } = started()
+    hears({ v: 1, kind: 'event', topic: 'events.dropped' })
+    hears({ v: 1, kind: 'event', topic: 'events.dropped', topics: 'core.status' })
+    hears({ v: 1, kind: 'event', topic: 'events.dropped', topics: [7, null] })
+    hears({ v: 1, kind: 'event', topic: 'events.dropped', topics: ['plugin.other'] })
+    expect(sent).toHaveLength(2)
   })
 
   // The page draws again only for a new object, so an event that changed nothing redraws nothing
