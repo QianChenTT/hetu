@@ -400,13 +400,19 @@ describe('many tables', () => {
     const cpu = process.threadCpuUsage(cpuFrom)
     return { state, cpu: (cpu.user + cpu.system) / 1000 / KEYS, wall: (performance.now() - wallFrom) / KEYS, worstCpu, worstWall }
   }
+  // The tables are counted outside the timed keys, on a state whose syntax tree is complete. The parse after a key runs on a
+  // clock budget, so on a busy runner the tree after the last key can stop short of a table and the count comes up one short
+  const parsed = (state: EditorState) => {
+    ensureSyntaxTree(state, state.doc.length, 10_000)
+    return state.update({ selection: { anchor: 1 } }).state
+  }
   const cost = (name: string, text: string, marks: Mark[]) => {
     const state = note(text, marks, 0)
     ensureSyntaxTree(state, state.doc.length, 10_000)
     const warm = state.update({ changes: { from: 0, insert: 'z' } }).state
     const { state: last, cpu, wall, worstCpu, worstWall } = spent(warm, each => each.update({ changes: { from: 0, insert: 'z' } }).state)
     console.log(`a key, ${name}: ${cpu.toFixed(2)} ms of CPU, ${wall.toFixed(2)} ms by the clock, worst ${worstCpu.toFixed(2)} ms of CPU and ${worstWall.toFixed(2)} ms by the clock`)
-    return { cpu, state: last }
+    return { cpu, state: parsed(last) }
   }
 
   it('draws 10, 500 and 5000, a key taking under 100 ms', () => {
@@ -425,7 +431,7 @@ describe('many tables', () => {
     const { state, cpu, wall, worstCpu, worstWall } = spent(start, each => each.update({ changes: { from: at.length - 4, insert: 'z' } }).state)
     console.log(`a key in a table of ${at.length} characters: ${cpu.toFixed(1)} ms of CPU, ${wall.toFixed(1)} ms by the clock, worst ${worstCpu.toFixed(1)} ms of CPU and ${worstWall.toFixed(1)} ms by the clock`)
     expect(cpu).toBeLessThan(100)
-    expect(tables(state)).toHaveLength(1)
+    expect(tables(parsed(state))).toHaveLength(1)
   })
 
   it('takes 5000 marks of which none draws, over ordinary text, in one big table and on one past the cap, a key taking under 100 ms', () => {
