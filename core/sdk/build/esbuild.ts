@@ -27,30 +27,38 @@ export const refuseNodeImports: Plugin = {
 
 // What a plugin imports as @hetu/sdk is this SDK and no other copy. esbuild would take the nearest node_modules, so a
 // node_modules/@hetu/sdk in the plugin's package, or in a dependency's, would replace it in the shipped worker. This
-// resolves the name and each subpath the SDK's package.json exports to the file in this folder, before esbuild's own
-// resolution, which a tsconfig's paths, a dependency's browser field and NODE_PATH would otherwise steer. A subpath the
-// SDK doesn't export is refused
+// takes every name in the @hetu scope, in any case since a case-insensitive disk finds @HETU/sdk's folder too, before
+// esbuild's own resolution, which a tsconfig's paths, a dependency's browser field, a junction and NODE_PATH would
+// otherwise steer. The exact @hetu/sdk and each subpath the SDK's package.json exports resolve to the file in this
+// folder. Every other name in the scope is refused, @hetu/api among them: nothing imports it by name, the SDK reaches
+// the API by relative path
 const sdkFolder = path.join(import.meta.dirname, '..')
 const sdkExports = (JSON.parse(readFileSync(path.join(sdkFolder, 'package.json'), 'utf8')) as { exports: Record<string, string> }).exports
 
 export const pinSdk: Plugin = {
   name: 'hetu-pin-sdk',
   setup(builder) {
-    builder.onResolve({ filter: /^@hetu\/sdk(\/|$)/ }, args => {
+    builder.onResolve({ filter: /^@hetu\//i }, args => {
+      const exact = /^@hetu\/sdk(\/|$)/.test(args.path)
       const key = '.' + args.path.slice('@hetu/sdk'.length)
-      return Object.hasOwn(sdkExports, key)
+      return exact && Object.hasOwn(sdkExports, key)
         ? { path: path.join(sdkFolder, sdkExports[key]) }
-        : { errors: [{ text: `${args.path} isn't a path @hetu/sdk exports` }] }
+        : { errors: [{ text: `${args.path} can't be imported, the @hetu scope holds only @hetu/sdk and what it exports` }] }
     })
   },
 }
 
-// An input that sits in a node_modules/@hetu folder is a package that took hetu's scope, from a plugin's package or a
-// dependency's. The SDK reaches hetu's own files by their real paths, so none of its inputs does. This catches what
-// pinSdk doesn't pin by name: @hetu/api, any other @hetu name and a path into a planted node_modules/@hetu/sdk. A
-// package that isn't named @hetu and carries the SDK's code is for the allowlist, not this check
-export function checkScopedInputs(inputs: readonly string[]): string[] {
-  return inputs.filter(input => /(^|\/)node_modules\/@hetu\//.test(input.split(path.sep).join('/'))).map(input => `${input} is a package in hetu's own scope`)
+// The inputs, as the metafile names them from root, that sit in a node_modules/@hetu folder in any case: a package that
+// took hetu's scope, from a plugin's package or a dependency's. The SDK reaches hetu's own files by their real paths,
+// so none of its inputs does, except when hetu's own folder is itself under such a folder (a copy install, preserved
+// symlinks), so an input under hetu's own SDK folder is never listed. This catches a path into a planted
+// node_modules/@hetu/sdk, which pinSdk doesn't see since it isn't a name. A package outside the scope that carries the
+// SDK's code is for the allowlist, not this check
+export function inputsInHetuScope(inputs: readonly string[], root: string): string[] {
+  return inputs
+    .filter(input => /(^|\/)node_modules\/@hetu\//i.test(input.split(path.sep).join('/')))
+    .filter(input => !path.resolve(root, input).startsWith(sdkFolder + path.sep))
+    .map(input => `${input} is a package in hetu's own scope`)
 }
 
 const WORKER = 'hetu-worker:'
@@ -112,7 +120,7 @@ export async function buildPlugin(
   })
   const problems = outputs.flatMap(output => checkBundle(output.text).map(problem => `${output.path}:${problem}`))
   if (problems.length > 0) throw new Error(`the bundle holds code a plugin may not run:\n${problems.join('\n')}`)
-  const scoped = [...new Set(outputs.flatMap(output => checkScopedInputs(output.inputs)))]
+  const scoped = [...new Set(outputs.flatMap(output => inputsInHetuScope(output.inputs, root)))]
   if (scoped.length > 0) throw new Error(`the bundle holds a package that is not hetu's own:\n${scoped.join('\n')}`)
   if (options.write !== false) {
     for (const output of outputs) {
