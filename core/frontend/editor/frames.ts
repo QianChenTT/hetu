@@ -1,6 +1,7 @@
 import { ticketUrlOf } from '../../api/ids.ts'
-import { dragTokenOf, type FrameAsks, FrameInbox, frameAsks, OpenHold } from '../../api/ui-limits.ts'
+import { dragTokenOf, type FrameAsks, FrameInbox, frameAsks, type FramePlaces, OpenHold } from '../../api/ui-limits.ts'
 import { lay } from './layers.ts'
+import { placesOf } from './press-boxes.ts'
 import type { CoreLink } from './link.ts'
 import type { Rect } from './drag.ts'
 
@@ -178,10 +179,17 @@ export class Frames {
   // The frame caught taking focus and not yet out of it, told once
   private caught: string | null = null
   // Told the URL main served the frame from that focus was let into, null once focus is in no frame let in, so main
-  // drops a key headed for any other frame before the page sees that frame take focus
-  onLetIn: ((url: string | null) => void) | null = null
-  // The URL main was told last
-  private lastTold: string | null = null
+  // drops a key headed for any other frame before the page sees that frame take focus. seen is the number of the last
+  // press main pushed that the page heard, so main takes no word older than a press it tested itself
+  onLetIn: ((url: string | null, seen: number) => void) | null = null
+  // The URL main was told last, undefined to tell it again whatever it is
+  private lastTold: string | null | undefined = null
+  // The number of the last press main pushed
+  private seen = 0
+  // Told where the frames on screen sit whenever that changed, so main tests each press against them itself
+  onPlaced: ((places: FramePlaces) => void) | null = null
+  // What main was told last of where the frames sit, as JSON
+  private lastPlaced: string | null = null
   // Told the URL main served the frame from when it took focus on its own, so the page gives it back to the note.
   // again says the same frame still holds it from a theft already told
   onTheft: ((url: string, again: boolean) => void) | null = null
@@ -250,7 +258,7 @@ export class Frames {
   // A press main pushed: down or up at its point on the page, or Enter in the focused frame served from url,
   // counted only while focus is in it by a press or the core's own move
   pushed(press: unknown): void {
-    const { down, x, y, key, url } = (typeof press === 'object' && press !== null ? press : {}) as Record<string, unknown>
+    const { down, x, y, n, key, url } = (typeof press === 'object' && press !== null ? press : {}) as Record<string, unknown>
     const instance = key === true && typeof url === 'string' ? this.instanceAt(url) : null
     const owner = instance === null ? undefined : this.mounted.get(instance)?.owner
     if (instance !== null && owner !== undefined && this.guard.holding(instance)) {
@@ -258,6 +266,7 @@ export class Frames {
       this.onPress?.()
     }
     if (typeof x !== 'number' || typeof y !== 'number') return
+    if (down === true && typeof n === 'number') this.seen = n
     if (down === true) this.pressed(x, y)
     else if (down === false) this.released(x, y)
   }
@@ -269,6 +278,10 @@ export class Frames {
     this.guard.allow(found?.[0] ?? null)
     this.credit.pressed(found?.[1].owner ?? null)
     if (found !== null) this.onPress?.()
+    // Main is told the frame still let in again after each press, with its number, so a word main set aside as older
+    // than a press it pushed since, or a frame main judged outside by places it hadn't heard yet, comes right once the
+    // page heard every press. With none let in there is nothing to right, as main lets in only on the page's word
+    if (this.guard.letIn() !== null) this.lastTold = undefined
     this.reportLetIn()
   }
 
@@ -368,7 +381,27 @@ export class Frames {
     const url = instance === null ? null : this.mounted.get(instance)?.url ?? null
     if (url === this.lastTold) return
     this.lastTold = url
-    this.onLetIn?.(url)
+    this.onLetIn?.(url, this.seen)
+  }
+
+  // Main told where each frame on screen sits whenever that changed, and what a press could land on over it, in the
+  // page's own coordinates and with the page's size, so main tests a press it pushes against them before the page hears
+  // it. The layout calls it once it placed everything, the frames among the rest
+  placed(): void {
+    const view = this.host.ownerDocument?.defaultView
+    const boxes = placesOf(this.host, element => this.at(element)?.[1].url ?? null)
+    const places = { width: view?.innerWidth ?? 0, height: view?.innerHeight ?? 0, boxes }
+    const text = JSON.stringify(places)
+    if (text === this.lastPlaced) return
+    this.lastPlaced = text
+    this.onPlaced?.(places)
+  }
+
+  // Something of the page's own drawn over the frames may have changed, such as a menu or a dialog opening, so main
+  // is told again at once, since the page's observer calls this in a microtask that comes before any input task, and a
+  // frame's wait would let a press reach a frame under it unheard. The observer already merges a batch of changes
+  overChanged(): void {
+    this.placed()
   }
 
   private watching(on: boolean): void {
@@ -433,6 +466,7 @@ export class Frames {
     // A frame holding focus as it goes holds it no longer, so a later frame given the same instance isn't let in by it
     if (this.guard.letIn() === instance) this.guard.left()
     this.reportLetIn()
+    this.placed()
     if (held.url !== null) void this.link.call('editor.frameGone', { url: held.url, navigated })
   }
 
@@ -455,6 +489,7 @@ export class Frames {
     this.loads.started(instance)
     this.host.append(element)
     this.lay(held)
+    this.placed()
   }
 
   private loaded(instance: string, held: Mounted): void {

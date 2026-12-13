@@ -16,6 +16,7 @@ import type { MenuActs, MenuData } from './menu.tsx'
 import { type NoteRefused, Notes } from './notes.ts'
 import { openFailedText, type NoteAction } from './note-bar.ts'
 import { FOCUS_HOLD_MS, FOCUS_WATCH_MS, Frames } from './frames.ts'
+import { watchOver } from './press-boxes.ts'
 import { onOwnMessage } from '../lib/own-messages.ts'
 import { systemDrawsButtons, WindowState } from '../lib/window-bar.tsx'
 import { OpenLayers } from '../ui/open-layers.ts'
@@ -719,8 +720,12 @@ function start(bridge: Bridge): void {
     moveFocus('back', () => views.focus())
     if (!again) void link.call('editor.focusTaken', { url })
   }
-  // Main told the frame focus is let into, through the preload, so it drops keys headed for any other frame
-  theFrames.onLetIn = url => window.postMessage({ hetu: 'focus-let-in', url }, location.origin)
+  // Main told the frame focus is let into, through the preload, so it drops keys headed for any other frame, and where
+  // the frames sit, so it tests each press itself
+  theFrames.onLetIn = (url, seen) => window.postMessage({ hetu: 'focus-let-in', url, seen }, location.origin)
+  theFrames.onPlaced = places => window.postMessage({ hetu: 'frames-at', places }, location.origin)
+  // Anything drawn outside the layers the layout places may sit over a frame, so main hears of it again
+  watchOver(document.body, [element('base'), element('editors')], () => theFrames.overChanged())
   theFrames.onOpen = (owner, path, human, dropped) => {
     if (!human) void theDrawer.frameOpen(owner, path).catch(() => { /* refused: nothing opens, as for editor.open */ })
     else if (dropped === null) void openNote(path, owner, undefined, () => 'stay')

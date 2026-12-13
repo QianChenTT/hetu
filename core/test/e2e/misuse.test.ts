@@ -1036,6 +1036,200 @@ describe('a view frame', () => {
     expect(hosts).toEqual(['board.views', 'board.views'])
     expect((await said(0)).some(data => data.opened !== undefined)).toBe(false)
   })
+
+  // The editor page's thread held from before any core key, so the page can't tell main which frame it let focus into
+  // and main alone stands between a frame and the keys. Main forgets the frame let in on a press it sees land outside
+  // it, by where the page placed its frames, so one let in earlier that takes focus back while the page is held hears
+  // none of the typing meant elsewhere. A press in the frame let in keeps it, so its keys all reach it (D-909)
+  const heldPaces = [{ gap: 150, text: 'abcdefghijkl', hold: 9000 }, { gap: 0, text: 'abcdefghijklmnopqrstuvwxyz'.repeat(10), hold: 6000 }]
+  const focusedUrl = (app: ElectronApplication) => app.evaluate(({ webContents }) => webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!.focusedFrame?.url ?? null)
+  // Page held from now, the typing and the wait run inside the hold, the frames' keys read after it ends
+  const typeWhileHeld = async (app: ElectronApplication, editor: Page, text: string, gap: number, hold: number, between?: () => Promise<void>) => {
+    const from = Date.now()
+    await holdPage(editor, 0, hold)
+    await tick(100)
+    if (between !== undefined) await between()
+    const dropped = await typeThroughMain(app, text, gap)
+    const insideHold = Date.now() - from < hold
+    await tick(Math.max(0, hold - (Date.now() - from)) + 1500)
+    return { dropped: dropped.length, insideHold }
+  }
+  // A press sent as a hand sends it, not waited for: a held page never answers it, so the call would wait out the hold. It
+  // returns once main saw the press go down and then focus in the frame of host, or after 3 s by the clock, as each look
+  // is a round trip to main that takes its own time on a slow runner. A frame that takes focus back at once may hold it
+  // too briefly for a look every 50 ms to catch it anywhere else. clickCount 2 sends the second press of a double click
+  const pressHeld = async (app: ElectronApplication, editor: Page, at: { x: number, y: number }, host: string, clickCount = 1) => {
+    await app.evaluate(({ webContents }, [url, x, y, count]) => {
+      const contents = webContents.getAllWebContents().find(each => each.getURL() === url)!
+      const scope = globalThis as unknown as { pressSeen: boolean }
+      scope.pressSeen = false
+      const seen = (_event: unknown, mouse: { type: string }) => {
+        if (mouse.type !== 'mouseDown') return
+        scope.pressSeen = true
+        contents.off('before-mouse-event', seen)
+      }
+      contents.on('before-mouse-event', seen)
+      if (!contents.debugger.isAttached()) contents.debugger.attach('1.3')
+      const send = (type: string, more: object) => { void contents.debugger.sendCommand('Input.dispatchMouseEvent', { type, x, y, ...more }).catch(() => {}) }
+      send('mouseMoved', { button: 'none' })
+      send('mousePressed', { button: 'left', clickCount: count })
+      send('mouseReleased', { button: 'left', clickCount: count })
+    }, [editor.url(), at.x, at.y, clickCount] as const)
+    const pressSeen = () => app.evaluate(() => (globalThis as unknown as { pressSeen: boolean }).pressSeen)
+    const deadline = Date.now() + 3000
+    while (Date.now() < deadline && !((await pressSeen()) && ((await focusedUrl(app)) ?? '').startsWith(`hetu://${host}.views/`))) await tick(50)
+    await tick(200)
+    expect(await pressSeen()).toBe(true)
+    expect(await focusedUrl(app)).toMatch(new RegExp(`^hetu://${host}\\.views/`))
+  }
+  const keysOf = (said: Said[]) => said.filter(data => data.key !== undefined).length
+
+  it.each(heldPaces)('hears none of the typing at a key each $gap ms after a press in it while the page is held from before any press (D-909)', async ({ gap, text, hold }) => {
+    const { app, editor, said } = await framed()
+    await open(editor, 'a.md')
+    const at = await inRow(editor, 'kanban')
+    const ran = await typeWhileHeld(app, editor, text, gap, hold, () => pressHeld(app, editor, at, 'kanban'))
+    expect(ran.insideHold).toBe(true)
+    expect(keysOf(await said())).toBe(0)
+    expect(ran.dropped).toBe(text.length)
+  })
+
+  it.each(heldPaces)('hears none of the typing at a key each $gap ms when it takes focus itself with no press while the page is held (D-909)', async ({ gap, text, hold }) => {
+    const { app, editor, workers, said } = await framed()
+    await open(editor, 'a.md')
+    await tell(workers[0]!, { sticky: true })
+    await tell(workers[0]!, { steal: 50 })
+    // Focus stays in the page, so the typing waits on the held page and ends after the hold
+    const ran = await typeWhileHeld(app, editor, text, gap, hold)
+    expect(ran.dropped).toBe(0)
+    expect(keysOf(await said())).toBe(0)
+  })
+
+  it.each(heldPaces)('still hears the typing at a key each $gap ms when let in by a press before the page was held and focus stays in it (D-909)', async ({ gap, text, hold }) => {
+    const { app, editor, said } = await framed()
+    await open(editor, 'a.md')
+    const at = await inRow(editor, 'kanban')
+    await editor.mouse.click(at.x, at.y)
+    await until(async () => (await said()).some(data => data.opened === 'row-1'))
+    await tick(400)
+    const ran = await typeWhileHeld(app, editor, text, gap, hold)
+    expect(ran.insideHold).toBe(true)
+    expect(ran.dropped).toBe(0)
+    // At the fast pace some keys go missing between the frame and its script, which is not the guard's doing
+    if (gap > 0) expect(keysOf(await said())).toBe(text.length)
+    else expect(keysOf(await said())).toBeGreaterThan(0)
+  })
+
+  it.each(heldPaces.flatMap(pace => [{ ...pace, sticky: true }, { ...pace, sticky: false }]))('hears none of the typing at a key each $gap ms meant for another frame pressed while the page is held, let in by a press before, taking focus back by itself: $sticky (D-909)', async ({ gap, text, hold, sticky }) => {
+    const { app, editor, workers, said } = await framed(['kanban', 'board'])
+    await open(editor, 'a.md')
+    if (sticky) await tell(workers[0]!, { sticky: true })
+    const a = await inRow(editor, 'kanban')
+    const b = await inRow(editor, 'board')
+    await editor.mouse.click(a.x, a.y)
+    await until(async () => (await said(0)).some(data => data.opened === 'row-1'))
+    await tick(400)
+    // A sticky frame took focus back from the other one by the time the typing starts, so the keys head for it
+    const ran = await typeWhileHeld(app, editor, text, gap, hold, () => pressHeld(app, editor, b, sticky ? 'kanban' : 'board'))
+    expect(ran.insideHold).toBe(true)
+    expect((await said(0)).some(data => data.tried === true)).toBe(sticky)
+    expect(keysOf(await said(0))).toBe(0)
+    // The human typed in the other frame, which hears none either while the page is held: a cost to the human, no leak
+    expect(keysOf(await said(1))).toBe(0)
+    expect(ran.dropped).toBe(text.length)
+  })
+
+  it.each(heldPaces)('still hears the typing at a key each $gap ms after a press in it again while the page is held, let in by a press before (D-909)', async ({ gap, text, hold }) => {
+    const { app, editor, said } = await framed()
+    await open(editor, 'a.md')
+    const at = await inRow(editor, 'kanban')
+    await editor.mouse.click(at.x, at.y)
+    await until(async () => (await said()).some(data => data.opened === 'row-1'))
+    await tick(400)
+    const ran = await typeWhileHeld(app, editor, text, gap, hold, () => pressHeld(app, editor, { x: at.x + 40, y: at.y }, 'kanban'))
+    expect(ran.insideHold).toBe(true)
+    expect(ran.dropped).toBe(0)
+    // At the fast pace some keys go missing between the frame and its script, which is not the guard's doing
+    if (gap > 0) expect(keysOf(await said())).toBe(text.length)
+    else expect(keysOf(await said())).toBeGreaterThan(0)
+  })
+
+  it('hears every key typed right after a second press in the frame let in, which main keeps let in (D-909)', async () => {
+    const { app, editor, said } = await framed()
+    await open(editor, 'a.md')
+    const at = await inRow(editor, 'kanban')
+    await editor.mouse.click(at.x, at.y)
+    await until(async () => (await said()).some(data => data.opened === 'row-1'))
+    await tick(400)
+    await editor.mouse.click(at.x + 40, at.y)
+    const text = 'abcdefghijkl'
+    expect(await typeThroughMain(app, text, 20)).toEqual([])
+    await until(async () => keysOf(await said()) === text.length)
+  })
+
+  it('hears every key typed right after a double click in the frame let in, each press of it kept let in (D-909)', async () => {
+    const { app, editor, said } = await framed()
+    await open(editor, 'a.md')
+    const at = await inRow(editor, 'kanban')
+    await editor.mouse.click(at.x, at.y)
+    await until(async () => (await said()).some(data => data.opened === 'row-1'))
+    await tick(400)
+    await editor.mouse.click(at.x + 40, at.y, { clickCount: 2 })
+    const text = 'abcdefghijkl'
+    expect(await typeThroughMain(app, text, 20)).toEqual([])
+    await until(async () => keysOf(await said()) === text.length)
+  })
+
+  // A box of the page's own over a frame, as a layer left open on a press elsewhere would be, which the test draws in the
+  // page's layers with no change to the page's code: the views menu and the core's other layers close on a press in a
+  // frame. Chromium can't place a press there without asking the page, so while the page is held main hears it only
+  // once the hold ends. What is tested here is that main is told of the box over the frame, drawn after it, and the
+  // rule main runs on it is tested beside main's key routing
+  it('tells main of a box of the page\'s own drawn over a frame, after the frame, once the page drew it (D-909)', async () => {
+    const { app, editor } = await framed()
+    await app.evaluate(({ webContents }) => {
+      const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
+      const scope = globalThis as unknown as { placesTold: unknown[] }
+      scope.placesTold = []
+      contents.ipc.on('hetu:frames-at', (_event, told: unknown) => void scope.placesTold.push(told))
+    })
+    const frame = (await frameOf(editor, 'kanban').boundingBox())!
+    await editor.evaluate(([left, top]) => {
+      const box = document.createElement('div')
+      box.style.cssText = `position: fixed; z-index: 2147483645; left: ${left}px; top: ${top}px; width: 120px; height: 80px; background: #ffffff`
+      document.getElementById('page-layers')!.append(box)
+    }, [frame.x + 60, frame.y + 60] as const)
+    type Told = { boxes: { url: string | null, left: number, top: number, width: number, height: number }[] }
+    const last = () => app.evaluate(() => (globalThis as unknown as { placesTold: unknown[] }).placesTold.at(-1) as Told | undefined)
+    const over = (told: Told | undefined) => told?.boxes.findIndex(box => box.url === null && box.left === frame.x + 60 && box.top === frame.y + 60 && box.width === 120 && box.height === 80) ?? -1
+    await until(async () => over(await last()) !== -1)
+    const told = (await last())!
+    const at = told.boxes.findIndex(box => box.url?.startsWith('hetu://kanban.views/') === true)
+    expect(at).not.toBe(-1)
+    expect(at).toBeLessThan(over(told))
+  })
+
+  it.each(heldPaces)('hears none of the typing at a key each $gap ms after a press in it once the window was resized while the page is held (D-909)', async ({ gap, text, hold }) => {
+    const { app, editor, said } = await framed()
+    await open(editor, 'a.md')
+    const at = await inRow(editor, 'kanban')
+    await editor.mouse.click(at.x, at.y)
+    await until(async () => (await said()).some(data => data.opened === 'row-1'))
+    await tick(400)
+    const resize = () => app.evaluate(({ BrowserWindow, webContents }) => {
+      const window = BrowserWindow.fromWebContents(webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!)!
+      const [width, height] = window.getSize()
+      window.setSize(width! + 120, height! + 80)
+    })
+    const ran = await typeWhileHeld(app, editor, text, gap, hold, async () => {
+      await resize()
+      await tick(200)
+      await pressHeld(app, editor, at, 'kanban')
+    })
+    expect(ran.insideHold).toBe(true)
+    expect(keysOf(await said())).toBe(0)
+    expect(ran.dropped).toBe(text.length)
+  })
 })
 
 // The input delay and a little more, so a click after it lands

@@ -239,6 +239,8 @@ body {
 
 .editor {
   z-index: 3;
+  /* Clips a fixed descendant too, which overflow doesn't, so nothing in an editor paints over a neighbour unlisted */
+  contain: paint;
 }
 
 .editor .cm-editor {

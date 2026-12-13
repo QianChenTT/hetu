@@ -24,6 +24,8 @@ export type FramesLike = {
   // The frame drawing a view instance, laid over its slot or hidden for null
   place(owner: string, instance: string, frame: string, box: Rect | null): void
   forget(keep: ReadonlySet<string>): void
+  // Everything placed, so main hears where the frames sit and what is drawn over them
+  placed(): void
 }
 
 export type TitleSource = {
@@ -82,6 +84,9 @@ export class Layers {
     this.plain.className = 'hetu-plain'
     const observer = new ResizeObserver(() => this.schedule())
     observer.observe(parts.stage)
+    // A window resized or zoomed places everything again, the stage's size changed or not, so main hears where the
+    // frames sit at the page's new size
+    parts.stage.ownerDocument?.defaultView?.addEventListener('resize', () => this.schedule())
     parts.base.addEventListener('scroll', () => this.schedule(), { capture: true, passive: true })
   }
 
@@ -262,6 +267,7 @@ export class Layers {
 
     this.popovers([skeleton, ...[...shown.keys()].map(instance => this.views.get(instance) ?? null)], box)
     for (const tree of [skeleton, ...this.views.values()]) tree?.announceDividers()
+    this.frames?.placed()
 
     const slots: Record<string, { width: number, height: number }> = {}
     for (const { node, element } of placeholders) {

@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { BrowserWindow, Session, WebContents } from 'electron'
 import { describe, expect, it } from 'vitest'
-import { appMenu, coreKeyOfInput, ownBar, guardedKeyOf, editorKeyOfInput, frameKeyOfInput, childFrameOf, guardContents, openEditor, openTrusted, quietPlacement, TRUSTED_URL, typedInFrame, webPreferences } from '../backend/runtime/windows.ts'
+import { MAX_FRAME_PLACES } from '../api/ui-limits.ts'
+import { appMenu, coreKeyOfInput, ownBar, guardedKeyOf, editorKeyOfInput, frameKeyOfInput, childFrameOf, framePlacesOf, guardContents, LetIn, letInAfterPress, openEditor, openTrusted, quietPlacement, TRUSTED_URL, typedInFrame, webPreferences } from '../backend/runtime/windows.ts'
 
 // A web contents as the guard sees it: events to answer, the window open handler and the WebRTC policy
 class FakeContents extends EventEmitter {
@@ -401,6 +402,18 @@ describe('a key main drops before it reaches a frame the page did not let focus 
     expect(guardedKeyOf(press('a'), { focused: bare, frame: bare }, bare, bound, false)).toEqual({ prevented: true, sent: keyDropped })
   })
 
+  it('drops a key headed for the frame let in once main saw a press land outside it while the page is held (D-909)', () => {
+    const letIn = letInAfterPress(kanban, { x: 500, y: 50, width: 1000, height: 600 }, side)
+    expect(guardedKeyOf(press('a'), inKanban, letIn, bound, false)).toEqual({ prevented: true, sent: keyDropped })
+    expect(guardedKeyOf(press('a'), { focused: board, frame: board }, letIn, bound, false)).toEqual({ prevented: true, sent: keyDropped })
+    expect(guardedKeyOf(press('a'), page, letIn, bound, false)).toEqual({ prevented: false, sent: null })
+  })
+
+  it('lets a key go on to the frame let in after a press in it while the page is held (D-909)', () => {
+    const letIn = letInAfterPress(kanban, { x: 50, y: 50, width: 1000, height: 600 }, side)
+    expect(guardedKeyOf(press('a'), inKanban, letIn, bound, false)).toEqual({ prevented: false, sent: null })
+  })
+
   it('still hands the page a core key headed for a frame not let in', () => {
     expect(guardedKeyOf(press('s', { control: true }), inKanban, null, bound, false)).toEqual({ prevented: true, sent: { channel: 'hetu:key', sent: 'save' } })
     expect(guardedKeyOf(press('s', { control: true, isAutoRepeat: true }), inKanban, null, bound, false)).toEqual({ prevented: true, sent: null })
@@ -425,5 +438,164 @@ describe('a key main drops before it reaches a frame the page did not let focus 
     expect(childFrameOf(frame)).toBe(kanban)
     expect(childFrameOf(inner)).toBe(kanban)
     expect(childFrameOf({ url: 'about:blank', parent: inner })).toBe(kanban)
+  })
+})
+
+// Kanban's frame on the left, board's beside it, in a page 1000 by 600
+const kanbanAt = 'hetu://kanban.views/0123456789abcdef0123456789abcdef/board.html'
+const boardAt = 'hetu://board.views/fedcba9876543210fedcba9876543210/index.html'
+const side = { width: 1000, height: 600, boxes: [{ url: kanbanAt, left: 0, top: 0, width: 300, height: 600 }, { url: boardAt, left: 300, top: 0, width: 300, height: 600 }] }
+// Something of the page's own, such as a menu, over the top of kanban's frame
+const menu = { url: null, left: 100, top: 0, width: 400, height: 200 }
+const at = (x: number, y: number) => ({ x, y, width: 1000, height: 600 })
+
+describe('the frame let in after a press main pushes, by where the page placed its frames (D-909)', () => {
+  it('keeps it on a press inside it, the frame moved within its own page included', () => {
+    expect(letInAfterPress(kanbanAt, at(150, 300), side)).toBe(kanbanAt)
+    expect(letInAfterPress(`${kanbanAt}#x`, at(150, 300), side)).toBe(`${kanbanAt}#x`)
+    expect(letInAfterPress(boardAt, at(450, 10), side)).toBe(boardAt)
+  })
+
+  it('ends it on a press in another frame or on the page', () => {
+    expect(letInAfterPress(kanbanAt, at(450, 300), side)).toBe(null)
+    expect(letInAfterPress(kanbanAt, at(800, 300), side)).toBe(null)
+    expect(letInAfterPress(boardAt, at(150, 300), side)).toBe(null)
+    expect(letInAfterPress(kanbanAt, at(-1, 300), side)).toBe(null)
+  })
+
+  it('keeps it on its left and top edges and ends it on its right and bottom ones, which belong to what is beyond', () => {
+    expect(letInAfterPress(kanbanAt, at(0, 0), side)).toBe(kanbanAt)
+    expect(letInAfterPress(kanbanAt, at(299.9, 599.9), side)).toBe(kanbanAt)
+    expect(letInAfterPress(kanbanAt, at(300, 300), side)).toBe(null)
+    expect(letInAfterPress(kanbanAt, at(150, 600), side)).toBe(null)
+    expect(letInAfterPress(boardAt, at(300, 300), side)).toBe(boardAt)
+  })
+
+  it('ends it on any press with no word yet on where frames sit', () => {
+    expect(letInAfterPress(kanbanAt, at(150, 300), null)).toBe(null)
+  })
+
+  it('ends it on a press once the frame closed, the page placing the others without it', () => {
+    expect(letInAfterPress(kanbanAt, at(150, 300), { ...side, boxes: side.boxes.slice(1) })).toBe(null)
+    expect(letInAfterPress(kanbanAt, at(150, 300), { ...side, boxes: [] })).toBe(null)
+  })
+
+  it('ends it on a press inside it before the page placed its frames at the window\'s size now, after a resize or zoom', () => {
+    expect(letInAfterPress(kanbanAt, { x: 150, y: 300, width: 1200, height: 600 }, side)).toBe(null)
+    expect(letInAfterPress(kanbanAt, { x: 150, y: 300, width: 1000, height: 500 }, side)).toBe(null)
+    expect(letInAfterPress(kanbanAt, { x: 150, y: 300, width: 1000.8, height: 599.2 }, side)).toBe(kanbanAt)
+  })
+
+  it('never lets a frame in itself, a press in one with none let in or on a frame of no ticket', () => {
+    expect(letInAfterPress(null, at(150, 300), side)).toBe(null)
+    expect(letInAfterPress(null, at(450, 300), side)).toBe(null)
+    const bare = 'hetu://kanban.views/board.html'
+    expect(letInAfterPress(bare, at(150, 300), { ...side, boxes: [{ ...side.boxes[0]!, url: bare }] })).toBe(null)
+  })
+
+  it('ends it on a press on anything drawn over it, the page\'s own or a frame sharing its place, and keeps it beside what is drawn over it', () => {
+    const covered = { ...side, boxes: [...side.boxes, menu] }
+    expect(letInAfterPress(kanbanAt, at(150, 100), covered)).toBe(null)
+    expect(letInAfterPress(kanbanAt, at(50, 100), covered)).toBe(kanbanAt)
+    expect(letInAfterPress(kanbanAt, at(150, 300), covered)).toBe(kanbanAt)
+    expect(letInAfterPress(boardAt, at(450, 100), covered)).toBe(null)
+    // Two frames in one place: the one drawn later takes every press there, the one under it none
+    const shared = { ...side, boxes: [side.boxes[0]!, { ...side.boxes[0]!, url: boardAt }] }
+    expect(letInAfterPress(kanbanAt, at(150, 300), shared)).toBe(null)
+    expect(letInAfterPress(boardAt, at(150, 300), shared)).toBe(boardAt)
+  })
+
+  it('keeps it on a press over what is drawn under it, the frame drawn later than another or the page\'s own', () => {
+    const under = { ...side, boxes: [menu, { ...side.boxes[0]!, url: boardAt }, side.boxes[0]!] }
+    expect(letInAfterPress(kanbanAt, at(150, 100), under)).toBe(kanbanAt)
+  })
+
+  it('ends it on any press when the frame let in is in no box or in more than one, which leaves where it sits in doubt', () => {
+    const twice = { ...side, boxes: [side.boxes[0]!, { ...side.boxes[0]!, url: `${kanbanAt}#x`, left: 600 }] }
+    expect(letInAfterPress(kanbanAt, at(150, 300), twice)).toBe(null)
+    expect(letInAfterPress(kanbanAt, at(650, 300), twice)).toBe(null)
+    expect(letInAfterPress(kanbanAt, at(150, 300), { ...side, boxes: [menu] })).toBe(null)
+  })
+
+  it('takes the page\'s word on where frames sit only as plain numbers and URLs or none, and none past the cap', () => {
+    expect(framePlacesOf(side)).toEqual(side)
+    expect(framePlacesOf({ ...side, boxes: [menu] })).toEqual({ ...side, boxes: [menu] })
+    for (const told of [null, 'x', {}, { ...side, width: '1000' }, { ...side, height: Number.NaN }, { ...side, boxes: {} }, { width: 1000, height: 600, frames: side.boxes },
+      { ...side, boxes: [{ ...side.boxes[0]!, left: Infinity }] }, { ...side, boxes: [{ ...side.boxes[0]!, url: 1 }] }, { ...side, boxes: [{ ...menu, url: undefined }] }, { ...side, boxes: [null] }]) {
+      expect(framePlacesOf(told)).toBe(null)
+    }
+    const many = Array.from({ length: MAX_FRAME_PLACES + 1 }, () => side.boxes[0]!)
+    expect(framePlacesOf({ ...side, boxes: many.slice(1) })).not.toBe(null)
+    expect(framePlacesOf({ ...side, boxes: many })).toBe(null)
+    expect(framePlacesOf({ ...side, boxes: [{ ...side.boxes[0]!, extra: 1 }] })).toEqual({ ...side, boxes: [side.boxes[0]] })
+  })
+})
+
+describe('what main holds of the frame let in, the page\'s word and its own presses (D-909)', () => {
+  const placed = () => {
+    const letIn = new LetIn()
+    letIn.placed(side)
+    return letIn
+  }
+
+  it('takes the page\'s word once the page heard every press main pushed, and a word of none at any time', () => {
+    const letIn = placed()
+    letIn.told({ url: kanbanAt, seen: 0 })
+    expect(letIn.current()).toBe(kanbanAt)
+    expect(letIn.pressed(at(150, 300))).toBe(1)
+    expect(letIn.current()).toBe(kanbanAt)
+    letIn.told({ url: boardAt, seen: 0 })
+    expect(letIn.current()).toBe(kanbanAt)
+    letIn.told({ url: null, seen: 0 })
+    expect(letIn.current()).toBe(null)
+    letIn.told({ url: kanbanAt, seen: 1 })
+    expect(letIn.current()).toBe(kanbanAt)
+    for (const told of [null, {}, { url: 1, seen: 1 }]) {
+      letIn.told({ url: kanbanAt, seen: 1 })
+      letIn.told(told)
+      expect(letIn.current()).toBe(null)
+    }
+  })
+
+  it('never lets an older word undo a press elsewhere it pushed since: a press in one frame, then another, the first answered late', () => {
+    const letIn = placed()
+    letIn.pressed(at(150, 300))
+    letIn.pressed(at(450, 300))
+    letIn.told({ url: kanbanAt, seen: 1 })
+    expect(letIn.current()).toBe(null)
+    letIn.told({ url: boardAt, seen: 2 })
+    expect(letIn.current()).toBe(boardAt)
+  })
+
+  it('ends the frame let in on a press outside it and keeps it through presses in it', () => {
+    const letIn = placed()
+    letIn.told({ url: kanbanAt, seen: 0 })
+    letIn.pressed(at(10, 10))
+    letIn.pressed(at(200, 500))
+    expect(letIn.current()).toBe(kanbanAt)
+    letIn.pressed(at(450, 300))
+    expect(letIn.current()).toBe(null)
+    letIn.pressed(at(10, 10))
+    expect(letIn.current()).toBe(null)
+  })
+
+  it('takes a word on where frames sit that it can\'t read as none, so the next press ends the frame let in', () => {
+    const letIn = placed()
+    letIn.told({ url: kanbanAt, seen: 0 })
+    letIn.placed({ width: 1000 })
+    letIn.pressed(at(150, 300))
+    expect(letIn.current()).toBe(null)
+  })
+
+  it('forgets everything with the page, counting presses again from none', () => {
+    const letIn = placed()
+    letIn.pressed(at(150, 300))
+    letIn.told({ url: kanbanAt, seen: 1 })
+    letIn.unloaded()
+    expect(letIn.current()).toBe(null)
+    letIn.told({ url: kanbanAt, seen: 0 })
+    expect(letIn.current()).toBe(kanbanAt)
+    letIn.pressed(at(150, 300))
+    expect(letIn.current()).toBe(null)
   })
 })
