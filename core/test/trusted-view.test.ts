@@ -589,6 +589,54 @@ describe('the trusted page', () => {
     expect(sent.slice(2)).toEqual([{ v: 1, kind: 'ack', seq: 3 }, expect.objectContaining({ action: 'security.list' })])
   })
 
+  // EP-21.10: two security.list reads in flight, the older one answered last
+  it('keeps the newer list when the older read is answered after it', () => {
+    const { sent, page, hears } = started()
+    const before = sent.length
+    hears({ v: 1, kind: 'event', topic: 'core.security', seq: 1 })
+    hears({ v: 1, kind: 'event', topic: 'core.security', seq: 2 })
+    const reads = sent.slice(before).filter(message => message.action === 'security.list')
+    expect(reads).toHaveLength(2)
+    const older = calm({ plugins: [plugin({ id: 'older' })] })
+    const newer = calm({ plugins: [plugin({ id: 'newer' })] })
+    hears(replyTo(reads[1]!, newer))
+    hears(replyTo(reads[0]!, older))
+    expect(page.snapshot()!.screen.plugins.map(row => row.line)[0]).toContain('newer')
+  })
+
+  // EP-21.10: a read whose reply is ignored still ends the press that waited on it
+  it('ends the press of an ignored list reply, so the request it raised is drawn on the next list', () => {
+    const { sent, page, hears } = started()
+    page.ask({ kind: 'plugin.off', plugin: 'gate' }, () => {}, 'plugin:0')
+    const asked = sent.at(-1)!
+    hears(replyTo(asked, { held: 'r1' }))
+    const older = sent.at(-1)!
+    expect(older.action).toBe('security.list')
+    hears({ v: 1, kind: 'event', topic: 'core.security', seq: 1 })
+    const newer = sent.at(-1)!
+    expect(newer.action).toBe('security.list')
+    const held = calm({ requests: [{ id: 'r1', kind: 'plugin.off', plugin: 'gate', text: 't', notes: [], type: null, root: null, field: null }] })
+    hears(replyTo(newer, held))
+    expect(page.snapshot()!.screen.request).toBeNull()
+    hears(replyTo(older, calm()))
+    expect(page.snapshot()!.screen.request?.id).toBe('r1')
+  })
+
+  // EP-21.10: an ignored reply still keeps that its press raised the request
+  it('keeps a request as asked in this window when its press\'s own list reply is ignored', () => {
+    const { sent, page, hears } = started()
+    page.ask({ kind: 'plugin.off', plugin: 'gate' }, () => {}, 'plugin:0')
+    hears(replyTo(sent.at(-1)!, { held: 'r1' }))
+    const older = sent.at(-1)!
+    expect(older.action).toBe('security.list')
+    hears({ v: 1, kind: 'event', topic: 'core.security', seq: 1 })
+    const newer = sent.at(-1)!
+    const held = calm({ requests: [{ id: 'r1', kind: 'plugin.off', plugin: 'gate', text: 't', notes: [], type: null, root: null, field: null }] })
+    hears(replyTo(newer, held))
+    hears(replyTo(older, held))
+    expect(page.snapshot()!.screen.request?.asker).toBe('Asked by you, in this window')
+  })
+
   // The window's own bar hears core.window, which main sends this window alone (D-904)
   it('hands core.window to its bar, acked, and a drop of core.window\'s events as a word with no maximized', () => {
     const { sent, page, hears } = started()
