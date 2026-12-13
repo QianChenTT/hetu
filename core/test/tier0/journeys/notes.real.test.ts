@@ -7,6 +7,7 @@ import type { Page } from 'playwright'
 import { describe, expect, it } from 'vitest'
 import { start, until, type Instance } from '../instance.ts'
 import { readState, type State } from '../state.ts'
+import { SETTLED } from '../../waits.ts'
 import { current, currentTab, explorer, heardKey, markInput, note, noteTabs, openFromFiles, rowOf, shownNote, step, typeInNote, typeInView } from './steps.ts'
 
 const WELCOME = 'Welcome.md'
@@ -76,7 +77,7 @@ describe('a note\'s life on the driven build', () => {
     await viewInFront(instance, editor, 'search')
     await typeInView(instance, editor, 'search', 'Migrated')
     const hits = async () => viewOf(await readState(instance), 'search')?.notes ?? []
-    await until(async () => (await hits()).length > 0, 'a hit for Migrated', 30_000).catch(async () => {
+    await until(async () => (await hits()).length > 0, 'a hit for Migrated', SETTLED).catch(async () => {
       throw new Error(`Search found nothing for Migrated, which ${README} holds. It shows: ${viewOf(await readState(instance), 'search')?.lines.join(' / ')}`)
     })
     const found = await step(instance, state => viewOf(state, 'search')?.lines.includes('1 note') === true)

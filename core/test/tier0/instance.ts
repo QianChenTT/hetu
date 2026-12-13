@@ -15,7 +15,7 @@ import { unpackZip } from '../../backend/plugins-manager/unpack.ts'
 import { quiet, stubPicker, type Quieted } from '../drive.ts'
 import { writeApproved } from '../plugins-manager-fakes.ts'
 import { pollUntil } from '../poll-until.ts'
-import { APP_STARTED, SETTLED, WINDOW_PAINTED } from '../waits.ts'
+import { APP_STARTED, CORE_ANSWER, DRIVEN_TEST, SETTLED, WINDOW_PAINTED } from '../waits.ts'
 import { makeZip } from '../zip-maker.ts'
 import { click, detachDebuggers, drag, Dropped, keys, press, readFocus, ROUTES, typeThroughMain, watchInput, type Clicked, type ClickOptions, type Dragged, type DragOptions, type Focus } from './input.ts'
 import { logged } from './log.ts'
@@ -43,6 +43,11 @@ export const profiles = {
   door: { name: 'door', plugins: ['file-explorer', 'mcp'] },
   bare: { name: 'bare', plugins: [] },
 } as const satisfies Record<string, Profile>
+// How long a start waits for the start lock: the two instances ahead of it each hold it from their launch until their editor shows
+export const START_QUEUE_WAIT = 2 * APP_STARTED
+// How long a start waits for memory: the instances running take that long to start or quit and give theirs back
+export const MEMORY_WAIT = 2 * SETTLED
+
 export const isSerial = (ids: readonly string[]) => ids.includes('mcp')
 
 // How the plugins get in: written approved before the start, as after their Confirm, or installed through the trusted
@@ -196,9 +201,9 @@ export async function start(context: TestContext, options: Options = {}): Promis
     }
   })
 
-  const releaseStart = await takeLock(START_LOCK, { signal: context.signal, ms: 60_000 })
+  const releaseStart = await takeLock(START_LOCK, { signal: context.signal, ms: START_QUEUE_WAIT })
   held.releases.push(releaseStart)
-  const memory = await waitForMemory({ free: options.free, floor: MIN_FREE_GB, waitMs: options.memoryWaitMs ?? 20_000 })
+  const memory = await waitForMemory({ free: options.free, floor: MIN_FREE_GB, waitMs: options.memoryWaitMs ?? MEMORY_WAIT })
   if (!memory.ok) {
     const reason = `skipped for memory: ${memory.free.toFixed(2)} GB free, under the ${MIN_FREE_GB} GB an instance needs`
     await writeFile(path.join(folder, 'skipped.json'), `${JSON.stringify({ reason }, null, 2)}\n`)
@@ -238,7 +243,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
     if (options.firstRun !== true) await store.writeLuoshu({ folder: notes })
     if (route === 'approved') await writeShipped(store, data, new Map([...ids.map(id => [id, path.join(unpacked, id)] as const), ...Object.entries(tests)]))
   }
-  if (isSerial(ids)) held.releases.push(await takeLock(DOOR_LOCK, { signal: context.signal, ms: 90_000 }))
+  if (isSerial(ids)) held.releases.push(await takeLock(DOOR_LOCK, { signal: context.signal, ms: DRIVEN_TEST }))
 
   const input = new Set<string>()
   const harness: string[] = []
@@ -291,10 +296,10 @@ export async function start(context: TestContext, options: Options = {}): Promis
         const asked = Date.now()
         // The quit takes main down while the call is out, so its answer never comes
         void app.evaluate(({ app }) => app.quit()).catch(() => {})
-        const ended = await Promise.race([exited, sleep(20_000).then(() => 'hung' as const)])
+        const ended = await Promise.race([exited, sleep(SETTLED).then(() => 'hung' as const)])
         if (ended === 'hung') await app.close()
         else [quitMs, exitCode] = [Date.now() - asked, ended]
-        await Promise.race([closed, sleep(5_000)])
+        await Promise.race([closed, sleep(CORE_ANSWER)])
       }
     } finally {
       const folders = (await readdir(path.join(data, 'plugins'), { withFileTypes: true }).catch(() => [])).filter(entry => entry.isDirectory()).map(entry => entry.name).sort()
@@ -428,7 +433,7 @@ export async function pressUntil(instance: Instance, page: Page, target: Locator
       if (err instanceof Dropped) continue
       throw err
     }
-    await until(done, what, 10_000).catch(() => {
+    await until(done, what, SETTLED).catch(() => {
       // Not shown in 10 s: the loop presses again
     })
   }

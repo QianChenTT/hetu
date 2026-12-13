@@ -4,7 +4,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { unpackZip } from '../../backend/plugins-manager/unpack.ts'
 import type { Quieted } from '../drive.ts'
-import { MIN_FREE_GB, runFacts } from './instance.ts'
+import { MEMORY_WAIT, MIN_FREE_GB, runFacts } from './instance.ts'
 import { waitForMemory } from './memory.ts'
 import { baselineFile, check, DRIVEN, MEASURES, mediansLine, notesFolder, prepare, readBaseline, summarize, timedRun, type Sample } from './timing.ts'
 
@@ -37,7 +37,7 @@ describe('tier 0 timing', () => {
     }, null, 2)}\n`)
 
     for (let run = 0; run < RUNS; run++) {
-      const memory = await waitForMemory({ floor: MIN_FREE_GB, waitMs: 20_000 })
+      const memory = await waitForMemory({ floor: MIN_FREE_GB, waitMs: MEMORY_WAIT })
       if (!memory.ok) {
         const reason = `skipped for memory: ${memory.free.toFixed(2)} GB free, under the ${MIN_FREE_GB} GB an instance needs, ${2 * (RUNS - run)} of ${2 * RUNS} samples not taken`
         await record({ skipped: reason })

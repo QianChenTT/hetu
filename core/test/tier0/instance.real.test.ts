@@ -131,6 +131,7 @@ describe('a tier 0 instance', () => {
     const instance = await start(context)
     const editor = await instance.editor()
     await until(() => editor.frames().some(frame => frame.url().includes('file-explorer.views')), 'the explorer drawing', WINDOW_PAINTED)
+    // Quiet before a check that nothing was raised: the shipped plugins' first notices come within this time
     await new Promise(resolve => setTimeout(resolve, 1500))
     const requests = (await logged(instance.data)).filter(record => record.event === 'security.request')
     expect(requests, 'requests raised at an approved start').toEqual([])

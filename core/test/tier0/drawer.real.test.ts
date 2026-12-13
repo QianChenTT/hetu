@@ -98,7 +98,7 @@ async function started(context: TestContext): Promise<{ instance: Instance, edit
       const enters = (await heard(instance.app, since, { kind: 'key' })).filter(input => input.key === 'Enter' && input.type === 'keyDown')
       expect(enters.map(input => input.prevented)).toEqual([false])
       if (focused.startsWith('hetu://probe.views/')) await until(async () => (await keyPushes(instance.app)) === pushed + 1, 'main\'s push of Enter')
-      await sleep(100)
+      await sleep(100) // the landing isn't seen from outside the page, so a fixed beat of 100 ms
     },
     frameOpen: path => inFrame(`view.open(${JSON.stringify(path)})`) as Promise<void>,
     framePost: data => inFrame(`view.post(${JSON.stringify(data)})`) as Promise<void>,

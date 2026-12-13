@@ -18,6 +18,7 @@ const DEAD = 2 ** 30
 const settled = async (promise: Promise<unknown>) => {
   let done = false
   void promise.then(() => { done = true }, () => { done = true })
+  // Quiet before a check that the promise has not ended: 150 ms is several of the lock's own polls
   await new Promise(resolve => setTimeout(resolve, 150))
   return done
 }

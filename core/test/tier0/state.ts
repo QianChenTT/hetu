@@ -6,6 +6,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Frame, Locator, Page } from 'playwright'
 import { readFocus, type Focus } from './input.ts'
+import { CORE_ANSWER } from '../waits.ts'
 import type { Instance } from './instance.ts'
 
 // Each open note's editor: whether the editors hold it current, whether the layout laid it on screen, whether focus is
@@ -282,7 +283,7 @@ export type AgreeOptions = {
 export const agree = (instance: Instance, options: AgreeOptions = {}) => settle(() => readState(instance), options)
 
 export async function settle(read: () => Promise<State>, options: AgreeOptions = {}): Promise<Agreed> {
-  const { landed = () => true, within = 3000, hold = 300 } = options
+  const { landed = () => true, within = CORE_ANSWER, hold = 300 } = options
   const began = Date.now()
   let since: number | null = null
   let reads = 0
@@ -304,6 +305,7 @@ export async function settle(read: () => Promise<State>, options: AgreeOptions =
       last = `a read failed: ${String(err)}`
     }
     if (Date.now() - began > within + hold) throw new Error(last)
+    // The read's interval
     await new Promise(resolve => setTimeout(resolve, 50))
   }
 }
