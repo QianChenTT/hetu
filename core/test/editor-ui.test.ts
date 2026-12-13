@@ -64,8 +64,11 @@ function started(reach: Record<string, Reach>, settings: Partial<SettingsValue> 
   // Each arrangement the layout asked the page to keep
   const arranged: Arrangement[] = []
   let changed = 0
+  // The drawer's timer, held until a test runs what is due
+  const due: (() => void)[] = []
   const drawer = new Drawer(link, () => [], () => {}, {
     clock,
+    timer: (_ms, run) => void due.push(run),
     ui: {
       settings: () => value,
       hooks: {
@@ -88,7 +91,10 @@ function started(reach: Record<string, Reach>, settings: Partial<SettingsValue> 
   })
   drawer.start()
   drawer.ui.views.declared([kanban, files])
-  return { core, drawer, drawn, opened, resolved, posted, value, arranged, asked, changes: () => changed }
+  const runDue = () => {
+    for (const run of due.splice(0)) run()
+  }
+  return { core, drawer, drawn, opened, resolved, posted, value, arranged, asked, changes: () => changed, due, runDue }
 }
 
 const text = (id: string, value: string): UiNode => ({ kind: 'text', id, text: value })
@@ -188,6 +194,7 @@ describe('views on the drawer port', () => {
     const tree = await connected(drawer, 'files')
     drawer.ui.frameMessage('kanban', 'v1', { moved: 'a' })
     drawer.ui.frameMessage('files', 'v1', { stolen: true })
+    for (let i = 0; i < 4; i++) await settle()
     expect(board.events('view.message')).toEqual([{ v: 1, kind: 'event', topic: 'view.message', instance: 'v1', data: { moved: 'a' } }])
     expect(tree.events('view.message')).toEqual([])
   })
@@ -211,6 +218,45 @@ describe('views on the drawer port', () => {
     for (let i = 0; i < 4; i++) await settle()
     expect(drawer.ui.surfaces.tree('kanban', 'v1')).toBe(null)
     expect(drawer.ui.views.get('v1')?.down).toBe(true)
+  })
+
+  // EP-55.2: a busy refusal says nothing of the grant, so what the plugin drew stays until the core answers
+  it('keeps a plugin\'s views while the core is too busy to say whether it holds ui.view, then takes them back once it says no', async () => {
+    const reach: Record<string, Reach> = { kanban: viewer }
+    const { drawer, core, due, runDue } = started(reach)
+    const answer = core.answers['gate.reach']
+    let busy = true
+    core.answers['gate.reach'] = (args, sent) => (busy ? { ok: false, refusal: { code: 'throttled' } } : answer(args, sent))
+    busy = false
+    const board = await connected(drawer, 'kanban')
+    await board.call('view.draw', { instance: 'v1', ops: [{ op: 'tree', root: text('a', 'x') }] })
+    reach.kanban = { verbs: [] }
+    busy = true
+    core.event('core.security')
+    for (let i = 0; i < 4; i++) await settle()
+    expect(drawer.ui.surfaces.tree('kanban', 'v1')).toEqual(text('a', 'x'))
+    expect(drawer.ui.views.get('v1')?.down).toBe(false)
+    expect(await board.call('view.draw', { instance: 'v1', ops: [{ op: 'tree', root: text('a', 'y') }] })).toMatchObject({ ok: false, refusal: { code: 'not-granted' } })
+    expect(due).toHaveLength(1)
+    busy = false
+    runDue()
+    for (let i = 0; i < 4; i++) await settle()
+    expect(drawer.ui.surfaces.tree('kanban', 'v1')).toBe(null)
+    expect(drawer.ui.views.get('v1')?.down).toBe(true)
+  })
+
+  it('opens a plugin\'s views once the core answers a first reach it was too busy for', async () => {
+    const { drawer, core, due, runDue } = started({ kanban: viewer })
+    const answer = core.answers['gate.reach']
+    let busy = true
+    core.answers['gate.reach'] = (args, sent) => (busy ? { ok: false, refusal: { code: 'throttled' } } : answer(args, sent))
+    const board = await connected(drawer, 'kanban')
+    expect(board.events('view.opened')).toEqual([])
+    expect(due).toHaveLength(1)
+    busy = false
+    runDue()
+    for (let i = 0; i < 4; i++) await settle()
+    expect(board.events('view.opened')).toEqual([{ v: 1, kind: 'event', topic: 'view.opened', instance: 'v1', view: 'board' }])
   })
 })
 
@@ -332,6 +378,7 @@ describe('events from the human, by owner', () => {
     drawer.ui.nodeEvent('kanban', 'v1', 'name', 'input', 'Plans')
     drawer.ui.nodeEvent('layout', 'layout', 'tab-1', 'click')
     drawer.ui.nodeEvent('files', 'v1', 'x', 'click')
+    for (let i = 0; i < 4; i++) await settle()
     expect(board.events('view.event')).toEqual([
       { v: 1, kind: 'event', topic: 'view.event', instance: 'v1', node: 'add', type: 'click' },
       { v: 1, kind: 'event', topic: 'view.event', instance: 'v1', node: 'name', type: 'input', value: 'Plans' },
@@ -346,6 +393,7 @@ describe('events from the human, by owner', () => {
     drawer.ui.arrangementLoaded(null)
     drawer.ui.state({ width: 1400, height: 900, views: drawer.ui.views.list([]), editors: ['n1'], current: 'n1', slots: {} })
     drawer.ui.nodeEvent('kanban', 'v1', 'lane', 'drop', undefined, { type: 'note', value: 'a.md' })
+    for (let i = 0; i < 4; i++) await settle()
     drawer.ui.viewDropped('v1', 'right', 0.25, 0.5)
     expect(board.events('view.event')).toEqual([{ v: 1, kind: 'event', topic: 'view.event', instance: 'v1', node: 'lane', type: 'drop', payload: { type: 'note', value: 'a.md' } }])
     expect(board.events().filter(event => String(event.topic).startsWith('layout.'))).toEqual([])
@@ -476,5 +524,101 @@ describe('keys in the design\'s order', () => {
     await settle()
     expect(alpha.events('editor.command')).toEqual([])
     expect(beta.events('editor.command')).toEqual([{ v: 1, kind: 'event', topic: 'editor.command', command: 'b', instance: null }])
+  })
+})
+
+// EP-55.2: while the core is too busy to say whether a plugin still holds ui.view, its views stay on screen but nothing
+// the human does in them goes to it, and an answer older than the latest core.security changes nothing
+describe('views while the reach is in doubt', () => {
+  // gate.reach answers throttled while busy. hold() keeps the next ask about the plugin itself, answered as the table
+  // stood when it was asked, until release
+  function gated(core: ReturnType<typeof started>['core']) {
+    const answer = core.answers['gate.reach']
+    const state = { busy: false, holding: false, release: () => {} }
+    core.answers['gate.reach'] = (args, sent) => {
+      if (state.busy) return { ok: false, refusal: { code: 'throttled' } }
+      const given = answer(args, sent)
+      if (!state.holding || (args as { path?: string }).path !== undefined) return given
+      state.holding = false
+      return new Promise(resolve => {
+        state.release = () => resolve(given)
+      })
+    }
+    return state
+  }
+
+  const input = (id: string): UiNode => ({ kind: 'input', id, value: '' })
+  const settled = async () => {
+    for (let i = 0; i < 4; i++) await settle()
+  }
+
+  it('sends what the human does in a view, in order, only while the reach at the send holds ui.view', async () => {
+    const reach: Record<string, Reach> = { kanban: viewer }
+    const { drawer, core } = started(reach)
+    const gate = gated(core)
+    const board = await connected(drawer, 'kanban')
+    expect(await board.call('view.draw', { instance: 'v1', ops: [{ op: 'tree', root: input('name') }] })).toMatchObject({ ok: true })
+    expect(await board.call('view.bind', { bindings: [{ key: 'Mod-j', command: 'down' }] })).toMatchObject({ ok: true })
+    const human = () => {
+      drawer.ui.nodeEvent('kanban', 'v1', 'name', 'input', 'a')
+      expect(drawer.viewKey('v1', 'Mod-j')).toBe(true)
+      drawer.ui.frameMessage('kanban', 'v1', { moved: 'a' })
+      drawer.ui.resized('kanban', 'v1', 'split', [1, 2])
+      drawer.ui.nodeEvent('kanban', 'v1', 'name', 'input', 'ab')
+    }
+    const told = () => board.events().filter(event => ['view.event', 'view.command', 'view.message', 'view.resized'].includes(String(event.topic)))
+    human()
+    await settled()
+    expect(told().map(event => [event.topic, event.value])).toEqual([
+      ['view.event', 'a'], ['view.command', undefined], ['view.message', undefined], ['view.resized', undefined], ['view.event', 'ab'],
+    ])
+    board.sent.length = 0
+    reach.kanban = { verbs: [] }
+    gate.busy = true
+    core.event('core.security')
+    await settled()
+    expect(drawer.ui.surfaces.tree('kanban', 'v1')).toEqual(input('name'))
+    human()
+    await settled()
+    expect(told()).toEqual([])
+  })
+
+  it('lets no older answer give back the views a newer core.security\'s check took', async () => {
+    const reach: Record<string, Reach> = { kanban: viewer }
+    const { drawer, core, runDue } = started(reach)
+    const gate = gated(core)
+    const board = await connected(drawer, 'kanban')
+    await board.call('view.draw', { instance: 'v1', ops: [{ op: 'tree', root: text('a', 'x') }] })
+    gate.holding = true
+    core.event('core.security')
+    await settled()
+    reach.kanban = { verbs: [] }
+    gate.busy = true
+    core.event('core.security')
+    await settled()
+    gate.busy = false
+    runDue()
+    await settled()
+    expect(drawer.ui.views.get('v1')?.down).toBe(true)
+    gate.release()
+    await settled()
+    expect(drawer.ui.views.get('v1')?.down).toBe(true)
+    expect(drawer.ui.surfaces.tree('kanban', 'v1')).toBe(null)
+  })
+
+  it('lets no first answer at connect give back the views a newer core.security\'s check took', async () => {
+    const reach: Record<string, Reach> = { kanban: viewer }
+    const { drawer, core } = started(reach)
+    const gate = gated(core)
+    gate.holding = true
+    const board = port()
+    drawer.connect('kanban', 1, board.port)
+    await settled()
+    reach.kanban = { verbs: [] }
+    core.event('core.security')
+    await settled()
+    gate.release()
+    await settled()
+    expect(board.events('view.opened')).toEqual([])
   })
 })
