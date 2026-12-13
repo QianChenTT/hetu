@@ -19,7 +19,7 @@
   - paths are never made canonical: no refusal for a dot name or a path outside the notes folder and no case folding
   - history never answers `not-text`, `timeout` or `unavailable`
   - history's commit ids are SHA-1 hashes of its own, its dates are in UTC and `too-large` counts a note in UTF-8 bytes
-- `build/esbuild.ts`: `@hetu/sdk/esbuild`, one classic script per worker and view, each output named in `workers` wrapped in `runInWorker` so a plugin only exports `definePlugin(...)`, refusing a Node built-in anywhere in the import graph and a bundle holding `eval`, `Function` or a timer given a string. `checkHostImports` holds a host half to its manifest's `node` list
+- `build/esbuild.ts`: `@hetu/sdk/esbuild`, one classic script per worker and view, each output named in `workers` wrapped in `runInWorker` so a plugin only exports `definePlugin(...)`, refusing a Node built-in anywhere in the import graph and a bundle holding `eval`, `Function` or a timer given a string. `pinSdk` resolves `@hetu/sdk` and each subpath the SDK exports to this folder's files before esbuild looks in any node_modules, and refuses every other name in the `@hetu` scope in any case. `buildPlugin` also fails when an input sits in a `node_modules/@hetu` folder (`inputsInHetuScope`), except under this folder. `checkHostImports` holds a host half to its manifest's `node` list
 - `build/check-manifest.ts`: `@hetu/sdk/check-manifest`, the problems the plugins manager would refuse a manifest for, also a command: `node core/sdk/build/check-manifest.ts <dir> [--install] [--built]`
 
 An ESLint config for plugin sources waits for typescript-eslint to support TypeScript 7.1's API. Until then the build runs these checks

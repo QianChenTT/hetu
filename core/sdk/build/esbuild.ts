@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { builtinModules } from 'node:module'
 import path from 'node:path'
@@ -22,6 +23,58 @@ export const refuseNodeImports: Plugin = {
       ? { errors: [{ text: `${args.path} is a Node built-in, which a worker or a view can't import` }] }
       : undefined))
   },
+}
+
+// What a plugin imports as @hetu/sdk is this SDK and no other copy. esbuild would take the nearest node_modules, so a
+// node_modules/@hetu/sdk in the plugin's package, or in a dependency's, would replace it in the shipped worker. This
+// takes every name that starts with @hetu not followed by a letter, a digit, _ or -, in any case, before esbuild's own
+// resolution, which a tsconfig's paths, a dependency's browser field, a junction and NODE_PATH would otherwise steer.
+// That covers a / or \ after it, since esbuild on Windows resolves @hetu\sdk as the scoped package, a case variant,
+// since a case-insensitive disk finds @HETU/sdk's folder too, and a trailing dot or space or a bare @hetu, since
+// Windows drops trailing dots and spaces from a path part and opens @hetu./sdk as the @hetu folder. @hetu-x/y and
+// @hetux/y are other packages and stay outside it. Only the exact @hetu/sdk, once \ is turned to /, and each subpath the
+// SDK's package.json exports resolve to the file in this folder. Every other name is refused, @hetu/api among them:
+// nothing imports it by name, the SDK reaches the API by relative path
+const sdkFolder = path.join(import.meta.dirname, '..')
+const sdkExports = (JSON.parse(readFileSync(path.join(sdkFolder, 'package.json'), 'utf8')) as { exports: Record<string, string> }).exports
+
+export const pinSdk: Plugin = {
+  name: 'hetu-pin-sdk',
+  setup(builder) {
+    // esbuild's filter is Go's regexp, which has no lookahead, so the next character is checked here
+    builder.onResolve({ filter: /^@hetu/i }, args => {
+      if (/^@hetu[\w-]/i.test(args.path)) return undefined
+      const name = args.path.replaceAll('\\', '/')
+      const exact = /^@hetu\/sdk(\/|$)/.test(name)
+      const key = '.' + name.slice('@hetu/sdk'.length)
+      return exact && Object.hasOwn(sdkExports, key)
+        ? { path: path.join(sdkFolder, sdkExports[key]) }
+        : { errors: [{ text: `${args.path} can't be imported, the @hetu scope holds only @hetu/sdk and what it exports` }] }
+    })
+  },
+}
+
+// A path part as Windows opens it, its trailing dots and spaces dropped. A loop, since a regex for it backtracks on a
+// long run of spaces
+function windowsPart(part: string): string {
+  let end = part.length
+  while (end > 0 && (part[end - 1] === '.' || part[end - 1] === ' ')) end--
+  return part.slice(0, end)
+}
+
+// The inputs, as the metafile names them from root, that sit in a node_modules/@hetu folder in any case, once trailing
+// dots and spaces are stripped from each path part as Windows does when it opens a path: a package that took hetu's
+// scope, from a plugin's package or a dependency's. The SDK reaches hetu's own files by their real paths,
+// so none of its inputs does, except when hetu's own folder is itself under such a folder (a copy install, preserved
+// symlinks), so an input under the SDK folder itself is never listed. Nothing else is exempt: the SDK's ../api, which in
+// a copy install sits at node_modules/@hetu/api outside the SDK folder, is still listed. This catches a path into a planted
+// node_modules/@hetu/sdk, which pinSdk doesn't see since it isn't a name. A package outside the scope that carries the
+// SDK's code is for the allowlist, not this check
+export function inputsInHetuScope(inputs: readonly string[], root: string): string[] {
+  return inputs
+    .filter(input => /(^|\/)node_modules\/@hetu\//i.test(input.split(/[\\/]/).map(windowsPart).join('/')))
+    .filter(input => !path.resolve(root, input).startsWith(sdkFolder + path.sep))
+    .map(input => `${input} is a package in hetu's own scope`)
 }
 
 const WORKER = 'hetu-worker:'
@@ -64,7 +117,7 @@ export function bundleOptions(root: string, entries: Record<string, string>, wor
     charset: 'utf8',
     metafile: true,
     logLevel: 'silent',
-    plugins: [runsInWorker(root), refuseNodeImports],
+    plugins: [pinSdk, runsInWorker(root), refuseNodeImports],
   }
 }
 
@@ -83,6 +136,8 @@ export async function buildPlugin(
   })
   const problems = outputs.flatMap(output => checkBundle(output.text).map(problem => `${output.path}:${problem}`))
   if (problems.length > 0) throw new Error(`the bundle holds code a plugin may not run:\n${problems.join('\n')}`)
+  const scoped = [...new Set(outputs.flatMap(output => inputsInHetuScope(output.inputs, root)))]
+  if (scoped.length > 0) throw new Error(`the bundle holds a package that is not hetu's own:\n${scoped.join('\n')}`)
   if (options.write !== false) {
     for (const output of outputs) {
       const file = path.join(root, output.path)
