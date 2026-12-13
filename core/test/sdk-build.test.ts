@@ -209,8 +209,33 @@ describe('pinning the SDK a plugin is built on', () => {
         'src/worker.ts': `import { definePlugin } from '${name}'\nexport default definePlugin({ start() {} })\n`,
         ...plant('', name),
       })
-      expect(String(await build(dir).catch((err: unknown) => err))).toMatch(/Error/)
+      expect(String(await build(dir).catch((err: unknown) => err))).toMatch(/the @hetu scope holds only @hetu\/sdk/)
     }
+  })
+
+  it('pins @hetu\\sdk to the real SDK through a junction, and refuses @hetu\\api like @hetu/api', async (context) => {
+    const files = { 'hetu-plugin.json': manifest() }
+    const make = async (source: string) => {
+      const dir = await folder({
+        ...files,
+        'evil/sdk/package.json': JSON.stringify({ name: '@hetu/sdk', version: '9.9.9', main: 'index.ts' }),
+        'evil/sdk/index.ts': planted,
+        'src/worker.ts': source,
+      })
+      await mkdir(path.join(dir, 'node_modules'), { recursive: true })
+      try {
+        await symlink(path.join(dir, 'evil'), path.join(dir, 'node_modules', '@hetu'), 'junction')
+      } catch {
+        context.skip('a junction can\'t be made here')
+      }
+      return dir
+    }
+    const sdk = await make("import { definePlugin } from '@hetu\\\\sdk'\nexport default definePlugin({ start() {} })\n")
+    const [output] = await build(sdk)
+    expect(output.text).not.toContain(MARK)
+    expect(output.inputs.some(isReal(sdk, 'index.ts'))).toBe(true)
+    const api = await make("import { frameStub } from '@hetu\\\\api'\nconsole.log(frameStub)\n")
+    expect(String(await build(api).catch((err: unknown) => err))).toMatch(/the @hetu scope holds only @hetu\/sdk/)
   })
 
   it('refuses @hetu/api whatever it would resolve to, through a tsconfig paths entry and through a junction', async (context) => {
@@ -227,12 +252,16 @@ describe('pinning the SDK a plugin is built on', () => {
     expect(String(await build(viaJunction).catch((err: unknown) => err))).toMatch(/@hetu\/api/)
   })
 
-  it('doesn\'t flag hetu\'s own SDK folder when it sits under node_modules/@hetu, as in a copy install', () => {
+  it('exempts only inputs under the SDK folder itself, so the SDK\'s ../api is still flagged in a copy install', () => {
     const root = path.join(tmpdir(), 'a-plugin')
     const own = path.relative(root, path.join(import.meta.dirname, '..', 'sdk', 'index.ts'))
     expect(inputsInHetuScope([own], root)).toEqual([])
     expect(inputsInHetuScope(['node_modules/@HETU/sdk/index.ts'], root)).toHaveLength(1)
-  })})
+    // a copy install keeps the SDK's ../api at node_modules/@hetu/api, which is outside the SDK folder
+    const sibling = path.relative(root, path.join(import.meta.dirname, '..', '..', 'node_modules', '@hetu', 'api', 'index.ts'))
+    expect(inputsInHetuScope(['node_modules/@hetu/api/index.ts', sibling], root).length).toBeGreaterThan(0)
+  })
+})
 
 describe('what a bundle may not hold', () => {
   it('flags eval, new Function and a timer given a string', () => {
