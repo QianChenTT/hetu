@@ -4,7 +4,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { FIRST_IN_LINE_MS } from '../../api/trusted.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
-import { ask, stubPicker } from '../drive.ts'
+import { ask, openTrusted, stubPicker } from '../drive.ts'
 import { filesFor, workerManifest } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
 import { cleanup, editorPage, launch, pageAt, setUp, temp, tick, until, visibleWindows } from './helpers.ts'
@@ -28,7 +28,7 @@ async function started(): Promise<{ dataDir: string, app: ElectronApplication, e
   await setUp(dataDir)
   const app = await launch(dataDir, { HETU_INSTALL_DIR: await temp(), HETU_NO_RELAUNCH: '1' })
   const editor = await editorPage(app)
-  expect((await ask(editor, 'app.openSecurity')).ok).toBe(true)
+  await openTrusted(editor)
   const page = await pageAt(app, 'hetu://trusted/')
   await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
   await until(async () => await page.locator('#panel > *').count() > 0)

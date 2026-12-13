@@ -39,6 +39,7 @@ export abstract class PluginsChanges extends PluginsInventory {
       return Promise.reject({ code: 'invalid', reason: 'role-taken' })
     }
     const change = parsed.data.kind === 'identity.revoke' ? { ...parsed.data, field: grantKeyOf(parsed.data.field) } : parsed.data
+    if (this.stoppedRefuses(change)) return Promise.reject({ code: 'not-granted' })
     if (change.kind === 'plugin.install') return this.installRequest(change, from)
     return this.requests.request(change, from)
   }
@@ -127,7 +128,19 @@ export abstract class PluginsChanges extends PluginsInventory {
 
   // The trusted window's Confirm of a held request, with what the human typed where the change asks for it
   confirm(...args: Parameters<Requests['confirm']>): Promise<void> {
+    const held = this.requests.changes().find(one => one.id === args[0])
+    if (held !== undefined && this.stoppedRefuses(held.change)) return Promise.reject({ code: 'not-granted' })
     return this.requests.confirm(...args)
+  }
+
+  // Whether the stopped mode refuses a change though a window may ask for it, so the core holds what the stopped page
+  // offers and the page is not the only holder. With the log failed only the log's switch-off is offered and with the
+  // install list tampered nothing is, since only its installer puts its files back. A control that failed at start is
+  // switched off by the page's choice as any change is asked for, so that mode refuses nothing here
+  protected stoppedRefuses(change: Change): boolean {
+    const mode = this.stoppedMode
+    if (mode === null || mode.why === 'start-failed') return false
+    return !(mode.why === 'failed' && mode.control === 'log' && change.kind === 'plugin.off' && change.plugin === 'recording')
   }
 
   cancel(id: string): Promise<void> {
@@ -136,6 +149,12 @@ export abstract class PluginsChanges extends PluginsInventory {
 
   pending(): PendingRequest[] {
     return this.requests.pending()
+  }
+
+  // Main's check before a click on a notice opens the trusted window, which throws the refusal. It holds whatever the
+  // click names, so a click naming no request is held to the first in line's wait while one is held
+  noticeOpens(id: string | undefined): void {
+    this.requests.opens(id)
   }
 
   // Applies a change exactly as stored through the one StateStore. A write that fails applies nothing. Each applied

@@ -17,6 +17,7 @@ const parts = [
   { part: 'tooling', under: 'core/test/' },
   { part: 'tooling', under: 'core/vitest.config.ts' },
   { part: 'page-lib', under: 'core/frontend/lib/' },
+  { part: 'preload', under: 'core/frontend/preload/' },
   { part: 'ui', under: 'core/frontend/ui/' },
   { part: 'page:editor', under: 'core/frontend/editor/' },
   { part: 'page:trusted', under: 'core/frontend/trusted/' },
@@ -47,7 +48,8 @@ const parts = [
 
 // What each part may import besides itself. The contract imports nothing but zod. lib, the SDK and the pages' lib only
 // the contract, the pages the contract and the pages' lib, the editor page the widgets with them and the widgets the
-// pages' lib, the backend's lib the contract and lib. The router the contract, the libs and the headers of flood
+// pages' lib, the backend's lib the contract and lib. The preloads' bridge imports no part of hetu and the editor and
+// trusted pages (their preloads) import it. The router the contract, the libs and the headers of flood
 // control and recording, boot only the contract and the libs. The plugins manager the router, boot, the runtime, the
 // core modules, the heartbeat, recording and the security view, each through its header. The runtime the router and
 // boot through their headers (the runtime's types sit in its own header, so the plugins manager imports the runtime and
@@ -60,9 +62,10 @@ const arrows = {
   lib: ['contract'],
   sdk: ['contract'],
   'page-lib': ['contract'],
+  preload: [],
   ui: ['page-lib'],
-  'page:editor': ['contract', 'page-lib', 'ui'],
-  'page:trusted': ['contract', 'page-lib'],
+  'page:editor': ['contract', 'page-lib', 'ui', 'preload'],
+  'page:trusted': ['contract', 'page-lib', 'preload'],
   'page:workers': ['contract', 'page-lib'],
   'backend-lib': ['contract', 'lib'],
   router: ['contract', 'lib', 'backend-lib', 'flood-control', 'recording'],

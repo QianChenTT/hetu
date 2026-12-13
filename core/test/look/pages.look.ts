@@ -4,7 +4,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { tabs } from '../../frontend/trusted/view.ts'
-import { ask, stubPicker } from '../drive.ts'
+import { ask, openTrusted, stubPicker } from '../drive.ts'
 import { filesFor, workerManifest, writeFolder } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
 import { cleanup, editorPage, launch, pageAt, setUp, temp, tick, until, visibleWindows } from '../e2e/helpers.ts'
@@ -62,7 +62,7 @@ describe('the trusted window, each tab with a request and an install to review',
     const app = await launch(dataDir, { HETU_INSTALL_DIR: await temp(), HETU_NO_RELAUNCH: '1' }, UNSCALED)
     const editor = await editorPage(app)
     expect((await ask(editor, 'security.request', { change: { kind: 'limit.set', constant: 'readyMs', value: 20000, plugin: null } })).ok).toBe(true)
-    expect((await ask(editor, 'app.openSecurity')).ok).toBe(true)
+    await openTrusted(editor)
     page = await pageAt(app, 'hetu://trusted/')
     await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
     await until(async () => await page.locator('#panel > *').count() > 0)
@@ -114,7 +114,7 @@ describe('the trusted window, switching tabs and a Confirm raised in a tab', () 
     await setUp(dataDir)
     app = await launch(dataDir, { HETU_INSTALL_DIR: await temp(), HETU_NO_RELAUNCH: '1' }, UNSCALED)
     editor = await editorPage(app)
-    expect((await ask(editor, 'app.openSecurity')).ok).toBe(true)
+    await openTrusted(editor)
     page = await pageAt(app, 'hetu://trusted/')
     await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
     await until(async () => await page.locator('#panel > *').count() > 0)

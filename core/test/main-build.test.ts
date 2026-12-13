@@ -152,8 +152,24 @@ describe('the main bundle', () => {
   it('bundles the workers and window preloads as scripts whose only import is electron', async () => {
     const out = await outDir()
     const built = await buildMain(out)
-    for (const file of ['workers-preload.js', 'editor-preload.js']) expect((await stat(path.join(out, file))).isFile(), file).toBe(true)
+    for (const file of ['workers-preload.js', 'editor-preload.js', 'trusted-preload.js']) expect((await stat(path.join(out, file))).isFile(), file).toBe(true)
     expect(built.preloadImports).toEqual(['electron'])
+  })
+
+  it('gives the trusted window a preload of its own that holds only the bridge, none of the editor\'s listeners', async () => {
+    const out = await outDir()
+    await buildMain(out)
+    const trusted = await readFile(path.join(out, 'trusted-preload.js'), 'utf8')
+    expect(trusted).toContain('hetu:window')
+    expect(trusted).toContain('exposeInMainWorld')
+    // The editor's channels and its word to main, none of which main sends to or hears from the trusted window
+    const editor = await readFile(path.join(out, 'editor-preload.js'), 'utf8')
+    for (const channel of ['hetu:drawer', 'hetu:key', 'hetu:view-key', 'hetu:focus-frame', 'hetu:press', 'hetu:key-dropped', 'hetu:frame-key', 'hetu:drawer-end', 'hetu:focus-let-in', 'hetu:edited']) {
+      expect(editor, channel).toContain(channel)
+      expect(trusted, channel).not.toContain(channel)
+    }
+    expect(trusted).not.toContain('postMessage')
+    expect(trusted.match(/ipcRenderer\.\w+/g)?.sort()).toEqual(['ipcRenderer.on', 'ipcRenderer.send'])
   })
 
   it('puts the prelude in the worker host page\'s script, and the prelude removes each constructor that starts a global', async () => {

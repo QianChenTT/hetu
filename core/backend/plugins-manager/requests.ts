@@ -52,10 +52,10 @@ export type RequestHost = {
 
 export type RequestAnswer = { applied: true } | { held: string }
 
-// raisedBy is the plugin whose call raised the request, null for one a window or the core raised. until is the clock
-// time it lapses at, null for one that waits until answered
+// raisedBy is the plugin whose call raised the request, null for one a window or the core raised. at is the clock time
+// it was raised and until the clock time it lapses at, null for one that waits until answered
 type Held = {
-  id: string, key: string, change: Change, fingerprint: Promise<string>, window: string, raisedBy: string | null, source: string, until: number | null
+  id: string, key: string, change: Change, fingerprint: Promise<string>, window: string, raisedBy: string | null, source: string, at: number, until: number | null
 }
 
 // The same text for a change whatever order its fields came in, so a change asked twice is found again and its hash
@@ -168,13 +168,33 @@ export class Requests {
     const id = randomUUID()
     const fingerprint = this.host.fingerprint(change).catch(() => 'unreadable')
     const lapse = lapseOf(change)
-    const until = lapse === null ? null : this.host.clock() + lapse
-    this.held.set(id, { id, key, change, fingerprint, window: fields.window as string, raisedBy, source, until })
+    const at = this.host.clock()
+    const until = lapse === null ? null : at + lapse
+    this.held.set(id, { id, key, change, fingerprint, window: fields.window as string, raisedBy, source, at, until })
     // So windows hear of it at the lapse though nothing reads the list then
     if (lapse !== null) setTimeout(() => this.lapse(), lapse).unref?.()
     void this.host.record('security.request', fields)
     this.moved()
     return id
+  }
+
+  // Whether a click on a notice may open the trusted window: with any request held, only once the one first in line was
+  // raised host.delayMs ago, whatever id the click names or if it names none, since the window draws the first in line
+  // and a click timed to land as a notice appears opens nothing even where the page that drew it is fooled. throttled for
+  // one raised too lately, not-found for a named id that isn't held. With nothing held a click that names none opens
+  opens(id: string | undefined): void {
+    if (id !== undefined) this.heldOne(id)
+    else this.lapse()
+    const first = this.held.values().next()
+    if (first.done !== true && this.host.clock() - first.value.at < this.host.delayMs) throw { code: 'throttled' }
+  }
+
+  // The request held under id once the lapsed are dropped, not-found for none
+  private heldOne(id: string): Held {
+    this.lapse()
+    const one = this.held.get(id)
+    if (one === undefined) throw { code: 'not-found' }
+    return one
   }
 
   // The list changed: the request first in line starts its delay when it becomes first, and windows hear of it
@@ -211,9 +231,7 @@ export class Requests {
   // request is dropped as stale
   confirm(id: string, options: { typed?: string }): Promise<void> {
     return this.host.exclusive(async () => {
-      this.lapse()
-      const one = this.held.get(id)
-      if (one === undefined) throw { code: 'not-found' }
+      const one = this.heldOne(id)
       const head = this.head
       const inLine: InLine = head === null || head.id !== id ? null : { waited: this.host.clock() - head.at, delayMs: this.host.delayMs }
       const confirmed = this.confirmed(one.change, inLine, options.typed)
@@ -289,9 +307,7 @@ export class Requests {
   // nothing to cancel
   cancel(id: string): Promise<void> {
     return this.host.exclusive(async () => {
-      this.lapse()
-      const one = this.held.get(id)
-      if (one === undefined) throw { code: 'not-found' }
+      const one = this.heldOne(id)
       this.drop(id)
       void this.host.record('security.cancel', { ...fieldsOf(one.change, one.key), window: 'trusted' })
       if (one.raisedBy !== null) this.host.declined(one.raisedBy, one.change)

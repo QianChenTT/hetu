@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
-import { ask, stubPicker } from '../drive.ts'
+import { ask, openTrusted, stubPicker } from '../drive.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
 import { editLimit, openInstall } from '../trusted-rows.ts'
@@ -32,7 +32,7 @@ async function started(dark: boolean): Promise<{ app: ElectronApplication, edito
   const app = await launch(dataDir, { HETU_INSTALL_DIR: await temp(), HETU_NO_RELAUNCH: '1' })
   await app.evaluate(({ nativeTheme }, theme) => { nativeTheme.themeSource = theme }, dark ? 'dark' as const : 'light' as const)
   const editor = await editorPage(app)
-  expect((await ask(editor, 'app.openSecurity')).ok).toBe(true)
+  await openTrusted(editor)
   const page = await pageAt(app, 'hetu://trusted/')
   await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
   // Playwright stands light in for the system's theme until told not to

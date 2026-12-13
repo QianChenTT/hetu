@@ -98,7 +98,7 @@ export function appMenu(platform: string): AppMenuItem[] | null {
 }
 
 // The trusted window: its own OS window with its own taskbar entry, on the fixed trusted page in the trusted session,
-// never on top of other windows and shown once it has drawn. preload is the shell's, the same narrow bridge
+// never on top of other windows and shown once it has drawn. preload is the trusted page's own, the bridge alone
 export function openTrusted(
   Window: typeof BrowserWindow,
   session: Session,

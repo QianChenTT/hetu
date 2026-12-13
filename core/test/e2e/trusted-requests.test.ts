@@ -4,7 +4,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { FIRST_IN_LINE_MS } from '../../api/trusted.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
-import { ask, stubPicker } from '../drive.ts'
+import { ask, openTrusted, stubPicker } from '../drive.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
 import { editLimit, openInstall } from '../trusted-rows.ts'
@@ -37,7 +37,7 @@ async function held(editor: Page, change: object): Promise<string> {
 }
 
 async function opened(app: ElectronApplication, editor: Page): Promise<Page> {
-  expect((await ask(editor, 'app.openSecurity')).ok).toBe(true)
+  await openTrusted(editor)
   const page = await pageAt(app, 'hetu://trusted/')
   await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
   await until(async () => await page.locator('#panel > *').count() > 0)
@@ -495,5 +495,20 @@ describe('a draw of the trusted page that throws', () => {
     const done = exited(app)
     await page.locator('section.stopped').getByRole('button', { name: 'Quit', exact: true }).click()
     expect(await done).toBe(0)
+  })
+})
+
+describe('a click on a notice that names its request', () => {
+  it('opens the trusted window only once main saw the request wait FIRST_IN_LINE_MS, whatever the editor page sent', async () => {
+    const { app, editor } = await started()
+    const id = await held(editor, limit(20000))
+    const early = await ask(editor, 'app.openSecurity', { requestId: id })
+    expect(early.ok).toBe(false)
+    expect(early.refusal?.code).toBe('throttled')
+    expect(await visibleWindows(app)).not.toContain('hetu://trusted/')
+    await tick(PAST_DELAY)
+    expect((await ask(editor, 'app.openSecurity', { requestId: 'no-such-request' })).ok).toBe(false)
+    expect((await ask(editor, 'app.openSecurity', { requestId: id })).ok).toBe(true)
+    await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
   })
 })

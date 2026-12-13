@@ -11,7 +11,7 @@ import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { entryFor, filesFor, workerManifest, writeFolder } from '../plugins-manager-fakes.ts'
 import { rowOf } from '../trusted-rows.ts'
 import { cleanup, editorPage, launch, logged, pageAt, records, repo, temp, tick, until, workersPage, setUp } from './helpers.ts'
-import { ask } from '../drive.ts'
+import { ask, openTrusted } from '../drive.ts'
 
 // The door's proof: the shipped http in its utility process on 127.0.0.1:4747, with a fake mcp in the plugin folder.
 // The shipped token seam refuses every token, so a request that passes the token check runs in the join test
@@ -178,7 +178,7 @@ describe('the door', () => {
     await new Promise<void>(resolve => holder.listen({ host: '127.0.0.1', port: PORT, exclusive: true }, resolve))
     const { app, editor, dataDir } = await started('approved')
     await until(() => logged(dataDir, 'plugin.failed', { plugin: 'mcp-http-handler', reason: 'port-taken' }))
-    expect((await ask(editor, 'app.openSecurity')).ok).toBe(true)
+    await openTrusted(editor)
     const trusted = await pageAt(app, 'hetu://trusted/')
     // A part hetu ships stands on the Switches tab
     await trusted.getByRole('tab', { name: /^Switches/ }).click()
