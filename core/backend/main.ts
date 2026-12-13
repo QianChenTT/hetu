@@ -7,7 +7,7 @@ import type { Router } from './router/router.ts'
 import { pacedLimit } from './flood-control/flood-control.ts'
 import type { CoreModules } from './modules/header.ts'
 import type { Recording } from './recording/header.ts'
-import type { PluginsManager } from './plugins-manager/plugins-manager.ts'
+import { beforeWindowAction, type PluginsManager } from './plugins-manager/plugins-manager.ts'
 import type { Failure } from './runtime/header.ts'
 import { beforeReady, installDirFor } from './runtime/before-ready.ts'
 import { DOOR_FILE } from './plugins-manager/verify.ts'
@@ -339,7 +339,7 @@ async function start(): Promise<void> {
             if (call.caller.kind === 'window' && call.caller.role === 'editor') views.theme(variables)
             return null
           }
-          pluginsManager?.beforeWindowAction(call.action, call.args)
+          beforeWindowAction(pluginsManager, call.action, call.args)
           if (call.action === 'app.openSecurity') trusted.show()
           else if (call.action === 'app.relaunch') {
             ending.relaunch()

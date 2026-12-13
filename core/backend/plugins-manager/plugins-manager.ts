@@ -401,3 +401,13 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
     if (!this.closing) this.note('core.ready', { ...this.policyJobs() })
   }
 }
+
+// Main's check before a window's action when it may hold no plugins manager: the two actions it guards fail closed with
+// unavailable then, as the picks do, never pass unchecked
+export function beforeWindowAction(manager: PluginsManager | null, action: string, args: unknown): void {
+  if (manager === null) {
+    if (action === 'app.openSecurity' || action === 'app.relaunch') throw { code: 'unavailable' }
+    return
+  }
+  manager.beforeWindowAction(action, args)
+}

@@ -1,5 +1,5 @@
 import { ipcRenderer } from 'electron'
-import { exposeWindowBridge } from '../lib/window-bridge.ts'
+import { exposeWindowBridge } from '../preload/window-bridge.ts'
 import { onOwnMessage } from '../lib/own-messages.ts'
 
 // The shell's way to the core, the bridge every window has

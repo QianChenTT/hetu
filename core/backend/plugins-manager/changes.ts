@@ -151,10 +151,10 @@ export abstract class PluginsChanges extends PluginsInventory {
     return this.requests.pending()
   }
 
-  // Main's check before a click on a notice opens the trusted window at a request, which throws the refusal. A click that
-  // names none, the shell's own button, is no notice's
+  // Main's check before a click on a notice opens the trusted window, which throws the refusal. It holds whatever the
+  // click names, so a click naming no request is held to the first in line's wait while one is held
   noticeOpens(id: string | undefined): void {
-    if (id !== undefined) this.requests.opens(id)
+    this.requests.opens(id)
   }
 
   // Applies a change exactly as stored through the one StateStore. A write that fails applies nothing. Each applied

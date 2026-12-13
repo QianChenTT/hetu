@@ -178,11 +178,15 @@ export class Requests {
     return id
   }
 
-  // Whether a click on the notice of request id may open the trusted window: only a request still held that was raised
-  // host.delayMs ago, so a click timed to land as a notice appears opens nothing even where the page that drew it is
-  // fooled. throttled for one raised too lately, not-found for one that isn't held
-  opens(id: string): void {
-    if (this.host.clock() - this.heldOne(id).at < this.host.delayMs) throw { code: 'throttled' }
+  // Whether a click on a notice may open the trusted window: with any request held, only once the one first in line was
+  // raised host.delayMs ago, whatever id the click names or if it names none, since the window draws the first in line
+  // and a click timed to land as a notice appears opens nothing even where the page that drew it is fooled. throttled for
+  // one raised too lately, not-found for a named id that isn't held. With nothing held a click that names none opens
+  opens(id: string | undefined): void {
+    if (id !== undefined) this.heldOne(id)
+    else this.lapse()
+    const first = this.held.values().next()
+    if (first.done !== true && this.host.clock() - first.value.at < this.host.delayMs) throw { code: 'throttled' }
   }
 
   // The request held under id once the lapsed are dropped, not-found for none
