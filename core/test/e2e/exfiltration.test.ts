@@ -368,7 +368,9 @@ describe('a view frame on its plugin\'s host', () => {
 
 // A frame's script that, sent ICE servers, opens a peer connection to each and offers, as an artifact sending a note
 // out through WebRTC would. Sent an mDNS name as well, it hands a second connection a remote candidate on <name>.local.
-// It reports each connection's gathering state 3 s later, once for each time it is sent servers
+// It reports each connection's gathering state GATHER_MS later, once for each time it is sent servers. The report can't
+// come before that, so a wait for it is that time and then a core answer, not a limit that fast-fail may divide below it
+const GATHER_MS = 3000
 const rtc = `
 function offered(server) {
   var connection = new RTCPeerConnection({ iceServers: [server] })
@@ -398,7 +400,7 @@ window.addEventListener('message', function (event) {
       setTimeout(function () {
         port.postMessage(JSON.stringify({ tried: opened.map(function (connection) { return connection.iceGatheringState }) }))
         opened.forEach(function (connection) { connection.close() })
-      }, 3000)
+      }, ${GATHER_MS})
     }, function (err) { port.postMessage(JSON.stringify({ failed: String(err) })) })
   }
   port.postMessage(JSON.stringify({ hello: location.pathname }))
@@ -414,7 +416,7 @@ async function rtcReport(worker: Worker, servers: object[], mdns?: string): Prom
   await until(async () => (await messages(worker)).length >= 1)
   const before = (await messages(worker)).filter(isReport).length
   await post(worker, mdns === undefined ? { servers } : { servers, mdns })
-  await until(async () => (await messages(worker)).filter(isReport).length > before)
+  await until(async () => (await messages(worker)).filter(isReport).length > before, GATHER_MS + CORE_ANSWER)
   return (await messages(worker)).filter(isReport)[before] as RtcReport
 }
 
