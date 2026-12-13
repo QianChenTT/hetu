@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { checkManifest } from '../sdk/build/check-manifest.ts'
-import { buildHost, buildPlugin, checkBundle, checkHostImports } from '../sdk/build/esbuild.ts'
+import { buildHost, buildPlugin, checkBundle, checkHostImports, inputsInHetuScope } from '../sdk/build/esbuild.ts'
 
 const dirs: string[] = []
 
@@ -122,7 +122,9 @@ describe('pinning the SDK a plugin is built on', () => {
     [`${at}node_modules/${name}/index.ts`]: planted,
   })
   const build = (dir: string) => buildPlugin(dir, { entries: { 'dist/worker.js': 'src/worker.ts' }, write: false })
-  const real = (input: string) => /(^|\/)core\/sdk\/index\.ts$/.test(input) || /(^|\/)sdk\/index\.ts$/.test(input)
+  // An input is hetu's own file when it resolves, from the plugin's folder, to the file in this repo's SDK folder
+  const sdkFile = (name: string) => path.join(import.meta.dirname, '..', 'sdk', name)
+  const isReal = (dir: string, name: string) => (input: string) => path.resolve(dir, input) === sdkFile(name)
 
   it('builds from hetu\'s own SDK when the package holds a node_modules/@hetu/sdk, and bundles none of it', async () => {
     const dir = await folder({
@@ -132,7 +134,7 @@ describe('pinning the SDK a plugin is built on', () => {
     })
     const [output] = await build(dir)
     expect(output.text).not.toContain(MARK)
-    expect(output.inputs.some(real)).toBe(true)
+    expect(output.inputs.some(isReal(dir, 'index.ts'))).toBe(true)
     expect(output.inputs.filter(input => input.includes('node_modules/@hetu'))).toEqual([])
   })
 
@@ -162,7 +164,7 @@ describe('pinning the SDK a plugin is built on', () => {
     })
     const [output] = await build(dir)
     expect(output.text).not.toContain(MARK)
-    expect(output.inputs.some(real)).toBe(true)
+    expect(output.inputs.some(isReal(dir, 'index.ts'))).toBe(true)
   })
 
   it('resolves a subpath the SDK exports to hetu\'s own file and refuses one it doesn\'t', async () => {
@@ -173,7 +175,7 @@ describe('pinning the SDK a plugin is built on', () => {
     })
     const [output] = await build(frame)
     expect(output.text).not.toContain(MARK)
-    expect(output.inputs.some(input => /(^|\/)sdk\/frame\.ts$/.test(input))).toBe(true)
+    expect(output.inputs.some(isReal(frame, 'frame.ts'))).toBe(true)
     for (const sub of ['nowhere', '../../package.json', 'hetu.css/../../worker']) {
       const dir = await folder({ ...files, 'src/worker.ts': `import x from '@hetu/sdk/${sub}'\nconsole.log(x)\n` })
       expect(String(await build(dir).catch((err: unknown) => err))).toMatch(/@hetu\/sdk/)
@@ -200,7 +202,37 @@ describe('pinning the SDK a plugin is built on', () => {
     const failed = await build(dir).catch((err: unknown) => err)
     expect(String(failed)).toMatch(/@hetu\/api/)
   })
-})
+  it('refuses the name in another case, which a case-insensitive disk would resolve to the planted folder', async () => {
+    for (const name of ['@HETU/sdk', '@Hetu/sdk', '@hetu/SDK']) {
+      const dir = await folder({
+        'hetu-plugin.json': manifest(),
+        'src/worker.ts': `import { definePlugin } from '${name}'\nexport default definePlugin({ start() {} })\n`,
+        ...plant('', name),
+      })
+      expect(String(await build(dir).catch((err: unknown) => err))).toMatch(/Error/)
+    }
+  })
+
+  it('refuses @hetu/api whatever it would resolve to, through a tsconfig paths entry and through a junction', async (context) => {
+    const files = { 'hetu-plugin.json': manifest(), 'src/worker.ts': "import { frameStub } from '@hetu/api'\nconsole.log(frameStub)\n", 'evil/index.ts': planted }
+    const viaPaths = await folder({ ...files, 'tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '@hetu/api': ['./evil/index.ts'] } } }) })
+    expect(String(await build(viaPaths).catch((err: unknown) => err))).toMatch(/@hetu\/api/)
+    const viaJunction = await folder(files)
+    await mkdir(path.join(viaJunction, 'node_modules', '@hetu'), { recursive: true })
+    try {
+      await symlink(path.join(viaJunction, 'evil'), path.join(viaJunction, 'node_modules', '@hetu', 'api'), 'junction')
+    } catch {
+      context.skip('a junction can\'t be made here')
+    }
+    expect(String(await build(viaJunction).catch((err: unknown) => err))).toMatch(/@hetu\/api/)
+  })
+
+  it('doesn\'t flag hetu\'s own SDK folder when it sits under node_modules/@hetu, as in a copy install', () => {
+    const root = path.join(tmpdir(), 'a-plugin')
+    const own = path.relative(root, path.join(import.meta.dirname, '..', 'sdk', 'index.ts'))
+    expect(inputsInHetuScope([own], root)).toEqual([])
+    expect(inputsInHetuScope(['node_modules/@HETU/sdk/index.ts'], root)).toHaveLength(1)
+  })})
 
 describe('what a bundle may not hold', () => {
   it('flags eval, new Function and a timer given a string', () => {
