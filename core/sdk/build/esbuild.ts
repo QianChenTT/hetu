@@ -102,13 +102,13 @@ function lockFolder(from: string): string | null {
 }
 
 // The part of a lock this reads, by a schema as hetu's other input from outside is. zod runs here in Node, in the build
-// tool beside check-manifest, and never in a plugin's bundle. An entry of another shape makes the whole lock unusable
-const lockSchema = z.object({
-  packages: z.record(z.string(), z.object({
-    integrity: z.string().optional(),
-    resolved: z.string().optional(),
-    link: z.boolean().optional(),
-  })),
+// tool beside check-manifest, and never in a plugin's bundle. Each entry is parsed on its own, so an entry of another
+// shape allows nothing for itself and the rest of the lock still counts
+const lockSchema = z.object({ packages: z.record(z.string(), z.unknown()) })
+const entrySchema = z.object({
+  integrity: z.string().optional(),
+  resolved: z.string().optional(),
+  link: z.boolean().optional(),
 })
 
 // A package name part, or a scope part: not empty, not . or .., nothing that is a separator or a drive mark
@@ -140,21 +140,25 @@ function isPackageKey(key: string): boolean {
   return true
 }
 
-// The keys of the packages a lock records as installed from a registry with a hash: a package key whose entry has an
-// integrity that is an SRI hash and a resolved that is an https URL, and isn't a link. This proves the lock says npm
-// installed that package from a registry with that hash. It does not prove the files in the folder are those bytes: the
+// The keys of the packages a lock records as installed from an https URL with a hash: a package key whose entry has an
+// integrity that is an SRI hash and a resolved that is an https URL (any host, a registry or a tarball), and isn't a link.
+// This proves the lock says npm installed that package from that URL with that hash. A well-formed entry forged in a lock
+// its attacker can write passes: the lock is trusted as far as git review of it goes. It does not prove the files in the folder are those bytes: the
 // build doesn't recheck them, and an overwritten file inside an allowed package isn't caught here, since npm ci restores
 // the folder from the lock. A key not in the set allows nothing, a package nested under a locked one included, which
 // needs its own entry. Keys are as realForm writes a path, lower-cased on Windows
 function lockedPackageKeys(folder: string): Set<string> {
-  let parsed: z.infer<typeof lockSchema>
+  let packages: Record<string, unknown>
   try {
-    parsed = lockSchema.parse(JSON.parse(readFileSync(path.join(folder, 'package-lock.json'), 'utf8')))
+    packages = lockSchema.parse(JSON.parse(readFileSync(path.join(folder, 'package-lock.json'), 'utf8'))).packages
   } catch {
     return new Set()
   }
-  return new Set(Object.entries(parsed.packages)
-    .filter(([key, entry]) => isPackageKey(key) && entry.link !== true && sri.test(entry.integrity ?? '') && /^https:\/\/\S+$/.test(entry.resolved ?? ''))
+  return new Set(Object.entries(packages)
+    .filter(([key, value]) => {
+      const entry = entrySchema.safeParse(value)
+      return isPackageKey(key) && entry.success && entry.data.link !== true && sri.test(entry.data.integrity ?? '') && /^https:\/\/\S+$/.test(entry.data.resolved ?? '')
+    })
     .map(([key]) => (process.platform === 'win32' ? key.toLowerCase() : key)))
 }
 
