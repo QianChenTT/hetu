@@ -10,7 +10,7 @@ import { DOOR_FILE } from '../../backend/plugins-manager/verify.ts'
 import { hashFiles, readFiles } from '../../lib/hash-files.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
-import { APP_STARTED, FIRST_IN_LINE_WAIT } from '../waits.ts'
+import { CORE_ANSWER, FIRST_IN_LINE_WAIT } from '../waits.ts'
 import { appCommand, assertAppBuilt, cleanup, editorPage, env, launch, logged, pageAt, repo, sandboxArgs, temp, tick, until, visibleWindows } from './helpers.ts'
 
 // The shim's proof: hetu.exe --mcp-stdio twice against a running hetu with the shipped http and a fake mcp in the
@@ -134,7 +134,7 @@ describe('hetu --mcp-stdio', () => {
     await tick(FIRST_IN_LINE_WAIT)
     await trusted.getByRole('button', { name: 'Confirm' }).click()
 
-    await until(() => first.lines().length === 1, APP_STARTED)
+    await until(() => first.lines().length === 1, CORE_ANSWER)
     const one = label(first.lines()[0])
     expect(one).toMatch(/^claude-code#[1-9]\d*$/)
     expect(first.lines()[0]).toEqual({ jsonrpc: '2.0', id: 1, result: { onBehalf: one } })
@@ -147,7 +147,7 @@ describe('hetu --mcp-stdio', () => {
     // The second session of a client confirmed in this run joins with no connect of its own
     const second = await shim(dataDir, installDir)
     second.send(initialize)
-    await until(() => second.lines().length === 1, APP_STARTED)
+    await until(() => second.lines().length === 1, CORE_ANSWER)
     const two = label(second.lines()[0])
     expect(two).toMatch(/^claude-code#[1-9]\d*$/)
     expect(two).not.toBe(one)
