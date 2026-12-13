@@ -54,6 +54,14 @@ export const pinSdk: Plugin = {
   },
 }
 
+// A path part as Windows opens it, its trailing dots and spaces dropped. A loop, since a regex for it backtracks on a
+// long run of spaces
+function windowsPart(part: string): string {
+  let end = part.length
+  while (end > 0 && (part[end - 1] === '.' || part[end - 1] === ' ')) end--
+  return part.slice(0, end)
+}
+
 // The inputs, as the metafile names them from root, that sit in a node_modules/@hetu folder in any case, once trailing
 // dots and spaces are stripped from each path part as Windows does when it opens a path: a package that took hetu's
 // scope, from a plugin's package or a dependency's. The SDK reaches hetu's own files by their real paths,
@@ -64,7 +72,7 @@ export const pinSdk: Plugin = {
 // SDK's code is for the allowlist, not this check
 export function inputsInHetuScope(inputs: readonly string[], root: string): string[] {
   return inputs
-    .filter(input => /(^|\/)node_modules\/@hetu\//i.test(input.split(/[\\/]/).map(part => part.replace(/[. ]+$/, '')).join('/')))
+    .filter(input => /(^|\/)node_modules\/@hetu\//i.test(input.split(/[\\/]/).map(windowsPart).join('/')))
     .filter(input => !path.resolve(root, input).startsWith(sdkFolder + path.sep))
     .map(input => `${input} is a package in hetu's own scope`)
 }
