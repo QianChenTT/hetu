@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { executableIn } from '../../build/package.ts'
 import { FUSES, type FuseName } from '../../build/fuses.ts'
 import { appDir, asarHeader, cleanup, electronCopyIn, endedRefused, exitText, fuseFileIn, fuseFileOf, fuseText, homeEnv, linkedCopy, plistAsarHash, repo, resourcesOf, start, temp, type Started } from './helpers.ts'
-import { APP_STARTED, SETTLED } from '../waits.ts'
+import { APP_STARTED } from '../waits.ts'
 
 // The packed build as it ships, started as a plain process: what Playwright can't drive, since a locked build refuses
 // the switches Playwright starts it with
@@ -142,9 +142,13 @@ describe('the fuses hold', () => {
       await writeFile(path.join(resources, 'app', 'main.cjs'), `require(${JSON.stringify(script)})\n`)
       return executable
     }
-    await start({ ms: SETTLED, executable: await plant(await withFuse('OnlyLoadAppFromAsar', true)) })
+    // A quiet period before a check that nothing happened: the planted app with the fuse on never runs the script, so
+    // nothing ends this start but the time. It keeps its number, since a limit that shrinks under fast-fail would end
+    // the quiet period early and let a planted script that was slow to load pass as never loaded
+    await start({ ms: 10_000, executable: await plant(await withFuse('OnlyLoadAppFromAsar', true)) })
     expect(await exists(marker)).toBe(false)
-    await start({ ms: SETTLED, executable: await plant(await withFuse('OnlyLoadAppFromAsar', false)) })
+    // The fuse off loads the planted app, which writes the marker: that is what the start waits for
+    await start({ until: () => exists(marker), executable: await plant(await withFuse('OnlyLoadAppFromAsar', false)) })
     expect(await exists(marker)).toBe(true)
   })
 })
