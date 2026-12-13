@@ -1,6 +1,7 @@
 // The window shell's logic, kept apart from the DOM so it runs in tests. The page hands it the window's link to the core
 // and a function that draws the banner's lines as text
 import type { CoreStatus, PendingRequest } from '../../api/actions.ts'
+import type { ChangeKind } from '../../api/changes.ts'
 import { FIRST_IN_LINE_MS } from '../../api/trusted.ts'
 import type { CoreLink } from './link.ts'
 
@@ -18,7 +19,7 @@ export function bannerLines(status: CoreStatus, hiddenCount: number | null = nul
   const say = (text: string) => lines.push({ text, hide: null })
   if (status.suspect.length > 0) say(`state files that failed their check at start: ${status.suspect.join(', ')}`)
   for (const [policyJob, state] of Object.entries(status.policyJobs)) if (state !== 'on') say(`${policyJob}: ${state}`)
-  if (status.crashed.length > 0) say(`down: ${status.crashed.join(', ')}`)
+  if (status.crashed.length > 0) say(`${status.crashed.length === 1 ? 'A plugin' : 'Plugins'} stopped: ${status.crashed.map(id => JSON.stringify(id)).join(', ')}`)
   if (status.devMode.length > 0) say(`dev mode: ${status.devMode.join(', ')}`)
   // TODO: move it to notification tab in the future
   const count = status.allowUnsigned
@@ -36,14 +37,38 @@ export function bannerLines(status: CoreStatus, hiddenCount: number | null = nul
 // A request waiting for the human, as the banner area shows it: a notice the human clicks to open the trusted window
 export type Notice = { id: string, text: string }
 
-// What a notice says: the plugin whose call raised it, or the change. Never text a plugin wrote. The id goes in quotes,
-// since a plugin can pick one that reads as a sentence
+// What a notice says for each kind of change, the plugin's id already in quotes where one is named. A change that names
+// no plugin has its own words, so no kind's id ever shows. The trusted window says what exactly changes once opened
+const noticeWords: Readonly<Record<ChangeKind, (id: string | null) => string>> = {
+  'plugin.approve': id => (id === null ? 'A new plugin is waiting' : `New plugin found: ${id}`),
+  'plugin.update': id => (id === null ? 'A plugin update is waiting' : `An update for ${id} is waiting`),
+  'plugin.install': () => 'Plugins to install are waiting for you to confirm',
+  'plugin.on': id => (id === null ? 'Switching a plugin on is waiting for you' : `Switching on ${id} is waiting for you`),
+  'plugin.off': id => (id === null ? 'Switching a plugin off is waiting for you' : `Switching off ${id} is waiting for you`),
+  'plugin.remove': id => (id === null ? 'Removing a plugin is waiting for you' : `Removing ${id} is waiting for you`),
+  'plugin.clearStorage': id => (id === null ? 'Clearing a plugin\'s storage is waiting for you' : `Clearing the storage of ${id} is waiting for you`),
+  'plugin.reset': id => (id === null ? 'Resetting a plugin is waiting for you' : `Resetting ${id} is waiting for you`),
+  'grant.widen': id => (id === null ? 'A wider grant for a plugin is waiting for you' : `A wider grant for ${id} is waiting for you`),
+  'grant.narrow': id => (id === null ? 'A narrower grant for a plugin is waiting for you' : `A narrower grant for ${id} is waiting for you`),
+  'item.on': id => (id === null ? 'A plugin asks to use something for the first time' : `The plugin ${id} asks to use something for the first time`),
+  'item.off': id => (id === null ? 'Stopping a plugin from using something is waiting for you' : `Stopping ${id} from using something is waiting for you`),
+  'luoshu.pick': () => 'A notes folder is waiting for you to confirm',
+  devMode: id => (id === null ? 'A dev mode change is waiting for you' : `A dev mode change for ${id} is waiting for you`),
+  'exec.anyCommand': id => (id === null ? 'A change to the commands exec runs is waiting for you' : `A change to the commands exec runs for ${id} is waiting for you`),
+  skipVerification: () => 'Skipping the hash checks at every start is waiting for you',
+  confirmOff: () => 'Applying changes made in the trusted window without a Confirm is waiting for you',
+  allowUnsigned: () => 'Trusting an unsigned build is waiting for you',
+  'limit.set': id => (id === null ? 'A limit change is waiting for you' : `A limit change for ${id} is waiting for you`),
+  'identity.revoke': () => 'Revoking a client is waiting for you',
+  'class.raised': id => (id === null ? 'A plugin moved up a class with no Confirm' : `The plugin ${id} moved up a class with no Confirm`),
+  'identity.ask': id => (id === null ? 'A client asks a plugin for access' : `A client asks for access through ${id}`),
+  'consent.ask': id => (id === null ? 'A client asks to connect' : `A client asks to connect through ${id}`),
+}
+
+// What a notice says: the plugin whose call raised it, or the change, in words. Never text a plugin wrote. The id goes in
+// quotes, since a plugin can pick one that reads as a sentence
 export function noticeText(request: PendingRequest): string {
-  const id = request.plugin === null ? null : JSON.stringify(request.plugin)
-  if (request.kind === 'item.on' && id !== null) return `The plugin ${id} asks to use something for the first time`
-  if (request.kind === 'plugin.approve' && id !== null) return `New plugin found: ${id}`
-  if (request.kind === 'plugin.update' && id !== null) return `An update for ${id} is waiting`
-  return `A security change is waiting: ${request.kind}${id !== null ? ` ${id}` : ''}`
+  return noticeWords[request.kind](request.plugin === null ? null : JSON.stringify(request.plugin))
 }
 
 // Subscribes to core.status and core.quitting, reads the status and draws the banner with a notice per request waiting,
