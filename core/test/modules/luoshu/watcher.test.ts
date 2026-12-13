@@ -5,14 +5,15 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu } from '../../../backend/providers/luoshu/luoshu.ts'
-import { pollUntil } from '../../poll-until.ts'
+import { untilWithin } from '../../until.ts'
 import { SETTLED, TEST_BODY } from '../../waits.ts'
+import { SETTLE_MS, WATCH_START_MS } from './watch-timing.ts'
+
+// The one until, with SETTLED as its limit: a suite that waits on timers and a real boot
+const until = untilWithin(SETTLED)
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 const tick = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-// The settle time the luoshu is given in these tests: a change is published once its file has been still this long. The
-// waits below are whole multiples of it, since it is a fact of the code under test and no event says it has passed
-const SETTLE_MS = 100
 
 let base: string
 let folder: string
@@ -39,12 +40,9 @@ async function watching(): Promise<Luoshu & { heard: [string, string][] }> {
   made = Object.assign(createLuoshu({ publish: (topic, at) => heard.push([topic, at]), settleMs: SETTLE_MS }), { heard })
   made.role.open({ folder, dataDir: path.join(base, 'data'), installDir: path.join(base, 'install') })
   // The watch starts once the folder is open, and nothing says when it has
-  await tick(2 * SETTLE_MS)
+  await tick(WATCH_START_MS)
   return made
 }
-
-// Waits until check holds, by the clock. A failure names the check's source text and the limit
-const until = (check: () => boolean, ms = SETTLED): Promise<void> => pollUntil(check, { timeout: ms, interval: 25 })
 
 async function write(luoshu: Luoshu, at: string, text: string, baseVersion?: string): Promise<unknown> {
   const call: Call = { callId: `w${++n}`, caller: { kind: 'window', role: 'editor', n: 0 }, root: { kind: 'window', role: 'editor', n: 0 }, action: 'luoshu.write', args: { path: at, text, baseVersion }, deadline: Date.now() + TEST_BODY }

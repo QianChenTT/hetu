@@ -10,14 +10,12 @@ import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu, type LuoshuOptions } from '../../../backend/providers/luoshu/luoshu.ts'
 import { pollUntil } from '../../poll-until.ts'
 import { CORE_ANSWER, SETTLED, TEST_BODY } from '../../waits.ts'
+import { SETTLE_MS, WATCH_START_MS } from './watch-timing.ts'
 
 const onWindows = process.platform === 'win32'
 const foldsCase = onWindows || process.platform === 'darwin'
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 const tick = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-// The settle time the luoshu is given in these tests: a change is published once its file has been still this long. The
-// waits below are whole multiples of it, since it is a fact of the code under test and no event says it has passed
-const SETTLE_MS = 100
 const run = promisify(execFile)
 const caller: Caller = { kind: 'window', role: 'editor', n: 0 }
 
@@ -532,7 +530,7 @@ describe('the latches of a move', () => {
 describe('the watcher', () => {
   async function watching(): Promise<Opened> {
     const made = opened({ settleMs: SETTLE_MS })
-    await tick(2 * SETTLE_MS) // the watch starts once the folder is open, and nothing says when it has
+    await tick(WATCH_START_MS) // the watch starts once the folder is open, and nothing says when it has
     return made
   }
 

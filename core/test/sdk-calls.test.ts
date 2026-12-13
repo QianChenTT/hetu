@@ -3,10 +3,8 @@ import { Calls } from '../sdk/calls.ts'
 import { definePlugin, type PluginContext, run, type RunOptions } from '../sdk/plugin.ts'
 import { attempt, Refused } from '../sdk/refused.ts'
 import { Sender } from '../sdk/transport.ts'
-import { cleanup, harness, tick, worker } from './router-fakes.ts'
+import { cleanup, harness, tick, worker, until } from './router-fakes.ts'
 import { clientOn, sdkTransport, type TransportOptions } from './sdk-fakes.ts'
-import { pollUntil } from './poll-until.ts'
-import { FAKE_ANSWER } from './waits.ts'
 
 afterEach(cleanup)
 
@@ -79,9 +77,6 @@ describe('a call through the SDK', () => {
     expect(sent.find(message => message.action === 'luoshu.list')?.args).toEqual({})
   })
 })
-
-// Waits until check holds, by the clock. A failure names the check's source text and the limit
-const until = (check: () => boolean, ms = FAKE_ANSWER): Promise<void> => pollUntil(check, { timeout: ms, interval: 5 })
 
 // search as a running plugin, so the limits the runtime knows reach its calls
 async function plugin(limits: RunOptions['limits'] = {}, way: TransportOptions = {}) {

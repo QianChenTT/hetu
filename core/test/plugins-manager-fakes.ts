@@ -28,6 +28,7 @@ import { routerOptions } from '../backend/wire.ts'
 import type { Field } from '../lib/event-log.ts'
 import { hashFiles, readFiles } from '../lib/hash-files.ts'
 import { PollTimeout, pollUntil } from './poll-until.ts'
+import { until } from './until.ts'
 import { FAKE_ANSWER } from './waits.ts'
 
 export type Message = Record<string, unknown>
@@ -37,8 +38,8 @@ export const tick = (ms = 5) => new Promise(resolve => setTimeout(resolve, ms))
 
 const keyOf = (caller: Caller) => JSON.stringify(caller)
 
-// Waits until check holds, FAKE_ANSWER by default. A failure names the check's source text and the limit
-export const until = (check: () => boolean, ms = FAKE_ANSWER): Promise<void> => pollUntil(check, { timeout: ms, interval: 2 })
+// The one until of the unit tests, from until.ts
+export { until }
 
 // The router's door and recording as the plugins manager uses them, around a real router for the ways in. send,
 // changed, stopping and limit are recorded, drain and resume recording's, faked here. What the plugins manager hands in

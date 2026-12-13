@@ -11,22 +11,18 @@ import { API_VERSION } from '../api/manifest.ts'
 import type { Call, Provider } from '../api/policy-jobs.ts'
 import { MemoryLuoshu } from '../sdk/testing/providers.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
-import { tick } from './router-fakes.ts'
+import { tick, until } from './router-fakes.ts'
 import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
 import { Versions } from '../frontend/editor/versions.ts'
 import { Editor, type EditorClient } from '../sdk/editor.ts'
 import { fakeCore as editorCore } from './editor-fakes.ts'
-import { pollUntil } from './poll-until.ts'
-import { FAKE_ANSWER, TEST_BODY } from './waits.ts'
+import { TEST_BODY } from './waits.ts'
 
 const cores: FakeCore[] = []
 afterEach(async () => {
   for (const core of cores.splice(0)) await core.close()
 })
-
-// Waits until check holds, by the clock. A failure names the check's source text and the limit
-const until = (check: () => boolean, ms = FAKE_ANSWER): Promise<void> => pollUntil(check, { timeout: ms, interval: 5 })
 
 const manifest = (over: object = {}) => ({
   id: 'reader',

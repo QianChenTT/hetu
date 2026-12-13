@@ -2,8 +2,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Refused } from '../../sdk/index.ts'
 import { MAX_FIELDS_ASKED } from '../../api/actions.ts'
 import { type Clients, clientsOf, MAX_FIELDS } from '../../backend/door/clients.ts'
-import { pollUntil } from '../poll-until.ts'
+import { untilWithin } from '../until.ts'
 import { CORE_ANSWER } from '../waits.ts'
+
+// The one until, with CORE_ANSWER as its limit: a suite that waits on the real door
+const until = untilWithin(CORE_ANSWER)
 
 const made: Clients[] = []
 afterEach(() => {
@@ -11,9 +14,6 @@ afterEach(() => {
 })
 
 const tick = (ms = 5) => new Promise(resolve => setTimeout(resolve, ms))
-
-// Waits until check holds, by the clock. A failure names the check's source text and the limit
-const until = (check: () => boolean, ms = CORE_ANSWER): Promise<void> => pollUntil(check, { timeout: ms, interval: 5 })
 
 type Holds = 'items' | 'none' | 'revoked'
 

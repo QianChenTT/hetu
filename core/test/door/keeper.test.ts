@@ -10,8 +10,11 @@ import { API_VERSION } from '../../api/manifest.ts'
 import { type Delivered, type FakeCore, fakeCore, type StandIn } from '../../sdk/testing/index.ts'
 import { refuseEveryToken, type TokenSeam } from '../../backend/door/checks.ts'
 import { httpPlugin } from '../../backend/door/keeper.ts'
-import { pollUntil } from '../poll-until.ts'
+import { untilWithin } from '../until.ts'
 import { CORE_ANSWER } from '../waits.ts'
+
+// The one until, with CORE_ANSWER as its limit: a suite that waits on the real door
+const until = untilWithin(CORE_ANSWER)
 
 // The door's manifest as the core writes it for the door in code, which the fake core runs as the door
 const manifest = { id: doorId, name: 'door', version: '1.0.0', api: `^${API_VERSION}`, entries: { host: 'door.js' } }
@@ -28,9 +31,6 @@ afterEach(async () => {
 })
 
 const tick = (ms = 10) => new Promise(resolve => setTimeout(resolve, ms))
-
-// Waits until check holds, by the clock. A failure names the check's source text and the limit
-const until = (check: () => boolean | Promise<boolean>, ms = CORE_ANSWER): Promise<void> => pollUntil(check, { timeout: ms, interval: 10 })
 
 // A port on 127.0.0.1 that was free a moment ago, so a test knows the door's port before it binds
 async function freePort(): Promise<number> {

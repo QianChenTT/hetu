@@ -16,7 +16,7 @@ import { createRecording } from '../backend/recording/recording.ts'
 import { createGateActions } from '../backend/policy/gate/actions.ts'
 import type { Asks, RouterOptions, Served } from '../backend/router/header.ts'
 import { FAKE_ANSWER } from './waits.ts'
-import { pollUntil } from './poll-until.ts'
+import { until } from './until.ts'
 
 export const worker = (id: string, incarnation = 1): Caller => ({ kind: 'plugin', id, half: 'worker', incarnation })
 export const host = (id: string, incarnation = 1): Caller => ({ kind: 'plugin', id, half: 'host', incarnation })
@@ -27,8 +27,8 @@ export type Message = Record<string, unknown>
 
 export const tick = (ms = 10) => new Promise(resolve => setTimeout(resolve, ms))
 
-// Waits until check holds, FAKE_ANSWER by default. A failure names the check's source text and the limit
-export const until = (check: () => boolean, ms = FAKE_ANSWER): Promise<void> => pollUntil(check, { timeout: ms, interval: 2 })
+// The one until of the unit tests, from until.ts
+export { until }
 
 // The plugin table the router reads, with what the ways in told it through the router's door
 export class FakePluginsManager implements PluginTable {

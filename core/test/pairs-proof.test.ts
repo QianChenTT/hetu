@@ -13,9 +13,8 @@ import {
   DOOR_CODE, entryFor, FakeRuntime, filesFor, hashOf, tempBase, throwingClassifier, tick, workerManifest, writeDoor, writeFolder,
   type Half, type Message,
 } from './plugins-manager-fakes.ts'
-import { TEST_BODY } from './waits.ts'
+import { CORE_ANSWER, TEST_BODY } from './waits.ts'
 import { pollUntil } from './poll-until.ts'
-import { CORE_ANSWER } from './waits.ts'
 
 const open: (() => Promise<void>)[] = []
 afterEach(async () => {

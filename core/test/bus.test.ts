@@ -9,16 +9,16 @@ import type { Router } from '../backend/router/router.ts'
 import {
   cleanup, code, editor, harness, type HarnessOptions, host, hostHalf, tick, trusted, windowWay, worker, type FakeGate, type FakeLog, type Message, type Side,
 } from './router-fakes.ts'
-import { pollUntil } from './poll-until.ts'
+import { untilWithin } from './until.ts'
 import { SETTLED } from './waits.ts'
+
+// The one until, with SETTLED as its limit: a suite that waits on timers and a real boot
+const until = untilWithin(SETTLED)
 
 afterEach(cleanup)
 
 // Ports deliver later than the reply the publisher waits for, so a test that expects nothing waits this long
 const settle = () => tick(30)
-
-// Waits until check holds, by the clock. A failure names the check's source text and the limit
-const until = (check: () => boolean, ms = SETTLED): Promise<void> => pollUntil(check, { timeout: ms, interval: 5 })
 
 // A call on the half's own port, answered only once the router has read everything the half sent before it, acks
 // included. Another port's messages can overtake them

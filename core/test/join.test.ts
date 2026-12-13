@@ -25,7 +25,11 @@ import {
   type Files, type Message, writeApproved,
 } from './plugins-manager-fakes.ts'
 import { pollUntil } from './poll-until.ts'
+import { untilWithin } from './until.ts'
 import { CORE_ANSWER, SETTLED } from './waits.ts'
+
+// The one until, with SETTLED as its limit: a suite that waits on timers and a real boot
+const until = untilWithin(SETTLED)
 
 const open: (() => Promise<void>)[] = []
 
@@ -35,9 +39,6 @@ afterEach(async () => {
 
 const tick = (ms = 10) => new Promise(resolve => setTimeout(resolve, ms))
 const exists = (file: string) => stat(file).then(() => true, () => false)
-
-// Waits until check holds, by the clock. A failure names the check's source text and the limit
-const until = (check: () => boolean, ms = SETTLED): Promise<void> => pollUntil(check, { timeout: ms, interval: 5 })
 
 // The joined core over a real boot: a temp data folder holding approved folder plugins, the door's code when a test
 // hands one, the fake runtime and the core modules, a gate that allows everything and the real others unless modules
