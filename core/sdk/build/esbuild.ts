@@ -5,6 +5,7 @@ import path from 'node:path'
 import { parse } from 'acorn'
 import { simple } from 'acorn-walk'
 import { build, type BuildOptions, type Plugin } from 'esbuild'
+import { z } from 'zod'
 
 // Electron 45's Chromium
 const TARGET = 'chrome156'
@@ -91,28 +92,70 @@ function below(real: string, folder: string): string | null {
 
 const inNodeModules = (rest: string) => rest.split(path.sep).includes('node_modules')
 
-// The nearest package-lock.json in a folder or above it, as the folder that holds it
+// The nearest package-lock.json in a folder or above it, as the folder that holds it. A lock inside a node_modules is
+// never used: whoever can write there can write a lock that blesses its own files
 function lockFolder(from: string): string | null {
   for (let dir = path.resolve(from); ; dir = path.dirname(dir)) {
-    if (existsSync(path.join(dir, 'package-lock.json'))) return dir
+    if (existsSync(path.join(dir, 'package-lock.json'))) return inNodeModules(dir) ? null : dir
     if (path.dirname(dir) === dir) return null
   }
 }
 
-// The folders of the packages a lock pins by hash: each key with node_modules in it, nested ones too, that has an
-// integrity field and isn't a link. A lock with a link: true entry (a file: dependency, a workspace) or an entry with no
-// integrity allows nothing for it. Folders are real, as realForm gives them, from the lock's own real folder
-function pinnedPackages(folder: string): string[] {
-  let packages: Record<string, { integrity?: unknown, link?: unknown }> = {}
-  try {
-    packages = (JSON.parse(readFileSync(path.join(folder, 'package-lock.json'), 'utf8')) as { packages?: typeof packages }).packages ?? {}
-  } catch {
-    return []
+// The part of a lock this reads, by a schema as hetu's other input from outside is. zod runs here in Node, in the build
+// tool beside check-manifest, and never in a plugin's bundle. An entry of another shape makes the whole lock unusable
+const lockSchema = z.object({
+  packages: z.record(z.string(), z.object({
+    integrity: z.string().optional(),
+    resolved: z.string().optional(),
+    link: z.boolean().optional(),
+  })),
+})
+
+// A package name part, or a scope part: not empty, not . or .., nothing that is a separator or a drive mark
+const namePart = /^(?!\.{1,2}$)[^\\/:*?"<>|\0]+$/
+// An SRI hash as npm writes integrity: one algorithm, base64
+const sri = /^sha(256|384|512)-[A-Za-z0-9+/]+={0,2}$/
+
+// The package a path below a lock's folder belongs to, as its key: the deepest node_modules/<name> or
+// node_modules/@scope/<name> on it, or null when it has none
+function packageKey(parts: readonly string[]): string | null {
+  const at = parts.lastIndexOf('node_modules')
+  if (at < 0 || at + 1 >= parts.length) return null
+  const length = parts[at + 1].startsWith('@') ? 2 : 1
+  return parts.length < at + 1 + length ? null : parts.slice(0, at + 1 + length).join('/')
+}
+
+// Whether a lock key is node_modules/<package>, nested any depth, each package a name or @scope/name and nothing else
+// between the node_modules parts. A key with an empty, . or .. part, or one not starting at node_modules, is no package
+function isPackageKey(key: string): boolean {
+  const parts = key.split('/')
+  let i = 0
+  while (i < parts.length) {
+    if (parts[i] !== 'node_modules' || i + 1 >= parts.length) return false
+    const scoped = parts[i + 1].startsWith('@')
+    const names = scoped ? parts.slice(i + 1, i + 3) : parts.slice(i + 1, i + 2)
+    if (names.length !== (scoped ? 2 : 1) || !names.every(part => namePart.test(part))) return false
+    i += 1 + names.length
   }
-  const base = realForm(folder)
-  return Object.entries(packages)
-    .filter(([key, entry]) => /(^|\/)node_modules\/[^/]/.test(key) && typeof entry.integrity === 'string' && entry.integrity !== '' && entry.link !== true)
-    .map(([key]) => (process.platform === 'win32' ? path.join(base, ...key.split('/')).toLowerCase() : path.join(base, ...key.split('/'))))
+  return true
+}
+
+// The keys of the packages a lock records as installed from a registry with a hash: a package key whose entry has an
+// integrity that is an SRI hash and a resolved that is an https URL, and isn't a link. This proves the lock says npm
+// installed that package from a registry with that hash. It does not prove the files in the folder are those bytes: the
+// build doesn't recheck them, and an overwritten file inside an allowed package isn't caught here, since npm ci restores
+// the folder from the lock. A key not in the set allows nothing, a package nested under a locked one included, which
+// needs its own entry. Keys are as realForm writes a path, lower-cased on Windows
+function lockedPackageKeys(folder: string): Set<string> {
+  let parsed: z.infer<typeof lockSchema>
+  try {
+    parsed = lockSchema.parse(JSON.parse(readFileSync(path.join(folder, 'package-lock.json'), 'utf8')))
+  } catch {
+    return new Set()
+  }
+  return new Set(Object.entries(parsed.packages)
+    .filter(([key, entry]) => isPackageKey(key) && entry.link !== true && sri.test(entry.integrity ?? '') && /^https:\/\/\S+$/.test(entry.resolved ?? ''))
+    .map(([key]) => (process.platform === 'win32' ? key.toLowerCase() : key)))
 }
 
 // hetu's own source an SDK bundle holds, from a metafile of a worker and a view on the SDK: the SDK's own folder and
@@ -121,33 +164,41 @@ function pinnedPackages(folder: string): string[] {
 const hetuSource = [sdkFolder, path.join(sdkFolder, '..', 'api')]
 const hetuLock = lockFolder(import.meta.dirname)
 
-// An extra folder of the plugin's own source, as the plugin's build names it relative to the plugin's folder (a plugin
-// repo's shared code beside its plugins). The build script is reviewed code, so it names its own extra folders. A folder
-// that doesn't exist or sits inside a node_modules fails the build, since it would allow what a node_modules holds
-function sourceFolder(root: string, source: string): string {
-  let real: string
-  try {
-    real = realForm(path.resolve(root, source))
-  } catch {
-    throw new Error(`the source folder ${source} doesn't exist`)
-  }
-  if (inNodeModules(real)) throw new Error(`the source folder ${source} is inside a node_modules`)
-  return real
+// The extra folders of the plugin's own source that its build names, relative to the plugin's folder (a plugin repo's
+// shared code beside its plugins), as real paths. The build script is reviewed code, so it names its own extra folders,
+// but each must exist, sit outside any node_modules, sit inside the folder of the nearest package-lock.json at or above
+// the plugin's folder (inside the plugin's folder when there is none), and not hold the plugin's folder, so a source
+// can't reach past the repo the plugin is built in
+export function checkSources(root: string, sources: readonly string[]): string[] {
+  const pluginRoot = realForm(root)
+  const bound = lockFolder(pluginRoot) ?? pluginRoot
+  return sources.map(source => {
+    let real: string
+    try {
+      real = realForm(path.resolve(root, source))
+    } catch {
+      throw new Error(`the source folder ${source} doesn't exist`)
+    }
+    if (inNodeModules(real)) throw new Error(`the source folder ${source} is inside a node_modules`)
+    if (real !== bound && below(real, bound) === null) throw new Error(`the source folder ${source} is outside ${bound}, the folder of the nearest package-lock.json`)
+    if (real === pluginRoot || below(pluginRoot, real) !== null) throw new Error(`the source folder ${source} holds the plugin's folder`)
+    return real
+  })
 }
 
-// Every input a plugin's bundles hold must be, by its real path, in one of three places. The plugin's own folder and each extra
-// source folder its build names, outside any node_modules in them. hetu's own source (hetuSource), outside any node_modules in it. Or a package installed from a
-// registry and pinned by hash: a node_modules/<name> key with an integrity field in hetu's own package-lock.json or in the
-// nearest one at or above the plugin's folder, the input under that lock's folder and key. Anything else is refused by
-// the form of its path alone, so a spelling of a name, a relative path, an 8.3 name, a junction or a symlink gets nowhere.
-// An overwritten file inside an allowed package isn't caught: the lock pins the package's hash and npm ci restores the
-// files from it, so a copy of the repo that isn't reinstalled is a copy of the install, and what holds it is the install
+// Every input a plugin's bundles hold must be, by its real path, in one of three places. The plugin's own folder and each
+// source folder its build names (checkSources), outside any node_modules in them. hetu's own source (hetuSource), outside
+// any node_modules in it. Or a package a package-lock.json records as installed from a registry with a hash
+// (lockedPackageKeys), in hetu's own lock or the nearest one at or above the plugin's folder: the deepest
+// node_modules/<name> on the input's path below that lock's folder must be a key of it. Anything else is refused by the
+// form of its path alone, so a spelling of a name, a relative path, an 8.3 name, a junction or a symlink gets nowhere.
+// What the lock proves and doesn't is in lockedPackageKeys
 export function refusedInputs(inputs: readonly string[], root: string, sources: readonly string[] = []): string[] {
   const pluginRoot = realForm(root)
-  const own = [pluginRoot, ...sources.map(source => sourceFolder(root, source))]
+  const own = [pluginRoot, ...sources]
   const hetuFolders = hetuSource.filter(existsSync).map(realForm)
   const locks = [...new Set([hetuLock, lockFolder(pluginRoot)].filter((dir): dir is string => dir !== null))]
-  const packages = locks.flatMap(pinnedPackages)
+    .map(dir => ({ base: realForm(dir), keys: lockedPackageKeys(dir) }))
   return [...new Set(inputs)].flatMap(input => {
     const file = path.resolve(root, input.replace(/^hetu-worker:/, ''))
     let real: string
@@ -156,19 +207,19 @@ export function refusedInputs(inputs: readonly string[], root: string, sources: 
     } catch {
       return [`${input} isn't a file that can be found, so it can't be allowed`]
     }
-    const inPlugin = below(real, pluginRoot)
-    for (const folder of own) {
+    const inOwn = own.some(folder => below(real, folder) !== null)
+    for (const folder of [...own, ...hetuFolders]) {
       const rest = below(real, folder)
       if (rest !== null && !inNodeModules(rest)) return []
     }
-    for (const folder of hetuFolders) {
-      const rest = below(real, folder)
-      if (rest !== null && !inNodeModules(rest)) return []
+    for (const lock of locks) {
+      const rest = below(real, lock.base)
+      const key = rest === null ? null : packageKey(rest.split(path.sep))
+      if (key !== null && lock.keys.has(key)) return []
     }
-    if (packages.some(folder => below(real, folder) !== null)) return []
-    return [`${input} (${real}) is ${inPlugin !== null
-      ? 'in a node_modules inside the plugin\'s folder, which no package-lock.json pins by integrity'
-      : 'outside the plugin\'s folder, hetu\'s SDK and the packages a package-lock.json pins by integrity'}`]
+    return [`${input} (${real}) is ${inOwn
+      ? 'in a node_modules inside the plugin\'s folder or a source folder its build names, which no package-lock.json records as installed from a registry with a hash'
+      : 'outside the plugin\'s folder, hetu\'s SDK and the packages a package-lock.json records as installed from a registry with a hash'}`]
   })
 }
 
@@ -223,7 +274,7 @@ export async function buildPlugin(
   root: string,
   options: { entries: Record<string, string>, workers?: readonly string[], write?: boolean, sources?: readonly string[] },
 ): Promise<BuiltOutput[]> {
-  refusedInputs([], root, options.sources)
+  const sources = checkSources(root, options.sources ?? [])
   const result = await build({ ...bundleOptions(root, options.entries, options.workers), write: false })
   const outputs = (result.outputFiles ?? []).map(file => {
     const relative = path.relative(root, file.path).split(path.sep).join('/')
@@ -234,7 +285,7 @@ export async function buildPlugin(
   if (problems.length > 0) throw new Error(`the bundle holds code a plugin may not run:\n${problems.join('\n')}`)
   const scoped = [...new Set(outputs.flatMap(output => inputsInHetuScope(output.inputs, root)))]
   if (scoped.length > 0) throw new Error(`the bundle holds a package that is not hetu's own:\n${scoped.join('\n')}`)
-  const refused = refusedInputs(outputs.flatMap(output => output.inputs), root, options.sources)
+  const refused = refusedInputs(outputs.flatMap(output => output.inputs), root, sources)
   if (refused.length > 0) throw new Error(`the bundle holds inputs a plugin build doesn't allow:\n${refused.join('\n')}`)
   if (options.write !== false) {
     for (const output of outputs) {
