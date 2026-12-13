@@ -4,9 +4,10 @@ import { parse, type Node } from 'acorn'
 import { ancestor, full } from 'acorn-walk'
 import { plainCode } from './plain-code.ts'
 
-// What a wait is: a call that sleeps or polls with a time written as a number, or a limit written as a number. A time
-// from waits.ts, from another name or computed isn't a bare number. A number of 0 is a yield to the event loop, not a wait
-//   delay       setTimeout, sleep, delay, tick, later, wait, pause or waitForTimeout given a number as its first or second
+// What a wait is: a call that sleeps or polls with a time written as a number, or a limit written as a number. A name
+// that the file itself declares once as a const bound to a number counts as that number (const HALF = 500). A time from
+// waits.ts, from another name or computed isn't a bare number. A number of 0 is a yield to the event loop, not a wait
+//   delay       setTimeout, setInterval, sleep, delay, tick, later, wait, pause or waitForTimeout given a number as its first or second
 //               argument, and a call to any function of the scanned files that hands its parameter to setTimeout as the
 //               delay (a helper such as const nap = ms => new Promise(r => setTimeout(r, ms))), at that parameter
 //   poll        until, pollUntil, waitUntil or waitFor given a number after its first argument, such as until(check, 5000)
@@ -25,28 +26,29 @@ type Comment = { text: string, start: number, end: number }
 export type Helpers = Map<string, number>
 type Call = Node & { callee: Node & { name?: string, property?: Node & { name?: string }, object?: Node, callee?: Node }, arguments: Node[] }
 
-const DELAY = new Set(['setTimeout', 'sleep', 'delay', 'waitForTimeout', 'tick', 'later', 'wait', 'pause'])
+const DELAY = new Set(['setTimeout', 'setInterval', 'sleep', 'delay', 'waitForTimeout', 'tick', 'later', 'wait', 'pause'])
 const POLL = new Set(['until', 'waitUntil', 'waitFor', 'pollUntil'])
 const LIMIT = new Set(['timeout', 'testTimeout', 'hookTimeout', 'actionTimeout', 'navigationTimeout'])
 const TEST = new Set(['it', 'test', 'describe', 'suite', 'beforeAll', 'afterAll', 'beforeEach', 'afterEach'])
 
-// The number a node writes out of numbers alone, else null
-function numberOf(node: Node): number | null {
-  const any = node as Node & { value?: unknown, operator?: string, argument?: Node, left?: Node, right?: Node }
+// The number a node writes out of numbers alone, else null. A name in consts is the number it is bound to
+type Consts = Map<string, number>
+function numberOf(node: Node, consts: Consts = new Map()): number | null {
+  const any = node as Node & { value?: unknown, operator?: string, argument?: Node, left?: Node, right?: Node, name?: string }
   if (node.type === 'Literal') return typeof any.value === 'number' ? any.value : null
+  if (node.type === 'Identifier') return consts.get(any.name!) ?? null
   if (node.type === 'UnaryExpression' && (any.operator === '-' || any.operator === '+')) {
-    const inner = numberOf(any.argument!)
+    const inner = numberOf(any.argument!, consts)
     return inner === null ? null : any.operator === '-' ? -inner : inner
   }
   if (node.type === 'BinaryExpression') {
-    const left = numberOf(any.left!)
-    const right = numberOf(any.right!)
+    const left = numberOf(any.left!, consts)
+    const right = numberOf(any.right!, consts)
     if (left === null || right === null) return null
     return { '+': left + right, '-': left - right, '*': left * right, '/': left / right, '**': left ** right }[any.operator!] ?? null
   }
   return null
 }
-const written = (node: Node | undefined) => node !== undefined && (numberOf(node) ?? 0) !== 0
 
 // The name a call is made through: setTimeout, or timers.setTimeout's setTimeout
 function nameOf(callee: Call['callee']): string | undefined {
@@ -91,6 +93,44 @@ function mentions(node: Node, name: string): boolean {
   return found
 }
 
+// The names a file declares once, as a const bound to a number written out of numbers alone. A name that is declared any
+// other way anywhere in the file (a let, a parameter, a function, an import, a second const of another value) is left
+// out, because a use of it could be the other one
+export function constsIn(file: Parsed): Consts {
+  const consts: Consts = new Map()
+  const barred = new Set<string>()
+  const names = (pattern: Node | null | undefined, into: string[] = []): string[] => {
+    if (pattern === null || pattern === undefined) return into
+    const any = pattern as Node & { name?: string, properties?: Node[], elements?: (Node | null)[], argument?: Node, left?: Node, value?: Node }
+    if (any.type === 'Identifier') into.push(any.name!)
+    else if (any.type === 'ObjectPattern') for (const each of any.properties!) names(each.type === 'Property' ? (each as typeof any).value : each, into)
+    else if (any.type === 'ArrayPattern') for (const each of any.elements!) names(each, into)
+    else if (any.type === 'RestElement') names(any.argument, into)
+    else if (any.type === 'AssignmentPattern') names(any.left, into)
+    return into
+  }
+  const bar = (pattern: Node | null | undefined) => { for (const name of names(pattern)) barred.add(name) }
+  full(file.program, node => {
+    const any = node as Node & { kind?: string, declarations?: (Node & { id: Node, init?: Node | null })[], params?: Node[], id?: Node | null, param?: Node | null, local?: Node }
+    if (node.type === 'VariableDeclaration') {
+      for (const each of any.declarations!) {
+        const value = each.id.type === 'Identifier' && any.kind === 'const' && each.init ? numberOf(each.init) : null
+        if (value === null) { bar(each.id); continue }
+        const name = (each.id as Node & { name: string }).name
+        if (consts.has(name) && consts.get(name) !== value) barred.add(name)
+        consts.set(name, value)
+      }
+    } else if (node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression' || node.type === 'ArrowFunctionExpression') {
+      for (const param of any.params!) bar(param)
+      if (node.type !== 'ArrowFunctionExpression') bar(any.id)
+    } else if (node.type === 'ClassDeclaration' || node.type === 'ClassExpression') bar(any.id)
+    else if (node.type === 'CatchClause') bar(any.param)
+    else if (node.type === 'ImportSpecifier' || node.type === 'ImportDefaultSpecifier' || node.type === 'ImportNamespaceSpecifier') bar(any.local)
+  })
+  for (const name of barred) consts.delete(name)
+  return consts
+}
+
 // The functions of a file that give a parameter to setTimeout as its delay, each by the parameter's place. The delay is
 // setTimeout's second argument, or its first when it is the promise form setTimeout(ms) of node:timers/promises
 export function helpersIn(file: Parsed): Helpers {
@@ -124,6 +164,8 @@ export function helpersIn(file: Parsed): Helpers {
 export function waitsOf(file: Parsed, others: Helpers = new Map()): Wait[] {
   const { source, comments } = file
   const helpers: Helpers = new Map([...others, ...helpersIn(file)])
+  const consts = constsIn(file)
+  const written = (node: Node | undefined) => node !== undefined && (numberOf(node, consts) ?? 0) !== 0
   const lines = source.split('\n')
   const starts = [0]
   for (const line of lines) starts.push(starts[starts.length - 1] + line.length + 1)
