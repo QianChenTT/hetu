@@ -40,7 +40,6 @@ const here = import.meta.dirname
 const pages = path.join(here, 'frontend')
 const workersPreload = path.join(here, 'workers-preload.js')
 const editorPreload = path.join(here, 'editor-preload.js')
-const trustedPreload = path.join(here, 'trusted-preload.js')
 
 const reason = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
@@ -211,7 +210,7 @@ async function start(): Promise<void> {
     // main, so a Confirm counts only once it armed
     const trusted = new TrustedWindow({
       open: () => {
-        const window = show(openTrusted(BrowserWindow, sessions.trusted, LOCKED, placement(), trustedPreload))
+        const window = show(openTrusted(BrowserWindow, sessions.trusted, LOCKED, placement(), path.join(here, 'trusted-preload.js')))
         if (router !== null) new WindowWay(window.webContents as unknown as WindowContents, 'trusted', router)
         // The startup flow has no way out until a plugin is installed, so the window stays. Quit still ends hetu, which
         // exits once its parts stopped whatever windows are left. The session ending lets it close
@@ -340,16 +339,9 @@ async function start(): Promise<void> {
             if (call.caller.kind === 'window' && call.caller.role === 'editor') views.theme(variables)
             return null
           }
-          if (call.action === 'app.openSecurity') {
-            // A click on a notice names its request, which must have waited its first in line time here in main too
-            const requestId = (call.args as { requestId?: string } | undefined)?.requestId
-            if (requestId !== undefined) {
-              if (pluginsManager === null) throw { code: 'unavailable' }
-              pluginsManager.noticeOpens(requestId)
-            }
-            trusted.show()
-          } else if (call.action === 'app.relaunch') {
-            pluginsManager?.canRelaunch()
+          pluginsManager?.beforeWindowAction(call.action, call.args)
+          if (call.action === 'app.openSecurity') trusted.show()
+          else if (call.action === 'app.relaunch') {
             ending.relaunch()
             again = relaunches({ packaged: LOCKED, env: process.env })
             app.quit()

@@ -270,6 +270,12 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
     if (this.stoppedMode?.why === 'tampered') throw { code: 'not-granted' }
   }
 
+  // What main asks before it does a window's action itself: the refusals of a click on a notice and of a relaunch
+  beforeWindowAction(action: string, args: unknown): void {
+    if (action === 'app.openSecurity') this.noticeOpens((args as { requestId?: string } | undefined)?.requestId)
+    else if (action === 'app.relaunch') this.canRelaunch()
+  }
+
   // A manifest naming a type a later major removed was read without it, so its list goes out empty rather than as
   // what it asked for
   protected stagedRow({ id, digest, manifest, problem, removedTypes }: StagedRead, asks: ReadonlyMap<string, readonly Capability[]>): StagedPlugin {

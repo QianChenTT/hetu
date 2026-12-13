@@ -182,10 +182,15 @@ export class Requests {
   // host.delayMs ago, so a click timed to land as a notice appears opens nothing even where the page that drew it is
   // fooled. throttled for one raised too lately, not-found for one that isn't held
   opens(id: string): void {
+    if (this.host.clock() - this.heldOne(id).at < this.host.delayMs) throw { code: 'throttled' }
+  }
+
+  // The request held under id once the lapsed are dropped, not-found for none
+  private heldOne(id: string): Held {
     this.lapse()
     const one = this.held.get(id)
     if (one === undefined) throw { code: 'not-found' }
-    if (this.host.clock() - one.at < this.host.delayMs) throw { code: 'throttled' }
+    return one
   }
 
   // The list changed: the request first in line starts its delay when it becomes first, and windows hear of it
@@ -222,9 +227,7 @@ export class Requests {
   // request is dropped as stale
   confirm(id: string, options: { typed?: string }): Promise<void> {
     return this.host.exclusive(async () => {
-      this.lapse()
-      const one = this.held.get(id)
-      if (one === undefined) throw { code: 'not-found' }
+      const one = this.heldOne(id)
       const head = this.head
       const inLine: InLine = head === null || head.id !== id ? null : { waited: this.host.clock() - head.at, delayMs: this.host.delayMs }
       const confirmed = this.confirmed(one.change, inLine, options.typed)
@@ -300,9 +303,7 @@ export class Requests {
   // nothing to cancel
   cancel(id: string): Promise<void> {
     return this.host.exclusive(async () => {
-      this.lapse()
-      const one = this.held.get(id)
-      if (one === undefined) throw { code: 'not-found' }
+      const one = this.heldOne(id)
       this.drop(id)
       void this.host.record('security.cancel', { ...fieldsOf(one.change, one.key), window: 'trusted' })
       if (one.raisedBy !== null) this.host.declined(one.raisedBy, one.change)
