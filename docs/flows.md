@@ -136,7 +136,7 @@ sequenceDiagram
 5. `core/backend/runtime/electron.ts` `asPort`'s message listener: refuses anything but text within the cap, parses JSON
 6. `core/backend/router/door.ts` `register`'s `port.on('message')`: every message goes to `receive`
 7. `core/backend/router/door.ts` `receive` calls `admit`: flood control's `admit` in `core/backend/flood-control/flood-control.ts`. `flood` closes a plugin's way, `drop` gives no reply
-8. `core/backend/router/door.ts` `kindOf` sends a `call` to `call` in `core/backend/router/route.ts`
+8. `core/api/envelope.ts` `kindOf`, which `core/backend/router/door.ts` calls, sends a `call` to `call` in `core/backend/router/route.ts`
 9. `core/backend/router/route.ts` `shape` in `core/backend/router/shape.ts`: the strict envelope, args within `argumentBytes`, the action's schema, the parent if one is named
 10. `core/backend/router/route.ts` `floorOf` in `core/backend/router/shape.ts`: a provider action with a capability is `power` with the raw paths as scope. `luoshu.list` has none and is `free`
 11. `core/backend/router/route.ts` `charge` in `core/backend/router/open-calls.ts`: flood control's `acquire` in `core/backend/flood-control/flood-control.ts` charges calls and bytes in flight to the caller and the root of its chain. `null` is `throttled`

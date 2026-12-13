@@ -65,7 +65,9 @@ export function trackedNames(root = repo): Set<string> {
 }
 
 // What docs/flows.md says a file holds: `path` `name` or `name` in `path`. Each name must still be a word of its file,
-// the last part of a dotted name, so a function renamed or removed shows up here and the doc gets fixed
+// the last part of a dotted name, so a function renamed or removed shows up here and the doc gets fixed. The check is a
+// whole-word text search of the named file, so a name only used there (a call, an import) passes as well as one defined
+// there, and after a path only the first backticked name is read, the rest of a list is not
 const fileName = '[\\w./-]+\\.(?:ts|tsx|js|html|css|json|md)'
 const nameThenPath = new RegExp(`\`([^\`]+)\` in \`(${fileName})\``, 'g')
 const pathThenName = new RegExp(`\`(${fileName})\` \`([^\`]+)\``, 'g')
