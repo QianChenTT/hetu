@@ -1,7 +1,7 @@
 // The note bar's words and buttons for a notice about the note on screen, kept apart from the DOM so it runs in tests.
 // The core layer draws the text as text and a button for each action
 import { quotedPath } from '../../api/trusted.ts'
-import type { NoteNotice } from './notes.ts'
+import type { NoteNotice } from './note-types.ts'
 
 export type NoteAction = 'restore' | 'discard' | 'reload' | 'keep-mine' | 'dismiss' | 'take-over'
 

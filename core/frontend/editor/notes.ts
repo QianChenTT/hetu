@@ -2,6 +2,7 @@ import { later } from '../lib/later.ts'
 import { HeldReplaces } from './compose-hold.ts'
 import { type Draft, draftKey, draftsOf, DraftSpace, goneKey, offerKey, refusedRead } from './drafts.ts'
 import type { CoreLink, Reply } from './link.ts'
+import type { Editors, NoteNotice, OpenNote } from './note-types.ts'
 import { ReadOrder } from './read-order.ts'
 
 // The editor's open notes: each read through luoshu.read into an instance with an opaque id, saved through luoshu.write
@@ -9,62 +10,6 @@ import { ReadOrder } from './read-order.ts'
 // saves each whose unsaved text holds no plugin's edits. A note is named by the path the luoshu answered the read with,
 // where the note is, so a note opened under two spellings is one note and a plugin's reach to it is judged on where it
 // is. The views themselves are the page's, reached through Editors so this runs in the tests
-
-export type Editors = {
-  create(instance: string, text: string, path: string): void
-  text(instance: string): string
-  // Whether the human composes with an input method in the instance's view, null once no view holds it
-  composing(instance: string): boolean | null
-  // remote marks a change from outside: kept out of undo and not the human's typing
-  replace(instance: string, text: string, remote: boolean): void
-  destroy(instance: string): void
-  // hetu moved the note: its tab is named by the new path from now on
-  moved(instance: string, path: string): void
-}
-
-export type NoteNotice =
-  // gone marks one offered on a tab whose note is not at its path, another one offered after an answered one
-  | { kind: 'draft', instance: string, path: string, at: number, changedSince: boolean, gone?: true, another?: true }
-  | { kind: 'stale' | 'locked', instance: string, path: string } | { kind: 'outside', instance: string, path: string, clean?: true }
-  // kept says whether the tab's unsaved text is kept as a draft
-  | { kind: 'gone', instance: string, path: string, kept: boolean }
-  | { kind: 'refused', instance: string, path: string, code: string, reason?: string }
-
-export type OpenNote = {
-  readonly instance: string
-  // The path the luoshu resolved, never the spelling it was opened under, the new one once hetu moved the note
-  path: string
-  // Where its draft is kept, worked out once and again when the note leaves its path
-  key: string
-  // Where its draft goes once the note leaves its path
-  goneKey: string
-  // The luoshu's version of the text the buffer started from or last saved, empty for a tab opened gone until a draft is
-  // restored into it
-  version: string
-  dirty: boolean
-  // Counts the human's and the plugins' changes, so a save knows whether the text moved while it was on its way
-  changes: number
-  // How many of them the draft stored holds, so a quit's save is sent only for text that is on disk
-  kept: number
-  // When the last of them was, which is its draft's time
-  changedAt: number
-  // The plugins whose edits the text holds since it was last saved
-  readonly edits: Set<string>
-  // A draft offered and not yet restored or discarded, and the key it is kept under, which stays until the answer took it
-  // out of there
-  draft: Draft | null
-  draftFrom: string | null
-  // A draft offered on the tab was answered, so the next one is another
-  another: boolean
-  // Its key may hold a draft that isn't the text in its tab: one not answered or one that couldn't be read. It is read
-  // and kept aside before the text is kept there and never deleted by a save
-  apart: boolean
-  // The text of a save on its way, so the change event it makes isn't taken for someone else's
-  saving: string | null
-  // The note left its path, moved or removed. The tab keeps its text, with its draft under a key of its own, and never
-  // saves to the path again. The path opens anew in a tab of its own
-  gone: boolean
-}
 
 export class NoteRefused extends Error {
   readonly code: string
@@ -270,6 +215,7 @@ export class Notes extends DraftSpace {
   changed(instance: string): void {
     const note = this.opened.get(instance)
     if (note === undefined) return
+    this.replaceAfterComposing.answered(instance)
     note.dirty = true
     note.changes++
     note.changedAt = this.clock()
@@ -496,6 +442,7 @@ export class Notes extends DraftSpace {
   async reload(instance: string): Promise<void> {
     const note = this.opened.get(instance)
     if (note === undefined || note.gone) return
+    this.replaceAfterComposing.answered(instance)
     if (!await this.keep(note)) return
     let read: Read
     try {
@@ -545,6 +492,7 @@ export class Notes extends DraftSpace {
     const here = this.byPath.get(path) === note.instance && this.moves.get(note.instance) === moves && !note.gone
     if (!here || !this.reads.handled(note.instance, sent)) return
     if (read.version === note.version || read.text === note.saving) return
+    if (this.replaceAfterComposing.answered(note.instance)) this.changed(note.instance)
     if (note.dirty || note.saving !== null) return this.tell({ kind: 'outside', instance: note.instance, path })
     const composing = this.editors.composing(note.instance)
     if (composing === null) return
@@ -554,11 +502,21 @@ export class Notes extends DraftSpace {
   }
 
   // Timing: a replace held HELD_MS is dropped and the tab told outside with its text kept, clean with nothing unsaved, so
-  // no draft is promised. The human's button decides, and the composition's end, its click's too, replaces nothing
+  // no draft is promised. The human's button decides, and the composition's end, its click's too, replaces nothing. A
+  // clean text kept is no longer the note's on disk, so Keep mine or an outside save before an answer makes it unsaved
   private holdReplace(note: OpenNote): void {
-    this.replaceAfterComposing.hold(note.instance, () => this.opened.get(note.instance) === note && !note.gone && this.tell({
-      kind: 'outside', instance: note.instance, path: note.path, ...note.dirty || note.saving !== null ? {} : { clean: true },
-    }))
+    this.replaceAfterComposing.hold(note.instance, () => {
+      if (this.opened.get(note.instance) !== note || note.gone) return
+      const clean = !note.dirty && note.saving === null
+      if (clean) this.replaceAfterComposing.toldClean(note.instance)
+      this.tell({ kind: 'outside', instance: note.instance, path: note.path, ...clean ? { clean: true } : {} })
+    })
+  }
+
+  // A notice on the tab went with its text as it is, by Keep mine or Dismiss: a clean text kept after its replace was
+  // dropped is unsaved from now, as an editor keeps a file changed on disk, with its draft and the unsaved mark
+  noticeWent(instance: string): void {
+    if (this.replaceAfterComposing.answered(instance)) this.changed(instance)
   }
 
   // The composition in the instance ended or its view went, as the page tells the held edits. An outside save waiting on

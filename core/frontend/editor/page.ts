@@ -433,8 +433,9 @@ function start(bridge: Bridge): void {
     store.setLayer(null)
   }
 
-  // A draft offered before the notice and not answered is offered again in its place
+  // The tab's text kept as its notice went, unsaved if kept over a note changed on disk, an unanswered draft offered again
   function endNotice(id: string): void {
+    notes?.noticeWent(id)
     store.dropNotice(id)
     notes?.offerAgain(id)
   }

@@ -5,7 +5,7 @@ import { Banner, Bar, CoreLayerBody, failedParts, HideControl, NoteBar, Notices,
 import { Layers } from '../frontend/ui/layer.tsx'
 import { OpenLayers } from '../frontend/ui/open-layers.ts'
 import { WindowButtons, WindowControls, WindowState } from '../frontend/lib/window-bar.tsx'
-import type { NoteNotice } from '../frontend/editor/notes.ts'
+import type { NoteNotice } from '../frontend/editor/note-types.ts'
 import { EditorStore } from '../frontend/editor/store.ts'
 
 // What the editor window's core layer draws from the store, drawn to markup with no DOM. Focus, a press under a redraw
