@@ -331,10 +331,12 @@ describe("hetu's layout", () => {
   })
 
   it('says where a view that stopped is restarted or switched on', async () => {
-    const { app, editor } = await started({ plugins: { board: { granted: viewer, manifest: { views: view('cards') } } } })
+    const { app, editor, dataDir } = await started({ plugins: { board: { granted: viewer, manifest: { views: view('cards') } } } })
     await app.evaluate(({ BrowserWindow }) => {
       process.kill(BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://workers/?for=board')!.webContents.getOSProcessId(), 'SIGKILL')
     })
+    // The core's record of the crash comes first, the note is drawn once the page has heard the plugin is down
+    await until(() => logged(dataDir, 'plugin.crashed', { plugin: 'board' }))
     await until(async () => (await editor.locator('.hetu-down').count()) === 1)
     expect(await editor.locator('.hetu-down').innerText()).toBe("board isn't running. Restart it, or switch it on, in the trusted window's Plugins tab")
   })
