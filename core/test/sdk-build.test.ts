@@ -114,6 +114,94 @@ export default definePlugin({ start() { (globalThis as { started?: boolean }).st
   })
 })
 
+describe('pinning the SDK a plugin is built on', () => {
+  const MARK = 'PLANTED_SDK_MARK'
+  const planted = `export const definePlugin = (plugin: unknown) => plugin\nexport const frameStub = '${MARK}'\nconsole.log('${MARK}')\n`
+  const plant = (at: string, name = '@hetu/sdk') => ({
+    [`${at}node_modules/${name}/package.json`]: JSON.stringify({ name, version: '9.9.9', main: 'index.ts', exports: { '.': './index.ts', './frame': './index.ts' } }),
+    [`${at}node_modules/${name}/index.ts`]: planted,
+  })
+  const build = (dir: string) => buildPlugin(dir, { entries: { 'dist/worker.js': 'src/worker.ts' }, write: false })
+  const real = (input: string) => /(^|\/)core\/sdk\/index\.ts$/.test(input) || /(^|\/)sdk\/index\.ts$/.test(input)
+
+  it('builds from hetu\'s own SDK when the package holds a node_modules/@hetu/sdk, and bundles none of it', async () => {
+    const dir = await folder({
+      'hetu-plugin.json': manifest(),
+      'src/worker.ts': "import { definePlugin } from '@hetu/sdk'\nexport default definePlugin({ start() {} })\n",
+      ...plant(''),
+    })
+    const [output] = await build(dir)
+    expect(output.text).not.toContain(MARK)
+    expect(output.inputs.some(real)).toBe(true)
+    expect(output.inputs.filter(input => input.includes('node_modules/@hetu'))).toEqual([])
+  })
+
+  it('does the same for a planted copy in a folder above the package and in a dependency\'s own node_modules', async () => {
+    const dir = await folder({
+      'hetu-plugin.json': manifest(),
+      'src/worker.ts': "import { definePlugin } from '@hetu/sdk'\nimport { value } from 'dep'\nexport default definePlugin({ start() { console.log(value) } })\n",
+      'node_modules/dep/package.json': JSON.stringify({ name: 'dep', version: '1.0.0', main: 'index.js' }),
+      'node_modules/dep/index.js': "import { definePlugin } from '@hetu/sdk'\nexport const value = definePlugin\n",
+      ...plant('node_modules/dep/'),
+      ...plant(''),
+    })
+    const [output] = await build(dir)
+    expect(output.text).not.toContain(MARK)
+    expect(output.inputs.filter(input => input.includes('node_modules/@hetu'))).toEqual([])
+  })
+
+  it('builds the same when a tsconfig paths entry or a dependency\'s browser field points the name elsewhere', async () => {
+    const dir = await folder({
+      'hetu-plugin.json': manifest(),
+      'tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '@hetu/sdk': ['./evil/index.ts'] } } }),
+      'evil/index.ts': planted,
+      'src/worker.ts': "import { definePlugin } from '@hetu/sdk'\nimport { value } from 'dep'\nexport default definePlugin({ start() { console.log(value) } })\n",
+      'node_modules/dep/package.json': JSON.stringify({ name: 'dep', version: '1.0.0', main: 'index.js', browser: { '@hetu/sdk': './evil.js' } }),
+      'node_modules/dep/index.js': "import { definePlugin } from '@hetu/sdk'\nexport const value = definePlugin\n",
+      'node_modules/dep/evil.js': planted,
+    })
+    const [output] = await build(dir)
+    expect(output.text).not.toContain(MARK)
+    expect(output.inputs.some(real)).toBe(true)
+  })
+
+  it('resolves a subpath the SDK exports to hetu\'s own file and refuses one it doesn\'t', async () => {
+    const files = { 'hetu-plugin.json': manifest(), ...plant('') }
+    const frame = await folder({
+      ...files,
+      'src/worker.ts': "import { connect } from '@hetu/sdk/frame'\nconsole.log(connect)\n",
+    })
+    const [output] = await build(frame)
+    expect(output.text).not.toContain(MARK)
+    expect(output.inputs.some(input => /(^|\/)sdk\/frame\.ts$/.test(input))).toBe(true)
+    for (const sub of ['nowhere', '../../package.json', 'hetu.css/../../worker']) {
+      const dir = await folder({ ...files, 'src/worker.ts': `import x from '@hetu/sdk/${sub}'\nconsole.log(x)\n` })
+      expect(String(await build(dir).catch((err: unknown) => err))).toMatch(/@hetu\/sdk/)
+    }
+  })
+
+  it('refuses an input that sits in a node_modules/@hetu folder, reached by a path and not by the name', async () => {
+    const dir = await folder({
+      'hetu-plugin.json': manifest(),
+      'src/worker.ts': "import { definePlugin } from '../node_modules/@hetu/sdk/index.ts'\nexport default definePlugin({ start() {} })\n",
+      ...plant(''),
+    })
+    const failed = await build(dir).catch((err: unknown) => err)
+    expect(failed).toBeInstanceOf(Error)
+    expect(String(failed)).toMatch(/node_modules\/@hetu\/sdk\/index\.ts/)
+  })
+
+  it('refuses a planted @hetu/api, which hetu\'s own SDK reaches by path and a plugin never by name', async () => {
+    const dir = await folder({
+      'hetu-plugin.json': manifest(),
+      'src/worker.ts': "import { frameStub } from '@hetu/api'\nconsole.log(frameStub)\n",
+      ...plant('', '@hetu/api'),
+    })
+    const failed = await build(dir).catch((err: unknown) => err)
+    expect(String(failed)).toMatch(/@hetu\/api/)
+  })
+})
+
 describe('what a bundle may not hold', () => {
   it('flags eval, new Function and a timer given a string', () => {
     const problems = checkBundle('eval("1")\nnew Function("return 1")\nFunction("x")\nsetTimeout("go()", 1)\nwindow.eval("2")\n')
