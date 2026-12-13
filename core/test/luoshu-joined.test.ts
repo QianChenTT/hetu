@@ -284,6 +284,7 @@ describe('an open note judged on where it is, never on the spelling it was opene
         })
       },
       text: instance => texts.get(instance)?.text() ?? '',
+      composing: instance => texts.get(instance)?.composing() ?? null,
       replace() {},
       destroy: instance => void texts.delete(instance),
       // As the page does: the instance named by the new path and every plugin's reach judged again
