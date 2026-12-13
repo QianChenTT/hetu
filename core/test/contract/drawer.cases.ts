@@ -62,13 +62,12 @@ async function until<T>(read: () => Promise<T>, wanted: T): Promise<void> {
   expect(await read()).toEqual(wanted)
 }
 
-// What reached the probe once the steps before had their turn: a fresh press and an open of z.md, asked after them
-// on the same port, must reach it too, so an earlier open that reached nothing was taken and not still on its way. An open still waiting for its press is
+// What reached the probe once the steps before had their turn: a fresh press and an open of z.md its click asked, after
+// them on the same port, must reach it too, so an earlier open that reached nothing was taken and not still on its way. An open still waiting for its press is
 // given time to end first, so the fresh press is never that one's
 async function reached(side: DrawerSide, wanted: string[]): Promise<void> {
   await side.wait(OPEN_HOLD_MS + 200)
-  await side.press('frame')
-  await side.frameOpen('z.md')
+  await side.pressOpening(['z.md'])
   await until(() => paths(side), [...wanted, 'z.md'].sort())
 }
 
@@ -115,11 +114,11 @@ async function tabled(side: DrawerSide, ranges: [number, number][]): Promise<voi
   await until(() => side.front(), 'own/u.md')
 }
 
-// The notes the human opened once the steps before had their turn, a fresh press and an open of z.md told after them
+// The notes the human opened once the steps before had their turn, a fresh press and an open of z.md its click asked,
+// told after them
 async function humanOnly(side: DrawerSide, wanted: string[]): Promise<void> {
   await side.wait(OPEN_HOLD_MS + 200)
-  await side.press('frame')
-  await side.frameOpen('z.md')
+  await side.pressOpening(['z.md'])
   await until(() => side.humanPaths(), [...wanted, 'z.md'].sort())
 }
 
@@ -129,8 +128,7 @@ export function drawerCases(make: MakeDrawer): void {
     const side = await make(context)
     expect(await paths(side)).toEqual([])
     expect(await side.ask({ op: 'read', path: 'Welcome.md' })).toBeNull()
-    await side.press('frame')
-    await side.frameOpen('a.md')
+    await side.pressOpening(['a.md'])
     await until(() => paths(side), ['a.md'])
     expect(await side.ask({ op: 'read', path: 'a.md' })).toBe('alpha')
     expect((await heardOf(side)).opened).toBe(1)
@@ -160,16 +158,13 @@ export function drawerCases(make: MakeDrawer): void {
 
   it('counts no human open of a note the plugin neither lists nor reads', async context => {
     const side = await make(context)
-    await side.press('frame')
-    await side.frameOpen('hidden/x.md')
+    await side.pressOpening(['hidden/x.md'])
     await reached(side, [])
   })
 
   it('counts one open for each press', async context => {
     const side = await make(context)
-    await side.press('frame')
-    await side.frameOpen('a.md')
-    await side.frameOpen('c.md')
+    await side.pressOpening(['a.md', 'c.md'])
     await reached(side, ['a.md'])
   })
 
@@ -181,8 +176,7 @@ export function drawerCases(make: MakeDrawer): void {
     await side.wait(OPEN_GRACE_MS + 200)
     await side.frameOpen('a.md')
     await reached(side, [])
-    await side.press('frame', OPEN_GRACE_MS + 300)
-    await side.frameOpen('c.md')
+    await side.pressOpening(['c.md'], OPEN_GRACE_MS + 300)
     await until(() => paths(side), ['c.md', 'z.md'])
   })
 
@@ -208,8 +202,7 @@ export function drawerCases(make: MakeDrawer): void {
     await side.press('elsewhere')
     await side.frameOpen('a.md')
     await side.wait(OPEN_HOLD_MS + 200)
-    await side.press('frame')
-    await side.frameOpen('c.md')
+    await side.pressOpening(['c.md'])
     await until(() => paths(side), ['c.md'])
     await reached(side, ['c.md'])
   })
@@ -226,8 +219,7 @@ export function drawerCases(make: MakeDrawer): void {
     const side = await make(context)
     await side.press('frame')
     await side.wait(OPEN_GRACE_MS + 200)
-    await side.enter()
-    await side.frameOpen('a.md')
+    await side.enterOpening(['a.md'])
     await until(() => paths(side), ['a.md'])
     await side.press('elsewhere')
     await side.enter()
