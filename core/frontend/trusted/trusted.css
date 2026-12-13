@@ -24,7 +24,11 @@ header.swap button { -webkit-app-region: no-drag; }
 #who { flex: 1 1 auto; min-width: 0; }
 /* The buttons keep to the strip's right end, on a row of their own too once it wraps */
 #window-bar { margin-left: auto; }
-.window-controls { display: flex; flex-wrap: wrap; gap: 0 1ch; }
+#window-bar:not(:empty) { margin-right: -2ch; }
+/* Close takes the strip's own end, as far as the strip's padding reaches, so a press flung into the window's top right corner lands on it.
+   The wrapper reaches over the padding, so the buttons stay inside their own box */
+.window-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 1ch; }
+.window-controls button:last-child { padding-right: 2ch; }
 .window-controls .window-size { min-width: 12ch; }
 :root { scroll-padding-top: calc(var(--head, var(--R)) + var(--R) / 2 + var(--late, 0px)); }
 /* Measured in the text's own size, so larger text has the tabs above sooner, and with the scrollbar's room
