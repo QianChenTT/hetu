@@ -96,9 +96,22 @@ function started(reach: Record<string, Reach>, notes = [note('n1', 'a.md', 'hell
   const link = new CoreLink(core.bridge)
   link.start()
   const edited: { instance: string, plugin: string }[] = []
-  const drawer = new Drawer(link, () => notes.map(made => made.instance), (instance, plugin) => edited.push({ instance, plugin }), { clock })
+  const later = timers()
+  const drawer = new Drawer(link, () => notes.map(made => made.instance), (instance, plugin) => edited.push({ instance, plugin }), { clock, timer: later.timer })
   drawer.start()
-  return { core, drawer, notes, edited }
+  return { core, drawer, notes, edited, timers: later }
+}
+
+// The drawer's timer, held until a test runs what is due
+function timers() {
+  const due: { ms: number, run: () => void }[] = []
+  return {
+    due,
+    timer: (ms: number, run: () => void) => void due.push({ ms, run }),
+    run: () => {
+      for (const each of due.splice(0)) each.run()
+    },
+  }
 }
 
 const reader: Reach = { read: ['a.md'], verbs: ['ui.decoration'] }
@@ -1272,5 +1285,199 @@ describe('a reach the core did not answer', () => {
     await settle()
     await settle()
     expect(alpha.events().map(message => message.topic)).toEqual(['editor.opened', 'editor.changed'])
+  })
+})
+
+// EP-55.2: a busy refusal of the plugin's own reach is asked again with backoff, never kept as a revoke, and a bound
+// key goes only while the reach at its send holds ui.command
+describe("a plugin's own reach the core did not answer", () => {
+  // gate.reach about the plugin with no path answers throttled while plugin is up, every gate.reach while all is up
+  function throttledPlugin(verbs: string[]) {
+    const reach: Record<string, Reach> = { alpha: { read: ['a.md'], verbs } }
+    const made = note('n1', 'a.md', 'hello')
+    const wrapped = started(reach, [made])
+    const answer = wrapped.core.answers['gate.reach']
+    const flag = { plugin: false, all: false }
+    wrapped.core.answers['gate.reach'] = (args, sent) => {
+      if (flag.all || (flag.plugin && (args as { path?: string }).path === undefined)) return { ok: false, refusal: { code: 'throttled' } }
+      return answer(args, sent)
+    }
+    const asksAboutPlugin = () => wrapped.core.calls('gate.reach').filter(call => (call.args as { path?: string }).path === undefined).length
+    return { ...wrapped, reach, made, flag, asksAboutPlugin }
+  }
+
+  async function bound(drawer: Drawer) {
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    await settle()
+    expect(await alpha.call('editor.bind', { bindings: [{ key: 'Mod-k', command: 'kill' }] })).toMatchObject({ ok: true })
+    return alpha
+  }
+
+  const commands = (alpha: ReturnType<typeof port>) => alpha.events().filter(event => event.topic === 'editor.command')
+
+  it('keeps the bindings and the key stream when the recheck finds it throttled, then asks again', async () => {
+    const { drawer, flag, timers, asksAboutPlugin } = throttledPlugin(['ui.command', 'ui.keystream'])
+    const alpha = await bound(drawer)
+    expect(await alpha.call('editor.keystream', { on: true })).toMatchObject({ ok: true })
+    flag.plugin = true
+    drawer.forget()
+    await settle()
+    await settle()
+    flag.plugin = false
+    expect(drawer.key('n1', 'Mod-k')).toBe(true)
+    drawer.key('n1', 'a')
+    await settle()
+    await settle()
+    expect(alpha.events().map(event => event.topic)).toEqual(['editor.opened', 'editor.command', 'editor.key'])
+    expect(timers.due.map(each => each.ms)).toEqual([250])
+    const asked = asksAboutPlugin()
+    timers.run()
+    await settle()
+    await settle()
+    expect(asksAboutPlugin()).toBe(asked + 1)
+    expect(timers.due).toEqual([])
+    expect(drawer.key('n1', 'Mod-k')).toBe(true)
+  })
+
+  it('asks again with a longer wait each time the core stays busy, up to a cap', async () => {
+    const { drawer, flag, timers } = throttledPlugin(['ui.command'])
+    await bound(drawer)
+    flag.plugin = true
+    drawer.forget()
+    const waits: number[] = []
+    for (let i = 0; i < 7; i++) {
+      await settle()
+      await settle()
+      waits.push(...timers.due.map(each => each.ms))
+      timers.run()
+    }
+    expect(waits).toEqual([250, 500, 1000, 2000, 4000, 4000, 4000])
+  })
+
+  it('takes the bindings back once the retry answers with ui.command revoked, and the key sends nothing', async () => {
+    const { drawer, flag, reach, timers } = throttledPlugin(['ui.command'])
+    const alpha = await bound(drawer)
+    reach.alpha.verbs = []
+    flag.plugin = true
+    drawer.forget()
+    await settle()
+    await settle()
+    flag.plugin = false
+    // Kept while in doubt, but the reach at the send lacks ui.command
+    expect(drawer.key('n1', 'Mod-k')).toBe(true)
+    await settle()
+    await settle()
+    expect(commands(alpha)).toEqual([])
+    timers.run()
+    await settle()
+    await settle()
+    expect(drawer.key('n1', 'Mod-k')).toBe(false)
+    expect(drawer.key(null, 'Mod-k')).toBe(false)
+    await settle()
+    await settle()
+    expect(commands(alpha)).toEqual([])
+  })
+
+  it('sends no command for a key that came as ui.command was taken back, with a note and with none', async () => {
+    const { drawer, reach } = throttledPlugin(['ui.command'])
+    const alpha = await bound(drawer)
+    reach.alpha.verbs = []
+    drawer.forget()
+    expect(drawer.key('n1', 'Mod-k')).toBe(true)
+    expect(drawer.key(null, 'Mod-k')).toBe(true)
+    await settle()
+    await settle()
+    expect(commands(alpha)).toEqual([])
+  })
+
+  it('sends no command while the reach at the send is unanswered, with a note and with none', async () => {
+    const { drawer, flag } = throttledPlugin(['ui.command'])
+    const alpha = await bound(drawer)
+    flag.all = true
+    drawer.forget()
+    expect(drawer.key('n1', 'Mod-k')).toBe(true)
+    expect(drawer.key(null, 'Mod-k')).toBe(true)
+    await settle()
+    await settle()
+    expect(commands(alpha)).toEqual([])
+  })
+
+  it('sends the command with no note once the reach holds ui.command', async () => {
+    const { drawer } = throttledPlugin(['ui.command'])
+    const alpha = await bound(drawer)
+    expect(drawer.key(null, 'Mod-k')).toBe(true)
+    await settle()
+    await settle()
+    expect(commands(alpha)).toEqual([{ v: 1, kind: 'event', topic: 'editor.command', command: 'kill', instance: null }])
+  })
+
+  it('lets no edit place the cursor in answer to a command that did not go', async () => {
+    const { drawer, flag, reach, made } = throttledPlugin(['ui.command', 'ui.edit'])
+    reach.alpha.edit = ['a.md']
+    const alpha = await bound(drawer)
+    reach.alpha.verbs = ['ui.edit']
+    flag.plugin = true
+    drawer.forget()
+    await settle()
+    await settle()
+    flag.plugin = false
+    expect(drawer.key('n1', 'Mod-k')).toBe(true)
+    await settle()
+    await settle()
+    expect(commands(alpha)).toEqual([])
+    const changes = ChangeSet.of({ from: 1, insert: 'x' }, made.instance.text().length).toJSON()
+    expect(await alpha.call('editor.edit', { instance: 'n1', version: 0, changes, selection: { anchor: 2, head: 2 } }))
+      .toMatchObject({ ok: false, refusal: { code: 'not-granted' } })
+    expect(await alpha.call('editor.edit', { instance: 'n1', version: 0, changes })).toMatchObject({ ok: true })
+  })
+
+  it('stops asking again once the plugin ended', async () => {
+    const { drawer, flag, timers, asksAboutPlugin } = throttledPlugin(['ui.command'])
+    await bound(drawer)
+    flag.plugin = true
+    drawer.forget()
+    await settle()
+    await settle()
+    expect(timers.due).toHaveLength(1)
+    drawer.end('alpha', 1)
+    const asked = asksAboutPlugin()
+    timers.run()
+    await settle()
+    expect(asksAboutPlugin()).toBe(asked)
+    expect(timers.due).toEqual([])
+  })
+
+  it('leaves the asking again to the check a newer core.security started', async () => {
+    const { drawer, flag, timers, asksAboutPlugin } = throttledPlugin(['ui.command'])
+    await bound(drawer)
+    flag.plugin = true
+    drawer.forget()
+    await settle()
+    await settle()
+    drawer.forget()
+    await settle()
+    await settle()
+    expect(timers.due).toHaveLength(2)
+    const asked = asksAboutPlugin()
+    timers.run()
+    await settle()
+    expect(asksAboutPlugin()).toBe(asked + 1)
+  })
+
+  it('asks again when the first reach at connect was throttled, and holds nothing back meanwhile', async () => {
+    const { drawer, flag, timers, asksAboutPlugin } = throttledPlugin(['ui.command'])
+    flag.plugin = true
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    await settle()
+    await settle()
+    flag.plugin = false
+    expect(timers.due.map(each => each.ms)).toEqual([250])
+    const asked = asksAboutPlugin()
+    timers.run()
+    await settle()
+    expect(asksAboutPlugin()).toBe(asked + 1)
+    expect(timers.due).toEqual([])
   })
 })

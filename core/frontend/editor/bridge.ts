@@ -65,6 +65,10 @@ type Drawn = { version: number, from: number, to: number, stamp: number }
 export const NODES_PER_SECOND = 200_000
 // How long after the human's key a plugin's edit may still place the cursor in answer to it
 export const ANSWER_MS = 1000
+// How long the drawer waits to ask again about a plugin's own reach the core did not answer, doubled at each busy
+// answer up to the cap, as a client backs off from HTTP 429 or gRPC RESOURCE_EXHAUSTED
+export const RETRY_MS = 250
+export const RETRY_CAP_MS = 4000
 
 const noHooks: UiHooks = { drawn() {}, changed() {}, arranged() {}, showNote() {}, post: () => 'unavailable', open: async () => {} }
 const noSettings = (): SettingsValue => ({ theme: null, favorites: [], keyOwners: {} })
@@ -118,21 +122,25 @@ export class Drawer {
   private click: Clicked & { readonly owner: string, readonly marks: () => Promise<boolean>, readonly first: Promise<boolean> } | null = null
   private readonly mac: boolean
   private readonly clock: () => number
+  private readonly timer: (ms: number, run: () => void) => void
   private readonly settings: () => SettingsValue
   readonly ui: UiPort
 
-  // mac says Mod is Cmd, as the page names keys
+  // mac says Mod is Cmd, as the page names keys. timer runs a function after a wait
   constructor(
     link: CoreLink,
     instances: () => Iterable<Instance>,
     edited: (instance: string, plugin: string) => void,
-    options: { mac?: boolean, clock?: (() => number) | undefined, ui?: { settings: () => SettingsValue, hooks: UiHooks } } = {},
+    options: {
+      mac?: boolean, clock?: (() => number) | undefined, timer?: (ms: number, run: () => void) => void, ui?: { settings: () => SettingsValue, hooks: UiHooks },
+    } = {},
   ) {
     this.link = link
     this.instances = instances
     this.edited = edited
     this.mac = options.mac ?? false
     this.clock = options.clock ?? (() => performance.now())
+    this.timer = options.timer ?? ((ms, run) => void setTimeout(run, ms))
     this.credit = new OpenCredit(this.clock)
     this.settings = options.ui?.settings ?? noSettings
     this.ui = new UiPort({
@@ -166,9 +174,7 @@ export class Drawer {
     port.onmessage = event => {
       if (typeof event.data === 'string' && this.connections.get(plugin) === conn) void this.serve(conn, event.data)
     }
-    void this.reachOf(plugin).then(reach => {
-      if (this.live(conn)) this.ui.held(plugin, reach.verbs)
-    })
+    this.hold(conn, this.reaches, RETRY_MS)
     for (const instance of this.instances()) void this.tell(conn, instance, { topic: 'editor.opened', instance: instance.id })
   }
 
@@ -247,9 +253,10 @@ export class Drawer {
     }
   }
 
-  // A key in the editor, named as keys.ts names it, after the core keys. The plugin bound to it hears its command,
-  // with the note's instance, the selection at the key and its version only when it reads the note. True says the key
-  // was taken. A key two plugins bind goes to the one the human picked in the views menu, else to neither.
+  // A key in the editor, named as keys.ts names it, after the core keys. The plugin bound to it hears its command while
+  // the reach at the send holds ui.command, with the note's instance, the selection at the key and its version only
+  // when it reads the note. True says the key was taken. A key two plugins bind goes to the one the human picked in the
+  // views menu, else to neither.
   // Otherwise each plugin holding the key stream that reads the note hears the key. Either one naming the note is an
   // event about it, so a plugin never told the note opened hears that first. Each is judged on an answer no newer
   // core.security came during
@@ -265,16 +272,22 @@ export class Drawer {
       const command = conn.bindings.get(key) as string
       // Where the human was when the key came, sent once the core says the plugin reads the note
       const at = open === undefined ? undefined : { version: open.versions.version, selection: open.selection() }
-      conn.answering = open === undefined || at === undefined ? null : { instance: open.id, version: at.version, selection: JSON.stringify(at.selection), at: this.clock() }
+      const answering = open === undefined || at === undefined ? null : { instance: open.id, version: at.version, selection: JSON.stringify(at.selection), at: this.clock() }
+      conn.answering = answering
+      // Nothing goes and no edit answers the key unless the reach at the send holds ui.command, the note's when a note is
+      // open and the plugin's own when none is. A reach the core did not answer holds none
       const send = (reach: Reach): void => {
         if (!this.live(conn)) return
+        if (!reach.verbs.includes('ui.command')) {
+          if (conn.answering === answering) conn.answering = null
+          return
+        }
         const body: EventBody = open !== undefined && at !== undefined && this.readsWith(reach, open) && this.tellOpenedFirst(conn, open, reach)
           ? { topic: 'editor.command', command, instance: open.id, ...at }
           : { topic: 'editor.command', command, instance: null }
         conn.port.postMessage(JSON.stringify(event(body)))
       }
-      if (open === undefined) void Promise.resolve(none).then(send)
-      else this.withCurrentReach(conn.plugin, open.path, send)
+      this.withCurrentReach(conn.plugin, open?.path, send)
       return true
     }
     if (open === undefined) return false
@@ -353,16 +366,40 @@ export class Drawer {
     for (const conn of this.connections.values()) void this.recheck(conn)
   }
 
+  // Gives a plugin that just connected the views its reach holds. A reach the core did not answer holds nothing back and
+  // is asked again after a wait
+  private hold(conn: Connection, asked: Map<string, Promise<Reach>>, wait: number): void {
+    void this.reachOf(conn.plugin).then(reach => {
+      if (!this.live(conn)) return
+      if (reach === unanswered) this.retry(conn, asked, wait, next => this.hold(conn, asked, next))
+      else this.ui.held(conn.plugin, reach.verbs)
+    })
+  }
+
+  // Runs again after the wait with the next, longer one, while the plugin's port lives and no newer core.security came,
+  // whose own check then asks
+  private retry(conn: Connection, asked: Map<string, Promise<Reach>>, wait: number, again: (next: number) => void): void {
+    if (this.reaches !== asked) return
+    this.timer(wait, () => {
+      if (this.live(conn) && this.reaches === asked) again(Math.min(wait * 2, RETRY_CAP_MS))
+    })
+  }
+
   // A note the plugin no longer reads is forgotten as told, so once it reads the note again it hears editor.opened, reads
-  // the text afresh and hears the range drawn then. A check overtaken by a newer core.security leaves told to the newer
-  private async recheck(conn: Connection): Promise<void> {
+  // the text afresh and hears the range drawn then. A check overtaken by a newer core.security leaves told to the newer.
+  // A reach about the plugin itself the core did not answer takes nothing back and is asked again after a wait: its
+  // views stay, every call is still held to the reach at the call and every key to the reach at the send
+  private async recheck(conn: Connection, wait = RETRY_MS): Promise<void> {
     const asked = this.reaches
     const held = await this.reachOf(conn.plugin)
     if (!this.live(conn)) return
-    this.ui.held(conn.plugin, held.verbs)
-    if (!held.verbs.includes('ui.decoration')) this.endClick(conn.plugin)
-    if (!held.verbs.includes('ui.command')) [conn.bindings, conn.answering] = [new Map(), null]
-    if (!held.verbs.includes('ui.keystream')) conn.keystream = false
+    if (held === unanswered) this.retry(conn, asked, wait, next => void this.recheck(conn, next))
+    else {
+      this.ui.held(conn.plugin, held.verbs)
+      if (!held.verbs.includes('ui.decoration')) this.endClick(conn.plugin)
+      if (!held.verbs.includes('ui.command')) [conn.bindings, conn.answering] = [new Map(), null]
+      if (!held.verbs.includes('ui.keystream')) conn.keystream = false
+    }
     for (const id of [...conn.marked]) {
       const instance = this.find(id)
       const reach = instance === undefined ? none : await this.reachOf(conn.plugin, instance.path)
@@ -431,9 +468,10 @@ export class Drawer {
     return asked
   }
 
-  // Gives use the reach as the latest core.security has it: an answer a newer core.security came during is asked
-  // again, so a grant taken back while the core answered never lets anything about the note go
-  private withCurrentReach(plugin: string, path: string, use: (reach: Reach) => void): void {
+  // Gives use the reach as the latest core.security has it, on the note at path or, with none, the plugin's own: an
+  // answer a newer core.security came during is asked again, so a grant taken back while the core answered never lets
+  // anything go
+  private withCurrentReach(plugin: string, path: string | undefined, use: (reach: Reach) => void): void {
     const asked = this.reaches
     void this.reachOf(plugin, path).then(reach => {
       if (this.reaches !== asked) this.withCurrentReach(plugin, path, use)
