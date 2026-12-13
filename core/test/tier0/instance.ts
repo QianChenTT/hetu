@@ -49,7 +49,11 @@ export const MEMORY_WAIT = APP_STARTED
 // How long a start waits for the start lock. The two instances ahead of it each hold it from their launch until their
 // editor shows, a start each. A holder also waits for memory inside the lock, up to MEMORY_WAIT, and then skips and lets
 // go, so one such holder is counted on top. The door wait is outside the lock: the door lock is taken first
-export const START_QUEUE_WAIT = 2 * APP_STARTED + MEMORY_WAIT
+// A wait that outlasted the test's own limit would never be read: vitest's timeout message would come first. So the wait
+// stops a start before the limit, which leaves the start that follows the lock its time. On CI the three starts come to
+// 270 s, over the 240 s limit, and the wait is cut to 150 s there
+export const startQueueWait = (waits: { APP_STARTED: number, DRIVEN_TEST: number }) => Math.min(2 * waits.APP_STARTED + waits.APP_STARTED, waits.DRIVEN_TEST - waits.APP_STARTED)
+export const START_QUEUE_WAIT = startQueueWait({ APP_STARTED, DRIVEN_TEST })
 // How long a start waits for the door lock, which a test holds from its start until it ends. Half of tier 0's test limit,
 // so a start that cannot get the door fails on the lock's own message, with time left in the test, and never on vitest's
 export const DOOR_WAIT = DRIVEN_TEST / 2
