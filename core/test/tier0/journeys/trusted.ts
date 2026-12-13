@@ -3,7 +3,7 @@
 import type { Locator, Page } from 'playwright'
 import { expect } from 'vitest'
 import { Dropped } from '../input.ts'
-import { armed, until, type Instance } from '../instance.ts'
+import { armed, sleep, until, type Instance } from '../instance.ts'
 import { counted, type Logged } from '../log.ts'
 import { rowOf } from '../../trusted-rows.ts'
 import { CORE_ANSWER, DRAWN } from '../../waits.ts'
@@ -14,6 +14,8 @@ export const EMITTED_FOCUS = 'emitted focus on the trusted window in the press\'
 // after one change come a few ms apart, as after an install its two plugins starting redraw it about 10 ms apart
 export const QUIET_MS = 250
 const QUIET_WAIT_MS = DRAWN
+// How often pressDrawing reads a control while the press that draws it runs, as until polls
+const READ_MS = 50
 
 // Waits until the page has added or removed no element for QUIET_MS. The trusted window draws itself whole on each
 // change it hears, replacing every control, so a press during a draw goes to the copy that took the control's place
@@ -82,6 +84,24 @@ export function firstSeen(target: Locator): { seen: () => Promise<boolean>, disa
     },
     disabled: () => disabled,
   }
+}
+
+// A press that draws a control with a delay check of its own, Remove drawing its Confirm. Whether the page drew it
+// disabled is read from before the press and on through it, so the read comes within a poll of the draw however long
+// the press takes to return, and the page's grey of FIRST_IN_LINE_MS can't pass unseen (T-50). Answers that read, for
+// throughDelay's drawnDisabled
+export async function pressDrawing(instance: Instance, pressed: Locator, drawing: Locator, what: string): Promise<boolean | null> {
+  expect(await drawing.count(), `${what} drawn before the press that draws it`).toBe(0)
+  const first = firstSeen(drawing)
+  let returned = false
+  const reading = (async () => {
+    while (!returned && !await first.seen()) await sleep(READ_MS)
+  })()
+  await Promise.all([reading, pressArmed(instance, pressed).finally(() => { returned = true })])
+  await until(first.seen, what, DRAWN).catch(async () => {
+    throw new Error(`never saw ${what}. The trusted window shows: ${await shown(drawing.page())}`)
+  })
+  return first.disabled()
 }
 
 // The delay check of a control that waits it out, a Confirm or Install. Drawn just now, the page holds it disabled for
