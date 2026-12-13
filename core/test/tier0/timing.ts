@@ -211,10 +211,25 @@ export async function logStamps<E extends string>(data: string, since: number, e
   return found as Record<E, number>
 }
 
-// Other hetu or Electron main processes on the machine, which share its CPU with the run being timed
+// The main processes of hetu and Electron in a listing, one command per line: on macOS the comm column of ps, whose main
+// ends in /MacOS/hetu or /MacOS/Electron, on Windows the command lines of hetu.exe and electron.exe, where a helper
+// (the renderers, the GPU, the utilities) carries --type= and a main process does not
+export function mainProcessesIn(listing: string, platform: NodeJS.Platform = process.platform): number {
+  const lines = listing.split(/\r?\n/).map(line => line.trim()).filter(line => line !== '')
+  return lines.filter(line => platform === 'win32' ? !line.includes('--type=') : /\/MacOS\/(hetu|Electron)$/.test(line)).length
+}
+
+// The command lines of the processes the count reads, Windows asked for hetu.exe and electron.exe by name
+const LISTINGS: Partial<Record<NodeJS.Platform, [string, string[]]>> = {
+  win32: ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process -Filter "Name=\'hetu.exe\' OR Name=\'electron.exe\'" | ForEach-Object { $_.CommandLine }']],
+}
+
+// Other hetu or Electron main processes on the machine, which share its CPU with the run being timed, -1 when they can't
+// be listed
 function othersRunning(): number {
+  const [command, args] = LISTINGS[process.platform] ?? ['ps', ['-Ao', 'comm']]
   try {
-    return execFileSync('ps', ['-Ao', 'comm'], { encoding: 'utf8' }).split('\n').filter(line => /\/MacOS\/(hetu|Electron)$/.test(line.trim())).length
+    return mainProcessesIn(execFileSync(command, args, { encoding: 'utf8' }))
   } catch {
     return -1
   }
