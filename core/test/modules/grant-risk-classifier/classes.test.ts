@@ -271,6 +271,6 @@ describe('the screen with what a manifest chose in quotes', () => {
       callers: [],
     })
     expect(lines).toContain('Class 4, Powerful: it can run the command ["git","status"] outside the sandbox with your rights on this computer, with "HOME" from your environment')
-    expect(lines).toContain('Through the plugins it calls it can call the plugin "notes" and it can hear the events "notes.saved"')
+    expect(lines).toContain('Through the plugins it is linked to by calls it can call the plugin "notes" and it can hear the events "notes.saved"')
   })
 })

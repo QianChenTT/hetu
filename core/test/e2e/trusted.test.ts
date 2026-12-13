@@ -606,7 +606,7 @@ describe('a plugin’s class', () => {
     // hetu raises the approval of a plugin it found, which stands at the top, so the row points to it
     await writer.getByRole('button', { name: 'Go to the request for writer', exact: true }).click()
     await showing(page, 'Class 4, Powerful: it can read notes and reach the network, so it could send notes out')
-    await showing(page, 'Through the plugins it calls it can send data to and get data from "example.com" over the network')
+    await showing(page, 'Through the plugins it is linked to by calls it can send data to and get data from "example.com" over the network')
     await tick(PAST_DELAY)
     await page.getByRole('button', { name: 'Confirm' }).click()
     await showing(page, 'class 4')

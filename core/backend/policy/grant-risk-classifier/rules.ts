@@ -153,7 +153,7 @@ export function screen({ granted, reachable, callers, flow }: ScreenSubject): st
   if (n === 4 && paired(granted, moves)) head += ': it can read notes and reach the network, so it could send notes out'
   else if (n === 4) head += `: it can ${granted.filter(item => classOf(item) === 4).map(grantClause).join(' and it can ')}`
   const lines = [head]
-  if (reachable.length > 0) lines.push(`Through the plugins it calls it can ${[...new Set(reachable.map(grantClause))].join(' and it can ')}`)
+  if (reachable.length > 0) lines.push(`Through the plugins it is linked to by calls it can ${[...new Set(reachable.map(grantClause))].join(' and it can ')}`)
   if (readers.length > 0) lines.push(`Plugins that can read and are linked to it by calls, directly or through others: ${readers.join(', ')}`)
   if (readersUp.length > 0) lines.push(`Plugins that read and can reach it through events: ${readersUp.join(', ')}`)
   if (sendersDown.length > 0) lines.push(`Plugins with network it can reach through events: ${sendersDown.join(', ')}`)
