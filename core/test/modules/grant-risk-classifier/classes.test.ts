@@ -42,7 +42,7 @@ describe('an approval\'s answer', () => {
 
   it('names the plugins that read and can reach a network plugin', () => {
     expect(approval({ notes: [read, calls('sync')], sync: [fetchOne] }, 'sync').notes)
-      .toContain('Plugins that read and are connected to it through plugin.call: notes')
+      .toContain('Plugins that can read and are linked to it by calls, directly or through others: notes')
   })
 })
 
@@ -92,7 +92,7 @@ describe('the plugins connected through plugin.call', () => {
     const plugins = rows({ reader: [[read, calls('bridge')], 1], bridge: [[storage], 0] })
     const sender = classes(change('approve', 'sender', [fetchOne, calls('bridge')], plugins))
     expect(sender.plugins[0]).toMatchObject({ id: 'sender', class: 4 })
-    expect(sender.lines).toContain('Plugins that read and are connected to it through plugin.call: reader')
+    expect(sender.lines).toContain('Plugins that can read and are linked to it by calls, directly or through others: reader')
     const all = [...plugins, { id: 'sender', granted: [fetchOne, calls('bridge')], stored: stored(4) }]
     expect(verdictOf(change('widen', 'bridge', [storage, { type: 'ui.view' }], all), 'bridge')!.class).toBe(4)
   })
@@ -271,6 +271,6 @@ describe('the screen with what a manifest chose in quotes', () => {
       callers: [],
     })
     expect(lines).toContain('Class 4, Powerful: it can run the command ["git","status"] outside the sandbox with your rights on this computer, with "HOME" from your environment')
-    expect(lines).toContain('Through the plugins it calls it can call the plugin "notes" and it can hear the events "notes.saved"')
+    expect(lines).toContain('Through the plugins it is linked to by calls it can call the plugin "notes" and it can hear the events "notes.saved"')
   })
 })

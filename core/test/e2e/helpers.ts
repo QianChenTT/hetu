@@ -8,6 +8,7 @@ import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { quiet, standIns } from '../drive.ts'
+import { assertBuilt } from './built.ts'
 
 export const repo = path.join(import.meta.dirname, '..', '..', '..')
 export const electronPath = createRequire(import.meta.url)('electron') as string
@@ -15,6 +16,8 @@ export const electronPath = createRequire(import.meta.url)('electron') as string
 export const drivenApp = process.env.HETU_E2E_APP
 // How a test starts hetu itself: the packed build with nothing after its name, or electron with the repo
 export const appCommand: [string, string[]] = drivenApp === undefined ? [electronPath, [repo]] : [drivenApp, []]
+// For a test that starts appCommand itself: a run from the source stops first when main is not built
+export const assertAppBuilt = async () => { if (drivenApp === undefined) await assertBuilt(repo) }
 // Ubuntu 24.04 keeps unprivileged user namespaces from Chromium's sandbox, so a start on Linux goes without it, as
 // Playwright's own starts do there
 export const sandboxArgs = process.platform === 'linux' ? ['--no-sandbox'] : []
@@ -129,12 +132,15 @@ export function env(extra: Record<string, string>): Record<string, string> {
 export async function launch(
   dataDir: string, extra: Record<string, string> = {}, switches: string[] = [], options: { takesFocus?: boolean, app?: string } = {},
 ): Promise<ElectronApplication> {
-  // A run from the source loads fail-fast.cjs first, so main throwing ends the run instead of opening a dialog on the
-  // desktop. A packed build takes no NODE_OPTIONS
-  const failFast: Record<string, string> = drivenApp === undefined ? { NODE_OPTIONS: `--require=${JSON.stringify(path.join(import.meta.dirname, 'fail-fast.cjs'))}` } : {}
-  const environment = env({ HETU_DATA_DIR: dataDir, HETU_QUIET_WINDOWS: process.env.HETU_QUIET_WINDOWS === '1' ? '1' : 'hidden', ...failFast, ...extra })
+  // A main that is not built opens an error dialog on the desktop that no test ends, so a run from the source stops first
+  if (drivenApp === undefined) await assertBuilt(options.app ?? repo)
+  // Playwright deletes NODE_OPTIONS from the environment it starts Electron with, so the hook goes in as Electron's own
+  // -r, before the app. A run from the source loads fail-fast.cjs first, so main throwing ends the run instead of
+  // opening a dialog on the desktop. A packed build takes neither
+  const failFast = drivenApp === undefined ? ['-r', path.join(import.meta.dirname, 'fail-fast.cjs')] : []
+  const environment = env({ HETU_DATA_DIR: dataDir, HETU_QUIET_WINDOWS: process.env.HETU_QUIET_WINDOWS === '1' ? '1' : 'hidden', ...extra })
   const app = await (drivenApp === undefined
-    ? electron.launch({ args: [...switches, options.app ?? repo], env: environment })
+    ? electron.launch({ args: [...failFast, ...switches, options.app ?? repo], env: environment })
     : electron.launch({ executablePath: drivenApp, args: switches, env: environment }))
   running.push(app)
   // An app some tests start to see it quit at once has no windows left to keep quiet, so a failure is told, not thrown
