@@ -59,6 +59,10 @@ async function started() {
   const frame = editor.locator('#editors iframe.hetu-frame')
   await until(async () => ((await frame.boundingBox())?.width ?? 0) > 0)
   await until(async () => (await editor.locator('#ui-page [role="tablist"]').count()) === 1)
+  // The frame is laid out before its page is: a press in it before its page commits is lost, and the commit then takes
+  // the focus it gave, so a press waits for the frame's own load
+  await until(() => editor.frames().some(each => each !== editor.mainFrame() && each.url() !== '' && each.url() !== 'about:blank'))
+  await Promise.all(editor.frames().filter(each => each !== editor.mainFrame()).map(each => each.waitForLoadState('load')))
   return { editor, dataDir }
 }
 
