@@ -105,6 +105,7 @@ function started(reach: Record<string, Reach>) {
     versions: new Versions(doc.length),
     text: () => doc.toString(),
     selection: () => [{ anchor: 0, head: 0 }],
+    composing: () => false,
     apply() {},
     setMarks: (owner, set, marks) => void sets.set(`${owner} ${set}`, marks),
     clearMarks: owner => {

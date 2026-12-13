@@ -273,7 +273,7 @@ describe('an open note judged on where it is, never on the spelling it was opene
         let doc = Text.of(text.split('\n'))
         const versions = new Versions(doc.length)
         texts.set(instance, {
-          id: instance, path: at, versions, text: () => doc.toString(), selection: () => [],
+          id: instance, path: at, versions, text: () => doc.toString(), selection: () => [], composing: () => false,
           apply(changes) {
             doc = changes.apply(doc)
             versions.push(changes)
