@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { startQueueWait } from './instance.ts'
+import { lockWaits } from './instance.ts'
 import { waitsFor } from '../waits.ts'
 import { check, lastRecords, logStamps, mainProcessesIn, summarize, type Baseline, type Kind, type Measure, type Sample } from './timing.ts'
 
@@ -104,16 +104,33 @@ describe('tier 0 timing\'s count of other hetu or Electron processes', () => {
   })
 })
 
-describe('tier 0\'s wait for the start lock', () => {
-  it('ends before the test limit with a start left in it, on CI, here and under fast-fail, so the lock\'s own message shows first', () => {
-    for (const env of [{}, { CI: 'true' }, { HETU_FAST_FAIL: '1' }, { CI: 'true', HETU_FAST_FAIL: '1' }]) {
-      const waits = waitsFor(env)
-      expect(startQueueWait(waits), JSON.stringify(env)).toBeLessThanOrEqual(waits.DRIVEN_TEST - waits.APP_STARTED)
-    }
-  })
+describe('tier 0\'s waits for the door lock and the start lock', () => {
+  // The numbers of each value set, as seconds: the test limit, a start, the door wait, the start queue wait. The door wait
+  // and the queue wait and one start come to the limit at most, so the lock's own message shows before vitest's
+  const sets = [
+    ['local', {}, { test: 120, start: 30, door: 45, queue: 90 }],
+    ['CI', { CI: 'true' }, { test: 240, start: 90, door: 75, queue: 150 }],
+    ['local under fast-fail', { HETU_FAST_FAIL: '1' }, { test: 40, start: 10, door: 15, queue: 30 }],
+    ['CI under fast-fail', { CI: 'true', HETU_FAST_FAIL: '1' }, { test: 80, start: 30, door: 25, queue: 50 }],
+  ] as const
 
-  it('keeps the wait of two starts ahead and one memory wait where the test limit has the room', () => {
-    const local = waitsFor({})
-    expect(startQueueWait(local)).toBe(2 * local.APP_STARTED + local.APP_STARTED)
-  })
+  for (const [name, env, seconds] of sets) {
+    it(`holds the door wait, the queue wait and a start inside the test limit, on ${name}`, () => {
+      const waits = waitsFor(env)
+      expect(waits.DRIVEN_TEST).toBe(seconds.test * 1000)
+      expect(waits.APP_STARTED).toBe(seconds.start * 1000)
+      const { door, queue } = lockWaits(waits)
+      expect(door).toBe(seconds.door * 1000)
+      expect(queue).toBe(seconds.queue * 1000)
+      expect(queue + waits.APP_STARTED).toBeLessThanOrEqual(waits.DRIVEN_TEST)
+    })
+
+    it(`leaves the queue what the door wait left of the room, on ${name}`, () => {
+      const waits = waitsFor(env)
+      const room = waits.DRIVEN_TEST - waits.APP_STARTED
+      const { door } = lockWaits(waits)
+      expect(lockWaits(waits, door).queue).toBeLessThanOrEqual(room - door)
+      expect(door + lockWaits(waits, door).queue + waits.APP_STARTED).toBeLessThanOrEqual(waits.DRIVEN_TEST)
+    })
+  }
 })
