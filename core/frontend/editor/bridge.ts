@@ -242,7 +242,8 @@ export class Drawer {
     return this.live(conn) && reach.verbs.includes(uiNeeds['editor.open']) && (reach.read || reach.list)
   }
 
-  // The human's composition in the instance ended, or its view went: the plugins' edits held for it go on in order
+  // The human's composition in the instance ended, or its view went: the plugins' edits held for it go on in order.
+  // Outside saves held for the note share this release through the page's releaseHeld hook, which tells the notes after
   releaseHeld(instance: string): void {
     this.composeHold.release(instance)
   }

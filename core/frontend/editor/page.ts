@@ -8,6 +8,7 @@ import { accepts, type Rect, DragGesture, fraction, stepSizes, zoneAt } from './
 import { type DrawHooks, setSizesOf, sizeChildren, splitChildren, taggedOf } from './draw.ts'
 import { CoreLayer } from './core-layer.tsx'
 import { EditorViews } from './editor.ts'
+import { viewHooks } from './view-hooks.ts'
 import { viewsHost } from '../../api/ids.ts'
 import { CORE_KEY_NAMES, type CoreKey, coreKeyOf, keyName } from '../../api/keys.ts'
 import { Layers } from './layers.ts'
@@ -83,36 +84,7 @@ function start(bridge: Bridge): void {
   let drawer: Drawer | null = null
   let layers: Layers | null = null
   let frames: Frames | null = null
-  const views = new EditorViews(element('editors'), store, {
-    created: instance => {
-      drawer?.opened(instance)
-      // The notes hold it once this call is over
-      queueMicrotask(() => store.noteAt(instance.id, instance.path))
-    },
-    viewport: (instance, from, to) => drawer?.viewport(instance, from, to), releaseHeld: instance => drawer?.releaseHeld(instance),
-    changed: (instance, changes, by, hid) => {
-      drawer?.changed(instance, changes)
-      if (by !== 'outside') notes?.changed(instance.id)
-      if (by === 'human') store.typed(instance.id)
-      else if (by === 'plugin') store.noteChanged(instance.id)
-      for (const plugin of hid) notes?.edited(instance.id, plugin)
-      layers?.schedule()
-      drawRawSoon()
-    },
-    key: (instance, event) => {
-      const name = keyName(event, mac)
-      return name !== null && drawer !== null && drawer.key(instance, name)
-    },
-    focused: () => layers?.schedule(),
-    link: (instance, hit, human) => drawer?.linkClicked(instance, hit, human),
-    // Each plugin's reach to the note is judged again at its new path. A gone or locked notice no longer holds
-    moved: instance => {
-      drawer?.forget()
-      const notice = store.snapshot().notices.get(instance.id)?.kind
-      if (notice === 'gone' || notice === 'locked') endNotice(instance.id)
-      store.noteAt(instance.id, instance.path)
-    },
-  }, styleNonce, mac)
+  const views = new EditorViews(element('editors'), store, viewHooks(store, () => ({ notes, drawer, layers }), drawRawSoon, endNotice, mac), styleNonce, mac)
   const theNotes = new Notes(link, views, notice => store.setNotice(notice))
   notes = theNotes
   const theDrawer = new Drawer(link, () => views.instances(), (instance, plugin) => theNotes.edited(instance, plugin), {
