@@ -57,3 +57,29 @@ export class ComposeHold {
     one.done(outcome)
   }
 }
+
+// Outside saves held from replacing a clean note while the human composes in it, as the notes ask. Timing: each is told
+// once held HELD_MS, the edits' own hold, and still goes on whenever the composition ends
+export class HeldReplaces {
+  private readonly later: Later
+  private readonly held = new Map<string, () => void>()
+
+  constructor(later: Later) {
+    this.later = later
+  }
+
+  // The instance's replace held, waited called once it was held HELD_MS. One held already keeps its own wait
+  hold(instance: string, waited: () => void): void {
+    if (!this.held.has(instance)) this.held.set(instance, this.later(waited, HELD_MS))
+  }
+
+  holds(instance: string): boolean {
+    return this.held.has(instance)
+  }
+
+  // Let go, its wait with it
+  release(instance: string): void {
+    this.held.get(instance)?.()
+    this.held.delete(instance)
+  }
+}
