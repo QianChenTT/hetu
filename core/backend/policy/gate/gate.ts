@@ -40,18 +40,18 @@ type Compiled = { type: string, off: boolean, firstUse: boolean, key: string, ac
 const on = (item: Compiled) => !item.off && !item.firstUse
 
 // any says the human let exec run any command for the item's plugin, which lifts an exec item's list and nothing else
-function compile(item: GrantedItem, foldCase: boolean, any = false): Compiled {
+function compile(item: GrantedItem, any = false): Compiled {
   const { capability, off, firstUse } = item
   if (typeof capability !== 'object' || capability === null || typeof capability.type !== 'string') throw new Error('an item with no capability')
   if (typeof off !== 'boolean' || typeof firstUse !== 'boolean') throw new Error('an item with no switch')
   const rule = scopeRules[capability.type]
   let covers: (part: string) => boolean = () => false
-  if (rule === 'paths' && 'paths' in capability) covers = compileScopes(capability.paths, { foldCase })
+  if (rule === 'paths' && 'paths' in capability) covers = compileScopes(capability.paths)
   if (rule === 'topics' && 'topics' in capability) covers = set(capability.topics)
   if (rule === 'target' && 'targets' in capability) covers = set(capability.targets)
   if (rule === 'held') covers = () => true
   if (rule === 'access' && capability.type === 'history') {
-    return { type: capability.type, off, firstUse, key: capabilityKey(capability), access: capability.access, covers: compileScopes(capability.paths, { foldCase }) }
+    return { type: capability.type, off, firstUse, key: capabilityKey(capability), access: capability.access, covers: compileScopes(capability.paths) }
   }
   // The whole argument array as one key, so a command matches only the same arguments in the same order
   if (rule === 'command' && capability.type === 'exec') covers = any ? () => true : set(capability.commands.map(commandKey))
@@ -89,7 +89,7 @@ function partsOf(rule: Rule, scope: Scope): readonly string[] | null {
 }
 
 type Held = {
-  view: number, foldCase: boolean, plugins: Map<string, Compiled[]>, windows: Map<string, Compiled[]>, pairs: Map<string, Map<string, Compiled[]>>,
+  view: number, plugins: Map<string, Compiled[]>, windows: Map<string, Compiled[]>, pairs: Map<string, Map<string, Compiled[]>>,
   revoked: Map<string, Set<string>>
 }
 
@@ -174,8 +174,8 @@ export function createGate(): Gate {
 
     // Every item compiled once here. A throw marks the gate failed, so a view it can't read leaves it refusing
     stateChanged(next: GrantsSnapshot): void {
-      const { n, foldCase, plugins, execAny } = next
-      if (!Number.isSafeInteger(n) || typeof foldCase !== 'boolean' || typeof plugins !== 'object' || plugins === null) {
+      const { n, plugins, execAny } = next
+      if (!Number.isSafeInteger(n) || typeof plugins !== 'object' || plugins === null) {
         throw new Error('a grants snapshot the gate can\'t read')
       }
       if (!Array.isArray(execAny) || !execAny.every(id => typeof id === 'string')) throw new Error('a grants snapshot with no execAny list')
@@ -183,11 +183,11 @@ export function createGate(): Gate {
       const compiled = new Map<string, Compiled[]>()
       for (const [id, items] of Object.entries(plugins)) {
         if (!Array.isArray(items)) throw new Error('a plugin with no items')
-        compiled.set(id, items.map(item => compile(item, foldCase, any.has(id))))
+        compiled.set(id, items.map(item => compile(item, any.has(id))))
       }
       const windows = new Map<string, Compiled[]>()
       for (const [role, grants] of Object.entries(windowGrants)) {
-        windows.set(role, grants.map((capability: Capability) => compile({ capability, off: false, firstUse: false }, foldCase)))
+        windows.set(role, grants.map((capability: Capability) => compile({ capability, off: false, firstUse: false })))
       }
       // By the root plugin's id and then the field in Maps, so a field every object knows finds only its own items.
       // exec's any command is a plugin's switch and lifts no pair's item. An item of a type off the list is dropped
@@ -196,7 +196,7 @@ export function createGate(): Gate {
         const compiledFields = new Map<string, Compiled[]>()
         for (const [field, items] of Object.entries(tableOf(fields, 'pairs'))) {
           if (!Array.isArray(items)) throw new Error('a pair with no items')
-          const listed = items.map(item => compile(item as GrantedItem, foldCase)).filter(item => (pairTypes as readonly string[]).includes(item.type))
+          const listed = items.map(item => compile(item as GrantedItem)).filter(item => (pairTypes as readonly string[]).includes(item.type))
           compiledFields.set(field, listed)
         }
         pairs.set(plugin, compiledFields)
@@ -206,7 +206,7 @@ export function createGate(): Gate {
         if (!Array.isArray(fields) || !fields.every(field => typeof field === 'string')) throw new Error('a revoked set the gate can\'t read')
         revoked.set(plugin, new Set(fields))
       }
-      held = { view: n, foldCase, plugins: compiled, windows, pairs, revoked }
+      held = { view: n, plugins: compiled, windows, pairs, revoked }
     },
   }
 }
