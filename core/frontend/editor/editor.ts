@@ -42,6 +42,9 @@ export type ViewHooks = {
   // The range of the text the editor draws moved, told once as it is made and again each time it moves. CodeMirror's
   // viewport: the lines on screen with a margin past them and any hidden stretch inside it whole
   viewport(instance: Instance, from: number, to: number): void
+  // The human's composition with an input method ended, once CodeMirror took its last change, and no other started, or
+  // the view went
+  composed?(instance: string): void
 }
 
 // Which plugin made a change
@@ -176,6 +179,14 @@ export function hiddenBy(owned: Owned, changes: ChangeSet): string[] {
   return owners
 }
 
+// At a composition's end: told once CodeMirror took its last change, which it reads from the page in a microtask after
+// the event, unless another composition started by then or the view went
+export function composedAfter(view: { readonly compositionStarted: boolean }, open: () => boolean, told: () => void): void {
+  setTimeout(() => {
+    if (open() && !view.compositionStarted) told()
+  })
+}
+
 // The index of the character under the point: the one whose box holds it, after or before the place nearest it. Null off
 // the text
 function charIndexUnder(view: EditorView, x: number, y: number): number | null {
@@ -261,6 +272,7 @@ export class EditorViews implements Editors {
               this.store.setCurrent(id)
               this.hooks.focused?.(id)
             },
+            compositionend: (_event, view) => composedAfter(view, () => this.open.get(id)?.view === view, () => this.hooks.composed?.(id)),
             // Alt+click shows the element under the pointer. The click is taken whole, so the cursor stays at the place
             // pointed at, not where the shown markers push the text to. A Ctrl+click, Cmd+click on macOS, on a link mark
             // goes to the drawer and is taken whole too, so CodeMirror adds no cursor
@@ -296,11 +308,10 @@ export class EditorViews implements Editors {
         ],
       }),
     })
-    const versions = new Versions(view.state.doc.length)
     instance = {
       id,
       path,
-      versions,
+      versions: new Versions(view.state.doc.length),
       // Line breaks as one character, as positions count them
       text: () => view.state.doc.toString(),
       selection: () => view.state.selection.ranges.map(range => ({ anchor: range.anchor, head: range.head })),
@@ -316,6 +327,12 @@ export class EditorViews implements Editors {
     this.open.set(id, { view, element, instance })
     this.hooks.created(instance)
     this.hooks.viewport(instance, view.viewport.from, view.viewport.to)
+  }
+
+  // Whether the human composes with an input method in the note's view, from the composition's start, before its first
+  // change
+  composing(id: string): boolean {
+    return this.open.get(id)?.view.compositionStarted ?? false
   }
 
   private linkClick(id: string, view: EditorView, event: MouseEvent): boolean {
@@ -372,6 +389,7 @@ export class EditorViews implements Editors {
     open.element.remove()
     this.open.delete(id)
     if (this.current() === id) this.store.setCurrent(null)
+    this.hooks.composed?.(id)
   }
 
   // Makes the note current, has it laid out and focuses it unless told not to
