@@ -540,4 +540,28 @@ describe('allowing only the inputs a plugin may hold', () => {
     await rm(path.join(own, 'package-lock.json'))
     expect(await message(own)).toMatch(/node_modules[\\/]package-under-test[\\/]index\.js\) is in a node_modules/)
   })
+
+  describe('with extra source folders the build names', () => {
+    const withSources = (dir: string, sources: string[]) => buildPlugin(dir, { entries: { 'dist/worker.js': 'src/worker.ts' }, write: false, sources })
+    const sourceMessage = async (dir: string, sources: string[]) => String(await withSources(dir, sources).then(() => 'built', (err: unknown) => err))
+
+    it('refuses an import from ../shared without sources and allows it with ../shared named', async () => {
+      const outer = await folder({ 'shared/x.ts': 'export const x = 1\n' })
+      const dir = await folder({ 'src/worker.ts': worker('../../shared/x.ts') }, outer)
+      expect(await message(dir)).toMatch(/shared[\\/]x\.ts\) is outside the plugin's folder/)
+      expect(await sourceMessage(dir, ['../shared'])).toBe('built')
+    })
+
+    it('refuses a planted node_modules inside a named source', async () => {
+      const outer = await folder({ 'shared/x.ts': "export { x } from 'planted'\n", ...pkg('shared/', 'planted') })
+      const dir = await folder({ 'src/worker.ts': worker('../../shared/x.ts') }, outer)
+      expect(await sourceMessage(dir, ['../shared'])).toMatch(/node_modules[\\/]planted[\\/]index\.js\) is outside/)
+    })
+
+    it('refuses a source inside a node_modules, and one that doesn\'t exist', async () => {
+      const dir = await folder({ 'src/worker.ts': worker('p'), ...pkg('', 'p') })
+      expect(await sourceMessage(dir, ['node_modules/p'])).toContain('is inside a node_modules')
+      expect(await sourceMessage(dir, ['../nowhere-at-all'])).toContain("doesn't exist")
+    })
+  })
 })
