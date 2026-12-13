@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { doorLimits, type Refusal, type RefusalReason, type TokenSeam } from '../../backend/door/checks.ts'
 import { rate } from '../../backend/door/rate.ts'
 import { type Answer, type Door, openDoor, type Passed } from '../../backend/door/server.ts'
-import { TEST_BODY } from '../waits.ts'
+import { CORE_ANSWER, TEST_BODY } from '../waits.ts'
+import { pollUntil } from '../poll-until.ts'
 
 // Every test drives the door with raw sockets, so any Host, header or framing can be sent as written and nothing is
 // normalised on the way
@@ -481,10 +482,10 @@ describe('requests behind one another on a socket', () => {
     socket.on('error', () => {})
     await new Promise(resolve => socket.once('connect', resolve))
     socket.write(good + good + good)
-    for (let waited = 0; passed.length < 3 && waited < 2000; waited += 5) await new Promise(resolve => setTimeout(resolve, 5))
+    await pollUntil(() => passed.length >= 3, { timeout: CORE_ANSWER, interval: 5, what: 'three requests served' })
     expect(passed).toHaveLength(3)
     socket.destroy()
-    for (let waited = 0; aborted < 3 && waited < 2000; waited += 5) await new Promise(resolve => setTimeout(resolve, 5))
+    await pollUntil(() => aborted >= 3, { timeout: CORE_ANSWER, interval: 5, what: 'three calls cancelled' })
     expect(aborted).toBe(3)
   })
 })
@@ -606,7 +607,7 @@ describe('sockets answered past Node\'s response', () => {
     const { door, port, refused } = await made({ token: anyToken })
     const holders: Held[] = []
     for (let i = 0; i < doorLimits.connections; i++) holders.push(await hold(door, connect(port)))
-    await new Promise(resolve => setTimeout(resolve, 300))
+    await pollUntil(() => holders.every(holder => holder.raw().startsWith('HTTP/1.1 403')), { timeout: CORE_ANSWER, interval: 5, what: 'a 403 on every held socket' })
     expect(holders.every(holder => holder.raw().startsWith('HTTP/1.1 403'))).toBe(true)
     expect(await drained(door, 1000)).toBe(0)
     const [response] = responses((await exchange(port, post(port, ['Authorization: Bearer good', 'Connection: close']))).raw)
@@ -654,7 +655,8 @@ describe('sockets answered past Node\'s response', () => {
 describe('a refusal behind a request still being served', () => {
   const connect = (port: number) => request([`CONNECT 127.0.0.1:${port} HTTP/1.1`, `Host: 127.0.0.1:${port}`])
 
-  // Calls that answer their own number after ms, counted as run to their end or cancelled before it
+  // Calls that answer their own number after ms, counted as run to their end or cancelled before it. The ms is how long
+  // the call takes by its own timeline, set against the door's limits in each test, so it is no wait for anything
   function slowCalls(ms: number) {
     const counts = { made: 0, ended: 0, cancelled: 0 }
     const serve = (call: Passed) => new Promise<Answer>(resolve => {
@@ -680,7 +682,7 @@ describe('a refusal behind a request still being served', () => {
     ['bytes the parser refuses', () => 'GARBAGE\r\n\r\n', 400, 'malformed'],
   ])('answers the request ahead first, then refuses %s, records it once and lets go of the socket', async (_name, behind, status, reason) => {
     for (const apartMs of [0, 100]) {
-      const { counts, serve } = slowCalls(300)
+      const { counts, serve } = slowCalls(300) // each call takes 300 ms, a good while for the refusal behind it to be read
       const { door, port, refused } = await made({ token: anyToken, serve })
       const good = post(port, ['Authorization: Bearer good'])
       const held = await hold(door, apartMs === 0 ? good + behind(port) : good)
@@ -698,7 +700,7 @@ describe('a refusal behind a request still being served', () => {
   })
 
   it('answers every request ahead in order before the refusal', async () => {
-    const { counts, serve } = slowCalls(300)
+    const { counts, serve } = slowCalls(300) // each call takes 300 ms, a good while for the refusal behind it to be read
     const { door, port, refused } = await made({ token: anyToken, serve })
     const good = post(port, ['Authorization: Bearer good'])
     const held = await hold(door, good + good + connect(port))
@@ -712,7 +714,7 @@ describe('a refusal behind a request still being served', () => {
 
   // Node's headers time runs out on a socket whose parser failed, a second clientError while the refusal waits
   it('keeps the first refusal\'s answer when the headers time also runs out while it waits', async () => {
-    const { counts, serve } = slowCalls(900)
+    const { counts, serve } = slowCalls(900) // each call outlasts the headers time of 300 ms the door is given below
     const { door, port, refused } = await made({ token: anyToken, serve, limits: { headersMs: 300, requestMs: 2000, keepAliveMs: 300, checkMs: 50 } })
     const held = await hold(door, post(port, ['Authorization: Bearer good']) + 'GARBAGE\r\n\r\n')
     expect(await drained(door, 2500)).toBe(0)
@@ -723,7 +725,7 @@ describe('a refusal behind a request still being served', () => {
   })
 
   it('answers a request read to its end before the 408 of one behind it whose body is late', async () => {
-    const { counts, serve } = slowCalls(900)
+    const { counts, serve } = slowCalls(900) // each call outlasts the headers time of 300 ms the door is given below
     const { door, port, refused } = await made({ token: anyToken, serve, limits: { headersMs: 300, requestMs: 600, keepAliveMs: 300, checkMs: 50 } })
     const good = post(port, ['Authorization: Bearer good'])
     const late = good.replace('Content-Length: 2', 'Content-Length: 50')
@@ -736,7 +738,7 @@ describe('a refusal behind a request still being served', () => {
   })
 
   it('writes nothing ahead of an answer that never comes and lets go of the socket after the request time, the call cancelled', async () => {
-    const { counts, serve } = slowCalls(60_000)
+    const { counts, serve } = slowCalls(60_000) // an answer that never comes inside the test, which the door cancels at the request time
     const { door, port, refused } = await made({ token: anyToken, serve, limits: { headersMs: 300, requestMs: 600, keepAliveMs: 300, checkMs: 50 } })
     const held = await hold(door, post(port, ['Authorization: Bearer good']) + 'GARBAGE\r\n\r\n')
     expect(await drained(door, 300)).toBe(1)
@@ -799,7 +801,7 @@ describe('counts', () => {
   }, TEST_BODY)
 
   it('holds 64 connections and drops more with no answer', async () => {
-    const { port } = await made()
+    const { door, port } = await made()
     const held: net.Socket[] = []
     for (let i = 0; i < 64; i++) {
       const socket = net.connect({ host: '127.0.0.1', port })
@@ -808,12 +810,12 @@ describe('counts', () => {
       await new Promise(resolve => socket.once('connect', resolve))
       held.push(socket)
     }
-    await new Promise(resolve => setTimeout(resolve, 200))
+    await pollUntil(async () => (await openAt(door)) >= 64, { timeout: CORE_ANSWER, interval: 5, what: 'the door counting 64 connections' })
     const extra = await exchange(port, post(port), 1000)
     expect(extra.raw).toBe('')
     expect(extra.closed).toBe(true)
     for (const socket of held) socket.destroy()
-    await new Promise(resolve => setTimeout(resolve, 200))
+    await pollUntil(async () => (await openAt(door)) === 0, { timeout: CORE_ANSWER, interval: 5, what: 'the door counting no connection' })
     expect(responses((await exchange(port, post(port))).raw)[0].status).toBe(401)
   })
 

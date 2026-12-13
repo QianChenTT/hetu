@@ -38,6 +38,10 @@ export function release(child: ChildProcess): Promise<void> {
   })
 }
 
+// How long a file stays held before it is let go, for a test of code that retries on a held file. It outlasts the first
+// retry's backoff, so the code under test is seen to wait and then succeed, and it is short enough to keep the test quick
+export const HELD_MS = 300
+
 // Lets go of the file after ms, while the code under test is waiting on it
 export function releaseAfter(child: ChildProcess, ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(() => resolve(release(child)), ms))

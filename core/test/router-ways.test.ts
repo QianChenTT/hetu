@@ -4,7 +4,7 @@ import { MessageChannel } from 'node:worker_threads'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Caller } from '../api/envelope.ts'
 import type { Port } from '../backend/router/header.ts'
-import { cleanup, code, editor, harness, host, hostHalf, tick, trusted, windowWay, worker, type Message } from './router-fakes.ts'
+import { cleanup, code, editor, harness, host, hostHalf, tick, until, trusted, windowWay, worker, type Message } from './router-fakes.ts'
 
 afterEach(cleanup)
 
@@ -243,7 +243,7 @@ describe('host handles', () => {
     const message = { v: 1, kind: 'call', id: 1, action: 'luoshu.read', args: { path: 'notes/a.md' } }
     handle.post(message)
     message.args.path = 'secret/b.md'
-    for (let i = 0; i < 50 && got.length === 0; i++) await tick(2)
+    await until(() => got.length > 0)
     expect(got[0].ok).toBe(true)
     expect(luoshu.prepared[0].args).toEqual({ path: 'notes/a.md' })
     expect(gate.asked[0].caller).toEqual(host('history'))
@@ -255,7 +255,7 @@ describe('host handles', () => {
     const handle = router.handle(host('history'), message => { got.push(message as Message) })
     handle.post({ v: 1, kind: 'call', id: 1, action: 'luoshu.read', args: { path: 'a.md', f: () => 1 } })
     handle.post({ v: 1, kind: 'call', id: 2, action: 'core.self' })
-    for (let i = 0; i < 50 && got.length === 0; i++) await tick(2)
+    await until(() => got.length > 0)
     expect(got.map(reply => reply.id)).toEqual([2])
     expect(gate.asked).toEqual([])
   })
@@ -291,7 +291,7 @@ describe('host handles', () => {
       })
       handle.post({ v: 1, kind: 'call', id: 1, action: 'core.self', args: {} })
       handle.post({ v: 1, kind: 'call', id: 2, action: 'core.self', args: {} })
-      for (let i = 0; i < 50 && answers < 2; i++) await tick(2)
+      await until(() => answers >= 2)
       await tick()
       expect(answers).toBe(2)
       expect(escaped).toEqual([])
@@ -421,7 +421,7 @@ describe('the router and the plugins manager', () => {
     router.onWayClosed(() => { heard.push(way.replies.length) })
     router.onWayClosed(() => { heard.push(way.replies.length) })
     search.port.close()
-    for (let i = 0; i < 100 && way.replies.length === 0; i++) await tick(2)
+    await until(() => way.replies.length > 0)
     expect(heard).toEqual([0, 0])
     expect(way.replies.map(reply => (reply.refusal as { code: string }).code)).toEqual(['crashed'])
   })

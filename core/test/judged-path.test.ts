@@ -160,7 +160,7 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
     // The wait for its prepare is bounded, since a provider may hold that prepare until the folder is made
     before.set(labelOf('luoshu.write', mine), async () => {
       second = ask('beta', 'luoshu.write', theirs)
-      await Promise.race([when(`prepared ${labelOf('luoshu.write', theirs)}`), tick(300)])
+      await Promise.race([when(`prepared ${labelOf('luoshu.write', theirs)}`), tick(CORE_ANSWER)])
     })
     before.set(labelOf('luoshu.write', theirs), () => when(`performed ${labelOf('luoshu.write', mine)}`))
     expect((await ask('alpha', 'luoshu.write', mine))?.ok).toBe(true)
@@ -176,7 +176,7 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
     let second: Promise<Reply | null> = Promise.resolve(null)
     before.set(labelOf('luoshu.write', mine), async () => {
       second = ask('alpha', 'luoshu.write', theirs)
-      await Promise.race([when(`prepared ${labelOf('luoshu.write', theirs)}`), tick(300)])
+      await Promise.race([when(`prepared ${labelOf('luoshu.write', theirs)}`), tick(CORE_ANSWER)])
     })
     before.set(labelOf('luoshu.write', theirs), () => when(`performed ${labelOf('luoshu.write', mine)}`))
     expect((await ask('alpha', 'luoshu.write', mine))?.ok).toBe(true)

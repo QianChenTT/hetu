@@ -8,12 +8,16 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Caller } from '../../../api/envelope.ts'
 import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu, type LuoshuOptions } from '../../../backend/providers/luoshu/luoshu.ts'
-import { TEST_BODY } from '../../waits.ts'
+import { pollUntil } from '../../poll-until.ts'
+import { CORE_ANSWER, SETTLED, TEST_BODY } from '../../waits.ts'
 
 const onWindows = process.platform === 'win32'
 const foldsCase = onWindows || process.platform === 'darwin'
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 const tick = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+// The settle time the luoshu is given in these tests: a change is published once its file has been still this long. The
+// waits below are whole multiples of it, since it is a fact of the code under test and no event says it has passed
+const SETTLE_MS = 100
 const run = promisify(execFile)
 const caller: Caller = { kind: 'window', role: 'editor', n: 0 }
 
@@ -210,7 +214,7 @@ describe('moving', () => {
   it('renames a.md to A.md in place, with one latch for both ends', async () => {
     const made = opened()
     const call = callOf('luoshu.move', { from: 'a.md', to: 'A.md' })
-    const prepared = await Promise.race([made.provider.prepare(call), tick(2000).then(() => 'held')])
+    const prepared = await Promise.race([made.provider.prepare(call), tick(CORE_ANSWER).then(() => 'held')])
     expect(prepared).toEqual({ scope: { paths: ['a.md', 'A.md'] } })
     expect(await made.provider.perform(call, prepared as Prepared)).toBeNull()
     expect(await names()).toEqual(['A.md', 'journal'])
@@ -514,12 +518,12 @@ describe('the latches of a move', () => {
     }
     // One after the other, so a.md to c.md is first in a.md's queue
     const first = run('a.md', 'c.md')
-    await tick(200)
+    await tick(200) // no event says a call has joined a latch's queue, so each gets the time to join before the next is sent
     const second = run('c.md', 'a.md')
-    await tick(200)
+    await tick(200) // the same for the second, behind the first
     await made.provider.perform(write, written)
     const both = Promise.all([first, second])
-    expect(await Promise.race([both.then(() => 'done'), tick(3000).then(() => 'deadlocked')])).toBe('done')
+    expect(await Promise.race([both.then(() => 'done'), tick(CORE_ANSWER).then(() => 'deadlocked')])).toBe('done')
     // The first finds c.md there and the second finds a.md there, so neither overwrites
     expect(done.sort()).toEqual(['a.md>c.md refused', 'c.md>a.md refused'])
   })
@@ -527,8 +531,8 @@ describe('the latches of a move', () => {
 
 describe('the watcher', () => {
   async function watching(): Promise<Opened> {
-    const made = opened({ settleMs: 100 })
-    await tick(200)
+    const made = opened({ settleMs: SETTLE_MS })
+    await tick(2 * SETTLE_MS) // the watch starts once the folder is open, and nothing says when it has
     return made
   }
 
@@ -537,13 +541,10 @@ describe('the watcher', () => {
     try {
       expect(await ask(made, 'luoshu.remove', { path: 'a.md', baseVersion: sha('note a') })).toBeNull()
       expect(await ask(made, 'luoshu.move', { from: 'journal/b.md', to: 'b.md' })).toBeNull()
-      await tick(600)
+      await tick(6 * SETTLE_MS)
       expect(made.heard.filter(([topic]) => topic === 'outside')).toEqual([])
       await writeFile(path.join(folder, 'b.md'), 'from obsidian')
-      for (let waited = 0; !made.heard.some(([topic]) => topic === 'outside'); waited += 25) {
-        if (waited > 5000) throw new Error('nothing arrived in time')
-        await tick(25)
-      }
+      await pollUntil(() => made.heard.some(([topic]) => topic === 'outside'), { timeout: SETTLED, interval: 25, what: 'an outside change heard' })
       expect(made.heard.filter(([topic]) => topic === 'outside')).toEqual([['outside', 'b.md']])
     } finally {
       made.close()

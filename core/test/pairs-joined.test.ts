@@ -13,6 +13,8 @@ import {
   DOOR_CODE, FakeRuntime, filesFor, hashOf, tempBase, tick, workerManifest, writeDoor, writeFolder,
   type Half, type Message, writeApproved,
 } from './plugins-manager-fakes.ts'
+import { pollUntil } from './poll-until.ts'
+import { CORE_ANSWER } from './waits.ts'
 
 const open: (() => Promise<void>)[] = []
 
@@ -110,12 +112,9 @@ let next = 1
 async function ask(half: Half, action: string, args: unknown, extra: object = {}): Promise<Message> {
   const id = 5000 + next++
   half.send({ v: 1, kind: 'call', id, action, args, ...extra })
-  for (let waited = 0; waited < 3000; waited += 5) {
-    const reply = half.inbox.find(message => message.kind === 'reply' && message.id === id)
-    if (reply !== undefined) return reply
-    await tick(5)
-  }
-  throw new Error(`no reply to ${action}`)
+  const replied = () => half.inbox.find(message => message.kind === 'reply' && message.id === id)
+  await pollUntil(() => replied() !== undefined, { timeout: CORE_ANSWER, interval: 5, what: `a reply to ${action}` })
+  return replied()!
 }
 
 // The door hands mcp, the holder of door.handle, one request on behalf of label and mcp gets it as door.handle, each
@@ -124,15 +123,11 @@ const taken = new WeakSet<object>()
 async function request(door: Half, mcp: Half, label: string) {
   const id = 5000 + next++
   door.send({ v: 1, kind: 'call', id, action: 'door.handle', args: { body: '{}', headers: {} }, onBehalf: label })
-  for (let waited = 0; waited < 3000; waited += 5) {
-    const got = mcp.inbox.find(message => message.kind === 'call' && message.action === 'door.handle' && message.onBehalf === label && !taken.has(message))
-    if (got !== undefined) {
-      taken.add(got)
-      return { parent: got.callId as string }
-    }
-    await tick(5)
-  }
-  throw new Error('door.handle never arrived')
+  const arrived = () => mcp.inbox.find(message => message.kind === 'call' && message.action === 'door.handle' && message.onBehalf === label && !taken.has(message))
+  await pollUntil(() => arrived() !== undefined, { timeout: CORE_ANSWER, interval: 5, what: 'door.handle arriving' })
+  const got = arrived()!
+  taken.add(got)
+  return { parent: got.callId as string }
 }
 
 const outcome = (reply: Message) => (reply.ok === true ? (reply.result as { text: string }).text : (reply.refusal as { code: string }).code)

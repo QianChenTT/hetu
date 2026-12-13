@@ -246,7 +246,7 @@ describe('running a program', () => {
   it('ends a program still running at the deadline', async () => {
     const cwd = await temp()
     const started = Date.now()
-    const ran = await runClean(node, print('setInterval(() => {}, 1000)'), { cwd, env: baseEnv(), maxOutput: 1024, deadline: Date.now() + 300 })
+    const ran = await runClean(node, print('setInterval(() => {}, 1000)'), { cwd, env: baseEnv(), maxOutput: 1024, deadline: Date.now() + 300 }) // a deadline the program, which never ends, must run into, so it is short on purpose
     expect(ran.timedOut).toBe(true)
     expect(ran.code === null || ran.code !== 0).toBe(true)
     expect(Date.now() - started).toBeLessThan(5000)
@@ -256,7 +256,7 @@ describe('running a program', () => {
     const cwd = await temp()
     const stop = new AbortController()
     const running = runClean(node, print('setInterval(() => {}, 1000)'), { cwd, env: baseEnv(), maxOutput: 1024, signal: stop.signal })
-    setTimeout(() => stop.abort(), 200)
+    setTimeout(() => stop.abort(), 200) // the program, which never ends, runs a while before the abort reaches it
     expect((await running).code === 0).toBe(false)
     await expect(runClean(node, print('process.exit(0)'), { cwd, env: baseEnv(), maxOutput: 1024, signal: stop.signal })).rejects.toThrow()
   })
@@ -284,7 +284,7 @@ describe('a program whose own child outlives it', () => {
   it('answers at the deadline for a program ended there, its child still running', async () => {
     const cwd = await temp()
     const began = Date.now()
-    const ran = await runClean(process.execPath, leaves(' setInterval(() => {}, 1000)'), { cwd, env: baseEnv(), maxOutput: 1024, deadline: Date.now() + 500 })
+    const ran = await runClean(process.execPath, leaves(' setInterval(() => {}, 1000)'), { cwd, env: baseEnv(), maxOutput: 1024, deadline: Date.now() + 500 }) // a deadline the program's child must outlast, so it is short on purpose
     expect(Date.now() - began).toBeLessThan(2500)
     expect(ran.timedOut).toBe(true)
   })

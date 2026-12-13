@@ -15,7 +15,7 @@ import {
 } from '../backend/boot/state.ts'
 import { stateDir } from '../backend/lib/data-dir.ts'
 import { hashFiles, readFiles } from '../lib/hash-files.ts'
-import { HOLD_TIMEOUT, holdOpen, onWindows, release, releaseAfter, releaseAll } from './hold.ts'
+import { HELD_MS, HOLD_TIMEOUT, holdOpen, onWindows, release, releaseAfter, releaseAll } from './hold.ts'
 
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex')
 const many = <T>(n: number, make: (i: number) => T) => Array.from({ length: n }, (_, i) => make(i))
@@ -401,7 +401,7 @@ describe('writing', () => {
     it('waits out a reader holding the file', async () => {
       await store.writeSwitches(noSwitches)
       const reader = await holdOpen(switchesPath(), 'Read')
-      await Promise.all([store.writeSwitches(switchesIn), releaseAfter(reader, 300)])
+      await Promise.all([store.writeSwitches(switchesIn), releaseAfter(reader, HELD_MS)])
       const loaded = await store.load()
       expect(result(loaded, 'switches')).toBe('ok')
       expect(loaded.state.switches).toEqual(switchesIn)
@@ -410,7 +410,7 @@ describe('writing', () => {
     it('waits out a reader holding the entry of a plugin it removes', async () => {
       await store.writePlugin('search', pluginIn())
       const reader = await holdOpen(pluginPath('search'), 'Read')
-      await Promise.all([store.removePlugin('search'), releaseAfter(reader, 300)])
+      await Promise.all([store.removePlugin('search'), releaseAfter(reader, HELD_MS)])
       expect(await readdir(stateFile('plugins'))).toEqual([])
     })
 
@@ -419,7 +419,7 @@ describe('writing', () => {
       await store.writePlugin('search', pluginIn())
       await chmod(pluginPath('search'), 0o444)
       const holder = await holdOpen(pluginPath('search'), 'None')
-      await Promise.all([store.removePlugin('search'), releaseAfter(holder, 300)])
+      await Promise.all([store.removePlugin('search'), releaseAfter(holder, HELD_MS)])
       expect(await readdir(stateFile('plugins'))).toEqual([])
     })
 
@@ -436,14 +436,14 @@ describe('writing', () => {
       await store.writeSwitches(switchesIn)
       await chmod(switchesPath(), 0o444)
       const holder = await holdOpen(switchesPath(), 'None')
-      const [loaded] = await Promise.all([store.load(), releaseAfter(holder, 300)])
+      const [loaded] = await Promise.all([store.load(), releaseAfter(holder, HELD_MS)])
       expect(result(loaded, 'switches')).toBe('ok')
     })
 
     it('waits out a short hold at load rather than reading the file as unreadable', async () => {
       await store.writeLuoshu(luoshuIn)
       const holder = await holdOpen(luoshuPath(), 'None')
-      const [loaded] = await Promise.all([store.load(), releaseAfter(holder, 300)])
+      const [loaded] = await Promise.all([store.load(), releaseAfter(holder, HELD_MS)])
       expect(result(loaded, 'luoshu')).toBe('ok')
       expect(loaded.suspect).toBe(false)
     })

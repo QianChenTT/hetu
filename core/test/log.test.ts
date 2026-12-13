@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EventLog } from '../lib/event-log.ts'
-import { HOLD_TIMEOUT, holdOpen, onWindows, release, releaseAfter, releaseAll } from './hold.ts'
+import { HELD_MS, HOLD_TIMEOUT, holdOpen, onWindows, release, releaseAfter, releaseAll } from './hold.ts'
 import { DRIVEN_SHORT, TEST_BODY } from './waits.ts'
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
@@ -649,7 +649,9 @@ describe('a log that can not be written', () => {
   })
 
   it('refuses at once during the quiet window after a failure, then looks at the file again', async () => {
-    const log = await opened({ retryAfterMs: 300 })
+    // The quiet window the log keeps after a failure is a fact of the code under test, so the test sleeps it out and a little over
+    const RETRY_AFTER_MS = 300
+    const log = await opened({ retryAfterMs: RETRY_AFTER_MS })
     await log.append('test.line', { n: 1 })
     const first = await readFile(segmentFile(1))
     await rm(segmentFile(1))
@@ -658,7 +660,7 @@ describe('a log that can not be written', () => {
     await rm(segmentFile(1), { recursive: true })
     await writeFile(segmentFile(1), first)
     await expect(log.append('test.line', { n: 2 })).rejects.toThrow(/not healthy/)
-    await new Promise(resolve => setTimeout(resolve, 350))
+    await new Promise(resolve => setTimeout(resolve, RETRY_AFTER_MS + 50))
     await log.append('test.line', { n: 2 })
     expect((await recordsOf(1)).map(r => r.seq)).toEqual([1, 2])
   })
@@ -898,7 +900,7 @@ describe.runIf(onWindows)('a segment another program holds open', { timeout: HOL
   it('waits out a lock at open and goes on in the same segment', async () => {
     await put(1, joined(chain(1, 3)))
     const holder = await holdOpen(segmentFile(1), 'None')
-    const [found] = await Promise.all([new EventLog(dir).open(), releaseAfter(holder, 300)])
+    const [found] = await Promise.all([new EventLog(dir).open(), releaseAfter(holder, HELD_MS)])
     expect(found).toEqual({ lastSeq: 3, broken: null, unlinked: null })
     expect(await segments()).toEqual(['events-1.jsonl'])
   })
@@ -920,7 +922,7 @@ describe.runIf(onWindows)('a segment another program holds open', { timeout: HOL
     await put(1, joined(chain(1, 3)))
     await chmod(segmentFile(1), 0o444)
     const holder = await holdOpen(segmentFile(1), 'None')
-    const [found] = await Promise.all([new EventLog(dir).open(), releaseAfter(holder, 300)])
+    const [found] = await Promise.all([new EventLog(dir).open(), releaseAfter(holder, HELD_MS)])
     expect(found).toEqual({ lastSeq: 3, broken: null, unlinked: null })
     await chmod(segmentFile(1), 0o666)
   })
@@ -953,7 +955,7 @@ describe.runIf(onWindows)('a segment another program holds open', { timeout: HOL
     const log = await opened()
     await log.append('test.line', { n: 1 })
     const holder = await holdOpen(segmentFile(1), 'None')
-    const [result] = await Promise.all([log.verify(), releaseAfter(holder, 300)])
+    const [result] = await Promise.all([log.verify(), releaseAfter(holder, HELD_MS)])
     expect(result).toEqual({ ok: true })
   })
 
@@ -961,7 +963,7 @@ describe.runIf(onWindows)('a segment another program holds open', { timeout: HOL
     const log = await opened()
     await log.append('test.line', { n: 1 })
     const reader = await holdOpen(segmentFile(1), 'Read')
-    await Promise.all([log.append('test.line', { n: 2 }), releaseAfter(reader, 300)])
+    await Promise.all([log.append('test.line', { n: 2 }), releaseAfter(reader, HELD_MS)])
     expect(log.healthy).toBe(true)
     expect((await recordsOf(1)).map(r => r.seq)).toEqual([1, 2])
   })

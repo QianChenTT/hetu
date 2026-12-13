@@ -9,7 +9,7 @@ import { defaultSwitches, StateStore } from '../backend/boot/state.ts'
 import { resolveDataDir, stateDir } from '../backend/lib/data-dir.ts'
 import { EventLog } from '../lib/event-log.ts'
 import { hashFiles, readFiles } from '../lib/hash-files.ts'
-import { HOLD_TIMEOUT, holdOpen, onWindows, release, releaseAfter, releaseAll } from './hold.ts'
+import { HELD_MS, HOLD_TIMEOUT, holdOpen, onWindows, release, releaseAfter, releaseAll } from './hold.ts'
 import { TEST_BODY } from './waits.ts'
 
 let base: string
@@ -542,7 +542,7 @@ describe('one hetu per folder', () => {
   it.runIf(onWindows)('waits out a reader holding a stale lock it takes over', async () => {
     await leaveLock('garbage', 60_000)
     const reader = await holdOpen(lockFile(), 'Read')
-    const [booted] = await Promise.all([started(), releaseAfter(reader, 300)])
+    const [booted] = await Promise.all([started(), releaseAfter(reader, HELD_MS)])
     expect(await readFile(lockFile(), 'utf8')).toBe(String(process.pid))
     await stopped(booted)
   }, HOLD_TIMEOUT)
@@ -550,7 +550,7 @@ describe('one hetu per folder', () => {
   it.runIf(onWindows)('waits out a program holding its lock with no sharing when it releases it', async () => {
     const booted = await started()
     const reader = await holdOpen(lockFile(), 'None')
-    await Promise.all([stopped(booted), releaseAfter(reader, 300)])
+    await Promise.all([stopped(booted), releaseAfter(reader, HELD_MS)])
     expect(await readdir(dataDir())).not.toContain('hetu.lock')
   }, HOLD_TIMEOUT)
 

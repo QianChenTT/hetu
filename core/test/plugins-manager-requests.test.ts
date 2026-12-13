@@ -615,10 +615,13 @@ describe('requests in one queue', () => {
 // After the human's Confirm the next request was drawn under the cursor and a second click counted. A
 // request counts only once it has been first in line for the input delay
 describe('the delay before a request counts', () => {
+  // The delay the harness gives the plugins manager here. The tests sleep it out and a little over, since the delay is
+  // a fact of the code under test and no event says it has passed
+  const CONFIRM_DELAY_MS = 200
   it('refuses a Confirm until the request has been first in line for the delay, and starts it again for the next one', async () => {
     // Two changes to two plugins' entries, so confirming the first leaves the second fresh
     const made = await harness({
-      pluginsManager: { confirmDelayMs: 200 },
+      pluginsManager: { confirmDelayMs: CONFIRM_DELAY_MS },
       folder: { alpha: worker('alpha'), beta: worker('beta') },
       entries: { alpha: signed(), beta: signed() },
     })
@@ -627,11 +630,11 @@ describe('the delay before a request counts', () => {
     const second = held(await made.pluginsManager.request({ kind: 'grant.widen', plugin: 'beta', capability: notes }, editor))
     expect(await code(made.pluginsManager.confirm(first, {}))).toBe('throttled')
     // Only the first in line counts
-    await new Promise(resolve => setTimeout(resolve, 250))
+    await new Promise(resolve => setTimeout(resolve, CONFIRM_DELAY_MS + 50))
     expect(await code(made.pluginsManager.confirm(second, {}))).toBe('throttled')
     await made.pluginsManager.confirm(first, {})
     expect(await code(made.pluginsManager.confirm(second, {}))).toBe('throttled')
-    await new Promise(resolve => setTimeout(resolve, 250))
+    await new Promise(resolve => setTimeout(resolve, CONFIRM_DELAY_MS + 50))
     await made.pluginsManager.confirm(second, {})
     expect((await stateIn(made.dataDir)).plugins.beta.granted).toEqual([notes])
   })

@@ -316,7 +316,7 @@ describe('a call under the door\'s call', () => {
     pluginsManager.human.plugins.mcp = { callDeadlineMs: 60000 }
     pluginsManager.human.plugins.search = { callDeadlineMs: 60000 }
     const { got, parent } = await handled(door, mcp)
-    expect(got.deadline as number).toBeLessThan(Date.now() + 4001)
+    expect(got.deadline as number).toBeLessThan(Date.now() + 4001) // the deadline the call was given, which is no wait
     await mcp.ask('luoshu.read', { path: 'inbox/a.md' }, parent)
     expect(luoshu.prepared.at(-1)!.deadline).toBe(got.deadline)
     mcp.call('search.query', {}, parent)

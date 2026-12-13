@@ -3,6 +3,7 @@ import type { AddressInfo, Socket } from 'node:net'
 import { gzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it } from 'vitest'
 import { FetchRefused, getFromGitHub, type Fetch } from '../backend/lib/github.ts'
+import { CORE_ANSWER } from './waits.ts'
 
 // Node's own fetch against a server on loopback, so decoding and sockets are Node's as in main. The fetch handed in
 // sends each GitHub URL to the server instead, with the request as built
@@ -29,7 +30,7 @@ async function serve(handle: (request: IncomingMessage, response: ServerResponse
   // Resolves once every socket the server took has closed, or fails the test after two seconds
   const closed = () => Promise.race([
     Promise.all(sockets.map(socket => socket.destroyed ? undefined : new Promise(resolve => socket.once('close', resolve)))).then(() => undefined),
-    new Promise<void>((_resolve, reject) => setTimeout(() => reject(new Error('a socket stayed open')), 2000)),
+    new Promise<void>((_resolve, reject) => setTimeout(() => reject(new Error('a socket stayed open')), CORE_ANSWER)),
   ])
   return { fetch, closed }
 }

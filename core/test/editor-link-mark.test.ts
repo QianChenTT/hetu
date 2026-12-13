@@ -227,7 +227,7 @@ describe('a Ctrl or Cmd click on a link mark', () => {
     const spent = Math.floor(MARKS_PER_SECOND / MAX_MARKS) - 1
     for (let i = 0; i < spent; i++) await alpha.call('editor.decorate', { instance: 'n1', version: 0, set: 'a', marks: many(MAX_MARKS) })
     expect(await alpha.call('editor.decorate', { instance: 'n1', version: 0, set: 'a', marks: many(MAX_MARKS) })).toMatchObject({ ok: false, refusal: { code: 'throttled' } })
-    wait(1000)
+    wait(1000) // the fake clock moves a whole second, the rate's own window, so nothing waits in real time
     expect(await alpha.call('editor.decorate', { instance: 'n1', version: 0, set: 'a', marks: many(MAX_MARKS) })).toMatchObject({ ok: true })
   })
 

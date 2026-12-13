@@ -988,12 +988,15 @@ describe('the windows\' own actions', () => {
 })
 
 describe('a failing log', () => {
+  // How long the oldest unwritten record may wait before the log counts as failing. The test lets a record age past it,
+  // since the limit is a fact of the code under test and no event says it has passed
+  const LOG_FAIL_MS = 100
   it('quits hetu to start it again once its oldest record waited logFailMs unwritten', async () => {
     const failures: unknown[] = []
     const { pluginsManager, runtime } = await joined({
       folder: { alpha: filesFor(workerManifest('alpha')) },
       before: booted => {
-        booted.state.switches.limits.all.logFailMs = 100
+        booted.state.switches.limits.all.logFailMs = LOG_FAIL_MS
         Object.defineProperty(booted.log, 'healthy', { get: () => false })
         booted.log.appendMany = async () => { throw new Error('disk full') }
       },
@@ -1001,7 +1004,7 @@ describe('a failing log', () => {
     })
     await pluginsManager.start()
     await runtime.half('alpha').ask('luoshu.read', { path: 'notes/a.md' })
-    await new Promise(resolve => setTimeout(resolve, 150))
+    await new Promise(resolve => setTimeout(resolve, LOG_FAIL_MS + 50))
     await runtime.half('alpha').ask('luoshu.read', { path: 'notes/b.md' })
     await until(() => failures.length > 0)
     expect(failures).toEqual([{ action: 'relaunch', control: 'log', reason: 'log-failing' }])
@@ -1166,7 +1169,7 @@ describe('the door through the joined core', () => {
     expect(pluginsManager.plugin('mcp-http-handler')).toMatchObject({ state: 'ready', place: 'utility' })
     expect(reasonOf(pluginsManager, 'mcp')).toBe(reason)
     expect(pluginsManager.plugin('mcp')).toMatchObject({ state: 'refused' })
-    await tick(200)
+    await tick(200) // a door that refused to start has no event, so the test gives it time it would have taken to open
     expect(await canConnect(port)).toBe(false)
     expect(() => runtime.half('mcp')).toThrow()
   })
@@ -1182,21 +1185,11 @@ describe('the door through the joined core', () => {
   ] as const)('closes the open door once the folder mcp is %s', async (_what, state, change) => {
     const { pluginsManager, port, dataDir } = await door()
     await until(() => pluginsManager.plugin('mcp')?.state === 'ready')
-    let open = false
-    for (let waited = 0; !open && waited < 2000; waited += 20) {
-      open = await canConnect(port)
-      if (!open) await tick(20)
-    }
-    expect(open).toBe(true)
+    await pollUntil(() => canConnect(port), { timeout: CORE_ANSWER, interval: 20, what: 'the door accepting a connection' })
     expect(await pluginsManager.request(await change(dataDir), trusted)).toEqual({ applied: true })
     await pluginsManager.settled()
     expect(pluginsManager.plugin('mcp')).toMatchObject({ state })
-    let shut = false
-    for (let waited = 0; !shut && waited < 2000; waited += 20) {
-      shut = !(await canConnect(port))
-      if (!shut) await tick(20)
-    }
-    expect(shut).toBe(true)
+    await pollUntil(async () => !(await canConnect(port)), { timeout: CORE_ANSWER, interval: 20, what: 'the door closed to connections' })
   })
 
   // The floor admits only a utility half's call to the role, so neither a grant on mcp nor mcp's own action reaches it
