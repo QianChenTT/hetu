@@ -3,6 +3,7 @@ import type { ElectronApplication, Page, Worker } from 'playwright'
 import type { StateStore } from '../../backend/boot/state.ts'
 import { buildHost, buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeApproved, writeDoor, writeFolder } from '../plugins-manager-fakes.ts'
+import { CORE_ANSWER } from '../waits.ts'
 import { editorPage, launch, logged, temp, until, workersPage } from './helpers.ts'
 
 // A fake door driven through door.handle, its only way to a plugin. The fake door, once door.handle is held, calls it
@@ -54,8 +55,10 @@ export default definePlugin({
 // A fake door's source: commands is an object literal of async functions (ctx, args), each answering a result or
 // throwing a refusal. imports go at the top. Each report carries the door's incarnation, the command's number and its
 // result or its refusal's code. A door.handle call that fails is tried again after 200 ms with the same report and the
-// refusal's code added to its handleRefused, so the holder keeps every refusal of the role for the test to see
-export const fakeDoor = (commands: string, imports = '') => `
+// refusal's code added to its handleRefused, so the holder keeps every refusal of the role for the test to see. Refusals
+// that go on for give ms (a core answer by default) end the door with an error saying what it waited for, so a holder
+// that never accepts door.handle shows at once and not as a hang
+export const fakeDoor = (commands: string, imports = '', give = CORE_ANSWER) => `
 import { definePlugin } from '${sdk}'
 ${imports}
 const commands = ${commands}
@@ -64,25 +67,35 @@ export default definePlugin({
   start(ctx) {
     let report = { ready: true }
     let running = false
+    let refusedSince = 0
     const loop = async () => {
       if (running) return
       running = true
-      while (ctx.has('door.handle')) {
-        let answer
-        try {
-          answer = await ctx.call('door', 'handle', { body: JSON.stringify({ incarnation: ctx.incarnation, ...report }), headers: {} }, { onBehalf: '${HOLDER}#1' })
-        } catch (error) {
-          report = { ...report, handleRefused: [...(report.handleRefused ?? []), error?.code ?? String(error)] }
-          await new Promise(resolve => setTimeout(resolve, 200))
-          continue
+      try {
+        while (ctx.has('door.handle')) {
+          let answer
+          try {
+            answer = await ctx.call('door', 'handle', { body: JSON.stringify({ incarnation: ctx.incarnation, ...report }), headers: {} }, { onBehalf: '${HOLDER}#1' })
+          } catch (error) {
+            refusedSince = refusedSince || Date.now()
+            report = { ...report, handleRefused: [...(report.handleRefused ?? []), error?.code ?? String(error)] }
+            if (Date.now() - refusedSince > ${give}) throw new Error('waited ${give} ms for the holder to accept door.handle, refused with ' + report.handleRefused.join(', '))
+            // The retry interval of a refused call, not a wait on a limit
+            await new Promise(resolve => setTimeout(resolve, 200))
+            continue
+          }
+          refusedSince = 0
+          const { n, name, args } = JSON.parse(answer.body)
+          report = n === undefined ? {} : { n, ...(await settled(Promise.resolve().then(() => commands[name](ctx, args)))) }
         }
-        const { n, name, args } = JSON.parse(answer.body)
-        report = n === undefined ? {} : { n, ...(await settled(Promise.resolve().then(() => commands[name](ctx, args)))) }
+      } finally {
+        running = false
       }
-      running = false
     }
-    ctx.onDeps(() => { void loop() })
-    void loop()
+    // A loop that gave up throws where nothing catches it, which the worker's host shows
+    const run = () => loop().catch(error => queueMicrotask(() => { throw error }))
+    ctx.onDeps(() => { void run() })
+    void run()
   },
 })
 `
