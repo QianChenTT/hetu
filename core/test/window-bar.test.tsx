@@ -84,6 +84,18 @@ describe('the sheets', () => {
     expect(css).toMatch(/\.window-controls \.window-size \{ min-width: 12ch; \}/)
   })
 
+  it('give the editor bar\'s Close the bar\'s own end and top, its end padding one property the button\'s padding and the controls\' margin both read', () => {
+    const css = readFileSync(new URL('../frontend/editor/shell.css', import.meta.url), 'utf8')
+    expect(css).toMatch(/#bar \{[^}]*--bar-end: 12px;/)
+    expect(css).toMatch(/#bar \{[^}]*padding: 6px var\(--bar-end\) 6px 12px;/)
+    expect(css).toMatch(/\.window-controls \{[^}]*margin: 0 calc\(-1 \* var\(--bar-end\)\) 0 auto;/)
+    expect(css).toMatch(/\.window-controls \{[^}]*align-items: center;/)
+    expect(css).not.toMatch(/\.window-controls \{[^}]*(align-self|-6px)/)
+    expect(css).toMatch(/\.window-controls \{[^}]*justify-content: flex-end;/)
+    // Only Close reaches over the bar's top and bottom padding, so Minimize and Maximize keep their size and the rows' gaps stay as they were
+    expect(css).toMatch(/\.window-controls button:last-child \{ align-self: stretch; margin: -6px 0; padding-right: var\(--bar-end\); \}/)
+  })
+
   it('keep the views menu off the bar, however many rows the bar wraps to, while 160px fit under it, and out of its drag', () => {
     const css = readFileSync(new URL('../frontend/editor/shell.css', import.meta.url), 'utf8')
     const menu = /#menu \{([^}]*)\}/.exec(css)![1]!
@@ -101,7 +113,31 @@ describe('the sheets', () => {
   it('keep the trusted strip\'s buttons at its right end once it wraps, and a late request\'s line under the whole strip', () => {
     const css = readFileSync(new URL('../frontend/trusted/trusted.css', import.meta.url), 'utf8')
     expect(css).toMatch(/#window-bar \{ margin-left: auto; \}/)
+    // An empty window bar (macOS, where the system draws the buttons) takes no margin, so the words keep the strip's end padding
+    expect(css).toMatch(/#window-bar:not\(:empty\) \{ margin-right: -2ch; \}/)
+    expect(css).not.toMatch(/#window-bar \{[^}]*margin-right/)
     expect(css).not.toMatch(/\.window-controls \{[^}]*margin-left/)
     expect(css).toMatch(/\.late \{[^}]*top: var\(--head, var\(--R\)\);/)
+  })
+
+  it('give the trusted strip\'s Close the strip\'s own end, as far as the strip\'s padding reaches', () => {
+    const css = readFileSync(new URL('../frontend/trusted/trusted.css', import.meta.url), 'utf8')
+    expect(css).not.toMatch(/\.window-controls \{[^}]*margin-right/)
+    expect(css).toMatch(/\.window-controls \{[^}]*justify-content: flex-end;/)
+    expect(css).toMatch(/\.window-controls button:last-child \{ padding-right: 2ch; \}/)
+  })
+
+  it('keep both windows draggable by their bar and strip, and no-drag only what is pressed there: buttons, inputs and links', () => {
+    const shell = readFileSync(new URL('../frontend/editor/shell.css', import.meta.url), 'utf8')
+    const trusted = readFileSync(new URL('../frontend/trusted/trusted.css', import.meta.url), 'utf8')
+    expect(shell).toMatch(/#bar \{ -webkit-app-region: drag; \}/)
+    expect(trusted).toMatch(/header\.swap \{[^}]*-webkit-app-region: drag;/)
+    // The controls' own boxes never take the drag away from the bar, and nothing but a button, an input or a link opts out of it
+    for (const css of [shell, trusted]) {
+      expect(css).not.toMatch(/\.window-controls[^{]*\{[^}]*-webkit-app-region/)
+      expect(css).not.toMatch(/#window-bar[^{]*\{[^}]*-webkit-app-region/)
+      const noDrag = [...css.matchAll(/([^{}]+)\{[^}]*-webkit-app-region: no-drag/g)].map(each => each[1]!.replace(/\/\*[\s\S]*?\*\//g, '').trim())
+      for (const selector of noDrag.filter(each => /^(#bar|header\.swap)\b/.test(each))) expect(selector).toMatch(/^(#bar :is\(button, input, a\)|header\.swap button)$/)
+    }
   })
 })

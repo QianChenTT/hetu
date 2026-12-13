@@ -432,3 +432,68 @@ describe('the window\'s own buttons', () => {
     expect(await editor.evaluate(() => document.documentElement.classList.contains('system-buttons'))).toBe(process.platform !== 'darwin')
   })
 })
+
+describe('Close at the window\'s corner', () => {
+  // The bar's (the strip's) right edge is the window's, so a press flung into the top right corner lands on Close as on Windows' own.
+  // A bar that wraps has Close on a lower row, where the press is at the same right edge on Close's own top
+  const reaches = (page: Page, strip: string) => page.evaluate(strip => {
+    const bar = document.querySelector(strip)!.getBoundingClientRect()
+    const close = document.querySelector('[data-hetu="window-close"]')!.getBoundingClientRect()
+    const x = Math.min(document.documentElement.clientWidth, bar.right) - 1
+    const hit = document.elementFromPoint(x, Math.max(1, close.top + 1))
+    return { edge: Math.abs(close.right - bar.right) < 0.5, hit: hit?.closest('[data-hetu="window-close"]') != null }
+  }, strip)
+  // What the corner pixel hits where Close is on a lower row: the bar or strip's drag region, never a button, an input or a link
+  const corner = (page: Page, strip: string) => page.evaluate(strip => {
+    const hit = document.elementFromPoint(Math.min(document.documentElement.clientWidth, document.querySelector(strip)!.getBoundingClientRect().right) - 1, 1)
+    return { control: hit?.closest('button, input, a, [data-hetu]') != null, region: hit == null ? null : getComputedStyle(hit).getPropertyValue('-webkit-app-region') }
+  }, strip)
+  const closeAt = (page: Page) => until(async () => (await page.locator('[data-hetu="window-close"]').count()) === 1)
+  const good = { edge: true, hit: true }
+
+  it('gives an empty window bar no margin, so the words keep the strip\'s end padding where the system draws the buttons', async () => {
+    const app = await launch(await dataWith({}))
+    const editor = await editorPage(app)
+    await openTrusted(editor)
+    const page = await pageAt(app, 'hetu://trusted/')
+    expect(await page.evaluate(() => {
+      const empty = document.createElement('div')
+      empty.id = 'window-bar'
+      document.querySelector('header.swap')!.append(empty)
+      const margin = getComputedStyle(empty).marginRight
+      empty.remove()
+      return margin
+    })).toBe('0px')
+    if (process.platform !== 'darwin') await closeAt(page)
+    if (process.platform !== 'darwin') expect(await page.evaluate(() => getComputedStyle(document.querySelector('#window-bar')!).marginRight)).not.toBe('0px')
+  })
+
+  it.skipIf(process.platform === 'darwin')('has the editor bar\'s Close at the bar\'s right edge and under the pixel in the top right corner, at a normal width and 420 wide', async () => {
+    const app = await launch(await dataWith({}))
+    const editor = await editorPage(app)
+    await closeAt(editor)
+    expect(await reaches(editor, '#bar')).toEqual(good)
+    // At a normal width Close stands on the bar's first row, so the corner itself is Close
+    expect(await editor.evaluate(() => document.elementFromPoint(document.documentElement.clientWidth - 1, 1)?.closest('[data-hetu="window-close"]') != null)).toBe(true)
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://editor/')!.setContentSize(420, 600))
+    await until(() => editor.evaluate(() => window.innerWidth < 500))
+    expect(await reaches(editor, '#bar')).toEqual(good)
+    // Close is on a lower row there, so the corner is the bar's drag region and no other control
+    expect(await editor.evaluate(() => document.querySelector('[data-hetu="window-close"]')!.getBoundingClientRect().top > 20)).toBe(true)
+    expect(await corner(editor, '#bar')).toEqual({ control: false, region: 'drag' })
+  })
+
+  it.skipIf(process.platform === 'darwin').each([[624, 681, 13], [277, 420, 18]])('has the trusted strip\'s Close at the strip\'s right edge and under the pixel at it in a window of %i by %i with text of %i px', async (width, height, size) => {
+    const app = await launch(await dataWith({}))
+    const editor = await editorPage(app)
+    await openTrusted(editor)
+    const page = await pageAt(app, 'hetu://trusted/')
+    await page.evaluate(px => document.documentElement.style.setProperty('--hetu-font-size', px), `${size}px`)
+    await page.setViewportSize({ width, height })
+    await closeAt(page)
+    expect(await reaches(page, 'header.swap')).toEqual(good)
+    // Where the strip holds one row the corner itself is Close
+    if (width > 500) expect(await page.evaluate(() => document.elementFromPoint(Math.min(document.documentElement.clientWidth, document.querySelector('header.swap')!.getBoundingClientRect().right) - 1, 1)?.closest('[data-hetu="window-close"]') != null)).toBe(true)
+    else expect(await corner(page, 'header.swap')).toEqual({ control: false, region: 'drag' })
+  })
+})
