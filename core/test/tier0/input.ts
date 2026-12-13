@@ -8,6 +8,12 @@
 //   browser's hit-testing like a real one: main hears it in before-mouse-event with its screen point and the frame
 //   under it gets it
 // - Playwright's trial click on a row in a plugin frame sends a real press and release, which main hears
+// - a drag does not use the CDP route: over a plugin frame CDP hit-tests every move and the release on its own and
+//   sends them to the frame under the point, the page that took the press never hears them, and its press stays armed
+//   (dragging the left divider left over the Files frame: the frame heard the pressed moves and the release, the
+//   editor page only the pointerdown, and the next click snapped the divider). sendInputEvent's mouse goes to the
+//   window's page only, so the drag is exact. Its events carry globalX and globalY, so main hears the press at its
+//   screen point
 // What none of them pass through is the OS: which window is under the pointer and key, the activating click, IME
 import type { ElectronApplication, Frame, Locator, Page } from 'playwright'
 import { coreKeyOf } from '../../api/keys.ts'
@@ -18,6 +24,7 @@ export const ROUTES = {
   keys: 'keys: sendInputEvent to the window, through main\'s before-input-event',
   frameKeys: 'frame keys: main\'s before-input-event handed each key, then CDP to the focused frame',
   mouse: 'mouse: CDP to the window\'s target after a hit check from the page down, heard by main\'s before-mouse-event and got by the target',
+  drag: 'drag: sendInputEvent to the window\'s page after a hit check from the page down, with the screen point main\'s before-mouse-event hears',
 } as const
 
 export type Key = { key: string, code: string, accelerator: string, vk: number, text?: string, shift: boolean, location: number }
@@ -212,7 +219,7 @@ export const typeThroughMain = (app: ElectronApplication, typed: string | readon
   return { key: chord.key, modifiers: held, flags: { control: chord.control, meta: chord.meta, alt: chord.alt, shift: chord.shift } }
 }), gap, page?.url() ?? 'hetu://editor/'] as const)
 
-// Main dropped the click: its handler prevented the press, as the trusted window's input delay does
+// Main dropped the click or drag: its handler prevented a press or release, as the trusted window's input delay does
 export class Dropped extends Error {}
 
 export type Clicked = { x: number, y: number, page: { x: number, y: number }, intended: { x: number, y: number } }
@@ -247,10 +254,36 @@ const hitFromPage = async (page: Page, target: Locator, at: { x: number, y: numb
   return null
 }
 
+// The box of target once it is enabled and holds still between two frames, scrolled into view first
+async function settledBox(target: Locator, timeout: number): Promise<{ x: number, y: number, width: number, height: number }> {
+  await target.scrollIntoViewIfNeeded({ timeout })
+  for (const end = Date.now() + timeout; ; await sleep(50)) {
+    const disabled = await target.evaluate(element => (element as HTMLButtonElement).disabled === true || element.closest('[aria-disabled="true"]') !== null)
+    const first = await target.boundingBox()
+    await target.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    const second = await target.boundingBox()
+    const stable = first !== null && second !== null && JSON.stringify(first) === JSON.stringify(second)
+    if (!disabled && stable) return second
+    if (Date.now() > end) throw new Error(disabled ? 'the target stayed disabled' : 'the target never held still: its box moved between two frames')
+  }
+}
+
+// Where a window's content starts on the screen and its page zoom: the pair of conversions below between a point in the
+// page, in CSS pixels, and the screen point main hears
+type Origin = { x: number, y: number, zoom: number }
+const originOf = (app: ElectronApplication, url: string): Promise<Origin> => app.evaluate(({ BrowserWindow, webContents }, url) => {
+  const contents = webContents.getAllWebContents().find(each => each.getURL() === url)!
+  const content = BrowserWindow.fromWebContents(contents)!.getContentBounds()
+  return { x: content.x, y: content.y, zoom: contents.getZoomFactor() }
+}, url)
+const toScreen = (origin: Origin, point: { x: number, y: number }) => ({ x: Math.round(origin.x + point.x * origin.zoom), y: Math.round(origin.y + point.y * origin.zoom) })
+const toPage = (origin: Origin, point: { x: number, y: number }) => ({ x: (point.x - origin.x) / origin.zoom, y: (point.y - origin.y) / origin.zoom })
+
 // A click at the middle of target sent to its window's target through the debugger, as Playwright's mouse sends one.
 // Before it: the target enabled, its box the same two frames running and the hit check from the page down. After it:
 // main heard exactly one press then one release on the window at the intended point, main let both through, and the
-// target got pointerdown and pointerup. Any of those failing throws naming which, Dropped for a press main prevented.
+// target got pointerdown and pointerup. Any of those failing throws naming which, Dropped for a press or release main
+// prevented.
 // Playwright's trial click is no check here, since in a plugin frame it presses for real. emit is an event main emits
 // on the target's window in the same task as the press, as the window gaining focus emits it, so the press lands
 // inside whatever the event starts. A press it starts no delay for is dropped no differently. holdMs holds the press
@@ -259,20 +292,7 @@ export type ClickOptions = { emit?: 'focus', holdMs?: number, mod?: boolean }
 export async function click(app: ElectronApplication, target: Locator, timeout = 10_000, options: ClickOptions = {}): Promise<Clicked> {
   const page = target.page()
   const url = page.url()
-  await target.scrollIntoViewIfNeeded({ timeout })
-  let box: { x: number, y: number, width: number, height: number } | null = null
-  for (const end = Date.now() + timeout; ; await sleep(50)) {
-    const disabled = await target.evaluate(element => (element as HTMLButtonElement).disabled === true || element.closest('[aria-disabled="true"]') !== null)
-    const first = await target.boundingBox()
-    await target.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    const second = await target.boundingBox()
-    const stable = first !== null && second !== null && JSON.stringify(first) === JSON.stringify(second)
-    if (!disabled && stable) {
-      box = second
-      break
-    }
-    if (Date.now() > end) throw new Error(disabled ? 'the target stayed disabled' : 'the target never held still: its box moved between two frames')
-  }
+  const box = await settledBox(target, timeout)
   const intended = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
   const missed = await hitFromPage(page, target, intended)
   if (missed !== null) throw new Error(`the middle of the target hits ${missed}, not the target`)
@@ -319,12 +339,7 @@ export async function click(app: ElectronApplication, target: Locator, timeout =
   }
   if (presses.map(input => input.type).join() !== 'mouseDown,mouseUp') throw new Error(`main heard ${presses.map(input => input.type).join(', ')} for one click on ${url}`)
   if (presses.some(input => input.prevented)) throw new Dropped(`main dropped the click on ${url}`)
-  const seen = await app.evaluate(({ BrowserWindow, webContents }, [url, x, y]) => {
-    const contents = webContents.getAllWebContents().find(each => each.getURL() === url)!
-    const content = BrowserWindow.fromWebContents(contents)!.getContentBounds()
-    const zoom = contents.getZoomFactor()
-    return { x: (x - content.x) / zoom, y: (y - content.y) / zoom }
-  }, [url, presses[0]!.x!, presses[0]!.y!] as const)
+  const seen = toPage(await originOf(app, url), { x: presses[0]!.x!, y: presses[0]!.y! })
   if (Math.abs(seen.x - intended.x) > 1 || Math.abs(seen.y - intended.y) > 1) throw new Error(`main heard the click at ${JSON.stringify(seen)} on the page, not at ${JSON.stringify(intended)}`)
   let got = { down: 0, up: 0 }
   for (const end = Date.now() + 2000; got.down === 0 || got.up === 0; await sleep(25)) {
@@ -338,6 +353,62 @@ export async function click(app: ElectronApplication, target: Locator, timeout =
     throw new Error(`main heard the click but the target got ${got.down} pointerdown and ${got.up} pointerup: something over it took the click`)
   }
   return { x: presses[0]!.x!, y: presses[0]!.y!, page: seen, intended }
+}
+
+export type DragOptions = { moves?: number, gapMs?: number, timeout?: number }
+export type Dragged = { from: { x: number, y: number }, to: { x: number, y: number }, heard: { down: { x: number, y: number }, up: { x: number, y: number } } }
+
+// A drag from the middle of target by delta, sent to the target's window through webContents.sendInputEvent: a
+// mouseMove, a mouseDown, moves with the left button down and a mouseUp, gapMs apart. A target inside a plugin frame is
+// refused first, since this route never reaches a frame. Before it: the target enabled, its box holding still and the
+// hit check from the page down. Each event carries the point in the view's own pixels, the page's times its zoom, and
+// the screen point of it, so main's before-mouse-event hears the press where it was meant. After it: main heard exactly
+// one press then one release, at the intended start and end, and let both through. Any of those failing throws naming
+// which, Dropped for a press or release main prevented. Whether the page took the drag is for the caller to read
+export async function drag(app: ElectronApplication, target: Locator, delta: { x: number, y: number }, options: DragOptions = {}): Promise<Dragged> {
+  const timeout = options.timeout ?? 10_000
+  const page = target.page()
+  const url = page.url()
+  const handle = await target.elementHandle({ timeout })
+  if (handle === null) throw new Error('the target is not in the page')
+  const owner = (await handle.ownerFrame())!
+  if (owner !== page.mainFrame()) throw new Error(`the target is inside the plugin frame ${owner.url()}: a drag sent through sendInputEvent never reaches a frame`)
+  const box = await settledBox(target, timeout)
+  const from = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }
+  const to = { x: from.x + Math.round(delta.x), y: from.y + Math.round(delta.y) }
+  const missed = await hitFromPage(page, target, from)
+  if (missed !== null) throw new Error(`the middle of the target hits ${missed}, not the target`)
+  const origin = await originOf(app, url)
+  const moves = options.moves ?? 6
+  const at = (point: { x: number, y: number }) => {
+    const global = toScreen(origin, point)
+    return { x: Math.round(point.x * origin.zoom), y: Math.round(point.y * origin.zoom), globalX: global.x, globalY: global.y }
+  }
+  const events: object[] = [{ type: 'mouseMove', ...at(from) }, { type: 'mouseDown', ...at(from), button: 'left', clickCount: 1 }]
+  for (let i = 1; i <= moves; i++) {
+    events.push({ type: 'mouseMove', ...at({ x: Math.round(from.x + (to.x - from.x) * i / moves), y: Math.round(from.y + (to.y - from.y) * i / moves) }), modifiers: ['leftbuttondown'] })
+  }
+  events.push({ type: 'mouseUp', ...at(to), button: 'left', clickCount: 1 })
+  const since = await mark(app)
+  await app.evaluate(async ({ webContents }, [url, events, gap]) => {
+    const contents = webContents.getAllWebContents().find(each => each.getURL() === url)!
+    for (const [i, event] of events.entries()) {
+      if (i > 0) await new Promise(resolve => setTimeout(resolve, gap))
+      contents.sendInputEvent(event as Electron.MouseInputEvent)
+    }
+  }, [url, events, options.gapMs ?? 30] as const)
+  let heardByMain: Heard[] = []
+  for (const end = Date.now() + 2000; !heardByMain.some(input => input.type === 'mouseUp'); await sleep(25)) {
+    if (Date.now() > end) throw new Error(`main never heard the drag on ${url}`)
+    heardByMain = await heard(app, since, { url, kind: 'mouse' })
+  }
+  if (heardByMain.map(input => input.type).join() !== 'mouseDown,mouseUp') throw new Error(`main heard ${heardByMain.map(input => input.type).join(', ')} for one drag on ${url}`)
+  if (heardByMain.some(input => input.prevented)) throw new Dropped(`main dropped the drag on ${url}`)
+  const seen = heardByMain.map(input => toPage(origin, { x: input.x!, y: input.y! }))
+  for (const [got, want] of [[seen[0]!, from], [seen[1]!, to]] as const) {
+    if (Math.abs(got.x - want.x) > 1 || Math.abs(got.y - want.y) > 1) throw new Error(`main heard the drag at ${JSON.stringify(got)} on the page, not at ${JSON.stringify(want)}`)
+  }
+  return { from, to, heard: { down: seen[0]!, up: seen[1]! } }
 }
 
 // A click at a point of the page, sent as click sends one, with the page's thread busy for busyMs from just before it,
