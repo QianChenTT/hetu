@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { builtinModules } from 'node:module'
 import path from 'node:path'
@@ -77,6 +77,83 @@ export function inputsInHetuScope(inputs: readonly string[], root: string): stri
     .map(input => `${input} is a package in hetu's own scope`)
 }
 
+// A file as one form, whichever way an input names it: its real path, which resolves 8.3 names, junctions and symlinks
+// and drops the trailing dots and spaces of a part, lower-cased on Windows where the disk ignores case
+function realForm(file: string): string {
+  const real = realpathSync.native(file).replace(/^\\\\\?\\(?=[a-z]:)/i, '')
+  return process.platform === 'win32' ? real.toLowerCase() : real
+}
+
+// The part of a real path below a folder, or null when it isn't in it
+function below(real: string, folder: string): string | null {
+  return real.startsWith(folder + path.sep) ? real.slice(folder.length + 1) : null
+}
+
+const inNodeModules = (rest: string) => rest.split(path.sep).includes('node_modules')
+
+// The nearest package-lock.json in a folder or above it, as the folder that holds it
+function lockFolder(from: string): string | null {
+  for (let dir = path.resolve(from); ; dir = path.dirname(dir)) {
+    if (existsSync(path.join(dir, 'package-lock.json'))) return dir
+    if (path.dirname(dir) === dir) return null
+  }
+}
+
+// The folders of the packages a lock pins by hash: each key with node_modules in it, nested ones too, that has an
+// integrity field and isn't a link. A lock with a link: true entry (a file: dependency, a workspace) or an entry with no
+// integrity allows nothing for it. Folders are real, as realForm gives them, from the lock's own real folder
+function pinnedPackages(folder: string): string[] {
+  let packages: Record<string, { integrity?: unknown, link?: unknown }> = {}
+  try {
+    packages = (JSON.parse(readFileSync(path.join(folder, 'package-lock.json'), 'utf8')) as { packages?: typeof packages }).packages ?? {}
+  } catch {
+    return []
+  }
+  const base = realForm(folder)
+  return Object.entries(packages)
+    .filter(([key, entry]) => /(^|\/)node_modules\/[^/]/.test(key) && typeof entry.integrity === 'string' && entry.integrity !== '' && entry.link !== true)
+    .map(([key]) => (process.platform === 'win32' ? path.join(base, ...key.split('/')).toLowerCase() : path.join(base, ...key.split('/'))))
+}
+
+// hetu's own source an SDK bundle holds, from a metafile of a worker and a view on the SDK: the SDK's own folder and
+// core/api, which the SDK reaches by relative path (frozen, limits, measure, rate, ui-limits and version). Nothing else of
+// hetu's source is imported, so nothing else is allowed
+const hetuSource = [sdkFolder, path.join(sdkFolder, '..', 'api')]
+const hetuLock = lockFolder(import.meta.dirname)
+
+// Every input a plugin's bundles hold must be, by its real path, in one of three places. The plugin's own folder, outside
+// any node_modules in it. hetu's own source (hetuSource), outside any node_modules in it. Or a package installed from a
+// registry and pinned by hash: a node_modules/<name> key with an integrity field in hetu's own package-lock.json or in the
+// nearest one at or above the plugin's folder, the input under that lock's folder and key. Anything else is refused by
+// the form of its path alone, so a spelling of a name, a relative path, an 8.3 name, a junction or a symlink gets nowhere.
+// An overwritten file inside an allowed package isn't caught: the lock pins the package's hash and npm ci restores the
+// files from it, so a copy of the repo that isn't reinstalled is a copy of the install, and what holds it is the install
+export function refusedInputs(inputs: readonly string[], root: string): string[] {
+  const pluginRoot = realForm(root)
+  const sources = hetuSource.filter(existsSync).map(realForm)
+  const locks = [...new Set([hetuLock, lockFolder(pluginRoot)].filter((dir): dir is string => dir !== null))]
+  const packages = locks.flatMap(pinnedPackages)
+  return [...new Set(inputs)].flatMap(input => {
+    const file = path.resolve(root, input.replace(/^hetu-worker:/, ''))
+    let real: string
+    try {
+      real = realForm(file)
+    } catch {
+      return [`${input} isn't a file that can be found, so it can't be allowed`]
+    }
+    const own = below(real, pluginRoot)
+    if (own !== null && !inNodeModules(own)) return []
+    for (const folder of sources) {
+      const rest = below(real, folder)
+      if (rest !== null && !inNodeModules(rest)) return []
+    }
+    if (packages.some(folder => below(real, folder) !== null)) return []
+    return [`${input} (${real}) is ${own !== null
+      ? 'in a node_modules inside the plugin\'s folder, which no package-lock.json pins by integrity'
+      : 'outside the plugin\'s folder, hetu\'s SDK and the packages a package-lock.json pins by integrity'}`]
+  })
+}
+
 const WORKER = 'hetu-worker:'
 const sdkWorker = path.join(import.meta.dirname, '..', 'worker.ts')
 
@@ -138,6 +215,8 @@ export async function buildPlugin(
   if (problems.length > 0) throw new Error(`the bundle holds code a plugin may not run:\n${problems.join('\n')}`)
   const scoped = [...new Set(outputs.flatMap(output => inputsInHetuScope(output.inputs, root)))]
   if (scoped.length > 0) throw new Error(`the bundle holds a package that is not hetu's own:\n${scoped.join('\n')}`)
+  const refused = refusedInputs(outputs.flatMap(output => output.inputs), root)
+  if (refused.length > 0) throw new Error(`the bundle holds inputs a plugin build doesn't allow:\n${refused.join('\n')}`)
   if (options.write !== false) {
     for (const output of outputs) {
       const file = path.join(root, output.path)
