@@ -4,9 +4,8 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { DRIVEN_TEST } from '../waits.ts'
 
-export type LockOptions = { ms?: number, staleMs?: number, poll?: number, signal?: AbortSignal }
+export type LockOptions = { ms: number, staleMs?: number, poll?: number, signal?: AbortSignal }
 type Owner = { pid: number, startedAt: number, token: string }
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
@@ -40,8 +39,8 @@ async function stale(lock: string, staleMs: number): Promise<boolean> {
 }
 
 // Waits for the lock and answers its release. Throws once ms passed or the signal aborted
-export async function takeLock(lock: string, options: LockOptions = {}): Promise<() => Promise<void>> {
-  const { ms = DRIVEN_TEST, staleMs = 5000, poll = 100, signal } = options
+export async function takeLock(lock: string, options: LockOptions): Promise<() => Promise<void>> {
+  const { ms, staleMs = 5000, poll = 100, signal } = options
   const token = randomUUID()
   const breaking = `${lock}.breaking`
   for (const begun = Date.now(); ;) {
