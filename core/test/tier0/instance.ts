@@ -296,7 +296,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
         const asked = Date.now()
         // The quit takes main down while the call is out, so its answer never comes
         void app.evaluate(({ app }) => app.quit()).catch(() => {})
-        const ended = await Promise.race([exited, sleep(SETTLED).then(() => 'hung' as const)])
+        const ended = await Promise.race([exited, sleep(APP_STARTED).then(() => 'hung' as const)])
         if (ended === 'hung') await app.close()
         else [quitMs, exitCode] = [Date.now() - asked, ended]
         await Promise.race([closed, sleep(CORE_ANSWER)])
