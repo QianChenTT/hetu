@@ -563,7 +563,11 @@ async function settled(held: Held, withinMs = 1000): Promise<void> {
 
 const openAt = (door: Door) => new Promise<number>((resolve, reject) => door.server.getConnections((err, count) => (err ? reject(err) : resolve(count))))
 
-// Waits until the door holds no socket or the time passed and gives the count then
+// Waits until the door holds no socket or the time passed and gives the count then. The time each caller passes bounds the
+// door's own release time and nothing else, so none of them is a hang limit and none comes from waits.ts. 1000 is the
+// claim of the test names, a socket let go within a second. 1500, 2000 and 2500 are the request time the test gives the
+// door (600 ms or 2 s), or the slow calls it waits behind (300 or 900 ms each), and about a second over. 300 is a lower
+// bound: the count has to read 1 then, since the door lets go only at the request time of 600 ms or after the call ends
 async function drained(door: Door, withinMs: number): Promise<number> {
   const started = performance.now()
   let open = await openAt(door)

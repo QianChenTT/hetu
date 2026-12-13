@@ -38,8 +38,10 @@ export function release(child: ChildProcess): Promise<void> {
   })
 }
 
-// How long a file stays held before it is let go, for a test of code that retries on a held file. It outlasts the first
-// retry's backoff, so the code under test is seen to wait and then succeed, and it is short enough to keep the test quick
+// How long a file stays held before it is let go, for a test of code that retries on a held file. It is bound twice. It
+// stays above the hold: the first retry's backoff, so the code under test is seen to wait and then succeed. It stays
+// under the retry window of about 2.5 s that retried() in lib/disk.ts gives up after, or the code would fail and not
+// succeed. It is also short enough to keep the test quick
 export const HELD_MS = 300
 
 // Lets go of the file after ms, while the code under test is waiting on it
