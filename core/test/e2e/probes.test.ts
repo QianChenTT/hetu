@@ -134,7 +134,7 @@ describe('the probes in a worker', () => {
     const dataDir = await dataWith({ lexical: tries('const globalThis = self'), declared: tries('function globalThis() {}') })
     const app = await launch(dataDir)
     await until(async () => await logged(dataDir, 'plugin.started', { plugin: 'lexical' }) && await logged(dataDir, 'plugin.started', { plugin: 'declared' }))
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // A worker made through a data URL would show as a second worker within this time, which no event announces, so 1 s is given before each plugin's workers are counted as one
     await new Promise(resolve => setTimeout(resolve, 1000))
     for (const name of ['lexical', 'declared']) expect((await workersPage(app, name)).workers(), name).toHaveLength(1)
   })
@@ -194,7 +194,7 @@ describe('the probes in a worker', () => {
           : Array.from({ length: 1_000_000 }, (_, i) => ({ i, name: 'n' }))
         ;(self as unknown as { hetuPort: MessagePort }).hetuPort.postMessage(message)
       }, name)
-      // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+      // A measuring window of fixed length: main handles the oversized message and its lag is the longest stall of its loop while it did, so 3 s is given before the lag is read
       await new Promise(resolve => setTimeout(resolve, 3000))
       stalls[name] = Math.round(await app.evaluate(() => (globalThis as unknown as { lag: number }).lag))
     }

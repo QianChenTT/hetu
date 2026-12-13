@@ -310,7 +310,7 @@ describe('the Advanced section', () => {
     await summary.focus()
     await send(app, 'keyDown', 'Enter')
     await send(app, 'char', 'Enter')
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The key down and the char on the summary do not toggle it before the key up and a late hide of the row would show within this time, so 200 ms is given before the row is read as visible
     await tick(200)
     expect(await row.isVisible()).toBe(true)
     await send(app, 'keyUp', 'Enter')

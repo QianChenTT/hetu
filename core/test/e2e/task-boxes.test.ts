@@ -257,7 +257,7 @@ describe('a hostile plugin', () => {
       task(text.indexOf('- [ ] fenced'), text.indexOf('- [ ] fenced') + 6), task(real, real + 5), task(real, real + 9), task(real + 2, real + 5), task(real - 1, real + 6),
     ]
     expect(await evil.marks(bad)).toBe(null)
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The marks the page refused must draw no box and a late one would show within this time, so 300 ms is given before the boxes are counted
     await tick(300)
     expect(await boxes(editor).count()).toBe(0)
     for (const line of await editor.locator('.editor:not([hidden]) .cm-line').all()) await line.click({ position: { x: 14, y: 8 } })

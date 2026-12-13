@@ -270,7 +270,7 @@ describe('the drawer', () => {
   it('shows the markers with no hidden marks installed', async () => {
     const { editor } = await started({ notes: { 'a.md': '**bold** text' } })
     await open(editor, 'a.md')
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // A hidden mark installed late would hide the markers and nothing announces that it did not, so 500 ms is given before the text is read as still showing them
     await tick(500)
     expect(await shown(editor).innerText()).toBe('**bold** text')
   })
@@ -339,7 +339,7 @@ describe('the drawer', () => {
     await editor.keyboard.press('ControlOrMeta+z')
     await until(async () => (await shown(editor).innerText()) === 'line one\nline two\nline three changed')
     await editor.keyboard.press('ControlOrMeta+z')
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The second undo should change nothing and no event says it did not, so 300 ms is given for a late change before the text is read as the first undo left it
     await tick(300)
     expect(await shown(editor).innerText()).toBe('line one\nline two\nline three changed')
   })
@@ -553,7 +553,7 @@ describe('the drawer', () => {
       return [Number(held[0].slice(5)), Number(held.at(-1)!.slice(5))]
     }
     await until(async () => (await last())?.from === 0)
-    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+    // The window of lines is reported at 0 before the lines are drawn for it, so 500 ms is given for the draw before the first and last line shown are read
     await tick(500)
     const [top, bottom] = await drawn()
     expect(top).toBe(0)
@@ -604,7 +604,7 @@ describe('the drawer', () => {
       return Number(shown.at(-1)!.textContent!.slice(5))
     })
     await until(async () => (await last())?.from === 0)
-    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+    // The window of lines is reported at 0 before the lines are drawn for it, so 500 ms is given for the draw before the last line on the screen is read
     await tick(500)
     const bottom = await screen()
     expect(bottom).toBeGreaterThan(10)

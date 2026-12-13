@@ -304,7 +304,7 @@ describe('a drawn table', () => {
       await (await plugin('tables')).marks(tablesIn(text))
       await caretAt(editor, 0)
       await editor.keyboard.press('ControlOrMeta+a')
-      // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+      // A table widget made late or a change of what copy gives would show within this time, so 200 ms is given before the tables are counted and the copied text is read
       await tick(200)
       expect([await tables(editor).count(), await copied(editor)], text).toEqual([count, text])
       await cleanup()
@@ -543,7 +543,7 @@ describe('a hostile plugin', () => {
       table(one, one + GRID.indexOf('\n')), table(fenced, fenced + GRID.length), table(one - 1, one + GRID.length),
     ]
     expect(await evil.marks(bad)).toBe(null)
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The marks the page refused must draw nothing and a late widget would show within this time, so 300 ms is given before the tables are counted and what the plugin heard is read
     await tick(300)
     expect(await tables(editor).count()).toBe(0)
     expect(await evil.heard()).toEqual([])

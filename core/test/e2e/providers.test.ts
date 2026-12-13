@@ -219,14 +219,14 @@ describe('ui.edit and ui.read in the app', () => {
     // Answered as an open whose read failed, and nothing opens
     expect(await drive(pub, async scope => scope.ctx.editor.open('public/link/x.md').then(() => 'ok', (err: { code: string }) => err.code))).toBe('ok')
     expect(await drive(priv, async scope => scope.ctx.editor.open('public/link/x.md').then(() => 'ok', (err: { code: string }) => err.code))).toBe('not-granted')
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The refused open must open nothing and a late one would show within this time, so 300 ms is given before the plugin's instances are read as none
     await tick(300)
     expect(await listed(priv)).toEqual([])
     expect(await drive(pub, async scope => scope.ctx.editor.open('public/a.md').then(() => 'ok', (err: { code: string }) => err.code))).toBe('ok')
     await until(async () => (await listed(pub)).length === 1)
     expect(await drive(priv, async scope => scope.ctx.editor.open('private/x.md').then(() => 'ok', (err: { code: string }) => err.code))).toBe('ok')
     await until(async () => (await listed(priv)).length === 1)
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The other plugin's instances must not change with either open and a late one would show within this time, so 200 ms is given before both lists are read
     await tick(200)
     expect(await listed(pub)).toEqual(['public/a.md'])
     expect(await listed(priv)).toEqual(['private/x.md'])

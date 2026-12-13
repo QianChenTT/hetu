@@ -218,7 +218,7 @@ describe('a prompt a plugin\'s call raises', () => {
     // landed inside the delay by the page's clock. A slower machine skips it, the delay checked by when the trusted
     // window was created at the end
     await notice.click()
-    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+    // A quiet period: a click inside the delay opens no window and one opened late would show within this time, so 500 ms is given before the notice's times are read
     await tick(500)
     const times = await noticeTimes(editor)
     expect(times.shown, 'notice drawn before its times were recorded').toBeDefined()
@@ -271,7 +271,7 @@ describe('a prompt a plugin\'s call raises', () => {
       if (clicked) cancel.click()
       return { confirmed: reply.refusal?.code, clicked }
     }, [9_100_001, request.id, INPUT_DELAY_MS - CLOCK_SLACK_MS] as const)
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The press inside the delay is throttled and a late effect on the held request would show within this time, so 200 ms is given before the answer and the pending request are read
     await tick(200)
     expect(pressed.confirmed).toBe('throttled')
     expect((await ask(editor, 'core.status')).result).toMatchObject({ pending: [{ id: request.id }] })
@@ -300,7 +300,7 @@ describe('a prompt a plugin\'s call raises', () => {
     await editor.getByRole('button', { name: 'Plugins and security' }).click()
     const page = await trustedPage(app)
     await page.evaluate(() => { location.href = 'hetu://editor/' })
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The page was sent to the editor's address and a late navigation would show within this time, so 300 ms is given before the address is read as still the trusted window's
     await tick(300)
     expect(page.url()).toBe('hetu://trusted/')
   })
@@ -371,7 +371,7 @@ describe('the press behind a Confirm', () => {
       webContents.getAllWebContents().find(each => each.getURL() === 'hetu://trusted/')!.sendInputEvent({ type, keyCode })
     }, [type, keyCode] as const)
     await send('keyDown')
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The key down on Confirm must confirm nothing before the key up and a late confirm would be logged within this time, so 300 ms is given before the log is read
     await tick(300)
     expect(await logged(dataDir, 'security.confirm', { kind: 'limit.set' })).toBe(false)
     await send('keyUp')
@@ -658,7 +658,7 @@ describe('the startup flow', () => {
     expect(await guide.innerText()).toContain('Pick a folder and confirm it to go on')
     await next.click({ force: true })
     await next.evaluate(button => (button as HTMLElement).click())
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The clicks on the disabled Next must change no step and a late one would show within this time, so 300 ms is given before the step is read
     await tick(300)
     expect(await step()).toBe('Pick the notes folder')
     await stubPicker(app, await temp())
@@ -695,7 +695,7 @@ describe('the startup flow', () => {
     await app.evaluate(({ BrowserWindow }) => {
       for (const window of BrowserWindow.getAllWindows()) if (window.webContents.getURL() === 'hetu://trusted/') window.close()
     })
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // Closing the window does nothing while the flow is due and a late close would show within this time, so 500 ms is given before the visible windows are read
     await tick(500)
     expect((await visibleWindows(app)).sort()).toEqual(['hetu://editor/', 'hetu://trusted/'])
     const done = exited(app)

@@ -49,7 +49,7 @@ describe('sandboxed plugins as workers', () => {
       process.kill(contents.getOSProcessId(), 'SIGKILL')
     })
     await until(() => logged(dataDir, 'renderer.gone', { plugins: 'one' }))
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The crash of one plugin's renderer must not reach the other and a late crash of it would show within this time, so 500 ms is given before the other is read as not crashed
     await new Promise(resolve => setTimeout(resolve, 500))
     expect(await logged(dataDir, 'plugin.crashed', { plugin: 'two' })).toBe(false)
     expect((await workersPage(app, 'two')).workers()).toHaveLength(1)

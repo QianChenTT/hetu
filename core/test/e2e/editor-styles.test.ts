@@ -276,7 +276,7 @@ describe('a link mark', () => {
     expect(await head()).toBe(before)
 
     await drawn.click()
-    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+    // The click moves the head and nothing marks the move done, so 300 ms is given before the head's place is read
     await tick(300)
     const placed = await head()
     expect(placed).toBeGreaterThan(4)

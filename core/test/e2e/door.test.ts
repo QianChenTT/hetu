@@ -122,7 +122,7 @@ describe('the door', () => {
     expect(await canConnect()).toBe(false)
     const { dataDir } = await started('none')
     await until(() => logged(dataDir, 'plugin.started', { plugin: 'mcp-http-handler' }))
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // No mcp folder is there to open the door so a door that opened late would be a late connect, so 500 ms is given after the holder started before the connect is read as refused
     await tick(500)
     expect(await canConnect()).toBe(false)
     expect(await logged(dataDir, 'plugin.failed', { plugin: 'mcp-http-handler' })).toBe(false)
@@ -133,7 +133,7 @@ describe('the door', () => {
     const { dataDir } = await started('unsigned')
     await until(() => logged(dataDir, 'plugin.refused', { plugin: 'mcp', reason: 'unsigned' }))
     await until(() => logged(dataDir, 'plugin.started', { plugin: 'mcp-http-handler' }))
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The unsigned mcp folder is refused and a door that opened late would be a late connect, so 500 ms is given after the holder started before the connect is read as refused
     await tick(500)
     expect(await canConnect()).toBe(false)
     expect(await logged(dataDir, 'plugin.started', { plugin: 'mcp' })).toBe(false)
@@ -157,7 +157,7 @@ describe('the door', () => {
     // The shipped seam refuses every token
     expect(await post(['Host: 127.0.0.1:4747', 'Authorization: Bearer any'])).toBe(401)
     await until(async () => (await records(dataDir)).filter(record => record.event === 'mcp-http-handler.refused').length === 3)
-    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+    // A quiet period before the counts are read: the log of a refusal is one record per reason with its count so no event says a refusal is the last, so 1.5 s is given for any more to be counted
     await tick(1500)
     const refused = (await records(dataDir)).filter(record => record.event === 'mcp-http-handler.refused')
     expect(refused.map(record => [record.reason, record.count]).sort()).toEqual([['host', 2], ['origin', 1], ['token', 1]])

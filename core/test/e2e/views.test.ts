@@ -589,7 +589,7 @@ describe('images in a view', () => {
     expect(second).toMatch(/^hetu:\/\/images\/[0-9a-f]{32}$/)
     await until(async () => (await image('shown').evaluate(element => (element as HTMLImageElement).naturalWidth)) === 1)
     await image('shown').evaluate(element => element.dispatchEvent(new Event('error')))
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // A late reload of the image after the error event would show as a new source within this time, so 500 ms is given before the source is read as the second one still
     await new Promise(resolve => setTimeout(resolve, 500))
     expect(await image('shown').getAttribute('src')).toBe(second)
     expect(JSON.stringify(await heard(board))).not.toContain('hetu://images')
@@ -908,14 +908,14 @@ describe('the page\'s own layers', () => {
     await menu(editor).locator('h2').first().click()
     await field.click()
     await until(async () => (await menu(editor).count()) === 0, DRAWN)
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // A late move of focus off the field after the menu closed would show within this time, so 200 ms is given before the focus is read as still in it
     await tick(200)
     expect(await editor.evaluate(() => document.activeElement?.className)).toContain('hetu-input')
     // Held as a hand holds it, so main's word of the press comes before the click
     for (const opens of [true, false, true, false]) {
       await editor.locator('#views').click({ delay: 150 })
       await until(async () => (await menu(editor).count()) === (opens ? 1 : 0), DRAWN)
-      // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+      // A late change of the menu after the click would show within this time, so 200 ms is given before it is counted as open or closed as the click made it
       await tick(200)
       expect(await menu(editor).count()).toBe(opens ? 1 : 0)
     }
@@ -923,7 +923,7 @@ describe('the page\'s own layers', () => {
     await editor.locator('#raw-open').click()
     await until(() => raw(editor).isVisible(), DRAWN)
     await field.click()
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The click in the field must keep the raw view open and a late close would show within this time, so 400 ms is given before it is read as visible with focus in the field
     await tick(400)
     expect(await raw(editor).isVisible()).toBe(true)
     expect(await editor.evaluate(() => document.activeElement?.className)).toContain('hetu-input')
@@ -941,7 +941,7 @@ describe('the page\'s own layers', () => {
       await until(() => layer.isVisible(), DRAWN)
       await layer.evaluate(element => element.addEventListener('keydown', event => event.preventDefault(), { once: true }))
       await editor.keyboard.press('Escape')
-      // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+      // A layer whose key event was prevented must stay open past the Escape and a late close would show within this time, so 200 ms is given before it is read as visible
       await tick(200)
       expect(await layer.isVisible()).toBe(true)
       await editor.keyboard.down('Escape')
@@ -968,13 +968,13 @@ describe('the page\'s own layers', () => {
       await editor.locator(control).first().focus()
       await editor.keyboard.press('ControlOrMeta+k')
     }
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The key in a control that claims it must not reach the plugin and a late command would show within this time, so 300 ms is given before the commands are counted as none
     await tick(300)
     expect(await commands()).toBe(0)
     await editor.keyboard.press('ControlOrMeta+/')
     await until(async () => (await inLayer(editor)) === 'raw', DRAWN)
     await editor.keyboard.press('ControlOrMeta+k')
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The key in the raw view must not reach the plugin and a late command would show within this time, so 300 ms is given before the commands are counted as none
     await tick(300)
     expect(await commands()).toBe(0)
     // The same key on the bar is the plugin's
@@ -999,7 +999,7 @@ describe('the page\'s own layers', () => {
       await editor.keyboard.press('Escape')
       await until(async () => (await layer.count()) === 0, DRAWN)
       await until(() => inNote(editor), DRAWN)
-      // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+      // A late move of focus out of the note after the layer closed would show within this time, so 800 ms is given before the focus is read as still in the note
       await tick(800)
       expect(await inNote(editor)).toBe(true)
     }

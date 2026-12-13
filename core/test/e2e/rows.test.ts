@@ -154,7 +154,7 @@ describe('the rows of a list', () => {
     await until(async () => (await row(editor, 10).evaluate(element => element.style.backgroundColor)) === HOVER)
     await lift(app, 10)
     await until(async () => (await row(editor, 10).evaluate(element => (element as HTMLElement).offsetTop)) === 0)
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // A late hover of the lifted row would show its color again within this time, so 300 ms is given before the color is read as clear
     await tick(300)
     expect(await row(editor, 10).evaluate(element => element.style.backgroundColor)).toBe('')
   })
@@ -199,7 +199,7 @@ describe('the rows of a list', () => {
     })
     const before = new Set(await list(editor).evaluate(element => [...(element.firstElementChild as HTMLElement).children].map(child => child.textContent)))
     await scrollTo(editor, 53 * ROW_HEIGHT)
-    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+    // The scroll redraws the list on its own frames and nothing marks it done, so 200 ms is given before the rows now drawn are read
     await tick(200)
     const after = new Set(await list(editor).evaluate(element => [...(element.firstElementChild as HTMLElement).children].map(child => child.textContent)))
     const removed = await editor.evaluate(() => (globalThis as unknown as { removed: string[] }).removed)

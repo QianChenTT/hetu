@@ -229,7 +229,7 @@ describe('the Install in the bar', () => {
     const down = await installOf(page).isDisabled()
     await until(() => installOf(page).isEnabled())
     await page.mouse.up()
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // A request made late from the mouse's release would show within this time, so 500 ms is given before the pending requests are read as none
     await tick(500)
     expect(down).toBe(true)
     expect(await pending(editor)).toBe(0)
@@ -265,7 +265,7 @@ describe('the Install in the bar', () => {
     expect(await installOf(page).boundingBox()).toEqual(place)
     if (press === 'the mouse') await page.mouse.up()
     else await send(app, 'keyUp', press)
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // A request made late from the release of the key or the mouse over the moved button would show within this time, so 500 ms is given before the pending requests are read as none
     await tick(500)
     expect(await pending(editor)).toBe(0)
     expect(await box(page).count()).toBe(1)
@@ -285,7 +285,7 @@ describe('the Install in the bar', () => {
     await installOf(page).focus()
     await send(app, 'keyDown', 'Enter')
     await send(app, 'char', 'Enter')
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The key down and the char on the install button ask for nothing before the key up and a late request would show within this time, so 300 ms is given before the pending requests are read as none
     await tick(300)
     expect(await pending(editor)).toBe(0)
     await send(app, 'keyUp', 'Enter')

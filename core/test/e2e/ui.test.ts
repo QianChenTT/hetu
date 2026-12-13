@@ -195,7 +195,7 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
     for (const [name, start] of Object.entries(open)) {
       await start(editor)
       await opened(editor, name)
-      // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+      // A layer stays open past the press that opened it and nothing marks that press over, so 150 ms is given before Escape is pressed
       await tick(150)
       await editor.keyboard.press('Escape')
       await closed(editor, name)
@@ -229,7 +229,7 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
       await editor.keyboard.press('Escape')
       await closed(editor, name)
       await focusIs(editor, 'note-title')
-      // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+      // A late move of focus off the title after the layer closed would show within this time, so 200 ms is given before the focus is read as still on it
       await tick(200)
       expect(await focus(editor), name).toBe('note-title')
     }
@@ -242,7 +242,7 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
       await editor.keyboard.press('Escape')
       await closed(editor, name)
       await focusIs(editor, `${name}-button`)
-      // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+      // A late move of focus off the layer's button after it closed would show within this time, so 200 ms is given before the focus is read as still on it
       await tick(200)
       expect(await focus(editor), name).toBe(`${name}-button`)
     }
@@ -253,7 +253,7 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
     await until(async () => (await editor.evaluate(() => document.activeElement?.closest('#ui-layer') !== null)), DRAWN)
     await editor.evaluate('window.uiPage.dropLook()')
     await focusIs(editor, 'note-title')
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The look layer was dropped by the page and a late focus move into a frame or a theft would show within this time, so 800 ms is given before the focus and the log are read
     await tick(800)
     expect(await focus(editor)).toBe('note-title')
     expect(await logged(dataDir, 'frame.focus-taken')).toBe(false)
@@ -267,14 +267,14 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
       await until(async () => (await editor.evaluate(() => document.activeElement?.closest('#ui-layer') !== null)), DRAWN)
       await pressFrame(editor)
       await closed(editor, name)
-      // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+      // A late move of focus away from the frame the human pressed in would show within this time, so 200 ms is given before the focus is read as still in it
       await tick(200)
       expect(await focus(editor), name).toBe('IFRAME')
     }
     await open.kept!(editor)
     await opened(editor, 'kept')
     await pressFrame(editor)
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // A layer must stay open past the press in the frame and a late close would show within this time, so 400 ms is given before it is read as open
     await tick(400)
     expect(await isOpen(editor, 'kept')).toBe(true)
     expect(await focus(editor)).toBe('IFRAME')
@@ -288,30 +288,30 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
       await opened(editor, name)
       await named(editor, 'elsewhere').click()
       await closed(editor, name)
-      // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+      // A late move of focus off the control that was clicked would show within this time, so 200 ms is given before the focus is read as still on it
       await tick(200)
       expect(await focus(editor), name).toBe('elsewhere')
     }
     for (const name of ['commands', 'side', 'look']) {
       await open[name]!(editor)
       await opened(editor, name)
-      // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+      // A layer opened by a button stays open past the press that opened it and a late close would show within this time, so 300 ms is given before it is read as open
       await tick(300)
       expect(await isOpen(editor, name), name).toBe(true)
       await named(editor, `${name}-button`).click()
       await closed(editor, name)
-      // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+      // A late reopening of the layer after the button closed it would show within this time, so 300 ms is given before it is read as closed
       await tick(300)
       expect(await isOpen(editor, name), name).toBe(false)
     }
     // A modal one by a press on what lies outside of it, and open past the press that opened it
     await named(editor, 'asks').click()
     await opened(editor, 'ask')
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // A modal layer stays open past the press that opened it and a late close would show within this time, so 300 ms is given before it is read as open
     await tick(300)
     expect(await isOpen(editor, 'ask')).toBe(true)
     await named(editor, 'ask').getByRole('button', { name: 'Yes' }).click()
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // A press on the outside of the modal layer must keep it open and a late close would show within this time, so 300 ms is given before it is read as open
     await tick(300)
     expect(await isOpen(editor, 'ask')).toBe(true)
     const at = await frameAt(editor)
@@ -328,7 +328,7 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
     // A control inside that claims it
     await named(editor, 'look').getByLabel('Claims').focus()
     await editor.keyboard.press('Escape')
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The Escape inside a control that claims it must not close the layer and a late close would show within this time, so 200 ms is given before it is read as open
     await tick(200)
     expect(await isOpen(editor, 'look')).toBe(true)
     // The page's own layer, which closes alone
@@ -337,7 +337,7 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
     await until(async () => await editor.locator('#raw').isVisible(), DRAWN)
     await editor.keyboard.press('Escape')
     await until(async () => !(await editor.locator('#raw').isVisible()), DRAWN)
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The raw view's Escape must not close the look layer and a late close would show within this time, so 200 ms is given before it is read as open
     await tick(200)
     expect(await isOpen(editor, 'look')).toBe(true)
     // The list first, then the popover it is in
@@ -355,7 +355,7 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
     await focusIs(editor, 'theme-button')
     await editor.keyboard.down('Escape')
     await editor.keyboard.up('Escape')
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The held Escape and its release close the popover and its list one at a time and a late close of the look layer would show within this time, so 200 ms is given before it is read as open
     await tick(200)
     expect(await isOpen(editor, 'look')).toBe(true)
     expect(await editor.evaluate('window.heard')).toEqual([true, true])

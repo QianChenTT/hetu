@@ -275,7 +275,7 @@ describe('a request’s Confirm and Cancel', () => {
     await page.setViewportSize({ width: 624, height: Math.max(120, Math.floor(tall * 0.8)) })
     // The window scrolled to the bar by itself, so the top is where the request starts
     await page.evaluate(() => window.scrollTo(0, 0))
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The resize and the scroll to the top are laid out by the page and nothing announces it, so 300 ms is given before the request's place is read
     await tick(300)
     expect(await page.locator('section.request').evaluate(each => each.getBoundingClientRect().bottom > window.innerHeight)).toBe(true)
     const inView = await page.locator('.decide button').evaluateAll(all => all.map(each => {

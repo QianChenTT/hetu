@@ -100,7 +100,7 @@ async function showEach(editor: Page): Promise<void> {
   const count = await titles.count()
   for (let at = 0; at < count; at++) {
     await titles.nth(at).click()
-    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+    // Each title is clicked in turn and 200 ms is given for its note to show and its frames to be made before the next click
     await tick(200)
   }
 }
@@ -181,7 +181,7 @@ describe('view frames', () => {
     await post(worker, 'go')
     await until(() => logged(dataDir, 'frame.navigated', { plugin: 'kanban' }))
     await until(async () => (await editor.locator('#editors iframe.hetu-frame').count()) === 0)
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The frame navigated and was removed so a late hello from it would show within this time, so 500 ms is given before the messages are counted as one
     await tick(500)
     expect(await messages(worker)).toHaveLength(1)
     await found('navigated after load', { removed: true, recorded: true, hellos: (await messages(worker)).length })
@@ -191,7 +191,7 @@ describe('view frames', () => {
     const early = 'location.replace("elsewhere.html")'
     const { editor, worker, dataDir } = await started({ html: page('early.js'), files: { 'early.js': early } })
     await until(async () => (await editor.locator('#editors iframe.hetu-frame').count()) === 1)
-    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+    // A frame that navigates before its first load might still be loaded late, which no event says, so 1.5 s is given before the hellos are counted
     await tick(1500)
     const result = {
       hellos: (await messages(worker)).length,
@@ -218,7 +218,7 @@ describe('view frames', () => {
 
   it('probes module scripts in a view', async () => {
     const { worker } = await started({ html: page('module.js', 'type="module" '), files: { 'module.js': board } })
-    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+    // A measuring window: a module script that runs says so by a message and none comes if it does not run, so 3 s is given for a late one before whether it ran is read
     await tick(3000)
     const ran = (await messages(worker)).length > 0
     await found('module scripts', { ran })
@@ -232,7 +232,7 @@ describe('view frames', () => {
       return (contents?.mainFrame.framesInSubtree ?? []).map(frame => ({ url: frame.url.replace(/[0-9a-f]{32}/, '<token>'), processId: frame.processId, osProcessId: frame.osProcessId }))
     })
     await post(worker, 'spin')
-    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+    // The frame spins after the post and nothing says it has started, so 500 ms is given for the spin to begin before the note is opened by hand and its time is measured
     await tick(500)
     await openByHand(editor, 'a.md')
     const before = Date.now()
@@ -377,7 +377,7 @@ describe('the theme in a frame', () => {
     })
     await until(async () => (await messages(worker)).length === 3)
     expect((await messages(worker))[2]).toEqual({ connected: variables, sheet: '#202020' })
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // A fourth hello would show if the frame loaded again and none must, so 300 ms is given before the messages are counted as three
     await tick(300)
     expect(await messages(worker)).toHaveLength(3)
   })

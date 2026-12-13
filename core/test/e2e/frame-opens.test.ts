@@ -214,7 +214,7 @@ describe('a note opened from a frame', () => {
     const held = await reach(editor, kanban, 'kanban', 2)
     await editor.mouse.move(held.x, held.y)
     await editor.mouse.down()
-    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+    // The press is held down for this long before its release, a hold of a fixed length
     await tick(800)
     await editor.mouse.up()
     await until(async () => (await title(editor)).startsWith('c.md'))
@@ -229,7 +229,7 @@ describe('a note opened from a frame', () => {
       const at = await reach(editor, kanban, 'kanban', row)
       await busyClick(app, editor, at, 100, holdMs)
       await until(async () => (await title(editor)).startsWith(path))
-      // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+      // The last press's open is spent before the next press and no event says so, so 700 ms is given first
       await tick(700)
     }
     expect(await humanOpened(marks)).toEqual(['a.md', 'b.md', 'c.md'])
@@ -243,11 +243,11 @@ describe('a note opened from a frame', () => {
     await editor.mouse.click(front.x, front.y)
     await until(async () => (await title(editor)).startsWith('a.md'))
     await until(async () => (await opened(marks)).length === 1)
-    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+    // The press that opened the note is spent before the plugin is told to open more and nothing marks it spent, so 700 ms is given first
     await tick(700)
     await tell(kanban, { timer: 'b.md', after: 0 })
     await tell(kanban, { onMove: 'c.md' })
-    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+    // The two commands told to the frame are armed in it before the mouse moves, which nothing announces, so 200 ms is given
     await tick(200)
     const at = await inFrame(editor, 'kanban', 'pad')
     await editor.mouse.move(at.x, at.y)
@@ -255,7 +255,7 @@ describe('a note opened from a frame', () => {
     // Each ask is waited for before the next trigger, since the frame hears the wheel and the timer on paths of their own
     await until(async () => (await said()).some(data => data.asked === 'c.md'))
     await tell(kanban, { onWheel: 'd.md' })
-    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+    // The frame has dealt with the open asked above before the wheel turns, which nothing announces, so 200 ms is given
     await tick(200)
     await editor.mouse.wheel(0, 40)
     await until(async () => (await said()).some(data => data.asked === 'd.md'))
@@ -265,7 +265,7 @@ describe('a note opened from a frame', () => {
     await editor.mouse.click(other.x, other.y)
     await until(async () => (await said()).filter(data => data.asked !== undefined).length === 5)
     await until(async () => (await notesOpen(editor)) === 5)
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // A late open after the five read would be a sixth ask, so 700 ms is given for one to land before the asks and the open notes are read
     await tick(700)
     expect((await said()).filter(data => data.asked !== undefined).map(data => data.asked)).toEqual(['b.md', 'c.md', 'd.md', 'secret.md', 'e.md'])
     expect(await notesOpen(editor)).toBe(5)
@@ -288,7 +288,7 @@ describe('a note opened from a frame', () => {
     await until(async () => (await editor.locator('.editor:not([hidden]) .cm-content').innerText()) === 'qalpha')
     const pad = await inFrame(editor, 'kanban', 'pad')
     await editor.mouse.click(pad.x, pad.y)
-    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+    // The click made the frame the focus and nothing announces it to the test, so 300 ms is given before z is pressed
     await tick(300)
     await editor.keyboard.press('z')
     await until(async () => (await said()).some(data => data.key === 'z'))
@@ -300,14 +300,14 @@ describe('a note opened from a frame', () => {
   it('opens one note in front as the human\'s and the other two in the background for three asked on one click', async () => {
     const { editor, kanban, marks, said } = await started()
     await tell(kanban, { many: true })
-    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+    // The command to ask for three notes is in the frame before the click and has no reply, so 200 ms is given
     await tick(200)
     const at = await reach(editor, kanban, 'kanban', 0)
     await editor.mouse.click(at.x, at.y)
     await until(async () => (await said()).filter(data => data.asked !== undefined).length === 3)
     await until(async () => (await title(editor)).startsWith('a.md'))
     await until(async () => (await notesOpen(editor)) === 3)
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // A fourth note or a change of the front one would come late, so 700 ms is given for it to land before the open notes and the title are read
     await tick(700)
     expect(await notesOpen(editor)).toBe(3)
     expect(await title(editor)).toMatch(/^a\.md/)
@@ -341,16 +341,16 @@ describe('a note opened from a frame', () => {
       await editor.mouse.move(over.x + over.width / 2, over.y + 60, { steps: 2 })
       await editor.mouse.up()
       await until(async () => (await editor.locator('.editor:not([hidden])').count()) === 0)
-      // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+      // The layout moves the frame to its new place after the drop and nothing marks it moved, so 300 ms is given before the row is pressed
       await tick(300)
       await pressRow('board', at)
       await until(async () => (await title(editor)).startsWith(name))
       await until(async () => (await editor.locator('.editor:not([hidden])').count()) === 1)
-      // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+      // A late move of focus into the frame would show within this time, so 700 ms is given before the focus is read as still on the title
       await tick(700)
       expect(await editor.evaluate(() => document.activeElement?.id)).toBe('title')
       await editor.keyboard.type('qw')
-      // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+      // The q and w typed next must reach neither the note nor the frame and a late key would show within this time, so 300 ms is given before both are read
       await tick(300)
       expect(await editor.locator('.editor:not([hidden]) .cm-content').innerText()).toBe(name === 'a.md' ? 'alpha' : 'beta')
       expect((await said()).some(data => data.key === 'q' || data.key === 'w')).toBe(false)
@@ -365,7 +365,7 @@ describe('a note opened from a frame', () => {
       await editor.mouse.click(row.x, row.y)
       await until(async () => (await title(editor)).startsWith(name))
       await until(async () => (await editor.locator('.editor:not([hidden])').count()) === 1)
-      // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+      // The click moved focus into the frame and nothing marks the move done, so 300 ms is given before the key is pressed
       await tick(300)
       await editor.keyboard.press(key)
       await until(async () => (await said()).some(data => data.key === key))
@@ -413,13 +413,13 @@ describe('a note opened from a frame', () => {
     const { app, editor, kanban, marks, said } = await started()
     const pad = await reach(editor, kanban, 'kanban', 'pad')
     await editor.mouse.click(pad.x, pad.y)
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // A late move of focus away from the frame would show within this time, so 700 ms is given before the focus is read as still in it
     await tick(700)
     expect(await editor.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME')
     await editor.keyboard.press('Enter')
     await until(async () => (await said()).filter(data => data.asked !== undefined).length === 1)
     await until(async () => (await notesOpen(editor)) === 1)
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // A late open recorded as the human's would show within this time, so 700 ms is given before the human's opens are read as none
     await tick(700)
     expect(await humanOpened(marks)).toEqual([])
     await enterInMain(app)
@@ -440,7 +440,7 @@ describe('the keys after a press in a frame whose open hid the note focus was in
     }
     await shown(made.editor).click()
     await until(async () => (await active(made.editor)) === 'note')
-    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+    // The note is the active one and 700 ms is given for the last press's hold to end before the test types, since nothing marks the hold ended
     await tick(700)
     return made
   }
@@ -451,7 +451,7 @@ describe('the keys after a press in a frame whose open hid the note focus was in
     const row = await reach(editor, kanban, 'kanban', 0)
     await editor.mouse.click(row.x, row.y)
     await until(async () => (await title(editor)).startsWith('a.md'))
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The frame is busy for 150 ms after the open, so 400 ms is given for that to end and for a late move of focus into it before keys are typed through main
     await tick(400)
     expect(await typeThroughMain(app, 'abc', 20)).toEqual([])
     await until(async () => (await keysIn(said)) === 'abc')
@@ -518,7 +518,7 @@ describe('a note dragged out of a frame', () => {
     expect(await humanOpened(marks)).toEqual(['a.md', 'b.md'])
     await droppedText(cdp, onNote, text)
     await droppedText(cdp, onNote, `hetu-drag:${'f'.repeat(32)}`)
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // Two drops of text that is no note's token were made and a late open would show within this time, so 700 ms is given before the open notes are counted
     await tick(700)
     expect(await notesOpen(editor)).toBe(2)
     expect(await editor.locator('.cm-content', { hasText: 'hetu-drag' }).count()).toBe(0)
@@ -532,7 +532,7 @@ describe('a note dragged out of a frame', () => {
     await droppedText(cdp, onNote, `hetu-drag:${more['public/link/x.md']}`)
     await droppedText(cdp, onNote, `hetu-drag:${more['public/p.md']}`)
     await until(async () => (await title(editor)).startsWith('public/p.md'))
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // A drop of a token for a note outside the public folder was made and a late open of it would show within this time, so 700 ms is given before the open notes are counted
     await tick(700)
     expect(await notesOpen(editor)).toBe(3)
     expect(await editor.locator('.cm-content', { hasText: 'SECRET' }).count()).toBe(0)
@@ -614,7 +614,7 @@ describe('a note dropped on the editor whose read takes a while', () => {
     await editor.waitForEvent('console', message => message.text() === 'working')
     await editor.mouse.click(pad.x, pad.y)
     await front()
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The page is busy working when the click lands, so 400 ms is given for that to end before keys are typed through main
     await tick(400)
     expect(await typeThroughMain(app, 'abc', 20)).toEqual([])
     await until(async () => (await keysIn(said, kanban)) === 'abc')
@@ -637,7 +637,7 @@ describe('a note dropped on the editor whose read takes a while', () => {
     await front()
     await until(async () => (await active(editor)) === 'title')
     await typeThroughMain(app, 'abc', 20)
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The keys typed through main after the drop must change no note and a late one would show within this time, so 300 ms is given before the texts are read
     await tick(300)
     expect(await texts(editor)).toEqual(['alpha', 'beta'])
   })
@@ -646,7 +646,7 @@ describe('a note dropped on the editor whose read takes a while', () => {
     const { app, editor, front } = await dropping()
     await editor.locator('#views').focus()
     await front()
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // A late move of focus away from the Views button would show within this time, so 300 ms is given before the focus is read as still on it
     await tick(300)
     expect(await editor.evaluate(() => document.activeElement?.id)).toBe('views')
     await typeThroughMain(app, 'ab', 20)
@@ -659,7 +659,7 @@ describe('a note dropped on the editor whose read takes a while', () => {
     await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'board' }))
     await front()
     await until(async () => (await active(editor)) === 'note')
-    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+    // The pull back to the note is done and 300 ms is given for the hold of the last move to end before q is typed through main
     await tick(300)
     await typeThroughMain(app, 'q', 20)
     await until(async () => (await shown(editor).innerText()) === 'qbeta')

@@ -98,7 +98,7 @@ describe('a request that takes another\'s place under a press', () => {
     expect(marks.enabled - marks.drawn).toBeGreaterThanOrEqual(FIRST_IN_LINE_MS)
     if (press === 'the mouse') await page.mouse.up()
     else await send(app, 'keyUp', press)
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // A confirm made late from the release of the press would show within this time, so 500 ms is given before the pending requests and the log are read
     await tick(500)
     expect(await pending(editor)).toEqual([second])
     expect(await logged(dataDir, 'security.confirm')).toBe(false)
@@ -119,7 +119,7 @@ describe('a request that takes another\'s place under a press', () => {
     expect(await button(page, 'Confirm').isDisabled()).toBe(true)
     await until(async () => await button(page, 'Confirm').isEnabled())
     await page.mouse.up()
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // A confirm made late from the release of the mouse would show within this time, so 500 ms is given before the pending requests and the log are read
     await tick(500)
     expect(await pending(editor)).toEqual([id])
     expect(await logged(dataDir, 'security.confirm')).toBe(false)
@@ -186,7 +186,7 @@ describe('a request that changes under its id', () => {
     expect(marks.enabled - marks.drawn).toBeGreaterThanOrEqual(FIRST_IN_LINE_MS)
     if (press === 'the mouse') await page.mouse.up()
     else await send(app, 'keyUp', press)
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // A confirm made late from the release of the press would show within this time, so 500 ms is given before the pending requests and the log are read for the approval
     await tick(500)
     expect(await pending(editor)).toContain(id)
     expect(await logged(dataDir, 'security.confirm', { kind: 'plugin.approve' })).toBe(false)
@@ -362,7 +362,7 @@ describe('focus in the trusted window', () => {
     expect(before).toBeGreaterThan(200)
     await held(editor, limit(20000))
     await showing(page, limitLine(20000))
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // A late move of focus off the heading or a shift of the field would show within this time, so 200 ms is given before the focus and the field's place are read
     await tick(200)
     expect(await focused(page)).toBe(`H1 ${limitLine(20000)}`)
     expect(await place()).toBe(before)
@@ -413,7 +413,7 @@ describe('Enter on a button that needs no Confirm', () => {
     await send(app, 'keyDown', 'Enter')
     // What a button presses itself on, sent by a real key with its down
     await send(app, 'char', 'Enter')
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The key down and the char on Cancel cancel nothing before the key up and a late cancel would show within this time, so 300 ms is given before the pending requests are read
     await tick(300)
     expect(await pending(editor)).toEqual([id])
     await send(app, 'keyUp', 'Enter')
@@ -423,7 +423,7 @@ describe('Enter on a button that needs no Confirm', () => {
     await tab.focus()
     await send(app, 'keyDown', 'Enter')
     await send(app, 'char', 'Enter')
-    // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+    // The key down and the char on the Limits tab select nothing before the key up and a late selection would show within this time, so 300 ms is given before the tab is read as not selected
     await tick(300)
     expect(await tab.getAttribute('aria-selected')).toBe('false')
     await send(app, 'keyUp', 'Enter')
@@ -444,7 +444,7 @@ describe('Escape in the trusted window', () => {
       const before = await page.locator('body').innerText()
       await send(app, 'keyDown', 'Escape')
       await send(app, 'keyUp', 'Escape')
-      // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+      // The Escape must change nothing and a late move of focus or change of the page would show within this time, so 200 ms is given before the focus and the text are read
       await tick(200)
       expect(await on.evaluate(element => document.activeElement === element)).toBe(true)
       expect(await page.locator('body').innerText()).toBe(before)

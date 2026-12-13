@@ -313,7 +313,7 @@ describe('a view frame on its plugin\'s host', () => {
       report = await ask(workers.kanban!, { ways: { label: marked, ticket: ticket.slice('hetu://images/'.length), other: 'other', otherScript: otherBoard.replace(/board\.html$/, 'other.js') } })
       // The frame's image took nothing from the images host: the URL it was handed still loads, once
       unused = await status(app, ticket)
-      // A quiet period: what is checked next is that nothing happened, which no event announces, so it waits for anything late to land first
+      // The frame's image took nothing from the images host and a late request of it would come within this time, so 1 s is given before the page and the frame are read as still there
       await tick(1000)
       // The editor page is still where it was and the frame still answers
       expect(await app.evaluate(({ webContents }) => webContents.getAllWebContents().some(contents => contents.getURL() === 'hetu://editor/'))).toBe(true)
@@ -341,7 +341,7 @@ describe('a view frame on its plugin\'s host', () => {
       await post(workers.kanban!, { go })
       await post(workers.other!, { go, refresh: true })
       for (const plugin of ['kanban', 'other']) await until(() => logged(dataDir, 'frame.navigated', { plugin }))
-      // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+      // The two beacons go out as the pages navigate and what is read next is that none reached the network log, which no event announces, so 1.5 s is given for a late one to be logged
       await tick(1500)
     })
     expect(text).not.toContain(marked)
@@ -352,7 +352,7 @@ describe('a view frame on its plugin\'s host', () => {
     expect(await ask(workers.other!, { listen: true })).toEqual({ listening: true })
     const note = `note${randomBytes(6).toString('hex')}`
     const { sent } = await ask(workers.kanban!, { send: note }) as { sent: Record<string, unknown> }
-    // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+    // A broadcast or a store from the first frame would reach the other frame's listener within this time and what is read next is that it heard nothing, so 500 ms is given for it to arrive
     await tick(500)
     const read = await ask(workers.other!, { read: true }) as { heard: string[], stored: Record<string, unknown> }
     await found('between plugins', { sent, read })
@@ -527,7 +527,7 @@ async function openSockets(pids: number[]): Promise<string[]> {
         const [, , , , , , , protocol, name] = line.trim().split(/\s+/)
         if (protocol !== undefined && name !== undefined) found.add(`${protocol.toLowerCase()} ${name.replace(/->.*$/, '').replace(/:(\d+|\*)$/, ' $1')}`)
       }
-      // Lets the page settle after the last action before the next input, nothing marks it done (a timer or a layout runs first)
+      // The interval between two samples of the sockets, since a connection opens and closes between two of them
       await tick(300)
     }
   }
