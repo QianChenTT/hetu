@@ -10,7 +10,7 @@ import { createGate } from '../backend/policy/gate/gate.ts'
 import { createHistory } from '../backend/providers/history/history.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
 import { FakeRuntime, filesFor, tempBase, until, workerManifest, writeFolder, writeApproved } from './plugins-manager-fakes.ts'
-import { LONG_TEST_BODY, TEST_BODY } from './waits.ts'
+import { CORE_ANSWER, LONG_TEST_BODY } from './waits.ts'
 
 const open: (() => Promise<void>)[] = []
 
@@ -68,7 +68,7 @@ async function world(folders: Record<string, Capability[]>) {
   await pluginsManager.start()
   await pluginsManager.settled()
   for (const id of Object.keys(folders)) await until(() => pluginsManager.plugin(id)?.state === 'ready')
-  const ask = async (id: string, action: string, args: unknown) => (await runtime.half(id).ask(action, args, TEST_BODY)) as Reply | null
+  const ask = async (id: string, action: string, args: unknown) => (await runtime.half(id).ask(action, args, CORE_ANSWER)) as Reply | null
   return { ask, before }
 }
 

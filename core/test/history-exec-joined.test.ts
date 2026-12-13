@@ -7,7 +7,7 @@ import { boot } from '../backend/boot/boot.ts'
 import { defaultSwitches, StateStore, type Switches } from '../backend/boot/state.ts'
 import { wireCore } from '../backend/wire.ts'
 import { FakeRuntime, filesFor, tempBase, until, workerManifest, writeFolder, writeApproved } from './plugins-manager-fakes.ts'
-import { TEST_BODY } from './waits.ts'
+import { CORE_ANSWER } from './waits.ts'
 
 const open: (() => Promise<void>)[] = []
 
@@ -72,7 +72,7 @@ async function joined(folders: Folder[], switches: Partial<Switches> = {}) {
     })
   })
   // A call from a folder plugin's worker, its reply within the deadline a command needs
-  const plugin = async (id: string, action: string, args: unknown) => (await runtime.half(id).ask(action, args, TEST_BODY)) as Reply | null
+  const plugin = async (id: string, action: string, args: unknown) => (await runtime.half(id).ask(action, args, CORE_ANSWER)) as Reply | null
   return { pluginsManager, router, dataDir, folder, window, plugin }
 }
 

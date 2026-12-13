@@ -12,7 +12,7 @@ import { createGate } from '../backend/policy/gate/gate.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
 import { cleanup, harness, worker } from './router-fakes.ts'
 import { FakeRuntime, filesFor, tempBase, until, workerManifest, writeFolder, writeApproved } from './plugins-manager-fakes.ts'
-import { LONG_TEST_BODY, TEST_BODY } from './waits.ts'
+import { CORE_ANSWER, LONG_TEST_BODY } from './waits.ts'
 
 // What another plugin's write does once a write's temp file is open, after its version check and before its note lands
 const hook = { onTemp: null as null | (() => Promise<void>) }
@@ -78,7 +78,7 @@ async function world(folders: Record<string, Capability[]>) {
   await pluginsManager.start()
   await pluginsManager.settled()
   for (const id of Object.keys(folders)) await until(() => pluginsManager.plugin(id)?.state === 'ready')
-  const ask = async (id: string, action: string, args: unknown) => (await runtime.half(id).ask(action, args, TEST_BODY)) as Reply | null
+  const ask = async (id: string, action: string, args: unknown) => (await runtime.half(id).ask(action, args, CORE_ANSWER)) as Reply | null
   return { folder, ask }
 }
 
