@@ -6,7 +6,7 @@ import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
-import { cleanup, editorPage, exited, launch, logged, openByHand, temp, tick, until, workersPage, writeOpener } from './helpers.ts'
+import { cleanup, editorPage, events, exited, launch, logged, openByHand, temp, tick, until, workersPage, writeOpener } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -69,6 +69,17 @@ async function started(notes: Record<string, string>) {
 const shown = (editor: Awaited<ReturnType<typeof editorPage>>) => editor.locator('.editor:not([hidden]) .cm-content')
 const title = (editor: Awaited<ReturnType<typeof editorPage>>) => editor.locator('#title').innerText()
 const tabs = (editor: Awaited<ReturnType<typeof editorPage>>) => editor.locator('[data-hetu-tab^="n"]').allInnerTexts()
+
+// A wait on the note bar's words, which says what the bar read and what the app logged when it ran out, since a red on a
+// runner leaves nothing else to tell a draft never offered from one offered and replaced
+async function untilBar(editor: Awaited<ReturnType<typeof editorPage>>, dataDir: string, check: (bar: string) => boolean): Promise<void> {
+  try {
+    await until(async () => check(await editor.locator('#note-text').innerText()))
+  } catch (err) {
+    const bar = await editor.locator('#note-text').innerText({ timeout: 1000 }).catch(() => '(unreadable)')
+    throw new Error(`${(err as Error).message}, the note bar read ${JSON.stringify(bar)} and the log held ${JSON.stringify(await events(dataDir).catch(() => []))}`)
+  }
+}
 
 // The files of the drafts the editor window keeps, and the draft in each
 const draftFiles = (dataDir: string) => readdir(path.join(dataDir, 'storage', 'window.editor'))
@@ -241,7 +252,7 @@ describe('the notes holding drafts at a start', () => {
     const second = await launched(first.dataDir)
     const bar = (editor: typeof first.editor) => editor.locator('#note-text').innerText()
     const said = /^This note was moved or deleted, so this tab can't save it\. A draft of it from .+ is kept$/
-    await until(async () => said.test(await bar(second.editor)))
+    await untilBar(second.editor, first.dataDir, text => said.test(text))
     expect(await title(second.editor)).toBe('a.md')
     await second.editor.getByRole('button', { name: 'Restore' }).click()
     await until(async () => (await shown(second.editor).innerText()) === 'alpha typed')
@@ -252,7 +263,7 @@ describe('the notes holding drafts at a start', () => {
     await quit(second.app, second.editor)
 
     const third = await launched(first.dataDir)
-    await until(async () => said.test(await bar(third.editor)))
+    await untilBar(third.editor, first.dataDir, text => said.test(text))
     await third.editor.getByRole('button', { name: 'Discard' }).click()
     await until(async () => (await draftFiles(first.dataDir)).length === 0)
     await quit(third.app, third.editor)
@@ -288,19 +299,18 @@ describe('the notes holding drafts at a start', () => {
     await until(async () => (await drafts(first.dataDir)).some(draft => draft.text === 'alpha typed'))
     await killed(first.app)
     const { editor } = await launched(first.dataDir)
-    const bar = () => editor.locator('#note-text').innerText()
-    await until(async () => (await bar()).startsWith('A draft of this note'))
+    await untilBar(editor, first.dataDir, text => text.startsWith('A draft of this note'))
     await shown(editor).click()
     await editor.keyboard.type('over ')
     await until(async () => (await title(editor)) === 'a.md (unsaved)')
     await writeFile(path.join(first.folder, 'a.md'), 'alpha from outside')
-    await until(async () => (await bar()).startsWith('This note changed outside hetu while'))
+    await untilBar(editor, first.dataDir, text => text.startsWith('This note changed outside hetu while'))
     await editor.getByRole('button', { name: 'Keep mine' }).click()
-    await until(async () => (await bar()).startsWith('A draft of this note'))
+    await untilBar(editor, first.dataDir, text => text.startsWith('A draft of this note'))
     await editor.getByRole('button', { name: 'Restore' }).click()
     await until(async () => (await shown(editor).innerText()) === 'alpha typed')
     // The text typed is offered in its turn
-    await until(async () => (await bar()).startsWith('Another draft of this note'))
+    await untilBar(editor, first.dataDir, text => text.startsWith('Another draft of this note'))
   })
 })
 
