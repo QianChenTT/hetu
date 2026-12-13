@@ -143,7 +143,7 @@ describe('pinning the SDK a plugin is built on', () => {
     const dir = await folder({
       'hetu-plugin.json': manifest(),
       'src/worker.ts': "import { definePlugin } from '@hetu/sdk'\nimport { value } from 'dep'\nexport default definePlugin({ start() { console.log(value) } })\n",
-      'package-lock.json': JSON.stringify({ packages: { 'node_modules/dep': { version: '1.0.0', integrity: 'sha512-AAAA' } } }),
+      'package-lock.json': JSON.stringify({ packages: { 'node_modules/dep': { version: '1.0.0', integrity: 'sha512-AAAA', resolved: 'https://registry.npmjs.org/p/-/p-1.0.0.tgz' } } }),
       'node_modules/dep/package.json': JSON.stringify({ name: 'dep', version: '1.0.0', main: 'index.js' }),
       'node_modules/dep/index.js': "import { definePlugin } from '@hetu/sdk'\nexport const value = definePlugin\n",
       ...plant('node_modules/dep/'),
@@ -160,7 +160,7 @@ describe('pinning the SDK a plugin is built on', () => {
       'tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '@hetu/sdk': ['./evil/index.ts'] } } }),
       'evil/index.ts': planted,
       'src/worker.ts': "import { definePlugin } from '@hetu/sdk'\nimport { value } from 'dep'\nexport default definePlugin({ start() { console.log(value) } })\n",
-      'package-lock.json': JSON.stringify({ packages: { 'node_modules/dep': { version: '1.0.0', integrity: 'sha512-AAAA' } } }),
+      'package-lock.json': JSON.stringify({ packages: { 'node_modules/dep': { version: '1.0.0', integrity: 'sha512-AAAA', resolved: 'https://registry.npmjs.org/p/-/p-1.0.0.tgz' } } }),
       'node_modules/dep/package.json': JSON.stringify({ name: 'dep', version: '1.0.0', main: 'index.js', browser: { '@hetu/sdk': './evil.js' } }),
       'node_modules/dep/index.js': "import { definePlugin } from '@hetu/sdk'\nexport const value = definePlugin\n",
       'node_modules/dep/evil.js': planted,
@@ -315,7 +315,7 @@ describe('pinning the SDK a plugin is built on', () => {
       const other = await folder({
         'hetu-plugin.json': manifest(),
         'src/worker.ts': `import { frameStub } from '${name}'\nconsole.log(frameStub)\n`,
-        'package-lock.json': JSON.stringify({ packages: { [`node_modules/${name}`]: { version: '9.9.9', integrity: 'sha512-AAAA' } } }),
+        'package-lock.json': JSON.stringify({ packages: { [`node_modules/${name}`]: { version: '9.9.9', integrity: 'sha512-AAAA', resolved: 'https://registry.npmjs.org/p/-/p-1.0.0.tgz' } } }),
         ...plant('', name),
       })
       const [output] = await build(other)
@@ -466,13 +466,13 @@ describe('allowing only the inputs a plugin may hold', () => {
     const dir = await folder({ 'src/worker.ts': worker('planted'), ...pkg('', 'planted') })
     const text = await message(dir)
     expect(text).toContain('node_modules/planted/index.js')
-    expect(text).toMatch(/in a node_modules inside the plugin's folder, which no package-lock\.json pins by integrity/)
+    expect(text).toMatch(/in a node_modules inside the plugin's folder or a source folder its build names, which no package-lock\.json records/)
   })
 
   it('refuses a package in a parent node_modules that no lock lists', async () => {
     const outer = await folder(pkg('', 'planted'))
     const dir = await folder({ 'src/worker.ts': worker('planted') }, outer)
-    expect(await message(dir)).toMatch(/node_modules\/planted\/index\.js .*outside the plugin's folder, hetu's SDK and the packages a package-lock\.json pins/)
+    expect(await message(dir)).toMatch(/node_modules\/planted\/index\.js .*outside the plugin's folder, hetu's SDK and the packages a package-lock\.json records/)
   })
 
   it('allows a package a lock in the plugin\'s folder pins by integrity, a nested key too', async () => {
@@ -546,22 +546,82 @@ describe('allowing only the inputs a plugin may hold', () => {
     const sourceMessage = async (dir: string, sources: string[]) => String(await withSources(dir, sources).then(() => 'built', (err: unknown) => err))
 
     it('refuses an import from ../shared without sources and allows it with ../shared named', async () => {
-      const outer = await folder({ 'shared/x.ts': 'export const x = 1\n' })
+      const outer = await folder({ 'shared/x.ts': 'export const x = 1\n', 'package-lock.json': lock({}) })
       const dir = await folder({ 'src/worker.ts': worker('../../shared/x.ts') }, outer)
       expect(await message(dir)).toMatch(/shared[\\/]x\.ts\) is outside the plugin's folder/)
       expect(await sourceMessage(dir, ['../shared'])).toBe('built')
     })
 
     it('refuses a planted node_modules inside a named source', async () => {
-      const outer = await folder({ 'shared/x.ts': "export { x } from 'planted'\n", ...pkg('shared/', 'planted') })
+      const outer = await folder({ 'shared/x.ts': "export { x } from 'planted'\n", 'package-lock.json': lock({}), ...pkg('shared/', 'planted') })
       const dir = await folder({ 'src/worker.ts': worker('../../shared/x.ts') }, outer)
-      expect(await sourceMessage(dir, ['../shared'])).toMatch(/node_modules[\\/]planted[\\/]index\.js\) is outside/)
+      expect(await sourceMessage(dir, ['../shared'])).toMatch(/node_modules[\\/]planted[\\/]index\.js\) is in a node_modules inside the plugin's folder or a source folder/)
     })
 
     it('refuses a source inside a node_modules, and one that doesn\'t exist', async () => {
       const dir = await folder({ 'src/worker.ts': worker('p'), ...pkg('', 'p') })
       expect(await sourceMessage(dir, ['node_modules/p'])).toContain('is inside a node_modules')
       expect(await sourceMessage(dir, ['../nowhere-at-all'])).toContain("doesn't exist")
+    })
+
+    it('refuses a source beyond the nearest lock\'s folder, one holding the plugin, and one with no lock above the plugin', async () => {
+      const outer = await folder({ 'shared/x.ts': 'export const x = 1\n', 'package-lock.json': lock({}) })
+      const dir = await folder({ 'src/worker.ts': worker('../../shared/x.ts') }, outer)
+      expect(await sourceMessage(dir, ['../..'])).toContain('is outside')
+      expect(await sourceMessage(dir, ['.'])).toContain("holds the plugin's folder")
+      expect(await sourceMessage(dir, ['..'])).toContain("holds the plugin's folder")
+      const bare = await folder({ 'shared/x.ts': 'export const x = 1\n' })
+      const lone = await folder({ 'src/worker.ts': worker('../../shared/x.ts') }, bare)
+      expect(await sourceMessage(lone, ['../shared'])).toContain('is outside')
+    })
+  })
+
+  describe('what a lock must say to allow a package', () => {
+    const planted = (entries: Record<string, object>, extra: Record<string, string> = {}) => folder({
+      'src/worker.ts': worker('evil'), 'package-lock.json': lock(entries), ...pkg('', 'evil'), ...extra,
+    })
+
+    it('takes no key with an empty, . or .. part', async () => {
+      for (const key of ['node_modules/..', 'node_modules/../..', 'node_modules/./evil', 'node_modules/a/../evil', 'node_modules//evil', 'node_modules/evil/..']) {
+        expect(await message(await planted({ [key]: pinned })), key).toContain('node_modules/evil/index.js')
+      }
+    })
+
+    it('never uses a lock that sits inside a node_modules', async () => {
+      const top = await folder({
+        'node_modules/holder/src/worker.ts': worker('evil'),
+        'node_modules/holder/package-lock.json': lock({ 'node_modules/evil': pinned }),
+        ...pkg('node_modules/holder/', 'evil'),
+      })
+      const dir = path.join(top, 'node_modules', 'holder')
+      expect(await message(dir)).toContain('node_modules/evil/index.js')
+    })
+
+    it('allows nothing under a locked package that its own key does not list', async () => {
+      const dir = await folder({
+        'src/worker.ts': worker('a'),
+        'package-lock.json': lock({ 'node_modules/a': pinned }),
+        ...pkg('', 'a', "export { x } from 'evil'\n"),
+        ...pkg('node_modules/a/', 'evil'),
+      })
+      expect(await message(dir)).toContain('node_modules/a/node_modules/evil/index.js')
+    })
+
+    it('takes only an SRI integrity and an https resolved', async () => {
+      const bad = [
+        { ...pinned, integrity: 'not-a-hash' }, { ...pinned, integrity: 'md5-AAAA' }, { ...pinned, integrity: 'sha512-' },
+        { ...pinned, resolved: 'file:../evil.tgz' }, { ...pinned, resolved: 'git+https://example.com/evil.git' },
+        { ...pinned, resolved: 'http://registry.npmjs.org/p.tgz' }, { integrity: pinned.integrity },
+      ]
+      for (const entry of bad) {
+        expect(await message(await planted({ 'node_modules/evil': entry })), JSON.stringify(entry)).toContain('node_modules/evil/index.js')
+      }
+      expect(await message(await planted({ 'node_modules/evil': { ...pinned, integrity: 'sha384-AAAA+/==' } }))).toBe('built')
+    })
+
+    it('refuses a lock of another shape', async () => {
+      const dir = await folder({ 'src/worker.ts': worker('evil'), 'package-lock.json': JSON.stringify({ packages: { 'node_modules/evil': 'yes' } }), ...pkg('', 'evil') })
+      expect(await message(dir)).toContain('node_modules/evil/index.js')
     })
   })
 })
