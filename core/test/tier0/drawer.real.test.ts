@@ -9,6 +9,7 @@ import { padPage, padStyle, probeManifest, watcherManifest } from '../contract/d
 import { filesFor, writeFolder } from '../plugins-manager-fakes.ts'
 import { busyClick, heard, mark } from './input.ts'
 import { type Instance, start, until } from './instance.ts'
+import { APP_STARTED, WINDOW_PAINTED } from '../waits.ts'
 
 // The real drawer on the drawer's cases: the driven build with the shipped explorer, the probe and the watcher written
 // approved beside it. Presses and Enter go through main's input route. Each answer is read where the probe meets it: its
@@ -46,19 +47,21 @@ const keyPushes = (app: ElectronApplication) => app.evaluate(() => (globalThis a
 async function started(context: TestContext): Promise<{ instance: Instance, editor: Page, side: DrawerSide }> {
   const instance = await start(context, { profile: { name: 'drawer', plugins: ['file-explorer'] }, notes, tests: { probe: probeFolder, watcher: watcherFolder } })
   const editor = await instance.editor()
+  // The probe's frame and the two plugins' workers come up behind the editor, with the plugins still starting, so a wait
+  // for them is part of the start and takes APP_STARTED
   let frame: Frame | undefined
   await until(async () => {
     frame = editor.frames().find(each => each.url().startsWith('hetu://probe.views/'))
     return frame !== undefined && await frame.evaluate(() => 'probeFrame' in globalThis).catch(() => false)
-  }, 'the probe\'s frame connected')
+  }, 'the probe\'s frame connected', APP_STARTED)
   const element = editor.locator('iframe.hetu-frame[src^="hetu://probe.views/"]')
-  await until(async () => ((await element.boundingBox())?.width ?? 0) > 0, 'the probe\'s frame laid out')
+  await until(async () => ((await element.boundingBox())?.width ?? 0) > 0, 'the probe\'s frame laid out', WINDOW_PAINTED)
   const startedWorker = async (id: string): Promise<Worker> => {
     let worker: Worker | undefined
     await until(async () => {
       worker = instance.app.windows().find(page => page.url() === `hetu://workers/?for=${id}`)?.workers()[0]
       return worker !== undefined && await worker.evaluate(() => 'probeWorker' in globalThis).catch(() => false)
-    }, `the ${id}'s worker started`)
+    }, `the ${id}'s worker started`, APP_STARTED)
     return worker!
   }
   const [worker, watcher] = [await startedWorker('probe'), await startedWorker('watcher')]
