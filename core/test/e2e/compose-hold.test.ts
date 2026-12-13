@@ -2,7 +2,8 @@ import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Page, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
-import { cleanup, drivenApp, editorPage, launch, records, setUp, temp, until, workersPage } from './helpers.ts'
+import { HELD_MS } from '../../frontend/editor/compose-hold.ts'
+import { cleanup, drivenApp, editorPage, launch, records, setUp, temp, tick, until, workersPage } from './helpers.ts'
 import { caretAt, commit, compose, doc, edits, saved, settle, started, type View } from './marking.ts'
 import { appWithPage } from './test-page.ts'
 
@@ -79,6 +80,28 @@ describe('a save from outside while the human composes', () => {
     await commit(app, 'ni')
     await until(async () => (await doc(editor)) === 'from outside')
     expect(await composing(editor)).toBe(false)
+  })
+
+  // EP-19.14.3: once the notice is told the human's button decides. Its click ends the composition, which must not replace
+  // the text Keep mine kept
+  it('keeps the composed text when Keep mine is pressed on the notice told past the hold', async () => {
+    const { app, editor, dataDir, folder } = await started('hello world', {})
+    await caretAt(editor, 5)
+    await compose(app, 'ni')
+    await settle(editor)
+    await saved(editor, dataDir, 1)
+    await writeFile(path.join(folder, 'a.md'), 'from outside')
+    const keepMine = editor.locator('#note-bar').getByRole('button', { name: 'Keep mine' })
+    await until(() => keepMine.isVisible(), HELD_MS + 10_000)
+    const words = await editor.locator('#note-text').innerText()
+    expect(await composing(editor)).toBe(true)
+    await keepMine.click()
+    await until(async () => !(await editor.locator('#note-bar').isVisible()))
+    await settle(editor)
+    await tick(300)
+    expect(await composing(editor)).toBe(false)
+    expect(await doc(editor)).toBe('helloni world')
+    expect(words).toBe('This note changed outside hetu while you were typing. Reload takes the new text, Keep mine keeps yours')
   })
 })
 

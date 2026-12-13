@@ -2624,6 +2624,25 @@ describe('a save from outside while the human composes', () => {
     expect(told).toHaveLength(1)
   })
 
+  it('tells the dirty notice once the replace waited HELD_MS on a note that turned dirty while it waited', async () => {
+    const { notes, views, core, told, saveOutside } = started()
+    const instance = await notes.open('a.md')
+    views.composing.add(instance)
+    saveOutside('a.md', 'theirs')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    views.type(instance, 'note a, composed')
+    notes.changed(instance)
+    await vi.advanceTimersByTimeAsync(HELD_MS)
+    expect(told).toEqual([{ kind: 'outside', instance, path: 'a.md' }])
+    views.composing.delete(instance)
+    notes.compositionEnded(instance)
+    await flush()
+    expect(views.replaced).toEqual([])
+    expect(views.texts.get(instance)).toBe('note a, composed')
+    expect(told).toHaveLength(1)
+  })
+
   it('holds the replace of a buffer the window\'s own save left clean mid-composition', async () => {
     const { notes, views, core, told, saveOutside } = started()
     const instance = await notes.open('a.md')
