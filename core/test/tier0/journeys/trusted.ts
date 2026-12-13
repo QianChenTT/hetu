@@ -24,6 +24,7 @@ export async function settled(page: Page): Promise<void> {
     let last = began
     const observer = new MutationObserver(() => { last = Date.now() })
     observer.observe(document.body, { childList: true, subtree: true })
+    // A sampler that checks each 25 ms whether the page has been quiet long enough, so it measures and the limit is waitMs
     const timer = setInterval(() => {
       const now = Date.now()
       if (now - last < quietMs && now - began < waitMs) return
