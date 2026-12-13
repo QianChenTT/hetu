@@ -3,7 +3,7 @@ import { defaultSwitches, StateStore, type Switches } from '../../backend/boot/s
 import { baseEnv } from '../../lib/clean-env.ts'
 import { command, fakeDoor, handleRefusals, installDoor, reports, send, startedWith, writeHolder } from './door-driver.ts'
 import { cleanup, logged, pageAt, records, temp, until } from './helpers.ts'
-import { ask } from '../drive.ts'
+import { ask, openTrusted } from '../drive.ts'
 
 // The utility place's proof: a fake door in the door's utility process, driven through door.handle by a folder plugin
 // holding it, since nothing calls into the door
@@ -127,7 +127,7 @@ describe('a utility half', () => {
     await until(() => !alive(pid))
     expect((await ask(editor, 'core.status')).ok).toBe(true)
     expect(await ask(editor, 'core.restart', { plugin: 'mcp-http-handler' })).toMatchObject({ ok: false, refusal: { code: 'not-granted' } })
-    expect((await ask(editor, 'app.openSecurity')).ok).toBe(true)
+    await openTrusted(editor)
     const trusted = await pageAt(app, 'hetu://trusted/')
     // Past the trusted window's input delay, inside which a request counts for nothing
     await new Promise(resolve => setTimeout(resolve, 2000))
@@ -143,7 +143,7 @@ describe('a utility half', () => {
   it('paces itself to a rate the human lowers while it runs and is never cut off for it', async () => {
     const { app, editor, worker, dataDir } = await started({ heartbeatMs: 2000, messagesPerSecond: 50 }, { confirmOff: true })
     const { pid } = await hello(worker)
-    expect((await ask(editor, 'app.openSecurity')).ok).toBe(true)
+    await openTrusted(editor)
     const trusted = await pageAt(app, 'hetu://trusted/')
     // Past the trusted window's input delay, inside which a request counts for nothing
     await new Promise(resolve => setTimeout(resolve, 2000))

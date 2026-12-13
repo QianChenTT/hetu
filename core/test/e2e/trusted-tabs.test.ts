@@ -2,7 +2,7 @@ import path from 'node:path'
 import type { ElectronApplication, Locator, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defaultSwitches, type Plugin, StateStore, type Switches } from '../../backend/boot/state.ts'
-import { ask } from '../drive.ts'
+import { ask, openTrusted } from '../drive.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
 import { editLimit, openInstall, rowOf, switchOf } from '../trusted-rows.ts'
 import { cleanup, editorPage, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows } from './helpers.ts'
@@ -38,7 +38,7 @@ async function held(editor: Page, change: object): Promise<string> {
 }
 
 async function opened(app: ElectronApplication, editor: Page): Promise<Page> {
-  expect((await ask(editor, 'app.openSecurity')).ok).toBe(true)
+  await openTrusted(editor)
   const page = await pageAt(app, 'hetu://trusted/')
   await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
   await until(async () => await page.locator('#panel > *').count() > 0)

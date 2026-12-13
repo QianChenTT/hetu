@@ -17,6 +17,17 @@ export const ask = (page: Page, action: string, args?: unknown) => page.evaluate
   bridge.send({ v: 1, kind: 'call', id, action, args })
 }), [next++, action, args] as const) as Promise<Reply>
 
+// The editor's click that opens the trusted window, asked again while main holds it back for the first in line's wait
+// (throttled) and failed at once on any other refusal
+export async function openTrusted(editor: Page, ms = 10_000): Promise<void> {
+  for (let waited = 0; ; waited += 100) {
+    const reply = await ask(editor, 'app.openSecurity')
+    if (reply.ok) return
+    if (reply.refusal?.code !== 'throttled' || waited > ms) throw new Error(`app.openSecurity refused ${reply.refusal?.code}`)
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+}
+
 // Main's open dialog answers with picked, or as cancelled for null, since a test can't click an OS dialog. With
 // focusTrusted the trusted window gets focus before the answer, as it does when a real picker closes over it
 export const stubPicker = (app: ElectronApplication, picked: string | null, options: { focusTrusted?: boolean } = {}) =>

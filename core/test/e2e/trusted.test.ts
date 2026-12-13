@@ -9,7 +9,7 @@ import { filesFor, hashOf, workerManifest, writeFolder, writeApproved } from '..
 import { makeZip } from '../zip-maker.ts'
 import { editLimit, openInstall, rowOf, switchOf } from '../trusted-rows.ts'
 import { cleanup, editorPage, exited, launch, logged, pageAt, records, temp, tick, until, visibleWindows, workersPage } from './helpers.ts'
-import { ask, stubPicker } from '../drive.ts'
+import { ask, openTrusted, stubPicker } from '../drive.ts'
 
 afterEach(cleanup)
 
@@ -337,7 +337,7 @@ describe('the press behind a Confirm', () => {
     const app = await start(dataDir, await install())
     const editor = await editorPage(app)
     const held = (await ask(editor, 'security.request', { change: { kind: 'limit.set', constant: 'readyMs', value: 20000, plugin: null } })).result as { held: string }
-    expect((await ask(editor, 'app.openSecurity')).ok).toBe(true)
+    await openTrusted(editor)
     const page = await trustedPage(app)
     await showing(page, 'Set the limit Time to start (ms) to 20000 for every plugin')
     await tick(PAST_DELAY)

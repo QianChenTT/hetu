@@ -4,7 +4,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defaultSwitches, StateStore, type Switches } from '../../backend/boot/state.ts'
 import { cleanup, editorPage, launch, logged, pageAt, temp, tick, until, visibleWindows } from './helpers.ts'
-import { ask } from '../drive.ts'
+import { ask, openTrusted } from '../drive.ts'
 
 afterEach(cleanup)
 
@@ -66,7 +66,7 @@ describe('the storage plugin in the install', () => {
   it('gives the trusted window no space at all', async () => {
     const dataDir = await data()
     const { app, page } = await started(dataDir)
-    await ask(page, 'app.openSecurity')
+    await openTrusted(page)
     const trusted = await pageAt(app, 'hetu://trusted/')
     await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
     // Past the input delay, so the refusal is the floor's and not the delay's
