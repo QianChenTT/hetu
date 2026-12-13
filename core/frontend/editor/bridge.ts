@@ -7,6 +7,7 @@ import type { RefusalCode } from '../../api/envelope.ts'
 import { type DrawerCall, parseDrawerCall, type UiCall, uiNeeds } from '../../api/ui.ts'
 import { normalKey } from '../../api/keys.ts'
 import { OpenCredit } from '../../api/ui-limits.ts'
+import { ComposeHold } from './compose-hold.ts'
 import type { CoreLink } from './link.ts'
 import type { SettingsValue } from './settings.ts'
 import { type Clicked, type UiHooks, UiPort, UiRefusal } from './ui-port.ts'
@@ -119,6 +120,9 @@ export class Drawer {
   private readonly mac: boolean
   private readonly clock: () => number
   private readonly settings: () => SettingsValue
+  // Whether the human composes with an input method in the instance's view, and the plugins' edits held meanwhile
+  private readonly composing: (instance: string) => boolean
+  private readonly hold = new ComposeHold()
   readonly ui: UiPort
 
   // mac says Mod is Cmd, as the page names keys
@@ -126,7 +130,9 @@ export class Drawer {
     link: CoreLink,
     instances: () => Iterable<Instance>,
     edited: (instance: string, plugin: string) => void,
-    options: { mac?: boolean, clock?: (() => number) | undefined, ui?: { settings: () => SettingsValue, hooks: UiHooks } } = {},
+    options: {
+      mac?: boolean, clock?: (() => number) | undefined, composing?: (instance: string) => boolean, ui?: { settings: () => SettingsValue, hooks: UiHooks },
+    } = {},
   ) {
     this.link = link
     this.instances = instances
@@ -135,6 +141,7 @@ export class Drawer {
     this.clock = options.clock ?? (() => performance.now())
     this.credit = new OpenCredit(this.clock)
     this.settings = options.ui?.settings ?? noSettings
+    this.composing = options.composing ?? (() => false)
     this.ui = new UiPort({
       send: (owner, body) => this.tellOwner(owner, body),
       reach: (owner, path) => this.reachOf(owner, path),
@@ -226,6 +233,11 @@ export class Drawer {
     if (conn === undefined) return false
     const reach = await this.reachOf(plugin, path)
     return this.live(conn) && reach.verbs.includes(uiNeeds['editor.open']) && (reach.read || reach.list)
+  }
+
+  // The human's composition in the instance ended, or its view went: the plugins' edits held for it go on in order
+  composed(instance: string): void {
+    this.hold.release(instance)
   }
 
   // A change the instance applied, already pushed to its versions
@@ -582,6 +594,7 @@ export class Drawer {
         const { selection } = call.args
         const asked = selection === undefined ? null : conn.answering
         if (selection !== undefined) conn.answering = null
+        const arrived = this.clock()
         const instance = await this.reached(plugin, call.args.instance, needs.edit)
         let changes: ChangeSet
         try {
@@ -589,8 +602,10 @@ export class Drawer {
         } catch {
           throw new Refusal('invalid')
         }
+        await this.held(plugin, instance)
         if (selection !== undefined) {
-          const late = asked === null || this.clock() - asked.at > ANSWER_MS
+          // Timed from when the edit came, so a hold doesn't make an answer late
+          const late = asked === null || arrived - asked.at > ANSWER_MS
           if (late || asked.instance !== instance.id || asked.version !== call.args.version) throw new Refusal('not-granted')
           if (instance.versions.version !== call.args.version) throw new Refusal('stale')
           if (JSON.stringify(instance.selection()) !== asked.selection) throw new Refusal('not-granted')
@@ -632,6 +647,18 @@ export class Drawer {
     if (over || conn.spent.nodes > NODES_PER_SECOND) throw new Refusal('throttled')
     conn.spent.marks += marks
     conn.spent.chars += chars
+  }
+
+  // An edit to a note the human composes in, or one behind an edit held there, waits until the composition ended. It is
+  // refused throttled past the cap or once held too long, not-found when the note closed meanwhile and stale when what
+  // plugins reach changed meanwhile, so it is judged afresh when the plugin reads and tries again. The rest of the edit's
+  // checks run after, on the text as the composition left it
+  private async held(plugin: string, instance: Instance): Promise<void> {
+    if (!this.composing(instance.id) && !this.hold.holds(instance.id)) return
+    const asked = this.reaches
+    if (await this.hold.wait(plugin, instance.id) === 'throttled') throw new Refusal('throttled')
+    if (this.find(instance.id) !== instance) throw new Refusal('not-found')
+    if (this.reaches !== asked) throw new Refusal('stale')
   }
 
   // The open instance, once the plugin reads its note and, for an edit, holds ui.edit on it
