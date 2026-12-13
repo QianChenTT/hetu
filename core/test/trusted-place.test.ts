@@ -110,12 +110,12 @@ describe.each(presses)('a press in a row for %s', (_, change, from) => {
     lists(list([mine], plugins.filter(one => !('plugin' in change) || one.id !== change.plugin)))
     event()
     lists(list([], plugins.filter(one => !('plugin' in change) || one.id !== change.plugin)))
-    expect(saidIn(page.snapshot()!)).toEqual([{ place: from, note: null, refused: false }])
+    expect(saidIn(page.snapshot()!)).toEqual([{ place: from, note: null, denied: null }])
     answer(confirm, null)
     lists(list([], plugins))
     expect(above(drawn)).toEqual([])
     // Quiet, since what changed says it, but read out
-    expect(saidIn(page.snapshot()!)).toEqual([{ place: from, note: expect.any(String), refused: false, quiet: true }])
+    expect(saidIn(page.snapshot()!)).toEqual([{ place: from, note: expect.any(String), denied: null, quiet: true }])
   })
 })
 

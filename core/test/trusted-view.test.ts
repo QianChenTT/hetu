@@ -6,7 +6,7 @@ import { describeChange } from '../api/describe.ts'
 import { limitNames, defaultLimits } from '../api/limits.ts'
 import { connectChange } from '../backend/plugins-manager/connects.ts'
 import { limitGroups } from '../frontend/trusted/limit-words.ts'
-import { choiceChange, limitChange, newlySaid, screen, TrustedPage, type Screen, type Shown } from '../frontend/trusted/view.ts'
+import { choiceChange, confirmRefusal, limitChange, newlySaid, type Said, screen, TrustedPage, type Screen, type Shown } from '../frontend/trusted/view.ts'
 
 const plugin = (over: Partial<ListedPlugin>): ListedPlugin => ({
   id: 'search', from: 'folder', place: 'sandboxed', state: 'ready', reason: null, security: false, on: true, items: [], class: 1,
@@ -517,10 +517,18 @@ describe('what the status line says', () => {
 
   // D-858: the word drawn before a note beside Install is heard with it, a plain note alone
   it('is a note beside Install with the word it is drawn under', () => {
-    const beside = (said: { note: string, refused: boolean, failed?: true }): Shown => ({ ...shown([]), screen: screen(calm(), null, 'plugins'), said: [{ place: 'install', ...said }] })
-    expect(newlySaid(beside({ note: 'It is too big', refused: true }), shown([]))).toBe('REFUSED It is too big')
-    expect(newlySaid(beside({ note: 'GitHub could not be reached', refused: true, failed: true }), shown([]))).toBe('FAILED GitHub could not be reached')
-    expect(newlySaid(beside({ note: 'The download was stopped', refused: false }), shown([]))).toBe('The download was stopped')
+    const beside = (said: Omit<Said, 'place'>): Shown => ({ ...shown([]), screen: screen(calm(), null, 'plugins'), said: [{ place: 'install', ...said }] })
+    expect(newlySaid(beside({ note: 'It is too big', denied: 'REFUSED' }), shown([]))).toBe('REFUSED It is too big')
+    expect(newlySaid(beside({ note: 'GitHub could not be reached', denied: 'FAILED' }), shown([]))).toBe('FAILED GitHub could not be reached')
+    expect(newlySaid(beside({ note: 'The download was stopped', denied: null }), shown([]))).toBe('The download was stopped')
+  })
+
+  // A refusal the page has no words for starts with Refused itself, so the line doesn't say it twice
+  it('is a refusal the page has no words for with no second word', () => {
+    const at = (place: string, said: Omit<Said, 'place'>): Shown => ({ ...shown([]), screen: screen(calm(), null, 'plugins'), said: [{ place, ...said }] })
+    expect(newlySaid(at('install', { note: 'Refused: odd', denied: 'REFUSED' }), shown([]))).toBe('Refused: odd')
+    expect(newlySaid(at('core:gate main', { note: 'Refused: odd', denied: 'REFUSED' }), shown([]))).toBe('gate: Refused: odd')
+    expect(newlySaid(at('core:gate main', { note: 'That request is gone', denied: 'REFUSED' }), shown([]))).toBe('gate: refused, That request is gone')
   })
 
   it('is what Install found, once', () => {
@@ -544,6 +552,21 @@ function bridge() {
 
 const replyTo = (message: Record<string, unknown>, result: unknown) => ({ v: 1, kind: 'reply', id: message.id, ok: true, result })
 const refuse = (message: Record<string, unknown>, code: string) => ({ v: 1, kind: 'reply', id: message.id, ok: false, refusal: { code, action: message.action } })
+
+// What the box of a request waiting above the tabs says was refused: a Confirm's refusal and never a note of the
+// Install controls, which refused no Confirm though its tab was left before it came
+describe('the refusal said in the box of a request above the tabs', () => {
+  const asks = { id: 'r1', kind: 'plugin.off' as const, plugin: 'gate', text: 't', notes: [], type: null, root: null, field: null }
+  const waiting = (over: Partial<Shown>): Shown => ({ screen: screen(calm({ requests: [asks] }), null, 'switches'), note: null, refused: false, asked: null, ...over })
+  it('is the page’s own refusal or an undrawn answer’s and never an Install note’s', () => {
+    expect(confirmRefusal(waiting({ note: 'That request is gone', refused: true }))).toBe('That request is gone')
+    expect(confirmRefusal(waiting({ said: [{ place: 'identity:0', note: 'That request is gone', denied: 'REFUSED' }] }))).toBe('That request is gone')
+    expect(confirmRefusal(waiting({ said: [{ place: 'install', note: 'GitHub could not be reached', denied: 'FAILED' }] }))).toBeNull()
+    expect(confirmRefusal(waiting({ said: [{ place: 'install', note: 'It is too big', denied: 'REFUSED' }] }))).toBeNull()
+    expect(confirmRefusal(waiting({ note: 'a note' }))).toBeNull()
+    expect(confirmRefusal({ ...waiting({ note: 'That request is gone', refused: true }), screen: screen(calm(), null, 'switches') })).toBeNull()
+  })
+})
 
 describe('the trusted page', () => {
   function started(list = calm()) {

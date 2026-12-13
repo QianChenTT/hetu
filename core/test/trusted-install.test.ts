@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { installProblems, type SecurityList, type Staged, type StagedPlugin } from '../api/actions.ts'
 import { capabilityTypes, type Capability } from '../api/capabilities.ts'
-import { grantSentence, installProblemMarks, installProblemWords } from '../api/trusted.ts'
+import { grantSentence, installProblemDenials, installProblemWords } from '../api/trusted.ts'
 import { installBox, type InstallFlow, installSay, type InstallBox } from '../frontend/trusted/install.ts'
 import { type Shown, TrustedPage } from '../frontend/trusted/view.ts'
 
@@ -251,7 +251,7 @@ describe('what the install box draws', () => {
 // D-858: a check of hetu's that said no is REFUSED, hetu not getting it is FAILED and the human's own stop is plain
 describe('the word a problem with a link or a source is drawn under', () => {
   it('is REFUSED for a check, FAILED for what hetu couldn’t get and none for a stop', () => {
-    const by = (word: string | null) => installProblems.filter(problem => installProblemMarks[problem] === word)
+    const by = (word: string | null) => installProblems.filter(problem => installProblemDenials[problem] === word)
     expect(by('FAILED')).toEqual(['rate-limited', 'offline', 'not-found', 'timed-out', 'bad-answer'])
     expect(by(null)).toEqual(['cancelled'])
     expect(by('REFUSED')).toEqual(installProblems.filter(problem => !['rate-limited', 'offline', 'not-found', 'timed-out', 'bad-answer', 'cancelled'].includes(problem)))
@@ -425,7 +425,7 @@ describe('the install flow against a fake main', () => {
     const { page, answer, last } = started()
     const mark = () => {
       const said = installSaid(last())
-      return said === undefined ? 'none' : !said.refused ? 'plain' : said.failed === true ? 'FAILED' : 'REFUSED'
+      return said === undefined ? 'none' : said.denied ?? 'plain'
     }
     const link = 'https://github.com/someone/plugins'
     const twoZips = { release: 'g1', tag: 'v1', assets: [{ name: 'a.zip', bytes: 1 }, { name: 'b.zip', bytes: 1 }] }
@@ -465,7 +465,7 @@ describe('the install flow against a fake main', () => {
     const { page, answer, last } = started()
     page.installer.find('https://github.com/someone/plugins')
     answer({ problem: 'offline' })
-    expect(installSaid(last())).toMatchObject({ note: installProblemWords.offline, refused: true, failed: true })
+    expect(installSaid(last())).toMatchObject({ note: installProblemWords.offline, denied: 'FAILED' })
     expect(installSaid(last())?.quiet).not.toBe(true)
   })
 
