@@ -69,7 +69,7 @@ async function started(setup: Setup): Promise<{ app: ElectronApplication, editor
   const app = await launch(dataDir)
   const editor = await editorPage(app)
   await until(() => logged(dataDir, 'core.ready'))
-  for (const id of Object.keys(setup.plugins ?? {})) await until(() => logged(dataDir, 'plugin.started', { plugin: id }))
+  for (const id of Object.keys(setup.plugins ?? {})) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
   return { app, editor, dataDir, folder }
 }
 
@@ -384,8 +384,8 @@ describe('a view frame', () => {
     const workers = await Promise.all(ids.map(id => pluginWorker(made.app, id)))
     const said = async (at = 0) => (await heard(workers[at]!)).filter(event => event.topic === 'view.message').map(event => event.data as Said)
     for (let at = 0; at < ids.length; at++) {
-      await until(async () => (await said(at)).length >= 1)
-      await until(async () => ((await frameOf(made.editor, ids[at]!).first().boundingBox())?.width ?? 0) > 0)
+      await until(async () => (await said(at)).length >= 1, `frame ${at} to have said something`)
+      await until(async () => ((await frameOf(made.editor, ids[at]!).first().boundingBox())?.width ?? 0) > 0, `the frame of ${ids[at]} to have a width`)
     }
     return { ...made, workers, said }
   }
@@ -472,7 +472,7 @@ describe('a view frame', () => {
     const box = (await frameOf(editor, id).nth(nth).boundingBox())!
     const before = (await said(at)).filter(data => data.opened !== undefined).length
     await editor.mouse.click(box.x + 20, box.y + 12)
-    await until(async () => (await said(at)).filter(data => data.opened !== undefined).length > before)
+    await until(async () => (await said(at)).filter(data => data.opened !== undefined).length > before, `more than ${before} opens said by frame ${at}`)
   }
 
   // Main's push of each press reaches the page ms late, after the frame took focus from it
@@ -500,7 +500,7 @@ describe('a view frame', () => {
     // A modal dialog makes the rest of the frame's page inert, so it goes last
     for (const route of ['focus', 'windowFocus', 'select', 'hash', 'tabindex', 'showModal']) {
       await tell(workers[0]!, { route })
-      await until(async () => (await said()).some(data => data.tried === route))
+      await until(async () => (await said()).some(data => data.tried === route), `a message that tried ${route}`)
       // The frame tried its route and a late move of focus into it would show within this time, so 200 ms is given before the focus is read as in the note
       await tick(200)
       expect(await focusIsInNote(editor), route).toBe(true)
@@ -526,7 +526,7 @@ describe('a view frame', () => {
     await until(async () => (await said()).some(data => data.tried === true), CORE_ANSWER)
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
     expect(dropped).toEqual([])
-    await until(async () => (await shown(editor).innerText()) === text)
+    await until(async () => (await shown(editor).innerText()) === text, `the shown text to be ${text}`)
     expect(await focusIsInNote(editor)).toBe(true)
     expect(await logged(dataDir, 'frame.focus-taken')).toBe(false)
   })
@@ -545,7 +545,7 @@ describe('a view frame', () => {
     expect((await said()).some(data => data.tried === true)).toBe(true)
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
     expect(dropped.length).toBeGreaterThan(0)
-    await until(async () => (await shown(editor).innerText()) === minusDropped(text, dropped))
+    await until(async () => (await shown(editor).innerText()) === minusDropped(text, dropped), `the shown text to be ${text} without what was dropped`)
     expect(await frameOf(editor, 'kanban').count()).toBe(1)
     await until(() => focusIsInNote(editor))
     await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
@@ -578,7 +578,7 @@ describe('a view frame', () => {
     expect((await said()).some(data => data.tried === true)).toBe(true)
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
     expect(dropped.length).toBeGreaterThan(0)
-    await until(async () => (await shown(editor).innerText()) === minusDropped(text, dropped))
+    await until(async () => (await shown(editor).innerText()) === minusDropped(text, dropped), `the shown text to be ${text} without what was dropped`)
     await until(() => focusIsInNote(editor))
     await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
   })
@@ -923,7 +923,7 @@ describe('a view frame', () => {
       expect(await editor.locator('#menu').count(), `round ${round}`).toBe(0)
       expect(await editor.evaluate(() => document.activeElement?.tagName), `round ${round}`).toBe('IFRAME')
       expect(await typeThroughMain(app, 'abc', 20), `round ${round}`).toEqual([])
-      await until(async () => (await said()).filter(data => data.key !== undefined).length === 3 * round)
+      await until(async () => (await said()).filter(data => data.key !== undefined).length === 3 * round, `${3 * round} messages with a key`)
     }
     expect((await said()).flatMap(data => data.key ?? [])).toEqual([...'abc'.repeat(10)])
     expect(await logged(dataDir, 'frame.focus-taken')).toBe(false)
@@ -1333,7 +1333,7 @@ describe('a plugin writing notes', () => {
       await notice.click()
       const page = await pageAt(app, 'hetu://trusted/')
       await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
-      await until(async () => (await page.locator('#root').innerText()).includes(`Let ${WRITER} create, change, move and delete all your notes`))
+      await until(async () => (await page.locator('#root').innerText()).includes(`Let ${WRITER} create, change, move and delete all your notes`), `the page to say ${WRITER} may create, change, move and delete all notes`)
       expect(await exists(path.join(folder, 'inbox', 'new.md'))).toBe(false)
       await tick(FIRST_IN_LINE_WAIT)
       await page.getByRole('button', { name: 'Confirm' }).click()

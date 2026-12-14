@@ -141,7 +141,7 @@ async function started(frame: Frame, notes: Record<string, string> = {}, more: M
   }
   const app = await launch(dataDir)
   const editor = await editorPage(app)
-  for (const id of ['kanban', ...Object.keys(more.others ?? {})]) await until(() => logged(dataDir, 'plugin.started', { plugin: id }))
+  for (const id of ['kanban', ...Object.keys(more.others ?? {})]) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
   const host = await workersPage(app, 'kanban')
   await until(() => host.workers().length === 1)
   return { app, editor, dataDir, worker: host.workers()[0] as Worker }
@@ -282,7 +282,7 @@ describe('a host for each plugin\'s frames', () => {
       const host = await workersPage(app, id)
       await until(() => host.workers().length === 1)
       const hellos = async () => (await messages(host.workers()[0] as Worker)).filter(data => (data as { hello?: unknown }).hello !== undefined).length
-      await until(async () => (await hellos()) === count)
+      await until(async () => (await hellos()) === count, `${count} hellos`)
     }
 
     // The tree view's icon loads in the editor page itself, under the page's policy

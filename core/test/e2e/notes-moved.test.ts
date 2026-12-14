@@ -113,7 +113,7 @@ async function typed(editor: Awaited<ReturnType<typeof editorPage>>, name: strin
   await shown(editor).click()
   await editor.keyboard.press('ControlOrMeta+End')
   await editor.keyboard.type(text)
-  await until(async () => (await title(editor)) === `${name} (unsaved)`)
+  await until(async () => (await title(editor)) === `${name} (unsaved)`, `the title to be "${name} (unsaved)"`)
 }
 
 describe('an open note hetu moved', () => {
@@ -229,12 +229,12 @@ describe('the notes holding drafts at a start', () => {
     expect(await editor.evaluate(() => document.activeElement?.closest('.cm-editor') ?? null)).toBe(null)
     for (const [name, text, as] of [['a.md', 'alpha', 'alpha one'], ['b.md', 'beta', 'beta two']] as const) {
       await editor.locator('[data-hetu-tab^="n"]', { hasText: name }).click()
-      await until(async () => (await title(editor)) === name && (await shown(editor).innerText()) === text)
+      await until(async () => (await title(editor)) === name && (await shown(editor).innerText()) === text, `the title to be ${name} and the shown text to be ${text}`)
       expect(await editor.getByRole('button', { name: 'Discard' }).isVisible()).toBe(true)
       await editor.getByRole('button', { name: 'Restore' }).click()
-      await until(async () => (await shown(editor).innerText()) === as)
+      await until(async () => (await shown(editor).innerText()) === as, `the shown text to be ${as}`)
       await editor.keyboard.press('ControlOrMeta+s')
-      await until(async () => (await readFile(path.join(first.folder, name), 'utf8')) === as)
+      await until(async () => (await readFile(path.join(first.folder, name), 'utf8')) === as, `the file ${name} to hold ${as}`)
     }
     await until(async () => (await draftFiles(first.dataDir)).length === 0)
     await quit(app, editor)

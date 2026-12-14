@@ -17,7 +17,7 @@ const tasksIn = (text: string) => [...text.matchAll(/- \[[ xX]\] /g)].map(found 
 
 const boxes = (editor: Page) => editor.locator('.editor:not([hidden]) .cm-hetu-task')
 const drawn = async (editor: Page, count: number) => {
-  await until(async () => (await boxes(editor).count()) === count)
+  await until(async () => (await boxes(editor).count()) === count, `${count} task boxes`)
   await settle(editor)
 }
 const middle = async (editor: Page, nth: number) => {

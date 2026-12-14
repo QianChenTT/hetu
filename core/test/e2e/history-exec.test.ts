@@ -52,7 +52,7 @@ async function started(setup: { notes?: Record<string, string>, plugins: Record<
   const editor = await editorPage(app)
   // The luoshu, history and exec are core modules, started before core.ready
   await until(() => logged(dataDir, 'core.ready'))
-  for (const id of Object.keys(setup.plugins)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }))
+  for (const id of Object.keys(setup.plugins)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
   return { app, editor, dataDir, folder }
 }
 

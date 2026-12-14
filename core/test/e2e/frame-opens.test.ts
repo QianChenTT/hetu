@@ -142,14 +142,14 @@ async function started() {
   const app = await launch(dataDir)
   const editor = await editorPage(app)
   await until(() => logged(dataDir, 'core.ready'))
-  for (const id of Object.keys(plugins)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }))
+  for (const id of Object.keys(plugins)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
   const kanban = await pluginWorker(app, 'kanban')
   const board = await pluginWorker(app, 'board')
   const marks = await pluginWorker(app, 'marks')
   const said = async (worker: Worker = kanban) => (await heard(worker)).filter(event => event.topic === 'view.message').map(event => event.data as Said)
   for (const [id, worker] of [['kanban', kanban], ['board', board]] as const) {
     await until(async () => (await said(worker)).filter(data => data.token !== undefined).length === 4)
-    await until(async () => ((await frameOf(editor, id).boundingBox())?.width ?? 0) > 0)
+    await until(async () => ((await frameOf(editor, id).boundingBox())?.width ?? 0) > 0, `the frame of ${id} to have a width`)
   }
   return { app, editor, kanban, board, marks, said, dataDir }
 }
@@ -171,7 +171,7 @@ async function reach(editor: Page, worker: Worker, id: string, at: number | 'pad
     await editor.mouse.move(point.x + (step++ % 2), point.y)
     await tick(50)
     return (await heardOver()) > before
-  })
+  }, `more than ${before} pointer moves heard over the frame`)
   return point
 }
 const notesOpen = (editor: Page) => editor.locator('.editor').count()
@@ -228,7 +228,7 @@ describe('a note opened from a frame', () => {
     for (const [row, path, holdMs] of opens) {
       const at = await reach(editor, kanban, 'kanban', row)
       await busyClick(app, editor, at, 100, holdMs)
-      await until(async () => (await title(editor)).startsWith(path))
+      await until(async () => (await title(editor)).startsWith(path), `the title to start with ${path}`)
       // The last press's open is spent before the next press and no event says so, so 700 ms is given first
       await tick(700)
     }
@@ -279,7 +279,7 @@ describe('a note opened from a frame', () => {
     for (const [at, name] of [[0, 'a.md'], [1, 'b.md']] as const) {
       const row = await inFrame(editor, 'kanban', at)
       await editor.mouse.click(row.x, row.y)
-      await until(async () => (await title(editor)).startsWith(name))
+      await until(async () => (await title(editor)).startsWith(name), `the title to start with ${name}`)
     }
     // Focus is in the frame the human clicked, which the tab's click takes it from
     expect(await editor.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME')
@@ -344,7 +344,7 @@ describe('a note opened from a frame', () => {
       // The layout moves the frame to its new place after the drop and nothing marks it moved, so 300 ms is given before the row is pressed
       await tick(300)
       await pressRow('board', at)
-      await until(async () => (await title(editor)).startsWith(name))
+      await until(async () => (await title(editor)).startsWith(name), `the title to start with ${name}`)
       await until(async () => (await editor.locator('.editor:not([hidden])').count()) === 1)
       // A late move of focus into the frame would show within this time, so 700 ms is given before the focus is read as still on the title
       await tick(700)
@@ -363,12 +363,12 @@ describe('a note opened from a frame', () => {
     for (const [at, name, key] of [[0, 'a.md', 'x'], [0, 'a.md', 'y'], [1, 'b.md', 'z']] as const) {
       const row = await inFrame(editor, 'kanban', at)
       await editor.mouse.click(row.x, row.y)
-      await until(async () => (await title(editor)).startsWith(name))
+      await until(async () => (await title(editor)).startsWith(name), `the title to start with ${name}`)
       await until(async () => (await editor.locator('.editor:not([hidden])').count()) === 1)
       // The click moved focus into the frame and nothing marks the move done, so 300 ms is given before the key is pressed
       await tick(300)
       await editor.keyboard.press(key)
-      await until(async () => (await said()).some(data => data.key === key))
+      await until(async () => (await said()).some(data => data.key === key), `a message with the key ${key}`)
       expect(await editor.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME')
       // The other plugin's view over the note
       const from = (await editor.locator('#editors .hetu-title', { hasText: 'board · Board' }).boundingBox())!
@@ -436,7 +436,7 @@ describe('the keys after a press in a frame whose open hid the note focus was in
     for (const [at, name] of [[0, 'a.md'], [1, 'b.md']] as const) {
       const row = await reach(made.editor, made.kanban, 'kanban', at)
       await made.editor.mouse.click(row.x, row.y)
-      await until(async () => (await title(made.editor)).startsWith(name))
+      await until(async () => (await title(made.editor)).startsWith(name), `the title to start with ${name}`)
     }
     await shown(made.editor).click()
     await until(async () => (await active(made.editor)) === 'note')
