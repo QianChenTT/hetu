@@ -1,5 +1,6 @@
 import type { Caller } from '../../api/envelope.ts'
 import type { Call, Provider } from '../../api/policy-jobs.ts'
+import { TEST_BODY } from '../waits.ts'
 
 export const pluginCaller = (id: string, half: 'worker' | 'host' = 'worker'): Caller => ({ kind: 'plugin', id, half, incarnation: 1 })
 export const editorCaller: Caller = { kind: 'window', role: 'editor', n: 0 }
@@ -10,7 +11,7 @@ export type Asking = { caller?: Caller, root?: Caller, onBehalf?: string, canLis
 export const callOf = (action: string, args: unknown, as: Asking = {}): Call => {
   const caller = as.caller ?? pluginCaller('reader')
   return {
-    callId: `k${++n}`, caller, root: as.root ?? caller, action, args, deadline: Date.now() + 30_000,
+    callId: `k${++n}`, caller, root: as.root ?? caller, action, args, deadline: Date.now() + TEST_BODY,
     ...(as.onBehalf === undefined ? {} : { onBehalf: as.onBehalf }),
     ...(as.canList === undefined ? {} : { canList: as.canList }),
   }

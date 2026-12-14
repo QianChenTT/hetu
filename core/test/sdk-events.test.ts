@@ -1,20 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { RESEND_FIRST_MS } from '../sdk/events.ts'
 import { definePlugin, type PluginContext, run } from '../sdk/plugin.ts'
 import type { Refused } from '../sdk/refused.ts'
-import { cleanup, harness, tick, worker } from './router-fakes.ts'
+import { cleanup, harness, tick, worker, until } from './router-fakes.ts'
 import { sdkTransport, type TransportOptions } from './sdk-fakes.ts'
+import { FAKE_ANSWER } from './waits.ts'
 
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
 })
-
-async function until(check: () => boolean, ms = 2000): Promise<void> {
-  for (let waited = 0; !check(); waited += 5) {
-    if (waited > ms) throw new Error('nothing arrived in time')
-    await tick(5)
-  }
-}
 
 type Sent = { kind: string, action?: string, args?: { topics?: string[] }, seq?: number }
 
@@ -170,9 +165,11 @@ describe('an ack the router lost', () => {
     await tick(100)
     expect(lost).toBe(true)
     expect(seen).toHaveLength(4)
-    await until(() => resyncs.length === 1, 4000)
+    // The resync waits on the SDK's own timer: the lost ack goes again RESEND_FIRST_MS after it was sent. The wait is that
+    // timer and the margin a fake needs, so a short answer limit never cuts it short
+    await until(() => resyncs.length === 1, RESEND_FIRST_MS + FAKE_ANSWER)
     await publish('notes/after.md')
-    await until(() => seen.includes('notes/after.md'), 2000)
+    await until(() => seen.includes('notes/after.md'))
   })
 })
 

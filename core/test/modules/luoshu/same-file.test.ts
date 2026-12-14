@@ -5,6 +5,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu } from '../../../backend/providers/luoshu/luoshu.ts'
+import { TEST_BODY } from '../../waits.ts'
 
 // What another program does to the disk once the version check has closed the note it read, or once the look at a
 // move's from end has compared the file at the name with the one looked at
@@ -81,7 +82,7 @@ async function performed(action: string, args: unknown): Promise<unknown> {
   }
   luoshu.role.open({ folder, dataDir: path.join(base, 'data'), installDir: path.join(base, 'install'), trash })
   const call: Call = {
-    callId: `c${++n}`, caller: { kind: 'plugin', id: 'beta', half: 'worker', incarnation: 1 }, root: { kind: 'plugin', id: 'beta', half: 'worker', incarnation: 1 }, action, args, deadline: Date.now() + 30000,
+    callId: `c${++n}`, caller: { kind: 'plugin', id: 'beta', half: 'worker', incarnation: 1 }, root: { kind: 'plugin', id: 'beta', half: 'worker', incarnation: 1 }, action, args, deadline: Date.now() + TEST_BODY,
     judge: () => ({ code: 'not-granted' }),
   }
   const prepared = await luoshu.provider.prepare(call) as Prepared

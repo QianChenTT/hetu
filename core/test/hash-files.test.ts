@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { hashFiles, readFiles } from '../lib/hash-files.ts'
-import { HOLD_TIMEOUT, holdOpen, onWindows, releaseAfter, releaseAll } from './hold.ts'
+import { HELD_MS, HOLD_TIMEOUT, holdOpen, onWindows, releaseAfter, releaseAll } from './hold.ts'
 
 let dir: string
 
@@ -180,7 +180,7 @@ describe('reading the files', () => {
     // Read-only too, which a read gets past, so only the read's own retry waits out the hold
     await chmod(path.join(root, 'a.js'), 0o444)
     const holder = await holdOpen(path.join(root, 'a.js'), 'None')
-    const [files] = await Promise.all([readFiles(root), releaseAfter(holder, 300)])
+    const [files] = await Promise.all([readFiles(root), releaseAfter(holder, HELD_MS)])
     expect(files.map(f => f.path)).toEqual(['a.js'])
   }, HOLD_TIMEOUT)
 })

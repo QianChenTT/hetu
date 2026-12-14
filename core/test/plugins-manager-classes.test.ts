@@ -13,6 +13,7 @@ import {
 } from './plugins-manager-fakes.ts'
 import { createGrantRiskClassifier } from '../backend/policy/grant-risk-classifier/grant-risk-classifier.ts'
 import { createGate } from '../backend/policy/gate/gate.ts'
+import { TEST_BODY } from './waits.ts'
 
 afterEach(cleanup)
 
@@ -25,7 +26,7 @@ const editor: Caller = { kind: 'window', role: 'editor', n: 1 }
 const worker = (id: string, capabilities: Capability[] = []): Files => filesFor(workerManifest(id, { capabilities }))
 // The grant risk classifier down: the core holds one each of whose calls throws, so no class is known
 const down = () => ({ grantRiskClassifier: throwingClassifier() })
-const call = (caller: Caller, action: string, args?: unknown) => ({ callId: `c${Math.random()}`, caller, root: caller, action, args, deadline: Date.now() + 30_000 })
+const call = (caller: Caller, action: string, args?: unknown) => ({ callId: `c${Math.random()}`, caller, root: caller, action, args, deadline: Date.now() + TEST_BODY })
 
 async function listed(made: Awaited<ReturnType<typeof harness>>): Promise<SecurityList> {
   return await made.pluginsManager.serve(call(trusted, 'security.list')) as SecurityList

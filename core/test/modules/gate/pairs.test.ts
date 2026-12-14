@@ -4,6 +4,7 @@ import type { Caller } from '../../../api/envelope.ts'
 import type { Access, Call, GrantedItem, GrantsSnapshot, LiveCall, Pair, PluginTable, Scope } from '../../../api/policy-jobs.ts'
 import { createGateActions } from '../../../backend/policy/gate/actions.ts'
 import { createGate } from '../../../backend/policy/gate/gate.ts'
+import { TEST_BODY } from '../../waits.ts'
 
 const plugin = (id: string, half = 'worker'): Caller => ({ kind: 'plugin', id, half, incarnation: 1 })
 const handler = plugin('mcp-http-handler', 'host')
@@ -133,7 +134,7 @@ describe('gate.filterReadable on a chain carrying a pair', () => {
     const actions = createGateActions({ gate: () => gate, table: () => tableOf, stopping: () => false, limit: () => 100, clock: () => performance.now(), fault: () => {} })
     return (callee: Caller, live: LiveCall) => actions.serve({
       callId: 'c1', caller: callee, root: live.root, action: 'gate.filterReadable', args: { call: 'x', paths: ['inbox/a.md', 'private/b.md', 'secret/c.md'] },
-      deadline: Date.now() + 30_000, live,
+      deadline: Date.now() + TEST_BODY, live,
     } as Call)
   }
   const liveOf = (caller: Caller, given?: Pair): LiveCall => ({

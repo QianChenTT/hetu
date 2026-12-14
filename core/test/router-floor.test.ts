@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Call } from '../api/policy-jobs.ts'
-import { cleanup, code, editor, harness, host, hostHalf, tick, trusted, windowWay, worker } from './router-fakes.ts'
+import { cleanup, code, editor, harness, host, hostHalf, tick, until, trusted, windowWay, worker } from './router-fakes.ts'
 
 afterEach(cleanup)
 
@@ -594,7 +594,7 @@ describe('the gate policy job', () => {
     luoshu.hold.prepare = new Promise<void>(resolve => { open = resolve })
     const search = connect(worker('search'))
     const id = search.call('luoshu.read', { path: 'a.md' })
-    for (let i = 0; i < 100 && luoshu.prepared.length === 0; i++) await tick(2)
+    await until(() => luoshu.prepared.length > 0)
     pluginsManager.policyJobs.gate = 'failed'
     open()
     expect(code(await search.reply(id))).toBe('policy-down')

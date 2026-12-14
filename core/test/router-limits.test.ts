@@ -4,7 +4,7 @@ import { Limits } from '../backend/router/limits.ts'
 import { createFloodControl } from '../backend/flood-control/flood-control.ts'
 import type { HumanLimits } from '../api/policy-jobs.ts'
 import type { Port } from '../backend/router/header.ts'
-import { cleanup, code, editor, harness, tick, windowWay, worker } from './router-fakes.ts'
+import { cleanup, code, editor, harness, tick, until, windowWay, worker } from './router-fakes.ts'
 
 afterEach(cleanup)
 
@@ -289,7 +289,7 @@ describe('the flood cap', () => {
     for (let second = 0; second < 3; second++) {
       clock = 1_000_000 + second * 1000
       for (let i = 0; i < 200; i++) search.post({ v: 1, kind: 'pong' })
-      for (let i = 0; i < 200 && pluginsManager.lifecycle.length < (second + 1) * 200; i++) await tick(5)
+      await until(() => pluginsManager.lifecycle.length >= (second + 1) * 200)
     }
     pluginsManager.human.plugins.search = { messagesPerSecond: 10 }
     clock = 1_002_500

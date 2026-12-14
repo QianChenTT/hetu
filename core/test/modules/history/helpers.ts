@@ -4,6 +4,7 @@ import path from 'node:path'
 import type { Caller } from '../../../api/envelope.ts'
 import type { Call } from '../../../api/policy-jobs.ts'
 import { createHistory, type History, type HistoryOptions } from '../../../backend/providers/history/history.ts'
+import { TEST_BODY } from '../../waits.ts'
 
 export const git: Caller = { kind: 'plugin', id: 'git', half: 'worker', incarnation: 1 }
 export const editor: Caller = { kind: 'window', role: 'editor', n: 0 }
@@ -37,7 +38,7 @@ let n = 0
 export type Asking = { caller?: Caller, root?: Caller, onBehalf?: string }
 
 export const callOf = (action: string, args: unknown, as: Asking = {}): Call => ({
-  callId: `c${++n}`, caller: as.caller ?? git, root: as.root ?? as.caller ?? git, action, args, deadline: Date.now() + 30000,
+  callId: `c${++n}`, caller: as.caller ?? git, root: as.root ?? as.caller ?? git, action, args, deadline: Date.now() + TEST_BODY,
   ...(as.onBehalf !== undefined ? { onBehalf: as.onBehalf } : {}),
 })
 

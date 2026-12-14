@@ -2,11 +2,12 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { ActionResults, CoreStatus } from '../api/actions.ts'
 import type { Caller } from '../api/envelope.ts'
 import { cleanup, entryFor, filesFor, harness, stateOf, workerManifest } from './plugins-manager-fakes.ts'
+import { TEST_BODY } from './waits.ts'
 
 afterEach(cleanup)
 
 const editor: Caller = { kind: 'window', role: 'editor', n: 1 }
-const call = (caller: Caller, action: string, args?: unknown) => ({ callId: 'c1', caller, root: caller, action, args, deadline: Date.now() + 30_000 })
+const call = (caller: Caller, action: string, args?: unknown) => ({ callId: 'c1', caller, root: caller, action, args, deadline: Date.now() + TEST_BODY })
 const wrongHash = 'b'.repeat(64)
 
 // Hidden marks runs as a worker behind the editor bridge, so the editor page applies no plugin's code itself

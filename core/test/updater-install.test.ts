@@ -109,7 +109,7 @@ describe('the installer\'s download', () => {
   it('takes the newest as the one just written, whatever the clock says of the others', async () => {
     await mkdir(updates, { recursive: true })
     await writeFile(path.join(updates, 'a-written-last.exe'), 'later')
-    const ahead = new Date(Date.now() + 86_400_000)
+    const ahead = new Date(Date.now() + 86_400_000) // a file dated a day ahead, which is no wait
     await utimes(path.join(updates, 'a-written-last.exe'), ahead, ahead)
     await writeFile(path.join(updates, 'b-written-first.exe'), 'earlier')
     await downloadInstaller(signedFile(), download(INSTALLER), updates, { fetch: github().fetch })

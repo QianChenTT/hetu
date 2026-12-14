@@ -6,6 +6,7 @@ import type { Landing } from '../backend/plugins-manager/header.ts'
 import {
   cleanup, entryFor, filesFor, harness, hashOf, reasonOf, stateOf, until, workerManifest, writeFolder, type Files,
 } from './plugins-manager-fakes.ts'
+import { TEST_BODY } from './waits.ts'
 
 afterEach(cleanup)
 
@@ -235,7 +236,7 @@ describe('a staged update', () => {
 // A second staged update kept the first one's request, so its Confirm applied a version the human never saw
 describe('the request for an update', () => {
   const trusted = { kind: 'window' as const, role: 'trusted' as const, n: 1 }
-  const call = (action: string) => ({ callId: 'c1', caller: trusted, root: trusted, action, args: undefined, deadline: Date.now() + 30_000 })
+  const call = (action: string) => ({ callId: 'c1', caller: trusted, root: trusted, action, args: undefined, deadline: Date.now() + TEST_BODY })
 
   it('names the version it goes from and to', async () => {
     const made = await running()

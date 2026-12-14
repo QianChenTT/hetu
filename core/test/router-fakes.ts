@@ -15,6 +15,8 @@ import type { CoreLog, Recording } from '../backend/recording/header.ts'
 import { createRecording } from '../backend/recording/recording.ts'
 import { createGateActions } from '../backend/policy/gate/actions.ts'
 import type { Asks, RouterOptions, Served } from '../backend/router/header.ts'
+import { FAKE_ANSWER } from './waits.ts'
+import { until } from './until.ts'
 
 export const worker = (id: string, incarnation = 1): Caller => ({ kind: 'plugin', id, half: 'worker', incarnation })
 export const host = (id: string, incarnation = 1): Caller => ({ kind: 'plugin', id, half: 'host', incarnation })
@@ -24,6 +26,9 @@ export const trusted: Caller = { kind: 'window', role: 'trusted', n: 0 }
 export type Message = Record<string, unknown>
 
 export const tick = (ms = 10) => new Promise(resolve => setTimeout(resolve, ms))
+
+// The one until of the unit tests, from until.ts
+export { until }
 
 // The plugin table the router reads, with what the ways in told it through the router's door
 export class FakePluginsManager implements PluginTable {
@@ -329,7 +334,7 @@ export class Side {
     return id
   }
 
-  waitFor(match: (message: Message) => boolean, ms = 2000): Promise<Message> {
+  waitFor(match: (message: Message) => boolean, ms = FAKE_ANSWER): Promise<Message> {
     const found = this.inbox.find(match)
     if (found !== undefined) return Promise.resolve(found)
     return new Promise((resolve, reject) => {

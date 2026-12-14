@@ -19,6 +19,8 @@ import type { UiHooks } from '../frontend/editor/ui-port.ts'
 import { Versions } from '../frontend/editor/versions.ts'
 import { cleanup, FakeGuard, harness, windowWay } from './router-fakes.ts'
 import { FakeRuntime, filesFor, tempBase, tick, workerManifest, writeFolder, writeApproved } from './plugins-manager-fakes.ts'
+import { CORE_ANSWER, LONG_TEST_BODY } from './waits.ts'
+import { pollUntil } from './poll-until.ts'
 
 const open: (() => Promise<void>)[] = []
 const versionOf = (text: string) => createHash('sha256').update(text).digest('hex')
@@ -326,7 +328,7 @@ describe('an open note judged on where it is, never on the spelling it was opene
     const id = await human('public/a.md')
     expect(await port('pub').call('editor.read', { instance: id })).toMatchObject({ ok: true, result: { text: 'public text' } })
     expect(await link.call('luoshu.move', { from: 'public/a.md', to: 'private/a.md' })).toMatchObject({ ok: true })
-    for (let waited = 0; opened.opened.get(id)?.path !== 'private/a.md' && waited < 2000; waited += 10) await tick(10)
+    await pollUntil(() => opened.opened.get(id)?.path === 'private/a.md', { timeout: CORE_ANSWER, interval: 10, what: 'the note open at private/a.md' })
     await tick(30)
     expect(opened.opened.get(id)).toMatchObject({ path: 'private/a.md', gone: false })
     expect(texts.get(id)?.path).toBe('private/a.md')
@@ -502,7 +504,7 @@ describe('indexing a vault through the router with the log on', () => {
     expect(written.filter(record => record.event === 'audit.call' && record.action === 'luoshu.read').length).toBeGreaterThan(0)
     expect(totalMs).toBeLessThan(BUDGET_TOTAL_MS)
     expect(saveMs).toBeLessThan(BUDGET_SAVE_MS)
-  }, 60_000)
+  }, LONG_TEST_BODY)
 })
 
 // About 205 ms and 13 ms on the PC this was built on, alone. Under the full suite's load the run took 2.35 s there, so

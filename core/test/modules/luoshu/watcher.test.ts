@@ -5,6 +5,12 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu } from '../../../backend/providers/luoshu/luoshu.ts'
+import { untilWithin } from '../../until.ts'
+import { SETTLED, TEST_BODY } from '../../waits.ts'
+import { SETTLE_MS, WATCH_START_MS } from './watch-timing.ts'
+
+// The one until, with SETTLED as its limit: a suite that waits on timers and a real boot
+const until = untilWithin(SETTLED)
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 const tick = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
@@ -31,22 +37,15 @@ afterEach(async () => {
 
 async function watching(): Promise<Luoshu & { heard: [string, string][] }> {
   const heard: [string, string][] = []
-  made = Object.assign(createLuoshu({ publish: (topic, at) => heard.push([topic, at]), settleMs: 100 }), { heard })
+  made = Object.assign(createLuoshu({ publish: (topic, at) => heard.push([topic, at]), settleMs: SETTLE_MS }), { heard })
   made.role.open({ folder, dataDir: path.join(base, 'data'), installDir: path.join(base, 'install') })
-  // The watch starts once the folder is open
-  await tick(200)
+  // The watch starts once the folder is open, and nothing says when it has
+  await tick(WATCH_START_MS)
   return made
 }
 
-async function until(check: () => boolean, ms = 5000): Promise<void> {
-  for (let waited = 0; !check(); waited += 25) {
-    if (waited > ms) throw new Error('nothing arrived in time')
-    await tick(25)
-  }
-}
-
 async function write(luoshu: Luoshu, at: string, text: string, baseVersion?: string): Promise<unknown> {
-  const call: Call = { callId: `w${++n}`, caller: { kind: 'window', role: 'editor', n: 0 }, root: { kind: 'window', role: 'editor', n: 0 }, action: 'luoshu.write', args: { path: at, text, baseVersion }, deadline: Date.now() + 30000 }
+  const call: Call = { callId: `w${++n}`, caller: { kind: 'window', role: 'editor', n: 0 }, root: { kind: 'window', role: 'editor', n: 0 }, action: 'luoshu.write', args: { path: at, text, baseVersion }, deadline: Date.now() + TEST_BODY }
   const prepared = await luoshu.provider.prepare(call)
   return luoshu.provider.perform(call, prepared as Prepared)
 }
@@ -56,7 +55,7 @@ describe('the watcher', () => {
     const luoshu = await watching()
     await writeFile(path.join(folder, 'journal', 'b.md'), 'from obsidian')
     await until(() => luoshu.heard.length > 0)
-    await tick(300)
+    await tick(3 * SETTLE_MS)
     expect(luoshu.heard).toEqual([['outside', 'journal/b.md']])
   })
 
@@ -70,7 +69,7 @@ describe('the watcher', () => {
   it('takes hetu\'s own write for its own, then an outside save over it for outside', async () => {
     const luoshu = await watching()
     await write(luoshu, 'a.md', 'from hetu', sha('note a'))
-    await tick(500)
+    await tick(5 * SETTLE_MS)
     expect(luoshu.heard).toEqual([['changed', 'a.md']])
     await writeFile(path.join(folder, 'a.md'), 'from obsidian')
     await until(() => luoshu.heard.length > 1)
@@ -80,10 +79,10 @@ describe('the watcher', () => {
   it('hears an outside save of the bytes hetu wrote last once an outside save came between', async () => {
     const luoshu = await watching()
     await write(luoshu, 'a.md', 'v2', sha('note a'))
-    await tick(400)
+    await tick(4 * SETTLE_MS)
     await writeFile(path.join(folder, 'a.md'), 'v1')
     await until(() => luoshu.heard.length > 1)
-    await tick(400)
+    await tick(4 * SETTLE_MS)
     await writeFile(path.join(folder, 'a.md'), 'v2')
     await until(() => luoshu.heard.length > 2)
     expect(luoshu.heard).toEqual([['changed', 'a.md'], ['outside', 'a.md'], ['outside', 'a.md']])
@@ -94,7 +93,7 @@ describe('the watcher', () => {
     await writeFile(path.join(folder, '.git', 'index'), 'x')
     await writeFile(path.join(folder, 'journal', '.c.md.1234.hetu-tmp'), 'x')
     await mkdir(path.join(folder, 'empty'))
-    await tick(600)
+    await tick(6 * SETTLE_MS)
     expect(luoshu.heard).toEqual([])
   })
 
@@ -110,10 +109,10 @@ describe('the watcher', () => {
     await writeFile(path.join(folder, 'journal', 'deep', '.config', 'x.md'), 'x')
     await writeFile(path.join(folder, 'journal', '.todo.md'), 'todo')
     await writeFile(path.join(folder, '.hidden.md'), 'hidden')
-    await tick(600)
+    await tick(6 * SETTLE_MS)
     await writeFile(path.join(folder, 'a.md'), 'from obsidian')
     await until(() => luoshu.heard.length > 0)
-    await tick(300)
+    await tick(3 * SETTLE_MS)
     expect(luoshu.heard).toEqual([['outside', 'a.md']])
   })
 
@@ -127,7 +126,7 @@ describe('the watcher', () => {
     const luoshu = await watching()
     await utimes(file, new Date(), mtime)
     expect((await stat(file)).mtimeMs).toBe(mtime.getTime())
-    await tick(600)
+    await tick(6 * SETTLE_MS)
     expect(luoshu.heard).toEqual([])
   })
 
@@ -135,7 +134,7 @@ describe('the watcher', () => {
     const luoshu = await watching()
     await writeFile(path.join(folder, 'c.md'), 'brief')
     await unlink(path.join(folder, 'c.md'))
-    await tick(600)
+    await tick(6 * SETTLE_MS)
     expect(luoshu.heard).toEqual([])
   })
 
@@ -143,7 +142,7 @@ describe('the watcher', () => {
     const luoshu = await watching()
     luoshu.role.open({ folder: null, dataDir: path.join(base, 'data'), installDir: path.join(base, 'install') })
     await writeFile(path.join(folder, 'a.md'), 'later')
-    await tick(500)
+    await tick(5 * SETTLE_MS)
     expect(luoshu.heard).toEqual([])
   })
 })
