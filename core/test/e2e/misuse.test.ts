@@ -460,10 +460,12 @@ describe('a view frame', () => {
       while (Date.now() < end) { /* the page's thread held */ }
     }, wait)
   }, [after, ms] as const)
-  // Holds the page's thread for ms from the moment focus leaves its document for a frame. The page takes focus back in a
-  // turn after its own blur, so the hold comes first and only main stands between the frame and the keys typed meanwhile
+  // Holds the page's thread for ms from the window's next blur, whatever moves focus away: a frame taking it or the OS
+  // giving it to another window. The page takes focus back in a turn after its own blur, so the hold comes first and
+  // only main stands between the frame and the keys typed meanwhile. window.heldOnBlur says the hold ran
   const holdPageOnBlur = (editor: Page, ms: number) => editor.evaluate(hold => {
     window.addEventListener('blur', () => {
+      (window as unknown as { heldOnBlur: boolean }).heldOnBlur = true
       const end = Date.now() + hold
       while (Date.now() < end) { /* the page's thread held */ }
     }, { capture: true, once: true })
@@ -620,6 +622,8 @@ describe('a view frame', () => {
     // A key that reached the frame late would show within this time, so 300 ms is given before the frame's keys are read as none
     await tick(300)
     expect((await said()).some(data => data.tried === true)).toBe(true)
+    // A hold that never ran lets the page pull focus back at once, which would hide a guard that let the frame's keys through
+    expect(await editor.evaluate('window.heldOnBlur')).toBe(true)
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
     expect(dropped.length).toBeGreaterThan(0)
     await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
