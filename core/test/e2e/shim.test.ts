@@ -10,6 +10,7 @@ import { DOOR_FILE } from '../../backend/plugins-manager/verify.ts'
 import { hashFiles, readFiles } from '../../lib/hash-files.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
+import { CORE_ANSWER, FIRST_IN_LINE_WAIT } from '../waits.ts'
 import { appCommand, assertAppBuilt, cleanup, editorPage, env, launch, logged, pageAt, repo, sandboxArgs, temp, tick, until, visibleWindows } from './helpers.ts'
 
 // The shim's proof: hetu.exe --mcp-stdio twice against a running hetu with the shipped http and a fake mcp in the
@@ -25,8 +26,6 @@ afterEach(async () => {
 })
 
 const PIPE = pipeName(process.platform, userInfo().username)
-// The trusted window's input delay and a little more, so a click after it lands
-const PAST_DELAY = 1300
 const sdk = path.join(import.meta.dirname, '..', '..', 'sdk', 'index.ts').split(path.sep).join('/')
 
 // A plugin-folder plugin hetu doesn't ship, approved unsigned by its hash, holding door.handle. It answers a request
@@ -125,17 +124,17 @@ describe('hetu --mcp-stdio', () => {
     first.send(initialize)
     const notice = editor.getByRole('button', { name: 'A security change is waiting: consent.ask "mcp-http-handler"' })
     await notice.waitFor()
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await notice.click()
     const trusted = await pageAt(app, 'hetu://trusted/')
     await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
     const heading = trusted.locator('section.request h1')
     await until(async () => (await heading.innerText()).startsWith('Connect the client "claude-code"'))
     expect(await heading.innerText()).toMatch(/^Connect the client "claude-code" with no name, a program on this computer reaching hetu over the local pipe, through mcp-http-handler as "claude-code#[1-9]\d*"$/)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await trusted.getByRole('button', { name: 'Confirm' }).click()
 
-    await until(() => first.lines().length === 1, 20_000)
+    await until(() => first.lines().length === 1, CORE_ANSWER)
     const one = label(first.lines()[0])
     expect(one).toMatch(/^claude-code#[1-9]\d*$/)
     expect(first.lines()[0]).toEqual({ jsonrpc: '2.0', id: 1, result: { onBehalf: one } })
@@ -148,7 +147,7 @@ describe('hetu --mcp-stdio', () => {
     // The second session of a client confirmed in this run joins with no connect of its own
     const second = await shim(dataDir, installDir)
     second.send(initialize)
-    await until(() => second.lines().length === 1, 20_000)
+    await until(() => second.lines().length === 1, CORE_ANSWER)
     const two = label(second.lines()[0])
     expect(two).toMatch(/^claude-code#[1-9]\d*$/)
     expect(two).not.toBe(one)

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
+import { DRAWN } from '../waits.ts'
 import { cleanup, editorPage, launch, logged, temp, tick, until, workersPage } from './helpers.ts'
 
 afterEach(cleanup)
@@ -153,6 +154,7 @@ describe('the rows of a list', () => {
     await until(async () => (await row(editor, 10).evaluate(element => element.style.backgroundColor)) === HOVER)
     await lift(app, 10)
     await until(async () => (await row(editor, 10).evaluate(element => (element as HTMLElement).offsetTop)) === 0)
+    // A late hover of the lifted row would show its color again within this time, so 300 ms is given before the color is read as clear
     await tick(300)
     expect(await row(editor, 10).evaluate(element => element.style.backgroundColor)).toBe('')
   })
@@ -171,7 +173,7 @@ describe('the rows of a list', () => {
     await sizeTo(app, 900, Math.min(1000, tall))
     await until(async () => (await list(editor).evaluate(element => element.clientHeight)) > small * 3)
     const height = await list(editor).evaluate(element => element.clientHeight)
-    await until(async () => Math.max(...(await drawn(editor)).map(at => at.bottom)) >= height, 5_000)
+    await until(async () => Math.max(...(await drawn(editor)).map(at => at.bottom)) >= height, DRAWN)
   })
 
   it('draws rows a screen past each edge of the list, so a fast scroll lands on rows already drawn', async () => {
@@ -182,7 +184,7 @@ describe('the rows of a list', () => {
     await until(async () => {
       const at = await drawn(editor)
       return Math.min(...at.map(each => each.top)) <= top - height && Math.max(...at.map(each => each.bottom)) >= top + 2 * height
-    }, 5_000)
+    }, DRAWN)
   })
 
   it('takes away and puts back only the rows that left or came on a scroll, never one still drawn', async () => {
@@ -197,6 +199,7 @@ describe('the rows of a list', () => {
     })
     const before = new Set(await list(editor).evaluate(element => [...(element.firstElementChild as HTMLElement).children].map(child => child.textContent)))
     await scrollTo(editor, 53 * ROW_HEIGHT)
+    // The scroll redraws the list on its own frames and nothing marks it done, so 200 ms is given before the rows now drawn are read
     await tick(200)
     const after = new Set(await list(editor).evaluate(element => [...(element.firstElementChild as HTMLElement).children].map(child => child.textContent)))
     const removed = await editor.evaluate(() => (globalThis as unknown as { removed: string[] }).removed)

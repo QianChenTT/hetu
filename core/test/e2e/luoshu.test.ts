@@ -3,12 +3,11 @@ import path from 'node:path'
 import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
+import { FIRST_IN_LINE_WAIT } from '../waits.ts'
 import { cleanup, editorPage, launch, logged, pageAt, temp, tick, until, visibleWindows } from './helpers.ts'
 import { ask, stubPicker, type Reply } from '../drive.ts'
 
 afterEach(cleanup)
-
-const PAST_DELAY = 1300
 
 const codeOf = (reply: Reply) => (reply.ok ? 'ok' : reply.refusal?.code)
 
@@ -45,17 +44,17 @@ describe('the luoshu in the install', () => {
     expect(codeOf(await ask(editor, 'luoshu.read', { path: 'a.md' }))).toBe('unavailable')
 
     await stubPicker(app, notes)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await editor.getByRole('button', { name: 'Plugins and security' }).click()
     const trusted = await pageAt(app, 'hetu://trusted/')
     await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await trusted.getByRole('tab', { name: 'Notes folder', exact: true }).click()
     await until(async () => (await trusted.locator('#root').innerText()).includes('No folder is picked, so hetu has no notes to work on'))
     // The startup screen's first step offers the same dialog, so the Notes section's button is the one clicked
     await trusted.locator('section.luoshu').getByRole('button', { name: 'Pick a folder' }).click()
     await until(async () => (await trusted.locator('#root').innerText()).includes(`Use "${notes}" as the notes folder`))
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await trusted.getByRole('button', { name: 'Confirm' }).click()
     await until(async () => (await trusted.locator('section.luoshu .label').allInnerTexts()).includes(notes))
     expect((await new StateStore(dataDir).load()).state.luoshu).toEqual({ folder: notes })

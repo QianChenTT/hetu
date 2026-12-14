@@ -93,6 +93,7 @@ describe('a status redraw of the core layer', () => {
     await shows(editor, unsigned(1))
     expect(await hide(editor, 1).evaluate(node => node === document.activeElement)).toBe(true)
     await editor.keyboard.up('Space')
+    // Space was just released and a late hide of the line would come from it, which no event announces, so 300 ms is given before the line is read as still shown
     await editor.waitForTimeout(300)
     expect(await lines(editor)).toContain(unsigned(1))
   })

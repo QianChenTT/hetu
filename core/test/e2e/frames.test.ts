@@ -9,12 +9,10 @@ import { partition } from '../../backend/runtime/sessions.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { rowOf } from '../trusted-rows.ts'
+import { DRAWN, FIRST_IN_LINE_WAIT } from '../waits.ts'
 import { cleanup, editorPage, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows, workersPage, openByHand, writeOpener } from './helpers.ts'
 
 afterEach(cleanup)
-
-// The trusted window takes no click within its input delay
-const PAST_DELAY = 1300
 
 const sdk = path.join(import.meta.dirname, '..', '..', 'sdk', 'index.ts').split(path.sep).join('/')
 
@@ -102,6 +100,7 @@ async function showEach(editor: Page): Promise<void> {
   const count = await titles.count()
   for (let at = 0; at < count; at++) {
     await titles.nth(at).click()
+    // Each title is clicked in turn and 200 ms is given for its note to show and its frames to be made before the next click
     await tick(200)
   }
 }
@@ -182,6 +181,7 @@ describe('view frames', () => {
     await post(worker, 'go')
     await until(() => logged(dataDir, 'frame.navigated', { plugin: 'kanban' }))
     await until(async () => (await editor.locator('#editors iframe.hetu-frame').count()) === 0)
+    // The frame navigated and was removed so a late hello from it would show within this time, so 500 ms is given before the messages are counted as one
     await tick(500)
     expect(await messages(worker)).toHaveLength(1)
     await found('navigated after load', { removed: true, recorded: true, hellos: (await messages(worker)).length })
@@ -191,6 +191,7 @@ describe('view frames', () => {
     const early = 'location.replace("elsewhere.html")'
     const { editor, worker, dataDir } = await started({ html: page('early.js'), files: { 'early.js': early } })
     await until(async () => (await editor.locator('#editors iframe.hetu-frame').count()) === 1)
+    // A frame that navigates before its first load might still be loaded late, which no event says, so 1.5 s is given before the hellos are counted
     await tick(1500)
     const result = {
       hellos: (await messages(worker)).length,
@@ -217,6 +218,7 @@ describe('view frames', () => {
 
   it('probes module scripts in a view', async () => {
     const { worker } = await started({ html: page('module.js', 'type="module" '), files: { 'module.js': board } })
+    // A measuring window: a module script that runs says so by a message and none comes if it does not run, so 3 s is given for a late one before whether it ran is read
     await tick(3000)
     const ran = (await messages(worker)).length > 0
     await found('module scripts', { ran })
@@ -230,12 +232,13 @@ describe('view frames', () => {
       return (contents?.mainFrame.framesInSubtree ?? []).map(frame => ({ url: frame.url.replace(/[0-9a-f]{32}/, '<token>'), processId: frame.processId, osProcessId: frame.osProcessId }))
     })
     await post(worker, 'spin')
+    // The frame spins after the post and nothing says it has started, so 500 ms is given for the spin to begin before the note is opened by hand and its time is measured
     await tick(500)
     await openByHand(editor, 'a.md')
     const before = Date.now()
     await editor.locator('.editor:not([hidden]) .cm-content').click()
     await editor.keyboard.type('still typing')
-    await until(async () => (await editor.locator('.editor:not([hidden]) .cm-content').innerText()) === 'still typing', 5000)
+    await until(async () => (await editor.locator('.editor:not([hidden]) .cm-content').innerText()) === 'still typing', DRAWN)
     const typedMs = Date.now() - before
     await found('frame freeze', { processes, typedMs })
     const editorProcess = processes.find(frame => frame.url === 'hetu://editor/')?.osProcessId
@@ -295,11 +298,11 @@ describe('a host for each plugin\'s frames', () => {
     expect(await status(app, 'hetu://kanban.views/icon/icon.svg')).toBe(200)
     expect(await status(app, 'hetu://my--board.views/icon/icon.svg')).toBe(200)
 
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await editor.getByRole('button', { name: 'Plugins and security' }).click()
     const trusted = await pageAt(app, 'hetu://trusted/')
     await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     // Stop stands in the row once it is opened
     const kanbanRow = rowOf(trusted, 'folder:kanban')
     await kanbanRow.getByRole('button', { name: 'kanban', exact: true }).click()
@@ -374,6 +377,7 @@ describe('the theme in a frame', () => {
     })
     await until(async () => (await messages(worker)).length === 3)
     expect((await messages(worker))[2]).toEqual({ connected: variables, sheet: '#202020' })
+    // A fourth hello would show if the frame loaded again and none must, so 300 ms is given before the messages are counted as three
     await tick(300)
     expect(await messages(worker)).toHaveLength(3)
   })

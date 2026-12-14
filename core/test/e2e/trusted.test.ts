@@ -8,13 +8,11 @@ import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, hashOf, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
 import { editLimit, openInstall, rowOf, switchOf } from '../trusted-rows.ts'
+import { FIRST_IN_LINE_WAIT } from '../waits.ts'
 import { cleanup, editorPage, exited, launch, logged, pageAt, records, temp, tick, until, visibleWindows, workersPage } from './helpers.ts'
 import { ask, openTrusted, stubPicker } from '../drive.ts'
 
 afterEach(cleanup)
-
-// The input delay and a little more, so a click after it lands
-const PAST_DELAY = 1300
 
 // An empty install folder, so no door runs and the door reads as missing. The gate and the other core modules ship
 // inside the core
@@ -85,6 +83,7 @@ describe('the core\'s log failing while hetu runs', () => {
         return await rename(from, to)
       } catch (err) {
         if (!['EPERM', 'EBUSY', 'EACCES'].includes((err as NodeJS.ErrnoException).code ?? '') || tries >= 50) throw err
+        // The retry interval of a file another program holds, not a wait on a limit
         await tick(200)
       }
     }
@@ -130,10 +129,10 @@ describe('the core\'s log failing while hetu runs', () => {
     for (const [button, kept] of [['Restart hetu', true], ['Quit', false]] as const) {
       const app = await start(dataDir, installDir)
       const editor = await editorPage(app)
-      await tick(PAST_DELAY)
+      await tick(FIRST_IN_LINE_WAIT)
       await editor.getByRole('button', { name: 'Plugins and security' }).click()
       const page = await trustedPage(app)
-      await tick(PAST_DELAY)
+      await tick(FIRST_IN_LINE_WAIT)
       const done = exited(app)
       await page.getByRole('button', { name: button, exact: true }).click()
       expect(await done).toBe(0)
@@ -219,6 +218,7 @@ describe('a prompt a plugin\'s call raises', () => {
     // landed inside the delay by the page's clock. A slower machine skips it, the delay checked by when the trusted
     // window was created at the end
     await notice.click()
+    // A quiet period: a click inside the delay opens no window and one opened late would show within this time, so 500 ms is given before the notice's times are read
     await tick(500)
     const times = await noticeTimes(editor)
     expect(times.shown, 'notice drawn before its times were recorded').toBeDefined()
@@ -240,7 +240,7 @@ describe('a prompt a plugin\'s call raises', () => {
     expect(request.kind).toBe('item.on')
     expect((await ask(editor, 'security.confirm', { requestId: request.id })).refusal?.code).toBe('not-granted')
 
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await notice.click()
     const page = await trustedPage(app)
     await showing(page, 'Let asker call the plugin "target"')
@@ -271,11 +271,12 @@ describe('a prompt a plugin\'s call raises', () => {
       if (clicked) cancel.click()
       return { confirmed: reply.refusal?.code, clicked }
     }, [9_100_001, request.id, INPUT_DELAY_MS - CLOCK_SLACK_MS] as const)
+    // The press inside the delay is throttled and a late effect on the held request would show within this time, so 200 ms is given before the answer and the pending request are read
     await tick(200)
     expect(pressed.confirmed).toBe('throttled')
     expect((await ask(editor, 'core.status')).result).toMatchObject({ pending: [{ id: request.id }] })
 
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await page.getByRole('button', { name: 'Confirm' }).click()
     await until(() => logged(dataDir, 'security.applied', { kind: 'item.on', target: 'asker' }))
     const entry = (await new StateStore(dataDir).load()).state.plugins.asker
@@ -295,10 +296,11 @@ describe('a prompt a plugin\'s call raises', () => {
     const dataDir = await data()
     const app = await start(dataDir, await install())
     const editor = await editorPage(app)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await editor.getByRole('button', { name: 'Plugins and security' }).click()
     const page = await trustedPage(app)
     await page.evaluate(() => { location.href = 'hetu://editor/' })
+    // The page was sent to the editor's address and a late navigation would show within this time, so 300 ms is given before the address is read as still the trusted window's
     await tick(300)
     expect(page.url()).toBe('hetu://trusted/')
   })
@@ -316,12 +318,12 @@ describe('the plugin list', () => {
     const app = await start(dataDir, await install())
     const editor = await editorPage(app)
     await until(() => logged(dataDir, 'plugin.unresponsive', { plugin: 'hung' }))
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await editor.getByRole('button', { name: 'Plugins and security' }).click()
     const page = await trustedPage(app)
     const row = rowOf(page, 'folder:hung')
     await until(async () => (await row.locator('.word').textContent()) === 'no reply')
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await row.getByRole('button', { name: 'hung', exact: true }).click()
     expect(await row.innerText()).toContain('From the plugin folder, runs sandboxed')
     await row.getByRole('button', { name: 'Stop hung', exact: true }).click()
@@ -340,7 +342,7 @@ describe('the press behind a Confirm', () => {
     await openTrusted(editor)
     const page = await trustedPage(app)
     await showing(page, 'Set the limit Time to start (ms) to 20000 for every plugin')
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     return { dataDir, app, page, requestId: held.held }
   }
   const limitSet = async (dataDir: string) => (await new StateStore(dataDir).load()).state.switches.limits.all.readyMs === 20000
@@ -353,7 +355,7 @@ describe('the press behind a Confirm', () => {
     await showing(page, 'no click or key press came with it')
     // A press spent on a tab a while ago counts for nothing
     await tabTo(page, 'Limits')
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     expect((await ask(page, 'security.confirm', { requestId })).refusal?.code).toBe('throttled')
     expect(await limitSet(dataDir)).toBe(false)
 
@@ -369,6 +371,7 @@ describe('the press behind a Confirm', () => {
       webContents.getAllWebContents().find(each => each.getURL() === 'hetu://trusted/')!.sendInputEvent({ type, keyCode })
     }, [type, keyCode] as const)
     await send('keyDown')
+    // The key down on Confirm must confirm nothing before the key up and a late confirm would be logged within this time, so 300 ms is given before the log is read
     await tick(300)
     expect(await logged(dataDir, 'security.confirm', { kind: 'limit.set' })).toBe(false)
     await send('keyUp')
@@ -379,10 +382,10 @@ describe('the press behind a Confirm', () => {
     const dataDir = await data({ switches: { confirmOff: true } })
     const app = await start(dataDir, await install())
     const editor = await editorPage(app)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await editor.getByRole('button', { name: 'Plugins and security' }).click()
     const page = await trustedPage(app)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     expect((await ask(page, 'security.request', { change: { kind: 'skipVerification', on: true } })).refusal?.code).toBe('throttled')
     await tabTo(page, 'Limits')
     await editLimit(page, 'Time to start')
@@ -398,7 +401,7 @@ describe('the switches and limits', () => {
     const dataDir = await data()
     const app = await start(dataDir, await install())
     const editor = await editorPage(app)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await editor.getByRole('button', { name: 'Plugins and security' }).click()
     const page = await trustedPage(app)
     // The note about the install folder is drawn on macOS only, under the install controls the fold holds
@@ -406,13 +409,13 @@ describe('the switches and limits', () => {
     await until(async () => (await page.locator('.install-controls').count()) === 1)
     const mac = await page.evaluate(() => /Mac/.test(navigator.platform))
     expect((await page.locator('.install-controls').innerText()).includes('On macOS, programs running as you can change hetu’s install')).toBe(mac)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await tabTo(page, 'Limits')
     await editLimit(page, 'Time to start')
     await page.getByLabel('New value for Time to start').fill('20 s')
     await page.locator('.limit', { hasText: 'Time to start' }).getByRole('button', { name: 'Set', exact: true }).click()
     await showing(page, 'Set the limit Time to start (ms) to 20000 for every plugin')
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await page.getByRole('button', { name: 'Confirm' }).click()
     await until(async () => await page.locator('.limit', { hasText: 'Time to start' }).locator('.limit-now').textContent() === '20 s')
     expect((await new StateStore(dataDir).load()).state.switches.limits.all).toEqual({ readyMs: 20000 })
@@ -421,7 +424,7 @@ describe('the switches and limits', () => {
     await page.locator('summary').click()
     await switchOf(page, 'Ask for a Confirm in this window').click()
     await showing(page, 'Apply changes made in this window without a Confirm')
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await page.getByRole('button', { name: 'Confirm' }).click()
     await until(async () => await switchOf(page, 'Ask for a Confirm in this window').getAttribute('aria-checked') === 'false')
 
@@ -436,10 +439,10 @@ describe('the switches and limits', () => {
     const dataDir = await data()
     const app = await start(dataDir, await install())
     const editor = await editorPage(app)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await editor.getByRole('button', { name: 'Plugins and security' }).click()
     const page = await trustedPage(app)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await tabTo(page, 'Switches')
     await page.locator('summary').click()
     const gate = rowOf(page, 'core:gate')
@@ -447,7 +450,7 @@ describe('the switches and limits', () => {
     await switchOf(gate, 'gate').click()
     await showing(page, 'Switch gate off')
     const confirm = page.getByRole('button', { name: 'Confirm' })
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     expect(await confirm.isDisabled()).toBe(true)
     await page.getByLabel('Type gate to confirm').fill('gat')
     expect(await confirm.isDisabled()).toBe(true)
@@ -504,14 +507,14 @@ export default definePlugin({
     const fields = [long, 'client-1', 'cIient-1']
 
     // Each ask waits for the human, who confirms it in the trusted window once its delay passed
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await editor.getByRole('button', { name: 'Plugins and security' }).click()
     const page = await trustedPage(app)
     for (const field of fields) {
       expect(await askFor(worker, field)).toEqual({ asked: 'waiting' })
       await until(async () => (await page.locator('section.request h1 span.label').innerText().catch(() => '')) === JSON.stringify(field))
       expect(await page.locator('section.request h1').innerText()).toBe(`Give ${JSON.stringify(field)} under asker what it asks for through callee`)
-      await tick(PAST_DELAY)
+      await tick(FIRST_IN_LINE_WAIT)
       await page.getByRole('button', { name: 'Confirm' }).click()
       await until(async () => (await page.locator('section.request').count()) === 0)
     }
@@ -557,10 +560,10 @@ export default definePlugin({
     expect(new Set(Object.values(measured.widths)).size).toBe(1)
 
     // Cancel and revoke turns the waiting pair away, Revoke takes a pair's items at once with no Confirm
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await page.getByRole('button', { name: 'Cancel and revoke' }).click()
     await until(async () => (await pair('client-2').locator('.word').textContent()) === 'revoked')
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await pair('client-1').getByRole('button', { name: 'Revoke' }).click()
     await until(async () => (await pair('client-1').locator('.word').textContent()) === 'revoked')
     expect(await page.locator('section.request').count()).toBe(0)
@@ -597,17 +600,17 @@ describe('a plugin’s class', () => {
     const editor = await editorPage(app)
     // The grant risk classifier is a core module, on from the start
     await until(() => logged(dataDir, 'core.ready', { 'grant-risk-classifier': 'on' }))
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await editor.getByRole('button', { name: 'Plugins and security' }).click()
     const page = await trustedPage(app)
     const writer = rowOf(page, 'folder:writer')
     await until(async () => (await writer.locator('.word').textContent()) === 'waiting')
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     // hetu raises the approval of a plugin it found, which stands at the top, so the row points to it
     await writer.getByRole('button', { name: 'Go to the request for writer', exact: true }).click()
     await showing(page, 'Class 4, Powerful: it can read notes and reach the network, so it could send notes out')
     await showing(page, 'Through the plugins it is linked to by calls it can send data to and get data from "example.com" over the network')
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await page.getByRole('button', { name: 'Confirm' }).click()
     await showing(page, 'class 4')
     const notice = editor.getByRole('button', { name: 'The plugin "writer" asks to use something for the first time' })
@@ -648,20 +651,21 @@ describe('the startup flow', () => {
     expect(await page.getByRole('tab', { selected: true }).innerText()).toBe('Get started')
     expect(await step()).toBe('Pick the notes folder')
     expect(await guide.getByRole('button', { name: 'Pick a folder' }).count()).toBe(1)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     // Next is held until a folder is confirmed, its press acting on nothing
     const next = guide.getByRole('button', { name: 'Next' })
     expect(await next.getAttribute('aria-disabled')).toBe('true')
     expect(await guide.innerText()).toContain('Pick a folder and confirm it to go on')
     await next.click({ force: true })
     await next.evaluate(button => (button as HTMLElement).click())
+    // The clicks on the disabled Next must change no step and a late one would show within this time, so 300 ms is given before the step is read
     await tick(300)
     expect(await step()).toBe('Pick the notes folder')
     await stubPicker(app, await temp())
     await guide.getByRole('button', { name: 'Pick a folder' }).click()
     await showing(page, 'The folder you picked waits for your Confirm')
     expect(await next.getAttribute('aria-disabled')).toBe('true')
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await page.getByRole('button', { name: 'Confirm' }).click()
     await until(async () => await next.getAttribute('aria-disabled') === null)
     expect(await guide.getByRole('button', { name: 'Pick the notes folder (done)' }).count()).toBe(1)
@@ -691,6 +695,7 @@ describe('the startup flow', () => {
     await app.evaluate(({ BrowserWindow }) => {
       for (const window of BrowserWindow.getAllWindows()) if (window.webContents.getURL() === 'hetu://trusted/') window.close()
     })
+    // Closing the window does nothing while the flow is due and a late close would show within this time, so 500 ms is given before the visible windows are read
     await tick(500)
     expect((await visibleWindows(app)).sort()).toEqual(['hetu://editor/', 'hetu://trusted/'])
     const done = exited(app)
@@ -713,13 +718,13 @@ describe('the startup flow', () => {
     const heading = () => step()
     const steps = guide.getByRole('list', { name: 'Steps' })
     await until(async () => await guide.count() === 1)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await steps.getByRole('button', { name: 'Install your first plugin' }).click()
     await until(async () => (await heading()) === 'Install your first plugin')
     expect(await steps.getByRole('button', { name: 'Install your first plugin' }).getAttribute('aria-current')).toBe('step')
     await guide.getByRole('button', { name: 'Install from a zip' }).click()
     await showing(page, '"Greeter" (greeter), version 1.0.0')
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await page.locator('section.installing').getByRole('button', { name: 'Install', exact: true }).click()
     await showing(page, 'Class 1, Reader')
     const confirm = page.getByRole('button', { name: 'Confirm' })
@@ -731,7 +736,7 @@ describe('the startup flow', () => {
     expect(await guide.getByRole('button', { name: 'Approve', exact: true }).count()).toBe(0)
     expect(await confirm.isDisabled()).toBe(true)
     await steps.getByRole('button', { name: 'Install your first plugin' }).click()
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await confirm.click()
     await until(() => logged(dataDir, 'plugin.started', { plugin: 'greeter' }))
     await showing(page, '1 plugin in the plugin folder')
@@ -757,10 +762,10 @@ describe('the Install button', () => {
     await stubPicker(app, zip)
     const editor = await editorPage(app)
     await until(() => logged(dataDir, 'core.ready'))
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await editor.getByRole('button', { name: 'Plugins and security' }).click()
     const page = await trustedPage(app)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     // Cancel drops the staging main made
     await openInstall(page)
     await page.getByRole('button', { name: 'Install from a zip' }).first().click()
@@ -768,15 +773,15 @@ describe('the Install button', () => {
     await page.locator('section.installing').getByRole('button', { name: 'Cancel' }).click()
     await until(async () => !(await text(page)).includes('"Greeter" (greeter)'))
     await until(async () => (await readdir(path.join(dataDir, 'staging', 'installs'))).length === 0)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await page.getByRole('button', { name: 'Install from a zip' }).first().click()
     await showing(page, '"Greeter" (greeter), version 1.0.0')
     await showing(page, `From the zip "${zip}"`)
     expect(await text(page)).toContain('Read the notes at "notes/**"')
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await page.getByRole('button', { name: 'Install', exact: true }).click()
     await showing(page, 'Class 1, Reader')
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await page.getByRole('button', { name: 'Confirm' }).click()
     await until(() => logged(dataDir, 'plugin.started', { plugin: 'greeter' }))
     const { state } = await new StateStore(dataDir).load()
@@ -791,7 +796,7 @@ describe('the trusted page across a redraw', () => {
   it('keeps a link being typed in the same field with its caret when an event redraws the page, beside a status line read aloud', async () => {
     const app = await start(await data(), await install())
     const editor = await editorPage(app)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await editor.getByRole('button', { name: 'Plugins and security' }).click()
     const page = await trustedPage(app)
     await openInstall(page)
