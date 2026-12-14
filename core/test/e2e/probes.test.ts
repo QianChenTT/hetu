@@ -180,6 +180,7 @@ describe('the probes in a worker', () => {
         clearInterval(scope.timer)
         scope.lag = 0
         scope.last = performance.now()
+        // A sampler that records the longest gap between its own ticks, which is the event loop's lag. It waits on nothing
         scope.timer = setInterval(() => {
           const now = performance.now()
           scope.lag = Math.max(scope.lag, now - scope.last - 10)

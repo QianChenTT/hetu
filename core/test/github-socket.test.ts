@@ -65,6 +65,7 @@ describe('a body read through Node\'s fetch', () => {
     const { fetch, closed } = await serve((_request, response) => {
       response.writeHead(200)
       const chunk = Buffer.alloc(16 * 1024)
+      // A pump that keeps the body coming past the cap, so the server writes while the client refuses. It waits on nothing
       const pump = setInterval(() => response.write(chunk), 5)
       response.on('close', () => clearInterval(pump))
     })
