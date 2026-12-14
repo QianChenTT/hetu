@@ -10,6 +10,7 @@ import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { quiet, type Quieted } from '../drive.ts'
 import { writeApproved } from '../plugins-manager-fakes.ts'
 import { drivenApp, pageAt, processEnv, sleep, START_LOCK, until } from './instance.ts'
+import { WINDOW_PAINTED } from '../waits.ts'
 import { takeLock } from './lock.ts'
 import { freeGb } from './memory.ts'
 
@@ -112,7 +113,7 @@ export async function timedRun(context: TestContext, data: string, kind: Kind, r
       }
     })
     const shownAt = async () => await app.evaluate(() => (globalThis as unknown as { tier0Shown?: { made: number, shown: number } }).tier0Shown) ?? null
-    await until(async () => await shownAt() !== null, 'the editor window shown')
+    await until(async () => await shownAt() !== null, 'the editor window shown', WINDOW_PAINTED)
     await unlock()
     const { made, shown } = (await shownAt())!
     const firstNote = await openFirstNote(await pageAt(app, 'hetu://editor/'), row, text)
@@ -154,7 +155,7 @@ export async function closeOrKill(app: ElectronApplication, child: ChildProcess)
 // The text must not be in the editor before the click, or the click would time nothing
 async function openFirstNote(editor: Page, row: string, text: string): Promise<number> {
   const explorer = () => editor.frames().find(frame => frame.url().includes('file-explorer.views'))
-  await until(() => explorer() !== undefined, 'the explorer frame')
+  await until(() => explorer() !== undefined, 'the explorer frame', WINDOW_PAINTED)
   const target = explorer()!.locator('[role=treeitem]', { hasText: row }).first()
   await until(async () => await target.count() === 1, `the ${row} row`)
   const already = await editor.evaluate(text => {

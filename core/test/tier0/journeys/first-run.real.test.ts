@@ -20,6 +20,7 @@ import { counted } from '../log.ts'
 import { listenerOn, parentOf } from '../processes.ts'
 import { agree } from '../state.ts'
 import { openInstall, rowOf, switchOf } from '../../trusted-rows.ts'
+import { WINDOW_PAINTED } from '../../waits.ts'
 import { drawn, EMITTED_FOCUS, firstSeen, openRow, pressArmed, settled, shown, throughDelay } from './trusted.ts'
 
 const pair = { name: 'pair', plugins: ['file-explorer', 'links'] }
@@ -80,7 +81,7 @@ describe('first run and plugins on the driven build', () => {
     const instance = await start(context, { profile: profiles.shipped, route: 'install', firstRun: true, notes })
     const editor = await instance.editor()
     const trusted = await instance.trusted()
-    await until(async () => await trusted.getByRole('region', { name: 'Get started with hetu' }).count() === 1, 'the startup flow')
+    await until(async () => await trusted.getByRole('region', { name: 'Get started with hetu' }).count() === 1, 'the startup flow', WINDOW_PAINTED)
     if (!await showUnseen(instance.app)) instance.harnessed(EMITTED_SHOW)
     expect(await editor.getByText(NO_FOLDER).count(), 'the editor saying no folder is picked').toBe(1)
     await agree(instance)
