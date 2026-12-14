@@ -2,7 +2,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { check, lastRecords, logStamps, summarize, type Baseline, type Kind, type Measure, type Sample } from './timing.ts'
+import { lockWaits } from './instance.ts'
+import { waitsFor } from '../waits.ts'
+import { check, lastRecords, logStamps, mainProcessesIn, summarize, type Baseline, type Kind, type Measure, type Sample } from './timing.ts'
 
 const machine = { freeGb: 6, load: 4, others: 2 }
 const sample = (kind: Kind, ms: Partial<Record<Measure, number>>): Sample => ({
@@ -80,4 +82,55 @@ describe('tier 0 timing\'s check', () => {
     ])
     expect(check(set({ factor: 0 }), summarize(five([{}])))).toEqual(['baseline factor: 0 is not a factor above 1'])
   })
+})
+
+describe('tier 0 timing\'s count of other hetu or Electron processes', () => {
+  it('counts a Windows main process by a command line with no --type= and leaves its helpers out', () => {
+    const listing = [
+      '"C:\\hetu\\hetu.exe"',
+      '"C:\\hetu\\hetu.exe" --type=gpu-process --field-trial-handle=1',
+      '"C:\\hetu\\hetu.exe" --type=renderer --lang=en-US',
+      '"C:\\code\\node_modules\\electron\\dist\\electron.exe" -r C:\\code\\fail-fast.cjs C:\\code',
+      '"C:\\code\\node_modules\\electron\\dist\\electron.exe" --type=utility --utility-sub-type=node.mojom.NodeService',
+      '',
+    ].join('\r\n')
+    expect(mainProcessesIn(listing, 'win32')).toBe(2)
+    expect(mainProcessesIn('', 'win32')).toBe(0)
+  })
+
+  it('counts a macOS main process by its comm path and leaves helpers out', () => {
+    const listing = ['/Applications/hetu.app/Contents/MacOS/hetu', '/x/Electron.app/Contents/MacOS/Electron', '/x/hetu Helper (Renderer).app/Contents/MacOS/hetu Helper (Renderer)', '/bin/zsh'].join('\n')
+    expect(mainProcessesIn(listing, 'darwin')).toBe(2)
+  })
+})
+
+describe('tier 0\'s waits for the door lock and the start lock', () => {
+  // The numbers of each value set, as seconds: the test limit, a start, the door wait, the start queue wait. The door wait
+  // and the queue wait and one start come to the limit at most, so the lock's own message shows before vitest's
+  const sets = [
+    ['local', {}, { test: 120, start: 30, door: 45, queue: 90 }],
+    ['CI', { CI: 'true' }, { test: 240, start: 90, door: 75, queue: 150 }],
+    ['local under fast-fail', { HETU_FAST_FAIL: '1' }, { test: 40, start: 10, door: 15, queue: 30 }],
+    ['CI under fast-fail', { CI: 'true', HETU_FAST_FAIL: '1' }, { test: 80, start: 30, door: 25, queue: 50 }],
+  ] as const
+
+  for (const [name, env, seconds] of sets) {
+    it(`holds the door wait, the queue wait and a start inside the test limit, on ${name}`, () => {
+      const waits = waitsFor(env)
+      expect(waits.DRIVEN_TEST).toBe(seconds.test * 1000)
+      expect(waits.APP_STARTED).toBe(seconds.start * 1000)
+      const { door, queue } = lockWaits(waits)
+      expect(door).toBe(seconds.door * 1000)
+      expect(queue).toBe(seconds.queue * 1000)
+      expect(queue + waits.APP_STARTED).toBeLessThanOrEqual(waits.DRIVEN_TEST)
+    })
+
+    it(`leaves the queue what the door wait left of the room, on ${name}`, () => {
+      const waits = waitsFor(env)
+      const room = waits.DRIVEN_TEST - waits.APP_STARTED
+      const { door } = lockWaits(waits)
+      expect(lockWaits(waits, door).queue).toBeLessThanOrEqual(room - door)
+      expect(door + lockWaits(waits, door).queue + waits.APP_STARTED).toBeLessThanOrEqual(waits.DRIVEN_TEST)
+    })
+  }
 })

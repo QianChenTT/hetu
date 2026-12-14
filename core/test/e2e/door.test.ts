@@ -1,6 +1,5 @@
 import { copyFile, readdir } from 'node:fs/promises'
 import net from 'node:net'
-import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { ElectronApplication, Page, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -88,9 +87,9 @@ async function data(mcpAs: Mcp): Promise<string> {
   return dataDir
 }
 
-async function started(mcpAs: Mcp): Promise<{ app: ElectronApplication, editor: Page, dataDir: string }> {
+async function started(mcpAs: Mcp, extra: Record<string, string> = {}): Promise<{ app: ElectronApplication, editor: Page, dataDir: string }> {
   const dataDir = await data(mcpAs)
-  const app = await launch(dataDir, { HETU_INSTALL_DIR: await install() })
+  const app = await launch(dataDir, { HETU_INSTALL_DIR: await install(), ...extra })
   const editor = await editorPage(app)
   await until(() => logged(dataDir, 'plugin.started', { plugin: 'caller' }))
   return { app, editor, dataDir }
@@ -115,7 +114,7 @@ function status(lines: string[]): Promise<number> {
 }
 const post = (extra: string[]) => status(['POST /mcp HTTP/1.1', ...extra, 'Content-Type: application/json', 'Content-Length: 2', 'Connection: close'])
 
-const utilityFolders = async () => (await readdir(tmpdir())).filter(name => name.startsWith('hetu-utility-'))
+const utilityFolders = async (inside: string) => (await readdir(inside)).filter(name => name.startsWith('hetu-utility-'))
 
 describe('the door', () => {
   it('stays closed with no mcp in the plugin folder, http reading ready', async () => {
@@ -204,12 +203,14 @@ describe('the door', () => {
 
   it('leaves no utility working folder and the port free after a clean quit', async () => {
     expect(await canConnect()).toBe(false)
-    const before = await utilityFolders()
-    const { app } = await started('approved')
+    // The app's temp folder is a folder of its own, so the working folders it makes are the only ones there: the system's
+    // holds those of every hetu running beside this one, which come and go while the test reads it
+    const mine = await temp()
+    const { app } = await started('approved', { TEMP: mine, TMP: mine, TMPDIR: mine })
     await until(() => canConnect())
-    expect((await utilityFolders()).length).toBeGreaterThan(before.length)
+    await until(async () => (await utilityFolders(mine)).length > 0)
     await app.close()
     await until(async () => !(await canConnect()))
-    await until(async () => (await utilityFolders()).filter(name => !before.includes(name)).length === 0)
+    await until(async () => (await utilityFolders(mine)).length === 0)
   })
 })
