@@ -6,13 +6,14 @@ import { Dropped } from '../input.ts'
 import { armed, until, type Instance } from '../instance.ts'
 import { counted, type Logged } from '../log.ts'
 import { rowOf } from '../../trusted-rows.ts'
+import { CORE_ANSWER, DRAWN } from '../../waits.ts'
 
 export const EMITTED_FOCUS = 'emitted focus on the trusted window in the press\'s own task, to press inside its input delay'
 
 // How long the trusted window must go without drawing before a press, and the most a press waits for that. Its draws
 // after one change come a few ms apart, as after an install its two plugins starting redraw it about 10 ms apart
 export const QUIET_MS = 250
-const QUIET_WAIT_MS = 5000
+const QUIET_WAIT_MS = DRAWN
 
 // Waits until the page has added or removed no element for QUIET_MS. The trusted window draws itself whole on each
 // change it hears, replacing every control, so a press during a draw goes to the copy that took the control's place
@@ -62,7 +63,7 @@ export async function openRow(instance: Instance, trusted: Page, key: string): P
 export const shown = async (page: Page) => (await page.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 800)
 
 // Waits for a control to be drawn, failing with what the page shows instead
-export async function drawn(target: Locator, what: string, ms = 10_000): Promise<void> {
+export async function drawn(target: Locator, what: string, ms = DRAWN): Promise<void> {
   await until(async () => await target.count() === 1, what, ms).catch(async () => {
     throw new Error(`never saw ${what}. The trusted window shows: ${await shown(target.page())}`)
   })
@@ -91,7 +92,7 @@ export function firstSeen(target: Locator): { seen: () => Promise<boolean>, disa
 // need the window really shown, so they are on Han's screen list
 export async function throughDelay(instance: Instance, target: Locator, records: Logged, landed: () => Promise<boolean>, what: string, drawnNow: boolean | { drawnDisabled: boolean | null } = true, approves = true): Promise<void> {
   const first = firstSeen(target)
-  await until(first.seen, what, 10_000).catch(async () => {
+  await until(first.seen, what, DRAWN).catch(async () => {
     throw new Error(`never saw ${what}. The trusted window shows: ${await shown(target.page())}`)
   })
   const disabled = typeof drawnNow === 'object' ? drawnNow.drawnDisabled : drawnNow ? first.disabled() : null
@@ -101,6 +102,7 @@ export async function throughDelay(instance: Instance, target: Locator, records:
   if (approves) {
     instance.harnessed(EMITTED_FOCUS)
     await instance.click(target, { emit: 'focus' })
+    // Quiet before a check that nothing was logged for the press inside the delay
     await new Promise(resolve => setTimeout(resolve, 300))
     expect(await counted(instance.data, records), `${records.event} logged for a press inside the delay`).toBe(before)
     expect(await landed(), `${what} landed from a press inside the delay`).toBe(false)
@@ -109,7 +111,8 @@ export async function throughDelay(instance: Instance, target: Locator, records:
   await pressArmed(instance, target)
   await until(landed, `what ${what} does`)
   // The log is written beside what the press does, so it is read until it holds the record, then once more after
-  await until(async () => await counted(instance.data, records) > before, `${records.event} logged`, 3000)
+  await until(async () => await counted(instance.data, records) > before, `${records.event} logged`, CORE_ANSWER)
+  // Quiet before a check that the press was logged once and not twice
   await new Promise(resolve => setTimeout(resolve, 300))
   expect(await counted(instance.data, records), `${records.event} logged for one press after the delay`).toBe(before + 1)
 }

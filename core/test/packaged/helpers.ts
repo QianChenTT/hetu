@@ -165,7 +165,7 @@ export async function start(options: {
   args?: string[]
   env?: Record<string, string>
   ms?: number
-  until?: (records: Record<string, unknown>[]) => boolean
+  until?: (records: Record<string, unknown>[]) => boolean | Promise<boolean>
 } = {}): Promise<Started> {
   const { env, dataDir } = options.env === undefined ? await homeEnv() : { env: options.env, dataDir: stateDir(process.platform, options.env) }
   const executable = options.executable ?? executableIn(options.dir ?? appDir)

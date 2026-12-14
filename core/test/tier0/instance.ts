@@ -15,7 +15,7 @@ import { unpackZip } from '../../backend/plugins-manager/unpack.ts'
 import { quiet, stubPicker, type Quieted } from '../drive.ts'
 import { writeApproved } from '../plugins-manager-fakes.ts'
 import { pollUntil } from '../poll-until.ts'
-import { APP_STARTED, SETTLED, WINDOW_PAINTED } from '../waits.ts'
+import { APP_STARTED, CORE_ANSWER, DRIVEN_TEST, SETTLED, WINDOW_PAINTED } from '../waits.ts'
 import { makeZip } from '../zip-maker.ts'
 import { click, detachDebuggers, drag, Dropped, keys, press, readFocus, ROUTES, typeThroughMain, watchInput, type Clicked, type ClickOptions, type Dragged, type DragOptions, type Focus } from './input.ts'
 import { logged } from './log.ts'
@@ -43,6 +43,20 @@ export const profiles = {
   door: { name: 'door', plugins: ['file-explorer', 'mcp'] },
   bare: { name: 'bare', plugins: [] },
 } as const satisfies Record<string, Profile>
+// How long a start waits for memory: an instance running is at most a start away from its editor and gives its memory
+// back when its test ends, so the limit is a start. A start that waits it out is skipped for memory
+export const MEMORY_WAIT = APP_STARTED
+// How long a start waits for the start lock. The two instances ahead of it each hold it from their launch until their
+// editor shows, a start each. A holder also waits for memory inside the lock, up to MEMORY_WAIT, and then skips and lets
+// go, so one such holder is counted on top. The door wait is outside the lock: the door lock is taken first
+export const START_QUEUE_WAIT = 2 * APP_STARTED + MEMORY_WAIT
+// How long a start waits for the door lock, which a test holds from its start until it ends. Half of tier 0's test limit,
+// so a start that cannot get the door fails on the lock's own message, with time left in the test, and never on vitest's
+export const DOOR_WAIT = DRIVEN_TEST / 2
+// How long a quit may take before it counts as hung and the app is killed. It bounds a quit, which is a few seconds
+// of work, not a start. A slow quit on a loaded machine is a finding for the timing lane and is not loosened for
+export const QUIT_HANG = 20_000
+
 export const isSerial = (ids: readonly string[]) => ids.includes('mcp')
 
 // How the plugins get in: written approved before the start, as after their Confirm, or installed through the trusted
@@ -196,9 +210,13 @@ export async function start(context: TestContext, options: Options = {}): Promis
     }
   })
 
-  const releaseStart = await takeLock(START_LOCK, { signal: context.signal, ms: 60_000 })
+  // The door lock goes first, so a test waiting on the door holds no start lock and the starts behind it go on. Whether
+  // the profile holds the door is known from its plugin list, before the zip is read
+  const serial = profile.plugins !== 'all-but-mcp' && isSerial(profile.plugins)
+  if (serial) held.releases.push(await takeLock(DOOR_LOCK, { signal: context.signal, ms: DOOR_WAIT }))
+  const releaseStart = await takeLock(START_LOCK, { signal: context.signal, ms: START_QUEUE_WAIT })
   held.releases.push(releaseStart)
-  const memory = await waitForMemory({ free: options.free, floor: MIN_FREE_GB, waitMs: options.memoryWaitMs ?? 20_000 })
+  const memory = await waitForMemory({ free: options.free, floor: MIN_FREE_GB, waitMs: options.memoryWaitMs ?? MEMORY_WAIT })
   if (!memory.ok) {
     const reason = `skipped for memory: ${memory.free.toFixed(2)} GB free, under the ${MIN_FREE_GB} GB an instance needs`
     await writeFile(path.join(folder, 'skipped.json'), `${JSON.stringify({ reason }, null, 2)}\n`)
@@ -238,7 +256,6 @@ export async function start(context: TestContext, options: Options = {}): Promis
     if (options.firstRun !== true) await store.writeLuoshu({ folder: notes })
     if (route === 'approved') await writeShipped(store, data, new Map([...ids.map(id => [id, path.join(unpacked, id)] as const), ...Object.entries(tests)]))
   }
-  if (isSerial(ids)) held.releases.push(await takeLock(DOOR_LOCK, { signal: context.signal, ms: 90_000 }))
 
   const input = new Set<string>()
   const harness: string[] = []
@@ -291,10 +308,10 @@ export async function start(context: TestContext, options: Options = {}): Promis
         const asked = Date.now()
         // The quit takes main down while the call is out, so its answer never comes
         void app.evaluate(({ app }) => app.quit()).catch(() => {})
-        const ended = await Promise.race([exited, sleep(20_000).then(() => 'hung' as const)])
+        const ended = await Promise.race([exited, sleep(QUIT_HANG).then(() => 'hung' as const)])
         if (ended === 'hung') await app.close()
         else [quitMs, exitCode] = [Date.now() - asked, ended]
-        await Promise.race([closed, sleep(5_000)])
+        await Promise.race([closed, sleep(CORE_ANSWER)])
       }
     } finally {
       const folders = (await readdir(path.join(data, 'plugins'), { withFileTypes: true }).catch(() => [])).filter(entry => entry.isDirectory()).map(entry => entry.name).sort()
@@ -416,7 +433,7 @@ export async function armed(app: ElectronApplication, url: string): Promise<void
 }
 
 // Presses through main's route once main's delay on the page's window has run out, then waits for what it does. A
-// press main dropped is pressed again at once. A press the button got with nothing shown in 10 s is pressed again,
+// press main dropped is pressed again at once. A press the button got with nothing shown in SETTLED is pressed again,
 // and any other failure of the click stops the install naming its cause
 export async function pressUntil(instance: Instance, page: Page, target: Locator, done: () => Promise<boolean>, what: string): Promise<void> {
   for (let presses = 0; !(await done()); presses++) {
@@ -428,8 +445,8 @@ export async function pressUntil(instance: Instance, page: Page, target: Locator
       if (err instanceof Dropped) continue
       throw err
     }
-    await until(done, what, 10_000).catch(() => {
-      // Not shown in 10 s: the loop presses again
+    await until(done, what, SETTLED).catch(() => {
+      // Not shown in SETTLED: the loop presses again
     })
   }
 }

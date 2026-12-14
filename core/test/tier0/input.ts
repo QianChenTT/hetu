@@ -18,6 +18,7 @@
 import type { ElectronApplication, Frame, Locator, Page } from 'playwright'
 import { coreKeyOf } from '../../api/keys.ts'
 import { INPUT_DELAY_MS } from '../../api/trusted.ts'
+import { CORE_ANSWER, DRAWN } from '../waits.ts'
 
 // The routes a run names in its record
 export const ROUTES = {
@@ -227,7 +228,7 @@ export type Clicked = { x: number, y: number, page: { x: number, y: number }, in
 // Hit check from the page down: at each frame on the way the element hit at the point is the next frame's element,
 // and in the target's own frame the target or what it holds, open shadow roots entered. Answers what was hit instead
 const hitFromPage = async (page: Page, target: Locator, at: { x: number, y: number }): Promise<string | null> => {
-  const handle = await target.elementHandle({ timeout: 10_000 })
+  const handle = await target.elementHandle({ timeout: DRAWN })
   if (handle === null) return 'nothing'
   const chain: Frame[] = []
   for (let frame = await handle.ownerFrame(); frame !== null && frame !== page.mainFrame(); frame = frame.parentFrame()) chain.unshift(frame)
@@ -257,7 +258,7 @@ const hitFromPage = async (page: Page, target: Locator, at: { x: number, y: numb
 // The box of target once it is enabled and holds still between two frames, scrolled into view first
 async function settledBox(target: Locator, timeout: number): Promise<{ x: number, y: number, width: number, height: number }> {
   await target.scrollIntoViewIfNeeded({ timeout })
-  for (const end = Date.now() + timeout; ; await sleep(50)) {
+  for (const end = Date.now() + timeout; ; await sleep(50)) { // the poll's interval
     const disabled = await target.evaluate(element => (element as HTMLButtonElement).disabled === true || element.closest('[aria-disabled="true"]') !== null)
     const first = await target.boundingBox()
     await target.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
@@ -289,7 +290,7 @@ const toPage = (origin: Origin, point: { x: number, y: number }) => ({ x: (point
 // inside whatever the event starts. A press it starts no delay for is dropped no differently. holdMs holds the press
 // that long before the release, as a long press. mod holds Ctrl, Cmd on macOS
 export type ClickOptions = { emit?: 'focus', holdMs?: number, mod?: boolean }
-export async function click(app: ElectronApplication, target: Locator, timeout = 10_000, options: ClickOptions = {}): Promise<Clicked> {
+export async function click(app: ElectronApplication, target: Locator, timeout = DRAWN, options: ClickOptions = {}): Promise<Clicked> {
   const page = target.page()
   const url = page.url()
   const box = await settledBox(target, timeout)
@@ -333,7 +334,7 @@ export async function click(app: ElectronApplication, target: Locator, timeout =
   }, [url, intended.x, intended.y, options.emit ?? null, options.holdMs ?? 0, options.mod !== true ? 0 : process.platform === 'darwin' ? 4 : 2] as const)
   if (emitted !== null && emitted >= INPUT_DELAY_MS) throw new Error(`a harness miss: the press reached main ${emitted} ms after the emitted ${options.emit}, past the ${INPUT_DELAY_MS} ms a delay it started runs`)
   let presses: Heard[] = []
-  for (const end = Date.now() + 2000; !presses.some(input => input.type === 'mouseUp'); await sleep(25)) {
+  for (const end = Date.now() + CORE_ANSWER; !presses.some(input => input.type === 'mouseUp'); await sleep(25)) { // 25 ms is the poll's interval
     if (Date.now() > end) throw new Error(`main never heard the click on ${url}`)
     presses = await heard(app, since, { url, kind: 'mouse' })
   }
@@ -342,7 +343,7 @@ export async function click(app: ElectronApplication, target: Locator, timeout =
   const seen = toPage(await originOf(app, url), { x: presses[0]!.x!, y: presses[0]!.y! })
   if (Math.abs(seen.x - intended.x) > 1 || Math.abs(seen.y - intended.y) > 1) throw new Error(`main heard the click at ${JSON.stringify(seen)} on the page, not at ${JSON.stringify(intended)}`)
   let got = { down: 0, up: 0 }
-  for (const end = Date.now() + 2000; got.down === 0 || got.up === 0; await sleep(25)) {
+  for (const end = Date.now() + CORE_ANSWER; got.down === 0 || got.up === 0; await sleep(25)) { // 25 ms is the poll's interval
     if (Date.now() > end) break
     got = await frame.evaluate(token => (window as unknown as Record<string, { down: number, up: number }>)[token]!, token).catch(() => got)
   }
