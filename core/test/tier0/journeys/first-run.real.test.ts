@@ -21,7 +21,7 @@ import { listenerOn, parentOf } from '../processes.ts'
 import { agree } from '../state.ts'
 import { openInstall, rowOf, switchOf } from '../../trusted-rows.ts'
 import { CORE_ANSWER, SETTLED, WINDOW_PAINTED } from '../../waits.ts'
-import { drawn, EMITTED_FOCUS, firstSeen, openRow, pressArmed, settled, shown, throughDelay } from './trusted.ts'
+import { drawn, EMITTED_FOCUS, firstSeen, openRow, pressArmed, pressDrawing, requestConfirm, settled, shown, throughDelay } from './trusted.ts'
 
 const pair = { name: 'pair', plugins: ['file-explorer', 'links'] }
 // The words each check reads, from where the page takes them, so a pin goes red on behaviour and not on wording
@@ -212,10 +212,11 @@ describe('first run and plugins on the driven build', () => {
     const trusted = await instance.trusted()
     await pluginsTab(instance, trusted)
     const row = await openRow(instance, trusted, 'folder:links')
-    await pressArmed(instance, row.getByRole('button', { name: 'Remove links', exact: true }))
-    await until(async () => (await shown(trusted)).includes('Remove links with its code, storage and cache'), 'the removal\'s Confirm')
+    // The removal's own Confirm, noted in the page from before Remove is pressed as it is drawn and let go
+    const removal = 'Remove links with its code, storage and cache'
+    const drawing = await pressDrawing(instance, row.getByRole('button', { name: 'Remove links', exact: true }), removal, 'the removal\'s Confirm')
     const gone = async () => !(await pluginFolders(instance)).includes('links')
-    await throughDelay(instance, confirmOf(trusted).first(), { event: 'security.confirm', kind: 'plugin.remove', target: 'links' }, gone, 'the removal\'s Confirm')
+    await throughDelay(instance, requestConfirm(trusted, removal), { event: 'security.confirm', kind: 'plugin.remove', target: 'links' }, gone, 'the removal\'s Confirm', drawing)
     expect(await pluginFolders(instance)).toEqual(['file-explorer'])
     await agree(instance, { landed: state => !state.drawer.some(view => view.owner === 'links') })
     expect(await editor.getByRole('button', { name: notice('plugin.approve', 'links') }).count()).toBe(0)
