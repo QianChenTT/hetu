@@ -64,21 +64,9 @@ export class ComposeHold {
 export class HeldReplaces {
   private readonly later: Later
   private readonly held = new Map<string, () => void>()
-  // Tabs told their replace was dropped with nothing of them unsaved, whose text is no longer the note's on disk
-  private readonly keptClean = new Set<string>()
 
   constructor(later: Later) {
     this.later = later
-  }
-
-  toldClean(instance: string): void {
-    this.keptClean.add(instance)
-  }
-
-  // Whether the instance was told so with nothing answering it since, the human's Keep mine, Reload, typing or an outside
-  // save, which each end it
-  answered(instance: string): boolean {
-    return this.keptClean.delete(instance)
   }
 
   // The instance's replace held, dropped once it was held HELD_MS and waited called then. One held already keeps its own

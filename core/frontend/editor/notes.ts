@@ -211,11 +211,11 @@ export class Notes extends DraftSpace {
     if (reads !== undefined && !(await reads(resolved))) throw new NoteRefused('not-granted')
   }
 
-  // The human typed or a plugin edited: the note is dirty and a draft is kept a pause after the last change
+  // The human typed, a plugin edited or the text is no longer the note's on disk: the note is dirty and a draft is kept a
+  // pause after the last change
   changed(instance: string): void {
     const note = this.opened.get(instance)
     if (note === undefined) return
-    this.replaceAfterComposing.answered(instance)
     note.dirty = true
     note.changes++
     note.changedAt = this.clock()
@@ -254,6 +254,10 @@ export class Notes extends DraftSpace {
     // A lock answers with no holder, so the notice names none
     if (code === 'stale' || code === 'locked') {
       if (code === 'locked') this.locked.add(instance)
+      // The notice says a draft is kept, so a clean text is unsaved from now, and an outside save's replace held for the
+      // composition's end is dropped
+      this.replaceAfterComposing.release(instance)
+      if (!note.dirty) this.changed(instance)
       await this.keep(note)
       this.tell({ kind: code, instance, path: note.path })
       return code
@@ -280,6 +284,8 @@ export class Notes extends DraftSpace {
     const written = await sent
     if (!written.ok || note.gone) return written
     this.reads.handled(note.instance, number)
+    // Landed over the version the tab holds, so the outside save a replace was held for is gone
+    this.replaceAfterComposing.release(note.instance)
     note.version = (written.result as { version: string }).version
     // Changes made while the save was on its way keep the note dirty and their plugins named
     if (note.changes === changes) {
@@ -442,7 +448,6 @@ export class Notes extends DraftSpace {
   async reload(instance: string): Promise<void> {
     const note = this.opened.get(instance)
     if (note === undefined || note.gone) return
-    this.replaceAfterComposing.answered(instance)
     if (!await this.keep(note)) return
     let read: Read
     try {
@@ -491,9 +496,14 @@ export class Notes extends DraftSpace {
     }
     const here = this.byPath.get(path) === note.instance && this.moves.get(note.instance) === moves && !note.gone
     if (!here || !this.reads.handled(note.instance, sent)) return
-    if (read.version === note.version || read.text === note.saving) return
-    if (this.replaceAfterComposing.answered(note.instance)) this.changed(note.instance)
-    if (note.dirty || note.saving !== null) return this.tell({ kind: 'outside', instance: note.instance, path })
+    // Back at the tab's version, so a replace held for another has nothing to take
+    if (read.version === note.version) return this.replaceAfterComposing.release(note.instance)
+    if (read.text === note.saving) return
+    if (note.dirty || note.saving !== null) {
+      // A clean text whose save is on its way is told unsaved too, so it is
+      if (!note.dirty) this.changed(note.instance)
+      return this.tell({ kind: 'outside', instance: note.instance, path })
+    }
     const composing = this.editors.composing(note.instance)
     if (composing === null) return
     if (composing) return this.holdReplace(note)
@@ -501,22 +511,17 @@ export class Notes extends DraftSpace {
     this.editors.replace(note.instance, read.text, true)
   }
 
-  // Timing: a replace held HELD_MS is dropped and the tab told outside with its text kept, clean with nothing unsaved, so
-  // no draft is promised. The human's button decides, and the composition's end, its click's too, replaces nothing. A
-  // clean text kept is no longer the note's on disk, so Keep mine or an outside save before an answer makes it unsaved
+  // Timing: a replace held HELD_MS is dropped and the tab told outside with its text kept. The human's button decides, and
+  // the composition's end, its click's too, replaces nothing. A clean text is no longer the note's on disk, so it is
+  // unsaved from the moment it is told, as an editor keeps a file changed on disk, and a save, a quit, a failed Reload or
+  // a remove keeps it as any unsaved text. clean picks the notice's words
   private holdReplace(note: OpenNote): void {
     this.replaceAfterComposing.hold(note.instance, () => {
       if (this.opened.get(note.instance) !== note || note.gone) return
-      const clean = !note.dirty && note.saving === null
-      if (clean) this.replaceAfterComposing.toldClean(note.instance)
+      const clean = !note.dirty
+      if (clean) this.changed(note.instance)
       this.tell({ kind: 'outside', instance: note.instance, path: note.path, ...clean ? { clean: true } : {} })
     })
-  }
-
-  // A notice on the tab went with its text as it is, by Keep mine or Dismiss: a clean text kept after its replace was
-  // dropped is unsaved from now, as an editor keeps a file changed on disk, with its draft and the unsaved mark
-  noticeWent(instance: string): void {
-    if (this.replaceAfterComposing.answered(instance)) this.changed(instance)
   }
 
   // The composition in the instance ended or its view went, as the page tells the held edits. An outside save waiting on
@@ -540,6 +545,7 @@ export class Notes extends DraftSpace {
     note.gone = true
     this.byPath.delete(path)
     this.locked.delete(note.instance)
+    this.replaceAfterComposing.release(note.instance)
     clearTimeout(this.timers.get(note.instance))
     this.timers.delete(note.instance)
     const kept = await this.step(note, async () => {
