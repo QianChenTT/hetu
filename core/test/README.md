@@ -13,6 +13,15 @@ The tests of hetu's core, in suites by what they start. Each suite has its own v
 
 Windows runs every suite on each pull request. macOS runs only when CI is started by hand
 
+## Waits
+
+A test waits for something to happen, never for a guessed time. Its limit only decides how long a hang takes to show
+
+- `waits.ts` holds every limit, with longer ones on CI. `HETU_FAST_FAIL=1` cuts them to a third, for a sweep that expects reds
+- `until.ts` and the `until` of each suite's helpers poll a check through `poll-until.ts` and say what they waited for
+- `wait-detector.test.ts` fails on a wait written as a bare number. Take the time from `waits.ts`, or say in a comment on its line why the number is right. The old ones left are counted per file in `waits-baseline.json`, which only goes down. After removing some, run that test once with `WAITS_BASELINE_WRITE=1` and read the diff
+- On CI a failed end to end test runs once more and is named in the log. The files that guard the trust boundary never retry (`NO_RETRY` in `e2e/vitest.config.ts`)
+
 ## Look
 
 The look suite measures what a page drew instead of comparing screenshots, so a defect is never frozen into a baseline. It reads each element's box, styles and lines of text from Chromium's own layout (`layout.ts`) and checks them against rules
