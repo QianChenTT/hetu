@@ -167,13 +167,14 @@ describe('a plugin named hetu', () => {
 })
 
 describe('input in a view', () => {
-  // The window's own storage files, by name, which the arrangement is kept among
+  // The window's own storage files, by name, which the arrangement is kept among. A write goes to a .tmp file renamed over
+  // the old one, so a .tmp is a write on its way and may be gone before it is read
   async function windowStorage(dataDir: string): Promise<Record<string, string>> {
     const kept: Record<string, string> = {}
     const root = path.join(dataDir, 'storage')
     for (const space of (await exists(root)) ? await readdir(root) : []) {
       if (!space.startsWith('window.')) continue
-      for (const name of await readdir(path.join(root, space))) kept[`${space}/${name}`] = await readFile(path.join(root, space, name), 'utf8')
+      for (const name of (await readdir(path.join(root, space))).filter(each => !each.endsWith('.tmp'))) kept[`${space}/${name}`] = await readFile(path.join(root, space, name), 'utf8')
     }
     return kept
   }
@@ -198,8 +199,9 @@ describe('input in a view', () => {
     await until(async () => (await toggle.innerText()) === '▴')
     await toggle.click()
     await until(async () => (await toggle.innerText()) === '▾')
-    // The window's storage is written some time after the last fold, by a timer with no event, so it is polled for
-    await until(async () => Object.keys(await windowStorage(dataDir)).length > 0, SETTLED)
+    // The window's storage is written some time after the last fold, by a timer with no event, so it is polled for. The
+    // fold alone may be written first, so it is the unfold's write, the panel open, that is waited for
+    await until(async () => (await windowStorage(dataDir))['window.editor/key-arrangement']?.includes('"open":true') === true, SETTLED)
     const kept = await windowStorage(dataDir)
     const drawn = await editor.locator('#base').innerHTML()
 
