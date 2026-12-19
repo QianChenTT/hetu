@@ -121,6 +121,26 @@ describe('a save from outside while the human composes', () => {
     await settle(editor)
     expect(await doc(editor)).toBe('helloni world')
   })
+
+  // The save is refused over the changed file, whose notice says the text is kept as a draft, so a Reload after it must
+  // offer that draft
+  it('offers the composed text as a draft after Ctrl+S and Reload on the notice told past the hold', async () => {
+    const { app, editor, dataDir, folder } = await started('hello world', {})
+    await caretAt(editor, 5)
+    await compose(app, 'ni')
+    await settle(editor)
+    await saved(editor, dataDir, 1)
+    await writeFile(path.join(folder, 'a.md'), 'from outside')
+    const bar = editor.locator('#note-bar')
+    await until(() => bar.getByRole('button', { name: 'Keep mine' }).isVisible(), HELD_MS + 10_000)
+    expect(await editor.locator('#title').innerText()).toBe('a.md (unsaved)')
+    await editor.keyboard.press('ControlOrMeta+s')
+    await until(async () => (await editor.locator('#note-text').innerText()).includes('Your text is kept as a draft'))
+    await bar.getByRole('button', { name: 'Reload' }).click()
+    await until(async () => (await doc(editor)) === 'from outside')
+    await bar.getByRole('button', { name: 'Restore' }).click()
+    await until(async () => (await doc(editor)) === 'helloni world')
+  })
 })
 
 // The views' side alone, on an editor of the test page's own whose hooks it records: whether a note composes, and the
