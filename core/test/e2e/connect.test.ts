@@ -42,7 +42,7 @@ const collect = async (worker: Worker, handle: string) => (await command(worker,
 // The trusted page, with the test's clock just before the click that showed it. main's input delay starts at the show,
 // so no later than that
 async function trustedPage(app: ElectronApplication, editor: Page): Promise<{ page: Page, clicked: number }> {
-  const notice = editor.getByRole('button', { name: 'A security change is waiting: consent.ask "mcp-http-handler"' })
+  const notice = editor.getByRole('button', { name: 'A client asks to connect through "mcp-http-handler"' })
   await notice.waitFor()
   await tick(PAST_DELAY)
   const clicked = Date.now()

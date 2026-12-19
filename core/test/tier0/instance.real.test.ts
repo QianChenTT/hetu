@@ -133,7 +133,7 @@ describe('a tier 0 instance', () => {
     await new Promise(resolve => setTimeout(resolve, 1500))
     const requests = (await logged(instance.data)).filter(record => record.event === 'security.request')
     expect(requests, 'requests raised at an approved start').toEqual([])
-    expect(await editor.locator('[data-hetu="notice"], button', { hasText: /moved from class|New plugin found|asks to use|security change is waiting/ }).count()).toBe(0)
+    expect(await editor.locator('[data-hetu="notice"], button', { hasText: /moved up a class|New plugin found|asks to use|asks for access|asks to connect|(is|are) waiting/ }).count()).toBe(0)
     await instance.quit()
   })
 
