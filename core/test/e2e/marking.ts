@@ -50,7 +50,7 @@ export async function started(text: string, grants: Record<string, Capability[]>
   const app = await launch(dataDir)
   const editor = await editorPage(app)
   await until(() => logged(dataDir, 'core.ready'))
-  for (const id of Object.keys(grants)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }))
+  for (const id of Object.keys(grants)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
   await openByHand(editor, 'a.md')
   const plugin = async (id: string) => {
     const host = await workersPage(app, id)
@@ -115,6 +115,6 @@ export const commit = (app: ElectronApplication, text: string) => cdp(app, 'Inpu
 export const saved = async (editor: Page, dataDir: string, count: number) => {
   await editor.keyboard.press('ControlOrMeta+s')
   const writes = async () => (await records(dataDir)).filter(each => each.event === 'audit.call' && each.action === 'luoshu.write')
-  await until(async () => (await writes()).length === count)
+  await until(async () => (await writes()).length === count, `${count} writes`)
   return (await writes()).map(each => each.onBehalf ?? null)
 }

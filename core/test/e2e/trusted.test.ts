@@ -66,7 +66,7 @@ async function trustedPage(app: ElectronApplication): Promise<Page> {
 }
 
 const text = (page: Page) => page.locator('#root').innerText()
-const showing = (page: Page, line: string) => until(async () => (await text(page)).includes(line))
+const showing = (page: Page, line: string) => until(async () => (await text(page)).includes(line), `${line} in the window`)
 // One tab drawn at a time, Plugins first
 // A tab's name ends with its mark when it has one, so it is matched by its start
 const tabTo = (page: Page, name: string) => page.getByRole('tab', { name: new RegExp(`^${name}(,|$)`) }).click()
@@ -512,7 +512,7 @@ export default definePlugin({
     const page = await trustedPage(app)
     for (const field of fields) {
       expect(await askFor(worker, field)).toEqual({ asked: 'waiting' })
-      await until(async () => (await page.locator('section.request h1 span.label').innerText().catch(() => '')) === JSON.stringify(field))
+      await until(async () => (await page.locator('section.request h1 span.label').innerText().catch(() => '')) === JSON.stringify(field), `the request label to be ${JSON.stringify(field)}`)
       expect(await page.locator('section.request h1').innerText()).toBe(`Give ${JSON.stringify(field)} under asker what it asks for through callee`)
       await tick(FIRST_IN_LINE_WAIT)
       await page.getByRole('button', { name: 'Confirm' }).click()
@@ -630,7 +630,7 @@ describe('a plugin', () => {
     const app = await start(dataDir, await install())
     await editorPage(app)
     for (const action of actions) {
-      await until(() => logged(dataDir, 'audit.call', { action, code: 'not-granted' }))
+      await until(() => logged(dataDir, 'audit.call', { action, code: 'not-granted' }), `a not-granted audit.call of ${action}`)
     }
     expect(await logged(dataDir, 'security.request')).toBe(false)
     expect(await visibleWindows(app)).toEqual(['hetu://editor/'])
@@ -684,7 +684,7 @@ describe('the startup flow', () => {
     expect(await guide.innerText()).toContain('Install a plugin to go on')
     for (const title of titles.slice(2)) {
       await guide.getByRole('list', { name: 'Steps' }).getByRole('button', { name: title }).click()
-      await until(async () => (await step()) === title)
+      await until(async () => (await step()) === title, `the step to be ${title}`)
     }
     // The last step is held too, with what is left to do
     expect(await next.getAttribute('aria-disabled')).toBe('true')

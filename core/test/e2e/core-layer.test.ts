@@ -18,7 +18,7 @@ afterEach(cleanup)
 const OWN_BUTTONS = process.platform === 'darwin' ? [] : ['Minimize', 'Maximize', 'Close']
 const unsigned = (count: number) => `${count} plugin build${count === 1 ? '' : 's'} trusted with no signature`
 const lines = (page: Page) => page.locator('#banner li').evaluateAll(items => items.map(item => item.firstChild!.textContent))
-const shows = (page: Page, line: string) => until(async () => (await lines(page)).includes(line))
+const shows = (page: Page, line: string) => until(async () => (await lines(page)).includes(line), `the line "${line}" among the page's lines`)
 const hide = (page: Page, count: number) => page.getByRole('button', { name: `Hide: ${unsigned(count)}`, exact: true })
 const notice = (page: Page, value: string) => page.locator('#notices').getByRole('button', { name: value })
 const noted = (editor: Page) => editor.locator('.editor:not([hidden]) .cm-content')

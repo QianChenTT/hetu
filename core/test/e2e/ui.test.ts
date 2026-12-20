@@ -69,8 +69,8 @@ async function started() {
 
 const named = (editor: Page, name: string) => editor.locator(`[data-hetu="${name}"]`)
 const isOpen = async (editor: Page, name: string) => (await named(editor, name).count()) === 1 && await named(editor, name).isVisible()
-const opened = (editor: Page, name: string) => until(() => isOpen(editor, name), DRAWN)
-const closed = (editor: Page, name: string) => until(async () => !(await isOpen(editor, name)), DRAWN)
+const opened = (editor: Page, name: string) => until(() => isOpen(editor, name), DRAWN, `${name} to be open`)
+const closed = (editor: Page, name: string) => until(async () => !(await isOpen(editor, name)), DRAWN, `${name} to be closed`)
 const said = (editor: Page) => editor.evaluate('window.uiPage.said') as Promise<string[]>
 const show = (editor: Page, which: string | null) => editor.evaluate(`window.uiPage.show(${JSON.stringify(which)})`)
 // Where focus is, as its data-hetu name, else its id, else its tag
@@ -79,7 +79,7 @@ const focus = (editor: Page) => editor.evaluate(() => {
   return at?.dataset.hetu ?? (at?.id || (at?.getAttribute('aria-label') ?? at?.tagName))
 })
 const focusIs = async (editor: Page, where: string) => {
-  await until(async () => (await focus(editor)) === where, DRAWN).catch(async () => expect(await focus(editor)).toBe(where))
+  await until(async () => (await focus(editor)) === where, DRAWN, `focus to be in ${where}`).catch(async () => expect(await focus(editor)).toBe(where))
 }
 const frameAt = async (editor: Page) => {
   const box = (await editor.locator('#editors iframe.hetu-frame').boundingBox())!

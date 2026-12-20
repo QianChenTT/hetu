@@ -93,7 +93,7 @@ async function scrollTo(editor: Page, top: number): Promise<void> {
     element.scrollTop = to
     return element.scrollTop
   }, top)
-  await until(async () => (await drawn(editor)).some(at => at.top <= landed && at.bottom > landed))
+  await until(async () => (await drawn(editor)).some(at => at.top <= landed && at.bottom > landed), `a row drawn across ${landed}`)
 }
 
 async function sizeTo(app: ElectronApplication, width: number, height: number): Promise<void> {
@@ -139,7 +139,7 @@ describe('the rows of a list', () => {
     const { editor } = await started()
     for (const at of [3, 4, 5]) {
       await row(editor, at).click()
-      await until(async () => (await row(editor, at).evaluate(element => element.parentElement?.classList.contains('hetu-row') === true)))
+      await until(async () => (await row(editor, at).evaluate(element => element.parentElement?.classList.contains('hetu-row') === true)), `row ${at} to sit in a hetu-row`)
     }
     // The pointer is over row 5 only
     await tick(300)
@@ -184,7 +184,7 @@ describe('the rows of a list', () => {
     await until(async () => {
       const at = await drawn(editor)
       return Math.min(...at.map(each => each.top)) <= top - height && Math.max(...at.map(each => each.bottom)) >= top + 2 * height
-    }, DRAWN)
+    }, DRAWN, `rows drawn a screen above and below the list's top`)
   })
 
   it('takes away and puts back only the rows that left or came on a scroll, never one still drawn', async () => {

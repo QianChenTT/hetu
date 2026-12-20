@@ -194,7 +194,7 @@ async function started(setup: Setup): Promise<{ app: ElectronApplication, editor
   const editor = await editorPage(app)
   await until(() => logged(dataDir, 'core.ready'))
   for (const id of [...Object.keys(setup.plugins ?? {}), ...Object.keys(setup.loads ?? {})]) {
-    await until(() => logged(dataDir, 'plugin.started', { plugin: id }))
+    await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
   }
   return { app, editor, dataDir, folder }
 }
@@ -313,7 +313,7 @@ describe('the drawer', () => {
     await until(async () => {
       const answer = await drive(worker, async scope => scope.editor.instances().then(() => 'ok', (err: { code: string }) => err.code))
       return answer === 'ok'
-    })
+    }, 'the instances call to answer ok')
     expect(await drive(worker, async scope => scope.editor.instances())).toEqual([])
     const codes = await drive(worker, async scope => Promise.all([
       scope.editor.read('n1').then(() => 'ok', (err: { code: string }) => err.code),
@@ -709,7 +709,7 @@ describe('the drawer', () => {
           Object.assign(window, { expect: next, length })
         }, [letter, 'plain'.length + count] as const)
         await editor.keyboard.press(letter)
-        await until(async () => (await editor.evaluate(() => (window as unknown as { timings: unknown[] }).timings.length)) === i + 1, DRAWN)
+        await until(async () => (await editor.evaluate(() => (window as unknown as { timings: unknown[] }).timings.length)) === i + 1, DRAWN, `timing ${i + 1} to be recorded`)
         await tick(next - Date.now())
       }
       const timings = await editor.evaluate(() => (window as unknown as { timings: { typed: number, marked: number }[] }).timings)

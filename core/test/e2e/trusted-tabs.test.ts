@@ -44,7 +44,7 @@ async function opened(app: ElectronApplication, editor: Page): Promise<Page> {
   return page
 }
 
-const showing = (page: Page, line: string) => until(async () => (await page.locator('#root').innerText()).includes(line))
+const showing = (page: Page, line: string) => until(async () => (await page.locator('#root').innerText()).includes(line), `${line} in the window`)
 const tabOf = (page: Page, name: string) => page.locator('[role=tab]', { hasText: name })
 const requests = async (editor: Page) => ((await ask(editor, 'core.status')).result as { pending: { id: string }[] }).pending.length
 const same = (on: Locator) => on.evaluate(element => document.activeElement === element)
@@ -349,7 +349,7 @@ describe('the window’s scroll', () => {
     await until(async () => await page.locator('section.request h1').evaluate(each => {
       const { top, bottom } = each.getBoundingClientRect()
       return top >= 0 && bottom <= window.innerHeight
-    }))
+    }), 'the request heading to sit inside the window')
     expect(await focused(page)).toBe(`H1 ${limitLine(20000)}`)
   })
 })

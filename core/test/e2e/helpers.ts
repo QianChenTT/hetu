@@ -77,7 +77,7 @@ export async function openByHand(editor: Page, name: string): Promise<void> {
   const row = editor.locator('#editors').getByRole('button', { name, exact: true })
   await until(async () => (await row.count()) === 1 && await row.isVisible())
   await row.click()
-  await until(async () => (await editor.locator('#title').innerText()).startsWith(name))
+  await until(async () => (await editor.locator('#title').innerText()).startsWith(name), `the title to start with ${name}`)
 }
 
 // A set-up hetu: an approved plugin holding nothing that answers the lifecycle and never draws. A plugin installed ends
@@ -166,8 +166,15 @@ export async function launch(
 export const exists = (file: string) => stat(file).then(() => true, () => false)
 export const tick = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
-// Waits until check holds, SETTLED by default (it was 30 s). A failure names the check's source text and the limit
-export const until = (check: () => Promise<boolean> | boolean, ms = SETTLED): Promise<void> => pollUntil(check, { timeout: ms, interval: 50 })
+// Waits until check holds, SETTLED by default (it was 30 s). A failure names what the wait was for and the limit: the what
+// when the caller gives one, else the check's source text, which holds a variable's name and not its value. So a check
+// that reads a variable from outside it, such as a url or a name, gives a what that holds the value
+export function until(check: () => Promise<boolean> | boolean, what?: string): Promise<void>
+export function until(check: () => Promise<boolean> | boolean, ms: number | undefined, what?: string): Promise<void>
+export function until(check: () => Promise<boolean> | boolean, limit?: number | string, what?: string): Promise<void> {
+  const timeout = typeof limit === 'number' ? limit : SETTLED
+  return pollUntil(check, { timeout, interval: 50, what: typeof limit === 'string' ? limit : what })
+}
 
 // A page by its URL, once the app has opened it. The hidden renderer is a window too. A window opened by an action of the
 // test is a window painted, the default limit. The first window after launch waits on more than that, see editorPage
@@ -176,7 +183,7 @@ export async function pageAt(app: ElectronApplication, url: string, limit = WIND
   await until(() => {
     found = app.windows().find(page => page.url() === url)
     return found !== undefined
-  }, limit)
+  }, limit, `the window at ${url}`)
   await found!.waitForLoadState()
   return found!
 }
