@@ -6,6 +6,7 @@ import { HELD_MS } from '../frontend/editor/compose-hold.ts'
 import type { Editors, NoteNotice } from '../frontend/editor/note-types.ts'
 import { Notes } from '../frontend/editor/notes.ts'
 import { type Answer, fakeCore } from './editor-fakes.ts'
+import { until } from './until.ts'
 
 // The editor views as the notes see them: each instance's text, each replace with whether it came from outside, and the
 // views the human composes in with an input method
@@ -437,10 +438,7 @@ describe('drafts', () => {
     expect(core.calls('editor.draftsKept')).toEqual([])
     land()
     // The list's write after the save waits on a draft key's hash, which settles outside the faked timers
-    for (let turn = 0; turn < 50 && core.calls('editor.draftsKept').length === 0; turn++) {
-      await new Promise(resolve => setImmediate(resolve))
-      await flush()
-    }
+    await until(() => core.calls('editor.draftsKept').length > 0)
     expect(core.calls('editor.draftsKept')).toHaveLength(1)
   })
 
@@ -470,10 +468,7 @@ describe('drafts', () => {
     expect(core.calls('luoshu.write')).toHaveLength(1)
     expect(core.calls('editor.draftsKept')).toEqual([])
     land()
-    for (let turn = 0; turn < 50 && core.calls('editor.draftsKept').length === 0; turn++) {
-      await new Promise(resolve => setImmediate(resolve))
-      await flush()
-    }
+    await until(() => core.calls('editor.draftsKept').length > 0)
     expect(files.get('a.md')?.text).toBe('a typed')
     expect(core.calls('editor.draftsKept')).toHaveLength(1)
   })
