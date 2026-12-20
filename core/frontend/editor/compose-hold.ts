@@ -63,20 +63,25 @@ export class ComposeHold {
 // end, the click on that button's included, replaces nothing
 export class HeldReplaces {
   private readonly later: Later
-  private readonly held = new Map<string, () => void>()
+  private readonly held = new Map<string, { version: string, cancel: () => void }>()
 
   constructor(later: Later) {
     this.later = later
   }
 
-  // The instance's replace held, dropped once it was held HELD_MS and waited called then. One held already keeps its own
-  // wait
-  hold(instance: string, waited: () => void): void {
-    if (this.held.has(instance)) return
-    this.held.set(instance, this.later(() => {
+  // The instance's replace held, dropped once it was held HELD_MS and waited called then with the version last held. One
+  // held already keeps its own wait
+  hold(instance: string, version: string, waited: (version: string) => void): void {
+    const already = this.held.get(instance)
+    if (already !== undefined) {
+      already.version = version
+      return
+    }
+    const one = { version, cancel: this.later(() => {
       this.held.delete(instance)
-      waited()
-    }, HELD_MS))
+      waited(one.version)
+    }, HELD_MS) }
+    this.held.set(instance, one)
   }
 
   holds(instance: string): boolean {
@@ -85,7 +90,7 @@ export class HeldReplaces {
 
   // Let go, its wait with it
   release(instance: string): void {
-    this.held.get(instance)?.()
+    this.held.get(instance)?.cancel()
     this.held.delete(instance)
   }
 }

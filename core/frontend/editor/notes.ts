@@ -119,7 +119,7 @@ export class Notes extends DraftSpace {
     const instance = `n${++this.n}`
     this.editors.create(instance, read.text, read.path)
     const note: OpenNote = {
-      instance, path: read.path, key, goneKey, version: read.version, dirty: false, changes: 0, kept: 0, changedAt: 0, edits: new Set(), draft: null, saving: null,
+      instance, path: read.path, key, goneKey, version: read.version, told: null, dirty: false, changes: 0, kept: 0, changedAt: 0, edits: new Set(), draft: null, saving: null,
       draftFrom: null, another: false, apart: true, gone: false,
     }
     this.opened.set(instance, note)
@@ -272,10 +272,11 @@ export class Notes extends DraftSpace {
     const changes = note.changes
     const edits = [...note.edits].sort()
     note.saving = text
+    const base = note.version
     const number = this.reads.next()
     const sent = this.link.call(
       'luoshu.write',
-      { path: note.path, text, baseVersion: note.version },
+      { path: note.path, text, baseVersion: base },
       edits.length > 0 ? { onBehalf: edits.join(',') } : {},
     ).finally(() => {
       note.saving = null
@@ -283,10 +284,12 @@ export class Notes extends DraftSpace {
     this.sent.set(note.instance, sent)
     const written = await sent
     if (!written.ok || note.gone) return written
-    this.reads.handled(note.instance, number)
+    const newest = this.reads.handled(note.instance, number)
     // Landed over the version the tab holds, so the outside save a replace was held for is gone
     this.replaceAfterComposing.release(note.instance)
-    note.version = (written.result as { version: string }).version
+    // A version read since and taken by Keep mine is newer than the one this save made
+    if (newest || note.version === base) note.version = (written.result as { version: string }).version
+    if (newest) note.told = null
     // Changes made while the save was on its way keep the note dirty and their plugins named
     if (note.changes === changes) {
       note.dirty = false
@@ -302,6 +305,17 @@ export class Notes extends DraftSpace {
       if (!note.apart && !note.dirty) await this.link.call('storage.delete', { key: note.key })
       await this.unlist(paths)
     }))
+  }
+
+  // The human keeps their text over the version the outside notice told last, so the next save, a quit's too, is made over
+  // that version. The file changed again since is another version, which the core refuses as stale. A save answered
+  // meanwhile was made before that version, so the text is unsaved still
+  keepMine(instance: string): void {
+    const note = this.opened.get(instance)
+    if (note === undefined || note.told === null) return
+    note.version = note.told
+    note.told = null
+    if (!note.dirty || note.saving !== null) this.changed(instance)
   }
 
   // The human takes a locked note over: the window clears the lock on that note alone, whoever holds it, then saves
@@ -456,6 +470,7 @@ export class Notes extends DraftSpace {
       return this.refused(note, (err as NoteRefused).code, (err as NoteRefused).reason)
     }
     note.version = read.version
+    note.told = null
     this.editors.replace(instance, read.text, true)
     note.dirty = false
     note.edits.clear()
@@ -496,18 +511,25 @@ export class Notes extends DraftSpace {
     }
     const here = this.byPath.get(path) === note.instance && this.moves.get(note.instance) === moves && !note.gone
     if (!here || !this.reads.handled(note.instance, sent)) return
-    // Back at the tab's version, so a replace held for another has nothing to take
-    if (read.version === note.version) return this.replaceAfterComposing.release(note.instance)
+    // Back at the tab's version, so a replace held for another has nothing to take, nor has Keep mine
+    if (read.version === note.version) {
+      note.told = null
+      return this.replaceAfterComposing.release(note.instance)
+    }
     if (read.text === note.saving) return
     if (note.dirty || note.saving !== null) {
       // A clean text whose save is on its way is told unsaved too, so it is
       if (!note.dirty) this.changed(note.instance)
+      // Told now, so a replace held for an older version isn't told after it
+      this.replaceAfterComposing.release(note.instance)
+      note.told = read.version
       return this.tell({ kind: 'outside', instance: note.instance, path })
     }
     const composing = this.editors.composing(note.instance)
     if (composing === null) return
-    if (composing) return this.holdReplace(note)
+    if (composing) return this.holdReplace(note, read.version)
     note.version = read.version
+    note.told = null
     this.editors.replace(note.instance, read.text, true)
   }
 
@@ -515,11 +537,12 @@ export class Notes extends DraftSpace {
   // the composition's end, its click's too, replaces nothing. A clean text is no longer the note's on disk, so it is
   // unsaved from the moment it is told, as an editor keeps a file changed on disk, and a save, a quit, a failed Reload or
   // a remove keeps it as any unsaved text. clean picks the notice's words
-  private holdReplace(note: OpenNote): void {
-    this.replaceAfterComposing.hold(note.instance, () => {
+  private holdReplace(note: OpenNote, read: string): void {
+    this.replaceAfterComposing.hold(note.instance, read, version => {
       if (this.opened.get(note.instance) !== note || note.gone) return
       const clean = !note.dirty
       if (clean) this.changed(note.instance)
+      note.told = version
       this.tell({ kind: 'outside', instance: note.instance, path: note.path, ...clean ? { clean: true } : {} })
     })
   }
@@ -543,6 +566,7 @@ export class Notes extends DraftSpace {
     const path = note.path
     const still = () => note.gone && note.path === path
     note.gone = true
+    note.told = null
     this.byPath.delete(path)
     this.locked.delete(note.instance)
     this.replaceAfterComposing.release(note.instance)
