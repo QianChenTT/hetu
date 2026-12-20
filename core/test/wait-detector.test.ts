@@ -4,8 +4,9 @@ import { describe, expect, it } from 'vitest'
 import { testFiles, unexplained, waitsIn } from './wait-detector.ts'
 
 // A wait takes its time from waits.ts, or carries a comment saying why its number is that number. What counts as a wait
-// is in wait-detector.ts. The waits written before this check are held in waits-baseline.json, a count per file: a file
-// may not gain one, and a file whose count dropped must lower its line, so the list only shrinks (EP-23.3.4 empties it)
+// is in wait-detector.ts. The waits already there when the check began, and those a wider rule found later (a
+// setInterval, a wait through a local const), are held in waits-baseline.json, a count per file: a file may not gain
+// one, and a file whose count dropped must lower its line, so the list only shrinks (EP-23.3.4 empties it)
 //
 // The failure prints each file's count as its baseline line, ready to paste. To write the whole baseline from what the
 // detector finds instead of editing it by hand, run this test once with WAITS_BASELINE_WRITE=1 and read the diff
@@ -94,8 +95,29 @@ describe('the wait check itself', () => {
     ['a sleep through a function helper of the file', 'async function nap(ms) { await new Promise(resolve => setTimeout(resolve, ms)) }\nawait nap(700)'],
     ['a helper that scales its parameter', 'function nap(ms) { setTimeout(() => {}, ms * 2) }\nnap(700)'],
     ['a helper that takes the time second', "function pace(label, ms) { setTimeout(() => {}, ms) }\npace('a', 300)"],
+    ['a setInterval sleep', 'setInterval(() => poke(), 500)'],
+    ['a setInterval from node:timers/promises', 'for await (const tick of setInterval(250)) poke(tick)'],
+    ['a sleep through a local constant', 'const HALF = 500\nawait new Promise(resolve => setTimeout(resolve, HALF))'],
+    ['a setInterval through a local constant', 'const EVERY = 2 * 100\nsetInterval(() => poke(), EVERY)'],
+    ['a constant of a function body', 'async function go() {\n  const HALF = 500\n  await sleep(HALF)\n}'],
+    ['a poll limit through a local constant', 'const LONG = 5000\nawait until(() => ready(), LONG)'],
+    ['a helper called with a local constant', 'const nap = (ms) => new Promise(resolve => setTimeout(resolve, ms))\nconst HALF = 500\nawait nap(HALF)'],
+    ['a top-level constant that a function only shadows by a parameter', 'const HALF = 500\nfunction other(HALF) { return HALF }\nawait sleep(HALF)'],
+    ['a top-level constant that a function only shadows by a let', 'const HALF = 500\nfunction other() { let HALF = pick(); return HALF }\nawait sleep(HALF)'],
+    ['a top-level constant used in a function that does not declare it', 'const HALF = 500\nfunction other(LONG) { return sleep(HALF) }'],
+    ['a constant named in a shorthand limit', "const timeout = 2000\nawait page.locator('p').waitFor({ timeout })"],
+    ['a constant named in a shorthand limit of a block', "function go() {\n  const timeout = 2000\n  return page.locator('p').waitFor({ timeout })\n}"],
   ])('finds %s', (_name, source) => {
     expect(bare(source)).toHaveLength(source.includes('hookTimeout') ? 2 : 1)
+  })
+
+  it('finds the same constant in two scopes with equal values at each use', () => {
+    expect(bare('function a() { const HALF = 500; return sleep(HALF) }\nfunction b() { const HALF = 500; return sleep(HALF) }').map(each => each.line)).toEqual([1, 2])
+  })
+
+  it('finds only the use of a top-level constant that a function shadows', () => {
+    expect(bare('const HALF = 500\nfunction other(HALF) { return sleep(HALF) }\nawait sleep(HALF)').map(each => each.line)).toEqual([3])
+    expect(bare('const HALF = 500\nfunction other() { const HALF = pick(); return sleep(HALF) }\nawait sleep(HALF)').map(each => each.line)).toEqual([3])
   })
 
   it('finds the wait through a helper of another file', () => {
@@ -108,6 +130,12 @@ describe('the wait check itself', () => {
     expect(waitsIn(at, 'const end = Date.now() + 5000')[0].form).toBe('limit')
     expect(waitsIn(at, 'await until(ready, 5000)')[0].form).toBe('poll')
     expect(waitsIn(at, 'await pollUntil(ready, 5000)')[0].form).toBe('poll')
+  })
+
+  it('names the line of the use of a local constant, and takes its why at the use or at the declaration', () => {
+    expect(bare('const HALF = 500\n\nawait sleep(HALF)\n')).toEqual([{ file: at, line: 3, text: 'await sleep(HALF)', form: 'delay', why: null }])
+    expect(bare(`const HALF = 500\nawait sleep(HALF) // ${why}`)).toEqual([])
+    expect(waitsIn(at, `const HALF = 500 // ${why}\n\nawait sleep(HALF)\n`)).toEqual([{ file: at, line: 3, text: 'await sleep(HALF)', form: 'delay', why }])
   })
 
   it('names the planted wait by its line', () => {
@@ -129,6 +157,13 @@ describe('the wait check itself', () => {
     ['a time taken from now', 'const age = Date.now() - 5000'],
     ['a helper called with a constant', 'const nap = (ms) => new Promise(resolve => setTimeout(resolve, ms))\nawait nap(DRAWN)'],
     ['a function that does not give its parameter to a timer', 'function tock(ms) { return ms }\ntock(5000)'],
+    ['a constant that is a yield', 'const NONE = 0\nawait sleep(NONE)'],
+    ['a constant that is not a number', 'const HALF = pick()\nawait sleep(HALF)'],
+    ['a name declared as a number and as something else', 'const HALF = 500\nfunction other() { const HALF = pick(); return sleep(HALF) }'],
+    ['a let that changes', 'let HALF = 500\nHALF = pick()\nawait sleep(HALF)'],
+    ['an imported constant', "import { HALF } from './waits.ts'\nawait sleep(HALF)"],
+    ['a parameter that shadows a top-level constant', 'const HALF = 500\nfunction other(HALF) { return sleep(HALF) }'],
+    ['a shorthand limit of a parameter', "const timeout = 2000\nfunction go(timeout) { return page.locator('p').waitFor({ timeout }) }"],
   ])('leaves %s', (_name, source) => {
     expect(waitsIn(at, source)).toEqual([])
   })
@@ -143,6 +178,9 @@ describe('the wait check itself', () => {
     ['above a call over several lines', `// ${why}\nawait page.locator('p').waitFor({\n  timeout: 2000,\n})`],
     ['above a test over several lines', `// ${why}\nit('does it', async () => {\n  await go()\n}, 15_000)`],
     ['on the first line of a test over several lines', `it('does it', async () => { // ${why}\n  await go()\n}, 15_000)`],
+    ['on its declaration line', `const HALF = 500 // ${why}\nawait sleep(HALF)\nawait sleep(HALF * 2)`],
+    ['on the lines above its declaration', `// ${why}\nconst HALF = 500\nawait sleep(HALF)`],
+    ['on a deadline constant, on its declaration line', `const FAR = 5000 // ${why}\nconst end = Date.now() + FAR`],
     ['beside a directive on the line above', `// ${why}\n// eslint-disable-next-line no-restricted-syntax\nawait sleep(500)`],
   ])('passes a number with its why %s', (_name, source) => {
     expect(bare(source)).toEqual([])

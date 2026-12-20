@@ -58,5 +58,6 @@
   "core/test/sdk-testing.test.ts": 13,
   "core/test/tier0/input.real.test.ts": 2,
   "core/test/tier0/input.ts": 2,
+  "core/test/tier0/journeys/history-baseline.real.test.ts": 3,
   "core/test/wait-detector.test.ts": 6
 }

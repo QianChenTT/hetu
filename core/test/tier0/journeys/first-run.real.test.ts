@@ -165,6 +165,7 @@ describe('first run and plugins on the driven build', () => {
       const root = document.getElementById('root')!
       // A redraw every 20 ms for 800 ms, the span of a press that lands in a draw. It is the test's input, not a wait
       const until = Date.now() + 800
+      // The redraw is the test's input, a draw landing under the press, so its 20 ms is a rate and not a wait
       const timer = setInterval(() => {
         if (Date.now() > until) clearInterval(timer)
         else root.replaceChildren(...[...root.children].map(child => child.cloneNode(true)))
