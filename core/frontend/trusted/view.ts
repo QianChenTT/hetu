@@ -487,7 +487,7 @@ export class TrustedPage extends Store<Shown | null> {
 
   start(): void {
     this.bridge.listen(message => this.heard(message))
-    this.call('events.subscribe', { topics: ['core.status', 'core.security'] })
+    this.call('events.subscribe', { topics: [coreTopic.status, coreTopic.security] })
     this.refresh()
   }
 
@@ -759,13 +759,15 @@ export class TrustedPage extends Store<Shown | null> {
       const then = this.pending.get(got.id)
       this.pending.delete(got.id)
       then?.(got)
-    } else if (got.kind === 'event' && (got.topic === 'core.status' || got.topic === 'core.security' || got.topic === coreTopic.window)) {
+    } else if (got.kind === 'event' && (got.topic === coreTopic.status || got.topic === coreTopic.security || got.topic === coreTopic.window)) {
       if (typeof got.seq === 'number') this.bridge.send({ v: 1, kind: 'ack', seq: got.seq })
       if (got.topic !== coreTopic.window) this.refresh()
       else for (const heard of this.windowHeard) heard({ maximized: got.maximized })
-    } else if (got.kind === 'event' && got.topic === 'events.dropped' && Array.isArray(got.topics) && got.topics.includes(coreTopic.window)) {
-      // core.window's events were lost, so the bar hears a word with no maximized and asks again
-      for (const heard of this.windowHeard) heard({})
+    } else if (got.kind === 'event' && got.topic === 'events.dropped' && Array.isArray(got.topics)) {
+      // A lost core.window word makes the bar hear one with no maximized and ask again. A lost core.status or core.security word
+      // leaves the list stale, so it is read once, however many of the three the drop names
+      if (got.topics.includes(coreTopic.window)) for (const heard of this.windowHeard) heard({})
+      if (got.topics.includes(coreTopic.status) || got.topics.includes(coreTopic.security)) this.refresh()
     }
   }
 }
