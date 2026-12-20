@@ -9,6 +9,7 @@ import { createGate } from '../backend/policy/gate/gate.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
 import { luoshuModule } from './modules-fakes.ts'
 import { FakeRuntime, filesFor, tempBase, tick, workerManifest, writeFolder, type Message, writeApproved } from './plugins-manager-fakes.ts'
+import { CORE_ANSWER, LONG_TEST_BODY } from './waits.ts'
 
 const open: (() => Promise<void>)[] = []
 
@@ -103,7 +104,7 @@ async function world(granted: Record<string, string[]>) {
   })
   await pluginsManager.start()
   await pluginsManager.settled()
-  const ask = (id: string, action: string, args: unknown) => runtime.half(id).ask(action, args, 5000).then(replyOf)
+  const ask = (id: string, action: string, args: unknown) => runtime.half(id).ask(action, args, CORE_ANSWER).then(replyOf)
   const at = (...names: string[]) => path.join(folder, ...names)
   // Another program swaps a folder for a junction to the folder given and puts it back
   const swap = (name: string, target: string) => async () => {
@@ -148,7 +149,7 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
       for (const read of reads) answers.push(read?.ok === true ? `ok ${read.result?.path}` : read?.refusal?.code ?? 'no reply')
     }
     expect(answers.filter(answer => answer.startsWith('ok'))).toEqual([])
-  }, 30000)
+  }, LONG_TEST_BODY)
 
   it('refuses a write into a new folder by a plugin granted the case the folder was not made in, when the two writes are sent together', async () => {
     const { at, ask, before, when } = await world({ alpha: ['Inbox/**'], beta: ['inbox/**'] })
@@ -156,9 +157,11 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
     const theirs = { path: 'inbox/b.md', text: 'beta note' }
     let second: Promise<Reply | null> = Promise.resolve(null)
     // beta's write is prepared before alpha's makes the folder, as when both are sent at once, then performed after it
-    // The wait for its prepare is bounded, since a provider may hold that prepare until the folder is made
     before.set(labelOf('luoshu.write', mine), async () => {
       second = ask('beta', 'luoshu.write', theirs)
+      // The wait for its prepare is bounded, since a provider may hold that prepare until the folder is made. The bound is
+      // 300 ms and not CORE_ANSWER: on the held path it runs out while alpha's own ask is still waiting, and a bound as
+      // long as that ask's makes alpha's ask run out first and answer null
       await Promise.race([when(`prepared ${labelOf('luoshu.write', theirs)}`), tick(300)])
     })
     before.set(labelOf('luoshu.write', theirs), () => when(`performed ${labelOf('luoshu.write', mine)}`))
@@ -175,6 +178,7 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
     let second: Promise<Reply | null> = Promise.resolve(null)
     before.set(labelOf('luoshu.write', mine), async () => {
       second = ask('alpha', 'luoshu.write', theirs)
+      // The same 300 ms bound as in the test above, for the same reason: it stays under alpha's own ask
       await Promise.race([when(`prepared ${labelOf('luoshu.write', theirs)}`), tick(300)])
     })
     before.set(labelOf('luoshu.write', theirs), () => when(`performed ${labelOf('luoshu.write', mine)}`))

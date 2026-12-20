@@ -10,6 +10,7 @@ import type { StagedRead, Staging, Stagings } from '../backend/plugins-manager/h
 import { hashFiles } from '../lib/hash-files.ts'
 import type { Read } from '../backend/plugins-manager/verify.ts'
 import { cleanup, entryFor, filesFor, harness, until, workerManifest } from './plugins-manager-fakes.ts'
+import { TEST_BODY } from './waits.ts'
 
 afterEach(cleanup)
 
@@ -79,7 +80,7 @@ async function started(plugins: StagedRead[], options: Parameters<typeof harness
   const made = await harness({ ...options, pluginsManager: { stagings: fake.stagings } })
   await made.pluginsManager.start()
   const list = async () => await made.pluginsManager.serve({
-    callId: 'c1', caller: trusted, root: trusted, action: 'security.list', args: undefined, deadline: Date.now() + 30_000,
+    callId: 'c1', caller: trusted, root: trusted, action: 'security.list', args: undefined, deadline: Date.now() + TEST_BODY,
   }) as SecurityList
   return { ...made, fake, list }
 }
@@ -117,7 +118,7 @@ describe('the Install button\'s Confirm', () => {
     const made = await harness({ pluginsManager: { stagings: fake.stagings } })
     await made.pluginsManager.start()
     heldId(await made.pluginsManager.request(install([{ id: 'search', digest: DIGEST }]), trusted))
-    const list = await made.pluginsManager.serve({ callId: 'c1', caller: trusted, root: trusted, action: 'security.list', args: undefined, deadline: Date.now() + 30_000 }) as SecurityList
+    const list = await made.pluginsManager.serve({ callId: 'c1', caller: trusted, root: trusted, action: 'security.list', args: undefined, deadline: Date.now() + TEST_BODY }) as SecurityList
     expect(list.requests[0].notes[0]).toBe('From "plugins.zip" in the release "v2" of "https://github.com/someone/plugins", matching the checksum GitHub lists for it')
   })
 

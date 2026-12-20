@@ -19,6 +19,7 @@ type Set = {
   APP_STARTED: number
   SETTLED: number
   TEST_BODY: number
+  LONG_TEST_BODY: number
   TEST_HOOKS: number
   DRIVEN_TEST: number
   DRIVEN_SHORT: number
@@ -49,6 +50,13 @@ const LOCAL: Set = {
   // A test's body: the limit for one test, set where vitest takes it (testTimeout, a test's own timeout). It holds
   // everything the test does, so it is above the sum of the waits the test makes in a row
   TEST_BODY: 20_000,
+  // A unit test's long body: the limit for one unit test that does long work by itself, many calls in a loop, git or
+  // tsc run as a child process, a build read from disk, a file made large. The rule: use it only on a unit test (the
+  // run of core/vitest.config.ts) that measured past about a third of TEST_BODY or that makes work in a loop, and never
+  // for a test that starts the built app, which takes the DRIVEN constants below. It is for the test as a whole and
+  // never for one step in it: an ask or a poll in it still waits CORE_ANSWER or what it waits on. The longest such
+  // body runs about 8 s locally. The unit bodies that had 30, 60 and 120 s before this constant are on it
+  LONG_TEST_BODY: 60_000,
   // A test's hooks: the limit for a beforeAll, afterAll, beforeEach or afterEach (hookTimeout). Setup and teardown make
   // and remove folders, start and stop processes and are slower than a body
   // HOLD_TIMEOUT in hold.ts is this constant: 30 s locally, 60 s on CI and 10 s under fast-fail, which is fine for a red
@@ -77,6 +85,7 @@ const ON_CI: Set = {
   APP_STARTED: 90_000,
   SETTLED: 25_000,
   TEST_BODY: 40_000,
+  LONG_TEST_BODY: 120_000,
   TEST_HOOKS: 60_000,
   DRIVEN_TEST: 240_000,
   DRIVEN_SHORT: 120_000,
@@ -104,6 +113,7 @@ export function waitsFor(env: NodeJS.ProcessEnv) {
     APP_STARTED: limit(set.APP_STARTED),
     SETTLED: limit(set.SETTLED),
     TEST_BODY: limit(set.TEST_BODY),
+    LONG_TEST_BODY: limit(set.LONG_TEST_BODY),
     TEST_HOOKS: limit(set.TEST_HOOKS),
     DRIVEN_TEST: limit(set.DRIVEN_TEST),
     DRIVEN_SHORT: limit(set.DRIVEN_SHORT),
@@ -120,4 +130,4 @@ export function waitsFor(env: NodeJS.ProcessEnv) {
   }
 }
 
-export const { DRAWN, CORE_ANSWER, FAKE_ANSWER, WINDOW_PAINTED, APP_STARTED, SETTLED, TEST_BODY, TEST_HOOKS, DRIVEN_TEST, DRIVEN_SHORT, TRUSTED_MARGIN, INPUT_DELAY_WAIT, FIRST_IN_LINE_WAIT } = waitsFor(process.env)
+export const { DRAWN, CORE_ANSWER, FAKE_ANSWER, WINDOW_PAINTED, APP_STARTED, SETTLED, TEST_BODY, LONG_TEST_BODY, TEST_HOOKS, DRIVEN_TEST, DRIVEN_SHORT, TRUSTED_MARGIN, INPUT_DELAY_WAIT, FIRST_IN_LINE_WAIT } = waitsFor(process.env)

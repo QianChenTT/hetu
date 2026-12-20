@@ -4,6 +4,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
 import { cleanup, code, harness, tick, worker } from './router-fakes.ts'
+import { TEST_BODY } from './waits.ts'
 
 // What another program does right after a move's link, and the path whose every unlink fails
 const disk = { afterLink: null as null | (() => Promise<void>), failing: '' }
@@ -66,5 +67,5 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
     parts.router.close()
     await tick()
     expect(parts.log.events('fault').map(record => record.fields)).toEqual([{ plugin: 'luoshu', step: 'perform', count: 1 }])
-  }, 15_000)
+  }, TEST_BODY)
 })

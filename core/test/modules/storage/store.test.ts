@@ -6,6 +6,7 @@ import type { Caller } from '../../../api/envelope.ts'
 import { quotas } from '../../../api/storage.ts'
 import type { Call } from '../../../api/policy-jobs.ts'
 import { createStorage, fileOf, type Storage } from '../../../backend/providers/storage/store.ts'
+import { TEST_BODY } from '../../waits.ts'
 
 const plugin = (id: string): Caller => ({ kind: 'plugin', id, half: 'worker', incarnation: 1 })
 const editor: Caller = { kind: 'window', role: 'editor', n: 0 }
@@ -30,7 +31,7 @@ function opened(options: Parameters<typeof createStorage>[0] = {}): Storage {
 
 // One call through prepare and perform, as the router makes it. A refusal comes back as the value thrown
 async function ask(store: Storage, caller: Caller, action: string, args: object): Promise<unknown> {
-  const call: Call = { callId: `c${++n}`, caller, root: caller, action, args, deadline: Date.now() + 30000 }
+  const call: Call = { callId: `c${++n}`, caller, root: caller, action, args, deadline: Date.now() + TEST_BODY }
   const prepared = await store.prepare(call)
   if (!('scope' in prepared)) return { refused: prepared }
   try {

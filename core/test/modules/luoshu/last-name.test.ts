@@ -5,6 +5,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu } from '../../../backend/providers/luoshu/luoshu.ts'
+import { TEST_BODY } from '../../waits.ts'
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 let base: string
@@ -38,7 +39,7 @@ function opened(): Luoshu {
 function judging(action: string, args: unknown, allowed: (paths: readonly string[]) => boolean) {
   const asked: string[][] = []
   const call: Call = {
-    callId: `c${++n}`, caller: { kind: 'plugin', id: 'beta', half: 'worker', incarnation: 1 }, root: { kind: 'plugin', id: 'beta', half: 'worker', incarnation: 1 }, action, args, deadline: Date.now() + 30000,
+    callId: `c${++n}`, caller: { kind: 'plugin', id: 'beta', half: 'worker', incarnation: 1 }, root: { kind: 'plugin', id: 'beta', half: 'worker', incarnation: 1 }, action, args, deadline: Date.now() + TEST_BODY,
     judge: (paths: readonly string[]) => {
       asked.push([...paths])
       return allowed(paths) ? null : { code: 'not-granted' }

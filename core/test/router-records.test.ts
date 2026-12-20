@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EventLog } from '../lib/event-log.ts'
 import type { CoreLog, CoreRecordLog, Landing, Recording } from '../backend/recording/header.ts'
 import { AuditQueue, CoreRecordLane } from '../backend/recording/records.ts'
-import { cleanup, code, editor, FakeLog, harness, type HarnessOptions, host, hostHalf, type Side, tick, trusted, windowWay, worker } from './router-fakes.ts'
+import { cleanup, code, editor, FakeLog, harness, type HarnessOptions, host, hostHalf, type Side, tick, until, trusted, windowWay, worker } from './router-fakes.ts'
 
 afterEach(cleanup)
 
@@ -458,7 +458,7 @@ describe('the core record lane', () => {
     recording.coreRecord('plugin.found', { plugin: 'a' })
     await tick()
     log.failing = false
-    for (let i = 0; i < 50 && log.records.length === 0; i++) await tick(5)
+    await until(() => log.records.length > 0)
     expect(log.records.map(record => record.fields.plugin)).toEqual(['a'])
   })
 
@@ -944,7 +944,7 @@ describe('a failing log', () => {
     const search = parts.connect(worker('search'))
     await search.ask('storage.set', { key: 'a', value: 1 })
     now = 30_000
-    await tick(1300)
+    await tick(1300) // the router's own once-a-second look runs on a real timer, 300 ms past it
     expect(told).toEqual([1])
   })
 

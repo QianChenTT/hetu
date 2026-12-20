@@ -8,6 +8,7 @@ import type { Plugin } from '../backend/boot/state.ts'
 import {
   cleanup, entryFor, filesFor, harness, hashOf, manifest, oldFirstPartyEntry, plant, reasonOf, stateOf, workerManifest,
 } from './plugins-manager-fakes.ts'
+import { TEST_BODY } from './waits.ts'
 
 afterEach(cleanup)
 
@@ -161,7 +162,7 @@ describe('where a plugin\'s code came from', () => {
     })
     await made.pluginsManager.start()
     const trusted: Caller = { kind: 'window', role: 'trusted', n: 1 }
-    const list = await made.pluginsManager.serve({ callId: 'c1', caller: trusted, root: trusted, action: 'security.list', args: undefined, deadline: Date.now() + 30_000 }) as SecurityList
+    const list = await made.pluginsManager.serve({ callId: 'c1', caller: trusted, root: trusted, action: 'security.list', args: undefined, deadline: Date.now() + TEST_BODY }) as SecurityList
     const rows = Object.fromEntries(list.plugins.map(row => [row.id, row]))
     expect(rows.tiles).toMatchObject({ state: 'refused', reason: 'api', madeFor: 'older' })
     expect(rows.later).toMatchObject({ state: 'refused', reason: 'api', madeFor: 'newer' })

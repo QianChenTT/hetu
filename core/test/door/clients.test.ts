@@ -2,6 +2,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Refused } from '../../sdk/index.ts'
 import { MAX_FIELDS_ASKED } from '../../api/actions.ts'
 import { type Clients, clientsOf, MAX_FIELDS } from '../../backend/door/clients.ts'
+import { untilWithin } from '../until.ts'
+import { CORE_ANSWER } from '../waits.ts'
+
+// The one until, with CORE_ANSWER as its limit: a suite that waits on the real door
+const until = untilWithin(CORE_ANSWER)
 
 const made: Clients[] = []
 afterEach(() => {
@@ -9,13 +14,6 @@ afterEach(() => {
 })
 
 const tick = (ms = 5) => new Promise(resolve => setTimeout(resolve, ms))
-
-async function until(check: () => boolean, ms = 2000): Promise<void> {
-  for (let waited = 0; !check(); waited += 5) {
-    if (waited > ms) throw new Error('never held')
-    await tick()
-  }
-}
 
 type Holds = 'items' | 'none' | 'revoked'
 

@@ -6,6 +6,7 @@ import type { Call, GuardCall, Prepared } from '../api/policy-jobs.ts'
 import { createHistory } from '../backend/providers/history/history.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
 import { cleanup, FakeGuard, harness, worker } from './router-fakes.ts'
+import { TEST_BODY } from './waits.ts'
 
 const bases: string[] = []
 
@@ -160,5 +161,5 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
     expect(refusal(reply)).toBe(code)
     await parts.recording.flush()
     expect(parts.log.events('audit.call').map(record => record.fields)).toMatchObject([{ action: 'history.commit', paths: '["box/N.md"]', code }])
-  }, 20_000)
+  }, TEST_BODY)
 })

@@ -7,6 +7,7 @@ import { build, type BuildOptions } from 'esbuild'
 import { afterEach, describe, expect, it } from 'vitest'
 import { buildMain, pageEntry, pageOptions } from '../build/main.ts'
 import { bundledPackages } from '../build/notices.ts'
+import { LONG_TEST_BODY } from './waits.ts'
 
 // How the pages are bundled: React's production build, minified. Also what the trusted page may hold
 
@@ -84,7 +85,7 @@ describe("a page's script", () => {
       // The prelude in the workers page's script keeps its lines, so the start is what says the rest is minified
       expect(text, page).toMatch(/^(?:"use strict";)?\(\(\)=>\{/)
     }
-  }, 120_000)
+  }, LONG_TEST_BODY)
 
   // The prelude runs in each plugin's worker in the same script as its bytes, so it is text to the bundle
   it('holds the prelude as written', async () => {

@@ -143,8 +143,8 @@ describe('a commit whose deadline passes between its notes', () => {
     const where = await place()
     for (const name of ['a.md', 'b.md', 'c.md']) await writeFile(path.join(where.notes, name), name)
     const history = await started(where)
-    Object.assign(disk, { opened: path.join(where.notes, 'a.md'), afterOpen: () => new Promise(resolve => setTimeout(resolve, 300)) })
-    const call = { ...callOf('history.commit', { paths: ['a.md', 'b.md', 'c.md'], message: 'late' }), deadline: Date.now() + 150, judge: () => null } as Call
+    Object.assign(disk, { opened: path.join(where.notes, 'a.md'), afterOpen: () => new Promise(resolve => setTimeout(resolve, 300)) }) // opening a.md takes 300 ms, so the 150 ms deadline below passes between two notes
+    const call = { ...callOf('history.commit', { paths: ['a.md', 'b.md', 'c.md'], message: 'late' }), deadline: Date.now() + 150 /* passes after the first note opened */, judge: () => null } as Call
     const prepared = await history.provider.prepare(call) as Prepared
     await expect(history.provider.perform(call, prepared)).rejects.toEqual({ code: 'timeout' })
     for (const name of ['a.md', 'b.md', 'c.md']) expect(await treeOf(history, name)).toBe(0)

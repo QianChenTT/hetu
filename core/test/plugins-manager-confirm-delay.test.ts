@@ -6,6 +6,7 @@ import type { Call } from '../api/policy-jobs.ts'
 import { FIRST_IN_LINE_MS } from '../api/trusted.ts'
 import { defaultSwitches, StateStore } from '../backend/boot/state.ts'
 import { allowAll, cleanup, DOOR_CODE, entryFor, filesFor, harness, hashOf, workerManifest } from './plugins-manager-fakes.ts'
+import { TEST_BODY } from './waits.ts'
 
 afterEach(cleanup)
 
@@ -29,7 +30,7 @@ describe('how long a request is first in line before its Confirm counts', () => 
       pluginsManager: { clock: () => clock.now, confirmDelayMs: undefined },
     })
     await made.pluginsManager.start()
-    await made.pluginsManager.serve({ callId: 'call-1', caller: door, action: 'core.consentAsk', args: asked, deadline: Date.now() + 30_000, root: door } as Call)
+    await made.pluginsManager.serve({ callId: 'call-1', caller: door, action: 'core.consentAsk', args: asked, deadline: Date.now() + TEST_BODY, root: door } as Call)
     const id = made.pluginsManager.pending()[0]!.id
     clock.now += FIRST_IN_LINE_MS - 1
     expect(await code(made.pluginsManager.confirm(id, {}))).toBe('throttled')

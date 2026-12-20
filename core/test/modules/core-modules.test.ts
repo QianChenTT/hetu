@@ -10,6 +10,7 @@ import type { Exec } from '../../backend/providers/exec/exec.ts'
 import type { History } from '../../backend/providers/history/history.ts'
 import type { Luoshu } from '../../backend/providers/luoshu/luoshu.ts'
 import type { Lock } from '../../backend/lock/lock.ts'
+import { TEST_BODY } from '../waits.ts'
 
 const editor: Caller = { kind: 'window', role: 'editor', n: 0 }
 
@@ -55,7 +56,7 @@ let n = 0
 
 // prepare then perform, as the router makes a call
 async function ask(served: Provider, action: string, args: unknown): Promise<unknown> {
-  const call: Call = { callId: `c${++n}`, caller: editor, root: editor, action, args, deadline: Date.now() + 30000 }
+  const call: Call = { callId: `c${++n}`, caller: editor, root: editor, action, args, deadline: Date.now() + TEST_BODY }
   const prepared = await served.prepare(call)
   if (!('scope' in prepared)) return { refused: prepared }
   return served.perform(call, prepared)

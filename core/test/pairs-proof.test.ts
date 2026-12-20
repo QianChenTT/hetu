@@ -13,6 +13,8 @@ import {
   DOOR_CODE, entryFor, FakeRuntime, filesFor, hashOf, tempBase, throwingClassifier, tick, workerManifest, writeDoor, writeFolder,
   type Half, type Message,
 } from './plugins-manager-fakes.ts'
+import { CORE_ANSWER, TEST_BODY } from './waits.ts'
+import { pollUntil } from './poll-until.ts'
 
 const open: (() => Promise<void>)[] = []
 afterEach(async () => {
@@ -91,7 +93,7 @@ async function world(options: { items?: Capability[], history?: boolean } = {}) 
     open.unshift(async () => end?.())
     await pluginsManager.start()
     await pluginsManager.settled()
-    const list = async () => await pluginsManager.serve({ callId: 'list', caller: trusted, action: 'security.list', args: undefined, deadline: Date.now() + 30_000 } as Call) as SecurityList
+    const list = async () => await pluginsManager.serve({ callId: 'list', caller: trusted, action: 'security.list', args: undefined, deadline: Date.now() + TEST_BODY } as Call) as SecurityList
     return { pluginsManager, runtime, list, door: runtime.half('mcp-http-handler', 1, 'utility') }
   }
   return { start, update, stored: async () => (await new StateStore(dataDir).load()).state.plugins.mcp }
@@ -101,27 +103,20 @@ let next = 1
 async function ask(half: Half, action: string, args: unknown, extra: object = {}): Promise<Message> {
   const id = 9000 + next++
   half.send({ v: 1, kind: 'call', id, action, args, ...extra })
-  for (let waited = 0; waited < 3000; waited += 5) {
-    const reply = half.inbox.find(message => message.kind === 'reply' && message.id === id)
-    if (reply !== undefined) return reply
-    await tick(5)
-  }
-  throw new Error(`no reply to ${action}`)
+  const replied = () => half.inbox.find(message => message.kind === 'reply' && message.id === id)
+  await pollUntil(() => replied() !== undefined, { timeout: CORE_ANSWER, interval: 5, what: `a reply to ${action}` })
+  return replied()!
 }
 
 // The handler hands mcp a request for the field, giving the parent mcp's calls under it name
 const taken = new WeakSet<object>()
 async function request(door: Half, mcp: Half, label: string) {
   door.send({ v: 1, kind: 'call', id: 9000 + next++, action: 'door.handle', args: { body: '{}', headers: {} }, onBehalf: label })
-  for (let waited = 0; waited < 3000; waited += 5) {
-    const got = mcp.inbox.find(message => message.kind === 'call' && message.action === 'door.handle' && message.onBehalf === label && !taken.has(message))
-    if (got !== undefined) {
-      taken.add(got)
-      return { parent: got.callId as string }
-    }
-    await tick(5)
-  }
-  throw new Error('door.handle never arrived')
+  const arrived = () => mcp.inbox.find(message => message.kind === 'call' && message.action === 'door.handle' && message.onBehalf === label && !taken.has(message))
+  await pollUntil(() => arrived() !== undefined, { timeout: CORE_ANSWER, interval: 5, what: 'door.handle arriving' })
+  const got = arrived()!
+  taken.add(got)
+  return { parent: got.callId as string }
 }
 
 const outcome = (reply: Message) => (reply.ok === true ? (reply.result as { text?: string }).text ?? JSON.stringify(reply.result) : (reply.refusal as { code: string }).code)
@@ -269,7 +264,7 @@ describe('a connect in the joined core', () => {
     // A connect waiting when the handler restarts is gone and can't be confirmed
     const waiting = handleOf(await ask(run.door, 'core.consentAsk', asked(4, NEW)))
     const id = run.pluginsManager.pending()[0]!.id
-    await run.pluginsManager.serve({ callId: 'restart', caller: trusted, action: 'core.restart', args: { plugin: 'mcp-http-handler' }, deadline: Date.now() + 30_000 } as Call)
+    await run.pluginsManager.serve({ callId: 'restart', caller: trusted, action: 'core.restart', args: { plugin: 'mcp-http-handler' }, deadline: Date.now() + TEST_BODY } as Call)
     await run.pluginsManager.settled()
     const door = latest(run.runtime, 'mcp-http-handler', 'utility')
     expect(run.pluginsManager.pending()).toEqual([])

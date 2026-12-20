@@ -6,6 +6,7 @@ import { PluginsManager } from '../backend/plugins-manager/plugins-manager.ts'
 import {
   allowAll, cleanup, DOOR_CODE, entryFor, fakeLuoshu, filesFor, harness, reasonOf, stateOf, tempBase, workerManifest,
 } from './plugins-manager-fakes.ts'
+import { FAKE_ANSWER } from './waits.ts'
 
 afterEach(cleanup)
 
@@ -180,7 +181,7 @@ describe('the door and policy jobs', () => {
     expect(pluginsManager.policyJob('gate')).toBe('on')
     expect(pluginsManager.policyJob('grant-risk-classifier')).toBe('off')
     expect(pluginsManager.policyJob('outline')).toBe('absent')
-    expect(Object.keys((await pluginsManager.serve({ callId: 'c', caller: { kind: 'window', role: 'editor', n: 1 }, root: { kind: 'window', role: 'editor', n: 1 }, action: 'core.status', args: undefined, deadline: Date.now() + 1000 }) as { policyJobs: object }).policyJobs))
+    expect(Object.keys((await pluginsManager.serve({ callId: 'c', caller: { kind: 'window', role: 'editor', n: 1 }, root: { kind: 'window', role: 'editor', n: 1 }, action: 'core.status', args: undefined, deadline: Date.now() + FAKE_ANSWER }) as { policyJobs: object }).policyJobs))
       .toEqual(['gate', 'grant-risk-classifier'])
   })
 })

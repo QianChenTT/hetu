@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Caller } from '../../../api/envelope.ts'
 import type { Call } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu } from '../../../backend/providers/luoshu/luoshu.ts'
+import { TEST_BODY } from '../../waits.ts'
 
 const run = promisify(execFile)
 const onWindows = process.platform === 'win32'
@@ -65,7 +66,7 @@ function opened(folder: string): Opened {
 // prepare then perform, as the router makes a call, with every listed name allowed as the gate off allows. The scope
 // prepare gave is what the gate and the event log see
 async function ask(made: Luoshu, action: string, args: unknown): Promise<{ scope: unknown, answer: unknown }> {
-  const call: Call = { callId: `c${++n}`, caller, root: caller, action, args, deadline: Date.now() + 30000, ...(action === 'luoshu.list' ? { canList: () => true } : {}) }
+  const call: Call = { callId: `c${++n}`, caller, root: caller, action, args, deadline: Date.now() + TEST_BODY, ...(action === 'luoshu.list' ? { canList: () => true } : {}) }
   const prepared = await made.provider.prepare(call)
   if (!('scope' in prepared)) return { scope: null, answer: { refused: prepared } }
   try {

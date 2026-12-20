@@ -3,7 +3,7 @@ import { delivery, token, type Caller } from '../api/envelope.ts'
 import { LIST_PAGE, MAX_FILTER_PATHS } from '../api/actions.ts'
 import { MAX_TIMER_MS } from '../api/limits.ts'
 import type { RouterOptions } from '../backend/router/header.ts'
-import { cleanup, code, editor, FakeGuard, harness, type HarnessOptions, tick, windowWay, worker, type Side } from './router-fakes.ts'
+import { cleanup, code, editor, FakeGuard, harness, type HarnessOptions, tick, until, windowWay, worker, type Side } from './router-fakes.ts'
 
 afterEach(cleanup)
 
@@ -210,7 +210,7 @@ describe('parent', () => {
     scribe.call('git.log', undefined, { parent: parent.callId })
     const child = await git.delivered('git.log')
     expect(child.deadline).toBe(parent.deadline)
-    expect(parent.deadline as number).toBeLessThan(Date.now() + 5001)
+    expect(parent.deadline as number).toBeLessThan(Date.now() + 5001) // the deadline the call was given, which is no wait
   })
 
   it('stops at a depth of 4', async () => {
@@ -357,7 +357,7 @@ describe('deadlines and cancel', () => {
     await http.reply(id)
     http.call('scribe.handle')
     http.call('scribe.handle')
-    for (let i = 0; i < 100 && deliveries(scribe, 'scribe.handle').length < 3; i++) await tick(5)
+    await until(() => deliveries(scribe, 'scribe.handle').length >= 3)
     expect(deliveries(scribe, 'scribe.handle')).toHaveLength(3)
     expect(http.inbox.filter(message => code(message) === 'throttled')).toEqual([])
   })
@@ -366,11 +366,11 @@ describe('deadlines and cancel', () => {
     const { http, scribe, git } = plugins()
     const first = http.call('scribe.handle')
     http.call('scribe.handle')
-    for (let i = 0; i < 100 && deliveries(scribe, 'scribe.handle').length < 2; i++) await tick(5)
+    await until(() => deliveries(scribe, 'scribe.handle').length >= 2)
     const [one, two] = deliveries(scribe, 'scribe.handle')
     scribe.call('git.log', undefined, { parent: one.callId })
     const kept = scribe.call('git.log', undefined, { parent: two.callId })
-    for (let i = 0; i < 100 && deliveries(git, 'git.log').length < 2; i++) await tick(5)
+    await until(() => deliveries(git, 'git.log').length >= 2)
     scribe.answer(one.callId, 'done')
     await http.reply(first)
     const atGit = deliveries(git, 'git.log')[1]
@@ -399,6 +399,7 @@ describe('deadlines and cancel', () => {
     parts.scribe.call('search.query')
     const got = await parts.search.delivered('search.query')
     end(parts)
+    // At once is the claim: the cancel goes out with the end of the call, so 500 ms is the claim and not a hang limit
     await parts.search.waitFor(message => message.kind === 'cancel' && message.callId === got.callId, 500)
   })
 
@@ -494,7 +495,7 @@ describe('deadlines and cancel', () => {
     let open!: () => void
     luoshu.hold.prepare = new Promise<void>(resolve => { open = resolve })
     const id = search.call('luoshu.read', { path: 'notes/a.md' })
-    for (let i = 0; i < 100 && luoshu.prepared.length === 0; i++) await tick(2)
+    await until(() => luoshu.prepared.length > 0)
     search.post({ v: 1, kind: 'cancel', id })
     expect(code(await search.reply(id))).toBe('stopped')
     open()
@@ -642,7 +643,7 @@ describe('filterReadable', () => {
     gate.grants.git = [{ type: 'plugin.call', targets: ['search'] }, { type: 'luoshu.read', paths: ['notes/**'] }]
     expect(code(await filter(named(80)))).toBe('throttled')
     git.call('search.query', { text: 'x' })
-    for (let waited = 0; deliveries(search, 'search.query').length < 2 && waited < 2000; waited += 5) await tick(5)
+    await until(() => deliveries(search, 'search.query').length >= 2)
     const second = deliveries(search, 'search.query')[1] as unknown as { callId: string }
     expect((await filter(named(40), second.callId)).result).toEqual(named(40))
   })
@@ -786,7 +787,7 @@ describe('a crash', () => {
       pluginsManager.crashes.push({ caller, reason })
     }
     search.port.close()
-    for (let i = 0; i < 100 && way.replies.length === 0; i++) await tick(2)
+    await until(() => way.replies.length > 0)
     expect(answeredFirst).toBe(0)
     expect(code(way.replies[0])).toBe('crashed')
   })

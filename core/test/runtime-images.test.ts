@@ -11,6 +11,8 @@ import { serve } from '../backend/runtime/sessions.ts'
 import { IMAGE_CSP } from '../backend/runtime/lib.ts'
 import { frameCsp } from '../backend/runtime/views.ts'
 import { cleanup, code, editor, harness, host as hostCaller, hostHalf, trusted, windowWay, worker } from './router-fakes.ts'
+import { pollUntil } from './poll-until.ts'
+import { FAKE_ANSWER } from './waits.ts'
 
 // A real 1x1 png, then the first bytes of each other type
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8cfc0f01f0005000201ab4f5e0b0000000049454e44ae426082', 'hex')
@@ -200,14 +202,16 @@ describe('the images host', () => {
       },
     })
     const served = Array.from({ length: 6 }, () => images.serve(images.mint(editor, 'board', 'pics/dot.png')!))
-    await new Promise(resolve => setTimeout(resolve, 20))
-    expect(gates).toHaveLength(4)
+    // Four reads start and wait at their gate, the rest wait for one to finish. The count reaching four is the event, and
+    // a fifth that started too early shows in most, which counts the reads open at once
+    const gated = (count: number) => pollUntil(() => gates.length === count, { timeout: FAKE_ANSWER, interval: 2, what: `${count} reads waiting at their gate` })
+    await gated(4)
     gates.shift()!()
-    await new Promise(resolve => setTimeout(resolve, 20))
-    expect(gates).toHaveLength(4)
-    while (gates.length > 0) {
+    await gated(4)
+    // Each gate is let go as it opens, six reads in all, so a read that starts late is never left waiting
+    for (let released = 1; released < 6; released++) {
+      await pollUntil(() => gates.length > 0, { timeout: FAKE_ANSWER, interval: 2, what: 'a read waiting at its gate' })
       gates.shift()!()
-      await new Promise(resolve => setTimeout(resolve, 5))
     }
     expect((await Promise.all(served)).every(each => each !== null)).toBe(true)
     expect(most).toBe(4)

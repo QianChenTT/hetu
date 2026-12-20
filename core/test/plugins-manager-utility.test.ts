@@ -4,13 +4,14 @@ import type { SecurityList } from '../api/actions.ts'
 import {
   allowAll, cleanup, DOOR_CODE, entryFor, filesFor, harness, reasonOf, stateOf, tick, until, workerManifest,
 } from './plugins-manager-fakes.ts'
+import { FAKE_ANSWER } from './waits.ts'
 
 afterEach(cleanup)
 
 const utilityCaller = (incarnation = 1): Caller => ({ kind: 'plugin', id: 'mcp-http-handler', half: 'host', incarnation })
 const windowCall = (action: string, plugin: string, role: 'editor' | 'trusted' = 'trusted') => {
   const caller: Caller = { kind: 'window', role, n: 1 }
-  return { callId: 'c', caller, root: caller, action, args: { plugin }, deadline: Date.now() + 1000 }
+  return { callId: 'c', caller, root: caller, action, args: { plugin }, deadline: Date.now() + FAKE_ANSWER }
 }
 
 // The door, whose host entry runs in a utility process
@@ -40,7 +41,7 @@ describe('the door in the trusted window\'s list', () => {
     const made = await harness({ door })
     await made.pluginsManager.start()
     const trusted: Caller = { kind: 'window', role: 'trusted', n: 1 }
-    const list = await made.pluginsManager.serve({ callId: 'c', caller: trusted, root: trusted, action: 'security.list', args: {}, deadline: Date.now() + 1000 }) as SecurityList
+    const list = await made.pluginsManager.serve({ callId: 'c', caller: trusted, root: trusted, action: 'security.list', args: {}, deadline: Date.now() + FAKE_ANSWER }) as SecurityList
     expect(list.plugins.find(row => row.id === 'mcp-http-handler')).toMatchObject({ from: 'door', place: 'utility', state: 'ready', on: true, items: [] })
     expect(list.plugins.filter(row => row.from === 'core').map(row => row.id)).not.toContain('mcp-http-handler')
     // One name for the door's row in the plugin list and the window's, and no security control
@@ -145,7 +146,7 @@ describe('the heartbeat of a utility half', () => {
     })
     await made.pluginsManager.start()
     const half = made.runtime.half('mcp-http-handler', 1, 'utility')
-    const end = Date.now() + 500
+    const end = Date.now() + 500 // about twelve heartbeats of 40 ms, a stream of messages that runs past the pong limit while main hears it
     let sent = 0
     while (Date.now() < end) {
       half.send({ v: 1, kind: 'busy', n: sent++ })
@@ -258,7 +259,7 @@ describe('stops and restarts of a utility half', () => {
     await expect(made.pluginsManager.serve(windowCall('core.restart', 'mcp-http-handler', 'editor'))).rejects.toEqual({ code: 'not-granted' })
     expect(made.runtime.killed).toEqual([])
     expect(made.pluginsManager.plugin('mcp-http-handler')).toMatchObject({ state: 'ready', incarnation: 1 })
-    await made.pluginsManager.serve({ callId: 'c', caller: utilityCaller(), root: utilityCaller(), action: 'core.bindFailed', args: { reason: 'port-taken' }, deadline: Date.now() + 1000 })
+    await made.pluginsManager.serve({ callId: 'c', caller: utilityCaller(), root: utilityCaller(), action: 'core.bindFailed', args: { reason: 'port-taken' }, deadline: Date.now() + FAKE_ANSWER })
     await expect(made.pluginsManager.serve(windowCall('core.restart', 'mcp-http-handler', 'editor'))).rejects.toEqual({ code: 'not-granted' })
     expect(stateOf(made.pluginsManager, 'mcp-http-handler')).toBe('failed')
     await made.pluginsManager.serve(windowCall('core.restart', 'mcp-http-handler'))
@@ -270,7 +271,7 @@ describe('stops and restarts of a utility half', () => {
 
 describe('a utility half whose bind failed', () => {
   const bindFailed = (reason: string, caller: Caller = utilityCaller()) =>
-    ({ callId: 'c', caller, root: caller, action: 'core.bindFailed', args: { reason }, deadline: Date.now() + 1000 })
+    ({ callId: 'c', caller, root: caller, action: 'core.bindFailed', args: { reason }, deadline: Date.now() + FAKE_ANSWER })
 
   it.each(['port-taken', 'bind-failed'])('reads failed with %s, not crashed, its process ended and its dependents waiting', async reason => {
     const made = await harness({ door })

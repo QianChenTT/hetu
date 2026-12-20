@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { definePlugin, type PluginContext, type PluginSpec, run } from '../sdk/plugin.ts'
 import { Refused } from '../sdk/refused.ts'
-import { cleanup, harness, tick, worker } from './router-fakes.ts'
+import { cleanup, harness, tick, worker, until } from './router-fakes.ts'
 import { sdkTransport } from './sdk-fakes.ts'
 
 afterEach(() => {
@@ -12,13 +12,6 @@ afterEach(() => {
 const init = (over: object = {}) => ({
   v: 1, kind: 'init', id: 'search', incarnation: 1, api: 1, deps: {}, lastStop: null, previousVersion: null, ...over,
 })
-
-async function until(check: () => boolean, ms = 2000): Promise<void> {
-  for (let waited = 0; !check(); waited += 5) {
-    if (waited > ms) throw new Error('nothing arrived in time')
-    await tick(5)
-  }
-}
 
 // search running the spec on an in-process handle, as a host half runs on its link
 function running(spec: PluginSpec, first: object | null = init()) {
