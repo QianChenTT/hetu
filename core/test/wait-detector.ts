@@ -9,7 +9,7 @@ import { plainCode } from './plain-code.ts'
 //   delay       setTimeout, sleep, delay, tick, later, wait, pause or waitForTimeout given a number as its first or second
 //               argument, and a call to any function of the scanned files that hands its parameter to setTimeout as the
 //               delay (a helper such as const nap = ms => new Promise(r => setTimeout(r, ms))), at that parameter
-//   poll        until, waitUntil or waitFor given a number after its first argument, such as until(check, 5000)
+//   poll        until, pollUntil, waitUntil or waitFor given a number after its first argument, such as until(check, 5000)
 //   limit       a timeout, testTimeout, hookTimeout, actionTimeout or navigationTimeout property set to a number, which
 //               takes Playwright's { timeout: n } and vitest's options and configs, and a deadline built as
 //               Date.now() + n or performance.now() + n
@@ -26,7 +26,7 @@ export type Helpers = Map<string, number>
 type Call = Node & { callee: Node & { name?: string, property?: Node & { name?: string }, object?: Node, callee?: Node }, arguments: Node[] }
 
 const DELAY = new Set(['setTimeout', 'sleep', 'delay', 'waitForTimeout', 'tick', 'later', 'wait', 'pause'])
-const POLL = new Set(['until', 'waitUntil', 'waitFor'])
+const POLL = new Set(['until', 'waitUntil', 'waitFor', 'pollUntil'])
 const LIMIT = new Set(['timeout', 'testTimeout', 'hookTimeout', 'actionTimeout', 'navigationTimeout'])
 const TEST = new Set(['it', 'test', 'describe', 'suite', 'beforeAll', 'afterAll', 'beforeEach', 'afterEach'])
 

@@ -9,6 +9,7 @@ import { heard, ROUTES } from './input.ts'
 import { drivenApp, drivenOut, isSerial, pluginsZip, profiles, repo, start, until, watchFrontmost } from './instance.ts'
 import { logged } from './log.ts'
 import { readBuildStamp, treeState } from './provenance.ts'
+import { WINDOW_PAINTED } from '../waits.ts'
 
 const sha256 = async (file: string) => createHash('sha256').update(await readFile(file)).digest('hex')
 
@@ -20,7 +21,7 @@ describe('a tier 0 instance', () => {
     const pid = instance.app.process().pid
     const editor = await instance.editor()
     const explorer = () => editor.frames().find(frame => frame.url().includes('file-explorer.views'))
-    await until(() => explorer() !== undefined, 'the explorer frame')
+    await until(() => explorer() !== undefined, 'the explorer frame', WINDOW_PAINTED)
     const row = explorer()!.locator('[role=treeitem]', { hasText: 'Welcome' })
     await until(async () => await row.count() === 1, 'the Welcome row')
     await instance.click(row)
@@ -77,7 +78,7 @@ describe('a tier 0 instance', () => {
   it('installs a profile\'s plugins through the trusted window\'s install flow and records the zip it installed', async context => {
     const instance = await start(context, { profile: { name: 'explorer', plugins: ['file-explorer'] }, route: 'install' })
     const editor = await instance.editor()
-    await until(() => editor.frames().some(frame => frame.url().includes('file-explorer.views')), 'the installed explorer drawing')
+    await until(() => editor.frames().some(frame => frame.url().includes('file-explorer.views')), 'the installed explorer drawing', WINDOW_PAINTED)
     const profileZip = path.join(instance.folder, 'profile.zip')
     const installed = await sha256(profileZip)
     // Main heard each install press on the trusted window: Install from a zip, Install and the Confirm, some maybe
@@ -129,7 +130,7 @@ describe('a tier 0 instance', () => {
   it('starts the shipped plugins written approved with no request waiting', async context => {
     const instance = await start(context)
     const editor = await instance.editor()
-    await until(() => editor.frames().some(frame => frame.url().includes('file-explorer.views')), 'the explorer drawing')
+    await until(() => editor.frames().some(frame => frame.url().includes('file-explorer.views')), 'the explorer drawing', WINDOW_PAINTED)
     await new Promise(resolve => setTimeout(resolve, 1500))
     const requests = (await logged(instance.data)).filter(record => record.event === 'security.request')
     expect(requests, 'requests raised at an approved start').toEqual([])

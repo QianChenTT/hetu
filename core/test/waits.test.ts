@@ -20,7 +20,7 @@ const names = Object.keys(local) as (keyof typeof local)[]
 describe('the wait constants', () => {
   it('holds the generic constants and the trusted delays', () => {
     expect(names).toEqual(expect.arrayContaining([
-      'DRAWN', 'CORE_ANSWER', 'WINDOW_PAINTED', 'APP_STARTED', 'SETTLED', 'TEST_BODY', 'TEST_HOOKS', 'DRIVEN_TEST', 'DRIVEN_SHORT', 'INPUT_DELAY_WAIT', 'FIRST_IN_LINE_WAIT',
+      'DRAWN', 'CORE_ANSWER', 'FAKE_ANSWER', 'WINDOW_PAINTED', 'APP_STARTED', 'SETTLED', 'TEST_BODY', 'TEST_HOOKS', 'DRIVEN_TEST', 'DRIVEN_SHORT', 'INPUT_DELAY_WAIT', 'FIRST_IN_LINE_WAIT',
     ]))
   })
 
@@ -56,7 +56,7 @@ describe('fast-fail mode', () => {
   // never raises a limit). The two trusted waits are their delay, 200 ms and 1000 ms, plus the margin
   it('gives each constant its third on a capable machine', () => {
     expect(fast({})).toEqual({
-      DRAWN: 1667, CORE_ANSWER: 1667, WINDOW_PAINTED: 5000, APP_STARTED: 10000, SETTLED: 3333, TEST_BODY: 6667, TEST_HOOKS: 10000,
+      DRAWN: 1667, CORE_ANSWER: 1667, FAKE_ANSWER: 1000, WINDOW_PAINTED: 5000, APP_STARTED: 10000, SETTLED: 3333, TEST_BODY: 6667, TEST_HOOKS: 10000,
       DRIVEN_TEST: 40000, DRIVEN_SHORT: 20000,
       TRUSTED_MARGIN: 500, INPUT_DELAY_WAIT: 700, FIRST_IN_LINE_WAIT: 1500,
     })
@@ -64,7 +64,7 @@ describe('fast-fail mode', () => {
 
   it('gives each constant its third under CI', () => {
     expect(fast({ CI: 'true' })).toEqual({
-      DRAWN: 5000, CORE_ANSWER: 5000, WINDOW_PAINTED: 15000, APP_STARTED: 30000, SETTLED: 8333, TEST_BODY: 13333, TEST_HOOKS: 20000,
+      DRAWN: 5000, CORE_ANSWER: 5000, FAKE_ANSWER: 2667, WINDOW_PAINTED: 15000, APP_STARTED: 30000, SETTLED: 8333, TEST_BODY: 13333, TEST_HOOKS: 20000,
       DRIVEN_TEST: 80000, DRIVEN_SHORT: 40000,
       TRUSTED_MARGIN: 1000, INPUT_DELAY_WAIT: 1200, FIRST_IN_LINE_WAIT: 2000,
     })
@@ -85,6 +85,13 @@ describe('fast-fail mode', () => {
 
   it.each(['0', '', 'true', 'yes'])('is on only for HETU_FAST_FAIL=1, not %j', value => {
     expect(waitsFor({ HETU_FAST_FAIL: value })).toEqual(local)
+  })
+})
+
+describe('the fakes\' answer', () => {
+  it('holds the 3 s the fakes\' until had, and less than the core\'s answer, locally and under CI', () => {
+    expect(local.FAKE_ANSWER).toBe(3_000)
+    for (const set of [local, ci]) expect(set.FAKE_ANSWER).toBeLessThan(set.CORE_ANSWER)
   })
 })
 

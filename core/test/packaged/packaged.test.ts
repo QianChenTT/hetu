@@ -262,3 +262,19 @@ describe('a plugin folder beside app.asar', () => {
     expect(JSON.stringify(started.records)).not.toContain('stray')
   })
 })
+
+// A plain Node process stands in for the app, so these cases are about start's own waiting and not the packed build
+describe('start\'s wait', () => {
+  const idle = { executable: process.execPath, args: ['-e', 'setTimeout(() => {}, 60000)'] }
+
+  it('reports running out of time as killed and does not throw', async () => {
+    const { env } = await homeEnv()
+    const run = await start({ ...idle, env, ms: 1_000, until: () => false }) // a short limit so the process is ended by it
+    expect(run.killed).toBe(true)
+  })
+
+  it('lets a predicate\'s error go up and not read as running out of time', async () => {
+    const { env } = await homeEnv()
+    await expect(start({ ...idle, env, ms: 30_000, until: () => { throw new Error('the predicate broke') } })).rejects.toThrow('the predicate broke') // a long limit that the throw must not wait out
+  })
+})

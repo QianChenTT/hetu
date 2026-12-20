@@ -5,13 +5,14 @@ import { describe, expect, it } from 'vitest'
 import { click, heard, mark, ROUTES } from './input.ts'
 import { openFromFiles, shownNote } from './journeys/steps.ts'
 import { start, until, type Instance } from './instance.ts'
+import { WINDOW_PAINTED } from '../waits.ts'
 
 const notes = { 'a.md': '# a\n\nbody a\n', 'b.md': '# b\n\nbody b\n', 'c.md': '# c\n\nbody c\n' }
 const explorerOf = (editor: Page) => editor.frames().find(frame => frame.url().includes('file-explorer.views'))
 
 // The Files row of a note, once the explorer drew it
 async function filesRow(editor: Page, name: string) {
-  await until(() => explorerOf(editor) !== undefined, 'the explorer frame')
+  await until(() => explorerOf(editor) !== undefined, 'the explorer frame', WINDOW_PAINTED)
   const row = explorerOf(editor)!.locator('[role=treeitem]', { hasText: new RegExp(`^${name}`) })
   await until(async () => await row.count() === 1, `the ${name} row`)
   return row

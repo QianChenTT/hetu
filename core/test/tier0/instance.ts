@@ -14,7 +14,8 @@ import { executableIn } from '../../build/package.ts'
 import { unpackZip } from '../../backend/plugins-manager/unpack.ts'
 import { quiet, stubPicker, type Quieted } from '../drive.ts'
 import { writeApproved } from '../plugins-manager-fakes.ts'
-import { WINDOW_PAINTED } from '../waits.ts'
+import { pollUntil } from '../poll-until.ts'
+import { APP_STARTED, SETTLED, WINDOW_PAINTED } from '../waits.ts'
 import { makeZip } from '../zip-maker.ts'
 import { click, detachDebuggers, drag, Dropped, keys, press, readFocus, ROUTES, typeThroughMain, watchInput, type Clicked, type ClickOptions, type Dragged, type DragOptions, type Focus } from './input.ts'
 import { logged } from './log.ts'
@@ -313,7 +314,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
     app, folder, data, notes, ids, zip: installed.zip,
     editor: async () => {
       const page = await pageAt(app, 'hetu://editor/')
-      await until(async () => (await visibleUrls(app)).includes('hetu://editor/'), 'the editor window to show')
+      await until(async () => (await visibleUrls(app)).includes('hetu://editor/'), 'the editor window to show', WINDOW_PAINTED)
       return page
     },
     trusted: () => pageAt(app, 'hetu://trusted/'),
@@ -356,7 +357,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
   // plugins keep starting behind it, their views drawing nothing until each started, so a test starts once this launch
   // logged core.ready, every plugin started, as it did when the editor came last
   await instance.editor()
-  await until(async () => await readyCount(data) > readyBefore, 'core.ready in the event log, every plugin started')
+  await until(async () => await readyCount(data) > readyBefore, 'core.ready in the event log, every plugin started', APP_STARTED)
   await releaseStart()
   if (route === 'install' && options.firstRun !== true) await installThroughTrusted(instance, installed.zip, ids, harness)
   return instance
@@ -525,12 +526,9 @@ export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, 
 
 const readyCount = async (data: string) => (await logged(data)).filter(record => record.event === 'core.ready').length
 
-export async function until(check: () => Promise<boolean> | boolean, what: string, ms = 30_000): Promise<void> {
-  for (let waited = 0; !(await check()); waited += 50) {
-    if (waited > ms) throw new Error(`waited ${ms / 1000} s for ${what}`)
-    await sleep(50)
-  }
-}
+// Waits until check holds, SETTLED by default (it was 30 s). A failure names what it waited for and the limit. A wait for an
+// app's start passes APP_STARTED and one for a frame or window to load passes WINDOW_PAINTED, which SETTLED is under
+export const until = (check: () => Promise<boolean> | boolean, what: string, ms = SETTLED): Promise<void> => pollUntil(check, { timeout: ms, interval: 50, what })
 
 export async function pageAt(app: ElectronApplication, url: string): Promise<Page> {
   let found: Page | undefined
