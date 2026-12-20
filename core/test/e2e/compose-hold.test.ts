@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { Page, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { HELD_MS } from '../../frontend/editor/compose-hold.ts'
+import { DRAWN } from '../waits.ts'
 import { cleanup, drivenApp, editorPage, launch, records, setUp, temp, tick, until, workersPage } from './helpers.ts'
 import { caretAt, commit, compose, doc, edits, saved, settle, started, type View } from './marking.ts'
 import { appWithPage } from './test-page.ts'
@@ -92,12 +93,13 @@ describe('a save from outside while the human composes', () => {
     await saved(editor, dataDir, 1)
     await writeFile(path.join(folder, 'a.md'), 'from outside')
     const keepMine = editor.locator('#note-bar').getByRole('button', { name: 'Keep mine' })
-    await until(() => keepMine.isVisible(), HELD_MS + 10_000)
+    await until(() => keepMine.isVisible(), HELD_MS + DRAWN)
     const words = await editor.locator('#note-text').innerText()
     expect(await composing(editor)).toBe(true)
     await keepMine.click()
     await until(async () => !(await editor.locator('#note-bar').isVisible()))
     await settle(editor)
+    // Nothing marks a replace that does not come, so 300 ms is given for a late one before the text is read again
     await tick(300)
     expect(await composing(editor)).toBe(false)
     expect(await doc(editor)).toBe('helloni world')
@@ -113,7 +115,7 @@ describe('a save from outside while the human composes', () => {
     await saved(editor, dataDir, 1)
     await writeFile(path.join(folder, 'a.md'), 'from outside')
     const keepMine = editor.locator('#note-bar').getByRole('button', { name: 'Keep mine' })
-    await until(() => keepMine.isVisible(), HELD_MS + 10_000)
+    await until(() => keepMine.isVisible(), HELD_MS + DRAWN)
     await keepMine.click()
     await until(async () => (await editor.locator('#title').innerText()) === 'a.md (unsaved)')
     await writeFile(path.join(folder, 'a.md'), 'from outside, newer')
@@ -132,7 +134,7 @@ describe('a save from outside while the human composes', () => {
     await saved(editor, dataDir, 1)
     await writeFile(path.join(folder, 'a.md'), 'from outside')
     const bar = editor.locator('#note-bar')
-    await until(() => bar.getByRole('button', { name: 'Keep mine' }).isVisible(), HELD_MS + 10_000)
+    await until(() => bar.getByRole('button', { name: 'Keep mine' }).isVisible(), HELD_MS + DRAWN)
     expect(await editor.locator('#title').innerText()).toBe('a.md (unsaved)')
     await editor.keyboard.press('ControlOrMeta+s')
     await until(async () => (await editor.locator('#note-text').innerText()).includes('Your text is kept as a draft'))
