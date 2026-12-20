@@ -378,25 +378,47 @@ describe("a drawn table and other marks, its plugin's and another's", () => {
 
 describe('many tables', () => {
   const many = (n: number) => `x\n\n${Array.from({ length: n }, (_, i) => `| a${i} | b |\n|---|---|\n| c | **d** |`).join('\n\n')}`
-  const cost = (name: string, text: string, marks: Mark[]) => {
-    let state = note(text, marks, 0)
-    ensureSyntaxTree(state, state.doc.length, 10_000)
-    state = state.update({ changes: { from: 0, insert: 'z' } }).state
-    const times: number[] = []
-    for (let i = 0; i < 11; i++) {
-      const started = performance.now()
-      state = state.update({ changes: { from: 0, insert: 'z' } }).state
-      times.push(performance.now() - started)
+  // What a key costs: the thread's CPU time over 11 keys, each key's mean of it. The CPU time is what the work takes, which
+  // a runner busy with other work leaves alone, where the clock's time of a key grows by every turn the thread waits for a
+  // processor (a median of the clock read 165 ms of 26 ms under load). The clock's reading and the worst key are logged beside it
+  const KEYS = 11
+  // The worst key is logged beside the mean, by CPU time and by the clock, as the median and worst were before. A key's own
+  // CPU reading is as coarse as the system's tick, 15.6 ms on Windows, so the worst of it is a reading and not a bound
+  const spent = (state: EditorState, key: (state: EditorState) => EditorState) => {
+    const wallFrom = performance.now()
+    const cpuFrom = process.threadCpuUsage()
+    let worstCpu = 0
+    let worstWall = 0
+    for (let i = 0; i < KEYS; i++) {
+      const keyWall = performance.now()
+      const keyCpu = process.threadCpuUsage()
+      state = key(state)
+      const used = process.threadCpuUsage(keyCpu)
+      worstCpu = Math.max(worstCpu, (used.user + used.system) / 1000)
+      worstWall = Math.max(worstWall, performance.now() - keyWall)
     }
-    const median = times.sort((a, b) => a - b)[5]!
-    console.log(`a key, ${name}: median ${median.toFixed(2)} ms, worst ${times[10]!.toFixed(2)} ms`)
-    return { median, state }
+    const cpu = process.threadCpuUsage(cpuFrom)
+    return { state, cpu: (cpu.user + cpu.system) / 1000 / KEYS, wall: (performance.now() - wallFrom) / KEYS, worstCpu, worstWall }
+  }
+  // The tables are counted outside the timed keys, on a state whose syntax tree is complete. The parse after a key runs on a
+  // clock budget, so on a busy runner the tree after the last key can stop short of a table and the count comes up one short
+  const parsed = (state: EditorState) => {
+    ensureSyntaxTree(state, state.doc.length, 10_000)
+    return state.update({ selection: { anchor: 1 } }).state
+  }
+  const cost = (name: string, text: string, marks: Mark[]) => {
+    const state = note(text, marks, 0)
+    ensureSyntaxTree(state, state.doc.length, 10_000)
+    const warm = state.update({ changes: { from: 0, insert: 'z' } }).state
+    const { state: last, cpu, wall, worstCpu, worstWall } = spent(warm, each => each.update({ changes: { from: 0, insert: 'z' } }).state)
+    console.log(`a key, ${name}: ${cpu.toFixed(2)} ms of CPU, ${wall.toFixed(2)} ms by the clock, worst ${worstCpu.toFixed(2)} ms of CPU and ${worstWall.toFixed(2)} ms by the clock`)
+    return { cpu, state: parsed(last) }
   }
 
   it('draws 10, 500 and 5000, a key taking under 100 ms', () => {
     for (const n of [10, 500, MAX_MARKS]) {
-      const { median, state } = cost(`${n} tables`, many(n), marksOf(many(n)))
-      expect(median).toBeLessThan(100)
+      const { cpu, state } = cost(`${n} tables`, many(n), marksOf(many(n)))
+      expect(cpu).toBeLessThan(100)
       expect(tables(state)).toHaveLength(n)
     }
   })
@@ -404,18 +426,12 @@ describe('many tables', () => {
   it('takes a key in a table at every cap in under 100 ms', () => {
     const cell = `${'word '.repeat(4)}`
     const at = `x\n\n|${'h|'.repeat(10)}\n|${'-|'.repeat(10)}\n${Array.from({ length: 499 }, (_, row) => `|${Array.from({ length: 10 }, (_, i) => `${row * 10 + i < 4900 ? '*a*' : ''} ${cell}|`).join('')}`).join('\n')}`
-    let state = note(at, marksOf(at), 0)
-    ensureSyntaxTree(state, state.doc.length, 10_000)
-    const times: number[] = []
-    for (let i = 0; i < 11; i++) {
-      const started = performance.now()
-      state = state.update({ changes: { from: at.length - 4, insert: 'z' } }).state
-      times.push(performance.now() - started)
-    }
-    const median = times.sort((a, b) => a - b)[5]!
-    console.log(`a key in a table of ${at.length} characters: median ${median.toFixed(1)} ms, worst ${times[10]!.toFixed(1)} ms`)
-    expect(median).toBeLessThan(100)
-    expect(tables(state)).toHaveLength(1)
+    const start = note(at, marksOf(at), 0)
+    ensureSyntaxTree(start, start.doc.length, 10_000)
+    const { state, cpu, wall, worstCpu, worstWall } = spent(start, each => each.update({ changes: { from: at.length - 4, insert: 'z' } }).state)
+    console.log(`a key in a table of ${at.length} characters: ${cpu.toFixed(1)} ms of CPU, ${wall.toFixed(1)} ms by the clock, worst ${worstCpu.toFixed(1)} ms of CPU and ${worstWall.toFixed(1)} ms by the clock`)
+    expect(cpu).toBeLessThan(100)
+    expect(tables(parsed(state))).toHaveLength(1)
   })
 
   it('takes 5000 marks of which none draws, over ordinary text, in one big table and on one past the cap, a key taking under 100 ms', () => {
@@ -427,8 +443,8 @@ describe('many tables', () => {
       ['5000 marks in one table', big, each(i => table(3 + i, big.length))],
       ['5000 marks on a table past the cap', wide, each(() => table(3, wide.length))],
     ] as const) {
-      const { median, state } = cost(name, text, marks)
-      expect(median, name).toBeLessThan(100)
+      const { cpu, state } = cost(name, text, marks)
+      expect(cpu, name).toBeLessThan(100)
       expect(tables(state), name).toEqual([])
     }
   })

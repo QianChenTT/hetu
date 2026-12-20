@@ -483,7 +483,7 @@ describe('the latches of a move', () => {
     await tick(50)
     expect(held).toEqual({ from: false, to: false })
     await made.provider.perform(move, prepared)
-    await tick(20)
+    await pollUntil(() => held.from && held.to, { timeout: CORE_ANSWER, interval: 2, what: 'both held writes let through once the move performed' })
     expect(held).toEqual({ from: true, to: true })
   })
 
@@ -495,7 +495,7 @@ describe('the latches of a move', () => {
     void made.provider.prepare(callOf('luoshu.read', { path: 'a.md' })).then(() => { held.from = true })
     void made.provider.prepare(callOf('luoshu.read', { path: 'c.md' })).then(() => { held.to = true })
     made.provider.release!(move, prepared)
-    await tick(20)
+    await pollUntil(() => held.from && held.to, { timeout: CORE_ANSWER, interval: 2, what: 'both held reads let through once the move was released' })
     expect(held).toEqual({ from: true, to: true })
   })
 
