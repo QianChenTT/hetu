@@ -123,7 +123,7 @@ describe('hetu --mcp-stdio', () => {
 
     const first = await shim(dataDir, installDir)
     first.send(initialize)
-    const notice = editor.getByRole('button', { name: 'A security change is waiting: consent.ask "mcp-http-handler"' })
+    const notice = editor.getByRole('button', { name: 'A client asks to connect through "mcp-http-handler"' })
     await notice.waitFor()
     await tick(PAST_DELAY)
     await notice.click()

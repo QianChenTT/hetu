@@ -92,10 +92,10 @@ describe('a window\'s way in', () => {
         const contents = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://workers/?for=quiet')!.webContents
         process.kill(contents.getOSProcessId(), 'SIGKILL')
       })
-      await showing(page, ['down: quiet', unsigned])
+      await showing(page, ['Plugin not running: "quiet"', unsigned])
       expect(await hide(page).evaluate(node => node === document.activeElement)).toBe(true)
       await page.keyboard.press('Enter')
-      expect(await lines(page)).toEqual(['down: quiet'])
+      expect(await lines(page)).toEqual(['Plugin not running: "quiet"'])
       expect(await focused(page)).toBe('banner')
     })
   })
