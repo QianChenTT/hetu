@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import type { Mark } from '../api/editor.ts'
 import { CORE_KEYS, Drawer, type Instance, type PortLike, RESERVED_KEYS } from '../frontend/editor/bridge.ts'
 import { MARKS_PER_SECOND, MAX_MARK_SETS, MAX_MARKS, READ_CHARS_PER_SECOND } from '../api/editor.ts'
+import { HELD_MS, MAX_HELD_EDITS } from '../frontend/editor/compose-hold.ts'
+import type { Later } from '../api/ui-limits.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
 import { Versions } from '../frontend/editor/versions.ts'
 import { fakeCore, settle } from './editor-fakes.ts'
@@ -16,12 +18,15 @@ function note(id: string, path: string, text: string, selection = [{ anchor: 1, 
   const versions = new Versions(doc.length)
   const marks = new Map<string, Map<string, Mark[]>>()
   const applied: { changes: ChangeSet, plugin: string }[] = []
+  // Whether the human composes in the note with an input method, set by the test
+  let composing = false
   const instance: Instance = {
     id,
     path,
     versions,
     text: () => doc.toString(),
     selection: () => selection.map(range => ({ ...range })),
+    composing: () => composing,
     apply(changes, plugin) {
       doc = changes.apply(doc)
       versions.push(changes)
@@ -43,7 +48,10 @@ function note(id: string, path: string, text: string, selection = [{ anchor: 1, 
     versions.push(changes)
     return changes
   }
-  return { instance, marks, applied, type, text: () => doc.toString() }
+  const compose = (on: boolean) => {
+    composing = on
+  }
+  return { instance, marks, applied, type, compose, text: () => doc.toString() }
 }
 
 function port() {
@@ -71,7 +79,8 @@ function port() {
 
 // The gate's answers for each plugin, which gate.reach gives back. explorer lists every note, the plugin whose node a
 // test's human opens a note from
-function started(reach: Record<string, Reach>, notes = [note('n1', 'a.md', 'hello world')], clock?: () => number) {
+// later runs the drawer's timers, on clock's time
+function started(reach: Record<string, Reach>, notes = [note('n1', 'a.md', 'hello world')], clock?: () => number, later?: Later) {
   // Added to the object a test holds, which some tests change as the grants move
   reach.explorer ??= { list: notes.map(made => made.instance.path) }
   const core = fakeCore({
@@ -96,10 +105,10 @@ function started(reach: Record<string, Reach>, notes = [note('n1', 'a.md', 'hell
   const link = new CoreLink(core.bridge)
   link.start()
   const edited: { instance: string, plugin: string }[] = []
-  const later = timers()
-  const drawer = new Drawer(link, () => notes.map(made => made.instance), (instance, plugin) => edited.push({ instance, plugin }), { clock, timer: later.timer })
+  const ticks = timers()
+  const drawer = new Drawer(link, () => notes.map(made => made.instance), (instance, plugin) => edited.push({ instance, plugin }), { clock, later, timer: ticks.timer })
   drawer.start()
-  return { core, drawer, notes, edited, timers: later }
+  return { core, drawer, notes, edited, timers: ticks }
 }
 
 // The drawer's timer, held until a test runs what is due
@@ -1515,5 +1524,330 @@ describe("a plugin's own reach the core did not answer", () => {
     await settle()
     expect(asksAboutPlugin()).toBe(asked + 1)
     expect(timers.due).toEqual([])
+  })
+})
+
+// EP-19.14 (C11): a plugin's edit to a note the human composes in with an input method waits for the composition to end,
+// so no plugin's change lands inside a word the IME is still building
+describe('an edit while the human composes', () => {
+  const editor: Reach = { read: ['a.md', 'b.md'], edit: ['a.md', 'b.md'] }
+
+  // A port whose calls are sent and not waited for, so a test sees which are answered and when
+  const sending = () => {
+    const made = port()
+    let id = 0
+    const send = (verb: string, args: unknown) => {
+      const n = ++id
+      made.port.onmessage?.({ data: JSON.stringify({ v: 1, kind: 'call', id: n, verb, args }) })
+      return n
+    }
+    const answered = (n: number) => made.sent.find(message => message.kind === 'reply' && message.id === n)
+    return { ...made, send, answered }
+  }
+
+  // The drawer's clock and timers, the test's own. at(ms) runs every timer due by then, late(ms) moves the clock past
+  // them with none run, as on a page busy that long
+  const timed = () => {
+    let now = 0
+    let timers: { at: number, run: () => void }[] = []
+    const later: Later = (run, ms) => {
+      const timer = { at: now + ms, run }
+      timers.push(timer)
+      return () => {
+        timers = timers.filter(each => each !== timer)
+      }
+    }
+    const at = (ms: number) => {
+      for (const timer of timers.filter(each => each.at <= ms)) {
+        if (!timers.includes(timer)) continue
+        now = Math.max(now, timer.at)
+        timers = timers.filter(each => each !== timer)
+        timer.run()
+      }
+      now = ms
+    }
+    const late = (ms: number) => {
+      now = ms
+    }
+    return { clock: () => now, later, at, late }
+  }
+
+  // The core's answers to gate.reach held until released, each given as the gate stood when asked
+  const holding = (core: ReturnType<typeof started>['core']) => {
+    const answer = core.answers['gate.reach']
+    const held: (() => void)[] = []
+    let on = true
+    core.answers['gate.reach'] = (args, sent) => {
+      const got = answer(args, sent)
+      if (!on) return got
+      return new Promise(resolve => held.push(() => resolve(got)))
+    }
+    return {
+      stop: () => {
+        on = false
+      },
+      release: () => {
+        for (const each of held.splice(0)) each()
+      },
+    }
+  }
+
+  const edit = { instance: 'n1', version: 0, changes: [11, [0, '!']] }
+
+  it('holds the edit until the composition ends, then applies it rebased over the composed text', async () => {
+    const made = note('n1', 'a.md', 'hello world')
+    made.compose(true)
+    const { drawer, edited } = started({ alpha: editor }, [made])
+    const alpha = sending()
+    drawer.connect('alpha', 1, alpha.port)
+    const n = alpha.send('editor.edit', edit)
+    await settle()
+    await settle()
+    expect(alpha.answered(n)).toBeUndefined()
+    expect(made.text()).toBe('hello world')
+    // The IME builds the word and commits it
+    made.type(0, 'ni')
+    made.type(0, '你好')
+    made.compose(false)
+    drawer.releaseHeld('n1')
+    await settle()
+    expect(alpha.answered(n)).toMatchObject({ ok: true, result: { version: 3 } })
+    expect(made.text()).toBe('你好nihello world!')
+    expect(edited).toEqual([{ instance: 'n1', plugin: 'alpha' }])
+  })
+
+  it('refuses a held edit touching the composed text as stale, applying nothing', async () => {
+    const made = note('n1', 'a.md', 'hello world')
+    made.compose(true)
+    const { drawer } = started({ alpha: editor }, [made])
+    const alpha = sending()
+    drawer.connect('alpha', 1, alpha.port)
+    // "o w" to "O W", across where the human composes
+    const n = alpha.send('editor.edit', { instance: 'n1', version: 0, changes: [4, [3, 'O W'], 4] })
+    await settle()
+    await settle()
+    made.type(5, '你')
+    made.compose(false)
+    drawer.releaseHeld('n1')
+    await settle()
+    expect(alpha.answered(n)).toMatchObject({ ok: false, refusal: { code: 'stale' } })
+    expect(made.text()).toBe('hello你 world')
+    expect(made.applied).toEqual([])
+  })
+
+  it(`refuses the plugin's edit past ${MAX_HELD_EDITS} held at once as throttled, holding another plugin's`, async () => {
+    const made = note('n1', 'a.md', 'hello world')
+    made.compose(true)
+    const { drawer } = started({ alpha: editor, beta: editor }, [made])
+    const alpha = sending()
+    const beta = sending()
+    drawer.connect('alpha', 1, alpha.port)
+    drawer.connect('beta', 1, beta.port)
+    const sent = Array.from({ length: MAX_HELD_EDITS }, () => alpha.send('editor.edit', edit))
+    await settle()
+    await settle()
+    expect(sent.map(alpha.answered)).toEqual(sent.map(() => undefined))
+    const past = alpha.send('editor.edit', edit)
+    const other = beta.send('editor.edit', { ...edit, changes: [11, [0, '?']] })
+    await settle()
+    await settle()
+    expect(alpha.answered(past)).toMatchObject({ ok: false, refusal: { code: 'throttled' } })
+    expect(beta.answered(other)).toBeUndefined()
+    expect(made.applied).toEqual([])
+  })
+
+  it(`refuses an edit held ${HELD_MS} ms as throttled on the drawer's clock, applying nothing`, async () => {
+    const time = timed()
+    const made = note('n1', 'a.md', 'hello world')
+    made.compose(true)
+    const { drawer } = started({ alpha: editor }, [made], time.clock, time.later)
+    const alpha = sending()
+    drawer.connect('alpha', 1, alpha.port)
+    const n = alpha.send('editor.edit', edit)
+    await settle()
+    await settle()
+    time.at(HELD_MS - 1)
+    await settle()
+    expect(alpha.answered(n)).toBeUndefined()
+    time.at(HELD_MS)
+    await settle()
+    expect(alpha.answered(n)).toMatchObject({ ok: false, refusal: { code: 'throttled' } })
+    // The composition ending later applies nothing
+    made.compose(false)
+    drawer.releaseHeld('n1')
+    await settle()
+    expect(made.applied).toEqual([])
+    expect(made.text()).toBe('hello world')
+  })
+
+  it(`refuses an edit released once ${HELD_MS} ms passed on a page too busy to run its timer`, async () => {
+    const time = timed()
+    const made = note('n1', 'a.md', 'hello world')
+    made.compose(true)
+    const { drawer } = started({ alpha: editor }, [made], time.clock, time.later)
+    const alpha = sending()
+    drawer.connect('alpha', 1, alpha.port)
+    const n = alpha.send('editor.edit', edit)
+    await settle()
+    await settle()
+    time.late(HELD_MS)
+    made.compose(false)
+    drawer.releaseHeld('n1')
+    await settle()
+    expect(alpha.answered(n)).toMatchObject({ ok: false, refusal: { code: 'throttled' } })
+    expect(made.applied).toEqual([])
+  })
+
+  it('applies an edit to another note at once', async () => {
+    const first = note('n1', 'a.md', 'hello world')
+    const second = note('n2', 'b.md', 'other')
+    first.compose(true)
+    const { drawer } = started({ alpha: editor }, [first, second])
+    const alpha = sending()
+    drawer.connect('alpha', 1, alpha.port)
+    const n = alpha.send('editor.edit', { instance: 'n2', version: 0, changes: [5, [0, '!']] })
+    await settle()
+    await settle()
+    expect(alpha.answered(n)).toMatchObject({ ok: true, result: { version: 1 } })
+    expect(second.text()).toBe('other!')
+    expect(first.applied).toEqual([])
+  })
+
+  it('applies held edits in the order they came, one after the composition ended behind them', async () => {
+    const made = note('n1', 'a.md', 'hello world')
+    made.compose(true)
+    const { drawer } = started({ alpha: editor }, [made])
+    const alpha = sending()
+    drawer.connect('alpha', 1, alpha.port)
+    // Each made for the version the one before it leaves, so any other order is stale
+    const first = alpha.send('editor.edit', { instance: 'n1', version: 0, changes: [11, [0, '1']] })
+    const second = alpha.send('editor.edit', { instance: 'n1', version: 1, changes: [12, [0, '2']] })
+    await settle()
+    await settle()
+    // Ended, and the drawer not yet told: a third waits behind the two
+    made.compose(false)
+    const third = alpha.send('editor.edit', { instance: 'n1', version: 2, changes: [13, [0, '3']] })
+    await settle()
+    await settle()
+    expect([first, second, third].map(alpha.answered)).toEqual([undefined, undefined, undefined])
+    drawer.releaseHeld('n1')
+    await settle()
+    await settle()
+    expect([first, second, third].map(alpha.answered)).toMatchObject([1, 2, 3].map(version => ({ ok: true, result: { version } })))
+    expect(made.text()).toBe('hello world123')
+  })
+
+  it('refuses a held edit as not-found once the note closed', async () => {
+    const notes = [note('n1', 'a.md', 'hello world')]
+    notes[0]!.compose(true)
+    const { drawer } = started({ alpha: editor }, notes)
+    const alpha = sending()
+    drawer.connect('alpha', 1, alpha.port)
+    const gone = alpha.send('editor.edit', edit)
+    await settle()
+    await settle()
+    const [closed] = notes.splice(0)
+    drawer.releaseHeld('n1')
+    await settle()
+    await settle()
+    expect(alpha.answered(gone)).toMatchObject({ ok: false, refusal: { code: 'not-found' } })
+    expect(closed!.applied).toEqual([])
+  })
+
+  // Trust path: a held edit lands up to HELD_MS after it came, so it is judged again on what the gate gives at release
+  it('refuses a held edit whose ui.edit was revoked during the hold, as not-granted', async () => {
+    const made = note('n1', 'a.md', 'hello world')
+    made.compose(true)
+    const reach: Record<string, Reach> = { alpha: editor }
+    const { drawer, core } = started(reach, [made])
+    const alpha = sending()
+    drawer.connect('alpha', 1, alpha.port)
+    const n = alpha.send('editor.edit', edit)
+    await settle()
+    await settle()
+    reach.alpha = { read: ['a.md'], edit: [] }
+    core.event('core.security')
+    made.compose(false)
+    drawer.releaseHeld('n1')
+    await settle()
+    await settle()
+    expect(alpha.answered(n)).toMatchObject({ ok: false, refusal: { code: 'not-granted' } })
+    expect(made.applied).toEqual([])
+  })
+
+  it("applies a held edit through a core.status about another plugin, the plugin's reach unchanged", async () => {
+    const made = note('n1', 'a.md', 'hello world')
+    made.compose(true)
+    const { drawer, core } = started({ alpha: editor, beta: editor }, [made])
+    const alpha = sending()
+    drawer.connect('alpha', 1, alpha.port)
+    const n = alpha.send('editor.edit', edit)
+    await settle()
+    await settle()
+    // beta crashed and restarted
+    core.event('core.status')
+    made.compose(false)
+    drawer.releaseHeld('n1')
+    await settle()
+    await settle()
+    expect(alpha.answered(n)).toMatchObject({ ok: true, result: { version: 1 } })
+    expect(made.text()).toBe('hello world!')
+  })
+
+  it('refuses a held edit as not-granted when a core.security revoking it landed while its first reach was in flight', async () => {
+    const made = note('n1', 'a.md', 'hello world')
+    made.compose(true)
+    const reach: Record<string, Reach> = { alpha: editor }
+    const { drawer, core } = started(reach, [made])
+    const alpha = sending()
+    drawer.connect('alpha', 1, alpha.port)
+    // The edit's reach is asked afresh and held at the gate
+    drawer.forget()
+    const gate = holding(core)
+    const n = alpha.send('editor.edit', edit)
+    await settle()
+    // The gate answered as it stood when asked, granted, after the grant went
+    reach.alpha = { read: ['a.md'], edit: [] }
+    core.event('core.security')
+    gate.stop()
+    gate.release()
+    await settle()
+    await settle()
+    expect(alpha.answered(n)).toBeUndefined()
+    made.compose(false)
+    drawer.releaseHeld('n1')
+    await settle()
+    await settle()
+    expect(alpha.answered(n)).toMatchObject({ ok: false, refusal: { code: 'not-granted' } })
+    expect(made.applied).toEqual([])
+  })
+
+  it('waits again when a new composition began while the gate judged the edit at release', async () => {
+    const made = note('n1', 'a.md', 'hello world')
+    made.compose(true)
+    const { drawer, core } = started({ alpha: editor }, [made])
+    const alpha = sending()
+    drawer.connect('alpha', 1, alpha.port)
+    const n = alpha.send('editor.edit', edit)
+    await settle()
+    await settle()
+    // The judging at release waits on the gate, which is asked afresh
+    drawer.forget()
+    const gate = holding(core)
+    made.compose(false)
+    drawer.releaseHeld('n1')
+    await settle()
+    made.compose(true)
+    gate.stop()
+    gate.release()
+    await settle()
+    await settle()
+    expect(alpha.answered(n)).toBeUndefined()
+    expect(made.applied).toEqual([])
+    made.compose(false)
+    drawer.releaseHeld('n1')
+    await settle()
+    await settle()
+    expect(alpha.answered(n)).toMatchObject({ ok: true, result: { version: 1 } })
   })
 })

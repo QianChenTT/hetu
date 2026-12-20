@@ -22,6 +22,7 @@ function opened(text: string) {
     versions,
     text: () => doc.toString(),
     selection: () => [{ anchor: caret, head: caret }],
+    composing: () => false,
     apply(changes, _plugin, selection) {
       doc = changes.apply(doc)
       versions.push(changes)
