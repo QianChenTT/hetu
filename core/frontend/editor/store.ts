@@ -1,5 +1,5 @@
 import type { MenuData } from './menu.tsx'
-import type { NoteNotice } from './notes.ts'
+import type { NoteNotice } from './note-types.ts'
 import type { RawView } from './raw.ts'
 import type { BannerLine, Notice } from './shell.ts'
 

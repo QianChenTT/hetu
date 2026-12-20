@@ -11,7 +11,7 @@ import type { Rect } from './drag.ts'
 import { lay } from './layers.ts'
 import { carryFrontmatter, markdownLinkAt, markdownSupport } from './markdown.ts'
 import { buried, drawMarks } from './marks.ts'
-import type { Editors } from './notes.ts'
+import type { Editors } from './note-types.ts'
 import type { EditorStore } from './store.ts'
 import { covered, showsMarkdown, type Table, tablesOf } from './table.ts'
 import { drawTables, tableRules, tableUnder } from './table-widget.ts'
@@ -341,6 +341,12 @@ export class EditorViews implements Editors {
   // The note's text as it saves, its own line breaks kept
   text(id: string): string {
     return this.open.get(id)?.view.state.sliceDoc() ?? ''
+  }
+
+  // Whether the human composes with an input method in the note's view, from the composition's start, null once no view
+  // holds it
+  composing(id: string): boolean | null {
+    return this.open.get(id)?.view.compositionStarted ?? null
   }
 
   // One change over the span that differs, so lines outside it keep their place and the cursor stays. A change from

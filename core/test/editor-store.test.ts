@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { NoteNotice } from '../frontend/editor/notes.ts'
+import type { NoteNotice } from '../frontend/editor/note-types.ts'
 import { EditorStore, noticeOf, titleText } from '../frontend/editor/store.ts'
 
 // The store over notes named by a map the test changes, as the open notes' paths and unsaved marks change

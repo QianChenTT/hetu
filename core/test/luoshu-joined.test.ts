@@ -13,7 +13,8 @@ import { createGate } from '../backend/policy/gate/gate.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
 import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
-import { type Editors, Notes } from '../frontend/editor/notes.ts'
+import type { Editors } from '../frontend/editor/note-types.ts'
+import { Notes } from '../frontend/editor/notes.ts'
 import type { SettingsValue } from '../frontend/editor/settings.ts'
 import type { UiHooks } from '../frontend/editor/ui-port.ts'
 import { Versions } from '../frontend/editor/versions.ts'
@@ -283,6 +284,7 @@ describe('an open note judged on where it is, never on the spelling it was opene
         })
       },
       text: instance => texts.get(instance)?.text() ?? '',
+      composing: instance => texts.get(instance)?.composing() ?? null,
       replace() {},
       destroy: instance => void texts.delete(instance),
       // As the page does: the instance named by the new path and every plugin's reach judged again

@@ -2,20 +2,25 @@ import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { draftKey } from '../frontend/editor/drafts.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
-import { type Editors, type NoteNotice, Notes } from '../frontend/editor/notes.ts'
+import { HELD_MS } from '../frontend/editor/compose-hold.ts'
+import type { Editors, NoteNotice } from '../frontend/editor/note-types.ts'
+import { Notes } from '../frontend/editor/notes.ts'
 import { type Answer, fakeCore } from './editor-fakes.ts'
 
-// The editor views as the notes see them: each instance's text, and each replace with whether it came from outside
+// The editor views as the notes see them: each instance's text, each replace with whether it came from outside, and the
+// views the human composes in with an input method
 function fakeEditors() {
   const texts = new Map<string, string>()
   const paths = new Map<string, string>()
   const replaced: { instance: string, text: string, remote: boolean }[] = []
+  const composing = new Set<string>()
   const editors: Editors = {
     create: (instance, text, path) => {
       texts.set(instance, text)
       paths.set(instance, path)
     },
     text: instance => texts.get(instance) ?? '',
+    composing: instance => (texts.has(instance) ? composing.has(instance) : null),
     replace(instance, text, remote) {
       texts.set(instance, text)
       replaced.push({ instance, text, remote })
@@ -23,7 +28,7 @@ function fakeEditors() {
     destroy: instance => void texts.delete(instance),
     moved: (instance, path) => void paths.set(instance, path),
   }
-  return { editors, texts, paths, replaced, type: (instance: string, text: string) => texts.set(instance, text) }
+  return { editors, texts, paths, replaced, composing, type: (instance: string, text: string) => texts.set(instance, text) }
 }
 
 // A luoshu of notes by path, each with its version, and the window's storage space. A read answers the path the note
@@ -2524,5 +2529,427 @@ describe('a save that lands', () => {
     expect(await saving).toBe('saved')
     expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'one two' })
     expect(space.get(LIST)).toEqual(['a.md'])
+  })
+})
+
+describe('a save from outside while the human composes', () => {
+  it('leaves a clean buffer as it is until the composition ends, then takes the newest text', async () => {
+    const { notes, views, core, told, saveOutside } = started()
+    const instance = await notes.open('a.md')
+    views.composing.add(instance)
+    saveOutside('a.md', 'theirs')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    saveOutside('a.md', 'theirs, newer')
+    core.event('luoshu.changed', 'a.md')
+    await flush()
+    expect(views.replaced).toEqual([])
+    expect(views.texts.get(instance)).toBe('note a')
+    expect(notes.opened.get(instance)?.version).toBe('v-note a')
+    views.composing.delete(instance)
+    notes.compositionEnded(instance)
+    await flush()
+    expect(views.replaced).toEqual([{ instance, text: 'theirs, newer', remote: true }])
+    expect(notes.opened.get(instance)?.version).toBe('v-theirs, newer')
+    expect(told).toEqual([])
+  })
+
+  it('keeps the text and tells outside when the note turned dirty while the replace waited', async () => {
+    const { notes, views, core, told, saveOutside } = started()
+    const instance = await notes.open('a.md')
+    views.composing.add(instance)
+    saveOutside('a.md', 'theirs')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    views.type(instance, 'note a, composed')
+    notes.changed(instance)
+    views.composing.delete(instance)
+    notes.compositionEnded(instance)
+    await flush()
+    expect(views.replaced).toEqual([])
+    expect(views.texts.get(instance)).toBe('note a, composed')
+    expect(told).toEqual([{ kind: 'outside', instance, path: 'a.md' }])
+  })
+
+  it('replaces nothing when the note closed while the replace waited', async () => {
+    const { notes, views, core, told, saveOutside } = started()
+    const instance = await notes.open('a.md')
+    views.composing.add(instance)
+    saveOutside('a.md', 'theirs')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    views.editors.destroy(instance)
+    notes.compositionEnded(instance)
+    await flush()
+    expect(views.replaced).toEqual([])
+    expect(told).toEqual([])
+  })
+
+  it('waits again when a new composition started before the end was told', async () => {
+    const { notes, views, core, saveOutside } = started()
+    const instance = await notes.open('a.md')
+    views.composing.add(instance)
+    saveOutside('a.md', 'theirs')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    notes.compositionEnded(instance)
+    await flush()
+    expect(views.replaced).toEqual([])
+    views.composing.delete(instance)
+    notes.compositionEnded(instance)
+    await flush()
+    expect(views.replaced).toEqual([{ instance, text: 'theirs', remote: true }])
+  })
+
+  // The human's button decides once told: the click on it ends the composition, which must not replace the text kept
+  it('tells a clean buffer\'s notice once the replace waited HELD_MS and drops the replace, the composition\'s end leaving the text', async () => {
+    const { notes, views, core, told, saveOutside } = started()
+    const instance = await notes.open('a.md')
+    views.composing.add(instance)
+    saveOutside('a.md', 'theirs')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    await vi.advanceTimersByTimeAsync(HELD_MS - 1)
+    expect(told).toEqual([])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(told).toEqual([{ kind: 'outside', instance, path: 'a.md', clean: true }])
+    expect(views.replaced).toEqual([])
+    views.composing.delete(instance)
+    notes.compositionEnded(instance)
+    await flush()
+    await vi.advanceTimersByTimeAsync(HELD_MS)
+    expect(views.replaced).toEqual([])
+    expect(views.texts.get(instance)).toBe('note a')
+    expect(notes.opened.get(instance)?.version).toBe('v-note a')
+    expect(told).toHaveLength(1)
+  })
+
+  it('tells the dirty notice once the replace waited HELD_MS on a note that turned dirty while it waited', async () => {
+    const { notes, views, core, told, saveOutside } = started()
+    const instance = await notes.open('a.md')
+    views.composing.add(instance)
+    saveOutside('a.md', 'theirs')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    views.type(instance, 'note a, composed')
+    notes.changed(instance)
+    await vi.advanceTimersByTimeAsync(HELD_MS)
+    expect(told).toEqual([{ kind: 'outside', instance, path: 'a.md' }])
+    views.composing.delete(instance)
+    notes.compositionEnded(instance)
+    await flush()
+    expect(views.replaced).toEqual([])
+    expect(views.texts.get(instance)).toBe('note a, composed')
+    expect(told).toHaveLength(1)
+  })
+
+  // A clean note composed in, saved from outside, its replace held
+  async function held() {
+    const window = started()
+    const { notes, views, core, saveOutside } = window
+    const instance = await notes.open('a.md')
+    views.composing.add(instance)
+    saveOutside('a.md', 'theirs')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    return { ...window, instance }
+  }
+
+  // As an editor keeps a file changed on disk: the text kept is no longer the note's, so it is unsaved from then on
+  async function toldClean() {
+    const window = await held()
+    const { notes, views, told, instance } = window
+    await vi.advanceTimersByTimeAsync(HELD_MS)
+    expect(told).toEqual([{ kind: 'outside', instance, path: 'a.md', clean: true }])
+    views.composing.delete(instance)
+    notes.compositionEnded(instance)
+    await flush()
+    return window
+  }
+
+  it('makes a clean buffer unsaved once its held notice is told, so a later outside save keeps it and tells', async () => {
+    const { notes, views, core, told, saveOutside, space, instance } = await toldClean()
+    expect(notes.opened.get(instance)?.dirty).toBe(true)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'note a' })
+    saveOutside('a.md', 'theirs, newer')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    expect(views.replaced).toEqual([])
+    expect(views.texts.get(instance)).toBe('note a')
+    expect(told.at(-1)).toEqual({ kind: 'outside', instance, path: 'a.md' })
+  })
+
+  it('keeps a clean buffer and tells it dirty when an outside save comes with its held notice still up', async () => {
+    const { notes, views, core, told, saveOutside, instance } = await toldClean()
+    saveOutside('a.md', 'theirs, newer')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    expect(views.replaced).toEqual([])
+    expect(views.texts.get(instance)).toBe('note a')
+    expect(notes.opened.get(instance)?.dirty).toBe(true)
+    expect(told.at(-1)).toEqual({ kind: 'outside', instance, path: 'a.md' })
+  })
+
+  it('lets a later outside save replace a buffer Reload took the new text into from its held notice', async () => {
+    const { notes, views, core, saveOutside, instance } = await toldClean()
+    await notes.reload(instance)
+    expect(views.texts.get(instance)).toBe('theirs')
+    saveOutside('a.md', 'theirs, newer')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    expect(views.texts.get(instance)).toBe('theirs, newer')
+    expect(notes.opened.get(instance)?.dirty).toBe(false)
+  })
+
+  // Nothing may say a draft is kept when none is, so the text is unsaved from the notice on, whatever the human does next
+  it.each(['stale', 'locked'] as const)('keeps a draft of the text when a save over its held notice answers %s, offered after a Reload', async code => {
+    const { notes, views, told, space, locked, instance } = await toldClean()
+    if (code === 'locked') locked.add('a.md')
+    expect(await notes.save(instance)).toBe(code)
+    expect(told.at(-1)).toEqual({ kind: code, instance, path: 'a.md' })
+    expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'note a' })
+    await notes.reload(instance)
+    expect(views.texts.get(instance)).toBe('theirs')
+    expect(told.at(-1)).toMatchObject({ kind: 'draft', instance })
+    notes.restore(instance)
+    expect(views.texts.get(instance)).toBe('note a')
+  })
+
+  it.each(['stale', 'locked'] as const)('keeps the text with a draft when a save answers %s while the replace is held', async code => {
+    const { notes, views, told, space, locked, instance } = await held()
+    if (code === 'locked') locked.add('a.md')
+    expect(await notes.save(instance)).toBe(code)
+    expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'note a' })
+    expect(notes.opened.get(instance)?.dirty).toBe(true)
+    views.composing.delete(instance)
+    notes.compositionEnded(instance)
+    await vi.advanceTimersByTimeAsync(HELD_MS)
+    expect(views.replaced).toEqual([])
+    expect(views.texts.get(instance)).toBe('note a')
+    // The save's own notice stays, with its buttons
+    expect(told).toEqual([{ kind: code, instance, path: 'a.md' }])
+  })
+
+  it('keeps the text with a draft when the composition ends while a save over the held replace is on its way', async () => {
+    const { notes, views, core, told, space, instance } = await held()
+    const write = core.answers['luoshu.write']!
+    let release = () => {}
+    const gate = new Promise<void>(resolve => {
+      release = resolve
+    })
+    core.answers['luoshu.write'] = async (args, sent) => {
+      await gate
+      return write(args, sent)
+    }
+    const saved = notes.save(instance)
+    views.composing.delete(instance)
+    notes.compositionEnded(instance)
+    await flush()
+    expect(told).toEqual([{ kind: 'outside', instance, path: 'a.md' }])
+    expect(notes.opened.get(instance)?.dirty).toBe(true)
+    release()
+    expect(await saved).toBe('stale')
+    expect(views.replaced).toEqual([])
+    expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'note a' })
+  })
+
+  it('keeps a draft of the text at a quit with its held notice still up', async () => {
+    const { core, files, space, instance, notes } = await toldClean()
+    core.event('core.quitting')
+    await flush()
+    expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'note a' })
+    expect(files.get('a.md')?.text).toBe('theirs')
+    expect(notes.opened.get(instance)?.dirty).toBe(true)
+  })
+
+  it('keeps the text unsaved when the Reload from its held notice can\'t read the note, so a later outside save keeps it', async () => {
+    const { notes, views, core, told, saveOutside, instance } = await toldClean()
+    const read = core.answers['luoshu.read']!
+    core.answers['luoshu.read'] = () => ({ ok: false, refusal: { code: 'unavailable' } })
+    await notes.reload(instance)
+    expect(told.at(-1)).toMatchObject({ kind: 'refused', code: 'unavailable' })
+    core.answers['luoshu.read'] = read
+    saveOutside('a.md', 'theirs, newer')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    expect(views.texts.get(instance)).toBe('note a')
+    expect(told.at(-1)).toEqual({ kind: 'outside', instance, path: 'a.md' })
+  })
+
+  it('keeps a draft of the text when the note is removed with its held notice still up', async () => {
+    const { core, files, space, told, instance } = await toldClean()
+    files.delete('a.md')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    expect(told.at(-1)).toEqual({ kind: 'gone', instance, path: 'a.md', kept: true })
+    expect(space.get(goneKeyOf('a.md'))).toMatchObject({ text: 'note a' })
+  })
+
+  it('takes a later outside save again once a save landed on a note whose file returned to the tab\'s version', async () => {
+    const { notes, views, core, saveOutside, space, instance } = await toldClean()
+    saveOutside('a.md', 'note a')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    expect(await notes.save(instance)).toBe('saved')
+    expect(notes.opened.get(instance)?.dirty).toBe(false)
+    expect(space.has(keyOf('a.md'))).toBe(false)
+    saveOutside('a.md', 'theirs, newer')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    expect(views.texts.get(instance)).toBe('theirs, newer')
+    expect(notes.opened.get(instance)?.dirty).toBe(false)
+  })
+
+  it.each(['an outside save', 'the window\'s own save'])('tells nothing and leaves the note clean when %s brought back its version while the replace was held', async by => {
+    const { notes, views, core, told, saveOutside, instance } = await held()
+    saveOutside('a.md', 'note a')
+    if (by === 'an outside save') core.event('luoshu.outside', 'a.md')
+    else expect(await notes.save(instance)).toBe('saved')
+    await flush()
+    await vi.advanceTimersByTimeAsync(HELD_MS)
+    expect(told).toEqual([])
+    expect(views.replaced).toEqual([])
+    expect(notes.opened.get(instance)?.dirty).toBe(false)
+  })
+
+  it('holds the replace of a buffer the window\'s own save left clean mid-composition', async () => {
+    const { notes, views, core, told, saveOutside } = started()
+    const instance = await notes.open('a.md')
+    views.type(instance, 'note a, mine')
+    notes.changed(instance)
+    views.composing.add(instance)
+    expect(await notes.save(instance)).toBe('saved')
+    expect(notes.opened.get(instance)?.dirty).toBe(false)
+    saveOutside('a.md', 'theirs')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    expect(views.replaced).toEqual([])
+    expect(views.texts.get(instance)).toBe('note a, mine')
+    expect(told).toEqual([])
+    views.composing.delete(instance)
+    notes.compositionEnded(instance)
+    await flush()
+    expect(views.replaced).toEqual([{ instance, text: 'theirs', remote: true }])
+  })
+})
+
+// The next luoshu.read answers what the note holds when it is sent, but only once released
+function heldRead(core: ReturnType<typeof started>['core']) {
+  const read = core.answers['luoshu.read']
+  let release = () => {}
+  const gate = new Promise<void>(resolve => {
+    release = resolve
+  })
+  core.answers['luoshu.read'] = async (args, sent) => {
+    core.answers['luoshu.read'] = read
+    const answer = await read(args, sent)
+    await gate
+    return answer
+  }
+  return release
+}
+
+describe('reads of a note answering out of order', () => {
+  it('lets no older read land over the text a newer one took', async () => {
+    const { notes, views, core, saveOutside } = started()
+    const instance = await notes.open('a.md')
+    const release = heldRead(core)
+    saveOutside('a.md', 'older')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    saveOutside('a.md', 'newer')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    release()
+    await flush()
+    expect(views.texts.get(instance)).toBe('newer')
+    expect(notes.opened.get(instance)?.version).toBe('v-newer')
+  })
+
+  it('replaces nothing in a tab a newer read found gone when an older one answers the text', async () => {
+    const { notes, views, core, files, told, saveOutside } = started()
+    const instance = await notes.open('a.md')
+    const release = heldRead(core)
+    saveOutside('a.md', 'older')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    files.delete('a.md')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    expect(notes.opened.get(instance)?.gone).toBe(true)
+    release()
+    await flush()
+    expect(views.replaced).toEqual([])
+    expect(views.texts.get(instance)).toBe('note a')
+    expect(told).toEqual([{ kind: 'gone', instance, path: 'a.md', kept: false }])
+  })
+
+  it('leaves a note live when an older read answers not-found after a newer one took its text', async () => {
+    const { notes, views, core, files, told, saveOutside } = started()
+    const instance = await notes.open('a.md')
+    const release = heldRead(core)
+    files.delete('a.md')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    saveOutside('a.md', 'back')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    expect(views.texts.get(instance)).toBe('back')
+    release()
+    await flush()
+    expect(notes.opened.get(instance)?.gone).toBe(false)
+    expect(views.texts.get(instance)).toBe('back')
+    expect(told).toEqual([])
+  })
+
+  it('lets no outside read sent before a reload land over the text the reload took', async () => {
+    const { notes, views, core, saveOutside } = started()
+    const instance = await notes.open('a.md')
+    const release = heldRead(core)
+    saveOutside('a.md', 'older')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    saveOutside('a.md', 'newer')
+    await notes.reload(instance)
+    expect(views.texts.get(instance)).toBe('newer')
+    release()
+    await flush()
+    expect(views.texts.get(instance)).toBe('newer')
+    expect(notes.opened.get(instance)?.version).toBe('v-newer')
+  })
+
+  it('lets no outside read sent before the window\'s own save land over the text it saved', async () => {
+    const { notes, views, core } = started()
+    const instance = await notes.open('a.md')
+    views.type(instance, 'mine')
+    notes.changed(instance)
+    const release = heldRead(core)
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    expect(await notes.save(instance)).toBe('saved')
+    release()
+    await flush()
+    expect(views.replaced).toEqual([])
+    expect(views.texts.get(instance)).toBe('mine')
+    expect(notes.opened.get(instance)?.version).toBe('v-mine')
+  })
+
+  it('reads again for a reload whose read is older than an outside one handled meanwhile', async () => {
+    const { notes, views, core, saveOutside } = started()
+    const instance = await notes.open('a.md')
+    saveOutside('a.md', 'first')
+    const release = heldRead(core)
+    const reloaded = notes.reload(instance)
+    await flush()
+    saveOutside('a.md', 'newer')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    expect(views.texts.get(instance)).toBe('newer')
+    release()
+    await reloaded
+    expect(views.texts.get(instance)).toBe('newer')
+    expect(notes.opened.get(instance)?.version).toBe('v-newer')
+    expect(core.calls('luoshu.read')).toHaveLength(4)
   })
 })

@@ -1,0 +1,60 @@
+import type { Draft } from './drafts.ts'
+
+// The notes' types: what they ask of the editor views, the notices they tell the human and what each open note holds
+
+export type Editors = {
+  create(instance: string, text: string, path: string): void
+  text(instance: string): string
+  // Whether the human composes with an input method in the instance's view, null once no view holds it
+  composing(instance: string): boolean | null
+  // remote marks a change from outside: kept out of undo and not the human's typing
+  replace(instance: string, text: string, remote: boolean): void
+  destroy(instance: string): void
+  // hetu moved the note: its tab is named by the new path from now on
+  moved(instance: string, path: string): void
+}
+
+export type NoteNotice =
+  // gone marks one offered on a tab whose note is not at its path, another one offered after an answered one
+  | { kind: 'draft', instance: string, path: string, at: number, changedSince: boolean, gone?: true, another?: true }
+  // clean marks a tab with nothing unsaved until the notice, whose text is kept as unsaved from then on
+  | { kind: 'stale' | 'locked', instance: string, path: string } | { kind: 'outside', instance: string, path: string, clean?: true }
+  // kept says whether the tab's unsaved text is kept as a draft
+  | { kind: 'gone', instance: string, path: string, kept: boolean }
+  | { kind: 'refused', instance: string, path: string, code: string, reason?: string }
+
+export type OpenNote = {
+  readonly instance: string
+  // The path the luoshu resolved, never the spelling it was opened under, the new one once hetu moved the note
+  path: string
+  // Where its draft is kept, worked out once and again when the note leaves its path
+  key: string
+  // Where its draft goes once the note leaves its path
+  goneKey: string
+  // The luoshu's version of the text the buffer started from or last saved, empty for a tab opened gone until a draft is
+  // restored into it
+  version: string
+  dirty: boolean
+  // Counts the human's and the plugins' changes, so a save knows whether the text moved while it was on its way
+  changes: number
+  // How many of them the draft stored holds, so a quit's save is sent only for text that is on disk
+  kept: number
+  // When the last of them was, which is its draft's time
+  changedAt: number
+  // The plugins whose edits the text holds since it was last saved
+  readonly edits: Set<string>
+  // A draft offered and not yet restored or discarded, and the key it is kept under, which stays until the answer took it
+  // out of there
+  draft: Draft | null
+  draftFrom: string | null
+  // A draft offered on the tab was answered, so the next one is another
+  another: boolean
+  // Its key may hold a draft that isn't the text in its tab: one not answered or one that couldn't be read. It is read
+  // and kept aside before the text is kept there and never deleted by a save
+  apart: boolean
+  // The text of a save on its way, so the change event it makes isn't taken for someone else's
+  saving: string | null
+  // The note left its path, moved or removed. The tab keeps its text, with its draft under a key of its own, and never
+  // saves to the path again. The path opens anew in a tab of its own
+  gone: boolean
+}
