@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defaultSwitches, StateStore, type Switches } from '../../backend/boot/state.ts'
+import { INPUT_DELAY_WAIT } from '../waits.ts'
 import { cleanup, editorPage, launch, logged, pageAt, temp, tick, until, visibleWindows } from './helpers.ts'
 import { ask, openTrusted } from '../drive.ts'
 
@@ -70,7 +71,7 @@ describe('the storage plugin in the install', () => {
     const trusted = await pageAt(app, 'hetu://trusted/')
     await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
     // Past the input delay, so the refusal is the floor's and not the delay's
-    await tick(1300)
+    await tick(INPUT_DELAY_WAIT)
     expect((await ask(trusted, 'storage.get', { key: 'favorites' })).refusal?.code).toBe('not-granted')
     expect((await ask(trusted, 'cache.get', { key: 'favorites' })).refusal?.code).toBe('not-granted')
   })

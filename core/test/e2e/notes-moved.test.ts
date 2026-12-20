@@ -140,6 +140,7 @@ describe('an open note hetu moved', () => {
       process.kill(BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://workers/?for=note-list')!.webContents.getOSProcessId(), 'SIGKILL')
     })
     await until(async () => (await editor.locator('.hetu-down').count()) === 1)
+    // The list's process was killed and its page is drawn down so 500 ms is given for the tabs to stop being redrawn before the move, since nothing marks them done
     await tick(500)
     await drive(worker, async scope => scope.ctx.luoshu.move({ from: 'b.md', to: 'd.md' }))
     await until(async () => (await title(editor)) === 'd.md' && (await tabs(editor)).join() === 'a.md,d.md')
@@ -204,6 +205,7 @@ describe('an open note hetu removed', () => {
     expect(await title(editor)).toBe('a.md (unsaved)')
     expect(await editor.title()).toBe('a - hetu')
     await editor.keyboard.press('ControlOrMeta+s')
+    // Save was pressed on a note that was moved and a write that did not happen sends no event, so 500 ms is given for a late one before the folder is read as holding only z.md
     await tick(500)
     expect((await readdir(folder)).sort()).toEqual(['z.md'])
     expect(await shown(editor).innerText()).toBe('alpha typed')

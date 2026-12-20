@@ -8,15 +8,13 @@ import { ask, openTrusted, stubPicker } from '../drive.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
 import { editLimit, openInstall } from '../trusted-rows.ts'
-import { cleanup, editorPage, exited, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows } from './helpers.ts'
+import { FIRST_IN_LINE_WAIT } from '../waits.ts'
+import { cleanup, editorPage, exited, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows, QUIET } from './helpers.ts'
 
 // What waits for the human in the trusted window, drawn by React: a request swapped under a press, the input delay
 // shown, where focus goes, what was typed and a draw that throws
 
 afterEach(cleanup)
-
-// The input delay and a little more, so a press after it lands
-const PAST_DELAY = 1300
 
 const limit = (value: number) => ({ kind: 'limit.set', constant: 'readyMs', value, plugin: null })
 const limitLine = (value: number) => `Set the limit Time to start (ms) to ${value} for every plugin`
@@ -65,7 +63,7 @@ describe('a request that takes another\'s place under a press', () => {
     const second = await held(editor, limit(30000))
     const page = await opened(app, editor)
     await showing(page, limitLine(20000))
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     const old = (await button(page, 'Confirm').elementHandle())!
     if (press === 'the mouse') {
       await button(page, 'Confirm').hover()
@@ -100,6 +98,7 @@ describe('a request that takes another\'s place under a press', () => {
     expect(marks.enabled - marks.drawn).toBeGreaterThanOrEqual(FIRST_IN_LINE_MS)
     if (press === 'the mouse') await page.mouse.up()
     else await send(app, 'keyUp', press)
+    // A confirm made late from the release of the press would show within this time, so 500 ms is given before the pending requests and the log are read
     await tick(500)
     expect(await pending(editor)).toEqual([second])
     expect(await logged(dataDir, 'security.confirm')).toBe(false)
@@ -111,7 +110,7 @@ describe('a request that takes another\'s place under a press', () => {
   it('takes no press that went down on its Confirm inside the delay and was let go after', async () => {
     const { dataDir, app, editor } = await started()
     const page = await opened(app, editor)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     const id = await held(editor, limit(20000))
     await showing(page, limitLine(20000))
     const box = (await button(page, 'Confirm').boundingBox())!
@@ -120,6 +119,7 @@ describe('a request that takes another\'s place under a press', () => {
     expect(await button(page, 'Confirm').isDisabled()).toBe(true)
     await until(async () => await button(page, 'Confirm').isEnabled())
     await page.mouse.up()
+    // A confirm made late from the release of the mouse would show within this time, so 500 ms is given before the pending requests and the log are read
     await tick(500)
     expect(await pending(editor)).toEqual([id])
     expect(await logged(dataDir, 'security.confirm')).toBe(false)
@@ -135,16 +135,16 @@ describe('a request that changes under its id', () => {
     await store.writeSwitches({ ...defaultSwitches(), confirmOff: true })
     const folder = (id: string) => path.join(dataDir, 'plugins', id)
     const calls = { requires: ['target'], capabilities: [{ type: 'luoshu.read', paths: ['notes/**'] }, { type: 'plugin.call', targets: ['target'] }] }
-    await writeFolder(folder('target'), filesFor(workerManifest('target', { provides: { actions: { hello: {} } } }), { 'worker.js': '' }))
+    await writeFolder(folder('target'), filesFor(workerManifest('target', { provides: { actions: { hello: {} } } }), { 'worker.js': QUIET }))
     await writeApproved(store, 'target', folder('target'), { granted: [{ type: 'net.fetch', hosts: ['example.com'] }], class: 3 })
-    await writeFolder(folder('writer'), filesFor(workerManifest('writer', calls), { 'worker.js': '' }))
+    await writeFolder(folder('writer'), filesFor(workerManifest('writer', calls), { 'worker.js': QUIET }))
     const app = await launch(dataDir, { HETU_INSTALL_DIR: await temp(), HETU_NO_RELAUNCH: '1' })
     const editor = await editorPage(app)
     await until(() => logged(dataDir, 'core.ready', { 'grant-risk-classifier': 'on' }))
     const id = await held(editor, { kind: 'plugin.approve', plugin: 'writer' })
     const page = await opened(app, editor)
     await showing(page, 'it could send notes out')
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     // Asked with a key let through on the heading, where it presses nothing
     const remove = async (key: string) => {
       const had = await page.evaluateHandle(() => document.activeElement as HTMLElement)
@@ -186,6 +186,7 @@ describe('a request that changes under its id', () => {
     expect(marks.enabled - marks.drawn).toBeGreaterThanOrEqual(FIRST_IN_LINE_MS)
     if (press === 'the mouse') await page.mouse.up()
     else await send(app, 'keyUp', press)
+    // A confirm made late from the release of the press would show within this time, so 500 ms is given before the pending requests and the log are read for the approval
     await tick(500)
     expect(await pending(editor)).toContain(id)
     expect(await logged(dataDir, 'security.confirm', { kind: 'plugin.approve' })).toBe(false)
@@ -239,7 +240,7 @@ describe('a Confirm and an Install on the page together', () => {
     const { app, editor } = await started()
     await picking(app)
     const page = await opened(app, editor)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await pickZip(page)
     await until(async () => await installOf(page).count() === 1 && await installOf(page).isEnabled())
     await watch(page, 'Install', 'section.request:not(.installing)')
@@ -250,7 +251,7 @@ describe('a Confirm and an Install on the page together', () => {
     await waited(page)
 
     await watch(page, 'Install', 'section.request:not(.installing)')
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     expect((await ask(page, 'security.cancel', { requestId: first })).ok).toBe(true)
     await until(async () => await confirmOf(page).count() === 0)
     expect(await installOf(page).isEnabled()).toBe(true)
@@ -267,7 +268,7 @@ describe('a Confirm and an Install on the page together', () => {
     await held(editor, limit(20000))
     const page = await opened(app, editor)
     await until(async () => await confirmOf(page).isEnabled())
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await watch(page, 'Confirm', 'section.installing')
     await pickZip(page)
     await until(async () => await installOf(page).count() === 1)
@@ -282,7 +283,7 @@ describe('the input delay since the window gained focus', () => {
     const id = await held(editor, limit(20000))
     const page = await opened(app, editor)
     await showing(page, limitLine(20000))
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await openInstall(page)
     const root = page.locator('#root')
     const enabled = () => root.locator('button, input, select').evaluateAll(all => all.filter(each => each.getAttribute('aria-disabled') !== 'true').length)
@@ -327,7 +328,7 @@ describe('focus in the trusted window', () => {
   it('goes to a new request\'s heading with the status line saying it, to the next one after a Cancel and stays in the window after the last', async () => {
     const { app, editor } = await started()
     const page = await opened(app, editor)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await page.locator('.app-actions').getByRole('button', { name: 'Quit' }).focus()
     await held(editor, limit(20000))
     await showing(page, limitLine(20000))
@@ -335,12 +336,12 @@ describe('focus in the trusted window', () => {
     expect(await page.getByRole('status').textContent()).toBe(`Waiting for your Confirm: ${limitLine(20000)}`)
     await held(editor, limit(30000))
     await showingNext(page, `Next: ${limitLine(30000)}`)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await button(page, 'Cancel').click()
     await showing(page, limitLine(30000))
     expect(await focused(page)).toBe(`H1 ${limitLine(30000)}`)
     expect(await page.getByRole('status').textContent()).toBe(`Waiting for your Confirm: ${limitLine(30000)}`)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await button(page, 'Confirm').click()
     await until(async () => await page.locator('section.request').count() === 0)
     expect(await focused(page)).toBe('DIV panel')
@@ -350,7 +351,7 @@ describe('focus in the trusted window', () => {
   it('moves to a new request\'s heading with the controls in view where they were', async () => {
     const { app, editor } = await started()
     const page = await opened(app, editor)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await page.getByRole('tab', { name: 'Limits', exact: true }).click()
     await editLimit(page, 'Time to start')
     await page.evaluate(() => window.scrollTo(0, 400))
@@ -361,6 +362,7 @@ describe('focus in the trusted window', () => {
     expect(before).toBeGreaterThan(200)
     await held(editor, limit(20000))
     await showing(page, limitLine(20000))
+    // A late move of focus off the heading or a shift of the field would show within this time, so 200 ms is given before the focus and the field's place are read
     await tick(200)
     expect(await focused(page)).toBe(`H1 ${limitLine(20000)}`)
     expect(await place()).toBe(before)
@@ -406,11 +408,12 @@ describe('Enter on a button that needs no Confirm', () => {
     const { app, editor } = await started()
     const id = await held(editor, limit(20000))
     const page = await opened(app, editor)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await button(page, 'Cancel').focus()
     await send(app, 'keyDown', 'Enter')
     // What a button presses itself on, sent by a real key with its down
     await send(app, 'char', 'Enter')
+    // The key down and the char on Cancel cancel nothing before the key up and a late cancel would show within this time, so 300 ms is given before the pending requests are read
     await tick(300)
     expect(await pending(editor)).toEqual([id])
     await send(app, 'keyUp', 'Enter')
@@ -420,6 +423,7 @@ describe('Enter on a button that needs no Confirm', () => {
     await tab.focus()
     await send(app, 'keyDown', 'Enter')
     await send(app, 'char', 'Enter')
+    // The key down and the char on the Limits tab select nothing before the key up and a late selection would show within this time, so 300 ms is given before the tab is read as not selected
     await tick(300)
     expect(await tab.getAttribute('aria-selected')).toBe('false')
     await send(app, 'keyUp', 'Enter')
@@ -432,7 +436,7 @@ describe('Escape in the trusted window', () => {
     const { app, editor } = await started()
     const id = await held(editor, { kind: 'plugin.off', plugin: 'gate' })
     const page = await opened(app, editor)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     const word = page.getByLabel('Type gate to confirm')
     await word.fill('gate')
     for (const on of [word, button(page, 'Confirm'), page.getByRole('tab', { selected: true })]) {
@@ -440,6 +444,7 @@ describe('Escape in the trusted window', () => {
       const before = await page.locator('body').innerText()
       await send(app, 'keyDown', 'Escape')
       await send(app, 'keyUp', 'Escape')
+      // The Escape must change nothing and a late move of focus or change of the page would show within this time, so 200 ms is given before the focus and the text are read
       await tick(200)
       expect(await on.evaluate(element => document.activeElement === element)).toBe(true)
       expect(await page.locator('body').innerText()).toBe(before)
@@ -460,7 +465,7 @@ describe('the trusted page under its policy', () => {
       document.addEventListener('securitypolicyviolation', event => broken.push(`${event.violatedDirective} ${event.blockedURI}`))
     })
     const page = await opened(app, editor)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await page.getByLabel('Type gate to confirm').fill('gate')
     await button(page, 'Cancel').click()
     await until(async () => await page.locator('section.request').count() === 0)
@@ -488,7 +493,7 @@ describe('a draw of the trusted page that throws', () => {
       }) as typeof document.createElement
     })
     const page = await opened(app, editor)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await held(editor, limit(20000))
     await showing(page, 'hetu couldn’t draw this window, so nothing can be confirmed in it')
     expect(await page.locator('#root button:visible').allInnerTexts()).toEqual(['Restart hetu', 'Quit'])
@@ -506,7 +511,7 @@ describe('a click on a notice that names its request', () => {
     expect(early.ok).toBe(false)
     expect(early.refusal?.code).toBe('throttled')
     expect(await visibleWindows(app)).not.toContain('hetu://trusted/')
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     expect((await ask(editor, 'app.openSecurity', { requestId: 'no-such-request' })).ok).toBe(false)
     expect((await ask(editor, 'app.openSecurity', { requestId: id })).ok).toBe(true)
     await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))

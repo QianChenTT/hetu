@@ -10,7 +10,7 @@ import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins
 import { quiet, standIns } from '../drive.ts'
 import { assertBuilt } from './built.ts'
 import { pollUntil } from '../poll-until.ts'
-import { SETTLED, WINDOW_PAINTED } from '../waits.ts'
+import { APP_STARTED, SETTLED, WINDOW_PAINTED } from '../waits.ts'
 
 export const repo = path.join(import.meta.dirname, '..', '..', '..')
 export const electronPath = createRequire(import.meta.url)('electron') as string
@@ -81,8 +81,10 @@ export async function openByHand(editor: Page, name: string): Promise<void> {
 }
 
 // A set-up hetu: an approved plugin holding nothing that answers the lifecycle and never draws. A plugin installed ends
-// the startup flow, so the trusted window opens only when asked
-const QUIET = `
+// the startup flow, so the trusted window opens only when asked. A plugin of a test that must not be waited on takes
+// this worker too: an empty worker never says ready, so the editor window comes only once the plugin's readyMs (10 s)
+// has run out, and no limit of waits.ts can divide that
+export const QUIET = `
 self.onmessage = event => {
   const port = event.ports[0]
   self.onmessage = null
@@ -167,20 +169,24 @@ export const tick = (ms: number) => new Promise(resolve => setTimeout(resolve, m
 // Waits until check holds, SETTLED by default (it was 30 s). A failure names the check's source text and the limit
 export const until = (check: () => Promise<boolean> | boolean, ms = SETTLED): Promise<void> => pollUntil(check, { timeout: ms, interval: 50 })
 
-// A page by its URL, once the app has opened it. The hidden renderer is a window too
-export async function pageAt(app: ElectronApplication, url: string): Promise<Page> {
+// A page by its URL, once the app has opened it. The hidden renderer is a window too. A window opened by an action of the
+// test is a window painted, the default limit. The first window after launch waits on more than that, see editorPage
+export async function pageAt(app: ElectronApplication, url: string, limit = WINDOW_PAINTED): Promise<Page> {
   let found: Page | undefined
   await until(() => {
     found = app.windows().find(page => page.url() === url)
     return found !== undefined
-  }, WINDOW_PAINTED)
+  }, limit)
   await found!.waitForLoadState()
   return found!
 }
 
-// The editor once its window shows, which waits for its first paint and can come after its page loaded
+// The editor once its window shows, which waits for its first paint and can come after its page loaded. It is the app's
+// first window after launch and main makes it only once the plugins manager has started (the boot checks and every
+// plugin), so the wait for the page is the app starting and takes APP_STARTED. Its being painted, once the page is
+// there, is a window painted
 export async function editorPage(app: ElectronApplication): Promise<Page> {
-  const page = await pageAt(app, 'hetu://editor/')
+  const page = await pageAt(app, 'hetu://editor/', APP_STARTED)
   await until(async () => (await visibleWindows(app)).includes('hetu://editor/'), WINDOW_PAINTED)
   return page
 }

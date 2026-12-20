@@ -7,6 +7,7 @@ import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { ask, openTrusted, stubPicker } from '../drive.ts'
 import { filesFor, workerManifest } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
+import { FIRST_IN_LINE_WAIT } from '../waits.ts'
 import { cleanup, editorPage, launch, pageAt, setUp, temp, tick, until, visibleWindows } from './helpers.ts'
 import { openInstall } from '../trusted-rows.ts'
 
@@ -14,9 +15,6 @@ import { openInstall } from '../trusted-rows.ts'
 // and Cancel in reach of every card and the delay and the press of the Install in it
 
 afterEach(cleanup)
-
-// The input delay and a little more, so a press after it lands
-const PAST_DELAY = 1300
 
 const GIT = { type: 'exec', commands: [['git', 'status']], env: [] }
 const READ = { type: 'luoshu.read', paths: ['notes/**'] }
@@ -32,7 +30,7 @@ async function started(): Promise<{ dataDir: string, app: ElectronApplication, e
   const page = await pageAt(app, 'hetu://trusted/')
   await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
   await until(async () => await page.locator('#panel > *').count() > 0)
-  await tick(PAST_DELAY)
+  await tick(FIRST_IN_LINE_WAIT)
   return { dataDir, app, editor, page }
 }
 
@@ -231,6 +229,7 @@ describe('the Install in the bar', () => {
     const down = await installOf(page).isDisabled()
     await until(() => installOf(page).isEnabled())
     await page.mouse.up()
+    // A request made late from the mouse's release would show within this time, so 500 ms is given before the pending requests are read as none
     await tick(500)
     expect(down).toBe(true)
     expect(await pending(editor)).toBe(0)
@@ -266,6 +265,7 @@ describe('the Install in the bar', () => {
     expect(await installOf(page).boundingBox()).toEqual(place)
     if (press === 'the mouse') await page.mouse.up()
     else await send(app, 'keyUp', press)
+    // A request made late from the release of the key or the mouse over the moved button would show within this time, so 500 ms is given before the pending requests are read as none
     await tick(500)
     expect(await pending(editor)).toBe(0)
     expect(await box(page).count()).toBe(1)
@@ -285,6 +285,7 @@ describe('the Install in the bar', () => {
     await installOf(page).focus()
     await send(app, 'keyDown', 'Enter')
     await send(app, 'char', 'Enter')
+    // The key down and the char on the install button ask for nothing before the key up and a late request would show within this time, so 300 ms is given before the pending requests are read as none
     await tick(300)
     expect(await pending(editor)).toBe(0)
     await send(app, 'keyUp', 'Enter')
