@@ -287,7 +287,8 @@ export class Notes extends DraftSpace {
     const newest = this.reads.handled(note.instance, number)
     // Landed over the version the tab holds, so the outside save a replace was held for is gone
     this.replaceAfterComposing.release(note.instance)
-    // A version read since and taken by Keep mine is newer than the one this save made
+    // Keep mine took another version while the save was on its way, which stays the base. A base the file no longer holds
+    // only has the next save refused
     if (newest || note.version === base) note.version = (written.result as { version: string }).version
     if (newest) note.told = null
     // Changes made while the save was on its way keep the note dirty and their plugins named
@@ -537,12 +538,12 @@ export class Notes extends DraftSpace {
   // the composition's end, its click's too, replaces nothing. A clean text is no longer the note's on disk, so it is
   // unsaved from the moment it is told, as an editor keeps a file changed on disk, and a save, a quit, a failed Reload or
   // a remove keeps it as any unsaved text. clean picks the notice's words
-  private holdReplace(note: OpenNote, read: string): void {
-    this.replaceAfterComposing.hold(note.instance, read, version => {
+  private holdReplace(note: OpenNote, version: string): void {
+    this.replaceAfterComposing.hold(note.instance, version, last => {
       if (this.opened.get(note.instance) !== note || note.gone) return
       const clean = !note.dirty
       if (clean) this.changed(note.instance)
-      note.told = version
+      note.told = last
       this.tell({ kind: 'outside', instance: note.instance, path: note.path, ...clean ? { clean: true } : {} })
     })
   }
