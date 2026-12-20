@@ -20,7 +20,7 @@ import { counted } from '../log.ts'
 import { listenerOn, parentOf } from '../processes.ts'
 import { agree } from '../state.ts'
 import { openInstall, rowOf, switchOf } from '../../trusted-rows.ts'
-import { WINDOW_PAINTED } from '../../waits.ts'
+import { CORE_ANSWER, SETTLED, WINDOW_PAINTED } from '../../waits.ts'
 import { drawn, EMITTED_FOCUS, firstSeen, openRow, pressArmed, settled, shown, throughDelay } from './trusted.ts'
 
 const pair = { name: 'pair', plugins: ['file-explorer', 'links'] }
@@ -163,6 +163,7 @@ describe('first run and plugins on the driven build', () => {
     await armed(instance.app, trusted.url())
     const ends = await trusted.evaluate(() => {
       const root = document.getElementById('root')!
+      // A redraw every 20 ms for 800 ms, the span of a press that lands in a draw. It is the test's input, not a wait
       const until = Date.now() + 800
       const timer = setInterval(() => {
         if (Date.now() > until) clearInterval(timer)
@@ -242,7 +243,7 @@ describe('first run and plugins on the driven build', () => {
     await confirm.focus()
     await instance.press(trusted, 'Enter')
     await until(async () => !(await pluginFolders(instance)).includes('links'), 'links removed by Enter on its Confirm')
-    await until(async () => await counted(instance.data, records) === 1, 'the Confirm logged once', 3000)
+    await until(async () => await counted(instance.data, records) === 1, 'the Confirm logged once', CORE_ANSWER)
     await instance.quit()
   })
 
@@ -294,13 +295,13 @@ describe('first run and plugins on the driven build', () => {
         resolve(answer.statusCode ?? 'no status')
       })
       asked.on('error', (err: NodeJS.ErrnoException) => resolve(err.code ?? 'failed'))
-      asked.setTimeout(3000, () => {
+      asked.setTimeout(CORE_ANSWER, () => {
         resolve('timed out')
         asked.destroy()
       })
       asked.end('{}')
     })
-    await until(async () => await door() === 401, 'the door answering', 10_000)
+    await until(async () => await door() === 401, 'the door answering', SETTLED)
     expect(await door('localhost:4747')).toBe(403)
     const pipe = pipeName(process.platform, userInfo().username)
     // A named pipe on Windows, where stat knows no sockets, so it is looked for in the list of pipes
@@ -316,7 +317,7 @@ describe('first run and plugins on the driven build', () => {
     const trusted = await instance.trusted()
     await pluginsTab(instance, trusted)
     await pressArmed(instance, switchOf(rowOf(trusted, 'folder:mcp'), 'mcp'))
-    await until(async () => await door() === 'ECONNREFUSED', 'the door closed with mcp switched off', 10_000)
+    await until(async () => await door() === 'ECONNREFUSED', 'the door closed with mcp switched off', SETTLED)
     await agree(instance)
     const record = await instance.quit()
     expect(record).toMatchObject({ serial: true, exitCode: 0 })

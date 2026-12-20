@@ -9,8 +9,8 @@ import type { TestContext } from 'vitest'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { quiet, type Quieted } from '../drive.ts'
 import { writeApproved } from '../plugins-manager-fakes.ts'
-import { drivenApp, pageAt, processEnv, sleep, START_LOCK, until } from './instance.ts'
-import { WINDOW_PAINTED } from '../waits.ts'
+import { drivenApp, pageAt, processEnv, sleep, QUIT_HANG, START_LOCK, START_QUEUE_WAIT, until } from './instance.ts'
+import { SETTLED, WINDOW_PAINTED } from '../waits.ts'
 import { takeLock } from './lock.ts'
 import { freeGb } from './memory.ts'
 
@@ -78,7 +78,7 @@ const machineNow = (): Machine => ({ freeGb: freeGb(), load: os.loadavg()[0]!, o
 // timed. The test's cleanup closes or kills the app too, since a timed out test never reaches the finally
 export async function timedRun(context: TestContext, data: string, kind: Kind, row: string, text: string): Promise<{ sample: Sample, quiet: Quieted }> {
   const before = machineNow()
-  let release: (() => Promise<void>) | null = await takeLock(START_LOCK, { signal: context.signal, ms: 60_000 })
+  let release: (() => Promise<void>) | null = await takeLock(START_LOCK, { signal: context.signal, ms: START_QUEUE_WAIT })
   const unlock = async () => {
     const held = release
     release = null
@@ -124,11 +124,11 @@ export async function timedRun(context: TestContext, data: string, kind: Kind, r
       return at
     })
     let timer: NodeJS.Timeout | undefined
-    const ended = await Promise.race([exit, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 20_000) })])
+    const ended = await Promise.race([exit, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), QUIT_HANG) })])
     clearTimeout(timer)
     if (ended === null) {
       child.kill('SIGKILL')
-      throw new Error(`the quit took over 20 s and the app was killed. The log's last records: ${await lastRecords(data, 6)}`)
+      throw new Error(`the quit took over ${QUIT_HANG / 1000} s and the app was killed. The log's last records: ${await lastRecords(data, 6)}`)
     }
     const stopping = await logStamps(data, asked, ['core.stopping'])
     const boot = stamps['boot.check']
@@ -144,10 +144,10 @@ export async function timedRun(context: TestContext, data: string, kind: Kind, r
 }
 
 // Playwright's close() asks main for app.quit() and waits for the process to exit with no limit of its own, so a quit
-// that hangs would hold it forever. It gets 10 s, then the process is killed
+// that hangs would hold it forever. It gets SETTLED, then the process is killed
 export async function closeOrKill(app: ElectronApplication, child: ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return
-  const closed = await Promise.race([app.close().then(() => true, () => true), sleep(10_000).then(() => false)])
+  const closed = await Promise.race([app.close().then(() => true, () => true), sleep(SETTLED).then(() => false)])
   if (!closed && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
 }
 
