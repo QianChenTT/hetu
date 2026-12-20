@@ -3038,13 +3038,17 @@ describe('a save after Keep mine', () => {
     expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'mine' })
   })
 
-  it('is refused stale when the file changed again and the window told it, until Keep mine on that notice', async () => {
+  it('is refused stale when the file changed again and the window told it, until Keep mine on the notice of the version it holds', async () => {
     const { notes, files, told, outside, instance } = await toldDirty()
     notes.keepMine(instance)
     await outside('theirs, newer')
     expect(told).toHaveLength(2)
     expect(await notes.save(instance)).toBe('stale')
     expect(files.get('a.md')?.text).toBe('theirs, newer')
+    await outside('theirs, newest')
+    notes.keepMine(instance)
+    expect(await notes.save(instance)).toBe('saved')
+    expect(files.get('a.md')?.text).toBe('mine')
   })
 
   it('is refused stale when the file changed after the notice, its read still on its way at the press', async () => {
