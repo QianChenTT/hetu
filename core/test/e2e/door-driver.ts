@@ -3,6 +3,7 @@ import type { ElectronApplication, Page, Worker } from 'playwright'
 import type { StateStore } from '../../backend/boot/state.ts'
 import { buildHost, buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeApproved, writeDoor, writeFolder } from '../plugins-manager-fakes.ts'
+import { APP_STARTED } from '../waits.ts'
 import { editorPage, launch, logged, temp, until, workersPage } from './helpers.ts'
 
 // A fake door driven through door.handle, its only way to a plugin. The fake door, once door.handle is held, calls it
@@ -54,8 +55,13 @@ export default definePlugin({
 // A fake door's source: commands is an object literal of async functions (ctx, args), each answering a result or
 // throwing a refusal. imports go at the top. Each report carries the door's incarnation, the command's number and its
 // result or its refusal's code. A door.handle call that fails is tried again after 200 ms with the same report and the
-// refusal's code added to its handleRefused, so the holder keeps every refusal of the role for the test to see
-export const fakeDoor = (commands: string, imports = '') => `
+// refusal's code added to its handleRefused, so the holder keeps every refusal of the role for the test to see. Refusals
+// that go on for giveUpMs end the door with an error saying what it waited for. The default is the app starting, since
+// the door is refused until the holder plugin has started and that is as long as the start of the app takes. A holder
+// that never accepts door.handle ends the door's loop instead of hanging it, but the error is thrown in the utility
+// process, so a test sees its own wait run out and not this message: it reads it in the worker's log or in the stub of
+// door-driver.test.ts
+export const fakeDoor = (commands: string, imports = '', giveUpMs = APP_STARTED) => `
 import { definePlugin } from '${sdk}'
 ${imports}
 const commands = ${commands}
@@ -64,25 +70,39 @@ export default definePlugin({
   start(ctx) {
     let report = { ready: true }
     let running = false
+    let refusedSince = 0
     const loop = async () => {
       if (running) return
       running = true
-      while (ctx.has('door.handle')) {
-        let answer
-        try {
-          answer = await ctx.call('door', 'handle', { body: JSON.stringify({ incarnation: ctx.incarnation, ...report }), headers: {} }, { onBehalf: '${HOLDER}#1' })
-        } catch (error) {
-          report = { ...report, handleRefused: [...(report.handleRefused ?? []), error?.code ?? String(error)] }
-          await new Promise(resolve => setTimeout(resolve, 200))
-          continue
+      try {
+        while (ctx.has('door.handle')) {
+          let answer
+          try {
+            answer = await ctx.call('door', 'handle', { body: JSON.stringify({ incarnation: ctx.incarnation, ...report }), headers: {} }, { onBehalf: '${HOLDER}#1' })
+          } catch (error) {
+            refusedSince = refusedSince || Date.now()
+            report = { ...report, handleRefused: [...(report.handleRefused ?? []), error?.code ?? String(error)] }
+            if (Date.now() - refusedSince > ${giveUpMs}) {
+              // Cleared so that a run of the loop after this one, by onDeps, gets its whole time again
+              refusedSince = 0
+              throw new Error('waited ${giveUpMs} ms for the holder to accept door.handle, refused with ' + report.handleRefused.join(', '))
+            }
+            // The retry interval of a refused call, not a wait on a limit
+            await new Promise(resolve => setTimeout(resolve, 200))
+            continue
+          }
+          refusedSince = 0
+          const { n, name, args } = JSON.parse(answer.body)
+          report = n === undefined ? {} : { n, ...(await settled(Promise.resolve().then(() => commands[name](ctx, args)))) }
         }
-        const { n, name, args } = JSON.parse(answer.body)
-        report = n === undefined ? {} : { n, ...(await settled(Promise.resolve().then(() => commands[name](ctx, args)))) }
+      } finally {
+        running = false
       }
-      running = false
     }
-    ctx.onDeps(() => { void loop() })
-    void loop()
+    // A loop that gave up throws where nothing catches it, which the worker's host shows
+    const run = () => loop().catch(error => queueMicrotask(() => { throw error }))
+    ctx.onDeps(() => { void run() })
+    void run()
   },
 })
 `
@@ -144,7 +164,7 @@ export async function command(worker: Worker, name: string, args: unknown = {}, 
   await until(async () => {
     found = (await reports(worker)).find(report => report.n === n)
     return found !== undefined
-  }, ms)
+  }, ms, `the worker's report number ${n}`)
   return found!
 }
 

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { TEST_HOOKS } from './waits.ts'
 
 export const onWindows = process.platform === 'win32'
 
@@ -37,6 +38,12 @@ export function release(child: ChildProcess): Promise<void> {
   })
 }
 
+// How long a file stays held before it is let go, for a test of code that retries on a held file. It is bound twice. It
+// stays above the hold: the first retry's backoff, so the code under test is seen to wait and then succeed. It stays
+// under the retry window of about 2.5 s that retried() in lib/disk.ts gives up after, or the code would fail and not
+// succeed. It is also short enough to keep the test quick
+export const HELD_MS = 300
+
 // Lets go of the file after ms, while the code under test is waiting on it
 export function releaseAfter(child: ChildProcess, ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(() => resolve(release(child)), ms))
@@ -48,5 +55,6 @@ export async function releaseAll(): Promise<void> {
 }
 
 // PowerShell takes a second or more to start. On a busy shared Windows runner the first test of a file to hold one took
-// 10 s and once more than 15 s where the holds after it took about 2 s at most, so a test that holds a file gets 30 s
-export const HOLD_TIMEOUT = 30_000
+// 10 s and once more than 15 s where the holds after it took about 2 s at most, so a test that holds a file gets the
+// limit of a hook, which starts and stops processes too: 30 s locally and longer under CI
+export const HOLD_TIMEOUT = TEST_HOOKS

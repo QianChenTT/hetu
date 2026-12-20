@@ -422,7 +422,7 @@ export function newlySaid(shown: Shown | null, before: Shown | null): string | n
 }
 
 // How long a press in the list may go without its answer before what it may have raised is drawn above the tabs
-const ANSWER_MS = 2000
+export const ANSWER_MS = 2000
 // How long a press waits for its answer before the card that stands for its Confirm is drawn, F8's 300 ms
 const CARD_MS = 300
 

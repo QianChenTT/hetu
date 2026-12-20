@@ -68,7 +68,7 @@ async function started(plugins: Record<string, { granted: Capability[], views?: 
   const app = await launch(dataDir)
   const editor = await editorPage(app)
   await until(() => logged(dataDir, 'core.ready'))
-  for (const id of Object.keys(plugins)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }))
+  for (const id of Object.keys(plugins)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
   return { app, editor }
 }
 
@@ -86,6 +86,7 @@ describe('the human\'s open', () => {
     await until(async () => (await row('a.md').count()) === 1)
     await drive(opener, scope => scope.ctx.editor.open('b.md'))
     await until(async () => (await drive(opener, scope => scope.heard.length)) === 1)
+    // The note the opener plugin opened is no human's and a late mark of it would show within this time, so 500 ms is given before the marks plugin's heard events are read as none
     await tick(500)
     expect(await drive(marks, scope => scope.heard)).toEqual([])
     expect(await drive(marks, scope => scope.ctx.editor.instances())).toEqual([])
@@ -133,8 +134,10 @@ describe('a row dropped on the editor whose read takes a while', () => {
     const { editor, shown, inFront, texts } = await dropped()
     await (how === 'press' ? shown.click() : editor.keyboard.press('ArrowRight'))
     await inFront()
+    // The press or the key elsewhere moved focus to the note from main and nothing marks the move done, so 300 ms is given before abc is typed
     await tick(300)
     await editor.keyboard.type('abc')
+    // The abc typed must reach no note and a late one would show within this time, so 300 ms is given before the texts are read
     await tick(300)
     expect(await texts()).toEqual(['alpha', 'beta'])
   })
@@ -204,6 +207,7 @@ describe("the human's click on a plugin's link mark", () => {
     await link.click({ modifiers: ['ControlOrMeta'] })
     await until(async () => (await title(editor)).startsWith('b.md'))
     await until(async () => (await notesOpen(editor)) === 3)
+    // A late human's open of c.md would show within this time, so 700 ms is given before the human's opens are read as only a.md
     await tick(700)
     expect(await human()).toEqual(['a.md'])
     expect(await title(editor)).toMatch(/^b\.md/)
@@ -220,8 +224,9 @@ describe("the human's click on a plugin's link mark", () => {
     const { editor, human, links } = await linked(['b.md'], { part: '[alpha](b.md) words' })
     for (const [nth, part] of ['words', 'alph'].entries()) {
       await modClick(editor, part)
-      await until(async () => (await links()) === nth + 1)
+      await until(async () => (await links()) === nth + 1, `${nth + 1} links`)
       await until(async () => (await notesOpen(editor)) === 2)
+      // A late move of the front note would show within this time, so 400 ms is given before the front title is read as still a.md
       await tick(400)
       expect(await title(editor)).toMatch(/^a\.md/)
     }
@@ -234,6 +239,7 @@ describe("the human's click on a plugin's link mark", () => {
     await until(async () => (await notesOpen(editor)) === 2)
     await modClick(editor, 'al')
     await until(async () => (await links()) === 1)
+    // A late move of the front note after the click on the plugin's link would show within this time, so 400 ms is given before the front title is read as still a.md
     await tick(400)
     expect(await title(editor)).toMatch(/^a\.md/)
   })
@@ -259,6 +265,7 @@ describe("the human's click on a plugin's link mark", () => {
     await until(async () => (await links()) === 2)
     await tick(50)
     await editor.locator('#title').click()
+    // The click on the title is watched for this long for a failure, which no event announces
     await tick(2500)
     expect(await failed()).toBe(false)
   })
@@ -282,6 +289,7 @@ describe("the human's click on a plugin's link mark", () => {
     await editor.locator('#title').click()
     await drive(linker, scope => scope.ctx.editor.open!('c.md'))
     await until(async () => (await links()) === 2 && (await notesOpen(editor)) === 3)
+    // A late change of the front note or of the human's opens after the plugin's open would show within this time, so 300 ms is given before both are read
     await tick(300)
     expect(await title(editor)).toMatch(/^a\.md/)
     expect(await human()).toEqual(['a.md'])
@@ -302,10 +310,12 @@ describe("the human's click on a plugin's link mark", () => {
     }, [box.x + box.width / 2, box.y + box.height / 2, process.platform === 'darwin' ? 4 : 2] as const)
     expect(composing).toBe(true)
     await until(async () => (await title(editor)).startsWith('b.md'))
+    // The press started a composition and a late move of focus into the note would show within this time, so 500 ms is given before the human's opens and the focus are read
     await tick(500)
     expect(await human()).toEqual(['a.md'])
     expect(await inNote(editor)).toBe(false)
     await editor.keyboard.type('q')
+    // The q typed during the composition must reach no note and a late one would show within this time, so 300 ms is given before the text is read
     await tick(300)
     expect(await shown(editor).innerText()).toBe('beta')
     expect(await editor.evaluate(() => [...document.querySelectorAll('.editor[hidden] .cm-content')].map(each => each.textContent))).toEqual(['[alpha](b.md) wordsni'])

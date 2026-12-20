@@ -14,6 +14,8 @@ import { executableIn } from '../../build/package.ts'
 import { unpackZip } from '../../backend/plugins-manager/unpack.ts'
 import { quiet, stubPicker, type Quieted } from '../drive.ts'
 import { writeApproved } from '../plugins-manager-fakes.ts'
+import { pollUntil } from '../poll-until.ts'
+import { APP_STARTED, CORE_ANSWER, DRIVEN_TEST, SETTLED, WINDOW_PAINTED } from '../waits.ts'
 import { makeZip } from '../zip-maker.ts'
 import { click, detachDebuggers, drag, Dropped, keys, press, readFocus, ROUTES, typeThroughMain, watchInput, type Clicked, type ClickOptions, type Dragged, type DragOptions, type Focus } from './input.ts'
 import { logged } from './log.ts'
@@ -41,6 +43,26 @@ export const profiles = {
   door: { name: 'door', plugins: ['file-explorer', 'mcp'] },
   bare: { name: 'bare', plugins: [] },
 } as const satisfies Record<string, Profile>
+// How long a start waits for memory: an instance running is at most a start away from its editor and gives its memory
+// back when its test ends, so the limit is a start. A start that waits it out is skipped for memory
+export const memoryWait = (waits: { APP_STARTED: number }) => waits.APP_STARTED
+export const MEMORY_WAIT = memoryWait({ APP_STARTED })
+// How long a start waits for the door lock and for the start lock, both inside the test's limit with a start left in it,
+// so the lock's own message shows first and vitest's timeout message never does. The room is the limit less that start,
+// shared as: the door wait is half the room (the door lock is taken first and only by a profile holding the door), and
+// the start queue wait is what the queue ahead needs, the two instances ahead each holding the lock a start and one
+// holder's memory wait on top, but no more than the room the door wait left. On the local values that is 45 s and 90 s,
+// on CI 75 s and 150 s, where the queue's own need of 270 s is cut to the room
+export const lockWaits = (waits: { APP_STARTED: number, DRIVEN_TEST: number }, doorWaited = 0) => {
+  const room = waits.DRIVEN_TEST - waits.APP_STARTED
+  return { door: room / 2, queue: Math.min(2 * waits.APP_STARTED + memoryWait(waits), room - doorWaited) }
+}
+export const DOOR_WAIT = lockWaits({ APP_STARTED, DRIVEN_TEST }).door
+export const START_QUEUE_WAIT = lockWaits({ APP_STARTED, DRIVEN_TEST }).queue
+// How long a quit may take before it counts as hung and the app is killed. It bounds a quit, which is a few seconds
+// of work, not a start. A slow quit on a loaded machine is a finding for the timing lane and is not loosened for
+export const QUIT_HANG = 20_000
+
 export const isSerial = (ids: readonly string[]) => ids.includes('mcp')
 
 // How the plugins get in: written approved before the start, as after their Confirm, or installed through the trusted
@@ -194,9 +216,14 @@ export async function start(context: TestContext, options: Options = {}): Promis
     }
   })
 
-  const releaseStart = await takeLock(START_LOCK, { signal: context.signal, ms: 60_000 })
+  // The door lock goes first, so a test waiting on the door holds no start lock and the starts behind it go on. Whether
+  // the profile holds the door is known from its plugin list, before the zip is read
+  const serial = profile.plugins !== 'all-but-mcp' && isSerial(profile.plugins)
+  const doorFrom = Date.now()
+  if (serial) held.releases.push(await takeLock(DOOR_LOCK, { signal: context.signal, ms: DOOR_WAIT }))
+  const releaseStart = await takeLock(START_LOCK, { signal: context.signal, ms: lockWaits({ APP_STARTED, DRIVEN_TEST }, Date.now() - doorFrom).queue })
   held.releases.push(releaseStart)
-  const memory = await waitForMemory({ free: options.free, floor: MIN_FREE_GB, waitMs: options.memoryWaitMs ?? 20_000 })
+  const memory = await waitForMemory({ free: options.free, floor: MIN_FREE_GB, waitMs: options.memoryWaitMs ?? MEMORY_WAIT })
   if (!memory.ok) {
     const reason = `skipped for memory: ${memory.free.toFixed(2)} GB free, under the ${MIN_FREE_GB} GB an instance needs`
     await writeFile(path.join(folder, 'skipped.json'), `${JSON.stringify({ reason }, null, 2)}\n`)
@@ -236,7 +263,6 @@ export async function start(context: TestContext, options: Options = {}): Promis
     if (options.firstRun !== true) await store.writeLuoshu({ folder: notes })
     if (route === 'approved') await writeShipped(store, data, new Map([...ids.map(id => [id, path.join(unpacked, id)] as const), ...Object.entries(tests)]))
   }
-  if (isSerial(ids)) held.releases.push(await takeLock(DOOR_LOCK, { signal: context.signal, ms: 90_000 }))
 
   const input = new Set<string>()
   const harness: string[] = []
@@ -247,6 +273,11 @@ export async function start(context: TestContext, options: Options = {}): Promis
   // A restart of the same data folder finds the core.ready records of the runs before it
   const readyBefore = await readyCount(data)
   const app = await electron.launch({ executablePath: facts.build.app, args: [], env: { ...processEnv(), HETU_DATA_DIR: data, HETU_QUIET_WINDOWS: 'hidden' } })
+  // Playwright's own limits for an action on a page and for a page load, for every window the app opens, from the wait
+  // constants. The default holds the slowest common wait, a window or a plugin's frame starting, so it is the window
+  // limit. A wait on a thing drawn passes DRAWN itself
+  app.context().setDefaultTimeout(WINDOW_PAINTED)
+  app.context().setDefaultNavigationTimeout(WINDOW_PAINTED)
   held.app = app
   // Held from the start, since Playwright lets go of its handle once the app is gone
   const child = app.process()
@@ -284,10 +315,10 @@ export async function start(context: TestContext, options: Options = {}): Promis
         const asked = Date.now()
         // The quit takes main down while the call is out, so its answer never comes
         void app.evaluate(({ app }) => app.quit()).catch(() => {})
-        const ended = await Promise.race([exited, sleep(20_000).then(() => 'hung' as const)])
+        const ended = await Promise.race([exited, sleep(QUIT_HANG).then(() => 'hung' as const)])
         if (ended === 'hung') await app.close()
         else [quitMs, exitCode] = [Date.now() - asked, ended]
-        await Promise.race([closed, sleep(5_000)])
+        await Promise.race([closed, sleep(CORE_ANSWER)])
       }
     } finally {
       const folders = (await readdir(path.join(data, 'plugins'), { withFileTypes: true }).catch(() => [])).filter(entry => entry.isDirectory()).map(entry => entry.name).sort()
@@ -307,7 +338,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
     app, folder, data, notes, ids, zip: installed.zip,
     editor: async () => {
       const page = await pageAt(app, 'hetu://editor/')
-      await until(async () => (await visibleUrls(app)).includes('hetu://editor/'), 'the editor window to show')
+      await until(async () => (await visibleUrls(app)).includes('hetu://editor/'), 'the editor window to show', WINDOW_PAINTED)
       return page
     },
     trusted: () => pageAt(app, 'hetu://trusted/'),
@@ -350,7 +381,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
   // plugins keep starting behind it, their views drawing nothing until each started, so a test starts once this launch
   // logged core.ready, every plugin started, as it did when the editor came last
   await instance.editor()
-  await until(async () => await readyCount(data) > readyBefore, 'core.ready in the event log, every plugin started')
+  await until(async () => await readyCount(data) > readyBefore, 'core.ready in the event log, every plugin started', APP_STARTED)
   await releaseStart()
   if (route === 'install' && options.firstRun !== true) await installThroughTrusted(instance, installed.zip, ids, harness)
   return instance
@@ -409,7 +440,7 @@ export async function armed(app: ElectronApplication, url: string): Promise<void
 }
 
 // Presses through main's route once main's delay on the page's window has run out, then waits for what it does. A
-// press main dropped is pressed again at once. A press the button got with nothing shown in 10 s is pressed again,
+// press main dropped is pressed again at once. A press the button got with nothing shown in SETTLED is pressed again,
 // and any other failure of the click stops the install naming its cause
 export async function pressUntil(instance: Instance, page: Page, target: Locator, done: () => Promise<boolean>, what: string): Promise<void> {
   for (let presses = 0; !(await done()); presses++) {
@@ -421,8 +452,8 @@ export async function pressUntil(instance: Instance, page: Page, target: Locator
       if (err instanceof Dropped) continue
       throw err
     }
-    await until(done, what, 10_000).catch(() => {
-      // Not shown in 10 s: the loop presses again
+    await until(done, what, SETTLED).catch(() => {
+      // Not shown in SETTLED: the loop presses again
     })
   }
 }
@@ -519,16 +550,13 @@ export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, 
 
 const readyCount = async (data: string) => (await logged(data)).filter(record => record.event === 'core.ready').length
 
-export async function until(check: () => Promise<boolean> | boolean, what: string, ms = 30_000): Promise<void> {
-  for (let waited = 0; !(await check()); waited += 50) {
-    if (waited > ms) throw new Error(`waited ${ms / 1000} s for ${what}`)
-    await sleep(50)
-  }
-}
+// Waits until check holds, SETTLED by default (it was 30 s). A failure names what it waited for and the limit. A wait for an
+// app's start passes APP_STARTED and one for a frame or window to load passes WINDOW_PAINTED, which SETTLED is under
+export const until = (check: () => Promise<boolean> | boolean, what: string, ms = SETTLED): Promise<void> => pollUntil(check, { timeout: ms, interval: 50, what })
 
 export async function pageAt(app: ElectronApplication, url: string): Promise<Page> {
   let found: Page | undefined
-  await until(() => (found = app.windows().find(page => page.url() === url)) !== undefined, url)
+  await until(() => (found = app.windows().find(page => page.url() === url)) !== undefined, url, WINDOW_PAINTED)
   await found!.waitForLoadState()
   return found!
 }

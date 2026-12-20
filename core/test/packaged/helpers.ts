@@ -6,6 +6,8 @@ import { FuseState, FuseV1Options, pathToFuseFile } from '@electron/fuses'
 import { stateDir } from '../../backend/lib/data-dir.ts'
 import type { FuseName } from '../../build/fuses.ts'
 import { executableIn } from '../../build/package.ts'
+import { PollTimeout, pollUntil } from '../poll-until.ts'
+import { APP_STARTED } from '../waits.ts'
 
 export const repo = path.join(import.meta.dirname, '..', '..', '..')
 const platformFolder = process.platform === 'win32' ? 'win-unpacked' : process.platform === 'darwin' ? 'mac-arm64' : 'linux-unpacked'
@@ -163,7 +165,7 @@ export async function start(options: {
   args?: string[]
   env?: Record<string, string>
   ms?: number
-  until?: (records: Record<string, unknown>[]) => boolean
+  until?: (records: Record<string, unknown>[]) => boolean | Promise<boolean>
 } = {}): Promise<Started> {
   const { env, dataDir } = options.env === undefined ? await homeEnv() : { env: options.env, dataDir: stateDir(process.platform, options.env) }
   const executable = options.executable ?? executableIn(options.dir ?? appDir)
@@ -179,18 +181,21 @@ export async function start(options: {
     exited = true
   })
   const done = options.until ?? (all => all.some(record => record.event === 'core.ready'))
-  const deadline = Date.now() + (options.ms ?? 30_000)
-  let seen: Record<string, unknown>[] = []
-  while (!exited && Date.now() < deadline) {
-    seen = await records(dataDir)
-    if (done(seen)) break
-    await new Promise(resolve => setTimeout(resolve, 250))
-  }
+  // Running out of time is an outcome here (killed says so), not a failure. Any other error, such as a predicate that
+  // throws, ends the process and goes up
+  await pollUntil(async () => {
+    if (exited) return true
+    return done(await records(dataDir))
+  }, { timeout: options.ms ?? APP_STARTED, interval: 250, what: 'the process to end or its records to hold' }).catch((err: unknown) => {
+    if (err instanceof PollTimeout) return
+    if (child.pid !== undefined) end(child.pid)
+    throw err
+  })
   const killed = !exited
   if (killed && child.pid !== undefined) end(child.pid)
   await new Promise(resolve => (exited ? resolve(null) : child.once('exit', resolve)))
   // A moment for the last lines to land
   await new Promise(resolve => setTimeout(resolve, 300))
-  seen = await records(dataDir)
+  const seen = await records(dataDir)
   return { code: killed ? null : code, signal: killed ? null : signal, killed, stderr, records: seen, dataDir, ready: seen.some(record => record.event === 'core.ready') }
 }

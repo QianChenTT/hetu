@@ -9,6 +9,7 @@ import { padPage, padStyle, probeManifest, watcherManifest } from '../contract/d
 import { filesFor, writeFolder } from '../plugins-manager-fakes.ts'
 import { busyClick, heard, mark } from './input.ts'
 import { type Instance, start, until } from './instance.ts'
+import { APP_STARTED, WINDOW_PAINTED } from '../waits.ts'
 
 // The real drawer on the drawer's cases: the driven build with the shipped explorer, the probe and the watcher written
 // approved beside it. Presses and Enter go through main's input route. Each answer is read where the probe meets it: its
@@ -46,33 +47,47 @@ const keyPushes = (app: ElectronApplication) => app.evaluate(() => (globalThis a
 async function started(context: TestContext): Promise<{ instance: Instance, editor: Page, side: DrawerSide }> {
   const instance = await start(context, { profile: { name: 'drawer', plugins: ['file-explorer'] }, notes, tests: { probe: probeFolder, watcher: watcherFolder } })
   const editor = await instance.editor()
+  // The probe's frame and the two plugins' workers come up behind the editor, with the plugins still starting, so a wait
+  // for them is part of the start and takes APP_STARTED
   let frame: Frame | undefined
   await until(async () => {
     frame = editor.frames().find(each => each.url().startsWith('hetu://probe.views/'))
     return frame !== undefined && await frame.evaluate(() => 'probeFrame' in globalThis).catch(() => false)
-  }, 'the probe\'s frame connected')
+  }, 'the probe\'s frame connected', APP_STARTED)
   const element = editor.locator('iframe.hetu-frame[src^="hetu://probe.views/"]')
-  await until(async () => ((await element.boundingBox())?.width ?? 0) > 0, 'the probe\'s frame laid out')
+  await until(async () => ((await element.boundingBox())?.width ?? 0) > 0, 'the probe\'s frame laid out', WINDOW_PAINTED)
   const startedWorker = async (id: string): Promise<Worker> => {
     let worker: Worker | undefined
     await until(async () => {
       worker = instance.app.windows().find(page => page.url() === `hetu://workers/?for=${id}`)?.workers()[0]
       return worker !== undefined && await worker.evaluate(() => 'probeWorker' in globalThis).catch(() => false)
-    }, `the ${id}'s worker started`)
+    }, `the ${id}'s worker started`, APP_STARTED)
     return worker!
   }
   const [worker, watcher] = [await startedWorker('probe'), await startedWorker('watcher')]
   await watchKeyPushes(instance.app)
   const inFrame = (code: string) => frame!.evaluate(`globalThis.probeFrame.${code}`)
+  // The frame's own handler for the next click on its pad or the next keydown in it, asking to open each path there,
+  // so the open is tied to the event and not to when this harness gets to ask it
+  const arm = (on: 'click' | 'keydown', paths: string[]) => frame!.evaluate(([on, paths]) => {
+    const { view } = (globalThis as unknown as { probeFrame: { view: { open(path: string): void } } }).probeFrame
+    const target = on === 'click' ? document.querySelector('#pad')! : document
+    target.addEventListener(on, () => paths.forEach(path => view.open(path)), { once: true })
+  }, [on, paths] as const)
   const side: DrawerSide = {
     press: async (where, holdMs = 0) => void await instance.click(where === 'frame' ? frame!.locator('#pad') : editor.locator('#title'), { holdMs }),
+    pressOpening: async (paths, holdMs = 0) => {
+      await arm('click', paths)
+      await side.press('frame', holdMs)
+    },
+    enterOpening: async paths => {
+      await arm('keydown', paths)
+      await side.enter()
+    },
     // The page busy as the press, or the release of a held one, comes, so main's push and the frame's ask wait for it
     // together
     lateClick: async (paths, holdMs = 0) => {
-      await frame!.evaluate(paths => {
-        const { view } = (globalThis as unknown as { probeFrame: { view: { open(path: string): void } } }).probeFrame
-        document.querySelector('#pad')!.addEventListener('click', () => paths.forEach(path => view.open(path)), { once: true })
-      }, paths)
+      await arm('click', paths)
       const box = (await element.boundingBox())!
       await busyClick(instance.app, editor, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, 100, holdMs)
     },
@@ -95,7 +110,7 @@ async function started(context: TestContext): Promise<{ instance: Instance, edit
       const enters = (await heard(instance.app, since, { kind: 'key' })).filter(input => input.key === 'Enter' && input.type === 'keyDown')
       expect(enters.map(input => input.prevented)).toEqual([false])
       if (focused.startsWith('hetu://probe.views/')) await until(async () => (await keyPushes(instance.app)) === pushed + 1, 'main\'s push of Enter')
-      await sleep(100)
+      await sleep(100) // the landing isn't seen from outside the page, so a fixed beat of 100 ms
     },
     frameOpen: path => inFrame(`view.open(${JSON.stringify(path)})`) as Promise<void>,
     framePost: data => inFrame(`view.post(${JSON.stringify(data)})`) as Promise<void>,

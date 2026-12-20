@@ -33,7 +33,7 @@ describe('a window\'s way in', () => {
     const picked = 'no notes folder is picked yet'
     // The lines without their hide controls
     const lines = (page: Page) => page.locator('#banner li').evaluateAll(items => items.map(item => item.firstChild!.textContent))
-    const showing = (page: Page, expected: string[]) => until(async () => JSON.stringify(await lines(page)) === JSON.stringify(expected))
+    const showing = (page: Page, expected: string[]) => until(async () => JSON.stringify(await lines(page)) === JSON.stringify(expected), `the lines to be ${JSON.stringify(expected)}`)
     const hide = (page: Page) => page.getByRole('button', { name: `Hide: ${unsigned}`, exact: true })
     const focused = (page: Page) => page.evaluate(() => document.activeElement!.id)
 
@@ -92,10 +92,10 @@ describe('a window\'s way in', () => {
         const contents = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://workers/?for=quiet')!.webContents
         process.kill(contents.getOSProcessId(), 'SIGKILL')
       })
-      await showing(page, ['down: quiet', unsigned])
+      await showing(page, ['Plugin not running: "quiet"', unsigned])
       expect(await hide(page).evaluate(node => node === document.activeElement)).toBe(true)
       await page.keyboard.press('Enter')
-      expect(await lines(page)).toEqual(['down: quiet'])
+      expect(await lines(page)).toEqual(['Plugin not running: "quiet"'])
       expect(await focused(page)).toBe('banner')
     })
   })
@@ -383,7 +383,7 @@ describe('the window\'s own buttons', () => {
     // A maximized window covers a display, so it takes no click from the person at the machine while it does
     await app.evaluate(({ BrowserWindow }) => { for (const window of BrowserWindow.getAllWindows()) window.setIgnoreMouseEvents(true) })
     const size = editor.locator('#bar [data-hetu="window-maximize"]')
-    const reads = (word: string) => until(async () => (await size.innerText()) === word)
+    const reads = (word: string) => until(async () => (await size.innerText()) === word, `the size button to read ${word}`)
     const maximized = async () => (await shapes(app))['hetu://editor/']!.maximized
     try {
       await reads('Maximize')

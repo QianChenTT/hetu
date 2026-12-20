@@ -29,7 +29,7 @@ const codeOf = (reply: Reply) => (reply.ok ? 'ok' : reply.refusal?.code)
 const read = async (page: Page, file = 'notes/a.md') => codeOf(await ask(page, 'luoshu.read', { path: file }))
 
 const banner = async (page: Page, line: string) => {
-  await until(async () => (await page.locator('#banner li').allTextContents()).includes(line))
+  await until(async () => (await page.locator('#banner li').allTextContents()).includes(line), `the banner to show ${line}`)
 }
 
 describe('the gate on and the core\'s log', () => {
@@ -40,7 +40,7 @@ describe('the gate on and the core\'s log', () => {
     expect(await read(page, '.scratch.md')).toBe('invalid')
     await until(async () => (await records(dataDir)).some(record =>
       record.event === 'audit.call' && record.action === 'luoshu.read' && record.code === 'unavailable' && record.gate === 'on'
-      && String(record.caller).startsWith('window/editor#')))
+      && String(record.caller).startsWith('window/editor#')), 'an audit.call of a refused luoshu.read from the editor')
     const history = await ask(page, 'log.segments')
     expect(history.ok).toBe(true)
     expect((history.result as { segment: number }[])[0]).toMatchObject({ segment: 1 })

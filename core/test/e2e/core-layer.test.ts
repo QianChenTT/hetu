@@ -18,7 +18,7 @@ afterEach(cleanup)
 const OWN_BUTTONS = process.platform === 'darwin' ? [] : ['Minimize', 'Maximize', 'Close']
 const unsigned = (count: number) => `${count} plugin build${count === 1 ? '' : 's'} trusted with no signature`
 const lines = (page: Page) => page.locator('#banner li').evaluateAll(items => items.map(item => item.firstChild!.textContent))
-const shows = (page: Page, line: string) => until(async () => (await lines(page)).includes(line))
+const shows = (page: Page, line: string) => until(async () => (await lines(page)).includes(line), `the line "${line}" among the page's lines`)
 const hide = (page: Page, count: number) => page.getByRole('button', { name: `Hide: ${unsigned(count)}`, exact: true })
 const notice = (page: Page, value: string) => page.locator('#notices').getByRole('button', { name: value })
 const noted = (editor: Page) => editor.locator('.editor:not([hidden]) .cm-content')
@@ -60,11 +60,11 @@ describe('a status redraw of the core layer', () => {
     await hide(editor, 1).focus()
     await editor.keyboard.down('Space')
     await kill(app, 'quiet')
-    await shows(editor, 'down: quiet')
+    await shows(editor, 'Plugin not running: "quiet"')
     expect(await lines(editor)).toContain(unsigned(1))
     await editor.keyboard.up('Space')
     await until(async () => !(await lines(editor)).includes(unsigned(1)))
-    expect(await lines(editor)).toEqual(['down: quiet'])
+    expect(await lines(editor)).toEqual(['Plugin not running: "quiet"'])
   })
 
   it('leaves the mouse held on the hide control its press and a notice the focus it has', async () => {
@@ -73,13 +73,13 @@ describe('a status redraw of the core layer', () => {
     await hide(editor, 1).hover()
     await editor.mouse.down()
     await asked(editor, limit)
-    await until(async () => (await notice(editor, 'limit.set').count()) === 1)
+    await until(async () => (await notice(editor, 'A limit change for every plugin').count()) === 1)
     await editor.mouse.up()
     await until(async () => !(await lines(editor)).includes(unsigned(1)))
-    await notice(editor, 'limit.set').focus()
+    await notice(editor, 'A limit change for every plugin').focus()
     await asked(editor, { kind: 'plugin.off', plugin: 'gate' })
-    await until(async () => (await notice(editor, 'plugin.off').count()) === 1)
-    expect(await notice(editor, 'limit.set').evaluate(node => node === document.activeElement)).toBe(true)
+    await until(async () => (await notice(editor, 'Switching off').count()) === 1)
+    expect(await notice(editor, 'A limit change for every plugin').evaluate(node => node === document.activeElement)).toBe(true)
   })
 
   // The line pressed on is gone with its count, so the press hides no count the human didn't press
@@ -93,6 +93,7 @@ describe('a status redraw of the core layer', () => {
     await shows(editor, unsigned(1))
     expect(await hide(editor, 1).evaluate(node => node === document.activeElement)).toBe(true)
     await editor.keyboard.up('Space')
+    // Space was just released and a late hide of the line would come from it, which no event announces, so 300 ms is given before the line is read as still shown
     await editor.waitForTimeout(300)
     expect(await lines(editor)).toContain(unsigned(1))
   })
@@ -176,14 +177,14 @@ describe('a draw of the core layer that throws', () => {
     await until(async () => (await editor.getByRole('alert').count()) === 1)
     expect(await editor.locator('#banner').getByRole('alert').count()).toBe(1)
     await asked(editor, limit)
-    await until(async () => (await notice(editor, 'limit.set').count()) === 1)
+    await until(async () => (await notice(editor, 'A limit change for every plugin').count()) === 1)
     await takeOver.click()
     await until(async () => (await readFile(path.join(folder, 'a.md'), 'utf8')) === '1alpha')
     await until(async () => !(await editor.locator('#note-bar').isVisible()))
     // A part that failed holds back no request's notice either
     // A notice takes a press once it has been on screen for FIRST_IN_LINE_MS
     await editor.waitForTimeout(2 * FIRST_IN_LINE_MS)
-    await notice(editor, 'limit.set').click()
+    await notice(editor, 'A limit change for every plugin').click()
     await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
   })
 
@@ -197,7 +198,7 @@ describe('a draw of the core layer that throws', () => {
     expect(await editor.evaluate(() => document.activeElement!.id)).toBe('banner-failed')
     await editor.locator('#views').focus()
     await asked(editor, limit)
-    await until(async () => (await notice(editor, 'limit.set').count()) === 1)
+    await until(async () => (await notice(editor, 'A limit change for every plugin').count()) === 1)
     expect(await editor.evaluate(() => document.activeElement!.id)).toBe('views')
   })
 })
@@ -227,7 +228,7 @@ describe('the Views menu under the bar', () => {
     // No taller than what it lists
     expect(first.height).toBeLessThan(400)
     await asked(editor, limit)
-    await until(async () => (await notice(editor, 'limit.set').count()) === 1)
+    await until(async () => (await notice(editor, 'A limit change for every plugin').count()) === 1)
     await below(editor)
     // The bar is the window's top row, so a notice comes under it and the menu stays where it was (D-904)
     expect((await box(editor, '#menu')).top).toBe(first.top)
@@ -248,7 +249,7 @@ describe('the Views menu under the bar', () => {
     const { app, editor } = await started()
     await shows(editor, unsigned(1))
     await asked(editor, limit)
-    await until(async () => (await notice(editor, 'limit.set').count()) === 1)
+    await until(async () => (await notice(editor, 'A limit change for every plugin').count()) === 1)
     await editor.locator('#views').click()
     await until(async () => await editor.locator('#menu').isVisible())
     await editor.evaluate(() => {
@@ -337,7 +338,7 @@ describe('the editor page under its policy', () => {
     await bar.getByRole('button', { name: 'Keep mine' }).click()
     await until(async () => !(await bar.isVisible()))
     await asked(editor, limit)
-    await until(async () => (await notice(editor, 'limit.set').count()) === 1)
+    await until(async () => (await notice(editor, 'A limit change for every plugin').count()) === 1)
     await editor.locator('#views').click()
     await until(async () => await editor.locator('#menu').isVisible())
     await editor.keyboard.press('ControlOrMeta+/')

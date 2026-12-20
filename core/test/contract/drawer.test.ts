@@ -21,12 +21,21 @@ const fake: MakeDrawer = async context => {
   const frame = drawer.mountFrame(drawer.instances().find(each => each.view === 'pad')!.instance)
   const instances = async () => await ask!({ op: 'instances' }) as { instance: string, path: string }[]
   const wait = async (ms: number) => void vi.setSystemTime(Date.now() + ms)
+  const press = async (where: 'frame' | 'elsewhere', holdMs = 0) => {
+    if (where === 'elsewhere') return drawer.pressedElsewhere()
+    frame.pressed()
+    await wait(holdMs)
+    frame.released()
+  }
   return {
-    press: async (where, holdMs = 0) => {
-      if (where === 'elsewhere') return drawer.pressedElsewhere()
-      frame.pressed()
-      await wait(holdMs)
-      frame.released()
+    press,
+    // The frame's click handler runs once the press let go, its keydown handler only where Enter reaches it
+    pressOpening: async (paths, holdMs = 0) => {
+      await press('frame', holdMs)
+      for (const path of paths) frame.open(path)
+    },
+    enterOpening: async paths => {
+      if (frame.keyed()) for (const path of paths) frame.open(path)
     },
     // The order the hold is for: the ask first, then the press or the release
     lateClick: async (paths, holdMs = 0) => {

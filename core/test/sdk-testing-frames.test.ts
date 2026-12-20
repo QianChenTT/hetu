@@ -188,7 +188,7 @@ describe('opens and drags from a frame in the fake drawer', () => {
     vi.setSystemTime(Date.now() + OPEN_HOLD_MS + 10)
     frame.pressed()
     expect(drawer.opened).toEqual(['notes/b.md', 'notes/c.md'])
-    vi.setSystemTime(Date.now() + 800)
+    vi.setSystemTime(Date.now() + 800) // the fake clock moves 800 ms, so nothing waits in real time
     frame.open('notes/b.md')
     frame.released()
     expect(drawer.isHuman(instanceOf(drawer, 'notes/b.md'))).toBe(true)
@@ -266,7 +266,7 @@ describe('opens and drags from a frame in the fake drawer', () => {
     drawer.pressedElsewhere()
     expect(frame.keyed()).toBe(false)
     frame.pressed()
-    vi.setSystemTime(Date.now() + 2000)
+    vi.setSystemTime(Date.now() + 2000) // the fake clock moves 2 s, so nothing waits in real time
     frame.released()
     expect(drawer.isHuman(frame.open('notes/b.md')!)).toBe(true)
   })
@@ -286,7 +286,7 @@ describe('opens and drags from a frame in the fake drawer', () => {
     // A hundred asks a second, within what a frame may ask
     vi.useFakeTimers({ toFake: ['Date'] })
     const minted = Array.from({ length: DRAG_TOKENS_PER_PLUGIN + 1 }, (_, at) => {
-      if (at % 100 === 0) vi.setSystemTime(Date.now() + 1000)
+      if (at % 100 === 0) vi.setSystemTime(Date.now() + 1000) // the fake clock moves a second, so nothing waits in real time
       return frame.dragToken('notes/a.md')
     })
     expect(minted.every(token => token !== null)).toBe(true)

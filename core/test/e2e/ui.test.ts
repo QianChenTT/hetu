@@ -8,6 +8,7 @@ import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildMain, pageOptions } from '../../build/main.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
+import { DRAWN } from '../waits.ts'
 import { cleanup, drivenApp, editorPage, launch, logged, repo, temp, tick, until } from './helpers.ts'
 
 // The widgets in the built app, under the editor page's policy, beside a plugin's frame and pressed through main. The
@@ -68,8 +69,8 @@ async function started() {
 
 const named = (editor: Page, name: string) => editor.locator(`[data-hetu="${name}"]`)
 const isOpen = async (editor: Page, name: string) => (await named(editor, name).count()) === 1 && await named(editor, name).isVisible()
-const opened = (editor: Page, name: string) => until(() => isOpen(editor, name), 5000)
-const closed = (editor: Page, name: string) => until(async () => !(await isOpen(editor, name)), 5000)
+const opened = (editor: Page, name: string) => until(() => isOpen(editor, name), DRAWN, `${name} to be open`)
+const closed = (editor: Page, name: string) => until(async () => !(await isOpen(editor, name)), DRAWN, `${name} to be closed`)
 const said = (editor: Page) => editor.evaluate('window.uiPage.said') as Promise<string[]>
 const show = (editor: Page, which: string | null) => editor.evaluate(`window.uiPage.show(${JSON.stringify(which)})`)
 // Where focus is, as its data-hetu name, else its id, else its tag
@@ -78,7 +79,7 @@ const focus = (editor: Page) => editor.evaluate(() => {
   return at?.dataset.hetu ?? (at?.id || (at?.getAttribute('aria-label') ?? at?.tagName))
 })
 const focusIs = async (editor: Page, where: string) => {
-  await until(async () => (await focus(editor)) === where, 5000).catch(async () => expect(await focus(editor)).toBe(where))
+  await until(async () => (await focus(editor)) === where, DRAWN, `focus to be in ${where}`).catch(async () => expect(await focus(editor)).toBe(where))
 }
 const frameAt = async (editor: Page) => {
   const box = (await editor.locator('#editors iframe.hetu-frame').boundingBox())!
@@ -88,7 +89,7 @@ const frameAt = async (editor: Page) => {
 async function pressFrame(editor: Page): Promise<void> {
   const at = await frameAt(editor)
   await editor.mouse.click(at.x, at.y)
-  await until(async () => (await editor.evaluate(() => document.activeElement?.tagName)) === 'IFRAME', 5000)
+  await until(async () => (await editor.evaluate(() => document.activeElement?.tagName)) === 'IFRAME', DRAWN)
 }
 // Opened as the human opens it, or by the page while focus is wherever it is
 const open: Record<string, (editor: Page) => Promise<unknown>> = {
@@ -109,7 +110,7 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
     await opened(editor, 'commands')
     expect(await named(editor, 'commands').getAttribute('role')).toBe('menu')
     expect(await named(editor, 'commands-button').getAttribute('aria-expanded')).toBe('true')
-    await until(async () => (await editor.evaluate(() => document.activeElement?.getAttribute('role'))) === 'menuitem', 5000)
+    await until(async () => (await editor.evaluate(() => document.activeElement?.getAttribute('role'))) === 'menuitem', DRAWN)
     await editor.keyboard.press('ArrowDown')
     expect(await editor.evaluate(() => document.activeElement?.textContent)).toBe('Ask first')
     await editor.keyboard.press('ArrowUp')
@@ -119,7 +120,7 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
     // Tab leaves it and moves on from its button
     await editor.keyboard.press('ArrowDown')
     await opened(editor, 'commands')
-    await until(async () => (await editor.evaluate(() => document.activeElement?.getAttribute('role'))) === 'menuitem', 5000)
+    await until(async () => (await editor.evaluate(() => document.activeElement?.getAttribute('role'))) === 'menuitem', DRAWN)
     await editor.keyboard.press('Tab')
     await closed(editor, 'commands')
     await focusIs(editor, 'look-button')
@@ -140,11 +141,11 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
     // By the keys
     await editor.keyboard.press('ArrowDown')
     await opened(editor, 'theme')
-    await until(async () => (await editor.evaluate(() => document.activeElement?.textContent)) === 'Dark', 5000)
+    await until(async () => (await editor.evaluate(() => document.activeElement?.textContent)) === 'Dark', DRAWN)
     await editor.keyboard.press('ArrowUp')
     await editor.keyboard.press('Enter')
     await closed(editor, 'theme')
-    await until(async () => (await named(editor, 'theme-button').innerText()) === 'Light', 5000)
+    await until(async () => (await named(editor, 'theme-button').innerText()) === 'Light', DRAWN)
 
     // A toggle
     const star = named(editor, 'look').getByRole('button', { name: 'Favorite', pressed: false })
@@ -157,13 +158,13 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
     expect(await tab('One').getAttribute('aria-selected')).toBe('true')
     await tab('One').focus()
     await editor.keyboard.press('ArrowRight')
-    await until(async () => (await tab('Two').getAttribute('aria-selected')) === 'true', 5000)
+    await until(async () => (await tab('Two').getAttribute('aria-selected')) === 'true', DRAWN)
     expect(await editor.getByRole('tabpanel', { name: 'Two' }).innerText()).toBe('shows two')
 
     // A modal dialog takes the rest out of use
     await named(editor, 'asks').click()
     await opened(editor, 'ask')
-    await until(async () => (await editor.evaluate(() => document.activeElement?.textContent)) === 'Yes', 5000)
+    await until(async () => (await editor.evaluate(() => document.activeElement?.textContent)) === 'Yes', DRAWN)
     expect(await named(editor, 'ask').getAttribute('role')).toBe('dialog')
     expect(await editor.locator('#stage').evaluate(stage => stage.closest('[inert]') !== null)).toBe(true)
     await editor.keyboard.press('Escape')
@@ -194,6 +195,7 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
     for (const [name, start] of Object.entries(open)) {
       await start(editor)
       await opened(editor, name)
+      // A layer stays open past the press that opened it and nothing marks that press over, so 150 ms is given before Escape is pressed
       await tick(150)
       await editor.keyboard.press('Escape')
       await closed(editor, name)
@@ -212,7 +214,7 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
       const real = HTMLElement.prototype.focus
       HTMLElement.prototype.focus = function focus(...args) { return real.apply(this, args) }
     })
-    await until(async () => (await refused()).length === 1, 5000)
+    await until(async () => (await refused()).length === 1, DRAWN)
     expect((await refused())[0]).toMatch(/^style-src-elem inline/)
     expect(await patched()).toEqual(['HTMLElement.focus.value'])
   })
@@ -223,10 +225,11 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
       await pressFrame(editor)
       await open[name]!(editor)
       await opened(editor, name)
-      await until(async () => (await editor.evaluate(() => document.activeElement?.closest('[role="dialog"]') !== null)), 5000)
+      await until(async () => (await editor.evaluate(() => document.activeElement?.closest('[role="dialog"]') !== null)), DRAWN)
       await editor.keyboard.press('Escape')
       await closed(editor, name)
       await focusIs(editor, 'note-title')
+      // A late move of focus off the title after the layer closed would show within this time, so 200 ms is given before the focus is read as still on it
       await tick(200)
       expect(await focus(editor), name).toBe('note-title')
     }
@@ -235,10 +238,11 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
       await pressFrame(editor)
       await open[name]!(editor)
       await opened(editor, name)
-      await until(async () => (await editor.evaluate(() => document.activeElement?.closest('#ui-layer') !== null)), 5000)
+      await until(async () => (await editor.evaluate(() => document.activeElement?.closest('#ui-layer') !== null)), DRAWN)
       await editor.keyboard.press('Escape')
       await closed(editor, name)
       await focusIs(editor, `${name}-button`)
+      // A late move of focus off the layer's button after it closed would show within this time, so 200 ms is given before the focus is read as still on it
       await tick(200)
       expect(await focus(editor), name).toBe(`${name}-button`)
     }
@@ -246,9 +250,10 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
     await pressFrame(editor)
     await show(editor, 'look')
     await opened(editor, 'look')
-    await until(async () => (await editor.evaluate(() => document.activeElement?.closest('#ui-layer') !== null)), 5000)
+    await until(async () => (await editor.evaluate(() => document.activeElement?.closest('#ui-layer') !== null)), DRAWN)
     await editor.evaluate('window.uiPage.dropLook()')
     await focusIs(editor, 'note-title')
+    // The look layer was dropped by the page and a late focus move into a frame or a theft would show within this time, so 800 ms is given before the focus and the log are read
     await tick(800)
     expect(await focus(editor)).toBe('note-title')
     expect(await logged(dataDir, 'frame.focus-taken')).toBe(false)
@@ -259,15 +264,17 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
     for (const name of ['commands', 'side', 'look', 'text']) {
       await open[name]!(editor)
       await opened(editor, name)
-      await until(async () => (await editor.evaluate(() => document.activeElement?.closest('#ui-layer') !== null)), 5000)
+      await until(async () => (await editor.evaluate(() => document.activeElement?.closest('#ui-layer') !== null)), DRAWN)
       await pressFrame(editor)
       await closed(editor, name)
+      // A late move of focus away from the frame the human pressed in would show within this time, so 200 ms is given before the focus is read as still in it
       await tick(200)
       expect(await focus(editor), name).toBe('IFRAME')
     }
     await open.kept!(editor)
     await opened(editor, 'kept')
     await pressFrame(editor)
+    // A layer must stay open past the press in the frame and a late close would show within this time, so 400 ms is given before it is read as open
     await tick(400)
     expect(await isOpen(editor, 'kept')).toBe(true)
     expect(await focus(editor)).toBe('IFRAME')
@@ -281,25 +288,30 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
       await opened(editor, name)
       await named(editor, 'elsewhere').click()
       await closed(editor, name)
+      // A late move of focus off the control that was clicked would show within this time, so 200 ms is given before the focus is read as still on it
       await tick(200)
       expect(await focus(editor), name).toBe('elsewhere')
     }
     for (const name of ['commands', 'side', 'look']) {
       await open[name]!(editor)
       await opened(editor, name)
+      // A layer opened by a button stays open past the press that opened it and a late close would show within this time, so 300 ms is given before it is read as open
       await tick(300)
       expect(await isOpen(editor, name), name).toBe(true)
       await named(editor, `${name}-button`).click()
       await closed(editor, name)
+      // A late reopening of the layer after the button closed it would show within this time, so 300 ms is given before it is read as closed
       await tick(300)
       expect(await isOpen(editor, name), name).toBe(false)
     }
     // A modal one by a press on what lies outside of it, and open past the press that opened it
     await named(editor, 'asks').click()
     await opened(editor, 'ask')
+    // A modal layer stays open past the press that opened it and a late close would show within this time, so 300 ms is given before it is read as open
     await tick(300)
     expect(await isOpen(editor, 'ask')).toBe(true)
     await named(editor, 'ask').getByRole('button', { name: 'Yes' }).click()
+    // A press on the outside of the modal layer must keep it open and a late close would show within this time, so 300 ms is given before it is read as open
     await tick(300)
     expect(await isOpen(editor, 'ask')).toBe(true)
     const at = await frameAt(editor)
@@ -316,20 +328,22 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
     // A control inside that claims it
     await named(editor, 'look').getByLabel('Claims').focus()
     await editor.keyboard.press('Escape')
+    // The Escape inside a control that claims it must not close the layer and a late close would show within this time, so 200 ms is given before it is read as open
     await tick(200)
     expect(await isOpen(editor, 'look')).toBe(true)
     // The page's own layer, which closes alone
     await named(editor, 'star').focus()
     await editor.keyboard.press('Control+/')
-    await until(async () => await editor.locator('#raw').isVisible(), 5000)
+    await until(async () => await editor.locator('#raw').isVisible(), DRAWN)
     await editor.keyboard.press('Escape')
-    await until(async () => !(await editor.locator('#raw').isVisible()), 5000)
+    await until(async () => !(await editor.locator('#raw').isVisible()), DRAWN)
+    // The raw view's Escape must not close the look layer and a late close would show within this time, so 200 ms is given before it is read as open
     await tick(200)
     expect(await isOpen(editor, 'look')).toBe(true)
     // The list first, then the popover it is in
     await named(editor, 'theme-button').click()
     await opened(editor, 'theme')
-    await until(async () => (await editor.evaluate(() => document.activeElement?.closest('[data-hetu="theme"]') !== null)), 5000)
+    await until(async () => (await editor.evaluate(() => document.activeElement?.closest('[data-hetu="theme"]') !== null)), DRAWN)
     // Held down, it closes one, and each is claimed before the plugins' bindings hear it
     await editor.evaluate(() => {
       const heard: boolean[] = []
@@ -341,6 +355,7 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
     await focusIs(editor, 'theme-button')
     await editor.keyboard.down('Escape')
     await editor.keyboard.up('Escape')
+    // The held Escape and its release close the popover and its list one at a time and a late close of the look layer would show within this time, so 200 ms is given before it is read as open
     await tick(200)
     expect(await isOpen(editor, 'look')).toBe(true)
     expect(await editor.evaluate('window.heard')).toEqual([true, true])
@@ -353,7 +368,7 @@ describe.skipIf(drivenApp !== undefined)('the widgets in the editor window', () 
     await named(editor, 'commands').getByRole('menuitem', { name: 'Ask first' }).click()
     await opened(editor, 'ask')
     await closed(editor, 'commands')
-    await until(async () => (await editor.evaluate(() => document.activeElement?.textContent)) === 'Yes', 5000)
+    await until(async () => (await editor.evaluate(() => document.activeElement?.textContent)) === 'Yes', DRAWN)
     await editor.keyboard.press('Escape')
     await closed(editor, 'ask')
     await focusIs(editor, 'commands-button')

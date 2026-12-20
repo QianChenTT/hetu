@@ -6,6 +6,7 @@ import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
+import { DRAWN } from '../waits.ts'
 import { cleanup, editorPage, launch, logged, temp, tick, until, workersPage, openByHand, writeOpener } from './helpers.ts'
 
 afterEach(cleanup)
@@ -77,7 +78,7 @@ async function running(dataDir: string, plugins: string[]): Promise<{ app: Elect
   const app = await launch(dataDir)
   const editor = await editorPage(app)
   await until(() => logged(dataDir, 'core.ready'))
-  for (const id of plugins) await until(() => logged(dataDir, 'plugin.started', { plugin: id }))
+  for (const id of plugins) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
   return { app, editor }
 }
 
@@ -261,7 +262,7 @@ describe("hetu's layout", () => {
     const top = async () => (await divider.boundingBox())!.y
     const size = async () => Number(await divider.getAttribute('aria-valuenow'))
     const at = async (y: number, now: number) => {
-      await until(async () => Math.abs((await top()) - y) < 0.01 && (await size()) === now).catch(async () => {
+      await until(async () => Math.abs((await top()) - y) < 0.01 && (await size()) === now, `the divider at ${y} announcing ${now}`).catch(async () => {
         throw new Error(`expected the divider at ${y} announcing ${now}, drawn at ${await top()} announcing ${await size()}`)
       })
     }
@@ -300,7 +301,7 @@ describe("hetu's layout", () => {
     await until(async () => divider.getAttribute('aria-valuenow').then(value => value !== null))
     const size = async () => Number(await divider.getAttribute('aria-valuenow'))
     const at = async (now: number) => {
-      await until(async () => (await size()) === now).catch(async () => {
+      await until(async () => (await size()) === now, `the divider to announce ${now}`).catch(async () => {
         throw new Error(`expected the divider announcing ${now}, announcing ${await size()}`)
       })
     }
@@ -588,6 +589,7 @@ describe('images in a view', () => {
     expect(second).toMatch(/^hetu:\/\/images\/[0-9a-f]{32}$/)
     await until(async () => (await image('shown').evaluate(element => (element as HTMLImageElement).naturalWidth)) === 1)
     await image('shown').evaluate(element => element.dispatchEvent(new Event('error')))
+    // A late reload of the image after the error event would show as a new source within this time, so 500 ms is given before the source is read as the second one still
     await new Promise(resolve => setTimeout(resolve, 500))
     expect(await image('shown').getAttribute('src')).toBe(second)
     expect(JSON.stringify(await heard(board))).not.toContain('hetu://images')
@@ -662,7 +664,7 @@ describe('the current note', () => {
       expect(await focusedIn(editor)).toBe(true)
       await editor.keyboard.type(key)
       expect(await shown(editor).innerText()).toContain(key)
-      await until(async () => (await title(editor)) === `${name} (unsaved)`)
+      await until(async () => (await title(editor)) === `${name} (unsaved)`, `the title to be "${name} (unsaved)"`)
     }
   })
 })
@@ -701,11 +703,11 @@ describe('a note the human opens while main shows a view', () => {
       await toMain(editor, 'board · Cards')
       if (how === 'click') await row(editor, name).click()
       else await row(editor, name).press('Enter')
-      await until(async () => (await editor.locator('#title').innerText()).startsWith(name))
+      await until(async () => (await editor.locator('#title').innerText()).startsWith(name), `the title to start with ${name}`)
       await until(() => inNote(editor))
       expect(await shown(editor).innerText()).toContain(`text of ${name}`)
       await editor.keyboard.type('T')
-      await until(async () => (await tab(editor, name).innerText()) === `${name} (unsaved)`)
+      await until(async () => (await tab(editor, name).innerText()) === `${name} (unsaved)`, `the tab ${name} to read "${name} (unsaved)"`)
       await until(async () => (await shown(editor).innerText()).startsWith('T'))
       await editor.keyboard.press('ControlOrMeta+z')
     }
@@ -884,12 +886,12 @@ describe('the page\'s own layers', () => {
     for (const [button, layer] of [['#views', menu(editor)], ['#raw-open', raw(editor)]] as const) {
       expect(await layer.count()).toBe(0)
       await editor.locator(button).click()
-      await until(() => layer.isVisible(), 5000)
+      await until(() => layer.isVisible(), DRAWN, `the layer of ${button} to show`)
       expect(await layer.evaluate(element => element.closest('#core-layer > #page-layers') !== null)).toBe(true)
       expect(await layer.getAttribute('role')).toBe('dialog')
       expect(await around()).toEqual(before)
       await editor.keyboard.press('Escape')
-      await until(async () => (await layer.count()) === 0, 5000)
+      await until(async () => (await layer.count()) === 0, DRAWN, `the layer of ${button} to be gone`)
     }
   })
 
@@ -902,30 +904,33 @@ describe('the page\'s own layers', () => {
     // With no line over the bar the menu leaves its button in reach
     await editor.locator('#banner button').click()
     await editor.locator('#views').click()
-    await until(() => menu(editor).isVisible(), 5000)
+    await until(() => menu(editor).isVisible(), DRAWN)
     await menu(editor).locator('h2').first().click()
     await field.click()
-    await until(async () => (await menu(editor).count()) === 0, 5000)
+    await until(async () => (await menu(editor).count()) === 0, DRAWN)
+    // A late move of focus off the field after the menu closed would show within this time, so 200 ms is given before the focus is read as still in it
     await tick(200)
     expect(await editor.evaluate(() => document.activeElement?.className)).toContain('hetu-input')
     // Held as a hand holds it, so main's word of the press comes before the click
     for (const opens of [true, false, true, false]) {
       await editor.locator('#views').click({ delay: 150 })
-      await until(async () => (await menu(editor).count()) === (opens ? 1 : 0), 5000)
+      await until(async () => (await menu(editor).count()) === (opens ? 1 : 0), DRAWN, `the menu to be ${opens ? 'open' : 'shut'}`)
+      // A late change of the menu after the click would show within this time, so 200 ms is given before it is counted as open or closed as the click made it
       await tick(200)
       expect(await menu(editor).count()).toBe(opens ? 1 : 0)
     }
     expect(await inNote(editor)).toBe(true)
     await editor.locator('#raw-open').click()
-    await until(() => raw(editor).isVisible(), 5000)
+    await until(() => raw(editor).isVisible(), DRAWN)
     await field.click()
+    // The click in the field must keep the raw view open and a late close would show within this time, so 400 ms is given before it is read as visible with focus in the field
     await tick(400)
     expect(await raw(editor).isVisible()).toBe(true)
     expect(await editor.evaluate(() => document.activeElement?.className)).toContain('hetu-input')
     // By its key from wherever focus is, as the note takes it
     await editor.keyboard.press('ControlOrMeta+/')
-    await until(async () => (await raw(editor).count()) === 0, 5000)
-    await until(() => inNote(editor), 5000)
+    await until(async () => (await raw(editor).count()) === 0, DRAWN)
+    await until(() => inNote(editor), DRAWN)
   })
 
   it('close one at a press of Escape, held or not, and none at one a handler claimed', async () => {
@@ -933,14 +938,15 @@ describe('the page\'s own layers', () => {
     await open(editor, 'a.md')
     for (const [button, layer] of [['#views', menu(editor)], ['#raw-open', raw(editor)]] as const) {
       await editor.locator(button).click()
-      await until(() => layer.isVisible(), 5000)
+      await until(() => layer.isVisible(), DRAWN, `the layer of ${button} to show`)
       await layer.evaluate(element => element.addEventListener('keydown', event => event.preventDefault(), { once: true }))
       await editor.keyboard.press('Escape')
+      // A layer whose key event was prevented must stay open past the Escape and a late close would show within this time, so 200 ms is given before it is read as visible
       await tick(200)
       expect(await layer.isVisible()).toBe(true)
       await editor.keyboard.down('Escape')
-      await until(async () => (await layer.count()) === 0, 5000)
-      await until(() => inNote(editor), 5000)
+      await until(async () => (await layer.count()) === 0, DRAWN, `the layer of ${button} to be gone`)
+      await until(() => inNote(editor), DRAWN)
       await editor.keyboard.up('Escape')
     }
   })
@@ -956,23 +962,25 @@ describe('the page\'s own layers', () => {
     })
     const commands = async () => (await heard(worker)).filter(event => event.topic === 'editor.command').length
     await editor.locator('#views').click()
-    await until(async () => (await inLayer(editor)) === 'menu', 5000)
+    await until(async () => (await inLayer(editor)) === 'menu', DRAWN)
     await editor.keyboard.press('ControlOrMeta+k')
     for (const control of ['#menu-close', '#menu select']) {
       await editor.locator(control).first().focus()
       await editor.keyboard.press('ControlOrMeta+k')
     }
+    // The key in a control that claims it must not reach the plugin and a late command would show within this time, so 300 ms is given before the commands are counted as none
     await tick(300)
     expect(await commands()).toBe(0)
     await editor.keyboard.press('ControlOrMeta+/')
-    await until(async () => (await inLayer(editor)) === 'raw', 5000)
+    await until(async () => (await inLayer(editor)) === 'raw', DRAWN)
     await editor.keyboard.press('ControlOrMeta+k')
+    // The key in the raw view must not reach the plugin and a late command would show within this time, so 300 ms is given before the commands are counted as none
     await tick(300)
     expect(await commands()).toBe(0)
     // The same key on the bar is the plugin's
     await editor.locator('#views').focus()
     await editor.keyboard.press('ControlOrMeta+k')
-    await until(async () => (await commands()) === 1, 5000)
+    await until(async () => (await commands()) === 1, DRAWN)
   })
 
   it('never give focus back to a frame, to the note instead', async () => {
@@ -985,12 +993,13 @@ describe('the page\'s own layers', () => {
     for (const [button, layer] of [['#views', menu(editor)], ['#raw-open', raw(editor)]] as const) {
       const box = (await frame.boundingBox())!
       await editor.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
-      await until(async () => (await editor.evaluate(() => document.activeElement?.tagName)) === 'IFRAME', 5000)
+      await until(async () => (await editor.evaluate(() => document.activeElement?.tagName)) === 'IFRAME', DRAWN)
       await editor.locator(button).click()
-      await until(() => layer.isVisible(), 5000)
+      await until(() => layer.isVisible(), DRAWN, `the layer of ${button} to show`)
       await editor.keyboard.press('Escape')
-      await until(async () => (await layer.count()) === 0, 5000)
-      await until(() => inNote(editor), 5000)
+      await until(async () => (await layer.count()) === 0, DRAWN, `the layer of ${button} to be gone`)
+      await until(() => inNote(editor), DRAWN)
+      // A late move of focus out of the note after the layer closed would show within this time, so 800 ms is given before the focus is read as still in the note
       await tick(800)
       expect(await inNote(editor)).toBe(true)
     }
@@ -1010,15 +1019,15 @@ describe('the page\'s own layers', () => {
     })
     await editor.locator('#views').click()
     const alert = editor.getByRole('alert')
-    await until(async () => (await alert.count()) === 1, 5000)
+    await until(async () => (await alert.count()) === 1, DRAWN)
     expect(await alert.innerText()).toBe('hetu couldn’t draw the Views menu. Your notes still work below. Save them, then quit and start hetu again')
     expect(await alert.isVisible()).toBe(true)
     expect(await menu(editor).count()).toBe(0)
     expect(await editor.locator('#bar').getByRole('button').allInnerTexts()).toEqual(['Real text', 'Views', 'Plugins and security', ...(process.platform === 'darwin' ? [] : ['Minimize', 'Maximize', 'Close'])])
     await editor.locator('#raw-open').click()
-    await until(async () => (await editor.locator('#raw-text').innerText()) === '1alpha', 5000)
+    await until(async () => (await editor.locator('#raw-text').innerText()) === '1alpha', DRAWN)
     await editor.keyboard.press('Escape')
-    await until(() => inNote(editor), 5000)
+    await until(() => inNote(editor), DRAWN)
     await editor.keyboard.type('2')
     expect(await shown(editor).innerText()).toContain('2')
   })
@@ -1029,20 +1038,20 @@ describe('the real text over an editor that moves', () => {
     const { app, editor } = await started({ notes: { 'a.md': 'alpha' }, plugins: { board: { granted: viewer, manifest: { views: view('cards') } } } })
     await open(editor, 'a.md')
     await editor.keyboard.press('ControlOrMeta+/')
-    await until(async () => (await editor.locator('#raw').count()) === 1, 5000)
+    await until(async () => (await editor.locator('#raw').count()) === 1, DRAWN)
     const over = async () => {
       const [text, note] = await Promise.all(['#raw', '.editor:not([hidden])'].map(async each => (await editor.locator(each).boundingBox())!))
       return (['x', 'y', 'width', 'height'] as const).every(side => Math.abs(text![side] - note![side]) < 2)
     }
-    await until(over, 5000)
+    await until(over, DRAWN)
     const before = (await editor.locator('#raw').boundingBox())!
     await app.evaluate(({ BrowserWindow }) => {
       const window = BrowserWindow.getAllWindows().find(each => each.webContents.getURL() === 'hetu://editor/')!
       const [width, height] = window.getContentSize()
       window.setContentSize(width! - 100, height! - 60)
     })
-    await until(async () => (await editor.locator('#raw').boundingBox())!.width !== before.width, 5000)
-    await until(over, 5000)
+    await until(async () => (await editor.locator('#raw').boundingBox())!.width !== before.width, DRAWN)
+    await until(over, DRAWN)
   })
 })
 

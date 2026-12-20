@@ -1,6 +1,5 @@
 import { copyFile, readdir } from 'node:fs/promises'
 import net from 'node:net'
-import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { ElectronApplication, Page, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -10,6 +9,7 @@ import { hashFiles, readFiles } from '../../lib/hash-files.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { entryFor, filesFor, workerManifest, writeFolder } from '../plugins-manager-fakes.ts'
 import { rowOf } from '../trusted-rows.ts'
+import { INPUT_DELAY_WAIT } from '../waits.ts'
 import { cleanup, editorPage, launch, logged, pageAt, records, repo, temp, tick, until, workersPage, setUp } from './helpers.ts'
 import { ask, openTrusted } from '../drive.ts'
 
@@ -87,9 +87,9 @@ async function data(mcpAs: Mcp): Promise<string> {
   return dataDir
 }
 
-async function started(mcpAs: Mcp): Promise<{ app: ElectronApplication, editor: Page, dataDir: string }> {
+async function started(mcpAs: Mcp, extra: Record<string, string> = {}): Promise<{ app: ElectronApplication, editor: Page, dataDir: string }> {
   const dataDir = await data(mcpAs)
-  const app = await launch(dataDir, { HETU_INSTALL_DIR: await install() })
+  const app = await launch(dataDir, { HETU_INSTALL_DIR: await install(), ...extra })
   const editor = await editorPage(app)
   await until(() => logged(dataDir, 'plugin.started', { plugin: 'caller' }))
   return { app, editor, dataDir }
@@ -114,13 +114,14 @@ function status(lines: string[]): Promise<number> {
 }
 const post = (extra: string[]) => status(['POST /mcp HTTP/1.1', ...extra, 'Content-Type: application/json', 'Content-Length: 2', 'Connection: close'])
 
-const utilityFolders = async () => (await readdir(tmpdir())).filter(name => name.startsWith('hetu-utility-'))
+const utilityFolders = async (inside: string) => (await readdir(inside)).filter(name => name.startsWith('hetu-utility-'))
 
 describe('the door', () => {
   it('stays closed with no mcp in the plugin folder, http reading ready', async () => {
     expect(await canConnect()).toBe(false)
     const { dataDir } = await started('none')
     await until(() => logged(dataDir, 'plugin.started', { plugin: 'mcp-http-handler' }))
+    // No mcp folder is there to open the door so a door that opened late would be a late connect, so 500 ms is given after the holder started before the connect is read as refused
     await tick(500)
     expect(await canConnect()).toBe(false)
     expect(await logged(dataDir, 'plugin.failed', { plugin: 'mcp-http-handler' })).toBe(false)
@@ -131,6 +132,7 @@ describe('the door', () => {
     const { dataDir } = await started('unsigned')
     await until(() => logged(dataDir, 'plugin.refused', { plugin: 'mcp', reason: 'unsigned' }))
     await until(() => logged(dataDir, 'plugin.started', { plugin: 'mcp-http-handler' }))
+    // The unsigned mcp folder is refused and a door that opened late would be a late connect, so 500 ms is given after the holder started before the connect is read as refused
     await tick(500)
     expect(await canConnect()).toBe(false)
     expect(await logged(dataDir, 'plugin.started', { plugin: 'mcp' })).toBe(false)
@@ -154,6 +156,7 @@ describe('the door', () => {
     // The shipped seam refuses every token
     expect(await post(['Host: 127.0.0.1:4747', 'Authorization: Bearer any'])).toBe(401)
     await until(async () => (await records(dataDir)).filter(record => record.event === 'mcp-http-handler.refused').length === 3)
+    // A quiet period before the counts are read: the log of a refusal is one record per reason with its count so no event says a refusal is the last, so 1.5 s is given for any more to be counted
     await tick(1500)
     const refused = (await records(dataDir)).filter(record => record.event === 'mcp-http-handler.refused')
     expect(refused.map(record => [record.reason, record.count]).sort()).toEqual([['host', 2], ['origin', 1], ['token', 1]])
@@ -184,14 +187,14 @@ describe('the door', () => {
     await trusted.getByRole('tab', { name: /^Switches/ }).click()
     const row = rowOf(trusted, 'door:mcp-http-handler')
     const word = row.locator('.word')
-    await until(async () => (await word.textContent()) === 'failed' && (await row.innerText()).includes('Another program holds its port. Close the program that holds its port, then restart it'))
+    await until(async () => (await word.textContent()) === 'failed' && (await row.innerText()).includes('Another program holds its port. Close the program that holds its port, then restart it'), 'the row to say failed with the port held by another program')
     await row.getByRole('button', { name: 'mcp-http-handler', exact: true }).click()
     expect(await row.innerText()).toContain('Ships with hetu, runs in a process of its own')
     await new Promise<void>(resolve => holder.close(() => resolve()))
     holders.splice(holders.indexOf(holder), 1)
     expect(await canConnect()).toBe(false)
     // Past the trusted window's input delay, inside which a click counts for nothing
-    await tick(2000)
+    await tick(INPUT_DELAY_WAIT)
     await row.getByRole('button', { name: 'Restart mcp-http-handler', exact: true }).click()
     await until(() => canConnect())
     expect(await post(['Host: 127.0.0.1:4747', 'Authorization: Bearer any'])).toBe(401)
@@ -200,12 +203,14 @@ describe('the door', () => {
 
   it('leaves no utility working folder and the port free after a clean quit', async () => {
     expect(await canConnect()).toBe(false)
-    const before = await utilityFolders()
-    const { app } = await started('approved')
+    // The app's temp folder is a folder of its own, so the working folders it makes are the only ones there: the system's
+    // holds those of every hetu running beside this one, which come and go while the test reads it
+    const mine = await temp()
+    const { app } = await started('approved', { TEMP: mine, TMP: mine, TMPDIR: mine })
     await until(() => canConnect())
-    expect((await utilityFolders()).length).toBeGreaterThan(before.length)
+    await until(async () => (await utilityFolders(mine)).length > 0)
     await app.close()
     await until(async () => !(await canConnect()))
-    await until(async () => (await utilityFolders()).filter(name => !before.includes(name)).length === 0)
+    await until(async () => (await utilityFolders(mine)).length === 0)
   })
 })

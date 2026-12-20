@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { retried, syncDir, writable } from '../lib/disk.ts'
+import { TEST_BODY } from './waits.ts'
 
 const platform = process.platform
 const pretend = (name: string) => Object.defineProperty(process, 'platform', { value: name })
@@ -93,7 +94,7 @@ describe('retried on Windows', () => {
     } finally {
       await chmod(target, 0o666)
     }
-  }, 10_000)
+  }, TEST_BODY)
 
   it('throws at once when the target is a read-only file, which is not a lock either', async () => {
     const target = path.join(dir, 'read-only')

@@ -1,6 +1,6 @@
 import { EditorState, Text } from '@codemirror/state'
 import { Tree } from '@lezer/common'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { type LinkHit, linkAt, type Mark, mark, MARKS_PER_SECOND, MAX_MARKS, parseBridgeCall } from '../api/editor.ts'
 import { MAX_NAME_LENGTH } from '../api/ids.ts'
 import { OPEN_GRACE_MS } from '../api/ui-limits.ts'
@@ -227,7 +227,7 @@ describe('a Ctrl or Cmd click on a link mark', () => {
     const spent = Math.floor(MARKS_PER_SECOND / MAX_MARKS) - 1
     for (let i = 0; i < spent; i++) await alpha.call('editor.decorate', { instance: 'n1', version: 0, set: 'a', marks: many(MAX_MARKS) })
     expect(await alpha.call('editor.decorate', { instance: 'n1', version: 0, set: 'a', marks: many(MAX_MARKS) })).toMatchObject({ ok: false, refusal: { code: 'throttled' } })
-    wait(1000)
+    wait(1000) // the fake clock moves a whole second, the rate's own window, so nothing waits in real time
     expect(await alpha.call('editor.decorate', { instance: 'n1', version: 0, set: 'a', marks: many(MAX_MARKS) })).toMatchObject({ ok: true })
   })
 
@@ -507,7 +507,23 @@ describe('the Markdown link a click on a link mark counts in', () => {
   it('is found over two lines and far past what was parsed yet', () => {
     const far = `${'a line of text\n\n'.repeat(5000)}[over\ntwo lines](b.md)\n\nend`
     const from = far.indexOf('over')
-    expect(linkClickAt(state([['alpha', [link(from, from + 4, 'a')]]], far), from)?.counts).toBe(true)
+    const laid = state([['alpha', [link(from, from + 4, 'a')]]], far)
+    // The click gives the parse 100 ms to reach the link, a deadline the parse reads off Date.now() and checks after each
+    // of its steps. On a busy runner the thread is off the processor for much of those 100 ms and the clock runs on, so
+    // the parse stops short of the link. The clock the parse reads is the thread's CPU time instead, which a busy runner
+    // leaves alone: a parse that needs more than its 100 ms of work, or a budget cut below it, still ends short and goes red
+    const cpu = () => {
+      const used = process.threadCpuUsage()
+      return (used.user + used.system) / 1000
+    }
+    const from0 = Date.now()
+    const cpu0 = cpu()
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => from0 + (cpu() - cpu0))
+    try {
+      expect(linkClickAt(laid, from)?.counts, 'the parse reaching the link within PARSE_MS (100 ms of CPU time)').toBe(true)
+    } finally {
+      clock.mockRestore()
+    }
   })
 
   it('is no click at all where no link mark is', () => {

@@ -10,6 +10,11 @@ import { type Clients, clientsOf } from '../../backend/door/clients.ts'
 import { mcpServe } from '../../backend/door/mcp.ts'
 import { openPipe, type Pipe } from '../../backend/door/pipe.ts'
 import type { Answer, Passed } from '../../backend/door/server.ts'
+import { untilWithin } from '../until.ts'
+import { CORE_ANSWER } from '../waits.ts'
+
+// The one until, with CORE_ANSWER as its limit: a suite that waits on the real door
+const until = untilWithin(CORE_ANSWER)
 
 // Every test drives the pipe with a real named pipe or socket, so any framing can be sent as written
 
@@ -24,13 +29,6 @@ afterEach(async () => {
 })
 
 const tick = (ms = 5) => new Promise(resolve => setTimeout(resolve, ms))
-
-async function until(check: () => boolean, ms = 3000): Promise<void> {
-  for (let waited = 0; !check(); waited += 5) {
-    if (waited > ms) throw new Error('never held')
-    await tick()
-  }
-}
 
 // A name no other test or run holds, elsewhere than Windows in a folder of the user's own as the pipe's is
 const freshPath = () => (process.platform === 'win32' ? `\\\\.\\pipe\\hetu-test-${randomUUID()}` : path.join(mkdtempSync(path.join(tmpdir(), 'hetu-test-')), 'mcp.sock'))

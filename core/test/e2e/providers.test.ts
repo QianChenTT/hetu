@@ -8,6 +8,7 @@ import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, hashOf, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { rowOf } from '../trusted-rows.ts'
+import { FIRST_IN_LINE_WAIT } from '../waits.ts'
 import { cleanup, editorPage, launch, logged, pageAt, records, temp, tick, until, visibleWindows, workersPage, openByHand, setUp, writeOpener } from './helpers.ts'
 import { ask, type Reply } from '../drive.ts'
 
@@ -56,7 +57,7 @@ async function started(setup: Setup): Promise<{ app: ElectronApplication, editor
   const app = await launch(dataDir)
   const editor = await editorPage(app)
   await until(() => logged(dataDir, 'core.ready'))
-  for (const id of Object.keys(setup.plugins ?? {})) await until(() => logged(dataDir, 'plugin.started', { plugin: id }))
+  for (const id of Object.keys(setup.plugins ?? {})) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
   return { app, editor, dataDir, folder }
 }
 
@@ -218,12 +219,14 @@ describe('ui.edit and ui.read in the app', () => {
     // Answered as an open whose read failed, and nothing opens
     expect(await drive(pub, async scope => scope.ctx.editor.open('public/link/x.md').then(() => 'ok', (err: { code: string }) => err.code))).toBe('ok')
     expect(await drive(priv, async scope => scope.ctx.editor.open('public/link/x.md').then(() => 'ok', (err: { code: string }) => err.code))).toBe('not-granted')
+    // The refused open must open nothing and a late one would show within this time, so 300 ms is given before the plugin's instances are read as none
     await tick(300)
     expect(await listed(priv)).toEqual([])
     expect(await drive(pub, async scope => scope.ctx.editor.open('public/a.md').then(() => 'ok', (err: { code: string }) => err.code))).toBe('ok')
     await until(async () => (await listed(pub)).length === 1)
     expect(await drive(priv, async scope => scope.ctx.editor.open('private/x.md').then(() => 'ok', (err: { code: string }) => err.code))).toBe('ok')
     await until(async () => (await listed(priv)).length === 1)
+    // The other plugin's instances must not change with either open and a late one would show within this time, so 200 ms is given before both lists are read
     await tick(200)
     expect(await listed(pub)).toEqual(['public/a.md'])
     expect(await listed(priv)).toEqual(['private/x.md'])
@@ -231,8 +234,6 @@ describe('ui.edit and ui.read in the app', () => {
 })
 
 describe('a class another plugin\'s approval moves', () => {
-  // The input delay and a little more, so a click after it lands
-  const PAST_DELAY = 1300
   const fetchOne: Capability = { type: 'net.fetch', hosts: ['example.com'] }
   const hears: Capability = { type: 'events.subscribe', topics: ['reader.done'] }
   // A worker speaking the lifecycle as text on the port its page hands it, doing nothing else
@@ -268,17 +269,17 @@ self.onmessage = event => {
     const editor = await editorPage(app)
     // The grant risk classifier is a core module, on from the start
     await until(() => logged(dataDir, 'core.ready', { 'grant-risk-classifier': 'on' }))
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await editor.getByRole('button', { name: 'Plugins and security' }).click()
     const page = await pageAt(app, 'hetu://trusted/')
     await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
     const row = (id: string) => rowOf(page, `folder:${id}`)
     await until(async () => (await row('listener').innerText()).includes('class 3'))
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     // hetu raises the approval of a plugin it found, which stands at the top, so the row points to it
     await row('reader').getByRole('button', { name: 'Go to the request for reader', exact: true }).click()
     await until(async () => (await page.locator('#root').innerText()).includes('Raises listener from class 3, Network to class 4, Powerful'))
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await page.getByRole('button', { name: 'Confirm' }).click()
     await until(async () => (await row('listener').innerText()).includes('Send data to and get data from "example.com" over the network · asks at first use'))
     expect(await row('listener').innerText()).toContain('class 4')
@@ -289,7 +290,7 @@ self.onmessage = event => {
   // A window's call to the core through its bridge, answered with the reply
 
   async function trustedWindow(app: ElectronApplication, editor: Page): Promise<Page> {
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await editor.getByRole('button', { name: 'Plugins and security' }).click()
     const page = await pageAt(app, 'hetu://trusted/')
     await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
@@ -333,7 +334,7 @@ self.onmessage = event => {
     const page = await trustedWindow(app, editor)
     const text = '"listener" moved from class 0, Contained to class 4, Powerful with no Confirm on screen'
     await until(async () => (await page.locator('#root').innerText()).includes(text))
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await page.getByRole('button', { name: 'Confirm' }).click()
     await until(async () => !(await page.locator('#root').innerText()).includes(text))
     expect((await new StateStore(dataDir).load()).state.plugins.listener).toMatchObject({ class: 4, firstUse: [fetchOne, hears] })

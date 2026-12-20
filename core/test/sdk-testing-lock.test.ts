@@ -6,6 +6,7 @@ import { Refused } from '../sdk/refused.ts'
 import type { LockChangedEvent } from '../sdk/events.ts'
 import { type FakeCore, fakeCore, type FakeCoreOptions } from '../sdk/testing/index.ts'
 import { versionOf } from '../sdk/testing/providers.ts'
+import { until } from './until.ts'
 
 const cores: FakeCore[] = []
 afterEach(async () => {
@@ -155,12 +156,6 @@ describe('the fake core\'s lock', () => {
 })
 
 // Waits for what a port delivers later than the reply the caller waited for
-async function until(check: () => boolean, ms = 2000): Promise<void> {
-  for (let waited = 0; !check(); waited += 5) {
-    if (waited > ms) throw new Error('nothing arrived in time')
-    await new Promise(resolve => { setTimeout(resolve, 5) })
-  }
-}
 const settle = () => new Promise(resolve => { setTimeout(resolve, 30) })
 
 // The plugin under test subscribed to lock.changed, each event it hears kept whole

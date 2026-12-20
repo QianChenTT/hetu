@@ -5,6 +5,7 @@ import type { Metafile } from 'esbuild'
 import { afterEach, describe, expect, it } from 'vitest'
 import { buildMain } from '../build/main.ts'
 import { bundledPackages, NOTICES_FILE, noticesText, packageFolder, packageOf } from '../build/notices.ts'
+import { LONG_TEST_BODY } from './waits.ts'
 
 const dirs: string[] = []
 
@@ -99,5 +100,5 @@ describe('the notices file', () => {
     expect(listed).toEqual(expect.arrayContaining(['zod', 'yauzl', 'pend', '@humanwhocodes/momoa', '@codemirror/view', '@lezer/markdown']))
     // No workspace of hetu's own is listed as a package
     expect(listed.filter(name => name.startsWith('hetu') || name.startsWith('@hetu/'))).toEqual([])
-  }, 120_000)
+  }, LONG_TEST_BODY)
 })

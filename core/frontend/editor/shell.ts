@@ -1,6 +1,7 @@
 // The window shell's logic, kept apart from the DOM so it runs in tests. The page hands it the window's link to the core
 // and a function that draws the banner's lines as text
 import type { CoreStatus, PendingRequest } from '../../api/actions.ts'
+import type { ChangeKind } from '../../api/changes.ts'
 import { FIRST_IN_LINE_MS } from '../../api/trusted.ts'
 import type { CoreLink } from './link.ts'
 
@@ -18,7 +19,7 @@ export function bannerLines(status: CoreStatus, hiddenCount: number | null = nul
   const say = (text: string) => lines.push({ text, hide: null })
   if (status.suspect.length > 0) say(`state files that failed their check at start: ${status.suspect.join(', ')}`)
   for (const [policyJob, state] of Object.entries(status.policyJobs)) if (state !== 'on') say(`${policyJob}: ${state}`)
-  if (status.crashed.length > 0) say(`down: ${status.crashed.join(', ')}`)
+  if (status.crashed.length > 0) say(`${status.crashed.length === 1 ? 'Plugin' : 'Plugins'} not running: ${status.crashed.map(id => JSON.stringify(id)).join(', ')}`)
   if (status.devMode.length > 0) say(`dev mode: ${status.devMode.join(', ')}`)
   // TODO: move it to notification tab in the future
   const count = status.allowUnsigned
@@ -36,14 +37,46 @@ export function bannerLines(status: CoreStatus, hiddenCount: number | null = nul
 // A request waiting for the human, as the banner area shows it: a notice the human clicks to open the trusted window
 export type Notice = { id: string, text: string }
 
-// What a notice says: the plugin whose call raised it, or the change. Never text a plugin wrote. The id goes in quotes,
-// since a plugin can pick one that reads as a sentence
+// What a notice says for each kind of change, the plugin's id already in quotes. Only a request that waits shows here, and
+// each kind that can wait has its sentence. A change waits when it widens or destroys (changeEffect in core/api/changes.ts):
+// the installs, approvals and updates, a grant widened, an item's first use, a folder pick, a removal, a storage clear, a
+// reset, a switch turned on, a limit, and the notices the core raises alone. grant.narrow, item.off and identity.revoke
+// narrow and apply at once, plugin.on for a guard and plugin.off for a plugin that is no guard too, so none of those wait.
+// They have rows only because the record is typed by every kind. The kinds with a plugin always name one, only limit.set
+// can name none, which noticeText says apart. The trusted window says the same kinds in full in core/api/describe.ts, so
+// this table goes if the status ever carries text the core wrote
+const noticeWords: Readonly<Record<Exclude<ChangeKind, 'limit.set'>, string | ((id: string) => string)>> = {
+  'plugin.approve': id => `New plugin found: ${id}`,
+  'plugin.update': id => `An update for ${id} is waiting`,
+  'plugin.install': 'Plugins to install are waiting for you to confirm',
+  'plugin.on': id => `Switching on ${id} is waiting for you`,
+  'plugin.off': id => `Switching off ${id} is waiting for you`,
+  'plugin.remove': id => `Removing ${id} is waiting for you`,
+  'plugin.clearStorage': id => `Clearing the storage of ${id} is waiting for you`,
+  'plugin.reset': id => `Resetting ${id} is waiting for you`,
+  'grant.widen': id => `A wider grant for ${id} is waiting for you`,
+  'grant.narrow': id => `A narrower grant for ${id} is waiting for you`,
+  'item.on': id => `The plugin ${id} asks to use something for the first time`,
+  'item.off': id => `Stopping ${id} from using something is waiting for you`,
+  'luoshu.pick': 'A notes folder is waiting for you to confirm',
+  devMode: id => `A dev mode change for ${id} is waiting for you`,
+  'exec.anyCommand': id => `A change to the commands exec runs for ${id} is waiting for you`,
+  skipVerification: 'Skipping the hash checks at every start is waiting for you',
+  confirmOff: 'Applying changes made in the trusted window without a Confirm is waiting for you',
+  allowUnsigned: 'Trusting an unsigned build is waiting for you',
+  'identity.revoke': 'Revoking a client is waiting for you',
+  'class.raised': id => `The plugin ${id} moved up a class with no Confirm`,
+  'identity.ask': id => `A client asks for access through ${id}`,
+  'consent.ask': id => `A client asks to connect through ${id}`,
+}
+
+// What a notice says: the plugin whose call raised it, or the change, in words. Never text a plugin wrote. The id goes in
+// quotes, since a plugin can pick one that reads as a sentence. A limit with no plugin sets it for every plugin
 export function noticeText(request: PendingRequest): string {
-  const id = request.plugin === null ? null : JSON.stringify(request.plugin)
-  if (request.kind === 'item.on' && id !== null) return `The plugin ${id} asks to use something for the first time`
-  if (request.kind === 'plugin.approve' && id !== null) return `New plugin found: ${id}`
-  if (request.kind === 'plugin.update' && id !== null) return `An update for ${id} is waiting`
-  return `A security change is waiting: ${request.kind}${id !== null ? ` ${id}` : ''}`
+  const id = request.plugin === null ? 'a plugin' : JSON.stringify(request.plugin)
+  if (request.kind === 'limit.set') return request.plugin === null ? 'A limit change for every plugin is waiting for you' : `A limit change for ${id} is waiting for you`
+  const words = noticeWords[request.kind]
+  return typeof words === 'string' ? words : words(id)
 }
 
 // Subscribes to core.status and core.quitting, reads the status and draws the banner with a notice per request waiting,

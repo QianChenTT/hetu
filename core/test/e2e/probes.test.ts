@@ -1,5 +1,6 @@
 import type { ElectronApplication, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
+import { SETTLED } from '../waits.ts'
 import { cleanup, counting, dataWith, launch, logged, until, workersPage } from './helpers.ts'
 
 afterEach(cleanup)
@@ -107,7 +108,7 @@ describe('the probes in a worker', () => {
     const workers = await probes(app, ['probe-a', 'probe-b'])
     const a = workers.get('probe-a')!
     const b = workers.get('probe-b')!
-    await until(async () => (await results(a)).done === true && (await results(b)).done === true, 10_000)
+    await until(async () => (await results(a)).done === true && (await results(b)).done === true, SETTLED)
     const seen = await results(a)
     console.log(JSON.stringify(seen, null, 2))
     expect(seen.origin).toBe('null')
@@ -133,6 +134,7 @@ describe('the probes in a worker', () => {
     const dataDir = await dataWith({ lexical: tries('const globalThis = self'), declared: tries('function globalThis() {}') })
     const app = await launch(dataDir)
     await until(async () => await logged(dataDir, 'plugin.started', { plugin: 'lexical' }) && await logged(dataDir, 'plugin.started', { plugin: 'declared' }))
+    // A worker made through a data URL would show as a second worker within this time, which no event announces, so 1 s is given before each plugin's workers are counted as one
     await new Promise(resolve => setTimeout(resolve, 1000))
     for (const name of ['lexical', 'declared']) expect((await workersPage(app, name)).workers(), name).toHaveLength(1)
   })
@@ -178,6 +180,7 @@ describe('the probes in a worker', () => {
         clearInterval(scope.timer)
         scope.lag = 0
         scope.last = performance.now()
+        // A sampler that records the longest gap between its own ticks, which is the event loop's lag. It waits on nothing
         scope.timer = setInterval(() => {
           const now = performance.now()
           scope.lag = Math.max(scope.lag, now - scope.last - 10)
@@ -192,6 +195,7 @@ describe('the probes in a worker', () => {
           : Array.from({ length: 1_000_000 }, (_, i) => ({ i, name: 'n' }))
         ;(self as unknown as { hetuPort: MessagePort }).hetuPort.postMessage(message)
       }, name)
+      // A measuring window of fixed length: main handles the oversized message and its lag is the longest stall of its loop while it did, so 3 s is given before the lag is read
       await new Promise(resolve => setTimeout(resolve, 3000))
       stalls[name] = Math.round(await app.evaluate(() => (globalThis as unknown as { lag: number }).lag))
     }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Caller } from '../../../api/envelope.ts'
 import type { Call, Decision, Gate, LiveCall, PluginTable, PolicyJobState } from '../../../api/policy-jobs.ts'
 import { createGateActions } from '../../../backend/policy/gate/actions.ts'
+import { TEST_BODY } from '../../waits.ts'
 
 const search: Caller = { kind: 'plugin', id: 'search', half: 'worker', incarnation: 1 }
 const word: Caller = { kind: 'plugin', id: 'word-count', half: 'worker', incarnation: 1 }
@@ -38,9 +39,9 @@ function made(over: { state?: PolicyJobState, gate?: Gate | null, budget?: numbe
 
 const live = (open = true): LiveCall => ({ caller: word, principal: 'plugin:word-count', plugin: 'word-count', root: word, open: () => open })
 const filter = (paths: string[], view: LiveCall | null = live()): Call =>
-  ({ callId: 'c1', caller: search, root: search, action: 'gate.filterReadable', args: { call: 'x', paths }, deadline: Date.now() + 30_000, ...(view !== null ? { live: view } : {}) })
+  ({ callId: 'c1', caller: search, root: search, action: 'gate.filterReadable', args: { call: 'x', paths }, deadline: Date.now() + TEST_BODY, ...(view !== null ? { live: view } : {}) })
 const reach = (path?: string): Call =>
-  ({ callId: 'c2', caller: { kind: 'window', role: 'editor', n: 1 }, root: { kind: 'window', role: 'editor', n: 1 }, action: 'gate.reach', args: { plugin: 'search', ...(path ? { path } : {}) }, deadline: Date.now() + 30_000 })
+  ({ callId: 'c2', caller: { kind: 'window', role: 'editor', n: 1 }, root: { kind: 'window', role: 'editor', n: 1 }, action: 'gate.reach', args: { plugin: 'search', ...(path ? { path } : {}) }, deadline: Date.now() + TEST_BODY })
 
 const refusal = async (promise: Promise<unknown>) => {
   try {

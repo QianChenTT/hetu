@@ -7,6 +7,7 @@ import type { Caller } from '../api/envelope.ts'
 import { StateStore } from '../backend/boot/state.ts'
 import { createSecurityView } from '../backend/security-view/security-view.ts'
 import { allowAll, cleanup, entryFor, filesFor, harness, hashOf, reasonOf, stateOf, workerManifest, type Files } from './plugins-manager-fakes.ts'
+import { TEST_BODY } from './waits.ts'
 
 afterEach(cleanup)
 
@@ -451,7 +452,7 @@ describe('the wiring', () => {
 })
 
 describe('the core actions the plugins manager serves', () => {
-  const call = (caller: Caller, action: string, args?: unknown) => ({ callId: 'c1', caller, root: caller, action, args, deadline: Date.now() + 30_000 })
+  const call = (caller: Caller, action: string, args?: unknown) => ({ callId: 'c1', caller, root: caller, action, args, deadline: Date.now() + TEST_BODY })
 
   it('takes a security request from a window and confirms or cancels it from the trusted one', async () => {
     const made = await harness()
@@ -614,10 +615,13 @@ describe('requests in one queue', () => {
 // After the human's Confirm the next request was drawn under the cursor and a second click counted. A
 // request counts only once it has been first in line for the input delay
 describe('the delay before a request counts', () => {
+  // The delay the harness gives the plugins manager here. The tests sleep it out and a little over, since the delay is
+  // a fact of the code under test and no event says it has passed
+  const CONFIRM_DELAY_MS = 200
   it('refuses a Confirm until the request has been first in line for the delay, and starts it again for the next one', async () => {
     // Two changes to two plugins' entries, so confirming the first leaves the second fresh
     const made = await harness({
-      pluginsManager: { confirmDelayMs: 200 },
+      pluginsManager: { confirmDelayMs: CONFIRM_DELAY_MS },
       folder: { alpha: worker('alpha'), beta: worker('beta') },
       entries: { alpha: signed(), beta: signed() },
     })
@@ -626,11 +630,11 @@ describe('the delay before a request counts', () => {
     const second = held(await made.pluginsManager.request({ kind: 'grant.widen', plugin: 'beta', capability: notes }, editor))
     expect(await code(made.pluginsManager.confirm(first, {}))).toBe('throttled')
     // Only the first in line counts
-    await new Promise(resolve => setTimeout(resolve, 250))
+    await new Promise(resolve => setTimeout(resolve, CONFIRM_DELAY_MS + 50))
     expect(await code(made.pluginsManager.confirm(second, {}))).toBe('throttled')
     await made.pluginsManager.confirm(first, {})
     expect(await code(made.pluginsManager.confirm(second, {}))).toBe('throttled')
-    await new Promise(resolve => setTimeout(resolve, 250))
+    await new Promise(resolve => setTimeout(resolve, CONFIRM_DELAY_MS + 50))
     await made.pluginsManager.confirm(second, {})
     expect((await stateIn(made.dataDir)).plugins.beta.granted).toEqual([notes])
   })
@@ -641,7 +645,7 @@ describe('the request to approve a plugin', () => {
   it('lists its version and every grant its manifest asks for', async () => {
     const made = await harness({ folder: { alpha: worker('alpha', { capabilities: [notes, { type: 'net.fetch', hosts: ['example.com'] }] }) } })
     await made.pluginsManager.start()
-    const list = await made.pluginsManager.serve({ callId: 'c1', caller: trusted, root: trusted, action: 'security.list', args: undefined, deadline: Date.now() + 30_000 }) as SecurityList
+    const list = await made.pluginsManager.serve({ callId: 'c1', caller: trusted, root: trusted, action: 'security.list', args: undefined, deadline: Date.now() + TEST_BODY }) as SecurityList
     expect(list.requests[0]).toMatchObject({ kind: 'plugin.approve', plugin: 'alpha' })
     expect(list.requests[0].notes).toEqual(['Version 1.0.0', 'It asks to read the notes at "notes/**"', 'It asks to send data to and get data from "example.com" over the network', 'Class 4, Powerful: it can read notes and reach the network, so it could send notes out'])
   })
@@ -653,7 +657,7 @@ describe('the request to approve a plugin', () => {
     ]
     const made = await harness({ folder: { alpha: worker('alpha', { capabilities: asks }) } })
     await made.pluginsManager.start()
-    const list = await made.pluginsManager.serve({ callId: 'c1', caller: trusted, root: trusted, action: 'security.list', args: undefined, deadline: Date.now() + 30_000 }) as SecurityList
+    const list = await made.pluginsManager.serve({ callId: 'c1', caller: trusted, root: trusted, action: 'security.list', args: undefined, deadline: Date.now() + TEST_BODY }) as SecurityList
     expect(list.requests[0].notes.slice(0, 4)).toEqual([
       'Version 1.0.0', 'It asks to call the plugin "notes"', 'It asks to hear the events "notes.saved"',
       'It asks to run the command ["git","status"] outside the sandbox with your rights on this computer, with "HOME" from your environment',
@@ -663,7 +667,7 @@ describe('the request to approve a plugin', () => {
   it('says when it asks for nothing', async () => {
     const made = await harness({ folder: { alpha: worker('alpha') } })
     await made.pluginsManager.start()
-    const list = await made.pluginsManager.serve({ callId: 'c1', caller: trusted, root: trusted, action: 'security.list', args: undefined, deadline: Date.now() + 30_000 }) as SecurityList
+    const list = await made.pluginsManager.serve({ callId: 'c1', caller: trusted, root: trusted, action: 'security.list', args: undefined, deadline: Date.now() + TEST_BODY }) as SecurityList
     expect(list.requests[0].notes).toEqual(['Version 1.0.0', 'It asks for nothing', 'Class 0, Contained'])
   })
 })
@@ -701,7 +705,7 @@ describe('stopping recording with the log down', () => {
 
 // A record recording throws on counts as one that didn't land, so a change that waits on it applies nothing
 describe('a record recording throws on', () => {
-  const call = (caller: Caller, action: string) => ({ callId: 'c1', caller, root: caller, action, args: undefined, deadline: Date.now() + 30_000 })
+  const call = (caller: Caller, action: string) => ({ callId: 'c1', caller, root: caller, action, args: undefined, deadline: Date.now() + TEST_BODY })
 
   it('fails the Confirm and applies nothing', async () => {
     const made = await harness()
@@ -717,7 +721,7 @@ describe('a record recording throws on', () => {
 // editor window may only switch it on again. A throw applies nothing
 describe('the security view', () => {
   const list = async (made: Awaited<ReturnType<typeof harness>>) =>
-    (await made.pluginsManager.serve({ callId: 'c1', caller: trusted, root: trusted, action: 'security.list', args: undefined, deadline: Date.now() + 30_000 })) as SecurityList
+    (await made.pluginsManager.serve({ callId: 'c1', caller: trusted, root: trusted, action: 'security.list', args: undefined, deadline: Date.now() + TEST_BODY })) as SecurityList
 
   it('is a row of its own, a security control switched off only in a Confirm with its id typed', async () => {
     const made = await harness()

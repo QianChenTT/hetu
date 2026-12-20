@@ -9,7 +9,8 @@ import type { TestContext } from 'vitest'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { quiet, type Quieted } from '../drive.ts'
 import { writeApproved } from '../plugins-manager-fakes.ts'
-import { drivenApp, pageAt, processEnv, sleep, START_LOCK, until } from './instance.ts'
+import { drivenApp, pageAt, processEnv, sleep, QUIT_HANG, START_LOCK, START_QUEUE_WAIT, until } from './instance.ts'
+import { SETTLED, WINDOW_PAINTED } from '../waits.ts'
 import { takeLock } from './lock.ts'
 import { freeGb } from './memory.ts'
 
@@ -77,7 +78,7 @@ const machineNow = (): Machine => ({ freeGb: freeGb(), load: os.loadavg()[0]!, o
 // timed. The test's cleanup closes or kills the app too, since a timed out test never reaches the finally
 export async function timedRun(context: TestContext, data: string, kind: Kind, row: string, text: string): Promise<{ sample: Sample, quiet: Quieted }> {
   const before = machineNow()
-  let release: (() => Promise<void>) | null = await takeLock(START_LOCK, { signal: context.signal, ms: 60_000 })
+  let release: (() => Promise<void>) | null = await takeLock(START_LOCK, { signal: context.signal, ms: START_QUEUE_WAIT })
   const unlock = async () => {
     const held = release
     release = null
@@ -112,7 +113,7 @@ export async function timedRun(context: TestContext, data: string, kind: Kind, r
       }
     })
     const shownAt = async () => await app.evaluate(() => (globalThis as unknown as { tier0Shown?: { made: number, shown: number } }).tier0Shown) ?? null
-    await until(async () => await shownAt() !== null, 'the editor window shown')
+    await until(async () => await shownAt() !== null, 'the editor window shown', WINDOW_PAINTED)
     await unlock()
     const { made, shown } = (await shownAt())!
     const firstNote = await openFirstNote(await pageAt(app, 'hetu://editor/'), row, text)
@@ -123,11 +124,11 @@ export async function timedRun(context: TestContext, data: string, kind: Kind, r
       return at
     })
     let timer: NodeJS.Timeout | undefined
-    const ended = await Promise.race([exit, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 20_000) })])
+    const ended = await Promise.race([exit, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), QUIT_HANG) })])
     clearTimeout(timer)
     if (ended === null) {
       child.kill('SIGKILL')
-      throw new Error(`the quit took over 20 s and the app was killed. The log's last records: ${await lastRecords(data, 6)}`)
+      throw new Error(`the quit took over ${QUIT_HANG / 1000} s and the app was killed. The log's last records: ${await lastRecords(data, 6)}`)
     }
     const stopping = await logStamps(data, asked, ['core.stopping'])
     const boot = stamps['boot.check']
@@ -143,10 +144,10 @@ export async function timedRun(context: TestContext, data: string, kind: Kind, r
 }
 
 // Playwright's close() asks main for app.quit() and waits for the process to exit with no limit of its own, so a quit
-// that hangs would hold it forever. It gets 10 s, then the process is killed
+// that hangs would hold it forever. It gets SETTLED, then the process is killed
 export async function closeOrKill(app: ElectronApplication, child: ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return
-  const closed = await Promise.race([app.close().then(() => true, () => true), sleep(10_000).then(() => false)])
+  const closed = await Promise.race([app.close().then(() => true, () => true), sleep(SETTLED).then(() => false)])
   if (!closed && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
 }
 
@@ -154,7 +155,7 @@ export async function closeOrKill(app: ElectronApplication, child: ChildProcess)
 // The text must not be in the editor before the click, or the click would time nothing
 async function openFirstNote(editor: Page, row: string, text: string): Promise<number> {
   const explorer = () => editor.frames().find(frame => frame.url().includes('file-explorer.views'))
-  await until(() => explorer() !== undefined, 'the explorer frame')
+  await until(() => explorer() !== undefined, 'the explorer frame', WINDOW_PAINTED)
   const target = explorer()!.locator('[role=treeitem]', { hasText: row }).first()
   await until(async () => await target.count() === 1, `the ${row} row`)
   const already = await editor.evaluate(text => {
@@ -210,10 +211,25 @@ export async function logStamps<E extends string>(data: string, since: number, e
   return found as Record<E, number>
 }
 
-// Other hetu or Electron main processes on the machine, which share its CPU with the run being timed
+// The main processes of hetu and Electron in a listing, one command per line: on macOS the comm column of ps, whose main
+// ends in /MacOS/hetu or /MacOS/Electron, on Windows the command lines of hetu.exe and electron.exe, where a helper
+// (the renderers, the GPU, the utilities) carries --type= and a main process does not
+export function mainProcessesIn(listing: string, platform: NodeJS.Platform = process.platform): number {
+  const lines = listing.split(/\r?\n/).map(line => line.trim()).filter(line => line !== '')
+  return lines.filter(line => platform === 'win32' ? !line.includes('--type=') : /\/MacOS\/(hetu|Electron)$/.test(line)).length
+}
+
+// The command lines of the processes the count reads, Windows asked for hetu.exe and electron.exe by name
+const LISTINGS: Partial<Record<NodeJS.Platform, [string, string[]]>> = {
+  win32: ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process -Filter "Name=\'hetu.exe\' OR Name=\'electron.exe\'" | ForEach-Object { $_.CommandLine }']],
+}
+
+// Other hetu or Electron main processes on the machine, which share its CPU with the run being timed, -1 when they can't
+// be listed
 function othersRunning(): number {
+  const [command, args] = LISTINGS[process.platform] ?? ['ps', ['-Ao', 'comm']]
   try {
-    return execFileSync('ps', ['-Ao', 'comm'], { encoding: 'utf8' }).split('\n').filter(line => /\/MacOS\/(hetu|Electron)$/.test(line.trim())).length
+    return mainProcessesIn(execFileSync(command, args, { encoding: 'utf8' }))
   } catch {
     return -1
   }

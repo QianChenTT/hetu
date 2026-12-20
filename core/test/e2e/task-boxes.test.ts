@@ -17,7 +17,7 @@ const tasksIn = (text: string) => [...text.matchAll(/- \[[ xX]\] /g)].map(found 
 
 const boxes = (editor: Page) => editor.locator('.editor:not([hidden]) .cm-hetu-task')
 const drawn = async (editor: Page, count: number) => {
-  await until(async () => (await boxes(editor).count()) === count)
+  await until(async () => (await boxes(editor).count()) === count, `${count} task boxes`)
   await settle(editor)
 }
 const middle = async (editor: Page, nth: number) => {
@@ -257,6 +257,7 @@ describe('a hostile plugin', () => {
       task(text.indexOf('- [ ] fenced'), text.indexOf('- [ ] fenced') + 6), task(real, real + 5), task(real, real + 9), task(real + 2, real + 5), task(real - 1, real + 6),
     ]
     expect(await evil.marks(bad)).toBe(null)
+    // The marks the page refused must draw no box and a late one would show within this time, so 300 ms is given before the boxes are counted
     await tick(300)
     expect(await boxes(editor).count()).toBe(0)
     for (const line of await editor.locator('.editor:not([hidden]) .cm-line').all()) await line.click({ position: { x: 14, y: 8 } })

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Caller } from '../../../api/envelope.ts'
 import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu } from '../../../backend/providers/luoshu/luoshu.ts'
+import { FAKE_ANSWER, TEST_BODY } from '../../waits.ts'
 
 const run = promisify(execFile)
 const onWindows = process.platform === 'win32'
@@ -44,7 +45,7 @@ function opened(options: Parameters<typeof createLuoshu>[0] = {}): Luoshu & { he
 
 // A listing carries the router's canList, every name allowed unless a test says otherwise
 const callOf = (action: string, args: unknown, canList: ((path: string) => boolean) | null = () => true): Call => ({
-  callId: `c${++n}`, caller, root: caller, action, args, deadline: Date.now() + 30000,
+  callId: `c${++n}`, caller, root: caller, action, args, deadline: Date.now() + TEST_BODY,
   ...(action === 'luoshu.list' && canList !== null ? { canList } : {}),
 })
 
@@ -163,7 +164,7 @@ describe('the latch from prepare to perform', () => {
     void made.provider.prepare(callOf('luoshu.read', { path: 'a.md' })).then(() => { second = true })
     made.provider.release!(first, prepared as Prepared)
     // A latch that never lets go still fails here, a slow disk has the time
-    await vi.waitFor(() => expect(second).toBe(true), { timeout: 1000 })
+    await vi.waitFor(() => expect(second).toBe(true), { timeout: FAKE_ANSWER })
   })
 
   it('is one latch for every spelling of one name', async ({ skip }) => {

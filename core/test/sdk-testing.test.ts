@@ -11,24 +11,18 @@ import { API_VERSION } from '../api/manifest.ts'
 import type { Call, Provider } from '../api/policy-jobs.ts'
 import { MemoryLuoshu } from '../sdk/testing/providers.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
-import { tick } from './router-fakes.ts'
+import { tick, until } from './router-fakes.ts'
 import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
 import { Versions } from '../frontend/editor/versions.ts'
 import { Editor, type EditorClient } from '../sdk/editor.ts'
 import { fakeCore as editorCore } from './editor-fakes.ts'
+import { TEST_BODY } from './waits.ts'
 
 const cores: FakeCore[] = []
 afterEach(async () => {
   for (const core of cores.splice(0)) await core.close()
 })
-
-async function until(check: () => boolean, ms = 2000): Promise<void> {
-  for (let waited = 0; !check(); waited += 5) {
-    if (waited > ms) throw new Error('nothing arrived in time')
-    await tick(5)
-  }
-}
 
 const manifest = (over: object = {}) => ({
   id: 'reader',
@@ -293,7 +287,7 @@ describe('the fake luoshu\'s move against the luoshu plugin', () => {
     async function move(provider: Provider, from: string, to: string): Promise<unknown> {
       const call: Call = {
         callId: `m${++n}`, caller: { kind: 'window', role: 'editor', n: 0 }, root: { kind: 'window', role: 'editor', n: 0 }, action: 'luoshu.move',
-        args: { from, to }, deadline: Date.now() + 30000,
+        args: { from, to }, deadline: Date.now() + TEST_BODY,
       }
       const prepared = await provider.prepare(call)
       if (!('scope' in prepared)) return { refused: prepared }

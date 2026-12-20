@@ -7,6 +7,7 @@ import type { ExecResult } from '../../../api/actions.ts'
 import type { Caller } from '../../../api/envelope.ts'
 import type { Call, ExecGrant, ExecView } from '../../../api/policy-jobs.ts'
 import { createExec, type Exec, type ExecOptions } from '../../../backend/providers/exec/exec.ts'
+import { TEST_BODY } from '../../waits.ts'
 
 const node = process.execPath
 const onWindows = process.platform === 'win32'
@@ -52,7 +53,7 @@ async function started(view: ExecView | null, options: ExecOptions = {}): Promis
   return exec
 }
 
-const callOf = (command: unknown, caller: Caller = git, deadline = Date.now() + 30000, signal?: AbortSignal): Call =>
+const callOf = (command: unknown, caller: Caller = git, deadline = Date.now() + TEST_BODY, signal?: AbortSignal): Call =>
   ({ callId: `c${++n}`, caller, root: caller, action: 'exec.run', args: { command }, deadline, ...(signal !== undefined ? { signal } : {}) })
 
 // prepare then perform, as the router makes a call, the command it judged laid over the prepared scope
@@ -376,7 +377,7 @@ describe('the limits on a run', () => {
     const command = js('setInterval(() => {}, 1000)')
     const exec = await started(viewOf({ git: [{ commands: [command], env: [] }] }))
     const began = Date.now()
-    expect(await run(exec, command, git, Date.now() + 400)).toEqual({ refused: { code: 'timeout' } })
+    expect(await run(exec, command, git, Date.now() + 400)).toEqual({ refused: { code: 'timeout' } }) // a deadline that must pass while the command runs, so it is short on purpose
     expect(Date.now() - began).toBeLessThan(5000)
     expect((await readdir(path.join(dataDir, 'host', 'exec'))).filter(name => name.startsWith('run-'))).toEqual([])
   })
@@ -387,7 +388,7 @@ describe('the limits on a run', () => {
     const quick = js('process.exit(0)')
     const exec = await started(viewOf({ git: [{ commands: [command, quick], env: [] }] }), { running: 1 })
     const began = Date.now()
-    expect(await run(exec, command, git, Date.now() + 400)).toEqual({ refused: { code: 'timeout' } })
+    expect(await run(exec, command, git, Date.now() + 400)).toEqual({ refused: { code: 'timeout' } }) // a deadline that must pass while the command runs, so it is short on purpose
     expect(Date.now() - began).toBeLessThan(2500)
     expect(await run(exec, quick)).toMatchObject({ code: 0 })
   })
@@ -410,7 +411,7 @@ describe('the limits on a run', () => {
     const ended = new AbortController()
     const began = Date.now()
     const running = run(exec, command, git, undefined, ended.signal)
-    await new Promise(resolve => setTimeout(resolve, 300))
+    await new Promise(resolve => setTimeout(resolve, 300)) // no event says the command's process is up, so it gets time to start before the abort
     ended.abort('stale')
     expect(await running).toEqual({ refused: { code: 'stale' } })
     expect(Date.now() - began).toBeLessThan(5000)
@@ -421,7 +422,7 @@ describe('the limits on a run', () => {
     const command = js('setInterval(() => {}, 1000)')
     const exec = await started(viewOf({ git: [{ commands: [command], env: [] }] }))
     const running = run(exec, command)
-    await new Promise(resolve => setTimeout(resolve, 300))
+    await new Promise(resolve => setTimeout(resolve, 300)) // no event says the command's process is up, so it gets time to start before the close
     exec.close()
     const ended = await running
     expect('refused' in ended || ended.code !== 0).toBe(true)

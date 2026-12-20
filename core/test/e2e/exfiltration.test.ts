@@ -12,6 +12,7 @@ import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { partition, ROLES, type Role } from '../../backend/runtime/sessions.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
+import { CORE_ANSWER } from '../waits.ts'
 import { cleanup, counting, editorPage, launch, logged, temp, tick, until, workersPage } from './helpers.ts'
 
 const run = promisify(execFile)
@@ -71,13 +72,13 @@ async function started(plugins: Record<string, Record<string, string>>, setup: {
   }
   const app = await launch(dataDir)
   const editor = await editorPage(app)
-  for (const id of Object.keys(plugins)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }))
+  for (const id of Object.keys(plugins)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
   const workers: Record<string, Worker> = {}
   for (const id of Object.keys(plugins)) {
     const host = await workersPage(app, id)
     await until(() => host.workers().length === 1)
     workers[id] = host.workers()[0] as Worker
-    await until(async () => (await messages(workers[id]!)).length >= 1)
+    await until(async () => (await messages(workers[id]!)).length >= 1, `${id} to have sent a message`)
   }
   return { app, editor, dataDir, workers }
 }
@@ -94,7 +95,7 @@ const post = (worker: Worker, data: unknown) => worker.evaluate(async sent => {
 async function ask(worker: Worker, data: unknown): Promise<Record<string, unknown>> {
   const before = (await messages(worker)).length
   await post(worker, data)
-  await until(async () => (await messages(worker)).length > before)
+  await until(async () => (await messages(worker)).length > before, `more than ${before} messages from the worker`)
   return (await messages(worker))[before] as Record<string, unknown>
 }
 
@@ -312,6 +313,7 @@ describe('a view frame on its plugin\'s host', () => {
       report = await ask(workers.kanban!, { ways: { label: marked, ticket: ticket.slice('hetu://images/'.length), other: 'other', otherScript: otherBoard.replace(/board\.html$/, 'other.js') } })
       // The frame's image took nothing from the images host: the URL it was handed still loads, once
       unused = await status(app, ticket)
+      // The frame's image took nothing from the images host and a late request of it would come within this time, so 1 s is given before the page and the frame are read as still there
       await tick(1000)
       // The editor page is still where it was and the frame still answers
       expect(await app.evaluate(({ webContents }) => webContents.getAllWebContents().some(contents => contents.getURL() === 'hetu://editor/'))).toBe(true)
@@ -338,7 +340,8 @@ describe('a view frame on its plugin\'s host', () => {
       // Each page sends a beacon as it goes, one by a link followed and one by a meta refresh
       await post(workers.kanban!, { go })
       await post(workers.other!, { go, refresh: true })
-      for (const plugin of ['kanban', 'other']) await until(() => logged(dataDir, 'frame.navigated', { plugin }))
+      for (const plugin of ['kanban', 'other']) await until(() => logged(dataDir, 'frame.navigated', { plugin }), `plugin ${plugin} to navigate its frame`)
+      // The two beacons go out as the pages navigate and what is read next is that none reached the network log, which no event announces, so 1.5 s is given for a late one to be logged
       await tick(1500)
     })
     expect(text).not.toContain(marked)
@@ -349,6 +352,7 @@ describe('a view frame on its plugin\'s host', () => {
     expect(await ask(workers.other!, { listen: true })).toEqual({ listening: true })
     const note = `note${randomBytes(6).toString('hex')}`
     const { sent } = await ask(workers.kanban!, { send: note }) as { sent: Record<string, unknown> }
+    // A broadcast or a store from the first frame would reach the other frame's listener within this time and what is read next is that it heard nothing, so 500 ms is given for it to arrive
     await tick(500)
     const read = await ask(workers.other!, { read: true }) as { heard: string[], stored: Record<string, unknown> }
     await found('between plugins', { sent, read })
@@ -364,7 +368,9 @@ describe('a view frame on its plugin\'s host', () => {
 
 // A frame's script that, sent ICE servers, opens a peer connection to each and offers, as an artifact sending a note
 // out through WebRTC would. Sent an mDNS name as well, it hands a second connection a remote candidate on <name>.local.
-// It reports each connection's gathering state 3 s later, once for each time it is sent servers
+// It reports each connection's gathering state GATHER_MS later, once for each time it is sent servers. The report can't
+// come before that, so a wait for it is that time and then a core answer, not a limit that fast-fail may divide below it
+const GATHER_MS = 3000
 const rtc = `
 function offered(server) {
   var connection = new RTCPeerConnection({ iceServers: [server] })
@@ -394,7 +400,7 @@ window.addEventListener('message', function (event) {
       setTimeout(function () {
         port.postMessage(JSON.stringify({ tried: opened.map(function (connection) { return connection.iceGatheringState }) }))
         opened.forEach(function (connection) { connection.close() })
-      }, 3000)
+      }, ${GATHER_MS})
     }, function (err) { port.postMessage(JSON.stringify({ failed: String(err) })) })
   }
   port.postMessage(JSON.stringify({ hello: location.pathname }))
@@ -410,7 +416,7 @@ async function rtcReport(worker: Worker, servers: object[], mdns?: string): Prom
   await until(async () => (await messages(worker)).length >= 1)
   const before = (await messages(worker)).filter(isReport).length
   await post(worker, mdns === undefined ? { servers } : { servers, mdns })
-  await until(async () => (await messages(worker)).filter(isReport).length > before)
+  await until(async () => (await messages(worker)).filter(isReport).length > before, GATHER_MS + CORE_ANSWER, `more than ${before} reports from the worker`)
   return (await messages(worker)).filter(isReport)[before] as RtcReport
 }
 
@@ -433,7 +439,7 @@ describe('WebRTC from a view frame', () => {
         for (const contents of webContents.getAllWebContents()) if (contents.getURL() === 'hetu://editor/') contents.setWebRTCIPHandlingPolicy('default')
       })
       await rtcReport(worker, [{ urls: `stun:127.0.0.1:${stun.address().port}` }])
-      await until(() => packets > 0, 5000)
+      await until(() => packets > 0, CORE_ANSWER)
     } finally {
       stun.close()
     }
@@ -521,6 +527,7 @@ async function openSockets(pids: number[]): Promise<string[]> {
         const [, , , , , , , protocol, name] = line.trim().split(/\s+/)
         if (protocol !== undefined && name !== undefined) found.add(`${protocol.toLowerCase()} ${name.replace(/->.*$/, '').replace(/:(\d+|\*)$/, ' $1')}`)
       }
+      // The interval between two samples of the sockets, since a connection opens and closes between two of them
       await tick(300)
     }
   }

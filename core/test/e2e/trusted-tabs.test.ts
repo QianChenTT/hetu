@@ -5,15 +5,13 @@ import { defaultSwitches, type Plugin, StateStore, type Switches } from '../../b
 import { ask, openTrusted } from '../drive.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
 import { editLimit, openInstall, rowOf, switchOf } from '../trusted-rows.ts'
-import { cleanup, editorPage, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows } from './helpers.ts'
+import { FIRST_IN_LINE_WAIT } from '../waits.ts'
+import { cleanup, editorPage, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows, QUIET } from './helpers.ts'
 
 // The trusted window's tabs: what a press, an Enter, a focus and a field half typed live through, the Tab order, the
 // Advanced fold, the window's scroll and what it does when its screen can't be built
 
 afterEach(cleanup)
-
-// The input delay and a little more, so a press after it lands
-const PAST_DELAY = 1300
 
 const limit = (value: number) => ({ kind: 'limit.set', constant: 'readyMs', value, plugin: null })
 const limitLine = (value: number) => `Set the limit Time to start (ms) to ${value} for every plugin`
@@ -25,7 +23,7 @@ async function started(switches: Partial<Switches> = {}, reader: Partial<Plugin>
   await store.writeSwitches({ ...defaultSwitches(), ...switches })
   await setUp(dataDir)
   const root = path.join(dataDir, 'plugins', 'reader')
-  await writeFolder(root, filesFor(workerManifest('reader', { capabilities: [{ type: 'luoshu.read', paths: ['**'] }] }), { 'worker.js': '' }))
+  await writeFolder(root, filesFor(workerManifest('reader', { capabilities: [{ type: 'luoshu.read', paths: ['**'] }] }), { 'worker.js': QUIET }))
   await writeApproved(store, 'reader', root, { granted: [{ type: 'luoshu.read', paths: ['**'] }], ...reader })
   const app = await launch(dataDir, { HETU_INSTALL_DIR: await temp(), HETU_NO_RELAUNCH: '1' })
   return { dataDir, app, editor: await editorPage(app) }
@@ -42,11 +40,11 @@ async function opened(app: ElectronApplication, editor: Page): Promise<Page> {
   const page = await pageAt(app, 'hetu://trusted/')
   await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
   await until(async () => await page.locator('#panel > *').count() > 0)
-  await tick(PAST_DELAY)
+  await tick(FIRST_IN_LINE_WAIT)
   return page
 }
 
-const showing = (page: Page, line: string) => until(async () => (await page.locator('#root').innerText()).includes(line))
+const showing = (page: Page, line: string) => until(async () => (await page.locator('#root').innerText()).includes(line), `${line} in the window`)
 const tabOf = (page: Page, name: string) => page.locator('[role=tab]', { hasText: name })
 const requests = async (editor: Page) => ((await ask(editor, 'core.status')).result as { pending: { id: string }[] }).pending.length
 const same = (on: Locator) => on.evaluate(element => document.activeElement === element)
@@ -224,7 +222,7 @@ describe('a plugin switched on in its row', () => {
     expect(asked.length).toBe(1)
     expect((await ask(page, 'security.confirm', { requestId: asked[0]!.id })).refusal?.code).toBe('throttled')
     expect(await requests(editor)).toBe(1)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await send(app, 'keyDown', 'Space')
     await send(app, 'keyUp', 'Space')
     await until(async () => await switchOf(rowOf(page, 'folder:reader'), 'reader').getAttribute('aria-checked') === 'true')
@@ -312,6 +310,7 @@ describe('the Advanced section', () => {
     await summary.focus()
     await send(app, 'keyDown', 'Enter')
     await send(app, 'char', 'Enter')
+    // The key down and the char on the summary do not toggle it before the key up and a late hide of the row would show within this time, so 200 ms is given before the row is read as visible
     await tick(200)
     expect(await row.isVisible()).toBe(true)
     await send(app, 'keyUp', 'Enter')
@@ -350,7 +349,7 @@ describe('the window’s scroll', () => {
     await until(async () => await page.locator('section.request h1').evaluate(each => {
       const { top, bottom } = each.getBoundingClientRect()
       return top >= 0 && bottom <= window.innerHeight
-    }))
+    }), 'the request heading to sit inside the window')
     expect(await focused(page)).toBe(`H1 ${limitLine(20000)}`)
   })
 })

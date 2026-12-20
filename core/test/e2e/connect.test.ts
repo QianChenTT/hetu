@@ -2,6 +2,7 @@ import type { ElectronApplication, Page, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { FIRST_IN_LINE_MS } from '../../api/trusted.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
+import { APP_STARTED, FIRST_IN_LINE_WAIT } from '../waits.ts'
 import { command, fakeDoor, handleRefusals, installDoor, outcome, reports, startedWith, writeHolder } from './door-driver.ts'
 import { cleanup, logged, pageAt, temp, tick, until, visibleWindows, setUp } from './helpers.ts'
 import { ask } from '../drive.ts'
@@ -11,9 +12,6 @@ import { ask } from '../drive.ts'
 // the core's words
 
 afterEach(cleanup)
-
-// The input delay and a little more, so a click after it lands
-const PAST_DELAY = 1300
 
 // The fake door's commands: connect asks the core for a connect and collect asks for the answer to a handle. A short
 // deadline, since the SDK tries a throttled call again until its deadline
@@ -42,9 +40,9 @@ const collect = async (worker: Worker, handle: string) => (await command(worker,
 // The trusted page, with the test's clock just before the click that showed it. main's input delay starts at the show,
 // so no later than that
 async function trustedPage(app: ElectronApplication, editor: Page): Promise<{ page: Page, clicked: number }> {
-  const notice = editor.getByRole('button', { name: 'A security change is waiting: consent.ask "mcp-http-handler"' })
+  const notice = editor.getByRole('button', { name: 'A client asks to connect through "mcp-http-handler"' })
   await notice.waitFor()
-  await tick(PAST_DELAY)
+  await tick(FIRST_IN_LINE_WAIT)
   const clicked = Date.now()
   await notice.click()
   const page = await pageAt(app, 'hetu://trusted/')
@@ -108,9 +106,9 @@ describe('a connect in the trusted window', () => {
     const marks = await marksOf(page)
     expect(marks.enabled! - marks.shown!).toBeGreaterThanOrEqual(FIRST_IN_LINE_MS)
 
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await confirm.click()
-    await until(() => logged(dataDir, 'security.applied', { kind: 'consent.ask', target: 'mcp-http-handler', field: `${CLAUDE}#3`, by: 'confirm' }))
+    await until(() => logged(dataDir, 'security.applied', { kind: 'consent.ask', target: 'mcp-http-handler', field: `${CLAUDE}#3`, by: 'confirm' }), `a consent.ask applied for ${CLAUDE}#3`)
     expect(await collect(worker, handle)).toEqual({ answer: 'yes' })
     expect(await collect(worker, handle)).toEqual({ answer: 'gone' })
     expect(await handleRefusals(worker)).toEqual([])
@@ -121,7 +119,7 @@ describe('a connect in the trusted window', () => {
     const first = ((await connect(worker, asked(4))).result as { handle: string }).handle
     const { page } = await trustedPage(app, editor)
     await until(async () => (await page.locator('section.request h1').innerText()).includes('#4"'))
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     await page.getByRole('button', { name: 'Cancel' }).click()
     await until(async () => (await page.locator('section.request').count()) === 0)
     expect(await collect(worker, first)).toEqual({ answer: 'no' })
@@ -137,13 +135,13 @@ describe('a connect in the trusted window', () => {
     // The human restarts the door from the trusted window: the waiting connect is withdrawn with it
     expect((await ask(page, 'core.restart', { plugin: 'mcp-http-handler' })).ok).toBe(true)
     await until(async () => ((await ask(editor, 'core.status')).result as { pending: unknown[] }).pending.length === 0)
-    await tick(PAST_DELAY)
+    await tick(FIRST_IN_LINE_WAIT)
     // Sent by a script the core counts it for nothing. With a real press just before, it finds the request gone
     expect((await ask(page, 'security.confirm', { requestId: id })).refusal?.code).toBe('throttled')
     await page.locator('header').click()
     expect((await ask(page, 'security.confirm', { requestId: id })).refusal?.code).toBe('not-found')
     // The door started again reaches the holder as its second incarnation, which asks about the old handle
-    await until(async () => (await reports(worker)).some(report => report.incarnation === 2), 20_000)
+    await until(async () => (await reports(worker)).some(report => report.incarnation === 2), APP_STARTED)
     const after = await command(worker, 'collect', { handle: second })
     expect(after.incarnation).toBe(2)
     expect(after.result).toEqual({ answer: 'gone' })

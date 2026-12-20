@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { DOOR_FILE } from '../backend/plugins-manager/verify.ts'
 import { STAGED_APP, stageInstall } from '../build/stage.ts'
 import { NOTICES_FILE } from '../build/notices.ts'
+import { LONG_TEST_BODY } from './waits.ts'
 
 const made: string[] = []
 
@@ -37,10 +38,6 @@ function constant(main: string, name: 'PACKAGED' | 'LOCKED'): boolean {
   return value
 }
 
-// The time each stage built in a test may take. A stage builds main.js, the bootstraps, the frontend and the door,
-// which took about 5 s on a shared macOS runner against vitest's 5 s, so each gets four times that
-const STAGE_MS = 20_000
-
 describe('the stage the package is built from', () => {
   it('holds the app for app.asar with the door inside it, and nothing beside it', async () => {
     const stage = path.join(await temp(), 'stage')
@@ -50,7 +47,7 @@ describe('the stage the package is built from', () => {
     expect(app.filter(file => !file.startsWith('frontend/'))).toEqual([DOOR_FILE, NOTICES_FILE, 'editor-preload.js', 'main.js', 'package.json', 'trusted-preload.js', 'utility.js', 'workers-preload.js'].sort())
     expect(app.filter(file => file.startsWith('frontend/')).every(file => /^frontend\/(editor|trusted|workers)\/[\w.-]+\.(html|css|js)$/.test(file))).toBe(true)
     expect(app.filter(file => /node_modules|\.map$|\.tsx?$|(^|\/)log\//.test(file))).toEqual([])
-  }, STAGE_MS)
+  }, LONG_TEST_BODY)
 
   it('fixes the build into main.js: packaged always, locked for the shipped build and not for the driven one', async () => {
     const shipped = path.join(await temp(), 'stage')
@@ -62,7 +59,7 @@ describe('the stage the package is built from', () => {
     const driven = await readFile(path.join(await stagedApp({ locked: false }), 'main.js'), 'utf8')
     expect(constant(driven, 'PACKAGED')).toBe(true)
     expect(constant(driven, 'LOCKED')).toBe(false)
-  }, 2 * STAGE_MS)
+  }, LONG_TEST_BODY)
 
   it('reads a constant as the build left it, whatever shape esbuild wrote it in', () => {
     // The shapes esbuild writes for the shipped and the driven build. The condition is true in both, so text matching
@@ -79,7 +76,7 @@ describe('the stage the package is built from', () => {
     await stageInstall(stage, { locked: true })
     expect(JSON.parse(await readFile(path.join(stage, 'app', 'package.json'), 'utf8'))).toEqual(STAGED_APP)
     expect(STAGED_APP).toMatchObject({ name: 'hetu', version: '0.5.0', main: 'main.js', type: 'module' })
-  }, STAGE_MS)
+  }, LONG_TEST_BODY)
 
   // The Release workflow names the release from the root package.json and looks for the setup this version names
   it('takes the version the root package.json and its lock file hold', async () => {
@@ -96,5 +93,5 @@ describe('the stage the package is built from', () => {
     await writeFile(path.join(stage, 'stray.txt'), '')
     await stageInstall(stage, { locked: true })
     expect(await readdir(stage)).toEqual(['app'])
-  }, STAGE_MS)
+  }, LONG_TEST_BODY)
 })

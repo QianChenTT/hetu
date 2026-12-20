@@ -13,6 +13,8 @@ import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
 import {
   allowAll, FakeRuntime, filesFor, tempBase, tick, workerManifest, writeFolder, type Half, type Message, writeApproved,
 } from './plugins-manager-fakes.ts'
+import { pollUntil } from './poll-until.ts'
+import { CORE_ANSWER } from './waits.ts'
 
 const open: (() => Promise<void>)[] = []
 
@@ -75,12 +77,9 @@ let next = 1
 async function ask(half: Half, action: string, args: unknown, extra: object = {}): Promise<Message> {
   const id = 7000 + next++
   half.send({ v: 1, kind: 'call', id, action, args, ...extra })
-  for (let waited = 0; waited < 3000; waited += 5) {
-    const reply = half.inbox.find(message => message.kind === 'reply' && message.id === id)
-    if (reply !== undefined) return reply
-    await tick(5)
-  }
-  throw new Error(`no reply to ${action}`)
+  const replied = () => half.inbox.find(message => message.kind === 'reply' && message.id === id)
+  await pollUntil(() => replied() !== undefined, { timeout: CORE_ANSWER, interval: 5, what: `a reply to ${action}` })
+  return replied()!
 }
 
 // A write of a.md over the text it holds now
@@ -163,7 +162,7 @@ describe('the lock module through the joined core', () => {
     const { locks } = (await windowAsk(router, 'lock.held', { paths: ['a.md', 'b.md'] })).result as { locks: { path: string, until: number }[] }
     expect(locks.map(entry => entry.path)).toEqual(['b.md'])
     expect(locks[0].until).toBeGreaterThan(before + 50_000)
-    expect(locks[0].until).toBeLessThanOrEqual(Date.now() + 60_000 + 1)
+    expect(locks[0].until).toBeLessThanOrEqual(Date.now() + 60_000 + 1) // the lock's own term of 60 s, which is no wait
   })
 
   // The module's own publish as wireCore wires it, the gate here letting every plugin read every note
@@ -177,7 +176,7 @@ describe('the lock module through the joined core', () => {
     expect(refusal(await ask(beta, 'lock.set', { paths: ['a.md'], ms: 120_000 }, { onBehalf: 'client#1' }))).toBe('ok')
     expect(refusal(await windowAsk(router, 'lock.clear', { paths: ['a.md'] }))).toBe('ok')
     const told = () => alpha.inbox.filter(message => message.kind === 'event' && message.topic === 'lock.changed')
-    for (let waited = 0; told().length < 4 && waited < 3000; waited += 5) await tick(5)
+    await pollUntil(() => told().length >= 4, { timeout: CORE_ANSWER, interval: 5, what: 'four lock.changed events' })
     const after = Date.now()
     const events = told()
     expect(events.map(({ path, locked }) => [path, locked])).toEqual([['a.md', true], ['new.md', true], ['a.md', true], ['a.md', false]])

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Caller } from '../../../api/envelope.ts'
 import type { Call } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu } from '../../../backend/providers/luoshu/luoshu.ts'
+import { TEST_BODY } from '../../waits.ts'
 
 // What luoshu keeps for a call between prepare and its end comes back to nothing once the call ends, a call refused at
 // prepare included, since the router releases only a call that prepare took
@@ -39,7 +40,7 @@ function started(): Luoshu {
 }
 
 const call = (action: string, args: unknown): Call => ({
-  callId: `held${++id}`, caller: window, root: window, action, args, deadline: Date.now() + 30000,
+  callId: `held${++id}`, caller: window, root: window, action, args, deadline: Date.now() + TEST_BODY,
 })
 
 describe('what luoshu holds for a call', () => {

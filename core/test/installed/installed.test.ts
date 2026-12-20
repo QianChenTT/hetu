@@ -59,7 +59,7 @@ describe.runIf(installed !== undefined && process.platform === 'win32')('the ins
 
   it.each([['--remote-debugging-port=0'], ['--inspect=0'], ['notes.md']])('refuses %s', async arg => {
     const { env } = await homeEnv()
-    const started = await start({ dir, env, args: [arg], ms: 20_000 })
+    const started = await start({ dir, env, args: [arg] })
     expect(started.code).toBe(1)
     expect(started.records).toEqual([])
   })

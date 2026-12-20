@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Call, LiveCall } from '../api/policy-jobs.ts'
 import type { Recording } from '../backend/recording/header.ts'
-import { cleanup, code, editor, type FakeLog, harness, type HarnessOptions, host, tick, windowWay, worker, type Side } from './router-fakes.ts'
+import { cleanup, code, editor, type FakeLog, harness, type HarnessOptions, host, tick, windowWay, worker, type Side, until } from './router-fakes.ts'
 
 afterEach(cleanup)
 
@@ -287,19 +287,10 @@ async function handled(door: Side, mcp: Side, label: string | null = 'client#1')
   return { id, got, parent: { parent: got.callId as string } }
 }
 
-
-async function until(check: () => boolean, ms = 2000): Promise<void> {
-  for (let waited = 0; !check(); waited += 5) {
-    if (waited > ms) throw new Error('nothing arrived in time')
-    await tick(5)
-  }
-}
-
 async function written(recording: Recording, log: FakeLog) {
   await recording.flush()
   return log.events('audit.call').map(record => record.fields)
 }
-
 
 describe('a call under the door\'s call', () => {
 
@@ -318,7 +309,7 @@ describe('a call under the door\'s call', () => {
     pluginsManager.human.plugins.mcp = { callDeadlineMs: 60000 }
     pluginsManager.human.plugins.search = { callDeadlineMs: 60000 }
     const { got, parent } = await handled(door, mcp)
-    expect(got.deadline as number).toBeLessThan(Date.now() + 4001)
+    expect(got.deadline as number).toBeLessThan(Date.now() + 4001) // the deadline the call was given, which is no wait
     await mcp.ask('luoshu.read', { path: 'inbox/a.md' }, parent)
     expect(luoshu.prepared.at(-1)!.deadline).toBe(got.deadline)
     mcp.call('search.query', {}, parent)
@@ -337,7 +328,6 @@ describe('the arguments core.identityAsk takes', () => {
     parts.pluginsManager.sandboxed('mcp', { handle: { from: ['mcp-http-handler', 'beta'] } })
     return { ...parts, seen }
   }
-
 
   it('refuses it under a door call that ended, with a label in its arguments, past eight items, with a scope a screen hides and with an item with no scope', async () => {
     const { door, mcp, seen } = asking()

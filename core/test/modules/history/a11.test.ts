@@ -4,6 +4,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ask, cleanup, commitOf, logOf, place, started, type Place } from './helpers.ts'
+import { LONG_TEST_BODY } from '../../waits.ts'
 
 // A-11: git reads config, hooks, filters and nested repos from the folder it works in, and each can name a program to
 // run. Every plant below is first shown to fire under plain git in the notes folder, then shown not to fire through
@@ -79,7 +80,7 @@ describe('A-11, a program planted for git to run', () => {
     await rm(marker)
     await useHistory()
     expect(await fired()).toEqual([])
-  }, 20_000)
+  }, LONG_TEST_BODY)
 
   it('in a repo nested in a subfolder fires under plain git there and never through history, which stores its notes as plain files', async () => {
     const sub = path.join(where.notes, 'sub')
@@ -100,7 +101,7 @@ describe('A-11, a program planted for git to run', () => {
     await rm(marker)
     await useHistory()
     expect(await fired()).toEqual([])
-  }, 30_000)
+  }, LONG_TEST_BODY)
 
   it('as a clean filter named by .gitattributes fires under plain git add and never through history', async () => {
     await plain(where.notes, ['init', '-q'])
@@ -111,7 +112,7 @@ describe('A-11, a program planted for git to run', () => {
     await rm(marker)
     await useHistory()
     expect(await fired()).toEqual([])
-  }, 20_000)
+  }, LONG_TEST_BODY)
 
   it('as a hook in the notes folder\'s repo fires under plain git commit and never through history', async () => {
     await plain(where.notes, ['init', '-q'])
@@ -125,7 +126,7 @@ describe('A-11, a program planted for git to run', () => {
     await rm(marker)
     await useHistory()
     expect(await fired()).toEqual([])
-  }, 20_000)
+  }, LONG_TEST_BODY)
 
   it('through hetu\'s own environment fires under plain git and never through history, whose environment starts empty', async () => {
     const home = path.join(where.base, 'home')
@@ -162,7 +163,7 @@ describe('A-11, a program planted for git to run', () => {
     for (const name of ['GIT_CONFIG_COUNT', 'GIT_CONFIG_GLOBAL', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_TRACE']) delete process.env[name]
     // Nothing went to the repo the environment named either
     expect((await plain(scratch, ['rev-list', '--all', '--count'])).stdout.trim()).toBe('0')
-  }, 20_000)
+  }, LONG_TEST_BODY)
 
   it('in history\'s own repo, as config and as a hook, doesn\'t fire: every call overrides the keys that run a program', async () => {
     const history = await started(where)
