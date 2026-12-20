@@ -19,6 +19,8 @@ type Set = {
   SETTLED: number
   TEST_BODY: number
   TEST_HOOKS: number
+  DRIVEN_TEST: number
+  DRIVEN_SHORT: number
   TRUSTED_MARGIN: number
 }
 
@@ -47,6 +49,14 @@ const LOCAL: Set = {
   // HOLD_TIMEOUT in hold.ts is this constant: 30 s locally, 60 s on CI and 10 s under fast-fail, which is fine for a red
   // sweep only, where a hold test that waits out a held file has to fail fast
   TEST_HOOKS: 30_000,
+  // A driven test's limit, for a body or a hook of a suite that starts the built app, the packed build or an install and
+  // drives it: the e2e, tier 0, packaged and installed suites and the look checks. Electron's start, the plugins and a
+  // cold data folder all come inside it, so it is far above a unit's TEST_BODY. It is a limit for the test as a whole,
+  // not for a step in it: a step waits on the constants above
+  DRIVEN_TEST: 120_000,
+  // The shorter driven limit: a driven body that opens pages alone (the look checks) and a hook that starts one plain
+  // process (the installed and packaged suites), which have no per-test app start to hold. Use DRIVEN_TEST when in doubt
+  DRIVEN_SHORT: 60_000,
   // The margin added to each trusted delay below: what a slow machine needs on top of the delay's own time
   TRUSTED_MARGIN: 500,
 }
@@ -62,6 +72,8 @@ const ON_CI: Set = {
   SETTLED: 25_000,
   TEST_BODY: 40_000,
   TEST_HOOKS: 60_000,
+  DRIVEN_TEST: 240_000,
+  DRIVEN_SHORT: 120_000,
   TRUSTED_MARGIN: 2_000,
 }
 
@@ -86,6 +98,8 @@ export function waitsFor(env: NodeJS.ProcessEnv) {
     SETTLED: limit(set.SETTLED),
     TEST_BODY: limit(set.TEST_BODY),
     TEST_HOOKS: limit(set.TEST_HOOKS),
+    DRIVEN_TEST: limit(set.DRIVEN_TEST),
+    DRIVEN_SHORT: limit(set.DRIVEN_SHORT),
     // The trusted window's delays are imported from the contract, so a change there moves the wait with it. A wait
     // for one is the delay plus the margin: the delay is a fact, so only the margin is a limit and fast-fail divides
     // only that. A wait can't end before the delay does, which is why it isn't one of the generic limits above
@@ -99,4 +113,4 @@ export function waitsFor(env: NodeJS.ProcessEnv) {
   }
 }
 
-export const { DRAWN, CORE_ANSWER, WINDOW_PAINTED, APP_STARTED, SETTLED, TEST_BODY, TEST_HOOKS, TRUSTED_MARGIN, INPUT_DELAY_WAIT, FIRST_IN_LINE_WAIT } = waitsFor(process.env)
+export const { DRAWN, CORE_ANSWER, WINDOW_PAINTED, APP_STARTED, SETTLED, TEST_BODY, TEST_HOOKS, DRIVEN_TEST, DRIVEN_SHORT, TRUSTED_MARGIN, INPUT_DELAY_WAIT, FIRST_IN_LINE_WAIT } = waitsFor(process.env)

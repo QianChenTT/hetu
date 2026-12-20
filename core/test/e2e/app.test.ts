@@ -9,6 +9,7 @@ import {
   visibleWindows,
   setUp,
 } from './helpers.ts'
+import { WINDOW_PAINTED } from '../waits.ts'
 
 afterEach(cleanup)
 
@@ -34,6 +35,13 @@ describe('hetu as an Electron app', () => {
       gate: 'on', 'grant-risk-classifier': 'on',
     })
     expect(await exists(path.join(dataDir, 'electron'))).toBe(true)
+    // Playwright's default limit for an action, set by the launch: a click on a thing that never draws gives up at the window
+    // limit, a window or plugin frame starting being the slowest common wait the default has to hold, and not at Playwright's own 30 s
+    const began = Date.now()
+    await expect(window.locator('#never-drawn').click()).rejects.toThrow(new RegExp(`Timeout ${WINDOW_PAINTED}ms exceeded`))
+    const waited = Date.now() - began
+    expect(waited).toBeGreaterThanOrEqual(WINDOW_PAINTED - 500)
+    expect(waited).toBeLessThan(WINDOW_PAINTED + 5_000)
   })
 
   it('quits in order, leaving no lock and the shutdown records last', async () => {

@@ -3,6 +3,12 @@ import { FIRST_IN_LINE_MS, INPUT_DELAY_MS } from '../api/trusted.ts'
 import { HOLD_TIMEOUT } from './hold.ts'
 import * as exported from './waits.ts'
 import { waitsFor } from './waits.ts'
+import unit from '../vitest.config.ts'
+import e2e from './e2e/vitest.config.ts'
+import installed from './installed/vitest.config.ts'
+import look from './look/vitest.config.ts'
+import packaged from './packaged/vitest.config.ts'
+import tier0 from './tier0/vitest.config.ts'
 
 // waits.ts itself: its two sets of values and fast-fail mode. The check that no wait carries a bare number is
 // wait-detector.test.ts
@@ -14,7 +20,7 @@ const names = Object.keys(local) as (keyof typeof local)[]
 describe('the wait constants', () => {
   it('holds the generic constants and the trusted delays', () => {
     expect(names).toEqual(expect.arrayContaining([
-      'DRAWN', 'CORE_ANSWER', 'WINDOW_PAINTED', 'APP_STARTED', 'SETTLED', 'TEST_BODY', 'TEST_HOOKS', 'INPUT_DELAY_WAIT', 'FIRST_IN_LINE_WAIT',
+      'DRAWN', 'CORE_ANSWER', 'WINDOW_PAINTED', 'APP_STARTED', 'SETTLED', 'TEST_BODY', 'TEST_HOOKS', 'DRIVEN_TEST', 'DRIVEN_SHORT', 'INPUT_DELAY_WAIT', 'FIRST_IN_LINE_WAIT',
     ]))
   })
 
@@ -51,6 +57,7 @@ describe('fast-fail mode', () => {
   it('gives each constant its third on a capable machine', () => {
     expect(fast({})).toEqual({
       DRAWN: 1667, CORE_ANSWER: 1667, WINDOW_PAINTED: 5000, APP_STARTED: 10000, SETTLED: 3333, TEST_BODY: 6667, TEST_HOOKS: 10000,
+      DRIVEN_TEST: 40000, DRIVEN_SHORT: 20000,
       TRUSTED_MARGIN: 500, INPUT_DELAY_WAIT: 700, FIRST_IN_LINE_WAIT: 1500,
     })
   })
@@ -58,6 +65,7 @@ describe('fast-fail mode', () => {
   it('gives each constant its third under CI', () => {
     expect(fast({ CI: 'true' })).toEqual({
       DRAWN: 5000, CORE_ANSWER: 5000, WINDOW_PAINTED: 15000, APP_STARTED: 30000, SETTLED: 8333, TEST_BODY: 13333, TEST_HOOKS: 20000,
+      DRIVEN_TEST: 80000, DRIVEN_SHORT: 40000,
       TRUSTED_MARGIN: 1000, INPUT_DELAY_WAIT: 1200, FIRST_IN_LINE_WAIT: 2000,
     })
   })
@@ -77,5 +85,32 @@ describe('fast-fail mode', () => {
 
   it.each(['0', '', 'true', 'yes'])('is on only for HETU_FAST_FAIL=1, not %j', value => {
     expect(waitsFor({ HETU_FAST_FAIL: value })).toEqual(local)
+  })
+})
+
+describe('the driven suites', () => {
+  it('holds what each config used before the constants, so nothing loosens on a capable machine', () => {
+    expect(local.DRIVEN_TEST).toBe(120_000)
+    expect(local.DRIVEN_SHORT).toBe(60_000)
+  })
+
+  it('keeps the short driven limit under the full one', () => {
+    for (const set of [local, ci, waitsFor({ HETU_FAST_FAIL: '1' })]) expect(set.DRIVEN_SHORT).toBeLessThan(set.DRIVEN_TEST)
+  })
+})
+
+describe('the six vitest configs', () => {
+  const limits = (config: { test?: { testTimeout?: number, hookTimeout?: number } }) => [config.test?.testTimeout, config.test?.hookTimeout]
+  const here = waitsFor(process.env)
+
+  it.each([
+    ['unit', unit, [here.TEST_BODY, here.TEST_HOOKS]],
+    ['e2e', e2e, [here.DRIVEN_TEST, here.DRIVEN_TEST]],
+    ['installed', installed, [here.DRIVEN_TEST, here.DRIVEN_SHORT]],
+    ['look', look, [here.DRIVEN_SHORT, here.DRIVEN_TEST]],
+    ['packaged', packaged, [here.DRIVEN_TEST, here.DRIVEN_SHORT]],
+    ['tier 0', tier0, [here.DRIVEN_TEST, here.DRIVEN_TEST]],
+  ])('takes the %s config\'s body and hook limits from waits.ts', (_name, config, expected) => {
+    expect(limits(config)).toEqual(expected)
   })
 })
