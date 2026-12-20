@@ -179,7 +179,10 @@ describe('a task mark as the text changes', () => {
     const started = performance.now()
     for (let i = 0; i < 10; i++) state = state.update({ changes: { from: 8, insert: 'z' } }).state
     expect((performance.now() - started) / 10).toBeLessThan(100)
-    expect(boxes(state)).toHaveLength(500)
+    // The boxes are counted outside the timed changes, on a state whose syntax tree is complete. The parse after a change runs
+    // on a clock budget, so on a busy runner the tree after the last change can stop short of a box and the count comes up short
+    ensureSyntaxTree(state, state.doc.length, 10_000)
+    expect(boxes(state.update({ selection: { anchor: 1 } }).state)).toHaveLength(500)
   })
 })
 
