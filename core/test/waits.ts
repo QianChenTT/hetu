@@ -84,7 +84,7 @@ const ON_CI: Set = {
 }
 
 // The CI variable as GitHub sets it. Empty, false and 0 are no CI
-const onCi = (env: NodeJS.ProcessEnv) => env.CI !== undefined && !['', 'false', '0'].includes(env.CI)
+export const onCi = (env: NodeJS.ProcessEnv) => env.CI !== undefined && !['', 'false', '0'].includes(env.CI)
 
 // Fast-fail mode is for red sweeps only, on HETU_FAST_FAIL=1 and nothing else
 const fastFail = (env: NodeJS.ProcessEnv) => env.HETU_FAST_FAIL === '1'
