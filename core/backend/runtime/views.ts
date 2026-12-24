@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { frameOwner, viewsHost } from '../../api/ids.ts'
 import type { PluginFile } from '../../lib/hash-files.ts'
-import { IMAGE_CSP, type Served } from './lib.ts'
+import { IMAGE_CSP, CONTENT_TYPES, type Served } from './lib.ts'
 
 // Each running plugin's frames and icons, on a host of the plugin's own, hetu://<id>.views with each _ in the id
 // written -- (viewsHost in api/ids.ts), so Chromium gives each plugin's frames a renderer of their own. Served from the
@@ -12,15 +12,6 @@ import { IMAGE_CSP, type Served } from './lib.ts'
 // host shows no other plugin's icons.
 // Every token of an incarnation ends with it, and every token ends when the editor page unloads. At the root of each
 // token, hetu-theme.css holds hetu's theme as the editor page last set it, offered to the frame and never checked
-
-const TYPES: Readonly<Record<string, string>> = Object.freeze({
-  html: 'text/html; charset=utf-8',
-  css: 'text/css; charset=utf-8',
-  js: 'text/javascript; charset=utf-8',
-  svg: 'image/svg+xml',
-  png: 'image/png',
-  woff2: 'font/woff2',
-})
 
 // A path in the plugin: lower case names, digits, dots, dashes and underscores, one known extension. No segment starts
 // with a dot, so none is . or .., and nothing escaped gets through
@@ -115,14 +106,14 @@ export class ViewFiles {
     if (held === undefined || held.plugin !== at.plugin || match === null) return null
     const running = this.running.get(held.plugin)
     if (running === undefined || running.incarnation !== held.incarnation) return null
-    if (path === THEME_FILE) return { bytes: this.themeSheet, type: TYPES.css as string, csp: frameCsp(held.plugin, at.first) }
+    if (path === THEME_FILE) return { bytes: this.themeSheet, type: CONTENT_TYPES.css as string, csp: frameCsp(held.plugin, at.first) }
     if (match[1] === 'html') {
       if (path !== held.entry || held.served) return null
       held.served = true
     }
     const bytes = running.files.get(path)
     if (bytes === undefined) return null
-    return { bytes, type: TYPES[match[1] as string] as string, csp: frameCsp(held.plugin, at.first) }
+    return { bytes, type: CONTENT_TYPES[match[1] as string] as string, csp: frameCsp(held.plugin, at.first) }
   }
 
   private icon(plugin: string, rest: string[]): Served | null {
@@ -130,7 +121,7 @@ export class ViewFiles {
     const match = PATH.exec(path)
     if (match === null || (match[1] !== 'svg' && match[1] !== 'png')) return null
     const bytes = this.running.get(plugin)?.files.get(path)
-    return bytes === undefined ? null : { bytes, type: TYPES[match[1]] as string, csp: IMAGE_CSP }
+    return bytes === undefined ? null : { bytes, type: CONTENT_TYPES[match[1]] as string, csp: IMAGE_CSP }
   }
 
   private drop(id: string): void {

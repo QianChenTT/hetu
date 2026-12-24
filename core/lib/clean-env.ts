@@ -137,20 +137,19 @@ export async function findProgram(name: string, options: FindOptions): Promise<s
   const platform = options.platform ?? process.platform
   const outside = await realFolders(options.outside)
   const spellings = (file: string) => (platform === 'win32' && path.extname(file) === '' ? extensions.map(extension => file + extension) : [file])
-  if (path.isAbsolute(name)) {
-    for (const file of spellings(name)) {
-      const found = await runnable(file, outside, platform)
+  const firstOf = async (file: string) => {
+    for (const spelling of spellings(file)) {
+      const found = await runnable(spelling, outside, platform)
       if (found !== null) return found
     }
     return null
   }
+  if (path.isAbsolute(name)) return firstOf(name)
   if (name === '' || name.includes('/') || name.includes('\\')) return null
   for (const folder of (options.path ?? '').split(path.delimiter)) {
     if (folder === '' || !path.isAbsolute(folder)) continue
-    for (const file of spellings(path.join(folder, name))) {
-      const found = await runnable(file, outside, platform)
-      if (found !== null) return found
-    }
+    const found = await firstOf(path.join(folder, name))
+    if (found !== null) return found
   }
   return null
 }

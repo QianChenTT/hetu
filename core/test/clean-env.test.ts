@@ -153,6 +153,17 @@ describe('a program looked up by name', () => {
     expect(await findProgram('TOOL.COM', { path: lookup, outside: [] })).toBe(com)
   })
 
+  it('tries each spelling in turn on Windows, for a bare name and for an absolute path', async () => {
+    const root = await temp()
+    const com = await program(path.join(root, 'bin'), 'tool.com')
+    const bare = path.join(root, 'bin', 'tool')
+    expect(await findProgram('tool', { path: path.join(root, 'bin'), outside: [], platform: 'win32' })).toBe(com)
+    expect(await findProgram(bare, { path: '', outside: [], platform: 'win32' })).toBe(com)
+    const exe = await program(path.join(root, 'bin'), 'tool.exe')
+    expect(await findProgram('tool', { path: path.join(root, 'bin'), outside: [], platform: 'win32' })).toBe(exe)
+    expect(await findProgram(bare, { path: '', outside: [], platform: 'win32' })).toBe(exe)
+  })
+
   it.runIf(!win)('takes only a file the user may execute', async () => {
     const root = await temp()
     const file = path.join(root, 'tool')

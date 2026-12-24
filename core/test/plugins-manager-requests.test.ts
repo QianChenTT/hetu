@@ -510,6 +510,22 @@ describe('the core actions the plugins manager serves', () => {
     expect((await made.pluginsManager.serve(call(trusted, 'security.list')) as SecurityList).limits.all.readyMs).toBe(20000)
   })
 
+  // A plugin id can be a name every object has
+  it('keeps the limit tables free of a prototype through each change that writes them', async () => {
+    const made = await harness({ folder: { alpha: worker('alpha'), beta: worker('beta') }, entries: { alpha: signed(), beta: signed() } })
+    await made.pluginsManager.start()
+    const bare = (...tables: (object | undefined)[]) => expect(tables.map(table => Object.getPrototypeOf(table))).toEqual(tables.map(() => null))
+    await made.pluginsManager.apply({ kind: 'limit.set', constant: 'readyMs', value: 20000, plugin: null })
+    await made.pluginsManager.apply({ kind: 'limit.set', constant: 'callsInFlight', value: 8, plugin: 'alpha' })
+    await made.pluginsManager.apply({ kind: 'limit.set', constant: 'callsInFlight', value: 8, plugin: 'beta' })
+    const set = made.pluginsManager.limits()
+    bare(set.all, set.plugins, set.plugins.alpha)
+    await made.pluginsManager.apply({ kind: 'plugin.reset', plugin: 'alpha' })
+    bare(made.pluginsManager.limits().plugins)
+    await made.pluginsManager.apply({ kind: 'plugin.remove', plugin: 'beta' })
+    bare(made.pluginsManager.limits().plugins)
+  })
+
   it('names the notes folder once luoshu.pick applies', async () => {
     const made = await harness()
     await made.pluginsManager.start()

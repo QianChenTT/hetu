@@ -4,6 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Session } from 'electron'
 import { allowed, lockDown, NONCE_MARK, partition, ROLES, serve } from '../backend/runtime/sessions.ts'
+import { ViewFiles } from '../backend/runtime/views.ts'
 
 let root = ''
 
@@ -80,6 +81,23 @@ describe('the sessions', () => {
     const style = await serve('editor', get('hetu://editor/parts/shell.css'), root)
     expect(style.status).toBe(200)
     expect(style.headers.get('content-type')).toBe('text/css; charset=utf-8')
+  })
+
+  it('serves each kind of file under its own type, from a page\'s folder and from a running plugin\'s bytes', async () => {
+    const types = {
+      html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8',
+      svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2',
+    }
+    const names = Object.keys(types).map(kind => `kind.${kind}`)
+    for (const name of names) await writeFile(path.join(root, 'trusted', name), name)
+    const views = new ViewFiles({ token: () => '1'.repeat(32) })
+    views.started('kanban', 1, names.map(name => ({ path: name, bytes: Buffer.from(name) })), { board: 'kind.html' })
+    const frame = views.mint('kanban', 'board')!
+    for (const [kind, type] of Object.entries(types)) {
+      expect((await serve('trusted', get(`hetu://trusted/kind.${kind}`), root)).headers.get('content-type'), kind).toBe(type)
+      expect(views.serve(frame.replace(/html$/, kind))?.type, kind).toBe(type)
+    }
+    for (const kind of ['svg', 'png']) expect(views.serve(`hetu://kanban.views/icon/kind.${kind}`)?.type, kind).toBe(types[kind as keyof typeof types])
   })
 
   it('serves no other role\'s page, no host without pages yet and nothing outside its folder', async () => {

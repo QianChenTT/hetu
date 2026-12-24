@@ -135,11 +135,6 @@ export function toggled<T>(list: readonly T[], item: T, on: boolean): T[] {
   return on ? [...rest, item] : rest
 }
 
-// A table with no prototype that can still be written, as the state's own limit tables are
-export function bare<T extends object>(entries: T): T {
-  return Object.assign(Object.create(null), entries)
-}
-
 // What every part of the plugins manager shares: the fields, what the core handed over, the small readers and writers
 // every step uses and how a plugin's status is judged. The parts above it are the lifecycle, the pairs' state, the
 // classes, the install, the changes and the plugins manager joining them
