@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DRAFT_GRACE_CAP_MS } from '../backend/runtime/quit.ts'
 import { draftKey } from '../frontend/editor/drafts.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
 import { HELD_MS } from '../frontend/editor/compose-hold.ts'
@@ -440,6 +441,21 @@ describe('drafts', () => {
     // The list's write after the save waits on a draft key's hash, which settles outside the faked timers
     await until(() => core.calls('editor.draftsKept').length > 0)
     expect(core.calls('editor.draftsKept')).toHaveLength(1)
+  })
+
+  it('keeps the text as a draft and never says so while its save never ends, so the quit runs its grace out (EP-23.16)', async () => {
+    const { notes, views, core, space } = started({ 'a.md': 'a' })
+    const a = await notes.open('a.md')
+    views.type(a, 'a typed')
+    notes.changed(a)
+    core.answers['luoshu.write'] = () => new Promise(() => {})
+    core.event('core.quitting')
+    await until(() => core.calls('luoshu.write').length > 0)
+    // Kept before the save was sent, not by the timer that keeps drafts as the human types
+    expect(space.get(keyOf('a.md'))).toMatchObject({ path: 'a.md', text: 'a typed' })
+    await vi.advanceTimersByTimeAsync(DRAFT_GRACE_CAP_MS)
+    expect(space.get(keyOf('a.md'))).toMatchObject({ path: 'a.md', text: 'a typed' })
+    expect(core.calls('editor.draftsKept')).toEqual([])
   })
 
   // One note's save that fails cuts no other short: the quit waits for every write still on its way (EP-46.1)

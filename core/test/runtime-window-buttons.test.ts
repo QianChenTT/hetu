@@ -47,15 +47,21 @@ describe('a window\'s own buttons', () => {
 
   it('minimize, maximize, restore a maximized window and close it through its own close', () => {
     const window = new FakeWindow()
-    for (const action of ['app.minimize', 'app.maximize', 'app.maximize', 'app.maximize', 'app.close'] as const) expect(pressButton(action, window)).toBeNull()
+    for (const action of ['app.minimize', 'app.maximize', 'app.maximize', 'app.maximize', 'app.close'] as const) expect(pressButton(action, window, false)).toBeNull()
     expect(window.did).toEqual(['minimize', 'maximize', 'unmaximize', 'maximize', 'close'])
   })
 
+  it('do nothing during a quit, whose hidden windows a maximize would show again (EP-23.16)', () => {
+    const window = new FakeWindow()
+    for (const action of windowButtons) expect(pressButton(action, window, true)).toBeNull()
+    expect(window.did).toEqual([])
+  })
+
   it('refuse with no window to act on or one that is gone, and touch no other', () => {
-    for (const action of windowButtons) expect(refused(() => pressButton(action, null))).toEqual({ code: 'unavailable' })
+    for (const action of windowButtons) expect(refused(() => pressButton(action, null, false))).toEqual({ code: 'unavailable' })
     const gone = new FakeWindow()
     gone.destroyed = true
-    for (const action of windowButtons) expect(refused(() => pressButton(action, gone))).toEqual({ code: 'unavailable' })
+    for (const action of windowButtons) expect(refused(() => pressButton(action, gone, false))).toEqual({ code: 'unavailable' })
     expect(gone.did).toEqual([])
   })
 })
@@ -84,7 +90,7 @@ describe('what main tells a window of whether it is maximized', () => {
     tellMaximized(window, contents, maximized => told.push(maximized))
     expect(told).toEqual([])
     contents.emit('did-navigate')
-    pressButton('app.maximize', window)
+    pressButton('app.maximize', window, false)
     // Win+Up, a snap or a double click on the bar, with no press of hetu's own button
     window.emit('unmaximize')
     window.emit('maximize')

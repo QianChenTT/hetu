@@ -88,9 +88,19 @@ export class Ending {
 
 // How long windows hear core.quitting before a quit after a failure goes on, so the editor can keep a draft
 export const QUIT_GRACE_MS = 2000
-// The most a quit the human asked for waits after core.quitting before its windows close, for the same drafts. It goes on
-// sooner once every open editor said its drafts are kept. The native box of the stopped mode waits it in full
-export const DRAFT_GRACE_CAP_MS = 750
+// The most a quit the human asked for waits after core.quitting before its windows close, for the notes to be saved and
+// the drafts kept. It goes on sooner once every open editor said its drafts are kept, so only a slow disk waits. 5 s
+// holds writes of about a second each, as seen on a busy machine, and still ends a quit whose save never does. The
+// windows are off the screen meanwhile
+export const DRAFT_GRACE_CAP_MS = 5000
+// The longest a window a human sees may stay on the screen from the start of a quit the human asked for, whatever a save
+// does. A quarter of a second still reads as at once. The hide comes in the quit's first turn, about 10 ms on a capable
+// machine, so the rest is room for a slow one. No code waits on it, the end-to-end test holds the quit to it
+export const HIDE_WITHIN_MS = 250
+// How long the stopped mode's native box waits after core.quitting before it closes an open editor, always in full. The
+// editor stays on the screen and the box is not up yet, so it is the shorter wait: time to keep a draft on a disk that
+// is not slow, under a second of a stop nobody was told about
+export const BOX_GRACE_MS = 750
 
 // What a close of the editor window does. A close main makes itself goes on, as Quit closing the windows and the
 // stopped mode leaving only the trusted window. A human close during a quit or once a failure is on its way to quitting
@@ -107,10 +117,14 @@ export type QuitWindow = { close(): void, hide(): void, isDestroyed(): boolean }
 export type QuitRunParts<W> = {
   // The windows a human sees
   windows(): Iterable<W>
-  // How many editor windows are open, each of which says once its drafts are kept
+  // Hides the app as a whole where the system can, nothing elsewhere
+  hideApp(): void
+  // How many editor windows are open with a page that hears core.quitting, each of which says once its drafts are kept
   editors(): number
-  // Tells the windows hetu quits when they get a grace to keep their drafts, true when told
-  announce(): boolean
+  // Whether the windows get a grace to keep their drafts, asked once as the quit starts
+  graced(): boolean
+  // Tells the windows hetu quits, in a quit that gives a grace
+  announce(): void
   wait(ms: number): Promise<void>
   // All after the windows closed: the plugins manager's leave, Quit in its order, the hidden renderers
   finish(): Promise<void>
@@ -141,18 +155,30 @@ export class QuitRun<W extends QuitWindow> {
   }
 
   // The first before-quit starts the quit and later ones join it. Set before any of it runs, so a close or a quit from
-  // inside it never starts a second
+  // inside it never starts a second. The app and then its windows hide before this returns, ahead of every other step,
+  // so none that fails or is slow keeps one on the screen. An announce that throws is told at the exit, and the quit
+  // goes on in its order with its grace, since some editor may have heard it
   start(): void {
     if (this.run !== null) return
+    const graced = this.parts.graced()
+    let unheard: unknown = null
     this.run = Promise.resolve().then(async () => {
-      if (this.parts.announce()) {
-        for (const window of this.parts.windows()) if (!window.isDestroyed()) window.hide()
+      if (graced) {
+        try {
+          this.parts.announce()
+        } catch (err) {
+          unheard = err
+        }
         this.keptAll()
         await Promise.race([this.parts.wait(DRAFT_GRACE_CAP_MS), this.allKept.promise])
       }
       for (const window of this.parts.windows()) this.close(window)
       await this.parts.finish()
-    }).then(() => this.parts.exit(null), (err: unknown) => this.parts.exit(err))
+    }).then(() => this.parts.exit(unheard), (err: unknown) => this.parts.exit(err))
+    if (!graced) return
+    // The app before its windows: a macOS full screen whose window alone hides stays up empty until the process ends
+    this.parts.hideApp()
+    for (const window of this.parts.windows()) if (!window.isDestroyed()) window.hide()
   }
 
   // An editor window said its drafts are kept after core.quitting. No other window and no plugin ends the grace. One
@@ -162,6 +188,11 @@ export class QuitRun<W extends QuitWindow> {
     if (this.run === null) return
     this.kept++
     this.keptAll()
+  }
+
+  // An editor's page went, by a crash or a close, and will never answer, so the quit doesn't wait for it
+  editorGone(): void {
+    if (this.run !== null) this.keptAll()
   }
 
   private keptAll(): void {
@@ -250,10 +281,10 @@ export function afterFailure(
       if (retry) parts.ending.relaunch()
       parts.quit(1, retry && relaunches({ packaged: parts.packaged, env: parts.env }))
     }
-    // An open editor hears core.quitting and gets the draft grace a Quit gives, since the box blocks main once shown
+    // An open editor hears core.quitting and gets a grace to keep its drafts, since the box blocks main once shown
     if (!parts.anyEditorOpen()) return boxed()
     parts.announce()
-    parts.later(boxed, DRAFT_GRACE_CAP_MS)
+    parts.later(boxed, BOX_GRACE_MS)
     return
   }
   if (failure.action === 'stopped') {

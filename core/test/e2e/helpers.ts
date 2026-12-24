@@ -268,3 +268,17 @@ export const slowReads = (app: ElectronApplication, ms: number) => app.evaluate(
   }
   process.getBuiltinModule('node:module').syncBuiltinESMExports()
 }, ms)
+
+// Each write of a note takes ms longer from now on, held where main opens the file it writes the text into before the
+// rename. Only files in folder, so the drafts and the log are written as fast as ever
+export const slowWrites = (app: ElectronApplication, folder: string, ms: number) => app.evaluate((_electron, [folder, wait]) => {
+  const files = process.getBuiltinModule('node:fs/promises') as unknown as { open: (...args: unknown[]) => Promise<unknown> }
+  const { basename, dirname } = process.getBuiltinModule('node:path')
+  const open = files.open
+  files.open = async (...args) => {
+    // By the folder's own name, which is random, since main may spell its path another way
+    if (args[1] === 'wx' && basename(dirname(String(args[0]))) === basename(folder)) await new Promise(resolve => setTimeout(resolve, wait))
+    return open(...args)
+  }
+  process.getBuiltinModule('node:module').syncBuiltinESMExports()
+}, [folder, ms] as const)
