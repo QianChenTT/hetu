@@ -16,7 +16,8 @@ import type { Staging } from './header.ts'
 import { readPlugin, type Read } from './verify.ts'
 import { PluginsInventory } from './inventory.ts'
 import type { Classed } from './classes.ts'
-import { type UpdateOutcome, type Known, isOne, isModule, refused, placeOf, toggled, bare } from './base.ts'
+import { type UpdateOutcome, type Known, isOne, isModule, refused, placeOf, toggled } from './base.ts'
+import { bare } from '../lib/bare.ts'
 
 // The changes: the queue of held requests, applying a change the human confirmed or that narrows and the staged
 // updates, each written through the state store

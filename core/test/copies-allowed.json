@@ -94,7 +94,7 @@
       "hash": "45618560e67450f5",
       "at": [
         "core/backend/boot/boot.ts:56-60",
-        "core/backend/boot/state.ts:197-200"
+        "core/backend/boot/state.ts:193-196"
       ],
       "judged": "An unreadable lock file stops the start with a message naming the file while an unreadable state file goes up as its own error"
     },
@@ -125,23 +125,11 @@
     {
       "files": [
         "core/backend/boot/state.ts",
-        "core/backend/plugins-manager/base.ts"
-      ],
-      "hash": "cb81b7e639e95a46",
-      "at": [
-        "core/backend/boot/state.ts:38-43",
-        "core/backend/plugins-manager/base.ts:139-146"
-      ],
-      "judged": "not yet"
-    },
-    {
-      "files": [
-        "core/backend/boot/state.ts",
         "core/backend/providers/luoshu/luoshu.ts"
       ],
       "hash": "153d478ed3c86d72",
       "at": [
-        "core/backend/boot/state.ts:197-202",
+        "core/backend/boot/state.ts:193-198",
         "core/backend/providers/luoshu/luoshu.ts:239-244"
       ],
       "judged": "One reads a state file and the other hashes a note, and each module decides for itself which disk errors mean the file is gone"
@@ -153,7 +141,7 @@
       ],
       "hash": "32d147def6696b83",
       "at": [
-        "core/backend/boot/state.ts:198-205",
+        "core/backend/boot/state.ts:194-201",
         "core/backend/providers/luoshu/luoshu.ts:240-247"
       ],
       "judged": "One reads a state file and the other hashes a note, and each module decides for itself which disk errors mean the file is gone"
@@ -165,7 +153,7 @@
       ],
       "hash": "4ee737ee5226fd29",
       "at": [
-        "core/backend/boot/state.ts:197-201",
+        "core/backend/boot/state.ts:193-197",
         "core/backend/providers/storage/store.ts:83-87"
       ],
       "judged": "A missing state file means a first start and a missing storage file means no value, and each module decides for itself which disk errors mean the file is gone"
@@ -177,7 +165,7 @@
       ],
       "hash": "25b580ba531dbd29",
       "at": [
-        "core/backend/boot/state.ts:302-311",
+        "core/backend/boot/state.ts:298-307",
         "core/lib/event-log.ts:254-263"
       ],
       "judged": "not yet"
@@ -189,7 +177,7 @@
       ],
       "hash": "34de6a4af15102f1",
       "at": [
-        "core/backend/boot/state.ts:306-314",
+        "core/backend/boot/state.ts:302-310",
         "core/lib/event-log.ts:258-267"
       ],
       "judged": "not yet"
