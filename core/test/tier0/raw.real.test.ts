@@ -4,8 +4,8 @@
 import type { Page } from 'playwright'
 import { describe, expect, it } from 'vitest'
 import { start, until, type Instance } from './instance.ts'
-import { agree, readState } from './state.ts'
-import { current, note, openFromFiles, shownNote, step, typeInNote } from './journeys/steps.ts'
+import { readState } from './state.ts'
+import { current, note, openFromFiles, shownNote, sizeWindow, step, typeInNote } from './journeys/steps.ts'
 
 type Box = { left: number, top: number, width: number, height: number }
 
@@ -23,28 +23,24 @@ async function boxOf(editor: Page, selector: string): Promise<Box> {
   return { left: box.x, top: box.y, width: box.width, height: box.height }
 }
 
-// The part of the editor's box inside the stage, which is what Real text covers while it is large enough
-async function onStage(editor: Page): Promise<Box> {
-  const [at, stage] = [await boxOf(editor, EDITOR), await boxOf(editor, '#stage')]
-  const left = Math.max(at.left, stage.left)
-  const top = Math.max(at.top, stage.top)
-  return { left, top, width: Math.min(at.left + at.width, stage.left + stage.width) - left, height: Math.min(at.top + at.height, stage.top + stage.height) - top }
-}
-
 const near = (a: Box, b: Box) => (['left', 'top', 'width', 'height'] as const).every(side => Math.abs(a[side] - b[side]) <= 1)
 
-// Waits for Real text to be drawn at the box wanted, which follows the layout by a frame, then says both when it isn't
+// Waits for Real text to be drawn at the box wanted, which follows the layout by a frame, then says both when it isn't.
+// A wait in which either box was never read says that
 async function sitsAt(editor: Page, wanted: () => Promise<Box>, what: string): Promise<Box> {
-  let got: Box | null = null
-  let want: Box | null = null
+  let read: { got: Box, want: Box } | null = null
   await until(async () => {
-    got = await boxOf(editor, '#raw')
-    want = await wanted()
-    return near(got, want)
-  }, what).catch(() => expect(got, what).toEqual(want))
-  return got!
+    read = { got: await boxOf(editor, '#raw'), want: await wanted() }
+    return near(read.got, read.want)
+  }, what).catch((error: unknown) => {
+    const last = read as { got: Box, want: Box } | null
+    if (last === null) throw new Error(`${what}: a box was never read`, { cause: error })
+    expect(last.got, what).toEqual(last.want)
+    throw error
+  })
+  return read!.got
 }
-const overEditor = (editor: Page, what: string) => sitsAt(editor, () => onStage(editor), `Real text over the editor's box, ${what}`)
+const overEditor = (editor: Page, what: string) => sitsAt(editor, () => boxOf(editor, EDITOR), `Real text over the editor's box, ${what}`)
 const overStage = (editor: Page, what: string) => sitsAt(editor, () => boxOf(editor, '#stage'), `Real text over the whole stage, ${what}`)
 
 // The points of a box, a grid from just inside one edge to just inside the other, where something else than Real text
@@ -109,14 +105,9 @@ async function threshold(instance: Instance, editor: Page, divider: typeof LEFT 
   await overStage(editor, `the editor's ${side} ${at - 1} px with the least ${floor}`)
 }
 
-// The editor window's content, its size set as no hand can in a hidden window, and the stage once the page took it
+// The stage once the window has the size
 async function resize(instance: Instance, editor: Page, width: number, height: number): Promise<Box> {
-  await instance.app.evaluate(({ BrowserWindow }, [width, height]) => {
-    BrowserWindow.getAllWindows().find(each => each.webContents.getURL() === 'hetu://editor/')!.setContentSize(width, height)
-  }, [width, height] as const)
-  instance.harnessed(`set the editor window's content size to ${width}x${height}`)
-  await until(async () => await editor.evaluate(() => innerWidth) === width && await editor.evaluate(() => innerHeight) === height, `a window of ${width}x${height}`)
-  await agree(instance, { landed: () => true })
+  await sizeWindow(instance, editor, width, height)
   return boxOf(editor, '#stage')
 }
 
@@ -149,6 +140,7 @@ describe('Real text on the driven build', () => {
     const followed = await overEditor(editor, 'after the left side grew')
     expect(Math.round(first.width - followed.width)).toBe(60)
     const start0 = await boxOf(editor, EDITOR)
+    expect(least(await boxOf(editor, '#stage')).width, 'the share is the least width here').toBeGreaterThan(320)
     await threshold(instance, editor, LEFT)
     await covers(editor)
     // Over the whole stage it covers the dividers too, so it closes for the drag back
@@ -157,6 +149,7 @@ describe('Real text on the driven build', () => {
     await openRaw(instance, editor)
     await overEditor(editor, 'wide enough again')
     const tall = await boxOf(editor, EDITOR)
+    expect(least(await boxOf(editor, '#stage')).height, 'the share is the least height here').toBeGreaterThan(200)
     await threshold(instance, editor, BOTTOM)
     await covers(editor)
     await closeRaw(instance, editor)

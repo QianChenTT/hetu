@@ -36,6 +36,19 @@ export const shownNote = (editor: Page) => editor.locator('[data-hetu-editor]:no
 
 export const step = (instance: Instance, landed: AgreeOptions['landed']) => agree(instance, { landed })
 
+// Two frames of the page: what is laid over a layout's places follows them by one
+export const framesDrawn = (editor: Page) => editor.evaluate(() => new Promise<void>(done => { requestAnimationFrame(() => requestAnimationFrame(() => done())) }))
+
+// The editor window's content, its size set as no hand can in a hidden window, and laid out at that size
+export async function sizeWindow(instance: Instance, editor: Page, width: number, height: number): Promise<void> {
+  await instance.app.evaluate(({ BrowserWindow }, [width, height]) => {
+    BrowserWindow.getAllWindows().find(each => each.webContents.getURL() === 'hetu://editor/')!.setContentSize(width, height)
+  }, [width, height] as const)
+  instance.harnessed(`set the editor window's content size to ${width}x${height}`)
+  await until(async () => await editor.evaluate(() => innerWidth) === width && await editor.evaluate(() => innerHeight) === height, `a window of ${width}x${height}`)
+  await framesDrawn(editor)
+}
+
 // Opens the note at path from Files, each folder above it opened first by a click on its row. Its tab must say it is
 // saved, or with unsaved that it isn't, for a note already open that comes to the front with its unsaved text
 export async function openFromFiles(instance: Instance, editor: Page, note: string, { unsaved = false } = {}): Promise<Agreed> {
