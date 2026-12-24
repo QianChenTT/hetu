@@ -8,6 +8,7 @@ import { findProgram } from '../../../lib/clean-env.ts'
 import type { Caller } from '../../../api/envelope.ts'
 import type { Call } from '../../../api/policy-jobs.ts'
 import { createHistory, type History } from '../../../backend/providers/history/history.ts'
+import { CORE_ANSWER, LONG_TEST_BODY, SETTLED } from '../../waits.ts'
 import { ask, callOf, cleanup, commitOf, editor, git, logOf, place, started, type Place } from './helpers.ts'
 
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex')
@@ -639,6 +640,78 @@ describe('what a stopped git leaves behind', () => {
     }
     for (const name of names) expect(await textsOf(history, name)).toEqual(texts)
   }, 60000)
+
+  // Git for Windows puts a small git.exe on the PATH that starts the real one and waits for it, so a close ends the first
+  // and the real git goes on. Here a script stands in for it. Once armed, the real git of the step cut waits until the
+  // next commit is at the step meets, or tries looks 20 ms apart, and the next commit waits there until that git is done
+  // or gone. go lets that git run
+  async function smallGit(cut: string, meets: string, tries: number) {
+    const real = (await findProgram('git', { path: process.env.PATH, outside: [] }))!
+    const bin = path.join(where.base, 'cmd')
+    await mkdir(bin)
+    const at = (name: string) => path.join(where.base, name)
+    await writeFile(path.join(bin, 'git'), `#!/bin/sh
+case " $* " in
+  *' ${cut} '*) if [ -e '${at('armed')}' ]; then
+    /bin/rm '${at('armed')}'
+    /bin/sh -c 'echo $$ > "${at('pid')}"; n=0; while [ ! -e "${at('met')}" ] && [ $n -lt ${tries} ]; do n=$((n+1)); /bin/sleep 0.02; done; "${real}" "$@"; code=$?; : > "${at('done')}"; exit $code' git "$@"
+    exit $?
+  fi;;
+esac
+case " $* " in
+  *' ${meets} '*) if [ -s '${at('pid')}' ]; then
+    : > '${at('met')}'
+    while [ ! -e '${at('done')}' ] && kill -0 "$(/bin/cat '${at('pid')}')" 2>/dev/null; do /bin/sleep 0.02; done
+  fi;;
+esac
+'${real}' "$@"
+`, { mode: 0o755 })
+    return {
+      path: bin,
+      // Closes history once the git of the step cut is at work in a commit of a.md
+      async closeAt(history: History) {
+        await writeFile(at('armed'), '')
+        const going = ask(history, 'history.commit', { paths: ['a.md'], message: 'cut' })
+        await expect.poll(() => readFile(at('pid'), 'utf8').catch(() => ''), { timeout: CORE_ANSWER }).toMatch(/\d/)
+        history.close()
+        await going
+      },
+      go: () => writeFile(at('met'), ''),
+      done: () => expect.poll(() => exists(at('done')), { timeout: CORE_ANSWER }).toBe(true),
+    }
+  }
+
+  const onceOver = [['update-ref', 'update-ref'], ['read-tree', 'write-tree']]
+
+  it.skipIf(onWindows).each(onceOver)('keeps each text in one commit when the %s of a closed commit lives on until the %s of the next', async (cut, meets) => {
+    const small = await smallGit(cut, meets, 50)
+    let history = await started(where, { path: small.path })
+    await commitOf(history, ['a.md'])
+    await note(where, 'a.md', 'second')
+    await small.closeAt(history)
+    history = await started(where, { path: small.path, leftMs: SETTLED })
+    const next = await ask(history, 'history.commit', { paths: ['a.md'], message: 'next' })
+    // Both looked at, so a red says what was answered and what was kept
+    expect({ answered: inspect(next), texts: await textsOf(history, 'a.md') }).toEqual({ answered: expect.stringMatching(/^{ commit: /), texts: ['second', 'note a'] })
+  }, LONG_TEST_BODY)
+
+  // The same history closed and started again, as hetu does when history is switched off and on
+  it.skipIf(onWindows).each(onceOver)('refuses a commit while the %s of a closed one still runs past the limit and takes it once that is over', async (cut, meets) => {
+    const small = await smallGit(cut, meets, 100_000)
+    const history = await started(where, { path: small.path, leftMs: 100 })
+    await commitOf(history, ['a.md'])
+    await note(where, 'a.md', 'second')
+    await small.closeAt(history)
+    await history.start(where.dataDir)
+    history.role.open({ folder: where.notes, dataDir: where.dataDir, installDir: where.installDir })
+    const commit = () => ask(history, 'history.commit', { paths: ['a.md'], message: 'next' })
+    for (let i = 0; i < 2; i++) expect(await commit()).toEqual({ refused: { code: 'unavailable' } })
+    expect(await textsOf(history, 'a.md')).toEqual(['note a'])
+    await small.go()
+    await small.done()
+    await expect.poll(commit, { timeout: CORE_ANSWER }).toHaveProperty('commit')
+    expect(await textsOf(history, 'a.md')).toEqual(['second', 'note a'])
+  }, LONG_TEST_BODY)
 
   it('leaves a lock that is a link where it is and refuses the commit', async () => {
     const history = await started(where)
