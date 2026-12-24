@@ -12,13 +12,9 @@ import { failed, nameIn, type PluginRow, rowKeyOf, rowOf, slotOf, slotsOf, type 
 import { folderWaits, startupScreen, type Startup } from './startup.ts'
 import { type Choice, stoppedScreen, type StoppedScreen } from './stopped.ts'
 import type { BarLink } from '../lib/window-bar.tsx'
+import type { WindowBridge } from '../preload/window-bridge.ts'
 import { Flag, Store } from './store.ts'
 import { CANCELLED, CONFIRMED, done, inList, notes, READ_OFF, REQUEST_REFUSED, sizeOf, TOO_SOON } from './words.ts'
-
-export type Bridge = {
-  send(message: unknown): void
-  listen(listener: (message: unknown) => void): void
-}
 
 export type { Choice } from './stopped.ts'
 
@@ -443,7 +439,7 @@ const mayBe = (request: HeldRequest, { asks, before }: Extract<Underway, { asks:
 // store the page draws from, null until the first list. Each event is acked. Every change goes back to the core as a request, which applies, waits for the Confirm here or
 // is refused
 export class TrustedPage extends Store<Shown | null> {
-  private readonly bridge: Bridge
+  private readonly bridge: WindowBridge
   private readonly inFocusDelay: () => boolean
   private id = 0
   private readonly pending = new Map<number, (reply: Reply) => void>()
@@ -473,7 +469,7 @@ export class TrustedPage extends Store<Shown | null> {
   readonly barLink: BarLink = { call: (action, args) => this.call(action, args), on: (_topic, heard) => void this.windowHeard.push(heard) }
 
   // inFocusDelay says whether the input delay since the window showed or gained focus still runs
-  constructor(bridge: Bridge, inFocusDelay: () => boolean = () => false) {
+  constructor(bridge: WindowBridge, inFocusDelay: () => boolean = () => false) {
     super(null)
     this.bridge = bridge
     this.inFocusDelay = inFocusDelay

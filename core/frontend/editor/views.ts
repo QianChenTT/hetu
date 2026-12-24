@@ -93,17 +93,15 @@ export class ViewList {
   }
 
   close(owner: string, instance: string): RefusalCode | null {
-    const held = this.instances.get(instance)
-    if (held === undefined) return 'not-found'
-    if (held.owner !== owner) return 'not-granted'
+    const held = this.ownedBy(owner, instance)
+    if (typeof held === 'string') return held
     this.remove(held, true)
     return null
   }
 
   title(owner: string, instance: string, title: string): RefusalCode | null {
-    const held = this.instances.get(instance)
-    if (held === undefined) return 'not-found'
-    if (held.owner !== owner) return 'not-granted'
+    const held = this.ownedBy(owner, instance)
+    if (typeof held === 'string') return held
     held.runtimeTitle = title
     return null
   }
@@ -155,6 +153,13 @@ export class ViewList {
     if (before !== null && before.width === size.width && before.height === size.height) return
     held.size = { ...size }
     this.tell(held.owner, { topic: 'view.shown', instance, width: size.width, height: size.height })
+  }
+
+  // The instance when owner holds the instance, else the refusal code for the asking plugin
+  private ownedBy(owner: string, instance: string): ViewInstance | RefusalCode {
+    const held = this.instances.get(instance)
+    if (held === undefined) return 'not-found'
+    return held.owner === owner ? held : 'not-granted'
   }
 
   private specOf(owner: string, view: string): ViewSpec | null {

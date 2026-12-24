@@ -2,10 +2,7 @@
 // core answers each call once on the window's way in and numbers each event, which the link acks once, before any
 // handler runs, so a handler that throws or calls again never holds the window's credits
 
-export type Bridge = {
-  send(message: unknown): void
-  listen(listener: (message: unknown) => void): void
-}
+import type { WindowBridge } from '../preload/window-bridge.ts'
 
 export type Reply = { ok: boolean, result?: unknown, refusal?: { code: string, reason?: string } }
 
@@ -19,13 +16,13 @@ type Heard = {
 }
 
 export class CoreLink {
-  private readonly bridge: Bridge
+  private readonly bridge: WindowBridge
   private id = 0
   private readonly pending = new Map<number, (reply: Reply) => void>()
   private readonly handlers = new Map<string, ((event: CoreEvent) => void)[]>()
   private started = false
 
-  constructor(bridge: Bridge) {
+  constructor(bridge: WindowBridge) {
     this.bridge = bridge
   }
 

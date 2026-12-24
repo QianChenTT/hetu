@@ -485,18 +485,6 @@
     {
       "files": [
         "core/frontend/editor/bridge.ts",
-        "core/frontend/editor/ui-port.ts"
-      ],
-      "hash": "2abc02e8002dc975",
-      "at": [
-        "core/frontend/editor/bridge.ts:104-112",
-        "core/frontend/editor/ui-port.ts:13-22"
-      ],
-      "judged": "not yet"
-    },
-    {
-      "files": [
-        "core/frontend/editor/bridge.ts",
         "core/frontend/workers/host.ts"
       ],
       "hash": "0953fee2c67b3e3a",
@@ -533,18 +521,6 @@
     {
       "files": [
         "core/frontend/editor/link.ts",
-        "core/frontend/trusted/view.ts"
-      ],
-      "hash": "81a0b341b3989512",
-      "at": [
-        "core/frontend/editor/link.ts:5-10",
-        "core/frontend/trusted/view.ts:18-23"
-      ],
-      "judged": "not yet"
-    },
-    {
-      "files": [
-        "core/frontend/editor/link.ts",
         "core/sdk/editor.ts"
       ],
       "hash": "3f113f71e5ec0a2f",
@@ -565,18 +541,6 @@
         "core/frontend/editor/ui-port.ts:153-157"
       ],
       "judged": "Two verbs that each end by telling the page a view was drawn, which reads best in each case of the switch"
-    },
-    {
-      "files": [
-        "core/frontend/editor/views.ts",
-        "core/frontend/editor/views.ts"
-      ],
-      "hash": "146f308439435338",
-      "at": [
-        "core/frontend/editor/views.ts:95-99",
-        "core/frontend/editor/views.ts:103-107"
-      ],
-      "judged": "not yet"
     },
     {
       "files": [
@@ -625,18 +589,6 @@
         "core/sdk/serving.ts:39-43"
       ],
       "judged": "Two classes that take the same three parts, which is the shape of a constructor"
-    },
-    {
-      "files": [
-        "core/sdk/plugin.ts",
-        "core/sdk/transport.ts"
-      ],
-      "hash": "2d0d1c973c8b1292",
-      "at": [
-        "core/sdk/plugin.ts:75-80",
-        "core/sdk/transport.ts:55-60"
-      ],
-      "judged": "not yet"
     }
   ]
 }

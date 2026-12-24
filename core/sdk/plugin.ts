@@ -7,7 +7,7 @@ import { Editor, type EditorClient } from './editor.ts'
 import { type EventHandler, type EventOptions, Events, type Subscription } from './events.ts'
 import { attempt } from './refused.ts'
 import { type Handler, type IncomingCall, Serving } from './serving.ts'
-import { Sender, type Transport } from './transport.ts'
+import { postOrFail, Sender, type Transport } from './transport.ts'
 import { Ui, type UiClient } from './ui.ts'
 
 // What start and stop get: the calls, the plugin's own facts from init and the hooks around its life
@@ -71,12 +71,7 @@ type Phase = 'init' | 'starting' | 'ready' | 'failed' | 'stopping' | 'stopped'
 function direct(transport: Transport): Pick<Sender, 'send'> {
   return {
     send(message, onFail) {
-      try {
-        transport.post(message)
-      } catch (err) {
-        if (onFail === undefined) console.error('hetu: a message could not be sent', err)
-        else onFail(err)
-      }
+      postOrFail(each => transport.post(each), message, onFail)
     },
   }
 }

@@ -2,6 +2,7 @@ import type { RefusalCode } from '../../api/envelope.ts'
 import type { LayoutState, NodeEventType, Payload, UiCall, UiNode } from '../../api/ui.ts'
 import type { Arrangement } from './layout/arrange.ts'
 import { type Layout, startLayout } from './layout/layout.ts'
+import { Refusal } from './refusal.ts'
 import { Surfaces } from './surfaces.ts'
 import { type ViewBody, ViewList } from './views.ts'
 
@@ -9,14 +10,6 @@ import { type ViewBody, ViewList } from './views.ts'
 // Drawer reads every message, checks the plugin holds the item the verb needs and hands the call here with the owner
 // main named. Every event the human makes goes to the owner of the surface it happened in and no other, the
 // skeleton's to the layout
-
-export class UiRefusal {
-  readonly code: RefusalCode
-
-  constructor(code: RefusalCode) {
-    this.code = code
-  }
-}
 
 // What the page does with what plugins send
 export type UiHooks = {
@@ -127,7 +120,7 @@ export class UiPort {
     switch (call.verb) {
       case 'view.open': {
         const opened = this.views.open(owner, call.args.view)
-        if (!opened.startsWith('v')) throw new UiRefusal(opened as RefusalCode)
+        if (!opened.startsWith('v')) throw new Refusal(opened as RefusalCode)
         this.options.hooks.changed()
         // An owner asking for a view is the layout's to place
         this.openView(opened)
@@ -149,7 +142,7 @@ export class UiPort {
       case 'view.draw': {
         this.own(owner, call.args.instance)
         const applied = this.surfaces.apply(owner, call.args.instance, call.args.ops, false)
-        if ('refusal' in applied) throw new UiRefusal(applied.refusal)
+        if ('refusal' in applied) throw new Refusal(applied.refusal)
         spend(applied.visited)
         this.options.hooks.drawn(owner, call.args.instance)
         return null
@@ -157,12 +150,12 @@ export class UiPort {
       case 'view.post': {
         this.own(owner, call.args.instance)
         const refusal = this.options.hooks.post(owner, call.args.instance, call.args.data)
-        if (refusal !== null) throw new UiRefusal(refusal)
+        if (refusal !== null) throw new Refusal(refusal)
         return null
       }
       case 'view.bind': {
         const bound = call.args.bindings.map(binding => [this.options.normal(binding.key), binding.command] as const)
-        if (bound.some(([key]) => this.options.reserved(key))) throw new UiRefusal('invalid')
+        if (bound.some(([key]) => this.options.reserved(key))) throw new Refusal('invalid')
         this.bindings.set(owner, new Map(bound))
         this.onBindings?.(owner, bound.map(([key]) => key))
         return null
@@ -179,7 +172,7 @@ export class UiPort {
     // Asked before anything is read, so opening never tells a plugin whether a note it can't name exists
     const reach = await this.options.reach(owner, path)
     // A real read only, so a note a plugin opens is never one ui.read reaches through a list grant or its own
-    if (!reach.read) throw new UiRefusal('not-granted')
+    if (!reach.read) throw new Refusal('not-granted')
     // And on where the note is, so a spelling through a link into a folder the plugin can't read opens nothing. It
     // answers as an open whose read failed does, so the plugin can't tell whether a note is there
     await this.options.hooks.open(path, this.resolvedReads(owner), clicked)
@@ -279,8 +272,8 @@ export class UiPort {
 
   private own(owner: string, instance: string): void {
     const found = this.views.owner(instance)
-    if (found === null) throw new UiRefusal('not-found')
-    if (found !== owner) throw new UiRefusal('not-granted')
+    if (found === null) throw new Refusal('not-found')
+    if (found !== owner) throw new Refusal('not-granted')
   }
 
   private dropViews(owner: string): void {

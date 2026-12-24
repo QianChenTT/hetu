@@ -10,8 +10,9 @@ import { type Later, OpenCredit } from '../../api/ui-limits.ts'
 import { later } from '../lib/later.ts'
 import { ComposeHold } from './compose-hold.ts'
 import type { CoreLink } from './link.ts'
+import { Refusal } from './refusal.ts'
 import type { SettingsValue } from './settings.ts'
-import { type Clicked, type UiHooks, UiPort, UiRefusal } from './ui-port.ts'
+import { type Clicked, type UiHooks, UiPort } from './ui-port.ts'
 import type { ViewBody } from './views.ts'
 import type { Versions } from './versions.ts'
 
@@ -99,14 +100,6 @@ type Connection = {
   // ANSWER_MS gone close it, as a move of the caret or a change does at the edit. sent says the command went naming the
   // note, which no edit may answer before
   answering: { instance: string, version: number, selection: string, at: number, sent: boolean } | null
-}
-
-class Refusal {
-  readonly code: RefusalCode
-
-  constructor(code: RefusalCode) {
-    this.code = code
-  }
 }
 
 export class Drawer {
@@ -581,7 +574,7 @@ export class Drawer {
     try {
       answer = reply(call.id, await this.answer(conn, call))
     } catch (err) {
-      answer = refused(call.id, err instanceof Refusal || err instanceof UiRefusal ? err.code : 'failed')
+      answer = refused(call.id, err instanceof Refusal ? err.code : 'failed')
     }
     this.send(conn, answer)
   }

@@ -48,6 +48,8 @@ describe('view instances', () => {
     expect(list.open('kanban', 'files')).toBe('not-found')
     expect(list.open('tree', 'files')).toBe('not-granted')
     expect(list.close('tree', 'v3')).toBe('not-granted')
+    expect(list.close('kanban', 'v9')).toBe('not-found')
+    expect(list.title('kanban', 'v9', 'x')).toBe('not-found')
     expect(list.close('kanban', 'v3')).toBe(null)
     expect(list.owner('v3')).toBe(null)
   })
