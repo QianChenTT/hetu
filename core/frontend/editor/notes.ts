@@ -1,3 +1,4 @@
+import { FewAtOnce } from '../lib/few-at-once.ts'
 import { later } from '../lib/later.ts'
 import { HeldReplaces } from './compose-hold.ts'
 import { type Draft, draftKey, draftsOf, DraftSpace, goneKey, offerKey, refusedRead, sameDraft } from './drafts.ts'
@@ -55,9 +56,8 @@ export class Notes extends DraftSpace {
   private readonly reads = new ReadOrder()
   // Clean tabs an outside save waits to replace until the human's composition in them ended
   private readonly replaceAfterComposing = new HeldReplaces(later)
-  // The opens under way at a start and those waiting for one of them to end
-  private opens = 0
-  private readonly waiting: (() => void)[] = []
+  // The opens of a start, those waiting for one of them to end too
+  private readonly opens = new FewAtOnce(OPENS)
   private n = 0
 
   constructor(link: CoreLink, editors: Editors, tell: (notice: NoteNotice) => void, clock: () => number = () => Date.now()) {
@@ -148,7 +148,7 @@ export class Notes extends DraftSpace {
   // The draft kept last first, a few at once, so one slow read holds no other back. A path with no draft leaves the list
   private async reopenEach(paths: readonly string[], refused: string[], shown: (instance: string) => void): Promise<void> {
     const found: { path: string, kept: Draft[], at: number }[] = []
-    await Promise.all(paths.map(path => this.amongOpens(async () => {
+    await Promise.all(paths.map(path => this.opens.run(async () => {
       const kept = await this.keptFor(path)
       if (kept === null) refused.push(path)
       else if (kept.length === 0) await this.inTurn(() => this.unlist([path]))
@@ -158,7 +158,7 @@ export class Notes extends DraftSpace {
     // What each came to, null for one not opened. The first opened is shown once none before it is under way
     const opened: (string | null | undefined)[] = found.map(() => undefined)
     let told = false
-    await Promise.all(found.map(({ path, kept }, n) => this.amongOpens(async () => {
+    await Promise.all(found.map(({ path, kept }, n) => this.opens.run(async () => {
       opened[n] = await this.reopenOne(path, kept, refused)
       const last = opened.find(instance => instance !== null)
       if (told || last == null) return
@@ -191,17 +191,6 @@ export class Notes extends DraftSpace {
     return this.step(note, async () => {
       if (!note.apart || note.dirty || note.draft !== null || note.draftFrom !== null) return
       await this.offerDraft(note, this.editors.text(note.instance))
-    })
-  }
-
-  // work once fewer than OPENS are under way
-  private async amongOpens(work: () => Promise<void>): Promise<void> {
-    if (this.opens === OPENS) await new Promise<void>(resolve => this.waiting.push(resolve))
-    else this.opens++
-    await work().finally(() => {
-      const next = this.waiting.shift()
-      if (next === undefined) this.opens--
-      else next()
     })
   }
 
