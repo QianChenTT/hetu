@@ -1144,6 +1144,22 @@ describe('the unsaved text of a gone tab', () => {
     expect(kept.find(draft => draft.text === 'of the second tab')).toMatchObject({ path: 'a.md' })
   })
 
+  it('goes while an offer of its tab is discarded, the one kept beside that one offered next', async () => {
+    const window = started()
+    const instance = await window.notes.open('a.md')
+    await typed(window, instance, 'older', 1000)
+    await window.notes.reload(instance)
+    await typed(window, instance, 'newer', 2000)
+    await window.notes.reload(instance)
+    expect(window.notes.opened.get(instance)?.draft?.text).toBe('newer')
+    window.files.delete('a.md')
+    window.core.event('luoshu.changed', 'a.md')
+    await window.notes.discard(instance)
+    await settled()
+    expect(window.notes.opened.get(instance)).toMatchObject({ gone: true, draft: { text: 'older' } })
+    expect(textsKept(window.space)).toEqual(['older'])
+  })
+
   it('goes with a Discard once no open tab holds it, as after a start', async () => {
     const { window } = await madeAgain()
     const next = await restarted(window)
