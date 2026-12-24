@@ -80,7 +80,7 @@ async function pluginWorker(app: ElectronApplication, id: string): Promise<Worke
   return page.workers()[0] as Worker
 }
 
-type Heard = { topic: string, instance?: string, node?: string, type?: string, value?: unknown, data?: unknown, state?: { editors: string[], views: { instance: string }[] } }
+type Heard = { topic: string, view?: string, instance?: string, node?: string, type?: string, value?: unknown, data?: unknown, state?: { editors: string[], views: { instance: string }[] } }
 const heard = (worker: Worker) => worker.evaluate('globalThis.heard') as Promise<Heard[]>
 const run = <T>(worker: Worker, code: string) => worker.evaluate(`(async () => { const ctx = globalThis.ctx; const heard = globalThis.heard; ${code} })()`) as Promise<T>
 
@@ -248,7 +248,8 @@ describe('the +n row', () => {
     await until(async () => (await shown(editor).innerText()) === 'the real words')
     const worker = await pluginWorker(app, 'meter')
     await until(async () => (await heard(worker)).filter(event => event.topic === 'view.opened').length === count)
-    const instances = await run<string[]>(worker, `return ${JSON.stringify(names)}.map(name => heard.find(e => e.topic === 'view.opened' && e.view === name).instance)`)
+    const opened = (await heard(worker)).filter(event => event.topic === 'view.opened')
+    const instances = names.map(name => opened.find(event => event.view === name)!.instance!)
     await editor.locator('#base').getByRole('button', { name: /^\+\d+$/ }).click()
     await until(async () => (await row(editor)) !== null, 'the row to open')
     const item = (at: number) => editor.locator(`#editors > [data-hetu-view="${instances[at]}"]`)
