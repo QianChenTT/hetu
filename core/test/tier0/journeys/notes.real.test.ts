@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { start, until, type Instance } from '../instance.ts'
 import { readState, type State } from '../state.ts'
 import { SETTLED } from '../../waits.ts'
-import { current, currentTab, explorer, heardKey, markInput, newNoteInFiles, note, noteTabs, openFromFiles, rowOf, saveNote, shownNote, step, typeInNote, typeInView } from './steps.ts'
+import { current, currentTab, explorer, escapeViewsMenu, heardKey, markInput, note, noteTabs, openFromFiles, openNameBox, openViewsMenu, rowOf, saveNote, shownNote, step, typeInNote, typeInView } from './steps.ts'
 
 const WELCOME = 'Welcome.md'
 const CAFE = 'Inbox/Café notes — résumé.md'
@@ -124,8 +124,10 @@ describe('a note\'s life on the driven build', () => {
     const editor = await instance.editor()
     await openFromFiles(instance, editor, note(1))
     const first = await readFile(path.join(instance.notes, note(1)), 'utf8')
-    const { held, state: made } = await newNoteInFiles(instance, editor, 'Inbox/T3 note')
-    expect(held).toBe('Inbox/')
+    // Typed after the folder the box is filled with, as a person does
+    expect(await openNameBox(instance, editor, 'New note')).toBe('Inbox/')
+    expect(await instance.frameKeys([...'T3 note', 'Enter'])).toEqual([])
+    const made = await step(instance, state => state.disk.files.includes('Inbox/T3 note.md'))
     // Main let every key go to the frame with focus, which is where they end
     expect(await instance.frameKeys('XYZ')).toEqual([])
     const after = await step(instance, () => true)
@@ -143,11 +145,8 @@ describe('a note\'s life on the driven build', () => {
     const editor = await instance.editor()
     await openFromFiles(instance, editor, note(3))
     await typeInNote(instance, editor, 'A')
-    await instance.click(editor.getByRole('button', { name: 'Views', exact: true }))
-    await step(instance, state => state.menu !== null)
-    await instance.press(editor, 'Escape')
-    const closed = await step(instance, state => state.menu === null)
-    expect(current(closed)?.focused).toBe(true)
+    await openViewsMenu(instance, editor)
+    await escapeViewsMenu(instance, editor)
     await keysLand(instance, editor, 'B')
     await instance.quit()
   })
@@ -174,8 +173,7 @@ describe('a note\'s life on the driven build', () => {
     const editor = await instance.editor()
     const raw = editor.getByRole('combobox', { name: 'Written last' })
     await openFromFiles(instance, editor, LAUNCH)
-    await instance.click(editor.getByRole('button', { name: 'Views', exact: true }))
-    await step(instance, state => state.menu !== null)
+    await openViewsMenu(instance, editor)
     await instance.press(editor, 'Mod+/')
     await until(() => raw.isVisible(), 'Real text')
     expect((await step(instance, () => true)).menu, 'T-52').toBeNull()
@@ -191,8 +189,7 @@ describe('a note\'s life on the driven build', () => {
     const editor = await instance.editor()
     const raw = editor.getByRole('combobox', { name: 'Written last' })
     await openFromFiles(instance, editor, LAUNCH)
-    await instance.click(editor.getByRole('button', { name: 'Views', exact: true }))
-    await step(instance, state => state.menu !== null)
+    await openViewsMenu(instance, editor)
     await instance.click(editor.getByRole('button', { name: 'Real text', exact: true }))
     await until(() => raw.isVisible(), 'Real text')
     expect((await step(instance, () => true)).menu, 'T-52').toBeNull()

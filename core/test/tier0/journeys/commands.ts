@@ -1,9 +1,10 @@
 // The commands of tier 0's model-based test and the model they keep: the notes that should exist with their text, each
-// open note's tab with its text, whether it is unsaved and whether its note is gone, the current tab and the row Files
-// has selected. A command plans from the model alone, so a sequence can be read without the app: what it says, the
-// input it gives through the journeys' own steps and what it changes. Names are lower case, as two that differ only in
-// case are one file on macOS and Windows, and no two notes share a name, as Files' rows are clicked by name
-import { readFile } from 'node:fs/promises'
+// open note's tab with its text, whether it is unsaved and whether its note is gone, the current tab, the row Files has
+// selected and what went to the bin. A command plans from the model alone, so a sequence can be read without the app:
+// what it says, the input it gives through the journeys' own steps and what it changes. Names are lower case, as two
+// that differ only in case are one file on macOS and Windows, and no two notes share a name, as Files' rows are clicked
+// by name
+import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import * as fc from 'fast-check'
 import type { Page } from 'playwright'
@@ -11,23 +12,24 @@ import { expect } from 'vitest'
 import { CORE_ANSWER } from '../../waits.ts'
 import { until, type Instance } from '../instance.ts'
 import { agree, readState, type State } from '../state.ts'
-import { current, deleteInFiles, explorer, newNoteInFiles, noteTabs, openFromFiles, renameInFiles, saveNote, shownNote, step, typeInNote, typeName } from './steps.ts'
+import { current, deleteInFiles, enterNotePath, escapeViewsMenu, explorer, GONE_BAR, noteTabs, openFromFiles, openViewsMenu, renameInFiles, saveNote, shownNote, step, typeInNote } from './steps.ts'
 
 export type Tab = { path: string, text: string, unsaved: boolean, gone: boolean }
-// current is a place in tabs, which stand in the order opened. selected is a note's path
-export type Model = { files: Record<string, string>, tabs: Tab[], current: number | null, selected: string | null }
-export type Real = { instance: Instance, editor: Page }
+// current is a place in tabs, which stand in the order opened. selected is a note's path. binned holds each deleted
+// note's text by its file's name, the last one of that name
+export type Model = { files: Record<string, string>, binned: Record<string, string>, tabs: Tab[], current: number | null, selected: string | null }
+// bin is where binned moves what is deleted. signal ends the run, as the test's limit does
+export type Real = { instance: Instance, editor: Page, bin: string, signal: AbortSignal }
 
 export const SEED_NOTES: Readonly<Record<string, string>> = {
   'alpha.md': '# alpha\n\nbody alpha\n', 'beta.md': '# beta\n\nbody beta\n', 'Inbox/gamma.md': '# gamma\n\nbody gamma\n', 'Work/delta.md': '# delta\n\nbody delta\n',
 }
 const NAMES = ['alpha', 'beta', 'gamma', 'delta', 'kite', 'moss', 'reed', 'sage', 'fern', 'lime']
 const FOLDERS = ['', 'Inbox/', 'Work/']
-// What the note bar says on a tab whose note left its path, and Files' line on a name that exists
-const GONE_BAR = 'This note was moved or deleted, so this tab can\'t save it'
+// Files' line on a name that exists
 const TAKEN = 'That name is taken'
 
-export const modelOf = (notes: Readonly<Record<string, string>>): Model => ({ files: { ...notes }, tabs: [], current: null, selected: null })
+export const modelOf = (notes: Readonly<Record<string, string>>): Model => ({ files: { ...notes }, binned: {}, tabs: [], current: null, selected: null })
 
 const folderOf = (note: string) => note.slice(0, note.lastIndexOf('/') + 1)
 const nameOf = (note: string) => note.slice(folderOf(note).length, -'.md'.length)
@@ -40,36 +42,49 @@ const leftByATab = (model: Model, note: string) => model.tabs.some(tab => tab.go
 // Whether a note can be made at, or moved to, note: the name unused in any folder
 const free = (model: Model, note: string) => !leftByATab(model, note) && !notesOf(model).some(each => nameOf(each) === nameOf(note))
 
-// Every way hetu differs from the model in one read, each a line. The files' texts are read apart
+// Every way hetu differs from the model in one read, each a line. The files' texts and the bin are read apart
 export function differences(model: Model, state: State): string[] {
   const found: string[] = []
   const same = (what: string, hetu: unknown, wanted: unknown) => {
     if (JSON.stringify(hetu) !== JSON.stringify(wanted)) found.push(`${what}: hetu has ${JSON.stringify(hetu)}, the model ${JSON.stringify(wanted)}`)
   }
   const tabs = noteTabs(state)
-  same('notes on disk', state.disk.files.filter(file => file.endsWith('.md')), notesOf(model))
+  same('files on disk', state.disk.files, notesOf(model))
   same('note tabs', tabs.map(tab => tab.text), model.tabs.map(tab => `${tab.path}${tab.unsaved ? ' (unsaved)' : ''}`))
   same('tab texts', tabs.map(tab => state.editors.find(editor => editor.instance === tab.instance)?.text), model.tabs.map(tab => tab.text))
   same('current tab', tabs.findIndex(tab => tab.instance === current(state)?.instance), model.current ?? -1)
   same('selected in Files', state.files?.rows?.filter(row => row.selected).map(row => row.path), model.selected === null ? [] : [model.selected])
-  same('note bar says the note is gone', state.noteBar?.includes(GONE_BAR) === true, currentOf(model)?.gone === true)
+  // A gone note is all the commands here give the bar to say, so on any other tab it stays hidden
+  if (currentOf(model)?.gone !== true) same('note bar', state.noteBar, null)
+  else if (state.noteBar?.includes(GONE_BAR) !== true) same('note bar', state.noteBar, GONE_BAR)
   return found
 }
 
-// Waits until hetu agrees with itself and matches one of the models, answering which, then reads each note's file
-async function matches({ instance }: Real, ...models: Model[]): Promise<Model> {
-  let matched: Model | undefined
-  await agree(instance, { landed: state => (matched = models.find(model => differences(model, state).length === 0)) !== undefined, within: CORE_ANSWER }).catch(async (err: unknown) => {
-    const found = differences(models[0]!, await readState(instance))
-    throw found.length === 0 ? err : new Error(`the model and hetu differ:\n${found.join('\n')}`, { cause: err })
+const textsIn = async (folder: string, files: readonly string[]) =>
+  Object.fromEntries(await Promise.all(files.map(async file => [file, await readFile(path.join(folder, file), 'utf8')] as const)))
+
+// Waits until hetu agrees with itself and matches one of the models, then reads each note's file and the bin's. A
+// failure's first line stays agree's own, which a public log may print, and the differences from the first model follow
+async function awaitMatch({ instance, bin }: Real, ...models: [Model, ...Model[]]): Promise<void> {
+  let matched = models[0]
+  await agree(instance, {
+    landed: state => {
+      const found = models.find(model => differences(model, state).length === 0)
+      matched = found ?? matched
+      return found !== undefined
+    },
+    within: CORE_ANSWER,
+  }).catch(async (err: unknown) => {
+    const state = await readState(instance).catch(() => null)
+    const found = state === null ? [] : differences(models[0], state)
+    throw found.length === 0 ? err : new Error(`${(err as Error).message}\nthe model and hetu differ:\n${found.join('\n')}`, { cause: err })
   })
-  const texts = await Promise.all(notesOf(matched!).map(async note => [note, await readFile(path.join(instance.notes, note), 'utf8')]))
-  expect(Object.fromEntries(texts), 'the notes\' files').toEqual(Object.fromEntries(notesOf(matched!).map(note => [note, matched!.files[note]])))
-  return matched!
+  expect(await textsIn(instance.notes, notesOf(matched)), 'the notes\' files').toEqual(matched.files)
+  expect(await textsIn(bin, await readdir(bin)), 'the bin').toEqual(matched.binned)
 }
 
-// One command as planned on a model: act gives the input, then changes the model to what hetu should show after it
-export type Plan = { says: string, act?: (real: Real) => Promise<unknown>, then: (model: Model) => void, or?: (model: Model) => void }
+// One command as planned on a model: act gives the input, change makes the model what hetu should show after it
+export type Plan = { says: string, act: (real: Real) => Promise<unknown>, change: (model: Model) => void }
 export type Planner = (model: Readonly<Model>) => Plan | null
 
 const picked = <T>(items: readonly T[], pick: number) => items.length === 0 ? undefined : items[pick % items.length]
@@ -83,7 +98,8 @@ function show(model: Model, note: string): void {
 const open = (pick: number): Planner => model => {
   const note = picked(notesOf(model), pick)
   if (note === undefined) return null
-  return { says: `open ${note}`, act: ({ instance, editor }) => openFromFiles(instance, editor, note), then: after => show(after, note) }
+  const unsaved = model.tabs.some(tab => tab.path === note && !tab.gone && tab.unsaved)
+  return { says: `open ${note}`, act: ({ instance, editor }) => openFromFiles(instance, editor, note, { unsaved }), change: after => show(after, note) }
 }
 
 const type = (word: string): Planner => model => {
@@ -91,7 +107,7 @@ const type = (word: string): Planner => model => {
   return {
     says: `type ${JSON.stringify(word)} at the end`,
     act: ({ instance, editor }) => typeInNote(instance, editor, word, { atEnd: true }),
-    then: after => {
+    change: after => {
       const tab = currentOf(after)!
       tab.text += word
       tab.unsaved = true
@@ -105,7 +121,7 @@ const save: Planner = model => {
   return {
     says: 'save',
     act: ({ instance, editor }) => saveNote(instance, editor, () => true),
-    then: after => {
+    change: after => {
       const tab = currentOf(after)!
       if (tab.gone) return
       after.files[tab.path] = tab.text
@@ -122,19 +138,24 @@ function moved(model: Model, from: string, to: string): void {
   model.selected = to
 }
 
+const nameBoxClosed = async (editor: Page) => {
+  const files = await explorer(editor)
+  await until(async () => !await files.getByRole('textbox', { name: 'Note path' }).isVisible(), 'the name box closed')
+}
+
 // A name that is taken is refused: the box says so, Escape closes it and nothing changes
 async function refused({ instance, editor }: Real, button: 'New note' | 'Rename', to: string): Promise<void> {
-  await typeName(instance, editor, button, bare(to))
+  await enterNotePath(instance, editor, button, bare(to))
   const files = await explorer(editor)
   await until(() => files.getByText(TAKEN).isVisible(), `Files to say ${TAKEN}`)
   expect(await instance.frameKeys(['Escape'])).toEqual([])
-  await until(async () => !await files.getByRole('textbox', { name: 'Note path' }).isVisible(), 'the name box closed')
+  await nameBoxClosed(editor)
 }
 
 const changePath = (says: string, from: string, to: string): Plan => ({
   says: `${says} ${from} to ${to}`,
   act: ({ instance, editor }) => renameInFiles(instance, editor, bare(to)),
-  then: after => moved(after, from, to),
+  change: after => moved(after, from, to),
 })
 
 // A new name for the selected note in its folder
@@ -143,7 +164,7 @@ const rename = (name: string): Planner => model => {
   if (from === null) return null
   const to = `${folderOf(from)}${name}.md`
   if (to === from) return null
-  if (to in model.files) return { says: `rename ${from} to ${to}, a name taken`, act: real => refused(real, 'Rename', to), then: () => {} }
+  if (to in model.files) return { says: `rename ${from} to ${to}, a name taken`, act: real => refused(real, 'Rename', to), change: () => {} }
   return free(model, to) ? changePath('rename', from, to) : null
 }
 
@@ -161,7 +182,8 @@ const remove: Planner = model => {
   return {
     says: `delete ${note}`,
     act: ({ instance, editor }) => deleteInFiles(instance, editor, note),
-    then: after => {
+    change: after => {
+      after.binned[path.basename(note)] = after.files[note]!
       delete after.files[note]
       for (const tab of after.tabs) if (tab.path === note) tab.gone = true
       after.selected = null
@@ -169,24 +191,28 @@ const remove: Planner = model => {
   }
 }
 
-// A new note is written empty and selected, not opened (T-3). Whether it opens hangs on how fast the answer comes back
-// after the press (file-explorer's OPEN_WITHIN_MS), so both are taken
+// A new note is written empty and selected. Files opens it only when its answer came within OPEN_WITHIN_MS of the Enter,
+// so whether it is open is the machine's speed. Either is checked in full, then the note is opened from its row, which
+// leaves one state, so what follows is the same on a slow machine
 const make = (folder: string, name: string): Planner => model => {
   const note = `${folder}${name}.md`
-  if (note in model.files) return { says: `new note ${note}, a name taken`, act: real => refused(real, 'New note', note), then: () => {} }
+  if (note in model.files) return { says: `new note ${note}, a name taken`, act: real => refused(real, 'New note', note), change: () => {} }
   if (!free(model, note)) return null
-  const written = (after: Model) => {
-    after.files[note] = ''
-    after.selected = note
-  }
+  const written: Model = structuredClone(model)
+  written.files[note] = ''
+  written.selected = note
+  const opened = structuredClone(written)
+  show(opened, note)
   return {
-    says: `new note ${note}`,
-    act: ({ instance, editor }) => newNoteInFiles(instance, editor, bare(note)),
-    then: written,
-    or: after => {
-      written(after)
-      show(after, note)
+    says: `new note ${note} and open it`,
+    act: async real => {
+      const { instance, editor } = real
+      await enterNotePath(instance, editor, 'New note', bare(note))
+      await nameBoxClosed(editor)
+      await awaitMatch(real, written, opened)
+      await openFromFiles(instance, editor, note)
     },
+    change: after => Object.assign(after, opened),
   }
 }
 
@@ -197,12 +223,10 @@ const menu: Planner = model => {
     says: 'open the Views menu and Escape',
     act: async ({ instance, editor }) => {
       await instance.click(shownNote(editor))
-      await instance.click(editor.getByRole('button', { name: 'Views', exact: true }))
-      await step(instance, state => state.menu !== null)
-      await instance.press(editor, 'Escape')
-      await step(instance, state => state.menu === null && current(state)?.focused === true)
+      await openViewsMenu(instance, editor)
+      await escapeViewsMenu(instance, editor)
     },
-    then: () => {},
+    change: () => {},
   }
 }
 
@@ -224,11 +248,12 @@ const realText: Planner = model => {
       await until(async () => !await dialog.isVisible(), 'Real text closed')
       await step(instance, state => current(state)?.focused === true)
     },
-    then: () => {},
+    change: () => {},
   }
 }
 
-// A planned command run: its input, then hetu matched against the model after it
+// A planned command run: its input, then hetu matched against the model after it. None starts once the run was ended,
+// so its instance quits
 class Command implements fc.AsyncCommand<Model, Real> {
   private readonly planner: Planner
   private said = 'skipped'
@@ -239,14 +264,12 @@ class Command implements fc.AsyncCommand<Model, Real> {
   check = (model: Readonly<Model>) => this.planner(model) !== null
 
   async run(model: Model, real: Real): Promise<void> {
+    real.signal.throwIfAborted()
     const plan = this.planner(model)!
     this.said = plan.says
-    await plan.act?.(real)
-    const after = structuredClone(model)
-    plan.then(after)
-    const other = plan.or === undefined ? undefined : structuredClone(model)
-    if (other !== undefined) plan.or!(other)
-    Object.assign(model, await matches(real, after, ...other === undefined ? [] : [other]))
+    await plan.act(real)
+    plan.change(model)
+    await awaitMatch(real, model)
   }
 
   toString = () => this.said

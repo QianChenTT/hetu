@@ -36,8 +36,9 @@ export const shownNote = (editor: Page) => editor.locator('[data-hetu-editor]:no
 
 export const step = (instance: Instance, landed: AgreeOptions['landed']) => agree(instance, { landed })
 
-// Opens the note at path from Files, each folder above it opened first by a click on its row
-export async function openFromFiles(instance: Instance, editor: Page, note: string): Promise<Agreed> {
+// Opens the note at path from Files, each folder above it opened first by a click on its row. Its tab must say it is
+// saved, or with unsaved that it isn't, for a note already open that comes to the front with its unsaved text
+export async function openFromFiles(instance: Instance, editor: Page, note: string, { unsaved = false } = {}): Promise<Agreed> {
   const parts = note.slice(0, -'.md'.length).split('/')
   for (const [at, folder] of parts.slice(0, -1).entries()) {
     const above = parts.slice(0, at + 1).join('/')
@@ -47,9 +48,11 @@ export async function openFromFiles(instance: Instance, editor: Page, note: stri
     await step(instance, after => after.files?.rows?.find(row => row.path === above)?.expanded === true)
   }
   await instance.click(await filesRow(editor, parts.at(-1)!))
-  // A note already open with unsaved text comes to the front under its marked name
-  return step(instance, state => currentTab(state) === note || currentTab(state) === `${note} (unsaved)`)
+  return step(instance, state => currentTab(state) === (unsaved ? `${note} (unsaved)` : note))
 }
+
+// What the note bar says on a tab whose note left its path
+export const GONE_BAR = 'This note was moved or deleted, so this tab can\'t save it'
 
 // A click in the shown note, then keys through main, landed once the note grew by them, so text the note held
 // before never counts. A click puts the caret where it lands, atEnd then moves it to the note's end
@@ -101,37 +104,41 @@ export async function binned(instance: Instance): Promise<string> {
   return bin
 }
 
-// The Files name box opened by its button, New note or Rename, its own text replaced by to and Enter pressed. A rename's
-// box holds the path less .md, a new note's the selected folder. Answers what the box held. What Enter did is for the
-// caller to wait on, since a name that is taken changes nothing
-export async function typeName(instance: Instance, editor: Page, button: 'New note' | 'Rename', to: string): Promise<string> {
+// The Files name box opened by its button, answering what it was filled with: a rename's holds the selected note's path
+// less .md, a new note's the selected folder
+export async function openNameBox(instance: Instance, editor: Page, button: 'New note' | 'Rename'): Promise<string> {
   const files = await explorer(editor)
   await instance.click(files.getByRole('button', { name: button, exact: true }))
   const box = files.getByRole('textbox', { name: 'Note path' })
   await until(() => box.isVisible(), `the ${button} box`)
-  const held = await box.inputValue()
+  return box.inputValue()
+}
+
+// The name box opened, all it was filled with replaced by the path to and Enter pressed. Answers what it was filled with.
+// What Enter did is for the caller to wait on, since a name that is taken changes nothing
+export async function enterNotePath(instance: Instance, editor: Page, button: 'New note' | 'Rename', to: string): Promise<string> {
+  const held = await openNameBox(instance, editor, button)
   expect(await instance.frameKeys([...Array<string>(held.length).fill('Backspace'), ...to, 'Enter'])).toEqual([])
   return held
 }
 
-// Rename in Files on the selected note. to is its new path less .md, a / moving it
+// Rename in Files on the selected note, whose path the box must hold. to is its new path less .md, a / moving it
 export async function renameInFiles(instance: Instance, editor: Page, to: string): Promise<Agreed> {
-  await typeName(instance, editor, 'Rename', to)
+  const from = (await readState(instance)).files?.rows?.find(row => row.selected)?.path
+  const held = await enterNotePath(instance, editor, 'Rename', to)
+  expect(`${held}.md`, 'the rename box\'s path').toBe(from)
   return step(instance, state => state.disk.files.includes(`${to}.md`))
 }
 
-// New note in Files at the path to, less .md, landed once its file is there
-export async function newNoteInFiles(instance: Instance, editor: Page, to: string): Promise<{ held: string, state: Agreed }> {
-  const held = await typeName(instance, editor, 'New note', to)
-  return { held, state: await step(instance, state => state.disk.files.includes(`${to}.md`)) }
-}
+// What the page calls the bin, by the system it runs on
+const BIN = process.platform === 'darwin' ? 'Trash' : 'recycle bin'
 
 // Delete in Files on the selected note and its question answered yes, which names the system's bin. Call binned first,
 // so the note goes to the instance's own folder
 export async function deleteInFiles(instance: Instance, editor: Page, note: string): Promise<Agreed> {
   const files = await explorer(editor)
   await instance.click(files.getByRole('button', { name: 'Delete', exact: true }))
-  await instance.click(files.getByRole('alertdialog', { name: 'Delete' }).getByRole('button', { name: /^Move to (Trash|recycle bin)$/ }))
+  await instance.click(files.getByRole('alertdialog', { name: 'Delete' }).getByRole('button', { name: `Move to ${BIN}`, exact: true }))
   return step(instance, state => !state.disk.files.includes(note))
 }
 
@@ -141,6 +148,20 @@ export async function saveNote(instance: Instance, editor: Page, landed: AgreeOp
   await instance.press(editor, 'Mod+S')
   await heardKey(instance, since, 's')
   return step(instance, landed)
+}
+
+// The Views menu opened by its button
+export async function openViewsMenu(instance: Instance, editor: Page): Promise<Agreed> {
+  await instance.click(editor.getByRole('button', { name: 'Views', exact: true }))
+  return step(instance, state => state.menu !== null)
+}
+
+// Escape in the open Views menu, which closes it and gives focus back to the note
+export async function escapeViewsMenu(instance: Instance, editor: Page): Promise<Agreed> {
+  await instance.press(editor, 'Escape')
+  const closed = await step(instance, state => state.menu === null)
+  expect(current(closed)?.focused).toBe(true)
+  return closed
 }
 
 // The drafts the editor window keeps, each a JSON line naming its key and value, then the line's hash. draftsLeft is for

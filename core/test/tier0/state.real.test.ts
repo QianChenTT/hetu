@@ -3,11 +3,10 @@ import path from 'node:path'
 import type { Page } from 'playwright'
 import { afterAll, describe, expect, it } from 'vitest'
 import { start, type Instance } from './instance.ts'
-import { openFromFiles, renameInFiles, saveNote, shownNote } from './journeys/steps.ts'
-import { agree, diskFiles, readState, type Agreed, type AgreeOptions, type State } from './state.ts'
+import { current, openFromFiles, renameInFiles, saveNote, shownNote } from './journeys/steps.ts'
+import { agree, diskFiles, readState, type Agreed, type AgreeOptions } from './state.ts'
 
 const notes = { 'a.md': '# a\n\nbody a\n', 'b.md': '# b\n\nbody b\n', 'c.md': '# c\n\nbody c\n' }
-const current = (state: State) => state.editors.find(each => each.current)
 const disk = (instance: Instance, name: string) => readFile(path.join(instance.notes, name), 'utf8')
 
 // How long after its action each agreement began and how long until it held, printed once the file is done

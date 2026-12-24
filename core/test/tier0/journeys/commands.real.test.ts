@@ -22,12 +22,16 @@ describe('random commands on the driven build', () => {
   // By hand the limit grows with the count, and a shrink has ten sequences more
   it('keeps hetu and the model agreeing', { timeout: exploring ? DRIVEN_SEQUENCES * (sequences + 10) : DRIVEN_SEQUENCES }, async context => {
     const property = fc.asyncProperty(fc.commands(commandArbitraries, { maxCommands: COMMANDS, size: 'max', replayPath }), async commands => {
+      // The test's limit ends the test but not this, so it stops by itself with its instance quit
+      const { signal } = context
+      signal.throwIfAborted()
       const instance = await start(context, { notes: { ...SEED_NOTES } })
       try {
+        signal.throwIfAborted()
         const editor = await instance.editor()
-        await binned(instance)
+        const bin = await binned(instance)
         await step(instance, state => (state.files?.rows?.length ?? 0) > 0)
-        await fc.asyncModelRun(() => ({ model: modelOf(SEED_NOTES), real: { instance, editor } }), commands)
+        await fc.asyncModelRun(() => ({ model: modelOf(SEED_NOTES), real: { instance, editor, bin, signal } }), commands)
       } finally {
         await instance.quit()
       }
