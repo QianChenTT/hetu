@@ -64,13 +64,13 @@ export function probe(expose: (ask: (ask: Ask) => Promise<unknown>) => void) {
       ctx.editor.on('opened', () => void heard.opened++)
       ctx.ui.on('view.opened', event => void heard.views.push(event.instance))
       const opening = (path: string) => ctx.editor.open(path).then(() => null, (err: { code?: string }) => err.code ?? 'failed').then(code => void heard.opens.push(code))
-      // A frame's post naming a note to open is answered, once opened, with what the frame is to open then
+      // A frame's post naming a note to open is answered, once opened, with what the frame is to open next
       ctx.ui.on('view.message', async event => {
         heard.messages.push(event.data)
-        const { open, then } = (event.data ?? {}) as { open?: unknown, then?: unknown }
+        const { open, next } = (event.data ?? {}) as { open?: unknown, next?: unknown }
         if (typeof open !== 'string') return
         await opening(open)
-        await ctx.ui.views.post(event.instance, { then })
+        await ctx.ui.views.post(event.instance, { next })
       })
       ctx.editor.on('link', event => {
         heard.links.push((event as { id: string }).id)

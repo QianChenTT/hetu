@@ -151,11 +151,13 @@ export function drawerCases(make: MakeDrawer): void {
     expect(await side.ask({ op: 'open', path: 'a.md' })).toEqual(refused('not-granted'))
     // One press sets off the whole chain in the page, so no harness step runs inside the grace: the frame posts, the
     // worker opens own/b.md and posts back, then the frame asks for a.md
-    await side.pressPosting({ open: 'own/b.md', then: 'a.md' })
+    await side.pressPosting({ open: 'own/b.md', next: 'a.md' })
     await until(() => paths(side), ['a.md', 'own/b.md'])
     expect((await heardOf(side)).opens).toEqual([null])
-    await side.press('frame')
-    expect(await side.ask({ op: 'open', path: 'c.md' })).toEqual(refused('not-granted'))
+    await until(() => side.humanPaths(), ['a.md'])
+    // The worker's open right after a press is refused the same way, inside the grace
+    await side.pressPosting({ open: 'c.md' })
+    await until(async () => (await heardOf(side)).opens, [null, 'not-granted'])
     await reached(side, ['a.md', 'own/b.md'])
   })
 

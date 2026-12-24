@@ -2,7 +2,7 @@ import { describe, vi } from 'vitest'
 import { fakeCore, FakeDrawer } from '../../sdk/testing/index.ts'
 import { until } from '../until.ts'
 import { drawerCases, type MakeDrawer, notes } from './drawer.cases.ts'
-import { openThen } from './drawer-probe-then.ts'
+import { openNext } from './drawer-probe-next.ts'
 import { type Ask, probe, probeManifest } from './drawer-probe.ts'
 
 // FakeDrawer on the drawer's cases, the probe's worker under the fake core and its frame played by the fake's own
@@ -42,7 +42,7 @@ const fake: MakeDrawer = async context => {
       const before = frame.received.length
       frame.post(data)
       await until(() => frame.received.length > before)
-      openThen(frame.received[before], path => frame.open(path))
+      openNext(frame.received[before], path => frame.open(path))
     },
     enterOpening: async paths => {
       if (frame.keyed()) for (const path of paths) frame.open(path)
