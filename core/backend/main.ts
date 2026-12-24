@@ -52,12 +52,16 @@ function tell(err: unknown): void {
   dialog.showErrorBox('hetu could not start', reason(err))
 }
 
-// Where a window a human sees opens, quiet in a run from the source that asks for it
-const placement = () => quietPlacement({
-  packaged: LOCKED,
-  env: process.env,
-  displays: screen.getAllDisplays(),
-  cursorDisplay: screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id,
+// Where a window a human sees opens, quiet in a run from the source that asks for it, and whether it may still show once
+// it has drawn
+const placement = (mayShow: () => boolean) => ({
+  ...quietPlacement({
+    packaged: LOCKED,
+    env: process.env,
+    displays: screen.getAllDisplays(),
+    cursorDisplay: screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id,
+  }),
+  mayShow,
 })
 
 // What the editor page says of its frames, its views' keys and its theme, which main keeps. false for any other action
@@ -125,15 +129,15 @@ async function start(): Promise<void> {
   const seen = new Set<BrowserWindow>()
   // How many editor windows are open, once the trusted window is known
   let editorCount = () => 0
+  // The editor windows whose page has loaded, so it hears core.quitting and answers. One still loading or crashed has
+  // no text to save and never answers, so no quit waits for it
+  const hearing = new Set<BrowserWindow>()
   const quitting = new QuitRun<BrowserWindow>({
     windows: () => seen,
-    editors: () => editorCount(),
+    editors: () => hearing.size,
     // A quit the human asked for: windows hear core.quitting and get a moment to keep their drafts, as after a failure
-    announce: () => {
-      if (!ending.asked() || routerOf === null || ![...seen].some(window => !window.isDestroyed())) return false
-      routerOf.quitting()
-      return true
-    },
+    graced: () => ending.asked() && routerOf !== null && [...seen].some(window => !window.isDestroyed()),
+    announce: () => routerOf?.quitting(),
     wait: ms => new Promise(resolve => setTimeout(resolve, ms)),
     finish: async () => {
       await ending.leave(pluginsManagerOf)
@@ -151,8 +155,9 @@ async function start(): Promise<void> {
   })
   app.on('before-quit', event => {
     event.preventDefault()
-    updater?.close()
+    // First, since it hides the windows
     quitting.start()
+    updater?.close()
     for (const window of seen) window.setDocumentEdited(false)
   })
   // The hidden renderers never close, so hetu quits when the last window a human sees does
@@ -241,7 +246,7 @@ async function start(): Promise<void> {
     // main, so a Confirm counts only once it armed
     const trusted = new TrustedWindow({
       open: () => {
-        const window = show(openTrusted(BrowserWindow, sessions.trusted, LOCKED, placement(), path.join(here, 'trusted-preload.js')))
+        const window = show(openTrusted(BrowserWindow, sessions.trusted, LOCKED, placement(() => !quitting.started()), path.join(here, 'trusted-preload.js')))
         if (router !== null) wayIn(window, 'trusted', router)
         // The startup flow has no way out until a plugin is installed, so the window stays. Quit still ends hetu, which
         // exits once its parts stopped whatever windows are left. The session ending lets it close
@@ -389,7 +394,7 @@ async function start(): Promise<void> {
     // Each editor window comes with its way into the router, made before its page loads, and its drawer ports once each
     // load's preload listens
     const editorWindow = () => {
-      const window = openEditor(BrowserWindow, sessions.editor, LOCKED, placement(), editorPreload)
+      const window = openEditor(BrowserWindow, sessions.editor, LOCKED, placement(() => !quitting.started()), editorPreload)
       const contents = window.webContents
       wayIn(window, 'editor', wired.router)
       // A frame's token ends with the page that framed it
@@ -407,6 +412,7 @@ async function start(): Promise<void> {
         if (!window.isDestroyed()) window.setDocumentEdited(told?.edited === true && !quitting.started())
       })
       const unloaded = () => {
+        hearing.delete(window)
         letIn.unloaded()
         if (!window.isDestroyed()) window.setDocumentEdited(false)
         drawers.unloaded(contents)
@@ -418,6 +424,7 @@ async function start(): Promise<void> {
       contents.on('did-navigate', unloaded)
       contents.on('render-process-gone', unloaded)
       contents.on('destroyed', unloaded)
+      contents.on('dom-ready', () => hearing.add(window))
       contents.on('dom-ready', () => drawers.loaded(contents))
       // The core keys reach the page whatever has focus, a frame included. So do the keys a plugin's views bound
       // while focus is in one of its frames. Enter going on to a plugin's frame is pushed as a press there. A key headed

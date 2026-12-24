@@ -41,8 +41,9 @@ export function webPreferences(session: Session, packaged: boolean): WebPreferen
 }
 
 // How a window a human sees opens: as usual, or quiet, without taking focus and at a place of its own and hidden as
-// well when hide holds the options that keep it from sight
-export type Placement = { quiet: boolean, at?: { x: number, y: number }, hide?: { opacity: number, focusable?: boolean } }
+// well when hide holds the options that keep it from sight. mayShow is asked once the window has drawn, and one answered
+// false never shows
+export type Placement = { quiet: boolean, mayShow?: () => boolean, at?: { x: number, y: number }, hide?: { opacity: number, focusable?: boolean } }
 
 type Display = { id: number, workArea: { x: number, y: number } }
 
@@ -78,6 +79,15 @@ export function ownBar(platform: string): { frame: false } | { titleBarStyle: 'h
   return platform === 'darwin' ? { titleBarStyle: 'hidden' } : { frame: false }
 }
 
+// Shows a window once it has drawn. One that draws while hetu quits stays off the screen
+function showOnceDrawn(window: BrowserWindow, placement: Placement): void {
+  window.once('ready-to-show', () => {
+    if (placement.mayShow?.() === false) return
+    if (placement.quiet) window.showInactive()
+    else window.show()
+  })
+}
+
 // The editor window on its shell, shown once it has drawn. preload is the shell's, which gives the top frame its bridge
 export function openEditor(
   Window: typeof BrowserWindow,
@@ -88,7 +98,7 @@ export function openEditor(
 ): BrowserWindow {
   const preferences = preload === undefined ? webPreferences(session, packaged) : { ...webPreferences(session, packaged), preload }
   const window = new Window({ width: 1100, height: 760, show: false, title: 'hetu', ...ownBar(process.platform), webPreferences: preferences, ...placement.at, ...placement.hide })
-  window.once('ready-to-show', () => (placement.quiet ? window.showInactive() : window.show()))
+  showOnceDrawn(window, placement)
   window.loadURL(EDITOR_URL).catch((err: unknown) => console.error(`the editor page didn't load: ${String(err)}`))
   return window
 }
@@ -115,7 +125,7 @@ export function openTrusted(
 ): BrowserWindow {
   const preferences = preload === undefined ? webPreferences(session, packaged) : { ...webPreferences(session, packaged), preload }
   const window = new Window({ width: 640, height: 720, show: false, title: 'hetu: security', ...ownBar(process.platform), webPreferences: preferences, ...placement.at, ...placement.hide })
-  window.once('ready-to-show', () => (placement.quiet ? window.showInactive() : window.show()))
+  showOnceDrawn(window, placement)
   window.loadURL(TRUSTED_URL).catch((err: unknown) => console.error(`the trusted page didn't load: ${String(err)}`))
   return window
 }
