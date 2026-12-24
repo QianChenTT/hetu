@@ -1,5 +1,5 @@
 import type { NodeEventType, Payload, PayloadType, UiNode } from '../../api/ui.ts'
-import { dividerRange, stepSizes } from './drag.ts'
+import { dividerRange, type NarrowedDivider, narrowedMove, narrowedRange, stepSizes } from './drag.ts'
 import { dividerDelta } from './keys.ts'
 import { dividerName } from './layout/arrange.ts'
 import { LAYOUT_OWNER, SKELETON } from './ui-port.ts'
@@ -425,9 +425,13 @@ export class TreeView {
   // divider with nothing laid out says nothing and stays out of the Tab order
   announce(divider: HTMLElement): void {
     const at = this.splitOf(divider)
-    const sizes = at === null ? [] : setSizesOf(splitChildren(at.split), at.spec.direction, at.spec)
-    if (at === null || sizes.every(size => size === 0)) return
-    const { now, min, max } = dividerRange(sizes, at.spec.min, Number(divider.dataset.divider))
+    if (at === null) return
+    const children = splitChildren(at.split)
+    const sizes = standingSizesOf(children, at.spec.direction, at.spec)
+    if (sizes.every(size => size === 0)) return
+    const index = Number(divider.dataset.divider)
+    const narrowed = narrowedDividerOf(children, at.spec, sizes, index)
+    const { now, min, max } = narrowed === null ? dividerRange(sizes, at.spec.min, index) : narrowedRange(narrowed)
     divider.setAttribute('aria-valuenow', String(now))
     divider.setAttribute('aria-valuemin', String(min))
     divider.setAttribute('aria-valuemax', String(max))
@@ -440,11 +444,9 @@ export class TreeView {
     const at = this.splitOf(divider)
     if (at === null) return null
     const children = splitChildren(at.split)
-    const set = narrowedSetSizes(children)
-    const from = setSizesOf(children, at.spec.direction, at.spec)
-    const sizes = movedSizes(set, from, stepSizes(from, at.spec.min, Number(divider.dataset.divider), delta))
+    const { sizes, kept } = dividerMoves(children, at.spec, Number(divider.dataset.divider))(delta)
     sizeChildren(children, at.spec, sizes)
-    return sizes
+    return kept ? sizes : null
   }
 
   // Every divider of the tree announcing where it stands, which the page asks once the boxes are laid out
@@ -614,20 +616,34 @@ function basisOf(child: HTMLElement): number | null {
   return basis === null ? null : Number(basis[1])
 }
 
-// Whether a child was set a size it may be drawn under, as its split runs out of room
-function narrows(child: HTMLElement): boolean {
+// Whether a child was set a size it may be drawn under once its split runs out of room, true when it has room too
+function mayNarrow(child: HTMLElement): boolean {
   return child.style.flexGrow === '0' && child.style.flexShrink === '1'
 }
 
-// What each child that may be drawn narrower than it was set was set to, null for the others. Read before a move
-export function narrowedSetSizes(children: readonly HTMLElement[]): (number | null)[] {
-  return children.map(child => (narrows(child) ? basisOf(child) : null))
+// What each child that may be drawn narrower than it was set was set to, null for the others
+export function narrowableSetSizes(children: readonly HTMLElement[]): (number | null)[] {
+  return children.map(child => (mayNarrow(child) ? basisOf(child) : null))
 }
 
-// What a move leaves each child set to: its new size where the move changed it, else what a narrowed child was set to,
-// so the window's narrowing is never kept as a set size
-export function movedSizes(set: readonly (number | null)[], from: readonly number[], to: readonly number[]): number[] {
-  return to.map((size, at) => (size === Math.round(from[at] as number) ? set[at] ?? size : size))
+// The divider as hetu's own columns move it, null in a split whose children don't narrow
+function narrowedDividerOf(children: readonly HTMLElement[], spec: Extract<UiNode, { kind: 'split' }>, from: readonly number[], index: number): NarrowedDivider | null {
+  const set = narrowableSetSizes(children)
+  const room = set.every(size => size === null) ? null : roomOf(children[0]?.parentElement ?? null, spec.direction)
+  return room === null ? null : { set, min: spec.min, from, room, index }
+}
+
+// The moves of one divider from where its split stands now, as a drag or an arrow key makes them: the sizes a move by
+// delta leaves the children set to and whether the owner keeps them
+export function dividerMoves(children: readonly HTMLElement[], spec: Extract<UiNode, { kind: 'split' }>, index: number): (delta: number) => { sizes: number[], kept: boolean } {
+  const from = standingSizesOf(children, spec.direction, spec)
+  const narrowed = narrowedDividerOf(children, spec, from, index)
+  if (narrowed === null) return delta => ({ sizes: stepSizes(from, spec.min, index, delta), kept: true })
+  const unmoved = from.map((size, at) => narrowed.set[at] ?? size)
+  return delta => {
+    const moved = narrowedMove(narrowed, delta)
+    return { sizes: moved ?? unmoved, kept: moved !== null }
+  }
 }
 
 // The sizes a split's children stand at: each child's flex basis where it was given one in pixels and keeps it, the
@@ -635,12 +651,12 @@ export function movedSizes(set: readonly (number | null)[], from: readonly numbe
 // for them all. A child that narrows with its split or has nothing set yet is read as drawn. A step or a drag starts
 // from these, since a border or padding makes a child draw over its set size and a step from the drawn size would carry
 // the difference
-export function setSizesOf(children: readonly HTMLElement[], direction: 'row' | 'column', spec: Extract<UiNode, { kind: 'split' }>): number[] {
+export function standingSizesOf(children: readonly HTMLElement[], direction: 'row' | 'column', spec: Extract<UiNode, { kind: 'split' }>): number[] {
   const drawn = sizesOf(children, direction)
   const filler = fillerOf(spec.sizes, children.length)
   const least = (at: number) => spec.min?.[at] ?? 0
   const sizes = children.map((child, at) => {
-    const basis = narrows(child) ? null : basisOf(child)
+    const basis = mayNarrow(child) ? null : basisOf(child)
     return basis === null ? (drawn[at] as number) : Math.max(least(at), basis)
   })
   const room = roomOf(children[0]?.parentElement ?? null, direction)
@@ -666,7 +682,7 @@ function roomOf(split: HTMLElement | null, direction: 'row' | 'column'): number 
 // The children sized as a divider's move leaves them, the one that takes what the others leave still taking it
 export function sizeChildren(children: readonly HTMLElement[], spec: Extract<UiNode, { kind: 'split' }>, sizes: readonly number[]): void {
   const filler = fillerOf(spec.sizes, children.length)
-  children.forEach((child, at) => child.style.setProperty('flex', at === filler ? '1 1 0' : `0 ${narrows(child) ? 1 : 0} ${sizes[at]}px`))
+  children.forEach((child, at) => child.style.setProperty('flex', at === filler ? '1 1 0' : `0 ${mayNarrow(child) ? 1 : 0} ${sizes[at]}px`))
 }
 
 // The child of a split that takes the space the others leave: the one sized 0, else the last

@@ -4,8 +4,8 @@ import { createRoot } from 'react-dom/client'
 import type { CoreViewsPlugin } from '../../api/actions.ts'
 import { DEFAULT_LINK_COLOR, type Payload, tokenNames } from '../../api/ui.ts'
 import { Drawer, type PortLike } from './bridge.ts'
-import { accepts, type Rect, DragGesture, fraction, stepSizes, zoneAt } from './drag.ts'
-import { type DrawHooks, movedSizes, narrowedSetSizes, setSizesOf, sizeChildren, splitChildren, taggedOf } from './draw.ts'
+import { accepts, type Rect, DragGesture, fraction, zoneAt } from './drag.ts'
+import { dividerMoves, type DrawHooks, sizeChildren, splitChildren, taggedOf } from './draw.ts'
 import { CoreLayer } from './core-layer.tsx'
 import { EditorViews } from './editor.ts'
 import { viewHooks } from './view-hooks.ts'
@@ -290,15 +290,14 @@ function start(bridge: WindowBridge): void {
     const spec = theLayers.treeOf(owner, surface).node(node)
     if (spec?.kind !== 'split') return
     const children = splitChildren(split)
-    const set = narrowedSetSizes(children)
-    const from = setSizesOf(children, spec.direction, spec)
-    let sizes = movedSizes(set, from, from.map(size => Math.round(size)))
+    const move = dividerMoves(children, spec, index)
+    let last = move(0)
     track(start, event => {
-      sizes = movedSizes(set, from, stepSizes(from, spec.min, index, spec.direction === 'row' ? event.clientX - start.clientX : event.clientY - start.clientY))
-      sizeChildren(children, spec, sizes)
+      last = move(spec.direction === 'row' ? event.clientX - start.clientX : event.clientY - start.clientY)
+      sizeChildren(children, spec, last.sizes)
       theLayers.schedule()
     }, (_event, how) => {
-      if (how !== 'cancel') ui.resized(owner, surface, node, sizes)
+      if (how !== 'cancel' && last.kept) ui.resized(owner, surface, node, last.sizes)
     })
   }
 
