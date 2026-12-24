@@ -24,6 +24,18 @@ A test waits for something to happen, never for a guessed time. Its limit only d
 - `wait-detector.test.ts` fails on a wait written as a bare number. Take the time from `waits.ts`, or say in a comment on its line why the number is right. The old ones left are counted per file in `waits-baseline.json`, which only goes down. After removing some, run that test once with `WAITS_BASELINE_WRITE=1` and read the diff
 - On CI a failed end to end test runs once more and is named in the log. The files that guard the trust boundary never retry (`NO_RETRY` in `e2e/vitest.config.ts`)
 
+## Random commands
+
+`tier0/journeys/commands.real.test.ts` runs random sequences of a person's commands (open, type, save, rename, move, delete, new note, the Views menu, Real text) on the driven build and checks hetu against a model after each (`commands.ts`). It uses fast-check, one instance to a sequence. The seed is written in the test, so a run is the same every time and a failure ends it unshrunk. To explore by hand, on macOS or Linux:
+
+```sh
+HETU_COMMANDS_SEED=7 HETU_COMMANDS_COUNT=5 npm run tier0 -- commands
+```
+
+- `HETU_COMMANDS_SEED` is another seed, `HETU_COMMANDS_COUNT` the number of sequences. With either, a failure is shrunk, each try costing a start
+- A failure prints its `seed`, `path` and `replayPath`. Replay it with `HETU_COMMANDS_SEED`, `HETU_COMMANDS_PATH` and `HETU_COMMANDS_REPLAY_PATH` set to them, `HETU_COMMANDS_COUNT` as it was
+- A change to the commands or their order changes what every seed runs
+
 ## Look
 
 The look suite measures what a page drew instead of comparing screenshots, so a defect is never frozen into a baseline. It reads each element's box, styles and lines of text from Chromium's own layout (`layout.ts`) and checks them against rules
