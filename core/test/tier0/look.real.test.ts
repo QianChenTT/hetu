@@ -4,12 +4,13 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, type TestContext } from 'vitest'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { V11, V4 } from '../look/drawn.ts'
 import { filesFor, writeFolder } from '../plugins-manager-fakes.ts'
-import { APP_STARTED, CORE_ANSWER } from '../waits.ts'
+import { CORE_ANSWER } from '../waits.ts'
 import { start, until, type Instance } from './instance.ts'
 import { nightManifest } from './night-theme.ts'
 import { readPage, viewRoot } from './state.ts'
@@ -58,7 +59,7 @@ async function bringForward(instance: Instance, editor: Page, owner: string): Pr
   const tab = (await readPage(editor)).tabs.find(each => each.text.startsWith(`${owner} · `))
   if (tab === undefined) throw new Error(`no ${owner} tab`)
   await instance.click(editor.locator(`#stage [data-hetu-tab="${tab.instance}"]`))
-  await until(async () => await editor.locator(`#stage [data-hetu-view][data-hetu-owner="${owner}"]`).isVisible(), `the ${owner} view shown`, APP_STARTED)
+  await until(async () => await editor.locator(`#stage [data-hetu-view][data-hetu-owner="${owner}"]`).isVisible(), `the ${owner} view shown`, CORE_ANSWER)
   if (owner === 'file-explorer') return void await filesRow(editor, 'Welcome')
   const { root } = await viewRoot(editor, owner)
   await until(() => root.evaluate((body: HTMLElement) => body.innerText.trim() !== '' || body.querySelector('input, textarea') !== null), `something in the ${owner} view`, CORE_ANSWER)
@@ -95,29 +96,36 @@ async function colours(instance: Instance, editor: Page, box: { left: number, to
   }, picture.toString('base64'))
 }
 
-// What is wrong with where things stand: one that should be there and isn't, two over each other, one past the window or
-// a view or the editor blank. A strip and the titles on it stand on each other by design
-async function misplaced(instance: Instance, editor: Page, owners: readonly string[]): Promise<string[]> {
+// What is wrong with where things stand. Absent is what a view still drawing also looks like: a part that should be there
+// and isn't, a view or the editor blank. Astray is wrong at any time: two parts over each other, one past the window. A
+// strip and the titles on it stand on each other by design
+async function misplaced(instance: Instance, editor: Page, owners: readonly string[]): Promise<{ absent: string[], astray: string[] }> {
   const { window, fronts, parts: shown } = await parts(editor)
-  const wrong: string[] = []
-  for (const name of [...COLUMNS, ...DIVIDERS, ...owners, 'editor']) if (!shown.some(part => part.name === name)) wrong.push(`${name} is not shown`)
-  for (const { column, instance } of fronts) if (!shown.some(part => part.instance !== undefined && part.instance === instance)) wrong.push(`the view in front of ${column} is not shown`)
+  const absent: string[] = []
+  const astray: string[] = []
+  for (const name of [...COLUMNS, ...DIVIDERS, ...owners, 'editor']) if (!shown.some(part => part.name === name)) absent.push(`${name} is not shown`)
+  for (const { column, instance } of fronts) if (!shown.some(part => part.instance !== undefined && part.instance === instance)) absent.push(`the view in front of ${column} is not shown`)
   for (const [at, a] of shown.entries()) {
-    if (a.left < -0.5 || a.top < -0.5 || a.left + a.width > window.width + 0.5 || a.top + a.height > window.height + 0.5) wrong.push(`${a.name} leaves the window`)
+    if (a.left < -0.5 || a.top < -0.5 || a.left + a.width > window.width + 0.5 || a.top + a.height > window.height + 0.5) astray.push(`${a.name} leaves the window`)
     for (const b of shown.slice(at + 1)) {
       if ((a.strip && b.title) || (a.title && b.strip)) continue
-      if (Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left) > 0.5 && Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top) > 0.5) wrong.push(`${a.name} overlaps ${b.name}`)
+      if (Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left) > 0.5 && Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top) > 0.5) astray.push(`${a.name} overlaps ${b.name}`)
     }
-    if (a.view && await colours(instance, editor, a) < 2) wrong.push(`${a.name} draws nothing`)
+    if (a.view && await colours(instance, editor, a) < 2) absent.push(`${a.name} draws nothing`)
   }
-  return wrong
+  return { absent, astray }
 }
 
-// Each shipped view brought forward in turn and the whole page looked at, beside the views its other columns show
+// Each shipped view brought forward in turn and the whole page looked at, beside the views its other columns show. Those
+// draw once their plugins answer, so what is absent gets that long to come. What is astray fails at the first look
 async function everyView(instance: Instance, editor: Page, when: string): Promise<void> {
   for (const owner of SHIPPED) {
     await bringForward(instance, editor, owner)
-    expect(await misplaced(instance, editor, [owner]), `${when}, ${owner} in front`).toEqual([])
+    let found = await misplaced(instance, editor, [owner])
+    for (const end = Date.now() + CORE_ANSWER; found.absent.length > 0 && found.astray.length === 0 && Date.now() < end; await sleep(50)) { // 50 ms is the poll's interval
+      found = await misplaced(instance, editor, [owner])
+    }
+    expect([...found.absent, ...found.astray], `${when}, ${owner} in front`).toEqual([])
   }
 }
 
