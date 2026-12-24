@@ -75,7 +75,7 @@ const parts = (editor: Page) => editor.evaluate(() => {
       column: owned(strip)[0]!.dataset.strip!,
       instance: owned(strip).find(title => title.getAttribute('aria-selected') === 'true')?.dataset.hetuTab,
     })),
-    parts: all.filter(each => each.checkVisibility() && each.getBoundingClientRect().width > 0 && each.getBoundingClientRect().height > 0).map(each => {
+    parts: all.filter(each => each.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && each.getBoundingClientRect().width > 0 && each.getBoundingClientRect().height > 0).map(each => {
       const { left, top, width, height } = each.getBoundingClientRect()
       const strip = each.getAttribute('role') === 'tablist'
       const name = strip ? owned(each)[0]!.dataset.strip! : each.dataset.hetuOwner ?? each.getAttribute('aria-label') ?? (each.dataset.hetuEditor !== undefined ? 'editor' : each.id)
