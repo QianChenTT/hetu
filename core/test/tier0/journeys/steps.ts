@@ -36,6 +36,35 @@ export const shownNote = (editor: Page) => editor.locator('[data-hetu-editor]:no
 
 export const step = (instance: Instance, landed: AgreeOptions['landed']) => agree(instance, { landed })
 
+// Two frames of the page: what is laid over a layout's places follows them by one
+export const framesDrawn = (editor: Page) => editor.evaluate(() => new Promise<void>(done => { requestAnimationFrame(() => requestAnimationFrame(() => done())) }))
+
+// The editor window's content, its size set as no hand can in a hidden window, and laid out at the size the window took.
+// On Windows a frameless window past every display takes 16 by 8 px more than asked, so what it took over is taken off
+// and asked again. A screen too small for the size still cuts it, so a caller with a limit to stand on one side of
+// checks that side itself
+export async function sizeWindow(instance: Instance, editor: Page, width: number, height: number): Promise<void> {
+  const sizes = async () => ({
+    content: await instance.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(each => each.webContents.getURL() === 'hetu://editor/')!.getContentSize().join('x')),
+    page: await editor.evaluate(() => `${innerWidth}x${innerHeight}`),
+  })
+  await instance.app.evaluate(({ BrowserWindow }, [width, height]) => {
+    const window = BrowserWindow.getAllWindows().find(each => each.webContents.getURL() === 'hetu://editor/')!
+    window.setContentSize(width, height)
+    const [wide, high] = window.getContentSize() as [number, number]
+    if (wide > width || high > height) window.setContentSize(width - Math.max(0, wide - width), height - Math.max(0, high - height))
+  }, [width, height] as const)
+  let read = await sizes()
+  await until(async () => {
+    read = await sizes()
+    return read.page === read.content
+  }, 'the page at the window\'s size').catch((error: unknown) => {
+    throw new Error(`asked for a window of ${width}x${height}, its content took ${read.content} and its page is ${read.page}`, { cause: error })
+  })
+  instance.harnessed(`set the editor window's content size to ${read.content}, asked for ${width}x${height}`)
+  await framesDrawn(editor)
+}
+
 // Opens the note at path from Files, each folder above it opened first by a click on its row. Its tab must say it is
 // saved, or with unsaved that it isn't, for a note already open that comes to the front with its unsaved text
 export async function openFromFiles(instance: Instance, editor: Page, note: string, { unsaved = false } = {}): Promise<Agreed> {
