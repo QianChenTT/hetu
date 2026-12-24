@@ -142,7 +142,7 @@ function start(bridge: WindowBridge): void {
   // What is open over the notes, the window's one, whatever draws it
   const openLayers = new OpenLayers(focusNote)
   const theLayers = new Layers(
-    { stage, base: element('base'), lifted: element('editors'), overlay: element('overlay'), empty: element('empty') },
+    { stage, base: element('base'), lifted: element('editors'), empty: element('empty') },
     {
       ui,
       editors: views,

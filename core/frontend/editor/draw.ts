@@ -2,15 +2,14 @@ import type { NodeEventType, Payload, PayloadType, UiNode } from '../../api/ui.t
 import { dividerRange, stepSizes } from './drag.ts'
 import { dividerDelta } from './keys.ts'
 import { dividerName } from './layout/arrange.ts'
+import { SKELETON } from './ui-port.ts'
 
 // One plugin's tree drawn with the drawer's own elements. Nodes are kept by id, so a redraw changes elements in place
 // and an input keeps its focus and what is typed. Styles go in as values with style.setProperty, already checked
 // against the list, and hover, focus and pressed styles apply here with no round trip. Text is always text. The layout's
-// slots, editors and titles are placeholders the drawer fills or lays its own elements over. Popovers are drawn apart,
-// in the overlay layer, under a strip naming the owner, with the plugin's style on the popover's body only, so no style
-// moves, sizes or covers the strip. A redraw writes only what changed and counts its writes, which the page holds each
-// owner to a budget of. Every element knows its owner and surface, which the page reads to send an event to that owner
-// and no other
+// slots, editors and titles are placeholders the drawer fills or lays its own elements over. A redraw writes only what
+// changed and counts its writes, which the page holds each owner to a budget of. Every element knows its owner and
+// surface, which the page reads to send an event to that owner and no other
 
 export type DrawHooks = {
   event(node: string, type: NodeEventType, value?: string | boolean): void
@@ -44,11 +43,11 @@ export function taggedOf(start: Element | null): Tagged | null {
 }
 
 type States = { hover: boolean, focus: boolean, pressed: boolean }
-// styled is the element the plugin's style goes on: the element itself, or a popover's body. look is the style last put
-// there, so an unchanged one writes nothing. placed is what the parent last set on the element to place it, a list
-// row's class and box or a split child's flex, which goes once another parent or none places the element
+// look is the style last put on the element, so an unchanged one writes nothing. placed is what the parent last set on
+// the element to place it, a list row's class and box or a split child's flex, which goes once another parent or none
+// places the element
 type Held = {
-  node: UiNode, element: HTMLElement, styled: HTMLElement, states: States, applied: string[], look: string, value?: unknown
+  node: UiNode, element: HTMLElement, states: States, applied: string[], look: string, value?: unknown
   placed: Placed | null
 }
 type Placed = { row: boolean, style: Record<string, string> }
@@ -60,8 +59,6 @@ const MIN_LIST_SLACK = 4
 export class TreeView {
   readonly owner: string
   readonly surface: string
-  // The owner's name, which a popover's strip shows
-  readonly name: string
   readonly root: HTMLElement
   private readonly hooks: DrawHooks
   private held = new Map<string, Held>()
@@ -71,15 +68,13 @@ export class TreeView {
   // Each list's height its rows were last counted for. A list whose box changes size draws its rows again
   private readonly listHeights = new Map<HTMLElement, number>()
   private sized: ResizeObserver | null = null
-  // Filled each draw: the layout's placeholders, popovers, zones and drop targets by node id
+  // Filled each draw: the layout's placeholders, zones and drop targets by node id
   placeholders = new Map<string, { node: UiNode, element: HTMLElement }>()
-  popovers = new Map<string, { node: UiNode, element: HTMLElement }>()
   zones = new Map<string, HTMLElement>()
 
-  constructor(owner: string, surface: string, name: string, hooks: DrawHooks) {
+  constructor(owner: string, surface: string, hooks: DrawHooks) {
     this.owner = owner
     this.surface = surface
-    this.name = name
     this.hooks = hooks
     this.root = document.createElement('div')
     this.root.className = 'hetu-surface'
@@ -102,7 +97,6 @@ export class TreeView {
     const seen = new Set<string>()
     this.placedThisDraw = new Set()
     this.placeholders = new Map()
-    this.popovers = new Map()
     this.zones = new Map()
     const top = tree === null ? [] : [this.build(tree, seen)]
     this.writes += this.sync(this.root, top)
@@ -222,8 +216,7 @@ export class TreeView {
     if (held === undefined || held.node.kind !== node.kind) {
       if (held !== undefined) this.drop(held.element)
       const element = this.create(node)
-      const styled = node.kind === 'popover' ? element.lastElementChild as HTMLElement : element
-      held = { node, element, styled, states: { hover: false, focus: false, pressed: false }, applied: [], look: '', placed: null }
+      held = { node, element, states: { hover: false, focus: false, pressed: false }, applied: [], look: '', placed: null }
       this.held.set(node.id, held)
       this.wire(held)
       made = true
@@ -276,7 +269,9 @@ export class TreeView {
           element.textContent = node.text
           this.writes++
         }
-        ;(element as HTMLButtonElement).disabled = node.disabled === true
+        // The layout's own button stays focusable while it does nothing, as disabled would drop the focus on it
+        if (this.surface === SKELETON) element.ariaDisabled = String(node.disabled === true)
+        else (element as HTMLButtonElement).disabled = node.disabled === true
         break
       case 'input': {
         const input = element as HTMLInputElement
@@ -318,14 +313,6 @@ export class TreeView {
       case 'split':
         this.split(element, node, seen)
         break
-      case 'popover': {
-        const body = element.lastElementChild as HTMLElement
-        const strip = element.firstElementChild as HTMLElement
-        if (strip.textContent !== this.name) strip.textContent = this.name
-        this.writes += this.sync(body, this.kids(node.children, seen))
-        this.popovers.set(node.id, { node, element })
-        break
-      }
       case 'slot':
       case 'editor':
       case 'title':
@@ -335,14 +322,9 @@ export class TreeView {
     return element
   }
 
-  // A node's children, popovers left out since they draw in the overlay layer
+  // A node's children, built
   private kids(children: UiNode[] | undefined, seen: Set<string>): HTMLElement[] {
-    const made: HTMLElement[] = []
-    for (const child of children ?? []) {
-      const element = this.build(child, seen)
-      if (child.kind !== 'popover') made.push(element)
-    }
-    return made
+    return (children ?? []).map(child => this.build(child, seen))
   }
 
   // The image shows once its URL comes, while the element still draws that path. A URL loads once, so a load that
@@ -529,15 +511,6 @@ export class TreeView {
         element.addEventListener('scroll', () => this.hooks.scrolled(), { passive: true })
         this.watch(element)
         break
-      case 'popover': {
-        element = document.createElement('div')
-        const strip = document.createElement('div')
-        strip.className = 'hetu-strip'
-        const body = document.createElement('div')
-        body.className = 'hetu-popover-body'
-        element.append(strip, body)
-        break
-      }
       default:
         element = document.createElement('div')
     }
@@ -580,7 +553,7 @@ export class TreeView {
       armed = event.isTrusted && key && !event.repeat && event.target === element ? held.node.drag ?? null : null
     })
     element.addEventListener('click', event => {
-      if (!event.isTrusted) return
+      if (!event.isTrusted || element.ariaDisabled === 'true') return
       const { node } = held
       // A pointer's click came through the drag already. A keyboard's carries no pointer, detail 0
       const payload = armed
@@ -674,10 +647,10 @@ export function fillerOf(sizes: readonly number[] | undefined, count: number): n
   return zero === -1 ? count - 1 : zero
 }
 
-// The node's style with the states it is in, on the element its style goes on. Nothing is written when it is the style
+// The node's style with the states it is in, on its element. Nothing is written when it is the style
 // put there last, else the properties set last time are cleared first. Answers the writes
 function style(held: Held): number {
-  const { node, styled, states } = held
+  const { node, element, states } = held
   const merged = {
     ...node.style,
     ...(states.hover ? node.hover : {}),
@@ -686,8 +659,8 @@ function style(held: Held): number {
   }
   const look = JSON.stringify(merged)
   if (look === held.look) return 0
-  for (const name of held.applied) styled.style.removeProperty(name)
-  for (const [name, value] of Object.entries(merged)) styled.style.setProperty(name, value)
+  for (const name of held.applied) element.style.removeProperty(name)
+  for (const [name, value] of Object.entries(merged)) element.style.setProperty(name, value)
   held.applied = Object.keys(merged)
   held.look = look
   return held.applied.length + 1

@@ -19,7 +19,12 @@ export const ITEM_MIN = 80
 export const BOTTOM_DEFAULT = 200
 export const BOTTOM_MIN = 80
 export const EDITOR_MIN = 120
+// The status row and the row +n opens: the gap between two items, the padding on both sides and the width each row's
+// button is drawn at
+export const ROW_GAP = 8
+export const ROW_PADDING = 16
 export const MORE_BUTTON = 40
+export const NEXT_BUTTON = 48
 
 // What a side needs open: its views' largest minimum, each held to the share of the window
 export function sideMin(views: readonly LayoutView[], width: number): number {
@@ -41,16 +46,34 @@ export function fit(input: { width: number, sides: readonly { side: Side, min: n
   return new Set(sides.filter(each => !open.includes(each)).map(each => each.side))
 }
 
+export type SizedItem = { key: string, min: number }
+
 // The items the status row shows in rank order, the rest folded behind a +n button it keeps room for
-export function fitItems(items: readonly { key: string, min: number }[], width: number): { shown: string[], folded: string[] } {
-  const total = items.reduce((sum, item) => sum + item.min, 0)
-  if (total <= width) return { shown: items.map(item => item.key), folded: [] }
-  const shown: string[] = []
-  let used = 0
-  for (const item of items) {
-    if (used + item.min > width - MORE_BUTTON) break
-    used += item.min
-    shown.push(item.key)
+export function fitItems(items: readonly SizedItem[], width: number): { shown: string[], folded: string[] } {
+  const count = fitting(items, width) === items.length ? items.length : fitting(items, width - MORE_BUTTON - ROW_GAP)
+  const keys = items.map(item => item.key)
+  return { shown: keys.slice(0, count), folded: keys.slice(count) }
+}
+
+// The folded items in pages of one row, each item on one page. The row always keeps room for the button that turns them,
+// and an item wider than a page is alone on its own at the page's width
+export function pagesOf(items: readonly SizedItem[], width: number): SizedItem[][] {
+  const room = Math.max(0, width - NEXT_BUTTON - ROW_GAP)
+  const pages: SizedItem[][] = []
+  for (let at = 0; at < items.length;) {
+    const count = Math.max(1, fitting(items.slice(at), room))
+    pages.push(items.slice(at, at + count).map(({ key, min }) => ({ key, min: Math.min(min, room) })))
+    at += count
   }
-  return { shown, folded: items.slice(shown.length).map(item => item.key) }
+  return pages
+}
+
+// How many of the first items a row this wide holds, with the gaps between them
+function fitting(items: readonly SizedItem[], width: number): number {
+  let used = 0
+  for (const [at, item] of items.entries()) {
+    used += item.min + (at === 0 ? 0 : ROW_GAP)
+    if (used > width) return at
+  }
+  return items.length
 }

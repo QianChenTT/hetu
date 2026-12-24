@@ -6,11 +6,12 @@ import { STRIP_IDS } from './layout/arrange.ts'
 import { LAYOUT_OWNER, SKELETON, type UiPort } from './ui-port.ts'
 
 // The editor window's layers below the core layer. The base layer holds the layout's skeleton, or the drawer's plain
-// layout until the layout has drawn one and while it can't. The lifted layer above it holds every view, the editors, the titles and the
-// frames, each laid over its placeholder and clipped to it, so no node of the layout's covers them or hears what
-// happens in them, whatever its CSS does. The overlay layer above that holds popovers under the strip naming their
-// owner. Theme variables reach the base and lifted layers only. Each owner's redraws are held to a budget of writes
-// to the page a second, past which the rest wait for the next second, so a busy view can't take the page from typing
+// layout until the layout has drawn one and while it can't. The lifted layer above it holds every view, the editors,
+// the titles and the frames, each laid over its placeholder and clipped to it, so no node of the layout's covers them or
+// hears what happens in them, whatever its CSS does. No node of a plugin's draws above the lifted layer. A select's
+// native list and a tip are drawn by the system and can leave their box. Theme variables reach the base and lifted
+// layers only. Each owner's redraws are held to a budget of writes to the page a second, past which the rest wait for
+// the next second, so a busy view can't take the page from typing
 
 export type EditorsLike = {
   // The instance the human works in, null with none open
@@ -33,7 +34,7 @@ export type TitleSource = {
   note(instance: string): string | null
 }
 
-export type LayersParts = { stage: HTMLElement, base: HTMLElement, lifted: HTMLElement, overlay: HTMLElement, empty: HTMLElement }
+export type LayersParts = { stage: HTMLElement, base: HTMLElement, lifted: HTMLElement, empty: HTMLElement }
 
 // Writes to the page one owner's redraws may make in a second
 export const DRAW_WRITES_PER_SECOND = 20_000
@@ -93,13 +94,12 @@ export class Layers {
   // The tree view drawing a surface, made on first use
   treeOf(owner: string, surface: string): TreeView {
     if (surface === SKELETON) {
-      if (this.skeleton === null || this.skeleton.owner !== owner) this.skeleton = new TreeView(owner, SKELETON, owner, this.hooks.drawHooks(owner, SKELETON))
+      if (this.skeleton === null || this.skeleton.owner !== owner) this.skeleton = new TreeView(owner, SKELETON, this.hooks.drawHooks(owner, SKELETON))
       return this.skeleton
     }
     let tree = this.views.get(surface)
     if (tree === undefined || tree.owner !== owner) {
-      // A popover's strip names the plugin by its id, which the core checks, never a name the plugin picked
-      tree = new TreeView(owner, surface, owner, this.hooks.drawHooks(owner, surface))
+      tree = new TreeView(owner, surface, this.hooks.drawHooks(owner, surface))
       tree.root.dataset.hetuView = surface
       tree.root.dataset.hetuOwner = owner
       this.views.set(surface, tree)
@@ -265,7 +265,6 @@ export class Layers {
       this.lifted.delete(id)
     }
 
-    this.popovers([skeleton, ...[...shown.keys()].map(instance => this.views.get(instance) ?? null)], box)
     for (const tree of [skeleton, ...this.views.values()]) tree?.announceDividers()
     this.frames?.placed()
 
@@ -457,26 +456,6 @@ export class Layers {
     event.preventDefault()
     for (const each of strip ?? []) each.tabIndex = each === next ? 0 : -1
     next.focus()
-  }
-
-  private popovers(trees: (TreeView | null)[], box: (element: HTMLElement) => Rect): void {
-    const keep = new Set<HTMLElement>()
-    for (const tree of trees) {
-      if (tree === null) continue
-      for (const { node, element } of tree.popovers.values()) {
-        if (node.kind !== 'popover') continue
-        const anchor = tree.element(node.anchor)
-        if (anchor === null || !anchor.isConnected) continue
-        keep.add(element)
-        if (element.parentElement !== this.parts.overlay) this.parts.overlay.append(element)
-        const at = box(anchor)
-        element.style.setProperty('left', `${node.side === 'right' ? at.left + at.width : node.side === 'left' ? Math.max(0, at.left - element.offsetWidth) : at.left}px`)
-        element.style.setProperty('top', `${node.side === 'below' ? at.top + at.height : node.side === 'above' ? Math.max(0, at.top - element.offsetHeight) : at.top}px`)
-      }
-    }
-    for (const child of [...this.parts.overlay.children]) {
-      if (child.classList.contains('hetu-popover') && !keep.has(child as HTMLElement)) child.remove()
-    }
   }
 
   // The zones the layout marked, with their boxes, in the order drawn

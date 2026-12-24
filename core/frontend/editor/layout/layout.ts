@@ -3,7 +3,8 @@ import { MAX_VIEW_SIZE } from '../../../api/manifest.ts'
 import type { LayoutState, LayoutView, NodeEventType, UiNode } from '../../../api/ui.ts'
 import { viewKey } from '../settings.ts'
 import { type Arrangement, type Column, columnViews, dropView, emptyArrangement, keyOf, place, rank, skeleton, splitColumns, STRIP } from './arrange.ts'
-import { BOTTOM_DEFAULT, BOTTOM_MIN, fit, fitItems, ITEM_MIN, type Side, SIDE_DEFAULT, sideMin } from './fit.ts'
+import { BOTTOM_DEFAULT, BOTTOM_MIN, fit, fitItems, ITEM_MIN, ROW_PADDING, type Side, SIDE_DEFAULT, sideMin } from './fit.ts'
+import { MoreRow } from './more-row.ts'
 
 // hetu's layout, a part of the drawer. It hears the window's state, places every view, folds what doesn't fit and
 // draws the skeleton. The drawer runs drags and resizes and tells it only the result, which it keeps in the window's
@@ -74,7 +75,7 @@ export function startLayout(options: LayoutOptions): Layout {
   let arrangement = emptyArrangement()
   let state: LayoutState | null = null
   let folded = new Set<Side>()
-  let moreOpen = false
+  const moreRow = new MoreRow()
   // A side the human opened from its rail, which folds last
   let opened: Side | null = null
   let counter = 0
@@ -108,8 +109,10 @@ export function startLayout(options: LayoutOptions): Layout {
     const strips = (['left', 'right'] as const).filter(side => columnViews(arrangement, now.views, side).length === 0).length * STRIP
     folded = fit({ width: now.width - strips, sides, folded })
     const items = ranked.filter(view => view.kind === 'item' && !arrangement.hidden.includes(keyOf(view)))
-    const foldedItems = new Set(fitItems(items.map(view => ({ key: view.instance, min: view.size.min ?? ITEM_MIN })), now.width - 16).folded)
-    const tree = skeleton(arrangement, now, folded, foldedItems, moreOpen)
+    const sized = items.map(view => ({ key: view.instance, min: view.size.min ?? ITEM_MIN }))
+    const foldedItems = new Set(fitItems(sized, now.width - ROW_PADDING).folded)
+    const more = moreRow.page(sized.filter(item => foldedItems.has(item.key)), now.width - ROW_PADDING)
+    const tree = skeleton(arrangement, now, folded, foldedItems, more)
     split = splitColumns(tree)
     options.draw(tree)
   }
@@ -172,11 +175,7 @@ export function startLayout(options: LayoutOptions): Layout {
 
     event(node, type) {
       if (!loaded) return
-      if (node === 'more' && type === 'click') {
-        moreOpen = !moreOpen
-        draw()
-        return
-      }
+      if (type === 'click' && moreRow.pressed(node)) return draw()
       if (node === 'bottom-toggle' && type === 'click') {
         arrangement.bottom = { ...arrangement.bottom, open: !arrangement.bottom.open }
         save()
