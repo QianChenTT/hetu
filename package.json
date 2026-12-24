@@ -19,6 +19,8 @@
     "check:copies": "node scripts/check-copies.ts",
     "map": "node scripts/code-map.ts",
     "check:map": "node scripts/code-map.ts --check",
+    "behaviours": "node scripts/behaviour-table.ts",
+    "check:behaviours": "node scripts/behaviour-table.ts --check",
     "build:main": "node core/build/main.ts",
     "test:e2e": "npm run test:e2e -w hetu-core",
     "package:dir": "node core/build/package.ts dir",

@@ -13,6 +13,8 @@ The tests of hetu's core, in suites by what they start. Each suite has its own v
 
 Windows runs every suite on each pull request. macOS runs only when CI is started by hand
 
+`npm run behaviours` writes `docs/behaviours.md` from the tests' names: each behaviour of a part with a fake and the sides that run it, the tier 0 tests `contract/real-checks.ts` names as its real check, tier 0's other tests and the fakes no contract side runs. CI fails when the page is stale or a named test is gone
+
 ## Waits
 
 A test waits for something to happen, never for a guessed time. Its limit only decides how long a hang takes to show
