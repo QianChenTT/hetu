@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
@@ -6,29 +7,41 @@ import { cruise, type IConfiguration } from 'dependency-cruiser'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 // D-556 and D-557 as .dependency-cruiser.cjs holds them, proven by planting imports. Each plant is written into a copy
-// of core/ and scripts/ in a temp folder, never into the repo, and the copy's node_modules links hetu-core and @hetu/sdk
-// to the copy and every other package to the repo's own
+// of core/ and scripts/ in a temp folder, never into the repo. The copy's node_modules links hetu-core and @hetu/sdk to
+// the copy, and one link in the folder above it gives it every other package from the repo's own
 
 const repo = path.join(import.meta.dirname, '..', '..')
 const config = createRequire(import.meta.url)(path.join(repo, '.dependency-cruiser.cjs')) as Required<Pick<IConfiguration, 'forbidden' | 'required' | 'options'>>
+let temp = ''
 let root = ''
+
+// Every folder but node_modules and dist. macOS's cp clones the files and writes none of their data: beside runs that
+// flush the disk, cpSync took most of a minute for what this does in about ten seconds. It skips by name at the top of
+// the folder, where npm and the build put the two
+function copy(from: string, to: string): void {
+  const skipped = /^(node_modules|dist)$/
+  if (process.platform === 'darwin') {
+    mkdirSync(to)
+    execFileSync('/bin/cp', ['-Rc', ...readdirSync(from).filter(name => !skipped.test(name)).map(name => path.join(from, name)), to])
+  } else {
+    cpSync(from, to, { recursive: true, filter: each => !skipped.test(path.basename(each)) })
+  }
+}
 
 beforeAll(() => {
   // The real path, as macOS's temp folder is a link and dependency-cruiser names files by their real place
-  root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'hetu-boundaries-')))
-  for (const dir of ['core', 'scripts']) {
-    cpSync(path.join(repo, dir), path.join(root, dir), { recursive: true, filter: from => !/[\\/](node_modules|dist)$/.test(from) })
-  }
+  temp = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'hetu-boundaries-')))
+  root = path.join(temp, 'repo')
   mkdirSync(path.join(root, 'node_modules', '@hetu'), { recursive: true })
-  for (const name of readdirSync(path.join(repo, 'node_modules'))) {
-    if (name !== 'hetu-core' && name !== '@hetu' && !name.startsWith('.')) symlinkSync(path.join(repo, 'node_modules', name), path.join(root, 'node_modules', name), 'junction')
-  }
+  for (const dir of ['core', 'scripts']) copy(path.join(repo, dir), path.join(root, dir))
+  // A package the copy's node_modules lacks is looked for in the folder above
+  symlinkSync(path.join(repo, 'node_modules'), path.join(temp, 'node_modules'), 'junction')
   symlinkSync(path.join(root, 'core'), path.join(root, 'node_modules', 'hetu-core'), 'junction')
   symlinkSync(path.join(root, 'core', 'sdk'), path.join(root, 'node_modules', '@hetu', 'sdk'), 'junction')
 })
 
 // rmSync removes a link, not what it points at
-afterAll(() => rmSync(root, { recursive: true, force: true }))
+afterAll(() => rmSync(temp, { recursive: true, force: true }))
 
 // The rules each planted file breaks, read from where the plants start, every file restored after
 async function rulesBroken(plants: Record<string, string>, start = Object.keys(plants)): Promise<string[]> {
