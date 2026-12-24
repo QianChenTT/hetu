@@ -370,7 +370,7 @@ describe('a quit', () => {
     await app.evaluate(({ app, BrowserWindow }, file) => {
       const { appendFileSync } = process.getBuiltinModule('node:fs')
       let from = 0
-      const line = (what: string, visible: boolean) => appendFileSync(file, `${JSON.stringify({ what, visible, ms: performance.now() - from })}\n`)
+      const line = (what: string, visible: boolean) => appendFileSync(file, `${JSON.stringify({ what, visible, appHidden: process.platform === 'darwin' && app.isHidden(), ms: performance.now() - from })}\n`)
       app.prependOnceListener('before-quit', () => { from = performance.now() })
       app.once('will-quit', () => line('will-quit', false))
       for (const window of BrowserWindow.getAllWindows()) {
@@ -385,7 +385,7 @@ describe('a quit', () => {
       }
     }, file)
     await quit(app, editor)
-    const lines = (await readFile(file, 'utf8')).trim().split('\n').map(line => JSON.parse(line) as { what: string, visible: boolean, ms: number })
+    const lines = (await readFile(file, 'utf8')).trim().split('\n').map(line => JSON.parse(line) as { what: string, visible: boolean, appHidden: boolean, ms: number })
     const hides = lines.filter(line => line.what.startsWith('hetu://'))
     console.log(`the quit, in main: ${lines.map(line => `${line.what} ${Math.round(line.ms)} ms`).join(', ')}`)
     expect(hides.map(line => line.what).sort()).toEqual(['hetu://editor/', 'hetu://trusted/'])
@@ -394,7 +394,10 @@ describe('a quit', () => {
       expect(ms, what).toBeLessThan(HIDE_WITHIN_MS)
     }
     // The save was still held when they hid
-    expect(lines.find(line => line.what === 'closed hetu://editor/')!.ms).toBeGreaterThan(HELD_MS - 100)
+    const closed = lines.find(line => line.what === 'closed hetu://editor/')!
+    expect(closed.ms).toBeGreaterThan(HELD_MS - 100)
+    // The whole app, hidden before its windows and still so once the save landed, or a macOS full screen stays up empty
+    if (process.platform === 'darwin') expect([...hides, closed].map(line => line.appHidden)).toEqual([true, true, true])
     expect(await readFile(path.join(folder, 'a.md'), 'utf8')).toBe('alpha typed')
   })
 
