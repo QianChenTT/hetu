@@ -5,7 +5,7 @@ import { readdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { start, until, type Instance } from '../instance.ts'
-import { binned, current, currentTab, drafts, draftsLeft, explorer, note, noteTabs, openFromFiles, quitWithKeys, renameInFiles, shownNote, step, typeInNote } from './steps.ts'
+import { binned, current, currentTab, deleteInFiles, drafts, draftsLeft, note, noteTabs, openFromFiles, quitWithKeys, renameInFiles, shownNote, step, typeInNote } from './steps.ts'
 
 // What the note bar says on a tab whose note left its path
 const BAR_T7 = 'This note was moved or deleted, so this tab can\'t save it'
@@ -105,10 +105,7 @@ describe('an open note leaving its path on the driven build', () => {
     const editor = await instance.editor()
     const bin = await binned(instance)
     await openFromFiles(instance, editor, note(7))
-    const files = await explorer(editor)
-    await instance.click(files.getByRole('button', { name: 'Delete', exact: true }))
-    await instance.click(files.getByRole('alertdialog', { name: 'Delete' }).getByRole('button', { name: 'Move to recycle bin' }))
-    const deleted = await step(instance, state => !state.disk.files.includes(note(7)))
+    const deleted = await deleteInFiles(instance, editor, note(7))
     expect(deleted.files?.rows?.map(row => row.path)).not.toContain(note(7))
     expect(await readdir(bin)).toEqual(['Inbox note 07.md'])
     // PINNED (T-7): the tab stays open on the deleted path, the note bar saying so
