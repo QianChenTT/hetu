@@ -44,20 +44,20 @@ export function beforeReady(
   app: EarlyApp,
   protocol: EarlyProtocol,
   options: { env: Record<string, string | undefined>, platform: string, locked: boolean, argv: readonly string[] },
-): { dataDir: string, dev: boolean, shim?: true } | null {
+): { shim?: true } | null {
   const shim = shimArgv(options.argv, options.locked)
   if (options.locked && ((options.argv.length > 1 && !shim) || REFUSED_SWITCHES.some(name => app.commandLine.hasSwitch(name)))) {
     app.exit(1)
     return null
   }
-  const found = resolveDataDir({ packaged: options.locked, env: options.env, platform: options.platform })
+  const { dataDir } = resolveDataDir({ packaged: options.locked, env: options.env, platform: options.platform })
   // setPath throws on a folder that doesn't exist
-  const userData = path.join(found.dataDir, shim ? 'shim' : 'electron')
+  const userData = path.join(dataDir, shim ? 'shim' : 'electron')
   mkdirSync(userData, { recursive: true })
   app.setPath('userData', userData)
   if (shim) {
     app.disableHardwareAcceleration()
-    return { ...found, shim }
+    return { shim }
   }
   if (!app.requestSingleInstanceLock()) {
     app.exit(0)
@@ -86,7 +86,7 @@ export function beforeReady(
   app.commandLine.appendSwitch('enable-blink-features', [blink, 'BlockingFocusWithoutUserActivation'].filter(name => name !== '').join(','))
   // A second call replaces the first list rather than failing, so this is the only one
   protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true } }])
-  return found
+  return {}
 }
 
 // Where hetu is installed and where the code built beside main.js is, the door's among it. A packaged build keeps that

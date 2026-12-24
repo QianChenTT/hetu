@@ -51,12 +51,6 @@ export async function quitInOrder(parts: QuitParts, deadlines: Deadlines = QUIT_
   return missed
 }
 
-// The new instance starts once this one has exited, so Quit runs in full and the lock is free by then
-export function relaunch(app: { relaunch(): void, quit(): void }): void {
-  app.relaunch()
-  app.quit()
-}
-
 // How a run ends, which decides the restart marker. Only a clean Quit clears it: a quit after a failure keeps it and so
 // does one that starts hetu again, Try again on the stopped screen or in the native box and Restart hetu. A change
 // applied in the stopped mode clears it on its own. Try again and Restart hetu clear the start markers instead, so a

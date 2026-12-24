@@ -70,17 +70,6 @@ describe('the main bundle', () => {
     await expect(stat(path.join(out, 'plugins'))).rejects.toThrow('ENOENT')
   })
 
-  // An output folder an older build wrote to still holds its install list and core plugins, which nothing reads
-  it('removes the install list and the plugins folder an older build left in the output', async () => {
-    const out = await outDir()
-    for (const id of ['mcp-http-handler', 'layout']) await writeFolder(path.join(out, 'plugins', id), { 'hetu-plugin.json': '{}', 'dist/host.js': '' })
-    await writeFile(path.join(out, 'hetu-install.json'), '{"format":1,"plugins":{}}\n')
-    await buildMain(out)
-    expect((await stat(path.join(out, DOOR_FILE))).isFile()).toBe(true)
-    await expect(stat(path.join(out, 'hetu-install.json'))).rejects.toThrow('ENOENT')
-    await expect(stat(path.join(out, 'plugins'))).rejects.toThrow('ENOENT')
-  })
-
   // The build takes source only from this repository, so nothing outside it can name another folder for it
   it('reads no environment variable and no argument in the module that picks where a plugin is built from', async () => {
     const text = await readFile(path.join(repo, 'core', 'build', 'main.ts'), 'utf8')

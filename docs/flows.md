@@ -431,7 +431,7 @@ sequenceDiagram
 1. `core/backend/main.ts` `beforeReady` (`core/backend/runtime/before-ready.ts`), then `runShim` in `core/backend/runtime/shim.ts` for the stdio shim (flow 5) or `void start()` when it returned something other than `null`, which runs `start`
 2. `core/backend/main.ts` calls `installDirFor` in `core/backend/runtime/before-ready.ts`: the install folder and the folder of the code built beside `main.js`, inside `app.asar` in a packaged build. The plugins manager gets `door.js` in that folder as `doorFile` (`doorFile` in `core/backend/main.ts`)
 3. `core/backend/main.ts` `boot` in `core/backend/boot/boot.ts`: the data folder, the lock (one hetu per data folder), then the call to `checked` inside the `try` after the lock
-4. `core/backend/boot/boot.ts` `log.open()`: the event log. A log that can't open leaves notes usable and `logHealthy` false
+4. `core/backend/boot/boot.ts` `log.open()`: the event log. A log that can't open leaves notes usable and `log.healthy` false
 5. `core/backend/boot/boot.ts` `store.load()` in `core/backend/boot/state.ts`: each file alone through `readChecked`, the hash line checked before parsing, a later format read as `newer` and never written over, format 2 (`OLDER`) read by the older schema
 6. `core/backend/boot/boot.ts` `checked`: a missing switches file is `gone` and suspect when hetu ran here before
 7. `core/backend/boot/boot.ts` `checked`: default switches written before anything is logged

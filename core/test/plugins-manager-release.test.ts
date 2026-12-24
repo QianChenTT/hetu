@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { fetchProblems, fetchProblemWords, type Fetch } from '../backend/lib/github.ts'
+import { installProblemWords } from '../api/trusted.ts'
+import { fetchProblems, type Fetch } from '../backend/lib/github.ts'
 import { downloadZip, githubLink, releaseZips, zipLimits, type ReleaseZip } from '../backend/plugins-manager/release.ts'
 
 type Call = { url: string, init: RequestInit }
@@ -270,16 +271,16 @@ describe('a failed fetch', () => {
   })
 
   it('has a sentence for every problem, each one of its own, starting with a capital and ending with no period', () => {
-    expect(Object.keys(fetchProblemWords).sort()).toEqual([...fetchProblems].sort())
+    expect(Object.keys(installProblemWords)).toEqual(expect.arrayContaining([...fetchProblems]))
     for (const problem of fetchProblems) {
-      expect(fetchProblemWords[problem].trim(), problem).not.toBe('')
-      expect(fetchProblemWords[problem], problem).toMatch(/^[A-Z][^\n]{9,}[^.]$/)
+      expect(installProblemWords[problem].trim(), problem).not.toBe('')
+      expect(installProblemWords[problem], problem).toMatch(/^[A-Z][^\n]{9,}[^.]$/)
     }
-    expect(new Set(Object.values(fetchProblemWords)).size).toBe(fetchProblems.length)
+    expect(new Set(fetchProblems.map(problem => installProblemWords[problem])).size).toBe(fetchProblems.length)
   })
 
   it('says a download sent elsewhere may be on the old download host and how to install a prerelease', () => {
-    expect(fetchProblemWords['off-github']).toMatch(/old download host/)
-    expect(fetchProblemWords['no-release']).toMatch(/prerelease.*tag link|tag link.*prerelease/)
+    expect(installProblemWords['off-github']).toMatch(/old download host/)
+    expect(installProblemWords['no-release']).toMatch(/prerelease.*tag link|tag link.*prerelease/)
   })
 })

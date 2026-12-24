@@ -7,9 +7,6 @@ import { buildHost } from '../sdk/build/esbuild.ts'
 import { checkModuleImports } from './module-imports.ts'
 import { type Bundled, bundledPackages, NOTICES_FILE, noticesText } from './notices.ts'
 
-// What an older build wrote beside main.js and this one doesn't: the install list and the core plugins' folders
-const RETIRED = ['hetu-install.json', 'plugins']
-
 const core = path.join(import.meta.dirname, '..')
 const frontend = path.join(core, 'frontend')
 // Electron 45's Node and Chromium
@@ -114,7 +111,6 @@ export async function buildMain(outDir: string = path.join(core, 'dist'), kind: 
   // plugins manager reads it once and starts it in a utility process of its own through the bootstrap
   const door = await buildHost(core, 'backend/door/host.ts', doorNode)
   await writeFile(path.join(outDir, DOOR_FILE), door.text)
-  for (const name of RETIRED) await rm(path.join(outDir, name), { recursive: true, force: true })
 
   // As written: a transform would turn its top-level this into undefined and make the plugin's code strict
   const prelude = await readFile(path.join(frontend, 'workers', 'prelude.js'), 'utf8')

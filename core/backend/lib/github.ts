@@ -3,7 +3,6 @@
 // and keeps cookies. Node's fetch keeps none and no cookie or credential is sent here
 
 import { z } from 'zod'
-import { installProblemWords } from '../../api/trusted.ts'
 import { hostOnly, parsedUrl } from './url.ts'
 
 // The fetch main uses, Node's global one unless a test hands in its own
@@ -31,11 +30,6 @@ export const fetchProblems = Object.freeze([
   'timed-out', 'cancelled', 'bad-answer',
 ] as const)
 export type FetchProblem = typeof fetchProblems[number]
-
-// Each problem as the trusted window says it, from the one table of the install's words
-export const fetchProblemWords: Readonly<Record<FetchProblem, string>> = Object.freeze(
-  Object.fromEntries(fetchProblems.map(problem => [problem, installProblemWords[problem]])) as Record<FetchProblem, string>,
-)
 
 export class FetchRefused extends Error {
   readonly problem: FetchProblem

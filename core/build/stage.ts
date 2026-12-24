@@ -1,13 +1,15 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { buildMain } from './main.ts'
+
+const manifest = JSON.parse(await readFile(path.join(import.meta.dirname, '..', '..', 'package.json'), 'utf8')) as { version: string }
 
 // The app's own package.json inside app.asar: what Electron reads to find main.js as an ES module, and the name and
 // version the installer takes
 export const STAGED_APP = Object.freeze({
   name: 'hetu',
   productName: 'hetu',
-  version: '0.5.0',
+  version: manifest.version,
   description: 'hetu',
   author: 'hetu',
   main: 'main.js',
