@@ -34,11 +34,14 @@ export type HostOptions = {
   now?: () => number
 }
 
+// What one way of a worker's messages is counted with
+type Counters = { rate: Rate, budget: Budget }
+
 // The worker's way to the editor page's drawer: the page's own end of the worker's channel and the drawer's port, with
 // its own counters, so the editor stream never starves the worker's calls
-type Drawer = { own: PortLike, outer: PortLike, rate: Rate, budget: Budget }
+type Drawer = Counters & { own: PortLike, outer: PortLike }
 
-type Running = {
+type Running = Counters & {
   id: string
   incarnation: number
   worker: WorkerLike
@@ -46,8 +49,6 @@ type Running = {
   main: PortLike
   limits: Limits
   cap: number
-  rate: Rate
-  budget: Budget
   drawer: Drawer | null
 }
 
@@ -164,18 +165,18 @@ export class WorkerHost {
 
   private fromWorker(run: Running, data: unknown, ports: number): void {
     if (this.running.get(key(run.id, run.incarnation)) !== run) return
-    if (this.passes(run, run, data, ports)) run.main.postMessage(data)
+    if (this.admit(run, run, data, ports)) run.main.postMessage(data)
   }
 
   // The same checks as a message to main, on the drawer's own counters
   private toDrawer(run: Running, drawer: Drawer, data: unknown, ports: number): void {
     if (this.running.get(key(run.id, run.incarnation)) !== run || run.drawer !== drawer) return
-    if (this.passes(run, drawer, data, ports)) drawer.outer.postMessage(data)
+    if (this.admit(run, drawer, data, ports)) drawer.outer.postMessage(data)
   }
 
   // Whether a worker's message goes on, counted on the way it came by. One that isn't text within the cap, or that
   // floods, cuts the worker off here. One over the rate or past the byte budget is only dropped
-  private passes(run: Running, way: Pick<Drawer, 'rate' | 'budget'>, data: unknown, ports: number): boolean {
+  private admit(run: Running, way: Counters, data: unknown, ports: number): boolean {
     if (typeof data !== 'string' || ports > 0) return this.cut(run, 'malformed')
     const weighed = weigh(data, run.cap)
     if (!weighed.ok) return this.cut(run, 'malformed')

@@ -633,8 +633,8 @@
       ],
       "hash": "4c616fda96d7997f",
       "at": [
-        "core/frontend/workers/host.ts:106-110",
-        "core/frontend/workers/host.ts:133-135"
+        "core/frontend/workers/host.ts:107-111",
+        "core/frontend/workers/host.ts:134-136"
       ],
       "judged": "not yet"
     },

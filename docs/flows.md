@@ -132,7 +132,7 @@ sequenceDiagram
 1. `core/sdk/client.ts` `makeClient`: `ctx.luoshu.read` becomes `request('luoshu.read', args)`
 2. `core/sdk/calls.ts` `Calls.request`: holds the call to `callsInFlight`, sets the SDK's deadline, then `send` builds `{ v, kind: 'call', id, action, args }`
 3. `core/sdk/worker.ts` `post` in `pacedTransport`: JSON text, paced to 90% of the rate and byte budget
-4. `core/frontend/workers/host.ts` `WorkerHost.fromWorker`: the relay in the hidden renderer weighs the text, counts it (`countMessage`) and cuts the worker off on flood or malformed, else posts it to main
+4. `core/frontend/workers/host.ts` `WorkerHost.fromWorker`: the relay in the hidden renderer has `admit` weigh the text, count it (`countMessage`) and cut the worker off on flood or malformed, else posts it to main
 5. `core/backend/runtime/electron.ts` `asPort`'s message listener: refuses anything but text within the cap, parses JSON
 6. `core/backend/router/door.ts` `register`'s `port.on('message')`: every message goes to `receive`
 7. `core/backend/router/door.ts` `receive` calls `admit`: flood control's `admit` in `core/backend/flood-control/flood-control.ts`. `flood` closes a plugin's way, `drop` gives no reply
