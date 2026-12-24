@@ -454,7 +454,7 @@ describe.each(['main', 'the drawer'])("the order of the checks on a worker's mes
     expect(to.posted).toEqual([text('a'), whole])
   })
 
-  it('counts a message dropped past the byte budget toward the rate and the flood cap', () => {
+  it('counts a message dropped past the byte budget toward the flood cap', () => {
     const { from, to, worker, reports, at } = relayed({ bytesPerSecond: 1, resultBytes: 1 })
     at(0)
     from.gets(whole)
