@@ -7,6 +7,7 @@ import { classCauses, classNumber, MAX_FOLDER_LENGTH } from '../../api/changes.t
 import { limitNames, MAX_TIMER_MS, timeLimitNames } from '../../api/limits.ts'
 import { grantTypesDroppedOnRead } from '../../api/manifest.ts'
 import { coreModuleIds, doorId, isReservedId, pluginId } from '../../api/ids.ts'
+import { bare } from '../lib/bare.ts'
 import { retried, syncDir, writable } from '../../lib/disk.ts'
 import { checkHash, parseStrict, replaceFile, withHash } from '../../lib/hashed-file.ts'
 
@@ -34,11 +35,6 @@ function list<T extends z.ZodType<string>>(item: T) {
     .refine(items => new Set(items).size === items.length, 'an entry twice')
 }
 
-// No prototype, so a plugin id can't find Object's own members in place of an entry
-function table<T extends object>(entries: T): T {
-  return Object.assign(Object.create(null), entries)
-}
-
 // A record drops an own __proto__ key without a word, so a write would lose the entry instead of refusing the input
 const noProtoKey = z.unknown().superRefine((input, ctx) => {
   if (typeof input === 'object' && input !== null && Object.hasOwn(input, '__proto__')) {
@@ -47,7 +43,7 @@ const noProtoKey = z.unknown().superRefine((input, ctx) => {
 })
 
 function map<T extends z.ZodType<object>>(record: T) {
-  return noProtoKey.pipe(record).transform(entries => table(entries))
+  return noProtoKey.pipe(record).transform(entries => bare(entries))
 }
 
 // The human's value per limit, above the fixed value or below. A time stops at the longest delay a timer
@@ -183,12 +179,12 @@ export function defaultSwitches(): Switches {
     allowUnsigned: [],
     confirmOff: false,
     execAnyCommand: [],
-    limits: { all: table({}), plugins: table({}) },
+    limits: { all: bare({}), plugins: bare({}) },
   }
 }
 
 export function defaultState(): SecurityState {
-  return { plugins: table({}), switches: defaultSwitches(), luoshu: null }
+  return { plugins: bare({}), switches: defaultSwitches(), luoshu: null }
 }
 
 // A short hold by antivirus at boot would otherwise read as unreadable and suspect

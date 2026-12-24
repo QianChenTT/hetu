@@ -36,7 +36,7 @@
         "core/api/editor.ts:113-117",
         "core/api/editor.ts:119-121"
       ],
-      "judged": "not yet"
+      "judged": "Each verb of the bridge declares its own arguments and only the punctuation of a schema repeats"
     },
     {
       "files": [
@@ -48,7 +48,7 @@
         "core/api/editor.ts:105-109",
         "core/api/ui.ts:494-498"
       ],
-      "judged": "not yet"
+      "judged": "The editor bridge and the view verbs each declare their own arguments and only the punctuation of a schema repeats"
     },
     {
       "files": [
@@ -72,7 +72,7 @@
         "core/api/scope.ts:64-68",
         "core/api/scope.ts:89-93"
       ],
-      "judged": "not yet"
+      "judged": "One walk matches characters in a segment and the other matches segments in a path, each with its own rule for a star, so one shared walk would hide which rule a grant is judged by"
     },
     {
       "files": [
@@ -84,7 +84,7 @@
         "core/api/scope.ts:75-82",
         "core/api/scope.ts:100-107"
       ],
-      "judged": "not yet"
+      "judged": "The walk over segments never lets ** take a dot segment and the walk over characters has no such rule, so the two step back differently on purpose"
     },
     {
       "files": [
@@ -94,9 +94,9 @@
       "hash": "45618560e67450f5",
       "at": [
         "core/backend/boot/boot.ts:56-60",
-        "core/backend/boot/state.ts:197-200"
+        "core/backend/boot/state.ts:193-196"
       ],
-      "judged": "not yet"
+      "judged": "An unreadable lock file stops the start with a message naming the file while an unreadable state file is passed to its caller, which marks it unreadable"
     },
     {
       "files": [
@@ -108,7 +108,7 @@
         "core/backend/boot/boot.ts:93-97",
         "core/lib/event-log.ts:408-413"
       ],
-      "judged": "not yet"
+      "judged": "One cleans up a lock file it failed to write and the other an empty log segment, each under its own condition"
     },
     {
       "files": [
@@ -120,19 +120,7 @@
         "core/backend/boot/boot.ts:90-96",
         "core/lib/event-log.ts:408-411"
       ],
-      "judged": "not yet"
-    },
-    {
-      "files": [
-        "core/backend/boot/state.ts",
-        "core/backend/plugins-manager/base.ts"
-      ],
-      "hash": "cb81b7e639e95a46",
-      "at": [
-        "core/backend/boot/state.ts:38-43",
-        "core/backend/plugins-manager/base.ts:139-146"
-      ],
-      "judged": "not yet"
+      "judged": "One cleans up a lock file it failed to write and the other an empty log segment, each under its own condition"
     },
     {
       "files": [
@@ -141,10 +129,10 @@
       ],
       "hash": "153d478ed3c86d72",
       "at": [
-        "core/backend/boot/state.ts:197-202",
+        "core/backend/boot/state.ts:193-198",
         "core/backend/providers/luoshu/luoshu.ts:239-244"
       ],
-      "judged": "not yet"
+      "judged": "One reads a state file and the other hashes a note, and each module decides for itself which disk errors mean the file is gone"
     },
     {
       "files": [
@@ -153,10 +141,10 @@
       ],
       "hash": "32d147def6696b83",
       "at": [
-        "core/backend/boot/state.ts:198-205",
+        "core/backend/boot/state.ts:194-201",
         "core/backend/providers/luoshu/luoshu.ts:240-247"
       ],
-      "judged": "not yet"
+      "judged": "One reads a state file and the other hashes a note, and each module decides for itself which disk errors mean the file is gone"
     },
     {
       "files": [
@@ -165,10 +153,10 @@
       ],
       "hash": "4ee737ee5226fd29",
       "at": [
-        "core/backend/boot/state.ts:197-201",
+        "core/backend/boot/state.ts:193-197",
         "core/backend/providers/storage/store.ts:83-87"
       ],
-      "judged": "not yet"
+      "judged": "A missing state file means a first start and a missing storage file means no value, and each module decides for itself which disk errors mean the file is gone"
     },
     {
       "files": [
@@ -177,7 +165,7 @@
       ],
       "hash": "25b580ba531dbd29",
       "at": [
-        "core/backend/boot/state.ts:302-311",
+        "core/backend/boot/state.ts:298-307",
         "core/lib/event-log.ts:254-263"
       ],
       "judged": "not yet"
@@ -189,7 +177,7 @@
       ],
       "hash": "34de6a4af15102f1",
       "at": [
-        "core/backend/boot/state.ts:306-314",
+        "core/backend/boot/state.ts:302-310",
         "core/lib/event-log.ts:258-267"
       ],
       "judged": "not yet"
@@ -216,7 +204,7 @@
         "core/backend/lock/lock.ts:166-170",
         "core/backend/providers/exec/exec.ts:179-182"
       ],
-      "judged": "not yet"
+      "judged": "Each provider answers its own scope and only the signature every provider has repeats"
     },
     {
       "files": [
@@ -228,7 +216,7 @@
         "core/backend/lock/lock.ts:147-151",
         "core/backend/providers/history/history.ts:377-381"
       ],
-      "judged": "not yet"
+      "judged": "Only the signature every provider has repeats, the code around it is each provider's own"
     },
     {
       "files": [
@@ -240,7 +228,7 @@
         "core/backend/lock/lock.ts:148-153",
         "core/backend/providers/luoshu/luoshu.ts:625-630"
       ],
-      "judged": "not yet"
+      "judged": "Only the signature every provider has and its check that it is open repeat, what each prepares is its own"
     },
     {
       "files": [
@@ -252,7 +240,7 @@
         "core/backend/main.ts:95-100",
         "core/backend/main.ts:102-111"
       ],
-      "judged": "not yet"
+      "judged": "Two steps of the start that each end hetu with the error shown, written out so the order of the start reads from top to bottom"
     },
     {
       "files": [
@@ -264,7 +252,7 @@
         "core/backend/main.ts:45-50",
         "core/backend/runtime/quit.ts:16-26"
       ],
-      "judged": "not yet"
+      "judged": "Each place that reads the text of an error is listed on its own with where that text goes, so the two stay apart"
     },
     {
       "files": [
@@ -276,19 +264,7 @@
         "core/backend/modules/header.ts:6-11",
         "core/backend/modules/modules.ts:6-11"
       ],
-      "judged": "not yet"
-    },
-    {
-      "files": [
-        "core/backend/plugins-manager/changes.ts",
-        "core/backend/plugins-manager/changes.ts"
-      ],
-      "hash": "64c06c4eb1d29f22",
-      "at": [
-        "core/backend/plugins-manager/changes.ts:275-279",
-        "core/backend/plugins-manager/changes.ts:668-672"
-      ],
-      "judged": "not yet"
+      "judged": "Two files import the same types, which is the shape of the language"
     },
     {
       "files": [
@@ -300,7 +276,7 @@
         "core/backend/plugins-manager/requests.ts:220-224",
         "core/backend/plugins-manager/requests.ts:302-308"
       ],
-      "judged": "not yet"
+      "judged": "One drops requests whose time ran out and the other requests a change made pointless, each with its own record"
     },
     {
       "files": [
@@ -312,7 +288,7 @@
         "core/backend/providers/exec/exec.ts:224-232",
         "core/backend/providers/history/history.ts:432-440"
       ],
-      "judged": "not yet"
+      "judged": "Each provider answers its own parts in the shape every provider has"
     },
     {
       "files": [
@@ -324,7 +300,7 @@
         "core/backend/providers/exec/exec.ts:239-244",
         "core/backend/providers/history/history.ts:444-449"
       ],
-      "judged": "not yet"
+      "judged": "Each provider starts and closes its own work and only the stop signal and the home folder repeat"
     },
     {
       "files": [
@@ -336,7 +312,7 @@
         "core/backend/providers/history/history.ts:253-257",
         "core/backend/providers/history/history.ts:339-342"
       ],
-      "judged": "not yet"
+      "judged": "Each loop looks at the deadline before its own next step and only that one line repeats"
     },
     {
       "files": [
@@ -360,7 +336,7 @@
         "core/backend/providers/luoshu/luoshu.ts:143-147",
         "core/backend/providers/luoshu/luoshu.ts:365-367"
       ],
-      "judged": "not yet"
+      "judged": "A read goes on when the folder is gone and answers that the note is not found while a write needs the folder held, so the two refuse on different states"
     },
     {
       "files": [
@@ -372,7 +348,7 @@
         "core/backend/providers/luoshu/luoshu.ts:388-401",
         "core/backend/providers/luoshu/luoshu.ts:442-451"
       ],
-      "judged": "not yet"
+      "judged": "One asks whether anything is at the name and the other whether a regular file is, so a folder gets a different answer from each"
     },
     {
       "files": [
@@ -420,7 +396,7 @@
         "core/backend/providers/storage/store.ts:149-153",
         "core/lib/event-log.ts:513-517"
       ],
-      "judged": "not yet"
+      "judged": "A missing storage folder means no keys and a missing log folder means no segments, and the log keeps its own reading of disk errors"
     },
     {
       "files": [
@@ -432,19 +408,7 @@
         "core/backend/router/route.ts:43-47",
         "core/backend/router/route.ts:79-82"
       ],
-      "judged": "not yet"
-    },
-    {
-      "files": [
-        "core/backend/runtime/sessions.ts",
-        "core/backend/runtime/views.ts"
-      ],
-      "hash": "0b8315d1dd9b51ad",
-      "at": [
-        "core/backend/runtime/sessions.ts:27-38",
-        "core/backend/runtime/views.ts:16-27"
-      ],
-      "judged": "not yet"
+      "judged": "A call is judged with its second requirement and a subscribe on its topics alone at both stages, so the two ask the gate different things"
     },
     {
       "files": [
@@ -456,7 +420,7 @@
         "core/backend/runtime/trusted.ts:28-32",
         "core/frontend/editor/frames.ts:45-51"
       ],
-      "judged": "not yet"
+      "judged": "Two classes that each take a clock, which is the shape of a constructor"
     },
     {
       "files": [
@@ -478,21 +442,9 @@
       "hash": "68896b4242bd1aa6",
       "at": [
         "core/backend/runtime/workers.ts:83-89",
-        "core/backend/runtime/workers.ts:260-264"
+        "core/backend/runtime/workers.ts:262-266"
       ],
-      "judged": "not yet"
-    },
-    {
-      "files": [
-        "core/backend/runtime/workers.ts",
-        "core/backend/runtime/workers.ts"
-      ],
-      "hash": "f122eef8b0be1ced",
-      "at": [
-        "core/backend/runtime/workers.ts:110-114",
-        "core/backend/runtime/workers.ts:173-178"
-      ],
-      "judged": "not yet"
+      "judged": "One posts to a renderer and the other finds the renderer to hand the call to, only the shape of short methods repeats"
     },
     {
       "files": [
@@ -501,10 +453,10 @@
       ],
       "hash": "8e4b47b52690d37c",
       "at": [
-        "core/backend/runtime/workers.ts:148-153",
+        "core/backend/runtime/workers.ts:155-160",
         "core/frontend/editor/link.ts:55-60"
       ],
-      "judged": "not yet"
+      "judged": "Each side reads the messages of its own channel and only the check for an object repeats"
     },
     {
       "files": [
@@ -513,10 +465,10 @@
       ],
       "hash": "c45710cdb2adfb49",
       "at": [
-        "core/backend/runtime/workers.ts:148-153",
+        "core/backend/runtime/workers.ts:155-160",
         "core/frontend/trusted/view.ts:765-770"
       ],
-      "judged": "not yet"
+      "judged": "Each side reads the messages of its own channel and only the check for an object repeats"
     },
     {
       "files": [
@@ -525,10 +477,10 @@
       ],
       "hash": "2981d94d33dbe4d6",
       "at": [
-        "core/backend/runtime/workers.ts:148-153",
+        "core/backend/runtime/workers.ts:155-160",
         "core/sdk/editor.ts:164-169"
       ],
-      "judged": "not yet"
+      "judged": "Each side reads the messages of its own channel and only the check for an object repeats"
     },
     {
       "files": [
@@ -552,7 +504,7 @@
         "core/frontend/editor/bridge.ts:41-47",
         "core/frontend/workers/host.ts:10-16"
       ],
-      "judged": "not yet"
+      "judged": "Each file declares the part of a port it uses, one with the ports a message carries and one without"
     },
     {
       "files": [
@@ -564,7 +516,7 @@
         "core/frontend/editor/bridge.ts:46-51",
         "core/sdk/worker.ts:10-15"
       ],
-      "judged": "not yet"
+      "judged": "The page and the plugin SDK each declare the part of a port they use and the SDK sends text only"
     },
     {
       "files": [
@@ -576,7 +528,7 @@
         "core/frontend/editor/draw.ts:255-259",
         "core/frontend/editor/draw.ts:275-279"
       ],
-      "judged": "not yet"
+      "judged": "Each kind of node writes what it alone shows and compares with its own kind first"
     },
     {
       "files": [
@@ -600,7 +552,7 @@
         "core/frontend/editor/link.ts:66-72",
         "core/sdk/editor.ts:175-179"
       ],
-      "judged": "not yet"
+      "judged": "One settles a call of the window with a reply and the other a call of a plugin with an error it throws, each for its own channel"
     },
     {
       "files": [
@@ -612,7 +564,7 @@
         "core/frontend/editor/ui-port.ts:145-149",
         "core/frontend/editor/ui-port.ts:153-157"
       ],
-      "judged": "not yet"
+      "judged": "Two verbs that each end by telling the page a view was drawn, which reads best in each case of the switch"
     },
     {
       "files": [
@@ -636,19 +588,7 @@
         "core/frontend/workers/host.ts:107-111",
         "core/frontend/workers/host.ts:134-136"
       ],
-      "judged": "not yet"
-    },
-    {
-      "files": [
-        "core/lib/clean-env.ts",
-        "core/lib/clean-env.ts"
-      ],
-      "hash": "9080bf3d5e3d1911",
-      "at": [
-        "core/lib/clean-env.ts:141-145",
-        "core/lib/clean-env.ts:150-154"
-      ],
-      "judged": "not yet"
+      "judged": "The two channels hand messages to different places and only the wiring of a port repeats"
     },
     {
       "files": [
@@ -672,7 +612,7 @@
         "core/sdk/editor.ts:23-27",
         "core/sdk/editor.ts:124-124"
       ],
-      "judged": "not yet"
+      "judged": "The type states the signature the class implements, which is the shape of the language"
     },
     {
       "files": [
@@ -684,7 +624,7 @@
         "core/sdk/events.ts:91-95",
         "core/sdk/serving.ts:39-43"
       ],
-      "judged": "not yet"
+      "judged": "Two classes that take the same three parts, which is the shape of a constructor"
     },
     {
       "files": [

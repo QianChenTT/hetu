@@ -3,7 +3,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Switches } from '../backend/boot/state.ts'
 import type { StorageModule } from '../backend/modules/header.ts'
-import { cleanup, entryFor, filesFor, harness, workerManifest } from './plugins-manager-fakes.ts'
+import { cleanup, entryFor, filesFor, harness, until, workerManifest, writeFolder } from './plugins-manager-fakes.ts'
 
 afterEach(cleanup)
 
@@ -47,5 +47,45 @@ describe('clearing a plugin’s spaces', () => {
     await made.pluginsManager.apply({ kind: 'plugin.clearStorage', plugin: 'tool' })
     expect(await readdir(path.join(made.dataDir, 'storage')).catch(() => [])).toEqual([])
     expect(cleared).toEqual([])
+  })
+})
+
+// tool running and never answering stop by itself, so a test says when it has stopped
+async function slowToStop() {
+  const { cleared, storage } = storageModule()
+  const made = await harness({
+    ...tool, modules: { storage }, switches: { off: ['grant-risk-classifier'] }, behave: { tool: { stopped: false } },
+    limits: { readyMs: 1000, stopGraceMs: 10_000 },
+  })
+  await made.pluginsManager.start()
+  const half = made.runtime.half('tool')
+  return { made, cleared, half }
+}
+
+describe('a change that stops a running plugin', () => {
+  it('clears its storage only once it has stopped', async () => {
+    const { made, cleared, half } = await slowToStop()
+    const applied = made.pluginsManager.apply({ kind: 'plugin.clearStorage', plugin: 'tool' })
+    await until(() => half.got('stop').length === 1)
+    // Only this stop is held back, so cleanup's own takes no time
+    made.runtime.behave = {}
+    expect(cleared).toEqual([])
+    half.send({ v: 1, kind: 'stopped' })
+    await applied
+    expect(cleared).toEqual(['storage/tool'])
+  })
+
+  it('clears its cache for a new version only once it has stopped', async () => {
+    const { made, cleared, half } = await slowToStop()
+    const dir = path.join(made.dataDir, 'staging', 'tool-next')
+    await writeFolder(dir, filesFor(workerManifest('tool', { version: '1.1.0' })))
+    await made.pluginsManager.update('tool', dir)
+    const applied = made.pluginsManager.apply({ kind: 'plugin.update', plugin: 'tool' })
+    await until(() => half.got('stop').length === 1)
+    made.runtime.behave = {}
+    expect(cleared).toEqual([])
+    half.send({ v: 1, kind: 'stopped' })
+    await applied
+    expect(cleared).toEqual(['cache/tool'])
   })
 })

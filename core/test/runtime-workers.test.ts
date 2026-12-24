@@ -187,6 +187,24 @@ describe('the hidden renderer for workers', () => {
     expect(late.port.closed).toBe(true)
     expect(renderers).toHaveLength(1)
   })
+
+  it('closes the ports of starts still queued at close', () => {
+    const { workers } = runtime()
+    const queued = start('search')
+    workers.start(queued.start)
+    workers.close()
+    expect(queued.port.closed).toBe(true)
+  })
+
+  it('posts nothing to its renderer once closed', () => {
+    const { workers, renderers } = runtime()
+    workers.start(start('search').start)
+    renderers[0].says({ kind: 'ready' })
+    const before = renderers[0].posted.length
+    workers.close()
+    workers.limited('search')
+    expect(renderers[0].posted).toHaveLength(before)
+  })
 })
 
 describe('a renderer per community plugin', () => {
