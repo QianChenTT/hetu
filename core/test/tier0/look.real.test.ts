@@ -20,7 +20,8 @@ const SHIPPED = ['file-explorer', 'search', 'footnotes', 'images', 'links', 'not
 // Each column's tab strip and each divider of the default layout
 const COLUMNS = ['tabs-left', 'tabs-main', 'tabs-bottom', 'tabs-right']
 const DIVIDERS = ['Resize left side', 'Resize right side', 'Resize bottom panel']
-// The content size, which fits a CI runner's screen of about 1024x768 and holds the default layout
+// The content size asked for, which holds the default layout. A CI runner's screen is 1024x768, of which macOS leaves a
+// window 684 px of height
 const WIDTH = 1000
 const HEIGHT = 700
 
