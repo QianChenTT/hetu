@@ -1,6 +1,6 @@
 // One tier 0 instance: the driven build on a data folder and a notes folder of its own, the shipped plugins of a
 // profile in it, launched out of the person's way, traced, quit and recorded. The record says only what happened
-import { spawn } from 'node:child_process'
+import { type ChildProcess, spawn } from 'node:child_process'
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -62,6 +62,16 @@ export const START_QUEUE_WAIT = lockWaits({ APP_STARTED, DRIVEN_TEST }).queue
 // How long a quit may take before it counts as hung and the app is killed. It bounds a quit, which is a few seconds
 // of work, not a start. A slow quit on a loaded machine is a finding for the timing lane and is not loosened for
 export const QUIT_HANG = 20_000
+// What a run whose quit hung fails with, once its app is killed. A public log prints its first words
+export const hungQuit = (last: string) => new Error(`the quit took over ${QUIT_HANG / 1000} s and the app was killed. The log's last records: ${last}`)
+
+// Playwright's close() asks main for app.quit() and waits for the process to exit with no limit of its own, so a quit
+// that hangs would hold it forever. It gets SETTLED, then the process is killed
+export async function closeOrKill(app: ElectronApplication, child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return
+  const closed = await Promise.race([app.close().then(() => true, () => true), sleep(SETTLED).then(() => false)])
+  if (!closed && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+}
 
 export const isSerial = (ids: readonly string[]) => ids.includes('mcp')
 
@@ -193,12 +203,16 @@ export async function start(context: TestContext, options: Options = {}): Promis
   const notes = options.after?.notes ?? path.join(folder, 'notes')
   const unpacked = path.join(folder, 'unpacked')
   const tracePath = path.join(folder, 'trace.zip')
-  const held: { app: ElectronApplication | null, quit: (() => Promise<RunRecord>) | null, releases: (() => Promise<void>)[] } = { app: null, quit: null, releases: [] }
+  const held: { close: (() => Promise<void>) | null, quit: (() => Promise<RunRecord>) | null, releases: (() => Promise<void>)[] } = { close: null, quit: null, releases: [] }
   context.onTestFinished(async ({ task }) => {
-    const state = task.result?.state
+    let state = task.result?.state
     try {
       if (held.quit !== null) await held.quit()
-      else await held.app?.close()
+      else await held.close?.()
+    } catch (err) {
+      // A quit that hung here fails the test, so what it left is kept
+      state = 'fail'
+      throw err
     } finally {
       for (const release of held.releases.splice(0)) await release()
       await rm(unpacked, { recursive: true, force: true })
@@ -278,9 +292,9 @@ export async function start(context: TestContext, options: Options = {}): Promis
   // limit. A wait on a thing drawn passes DRAWN itself
   app.context().setDefaultTimeout(WINDOW_PAINTED)
   app.context().setDefaultNavigationTimeout(WINDOW_PAINTED)
-  held.app = app
   // Held from the start, since Playwright lets go of its handle once the app is gone
   const child = app.process()
+  held.close = () => closeOrKill(app, child)
   const closed = new Promise<void>(resolve => child.once('close', () => resolve()))
   const launched = Date.now()
   // The first call into main, before anything can bring a window forward
@@ -294,6 +308,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
     let quitMs: number | null = null
     let exitCode: number | null = null
     let trace: string | null = null
+    let hung = false
     try {
       // A run that quit hetu as a person does, with its keys, finds the process gone, which says how it ended. Nothing
       // is left to read focus or a trace from
@@ -316,7 +331,8 @@ export async function start(context: TestContext, options: Options = {}): Promis
         // The quit takes main down while the call is out, so its answer never comes
         void app.evaluate(({ app }) => app.quit()).catch(() => {})
         const ended = await Promise.race([exited, sleep(QUIT_HANG).then(() => 'hung' as const)])
-        if (ended === 'hung') await app.close()
+        hung = ended === 'hung'
+        if (ended === 'hung') child.kill('SIGKILL')
         else [quitMs, exitCode] = [Date.now() - asked, ended]
         await Promise.race([closed, sleep(CORE_ANSWER)])
       }
@@ -329,6 +345,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
       }
       await writeFile(path.join(folder, 'record.json'), `${JSON.stringify(record, null, 2)}\n`)
     }
+    if (hung) throw hungQuit((await logged(data)).slice(-6).map(each => each.event).join(', '))
     return record
   }
   await app.context().tracing.start({ screenshots: true, snapshots: true })

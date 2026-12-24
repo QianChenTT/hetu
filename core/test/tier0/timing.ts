@@ -1,6 +1,6 @@
 // Tier 0's timing: how long hetu takes to start, to draw the first note and to quit on the driven build, read from the
 // app's own clocks (the event log's recordedAt stamps, main's and the pages' Date.now) and checked against a baseline
-import { execFileSync, type ChildProcess } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -9,7 +9,7 @@ import type { TestContext } from 'vitest'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { quiet, type Quieted } from '../drive.ts'
 import { writeApproved } from '../plugins-manager-fakes.ts'
-import { drivenApp, pageAt, processEnv, sleep, QUIT_HANG, START_LOCK, START_QUEUE_WAIT, until } from './instance.ts'
+import { closeOrKill, drivenApp, hungQuit, pageAt, processEnv, sleep, QUIT_HANG, START_LOCK, START_QUEUE_WAIT, until } from './instance.ts'
 import { SETTLED, WINDOW_PAINTED } from '../waits.ts'
 import { takeLock } from './lock.ts'
 import { freeGb } from './memory.ts'
@@ -128,7 +128,7 @@ export async function timedRun(context: TestContext, data: string, kind: Kind, r
     clearTimeout(timer)
     if (ended === null) {
       child.kill('SIGKILL')
-      throw new Error(`the quit took over ${QUIT_HANG / 1000} s and the app was killed. The log's last records: ${await lastRecords(data, 6)}`)
+      throw hungQuit(await lastRecords(data, 6))
     }
     const stopping = await logStamps(data, asked, ['core.stopping'])
     const boot = stamps['boot.check']
@@ -141,14 +141,6 @@ export async function timedRun(context: TestContext, data: string, kind: Kind, r
     await unlock()
     await closeOrKill(app, child)
   }
-}
-
-// Playwright's close() asks main for app.quit() and waits for the process to exit with no limit of its own, so a quit
-// that hangs would hold it forever. It gets SETTLED, then the process is killed
-export async function closeOrKill(app: ElectronApplication, child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return
-  const closed = await Promise.race([app.close().then(() => true, () => true), sleep(SETTLED).then(() => false)])
-  if (!closed && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
 }
 
 // The explorer's row clicked through Playwright, timed from its pointerdown in the frame to the text in the editor.
