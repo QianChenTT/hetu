@@ -1,6 +1,6 @@
 import { EditorState, Text } from '@codemirror/state'
 import { Tree } from '@lezer/common'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type LinkHit, linkAt, type Mark, mark, MARKS_PER_SECOND, MAX_MARKS, parseBridgeCall } from '../api/editor.ts'
 import { MAX_NAME_LENGTH } from '../api/ids.ts'
 import { OPEN_GRACE_MS } from '../api/ui-limits.ts'
@@ -448,6 +448,10 @@ describe("the open a click on a link mark gives its plugin", () => {
 })
 
 describe('the Markdown link a click on a link mark counts in', () => {
+  // Which links count is asked here, not how fast, so a stalled machine can't cut the parse. The far link's test sets a clock of its own
+  beforeEach(() => void vi.spyOn(Date, 'now').mockReturnValue(0))
+  afterEach(() => vi.restoreAllMocks())
+
   const text = 'see [the note](b.md "t") and [[wiki]] with[^1] or [r][d], [s], ![i](c.png), <https://e.com>, [https://e.com], [https://e.com](), `[c](d.md)` end'
   const at = (part: string) => {
     const from = text.indexOf(part)
