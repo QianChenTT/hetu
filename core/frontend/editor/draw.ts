@@ -372,10 +372,13 @@ export class TreeView {
     // In hetu's own layout the sides narrow together in a window too narrow for their set widths, each down to its least.
     // A plugin's split keeps the sizes it set
     const shrink = this.owner === LAYOUT_OWNER && node.direction === 'row' ? 1 : 0
+    // While the human drags a divider the children stay as the drag left them, whatever draws again meanwhile
+    const dragged = element.dataset.dragged !== undefined
     children.forEach((child, at) => {
       const size = node.sizes?.[at]
       const last = at === children.length - 1
-      const flex = at === filler || size === undefined ? '1 1 0' : `0 ${shrink} ${size}px`
+      const drawn = at === filler || size === undefined ? '1 1 0' : `0 ${shrink} ${size}px`
+      const flex = dragged ? child.style.flex || drawn : drawn
       const min = node.direction === 'row' ? 'min-width' : 'min-height'
       this.place(this.heldOf(child), { row: false, style: { flex, [min]: `${node.min?.[at] ?? 0}px` } })
       ordered.push(child)

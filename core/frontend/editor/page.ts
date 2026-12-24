@@ -27,7 +27,7 @@ import { Settings } from './settings.ts'
 import { Shell } from './shell.ts'
 import { type EditorState, EditorStore, type Layer } from './store.ts'
 import { themeStyle } from './theme.ts'
-import { type Clicked, SKELETON } from './ui-port.ts'
+import { type Clicked, LAYOUT_OWNER, SKELETON } from './ui-port.ts'
 
 // The editor window's page, the drawer: the banner, the notes in CodeMirror, the raw view, the
 // views menu, the layout's skeleton with the views in it and each plugin's port. Everything here is drawn as text,
@@ -292,12 +292,16 @@ function start(bridge: WindowBridge): void {
     const children = splitChildren(split)
     const move = dividerMoves(children, spec, index)
     let last = move(0)
+    // The layout draws again on every move, as what it holds changes size, so it is told to leave the drag's sizes
+    if (owner === LAYOUT_OWNER) split.dataset.dragged = ''
     track(start, event => {
       last = move(spec.direction === 'row' ? event.clientX - start.clientX : event.clientY - start.clientY)
       sizeChildren(children, spec, last.sizes)
       theLayers.schedule()
     }, (_event, how) => {
+      delete split.dataset.dragged
       if (how !== 'cancel' && last.kept) ui.resized(owner, surface, node, last.sizes)
+      else theLayers.schedule()
     })
   }
 
