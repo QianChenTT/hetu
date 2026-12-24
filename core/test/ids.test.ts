@@ -166,7 +166,7 @@ describe('reserved ids', () => {
     },
   )
 
-  it.each(['hetu', 'hetu-security', 'hetu-x'])('reserves %j, since titles and owner strips show a plugin by its id', id => {
+  it.each(['hetu', 'hetu-security', 'hetu-x'])('reserves %j, since titles show a plugin by its id', id => {
     expect(isReservedId(id)).toBe(true)
   })
 

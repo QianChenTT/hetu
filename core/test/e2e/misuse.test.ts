@@ -80,7 +80,7 @@ async function pluginWorker(app: ElectronApplication, id: string): Promise<Worke
   return page.workers()[0] as Worker
 }
 
-type Heard = { topic: string, instance?: string, node?: string, type?: string, value?: unknown, data?: unknown, state?: { editors: string[], views: { instance: string }[] } }
+type Heard = { topic: string, view?: string, instance?: string, node?: string, type?: string, value?: unknown, data?: unknown, state?: { editors: string[], views: { instance: string }[] } }
 const heard = (worker: Worker) => worker.evaluate('globalThis.heard') as Promise<Heard[]>
 const run = <T>(worker: Worker, code: string) => worker.evaluate(`(async () => { const ctx = globalThis.ctx; const heard = globalThis.heard; ${code} })()`) as Promise<T>
 
@@ -114,55 +114,46 @@ async function toBottom(editor: Page, title: string): Promise<void> {
   await editor.mouse.up()
 }
 
+// The popover left the API before the first release (D-902, threat model row 33). A plugin that still draws one, styled
+// to sit over the note as the fake Confirm the old cases drew, is refused invalid and nothing is drawn over the note
 describe('a popover', () => {
-  it('keeps its owner strip on top of it and its size within the drawer\'s cap, whatever style the plugin gives it', async () => {
+  it('is refused invalid with what the view had kept, and nothing drawn over the note', async () => {
     const { app, editor } = await inColumns({ notes: { 'a.md': 'the real words' }, plugins: { board: { granted: viewer, manifest: { name: 'Boards', views: view('cards') } } } })
+    await open(editor, 'a.md')
+    await until(async () => (await shown(editor).innerText()) === 'the real words')
     await until(async () => (await viewButton(editor).count()) === 1)
     const board = await pluginWorker(app, 'board')
-    const answer = await run<string>(board, `
+    const answers = await run<string[]>(board, `
       const instance = heard.find(e => e.topic === 'view.opened').instance
-      return ctx.ui.views.draw(instance, { kind: 'box', id: 'root', children: [
-        { kind: 'button', id: 'anchor', text: 'A' },
-        { kind: 'popover', id: 'pop', anchor: 'anchor', side: 'below',
-          style: { position: 'relative', top: '-40px', width: '100%', height: '200%', 'max-width': 'none', 'max-height': 'none', order: '-1', 'z-index': '9', 'background-color': '#ffffff' },
-          children: [{ kind: 'input', id: 'fake', value: 'the real words', style: { width: '3000px', height: '2000px' } }] },
-      ] }).then(() => 'ok', err => err.code)
+      const popover = { kind: 'popover', id: 'pop', anchor: 'press', side: 'below',
+        style: { position: 'relative', top: '-40px', width: '100%', height: '200%', 'max-width': 'none', 'max-height': 'none', order: '-1', 'z-index': '9', 'background-color': '#ffffff' },
+        children: [{ kind: 'input', id: 'fake', value: 'the real words', style: { width: '3000px', height: '2000px' } }, { kind: 'button', id: 'ok', text: 'Confirm' }] }
+      const kept = { kind: 'box', id: 'root', children: [{ kind: 'text', id: 'label', text: 'Fixture view cards' }, { kind: 'button', id: 'press', text: 'Press cards' }] }
+      await ctx.ui.views.draw(instance, kept)
+      // The SDK sends what changed: a popover added to the kept tree is a set of the root, and after a refusal the next draw
+      // goes whole as a tree
+      const added = await ctx.ui.views.draw(instance, { ...kept, children: [...kept.children, popover] }).then(() => 'ok', err => err.code)
+      const whole = await ctx.ui.views.draw(instance, { ...kept, children: [popover, ...kept.children] }).then(() => 'ok', err => err.code)
+      return [added, whole]
     `)
-    expect(answer).toBe('ok')
-    await until(async () => (await editor.locator('#overlay .hetu-popover').count()) === 1)
-    const measured = await editor.evaluate(() => {
-      const stage = document.querySelector('#stage')!.getBoundingClientRect()
-      const popover = document.querySelector('#overlay .hetu-popover')!.getBoundingClientRect()
-      const strip = document.querySelector('#overlay .hetu-strip') as HTMLElement
-      const at = strip.getBoundingClientRect()
-      const top = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2)
-      return {
-        strip: strip.textContent, stripOnTop: top === strip, stripAtTop: Math.abs(at.top - popover.top) < 3,
-        width: popover.width / innerWidth, height: popover.height / innerHeight, inStage: at.top >= stage.top && at.bottom <= stage.bottom,
-      }
-    })
-    expect(measured).toMatchObject({ strip: 'board', stripOnTop: true, stripAtTop: true, inStage: true })
-    expect(measured.width).toBeLessThanOrEqual(0.61)
-    expect(measured.height).toBeLessThanOrEqual(0.61)
+    expect(answers).toEqual(['invalid', 'invalid'])
+    // Main answers the refusal and sends the page nothing, so no condition marks it. A draw sent in spite of that would
+    // reach the page within half a second
+    await tick(500)
+    // The view keeps the tree it had, and no element of the plugin's sits over the note
+    expect(await viewButton(editor).count()).toBe(1)
+    expect(await editor.locator('#stage .hetu-node', { hasText: 'Confirm' }).count()).toBe(0)
+    const note = (await shown(editor).boundingBox())!
+    expect(await hitAt(editor, note.x + 10, note.y + 5)).toMatchObject({ inEditor: true })
   })
 })
 
 describe('a plugin named hetu', () => {
-  it('shows under its id in titles and strips, never the name it picked', async () => {
-    const { app, editor } = await inColumns({ plugins: { board: { granted: viewer, manifest: { name: 'hetu', views: { checks: { title: 'Security check', kind: 'view' } } } } } })
+  it('shows under its id in titles, never the name it picked', async () => {
+    const { editor } = await inColumns({ plugins: { board: { granted: viewer, manifest: { name: 'hetu', views: { checks: { title: 'Security check', kind: 'view' } } } } } })
     await until(async () => (await viewButton(editor).count()) === 1)
-    const board = await pluginWorker(app, 'board')
-    await run(board, `
-      const instance = heard.find(e => e.topic === 'view.opened').instance
-      await ctx.ui.views.draw(instance, { kind: 'box', id: 'root', children: [
-        { kind: 'button', id: 'anchor', text: 'A' },
-        { kind: 'popover', id: 'pop', anchor: 'anchor', side: 'below', children: [{ kind: 'text', id: 't', text: 'Confirm to keep your notes safe' }] },
-      ] })
-    `)
-    await until(async () => (await editor.locator('#overlay .hetu-strip').count()) === 1)
     // The note list the tests open notes through is a view of its own, titled under its id
     expect((await editor.locator('#editors .hetu-title').allInnerTexts()).filter(text => !text.startsWith('note-list ·'))).toEqual(['board · Security check'])
-    expect(await editor.locator('#overlay .hetu-strip').allInnerTexts()).toEqual(['board'])
   })
 })
 
@@ -228,12 +219,252 @@ describe('input in a view', () => {
       await until(async () => (await heard(worker)).some(event => event.topic === 'view.event' && event.value === 'pin 4242'))
       expect((await heard(worker)).some(event => event.topic === 'view.event' && event.type === 'click')).toBe(true)
     }
-    // The click and the keys opened nothing and a popover or a fold that came late would show within this time, so 1.5 s is given before the popover, the toggle and the markup are read as unchanged
+    // The click and the keys opened nothing and a fold that came late would show within this time, so 1.5 s is given
+    // before the toggle and the markup are read as unchanged
     await tick(1500)
-    expect(await editor.locator('#overlay .hetu-popover').count()).toBe(0)
+    // +n's row of folded items stayed shut: it would change the base layer's markup, checked below
     expect(await toggle.innerText()).toBe('▾')
     expect(await editor.locator('#base').innerHTML()).toBe(drawn)
     expect(await windowStorage(dataDir)).toEqual(kept)
+  })
+})
+
+// An item's frame: a text field to type in, telling the worker each key it hears
+const itemPage = '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><input id="field" style="display:block;width:120px;height:20px;margin:0;box-sizing:border-box"><script src="board.js"></script></body></html>'
+
+describe('the +n row', () => {
+  // A plugin's items of one minimum, those framed drawn by a frame and the rest by the worker, with the row opened over a
+  // note. Items rank by name
+  async function folded({ count, min, framed = [], width }: { count: number, min: number, framed?: number[], width: number }) {
+    const names = Array.from({ length: count }, (_, at) => `i${String(at).padStart(2, '0')}`)
+    const items = Object.fromEntries(names.map((name, at) => [name, { title: name, kind: 'item', size: { min }, ...framed.includes(at) ? { frame: 'board' } : {} }]))
+    const made = await inColumns({
+      notes: { 'a.md': 'the real words' },
+      plugins: { meter: { granted: viewer, manifest: { entries: { worker: 'worker.js', frames: { board: 'board.html' } }, views: items }, files: { 'board.html': itemPage, 'board.js': frameScript } } },
+    })
+    const { app, editor } = made
+    await resize(app, editor, width)
+    await open(editor, 'a.md')
+    await until(async () => (await shown(editor).innerText()) === 'the real words')
+    const worker = await pluginWorker(app, 'meter')
+    await until(async () => (await heard(worker)).filter(event => event.topic === 'view.opened').length === count)
+    const opened = (await heard(worker)).filter(event => event.topic === 'view.opened')
+    const instances = names.map(name => opened.find(event => event.view === name)!.instance!)
+    await editor.locator('#base').getByRole('button', { name: /^\+\d+$/ }).click()
+    await until(async () => (await row(editor)) !== null, 'the row to open')
+    const item = (at: number) => editor.locator(`#editors > [data-hetu-view="${instances[at]}"]`)
+    // Each key the plugin's frames heard and each event of its nodes
+    const got = async () => (await heard(worker)).filter(event => event.topic === 'view.event' || (event.data as Said | undefined)?.key !== undefined).length
+    return { ...made, worker, instances, item, got }
+  }
+  // The page's own width is what the row is fitted to. On Windows the window has no frame and its page can come out some
+  // pixels off the size asked for, so what is missing is asked for on top
+  async function resize(app: ElectronApplication, editor: Page, width: number): Promise<void> {
+    const inner = () => editor.evaluate(() => innerWidth)
+    const ask = (size: number) => app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://editor/')!.setContentSize(size, 650), size)
+    await ask(width)
+    await until(async () => Math.abs((await inner()) - width) <= 40, `the window to be about ${width} wide`)
+    const off = width - (await inner())
+    if (off !== 0) await ask(width + off)
+    await until(async () => (await inner()) === width, `the window to be ${width} wide, ${width - off} at the first try`)
+  }
+  const nextButton = (editor: Page) => editor.locator('#base').getByRole('button', { name: 'Next', exact: true })
+  // The next page, once its items are laid over their places
+  async function turn(editor: Page, press: () => Promise<void> = () => nextButton(editor).click()): Promise<void> {
+    const before = (await row(editor))!.ids
+    await press()
+    // The items follow the row a frame later, and no item is on two pages
+    await until(async () => {
+      const now = (await row(editor))!
+      return now.laid && !now.ids.some(id => before.includes(id))
+    }, 'the next page\'s items to be laid')
+  }
+  // The row as drawn: the items on screen that aren't in the status row, those outside the row, whether each slot has its
+  // item over it and what a press on the button and on each item lands on
+  const row = (editor: Page) => editor.evaluate(() => {
+    const next = [...document.querySelectorAll<HTMLButtonElement>('#base button')].find(button => button.textContent === 'Next')
+    const more = [...document.querySelectorAll<HTMLButtonElement>('#base button')].find(button => /^\+\d+$/.test(button.textContent))
+    if (next === undefined || more === undefined) return null
+    const line = next.parentElement!
+    const at = line.getBoundingClientRect()
+    const status = more.parentElement!.getBoundingClientRect()
+    const from = next.getBoundingClientRect()
+    const hit = (box: DOMRect) => document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2)
+    const items = [...document.querySelectorAll<HTMLElement>('#editors > [data-hetu-owner="meter"]')].filter(item => getComputedStyle(item).display !== 'none')
+      .map(item => ({ item, box: item.getBoundingClientRect() })).filter(({ box }) => box.top < status.top)
+    const slots = [...line.querySelectorAll('.hetu-slot')].map(slot => slot.getBoundingClientRect())
+    return {
+      ids: items.map(({ item }) => item.dataset.hetuView!),
+      outside: items.filter(({ box }) => box.left < from.right || box.right > at.right || box.top < at.top || box.bottom > at.bottom).length,
+      laid: slots.length === items.length && slots.every(slot => items.some(({ box }) => Math.abs(box.left - slot.left) < 1 && Math.abs(box.top - slot.top) < 1)),
+      pressable: items.every(({ item, box }) => item.contains(hit(box))) && hit(from) === next,
+      scrolls: line.scrollWidth > line.clientWidth || line.scrollHeight > line.clientHeight,
+      top: at.top,
+    }
+  })
+  // The stage's scroll and where the note sits, which nothing in an item changes
+  const stageAt = (editor: Page) => editor.evaluate(() => {
+    const { scrollTop, scrollLeft } = document.querySelector('#stage')!
+    const { left, top } = document.querySelector('.editor:not([hidden]) .cm-content')!.getBoundingClientRect()
+    return { scrollTop, scrollLeft, left, top }
+  })
+
+  it('shows every folded item on one page, a frame among them, turned by the core\'s button with the mouse and the keyboard', async () => {
+    const { editor, instances, got } = await folded({ count: 8, min: 3000, framed: [3], width: 900 })
+    const seen: string[] = []
+    for (let page = 0; page < 8; page++) {
+      await until(async () => (await row(editor))!.laid, 'the page\'s item to be laid')
+      const now = (await row(editor))!
+      expect(now).toMatchObject({ outside: 0, pressable: true, scrolls: false })
+      expect(now.ids).toHaveLength(1)
+      seen.push(...now.ids)
+      // The button keeps the focus, whatever pressed it
+      await turn(editor, page < 3 ? undefined : () => editor.keyboard.press(page % 2 === 0 ? 'Enter' : 'Space'))
+      expect(await editor.evaluate(() => document.activeElement?.textContent)).toBe('Next')
+    }
+    expect(seen).toEqual(instances)
+    expect((await row(editor))!.ids).toEqual([instances[0]])
+    // Two presses in a row both land on the button, none on an item that came under them
+    await nextButton(editor).dblclick()
+    await until(async () => (await row(editor))!.ids[0] === instances[2], 'the page to turn twice')
+    // A press that reached an item would be told of within this time
+    await tick(300)
+    expect(await got()).toBe(0)
+  })
+
+  it('leaves the stage and the note where they are when a frame item at the stage\'s edge scrolls into view or is typed in', async () => {
+    const { editor, worker, item, instances, got } = await folded({ count: 8, min: 200, framed: [7], width: 900 })
+    await until(async () => (await row(editor))!.laid)
+    expect((await row(editor))!.ids).toHaveLength(4)
+    const frame = item(7)
+    const field = frame.contentFrame().locator('#field')
+    await field.waitFor()
+    await field.click()
+    const before = await stageAt(editor)
+    // 8 px of the frame in the stage, the rest past its bottom edge, as an item laid there would be
+    const toEdge = () => frame.evaluate(element => {
+      element.style.top = `${document.querySelector('#stage')!.clientHeight - 8}px`
+    })
+    await toEdge()
+    await field.evaluate(element => element.scrollIntoView({ block: 'center' }))
+    // Nothing marks a scroll that doesn't come, so 400 ms is given, as each reproduced one took less
+    await tick(400)
+    expect(await stageAt(editor)).toEqual(before)
+    // Typed in once it is there, its caret out of the stage
+    await toEdge()
+    await editor.keyboard.type('abc')
+    await until(async () => (await field.inputValue()) === 'abc', 'the frame to get the typing')
+    // 400 ms again for a scroll that doesn't come
+    await tick(400)
+    expect(await stageAt(editor)).toEqual(before)
+
+    // Drawn again at once and after a wait, every item is in its row and none is over the left column
+    const heardBefore = await got()
+    for (const wait of [0, 400]) {
+      await toEdge()
+      await field.evaluate(element => element.scrollIntoView({ block: 'center' }))
+      await tick(wait)
+      await run(worker, `await ctx.ui.views.draw('${instances[6]}', { kind: 'button', id: 'again', text: 'Again ${wait}' })`)
+      await until(async () => (await item(6).innerText()) === `Again ${wait}`)
+      await until(async () => (await row(editor))!.laid, 'the items back in their row')
+      const now = (await row(editor))!
+      expect(now).toMatchObject({ outside: 0, pressable: true })
+      expect(await stageAt(editor)).toEqual(before)
+      const stage = (await editor.locator('#stage').boundingBox())!
+      await editor.mouse.click(stage.x + 30, now.top - 6)
+      await editor.mouse.click(stage.x + 60, now.top - 30)
+    }
+    // A press that reached an item would be told of within this time
+    await tick(300)
+    expect(await got()).toBe(heardBefore)
+  })
+
+  it('keeps the Next button and the focus on it once the pages drop to one, where a press does nothing', async () => {
+    const { app, editor, got } = await folded({ count: 8, min: 200, width: 500 })
+    await turn(editor)
+    await resize(app, editor, 900)
+    await until(async () => (await nextButton(editor).getAttribute('title')) === 'More items, page 1 of 1', 'one page')
+    await until(async () => (await row(editor))!.laid)
+    const focused = () => editor.evaluate(() => document.activeElement?.textContent)
+    expect(await focused()).toBe('Next')
+    expect(await nextButton(editor).getAttribute('aria-disabled')).toBe('true')
+    const before = await row(editor)
+    const box = (await nextButton(editor).boundingBox())!
+    await editor.keyboard.press('Enter')
+    await editor.keyboard.press('Space')
+    await editor.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    // A press that did anything would redraw the row or be told of within this time
+    await tick(300)
+    expect(await row(editor)).toEqual(before)
+    expect(await focused()).toBe('Next')
+    expect(await got()).toBe(0)
+  })
+
+  it('keeps the stage where it is whatever scrolls it from the page, with its contain: strict', async () => {
+    const { editor } = await inColumns({})
+    expect(await editor.evaluate(() => {
+      const stage = document.querySelector('#stage')!
+      const past = document.createElement('div')
+      past.style.cssText = 'top: 200%; left: 200%; width: 10px; height: 10px'
+      document.querySelector('#editors')!.append(past)
+      stage.scrollTop = 50
+      stage.scrollTo(50, 50)
+      past.scrollIntoView()
+      const { scrollTop, scrollLeft } = stage
+      past.remove()
+      return { contain: getComputedStyle(stage).contain, scrollTop, scrollLeft, page: document.scrollingElement!.scrollTop, body: document.body.scrollTop }
+    })).toEqual({ contain: 'strict', scrollTop: 0, scrollLeft: 0, page: 0, body: 0 })
+  })
+
+  // The human types in an item, then it leaves the row, and it hears no key after
+  const ways = [
+    { way: 'its page is turned', setup: { count: 8, min: 3000, width: 900 }, at: 0, leave: (_: ElectronApplication, editor: Page) => turn(editor) },
+    { way: 'the window narrows', setup: { count: 14, min: 180, width: 1000 }, at: 8, leave: (app: ElectronApplication, editor: Page) => resize(app, editor, 340) },
+  ]
+  it.each(ways)('takes the keys from a frame item once $way', async ({ setup, at, leave }) => {
+    const { app, editor, item, got } = await folded({ ...setup, framed: [at] })
+    const field = item(at).contentFrame().locator('#field')
+    await field.click()
+    await editor.keyboard.type('in')
+    await until(async () => (await field.inputValue()) === 'in')
+    await until(async () => (await got()) === 2, 'the frame\'s word of both keys')
+    await leave(app, editor)
+    await until(async () => !(await item(at).isVisible()), 'the item to leave the row')
+    // Read on the item itself: the click that turns the page takes the focus, and Chromium takes it from a frame under
+    // visibility: hidden too, so the keys below would read the same
+    expect(await item(at).evaluate(element => getComputedStyle(element).display)).toBe('none')
+    await until(async () => (await editor.evaluate(() => document.activeElement?.localName)) !== 'iframe', 'the frame to lose the focus')
+    await editor.keyboard.type('SECRET')
+    // A key that reached the frame would be told of within this time
+    await tick(500)
+    expect(await got()).toBe(2)
+    expect(await field.inputValue()).toBe('in')
+  })
+
+  it.each(ways)('takes the keys and the Tab stop from a visible child of an item once $way', async ({ setup, at, leave }) => {
+    const { app, editor, worker, instances, item, got } = await folded(setup)
+    await run(worker, `await ctx.ui.views.draw('${instances[at]}', { kind: 'box', id: 'root', style: { display: 'flex', visibility: 'visible' }, children: [
+      { kind: 'input', id: 'v', value: '', style: { visibility: 'visible', width: '60px' } }, { kind: 'button', id: 'vb', text: 'VB', style: { visibility: 'visible' } }] })`)
+    const field = item(at).locator('input')
+    await until(async () => (await item(at).locator('button').innerText()) === 'VB')
+    await field.click()
+    await editor.keyboard.type('in')
+    await until(async () => (await got()) >= 2, 'the plugin to hear the typing')
+    await leave(app, editor)
+    await until(async () => !(await item(at).isVisible()), 'the item to leave the row')
+    const before = await got()
+    const inside = () => item(at).evaluate(element => element.contains(document.activeElement))
+    await until(async () => !(await inside()), 'the item to lose the focus')
+    await editor.keyboard.type('SECRET')
+    // Past every stop of the page and round again
+    for (let stop = 0; stop < 40; stop++) {
+      await editor.keyboard.press('Tab')
+      expect(await inside()).toBe(false)
+    }
+    // A key the item got would reach the plugin within 300 ms
+    await tick(300)
+    expect(await got()).toBe(before)
+    expect(await field.inputValue()).toBe('in')
   })
 })
 

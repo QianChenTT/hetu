@@ -19,7 +19,7 @@ import { VERSION } from './version.ts'
 // ---- themes
 
 // A theme sets these and nothing else. The drawer puts each on the base layer and the editor as --hetu-<name>, never
-// on the banner, the raw view, titles, owner strips or the views menu
+// on the banner, the raw view, titles or the views menu
 const color = z.string().max(7).regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/)
 // Family names only, unquoted, so no value can close the property or load a font from anywhere
 const font = z.string().max(200).regex(/^[A-Za-z0-9 _-]{1,40}(?:, ?[A-Za-z0-9 _-]{1,40}){0,5}$/)
@@ -208,6 +208,9 @@ type Common = {
   zone?: string
 }
 
+// No popover: a tree holding one is refused invalid, so no node of a plugin's draws over the note, though a select's
+// native list and a tip, which the system draws, can leave their box. API_VERSION stays, since it left before the first
+// release and an older plugin only meets a refusal
 export type UiNode = Common & (
   | { kind: 'box', children?: UiNode[] }
   | { kind: 'scroll', children?: UiNode[] }
@@ -223,7 +226,6 @@ export type UiNode = Common & (
   | { kind: 'list', rowHeight: number, rows: UiNode[] }
   // Sizes in pixels, one a child. The child sized 0 takes the space the others leave, else the last does
   | { kind: 'split', direction: 'row' | 'column', children?: UiNode[], sizes?: number[], min?: number[], resizable?: boolean }
-  | { kind: 'popover', anchor: string, side: 'below' | 'above' | 'left' | 'right', children?: UiNode[] }
   // The layout's alone: a view instance or every item in rank order, an editor instance or the current one, and the
   // title the drawer draws for a view or an editor instance
   | { kind: 'slot', instance?: string, items?: true }
@@ -327,7 +329,6 @@ export const node: z.ZodType<UiNode> = z.lazy(() => {
       min: z.array(z.int().min(0).max(16_384)).optional(),
       resizable: z.boolean().optional(),
     }).refine(sentSplitShape, 'sizes and minimums one a child, 2 to 8 children'),
-    z.strictObject({ ...common, kind: z.literal('popover'), anchor: nodeId, side: z.enum(['below', 'above', 'left', 'right']), children }),
     z.strictObject({ ...common, kind: z.literal('slot'), instance: viewInstance.optional(), items: z.literal(true).optional() })
       .refine(value => (value.instance === undefined) !== (value.items === undefined), 'one instance or every item'),
     z.strictObject({ ...common, kind: z.literal('editor'), instance: z.union([editorInstance, z.literal('current')]) }),
@@ -412,7 +413,7 @@ function applyOne(root: UiNode, each: Exclude<Op, { op: 'tree' }>): Applied {
         if (at.kind !== 'text' && at.kind !== 'button') problem = `${target} holds no text`
         return { ...at, text: each.text } as UiNode
       case 'insert': {
-        if (!['box', 'scroll', 'split', 'popover'].includes(at.kind)) problem = `${target} holds no children`
+        if (!['box', 'scroll', 'split'].includes(at.kind)) problem = `${target} holds no children`
         const list = [...(kids(at, 'children') ?? [])]
         if (each.at > list.length) problem = `${target} has ${list.length} children`
         list.splice(each.at, 0, each.node)
@@ -431,7 +432,6 @@ function applyOne(root: UiNode, each: Exclude<Op, { op: 'tree' }>): Applied {
 // Why a whole tree is refused, with the nodes looked at
 function treeProblem(root: UiNode, layout: boolean): { problem: string | null, visited: number } {
   const ids = new Set<string>()
-  const anchors: string[] = []
   const stack: { at: UiNode, depth: number }[] = [{ at: root, depth: 1 }]
   let visited = 0
   while (stack.length > 0) {
@@ -443,11 +443,9 @@ function treeProblem(root: UiNode, layout: boolean): { problem: string | null, v
     ids.add(at.id)
     if (!layout && (layoutKinds.has(at.kind) || at.zone !== undefined)) return { problem: `only the layout places a ${at.kind === 'box' ? 'zone' : at.kind}`, visited }
     if (at.kind === 'split' && !splitShape(at)) return { problem: `the split ${at.id} doesn't match its children`, visited }
-    if (at.kind === 'popover') anchors.push(at.anchor)
     for (const field of ['children', 'rows'] as const) for (const child of kids(at, field) ?? []) stack.push({ at: child, depth: depth + 1 })
   }
-  const missing = anchors.find(anchor => !ids.has(anchor))
-  return { problem: missing === undefined ? null : `a popover anchored to no node ${missing}`, visited }
+  return { problem: null, visited }
 }
 
 // The surface after the operations, or why they are refused, in which case the surface keeps what it had. visited

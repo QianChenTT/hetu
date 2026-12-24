@@ -769,7 +769,7 @@ describe('the drawer', () => {
 })
 
 // The answers of 2026-11-09 that only the window shows, against the real hidden-marks plugin: the mouse with Alt and
-// without it, where Chromium puts typed text at a run's end, the system clipboard and the plugin's settings popover.
+// without it, where Chromium puts typed text at a run's end, the system clipboard and the plugin's settings view.
 // The rest were proved against the real plugin in a joined test. Skipped: hidden marks no longer ships with hetu, these
 // run with the plugin in hetu-plugins
 describe.skip('hidden marks in the window', () => {
@@ -871,10 +871,10 @@ describe.skip('hidden marks in the window', () => {
       await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), before)
     }
 
-    // Answer 9: the plugin's settings, an item whose popover holds a box for each element. Bold unticked shows bold's
-    // markers and no other element's, ticked again hides them
+    // Answer 9: the plugin's settings, an item whose button opens a view with a box for each element, the popover gone
+    // from the API (D-902). Bold unticked shows bold's markers and no other element's, ticked again hides them
     await editor.getByRole('button', { name: 'Marks' }).click()
-    const box = editor.locator('#overlay .hetu-popover label', { hasText: 'Bold' })
+    const box = editor.locator('#editors .hetu-surface .hetu-checkbox', { hasText: 'Bold' })
     await until(async () => (await box.count()) === 1)
     expect(await box.locator('input').isChecked()).toBe(true)
     await box.click()

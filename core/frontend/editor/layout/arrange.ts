@@ -1,5 +1,6 @@
 import type { LayoutState, LayoutView, UiNode } from '../../../api/ui.ts'
-import { BOTTOM_DEFAULT, BOTTOM_MIN, EDITOR_MIN, ITEM_MIN, MAIN_MIN, RAIL, type Side, SIDE_DEFAULT, sideMin } from './fit.ts'
+import { BOTTOM_DEFAULT, BOTTOM_MIN, EDITOR_MIN, ITEM_MIN, MAIN_MIN, MORE_BUTTON, NEXT_BUTTON, RAIL, ROW_GAP, ROW_PADDING, type Side, SIDE_DEFAULT, sideMin } from './fit.ts'
+import type { MorePage } from './more-row.ts'
 
 // hetu's own layout: three columns, left, main and right, over a status row, and a bottom panel under what main shows.
 // A side and the bottom show one view at a time with the others as tabs, main shows the current note or a view the
@@ -214,9 +215,41 @@ function underTheNote(shown: UiNode, arrangement: Arrangement, views: readonly L
   }
 }
 
-// The window's skeleton. folded holds the sides drawn as rails and the items behind the +n button, moreOpen whether
-// its popover shows
-export function skeleton(arrangement: Arrangement, state: LayoutState, folded: ReadonlySet<Side>, foldedItems: ReadonlySet<string>, moreOpen = false): UiNode {
+// The status row, with the row +n opens above it while more holds a page of the folded items
+function itemRows(items: readonly LayoutView[], foldedItems: ReadonlySet<string>, more: MorePage | null): UiNode[] {
+  const slotOf = (instance: string, min: number): UiNode => ({ kind: 'slot', id: `s-${instance}`, instance, style: { 'min-width': `${min}px`, height: '100%' } })
+  const shownItems = items.filter(view => !foldedItems.has(view.instance))
+  const folds = items.length - shownItems.length
+  const row = { display: 'flex', 'flex-direction': 'row', 'align-items': 'center', gap: `${ROW_GAP}px`, height: '24px', 'border-top': border, padding: `0 ${ROW_PADDING / 2}px` }
+  // Drawn at the width the fold counts, whatever its text
+  const rowButton = (id: string, text: string, tip: string, width: number, disabled = false): UiNode => ({ kind: 'button', id, text, tip, disabled, style: { flex: `0 0 ${width}px`, padding: '0' } })
+  const status: UiNode = {
+    kind: 'box',
+    id: 'status',
+    style: row,
+    children: [
+      ...shownItems.map(view => slotOf(view.instance, view.size.min ?? ITEM_MIN)),
+      ...(folds === 0 ? [] : [rowButton('more', `+${folds}`, 'More items', MORE_BUTTON)]),
+    ],
+  }
+  // The button comes first and stays with one page, disabled, so it is under the pointer from page to page and an item
+  // added or dropped doesn't take the button's place while something is folded
+  const moreRow: UiNode[] = more === null ? [] : [{
+    kind: 'box',
+    id: 'more-items',
+    style: row,
+    children: [
+      rowButton('more-next', 'Next', `More items, page ${more.at + 1} of ${more.of}`, NEXT_BUTTON, more.of < 2),
+      ...more.items.map(item => slotOf(item.key, item.min)),
+    ],
+  }]
+  return [...moreRow, status]
+}
+
+// The window's skeleton. folded holds the sides drawn as rails and the items behind the +n button, more the page of them
+// in the row above the status row while it is open. The row is in the column's flow, so it covers nothing, and an item
+// off the page has no slot, so it is hidden as any view with none is
+export function skeleton(arrangement: Arrangement, state: LayoutState, folded: ReadonlySet<Side>, foldedItems: ReadonlySet<string>, more: MorePage | null = null): UiNode {
   const live = state.views
   const main = columnViews(arrangement, live, 'main')
   const mainView = main.find(view => keyOf(view) === arrangement.active.main)
@@ -271,28 +304,11 @@ export function skeleton(arrangement: Arrangement, state: LayoutState, folded: R
   }
 
   const items = live.filter(view => view.kind === 'item' && !arrangement.hidden.includes(keyOf(view)))
-  const slotOf = (view: LayoutView): UiNode => ({
-    kind: 'slot', id: `s-${view.instance}`, instance: view.instance, style: { 'min-width': `${view.size.min ?? ITEM_MIN}px`, height: '100%' },
-  })
-  const shownItems = items.filter(view => !foldedItems.has(view.instance))
-  const hiddenItems = items.filter(view => foldedItems.has(view.instance))
-  const status: UiNode = {
-    kind: 'box',
-    id: 'status',
-    style: { display: 'flex', 'flex-direction': 'row', 'align-items': 'center', gap: '8px', height: '24px', 'border-top': border, padding: '0 8px' },
-    children: [
-      ...shownItems.map(slotOf),
-      ...(hiddenItems.length === 0 ? [] : [
-        { kind: 'button', id: 'more', text: `+${hiddenItems.length}`, tip: 'More items' } as UiNode,
-        ...(moreOpen ? [{ kind: 'popover', id: 'more-items', anchor: 'more', side: 'above', children: hiddenItems.map(slotOf) } as UiNode] : []),
-      ]),
-    ],
-  }
   return {
     kind: 'box',
     id: 'root',
     style: { display: 'flex', 'flex-direction': 'column', height: '100%' },
-    children: items.length === 0 ? [body] : [body, status],
+    children: items.length === 0 ? [body] : [body, ...itemRows(items, foldedItems, more)],
   }
 }
 

@@ -511,10 +511,10 @@
         "core/frontend/editor/draw.ts",
         "core/frontend/editor/draw.ts"
       ],
-      "hash": "705a7de275f7eefc",
+      "hash": "15e6b9fbc2e1aef1",
       "at": [
-        "core/frontend/editor/draw.ts:255-259",
-        "core/frontend/editor/draw.ts:275-279"
+        "core/frontend/editor/draw.ts:248-252",
+        "core/frontend/editor/draw.ts:268-273"
       ],
       "judged": "Each kind of node writes what it alone shows and compares with its own kind first"
     },

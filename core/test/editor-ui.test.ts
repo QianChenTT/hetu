@@ -143,6 +143,20 @@ describe('views on the drawer port', () => {
     expect(drawer.ui.surfaces.tree('kanban', 'v1')).toEqual(text('a', 'one'))
   })
 
+  // D-902, threat model row 33: the popover left the API before the first release, so no plugin draws a box over the note
+  it('answers invalid for a tree or an insert holding a popover and keeps what the view had', async () => {
+    const { drawer } = started({ kanban: viewer })
+    const board = await connected(drawer, 'kanban')
+    const root = { kind: 'box', id: 'r', children: [{ kind: 'button', id: 'b', text: 'A' }] }
+    const popover = { kind: 'popover', id: 'p', anchor: 'b', side: 'below', children: [text('t', 'Confirm')] }
+    await board.call('view.draw', { instance: 'v1', ops: [{ op: 'tree', root }] })
+    expect(await board.call('view.draw', { instance: 'v1', ops: [{ op: 'tree', root: { ...root, children: [...root.children, popover] } }] }))
+      .toMatchObject({ ok: false, refusal: { code: 'invalid' } })
+    expect(await board.call('view.draw', { instance: 'v1', ops: [{ op: 'insert', parent: 'r', at: 1, node: popover }] }))
+      .toMatchObject({ ok: false, refusal: { code: 'invalid' } })
+    expect(drawer.ui.surfaces.tree('kanban', 'v1')).toEqual(root)
+  })
+
   it(`throttles a plugin whose draws looked at more than ${NODES_PER_SECOND} nodes in a second, before the draw applies`, async () => {
     let now = 0
     const { drawer } = started({ kanban: viewer }, {}, () => now)

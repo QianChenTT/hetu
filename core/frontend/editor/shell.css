@@ -124,8 +124,8 @@ body {
 }
 
 /* The stage plugins draw in. Nothing in it reaches above it: the base layer is a stacking context of its own below the
-   lifted layer, which holds the editors, titles and frames over their placeholders, and the overlay layer above both.
-   Theme variables are set on the base and lifted layers only */
+   lifted layer, which holds the editors, titles and frames over their placeholders. Theme variables are set on the base
+   and lifted layers only */
 /* Every token's value with no theme picked, which a theme's own values set on the same layers replace */
 #base,
 #editors {
@@ -150,7 +150,8 @@ body {
   flex: 1;
   min-height: 0;
   position: relative;
-  overflow: hidden;
+  /* Never hidden, which code can still scroll: a frame's scrollIntoView or its caret would move the whole stage */
+  overflow: clip;
   contain: strict;
 }
 
@@ -191,18 +192,6 @@ body {
   display: none;
 }
 
-#overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-}
-
-#overlay > * {
-  position: absolute;
-  pointer-events: auto;
-}
-
 #empty {
   margin: 0;
   padding: 24px;
@@ -229,6 +218,13 @@ body {
   color: var(--hetu-color-fg, #1f1f1f);
   font-family: var(--hetu-font-ui, system-ui, sans-serif);
   font-size: var(--hetu-font-size, 13px);
+}
+
+/* The layout's button that does nothing, greyed as Chromium greys a disabled one */
+#base button[aria-disabled='true'] {
+  border-color: rgb(118 118 118 / 30%);
+  background-color: rgb(239 239 239 / 30%);
+  color: rgb(16 16 16 / 30%);
 }
 
 .hetu-items {
@@ -297,42 +293,6 @@ body {
   padding: 12px;
   color: #666666;
   font: 12px system-ui, sans-serif;
-}
-
-/* A popover takes no style of the plugin's: its body does. The strip sits on top of the body at a z-index no plugin
-   node reaches, so no style moves, sizes or covers it */
-.hetu-popover {
-  isolation: isolate;
-  contain: paint;
-  box-sizing: border-box;
-  max-width: 60vw;
-  max-height: 60vh;
-  overflow: hidden;
-  padding-top: 18px;
-  background: var(--hetu-color-surface, #ffffff);
-  border: 1px solid #999999;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
-}
-
-.hetu-strip {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 10;
-  height: 18px;
-  padding: 0 6px;
-  background: #333333;
-  color: #ffffff;
-  font: 11px/18px system-ui, sans-serif;
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.hetu-popover-body {
-  contain: paint;
-  max-height: calc(60vh - 18px);
-  overflow: auto;
 }
 
 /* Plugin nodes: text stays inside its own box when it reorders, slots clip what they hold */
