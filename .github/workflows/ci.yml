@@ -82,6 +82,10 @@ jobs:
       # name docs/flows.md gives for a path may be gone from that file. Reads source only
       - name: code map
         run: npm run check:map
+      # docs/behaviours.md must match what npm run behaviours writes and every real check it names must still be a test
+      # of tier 0. The tests are listed by name, none is run, so nothing is built and Electron isn't fetched
+      - name: behaviour table
+        run: npm run check:behaviours
 
   # Whether a pull request changes anything but Markdown and docs/. One that doesn't skips e2e, package and tier0, which
   # no doc can break. test still runs, as the main ruleset requires it. A push to main and a run by hand run everything

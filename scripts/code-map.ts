@@ -4,11 +4,11 @@
 // differs from a fresh run, when a README names a file in backticks that no file of the repo carries or when
 // docs/flows.md gives a name for a path that the file no longer holds as a word, listing each
 import { execFileSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
+import { writeOrCheck } from './lib.ts'
 
 const repo = path.join(import.meta.dirname, '..')
-const mapFile = path.join(repo, 'docs', 'code-map.md')
 const source = /\.(ts|tsx|js|html|css)$/
 const skipped = new Set(['node_modules', 'dist', 'out', 'test-results'])
 
@@ -118,13 +118,5 @@ export function generate(root = repo): { map: string, missing: string[] } {
 
 if (import.meta.main) {
   const { map, missing } = generate()
-  if (process.argv.includes('--check')) {
-    const stale = !existsSync(mapFile) || readFileSync(mapFile, 'utf8').replace(/\r\n/g, '\n') !== map
-    if (stale) console.error('docs/code-map.md is stale: run npm run map')
-    for (const line of missing) console.error(line)
-    process.exit(stale || missing.length ? 1 : 0)
-  }
-  writeFileSync(mapFile, map)
-  console.log(`wrote docs/code-map.md, ${map.split('\n').length} lines`)
-  for (const line of missing) console.log(line)
+  process.exitCode = writeOrCheck({ root: repo, file: 'docs/code-map.md', command: 'npm run map', page: map, problems: missing, check: process.argv.includes('--check') })
 }
