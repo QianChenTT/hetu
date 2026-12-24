@@ -784,7 +784,7 @@ export class Notes extends DraftSpace {
       for (const key of [offerKey(own), own]) {
         const drafts = await this.keptAt(key, note.path) ?? []
         if (drafts.length === 0 || this.byPath.has(note.path)) continue
-        const set = await this.setAside(offerKey(note.key), drafts)
+        const set = await this.setAside(offerKey(note.goneKey), drafts)
         if (set.ok) await this.link.call('storage.delete', { key })
       }
     })
