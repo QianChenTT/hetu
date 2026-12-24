@@ -354,7 +354,7 @@ async function start(): Promise<void> {
           }
           if (pageWord(call, { views, viewKeys, recording: () => recording })) return null
           // On the calling window alone
-          if (isWindowButton(call.action)) return pressButton(call.action, callerWindow(call.caller, { editor: editor ?? null, trusted: trusted.window as BrowserWindow | null }))
+          if (isWindowButton(call.action)) return pressButton(call.action, callerWindow(call.caller, { editor: editor ?? null, trusted: trusted.window as BrowserWindow | null }), quitting.started())
           beforeWindowAction(pluginsManager, call.action, call.args)
           if (call.action === 'app.openSecurity') trusted.show()
           else if (call.action === 'app.relaunch') {
@@ -413,6 +413,7 @@ async function start(): Promise<void> {
       })
       const unloaded = () => {
         hearing.delete(window)
+        quitting.editorGone()
         letIn.unloaded()
         if (!window.isDestroyed()) window.setDocumentEdited(false)
         drawers.unloaded(contents)

@@ -36,9 +36,11 @@ export function callerWindow<W>(caller: Caller, windows: { readonly editor: W | 
 
 // A press of one of the window's own buttons, on the window that sent it and no other. Maximize restores a window that
 // is maximized. Close goes through the window's own close, so what its close event does runs as for the system's button:
-// the editor's quit with its drafts kept, the trusted window staying open while the startup flow needs it
-export function pressButton(action: WindowButton, window: ButtonedWindow | null): null {
+// the editor's quit with its drafts kept, the trusted window staying open while the startup flow needs it. During a quit
+// a press does nothing, since maximizing a hidden window shows it again
+export function pressButton(action: WindowButton, window: ButtonedWindow | null, quitting: boolean): null {
   if (window === null || window.isDestroyed()) throw { code: 'unavailable' }
+  if (quitting) return null
   if (action === 'app.minimize') window.minimize()
   else if (action === 'app.close') window.close()
   else if (window.isMaximized()) window.unmaximize()

@@ -185,6 +185,11 @@ export class QuitRun<W extends QuitWindow> {
     this.keptAll()
   }
 
+  // An editor's page went, by a crash or a close, and will never answer, so the quit doesn't wait for it
+  editorGone(): void {
+    if (this.run !== null) this.keptAll()
+  }
+
   private keptAll(): void {
     if (this.kept >= this.parts.editors()) this.allKept.resolve()
   }
