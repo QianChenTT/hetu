@@ -6,9 +6,10 @@ import path from 'node:path'
 import type { Page } from 'playwright'
 import { describe, expect, it } from 'vitest'
 import { start, until, type Instance } from '../instance.ts'
+import { logged } from '../log.ts'
 import { readState, type State } from '../state.ts'
 import { SETTLED } from '../../waits.ts'
-import { current, currentTab, explorer, escapeViewsMenu, heardKey, markInput, note, noteTabs, openFromFiles, openNameBox, openViewsMenu, rowOf, saveNote, shownNote, step, typeInNote, typeInView } from './steps.ts'
+import { current, currentTab, explorer, escapeViewsMenu, focusWords, heardKey, markInput, note, noteTabs, openFromFiles, openNameBox, openViewsMenu, rowOf, saveNote, shownNote, step, typeInNote, typeInView } from './steps.ts'
 
 const WELCOME = 'Welcome.md'
 const CAFE = 'Inbox/Café notes — résumé.md'
@@ -28,10 +29,14 @@ const viewOf = (state: State, owner: string) => state.drawer.find(view => view.o
 
 // D-746 (AJ20 parked): after an open licensed by a press in a frame, focus stays in that frame, the note in front
 // without it, so typing never follows into the note
-async function focusStaysInFiles(editor: Page, state: State) {
+async function focusStaysInFiles(instance: Instance, editor: Page, state: State) {
   const files = (await explorer(editor)).url()
-  expect(state.focus.main.find(window => window.url === 'hetu://editor/')?.focusedFrame, 'D-746').toBe(files)
-  expect(state.editors.filter(each => each.focused), 'D-746').toEqual([])
+  const frame = state.focus.main.find(window => window.url === 'hetu://editor/')?.focusedFrame
+  const inNotes = state.editors.filter(each => each.focused)
+  // A log that can't be read is said beside where focus was, never thrown in place of it
+  const words = frame === files && inNotes.length === 0 ? 'D-746' : focusWords(state, files, await logged(instance.data).catch(() => null))
+  expect(frame, words).toBe(files)
+  expect(inNotes, words).toEqual([])
 }
 
 // What the OS shows of the editor window: its title and the edited dot, which only macOS keeps
@@ -59,12 +64,12 @@ describe('a note\'s life on the driven build', () => {
     for (const [at, path] of [WELCOME, CAFE, LAUNCH].entries()) {
       const opened = await openFromFiles(instance, editor, path)
       expect(noteTabs(opened).map(tab => tab.text)).toEqual([WELCOME, CAFE, LAUNCH].slice(0, at + 1))
-      await focusStaysInFiles(editor, opened)
+      await focusStaysInFiles(instance, editor, opened)
     }
     const again = await openFromFiles(instance, editor, WELCOME)
     expect(noteTabs(again).map(tab => tab.text)).toEqual([WELCOME, CAFE, LAUNCH])
     expect(again.title).toBe(WELCOME)
-    await focusStaysInFiles(editor, again)
+    await focusStaysInFiles(instance, editor, again)
     await instance.quit()
   })
 
@@ -136,7 +141,7 @@ describe('a note\'s life on the driven build', () => {
     expect(after.editors.filter(each => each.text?.includes('XYZ'))).toEqual([])
     // PINNED (T-3): the new note is written but not opened, the note before it staying current and focus in Files
     expect(noteTabs(after).map(tab => tab.text), 'T-3').toEqual(noteTabs(made).map(tab => tab.text))
-    await focusStaysInFiles(editor, after)
+    await focusStaysInFiles(instance, editor, after)
     await instance.quit()
   })
 
