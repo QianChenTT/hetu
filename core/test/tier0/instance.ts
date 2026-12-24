@@ -18,7 +18,7 @@ import { pollUntil } from '../poll-until.ts'
 import { APP_STARTED, CORE_ANSWER, DRIVEN_TEST, SETTLED, WINDOW_PAINTED } from '../waits.ts'
 import { makeZip } from '../zip-maker.ts'
 import { click, detachDebuggers, drag, Dropped, keys, press, readFocus, ROUTES, typeThroughMain, watchInput, type Clicked, type ClickOptions, type Dragged, type DragOptions, type Focus } from './input.ts'
-import { logged } from './log.ts'
+import { logged, type Logged } from './log.ts'
 import { takeLock } from './lock.ts'
 import { seed } from './seed.ts'
 import { waitForMemory } from './memory.ts'
@@ -271,7 +271,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
   let record: RunRecord | null = null
   const begun = Date.now()
   // A restart of the same data folder finds the core.ready records of the runs before it
-  const readyBefore = await readyCount(data)
+  const before = await logged(data)
   const app = await electron.launch({ executablePath: facts.build.app, args: [], env: { ...processEnv(), HETU_DATA_DIR: data, HETU_QUIET_WINDOWS: 'hidden' } })
   // Playwright's own limits for an action on a page and for a page load, for every window the app opens, from the wait
   // constants. The default holds the slowest common wait, a window or a plugin's frame starting, so it is the window
@@ -379,11 +379,14 @@ export async function start(context: TestContext, options: Options = {}): Promis
   }
   // The next start reads free memory with this instance up. The editor shows once the core modules are up while the
   // plugins keep starting behind it, their views drawing nothing until each started, so a test starts once this launch
-  // logged core.ready, every plugin started, as it did when the editor came last
+  // logged core.ready, every plugin's start over, and each plugin it holds logged plugin.started
   await instance.editor()
-  await until(async () => await readyCount(data) > readyBefore, 'core.ready in the event log, every plugin started', APP_STARTED)
+  await until(async () => readyCount(await logged(data)) > readyCount(before), 'core.ready in the event log', APP_STARTED)
   await releaseStart()
-  if (route === 'install' && options.firstRun !== true) await installThroughTrusted(instance, installed.zip, ids, harness)
+  // A first run on the install route leaves the install to the test
+  const leftToTest = route === 'install' && options.firstRun === true
+  if (route === 'install' && !leftToTest) await installThroughTrusted(instance, installed.zip, ids, harness)
+  if (!leftToTest) await pluginsStarted(data, [...ids, ...Object.keys(tests)], before)
   return instance
 }
 
@@ -548,7 +551,23 @@ function run() {
 export const processEnv = () => Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined))
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
-const readyCount = async (data: string) => (await logged(data)).filter(record => record.event === 'core.ready').length
+const readyCount = (records: readonly Logged[]) => records.filter(record => record.event === 'core.ready').length
+
+const startsOf = (records: readonly Logged[], id: string) => records.filter(record => record.event === 'plugin.started' && record.plugin === id).length
+
+// Waits until each of ids has logged plugin.started since before, the log as read ahead of the launch. core.ready is
+// logged over a plugin that failed to start too, and on the install route before any plugin is in, so neither it nor
+// the plugin folders say which plugins run. A public log prints the failure, so it holds ids and plain words only
+export async function pluginsStarted(data: string, ids: readonly string[], before: readonly Logged[], ms = SETTLED): Promise<void> {
+  let missing = ids
+  await until(async () => {
+    const now = await logged(data)
+    missing = ids.filter(id => startsOf(now, id) <= startsOf(before, id))
+    return missing.length === 0
+  }, 'every plugin to start', ms).catch((err: Error) => {
+    throw new Error(`${err.message}, not started ${missing.join(', ')}`, { cause: err })
+  })
+}
 
 // Waits until check holds, SETTLED by default (it was 30 s). A failure names what it waited for and the limit. A wait for an
 // app's start passes APP_STARTED and one for a frame or window to load passes WINDOW_PAINTED, which SETTLED is under
