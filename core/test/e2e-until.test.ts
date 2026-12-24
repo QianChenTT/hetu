@@ -1,6 +1,7 @@
 import type { ElectronApplication } from 'playwright'
 import { describe, expect, it } from 'vitest'
-import { pageAt, until } from './e2e/helpers.ts'
+import { actionLimit, pageAt, until } from './e2e/helpers.ts'
+import { WINDOW_PAINTED } from './waits.ts'
 
 // The e2e's wait says in its timeout what it waited for. The limits are short on purpose: each case is about the
 // message at the limit, not about a real window
@@ -8,6 +9,14 @@ import { pageAt, until } from './e2e/helpers.ts'
 // An app with no window open
 const bare = { windows: () => [] } as unknown as ElectronApplication
 const message = (failure: unknown) => (failure as Error).message
+
+// launch gives this to Playwright as the default limit for an action on a page
+describe('the e2e action limit', () => {
+  // Playwright's own is 30 s. A window or a plugin's frame starting is the slowest common wait the default has to hold
+  it('is the window limit when launch is given none', () => {
+    expect(actionLimit()).toBe(WINDOW_PAINTED)
+  })
+})
 
 describe('the e2e until', () => {
   it('names the window pageAt waited for, by its url', async () => {
