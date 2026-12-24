@@ -199,6 +199,7 @@ function event() {
 
 function trusted() {
   let now = 0
+  let quitting = false
   const windows: FakeWindow[] = []
   const window = new TrustedWindow({
     open: () => {
@@ -206,9 +207,10 @@ function trusted() {
       windows.push(made)
       return made as unknown as TrustedLike
     },
+    quitting: () => quitting,
     clock: () => now,
   })
-  return { window, windows, at: (ms: number) => { now = ms } }
+  return { window, windows, at: (ms: number) => { now = ms }, quit: (on: boolean) => { quitting = on } }
 }
 
 const trustedCaller: Caller = { kind: 'window', role: 'trusted', n: 1 }
@@ -289,6 +291,76 @@ describe('the trusted window', () => {
     windows[0].webContents.emit('before-mouse-event', event(), mouse('mouseDown'))
     windows[0].webContents.emit('before-mouse-event', event(), mouse('mouseUp'))
     expect(window.takePress(trustedCaller)).toBe(true)
+  })
+})
+
+// A quit hides hetu and waits for a save, and a window or a picker shown meanwhile brings it back on the screen
+describe('the trusted window and its pickers once a quit started', () => {
+  it('neither opens nor focuses the window, and does both again with no quit under way (EP-23.21)', () => {
+    const { window, windows, quit } = trusted()
+    quit(true)
+    expect(window.show()).toBeNull()
+    expect(windows).toHaveLength(0)
+    quit(false)
+    expect(window.show()).toBe(windows[0])
+    quit(true)
+    expect(window.show()).toBeNull()
+    expect([windows.length, windows[0].focused]).toEqual([1, 0])
+    quit(false)
+    expect(window.show()).toBe(windows[0])
+    expect(windows[0].focused).toBe(1)
+  })
+
+  it('opens no folder and no plugin picker over an open window, answers as cancelled and asks for nothing, and picks again with no quit under way (EP-23.21)', async () => {
+    const { window, quit } = trusted()
+    window.show()
+    let opened = 0
+    const dialog: FolderDialog = async () => {
+      opened++
+      return { canceled: false, filePaths: ['/picked'] }
+    }
+    const requested: unknown[] = []
+    const ask = async (change: unknown) => (requested.push(change), { applied: true })
+    quit(true)
+    expect(await pickFolder(window, dialog, ask)).toBeNull()
+    expect(await pickPlugins(window, dialog, 'zip')).toBeNull()
+    expect(await pickPlugins(window, dialog, 'folder')).toBeNull()
+    expect([opened, requested]).toEqual([0, []])
+    quit(false)
+    expect(await pickFolder(window, dialog, ask)).toEqual({ applied: true })
+    expect(await pickPlugins(window, dialog, 'zip')).toBe('/picked')
+    expect([opened, requested]).toEqual([2, [{ kind: 'luoshu.pick', folder: '/picked' }]])
+  })
+
+  // The quit hiding the window ends a picker open over it, which may then answer a path nobody picked
+  it.each([
+    ['a path', { canceled: false, filePaths: ['/nobody/picked'] }],
+    ['a cancel that names a path', { canceled: true, filePaths: ['/nobody/picked'] }],
+    ['no path', { canceled: false, filePaths: [] }],
+  ])('takes %s from a picker the quit found open as cancelled and asks for nothing (EP-23.21)', async (_what, answer) => {
+    const { window, quit } = trusted()
+    window.show()
+    const requested: unknown[] = []
+    const dialog: FolderDialog = async () => {
+      quit(true)
+      return answer
+    }
+    expect(await pickFolder(window, dialog, async change => (requested.push(change), { applied: true }))).toBeNull()
+    quit(false)
+    expect(await pickPlugins(window, dialog, 'zip')).toBeNull()
+    quit(false)
+    expect(await pickPlugins(window, dialog, 'folder')).toBeNull()
+    expect(requested).toEqual([])
+  })
+
+  it('counts no Confirm that comes after the quit started, though the window is past its delay (EP-23.21)', () => {
+    const { window, windows, at, quit } = trusted()
+    window.show()
+    windows[0].emit('show')
+    at(INPUT_DELAY_MS)
+    expect(window.armed(trustedCaller)).toBe(true)
+    quit(true)
+    expect(window.armed(trustedCaller)).toBe(false)
   })
 })
 
