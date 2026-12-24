@@ -4,6 +4,7 @@ import { lstat, mkdir, open, readFile, realpath, rm, stat, writeFile } from 'nod
 import path from 'node:path'
 import type { HistoryCommit } from '../../../api/actions.ts'
 import { HISTORY_COMMIT_BYTES, HISTORY_FILE_BYTES, LOG_PAGE, MAX_COMMIT_MESSAGE, MAX_COMMIT_PATHS, MAX_LOG_PAGE } from '../../../api/exec.ts'
+import { defaultLimits } from '../../../api/limits.ts'
 import { isDotName, MAX_SCOPE_LENGTH } from '../../../api/scope.ts'
 import { signatureOf, type Call, type HistoryRole, type Opening, type Prepared, type Provider, type ProviderRefusal } from '../../../api/policy-jobs.ts'
 import { canonical, folderState, lastNamed, looked, named, type Canonical } from '../../../lib/canonical.ts'
@@ -17,6 +18,8 @@ export type HistoryOptions = {
   fileBytes?: number
   // The most one commit reads into memory, HISTORY_COMMIT_BYTES but in tests
   commitBytes?: number
+  // How long a write waits for a git left running, the grace a stopped plugin gets but in tests
+  leftMs?: number
 }
 
 export type History = {
@@ -48,6 +51,49 @@ const SMALL = 1024 * 1024
 // Between the fields and the commits of a log page. A message holds neither, since core/api refuses control characters
 const FIELD = '\x1f'
 const RECORD = '\x1e'
+
+// The gits left running in each repo by a close, by the repo's folder. Git for Windows puts a small git.exe on the PATH
+// that starts the real one, so ending it leaves the real one at work. Kept for the whole process, so a history made anew
+// waits for them too
+const left = new Map<string, Set<Promise<void>>>()
+
+function leave(dir: string, over: Promise<void>): void {
+  const running = left.get(dir) ?? new Set()
+  left.set(dir, running.add(over))
+  void over.then(() => {
+    running.delete(over)
+    if (running.size === 0 && left.get(dir) === running) left.delete(dir)
+  })
+}
+
+// Waits before a write for the gits left running in a repo, since one that moves the branch or the index in the middle of
+// a commit makes git refuse it, or makes it read as no change with the text in no commit. One still running after ms
+// refuses the write, which can be asked again
+async function untilOver(dir: string, ms: number = defaultLimits.stopGraceMs, deadline = Infinity): Promise<void> {
+  const running = left.get(dir)
+  if (running === undefined) return
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<true>(resolve => { timer = setTimeout(() => resolve(true), Math.max(0, Math.min(ms, deadline - Date.now()))) })
+  const ranOut = await Promise.race([Promise.all(running).then(() => false), late])
+  clearTimeout(timer)
+  if (ranOut) throw refused(Date.now() >= deadline ? 'timeout' : 'unavailable')
+}
+
+// Only history writes the repo, one call at a time, each write waits for the gits before it to end and one hetu holds the
+// data folder, so a lock here was left by a git ended mid-write. The one exception is a git still running from a hetu
+// that has ended: any after a crash on macOS or Linux, the real one behind Git for Windows' small git.exe. A lock that is
+// no plain file, or lies in a folder a link leads to, is none of history's
+async function removeLocks(dir: string): Promise<void> {
+  const under = path.dirname(path.dirname(dir))
+  const own = path.join(await realpath(under), path.relative(under, dir))
+  for (const name of LOCKS) {
+    const lock = path.join(dir, name)
+    if ((await lstat(lock).catch(() => null))?.isFile() !== true) continue
+    if (await realpath(path.dirname(lock)) !== path.join(own, path.dirname(name))) continue
+    // A lock that stays is left to the git it stops, whose refusal says so
+    await rm(lock, { force: true }).catch(() => {})
+  }
+}
 
 type Folder = Opening & { folder: string }
 // One notes folder's repo with the git that serves it
@@ -115,7 +161,7 @@ export function createHistory(options: HistoryOptions = {}): History {
       '-c', 'protocol.allow=never',
     ]
     return runClean(repo.git, [...fixed, ...args], {
-      cwd: emptyDir(), env: more.env ?? repo.env, input: more.input, maxOutput: more.maxOutput ?? SMALL, signal: stopping.signal,
+      cwd: emptyDir(), env: more.env ?? repo.env, input: more.input, maxOutput: more.maxOutput ?? SMALL, signal: stopping.signal, left: over => leave(repo.dir, over),
     })
   }
 
@@ -126,19 +172,10 @@ export function createHistory(options: HistoryOptions = {}): History {
     return ran.stdout.toString('utf8')
   }
 
-  // Only history writes the repo, one call at a time, each waits for its git to end and one hetu holds the data folder,
-  // so a lock here was left by a git ended mid-write. The one exception is a git that a crash of hetu on macOS or Linux
-  // left running. A lock that is no plain file, or lies in a folder a link leads to, is none of history's
-  async function unlock(dir: string): Promise<void> {
-    const under = path.dirname(path.dirname(dir))
-    const own = path.join(await realpath(under), path.relative(under, dir))
-    for (const name of LOCKS) {
-      const lock = path.join(dir, name)
-      if ((await lstat(lock).catch(() => null))?.isFile() !== true) continue
-      if (await realpath(path.dirname(lock)) !== path.join(own, path.dirname(name))) continue
-      // A lock that stays is left to the git it stops, whose refusal says so
-      await rm(lock, { force: true }).catch(() => {})
-    }
+  // What every write to the repo does first
+  async function unlock(dir: string, deadline?: number): Promise<void> {
+    await untilOver(dir, options.leftMs, deadline)
+    await removeLocks(dir)
     if (home === null) throw refused('unavailable')
   }
 
@@ -273,8 +310,8 @@ export function createHistory(options: HistoryOptions = {}): History {
         throw passedOn(err, denied)
       }
     }
+    await unlock(repo.dir, call.deadline)
     const parent = await head(repo)
-    await unlock(repo.dir)
     // The index starts as the last commit, so nothing an earlier git staged goes into this one
     await git(repo, parent === null ? ['read-tree', '--empty'] : ['read-tree', parent])
     try {
@@ -305,8 +342,9 @@ export function createHistory(options: HistoryOptions = {}): History {
       return { commit: made }
     } catch (err) {
       // The index back to the last commit, so a call that failed leaves nothing for the next one to commit
-      // An index left as it is here starts over at the next commit's own read-tree, the call's error still goes up
-      await run(repo, parent === null ? ['read-tree', '--empty'] : ['read-tree', parent]).catch(() => {})
+      // An index left as it is here starts over at the next commit's own read-tree, the call's error still goes up. It is
+      // left so while a git of this commit still runs
+      if (!left.has(repo.dir)) await run(repo, parent === null ? ['read-tree', '--empty'] : ['read-tree', parent]).catch(() => {})
       throw err
     }
   }
