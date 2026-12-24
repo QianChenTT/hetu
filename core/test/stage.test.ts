@@ -1,6 +1,7 @@
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { DOOR_FILE } from '../backend/plugins-manager/verify.ts'
 import { STAGED_APP, stageInstall } from '../build/stage.ts'
 import { NOTICES_FILE } from '../build/notices.ts'
@@ -29,20 +30,24 @@ function constant(main: string, name: 'PACKAGED' | 'LOCKED'): boolean {
 }
 
 describe('the stage the package is built from', () => {
-  it('holds the app for app.asar with the door inside it, and nothing beside it', async () => {
-    const stage = path.join(await temp(), 'stage')
+  // One shipped stage, which the tests that stage nothing of their own only read
+  let stage: string
+  beforeAll(async () => {
+    stage = path.join(await mkdtemp(path.join(tmpdir(), 'hetu-stage-')), 'stage')
     await stageInstall(stage, { locked: true })
+  }, LONG_TEST_BODY)
+  afterAll(() => rm(path.dirname(stage), { recursive: true, force: true }))
+
+  it('holds the app for app.asar with the door inside it, and nothing beside it', async () => {
     expect(await readdir(stage)).toEqual(['app'])
     const app = await files(path.join(stage, 'app'))
     expect(app.filter(file => !file.startsWith('frontend/'))).toEqual([DOOR_FILE, NOTICES_FILE, 'editor-preload.js', 'main.js', 'package.json', 'trusted-preload.js', 'utility.js', 'workers-preload.js'].sort())
     expect(app.filter(file => file.startsWith('frontend/')).every(file => /^frontend\/(editor|trusted|workers)\/[\w.-]+\.(html|css|js)$/.test(file))).toBe(true)
     expect(app.filter(file => /node_modules|\.map$|\.tsx?$|(^|\/)log\//.test(file))).toEqual([])
-  }, LONG_TEST_BODY)
+  })
 
   it('fixes the build into main.js: packaged always, locked for the shipped build and not for the driven one', async () => {
-    const shipped = path.join(await temp(), 'stage')
-    await stageInstall(shipped, { locked: true })
-    const main = await readFile(path.join(shipped, 'app', 'main.js'), 'utf8')
+    const main = await readFile(path.join(stage, 'app', 'main.js'), 'utf8')
     expect(constant(main, 'PACKAGED')).toBe(true)
     expect(constant(main, 'LOCKED')).toBe(true)
     expect(main).not.toContain('__HETU_')
@@ -62,11 +67,9 @@ describe('the stage the package is built from', () => {
   })
 
   it('names the app, its version and its module entry in a package.json of its own', async () => {
-    const stage = path.join(await temp(), 'stage')
-    await stageInstall(stage, { locked: true })
     expect(JSON.parse(await readFile(path.join(stage, 'app', 'package.json'), 'utf8'))).toEqual(STAGED_APP)
     expect(STAGED_APP).toMatchObject({ name: 'hetu', version: '0.5.0', main: 'main.js', type: 'module' })
-  }, LONG_TEST_BODY)
+  })
 
   // The Release workflow names the release from the root package.json and looks for the setup this version names
   it('takes the version the root package.json and its lock file hold', async () => {

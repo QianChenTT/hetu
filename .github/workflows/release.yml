@@ -74,8 +74,8 @@ jobs:
             echo "::error::v$VERSION is already tagged. Raise the version in package.json first"
             exit 1
           fi
-      # What ships is what CI passed: the tests, the end-to-end runs, the packaged suites and the scans, on both
-      # systems, for this exact commit on main
+      # What ships is what CI passed on main for this exact commit: the tests, the end-to-end runs, the packaged suites
+      # and the scans. A push's run tests Windows alone, macOS runs only when CI is started by hand
       - name: require this commit's CI on main to have passed
         shell: bash
         env:

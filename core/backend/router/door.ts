@@ -55,8 +55,8 @@ export function handle(c: Context, caller: Caller, hear: Send): { post: Send } {
 }
 
 // The way in for windows. check names the window that sent a message and runs before anything else, before any
-// await. A sender it doesn't name is dropped unread. Step 12 gives the real check. answer must keep working after the
-// reply, since the window's events go back on the answer of its newest subscribe
+// await. A sender it doesn't name is dropped unread. The runtime's check for a window is in runtime/window-way.ts.
+// answer must keep working after the reply, since the window's events go back on the answer of its newest subscribe
 export function window<S>(c: Context, check: (sender: S) => Caller | null): (sender: S, message: unknown, answer: Send) => void {
   return (sender, message, answer) => {
     let named: unknown

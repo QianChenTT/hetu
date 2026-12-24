@@ -47,7 +47,6 @@ export const made: Record<string, string> = {
   'door.js': 'core/build bundles the door',
   'utility.js': 'core/build bundles a plugin\'s host half',
   'hetu-update.json': 'the package step writes it beside the setup',
-  'hetu-install.json': 'the installer writes it',
   'hetu-plugin.json': 'a plugin\'s manifest, in each plugin\'s folder',
   'hetu-theme.css': 'the runtime serves it to a plugin\'s page',
 }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Caller } from '../api/envelope.ts'
-import { afterFailure, BOX_GRACE_MS, closeBecomesQuit, DRAFT_GRACE_CAP_MS, Ending, HIDE_WITHIN_MS, QUIT_GRACE_MS, QuitRun, quitInOrder, relaunch, relaunches, stoppedBox, type FailureParts } from '../backend/runtime/quit.ts'
+import { afterFailure, BOX_GRACE_MS, closeBecomesQuit, DRAFT_GRACE_CAP_MS, Ending, HIDE_WITHIN_MS, QUIT_GRACE_MS, QuitRun, quitInOrder, relaunches, stoppedBox, type FailureParts } from '../backend/runtime/quit.ts'
 
 const never = () => new Promise<void>(() => {})
 const later = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
@@ -74,12 +74,6 @@ describe('quit', () => {
     const missed = await quitInOrder(quit, deadlines)
     expect(calls.at(-1)).toBe('release done')
     expect(missed).toEqual(['shutdown: broken', 'close: closed twice'])
-  })
-
-  it('relaunches by asking for a new instance first, then quitting the usual way', () => {
-    const calls: string[] = []
-    relaunch({ relaunch: () => calls.push('relaunch'), quit: () => calls.push('quit') })
-    expect(calls).toEqual(['relaunch', 'quit'])
   })
 })
 

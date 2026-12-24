@@ -88,8 +88,8 @@ describe('first run', () => {
     const booted = await started()
     expect(booted.checks).toEqual([{ check: 'switches', result: 'absent' }, { check: 'luoshu', result: 'absent' }])
     expect(booted.suspect).toBe(false)
-    expect(booted.logHealthy).toBe(true)
-    expect(booted.dev).toBe(false)
+    expect(booted.log.healthy).toBe(true)
+    expect(booted.dataDir).toBe(dataDir())
     expect(await readdir(stateFile())).toEqual(['switches.json'])
     expect(booted.state.switches).toEqual(noSwitches)
     expect(booted.state.luoshu).toBeNull()
@@ -139,12 +139,11 @@ describe('a later run', () => {
     expect(again.state.switches.off).toEqual(['mcp-http-handler'])
   })
 
-  it('says the log is not healthy when one record was lost, even though the log healed after it', async () => {
+  it('boots when one record is lost and the log heals after it', async () => {
     const append = vi.spyOn(EventLog.prototype, 'append').mockRejectedValueOnce(new Error('lost'))
     const booted = await started()
     expect(append).toHaveBeenCalled()
     expect(booted.log.healthy).toBe(true)
-    expect(booted.logHealthy).toBe(false)
   })
 
   it('writes the defaults before it logs anything, so a crash between the two reads as a second run', async () => {
@@ -330,7 +329,7 @@ describe('recording off', () => {
     const booted = await started()
     expect(booted.state.switches.off).toEqual(['recording'])
     expect(booted.suspect).toBe(true)
-    expect(booted.logHealthy).toBe(true)
+    expect(booted.log.healthy).toBe(true)
     expect(await records()).toEqual(before)
   })
 
@@ -432,7 +431,6 @@ describe('the data folder', () => {
     const elsewhere = path.join(base, 'elsewhere')
     const booted = await started(installed({ HETU_DATA_DIR: elsewhere }))
     expect(booted.dataDir).toBe(dataDir())
-    expect(booted.dev).toBe(false)
     await expect(readdir(elsewhere)).rejects.toThrow()
   })
 
@@ -440,14 +438,12 @@ describe('the data folder', () => {
     const elsewhere = path.join(base, 'elsewhere')
     const booted = await started({ ...installed({ HETU_DATA_DIR: elsewhere }), packaged: false })
     expect(booted.dataDir).toBe(elsewhere)
-    expect(booted.dev).toBe(true)
     expect(await readdir(path.join(elsewhere, 'state'))).toContain('switches.json')
   })
 
   it('gives an unpackaged run its own hetu-dev folder beside the real one', async () => {
     const booted = await started({ ...installed(), packaged: false })
     expect(booted.dataDir).toBe(path.join(path.dirname(dataDir()), 'hetu-dev'))
-    expect(booted.dev).toBe(true)
     await expect(readdir(dataDir())).rejects.toThrow()
   })
 
@@ -472,7 +468,7 @@ describe('a log that can not be used', () => {
     await mkdir(dataDir(), { recursive: true })
     await writeFile(path.join(dataDir(), 'events'), 'in the way')
     const booted = await started()
-    expect(booted.logHealthy).toBe(false)
+    expect(booted.log.healthy).toBe(false)
     expect(booted.checks.map(c => c.result)).toEqual(['absent', 'absent'])
     expect(await readdir(stateFile())).toContain('switches.json')
   })

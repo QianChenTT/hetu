@@ -24,9 +24,7 @@ export type Booted = {
   // The one writer of the state, passed on so no second store races it
   store: StateStore
   log: EventLog
-  logHealthy: boolean
   dataDir: string
-  dev: boolean
   release: () => Promise<void>
 }
 
@@ -113,37 +111,36 @@ async function lock(dataDir: string): Promise<() => Promise<void>> {
   }
 }
 
-// The log may be down, so logging never stops a boot. healthy says whether it all went in
-async function record(log: EventLog, event: string, fields: Record<string, string | boolean> = {}): Promise<boolean> {
+// The log may be down, so logging never stops a boot
+async function record(log: EventLog, event: string, fields: Record<string, string | boolean> = {}): Promise<void> {
   try {
     await log.append(event, fields)
-    return true
   } catch {
-    return false
+    // The log's own healthy says it is down
   }
 }
 
 // Holds no policy and starts nothing, it reads and checks the state and says what it found. wireCore hands what it
 // found to the plugins manager and its log to the router
 export async function boot(options: BootOptions): Promise<Booted> {
-  const { dataDir, dev } = resolveDataDir(options)
+  const { dataDir } = resolveDataDir(options)
   await mkdir(dataDir, { recursive: true })
   const release = await lock(dataDir)
   try {
-    return await checked(dataDir, dev, options.platform, release)
+    return await checked(dataDir, options.platform, release)
   } catch (err) {
     await release()
     throw err
   }
 }
 
-async function checked(dataDir: string, dev: boolean, platform: string, release: () => Promise<void>): Promise<Booted> {
+async function checked(dataDir: string, platform: string, release: () => Promise<void>): Promise<Booted> {
   const log = new EventLog(dataDir)
   let opened: Opened | null = null
   try {
     opened = await log.open()
   } catch {
-    // Notes stay usable with the log down, logHealthy says so
+    // Notes stay usable with the log down, log.healthy says so
   }
 
   const store = new StateStore(dataDir, platform)
@@ -179,29 +176,28 @@ async function checked(dataDir: string, dev: boolean, platform: string, release:
   // anything else is recorded too
   const upgraded = await store.upgrade(state)
 
-  let healthy = opened !== null
   // With recording off nothing goes in, boot's core records included. Only switches that checked out can turn it off
   // and the defaults record, so a wipe or an edit is still recorded
   if (!state.switches.off.includes('recording')) {
     for (const check of checks) {
       const fields: Record<string, string> = { check: check.check, result: check.result }
       if (check.id !== undefined) fields.id = check.id
-      healthy = await record(log, 'boot.check', fields) && healthy
+      await record(log, 'boot.check', fields)
     }
-    if (suspect) healthy = await record(log, 'boot.suspect') && healthy
+    if (suspect) await record(log, 'boot.suspect')
     for (const { file, error } of written) {
-      healthy = await (error === undefined
+      await (error === undefined
         ? record(log, 'boot.default-written', { file })
-        : record(log, 'boot.default-failed', { file, error })) && healthy
+        : record(log, 'boot.default-failed', { file, error }))
     }
     for (const { check, id, error } of upgraded) {
       const fields: Record<string, string> = { file: check, ...(id !== undefined ? { id } : {}) }
-      healthy = await (error === undefined ? record(log, 'boot.upgraded', fields) : record(log, 'boot.upgrade-failed', { ...fields, error })) && healthy
+      await (error === undefined ? record(log, 'boot.upgraded', fields) : record(log, 'boot.upgrade-failed', { ...fields, error }))
     }
-    for (const id of loaded.dropped) healthy = await record(log, 'boot.dropped', { file: 'switches', id }) && healthy
+    for (const id of loaded.dropped) await record(log, 'boot.dropped', { file: 'switches', id })
   }
 
   return {
-    state, suspect, checks, store, log, logHealthy: healthy && log.healthy, dataDir, dev, release,
+    state, suspect, checks, store, log, dataDir, release,
   }
 }

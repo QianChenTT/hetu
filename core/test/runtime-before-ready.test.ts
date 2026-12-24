@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { stateDir } from '../backend/lib/data-dir.ts'
 import { beforeReady, type EarlyApp, type EarlyProtocol, installDirFor, REFUSED_SWITCHES } from '../backend/runtime/before-ready.ts'
 import { tempDir } from './temp-dir.ts'
 
@@ -88,9 +89,10 @@ describe('before ready', () => {
 
   it('lets a run from the source keep its debugging switches and arguments, which the tests drive it through', async () => {
     const dataDir = await temp()
-    const { app, protocol, calls } = fakes({ switches: [...REFUSED_SWITCHES] })
+    const { app, protocol, calls, seen } = fakes({ switches: [...REFUSED_SWITCHES] })
     const early = beforeReady(app, protocol, { env: { HETU_DATA_DIR: dataDir }, platform: process.platform, locked: false, argv: ['electron', '.', '--remote-debugging-port=0'] })
-    expect(early).toEqual({ dataDir, dev: true })
+    expect(early).toEqual({})
+    expect(seen.userData).toBe(path.join(dataDir, 'electron'))
     expect(calls).not.toContain('exit 1')
   })
 
@@ -113,7 +115,7 @@ describe('before ready', () => {
     const { app, protocol, seen } = fakes()
     const env = { LOCALAPPDATA: base, HOME: base, XDG_STATE_HOME: base, HETU_DATA_DIR: elsewhere }
     const early = beforeReady(app, protocol, { env, platform: process.platform, locked: true, argv: ['hetu.exe'] })
-    expect(early?.dev).toBe(false)
+    expect(early).toEqual({})
     expect(seen.userData?.startsWith(base)).toBe(true)
     expect(seen.userData?.endsWith(path.join('hetu', 'electron'))).toBe(true)
   })
@@ -158,7 +160,7 @@ describe('before ready', () => {
       const early = beforeReady(app, protocol, { env, platform: process.platform, locked: true, argv: ['hetu.exe', '--mcp-stdio'] })
       expect(early?.shim).toBe(true)
       expect(calls).toEqual(['setPath userData', 'disableHardwareAcceleration'])
-      expect(seen.userData).toBe(path.join(early!.dataDir, 'shim'))
+      expect(seen.userData).toBe(path.join(stateDir(process.platform, env, 'hetu'), 'shim'))
       expect(seen.userDataExisted).toBe(true)
     })
 
@@ -183,9 +185,10 @@ describe('before ready', () => {
     // keep the human's hetu from starting
     it('is a run from the source with --mcp-stdio among its arguments, never taking the lock', async () => {
       const dataDir = await temp()
-      const { app, protocol, calls } = fakes({ lock: false })
+      const { app, protocol, calls, seen } = fakes({ lock: false })
       const early = beforeReady(app, protocol, { env: { HETU_DATA_DIR: dataDir }, platform: process.platform, locked: false, argv: ['electron', '.', '--mcp-stdio'] })
-      expect(early).toEqual({ dataDir, dev: true, shim: true })
+      expect(early).toEqual({ shim: true })
+      expect(seen.userData).toBe(path.join(dataDir, 'shim'))
       expect(calls).not.toContain('requestSingleInstanceLock')
     })
   })

@@ -10,11 +10,11 @@ import type { Exec } from '../providers/exec/header.ts'
 import type { History } from '../providers/history/header.ts'
 import type { Luoshu } from '../providers/luoshu/header.ts'
 
-// What the core modules provide: the holder of the six the plugins manager and the router read, the states it reads
-// them in and what each requires. Definitions only, the holder itself is modules.ts, which the join builds
+// What the core modules provide: the holder the plugins manager and the router read, the states it reads them in and
+// what each requires. Definitions only, the holder itself is modules.ts, which the join builds
 
-// The holder of the six as the plugins manager and the router read it, each lookup null while its module isn't on.
-// modules.ts implements it
+// The holder of the core modules as the plugins manager and the router read it, each lookup null while its module
+// isn't on. modules.ts implements it
 export type CoreModules = {
   state(id: CoreModuleId): ModuleState
   reason(id: CoreModuleId): ModuleReason
@@ -57,8 +57,8 @@ export type LuoshuPublish = (topic: string, path: string, fields?: MovedFields) 
 // it opens on
 export type StorageModule = Provider & StorageRole & { open(dataDir: string): void }
 
-// The six as the join made them, with the folders they run on and the OS's bin the runtime gives, handed to the
-// luoshu alone. The join makes the luoshu publishing through luoshuPublish
+// The core modules as the join made them, with the folders they run on and the OS's bin the runtime gives, handed to
+// the luoshu alone. The join makes the luoshu publishing through luoshuPublish
 export type CoreModulesOptions = {
   // The human's switches as boot read them, so a module switched off reads off before the core modules start
   off?: readonly string[]
