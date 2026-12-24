@@ -243,16 +243,23 @@ describe('main\'s input route on the driven build', () => {
       await instance.quit()
     })
 
-    it('hears a drag at zoom 1.5 where the page took it, the pointer events a drag of exactly 30 page pixels', async context => {
+    it('hears a drag at zoom 1.5 where the page took it, the pointer events and the divider a drag of exactly 30 page pixels', async context => {
       const instance = await start(context, { seeded: true })
       const editor = await instance.editor()
       for (const name of ['Welcome.md', 'README notes.md']) await openFromFiles(instance, editor, name)
       await instance.app.evaluate(({ webContents }) => webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!.setZoomFactor(1.5))
       const divider = editor.locator('#base .hetu-divider[aria-label="Resize left side"]')
       await settle()
+      // Zoomed, the window has less left for main between the two sides than its minimum, which it is drawn at
+      const start0 = await valueOf(divider)
+      const main = editor.locator('#base .hetu-divider[aria-label="Resize right side"]')
+      expect(await valueOf(main)).toBe(320)
+      const x0 = (await divider.boundingBox())!.x
       await recordPointers(editor)
       const dragged = await instance.drag(divider, { x: -30, y: 0 })
       await settle()
+      expect(await valueOf(divider)).toBe(start0 - 30)
+      expect((await divider.boundingBox())!.x).toBeCloseTo(x0 - 30, 0)
       const got = await pointers(editor)
       expect(got.downs).toHaveLength(1)
       expect(got.ups).toHaveLength(1)

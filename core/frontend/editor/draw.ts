@@ -631,18 +631,20 @@ export function sizesOf(children: readonly HTMLElement[], direction: 'row' | 'co
 }
 
 // The sizes a split last set on its children: each child's flex basis where it was given one in pixels, the filler what
-// the split has left for it. A child with nothing set yet is read as drawn. A step or a drag starts from these, since a
-// border or padding makes a child draw over its set size and a step from the drawn size would carry the difference
+// the split has left for it, neither under the child's minimum, which it is drawn at in a split too small for them all.
+// A child with nothing set yet is read as drawn. A step or a drag starts from these, since a border or padding makes a
+// child draw over its set size and a step from the drawn size would carry the difference
 export function setSizesOf(children: readonly HTMLElement[], direction: 'row' | 'column', spec: Extract<UiNode, { kind: 'split' }>): number[] {
   const drawn = sizesOf(children, direction)
   const filler = fillerOf(spec.sizes, children.length)
+  const least = (at: number) => spec.min?.[at] ?? 0
   const sizes = children.map((child, at) => {
     const basis = child.style.flexGrow === '0' ? /^(\d+(?:\.\d+)?)px$/.exec(child.style.flexBasis) : null
-    return basis === null ? (drawn[at] as number) : Number(basis[1])
+    return basis === null ? (drawn[at] as number) : Math.max(least(at), Number(basis[1]))
   })
   const room = roomOf(children[0]?.parentElement ?? null, direction)
   const others = sizes.reduce((sum, size, at) => (at === filler ? sum : sum + size), 0)
-  sizes[filler] = room === null ? drawn[filler] as number : Math.max(0, room - others)
+  sizes[filler] = room === null ? drawn[filler] as number : Math.max(least(filler), room - others)
   return sizes
 }
 
