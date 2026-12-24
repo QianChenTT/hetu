@@ -10,7 +10,7 @@ export type Part = {
   // The real part's side run from source, and its side on the driven build, null where it has none
   source: string | null
   driven: string | null
-  real: RealCheck[] | string
+  checks: RealCheck[] | string
 }
 
 const notesGone = 'an open note leaving its path on the driven build'
@@ -21,7 +21,7 @@ const places = 'the places showing hetu\'s state on the driven build'
 export const parts: Part[] = [
   {
     name: 'storage', fake: 'MemoryStorage', source: 'the storage module', driven: null,
-    real: [
+    checks: [
       {
         test: `${notesGone} > offers the unsaved text of a note as a draft after a crash and restores it`,
         meets: 'part of the first case: a value the editor window set in its own space is read back after a restart',
@@ -34,7 +34,7 @@ export const parts: Part[] = [
   },
   {
     name: 'gate', fake: 'ModeGate', source: 'the gate module', driven: null,
-    real: [
+    checks: [
       {
         test: `${drawer} > takes the worker's editor.open as the plugin's own, refusing a note it only lists and spending no press`,
         meets: 'part of the case on reading only through luoshu.read: a plugin is refused not-granted on a note it may list and not read',
@@ -51,7 +51,7 @@ export const parts: Part[] = [
   },
   {
     name: 'luoshu', fake: 'MemoryLuoshu', source: 'the luoshu module', driven: null,
-    real: [
+    checks: [
       {
         test: `${places} > agree through opening, typing, saving and renaming a note, a background tab and starring a view`,
         meets: 'part of the first case: the Files view lists the notes on disk, a few at the top of the folder. Paging, a folder argument, what canList leaves out, dot names and the refusals are not driven',
@@ -60,17 +60,17 @@ export const parts: Part[] = [
   },
   {
     name: 'history', fake: 'MemoryHistory', source: 'the history module', driven: null,
-    real: [
+    checks: [
       {
         test: 'keeps the text a note held before a save made after the batch under way at the open landed, while the baseline runs',
         meets: 'no case whole: commits made through note history keep a note\'s earlier and saved text in order, read with git and not through history.log. history.read, the authors and an unchanged commit are not driven',
       },
     ],
   },
-  { name: 'lock', fake: 'memoryLock', source: 'the lock module', driven: null, real: 'No tier 0 test sets, reads or clears a lock, none is planned' },
+  { name: 'lock', fake: 'memoryLock', source: 'the lock module', driven: null, checks: 'No tier 0 test sets, reads or clears a lock, none is planned' },
   {
     name: 'drawer', fake: 'FakeDrawer', source: null, driven: drawer,
-    real: [
+    checks: [
       {
         test: `${drawer} > counts a click on the shipped explorer's row as the human's open, reached through another plugin's ui.read`,
         meets: 'the cases run on the driven build in the column above. This one adds the shipped explorer\'s own row click as the human\'s open',
