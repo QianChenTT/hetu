@@ -37,15 +37,15 @@ describe('hetu as an Electron app', () => {
   })
 
   it('gives up on an action at the limit launch set', async () => {
-    // Short, since the whole of it is waited out, and far from Playwright's own 30 s
-    const limit = 1_000
-    const app = await launch(await temp(), {}, [], { limit })
+    // Short, since the test waits it out in full, and far from Playwright's own 30 s
+    const actionLimit = 1_000
+    const app = await launch(await temp(), {}, [], { actionLimit })
     const window = await editorPage(app)
     const began = Date.now()
-    await expect(window.locator('#never-drawn').click()).rejects.toThrow(new RegExp(`Timeout ${limit}ms exceeded`))
+    await expect(window.locator('#never-drawn').click()).rejects.toThrow(new RegExp(`Timeout ${actionLimit}ms exceeded`))
     const waited = Date.now() - began
-    expect(waited).toBeGreaterThanOrEqual(limit - 500)
-    expect(waited).toBeLessThan(limit + 5_000)
+    expect(waited).toBeGreaterThanOrEqual(actionLimit - 500)
+    expect(waited).toBeLessThan(actionLimit + 5_000)
   })
 
   it('quits in order, leaving no lock and the shutdown records last', async () => {

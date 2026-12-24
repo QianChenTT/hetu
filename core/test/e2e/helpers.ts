@@ -126,9 +126,11 @@ export function env(extra: Record<string, string>): Record<string, string> {
   return { ...Object.fromEntries(own), ...extra }
 }
 
-// Playwright's default limit for an action on a page: the one a test gives launch, else the window limit, a window or a
-// plugin's frame starting being the slowest common wait the default has to hold
-export const actionLimit = (limit?: number) => limit ?? WINDOW_PAINTED
+// Sets Playwright's default limit for an action on every page of the app: the one a test gives launch, else the window
+// limit, a window or a plugin's frame starting being the slowest common wait the default has to hold
+export function setActionLimit(context: { setDefaultTimeout(ms: number): void }, limit: number = WINDOW_PAINTED): void {
+  context.setDefaultTimeout(limit)
+}
 
 // The built app from the source, as `electron .` starts it, or the packed build HETU_E2E_APP names, on its own data folder, its windows quiet so they take no
 // focus from the person at the machine: hidden and never the active app unless HETU_QUIET_WINDOWS is exactly 1, which
@@ -137,9 +139,9 @@ export const actionLimit = (limit?: number) => limit ?? WINDOW_PAINTED
 // switches are Chromium's, placed before the app. takesFocus leaves the app free to become the active one and its
 // windows to take the mouse, for a test of real focus that runs only when the screen is free for it
 // app is the folder of another build of it, which a run of a packed build has none of
-// limit is the default limit for an action on a page (actionLimit), the limit for a page load stays the window limit
+// actionLimit is the default limit for an action on a page (setActionLimit), the limit for a page load stays the window limit
 export async function launch(
-  dataDir: string, extra: Record<string, string> = {}, switches: string[] = [], options: { takesFocus?: boolean, app?: string, limit?: number } = {},
+  dataDir: string, extra: Record<string, string> = {}, switches: string[] = [], options: { takesFocus?: boolean, app?: string, actionLimit?: number } = {},
 ): Promise<ElectronApplication> {
   // A main that is not built opens an error dialog on the desktop that no test ends, so a run from the source stops first
   if (drivenApp === undefined) await assertBuilt(options.app ?? repo)
@@ -152,8 +154,8 @@ export async function launch(
     ? electron.launch({ args: [...failFast, ...switches, options.app ?? repo], env: environment })
     : electron.launch({ executablePath: drivenApp, args: switches, env: environment }))
   // Playwright's own limits for an action on a page (a click, a fill, a locator's wait) and for a page load, for every window the app
-  // opens, from the wait constants. The default for an action is actionLimit's. A wait on a thing drawn passes DRAWN itself
-  app.context().setDefaultTimeout(actionLimit(options.limit))
+  // opens, from the wait constants. The default for an action is setActionLimit's. A wait on a thing drawn passes DRAWN itself
+  setActionLimit(app.context(), options.actionLimit)
   app.context().setDefaultNavigationTimeout(WINDOW_PAINTED)
   running.push(app)
   // An app some tests start to see it quit at once has no windows left to keep quiet, so a failure is told, not thrown
