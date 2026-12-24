@@ -9,7 +9,7 @@ import type { Call, LuoshuOpening, LuoshuRole, Opening, Prepared, Provider, Prov
 import { canonical, folderState, listedState, looked, named, type Canonical, type FolderState, type NotCanonical, type Opened } from '../../../lib/canonical.ts'
 import { retried, syncDir } from '../../../lib/disk.ts'
 import { BYTES_READ } from './bytes.ts'
-import { stoppedAtAnothers } from './folders.ts'
+import { stoppedAtExisting } from './folders.ts'
 
 // Whether the gate allows a call to act on the path a look resolved again, which differs from the one it judged
 type Judged = (now: Canonical) => boolean
@@ -266,7 +266,12 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
   async function write(prepared: Canonical, text: string, baseVersion: string | undefined, judged: Judged): Promise<unknown> {
     // The version check reads the note, so the folder is looked at before it as before a read, then again once the
     // folders the note needs exist
-    const first = await lookAt(prepared, folderState, judged)
+    let first = await lookAt(prepared, folderState, judged)
+    // Another write can make the next folder down during that look too, so a look that gave a new path gets another
+    for (let looks = prepared.relative.split('/').length, last = prepared; first.state === 'moved' && first.target !== last && looks > 0; looks--) {
+      last = first.target
+      first = await lookAt(last, folderState, judged)
+    }
     if (first.state === 'moved') throw refused('not-granted')
     // Through the note opened, so a note made under another case of the last name since prepare is judged before its
     // version is compared. The rename over a note there still acts on the name after this check
@@ -397,9 +402,9 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
   // One that doesn't gets the one more look the folder's look gives: the caller's spelling resolved again, which goes on
   // when it gives the key prepare took. Then one level at a time, each looked at once made. One that doesn't resolve to
   // itself, made through a folder swapped since the look before or first under another spelling, ends the making there,
-  // so a swap that races the call puts at most one empty folder where it leads. One found there already under another
-  // spelling, as another write made it first, had nothing of this call's made through it, so it gets the caller's
-  // spelling resolved again too, once for each name on the path at most. The look at the note's folder after this decides
+  // so a swap that races the call puts at most one empty folder where it leads. One there already that resolves elsewhere,
+  // as when another write made it first under another case, had nothing of this call's made through it, so the caller's
+  // spelling is resolved again too, once for each name on the path at most. The look at the note's folder after this decides
   // whether the call goes on. Answers the path to act on
   async function madeUnder(prepared: Canonical, judged: Judged): Promise<Canonical> {
     let target = prepared
@@ -410,15 +415,15 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
         missing.unshift(existing)
         existing = path.dirname(existing)
       }
-      if ((await realpath(existing).catch(() => null)) === existing && !(await stoppedAtAnothers(missing))) return target
-      const now = looks > 0 ? await resolvedAgain(prepared, judged) : null
+      if ((await realpath(existing).catch(() => null)) === existing && !(await stoppedAtExisting(missing))) return target
+      const now = looks > 0 ? await resolvedAgain(target, judged) : null
       if (now === null) throw refused('not-granted')
       target = now
     }
   }
 
-  // canonical once more on the spelling the caller wrote, when it gives the key prepare took and the path judged or one
-  // judged says the gate allows. Never for a path that stands for a name leading to a dot name
+  // canonical once more on the spelling the caller wrote, when it gives the key prepare took and the path given, the last
+  // one judged, or one judged says the gate allows. Never for a path that stands for a name leading to a dot name
   async function resolvedAgain(prepared: Canonical, judged: Judged): Promise<Canonical | null> {
     const spelled = spelling.get(prepared)
     const now = opening

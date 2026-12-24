@@ -1,3 +1,4 @@
+import { mkdirSync, renameSync } from 'node:fs'
 import { mkdtemp, readdir, readFile, realpath, rename, rm, symlink } from 'node:fs/promises'
 import * as disk from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -208,19 +209,22 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
 
 // Another write makes a folder this one needs, under another case, between this one's look for it and its own mkdir
 describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a new folder another write makes first under another case', () => {
-  const written = async (to: string, allowed: (asked: string) => boolean) => {
+  // between runs after prepare and onAsk each time the gate is asked, which is while a look runs
+  const acted = async (action: string, args: unknown, { allowed = () => true, between, onAsk }: { allowed?: (asked: string) => boolean, between?: () => Promise<unknown>, onAsk?: (asked: string) => void } = {}) => {
     const asked: string[] = []
     const made = createLuoshu()
     made.role.open({ folder, dataDir: path.join(base, 'data'), installDir: path.join(base, 'install') })
     const call = {
-      callId: `c${++n}`, caller, root: caller, action: 'luoshu.write', args: { path: to, text: 'x' }, deadline: Date.now() + TEST_BODY,
+      callId: `c${++n}`, caller, root: caller, action, args, deadline: Date.now() + TEST_BODY,
       judge: (paths: readonly string[]) => {
-        asked.push(...paths)
+        asked.push(paths.at(-1)!)
+        onAsk?.(paths.at(-1)!)
         return paths.every(allowed) ? null : { code: 'not-granted' as const }
       },
     }
     try {
       const prepared = await made.provider.prepare(call) as Prepared
+      await between?.()
       return { got: await made.provider.perform(call, prepared), asked }
     } catch (err) {
       return { got: { refused: err }, asked }
@@ -228,11 +232,12 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
       made.close()
     }
   }
+  const written = (to: string, options?: Parameters<typeof acted>[2]) => acted('luoshu.write', { path: to, text: 'x' }, options)
   const makes = (...names: string[]) => disk.mkdir(path.join(folder, ...names))
 
   it('has the folders below it made in it and the note landed there', async () => {
     beforeMkdir = () => makes('Area')
-    const { got, asked } = await written('area/sub/b.md', () => true)
+    const { got, asked } = await written('area/sub/b.md')
     expect(got).toHaveProperty('version')
     expect(new Set(asked)).toEqual(new Set(['Area/sub/b.md']))
     expect(await readdir(path.join(folder, 'Area', 'sub'))).toEqual(['b.md'])
@@ -243,7 +248,7 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
       await makes('Area')
       beforeMkdir = () => makes('Area', 'Sub')
     }
-    const { got } = await written('area/sub/b.md', () => true)
+    const { got } = await written('area/sub/b.md')
     expect(got).toHaveProperty('version')
     expect(await readdir(path.join(folder, 'Area'))).toEqual(['Sub'])
     expect(await readdir(path.join(folder, 'Area', 'Sub'))).toEqual(['b.md'])
@@ -251,7 +256,7 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
 
   it('refuses the write and makes nothing in it when the gate allows the case prepare kept only', async () => {
     beforeMkdir = () => makes('Area')
-    const { got, asked } = await written('area/sub/b.md', at => at.startsWith('area/'))
+    const { got, asked } = await written('area/sub/b.md', { allowed: at => at.startsWith('area/') })
     expect(got).toEqual({ refused: { code: 'not-granted' } })
     expect(new Set(asked)).toEqual(new Set(['Area/sub/b.md']))
     expect(await readdir(path.join(folder, 'Area'))).toEqual([])
@@ -259,8 +264,59 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
 
   it('refuses the write and makes nothing through it when what was made is a junction into the dot folder', async () => {
     beforeMkdir = () => symlink(path.join(folder, '.obsidian', 'plugins', 'x'), path.join(folder, 'area'), 'junction')
-    const { got } = await written('area/sub/b.md', () => true)
+    const { got } = await written('area/sub/b.md')
     expect(got).toEqual({ refused: { code: 'not-granted' } })
     expect(await dotFolder()).toEqual(['main.js'])
+  })
+
+  it('has the folders for the to end of a move made in it', async () => {
+    beforeMkdir = () => makes('Area')
+    const { got } = await acted('luoshu.move', { from: 'a.md', to: 'area/sub/a.md' })
+    expect(got ?? {}).not.toHaveProperty('refused')
+    expect(await readFile(path.join(folder, 'Area', 'sub', 'a.md'), 'utf8')).toBe('note a')
+  })
+
+  it.each([
+    ['a write', 'luoshu.write', { path: 'area/sub/a.md', text: 'x' }],
+    ['a move', 'luoshu.move', { from: 'a.md', to: 'area/sub/a.md' }],
+  ])('has the gate asked about the first path again when the folder goes back to its case, for %s', async (_what, action, args) => {
+    beforeMkdir = () => makes('Area')
+    let back = false
+    const { got, asked } = await acted(action, args, {
+      onAsk: () => {
+        if (!back) renameSync(path.join(folder, 'Area'), path.join(folder, 'area'))
+        back = true
+      },
+    })
+    expect(got ?? {}).not.toHaveProperty('refused')
+    expect(asked).toEqual(['Area/sub/a.md', 'area/sub/a.md'])
+    expect(await readdir(path.join(folder, 'area', 'sub'))).toEqual(['a.md'])
+  })
+
+  it('lands the note when the folder below is made under another case during the first look', async () => {
+    let made = false
+    const { got } = await written('area/sub/b.md', {
+      between: () => makes('Area'),
+      onAsk: () => {
+        if (!made) mkdirSync(path.join(folder, 'Area', 'Sub'))
+        made = true
+      },
+    })
+    expect(got).toHaveProperty('version')
+    expect(await readdir(path.join(folder, 'Area', 'Sub'))).toEqual(['b.md'])
+  })
+
+  it('puts at most one empty folder through a junction swapped in once the making went on', async () => {
+    beforeMkdir = async () => {
+      await makes('Area')
+      beforeMkdir = async () => {
+        await rename(path.join(folder, 'Area'), path.join(folder, 'was'))
+        await symlink(path.join(folder, '.obsidian', 'plugins', 'x'), path.join(folder, 'Area'), 'junction')
+      }
+    }
+    const { got } = await written('area/sub/deeper/b.md')
+    expect(got).toEqual({ refused: { code: 'not-granted' } })
+    expect((await dotFolder()).sort()).toEqual(['main.js', 'sub'])
+    expect(await readdir(path.join(folder, '.obsidian', 'plugins', 'x', 'sub'))).toEqual([])
   })
 })

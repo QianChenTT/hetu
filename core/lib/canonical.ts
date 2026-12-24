@@ -224,7 +224,7 @@ async function stateOf(folder: string): Promise<FolderState> {
 
 // For a provider's prepare step. The string rules run first. Then the OS resolves each part that exists, with links,
 // junctions and 8.3 short names. The names that don't exist yet are kept for a write. The promise form of
-// realpath is realpath.native. Resolves once and keeps nothing open: the caller acts on exactly the path returned and
+// realpath is realpath.native. Resolves each part once, or twice when it was made meanwhile, and keeps nothing open: the caller acts on exactly the path returned and
 // the provider holds its latch on key from prepare to perform. The spellings of one name give one key, so no
 // other hetu write to that name runs in between. On Windows a name not there yet that reads like an 8.3 short name,
 // such as NEWFOL~1, is the exception: a write under another key that creates New folder name can give that folder
