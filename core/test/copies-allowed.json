@@ -8,8 +8,8 @@
       ],
       "hash": "261dd5eea687e427",
       "at": [
-        "core/api/actions.ts:28-33",
-        "core/api/ui.ts:230-233"
+        "core/api/actions.ts:30-35",
+        "core/api/ui.ts:243-246"
       ],
       "judged": "not yet"
     },
@@ -20,8 +20,8 @@
       ],
       "hash": "444a667a335aafbb",
       "at": [
-        "core/api/actions.ts:29-33",
-        "core/api/ui.ts:235-237"
+        "core/api/actions.ts:31-35",
+        "core/api/ui.ts:248-250"
       ],
       "judged": "not yet"
     },
@@ -32,9 +32,9 @@
       ],
       "hash": "0e5d8d720ca60aa0",
       "at": [
-        "core/api/editor.ts:91-95",
-        "core/api/editor.ts:99-103",
-        "core/api/editor.ts:105-107"
+        "core/api/editor.ts:105-109",
+        "core/api/editor.ts:113-117",
+        "core/api/editor.ts:119-121"
       ],
       "judged": "not yet"
     },
@@ -45,8 +45,8 @@
       ],
       "hash": "0e5d8d720ca60aa0",
       "at": [
-        "core/api/editor.ts:91-95",
-        "core/api/ui.ts:464-466"
+        "core/api/editor.ts:105-109",
+        "core/api/ui.ts:494-498"
       ],
       "judged": "not yet"
     },
@@ -57,8 +57,8 @@
       ],
       "hash": "71b052d622096ade",
       "at": [
-        "core/api/editor.ts:117-128",
-        "core/api/ui.ts:491-506"
+        "core/api/editor.ts:131-142",
+        "core/api/ui.ts:519-534"
       ],
       "judged": "not yet"
     },
@@ -69,8 +69,8 @@
       ],
       "hash": "24175bc590c00278",
       "at": [
-        "core/api/scope.ts:62-66",
-        "core/api/scope.ts:87-91"
+        "core/api/scope.ts:64-68",
+        "core/api/scope.ts:89-93"
       ],
       "judged": "not yet"
     },
@@ -81,8 +81,8 @@
       ],
       "hash": "31d36a9eb691ce63",
       "at": [
-        "core/api/scope.ts:73-80",
-        "core/api/scope.ts:98-105"
+        "core/api/scope.ts:75-82",
+        "core/api/scope.ts:100-107"
       ],
       "judged": "not yet"
     },
@@ -94,7 +94,7 @@
       "hash": "45618560e67450f5",
       "at": [
         "core/backend/boot/boot.ts:56-60",
-        "core/backend/boot/state.ts:179-182"
+        "core/backend/boot/state.ts:197-200"
       ],
       "judged": "not yet"
     },
@@ -106,7 +106,7 @@
       "hash": "01b5576902e6b567",
       "at": [
         "core/backend/boot/boot.ts:93-97",
-        "core/lib/event-log.ts:404-409"
+        "core/lib/event-log.ts:408-413"
       ],
       "judged": "not yet"
     },
@@ -118,7 +118,7 @@
       "hash": "40393d23592acfa8",
       "at": [
         "core/backend/boot/boot.ts:90-96",
-        "core/lib/event-log.ts:404-407"
+        "core/lib/event-log.ts:408-411"
       ],
       "judged": "not yet"
     },
@@ -129,8 +129,8 @@
       ],
       "hash": "cb81b7e639e95a46",
       "at": [
-        "core/backend/boot/state.ts:37-42",
-        "core/backend/plugins-manager/base.ts:134-141"
+        "core/backend/boot/state.ts:38-43",
+        "core/backend/plugins-manager/base.ts:139-146"
       ],
       "judged": "not yet"
     },
@@ -141,8 +141,8 @@
       ],
       "hash": "153d478ed3c86d72",
       "at": [
-        "core/backend/boot/state.ts:179-184",
-        "core/backend/providers/luoshu/luoshu.ts:238-243"
+        "core/backend/boot/state.ts:197-202",
+        "core/backend/providers/luoshu/luoshu.ts:239-244"
       ],
       "judged": "not yet"
     },
@@ -153,8 +153,8 @@
       ],
       "hash": "32d147def6696b83",
       "at": [
-        "core/backend/boot/state.ts:180-187",
-        "core/backend/providers/luoshu/luoshu.ts:239-246"
+        "core/backend/boot/state.ts:198-205",
+        "core/backend/providers/luoshu/luoshu.ts:240-247"
       ],
       "judged": "not yet"
     },
@@ -165,8 +165,8 @@
       ],
       "hash": "4ee737ee5226fd29",
       "at": [
-        "core/backend/boot/state.ts:179-183",
-        "core/backend/providers/storage/store.ts:82-86"
+        "core/backend/boot/state.ts:197-201",
+        "core/backend/providers/storage/store.ts:83-87"
       ],
       "judged": "not yet"
     },
@@ -177,8 +177,8 @@
       ],
       "hash": "25b580ba531dbd29",
       "at": [
-        "core/backend/boot/state.ts:282-291",
-        "core/lib/event-log.ts:250-259"
+        "core/backend/boot/state.ts:302-311",
+        "core/lib/event-log.ts:254-263"
       ],
       "judged": "not yet"
     },
@@ -189,8 +189,8 @@
       ],
       "hash": "34de6a4af15102f1",
       "at": [
-        "core/backend/boot/state.ts:286-294",
-        "core/lib/event-log.ts:254-263"
+        "core/backend/boot/state.ts:306-314",
+        "core/lib/event-log.ts:258-267"
       ],
       "judged": "not yet"
     },
@@ -201,7 +201,7 @@
       ],
       "hash": "122a5fb9c12b2ea8",
       "at": [
-        "core/backend/lock/lock.ts:9-14",
+        "core/backend/lock/lock.ts:13-18",
         "core/backend/providers/exec/exec.ts:25-31"
       ],
       "judged": "not yet"
@@ -213,7 +213,7 @@
       ],
       "hash": "911be3f7847a0b79",
       "at": [
-        "core/backend/lock/lock.ts:97-101",
+        "core/backend/lock/lock.ts:166-170",
         "core/backend/providers/exec/exec.ts:179-182"
       ],
       "judged": "not yet"
@@ -225,8 +225,8 @@
       ],
       "hash": "31d6d034603fb7d2",
       "at": [
-        "core/backend/lock/lock.ts:78-82",
-        "core/backend/providers/history/history.ts:356-360"
+        "core/backend/lock/lock.ts:147-151",
+        "core/backend/providers/history/history.ts:377-381"
       ],
       "judged": "not yet"
     },
@@ -237,7 +237,7 @@
       ],
       "hash": "48916f43da798e6e",
       "at": [
-        "core/backend/lock/lock.ts:79-84",
+        "core/backend/lock/lock.ts:148-153",
         "core/backend/providers/luoshu/luoshu.ts:625-630"
       ],
       "judged": "not yet"
@@ -249,8 +249,8 @@
       ],
       "hash": "60ea1dc877190905",
       "at": [
-        "core/backend/main.ts:48-53",
-        "core/backend/main.ts:55-64"
+        "core/backend/main.ts:95-100",
+        "core/backend/main.ts:102-111"
       ],
       "judged": "not yet"
     },
@@ -261,8 +261,8 @@
       ],
       "hash": "5f7a884fa170e4bd",
       "at": [
-        "core/backend/main.ts:34-39",
-        "core/backend/runtime/quit.ts:15-25"
+        "core/backend/main.ts:45-50",
+        "core/backend/runtime/quit.ts:16-26"
       ],
       "judged": "not yet"
     },
@@ -273,7 +273,7 @@
       ],
       "hash": "bbdf56a48e977bca",
       "at": [
-        "core/backend/modules/header.ts:5-10",
+        "core/backend/modules/header.ts:6-11",
         "core/backend/modules/modules.ts:6-11"
       ],
       "judged": "not yet"
@@ -285,8 +285,8 @@
       ],
       "hash": "64c06c4eb1d29f22",
       "at": [
-        "core/backend/plugins-manager/changes.ts:156-160",
-        "core/backend/plugins-manager/changes.ts:445-449"
+        "core/backend/plugins-manager/changes.ts:275-279",
+        "core/backend/plugins-manager/changes.ts:668-672"
       ],
       "judged": "not yet"
     },
@@ -297,8 +297,8 @@
       ],
       "hash": "53ae8bfbeb5ba176",
       "at": [
-        "core/backend/plugins-manager/requests.ts:196-200",
-        "core/backend/plugins-manager/requests.ts:280-286"
+        "core/backend/plugins-manager/requests.ts:220-224",
+        "core/backend/plugins-manager/requests.ts:302-308"
       ],
       "judged": "not yet"
     },
@@ -310,7 +310,7 @@
       "hash": "53ef9d2c8148efc5",
       "at": [
         "core/backend/providers/exec/exec.ts:224-232",
-        "core/backend/providers/history/history.ts:411-419"
+        "core/backend/providers/history/history.ts:432-440"
       ],
       "judged": "not yet"
     },
@@ -322,7 +322,7 @@
       "hash": "b8ffacd3a37a55e5",
       "at": [
         "core/backend/providers/exec/exec.ts:239-244",
-        "core/backend/providers/history/history.ts:423-428"
+        "core/backend/providers/history/history.ts:444-449"
       ],
       "judged": "not yet"
     },
@@ -333,8 +333,8 @@
       ],
       "hash": "0950428060ffbe31",
       "at": [
-        "core/backend/providers/history/history.ts:231-235",
-        "core/backend/providers/history/history.ts:318-321"
+        "core/backend/providers/history/history.ts:253-257",
+        "core/backend/providers/history/history.ts:339-342"
       ],
       "judged": "not yet"
     },
@@ -346,7 +346,7 @@
       "hash": "415b8671d8093b4d",
       "at": [
         "core/backend/providers/history/history.ts:32-38",
-        "core/backend/providers/luoshu/luoshu.ts:54-61"
+        "core/backend/providers/luoshu/luoshu.ts:55-62"
       ],
       "judged": "not yet"
     },
@@ -357,7 +357,7 @@
       ],
       "hash": "188cc128a293af6f",
       "at": [
-        "core/backend/providers/luoshu/luoshu.ts:142-146",
+        "core/backend/providers/luoshu/luoshu.ts:143-147",
         "core/backend/providers/luoshu/luoshu.ts:365-367"
       ],
       "judged": "not yet"
@@ -382,7 +382,7 @@
       "hash": "15dc1334c925a1d2",
       "at": [
         "core/backend/providers/luoshu/luoshu.ts:358-365",
-        "core/lib/canonical.ts:197-202"
+        "core/lib/canonical.ts:198-203"
       ],
       "judged": "not yet"
     },
@@ -393,7 +393,7 @@
       ],
       "hash": "32644c2af2a75255",
       "at": [
-        "core/backend/providers/luoshu/luoshu.ts:64-68",
+        "core/backend/providers/luoshu/luoshu.ts:65-69",
         "core/lib/clean-env.ts:95-99"
       ],
       "judged": "not yet"
@@ -417,8 +417,8 @@
       ],
       "hash": "d2126f632b2aa031",
       "at": [
-        "core/backend/providers/storage/store.ts:148-152",
-        "core/lib/event-log.ts:505-509"
+        "core/backend/providers/storage/store.ts:149-153",
+        "core/lib/event-log.ts:513-517"
       ],
       "judged": "not yet"
     },
@@ -441,8 +441,8 @@
       ],
       "hash": "0b8315d1dd9b51ad",
       "at": [
-        "core/backend/runtime/sessions.ts:22-33",
-        "core/backend/runtime/views.ts:10-21"
+        "core/backend/runtime/sessions.ts:27-38",
+        "core/backend/runtime/views.ts:16-27"
       ],
       "judged": "not yet"
     },
@@ -453,8 +453,8 @@
       ],
       "hash": "527132e7298837da",
       "at": [
-        "core/backend/runtime/trusted.ts:18-22",
-        "core/frontend/editor/frames.ts:30-36"
+        "core/backend/runtime/trusted.ts:28-32",
+        "core/frontend/editor/frames.ts:45-51"
       ],
       "judged": "not yet"
     },
@@ -465,8 +465,8 @@
       ],
       "hash": "392261d5b76b35fc",
       "at": [
-        "core/backend/runtime/windows.ts:81-89",
-        "core/backend/runtime/windows.ts:108-116"
+        "core/backend/runtime/windows.ts:82-90",
+        "core/backend/runtime/windows.ts:109-117"
       ],
       "judged": "not yet"
     },
@@ -502,7 +502,7 @@
       "hash": "8e4b47b52690d37c",
       "at": [
         "core/backend/runtime/workers.ts:148-153",
-        "core/frontend/editor/link.ts:50-55"
+        "core/frontend/editor/link.ts:55-60"
       ],
       "judged": "not yet"
     },
@@ -514,7 +514,7 @@
       "hash": "c45710cdb2adfb49",
       "at": [
         "core/backend/runtime/workers.ts:148-153",
-        "core/frontend/trusted/view.ts:795-800"
+        "core/frontend/trusted/view.ts:765-770"
       ],
       "judged": "not yet"
     },
@@ -526,7 +526,7 @@
       "hash": "2981d94d33dbe4d6",
       "at": [
         "core/backend/runtime/workers.ts:148-153",
-        "core/sdk/editor.ts:153-158"
+        "core/sdk/editor.ts:164-169"
       ],
       "judged": "not yet"
     },
@@ -537,8 +537,8 @@
       ],
       "hash": "2abc02e8002dc975",
       "at": [
-        "core/frontend/editor/bridge.ts:90-98",
-        "core/frontend/editor/ui-port.ts:11-20"
+        "core/frontend/editor/bridge.ts:104-112",
+        "core/frontend/editor/ui-port.ts:13-22"
       ],
       "judged": "not yet"
     },
@@ -549,7 +549,7 @@
       ],
       "hash": "0953fee2c67b3e3a",
       "at": [
-        "core/frontend/editor/bridge.ts:35-41",
+        "core/frontend/editor/bridge.ts:41-47",
         "core/frontend/workers/host.ts:10-16"
       ],
       "judged": "not yet"
@@ -561,7 +561,7 @@
       ],
       "hash": "2d228039c428f9f7",
       "at": [
-        "core/frontend/editor/bridge.ts:40-45",
+        "core/frontend/editor/bridge.ts:46-51",
         "core/sdk/worker.ts:10-15"
       ],
       "judged": "not yet"
@@ -573,8 +573,8 @@
       ],
       "hash": "705a7de275f7eefc",
       "at": [
-        "core/frontend/editor/draw.ts:138-142",
-        "core/frontend/editor/draw.ts:151-155"
+        "core/frontend/editor/draw.ts:255-259",
+        "core/frontend/editor/draw.ts:275-279"
       ],
       "judged": "not yet"
     },
@@ -597,8 +597,8 @@
       ],
       "hash": "3f113f71e5ec0a2f",
       "at": [
-        "core/frontend/editor/link.ts:61-67",
-        "core/sdk/editor.ts:164-168"
+        "core/frontend/editor/link.ts:66-72",
+        "core/sdk/editor.ts:175-179"
       ],
       "judged": "not yet"
     },
@@ -609,8 +609,8 @@
       ],
       "hash": "4749791dba1131dd",
       "at": [
-        "core/frontend/editor/ui-port.ts:152-156",
-        "core/frontend/editor/ui-port.ts:160-164"
+        "core/frontend/editor/ui-port.ts:145-149",
+        "core/frontend/editor/ui-port.ts:153-157"
       ],
       "judged": "not yet"
     },
@@ -623,18 +623,6 @@
       "at": [
         "core/frontend/editor/views.ts:95-99",
         "core/frontend/editor/views.ts:103-107"
-      ],
-      "judged": "not yet"
-    },
-    {
-      "files": [
-        "core/frontend/workers/host.ts",
-        "core/frontend/workers/host.ts"
-      ],
-      "hash": "144ffd3793984edf",
-      "at": [
-        "core/frontend/workers/host.ts:166-171",
-        "core/frontend/workers/host.ts:179-184"
       ],
       "judged": "not yet"
     },
@@ -669,7 +657,7 @@
       ],
       "hash": "1f339b06e6271d8a",
       "at": [
-        "core/lib/event-log.ts:49-53",
+        "core/lib/event-log.ts:52-56",
         "core/lib/hashed-file.ts:8-12"
       ],
       "judged": "not yet"
@@ -681,8 +669,8 @@
       ],
       "hash": "39ee7ea38f19d785",
       "at": [
-        "core/sdk/editor.ts:19-23",
-        "core/sdk/editor.ts:113-113"
+        "core/sdk/editor.ts:23-27",
+        "core/sdk/editor.ts:124-124"
       ],
       "judged": "not yet"
     },
@@ -693,7 +681,7 @@
       ],
       "hash": "4a28854dca26f7f0",
       "at": [
-        "core/sdk/events.ts:59-63",
+        "core/sdk/events.ts:91-95",
         "core/sdk/serving.ts:39-43"
       ],
       "judged": "not yet"
@@ -705,7 +693,7 @@
       ],
       "hash": "2d0d1c973c8b1292",
       "at": [
-        "core/sdk/plugin.ts:78-83",
+        "core/sdk/plugin.ts:75-80",
         "core/sdk/transport.ts:55-60"
       ],
       "judged": "not yet"

@@ -164,27 +164,25 @@ export class WorkerHost {
 
   private fromWorker(run: Running, data: unknown, ports: number): void {
     if (this.running.get(key(run.id, run.incarnation)) !== run) return
-    if (typeof data !== 'string' || ports > 0) return this.cut(run, 'malformed')
-    const weighed = weigh(data, run.cap)
-    if (!weighed.ok) return this.cut(run, 'malformed')
-    const now = this.now()
-    const verdict = countMessage(run.rate, now, name => run.limits[name as keyof Limits])
-    if (verdict === 'flood') return this.cut(run, 'flood')
-    if (verdict === 'drop' || !spend(run.budget, now, weighed.weight, run.limits.bytesPerSecond, run.cap)) return
-    run.main.postMessage(data)
+    if (this.passes(run, run, data, ports)) run.main.postMessage(data)
   }
 
   // The same checks as a message to main, on the drawer's own counters
   private toDrawer(run: Running, drawer: Drawer, data: unknown, ports: number): void {
     if (this.running.get(key(run.id, run.incarnation)) !== run || run.drawer !== drawer) return
+    if (this.passes(run, drawer, data, ports)) drawer.outer.postMessage(data)
+  }
+
+  // Whether a worker's message goes on, counted on the way it came by. One that isn't text within the cap, or that
+  // floods, cuts the worker off here. One over the rate or past the byte budget is only dropped
+  private passes(run: Running, way: Pick<Drawer, 'rate' | 'budget'>, data: unknown, ports: number): boolean {
     if (typeof data !== 'string' || ports > 0) return this.cut(run, 'malformed')
     const weighed = weigh(data, run.cap)
     if (!weighed.ok) return this.cut(run, 'malformed')
     const now = this.now()
-    const verdict = countMessage(drawer.rate, now, name => run.limits[name as keyof Limits])
+    const verdict = countMessage(way.rate, now, name => run.limits[name as keyof Limits])
     if (verdict === 'flood') return this.cut(run, 'flood')
-    if (verdict === 'drop' || !spend(drawer.budget, now, weighed.weight, run.limits.bytesPerSecond, run.cap)) return
-    drawer.outer.postMessage(data)
+    return verdict === 'pass' && spend(way.budget, now, weighed.weight, run.limits.bytesPerSecond, run.cap)
   }
 
   private endDrawer(run: Running): void {
@@ -199,10 +197,12 @@ export class WorkerHost {
     drawer.outer.close()
   }
 
-  private cut(run: Running, reason: 'malformed' | 'flood'): void {
-    if (this.running.get(key(run.id, run.incarnation)) !== run) return
+  // False, since the message it ends the worker for never goes on
+  private cut(run: Running, reason: 'malformed' | 'flood'): false {
+    if (this.running.get(key(run.id, run.incarnation)) !== run) return false
     this.end(run)
     this.options.report({ kind: 'cutoff', id: run.id, incarnation: run.incarnation, reason })
+    return false
   }
 
   private end(run: Running): void {
