@@ -1,25 +1,15 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { findPlugins } from '../backend/plugins-manager/find.ts'
 import { stageFolder, unpackLimits } from '../backend/plugins-manager/unpack.ts'
 import { filesFor, hashOf, workerManifest, writeFolder } from './plugins-manager-fakes.ts'
+import { tempDir } from './temp-dir.ts'
 
 // A folder the human picked goes through the same checks and caps as a zip, into a staging folder that is then all the
 // finder reads
 
-const made: string[] = []
-
-afterEach(async () => {
-  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true })
-})
-
-async function temp(): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'hetu-stage-folder-'))
-  made.push(dir)
-  return dir
-}
+const temp = () => tempDir('hetu-stage-folder-')
 
 async function staging(): Promise<string> {
   const into = path.join(await temp(), 'staging')

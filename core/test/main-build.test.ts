@@ -1,32 +1,23 @@
 import { spawnSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { isBuiltin } from 'node:module'
-import { tmpdir } from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
 import { build } from 'esbuild'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { coreModuleIds } from '../api/ids.ts'
 import { type BuildKind, buildMain, MAIN_BANNER, mainOptions } from '../build/main.ts'
 import { checkModuleImports, moduleBuiltins, moduleFolders } from '../build/module-imports.ts'
 import { DOOR_FILE } from '../backend/plugins-manager/verify.ts'
 import { writeFolder } from './plugins-manager-fakes.ts'
 import { makeZip } from './zip-maker.ts'
+import { tempDir } from './temp-dir.ts'
 
 const repo = path.join(import.meta.dirname, '..', '..')
-const made: string[] = []
 
 type Exactly<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 
-afterEach(async () => {
-  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true })
-})
-
-async function outDir(): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'hetu-main-'))
-  made.push(dir)
-  return dir
-}
+const outDir = () => tempDir('hetu-main-')
 
 describe('the main bundle', () => {
   // An ES module bundle reaches a CommonJS dependency's require of a Node built-in only through the banner's require.

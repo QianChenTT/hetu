@@ -1,28 +1,22 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import vm from 'node:vm'
 import { build, type BuildOptions } from 'esbuild'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { buildMain, pageEntry, pageOptions } from '../build/main.ts'
 import { bundledPackages } from '../build/notices.ts'
 import { LONG_TEST_BODY } from './waits.ts'
+import { tempDir } from './temp-dir.ts'
 
 // How the pages are bundled: React's production build, minified. Also what the trusted page may hold
 
 const core = path.join(import.meta.dirname, '..')
 const repo = path.join(core, '..')
-const dirs: string[] = []
 const posix = (file: string) => file.split(path.sep).join('/')
 
-afterEach(async () => {
-  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
-})
-
 async function temp(files: Record<string, string> = {}): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'hetu-pages-'))
-  dirs.push(dir)
+  const dir = await tempDir('hetu-pages-')
   for (const [file, text] of Object.entries(files)) await writeFile(path.join(dir, file), text)
   return dir
 }

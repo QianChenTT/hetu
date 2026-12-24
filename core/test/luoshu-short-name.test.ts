@@ -5,13 +5,10 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Capability } from '../api/capabilities.ts'
-import { boot } from '../backend/boot/boot.ts'
-import { defaultSwitches, StateStore, type Plugin } from '../backend/boot/state.ts'
-import { wireCore } from '../backend/wire.ts'
 import { createGate } from '../backend/policy/gate/gate.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
+import { joinedCore, atClass4 } from './joined-core.ts'
 import { cleanup, harness, worker } from './router-fakes.ts'
-import { FakeRuntime, filesFor, tempBase, until, workerManifest, writeFolder, writeApproved } from './plugins-manager-fakes.ts'
 import { CORE_ANSWER, LONG_TEST_BODY } from './waits.ts'
 
 // What another plugin's write does once a write's temp file is open, after its version check and before its note lands
@@ -46,38 +43,16 @@ type Reply = { ok?: boolean, refusal?: { code: string } }
 
 // The joined core over a real boot with the gate and the luoshu as they ship and a folder plugin for each grant list
 async function world(folders: Record<string, Capability[]>) {
-  const base = await tempBase()
-  const installDir = path.join(base, 'install')
-  const dataDir = path.join(base, 'data')
-  const folder = path.join(base, 'notes')
-  await mkdir(installDir, { recursive: true })
-  await mkdir(folder, { recursive: true })
-  const store = new StateStore(dataDir)
-  // The grant risk classifier off, so no item of a class 4 plugin asks at first use and the path alone is judged
-  await store.writeSwitches({ ...defaultSwitches(), off: ['grant-risk-classifier'] })
-  await store.writeLuoshu({ folder })
-  for (const [id, granted] of Object.entries(folders)) {
-    const root = path.join(dataDir, 'plugins', id)
-    await writeFolder(root, filesFor(workerManifest(id, { capabilities: granted }) as never))
-    await writeApproved(store, id, root, { granted, class: 4 } as Partial<Plugin>)
-  }
-  const booted = await boot({ packaged: false, installDir, env: { HETU_DATA_DIR: dataDir }, platform: process.platform })
   const luoshu = createLuoshu({ settleMs: 50 })
-  const runtime = new FakeRuntime()
-  const modules = { gate: createGate(), luoshu }
-  const { recording, pluginsManager, router } = wireCore({ booted, installDir, doorFile: null, runtime, modules, confirmDelayMs: 0, debug: () => {} } as never)
-  open.push(async () => {
-    luoshu.close()
-    await pluginsManager.shutdown().catch(() => {})
-    router.close()
-    await recording.flush()
-    for (const port of runtime.ports) port.close()
-    await booted.release()
-    await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  const { runtime, folder } = await joinedCore({
+    // The grant risk classifier off, so no item of a class 4 plugin asks at first use and the path alone is judged
+    switches: { off: ['grant-risk-classifier'] },
+    plugins: atClass4(folders),
+    wire: { modules: { gate: createGate(), luoshu }, debug: () => {} },
+    ready: true,
+    close: () => luoshu.close(),
+    retryRemove: true,
   })
-  await pluginsManager.start()
-  await pluginsManager.settled()
-  for (const id of Object.keys(folders)) await until(() => pluginsManager.plugin(id)?.state === 'ready')
   const ask = async (id: string, action: string, args: unknown) => (await runtime.half(id).ask(action, args, CORE_ANSWER)) as Reply | null
   return { folder, ask }
 }

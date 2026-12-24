@@ -1,9 +1,9 @@
-import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { findPlugins } from '../backend/plugins-manager/find.ts'
 import { unpackZip } from '../backend/plugins-manager/unpack.ts'
+import { tempDir } from './temp-dir.ts'
 
 // Zips made by other tools, kept as they came out, so the reader is tried on more than one author's idea of a zip.
 // python-streamed.zip: Python 3.14's zipfile writing to a stream it can't seek, so every entry has a data descriptor
@@ -14,15 +14,8 @@ import { unpackZip } from '../backend/plugins-manager/unpack.ts'
 // segments of a name, read as /
 const fixtures = path.join(import.meta.dirname, 'fixtures', 'zips')
 
-const made: string[] = []
-
-afterEach(async () => {
-  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true })
-})
-
 async function unpacked(fixture: string) {
-  const into = path.join(await mkdtemp(path.join(tmpdir(), 'hetu-zip-fixtures-')), 'staging')
-  made.push(path.dirname(into))
+  const into = path.join(await tempDir('hetu-zip-fixtures-'), 'staging')
   await mkdir(into)
   const zip = await readFile(path.join(fixtures, fixture))
   const problem = (await unpackZip(zip, into)).problem

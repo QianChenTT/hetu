@@ -1,16 +1,11 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { counted, logged } from './log.ts'
-
-const made: string[] = []
-afterEach(async () => {
-  for (const folder of made.splice(0)) await rm(folder, { recursive: true, force: true })
-})
+import { tempDir } from '../temp-dir.ts'
 async function data(files: Record<string, string>) {
-  const folder = await mkdtemp(path.join(os.tmpdir(), 'hetu-tier0-log-'))
-  made.push(folder)
+  const folder = await tempDir('hetu-tier0-log-')
   await mkdir(path.join(folder, 'events'))
   for (const [name, text] of Object.entries(files)) await writeFile(path.join(folder, 'events', name), text)
   return folder

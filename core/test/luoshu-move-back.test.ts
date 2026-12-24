@@ -1,10 +1,10 @@
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, readFile, realpath, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
 import { cleanup, code, harness, tick, worker } from './router-fakes.ts'
 import { TEST_BODY } from './waits.ts'
+import { tempDir } from './temp-dir.ts'
 
 // What another program does right after a move's link, and the path whose every unlink fails
 const disk = { afterLink: null as null | (() => Promise<void>), failing: '' }
@@ -26,19 +26,15 @@ vi.mock('node:fs/promises', async original => {
   }
 })
 
-const bases: string[] = []
-
 afterEach(async () => {
   Object.assign(disk, { afterLink: null, failing: '' })
   cleanup()
-  for (const base of bases.splice(0)) await rm(base, { recursive: true, force: true })
 })
 
 // Windows and macOS read two cases of one name as one file
 describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a move whose link at the to end can\'t be taken back', () => {
   it('answers failed, records the call failed and the luoshu\'s fault', async () => {
-    const base = await realpath(await mkdtemp(path.join(tmpdir(), 'hetu-move-back-')))
-    bases.push(base)
+    const base = await realpath(await tempDir('hetu-move-back-'))
     const folder = path.join(base, 'notes')
     await mkdir(path.join(folder, 'box'), { recursive: true })
     for (const dir of ['data', 'install']) await mkdir(path.join(base, dir))

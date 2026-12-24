@@ -1,17 +1,11 @@
-import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises'
-import os from 'node:os'
+import { mkdir, readdir, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { SETTLED } from '../waits.ts'
 import { takeLock } from './lock.ts'
-
-const made: string[] = []
-afterEach(async () => {
-  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true })
-})
+import { tempDir } from '../temp-dir.ts'
 async function lockPath(): Promise<string> {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'hetu-lock-test-'))
-  made.push(dir)
+  const dir = await tempDir('hetu-lock-test-')
   return path.join(dir, 'door.lock')
 }
 // A pid no process holds: past the largest pid macOS, Linux and Windows hand out

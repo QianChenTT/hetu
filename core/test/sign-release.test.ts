@@ -1,24 +1,16 @@
 import { createHash, createPublicKey, generateKeyPairSync, type KeyObject } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
+import { readFile, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { Fetch } from '../backend/lib/github.ts'
 import { checkLatest, SIGNATURE_FILE_NAME, UPDATE_FILE_NAME } from '../backend/updater/check.ts'
 import { updateFileFor, updateFileText } from '../build/update-file.ts'
 import { askHidden, defaultKeyPath, readArgs, signRelease, type Gh, type SignOptions } from '../../scripts/sign-release.ts'
-
-const made: string[] = []
-afterEach(async () => {
-  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true })
-})
-const temp = async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'hetu-sign-'))
-  made.push(dir)
-  return dir
-}
+import { tempDir } from './temp-dir.ts'
+const temp = () => tempDir('hetu-sign-')
 
 const VERSION = '0.6.1'
 const TAG = `v${VERSION}`

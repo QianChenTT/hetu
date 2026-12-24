@@ -1,26 +1,19 @@
-import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { findPlugins } from '../backend/plugins-manager/find.ts'
 import { unpackZip } from '../backend/plugins-manager/unpack.ts'
 import { filesFor, hashOf, workerManifest } from './plugins-manager-fakes.ts'
 import { makeZip, type ZipEntry } from './zip-maker.ts'
+import { tempDir } from './temp-dir.ts'
 
 // The known ways a zip attacks the program that unpacks it, each made as its author would make it, against the
 // unpacking and the finding an install runs
 
-const made: string[] = []
-
-afterEach(async () => {
-  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true })
-})
-
 // The staging folder three levels down, so a name that climbs two or three levels lands inside base where the test
 // can see it
 async function staging(): Promise<{ base: string, into: string }> {
-  const base = await mkdtemp(path.join(tmpdir(), 'hetu-zip-attacks-'))
-  made.push(base)
+  const base = await tempDir('hetu-zip-attacks-')
   const into = path.join(base, 'data', 'staging', 'install-1')
   await mkdir(into, { recursive: true })
   return { base, into }

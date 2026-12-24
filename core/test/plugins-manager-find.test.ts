@@ -1,21 +1,11 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { findPlugins } from '../backend/plugins-manager/find.ts'
 import { filesFor, hashOf, workerManifest, writeFolder } from './plugins-manager-fakes.ts'
+import { tempDir } from './temp-dir.ts'
 
-const made: string[] = []
-
-afterEach(async () => {
-  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true })
-})
-
-async function temp(): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'hetu-find-'))
-  made.push(dir)
-  return dir
-}
+const temp = () => tempDir('hetu-find-')
 
 const plugin = (id: string, version = '1.0.0') => filesFor(workerManifest(id, { version }))
 const summary = (finding: Awaited<ReturnType<typeof findPlugins>>) =>

@@ -1,24 +1,18 @@
 import { randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { checkManifest } from '../sdk/build/check-manifest.ts'
 import { buildHost, buildPlugin, checkBundle, checkHostImports, inputsInHetuScope } from '../sdk/build/esbuild.ts'
-
-const dirs: string[] = []
-
-afterEach(async () => {
-  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
-})
+import { tempDir } from './temp-dir.ts'
 
 // A plugin folder in a temp directory, from file name to text. `under` puts it in another folder
 async function folder(files: Record<string, string>, under = tmpdir()): Promise<string> {
   await mkdir(under, { recursive: true })
-  const dir = await mkdtemp(path.join(under, 'hetu-sdk-build-'))
-  dirs.push(dir)
+  const dir = await tempDir('hetu-sdk-build-', { under })
   for (const [name, text] of Object.entries(files)) {
     await mkdir(path.dirname(path.join(dir, name)), { recursive: true })
     await writeFile(path.join(dir, name), text)

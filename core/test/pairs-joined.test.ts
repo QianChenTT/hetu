@@ -1,26 +1,17 @@
-import { mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, rename, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { Capability } from '../api/capabilities.ts'
 import type { Call, Prepared } from '../api/policy-jobs.ts'
-import { boot } from '../backend/boot/boot.ts'
-import { defaultSwitches, StateStore } from '../backend/boot/state.ts'
-import { wireCore } from '../backend/wire.ts'
 import { createGate } from '../backend/policy/gate/gate.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
+import { joinedCore } from './joined-core.ts'
 import { luoshuModule } from './modules-fakes.ts'
 import {
-  DOOR_CODE, FakeRuntime, filesFor, hashOf, tempBase, tick, workerManifest, writeDoor, writeFolder,
-  type Half, type Message, writeApproved,
+  DOOR_CODE, filesFor, workerManifest, type Half, type Message,
 } from './plugins-manager-fakes.ts'
 import { pollUntil } from './poll-until.ts'
 import { CORE_ANSWER } from './waits.ts'
-
-const open: (() => Promise<void>)[] = []
-
-afterEach(async () => {
-  for (const close of open.splice(0)) await close()
-})
 
 const everything: Capability = { type: 'luoshu.read', paths: ['**'] }
 
@@ -29,31 +20,7 @@ const everything: Capability = { type: 'luoshu.read', paths: ['**'] }
 // by its hash, a worker the test answers for, holding door.handle and read on everything. With the gate on, the pair of the handler and client-1 is given
 // read on inbox through mcp's ask and the human's Confirm, as is client-3 on inbox. client-2 holds nothing
 async function joined(gate: 'on' | 'off') {
-  const base = await tempBase()
-  const installDir = path.join(base, 'install')
-  const dataDir = path.join(base, 'data')
-  const folder = path.join(base, 'notes')
-  await mkdir(path.join(folder, 'inbox'), { recursive: true })
-  await mkdir(path.join(folder, 'private'), { recursive: true })
-  await writeFile(path.join(folder, 'inbox', 'a.md'), 'inbox text')
-  await writeFile(path.join(folder, 'private', 'b.md'), 'SECRET')
-  // A link in inbox that leads into private. A junction, which Windows makes with no admin rights
-  await symlink(path.join(folder, 'private'), path.join(folder, 'inbox', 'link'), 'junction')
   const mcpGrant: Capability[] = [{ type: 'door.handle' }, everything, { type: 'plugin.call', targets: ['artifacts'] }]
-  const mcp = filesFor(workerManifest('mcp', { capabilities: mcpGrant }))
-  const artifacts = filesFor(workerManifest('artifacts', { capabilities: [everything], provides: { actions: { query: {} } } }))
-  const doorFile = await writeDoor(installDir, DOOR_CODE)
-  const store = new StateStore(dataDir)
-  const root = path.join(dataDir, 'plugins', 'mcp')
-  await writeFolder(root, mcp)
-  const allowUnsigned = [await hashOf(root)]
-  await store.writeSwitches(gate === 'off' ? { ...defaultSwitches(), off: ['gate'], allowUnsigned } : { ...defaultSwitches(), allowUnsigned })
-  await store.writeLuoshu({ folder })
-  await writeApproved(store, 'mcp', root, { signer: null, granted: mcpGrant, class: 1 })
-  const artifactsRoot = path.join(dataDir, 'plugins', 'artifacts')
-  await writeFolder(artifactsRoot, artifacts)
-  await writeApproved(store, 'artifacts', artifactsRoot, { granted: [everything], class: 1 })
-  const booted = await boot({ packaged: false, installDir, env: { HETU_DATA_DIR: dataDir }, platform: process.platform })
   const luoshu = createLuoshu()
   // Runs once before the next perform, as another program acting on the folder between prepare and perform
   const hooks: { before: (() => Promise<void>) | null } = { before: null }
@@ -67,20 +34,28 @@ async function joined(gate: 'on' | 'off') {
       return luoshu.provider.perform(call, prepared)
     },
   }
-  const runtime = new FakeRuntime()
-  const modules = { gate: createGate(), luoshu: luoshuModule(provider, luoshu.role) }
-  const { recording, pluginsManager, router } = wireCore({ booted, installDir, doorFile, runtime, modules, confirmDelayMs: 0 })
-  open.push(async () => {
-    luoshu.close()
-    await pluginsManager.shutdown().catch(() => {})
-    router.close()
-    await recording.flush()
-    for (const port of runtime.ports) port.close()
-    await booted.release()
-    await rm(base, { recursive: true, force: true })
+  // Both plugins unsigned, so writeApproved allows each by its hash
+  const { pluginsManager, runtime, folder } = await joinedCore({
+    switches: gate === 'off' ? { off: ['gate'] } : {},
+    door: DOOR_CODE,
+    plugins: {
+      mcp: { files: filesFor(workerManifest('mcp', { capabilities: mcpGrant })), entry: { granted: mcpGrant } },
+      artifacts: {
+        files: filesFor(workerManifest('artifacts', { capabilities: [everything], provides: { actions: { query: {} } } })),
+        entry: { granted: [everything] },
+      },
+    },
+    fill: async ({ folder }) => {
+      await mkdir(path.join(folder, 'inbox'), { recursive: true })
+      await mkdir(path.join(folder, 'private'), { recursive: true })
+      await writeFile(path.join(folder, 'inbox', 'a.md'), 'inbox text')
+      await writeFile(path.join(folder, 'private', 'b.md'), 'SECRET')
+      // A link in inbox that leads into private. A junction, which Windows makes with no admin rights
+      await symlink(path.join(folder, 'private'), path.join(folder, 'inbox', 'link'), 'junction')
+    },
+    wire: { modules: { gate: createGate(), luoshu: luoshuModule(provider, luoshu.role) } },
+    close: () => luoshu.close(),
   })
-  await pluginsManager.start()
-  await pluginsManager.settled()
   const door = runtime.half('mcp-http-handler', 1, 'utility')
   const mcpHalf = runtime.half('mcp')
   if (gate === 'on') {

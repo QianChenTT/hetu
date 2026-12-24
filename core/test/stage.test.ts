@@ -1,23 +1,13 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { DOOR_FILE } from '../backend/plugins-manager/verify.ts'
 import { STAGED_APP, stageInstall } from '../build/stage.ts'
 import { NOTICES_FILE } from '../build/notices.ts'
 import { LONG_TEST_BODY } from './waits.ts'
+import { tempDir } from './temp-dir.ts'
 
-const made: string[] = []
-
-afterEach(async () => {
-  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true })
-})
-
-async function temp(): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'hetu-stage-'))
-  made.push(dir)
-  return dir
-}
+const temp = () => tempDir('hetu-stage-')
 
 const files = async (root: string) => (await readdir(root, { recursive: true, withFileTypes: true }))
   .filter(entry => entry.isFile()).map(entry => path.relative(root, path.join(entry.parentPath, entry.name)).split(path.sep).join('/')).sort()

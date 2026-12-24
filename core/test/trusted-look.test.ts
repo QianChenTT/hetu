@@ -1,8 +1,8 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { buildMain } from '../build/main.ts'
+import { tempDir } from './temp-dir.ts'
 
 // The look's sheet and what the trusted window's own stylesheet may hold. How the window draws is end to end
 
@@ -13,15 +13,9 @@ const own = async () => (await read('frontend', 'trusted', 'trusted.css')).repla
 // Each color a stylesheet's root gives outright by its name, the first one written
 const colors = (css: string) => Object.fromEntries([...css.matchAll(/--((?:ground|ink|ok|warn|deny)(?:-x)?):\s*(?:var\([\w-]+,\s*)?(#[0-9a-f]{3,6})/g)].reverse().map(([, name, color]) => [name, color]))
 
-const made: string[] = []
-afterEach(async () => {
-  await Promise.all(made.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
-})
-
 describe('the look’s sheet', () => {
   it('is copied beside the trusted page, which links it before its own', async () => {
-    const out = await mkdtemp(path.join(tmpdir(), 'hetu-look-'))
-    made.push(out)
+    const out = await tempDir('hetu-look-')
     await buildMain(out)
     const built = path.join(out, 'frontend', 'trusted')
     expect(await readFile(path.join(built, 'hetu.css'), 'utf8')).toBe(await sheet())

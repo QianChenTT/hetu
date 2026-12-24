@@ -1,25 +1,13 @@
-import { mkdir, readdir, rm } from 'node:fs/promises'
-import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { readdir } from 'node:fs/promises'
+import { describe, expect, it } from 'vitest'
 import { providerActions, type CoreStatus } from '../api/actions.ts'
-import type { Caller } from '../api/envelope.ts'
 import { coreModuleIds, doorId } from '../api/ids.ts'
-import { boot } from '../backend/boot/boot.ts'
-import { defaultSwitches, StateStore } from '../backend/boot/state.ts'
 import { quitInOrder } from '../backend/runtime/quit.ts'
-import { wireCore } from '../backend/wire.ts'
-import { DOOR_CODE, FakeRuntime, tempBase, writeDoor } from './plugins-manager-fakes.ts'
+import { joinedCore, editorWindow, type Core, type Reply } from './joined-core.ts'
+import { DOOR_CODE } from './plugins-manager-fakes.ts'
 
 // D-637: hetu with every core module and the door switched off is an incomplete note taking app, not a crash
 // (D-512). Case A has everything off, case B only the luoshu on
-
-const open: (() => Promise<void>)[] = []
-
-afterEach(async () => {
-  for (const close of open.splice(0)) await close()
-})
-
-type Reply = { ok?: boolean, result?: unknown, refusal?: { code: string } }
 
 // Every id the human can switch off, read from core/api so a new module is switched off here too
 const everything = [...coreModuleIds, doorId]
@@ -29,47 +17,18 @@ const everything = [...coreModuleIds, doorId]
 // editor window. The runtime's own actions go to a stand-in for main's, which notes each one, and quit is main's quit
 // in order
 async function joined(on: readonly string[] = []) {
-  const base = await tempBase()
-  const installDir = path.join(base, 'install')
-  const dataDir = path.join(base, 'data')
-  const folder = path.join(base, 'notes')
-  await mkdir(installDir, { recursive: true })
-  await mkdir(folder, { recursive: true })
-  const doorFile = await writeDoor(installDir, DOOR_CODE)
-  const store = new StateStore(dataDir)
-  await store.writeSwitches({ ...defaultSwitches(), off: everything.filter(id => !on.includes(id)) })
-  await store.writeLuoshu({ folder })
-  const booted = await boot({ packaged: false, installDir, env: { HETU_DATA_DIR: dataDir }, platform: process.platform })
-  const runtime = new FakeRuntime()
   const served: string[] = []
-  const { recording, pluginsManager, router } = wireCore({
-    booted, installDir, doorFile, runtime, confirmDelayMs: 0,
-    windows: { serve: async call => (served.push(call.action), null), armed: () => false, takePress: () => false, dropPresses() {} },
-  })
   let quit: Promise<string[]> | null = null
-  const quitted = () => (quit ??= quitInOrder({ pluginsManager, router, recording, release: booted.release }))
-  open.push(async () => {
-    await quitted()
-    for (const port of runtime.ports) port.close()
-    await rm(base, { recursive: true, force: true })
+  const quitted = ({ pluginsManager, router, recording, booted }: Core) =>
+    (quit ??= quitInOrder({ pluginsManager, router, recording, release: booted.release }))
+  const core = await joinedCore({
+    switches: { off: everything.filter(id => !on.includes(id)) },
+    door: DOOR_CODE,
+    wire: { windows: { serve: async call => (served.push(call.action), null), armed: () => false, takePress: () => false, dropPresses() {} } },
+    quit: quitted,
   })
-  await pluginsManager.start()
-  await pluginsManager.settled()
-  const editor: Caller = { kind: 'window', role: 'editor', n: 1 }
-  const waiting = new Map<number, (reply: Reply) => void>()
-  const receive = router.window<string>(sender => (sender === 'editor' ? editor : null))
-  let next = 1
-  const ask = (action: string, args?: unknown) => new Promise<Reply>(resolve => {
-    const id = next++
-    waiting.set(id, resolve)
-    receive('editor', { v: 1, kind: 'call', id, action, args }, message => {
-      const reply = message as Reply & { id?: number }
-      if (typeof reply.id !== 'number') return
-      waiting.get(reply.id)?.(reply)
-      waiting.delete(reply.id)
-    })
-  })
-  return { pluginsManager, runtime, dataDir, served, ask, quit: quitted }
+  const { pluginsManager, router, runtime, dataDir } = core
+  return { pluginsManager, runtime, dataDir, served, ask: editorWindow(router).ask, quit: () => quitted(core) }
 }
 
 const codeOf = (reply: Reply) => (reply.ok === true ? 'ok' : reply.refusal?.code)

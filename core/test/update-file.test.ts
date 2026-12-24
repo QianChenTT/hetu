@@ -1,21 +1,12 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { Fetch } from '../backend/lib/github.ts'
 import { checkLatest, SIGNATURE_FILE_NAME, UPDATE_FILE_NAME } from '../backend/updater/check.ts'
 import { updateFileFor, updateFileText, writeUpdateAndSums } from '../build/update-file.ts'
-
-const made: string[] = []
-afterEach(async () => {
-  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true })
-})
-const temp = async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'hetu-update-file-'))
-  made.push(dir)
-  return dir
-}
+import { tempDir } from './temp-dir.ts'
+const temp = () => tempDir('hetu-update-file-')
 
 // A stand-in for a built setup: bytes whose hash and size are known
 const SETUP = 'hetu-setup-0.6.1-x64.exe'

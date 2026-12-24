@@ -1,21 +1,10 @@
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { beforeReady, type EarlyApp, type EarlyProtocol, installDirFor, REFUSED_SWITCHES } from '../backend/runtime/before-ready.ts'
+import { tempDir } from './temp-dir.ts'
 
-const made: string[] = []
-
-afterEach(async () => {
-  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true })
-})
-
-async function temp(): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'hetu-early-'))
-  made.push(dir)
-  return dir
-}
+const temp = () => tempDir('hetu-early-')
 
 // Electron's app and protocol as before ready sees them, writing down each call in order
 function fakes(options: { switches?: string[], values?: Record<string, string>, lock?: boolean } = {}) {
