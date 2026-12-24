@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
@@ -15,12 +15,12 @@ const config = createRequire(import.meta.url)(path.join(repo, '.dependency-cruis
 let temp = ''
 let root = ''
 
-// Every folder but node_modules and dist. macOS's cp clones the files and writes none of their data: beside runs that
-// flush the disk, cpSync took most of a minute for what this does in about ten seconds. It skips by name at the top of
-// the folder, where npm and the build put the two
+// Every folder but node_modules and dist. On one volume macOS's cp clones the files and writes none of their data: beside
+// runs that flush the disk, cpSync took most of a minute for what this does in about ten seconds. It skips by name at the
+// top of the folder, where npm and the build put the two. Across volumes cp -c fails, so there cpSync copies
 function copy(from: string, to: string): void {
   const skipped = /^(node_modules|dist)$/
-  if (process.platform === 'darwin') {
+  if (process.platform === 'darwin' && statSync(from).dev === statSync(path.dirname(to)).dev) {
     mkdirSync(to)
     execFileSync('/bin/cp', ['-Rc', ...readdirSync(from).filter(name => !skipped.test(name)).map(name => path.join(from, name)), to])
   } else {
@@ -34,7 +34,8 @@ beforeAll(() => {
   root = path.join(temp, 'repo')
   mkdirSync(path.join(root, 'node_modules', '@hetu'), { recursive: true })
   for (const dir of ['core', 'scripts']) copy(path.join(repo, dir), path.join(root, dir))
-  // A package the copy's node_modules lacks is looked for in the folder above
+  // A package the copy's node_modules lacks is looked for in the folder above. The repo's own hetu-core and @hetu/sdk are
+  // there too, but their exports name only what the copy holds, so nothing resolves through to them
   symlinkSync(path.join(repo, 'node_modules'), path.join(temp, 'node_modules'), 'junction')
   symlinkSync(path.join(root, 'core'), path.join(root, 'node_modules', 'hetu-core'), 'junction')
   symlinkSync(path.join(root, 'core', 'sdk'), path.join(root, 'node_modules', '@hetu', 'sdk'), 'junction')
