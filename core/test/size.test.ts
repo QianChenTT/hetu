@@ -1,19 +1,13 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { parse, type AnyNode, type Function as Fn } from 'acorn'
-import { ancestor } from 'acorn-walk'
 import { describe, expect, it } from 'vitest'
-import { plainCode } from './plain-code.ts'
 import { shippedFiles } from './shipped-files.ts'
 import { sizeExceptions } from './size-exceptions.ts'
 
 // a size ratchet. No shipped file may cross 800 lines and a file on size-exceptions.ts may not cross its own
-// cap. A file of logic over 400 lines and a function over 80 get a warning, printed and never failing, for the review
-// question "one reason to change?"
+// cap. ESLint holds the functions and prints its own warning for a file of logic over 400 lines
 
 export const FILE_LIMIT = 800
-export const FILE_WARNING = 400
-export const FUNCTION_WARNING = 80
 
 const core = path.join(import.meta.dirname, '..')
 const repo = path.join(core, '..')
@@ -25,52 +19,6 @@ const shipped = () => shippedFiles({ kinds: ['ts', 'js', 'css', 'html'] })
 export function lineCount(source: string): number {
   if (source === '') return 0
   return source.split('\n').length - (source.endsWith('\n') ? 1 : 0)
-}
-
-// A function's name where it has one: its own, the variable, property or field it is assigned to, a method's key,
-// each method or field under its class's name
-function nameOf(node: Fn, ancestors: AnyNode[], source: string): string {
-  const parent = ancestors[ancestors.length - 2]
-  const key = (k: AnyNode): string => k.type === 'Identifier' ? k.name : k.type === 'PrivateIdentifier' ? `#${k.name}` : source.slice(k.start, k.end)
-  const owner = () => {
-    const held = ancestors.slice(0, -2).reverse().find(n => n.type === 'ClassDeclaration' || n.type === 'ClassExpression')
-    return held !== undefined && 'id' in held && held.id ? `${held.id.name}.` : ''
-  }
-  if (parent?.type === 'MethodDefinition' || parent?.type === 'PropertyDefinition') return `${owner()}${key(parent.key)}`
-  if (parent?.type === 'Property') return key(parent.key)
-  if (parent?.type === 'VariableDeclarator') return key(parent.id)
-  if (parent?.type === 'AssignmentExpression') return source.slice(parent.left.start, parent.left.end)
-  if (node.id) return node.id.name
-  return '(anonymous)'
-}
-
-// The plain code keeps every line where it was, so the parser's lines are the file's
-function parsed(source: string, file: string) {
-  return parse(plainCode(file, source), { ecmaVersion: 'latest', sourceType: 'module', locations: true })
-}
-
-// Every function in a file: declarations, function expressions, arrow functions and class methods, callbacks
-// included, each with the line it starts on and its length in lines
-export function functionsOf(source: string, file = 'planted.ts'): { name: string, line: number, lines: number }[] {
-  const found: { at: number, name: string, line: number, lines: number }[] = []
-  ancestor(parsed(source, file), {
-    Function(node, _state, ancestors) {
-      const { start, end } = node.loc!
-      found.push({ at: node.start, name: nameOf(node, ancestors, source), line: start.line, lines: end.line - start.line + 1 })
-    },
-  }, undefined, {})
-  // The walk reaches an inner function before the one holding it, so they are put back in the order of the source
-  return found.sort((a, b) => a.at - b.at).map(({ name, line, lines }) => ({ name, line, lines }))
-}
-
-// A file of definitions only holds types, interfaces, constants and schemas: no function and no class
-export function definitionsOnly(source: string, file = 'planted.ts'): boolean {
-  let logic = false
-  ancestor(parsed(source, file), {
-    Function() { logic = true },
-    Class() { logic = true },
-  }, undefined, {})
-  return !logic
 }
 
 // What fails: a file over 800 lines that isn't listed, a listed file over its cap and a listed file that is gone or
@@ -90,18 +38,6 @@ export function sizeProblems(lines: ReadonlyMap<string, number>, exceptions: typ
     else if (count <= FILE_LIMIT) problems.push(`${file} has ${count} lines, no more than ${FILE_LIMIT} and is still listed`)
   }
   return problems
-}
-
-// What only warns: a file of logic over 400 lines and a function over 80. CSS and HTML have no functions
-export function sizeWarnings(file: string, source: string): string[] {
-  if (!/\.(tsx?|js)$/.test(file)) return []
-  const warnings: string[] = []
-  const count = lineCount(source)
-  if (count > FILE_WARNING && !definitionsOnly(source, file)) warnings.push(`${file}: ${count} lines of logic`)
-  for (const { name, line, lines } of functionsOf(source, file)) {
-    if (lines > FUNCTION_WARNING) warnings.push(`${file}:${line}: ${name} has ${lines} lines`)
-  }
-  return warnings
 }
 
 const files = shipped()
@@ -126,19 +62,9 @@ describe('the size ratchet', () => {
       expect(why.length, file).toBeGreaterThan(0)
     }
   })
-
-  // Warnings only: they go to the run's output for a person to read and fail nothing
-  it('warns on the files of logic over 400 lines and the functions over 80', () => {
-    const warnings = [...sources].flatMap(([file, source]) => sizeWarnings(file, source))
-    if (warnings.length > 0) {
-      console.warn(`Size warnings, files of logic over ${FILE_WARNING} lines and functions over ${FUNCTION_WARNING}:\n${warnings.map(line => `  ${line}`).join('\n')}`)
-    }
-  })
 })
 
 describe('the size check itself', () => {
-  const body = (count: number) => Array.from({ length: count }, (_, i) => `  const v${i} = ${i}\n`).join('')
-
   it('counts lines as wc -l does', () => {
     expect(lineCount('')).toBe(0)
     expect(lineCount('a\nb\n')).toBe(2)
@@ -163,49 +89,8 @@ describe('the size check itself', () => {
     expect(sizeProblems(new Map([['core/backend/big.ts', 700]]), listed)).toEqual(['core/backend/big.ts has 700 lines, no more than 800 and is still listed'])
   })
 
-  it('reports a 90-line function by its name', () => {
-    const source = `export function long(): number {\n${body(88)}  return 0\n}\n`
-    expect(functionsOf(source)).toEqual([{ name: 'long', line: 1, lines: 91 }])
-    expect(sizeWarnings('core/lib/long.ts', source)).toEqual(['core/lib/long.ts:1: long has 91 lines'])
-  })
-
-  it('counts a .tsx file as a .ts file, its functions at their own lines', () => {
-    const rows = Array.from({ length: 100 }, (_, i) => `      <li key="${i}" onClick={() => go(${i})}>it's {row as string}</li>\n`).join('')
-    const source = `import type { Row } from './rows.ts'\n\nexport const List = ({ row, go }: Row) => {\n  return (\n    <ul>\n${rows}    </ul>\n  )\n}\n`
-    expect(functionsOf(source, 'list.tsx').slice(0, 2)).toEqual([{ name: 'List', line: 3, lines: 106 }, { name: '(anonymous)', line: 6, lines: 1 }])
-    expect(sizeWarnings('core/frontend/trusted/list.tsx', source)).toEqual(['core/frontend/trusted/list.tsx:3: List has 106 lines'])
-    expect(sizeWarnings('core/frontend/trusted/list.tsx', `${source}${body(300)}`)[0]).toBe('core/frontend/trusted/list.tsx: 408 lines of logic')
+  it('gives CSS and HTML the 800 line limit', () => {
+    expect(sizeProblems(new Map([['core/frontend/editor/shell.css', 801]]), {})).toEqual(['core/frontend/editor/shell.css has 801 lines, over 800'])
     expect(sizeProblems(new Map([['core/frontend/trusted/list.tsx', 801]]), {})).toEqual(['core/frontend/trusted/list.tsx has 801 lines, over 800'])
-  })
-
-  it('names arrow functions, function expressions, methods and fields where it can, with types stripped in place', () => {
-    const source = [
-      'type T = { a: number }',
-      'const arrow = (x: T): number => x.a',
-      'const expression = function (): void {}',
-      'export class Box<V> {',
-      '  private held: V[] = []',
-      '  put(value: V): void { this.held.push(value) }',
-      '  #take = (): V | undefined => this.held.pop()',
-      '}',
-      'const table = { pick(n: number) { return n }, run: () => [1].map(n => n) }',
-      'exports.done = () => 0',
-    ].join('\n')
-    expect(functionsOf(source).map(({ name, line }) => `${line} ${name}`)).toEqual([
-      '2 arrow', '3 expression', '6 Box.put', '7 Box.#take', '9 pick', '9 run', '9 (anonymous)', '10 exports.done',
-    ])
-  })
-
-  it('warns on a file of logic over 400 lines and not on a file of definitions only', () => {
-    const definitions = `import { z } from 'zod'\nexport interface I { a: number }\nexport const schema = z.object({ a: z.number() })\n${body(420).replaceAll('  const', 'export const')}`
-    expect(definitionsOnly(definitions)).toBe(true)
-    expect(sizeWarnings('core/api/defs.ts', definitions)).toEqual([])
-    const logic = `${definitions}export const twice = (n: number) => n * 2\n`
-    expect(definitionsOnly(logic)).toBe(false)
-    expect(sizeWarnings('core/api/logic.ts', logic)).toEqual(['core/api/logic.ts: 424 lines of logic'])
-  })
-
-  it('gives CSS and HTML the 800 line limit and no warning', () => {
-    expect(sizeWarnings('core/frontend/editor/shell.css', 'a {}\n'.repeat(500))).toEqual([])
   })
 })

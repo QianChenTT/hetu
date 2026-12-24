@@ -91,7 +91,7 @@ export async function buildMain(outDir: string = path.join(core, 'dist'), kind: 
   await mkdir(outDir, { recursive: true })
   const main = await build(mainOptions(path.join(outDir, 'main.js'), kind))
   // Each bundle's inputs with the folder esbuild read their paths from, for the notices file. The door imports only Node's
-  // built-ins, which checkHostImports holds it to
+  // built-ins, which buildHost holds it to
   const bundles: Bundled[] = [{ metafile: main.metafile!, from: core }]
   // Each core module bundled into main.js reaches only the Node built-ins on its own list, as each did when it was built as its own plugin
   const reached = await checkModuleImports(main.metafile!)

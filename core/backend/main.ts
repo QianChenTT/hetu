@@ -402,12 +402,12 @@ async function start(): Promise<void> {
       const window = openEditor(BrowserWindow, sessions.editor, LOCKED, placement(() => !quitting.started()), editorPreload)
       const contents = window.webContents
       wayIn(window, 'editor', wired.router)
-      // A frame's token ends with the page that framed it
       // The frame the page let focus into last, by a press in it or the core's own move, as the page told it, until a
       // press main pushes lands outside it by where the page placed its frames. None at first, so a key headed for any
-      // frame before the page's word is dropped. Main hears the page's word on it, with the last press the page heard,
+      // frame before the page's word is dropped
       const letIn = new LetIn()
-      // and where the page placed its frames, each word from the page's own frame only
+      // Main hears the page's word on it, with the last press the page heard, and where the page placed its frames, each
+      // word from the page's own frame only
       const fromPage = (event: { senderFrame: unknown }) => checkSender(event.senderFrame as SenderFrame | null, contents.mainFrame, 'editor')
       contents.ipc.on('hetu:focus-let-in', (event, told: unknown) => fromPage(event) && letIn.told(told))
       contents.ipc.on('hetu:frames-at', (event, told: unknown) => fromPage(event) && letIn.placed(told))
@@ -416,6 +416,7 @@ async function start(): Promise<void> {
         if (!checkSender(event.senderFrame as SenderFrame | null, contents.mainFrame, 'editor')) return
         if (!window.isDestroyed()) window.setDocumentEdited(told?.edited === true && !quitting.started())
       })
+      // A frame's drag token ends with the page that framed it
       const unloaded = () => {
         hearing.delete(window)
         quitting.editorGone()

@@ -284,9 +284,6 @@ export class EventLog {
     }
   }
 
-  // before is the tip of the last line this process wrote, null at the first open. It is the anchor the chain alone
-  // lacks: a newest segment that isn't the one written to, or ends at another seq or with another last line, was cut,
-  // edited, deleted or put back while hetu ran. Every seq goes on from before, so none is used twice
   private async numbers(): Promise<number[]> {
     return (await readdir(this.dir))
       .flatMap(name => {
@@ -297,6 +294,9 @@ export class EventLog {
       .sort((a, b) => a - b)
   }
 
+  // before is the tip of the last line this process wrote, null at the first open. It is the anchor the chain alone
+  // lacks: a newest segment that isn't the one written to, or ends at another seq or with another last line, was cut,
+  // edited, deleted or put back while hetu ran. Every seq goes on from before, so none is used twice
   private async resume(before: Tip | null): Promise<{ tip: Tip, opened: Opened }> {
     const numbers = await this.numbers()
     const newest = numbers.at(-1)

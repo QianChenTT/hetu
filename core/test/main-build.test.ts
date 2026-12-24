@@ -1,12 +1,13 @@
 import { spawnSync } from 'node:child_process'
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { isBuiltin } from 'node:module'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
 import { build } from 'esbuild'
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { coreModuleIds } from '../api/ids.ts'
-import { type BuildKind, buildMain, MAIN_BANNER, mainOptions } from '../build/main.ts'
+import { type BuildKind, type Built, buildMain, MAIN_BANNER, mainOptions } from '../build/main.ts'
 import { checkModuleImports, moduleBuiltins, moduleFolders } from '../build/module-imports.ts'
 import { DOOR_FILE } from '../backend/plugins-manager/verify.ts'
 import { writeFolder } from './plugins-manager-fakes.ts'
@@ -20,6 +21,15 @@ type Exactly<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 const outDir = () => tempDir('hetu-main-')
 
 describe('the main bundle', () => {
+  // One build of the app, which the tests that build nothing of their own only read
+  let out: string
+  let built: Built
+  beforeAll(async () => {
+    out = await mkdtemp(path.join(tmpdir(), 'hetu-main-'))
+    built = await buildMain(out)
+  })
+  afterAll(() => rm(out, { recursive: true, force: true }))
+
   // An ES module bundle reaches a CommonJS dependency's require of a Node built-in only through the banner's require.
   // Without it main throws as it loads and Electron shows its error dialog before any window
   // The options main.js is built with, its entry swapped for one that unpacks a zip, so a change to any of them that
@@ -55,16 +65,12 @@ describe('the main bundle', () => {
   })
 
   it('bundles main.ts into one module that imports only electron and Node built-ins', async () => {
-    const out = await outDir()
-    const built = await buildMain(out)
     expect(built.imports).toContain('electron')
     expect(built.imports.filter(name => name !== 'electron' && !isBuiltin(name))).toEqual([])
     expect(await readFile(path.join(out, 'main.js'), 'utf8')).toMatch(/from ["']electron["']/)
   })
 
   it('writes the door beside main.js and no install list or plugins folder', async () => {
-    const out = await outDir()
-    await buildMain(out)
     expect((await stat(path.join(out, DOOR_FILE))).isFile()).toBe(true)
     await expect(stat(path.join(out, 'hetu-install.json'))).rejects.toThrow('ENOENT')
     await expect(stat(path.join(out, 'plugins'))).rejects.toThrow('ENOENT')
@@ -82,8 +88,6 @@ describe('the main bundle', () => {
   })
 
   it('writes none of the core modules beside main.js, main.js holding each of them', async () => {
-    const out = await outDir()
-    await buildMain(out)
     for (const id of coreModuleIds) await expect(stat(path.join(out, 'plugins', id))).rejects.toThrow('ENOENT')
     const main = await readFile(path.join(out, 'main.js'), 'utf8')
     for (const make of ['createGate', 'createGrantRiskClassifier', 'createStorage', 'createLuoshu', 'createHistory', 'createExec']) {
@@ -93,8 +97,6 @@ describe('the main bundle', () => {
 
   // The door runs in a utility process, so it holds no provider and no role and its module is the plugin alone
   it('writes the door as one module that imports only the built-ins core/api names for it and exports the plugin alone', async () => {
-    const out = await outDir()
-    await buildMain(out)
     const text = (await readFile(path.join(out, DOOR_FILE))).toString('utf8')
     const imports = [...new Set([...text.matchAll(/^import\b.*?from\s*"([^"]+)"/gm)].map(match => match[1]))]
     expect(imports.sort()).toEqual(['node:fs/promises', 'node:http', 'node:net', 'node:os'])
@@ -104,8 +106,6 @@ describe('the main bundle', () => {
   })
 
   it('copies each page and bundles its script into dist/frontend, importing nothing', async () => {
-    const out = await outDir()
-    const built = await buildMain(out)
     for (const file of ['editor/index.html', 'editor/page.js', 'editor/shell.css', 'workers/index.html', 'workers/page.js']) {
       expect((await stat(path.join(out, 'frontend', file))).isFile(), file).toBe(true)
     }
@@ -114,31 +114,23 @@ describe('the main bundle', () => {
 
   // Hidden marks runs as a worker behind the editor bridge, so the page parses notes and holds no plugin's code
   it('bundles the editor page with the markdown language and without hidden marks', async () => {
-    const out = await outDir()
-    await buildMain(out)
     const page = await readFile(path.join(out, 'frontend', 'editor', 'page.js'), 'utf8')
     expect(page).toContain('HighlightMark')
     expect(page).not.toContain('hiddenMarks')
   })
 
   it('bundles the utility bootstrap beside main.js as one module that imports nothing', async () => {
-    const out = await outDir()
-    const built = await buildMain(out)
     expect((await stat(path.join(out, 'utility.js'))).isFile()).toBe(true)
     expect(built.utilityImports).toEqual([])
     expect(await readFile(path.join(out, 'utility.js'), 'utf8')).toContain('data:text/javascript;base64,')
   })
 
   it('bundles the workers and window preloads as scripts whose only import is electron', async () => {
-    const out = await outDir()
-    const built = await buildMain(out)
     for (const file of ['workers-preload.js', 'editor-preload.js', 'trusted-preload.js']) expect((await stat(path.join(out, file))).isFile(), file).toBe(true)
     expect(built.preloadImports).toEqual(['electron'])
   })
 
   it('gives the trusted window a preload of its own that holds only the bridge, none of the editor\'s listeners', async () => {
-    const out = await outDir()
-    await buildMain(out)
     const trusted = await readFile(path.join(out, 'trusted-preload.js'), 'utf8')
     expect(trusted).toContain('hetu:window')
     expect(trusted).toContain('exposeInMainWorld')
@@ -153,8 +145,6 @@ describe('the main bundle', () => {
   })
 
   it('puts the prelude in the worker host page\'s script, and the prelude removes each constructor that starts a global', async () => {
-    const out = await outDir()
-    const built = await buildMain(out)
     // Only the prelude names SharedWorker
     expect(await readFile(path.join(out, 'frontend', 'workers', 'page.js'), 'utf8')).toContain('SharedWorker')
     expect(built.prelude).not.toContain('frontend/workers')
@@ -169,8 +159,6 @@ describe('the main bundle', () => {
     ['a function', 'function globalThis() {}'],
     ['a let named self', 'let self = {}; let globalThis = self'],
   ])('keeps its removals when the plugin\'s own code declares %s at the top, in the same script', async (_name, declared) => {
-    const out = await outDir()
-    const built = await buildMain(out)
     const scope: Record<string, unknown> = { Worker: class {}, SharedWorker: class {} }
     const context = vm.createContext(scope)
     // One classic script, as the page builds it: the prelude, then the plugin's bytes
