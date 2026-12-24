@@ -34,6 +34,8 @@ export type DrawerSide = {
   // The human pressed in the probe's frame as press does, its click asking to open each path from the frame's own
   // handler, as a control in a plugin's frame asks the moment it is clicked
   pressOpening(paths: string[], holdMs?: number): Promise<void>
+  // The same press, its click posting data to the worker from the frame's own handler
+  pressPosting(data: unknown): Promise<void>
   // The human pressed Enter wherever focus is, a keydown reaching the probe's frame asking to open each path from the
   // frame's own handler
   enterOpening(paths: string[]): Promise<void>
@@ -147,12 +149,15 @@ export function drawerCases(make: MakeDrawer): void {
   it('takes the worker\'s editor.open as the plugin\'s own, refusing a note it only lists and spending no press', async context => {
     const side = await make(context)
     expect(await side.ask({ op: 'open', path: 'a.md' })).toEqual(refused('not-granted'))
-    await side.press('frame')
-    expect(await side.ask({ op: 'open', path: 'own/b.md' })).toBeNull()
-    await side.frameOpen('a.md')
+    // One press sets off the whole chain in the page, so no harness step runs inside the grace: the frame posts, the
+    // worker opens own/b.md and posts back, then the frame asks for a.md
+    await side.pressPosting({ open: 'own/b.md', next: 'a.md' })
     await until(() => paths(side), ['a.md', 'own/b.md'])
-    await side.press('frame')
-    expect(await side.ask({ op: 'open', path: 'c.md' })).toEqual(refused('not-granted'))
+    expect((await heardOf(side)).opens).toEqual([null])
+    await until(() => side.humanPaths(), ['a.md'])
+    // The worker's open right after a press is refused the same way, inside the grace
+    await side.pressPosting({ open: 'c.md' })
+    await until(async () => (await heardOf(side)).opens, [null, 'not-granted'])
     await reached(side, ['a.md', 'own/b.md'])
   })
 
