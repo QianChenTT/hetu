@@ -266,9 +266,10 @@ describe('the window’s text', () => {
       return found
     })
     // Soft, so a size with a fault doesn't hide what the sizes after it find
-    const atEverySize = async (state: string) => {
+    const atEverySize = async (state: string, drawn = async () => {}) => {
       for (const [width, height, size] of SIZES) {
         await sized(page, width, height, size)
+        await drawn()
         expect.soft(await faults(), `${state} in a window of ${width} by ${height} with text of ${size} px`).toEqual([])
       }
     }
@@ -282,6 +283,11 @@ describe('the window’s text', () => {
     await atEverySize('the install box')
     await gateOff(editor, page)
     await atEverySize('a held request')
+    // At the page's end the request is out of view, so the line that names it is drawn too
+    await atEverySize('a held request out of view', async () => {
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+      await page.getByRole('button', { name: 'Show it' }).waitFor()
+    })
   })
 })
 
