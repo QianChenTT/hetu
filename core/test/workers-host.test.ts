@@ -345,6 +345,49 @@ describe("the worker host page's relay to the drawer", () => {
     expect(drawer.posted.at(-1)).toBe(text('z'))
   })
 
+  it('cuts the worker off for text within the cap that carries a port on the drawer port', () => {
+    const { mine, worker, drawer, reports } = drawn()
+    mine.gets('{"v":1}', [new FakePort()])
+    expect(worker.ended).toBe(true)
+    expect(reports).toEqual([{ kind: 'cutoff', id: 'search', incarnation: 1, reason: 'malformed' }])
+    expect(drawer.posted).toEqual([])
+  })
+
+  it('passes JSON that weighs the cap to the drawer and cuts the worker off for one past it', () => {
+    const { mine, worker, drawer, reports, at } = drawn()
+    at(0)
+    // Measured at 8 and its bytes, so exactly the cap
+    const fits = JSON.stringify('x'.repeat(cap - 8))
+    mine.gets(fits)
+    expect(drawer.posted).toEqual([fits])
+    expect(reports).toEqual([])
+    mine.gets(JSON.stringify('x'.repeat(cap - 7)))
+    expect(worker.ended).toBe(true)
+    expect(reports).toEqual([{ kind: 'cutoff', id: 'search', incarnation: 1, reason: 'malformed' }])
+    expect(drawer.posted).toEqual([fits])
+  })
+
+  it('drops a message over the rate on the drawer port and passes the next second\'s', () => {
+    const { mine, drawer, reports, at } = drawn()
+    at(1000)
+    for (let i = 0; i < 4; i++) mine.gets(text(`d${i}`))
+    expect(drawer.posted).toEqual([text('d0'), text('d1'), text('d2')])
+    at(2000)
+    mine.gets(text('d4'))
+    expect(drawer.posted.at(-1)).toBe(text('d4'))
+    expect(reports).toEqual([])
+  })
+
+  it("keeps the drawer port's byte budget apart from the one to main", () => {
+    const { mine, own, drawer, main, at } = drawn({ bytesPerSecond: 10, resultBytes: 1 })
+    at(0)
+    const whole = JSON.stringify('x'.repeat(1 + ENVELOPE_ROOM - 8))
+    mine.gets(whole)
+    own.gets(whole)
+    expect(drawer.posted).toEqual([whole])
+    expect(main.posted).toEqual([whole])
+  })
+
   it("ends the relay when the editor page's port closes, and the worker runs on", () => {
     const { drawer, mine, worker } = drawn()
     drawer.onclose?.()
@@ -371,5 +414,63 @@ describe("the worker host page's relay to the drawer", () => {
     page.drawer('search', 1, drawer)
     page.drawer(7, 1, new FakePort())
     expect(drawer.closed).toBe(true)
+  })
+})
+
+describe.each(['main', 'the drawer'])("the order of the checks on a worker's messages to %s", way => {
+  // The end the worker's messages arrive on and the port they are passed to, for this way
+  function relayed(over: Partial<Limits> = {}) {
+    const parts = running(over)
+    if (way === 'main') return { ...parts, from: parts.own, to: parts.main }
+    const drawer = new FakePort()
+    parts.page.drawer('search', 1, drawer)
+    return { ...parts, from: parts.inner[1].port1, to: drawer }
+  }
+  // A whole budget in one message, so what is left after it is only what the clock gives back
+  const whole = JSON.stringify('x'.repeat(1 + ENVELOPE_ROOM - 8))
+
+  it('passes a message that takes the last of the byte budget and drops one a byte past it, which takes nothing', () => {
+    const { from, to, reports, at } = relayed({ bytesPerSecond: 10, resultBytes: 1 })
+    at(0)
+    from.gets(whole)
+    at(1000)
+    // The second gave 10 back, and these weigh 11 and 10
+    from.gets(text('zzz'))
+    expect(to.posted).toEqual([whole])
+    from.gets(text('zz'))
+    expect(to.posted).toEqual([whole, text('zz')])
+    expect(reports).toEqual([])
+  })
+
+  it('takes nothing from the byte budget for a message dropped over the rate', () => {
+    const { from, to, at } = relayed({ messagesPerSecond: 1, floodFactor: 10, bytesPerSecond: 10, resultBytes: 1 })
+    at(0)
+    from.gets(text('a'))
+    // Fits the budget, so only the rate drops it
+    from.gets(text('b'.repeat(100)))
+    at(1000)
+    // The second gave back what the first took, so the whole budget is there again
+    from.gets(whole)
+    expect(to.posted).toEqual([text('a'), whole])
+  })
+
+  it('counts a message dropped past the byte budget toward the flood cap', () => {
+    const { from, to, worker, reports, at } = relayed({ bytesPerSecond: 1, resultBytes: 1 })
+    at(0)
+    from.gets(whole)
+    for (let i = 0; i < 11; i++) from.gets(text('m'))
+    expect(to.posted).toEqual([whole])
+    expect(worker.ended).toBe(false)
+    from.gets(text('m'))
+    expect(worker.ended).toBe(true)
+    expect(reports).toEqual([{ kind: 'cutoff', id: 'search', incarnation: 1, reason: 'flood' }])
+  })
+
+  it('names a malformed message malformed when it is also the one past the flood cap', () => {
+    const { from, reports, at } = relayed()
+    at(0)
+    for (let i = 0; i < 12; i++) from.gets(text('m'))
+    from.gets('m')
+    expect(reports).toEqual([{ kind: 'cutoff', id: 'search', incarnation: 1, reason: 'malformed' }])
   })
 })
