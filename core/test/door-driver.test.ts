@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { pollUntil } from '../poll-until.ts'
-import { APP_STARTED, CORE_ANSWER } from '../waits.ts'
-import { fakeDoor } from './door-driver.ts'
+import { pollUntil } from './poll-until.ts'
+import { APP_STARTED, CORE_ANSWER } from './waits.ts'
+import { fakeDoor } from './e2e/door-driver.ts'
 
 // The fake door's source run with no app: a stand-in context whose door.handle call is always refused, and the one error
 // the door lets out of its loop caught where the real worker would show it. again is the callback the door registers

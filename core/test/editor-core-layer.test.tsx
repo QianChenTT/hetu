@@ -65,6 +65,10 @@ describe('the core layer', () => {
     // Another note's notice isn't this one's
     store.setCurrent('n2')
     expect(draw()).toContain('data-hetu="note-bar" hidden=""><span id="note-text"></span><span id="note-actions"></span>')
+    // Back on its own note the bar is drawn again
+    store.setCurrent('n1')
+    expect(draw()).toContain('<div id="note-bar" data-hetu="note-bar"><span id="note-text">This note changed outside hetu while it has unsaved text. Reload keeps your text as a draft</span>')
+    store.setCurrent('n2')
     store.setFailed('x.md', '"x.md" couldn\'t be opened, no note is there')
     expect(draw()).toContain('couldn&#x27;t be opened, no note is there</span>')
   })

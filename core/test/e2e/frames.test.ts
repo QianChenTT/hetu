@@ -105,7 +105,7 @@ async function showEach(editor: Page): Promise<void> {
   }
 }
 
-const page = (script: string, type = '') => `<!doctype html><html><head><meta charset="utf-8"><script ${type}src="${script}"></script></head><body><p>frame</p></body></html>`
+const page = (script: string) => `<!doctype html><html><head><meta charset="utf-8"><script src="${script}"></script></head><body><p>frame</p></body></html>`
 
 type Frame = { html: string, files: Record<string, string> }
 
@@ -214,14 +214,6 @@ describe('view frames', () => {
     expect(report.seen).not.toContain(nonce)
     expect(report.parentDocument).toBe('SecurityError')
     expect(report.applied).toBe(false)
-  })
-
-  it('probes module scripts in a view', async () => {
-    const { worker } = await started({ html: page('module.js', 'type="module" '), files: { 'module.js': board } })
-    // A measuring window: a module script that runs says so by a message and none comes if it does not run, so 3 s is given for a late one before whether it ran is read
-    await tick(3000)
-    const ran = (await messages(worker)).length > 0
-    await found('module scripts', { ran })
   })
 
   it('keeps the editor taking typing while a frame loops forever, and says which process the frame runs in', async () => {

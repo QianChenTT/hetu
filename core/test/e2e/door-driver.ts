@@ -60,7 +60,7 @@ export default definePlugin({
 // the door is refused until the holder plugin has started and that is as long as the start of the app takes. A holder
 // that never accepts door.handle ends the door's loop instead of hanging it, but the error is thrown in the utility
 // process, so a test sees its own wait run out and not this message: it reads it in the worker's log or in the stub of
-// door-driver.test.ts
+// test/door-driver.test.ts
 export const fakeDoor = (commands: string, imports = '', giveUpMs = APP_STARTED) => `
 import { definePlugin } from '${sdk}'
 ${imports}
