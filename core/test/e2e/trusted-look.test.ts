@@ -210,12 +210,25 @@ describe('a control', () => {
 })
 
 describe('the window’s text', () => {
-  // Known red on macOS since 2026-12-01: the 277 by 420 window at 18 px finds a fault ("wraps with room: BUTTON. Pick the notes folder") on some runs, last seen 2026-12-03. Fixed in the batch round for macOS reds, not per PR (EP-28.25)
-  it.each([[624, 681, 13], [500, 400, 13], [380, 420, 13], [200, 320, 13], [624, 681, 18], [500, 400, 18], [277, 420, 18]])('is whole and inside a window of %i by %i with text of %i px', async (width, height, size) => {
-    // The failed plugin is drawn, its row with the reason and the Restart button, which are text that must stay whole at each size
-    const { app, editor, page } = await started(false, true)
+  // One window takes every size in turn, so each take sets the font and the size, leaves focus nowhere and the page at
+  // its top, and is done once the window has the size and has drawn it, since the heights of the strip and the bars are
+  // measured as it draws
+  const SIZES = [[624, 681, 13], [500, 400, 13], [380, 420, 13], [200, 320, 13], [624, 681, 18], [500, 400, 18], [277, 420, 18]] as const
+  async function sized(page: Page, width: number, height: number, size: number): Promise<void> {
     await page.evaluate(px => document.documentElement.style.setProperty('--hetu-font-size', px), `${size}px`)
     await page.setViewportSize({ width, height })
+    await until(async () => (await page.evaluate(() => [window.innerWidth, window.innerHeight])).join() === `${width},${height}`, `the window to be ${width} by ${height}`)
+    await page.evaluate(() => new Promise<void>(drawn => requestAnimationFrame(() => requestAnimationFrame(() => drawn()))))
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement | null)?.blur()
+      window.scrollTo(0, 0)
+    })
+  }
+
+  // Known red on macOS since 2026-12-01: the 277 by 420 window at 18 px finds a fault ("wraps with room: BUTTON. Pick the notes folder") on some runs, last seen 2026-12-03. Fixed in the batch round for macOS reds, not per PR (EP-28.25)
+  it('is whole and inside the window at every size and text size', async () => {
+    // The failed plugin is drawn, its row with the reason and the Restart button, which are text that must stay whole at each size
+    const { app, editor, page } = await started(false, true)
     // Nothing that holds text runs past its own edge or the window's, every target has its size and a button's words
     // wrap only where it has no room for them on a row of its own
     const faults = () => page.evaluate(() => {
@@ -252,16 +265,23 @@ describe('the window’s text', () => {
       }
       return found
     })
+    // Soft, so a size with a fault doesn't hide what the sizes after it find
+    const atEverySize = async (state: string) => {
+      for (const [width, height, size] of SIZES) {
+        await sized(page, width, height, size)
+        expect.soft(await faults(), `${state} in a window of ${width} by ${height} with text of ${size} px`).toEqual([])
+      }
+    }
     for (const tab of TABS) {
       await page.locator(`#tab-${tab}`).click()
       if (tab === 'switches') await page.locator('summary').click()
-      expect(await faults(), tab).toEqual([])
+      await atEverySize(tab)
     }
     await page.locator('#tab-plugins').click()
     await installs(app, page, ['runner'])
-    expect(await faults(), 'the install box').toEqual([])
+    await atEverySize('the install box')
     await gateOff(editor, page)
-    expect(await faults(), 'a held request').toEqual([])
+    await atEverySize('a held request')
   })
 })
 
@@ -314,9 +334,31 @@ describe('a request’s Confirm and Cancel', () => {
   })
 })
 
-describe('a note', () => {
-  it('that a change was refused says the word in the hue with the note read aloud, and one on what was typed doesn’t', async () => {
-    const { page } = await started(false)
+describe('a tab’s mark', () => {
+  it('has deny for what failed and warn for the rest, its separator plain and its text as it is', async () => {
+    const { page } = await started(false, true)
+    const mark = page.locator('#tab-plugins .mark')
+    await until(async () => await mark.count() === 1)
+    // The editor shows once the core is up, so the trusted window can open before the worker that never says ready runs out its deadline and the mark says it failed (EP-46.1)
+    await until(async () => ((await mark.textContent()) ?? '') !== '')
+    const drawn = await mark.evaluate(each => [each.textContent, getComputedStyle(each).color, ...[...each.children].map(count => `${(count as HTMLElement).innerText} ${getComputedStyle(count).color}`)])
+    expect(drawn).toEqual(['1 failed', 'rgb(255, 255, 255)', '1 FAILED rgb(255, 77, 77)'])
+    expect(await page.locator('#tab-switches .mark').evaluate(each => [...each.children].map(count => `${(count as HTMLElement).innerText} ${getComputedStyle(count).color}`))).toEqual(['1 LOOSENED rgb(255, 212, 0)'])
+  })
+})
+
+describe('what is drawn in a hue', () => {
+  // One launch for three: the Advanced line is read first in a window nothing was done in, the refused note types in
+  // Limits and the install box, which stays open, comes last
+  it('says what is loosened, a refused change and what Install found by the word in the hue', async () => {
+    const { app, page } = await started(false)
+
+    // The Advanced line says what is loosened by the word in the hue, the rest of the line plain
+    await page.locator('#tab-switches').click()
+    const drawn = await page.locator('.loosened').evaluate(each => [each.textContent, getComputedStyle(each).color, ...[...each.querySelectorAll('[data-status]')].flatMap(word => [word.textContent, getComputedStyle(word).color])])
+    expect(drawn).toEqual([' · LOOSENED verification skipped · 2 unsigned builds trusted', 'rgb(255, 255, 255)', 'LOOSENED', 'rgb(255, 212, 0)'])
+
+    // A note that a change was refused says the word in the hue with the note read aloud, and one on what was typed doesn’t
     // The core's refusal is a note of its own, what was typed that doesn't parse is said under the field, each with its word in deny
     const said = (selector: string) => page.locator(selector).first().evaluate(each => [each.textContent, ...[...each.querySelectorAll('[data-status]')].map(word => `${(word as HTMLElement).innerText} ${getComputedStyle(word).color}`)])
     await page.locator('#tab-limits').click()
@@ -332,34 +374,9 @@ describe('a note', () => {
     await row.getByRole('button', { name: 'Set', exact: true }).click()
     await page.locator('.limit-wrong').waitFor()
     expect(await said('.limit-wrong')).toEqual(['REFUSED Type a time with its unit, such as 30 s', 'REFUSED rgb(255, 77, 77)'])
-  })
-})
 
-describe('a tab’s mark', () => {
-  it('has deny for what failed and warn for the rest, its separator plain and its text as it is', async () => {
-    const { page } = await started(false, true)
-    const mark = page.locator('#tab-plugins .mark')
-    await until(async () => await mark.count() === 1)
-    // The editor shows once the core is up, so the trusted window can open before the worker that never says ready runs out its deadline and the mark says it failed (EP-46.1)
-    await until(async () => ((await mark.textContent()) ?? '') !== '')
-    const drawn = await mark.evaluate(each => [each.textContent, getComputedStyle(each).color, ...[...each.children].map(count => `${(count as HTMLElement).innerText} ${getComputedStyle(count).color}`)])
-    expect(drawn).toEqual(['1 failed', 'rgb(255, 255, 255)', '1 FAILED rgb(255, 77, 77)'])
-    expect(await page.locator('#tab-switches .mark').evaluate(each => [...each.children].map(count => `${(count as HTMLElement).innerText} ${getComputedStyle(count).color}`))).toEqual(['1 LOOSENED rgb(255, 212, 0)'])
-  })
-})
-
-describe('what is loosened', () => {
-  it('is said on the Advanced line by the word in the hue, the rest of the line plain', async () => {
-    const { page } = await started(false)
-    await page.locator('#tab-switches').click()
-    const drawn = await page.locator('.loosened').evaluate(each => [each.textContent, getComputedStyle(each).color, ...[...each.querySelectorAll('[data-status]')].flatMap(word => [word.textContent, getComputedStyle(word).color])])
-    expect(drawn).toEqual([' · LOOSENED verification skipped · 2 unsigned builds trusted', 'rgb(255, 255, 255)', 'LOOSENED', 'rgb(255, 212, 0)'])
-  })
-})
-
-describe('what Install found', () => {
-  it('says a high class and an unsigned build in the word and the hue together', async () => {
-    const { app, page } = await started(false)
+    // What Install found says a high class and an unsigned build in the word and the hue together
+    await page.locator('#tab-plugins').click()
     await installs(app, page, ['runner'])
     const states = await page.locator('.installing [data-status]').evaluateAll(all => all.map(each => [(each as HTMLElement).innerText, each.textContent, getComputedStyle(each).color]))
     expect(states).toEqual([['HIGH RISK', 'High risk', 'rgb(255, 212, 0)']])
