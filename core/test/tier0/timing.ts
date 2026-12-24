@@ -29,7 +29,7 @@ export type Measure = keyof typeof MEASURES
 export type Kind = 'cold' | 'warm'
 // The machine as a run found it: free memory, the 1 minute load average and other hetu or Electron main processes
 export type Machine = { freeGb: number, load: number, others: number }
-export type Sample = { kind: Kind, ms: Record<Measure, number>, quitTotalMs: number, stoppingMs: number, before: Machine, after: Machine, othersRose: boolean }
+export type Sample = { kind: Kind, ms: Record<Measure, number>, quitTotalMs: number, stoppingMs: number, stopped?: Record<string, number>, before: Machine, after: Machine, othersRose: boolean }
 
 // How a timed run is driven, for its record: the input it took, what the harness did beyond a person's run and how the
 // windows were shown
@@ -131,12 +131,13 @@ export async function timedRun(context: TestContext, data: string, kind: Kind, r
       throw new Error(`the quit took over ${QUIT_HANG / 1000} s and the app was killed. The log's last records: ${await lastRecords(data, 6)}`)
     }
     const stopping = await logStamps(data, asked, ['core.stopping'])
+    const stopped = await stoppedSince(data, asked)
     const boot = stamps['boot.check']
     const ms = { ready: stamps['core.ready'] - boot, shown: shown - boot, editor: shown - made, firstNote, quit: ended - asked }
     const bad = Object.entries(ms).filter(([, value]) => !(Number.isFinite(value) && value > 0))
     if (bad.length > 0) throw new Error(`a ${kind} run timed ${bad.map(([name, value]) => `${name} at ${value} ms`).join(', ')}, not times above 0`)
     const after = machineNow()
-    return { sample: { kind, ms, quitTotalMs: ended - asked, stoppingMs: stopping['core.stopping'] - asked, before, after, othersRose: after.others > before.others }, quiet: quieted }
+    return { sample: { kind, ms, quitTotalMs: ended - asked, stoppingMs: stopping['core.stopping'] - asked, stopped, before, after, othersRose: after.others > before.others }, quiet: quieted }
   } finally {
     await unlock()
     await closeOrKill(app, child)
@@ -181,7 +182,7 @@ async function openFirstNote(editor: Page, row: string, text: string): Promise<n
   return (await drawn())! - down
 }
 
-type Stamped = { at: string, recordedAt?: string, event: string }
+type Stamped = { at: string, recordedAt?: string, event: string, plugin?: string }
 
 // When a record was made. A line from before recordedAt has only when it was written
 const stampOf = (record: Stamped) => record.recordedAt ?? record.at
@@ -193,6 +194,12 @@ async function readRecords(data: string): Promise<Stamped[]> {
     for (const line of (await readFile(path.join(folder, file), 'utf8')).split('\n')) if (line !== '') records.push(JSON.parse(line) as Stamped)
   }
   return records
+}
+
+// When each plugin had stopped, in ms after since, in the order they stopped, which says what a quit waited for
+async function stoppedSince(data: string, since: number): Promise<Record<string, number>> {
+  const stops = (await readRecords(data)).map(record => ({ ...record, ms: Date.parse(stampOf(record)) - since })).filter(record => record.event === 'plugin.stopped' && record.ms >= 0)
+  return Object.fromEntries(stops.map(record => [record.plugin ?? '?', record.ms]))
 }
 
 // The last count records of the log, each its stamp and event, for a quit that hung
