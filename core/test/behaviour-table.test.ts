@@ -106,6 +106,12 @@ describe('the fakes found in code', () => {
     expect(fakesDeclared('a.ts', source)).toEqual(['FakePort', 'FakeWindow', 'MemoryBus', 'ModeGate', 'allowAll', 'fakeDoor', 'fakeLater', 'fakes', 'memoryBus'])
   })
 
+  it('leave out a class of a package\'s interface, which stands in for no part of hetu, unless named a fake', () => {
+    const source = "import * as fc from 'fast-check'\nimport { type Port } from 'electron'\nimport { type Gate } from '../api/gate.ts'\n"
+      + 'class Command implements fc.AsyncCommand<M, R> {}\nclass Wire implements Port {}\nclass FakeWire implements Port {}\nclass Open implements Gate {}\nclass Both implements Port, Gate {}'
+    expect(fakesDeclared('a.ts', source)).toEqual(['Both', 'FakeWire', 'Open'])
+  })
+
   it('leave out the class an imported factory answers with, not the other fakes used inside it', () => {
     const sources = [{ file: 'core/sdk/testing/index.ts', text: 'class FakeTable implements T {}\nexport class FakeCore {}\nexport function fakeCore(): FakeCore { new FakeTable() }' }]
     const sides = [{ file: 'core/test/contract/a.test.ts', text: "import { fakeCore } from '../../sdk/testing/index.ts'" }]
