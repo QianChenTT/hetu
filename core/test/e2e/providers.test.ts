@@ -120,15 +120,6 @@ describe('luoshu.move and luoshu.remove in the app', () => {
     expect(await readFile(path.join(folder, 'public', 'q.md'), 'utf8')).toBe('p')
   })
 
-  it('renames a.md to A.md in place and never moves onto a note that exists', async () => {
-    const { editor, folder } = await started({ notes: { 'a.md': 'note a', 'b.md': 'note b' } })
-    expect(codeOf(await ask(editor, 'luoshu.move', { from: 'a.md', to: 'b.md' }))).toBe('stale')
-    expect(codeOf(await ask(editor, 'luoshu.move', { from: 'a.md', to: 'A.md' }))).toBe('ok')
-    expect((await readdir(folder)).sort()).toEqual(['A.md', 'b.md'])
-    expect(await readFile(path.join(folder, 'A.md'), 'utf8')).toBe('note a')
-    expect(await readFile(path.join(folder, 'b.md'), 'utf8')).toBe('note b')
-  })
-
   it('hands a removed note to the OS bin, so it is gone from the folder and can be put back', async () => {
     const name = `removed-${Date.now()}.md`
     const { editor, folder } = await started({ notes: { [name]: 'to the bin' } })

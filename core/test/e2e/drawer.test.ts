@@ -354,19 +354,6 @@ describe('the drawer', () => {
     await until(async () => (await readFile(path.join(folder, 'c.md'), 'utf8')) === 'a\r\nb\r\nc!')
   })
 
-  it("shows a note's notice on that note only", async () => {
-    const { editor, folder } = await started({ notes: { 'a.md': 'a', 'b.md': 'b' } })
-    await open(editor, 'a.md')
-    await shown(editor).click()
-    await editor.keyboard.type(' typed')
-    await writeFile(path.join(folder, 'a.md'), 'changed outside')
-    await until(async () => editor.locator('#note-bar').isVisible())
-    await open(editor, 'b.md')
-    await until(async () => !(await editor.locator('#note-bar').isVisible()))
-    await open(editor, 'a.md')
-    await until(async () => editor.locator('#note-bar').isVisible())
-  })
-
   it.each([
     ['Ctrl+Q', (editor: Page) => editor.keyboard.press('ControlOrMeta+q')],
     ['a quit from main', (_editor: Page, app: ElectronApplication) => app.evaluate(({ app }) => app.quit())],

@@ -178,6 +178,20 @@ describe('the guard step', () => {
 })
 
 // main hands the bin it builds on shell.trashItem through the wiring, and the luoshu removes nothing itself
+describe('a move from the editor window', () => {
+  it('renames only the case of a note in place, and never onto a note that exists', async () => {
+    const folder = await notes()
+    await writeFile(path.join(folder, 'a.md'), 'note a')
+    await writeFile(path.join(folder, 'b.md'), 'note b')
+    const { ask } = await joined(folder)
+    expect((await ask('luoshu.move', { from: 'a.md', to: 'b.md' })).refusal?.code).toBe('stale')
+    expect((await ask('luoshu.move', { from: 'a.md', to: 'A.md' })).ok).toBe(true)
+    expect((await readdir(folder)).filter(name => /^[ab]\.md$/i.test(name)).sort()).toEqual(['A.md', 'b.md'])
+    expect(await readFile(path.join(folder, 'A.md'), 'utf8')).toBe('note a')
+    expect(await readFile(path.join(folder, 'b.md'), 'utf8')).toBe('note b')
+  })
+})
+
 describe('a remove through the bin main hands the core', () => {
   it('hands the bin the absolute path of the note and answers null', async () => {
     const folder = await notes()

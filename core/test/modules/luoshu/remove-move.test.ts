@@ -217,6 +217,7 @@ describe('moving', () => {
     expect(await made.provider.perform(call, prepared as Prepared)).toBeNull()
     expect(await names()).toEqual(['A.md', 'journal'])
     expect(await readFile(path.join(folder, 'A.md'), 'utf8')).toBe('note a')
+    expect(await readFile(path.join(folder, 'journal', 'b.md'), 'utf8')).toBe('note b')
   })
 
   it('answers invalid for a move with no ends or an end that isn\'t a string', async () => {
