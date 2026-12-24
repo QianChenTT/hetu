@@ -175,6 +175,31 @@ describe('quiet windows for runs from the source', () => {
       .toEqual({ quiet: true, at: { x: -32000, y: -32000 }, hide: { opacity: 0 } })
   })
 
+  // A quit can start while a window still loads, which would then show itself in the quit's grace
+  it('never shows an editor or a trusted window that draws once it may not, as while hetu quits (EP-23.16)', () => {
+    const made: { shown: string[], window: EventEmitter }[] = []
+    class FakeWindow extends EventEmitter {
+      shown: string[] = []
+      webContents = {}
+      constructor() {
+        super()
+        made.push({ shown: this.shown, window: this })
+      }
+      show() { this.shown.push('show') }
+      showInactive() { this.shown.push('showInactive') }
+      loadURL() { return Promise.resolve() }
+    }
+    let quitting = false
+    for (const placement of [{ quiet: false, mayShow: () => !quitting }, { quiet: true, mayShow: () => !quitting }]) {
+      openEditor(FakeWindow as unknown as typeof BrowserWindow, {} as Session, false, placement)
+      openTrusted(FakeWindow as unknown as typeof BrowserWindow, {} as Session, false, placement)
+    }
+    made[0]!.window.emit('ready-to-show')
+    quitting = true
+    for (const { window } of made.slice(1)) window.emit('ready-to-show')
+    expect(made.map(({ shown }) => shown)).toEqual([['show'], [], [], []])
+  })
+
   it('ignores hidden in a packaged build and any other value', () => {
     expect(quietPlacement({ packaged: true, env: { HETU_QUIET_WINDOWS: 'hidden' }, displays, cursorDisplay: 1, platform: 'win32' })).toEqual({ quiet: false })
     expect(quietPlacement({ packaged: false, env: { HETU_QUIET_WINDOWS: 'Hidden' }, displays, cursorDisplay: 1, platform: 'win32' })).toEqual({ quiet: false })

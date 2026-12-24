@@ -4,10 +4,12 @@ import type { ElectronApplication, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
+import { DRAFT_GRACE_CAP_MS, HIDE_WITHIN_MS } from '../../backend/runtime/quit.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { isAnyDraft, isKeptDraft } from '../draft-files.ts'
+import { openTrusted } from '../drive.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
-import { cleanup, editorPage, events, exited, launch, logged, openByHand, temp, tick, until, workersPage, writeOpener } from './helpers.ts'
+import { cleanup, editorPage, events, exited, launch, logged, openByHand, pageAt, slowWrites, temp, tick, until, visibleWindows, workersPage, writeOpener } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -341,5 +343,83 @@ describe('a quit', () => {
     await until(async () => (await tabs(editor)).length > 0)
     expect(await tabs(editor)).toEqual(['c.md'])
     expect(await shown(editor).innerText()).toBe('gamma')
+  })
+
+  // Twice the old limit of 750 ms, well under the one of today
+  const HELD_MS = 1500
+
+  it('waits for a save slower than 750 ms, which lands and leaves no draft (EP-23.16)', async () => {
+    const { app, editor, folder, dataDir } = await started({ 'a.md': 'alpha' })
+    await typed(editor, 'a.md', ' typed')
+    await slowWrites(app, folder, HELD_MS)
+    await quit(app, editor)
+    expect(await readFile(path.join(folder, 'a.md'), 'utf8')).toBe('alpha typed')
+    expect(await draftFiles(dataDir, isAnyDraft)).toEqual([])
+  })
+
+  it('takes every window off the screen at once while a save is still held (EP-23.16)', async () => {
+    const { app, editor, folder } = await started({ 'a.md': 'alpha' })
+    await openTrusted(editor)
+    await pageAt(app, 'hetu://trusted/')
+    await until(async () => (await visibleWindows(app)).length === 2)
+    await typed(editor, 'a.md', ' typed')
+    await slowWrites(app, folder, HELD_MS)
+    // Timed in main from before-quit to each window's hide, so the harness of a slow runner isn't counted. In a file,
+    // since main is gone once the quit ended
+    const file = path.join(await temp(), 'hides.jsonl')
+    await app.evaluate(({ app, BrowserWindow }, file) => {
+      const { appendFileSync } = process.getBuiltinModule('node:fs')
+      let from = 0
+      const line = (what: string, visible: boolean) => appendFileSync(file, `${JSON.stringify({ what, visible, ms: performance.now() - from })}\n`)
+      app.prependOnceListener('before-quit', () => { from = performance.now() })
+      app.once('will-quit', () => line('will-quit', false))
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isVisible()) continue
+        const url = window.webContents.getURL()
+        const hide = window.hide.bind(window)
+        window.hide = () => {
+          hide()
+          line(url, window.isVisible())
+        }
+        window.once('closed', () => line(`closed ${url}`, false))
+      }
+    }, file)
+    await quit(app, editor)
+    const lines = (await readFile(file, 'utf8')).trim().split('\n').map(line => JSON.parse(line) as { what: string, visible: boolean, ms: number })
+    const hides = lines.filter(line => line.what.startsWith('hetu://'))
+    console.log(`the quit, in main: ${lines.map(line => `${line.what} ${Math.round(line.ms)} ms`).join(', ')}`)
+    expect(hides.map(line => line.what).sort()).toEqual(['hetu://editor/', 'hetu://trusted/'])
+    for (const { what, visible, ms } of hides) {
+      expect(visible, what).toBe(false)
+      expect(ms, what).toBeLessThan(HIDE_WITHIN_MS)
+    }
+    // The save was still held when they hid
+    expect(lines.find(line => line.what === 'closed hetu://editor/')!.ms).toBeGreaterThan(HELD_MS - 100)
+    expect(await readFile(path.join(folder, 'a.md'), 'utf8')).toBe('alpha typed')
+  })
+
+  it('does not wait on an editor whose page is still loading, which hears nothing (EP-23.16)', async () => {
+    const { app } = await started({ 'a.md': 'alpha' })
+    const file = path.join(await temp(), 'quit.txt')
+    const done = exited(app)
+    // The page is on its way and none of its code has run yet. The app's exit is the quit's last step
+    await app.evaluate(({ app, webContents }, file) => {
+      const { writeFileSync } = process.getBuiltinModule('node:fs')
+      const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
+      contents.once('did-navigate', () => {
+        const from = performance.now()
+        const exit = app.exit.bind(app)
+        app.exit = code => {
+          writeFileSync(file, String(performance.now() - from))
+          exit(code)
+        }
+        app.quit()
+      })
+      contents.reload()
+    }, file)
+    expect(await done).toBe(0)
+    const ms = Number(await readFile(file, 'utf8'))
+    console.log(`the quit while the page loads: ${Math.round(ms)} ms`)
+    expect(ms).toBeLessThan(DRAFT_GRACE_CAP_MS)
   })
 })
