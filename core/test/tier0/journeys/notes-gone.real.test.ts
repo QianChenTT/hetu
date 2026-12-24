@@ -5,7 +5,7 @@ import { readdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { start, until, type Instance } from '../instance.ts'
-import { binned, current, currentTab, drafts, explorer, note, noteTabs, openFromFiles, quitWithKeys, renameInFiles, shownNote, step, typeInNote } from './steps.ts'
+import { binned, current, currentTab, drafts, draftsLeft, explorer, note, noteTabs, openFromFiles, quitWithKeys, renameInFiles, shownNote, step, typeInNote } from './steps.ts'
 
 // What the note bar says on a tab whose note left its path
 const BAR_T7 = 'This note was moved or deleted, so this tab can\'t save it'
@@ -44,7 +44,7 @@ describe('an open note leaving its path on the driven build', () => {
 
     expect(noteTabs(saved).map(tab => tab.text)).toEqual([`${MOVED_5}.md`])
     expect(await readFile(moved, 'utf8')).toContain('DRAFT2 ')
-    expect((await drafts(instance)).filter(kept => kept.path === note(5) && kept.text.includes('DRAFT2 '))).toEqual([])
+    expect((await draftsLeft(instance)).filter(kept => kept.path === note(5) && kept.text.includes('DRAFT2 '))).toEqual([])
     await instance.quit()
   })
 
@@ -76,7 +76,7 @@ describe('an open note leaving its path on the driven build', () => {
     expect(opened.noteBar).toBeNull()
     expect(current(opened)?.text).toContain('SAVED2 ')
     expect(opened.disk.files).not.toContain(note(5))
-    expect(await drafts(again)).toEqual([])
+    expect(await draftsLeft(again)).toEqual([])
     await again.quit()
   })
 
@@ -125,7 +125,7 @@ describe('an open note leaving its path on the driven build', () => {
     const text = current(typed)!.text!
     expect((await quitWithKeys(instance, editor)).exitCode).toBe(0)
     expect(await readFile(path.join(instance.notes, note(4)), 'utf8')).toBe(text)
-    expect(await drafts(instance)).toEqual([])
+    expect(await draftsLeft(instance)).toEqual([])
 
     const again = await start(context, { after: instance })
     const reopened = await again.editor()
@@ -179,7 +179,7 @@ describe('an open note leaving its path on the driven build', () => {
     await again.click(shownNote(reopened))
     await again.press(reopened, 'Mod+S')
     await until(async () => (await readFile(path.join(again.notes, note(4)), 'utf8')) === text, 'the save to land')
-    await until(async () => (await drafts(again)).length === 0, 'the draft to go')
+    await until(async () => (await draftsLeft(again)).length === 0, 'the draft to go')
     await again.quit()
   })
 
@@ -211,7 +211,7 @@ describe('an open note leaving its path on the driven build', () => {
     const page = await last.editor()
     await step(last, state => state.noteBar?.includes('A draft of it from') === true)
     await last.click(page.getByRole('button', { name: 'Discard', exact: true }))
-    await until(async () => (await drafts(last)).length === 0, 'the draft to go')
+    await until(async () => (await draftsLeft(last)).length === 0, 'the draft to go')
     const discarded = await step(last, state => state.noteBar?.includes('A draft of it from') === false)
     expect(discarded.disk.files).not.toContain(note(8))
     await last.quit()
