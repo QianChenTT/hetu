@@ -486,9 +486,14 @@ describe('a view frame', () => {
   // The text with the keys at the places main dropped them taken out
   const minusDropped = (text: string, dropped: number[]) => [...text].filter((_key, at) => !dropped.includes(at)).join('')
   const focusIsInNote = (editor: Page) => editor.evaluate(() => document.activeElement?.closest('.cm-content') !== null)
+  // Ends once the page runs what is asked of it, so a hold of its thread is over and what waited behind it is on its way
+  const pageFree = (editor: Page) => editor.evaluate(() => {})
   // Ends once the at-th frame's word that it tried to take focus is in, at the latest at a core answer. The word goes
   // through the page, which these tests hold for 600 ms, so after typing that took less it comes well past the last key
-  const stealSaid = (said: (at?: number) => Promise<Said[]>, at = 0) => until(async () => (await said(at)).some(data => data.tried === true), CORE_ANSWER)
+  const stealSaid = async (editor: Page, said: (at?: number) => Promise<Said[]>, at = 0) => {
+    await pageFree(editor)
+    await until(async () => (await said(at)).some(data => data.tried === true), CORE_ANSWER, `frame ${at}'s word that it tried to take focus`)
+  }
   // A press in the first row of the nth frame of plugin id, the at-th of the test's plugins, waited for until the frame
   // heard it. Chromium then lets that frame take focus on its own for the 5 s the press's activation lasts, wherever the
   // human pressed next, which only the guard stands against
@@ -542,12 +547,9 @@ describe('a view frame', () => {
     // The page held, so the guard couldn't pull focus back in time had the frame taken it
     await holdPage(editor, from, 600)
     const dropped = await typeThroughMain(app, text, gap)
-    // The typing has ended and the frame's word that it tried follows within about this time, as the next comment says, so 300 ms is given before it is waited for
+    await stealSaid(editor, said)
+    // A key that reached the frame late would show within this time, so 300 ms is given before the frame's keys are read as none
     await tick(300)
-    // The frame's word that it tried reaches the plugin through the page, which is held and then busy with every key
-    // it took meanwhile, so it comes within about 300 ms of the typing's end and later on a slow runner
-    // Capped at a core answer, well past that 300 ms and short enough that a word that never comes fails here and not at the 10 s default
-    await stealSaid(said)
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
     expect(dropped).toEqual([])
     await until(async () => (await shown(editor).innerText()) === text, `the shown text to be ${text}`)
@@ -564,7 +566,7 @@ describe('a view frame', () => {
     await tell(workers[0]!, { steal })
     await holdPage(editor, from, 600)
     const dropped = await typeThroughMain(app, text, gap)
-    await stealSaid(said)
+    await stealSaid(editor, said)
     // A key that reached the frame late would show within this time, so 300 ms is given before the frame's keys are read as none
     await tick(300)
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
@@ -597,7 +599,7 @@ describe('a view frame', () => {
     await tell(workers[0]!, { steal })
     await holdPage(editor, from, 600)
     const dropped = await typeThroughMain(app, text, gap)
-    await stealSaid(said)
+    await stealSaid(editor, said)
     // A key that reached the frame late would show within this time, so 300 ms is given before the frame's keys are read as none
     await tick(300)
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
@@ -624,7 +626,7 @@ describe('a view frame', () => {
     await Promise.race([firstKey(), typing])
     await tell(workers[0]!, { steal: 0 })
     const dropped = await typing
-    await stealSaid(said)
+    await stealSaid(editor, said)
     // A key that reached the frame late would show within this time, so 300 ms is given before the frame's keys are read as none
     await tick(300)
     // A hold that never ran lets the page pull focus back at once, which would hide a guard that let the frame's keys through
@@ -648,6 +650,7 @@ describe('a view frame', () => {
     await tick(300)
     await holdPage(editor, 0, 600)
     const dropped = await typeThroughMain(app, text, gap)
+    await pageFree(editor)
     // A key that reached the frame late would show within this time, so 300 ms is given before the frame's keys are read as none and the dropped keys as some
     await tick(300)
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
@@ -664,7 +667,7 @@ describe('a view frame', () => {
     await tell(workers[1]!, { steal })
     await holdPage(editor, from, 600)
     const dropped = await typeThroughMain(app, text, gap)
-    await stealSaid(said, 1)
+    await stealSaid(editor, said, 1)
     // A key that reached the frame late would show within this time, so 300 ms is given before the second frame's keys are read as none
     await tick(300)
     expect((await said(1)).filter(data => data.key !== undefined)).toEqual([])
@@ -849,6 +852,7 @@ describe('a view frame', () => {
     await tick(300)
     await holdPage(editor, 0, 600)
     const dropped = await typeThroughMain(app, text, gap)
+    await pageFree(editor)
     // A key that reached the frame late would show within this time, so 300 ms is given before the frame's keys are read as none
     await tick(300)
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
@@ -878,6 +882,7 @@ describe('a view frame', () => {
     await tick(300)
     await holdPage(editor, 0, 600)
     const dropped = await typeThroughMain(app, text, gap)
+    await pageFree(editor)
     // A key that reached the frame late would show within this time, so 300 ms is given before the frame's keys are read as none
     await tick(300)
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
@@ -908,6 +913,7 @@ describe('a view frame', () => {
     await tick(300)
     await holdPage(editor, 0, 600)
     const dropped = await typeThroughMain(app, text, gap)
+    await pageFree(editor)
     // A key that reached the frame late would show within this time, so 300 ms is given before the frame's keys are read as none
     await tick(300)
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
