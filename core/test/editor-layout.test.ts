@@ -156,6 +156,15 @@ describe("the drawer's layout", () => {
     expect(ids).toContain('rail-right')
   })
 
+  it('keeps no width a drag of a rail\'s divider pushed the other side to, and draws again', () => {
+    const { layout, held } = started()
+    layout.state(state({ width: 560, views: [view('v1', 'tree'), view('v2', 'board', { favorite: 0 })] }))
+    const draws = held.draws
+    layout.resized('columns', [200, 320, 172])
+    expect(held.draws).toBe(draws + 1)
+    expect(held.kept).toBeNull()
+  })
+
   it('shows a note the human opened in main, after a view was picked there', () => {
     const { layout, held } = started()
     layout.state(state())
