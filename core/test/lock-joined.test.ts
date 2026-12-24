@@ -1,48 +1,23 @@
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { START_HUNG } from '../api/actions.ts'
 import type { Opening } from '../api/policy-jobs.ts'
-import { boot } from '../backend/boot/boot.ts'
-import { defaultSwitches, StateStore } from '../backend/boot/state.ts'
 import { createLock, type Lock } from '../backend/lock/lock.ts'
-import { wireCore } from '../backend/wire.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
+import { joinedCore } from './joined-core.ts'
 import {
-  allowAll, FakeRuntime, filesFor, tempBase, tick, workerManifest, writeFolder, type Half, type Message, writeApproved,
+  allowAll, filesFor, workerManifest, type Half, type Message,
 } from './plugins-manager-fakes.ts'
 import { pollUntil } from './poll-until.ts'
 import { CORE_ANSWER } from './waits.ts'
-
-const open: (() => Promise<void>)[] = []
-
-afterEach(async () => {
-  for (const close of open.splice(0)) await close()
-})
 
 // The joined core over a real boot with the guards core/api expects, the real luoshu and lock unless lock is given, a
 // gate that allows everything, a notes folder picked holding a.md and two folder plugins, alpha and beta. opened gets
 // each folder the luoshu is handed
 async function joined(options: { off?: string[], lock?: Lock, before?: (dataDir: string) => Promise<void>, opened?: Opening[] } = {}) {
-  const base = await tempBase()
-  const installDir = path.join(base, 'install')
-  const dataDir = path.join(base, 'data')
-  const folder = path.join(base, 'notes')
-  await mkdir(installDir, { recursive: true })
-  await mkdir(folder, { recursive: true })
-  await writeFile(path.join(folder, 'a.md'), 'as it was')
-  const store = new StateStore(dataDir)
-  await store.writeSwitches({ ...defaultSwitches(), off: (options.off ?? []) as never })
-  await store.writeLuoshu({ folder })
-  for (const id of ['alpha', 'beta']) {
-    const root = path.join(dataDir, 'plugins', id)
-    await writeFolder(root, filesFor(workerManifest(id)))
-    await writeApproved(store, id, root)
-  }
-  await options.before?.(dataDir)
-  const booted = await boot({ packaged: false, installDir, env: { HETU_DATA_DIR: dataDir }, platform: process.platform })
   const luoshu = createLuoshu()
   const opened = options.opened ?? []
   const watched = {
@@ -54,21 +29,18 @@ async function joined(options: { off?: string[], lock?: Lock, before?: (dataDir:
       },
     },
   }
-  const runtime = new FakeRuntime()
   const modules = { gate: allowAll(), luoshu: watched, ...(options.lock !== undefined ? { lock: options.lock } : {}) }
-  const parts = wireCore({ booted, installDir, doorFile: null, runtime, modules, confirmDelayMs: 0 })
-  open.push(async () => {
-    luoshu.close()
-    await parts.pluginsManager.shutdown().catch(() => {})
-    parts.router.close()
-    await parts.recording.flush()
-    for (const port of runtime.ports) port.close()
-    await booted.release()
-    await rm(base, { recursive: true, force: true })
+  const parts = await joinedCore({
+    switches: { off: options.off ?? [] },
+    plugins: { alpha: { files: filesFor(workerManifest('alpha')) }, beta: { files: filesFor(workerManifest('beta')) } },
+    fill: async ({ folder, dataDir }) => {
+      await writeFile(path.join(folder, 'a.md'), 'as it was')
+      await options.before?.(dataDir)
+    },
+    wire: { modules },
+    close: () => luoshu.close(),
   })
-  await parts.pluginsManager.start()
-  await parts.pluginsManager.settled()
-  return { ...parts, runtime, folder, dataDir, opened }
+  return { ...parts, opened }
 }
 
 let next = 1

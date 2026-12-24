@@ -1,5 +1,4 @@
-import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, realpath, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Call, GuardCall, Prepared } from '../api/policy-jobs.ts'
@@ -7,12 +6,10 @@ import { createHistory } from '../backend/providers/history/history.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
 import { cleanup, FakeGuard, harness, worker } from './router-fakes.ts'
 import { TEST_BODY } from './waits.ts'
-
-const bases: string[] = []
+import { tempDir } from './temp-dir.ts'
 
 afterEach(async () => {
   await cleanup()
-  for (const base of bases.splice(0)) await rm(base, { recursive: true, force: true })
 })
 
 type Case = {
@@ -25,8 +22,7 @@ type Case = {
 // The real router and the real luoshu with a fake gate and guard. Another program renames the folder plain to Plain
 // between prepare and perform, so the luoshu asks the call's judge about Plain/<name>
 async function renamedFolder(action: 'luoshu.read' | 'luoshu.write', name: string, given: Case) {
-  const base = await realpath(await mkdtemp(path.join(tmpdir(), 'hetu-second-ask-')))
-  bases.push(base)
+  const base = await realpath(await tempDir('hetu-second-ask-'))
   const folder = path.join(base, 'notes')
   await mkdir(path.join(folder, 'plain'), { recursive: true })
   for (const dir of ['data', 'install']) await mkdir(path.join(base, dir))
@@ -137,8 +133,7 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
     ['the gate failed', 'failed', 'policy-down'],
     ['the gate absent', 'absent', 'policy-down'],
   ] as const)('passes the judge\'s code on when %s', async (_name, policyJob, code) => {
-    const base = await realpath(await mkdtemp(path.join(tmpdir(), 'hetu-second-ask-')))
-    bases.push(base)
+    const base = await realpath(await tempDir('hetu-second-ask-'))
     const folder = path.join(base, 'notes')
     const dataDir = path.join(base, 'data')
     for (const dir of [path.join(folder, 'box'), dataDir, path.join(base, 'install')]) await mkdir(dir, { recursive: true })

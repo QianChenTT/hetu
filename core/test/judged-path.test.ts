@@ -1,21 +1,13 @@
-import { mkdir, readdir, readFile, realpath, rename, rm, rmdir, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, realpath, rename, rmdir, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { Call, Prepared } from '../api/policy-jobs.ts'
-import { boot } from '../backend/boot/boot.ts'
-import { defaultSwitches, StateStore, type Plugin } from '../backend/boot/state.ts'
-import { wireCore } from '../backend/wire.ts'
 import { createGate } from '../backend/policy/gate/gate.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
+import { joinedCore, atClass4 } from './joined-core.ts'
 import { luoshuModule } from './modules-fakes.ts'
-import { FakeRuntime, filesFor, tempBase, tick, workerManifest, writeFolder, type Message, writeApproved } from './plugins-manager-fakes.ts'
+import { tick, type Message } from './plugins-manager-fakes.ts'
 import { CORE_ANSWER, LONG_TEST_BODY } from './waits.ts'
-
-const open: (() => Promise<void>)[] = []
-
-afterEach(async () => {
-  for (const close of open.splice(0).reverse()) await close()
-})
 
 // A folder renamed under the luoshu's watch, which can hold it open for a moment on Windows
 async function renamed(from: string, to: string): Promise<void> {
@@ -39,24 +31,6 @@ const replyOf = (message: Message | null) => message as Reply | null
 // on the paths given. Around the luoshu's provider: what happens on the disk before a call named by its action and
 // arguments is performed and when a call's prepare and perform have ended
 async function world(granted: Record<string, string[]>) {
-  const base = await tempBase()
-  const folder = path.join(await realpath(base), 'notes')
-  await mkdir(path.join(folder, '.obsidian'), { recursive: true })
-  const installDir = path.join(base, 'install')
-  const dataDir = path.join(base, 'data')
-  await mkdir(installDir, { recursive: true })
-  const store = new StateStore(dataDir)
-  // The grant risk classifier off, so no item of a class 4 plugin asks at first use and the path alone is judged
-  await store.writeSwitches({ ...defaultSwitches(), off: ['grant-risk-classifier'] })
-  for (const [id, paths] of Object.entries(granted)) {
-    const items = grants(...paths)
-    const root = path.join(dataDir, 'plugins', id)
-    await writeFolder(root, filesFor(workerManifest(id, { capabilities: items }) as never))
-    await writeApproved(store, id, root, { granted: items, class: 4 } as Partial<Plugin>)
-  }
-  await store.writeLuoshu({ folder })
-  const booted = await boot({ packaged: false, installDir, env: { HETU_DATA_DIR: dataDir }, platform: process.platform })
-  const runtime = new FakeRuntime()
   const luoshu = createLuoshu({ settleMs: 50 })
   const before = new Map<string, () => Promise<void>>()
   const happened = new Set<string>()
@@ -88,22 +62,26 @@ async function world(granted: Record<string, string[]>) {
       }
     },
   }
-  const modules = { gate: createGate(), luoshu: luoshuModule(provider, luoshu.role) }
-  const { recording, pluginsManager, router } = wireCore({ booted, installDir, doorFile: null, runtime, modules, confirmDelayMs: 0, debug: () => {} } as never)
   const junctions: string[] = []
-  open.push(async () => {
-    luoshu.close()
-    await pluginsManager.shutdown().catch(() => {})
-    router.close()
-    await recording.flush()
-    for (const port of runtime.ports) port.close()
-    await booted.release()
+  let folder = ''
+  const { runtime } = await joinedCore({
+    // The grant risk classifier off, so no item of a class 4 plugin asks at first use and the path alone is judged
+    switches: { off: ['grant-risk-classifier'] },
+    picked: null,
+    plugins: atClass4(Object.fromEntries(Object.entries(granted).map(([id, paths]) => [id, grants(...paths)]))),
+    // The notes folder by its real path
+    fill: async ({ base, store }) => {
+      folder = path.join(await realpath(base), 'notes')
+      await mkdir(path.join(folder, '.obsidian'), { recursive: true })
+      await store.writeLuoshu({ folder })
+    },
+    wire: { modules: { gate: createGate(), luoshu: luoshuModule(provider, luoshu.role) }, debug: () => {} },
+    close: () => luoshu.close(),
     // A junction first, so the removal never follows one into the folder it leads to
-    for (const junction of junctions) await rmdir(junction).catch(() => {})
-    await rm(base, { recursive: true, force: true })
+    beforeRemove: async () => {
+      for (const junction of junctions) await rmdir(junction).catch(() => {})
+    },
   })
-  await pluginsManager.start()
-  await pluginsManager.settled()
   const ask = (id: string, action: string, args: unknown) => runtime.half(id).ask(action, args, CORE_ANSWER).then(replyOf)
   const at = (...names: string[]) => path.join(folder, ...names)
   // Another program swaps a folder for a junction to the folder given and puts it back

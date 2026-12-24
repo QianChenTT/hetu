@@ -1,12 +1,11 @@
-import { mkdir, readFile, rm } from 'node:fs/promises'
+import { readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../api/capabilities.ts'
-import { boot } from '../backend/boot/boot.ts'
 import { defaultSwitches, StateStore, type Plugin } from '../backend/boot/state.ts'
-import { wireCore } from '../backend/wire.ts'
+import { joinedCore } from './joined-core.ts'
 import {
-  FakeRuntime, filesFor, hashOf, oldFirstPartyEntry, plant, tempBase, until, workerManifest, writeFolder, writeApproved,
+  filesFor, hashOf, oldFirstPartyEntry, plant, tempBase, until, workerManifest, writeFolder, writeApproved,
 } from './plugins-manager-fakes.ts'
 import { CORE_ANSWER } from './waits.ts'
 
@@ -27,27 +26,10 @@ const writeAll: Capability = { type: 'luoshu.write', paths: ['**'] }
 // A data folder the test fills before the boot, then the core started on it with the fake runtime. folder is the notes
 // folder picked, none when null
 async function joined(fill: (dataDir: string, store: StateStore) => Promise<void>, folder: string | null) {
-  const base = await tempBase()
-  const installDir = path.join(base, 'install')
-  const dataDir = path.join(base, 'data')
-  await mkdir(installDir, { recursive: true })
-  const store = new StateStore(dataDir)
-  await store.writeSwitches(defaultSwitches())
-  if (folder !== null) await store.writeLuoshu({ folder })
-  await fill(dataDir, store)
-  const booted = await boot({ packaged: false, installDir, env: { HETU_DATA_DIR: dataDir }, platform: process.platform })
-  const runtime = new FakeRuntime()
-  const { recording, pluginsManager, router, modules } = wireCore({ booted, installDir, doorFile: null, runtime, confirmDelayMs: 0 })
-  open.push(async () => {
-    await pluginsManager.shutdown().catch(() => {})
-    router.close()
-    await recording.flush()
-    for (const port of runtime.ports) port.close()
-    await booted.release()
-    await rm(base, { recursive: true, force: true })
+  const { booted, recording, pluginsManager, modules, runtime, dataDir } = await joinedCore({
+    picked: folder,
+    fill: async ({ dataDir, store }) => fill(dataDir, store),
   })
-  await pluginsManager.start()
-  await pluginsManager.settled()
   // The log's whole lines once what the core holds back is written
   const records = async () => {
     await recording.flush()

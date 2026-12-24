@@ -1,23 +1,13 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Metafile } from 'esbuild'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { buildMain } from '../build/main.ts'
 import { bundledPackages, NOTICES_FILE, noticesText, packageFolder, packageOf } from '../build/notices.ts'
 import { LONG_TEST_BODY } from './waits.ts'
+import { tempDir } from './temp-dir.ts'
 
-const dirs: string[] = []
-
-afterEach(async () => {
-  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
-})
-
-async function temp(): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'hetu-notices-'))
-  dirs.push(dir)
-  return dir
-}
+const temp = () => tempDir('hetu-notices-')
 
 // A package folder under root/node_modules with its package.json and the files named
 async function plant(root: string, name: string, manifest: Record<string, unknown>, files: Record<string, string> = {}): Promise<string> {

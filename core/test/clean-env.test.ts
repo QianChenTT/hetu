@@ -1,19 +1,10 @@
-import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
-import os from 'node:os'
+import { chmod, mkdir, realpath, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { asOpened, baseEnv, findProgram, inside, nullDevice, runClean, throughShare, withDeclared } from '../lib/clean-env.ts'
+import { tempDir } from './temp-dir.ts'
 
-const made: string[] = []
-afterEach(async () => {
-  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true })
-})
-
-async function temp(): Promise<string> {
-  const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'hetu-clean-env-')))
-  made.push(dir)
-  return dir
-}
+const temp = async () => realpath(await tempDir('hetu-clean-env-'))
 
 const win = process.platform === 'win32'
 const node = process.execPath

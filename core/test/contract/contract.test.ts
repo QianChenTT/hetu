@@ -1,7 +1,6 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
 import type { Gate, GrantedItem } from '../../api/policy-jobs.ts'
 import { createLock } from '../../backend/lock/lock.ts'
@@ -16,21 +15,13 @@ import { historyCases } from './history.cases.ts'
 import { lockCases, type MakeLock } from './lock.cases.ts'
 import { luoshuCases } from './luoshu.cases.ts'
 import { storageCases } from './storage.cases.ts'
+import { tempDir } from '../temp-dir.ts'
 
 // Every fake in sdk/testing beside the part it stands in for, each running the part's cases, so a change to either
 // that the other doesn't follow fails here
 
-const made: string[] = []
-afterEach(async () => {
-  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
-})
-
 // A folder of its own, removed after the case
-async function folder(): Promise<string> {
-  const dir = await realpath(await mkdtemp(path.join(tmpdir(), 'hetu-contract-')))
-  made.push(dir)
-  return dir
-}
+const folder = async () => realpath(await tempDir('hetu-contract-', { retry: true }))
 
 // A notes folder with hetu's data and install folders beside it, as the core opens a part on them
 async function opening(): Promise<{ folder: string, dataDir: string, installDir: string }> {

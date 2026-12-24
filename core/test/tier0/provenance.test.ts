@@ -1,20 +1,14 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
-import os from 'node:os'
+import { mkdir, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { waitForMemory } from './memory.ts'
 import { checkReuse, drivenOutDir, pluginsProvenance, readBuildStamp, stampBuild, treeState } from './provenance.ts'
 import { makeZip } from '../zip-maker.ts'
-
-const made: string[] = []
-afterEach(async () => {
-  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true })
-})
+import { tempDir } from '../temp-dir.ts'
 async function repoWith(files: Record<string, string>): Promise<string> {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'hetu-provenance-'))
-  made.push(dir)
+  const dir = await tempDir('hetu-provenance-')
   const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args])
   git('init', '-q')
   for (const [name, text] of Object.entries(files)) {
@@ -30,8 +24,7 @@ const head = (dir: string) => execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD
 describe('the build a tier 0 run drives', () => {
   it('stamps the commit and whether the tree was dirty when packed, and refuses a reuse once either moved', async () => {
     const repo = await repoWith({ 'a.ts': 'one' })
-    const out = await mkdtemp(path.join(os.tmpdir(), 'hetu-driven-'))
-    made.push(out)
+    const out = await tempDir('hetu-driven-')
     await mkdir(path.join(out, 'mac-arm64'), { recursive: true })
     await stampBuild(out, repo)
     const clean = await readBuildStamp(out)

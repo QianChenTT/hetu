@@ -12,17 +12,17 @@ import { doorId } from '../api/ids.ts'
 import { boot, type Booted } from '../backend/boot/boot.ts'
 import { defaultSwitches, StateStore, type Plugin } from '../backend/boot/state.ts'
 import type { RouterDoor } from '../backend/router/header.ts'
-import { wireCore, type WireOptions } from '../backend/wire.ts'
+import type { WireOptions } from '../backend/wire.ts'
 import { createGate } from '../backend/policy/gate/gate.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
 import { httpPlugin } from '../backend/door/keeper.ts'
 import { type FolderDialog, INPUT_DELAY_MS, pickFolder, TrustedWindow, type TrustedLike } from '../backend/runtime/trusted.ts'
 import { run } from '../sdk/plugin.ts'
+import { joinedCore } from './joined-core.ts'
 import { code, FakeStorage, FakeLuoshu, windowWay, worker } from './router-fakes.ts'
 import { luoshuModule, storageModule } from './modules-fakes.ts'
 import {
-  allowAll, DOOR_CODE, FakeRuntime, filesFor, hashOf, reasonOf, tempBase, workerManifest, writeDoor, writeFolder,
-  type Files, type Message, writeApproved,
+  allowAll, DOOR_CODE, FakeRuntime, filesFor, hashOf, reasonOf, tempBase, workerManifest, writeFolder, type Files, type Message,
 } from './plugins-manager-fakes.ts'
 import { pollUntil } from './poll-until.ts'
 import { untilWithin } from './until.ts'
@@ -55,39 +55,17 @@ async function joined(options: {
   prepare?: (dataDir: string) => Promise<void>
   wire?: Pick<WireOptions, 'guardsFor' | 'debug' | 'asks' | 'windows' | 'onFailure' | 'limited'>
 } = {}) {
-  const base = await tempBase()
-  const installDir = path.join(base, 'install')
-  const dataDir = path.join(base, 'data')
-  await mkdir(installDir, { recursive: true })
-  const doorFile = options.door === undefined ? null : await writeDoor(installDir, options.door)
-  const store = new StateStore(dataDir)
-  await store.writeSwitches(defaultSwitches())
-  for (const [id, files] of Object.entries(options.folder ?? {})) {
-    const root = path.join(dataDir, 'plugins', id)
-    await writeFolder(root, files)
-    await writeApproved(store, id, root, options.entries?.[id])
-  }
-  await options.prepare?.(dataDir)
-  const booted = await boot({ packaged: false, installDir, env: { HETU_DATA_DIR: dataDir }, platform: process.platform })
-  options.before?.(booted)
-  const runtime = new FakeRuntime()
-  runtime.behave = options.behave ?? {}
   // No guard expected unless a test names its own, so the tests here hold their meaning with the lock module wired
-  const { recording, pluginsManager, router, modules } = wireCore({
-    booted, installDir, doorFile, runtime, modules: { gate: allowAll(), ...options.modules }, confirmDelayMs: 0,
-    guardsFor: () => [], ...options.wire,
+  return joinedCore({
+    picked: null,
+    door: options.door,
+    plugins: Object.fromEntries(Object.entries(options.folder ?? {}).map(([id, files]) => [id, { files, entry: options.entries?.[id] }])),
+    fill: async ({ dataDir }) => options.prepare?.(dataDir),
+    booted: options.before,
+    behave: options.behave,
+    wire: { modules: { gate: allowAll(), ...options.modules }, guardsFor: () => [], ...options.wire },
+    start: false,
   })
-  open.push(async () => {
-    await pluginsManager.shutdown().catch(() => {})
-    // Quit's order: close writes its last counts and starts a drain, which must land before the lock goes. Windows
-    // also won't remove a folder a write is still filling
-    router.close()
-    await recording.flush()
-    for (const port of runtime.ports) port.close()
-    await booted.release()
-    await rm(base, { recursive: true, force: true })
-  })
-  return { pluginsManager, router, modules, recording, runtime, booted, dataDir, installDir }
 }
 
 // The records the core record lane wrote to the boot's event log, in order, each with its fields

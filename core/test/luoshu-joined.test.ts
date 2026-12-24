@@ -4,11 +4,9 @@ import { cp, mkdir, readdir, readFile, realpath, rename, rm, symlink, writeFile 
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../api/capabilities.ts'
-import type { Caller, MovedFields } from '../api/envelope.ts'
+import type { MovedFields } from '../api/envelope.ts'
 import type { Gate, GuardCall } from '../api/policy-jobs.ts'
-import { boot } from '../backend/boot/boot.ts'
-import { defaultSwitches, StateStore } from '../backend/boot/state.ts'
-import { wireCore, type WireOptions } from '../backend/wire.ts'
+import type { WireOptions } from '../backend/wire.ts'
 import { createGate } from '../backend/policy/gate/gate.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
 import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.ts'
@@ -18,8 +16,9 @@ import { Notes } from '../frontend/editor/notes.ts'
 import type { SettingsValue } from '../frontend/editor/settings.ts'
 import type { UiHooks } from '../frontend/editor/ui-port.ts'
 import { Versions } from '../frontend/editor/versions.ts'
+import { joinedCore, editorWindow, type Reply } from './joined-core.ts'
 import { cleanup, FakeGuard, harness, windowWay } from './router-fakes.ts'
-import { FakeRuntime, filesFor, tempBase, tick, workerManifest, writeFolder, writeApproved } from './plugins-manager-fakes.ts'
+import { filesFor, tempBase, tick, workerManifest } from './plugins-manager-fakes.ts'
 import { CORE_ANSWER, LONG_TEST_BODY } from './waits.ts'
 import { pollUntil } from './poll-until.ts'
 
@@ -32,61 +31,27 @@ afterEach(async () => {
   for (const close of open.splice(0)) await close()
 })
 
-type Reply = { id?: number, ok?: boolean, result?: unknown, refusal?: { code: string } }
-
 // The joined core over a real boot, with the gate and the luoshu modules as they ship and the folder picked. Calls come
 // from the editor window, each reply handed back the moment the router sends it, or from a plugin-folder plugin
 // approved at class 4 with the grants and the API range given
 type Folder = Record<string, { granted: Capability[], api?: string }>
 async function joined(folder: string, options: { gate?: 'off', holder?: Gate, wire?: Pick<WireOptions, 'trash'>, plugins?: Folder } = {}) {
-  const base = await tempBase()
-  const installDir = path.join(base, 'install')
-  const dataDir = path.join(base, 'data')
-  await mkdir(installDir, { recursive: true })
-  const store = new StateStore(dataDir)
-  // The gate switched off by the human, as the trusted window does
-  await store.writeSwitches(options.gate === 'off' ? { ...defaultSwitches(), off: ['gate'] } : defaultSwitches())
-  await store.writeLuoshu({ folder })
-  for (const [id, { granted, api }] of Object.entries(options.plugins ?? {})) {
-    const root = path.join(dataDir, 'plugins', id)
-    await writeFolder(root, filesFor(workerManifest(id, { capabilities: granted, ...(api === undefined ? {} : { api }) })))
-    await writeApproved(store, id, root, { granted, class: 4 })
-  }
-  const booted = await boot({ packaged: false, installDir, env: { HETU_DATA_DIR: dataDir }, platform: process.platform })
   // Publishing through the router once it is made, as the wiring does
   let published: ((topic: string, at: string, fields?: MovedFields) => void) | null = null
   const luoshu = createLuoshu({ publish: (topic, at, fields) => published?.(topic, at, fields) })
-  const runtime = new FakeRuntime()
   // The gate the core modules hold, the shipping one unless holder is given
   const gate = options.holder ?? createGate()
-  const { recording, pluginsManager, router } = wireCore({ booted, installDir, doorFile: null, runtime, modules: { gate, luoshu }, confirmDelayMs: 0, ...options.wire })
+  const { recording, pluginsManager, router, runtime, dataDir, base } = await joinedCore({
+    // The gate switched off by the human, as the trusted window does
+    switches: options.gate === 'off' ? { off: ['gate'] } : {},
+    picked: folder,
+    plugins: Object.fromEntries(Object.entries(options.plugins ?? {}).map(([id, { granted, api }]) =>
+      [id, { files: filesFor(workerManifest(id, { capabilities: granted, ...(api === undefined ? {} : { api }) })), entry: { granted, class: 4 } }])),
+    wire: { modules: { gate, luoshu }, ...options.wire },
+    close: () => luoshu.close(),
+  })
   published = (topic, at, fields) => router.publishCore('luoshu', topic, at, fields)
-  open.push(async () => {
-    luoshu.close()
-    await pluginsManager.shutdown().catch(() => {})
-    router.close()
-    await recording.flush()
-    for (const port of runtime.ports) port.close()
-    await booted.release()
-    await rm(base, { recursive: true, force: true })
-  })
-  await pluginsManager.start()
-  await pluginsManager.settled()
-  const editor: Caller = { kind: 'window', role: 'editor', n: 1 }
-  const waiting = new Map<number, (reply: Reply) => void>()
-  const receive = router.window<string>(sender => (sender === 'editor' ? editor : null))
-  let next = 1
-  const ask = (action: string, args?: unknown) => new Promise<Reply>(resolve => {
-    const id = next++
-    waiting.set(id, resolve)
-    receive('editor', { v: 1, kind: 'call', id, action, args }, message => {
-      const reply = message as Reply
-      if (typeof reply.id !== 'number') return
-      waiting.get(reply.id)?.(reply)
-      waiting.delete(reply.id)
-    })
-  })
-  return { pluginsManager, router, recording, runtime, dataDir, base, ask, receive }
+  return { pluginsManager, router, recording, runtime, dataDir, base, ...editorWindow(router) }
 }
 
 // A plugin's port to the editor window's drawer, each reply read once the drawer answered

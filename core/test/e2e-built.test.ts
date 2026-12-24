@@ -1,19 +1,14 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { assertBuilt } from './e2e/built.ts'
+import { tempDir } from './temp-dir.ts'
 
 // The check a run from the source makes before it starts Electron, which launches nothing
 
-const made: string[] = []
-afterEach(async () => {
-  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true })
-})
-
 async function appWith(main: string | undefined, built: boolean): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'hetu-built-'))
-  made.push(dir)
+  const dir = await tempDir('hetu-built-')
   await writeFile(path.join(dir, 'package.json'), JSON.stringify(main === undefined ? {} : { main }))
   if (built && main !== undefined) {
     await mkdir(path.dirname(path.join(dir, main)), { recursive: true })

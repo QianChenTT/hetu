@@ -1,21 +1,11 @@
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { readFile, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { Capability } from '../api/capabilities.ts'
-import type { Caller } from '../api/envelope.ts'
-import { boot } from '../backend/boot/boot.ts'
-import { defaultSwitches, StateStore, type Switches } from '../backend/boot/state.ts'
-import { wireCore } from '../backend/wire.ts'
-import { FakeRuntime, filesFor, tempBase, until, workerManifest, writeFolder, writeApproved } from './plugins-manager-fakes.ts'
+import type { Switches } from '../backend/boot/state.ts'
+import { joinedCore, atClass4, editorWindow, type Reply } from './joined-core.ts'
 import { CORE_ANSWER } from './waits.ts'
 
-const open: (() => Promise<void>)[] = []
-
-afterEach(async () => {
-  for (const close of open.splice(0)) await close()
-})
-
-type Reply = { id?: number, ok?: boolean, result?: unknown, refusal?: { code: string } }
 type Folder = { id: string, granted: Capability[] }
 
 // A command exec runs: hetu's own node by its real path, writing what it is given
@@ -25,52 +15,15 @@ const say = (text: string) => [node, '-e', `process.stdout.write(${JSON.stringif
 // The joined core over a real boot with the gate, the luoshu, history and exec as they ship, the notes folder picked and
 // folder plugins with entries in the state, each a fake worker whose calls go through the real router
 async function joined(folders: Folder[], switches: Partial<Switches> = {}) {
-  const base = await tempBase()
-  const installDir = path.join(base, 'install')
-  const dataDir = path.join(base, 'data')
-  const folder = path.join(base, 'notes')
-  await mkdir(installDir, { recursive: true })
-  await mkdir(folder, { recursive: true })
-  const store = new StateStore(dataDir)
-  // The grant risk classifier off beside any switch given, so no item of a class 4 plugin asks at first use
-  await store.writeSwitches({ ...defaultSwitches(), ...switches, off: ['grant-risk-classifier', ...switches.off ?? []] })
-  await store.writeLuoshu({ folder })
-  for (const plugin of folders) {
-    const root = path.join(dataDir, 'plugins', plugin.id)
-    await writeFolder(root, filesFor(workerManifest(plugin.id, { capabilities: plugin.granted })))
-    await writeApproved(store, plugin.id, root, { granted: plugin.granted, class: 4 })
-  }
-  const booted = await boot({ packaged: false, installDir, env: { HETU_DATA_DIR: dataDir }, platform: process.platform })
-  const runtime = new FakeRuntime()
-  // The core modules are the ones the core makes, started on the data folder as the plugins manager starts and closed
-  // at its shutdown
-  const { recording, pluginsManager, router } = wireCore({ booted, installDir, doorFile: null, runtime, confirmDelayMs: 0 })
-  open.push(async () => {
-    await pluginsManager.shutdown().catch(() => {})
-    router.close()
-    await recording.flush()
-    for (const port of runtime.ports) port.close()
-    await booted.release()
-    await rm(base, { recursive: true, force: true })
+  // The grant risk classifier off beside any switch given, so no item of a class 4 plugin asks at first use. The core
+  // modules are the ones the core makes, started on the data folder as the plugins manager starts and closed at its
+  // shutdown
+  const { pluginsManager, router, runtime, dataDir, folder } = await joinedCore({
+    switches: { ...switches, off: ['grant-risk-classifier', ...switches.off ?? []] },
+    plugins: atClass4(Object.fromEntries(folders.map(({ id, granted }) => [id, granted]))),
+    ready: true,
   })
-  await pluginsManager.start()
-  await pluginsManager.settled()
-  for (const plugin of folders) await until(() => pluginsManager.plugin(plugin.id)?.state === 'ready')
-
-  const editor: Caller = { kind: 'window', role: 'editor', n: 1 }
-  const waiting = new Map<number, (reply: Reply) => void>()
-  const receive = router.window<string>(sender => (sender === 'editor' ? editor : null))
-  let next = 1
-  const window = (action: string, args?: unknown) => new Promise<Reply>(resolve => {
-    const id = next++
-    waiting.set(id, resolve)
-    receive('editor', { v: 1, kind: 'call', id, action, args }, message => {
-      const reply = message as Reply
-      if (typeof reply.id !== 'number') return
-      waiting.get(reply.id)?.(reply)
-      waiting.delete(reply.id)
-    })
-  })
+  const window = editorWindow(router).ask
   // A call from a folder plugin's worker, its reply within the deadline a command needs
   const plugin = async (id: string, action: string, args: unknown) => (await runtime.half(id).ask(action, args, CORE_ANSWER)) as Reply | null
   return { pluginsManager, router, dataDir, folder, window, plugin }

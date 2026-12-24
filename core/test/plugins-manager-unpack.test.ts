@@ -1,10 +1,10 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Options } from 'yauzl'
 import { nameProblem, unpackLimits, unpackZip } from '../backend/plugins-manager/unpack.ts'
 import { makeZip, type ZipEntry } from './zip-maker.ts'
+import { tempDir } from './temp-dir.ts'
 
 // The reader's own size check, switched off for one test so the cap is seen to count what lands on disk and not lean on
 // the sizes a zip declares
@@ -49,20 +49,16 @@ vi.mock('node:fs/promises', async importOriginal => {
   return { ...real, open }
 })
 
-const made: string[] = []
-
 afterEach(async () => {
   reader.sizesUnchecked = false
   disk.clearFails = false
   disk.writeFails = false
   disk.shortWrites = false
-  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true })
 })
 
 // A temp folder holding an empty staging folder, so a write that climbs one level out lands where a test can see it
 async function staging(): Promise<{ base: string, into: string }> {
-  const base = await mkdtemp(path.join(tmpdir(), 'hetu-unpack-'))
-  made.push(base)
+  const base = await tempDir('hetu-unpack-')
   const into = path.join(base, 'staging')
   await mkdir(into)
   return { base, into }
