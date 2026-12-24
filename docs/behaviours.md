@@ -171,6 +171,8 @@ Tier 0's other tests, by file
 - an open note leaving its path on the driven build > saves the unsaved text of a note with ⌘Q, and opens no tab and offers nothing at the next start
 - an open note leaving its path on the driven build > opens a note gone by the next start as a tab on its old path with its draft, which never saves there
 - an open note leaving its path on the driven build > keeps a draft offered and not answered through typing, a save and another start, until Restore brings it
+- an open note leaving its path on the driven build > keeps the unsaved text of a deleted note through a Discard in the note made again, over a crash
+- an open note leaving its path on the driven build > keeps the unsaved text of two deleted notes of one path as one tab is typed in, over a crash
 
 ### core/test/tier0/journeys/notes.real.test.ts
 

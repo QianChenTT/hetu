@@ -3,9 +3,10 @@
 // one pinned row to an it, named in its message
 import { readdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
+import type { Page } from 'playwright'
 import { describe, expect, it } from 'vitest'
 import { start, until, type Instance } from '../instance.ts'
-import { binned, current, currentTab, deleteInFiles, drafts, draftsLeft, GONE_BAR, note, noteTabs, openFromFiles, quitWithKeys, renameInFiles, shownNote, step, typeInNote } from './steps.ts'
+import { binned, current, currentTab, deleteInFiles, drafts, draftsLeft, enterNotePath, GONE_BAR, note, noteTabs, openFromFiles, quitWithKeys, renameInFiles, shownNote, step, typeInNote } from './steps.ts'
 
 const MOVED_5 = 'Inbox/Inbox note 05 moved'
 
@@ -15,6 +16,12 @@ async function crashed(instance: Instance): Promise<void> {
   process.kill(await instance.app.evaluate(() => process.pid), 'SIGKILL')
   await instance.ended()
   await instance.quit()
+}
+
+// A new note at the path of the one deleted, opened in a tab of its own
+async function makeAgain(instance: Instance, editor: Page, made: string): Promise<void> {
+  await enterNotePath(instance, editor, 'New note', made.slice(0, -3))
+  await step(instance, state => state.disk.files.includes(made) && currentTab(state) === made)
 }
 
 describe('an open note leaving its path on the driven build', () => {
@@ -241,5 +248,62 @@ describe('an open note leaving its path on the driven build', () => {
     await last.click(page.getByRole('button', { name: 'Restore', exact: true }))
     await step(last, state => current(state)?.text === text)
     await last.quit()
+  })
+
+  // The tab of a deleted note holds the one copy of its text, and the note made again at the path is offered it
+  it('keeps the unsaved text of a deleted note through a Discard in the note made again, over a crash', async context => {
+    const instance = await start(context, { seeded: true })
+    const editor = await instance.editor()
+    await binned(instance)
+    await openFromFiles(instance, editor, note(4))
+    const typed = await typeInNote(instance, editor, 'ONLY1 ')
+    const text = current(typed)!.text!
+    await deleteInFiles(instance, editor, note(4))
+    await until(async () => (await drafts(instance)).some(kept => kept.text === text), 'the draft to hold the text')
+    await makeAgain(instance, editor, note(4))
+    const offered = await step(instance, state => state.noteBar?.includes('A draft of this note') === true)
+    expect(noteTabs(offered).map(tab => tab.text)).toEqual([`${note(4)} (unsaved)`, note(4)])
+    await instance.click(editor.getByRole('button', { name: 'Discard', exact: true }))
+    await step(instance, state => state.noteBar === null)
+    expect((await drafts(instance)).map(kept => kept.text)).toEqual([text])
+    await crashed(instance)
+
+    const again = await start(context, { after: instance })
+    const reopened = await again.editor()
+    await step(again, state => currentTab(state) === note(4) && state.noteBar?.includes('A draft of this note') === true)
+    await again.click(reopened.getByRole('button', { name: 'Restore', exact: true }))
+    await step(again, state => current(state)?.text === text)
+    await again.quit()
+  })
+
+  it('keeps the unsaved text of two deleted notes of one path as one tab is typed in, over a crash', async context => {
+    const instance = await start(context, { seeded: true })
+    const editor = await instance.editor()
+    await binned(instance)
+    await openFromFiles(instance, editor, note(4))
+    await typeInNote(instance, editor, 'FIRST1 ')
+    await deleteInFiles(instance, editor, note(4))
+    await until(async () => (await drafts(instance)).some(kept => kept.text?.includes('FIRST1 ')), 'the first draft')
+    await makeAgain(instance, editor, note(4))
+    const second = current(await typeInNote(instance, editor, 'SECOND1 '))!.text!
+    await deleteInFiles(instance, editor, note(4))
+    await until(async () => (await drafts(instance)).some(kept => kept.text === second), 'the second draft')
+    await instance.click(editor.getByRole('tab', { name: note(4) }).first())
+    await step(instance, state => current(state)?.text?.includes('FIRST1 ') === true)
+    const first = current(await typeInNote(instance, editor, 'FIRST2 '))!.text!
+    await until(async () => (await drafts(instance)).some(kept => kept.text === first), 'the first draft again')
+    await crashed(instance)
+
+    const again = await start(context, { after: instance })
+    const reopened = await again.editor()
+    const texts: string[] = []
+    for (const words of ['A draft of it from', 'Another draft of it from']) {
+      await step(again, state => state.noteBar?.includes(words) === true)
+      await again.click(reopened.getByRole('button', { name: 'Restore', exact: true }))
+      await step(again, state => current(state)?.text !== '' && !texts.includes(current(state)?.text ?? ''))
+      texts.push(current(await step(again, () => true))!.text!)
+    }
+    expect(texts).toEqual([first, second])
+    await again.quit()
   })
 })
