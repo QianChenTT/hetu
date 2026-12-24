@@ -241,6 +241,21 @@ describe('a quit and the editor window closing', () => {
     expect(did).toEqual(['hide editor', 'announce', `wait ${DRAFT_GRACE_CAP_MS}`, 'shutdown', 'exit'])
   })
 
+  it('goes on before the grace ends once the one editor it waits for is gone, an editor gone before the quit starting none (EP-23.16)', async () => {
+    const options = { announced: true, editors: 1 }
+    const { run, did } = electronLike(options)
+    run.editorGone()
+    await settled()
+    expect(did).toEqual([])
+    run.start()
+    await settled()
+    expect(did).toEqual(['hide editor', 'announce', `wait ${DRAFT_GRACE_CAP_MS}`])
+    options.editors = 0
+    run.editorGone()
+    await settled()
+    expect(did.slice(-2)).toEqual(['shutdown', 'exit'])
+  })
+
   it('ends once the grace ran out with a save that never lands, and not before (EP-23.16)', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const { run, editor, did } = electronLike({ announced: true, wait: later })
