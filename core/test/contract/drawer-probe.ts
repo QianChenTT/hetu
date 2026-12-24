@@ -44,7 +44,7 @@ export type Ask =
   | { op: 'read', path: string }
   | { op: 'post', data: unknown }
   | { op: 'heard' }
-// opens is what each editor.open a link click set off answered, null or the code it was refused with
+// opens is what each editor.open a link click or a frame's post set off answered, null or the code it was refused with
 export type Heard = { opened: number, views: string[], messages: unknown[], links: string[], opens: (string | null)[], changes: unknown[] }
 
 // A refusal as its code, so both sides answer plain data
@@ -63,10 +63,18 @@ export function probe(expose: (ask: (ask: Ask) => Promise<unknown>) => void) {
       let follows: string[] = []
       ctx.editor.on('opened', () => void heard.opened++)
       ctx.ui.on('view.opened', event => void heard.views.push(event.instance))
-      ctx.ui.on('view.message', event => void heard.messages.push(event.data))
+      const opening = (path: string) => ctx.editor.open(path).then(() => null, (err: { code?: string }) => err.code ?? 'failed').then(code => void heard.opens.push(code))
+      // A frame's post naming a note to open is answered, once opened, with what the frame is to open then
+      ctx.ui.on('view.message', async event => {
+        heard.messages.push(event.data)
+        const { open, then } = (event.data ?? {}) as { open?: unknown, then?: unknown }
+        if (typeof open !== 'string') return
+        await opening(open)
+        await ctx.ui.views.post(event.instance, { then })
+      })
       ctx.editor.on('link', event => {
         heard.links.push((event as { id: string }).id)
-        for (const path of follows) void ctx.editor.open(path).then(() => null, (err: { code?: string }) => err.code ?? 'failed').then(code => heard.opens.push(code))
+        for (const path of follows) void opening(path)
       })
       ctx.editor.on('changed', event => void heard.changes.push((event as { changes: unknown }).changes))
       const instanceOf = async (path: string) => (await ctx.editor.instances()).find(each => each.path === path)?.instance

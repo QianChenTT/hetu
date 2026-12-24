@@ -67,27 +67,31 @@ async function started(context: TestContext): Promise<{ instance: Instance, edit
   const [worker, watcher] = [await startedWorker('probe'), await startedWorker('watcher')]
   await watchKeyPushes(instance.app)
   const inFrame = (code: string) => frame!.evaluate(`globalThis.probeFrame.${code}`)
-  // The frame's own handler for the next click on its pad or the next keydown in it, asking to open each path there,
-  // so the open is tied to the event and not to when this harness gets to ask it
-  const arm = (on: 'click' | 'keydown', paths: string[]) => frame!.evaluate(([on, paths]) => {
-    const { view } = (globalThis as unknown as { probeFrame: { view: { open(path: string): void } } }).probeFrame
+  // The frame's own handler for the next click on its pad or the next keydown in it, asking to open each path there, or
+  // posting each to the worker, so the ask is tied to the event and not to when this harness gets to it
+  const arm = (on: 'click' | 'keydown', call: 'open' | 'post', values: unknown[]) => frame!.evaluate(([on, call, values]) => {
+    const { view } = (globalThis as unknown as { probeFrame: { view: Record<'open' | 'post', (value: unknown) => void> } }).probeFrame
     const target = on === 'click' ? document.querySelector('#pad')! : document
-    target.addEventListener(on, () => paths.forEach(path => view.open(path)), { once: true })
-  }, [on, paths] as const)
+    target.addEventListener(on, () => values.forEach(value => view[call](value)), { once: true })
+  }, [on, call, values] as const)
   const side: DrawerSide = {
     press: async (where, holdMs = 0) => void await instance.click(where === 'frame' ? frame!.locator('#pad') : editor.locator('#title'), { holdMs }),
     pressOpening: async (paths, holdMs = 0) => {
-      await arm('click', paths)
+      await arm('click', 'open', paths)
       await side.press('frame', holdMs)
     },
+    pressPosting: async data => {
+      await arm('click', 'post', [data])
+      await side.press('frame')
+    },
     enterOpening: async paths => {
-      await arm('keydown', paths)
+      await arm('keydown', 'open', paths)
       await side.enter()
     },
     // The page busy as the press, or the release of a held one, comes, so main's push and the frame's ask wait for it
     // together
     lateClick: async (paths, holdMs = 0) => {
-      await arm('click', paths)
+      await arm('click', 'open', paths)
       const box = (await element.boundingBox())!
       await busyClick(instance.app, editor, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, 100, holdMs)
     },
