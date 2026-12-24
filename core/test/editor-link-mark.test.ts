@@ -508,20 +508,27 @@ describe('the Markdown link a click on a link mark counts in', () => {
   it('is found over two lines and far past what was parsed yet', () => {
     const far = `${'a line of text\n\n'.repeat(5000)}[over\ntwo lines](b.md)\n\nend`
     const from = far.indexOf('over')
-    const laid = state([['alpha', [link(from, from + 4, 'a')]]], far)
-    // The click gives the parse 100 ms to reach the link, a deadline the parse reads off Date.now() and checks after each
-    // of its steps. On a busy runner the thread is off the processor for much of those 100 ms and the clock runs on, so
-    // the parse stops short of the link. The clock the parse reads is the thread's CPU time instead, which a busy runner
-    // leaves alone: a parse that needs more than its 100 ms of work, or a budget cut below it, still ends short and goes red
-    const cpu = () => {
-      const used = process.threadCpuUsage()
-      return (used.user + used.system) / 1000
-    }
-    const from0 = Date.now()
-    const cpu0 = cpu()
-    const clock = vi.spyOn(Date, 'now').mockImplementation(() => from0 + (cpu() - cpu0))
+    // Each click is on a state of its own, so each parses the whole way to the link
+    const laid = () => state([['alpha', [link(from, from + 4, 'a')]]], far)
+    // The click gives the parse 100 ms to reach the link, a deadline the parse reads off Date.now() after each of its
+    // steps. The clock it reads here moves by the same amount at each read: by nothing while the link is only looked for,
+    // then by the CPU time a step takes on average, so the last click ends short once a parse costs more than its 100 ms or
+    // the budget is cut below its cost. One parse timed by itself goes red on a slow machine for work that isn't the
+    // parse's: the first parses run code not compiled yet and cost over twice the later ones, reading the CPU time after
+    // each of some 5000 steps adds about a quarter, and Windows counts a thread's CPU time in ticks of about 16 ms
+    let step = 0
+    let reads = 0
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => step * reads++)
     try {
-      expect(linkClickAt(laid, from)?.counts, 'the parse reaching the link within PARSE_MS (100 ms of CPU time)').toBe(true)
+      for (let i = 0; i < 5; i++) expect(linkClickAt(laid(), from)?.counts, 'the link found by a parse with no deadline').toBe(true)
+      const timed = Array.from({ length: 10 }, laid)
+      reads = 0
+      const cpu = process.threadCpuUsage()
+      for (const each of timed) linkClickAt(each, from)
+      const used = process.threadCpuUsage(cpu)
+      const spent = (used.user + used.system) / 1000
+      step = spent / reads
+      expect(linkClickAt(laid(), from)?.counts, `the parse reaching the link within PARSE_MS (100 ms), at ${(spent / timed.length).toFixed(1)} ms of CPU time a parse`).toBe(true)
     } finally {
       clock.mockRestore()
     }
