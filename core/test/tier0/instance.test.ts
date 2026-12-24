@@ -1,0 +1,36 @@
+// The wait a start ends on: every plugin the instance holds has started, so agree never reads a hetu short of one
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { pluginsStarted } from './instance.ts'
+import type { Logged } from './log.ts'
+import { publicMessage } from './public-report.ts'
+
+const up = (plugin: string): Logged => ({ event: 'plugin.started', plugin })
+
+describe('the wait for every plugin to have started', () => {
+  let data = ''
+  const write = async (records: readonly Logged[]) => writeFile(path.join(data, 'events', 'events-1.jsonl'), records.map(record => `${JSON.stringify(record)}\n`).join(''))
+  beforeAll(async () => {
+    data = await mkdtemp(path.join(os.tmpdir(), 'hetu-started-'))
+    await mkdir(path.join(data, 'events'))
+  })
+  afterAll(() => rm(data, { recursive: true, force: true }))
+
+  // core.ready is logged over a plugin whose start failed, so it says nothing of which plugins run
+  it('fails naming each plugin that never started, in words a public log prints', async () => {
+    await write([up('links'), { event: 'plugin.failed', plugin: 'file-explorer' }, { event: 'core.ready' }])
+    const failed: Error = await pluginsStarted(data, ['file-explorer', 'links', 'mcp'], [], 100).then(() => new Error('passed'), (err: Error) => err)
+    expect(failed.message).toBe('waited 0.1 s for every plugin to start, not started file-explorer, mcp')
+    expect(publicMessage(`Error: ${failed.message}`)).toBe(failed.message)
+  })
+
+  it('counts only a start logged since the launch, so a restart waits for its own', async () => {
+    const before = [up('links')]
+    await write(before)
+    await expect(pluginsStarted(data, ['links'], before, 100)).rejects.toThrow('not started links')
+    await write([...before, up('links')])
+    await pluginsStarted(data, ['links'], before, 100)
+  })
+})
