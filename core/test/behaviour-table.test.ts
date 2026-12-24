@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { fakesDeclared, portable, render, skipMarks, unrunFakes, type Collected } from '../../scripts/behaviour-table.ts'
-import type { Part } from './contract/real-checks.ts'
+import { fakesDeclared, listedTests, portable, render, skipMarks, tier0Files, unrunFakes, type Collected } from '../../scripts/behaviour-table.ts'
+import type { Part } from './contract/behaviour-parts.ts'
 
 // The generator behind docs/behaviours.md and its check: the rows read from the tests' names, the real checks named beside
 // the contract cases and the fakes no contract side runs, all on names and sources given here
@@ -10,9 +10,9 @@ const test = (name: string, file = 'core/test/contract/a.test.ts'): Collected =>
 const tier0 = (name: string, file = 'core/test/tier0/a.real.test.ts') => test(name, file)
 
 const parts: Part[] = [
-  { name: 'storage', fake: 'MemoryStorage', source: 'the storage module', driven: null, real: [{ test: 'drafts > are kept', meets: 'one value read back' }] },
-  { name: 'lock', fake: 'memoryLock', source: 'the lock module', driven: null, real: 'No tier 0 test takes a lock, none is planned' },
-  { name: 'drawer', fake: 'FakeDrawer', source: null, driven: 'the drawer on the driven build', real: 'none' },
+  { name: 'storage', fake: 'MemoryStorage', source: 'the storage module', driven: null, checks: [{ test: 'drafts > are kept', meets: 'one value read back' }] },
+  { name: 'lock', fake: 'memoryLock', source: 'the lock module', driven: null, checks: 'No tier 0 test takes a lock, none is planned' },
+  { name: 'drawer', fake: 'FakeDrawer', source: null, driven: 'the drawer on the driven build', checks: 'none' },
 ]
 const contract = [
   test('MemoryStorage > keeps a value'), test('MemoryStorage > refuses a | pipe'), test('the storage module > keeps a value'),
@@ -39,6 +39,13 @@ describe('the behaviour table', () => {
 
   it('says at its top that a name is not a pass', () => {
     expect(made().page.split('\n').slice(0, 5).join('\n')).toContain('A test name is not a pass')
+  })
+
+  it('says how a fake is found and what a planned check names', () => {
+    const { page } = made()
+    expect(page.split('## storage')[0]).toContain('A planned real check names a test that asserts part of a behaviour, not every test that passes through')
+    expect(page.split('## Fakes with no contract cases')[1]).toContain('A fake is found by its name')
+    expect(page.split('## Fakes with no contract cases')[1]).toContain('by what it implements')
   })
 
   it('lists under each part its real checks with what they meet, or its line that none is planned', () => {
@@ -74,12 +81,12 @@ describe('the behaviour table', () => {
   it('fails on a side that collects no test and a contract side no part names', () => {
     expect(made({ contract: [...contract.filter(each => !each.name.startsWith('the lock module')), test('MemoryBus > sends')] }).problems).toEqual([
       'lock names the side `the lock module`, which collects no test',
-      'the contract tests collect the side `MemoryBus`, which no part of core/test/contract/real-checks.ts names',
+      'the contract tests collect the side `MemoryBus`, which no part of core/test/contract/behaviour-parts.ts names',
     ])
   })
 
   it('fails on a part with an empty list of checks', () => {
-    expect(made({ parts: [{ ...parts[0]!, real: [] }, ...parts.slice(1)] }).problems)
+    expect(made({ parts: [{ ...parts[0]!, checks: [] }, ...parts.slice(1)] }).problems)
       .toEqual(['storage names no tier 0 test, so it says in one line that none is planned'])
   })
 })
@@ -112,7 +119,26 @@ describe('the fakes found in code', () => {
   })
 })
 
+describe('the list of tests vitest writes', () => {
+  it('is read as a name and a file each, whatever else it says', () => {
+    expect(listedTests('[{"name":"a > b","file":"/r/a.test.ts","projectName":"x"}]')).toEqual([{ name: 'a > b', file: '/r/a.test.ts' }])
+  })
+
+  it('throws saying what was wrong when it has another shape', () => {
+    expect(() => listedTests('[{"name":"a > b"}]')).toThrow(/vitest's list of tests[\s\S]*file/)
+    expect(() => listedTests('{}')).toThrow(/vitest's list of tests[\s\S]*array/)
+  })
+})
+
 describe('the same output on every system', () => {
+  it('reads tier 0\'s test files by the patterns of its own config, the timing among them and no fixture', () => {
+    const files = tier0Files()
+    expect(files).toContain('core/test/tier0/timing.real.test.ts')
+    expect(files.some(file => file.startsWith('core/test/tier0/journeys/'))).toBe(true)
+    expect(files.filter(file => file.includes('/fixtures/') || !file.endsWith('.real.test.ts'))).toEqual([])
+    expect(files).toEqual([...files].sort())
+  })
+
   it('names a file with forward slashes from the repo root', () => {
     expect(portable('C:\\repo\\core\\test\\a.test.ts', 'C:\\repo', path.win32)).toBe('core/test/a.test.ts')
     expect(portable('/repo/core/test/a.test.ts', '/repo', path.posix)).toBe('core/test/a.test.ts')
@@ -121,5 +147,15 @@ describe('the same output on every system', () => {
   it('catches a test marked skipped, which is not collected, so the table would differ by system', () => {
     const text = "it.skipIf(win)('a', f)\ndescribe.skip('b', f)\ntest.runIf(x)('c', f)\nit.todo('d')\nit.each([1])('e', f)\ncontext.skip('for memory')"
     expect(skipMarks(text)).toEqual(['it.skipIf', 'describe.skip', 'test.runIf', 'it.todo'])
+  })
+
+  it.each(['skip', 'todo', 'only'])('catches %s given in a test\'s options', option => {
+    expect(skipMarks(`it('a', { ${option}: true }, f)`)).toEqual([`{ ${option} }`])
+    expect(skipMarks(`describe('b', { timeout: 1, ${option} }, f)`)).toEqual([`{ ${option} }`])
+    expect(skipMarks(`test.each([1])('c %s', { ${option}: win }, f)`)).toEqual([`{ ${option} }`])
+  })
+
+  it('takes no other object for a test\'s options', () => {
+    expect(skipMarks("it('a', { timeout: 1 }, () => open({ only: true }))\nit.each([{ skip: 1 }])('b', f)\nrun({ todo: 1 })")).toEqual([])
   })
 })
