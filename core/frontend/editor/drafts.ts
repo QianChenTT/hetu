@@ -124,6 +124,17 @@ export abstract class DraftSpace {
     })
   }
 
+  // The draft answered goes from the key it is kept under, aside when it was answered on its way there, and no other
+  // does. From a turn
+  protected async answered(note: { path: string }, draft: Draft, key: string | null): Promise<void> {
+    const kept = key === null ? [] : await this.keptAt(key, note.path) ?? []
+    const rest = kept.filter(each => each.at !== draft.at || each.text !== draft.text)
+    if (rest.length === kept.length) return
+    if (rest.length > 0) await this.link.call('storage.set', { key, value: rest })
+    else await this.link.call('storage.delete', { key })
+    await this.unlist([note.path])
+  }
+
   private async writeList(paths: string[]): Promise<void> {
     const set = await this.link.call('storage.set', { key: LIST, value: paths })
     if (set.ok) this.listed = new Set(paths)
