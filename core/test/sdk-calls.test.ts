@@ -1,12 +1,36 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Calls } from '../sdk/calls.ts'
 import { definePlugin, type PluginContext, run, type RunOptions } from '../sdk/plugin.ts'
 import { attempt, Refused } from '../sdk/refused.ts'
-import { Sender } from '../sdk/transport.ts'
+import { posted, Sender } from '../sdk/transport.ts'
 import { cleanup, harness, tick, worker, until } from './router-fakes.ts'
 import { clientOn, sdkTransport, type TransportOptions } from './sdk-fakes.ts'
 
 afterEach(cleanup)
+
+describe('posted', () => {
+  const thrown = new Error('could not be cloned')
+  const post = () => { throw thrown }
+
+  it('posts the message', () => {
+    const sent: unknown[] = []
+    posted(message => sent.push(message), 'a')
+    expect(sent).toEqual(['a'])
+  })
+
+  it('hands a throw to onFail', () => {
+    const failed: unknown[] = []
+    posted(post, 'a', error => failed.push(error))
+    expect(failed).toEqual([thrown])
+  })
+
+  it('says a throw on the console without onFail', () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+    posted(post, 'a')
+    expect(said.mock.calls).toEqual([['hetu: a message could not be sent', thrown]])
+    said.mockRestore()
+  })
+})
 
 // search reads notes/** and calls mcp, which serves handle from its own port
 function setup() {
