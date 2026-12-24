@@ -185,6 +185,15 @@ Tier 0's other tests, by file
 - a note's life on the driven build > keeps the Marks popover open after Escape and a click outside (T-53)
 - a note's life on the driven build > gives focus to a note whose tab was clicked, the next key landing in it (T-16)
 
+### core/test/tier0/look.real.test.ts
+
+- the editor beside the shipped views on the driven build > overlaps nothing, stays in the window and draws every view, before and after dividers move
+- the editor beside the shipped views on the driven build > draws the ground, text and the bar above as its neighbours do, each in the font it follows
+
+### core/test/tier0/raw.real.test.ts
+
+- Real text on the driven build > sits over the editor's box, follows it, takes the whole stage with no box to sit on and covers what it sits on
+
 ### core/test/tier0/state.real.test.ts
 
 - the places showing hetu's state on the driven build > agree through an outside change to an unsaved note, its Reload and the draft restored
