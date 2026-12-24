@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
@@ -14,7 +14,8 @@ const config = createRequire(import.meta.url)(path.join(repo, '.dependency-cruis
 let root = ''
 
 beforeAll(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'hetu-boundaries-'))
+  // The real path, as macOS's temp folder is a link and dependency-cruiser names files by their real place
+  root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'hetu-boundaries-')))
   for (const dir of ['core', 'scripts']) {
     cpSync(path.join(repo, dir), path.join(root, dir), { recursive: true, filter: from => !/[\\/](node_modules|dist)$/.test(from) })
   }
