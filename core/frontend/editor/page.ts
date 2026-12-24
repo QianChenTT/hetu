@@ -5,7 +5,7 @@ import type { CoreViewsPlugin } from '../../api/actions.ts'
 import { DEFAULT_LINK_COLOR, type Payload, tokenNames } from '../../api/ui.ts'
 import { Drawer, type PortLike } from './bridge.ts'
 import { accepts, type Rect, DragGesture, fraction, zoneAt } from './drag.ts'
-import { dividerMoves, type DrawHooks, sizeChildren, splitChildren, taggedOf } from './draw.ts'
+import { dividerHold, type DrawHooks, splitChildren, taggedOf } from './draw.ts'
 import { CoreLayer } from './core-layer.tsx'
 import { EditorViews } from './editor.ts'
 import { viewHooks } from './view-hooks.ts'
@@ -290,17 +290,17 @@ function start(bridge: WindowBridge): void {
     const spec = theLayers.treeOf(owner, surface).node(node)
     if (spec?.kind !== 'split') return
     const children = splitChildren(split)
-    const move = dividerMoves(children, spec, index)
-    let last = move(0)
+    const own = owner === LAYOUT_OWNER
+    const held = dividerHold(children, spec, index, own)
     // The layout draws again on every move, as what it holds changes size, so it is told to leave the drag's sizes
-    if (owner === LAYOUT_OWNER) split.dataset.dragged = ''
-    track(start, event => {
-      last = move(spec.direction === 'row' ? event.clientX - start.clientX : event.clientY - start.clientY)
-      sizeChildren(children, spec, last.sizes)
+    if (own) split.dataset.dragged = ''
+    track(start, (event, dragging) => {
+      held.move(spec.direction === 'row' ? event.clientX - start.clientX : event.clientY - start.clientY, dragging)
       theLayers.schedule()
     }, (_event, how) => {
       delete split.dataset.dragged
-      if (how !== 'cancel' && last.kept) ui.resized(owner, surface, node, last.sizes)
+      const sizes = held.end(how)
+      if (sizes !== null) ui.resized(owner, surface, node, sizes)
       else theLayers.schedule()
     })
   }

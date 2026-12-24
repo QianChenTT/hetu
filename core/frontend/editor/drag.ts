@@ -65,11 +65,11 @@ export function dividerRange(sizes: readonly number[], min: readonly number[] | 
 // A divider of hetu's own columns, whose sides narrow together in a window too narrow for their set widths. set is each
 // side's set width and null for main, which takes what the sides leave, from the widths drawn when the move began, room
 // what the columns share and index the divider, which has main on one side of it
-export type NarrowedDivider = { set: readonly (number | null)[], min: readonly number[] | undefined, from: readonly number[], room: number, index: number }
+export type ColumnDivider = { set: readonly (number | null)[], min: readonly number[] | undefined, from: readonly number[], room: number, index: number }
 
 // The side a divider moves and how far it reaches: down to its least width and up to where the other side is at its
 // least and main at its own
-function reachOf({ set, min, room, index }: NarrowedDivider) {
+function reachOf({ set, min, room, index }: ColumnDivider) {
   const side = set[index] === null ? index + 1 : index
   const main = side === index ? index + 1 : index
   const least = (at: number) => min?.[at] ?? 0
@@ -86,7 +86,7 @@ function reachOf({ set, min, room, index }: NarrowedDivider) {
 // wider than it was drawn. Any other move changes the dragged side's set width alone: its set width and the other's
 // share a window too narrow for both in proportion, so a side drawn t wide beside one set o in shared pixels is set
 // t * o / (shared - t). Null when the divider doesn't move, so nothing is kept
-export function narrowedMove(divider: NarrowedDivider, delta: number): number[] | null {
+export function columnMove(divider: ColumnDivider, delta: number): number[] | null {
   const { set, from, index } = divider
   const { side, other, shared, low, high } = reachOf(divider)
   const drawn = from[side] as number
@@ -105,7 +105,7 @@ export function narrowedMove(divider: NarrowedDivider, delta: number): number[] 
 }
 
 // What that divider announces: the size of the child before it and the least and most it can be moved to
-export function narrowedRange(divider: NarrowedDivider): { now: number, min: number, max: number } {
+export function columnRange(divider: ColumnDivider): { now: number, min: number, max: number } {
   const { from, room, index } = divider
   const { side, other, otherLeast, shared, low, high } = reachOf(divider)
   // What main is drawn at with the dragged side this wide
