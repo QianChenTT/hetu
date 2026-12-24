@@ -1,6 +1,6 @@
 import { access, chmod, mkdir, realpath, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { asOpened, baseEnv, findProgram, inside, nullDevice, runClean, throughShare, withDeclared } from '../lib/clean-env.ts'
 import { tempDir } from './temp-dir.ts'
 import { CORE_ANSWER } from './waits.ts'
@@ -292,19 +292,27 @@ describe('a program whose own child outlives it', () => {
     expect(ran.timedOut).toBe(true)
   })
 
-  // As a close of history ends Git for Windows' small git.exe and not the real one it started
-  it('tells once the child of a program ended by its signal has let go too, and not before', async () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  // As a close of history ends Git for Windows' small git.exe and not the real one it started. Detached, since node ends
+  // a child that isn't with its parent on Windows. The child gives up by itself after a minute, for a test that failed
+  it.each(['its signal', 'the deadline'])('tells once the child of a program ended by %s has let go too, and not before', async by => {
     const cwd = await temp()
-    const release = path.join(cwd, 'release')
-    const child = `const wait = () => (require('node:fs').existsSync(${JSON.stringify(release)}) ? process.exit(0) : setTimeout(wait, 20)); wait(); process.stdout.write('up')`
+    const [up, release] = [path.join(cwd, 'up'), path.join(cwd, 'release')]
+    const child = `let n = 0; const wait = () => (n++ > 3000 || require('node:fs').existsSync(${JSON.stringify(release)}) ? process.exit(0) : setTimeout(wait, 20)); wait(); require('node:fs').writeFileSync(${JSON.stringify(up)}, '')`
     const stop = new AbortController()
     let over: Promise<void> | null = null
-    const running = runClean(process.execPath, ['-e', `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(child)}], { stdio: ['ignore', 'pipe', 'inherit'], cwd: require('node:os').tmpdir() }).stdout.once('data', () => require('node:fs').writeFileSync(${JSON.stringify(path.join(cwd, 'up'))}, '')); setInterval(() => {}, 1000)`], {
+    // The deadline's timer moves by hand, so it runs out once the child is up however slow the machine
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const running = runClean(process.execPath, ['-e', `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(child)}], { stdio: 'inherit', detached: true, cwd: require('node:os').tmpdir() }); setInterval(() => {}, 1000)`], {
       cwd, env: baseEnv(), maxOutput: 1024, signal: stop.signal, left: promise => { over = promise },
+      ...(by === 'the deadline' ? { deadline: Date.now() + CORE_ANSWER } : {}),
     })
-    await expect.poll(() => access(path.join(cwd, 'up')).then(() => true, () => false), { timeout: CORE_ANSWER }).toBe(true)
-    stop.abort()
-    await running
+    await expect.poll(() => access(up).then(() => true, () => false), { timeout: CORE_ANSWER }).toBe(true)
+    if (by === 'the deadline') vi.advanceTimersByTime(CORE_ANSWER)
+    vi.useRealTimers()
+    if (by === 'its signal') stop.abort()
+    expect((await running).timedOut).toBe(by === 'the deadline')
     let told = false
     expect(over).not.toBeNull()
     void over!.then(() => { told = true })
@@ -315,10 +323,13 @@ describe('a program whose own child outlives it', () => {
     await expect.poll(() => told, { timeout: CORE_ANSWER }).toBe(true)
   })
 
-  it('tells of nothing left for a program that ends with none', async () => {
+  it('tells of nothing left for a program that ends by itself, whether a child of it runs on or not', async () => {
     const cwd = await temp()
     let left = 0
-    await runClean(process.execPath, ['-e', 'process.stdout.write("done")'], { cwd, env: baseEnv(), maxOutput: 1024, left: () => { left++ } })
+    for (const args of [leaves(), ['-e', 'process.stdout.write("done")']]) {
+      const ran = await runClean(process.execPath, args, { cwd, env: baseEnv(), maxOutput: 1024, left: () => { left++ } })
+      expect(ran.stdout.toString('utf8')).toBe('done')
+    }
     expect(left).toBe(0)
   })
 })

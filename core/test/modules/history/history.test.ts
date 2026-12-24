@@ -695,22 +695,90 @@ esac
     expect({ answered: inspect(next), texts: await textsOf(history, 'a.md') }).toEqual({ answered: expect.stringMatching(/^{ commit: /), texts: ['second', 'note a'] })
   }, LONG_TEST_BODY)
 
-  // The same history closed and started again, as hetu does when history is switched off and on
-  it.skipIf(onWindows).each(onceOver)('refuses a commit while the %s of a closed one still runs past the limit and takes it once that is over', async (cut, meets) => {
-    const small = await smallGit(cut, meets, 100_000)
-    const history = await started(where, { path: small.path, leftMs: 100 })
+  // The same history started again after a close, as hetu does when history is switched off and on
+  async function on(history: History, folder = where.notes) {
+    await history.start(where.dataDir)
+    history.role.open({ folder, dataDir: where.dataDir, installDir: where.installDir })
+  }
+
+  // A history with a commit of 'note a', closed while the step cut of a commit of 'second' is at work and started again
+  async function closedAt(cut: string, meets: string, leftMs: number) {
+    const small = await smallGit(cut, meets, 1500)
+    const history = await started(where, { path: small.path, leftMs })
     await commitOf(history, ['a.md'])
     await note(where, 'a.md', 'second')
     await small.closeAt(history)
-    await history.start(where.dataDir)
-    history.role.open({ folder: where.notes, dataDir: where.dataDir, installDir: where.installDir })
-    const commit = () => ask(history, 'history.commit', { paths: ['a.md'], message: 'next' })
+    await on(history)
+    return { small, history, commit: () => ask(history, 'history.commit', { paths: ['a.md'], message: 'next' }) }
+  }
+
+  // config.lock stands for a lock of the git still at work, since no git that runs here needs it
+  it.skipIf(onWindows).each(onceOver)('refuses a commit while the %s of a closed one still runs past the limit, its locks left alone, and takes it once that is over', async (cut, meets) => {
+    const { small, history, commit } = await closedAt(cut, meets, 100)
+    const lock = path.join(await repoDir(), 'config.lock')
+    await writeFile(lock, '')
     for (let i = 0; i < 2; i++) expect(await commit()).toEqual({ refused: { code: 'unavailable' } })
+    expect(await exists(lock)).toBe(true)
     expect(await textsOf(history, 'a.md')).toEqual(['note a'])
     await small.go()
     await small.done()
     await expect.poll(commit, { timeout: CORE_ANSWER }).toHaveProperty('commit')
+    expect(await exists(lock)).toBe(false)
     expect(await textsOf(history, 'a.md')).toEqual(['second', 'note a'])
+  }, LONG_TEST_BODY)
+
+  it.skipIf(onWindows)('commits in another folder while a git of the first still runs', async () => {
+    const { small, history, commit } = await closedAt('update-ref', 'no step', 100)
+    const other = path.join(where.base, 'other')
+    await mkdir(other)
+    await writeFile(path.join(other, 'a.md'), 'the other a')
+    await on(history, other)
+    expect(await commit()).toMatchObject({ commit: expect.stringMatching(/^[0-9a-f]{40}$/) })
+    await small.go()
+    await small.done()
+  }, LONG_TEST_BODY)
+
+  // A failed commit puts the index back only when no git left runs, so one that is over has to be forgotten
+  it.skipIf(onWindows)('puts the index back after a failed commit once the git left is over', async () => {
+    const { small, commit } = await closedAt('read-tree', 'no step', SETTLED)
+    await small.go()
+    await small.done()
+    expect(await commit()).toHaveProperty('commit')
+    await note(where, 'a.md', 'third')
+    const repo = await repoDir()
+    const target = path.join(where.base, 'target')
+    await mkdir(target)
+    await symlink(target, path.join(repo, 'refs', 'heads', 'main.lock'), 'junction')
+    expect(await commit()).toHaveProperty('refused')
+    const { stdout } = await promisify(execFile)('git', ['--git-dir', repo, 'diff-index', '--cached', '--name-only', 'refs/heads/main'])
+    expect(stdout).toBe('')
+  }, LONG_TEST_BODY)
+
+  it.skipIf(onWindows)('ends a commit that waits for a git left when history is switched off and on meanwhile', async () => {
+    const { small, history, commit } = await closedAt('read-tree', 'no step', SETTLED)
+    const waiting = commit()
+    await new Promise(resolve => setTimeout(resolve, 300)) // no event tells that the commit waits, one still on its way there is refused too
+    history.close()
+    await on(history)
+    await small.go()
+    expect(await waiting).toEqual({ refused: { code: 'unavailable' } })
+    expect(await textsOf(history, 'a.md')).toEqual(['note a'])
+    expect(await commit()).toHaveProperty('commit')
+    expect(await textsOf(history, 'a.md')).toEqual(['second', 'note a'])
+  }, LONG_TEST_BODY)
+
+  // Only a git a close ended counts as left. One that ended by itself is done, whatever it started
+  it.skipIf(onWindows)('goes on committing with a git that leaves a child behind at each commit', async () => {
+    const real = (await findProgram('git', { path: process.env.PATH, outside: [] }))!
+    const bin = path.join(where.base, 'cmd')
+    await mkdir(bin)
+    await writeFile(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *' write-tree '*) /bin/sleep 5 & ;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 })
+    const history = await started(where, { path: bin, leftMs: 100 })
+    for (const text of ['one', 'two', 'three']) {
+      await note(where, 'a.md', text)
+      expect(await ask(history, 'history.commit', { paths: ['a.md'], message: text })).toHaveProperty('commit')
+    }
+    expect(await textsOf(history, 'a.md')).toEqual(['three', 'two', 'one'])
   }, LONG_TEST_BODY)
 
   it('leaves a lock that is a link where it is and refuses the commit', async () => {
