@@ -1,6 +1,6 @@
 import { EditorState, Text } from '@codemirror/state'
 import { Tree } from '@lezer/common'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type LinkHit, linkAt, type Mark, mark, MARKS_PER_SECOND, MAX_MARKS, parseBridgeCall } from '../api/editor.ts'
 import { MAX_NAME_LENGTH } from '../api/ids.ts'
 import { OPEN_GRACE_MS } from '../api/ui-limits.ts'
@@ -11,6 +11,7 @@ import { markdownSupport } from '../frontend/editor/markdown.ts'
 import { drawMarks } from '../frontend/editor/marks.ts'
 import { Versions } from '../frontend/editor/versions.ts'
 import { fakeCore, settle } from './editor-fakes.ts'
+import { LONG_TEST_BODY } from './waits.ts'
 
 // The link mark: text drawn as a link and a Ctrl+click, Cmd+click on macOS, on it told only to the plugin that placed
 // it, the smallest link at the place winning and a tie telling no one
@@ -447,6 +448,10 @@ describe("the open a click on a link mark gives its plugin", () => {
 })
 
 describe('the Markdown link a click on a link mark counts in', () => {
+  // Which links count is asked here, not how fast, so a stalled machine can't cut the parse. The far link's test sets a clock of its own
+  beforeEach(() => void vi.spyOn(Date, 'now').mockReturnValue(0))
+  afterEach(() => vi.restoreAllMocks())
+
   const text = 'see [the note](b.md "t") and [[wiki]] with[^1] or [r][d], [s], ![i](c.png), <https://e.com>, [https://e.com], [https://e.com](), `[c](d.md)` end'
   const at = (part: string) => {
     const from = text.indexOf(part)
@@ -508,24 +513,52 @@ describe('the Markdown link a click on a link mark counts in', () => {
   it('is found over two lines and far past what was parsed yet', () => {
     const far = `${'a line of text\n\n'.repeat(5000)}[over\ntwo lines](b.md)\n\nend`
     const from = far.indexOf('over')
-    const laid = state([['alpha', [link(from, from + 4, 'a')]]], far)
-    // The click gives the parse 100 ms to reach the link, a deadline the parse reads off Date.now() and checks after each
-    // of its steps. On a busy runner the thread is off the processor for much of those 100 ms and the clock runs on, so
-    // the parse stops short of the link. The clock the parse reads is the thread's CPU time instead, which a busy runner
-    // leaves alone: a parse that needs more than its 100 ms of work, or a budget cut below it, still ends short and goes red
-    const cpu = () => {
-      const used = process.threadCpuUsage()
+    // Each click is on a state of its own, so each parses the whole way to the link
+    const laid = () => state([['alpha', [link(from, from + 4, 'a')]]], far)
+    // The click gives the parse 100 ms to reach the link, a deadline the parse reads off Date.now() after each of its
+    // steps. The clock it reads here moves by the same amount at each read: by nothing while the link is only looked for,
+    // then by what a step costs, so the last click ends short once a parse costs more than its 100 ms. A step costs the CPU
+    // time it takes on average, over parses of code already compiled, timed together: a clock read at each step would add
+    // about a quarter, and Windows counts a thread's CPU time in ticks of about 16 ms
+    let step = 0
+    let reads = 0
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => step * reads++)
+    const spentIn = (run: () => void) => {
+      const cpu = process.threadCpuUsage()
+      run()
+      const used = process.threadCpuUsage(cpu)
       return (used.user + used.system) / 1000
     }
-    const from0 = Date.now()
-    const cpu0 = cpu()
-    const clock = vi.spyOn(Date, 'now').mockImplementation(() => from0 + (cpu() - cpu0))
+    // A step costs no less than this, whatever the machine. A parse takes 4819 steps, so 82 ms at the least, about what a
+    // first parse, 26 to 38 ms on an M2 Pro, costs on a CI runner 2.4 to 2.8 times slower. A budget cut below that or a
+    // quarter more steps goes red on any machine
+    const LEAST_STEP_MS = 0.017
+    // The first parse costs under this many later ones. It was 1 to 3.3 of them in 300 runs, on slow cores and beside other
+    // load too. A machine slow for the first and fast for the rest could make that 13 (162 ms against 13), and a first
+    // parse of 1 s is about 26 on a slow runner, so the limit sits between
+    const FIRST_PARSE_TIMES = 20
     try {
-      expect(linkClickAt(laid, from)?.counts, 'the parse reaching the link within PARSE_MS (100 ms of CPU time)').toBe(true)
+      const found = 'the link found by a parse with no deadline'
+      const first = laid()
+      let counts: boolean | undefined
+      const cold = spentIn(() => { counts = linkClickAt(first, from)?.counts })
+      expect(counts, found).toBe(true)
+      for (let i = 0; i < 4; i++) expect(linkClickAt(laid(), from)?.counts, found).toBe(true)
+      const timed = Array.from({ length: 10 }, laid)
+      reads = 0
+      const spent = spentIn(() => { for (const each of timed) linkClickAt(each, from) })
+      const warm = spent / timed.length
+      const steps = reads / timed.length
+      // Not checked here: that a first parse fits the 100 ms, since on a slow runner it doesn't. One up to
+      // FIRST_PARSE_TIMES a later one passes, about 290 ms on an M2 Pro. Steps that each got slower pass too while a later
+      // parse stays under 100 ms, which on an M2 Pro is up to about 6 times slower
+      expect(cold / warm, `the first parse, ${cold.toFixed(1)} ms of CPU time, against a later one, ${warm.toFixed(1)} ms`).toBeLessThan(FIRST_PARSE_TIMES)
+      step = Math.max(spent / reads, LEAST_STEP_MS)
+      expect(linkClickAt(laid(), from)?.counts, `the parse reaching the link within PARSE_MS (100 ms), at ${warm.toFixed(1)} ms of CPU time and ${steps} steps a parse`).toBe(true)
     } finally {
       clock.mockRestore()
     }
-  })
+  }, LONG_TEST_BODY)
 
   it('is no click at all where no link mark is', () => {
     expect(linkClickAt(state([]), native.from)).toBe(null)
