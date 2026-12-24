@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { Session } from 'electron'
 import { hostOnly, parsedUrl } from '../lib/url.ts'
 import { SCHEME } from './before-ready.ts'
-import { TYPES, type ServedHost } from './lib.ts'
+import { CONTENT_TYPES, type ServedHost } from './lib.ts'
 import { frameOwner } from '../../api/ids.ts'
 
 // Each role's fixed hosts. Every page of a role lives in its session and nothing in it reaches another role's hosts.
@@ -105,7 +105,7 @@ export async function serve(role: Role, request: { url: string, method: string }
     bytes = Buffer.from(parts.join(nonce), 'utf8')
   }
   const headers = {
-    'content-type': TYPES[type],
+    'content-type': CONTENT_TYPES[type],
     'content-security-policy': at.hostname === 'workers' ? WORKERS_CSP : at.hostname === 'editor' ? editorCsp(nonce) : CSP,
     'x-content-type-options': 'nosniff',
     'cache-control': 'no-store',

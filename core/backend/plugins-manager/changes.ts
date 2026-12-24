@@ -270,7 +270,7 @@ export abstract class PluginsChanges extends PluginsInventory {
     this.bump()
   }
 
-  // Holds a plugin stopped for an update and resolves once the pump has stopped it
+  // Holds a plugin stopped for a change to what it keeps or runs and resolves once the pump has stopped it
   private stopForChange(k: Known): Promise<void> {
     k.held = { kind: 'held', state: 'stopped', reason: 'update' }
     this.replan()

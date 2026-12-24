@@ -12,7 +12,7 @@ export const IMAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-a
 
 // The content type each extension is served under, by a page's host and a plugin's. What each host serves at all is
 // its own pattern's to say
-export const TYPES: Readonly<Record<string, string>> = Object.freeze({
+export const CONTENT_TYPES: Readonly<Record<string, string>> = Object.freeze({
   html: 'text/html; charset=utf-8',
   css: 'text/css; charset=utf-8',
   js: 'text/javascript; charset=utf-8',
