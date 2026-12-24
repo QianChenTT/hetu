@@ -50,8 +50,12 @@ export type OpenNote = {
   // out of there
   draft: Draft | null
   draftFrom: string | null
-  // A draft offered on the tab was answered, so the next one is another
-  another: boolean
+  // The draft that holds the tab's text on disk, its own or one just restored into it. No other tab deletes it while the
+  // text is unsaved
+  stored: Draft | null
+  // The drafts answered on the tab, so the next one offered is another. One that is another open tab's text stays kept and
+  // isn't offered here again
+  readonly answers: Draft[]
   // Its key may hold a draft that isn't the text in its tab: one not answered or one that couldn't be read. It is read
   // and kept aside before the text is kept there and never deleted by a save
   apart: boolean
