@@ -4,7 +4,7 @@ import { draftKey } from '../frontend/editor/drafts.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
 import { HELD_MS } from '../frontend/editor/compose-hold.ts'
 import type { Editors, NoteNotice } from '../frontend/editor/note-types.ts'
-import { Notes } from '../frontend/editor/notes.ts'
+import { DRAFT_PAUSE_MS, Notes } from '../frontend/editor/notes.ts'
 import { type Answer, fakeCore } from './editor-fakes.ts'
 import { until } from './until.ts'
 
@@ -1636,6 +1636,139 @@ describe('the notes holding drafts at a start', () => {
     core.event('core.security')
     await until(() => expect(told).toMatchObject([{ kind: 'draft', path: 'a.md' }]))
     await until(() => expect(shown).toEqual([at(notes, 'a.md')[0]!.instance]))
+  })
+
+  // Refuses the read of the list until the answer it returns is put back
+  function unlistable(core: ReturnType<typeof started>['core']) {
+    const get = core.answers['storage.get']!
+    core.answers['storage.get'] = (args, sent) => ((args as { key: string }).key === LIST ? { ok: false, refusal: { code: 'failed' } } : get(args, sent))
+    return () => {
+      core.answers['storage.get'] = get
+    }
+  }
+  const listReads = (core: ReturnType<typeof started>['core']) => core.calls('storage.get').filter(call => (call.args as { key: string }).key === LIST)
+
+  it('open once the next core.security lets a list refused at start be read', async () => {
+    const { notes, core, told, shown, reopen } = startedWith({ 'a.md': 'note a', 'b.md': 'note b' }, [{ path: 'a.md', text: 'draft a', at: 900 }, { path: 'b.md', text: 'draft b' }])
+    const allow = unlistable(core)
+    const read = core.answers['luoshu.read']!
+    core.answers['luoshu.read'] = (args, sent) => ((args as { path: string }).path === 'b.md' ? { ok: false, refusal: { code: 'switched-off' } } : read(args, sent))
+    await reopen()
+    expect(notes.opened.size).toBe(0)
+    allow()
+    core.event('core.security')
+    await until(() => expect(told).toMatchObject([{ kind: 'draft', path: 'a.md' }]))
+    await until(() => expect(shown).toEqual([at(notes, 'a.md')[0]!.instance]))
+    // A path of that list refused in turn is asked once more, as at a start
+    core.answers['luoshu.read'] = read
+    core.event('core.security')
+    await until(() => expect(told).toHaveLength(2))
+    expect(at(notes, 'b.md')).toHaveLength(1)
+  })
+
+  it('ask for a list refused twice no further', async () => {
+    const { notes, core, told, reopen, space } = startedWith({ 'a.md': 'note a' }, [{ path: 'a.md', text: 'draft a' }])
+    const allow = unlistable(core)
+    await reopen()
+    core.event('core.security')
+    await until(() => expect(listReads(core)).toHaveLength(2))
+    await flush()
+    allow()
+    core.event('core.security')
+    await flush()
+    expect(listReads(core)).toHaveLength(2)
+    expect(notes.opened.size).toBe(0)
+    expect(told).toEqual([])
+    expect(space.get(LIST)).toEqual(['a.md'])
+  })
+
+  it('offer once the draft of a note the human opened while the list was refused', async () => {
+    const { notes, core, told, shown, reopen } = startedWith({ 'a.md': 'note a', 'b.md': 'note b' }, [{ path: 'a.md', text: 'draft a', at: 900 }, { path: 'b.md', text: 'draft b' }])
+    const allow = unlistable(core)
+    await reopen()
+    const a = await notes.open('a.md')
+    allow()
+    core.event('core.security')
+    await until(() => expect(at(notes, 'b.md')).toHaveLength(1))
+    await until(() => expect(shown).toEqual([at(notes, 'b.md')[0]!.instance]))
+    expect(at(notes, 'a.md').map(note => note.instance)).toEqual([a])
+    expect(told.filter(notice => notice.path === 'a.md')).toHaveLength(1)
+  })
+
+  // Refuses every storage.get until the answer it returns is put back
+  function unstorable(core: ReturnType<typeof started>['core']) {
+    const get = core.answers['storage.get']!
+    core.answers['storage.get'] = () => ({ ok: false, refusal: { code: 'failed' } })
+    return () => {
+      core.answers['storage.get'] = get
+    }
+  }
+  const offersOf = (told: NoteNotice[], path: string) => told.filter(notice => notice.kind === 'draft' && notice.path === path)
+
+  it('offer the draft of a note the human opened while nothing stored could be read', async () => {
+    const { notes, core, told, shown, reopen } = startedWith({ 'a.md': 'note a', 'b.md': 'note b' }, [{ path: 'a.md', text: 'draft a', at: 900 }, { path: 'b.md', text: 'draft b' }])
+    const allow = unstorable(core)
+    await reopen()
+    const a = await notes.open('a.md')
+    expect(told).toEqual([])
+    allow()
+    core.event('core.security')
+    await until(() => expect(offersOf(told, 'a.md')).toHaveLength(1))
+    await until(() => expect(shown).toEqual([at(notes, 'b.md')[0]!.instance]))
+    expect(offersOf(told, 'a.md')).toMatchObject([{ instance: a }])
+    expect(offersOf(told, 'b.md')).toHaveLength(1)
+  })
+
+  it('offer it once when the late list comes while that hand open still reads the draft', async () => {
+    const { notes, core, told, reopen } = startedWith({ 'a.md': 'note a', 'b.md': 'note b' }, [{ path: 'a.md', text: 'draft a', at: 900 }, { path: 'b.md', text: 'draft b' }])
+    const allow = unlistable(core)
+    await reopen()
+    const get = core.answers['storage.get']!
+    let release = () => {}
+    const held = new Promise<void>(resolve => {
+      release = resolve
+    })
+    // Holds the hand open's read of the draft alone, not the late pass's
+    let first = true
+    core.answers['storage.get'] = async (args, sent) => {
+      if ((args as { key: string }).key === keyOf('a.md') && first) {
+        first = false
+        await held
+      }
+      return get(args, sent)
+    }
+    const opening = notes.open('a.md')
+    await flush()
+    allow()
+    core.event('core.security')
+    // The late pass is at a.md, which the hand open holds
+    await until(() => expect(core.calls('storage.get').filter(call => (call.args as { key: string }).key === keyOf('a.md')).length).toBeGreaterThan(1))
+    await vi.advanceTimersByTimeAsync(10)
+    release()
+    await opening
+    await until(() => expect(at(notes, 'b.md')).toHaveLength(1))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(offersOf(told, 'a.md')).toHaveLength(1)
+  })
+
+  it('offer nothing over text typed while nothing stored could be read, and offer once it is kept', async () => {
+    const { notes, views, core, told, space, shown, reopen } = startedWith({ 'a.md': 'note a', 'b.md': 'note b' }, [{ path: 'a.md', text: 'draft a', at: 900 }, { path: 'b.md', text: 'draft b' }])
+    const allow = unstorable(core)
+    await reopen()
+    const a = await notes.open('a.md')
+    views.type(a, 'typed')
+    notes.changed(a)
+    await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+    allow()
+    core.event('core.security')
+    // b.md is shown once the late pass is past a.md, the newer of the two
+    await until(() => expect(shown).toHaveLength(1))
+    expect(offersOf(told, 'a.md')).toEqual([])
+    expect(views.texts.get(a)).toBe('typed')
+    notes.changed(a)
+    await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+    await until(() => expect(offersOf(told, 'a.md')).toHaveLength(1))
+    expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'typed' })
   })
 
   it('keep an entry whose draft could not be read', async () => {
