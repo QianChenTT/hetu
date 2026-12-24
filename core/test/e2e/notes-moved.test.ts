@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
+import { isAnyDraft, isKeptDraft } from '../draft-files.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { cleanup, editorPage, events, exited, launch, logged, openByHand, temp, tick, until, workersPage, writeOpener } from './helpers.ts'
 
@@ -81,9 +82,10 @@ async function untilBar(editor: Awaited<ReturnType<typeof editorPage>>, dataDir:
   }
 }
 
-// The files of the drafts the editor window keeps, and the draft in each
-const draftFiles = (dataDir: string) => readdir(path.join(dataDir, 'storage', 'window.editor'))
-  .then(names => names.filter(name => name.startsWith('key-draft')), () => [])
+// The files of the drafts the editor window keeps, and the draft in each. A test that kills hetu waits on these, since a
+// draft not yet under its own name is lost with it. One that none is left asks for any, one on its way included
+const draftFiles = (dataDir: string, counts = isKeptDraft) => readdir(path.join(dataDir, 'storage', 'window.editor'))
+  .then(names => names.filter(counts), () => [])
 const drafts = async (dataDir: string) => Promise.all((await draftFiles(dataDir)).map(async name => {
   // One replaced since the listing has no file under its name
   const line = await readFile(path.join(dataDir, 'storage', 'window.editor', name), 'utf8').catch(() => '{"value":{}}')
@@ -236,7 +238,7 @@ describe('the notes holding drafts at a start', () => {
       await editor.keyboard.press('ControlOrMeta+s')
       await until(async () => (await readFile(path.join(first.folder, name), 'utf8')) === as, `the file ${name} to hold ${as}`)
     }
-    await until(async () => (await draftFiles(first.dataDir)).length === 0)
+    await until(async () => (await draftFiles(first.dataDir, isAnyDraft)).length === 0)
     await quit(app, editor)
     // With no draft kept nothing reopens
     const last = await launched(first.dataDir)
@@ -267,7 +269,7 @@ describe('the notes holding drafts at a start', () => {
     const third = await launched(first.dataDir)
     await untilBar(third.editor, first.dataDir, text => said.test(text))
     await third.editor.getByRole('button', { name: 'Discard' }).click()
-    await until(async () => (await draftFiles(first.dataDir)).length === 0)
+    await until(async () => (await draftFiles(first.dataDir, isAnyDraft)).length === 0)
     await quit(third.app, third.editor)
     const last = await launched(first.dataDir)
     await openByHand(last.editor, 'z.md')
@@ -332,6 +334,7 @@ describe('a quit', () => {
     await quit(first.app, first.editor)
     const read = (name: string) => readFile(path.join(first.folder, name), 'utf8')
     expect([await read('a.md'), await read('b.md'), await read('c.md')]).toEqual(['alpha one', 'beta two', 'gamma'])
+    expect(await draftFiles(first.dataDir, isAnyDraft)).toHaveLength(1)
     expect(await drafts(first.dataDir)).toMatchObject([{ path: 'c.md', text: 'plugin gamma three', edits: ['mover'] }])
     const { editor } = await launched(first.dataDir)
     await until(async () => (await editor.locator('#note-text').innerText()).startsWith('A draft of this note'))
