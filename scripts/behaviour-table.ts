@@ -96,7 +96,7 @@ export function render(of: readonly Part[], contract: readonly Collected[], tier
     ...otherLines(of, tier0),
     '## Fakes with no contract cases', '',
     'Declared in core\'s tests or the SDK\'s testing folder and run by no contract side, so nothing compares them with the part they stand in for. A fake used only inside another fake is listed too', '',
-    'A fake is found by its name (`fake` or `memory`, as a function or a class) or by what it implements (a class of an interface, a function answering an interface with extras for the test). A stand-in with neither, such as a function that only answers an interface, is not listed', '',
+    'A fake is found by its name (`fake` or `memory`, as a function or a class) or by what it implements (a class of an interface of hetu\'s, a function answering an interface with extras for the test). A stand-in with neither, such as a function that only answers an interface, is not listed', '',
     ...fakes.map(fake => `- \`${fake.name}\` in \`${fake.file}\``),
   ]
   return { page: `${lines.join('\n')}\n`, problems: problemsOf(of, contract, tier0) }
@@ -119,13 +119,30 @@ function standsIn(name: string, made: ts.FunctionLikeDeclaration): boolean {
     && type.types.some(ts.isTypeLiteralNode) && !buildsReal(made)
 }
 
+// The names a file imports from packages, a namespace's own name among them
+function fromPackages(source: ts.SourceFile): Set<string> {
+  const found = new Set<string>()
+  for (const node of source.statements) {
+    if (!ts.isImportDeclaration(node) || !ts.isStringLiteral(node.moduleSpecifier) || node.moduleSpecifier.text.startsWith('.')) continue
+    const { name, namedBindings } = node.importClause ?? {}
+    if (name !== undefined) found.add(name.text)
+    if (namedBindings === undefined) continue
+    if (ts.isNamespaceImport(namedBindings)) found.add(namedBindings.name.text)
+    else for (const each of namedBindings.elements) found.add(each.name.text)
+  }
+  return found
+}
+
 // A declaration that stands in for something: a function above, a class named fake or memory or one implementing an
-// interface
+// interface of hetu's own. A package's interface, such as fast-check's command, is no part of hetu
 export function fakesDeclared(file: string, text: string): string[] {
   const found = new Set<string>()
+  const source = parsed(file, text)
+  const packaged = fromPackages(source)
   const visit = (node: ts.Node): void => {
     if (ts.isClassDeclaration(node) && node.name !== undefined) {
-      const implemented = node.heritageClauses?.some(clause => clause.token === ts.SyntaxKind.ImplementsKeyword) === true
+      const implemented = node.heritageClauses?.some(clause => clause.token === ts.SyntaxKind.ImplementsKeyword
+        && clause.types.some(each => !packaged.has(each.expression.getText().split('.')[0]!))) === true
       if (implemented || /^(Fake|Memory)(?=[A-Z0-9_])/.test(node.name.text)) found.add(node.name.text)
     } else if (ts.isFunctionDeclaration(node) && node.name !== undefined) {
       if (standsIn(node.name.text, node)) found.add(node.name.text)
@@ -135,7 +152,7 @@ export function fakesDeclared(file: string, text: string): string[] {
     }
     ts.forEachChild(node, visit)
   }
-  visit(parsed(file, text))
+  visit(source)
   return [...found].sort(byText)
 }
 
