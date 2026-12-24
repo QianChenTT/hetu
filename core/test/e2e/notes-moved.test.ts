@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
+import { isKeptDraft } from '../draft-files.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { cleanup, editorPage, events, exited, launch, logged, openByHand, temp, tick, until, workersPage, writeOpener } from './helpers.ts'
 
@@ -81,9 +82,10 @@ async function untilBar(editor: Awaited<ReturnType<typeof editorPage>>, dataDir:
   }
 }
 
-// The files of the drafts the editor window keeps, and the draft in each
+// The files of the drafts the editor window keeps, and the draft in each. A test that kills hetu waits on these, since a
+// draft not yet under its own name is lost with it
 const draftFiles = (dataDir: string) => readdir(path.join(dataDir, 'storage', 'window.editor'))
-  .then(names => names.filter(name => name.startsWith('key-draft')), () => [])
+  .then(names => names.filter(isKeptDraft), () => [])
 const drafts = async (dataDir: string) => Promise.all((await draftFiles(dataDir)).map(async name => {
   // One replaced since the listing has no file under its name
   const line = await readFile(path.join(dataDir, 'storage', 'window.editor', name), 'utf8').catch(() => '{"value":{}}')

@@ -4,6 +4,7 @@ import { mkdir, readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Frame, Page } from 'playwright'
 import { expect } from 'vitest'
+import { isKeptDraft } from '../../draft-files.ts'
 import { heard, mark } from '../input.ts'
 import { until, type Instance, type RunRecord } from '../instance.ts'
 import { agree, readState, viewRoot, type AgreeOptions, type State } from '../state.ts'
@@ -112,7 +113,7 @@ export async function renameInFiles(instance: Instance, editor: Page, to: string
 // The drafts the editor window keeps, each a JSON line naming its key and value, then the line's hash
 export async function drafts(instance: Instance): Promise<{ path: string, text: string, at: number }[]> {
   const space = path.join(instance.data, 'storage', 'window.editor')
-  const names = (await readdir(space).catch(() => [])).filter(name => name.startsWith('key-draft'))
+  const names = (await readdir(space).catch(() => [])).filter(isKeptDraft)
   const kept = []
   for (const name of names) {
     // A draft removed or replaced since the listing has no file under its name
