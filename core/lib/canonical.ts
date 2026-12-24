@@ -79,6 +79,27 @@ const withSep = (folder: string) => folder.endsWith(path.sep) ? folder : folder 
 // Exact on purpose: both sides come from the OS, so another spelling is another folder or a refusal, never a match
 const within = (folder: string, target: string) => target === folder || target.startsWith(withSep(folder))
 
+// The real path of a name, missing when nothing is there yet or null when what is there can't be resolved. realpath
+// answers alike for a missing name and for a link to a missing target. A write through that link would create the target
+// wherever the link points, so only a name lstat can't find either counts as missing. One lstat finds may be a folder
+// or a note made since the realpath, by a write sent beside this one, so it is resolved once more. A link to a missing
+// target fails again and gives null
+async function realOf(candidate: string): Promise<string | null> {
+  for (let tries = 0; tries < 2; tries++) {
+    try {
+      return await realpath(candidate)
+    } catch (err) {
+      if (!absent(err)) return null
+    }
+    try {
+      await lstat(candidate)
+    } catch (err) {
+      return absent(err) ? 'missing' : null
+    }
+  }
+  return null
+}
+
 // The real path of the deepest part that exists and the names under that part, which don't exist yet, each part
 // resolved from the luoshu down. null when something on the way exists and can't be resolved: a link to nowhere, a
 // loop, a folder that can't be read. A part that resolves to a dot name inside base ends the walk as a missing part
@@ -87,21 +108,9 @@ async function deepest(base: string, names: string[]): Promise<{ real: string, r
   let real = base
   for (let i = 0; i < names.length; i++) {
     const candidate = path.join(base, ...names.slice(0, i + 1))
-    let next: string
-    try {
-      next = await realpath(candidate)
-    } catch (err) {
-      if (!absent(err)) return null
-      // realpath answers alike for a missing name and for a link to a missing target. A write through that link would
-      // create the target wherever the link points, so only a name lstat can't find either counts as not there yet
-      try {
-        await lstat(candidate)
-        return null
-      } catch (err) {
-        if (!absent(err)) return null
-      }
-      return { real, rest: names.slice(i), hidden: null }
-    }
+    const next = await realOf(candidate)
+    if (next === null) return null
+    if (next === 'missing') return { real, rest: names.slice(i), hidden: null }
     const reached = within(base, next) && next !== base ? next.slice(withSep(base).length).split(path.sep) : []
     if (reached.some(isDotName)) {
       // The lstat a missing part gets too, so both take the same steps on the disk. Its answer and its error go unused,
@@ -215,7 +224,7 @@ async function stateOf(folder: string): Promise<FolderState> {
 
 // For a provider's prepare step. The string rules run first. Then the OS resolves each part that exists, with links,
 // junctions and 8.3 short names. The names that don't exist yet are kept for a write. The promise form of
-// realpath is realpath.native. Resolves once and keeps nothing open: the caller acts on exactly the path returned and
+// realpath is realpath.native. Resolves each part once, or twice when it was made meanwhile, and keeps nothing open: the caller acts on exactly the path returned and
 // the provider holds its latch on key from prepare to perform. The spellings of one name give one key, so no
 // other hetu write to that name runs in between. On Windows a name not there yet that reads like an 8.3 short name,
 // such as NEWFOL~1, is the exception: a write under another key that creates New folder name can give that folder
