@@ -250,7 +250,7 @@ async function start(): Promise<void> {
     // The one trusted window with its way into the router, made before its page loads. Its input delay lives here in
     // main, so a Confirm counts only once it armed
     const trusted = new TrustedWindow({
-      open: () => {
+      quitting: () => quitting.started(), open: () => {
         const window = show(openTrusted(BrowserWindow, sessions.trusted, LOCKED, placement(() => !quitting.started()), path.join(here, 'trusted-preload.js')))
         if (router !== null) wayIn(window, 'trusted', router)
         // The startup flow has no way out until a plugin is installed, so the window stays. Quit still ends hetu, which
