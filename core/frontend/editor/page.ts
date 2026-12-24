@@ -12,7 +12,7 @@ import { viewHooks } from './view-hooks.ts'
 import { viewsHost } from '../../api/ids.ts'
 import { CORE_KEY_NAMES, type CoreKey, coreKeyOf, keyName } from '../../api/keys.ts'
 import { Layers } from './layers.ts'
-import { type Bridge, CoreLink } from './link.ts'
+import { CoreLink } from './link.ts'
 import type { MenuActs, MenuData } from './menu.tsx'
 import { type NoteRefused, Notes } from './notes.ts'
 import { openFailedText, type NoteAction } from './note-bar.ts'
@@ -20,6 +20,7 @@ import { FOCUS_HOLD_MS, FOCUS_WATCH_MS, Frames } from './frames.ts'
 import { watchOver } from './press-boxes.ts'
 import { onOwnMessage } from '../lib/own-messages.ts'
 import { systemDrawsButtons, WindowState } from '../lib/window-bar.tsx'
+import type { WindowBridge } from '../preload/window-bridge.ts'
 import { OpenLayers } from '../ui/open-layers.ts'
 import { RawSource, rawBox } from './raw.ts'
 import { Settings } from './settings.ts'
@@ -33,7 +34,7 @@ import { type Clicked, SKELETON } from './ui-port.ts'
 // never markup a plugin or a note wrote, and what plugins draw stays below the core layer
 
 // The preload's bridge, there only in the window's top frame
-const bridge = (window as unknown as { hetu?: Bridge }).hetu
+const bridge = (window as unknown as { hetu?: WindowBridge }).hetu
 const mac = /Mac/.test(navigator.userAgent)
 // The system's own window buttons sit over the bar's left end, which keeps room for them
 if (systemDrawsButtons()) document.documentElement.classList.add('system-buttons')
@@ -65,7 +66,7 @@ function track(start: PointerEvent, moved: (event: PointerEvent, dragging: boole
   window.addEventListener('pointercancel', up, true)
 }
 
-function start(bridge: Bridge): void {
+function start(bridge: WindowBridge): void {
   const link = new CoreLink(bridge)
   link.start()
   // An open note's name, which its tab and the bar's title read from the store. The window's title and the edited dot read

@@ -3,11 +3,12 @@ import { FIRST_IN_LINE_MS, INPUT_DELAY_MS } from '../../api/trusted.ts'
 import { Arming } from './arming.ts'
 import { Held } from './held.ts'
 import { listenToInput, TrustedWindow } from './window.tsx'
-import { type Bridge, TrustedPage } from './view.ts'
+import type { WindowBridge } from '../preload/window-bridge.ts'
+import { TrustedPage } from './view.ts'
 import { systemDrawsButtons, WindowControls, WindowState } from '../lib/window-bar.tsx'
 
 // The preload's bridge, there only in the window's top frame
-const bridge = (window as unknown as { hetu?: Bridge }).hetu
+const bridge = (window as unknown as { hetu?: WindowBridge }).hetu
 
 // The strip's height in --head, which places what sticks under it and scrolls focus clear of it. In a window too small
 // for the strip to stand over a third of it, the strip goes with the page, so it never covers what it stands over

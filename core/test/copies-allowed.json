@@ -521,18 +521,6 @@
     {
       "files": [
         "core/frontend/editor/link.ts",
-        "core/frontend/trusted/view.ts"
-      ],
-      "hash": "81a0b341b3989512",
-      "at": [
-        "core/frontend/editor/link.ts:5-10",
-        "core/frontend/trusted/view.ts:18-23"
-      ],
-      "judged": "not yet"
-    },
-    {
-      "files": [
-        "core/frontend/editor/link.ts",
         "core/sdk/editor.ts"
       ],
       "hash": "3f113f71e5ec0a2f",
