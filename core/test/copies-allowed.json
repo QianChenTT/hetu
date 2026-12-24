@@ -280,18 +280,6 @@
     },
     {
       "files": [
-        "core/backend/plugins-manager/changes.ts",
-        "core/backend/plugins-manager/changes.ts"
-      ],
-      "hash": "64c06c4eb1d29f22",
-      "at": [
-        "core/backend/plugins-manager/changes.ts:275-279",
-        "core/backend/plugins-manager/changes.ts:668-672"
-      ],
-      "judged": "not yet"
-    },
-    {
-      "files": [
         "core/backend/plugins-manager/requests.ts",
         "core/backend/plugins-manager/requests.ts"
       ],

@@ -269,13 +269,18 @@ export abstract class PluginsChanges extends PluginsInventory {
     this.bump()
   }
 
+  // Holds a plugin stopped for an update and resolves once the pump has stopped it
+  private stopForUpdate(k: Known): Promise<void> {
+    k.held = { kind: 'held', state: 'stopped', reason: 'update' }
+    this.replan()
+    return this.pumped()
+  }
+
   // A running plugin stops while what it keeps is cleared, then starts again as a new incarnation
   protected async stoppedWhile<T>(k: Known, work: () => Promise<T>): Promise<T> {
     const running = k.live !== null
     if (running) {
-      k.held = { kind: 'held', state: 'stopped', reason: 'update' }
-      this.replan()
-      await this.pumped()
+      await this.stopForUpdate(k)
     }
     try {
       return await work()
@@ -666,9 +671,7 @@ export abstract class PluginsChanges extends PluginsInventory {
     await this.settle(change.others, false)
     this.raiseOwed(this.touched(change))
     if (k.live !== null) {
-      k.held = { kind: 'held', state: 'stopped', reason: 'update' }
-      this.replan()
-      await this.pumped()
+      await this.stopForUpdate(k)
     }
     if (old.version !== to) {
       await this.clearSpace('cache', id).catch(() => this.note('fault', { plugin: id, step: 'cache' }))
