@@ -304,6 +304,19 @@ describe('the install actions main serves', () => {
     expect(made.stagings.held(staged.staged)).toBeNull()
   })
 
+  it('answers a newer version of an installed plugin with the version it replaces, its class and no problem', async () => {
+    const made = await joined()
+    await made.pluginsManager.start()
+    const first = await made.pluginsManager.stagedAnswer(await made.stagings.stagePicked('folder', await picked(made.base, plugin('search', { capabilities: [notes] }))))
+    if (!('staged' in first)) throw new Error('nothing staged')
+    const answer = await made.pluginsManager.request({ kind: 'plugin.install', staged: first.staged, plugins: [{ id: 'search', digest: first.plugins[0].digest }] }, trusted)
+    if (!('held' in answer)) throw new Error('applied at once')
+    await made.pluginsManager.confirm(answer.held, {})
+    const newer = await made.pluginsManager.stagedAnswer(await made.stagings.stagePicked('folder', await picked(made.base, plugin('search', { version: '1.0.1', capabilities: [notes] }), 'newer')))
+    if (!('staged' in newer)) throw new Error('nothing staged')
+    expect(newer.plugins).toMatchObject([{ id: 'search', version: '1.0.1', class: 1, replaces: '1.0.0', problem: null }])
+  })
+
   it('serves a release by its handle and a zip by its place, refusing a place past the list', async () => {
     const { fetch } = github({ 'a.zip': zipOf(plugin('alpha')) })
     const made = await joined(fetch)

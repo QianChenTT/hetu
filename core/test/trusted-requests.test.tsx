@@ -21,7 +21,7 @@ const request = (over: Partial<NonNullable<Screen['request']>> = {}): NonNullabl
 })
 const found = (over: object = {}): InstallBox => ({
   step: 'found', staged: 's1', source: 'From the zip "p.zip"', unsigned: 'unsigned', leftOut: null, count: '1 of 1 ticked', ready: true, busy: false,
-  plugins: [{ id: 'p', label: 'p, version 1', line: 'Class 1', high: false, lines: ['why'], grants: [{ sentence: 'It asks for nothing', commands: [] }], problem: null, picked: true }], ...over,
+  plugins: [{ id: 'p', label: 'p, version 1', line: 'Class 1 · replaces version 1.0.0', high: false, lines: ['why'], grants: [{ sentence: 'It asks for nothing', commands: [] }], problem: null, picked: true }], ...over,
 } as InstallBox)
 
 // A request named by its id alone stands for the one drawn, unchanged since it was armed
@@ -125,7 +125,7 @@ describe('what Install found', () => {
   it('draws each plugin with its tick, class, grants and why, in the place and with the labels it had', () => {
     const markup = draw({ installing: found() })
     expect(markup).toContain('<section class="request installing" aria-labelledby="installing-heading"><h1 id="installing-heading" tabindex="-1">Install these plugins</h1><p>From the zip &quot;p.zip&quot;</p><p class="unsigned">unsigned</p>')
-    expect(markup).toContain('<input type="checkbox" data-key="tick:p" checked=""/> p, version 1</label></legend><p>Class 1</p><ul aria-label="What p may do"><li>It asks for nothing</li></ul><ul class="why" aria-label="Why p has its class"><li>why</li></ul></fieldset>')
+    expect(markup).toContain('<input type="checkbox" data-key="tick:p" checked=""/> p, version 1</label></legend><p>Class 1 · replaces version 1.0.0</p><ul aria-label="What p may do"><li>It asks for nothing</li></ul><ul class="why" aria-label="Why p has its class"><li>why</li></ul></fieldset>')
   })
 
   it('draws Cancel and Install in one bar after every card, with the count ticked', () => {
