@@ -22,6 +22,7 @@ import { logged, type Logged } from './log.ts'
 import { takeLock } from './lock.ts'
 import { seed } from './seed.ts'
 import { waitForMemory } from './memory.ts'
+import { killTree } from './processes.ts'
 import { drivenOutDir, filesUnder, pluginsProvenance, readBuildStamp, sha256Of, type BuildStamp, type PluginsProvenance } from './provenance.ts'
 
 export const repo = path.join(import.meta.dirname, '..', '..', '..')
@@ -66,11 +67,11 @@ export const QUIT_HANG = 20_000
 export const hungQuit = (last: string) => new Error(`the quit took over ${QUIT_HANG / 1000} s and the app was killed. The log's last records: ${last}`)
 
 // Playwright's close() asks main for app.quit() and waits for the process to exit with no limit of its own, so a quit
-// that hangs would hold it forever. It gets SETTLED, then the process is killed
+// that hangs would hold it forever. It gets SETTLED, then the app is killed
 export async function closeOrKill(app: ElectronApplication, child: ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return
   const closed = await Promise.race([app.close().then(() => true, () => true), sleep(SETTLED).then(() => false)])
-  if (!closed && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+  if (!closed) await killTree(child)
 }
 
 export const isSerial = (ids: readonly string[]) => ids.includes('mcp')
@@ -133,6 +134,8 @@ export type Options = {
   // Stand-ins for the memory reading and how long to wait for memory, for the gate's own test
   free?: () => number
   memoryWaitMs?: number
+  // A shorter QUIT_HANG, for the test of a quit that hangs
+  quitHangMs?: number
 }
 
 export type RunRecord = {
@@ -283,6 +286,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
   const presses: RunRecord['presses'] = []
   let tracing = false
   let record: RunRecord | null = null
+  let failed: Error | null = null
   const begun = Date.now()
   // A restart of the same data folder finds the core.ready records of the runs before it
   const before = await logged(data)
@@ -303,7 +307,10 @@ export async function start(context: TestContext, options: Options = {}): Promis
   await watchInput(app)
 
   held.quit = async () => {
+    // A hang the test caught is told again, so its cleanup fails the test
+    if (failed !== null) throw failed
     if (record !== null) return record
+    const limit = options.quitHangMs ?? QUIT_HANG
     let focus: RunRecord['focus'] = 'unknown'
     let quitMs: number | null = null
     let exitCode: number | null = null
@@ -316,23 +323,27 @@ export async function start(context: TestContext, options: Options = {}): Promis
         await closed
         exitCode = child.exitCode
       } else {
-        focus = await focusNow(app).catch(() => 'unknown' as const)
-        await detachDebuggers(app).catch(() => {
-          // A main already gone has no debugger left to let go of
-        })
-        if (tracing) {
-          trace = await app.context().tracing.stop({ path: tracePath }).then(() => tracePath, (err: unknown) => {
-            console.warn(`tier 0 lost the trace: ${String(err)}`)
-            return null
+        const readied = async () => {
+          focus = await focusNow(app).catch(() => 'unknown' as const)
+          await detachDebuggers(app).catch(() => {
+            // A main already gone has no debugger left to let go of
           })
+          if (tracing) {
+            trace = await app.context().tracing.stop({ path: tracePath }).then(() => tracePath, (err: unknown) => {
+              console.warn(`tier 0 lost the trace: ${String(err)}`)
+              return null
+            })
+          }
         }
+        // A main already stuck answers none of these, so the quit is asked for all the same
+        if (await Promise.race([readied(), sleep(limit).then(() => 'stuck')]) === 'stuck') console.warn(`tier 0 asked for the quit without the focus or the trace, not read within ${limit / 1000} s`)
         const exited = new Promise<number | null>(resolve => child.once('exit', code => resolve(code)))
         const asked = Date.now()
         // The quit takes main down while the call is out, so its answer never comes
         void app.evaluate(({ app }) => app.quit()).catch(() => {})
-        const ended = await Promise.race([exited, sleep(QUIT_HANG).then(() => 'hung' as const)])
+        const ended = await Promise.race([exited, sleep(limit).then(() => 'hung' as const)])
         hung = ended === 'hung'
-        if (ended === 'hung') child.kill('SIGKILL')
+        if (ended === 'hung') await killTree(child)
         else [quitMs, exitCode] = [Date.now() - asked, ended]
         await Promise.race([closed, sleep(CORE_ANSWER)])
       }
@@ -345,7 +356,10 @@ export async function start(context: TestContext, options: Options = {}): Promis
       }
       await writeFile(path.join(folder, 'record.json'), `${JSON.stringify(record, null, 2)}\n`)
     }
-    if (hung) throw hungQuit((await logged(data)).slice(-6).map(each => each.event).join(', '))
+    if (hung) {
+      failed = hungQuit((await logged(data)).slice(-6).map(each => each.event).join(', '))
+      throw failed
+    }
     return record
   }
   await app.context().tracing.start({ screenshots: true, snapshots: true })
