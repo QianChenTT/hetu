@@ -12,7 +12,7 @@ import { expect } from 'vitest'
 import { CORE_ANSWER } from '../../waits.ts'
 import { until, type Instance } from '../instance.ts'
 import { agree, readState, type State } from '../state.ts'
-import { current, deleteInFiles, enterNotePath, escapeViewsMenu, explorer, GONE_BAR, noteTabs, openFromFiles, openViewsMenu, renameInFiles, saveNote, shownNote, step, typeInNote } from './steps.ts'
+import { current, deleteInFiles, enterNotePath, escapeViewsMenu, explorer, GONE_BAR, nameBoxClosed, noteTabs, openFromFiles, openViewsMenu, renameInFiles, saveNote, shownNote, step, typeInNote } from './steps.ts'
 
 export type Tab = { path: string, text: string, unsaved: boolean, gone: boolean }
 // current is a place in tabs, which stand in the order opened. selected is a note's path. binned holds each deleted
@@ -138,11 +138,6 @@ function moved(model: Model, from: string, to: string): void {
   model.selected = to
 }
 
-const nameBoxClosed = async (editor: Page) => {
-  const files = await explorer(editor)
-  await until(async () => !await files.getByRole('textbox', { name: 'Note path' }).isVisible(), 'the name box closed')
-}
-
 // A name that is taken is refused: the box says so, Escape closes it and nothing changes
 async function refused({ instance, editor }: Real, button: 'New note' | 'Rename', to: string): Promise<void> {
   await enterNotePath(instance, editor, button, bare(to))
@@ -191,9 +186,10 @@ const remove: Planner = model => {
   }
 }
 
-// A new note is written empty and selected. Files opens it only when its answer came within OPEN_WITHIN_MS of the Enter,
-// so whether it is open is the machine's speed. Either is checked in full, then the note is opened from its row, which
-// leaves one state, so what follows is the same on a slow machine
+// A new note is written empty, selected and opened. hetu puts it in front when its answer came within OPEN_GRACE_MS of
+// the Enter, else behind the note in front, or in front with none there, so which is the machine's speed. Either is
+// checked in full, then the note is opened from its row, which leaves one state, so what follows is the same on a slow
+// machine
 const make = (folder: string, name: string): Planner => model => {
   const note = `${folder}${name}.md`
   if (note in model.files) return { says: `new note ${note}, a name taken`, act: real => refused(real, 'New note', note), change: () => {} }
@@ -203,13 +199,15 @@ const make = (folder: string, name: string): Planner => model => {
   written.selected = note
   const opened = structuredClone(written)
   show(opened, note)
+  const behind = structuredClone(opened)
+  behind.current = model.current ?? opened.current
   return {
     says: `new note ${note} and open it`,
     act: async real => {
       const { instance, editor } = real
       await enterNotePath(instance, editor, 'New note', bare(note))
       await nameBoxClosed(editor)
-      await awaitMatch(real, written, opened)
+      await awaitMatch(real, opened, behind)
       await openFromFiles(instance, editor, note)
     },
     change: after => Object.assign(after, opened),
