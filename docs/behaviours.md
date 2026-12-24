@@ -142,7 +142,7 @@ Tier 0's other tests, by file
 
 - a tier 0 instance > opens Welcome and the trusted window twice on the driven build with the shipped plugins, never the active app, and records what happened
 - a tier 0 instance > installs a profile's plugins through the trusted window's install flow and records the zip it installed
-- a tier 0 instance > keeps a failed test's trace and folders, only a passed one's record, and skips for memory saying so
+- a tier 0 instance > keeps a failed test's trace and folders, only a passed one's record, ends an app that hangs at its quit and skips for memory, each saying so
 - a tier 0 instance > starts the shipped plugins written approved with no request waiting
 - a tier 0 instance > returns from start once every plugin started, at a first start and at a restart of its data folder
 - a tier 0 instance > marks a profile holding mcp as one that runs alone
