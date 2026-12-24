@@ -277,7 +277,7 @@ export function createHistory(options: HistoryOptions = {}): History {
     return target
   }
 
-  async function commit(repo: Repo, call: Call, targets: readonly Canonical[]): Promise<unknown> {
+  async function commit(repo: Repo, call: Call, targets: readonly Canonical[], under: Folder): Promise<unknown> {
     const { message } = call.args as { message: string }
     // Every note is read before git hears of any, so a file over the cap commits none of the call
     const notes: { path: string, bytes: Buffer | null }[] = []
@@ -311,6 +311,8 @@ export function createHistory(options: HistoryOptions = {}): History {
       }
     }
     await unlock(repo.dir, call.deadline)
+    // Off and on again, or another folder picked, while it waited ends it as it ends a call in the queue
+    if (opening !== under) throw refused('unavailable')
     const parent = await head(repo)
     // The index starts as the last commit, so nothing an earlier git staged goes into this one
     await git(repo, parent === null ? ['read-tree', '--empty'] : ['read-tree', parent])
@@ -452,7 +454,7 @@ export function createHistory(options: HistoryOptions = {}): History {
         if (Date.now() > call.deadline) throw refused('timeout')
         if (home === null || opening !== under) throw refused('unavailable')
         const repo = await repoOf(under)
-        if (call.action === 'history.commit') return commit(repo, call, targets)
+        if (call.action === 'history.commit') return commit(repo, call, targets, under)
         if (call.action === 'history.log') return log(repo, call, targets[0])
         if (call.action === 'history.read') return read(repo, call, targets[0])
         throw refused('invalid')

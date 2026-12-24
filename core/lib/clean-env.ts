@@ -165,9 +165,10 @@ export type RunOptions = {
   deadline?: number
   // Ends the program when aborted
   signal?: AbortSignal
-  // Told when the program has ended and a process it started still holds its output, as the real git does once the small
-  // git.exe that Git for Windows puts on the PATH is ended. over resolves once the last such process lets go. With no
-  // left the output is closed under them
+  // Told when the program was ended here, by the signal or at the deadline, and a process it started still holds its
+  // output, as the real git does once the small git.exe that Git for Windows puts on the PATH is ended. over resolves
+  // once the last such process lets go. With no left, or for a program that ended by itself, the output is closed under
+  // them
   left?: (over: Promise<void>) => void
 }
 
@@ -206,7 +207,9 @@ export function runClean(program: string, args: readonly string[], options: RunO
     }
     const stdout = collect(child.stdout)
     const stderr = collect(child.stderr)
-    const end = () => { child.kill() }
+    let cut = false
+    // kill answers false for a program that has already ended by itself
+    const end = () => { cut = child.kill() || cut }
     const left = options.deadline === undefined ? null : Math.min(Math.max(0, options.deadline - Date.now()), MAX_TIMER_MS)
     const timer = left === null ? null : setTimeout(() => {
       timedOut = true
@@ -225,7 +228,7 @@ export function runClean(program: string, args: readonly string[], options: RunO
       if (settled) return
       done()
       // A child of the program may still hold the pipes. What it writes later is the child's, not the program's
-      if (over !== undefined && options.left !== undefined) options.left(over)
+      if (cut && over !== undefined && options.left !== undefined) options.left(over)
       else {
         child.stdout.destroy()
         child.stderr.destroy()
