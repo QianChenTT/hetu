@@ -12,6 +12,7 @@
     "./hetu.css": "./hetu.css"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
     "@lezer/common": "^1.5.5",
     "acorn": "^8.19.0",
     "acorn-walk": "^8.3.5",
