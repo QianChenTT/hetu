@@ -556,18 +556,6 @@
     },
     {
       "files": [
-        "core/frontend/editor/views.ts",
-        "core/frontend/editor/views.ts"
-      ],
-      "hash": "146f308439435338",
-      "at": [
-        "core/frontend/editor/views.ts:95-99",
-        "core/frontend/editor/views.ts:103-107"
-      ],
-      "judged": "not yet"
-    },
-    {
-      "files": [
         "core/frontend/workers/host.ts",
         "core/frontend/workers/host.ts"
       ],
