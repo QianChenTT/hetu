@@ -3,7 +3,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 
-export type Logged = { event: string, kind?: string, target?: string }
+export type Logged = { event: string, kind?: string, target?: string, plugin?: string }
 
 const segment = /^events-(\d+)\.jsonl$/
 export async function logged(data: string): Promise<Logged[]> {

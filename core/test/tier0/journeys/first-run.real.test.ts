@@ -16,7 +16,7 @@ import { StateStore } from '../../../backend/boot/state.ts'
 import { noticeText } from '../../../frontend/editor/shell.ts'
 import { Dropped } from '../input.ts'
 import { armed, EMITTED_SHOW, PICKER_FOCUS, profiles, showUnseen, start, tickClass4, until, type Instance } from '../instance.ts'
-import { counted } from '../log.ts'
+import { counted, logged } from '../log.ts'
 import { listenerOn, parentOf } from '../processes.ts'
 import { agree } from '../state.ts'
 import { openInstall, rowOf, switchOf } from '../../trusted-rows.ts'
@@ -303,6 +303,8 @@ describe('first run and plugins on the driven build', () => {
       })
       asked.end('{}')
     })
+    // The door answers while mcp is still starting, and an mcp that never starts is named here before its switch is missed
+    await until(async () => (await logged(instance.data)).some(record => record.event === 'plugin.started' && record.plugin === 'mcp'), 'mcp started', SETTLED)
     await until(async () => await door() === 401, 'the door answering', SETTLED)
     expect(await door('localhost:4747')).toBe(403)
     const pipe = pipeName(process.platform, userInfo().username)
@@ -312,8 +314,8 @@ describe('first run and plugins on the driven build', () => {
     expect(await piped()).toBe(true)
     // The listener is this instance's, a process under its main
     const main = instance.app.process().pid!
-    const parents = (pid: number): number[] => (pid <= 1 ? [] : pid === main ? [pid] : [pid, ...parents(parentOf(pid))])
-    expect(parents(listenerOn(4747))).toContain(main)
+    const parents = async (pid: number): Promise<number[]> => (pid <= 1 ? [] : pid === main ? [pid] : [pid, ...await parents(await parentOf(pid))])
+    expect(await parents(await listenerOn(4747))).toContain(main)
     await agree(instance)
 
     const trusted = await instance.trusted()
