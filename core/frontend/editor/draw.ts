@@ -196,6 +196,8 @@ export class TreeView {
   }
 
   private writes = 0
+  // The arrow presses a focused divider is in the middle of
+  private readonly arrows = new WeakMap<HTMLElement, ReturnType<typeof arrowSteps>>()
 
   // A property set only when it differs, counted
   private put(element: HTMLElement, name: string, value: string): void {
@@ -401,6 +403,7 @@ export class TreeView {
     divider.setAttribute('role', 'separator')
     divider.setAttribute('aria-orientation', node.direction === 'row' ? 'vertical' : 'horizontal')
     divider.addEventListener('focus', () => this.announce(divider))
+    divider.addEventListener('blur', () => this.arrows.delete(divider))
     divider.addEventListener('keydown', event => {
       const delta = event.isTrusted && !event.altKey && !event.ctrlKey && !event.metaKey ? dividerDelta(event.key, node.direction) : null
       if (delta === null) return
@@ -447,9 +450,15 @@ export class TreeView {
     const at = this.splitOf(divider)
     if (at === null) return null
     const children = splitChildren(at.split)
-    const { sizes, kept } = dividerMoves(children, at.spec, Number(divider.dataset.divider))(delta)
-    sizeChildren(children, at.spec, sizes)
-    return kept ? sizes : null
+    const index = Number(divider.dataset.divider)
+    if (narrowableSetSizes(children).every(size => size === null)) {
+      const { sizes } = dividerMoves(children, at.spec, index)(delta)
+      sizeChildren(children, at.spec, sizes)
+      return sizes
+    }
+    let run = this.arrows.get(divider)
+    if (run === undefined || !run.holds(children)) this.arrows.set(divider, run = arrowSteps(children, at.spec, index))
+    return run.step(delta)
   }
 
   // Every divider of the tree announcing where it stands, which the page asks once the boxes are laid out
@@ -646,6 +655,28 @@ export function dividerMoves(children: readonly HTMLElement[], spec: Extract<UiN
   return delta => {
     const moved = narrowedMove(narrowed, delta)
     return { sizes: moved ?? unmoved, kept: moved !== null }
+  }
+}
+
+// The arrow presses on one divider of hetu's own columns, counted from where the first found them as one drag is, so
+// the opposite arrow gives back what a press took, the pushed side's set width too. A press that moves nothing is not
+// counted. holds answers whether the columns still stand as the last press left them
+export function arrowSteps(children: readonly HTMLElement[], spec: Extract<UiNode, { kind: 'split' }>, index: number): { step: (delta: number) => number[] | null, holds: (now: readonly HTMLElement[]) => boolean } {
+  const move = dividerMoves(children, spec, index)
+  const room = () => roomOf(children[0]?.parentElement ?? null, spec.direction)
+  const began = room()
+  let total = 0
+  let last = move(0).sizes
+  return {
+    step(delta) {
+      const { sizes } = move(total + delta)
+      if (sizes.every((size, at) => size === last[at])) return null
+      total += delta
+      last = sizes
+      sizeChildren(children, spec, sizes)
+      return sizes
+    },
+    holds: now => room() === began && narrowableSetSizes(now).every((size, at) => now[at] === children[at] && (size === null || size === last[at])),
   }
 }
 

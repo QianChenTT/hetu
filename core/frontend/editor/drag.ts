@@ -81,17 +81,27 @@ function reachOf({ set, min, room, index }: NarrowedDivider) {
   return { side, main, other, otherLeast, shared, low: least(side), high: Math.max(least(side), shared - otherLeast) }
 }
 
-// The set widths once the divider moved by delta: the dragged side's alone changes, to the one that draws it under the
-// pointer. Its set width and the other's share a window too narrow for both in proportion, so a side drawn t wide beside
-// one set o in shared pixels is set t * o / (shared - t). Null when the divider doesn't move, so nothing is kept
+// The set widths once the divider moved by delta, the dragged side drawn under the pointer. A move that widens it past
+// the room there is pushes the other side, and then both are set to what they draw at, rounded down, so neither is set
+// wider than it was drawn. Any other move changes the dragged side's set width alone: its set width and the other's
+// share a window too narrow for both in proportion, so a side drawn t wide beside one set o in shared pixels is set
+// t * o / (shared - t). Null when the divider doesn't move, so nothing is kept
 export function narrowedMove(divider: NarrowedDivider, delta: number): number[] | null {
   const { set, from, index } = divider
   const { side, other, shared, low, high } = reachOf(divider)
   const drawn = from[side] as number
   const want = Math.min(high, Math.max(low, drawn + (side === index ? delta : -delta)))
   if (Math.abs(want - drawn) < 0.5) return null
-  const width = want + other <= shared ? want : (want * other) / (shared - want)
-  return set.map((size, at) => (at === side ? Math.min(MAX_VIEW_SIZE, Math.round(width)) : size ?? (from[at] as number)))
+  const over = want + other > shared
+  const pushes = over && want > drawn
+  // A hair under a whole number is that number
+  const whole = (width: number) => Math.floor(width + 1e-6)
+  const width = pushes ? whole(want) : Math.round(over ? (want * other) / (shared - want) : want)
+  return set.map((size, at) => {
+    if (at === side) return Math.min(MAX_VIEW_SIZE, width)
+    if (size === null) return from[at] as number
+    return pushes ? whole(shared - want) : size
+  })
 }
 
 // What that divider announces: the size of the child before it and the least and most it can be moved to
