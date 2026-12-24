@@ -117,6 +117,8 @@ export type QuitWindow = { close(): void, hide(): void, isDestroyed(): boolean }
 export type QuitRunParts<W> = {
   // The windows a human sees
   windows(): Iterable<W>
+  // Hides the app as a whole where the system can, nothing elsewhere
+  hideApp(): void
   // How many editor windows are open with a page that hears core.quitting, each of which says once its drafts are kept
   editors(): number
   // Whether the windows get a grace to keep their drafts, asked once as the quit starts
@@ -173,7 +175,10 @@ export class QuitRun<W extends QuitWindow> {
       for (const window of this.parts.windows()) this.close(window)
       await this.parts.finish()
     }).then(() => this.parts.exit(unheard), (err: unknown) => this.parts.exit(err))
-    if (graced) for (const window of this.parts.windows()) if (!window.isDestroyed()) window.hide()
+    if (!graced) return
+    // The app before its windows: a macOS full screen whose window alone hides stays up empty until the process ends
+    this.parts.hideApp()
+    for (const window of this.parts.windows()) if (!window.isDestroyed()) window.hide()
   }
 
   // An editor window said its drafts are kept after core.quitting. No other window and no plugin ends the grace. One

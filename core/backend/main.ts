@@ -52,6 +52,11 @@ function tell(err: unknown): void {
   dialog.showErrorBox('hetu could not start', reason(err))
 }
 
+// Only macOS hides an app as a whole. A native box that opens after it shows the app again
+const hideApp = () => {
+  if (process.platform === 'darwin') app.hide()
+}
+
 // Where a window a human sees opens, quiet in a run from the source that asks for it, and whether it may still show once
 // it has drawn
 const placement = (mayShow: () => boolean) => ({
@@ -133,7 +138,7 @@ async function start(): Promise<void> {
   // no text to save and never answers, so no quit waits for it
   const hearing = new Set<BrowserWindow>()
   const quitting = new QuitRun<BrowserWindow>({
-    windows: () => seen,
+    windows: () => seen, hideApp,
     editors: () => hearing.size,
     // A quit the human asked for: windows hear core.quitting and get a moment to keep their drafts, as after a failure
     graced: () => ending.asked() && routerOf !== null && [...seen].some(window => !window.isDestroyed()),
