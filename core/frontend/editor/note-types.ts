@@ -34,6 +34,9 @@ export type OpenNote = {
   // The luoshu's version of the text the buffer started from or last saved, empty for a tab opened gone until a draft is
   // restored into it
   version: string
+  // The version an outside notice told last, which Keep mine takes as the one the text is saved over. Null once a newer
+  // read or save says what the file holds
+  told: string | null
   dirty: boolean
   // Counts the human's and the plugins' changes, so a save knows whether the text moved while it was on its way
   changes: number

@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Page, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -142,6 +142,51 @@ describe('a save from outside while the human composes', () => {
     await until(async () => (await doc(editor)) === 'from outside')
     await bar.getByRole('button', { name: 'Restore' }).click()
     await until(async () => (await doc(editor)) === 'helloni world')
+  })
+})
+
+// EP-19.21: Keep mine is the human's choice over the version the notice told, so Ctrl+S after it replaces that version
+describe('Ctrl+S after Keep mine', () => {
+  it('writes the typed text over the file another program saved, and is refused once it was saved again', async () => {
+    const { editor, folder } = await started('hello world', {})
+    const file = path.join(folder, 'a.md')
+    const bar = editor.locator('#note-bar')
+    const unsaved = () => until(async () => (await editor.locator('#title').innerText()) === 'a.md (unsaved)')
+    await caretAt(editor, 5)
+    await editor.keyboard.type(' typed')
+    await unsaved()
+    await writeFile(file, 'from outside')
+    await bar.getByRole('button', { name: 'Keep mine' }).click()
+    await until(async () => !(await bar.isVisible()))
+    await editor.keyboard.press('ControlOrMeta+s')
+    await until(async () => (await readFile(file, 'utf8')) === 'hello typed world')
+    await until(async () => (await editor.locator('#title').innerText()) === 'a.md')
+    expect(await bar.isVisible()).toBe(false)
+    // The choice was for that version alone
+    await editor.keyboard.type('!')
+    await unsaved()
+    await writeFile(file, 'from outside, newer')
+    await until(() => bar.getByRole('button', { name: 'Keep mine' }).isVisible())
+    await editor.keyboard.press('ControlOrMeta+s')
+    await until(async () => (await editor.locator('#note-text').innerText()).includes('Your text is kept as a draft'))
+    expect(await readFile(file, 'utf8')).toBe('from outside, newer')
+  })
+
+  it('writes the text kept from the notice a composition held', async () => {
+    const { app, editor, dataDir, folder } = await started('hello world', {})
+    const file = path.join(folder, 'a.md')
+    await caretAt(editor, 5)
+    await compose(app, 'ni')
+    await settle(editor)
+    await saved(editor, dataDir, 1)
+    await writeFile(file, 'from outside')
+    const keepMine = editor.locator('#note-bar').getByRole('button', { name: 'Keep mine' })
+    await until(() => keepMine.isVisible(), HELD_MS + DRAWN)
+    await keepMine.click()
+    await until(async () => !(await editor.locator('#note-bar').isVisible()))
+    await editor.keyboard.press('ControlOrMeta+s')
+    await until(async () => (await readFile(file, 'utf8')) === 'helloni world')
+    expect(await doc(editor)).toBe('helloni world')
   })
 })
 

@@ -454,7 +454,10 @@ function start(bridge: Bridge): void {
       store.dropNotice(id)
       void theNotes.reload(id).then(() => store.noteChanged(id))
     },
-    'keep-mine': endNotice,
+    'keep-mine': id => {
+      theNotes.keepMine(id)
+      endNotice(id)
+    },
     dismiss: endNotice,
     'take-over': id => void theNotes.takeOver(id).then(saved => {
       if (saved !== null) settled(id, saved)
