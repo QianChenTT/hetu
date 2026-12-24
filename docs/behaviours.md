@@ -147,6 +147,10 @@ Tier 0's other tests, by file
 - a tier 0 instance > returns from start once every plugin started, at a first start and at a restart of its data folder
 - a tier 0 instance > marks a profile holding mcp as one that runs alone
 
+### core/test/tier0/journeys/commands.real.test.ts
+
+- random commands on the driven build > keeps hetu and the model agreeing
+
 ### core/test/tier0/journeys/first-run.real.test.ts
 
 - first run and plugins on the driven build > picks the notes folder and installs the zip through the startup flow, each Confirm counting only after its delay (D-768)
@@ -195,7 +199,7 @@ Tier 0's other tests, by file
 
 Declared in core's tests or the SDK's testing folder and run by no contract side, so nothing compares them with the part they stand in for. A fake used only inside another fake is listed too
 
-A fake is found by its name (`fake` or `memory`, as a function or a class) or by what it implements (a class of an interface, a function answering an interface with extras for the test). A stand-in with neither, such as a function that only answers an interface, is not listed
+A fake is found by its name (`fake` or `memory`, as a function or a class) or by what it implements (a class of an interface of hetu's, a function answering an interface with extras for the test). A stand-in with neither, such as a function that only answers an interface, is not listed
 
 - `FakePluginsManager` in `core/sdk/testing/index.ts`
 - `fakeCore` in `core/test/door/clients.test.ts`

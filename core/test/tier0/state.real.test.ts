@@ -2,22 +2,11 @@ import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Page } from 'playwright'
 import { afterAll, describe, expect, it } from 'vitest'
-import { start, until, type Instance } from './instance.ts'
-import { agree, diskFiles, readState, type AgreeOptions, type State } from './state.ts'
+import { start, type Instance } from './instance.ts'
+import { current, openFromFiles, renameInFiles, saveNote, shownNote } from './journeys/steps.ts'
+import { agree, diskFiles, readState, type Agreed, type AgreeOptions } from './state.ts'
 
 const notes = { 'a.md': '# a\n\nbody a\n', 'b.md': '# b\n\nbody b\n', 'c.md': '# c\n\nbody c\n' }
-const explorer = async (editor: Page) => {
-  const element = await editor.waitForSelector('iframe[data-hetu-owner="file-explorer"]', { state: 'attached' })
-  return (await element.contentFrame())!
-}
-async function filesRow(editor: Page, name: string) {
-  const row = (await explorer(editor)).getByRole('treeitem', { name, exact: true })
-  await until(async () => await row.count() === 1, `the ${name} row`)
-  return row
-}
-// The shown note's editor, what is on screen of it: the middle of a long note's whole text can lie past its edge
-const shownNote = (editor: Page) => editor.locator('[data-hetu-editor]:not([hidden])')
-const current = (state: State) => state.editors.find(each => each.current)
 const disk = (instance: Instance, name: string) => readFile(path.join(instance.notes, name), 'utf8')
 
 // How long after its action each agreement began and how long until it held, printed once the file is done
@@ -30,19 +19,21 @@ async function agreeAfter(instance: Instance, what: string, landed: AgreeOptions
   return agreed
 }
 
-async function openFromFiles(instance: Instance, editor: Page, name: string) {
-  await instance.click(await filesRow(editor, name))
-  return agreeAfter(instance, `open ${name}`, state => current(state)?.text?.includes(`body ${name}`) === true)
+// The journeys' own steps, their last agreement's times printed with the rest
+async function timed(what: string, act: () => Promise<Agreed>): Promise<Agreed> {
+  const asked = Date.now()
+  const agreed = await act()
+  took.push(`${what} ${agreed.agreedMs}/${Date.now() - asked}`)
+  return agreed
 }
 
-// Renames a note through the Files frame: the box opens holding the name, which the keys replace
-async function renameInFiles(instance: Instance, editor: Page, from: string, to: string) {
-  const files = await explorer(editor)
-  await instance.click(files.getByRole('button', { name: 'Rename' }))
-  await until(async () => await files.getByRole('textbox').isVisible(), 'the rename box')
-  expect(await instance.frameKeys([...Array<string>(from.length).fill('Backspace'), ...to, 'Enter'], 30)).toEqual([])
-  return agreeAfter(instance, `rename ${from}`, state => state.disk.files.includes(`${to}.md`))
+async function open(instance: Instance, editor: Page, name: string) {
+  const opened = await timed(`open ${name}`, () => openFromFiles(instance, editor, `${name}.md`))
+  expect(current(opened)?.text).toContain(`body ${name}`)
+  return opened
 }
+
+const rename = (instance: Instance, editor: Page, from: string, to: string) => timed(`rename ${from}`, () => renameInFiles(instance, editor, to))
 
 describe('the places showing hetu\'s state on the driven build', () => {
   it('agree through opening, typing, saving and renaming a note, a background tab and starring a view', async context => {
@@ -51,19 +42,18 @@ describe('the places showing hetu\'s state on the driven build', () => {
     const first = await agreeAfter(instance, 'start', state => state.files?.rows?.length === 3)
     expect(first.title).toBe('No note open')
 
-    await openFromFiles(instance, editor, 'a')
+    await open(instance, editor, 'a')
     await instance.click(shownNote(editor))
     await instance.keys(editor, 'XY')
     expect((await agreeAfter(instance, 'type', state => current(state)?.text?.includes('XY') === true)).title).toBe('a.md (unsaved)')
-    await instance.press(editor, 'Mod+S')
-    expect((await agreeAfter(instance, 'save', state => state.disk.texts['a.md']?.includes('XY') === true)).title).toBe('a.md')
+    expect((await timed('save', () => saveNote(instance, editor, state => state.disk.texts['a.md']?.includes('XY') === true))).title).toBe('a.md')
 
     // a.md stays open behind b.md, saved, its text read against its file
-    const behind = await openFromFiles(instance, editor, 'b')
+    const behind = await open(instance, editor, 'b')
     expect(behind.editors.find(each => !each.current && !each.shown)?.text).toContain('XY')
 
     // The tab follows the note to its new path
-    const renamed = await renameInFiles(instance, editor, 'b', 'renamed')
+    const renamed = await rename(instance, editor, 'b', 'renamed')
     expect(renamed.files?.rows?.map(row => row.path)).toEqual(['a.md', 'c.md', 'renamed.md'])
     expect(renamed.title).toBe('renamed.md')
     expect(renamed.noteBar).toBeNull()
@@ -78,7 +68,7 @@ describe('the places showing hetu\'s state on the driven build', () => {
   it('agree through an outside change to an unsaved note, its Reload and the draft restored', async context => {
     const instance = await start(context, { notes })
     const editor = await instance.editor()
-    await openFromFiles(instance, editor, 'a')
+    await open(instance, editor, 'a')
     await instance.click(shownNote(editor))
     await instance.keys(editor, 'XY')
     await agreeAfter(instance, 'type', state => current(state)?.text?.includes('XY') === true)
@@ -97,10 +87,10 @@ describe('the places showing hetu\'s state on the driven build', () => {
   it('agree after a note linking another is renamed in Files and the other is worked in', async context => {
     const instance = await start(context, { notes: { 'alpha.md': 'see [[beta]]\n', 'beta.md': '# beta\n\nbody beta\n' } })
     const editor = await instance.editor()
-    await instance.click(await filesRow(editor, 'alpha'))
-    await agreeAfter(instance, 'open alpha', state => current(state)?.text?.includes('[[beta]]') === true)
-    await renameInFiles(instance, editor, 'alpha', 'gamma')
-    await openFromFiles(instance, editor, 'beta')
+    const alpha = await timed('open alpha', () => openFromFiles(instance, editor, 'alpha.md'))
+    expect(current(alpha)?.text).toContain('[[beta]]')
+    await rename(instance, editor, 'alpha', 'gamma')
+    await open(instance, editor, 'beta')
     await instance.click(shownNote(editor))
     await instance.keys(editor, 'Z')
     // Links shares its column with other views, so its tab brings it to the front
@@ -114,8 +104,8 @@ describe('the places showing hetu\'s state on the driven build', () => {
   it('agree after a click on another open note\'s tab (T-11)', async context => {
     const instance = await start(context, { notes })
     const editor = await instance.editor()
-    await openFromFiles(instance, editor, 'a')
-    const before = await openFromFiles(instance, editor, 'b')
+    await open(instance, editor, 'a')
+    const before = await open(instance, editor, 'b')
     const a = before.tabs.find(tab => tab.text === 'a.md')!.instance
     await instance.click(editor.locator(`[data-hetu-tab="${a}"]`))
     const clicked = await agreeAfter(instance, 'tab click', state => state.editors.find(each => each.shown)?.instance === a)

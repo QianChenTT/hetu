@@ -22,6 +22,7 @@ type Set = {
   LONG_TEST_BODY: number
   TEST_HOOKS: number
   DRIVEN_TEST: number
+  DRIVEN_SEQUENCES: number
   DRIVEN_SHORT: number
   TRUSTED_MARGIN: number
 }
@@ -67,6 +68,9 @@ const LOCAL: Set = {
   // cold data folder all come inside it, so it is far above a unit's TEST_BODY. It is a limit for the test as a whole,
   // not for a step in it: a step waits on the constants above
   DRIVEN_TEST: 120_000,
+  // Tier 0's model-based commands: a few long sequences of commands in one test, each sequence an instance's start and
+  // some tens of agreed steps, so about 90 s locally when green
+  DRIVEN_SEQUENCES: 240_000,
   // The shorter driven limit: a driven body that opens pages alone (the look checks) and a hook that starts one plain
   // process (the installed and packaged suites), which have no per-test app start to hold. Use DRIVEN_TEST when in doubt
   DRIVEN_SHORT: 60_000,
@@ -88,6 +92,7 @@ const ON_CI: Set = {
   LONG_TEST_BODY: 120_000,
   TEST_HOOKS: 60_000,
   DRIVEN_TEST: 240_000,
+  DRIVEN_SEQUENCES: 480_000,
   DRIVEN_SHORT: 120_000,
   TRUSTED_MARGIN: 2_000,
 }
@@ -116,6 +121,7 @@ export function waitsFor(env: NodeJS.ProcessEnv) {
     LONG_TEST_BODY: limit(set.LONG_TEST_BODY),
     TEST_HOOKS: limit(set.TEST_HOOKS),
     DRIVEN_TEST: limit(set.DRIVEN_TEST),
+    DRIVEN_SEQUENCES: limit(set.DRIVEN_SEQUENCES),
     DRIVEN_SHORT: limit(set.DRIVEN_SHORT),
     // The trusted window's delays are imported from the contract, so a change there moves the wait with it. A wait
     // for one is the delay plus the margin: the delay is a fact, so only the margin is a limit and fast-fail divides
@@ -130,7 +136,7 @@ export function waitsFor(env: NodeJS.ProcessEnv) {
   }
 }
 
-export const { DRAWN, CORE_ANSWER, FAKE_ANSWER, WINDOW_PAINTED, APP_STARTED, SETTLED, TEST_BODY, LONG_TEST_BODY, TEST_HOOKS, DRIVEN_TEST, DRIVEN_SHORT, TRUSTED_MARGIN, INPUT_DELAY_WAIT, FIRST_IN_LINE_WAIT } = waitsFor(process.env)
+export const { DRAWN, CORE_ANSWER, FAKE_ANSWER, WINDOW_PAINTED, APP_STARTED, SETTLED, TEST_BODY, LONG_TEST_BODY, TEST_HOOKS, DRIVEN_TEST, DRIVEN_SEQUENCES, DRIVEN_SHORT, TRUSTED_MARGIN, INPUT_DELAY_WAIT, FIRST_IN_LINE_WAIT } = waitsFor(process.env)
 
 // The slack on a delay timed by the page's own clock. A MutationObserver marks a control drawn in its callback, which
 // runs once the draw that greys it ends, so the mark can come a few ms after the page's delay began. Not a wait, so

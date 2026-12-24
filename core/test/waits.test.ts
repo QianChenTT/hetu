@@ -20,7 +20,7 @@ const names = Object.keys(local) as (keyof typeof local)[]
 describe('the wait constants', () => {
   it('holds the generic constants and the trusted delays', () => {
     expect(names).toEqual(expect.arrayContaining([
-      'DRAWN', 'CORE_ANSWER', 'FAKE_ANSWER', 'WINDOW_PAINTED', 'APP_STARTED', 'SETTLED', 'TEST_BODY', 'LONG_TEST_BODY', 'TEST_HOOKS', 'DRIVEN_TEST', 'DRIVEN_SHORT', 'INPUT_DELAY_WAIT', 'FIRST_IN_LINE_WAIT',
+      'DRAWN', 'CORE_ANSWER', 'FAKE_ANSWER', 'WINDOW_PAINTED', 'APP_STARTED', 'SETTLED', 'TEST_BODY', 'LONG_TEST_BODY', 'TEST_HOOKS', 'DRIVEN_TEST', 'DRIVEN_SEQUENCES', 'DRIVEN_SHORT', 'INPUT_DELAY_WAIT', 'FIRST_IN_LINE_WAIT',
     ]))
   })
 
@@ -57,7 +57,7 @@ describe('fast-fail mode', () => {
   it('gives each constant its third on a capable machine', () => {
     expect(fast({})).toEqual({
       DRAWN: 1667, CORE_ANSWER: 1667, FAKE_ANSWER: 1000, WINDOW_PAINTED: 5000, APP_STARTED: 10000, SETTLED: 3333, TEST_BODY: 6667, LONG_TEST_BODY: 20000, TEST_HOOKS: 10000,
-      DRIVEN_TEST: 40000, DRIVEN_SHORT: 20000,
+      DRIVEN_TEST: 40000, DRIVEN_SEQUENCES: 80000, DRIVEN_SHORT: 20000,
       TRUSTED_MARGIN: 500, INPUT_DELAY_WAIT: 700, FIRST_IN_LINE_WAIT: 1500,
     })
   })
@@ -65,7 +65,7 @@ describe('fast-fail mode', () => {
   it('gives each constant its third under CI', () => {
     expect(fast({ CI: 'true' })).toEqual({
       DRAWN: 5000, CORE_ANSWER: 5000, FAKE_ANSWER: 2667, WINDOW_PAINTED: 15000, APP_STARTED: 30000, SETTLED: 8333, TEST_BODY: 13333, LONG_TEST_BODY: 40000, TEST_HOOKS: 20000,
-      DRIVEN_TEST: 80000, DRIVEN_SHORT: 40000,
+      DRIVEN_TEST: 80000, DRIVEN_SEQUENCES: 160000, DRIVEN_SHORT: 40000,
       TRUSTED_MARGIN: 1000, INPUT_DELAY_WAIT: 1200, FIRST_IN_LINE_WAIT: 2000,
     })
   })

@@ -5,10 +5,8 @@ import { readdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { start, until, type Instance } from '../instance.ts'
-import { binned, current, currentTab, drafts, draftsLeft, explorer, note, noteTabs, openFromFiles, quitWithKeys, renameInFiles, shownNote, step, typeInNote } from './steps.ts'
+import { binned, current, currentTab, deleteInFiles, drafts, draftsLeft, GONE_BAR, note, noteTabs, openFromFiles, quitWithKeys, renameInFiles, shownNote, step, typeInNote } from './steps.ts'
 
-// What the note bar says on a tab whose note left its path
-const BAR_T7 = 'This note was moved or deleted, so this tab can\'t save it'
 const MOVED_5 = 'Inbox/Inbox note 05 moved'
 
 // hetu ends as a crash ends it, with no quit to save anything, so the drafts are what it kept while it ran. Main by its
@@ -105,15 +103,12 @@ describe('an open note leaving its path on the driven build', () => {
     const editor = await instance.editor()
     const bin = await binned(instance)
     await openFromFiles(instance, editor, note(7))
-    const files = await explorer(editor)
-    await instance.click(files.getByRole('button', { name: 'Delete', exact: true }))
-    await instance.click(files.getByRole('alertdialog', { name: 'Delete' }).getByRole('button', { name: 'Move to recycle bin' }))
-    const deleted = await step(instance, state => !state.disk.files.includes(note(7)))
+    const deleted = await deleteInFiles(instance, editor, note(7))
     expect(deleted.files?.rows?.map(row => row.path)).not.toContain(note(7))
     expect(await readdir(bin)).toEqual(['Inbox note 07.md'])
     // PINNED (T-7): the tab stays open on the deleted path, the note bar saying so
     expect(currentTab(deleted), 'T-7').toBe(note(7))
-    expect(deleted.noteBar, 'T-7').toContain(BAR_T7)
+    expect(deleted.noteBar, 'T-7').toContain(GONE_BAR)
     await instance.quit()
   })
 
@@ -196,14 +191,14 @@ describe('an open note leaving its path on the driven build', () => {
     const again = await start(context, { after: instance })
     const reopened = await again.editor()
     const offered = await step(again, state => currentTab(state) === note(8) && state.noteBar !== null)
-    expect(offered.noteBar).toContain(BAR_T7)
+    expect(offered.noteBar).toContain(GONE_BAR)
     expect(offered.noteBar).toContain('A draft of it from')
     await again.click(reopened.getByRole('button', { name: 'Restore', exact: true }))
     const restored = await step(again, state => current(state)?.text === text)
     expect(restored.title).toBe(`${note(8)} (unsaved)`)
     await again.click(shownNote(reopened))
     await again.press(reopened, 'Mod+S')
-    const refused = await step(again, state => state.noteBar?.includes(BAR_T7) === true)
+    const refused = await step(again, state => state.noteBar?.includes(GONE_BAR) === true)
     expect(refused.disk.files).not.toContain(note(8))
     expect((await quitWithKeys(again, reopened)).exitCode).toBe(0)
 
