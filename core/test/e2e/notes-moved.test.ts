@@ -371,7 +371,10 @@ describe('a quit', () => {
       const { appendFileSync } = process.getBuiltinModule('node:fs')
       let from = 0
       const line = (what: string, visible: boolean) => appendFileSync(file, `${JSON.stringify({ what, visible, appHidden: process.platform === 'darwin' && app.isHidden(), ms: performance.now() - from })}\n`)
-      app.prependOnceListener('before-quit', () => { from = performance.now() })
+      app.prependOnceListener('before-quit', () => {
+        from = performance.now()
+        line('before-quit', true)
+      })
       app.once('will-quit', () => line('will-quit', false))
       for (const window of BrowserWindow.getAllWindows()) {
         if (!window.isVisible()) continue
@@ -396,8 +399,9 @@ describe('a quit', () => {
     // The save was still held when they hid
     const closed = lines.find(line => line.what === 'closed hetu://editor/')!
     expect(closed.ms).toBeGreaterThan(HELD_MS - 100)
-    // The whole app, hidden before its windows and still so once the save landed, or a macOS full screen stays up empty
-    if (process.platform === 'darwin') expect([...hides, closed].map(line => line.appHidden)).toEqual([true, true, true])
+    // The whole app, hidden before its windows and still so once the save landed, or a macOS full screen stays up empty.
+    // Read before the quit too, since the quiet run's activation policy can hide an app by itself
+    if (process.platform === 'darwin') expect([lines[0], ...hides, closed].map(line => line.appHidden)).toEqual([false, true, true, true])
     expect(await readFile(path.join(folder, 'a.md'), 'utf8')).toBe('alpha typed')
   })
 
