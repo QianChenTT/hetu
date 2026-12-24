@@ -295,16 +295,18 @@ describe('a program whose own child outlives it', () => {
   afterEach(() => { vi.useRealTimers() })
 
   // As a close of history ends Git for Windows' small git.exe and not the real one it started. Detached, since node ends
-  // a child that isn't with its parent on Windows. The child gives up by itself after a minute, for a test that failed
+  // a child that isn't with its parent on Windows. The child gives up by itself after a minute, for a test that failed.
+  // Both scripts are fixed text and get the paths, and the first the second's script, as arguments
   it.each(['its signal', 'the deadline'])('tells once the child of a program ended by %s has let go too, and not before', async by => {
     const cwd = await temp()
     const [up, release] = [path.join(cwd, 'up'), path.join(cwd, 'release')]
-    const child = `let n = 0; const wait = () => (n++ > 3000 || require('node:fs').existsSync(${JSON.stringify(release)}) ? process.exit(0) : setTimeout(wait, 20)); wait(); require('node:fs').writeFileSync(${JSON.stringify(up)}, '')`
+    const child = "const [, up, release] = process.argv; let n = 0; const wait = () => (n++ > 3000 || require('node:fs').existsSync(release) ? process.exit(0) : setTimeout(wait, 20)); wait(); require('node:fs').writeFileSync(up, '')"
+    const parent = "require('node:child_process').spawn(process.execPath, ['-e', ...process.argv.slice(1)], { stdio: 'inherit', detached: true, cwd: require('node:os').tmpdir() }); setInterval(() => {}, 1000)"
     const stop = new AbortController()
     let over: Promise<void> | null = null
     // The deadline's timer moves by hand, so it runs out once the child is up however slow the machine
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    const running = runClean(process.execPath, ['-e', `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(child)}], { stdio: 'inherit', detached: true, cwd: require('node:os').tmpdir() }); setInterval(() => {}, 1000)`], {
+    const running = runClean(process.execPath, ['-e', parent, child, up, release], {
       cwd, env: baseEnv(), maxOutput: 1024, signal: stop.signal, left: promise => { over = promise },
       ...(by === 'the deadline' ? { deadline: Date.now() + CORE_ANSWER } : {}),
     })
