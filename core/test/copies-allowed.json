@@ -485,18 +485,6 @@
     {
       "files": [
         "core/frontend/editor/bridge.ts",
-        "core/frontend/editor/ui-port.ts"
-      ],
-      "hash": "2abc02e8002dc975",
-      "at": [
-        "core/frontend/editor/bridge.ts:104-112",
-        "core/frontend/editor/ui-port.ts:13-22"
-      ],
-      "judged": "not yet"
-    },
-    {
-      "files": [
-        "core/frontend/editor/bridge.ts",
         "core/frontend/workers/host.ts"
       ],
       "hash": "0953fee2c67b3e3a",
