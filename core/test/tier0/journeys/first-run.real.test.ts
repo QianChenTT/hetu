@@ -312,8 +312,8 @@ describe('first run and plugins on the driven build', () => {
     expect(await piped()).toBe(true)
     // The listener is this instance's, a process under its main
     const main = instance.app.process().pid!
-    const parents = (pid: number): number[] => (pid <= 1 ? [] : pid === main ? [pid] : [pid, ...parents(parentOf(pid))])
-    expect(parents(listenerOn(4747))).toContain(main)
+    const parents = async (pid: number): Promise<number[]> => (pid <= 1 ? [] : pid === main ? [pid] : [pid, ...await parents(await parentOf(pid))])
+    expect(await parents(await listenerOn(4747))).toContain(main)
     await agree(instance)
 
     const trusted = await instance.trusted()
