@@ -29,6 +29,36 @@ describe('a message in a public log', () => {
     ]) expect(publicMessage(`Error: ${line}`), line).toBe(WITHHELD)
   })
 
+  it('withholds every line shaped like the words for focus that holds any other word', () => {
+    const page = 'in the editor page on nothing in it'
+    const said = ({ where = page, window = 'no window of hetu', log = 'hetu logged no frame.focus-taken', before = '', after = '' }) =>
+      `${before}D-746: focus is ${where}, the system has it in ${window}, ${log}${after}: expected 'x' to be 'y'`
+    expect(publicMessage(`AssertionError: ${said({})}`)).toBe(said({}).split(': expected')[0])
+    const hostile = [
+      'D-746: focus is my private words, hetu logged no frame.focus-taken: expected 1 to be 2',
+      said({ where: 'my private words' }),
+      said({ where: 'in the editor page on my private words' }),
+      said({ where: 'in a frame of my private words' }),
+      said({ where: 'in a frame of ../private' }),
+      said({ where: 'in a frame of Private' }),
+      said({ where: 'in /home/private/a.md' }),
+      said({ where: `${page}, my private words` }),
+      said({ window: 'a window of private words' }),
+      said({ log: 'hetu logged private words' }),
+      said({ log: 'hetu logged frame.focus-taken for my private words' }),
+      said({ log: 'hetu logged frame.focus-taken for links, my private words' }),
+      said({ log: 'hetu logged frame.focus-taken for C:\\private\\a.md' }),
+      said({ log: 'hetu\'s log could not be read, private words' }),
+      said({ before: 'private words ' }),
+      said({ after: ' private words' }),
+      said({ after: ', private-words' }),
+      said({ where: `${page}\nprivate words` }),
+      said({ after: '\nprivate words' }),
+      said({}).split(': expected')[0]!,
+    ]
+    expect(hostile.filter(line => publicMessage(`AssertionError: ${line}`) !== WITHHELD)).toEqual([])
+  })
+
   it('cuts a page\'s text and a call log off a message it knows and keeps a system error\'s code alone', () => {
     expect(publicMessage('Error: pressed 3 times and never saw the install Confirm. The page shows: Reads notes')).toBe('pressed 3 times and never saw the install Confirm')
     expect(publicMessage('TimeoutError: locator.click: Timeout 10000ms exceeded.\nCall log:\n  - <div class="row">x</div> intercepts')).toBe('locator.click: Timeout 10000ms exceeded')

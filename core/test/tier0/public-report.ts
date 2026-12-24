@@ -5,6 +5,24 @@ import type { Report } from './faults/outcome.ts'
 import type { Sample, Summary } from './timing.ts'
 
 const plain = '(?:[+-]?\\d+(?:\\.\\d+)?|true|false|null|undefined|\\[\\]|\'\'|"")'
+// Every sentence focusWords in journeys/steps.ts can say, each phrase spelled out and a plugin id held to the grammar in
+// api/ids.ts, up to the comparison vitest adds, so no other word gets through
+const id = '[a-z0-9]+(?:[_-][a-z0-9]+)*'
+const note = 'in the note in front|in a note not in front'
+const window = 'the (?:editor|trusted) window'
+const FOCUS = new RegExp(`^D-746: focus is (?:${[
+  'unknown, main names no editor window',
+  'in no frame of the editor window',
+  `in the editor page (?:${note}|on the note's title|on nothing in it|which could not be read|on another part of it)`,
+  `in Files for main and (?:${note}|nowhere else) for the page`,
+  'in a frame of no plugin',
+  `in (?:a|another) frame of ${id}`,
+].join('|')}), the system has it in (?:no window of hetu|${window}(?: and ${window})?), hetu(?:${[
+  '\'s log could not be read',
+  ' logged no frame\\.focus-taken',
+  ` logged frame\\.focus-taken for (?:${id}|no plugin)(?:, (?:${id}|no plugin))*`,
+].join('|')})(?=: expected )`)
+
 // Words the harness's and Playwright's own code write, with no text read from a page
 const PUBLIC = [
   /^Test timed out in \d+ms/,
@@ -21,7 +39,7 @@ const PUBLIC = [
   /^the places showing hetu's state disagree:$/,
   /^a read failed: /,
   /^Search found nothing for Migrated/,
-  /^D-746: focus is [\w ,'-]+, hetu logged (?:no frame\.focus-taken|frame\.focus-taken for [\w ,-]+)(?=: expected )/,
+  FOCUS,
   /^a harness miss: /,
   /^the delay never armed: /,
   /^pressed 3 times and never saw [\w ,'-]+(?=\. The page shows)/,

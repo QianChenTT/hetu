@@ -33,7 +33,8 @@ async function focusStaysInFiles(instance: Instance, editor: Page, state: State)
   const files = (await explorer(editor)).url()
   const frame = state.focus.main.find(window => window.url === 'hetu://editor/')?.focusedFrame
   const inNotes = state.editors.filter(each => each.focused)
-  const words = frame === files && inNotes.length === 0 ? 'D-746' : focusWords(state, files, await logged(instance.data))
+  // A log that can't be read is said beside where focus was, never thrown in place of it
+  const words = frame === files && inNotes.length === 0 ? 'D-746' : focusWords(state, files, await logged(instance.data).catch(() => null))
   expect(frame, words).toBe(files)
   expect(inNotes, words).toEqual([])
 }
