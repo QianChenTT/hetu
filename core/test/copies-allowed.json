@@ -412,18 +412,6 @@
     },
     {
       "files": [
-        "core/backend/runtime/sessions.ts",
-        "core/backend/runtime/views.ts"
-      ],
-      "hash": "0b8315d1dd9b51ad",
-      "at": [
-        "core/backend/runtime/sessions.ts:27-38",
-        "core/backend/runtime/views.ts:16-27"
-      ],
-      "judged": "not yet"
-    },
-    {
-      "files": [
         "core/backend/runtime/trusted.ts",
         "core/frontend/editor/frames.ts"
       ],

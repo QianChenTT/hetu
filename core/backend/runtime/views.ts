@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { frameOwner, viewsHost } from '../../api/ids.ts'
 import type { PluginFile } from '../../lib/hash-files.ts'
-import { IMAGE_CSP, type Served } from './lib.ts'
+import { IMAGE_CSP, TYPES, type Served } from './lib.ts'
 
 // Each running plugin's frames and icons, on a host of the plugin's own, hetu://<id>.views with each _ in the id
 // written -- (viewsHost in api/ids.ts), so Chromium gives each plugin's frames a renderer of their own. Served from the
@@ -12,15 +12,6 @@ import { IMAGE_CSP, type Served } from './lib.ts'
 // host shows no other plugin's icons.
 // Every token of an incarnation ends with it, and every token ends when the editor page unloads. At the root of each
 // token, hetu-theme.css holds hetu's theme as the editor page last set it, offered to the frame and never checked
-
-const TYPES: Readonly<Record<string, string>> = Object.freeze({
-  html: 'text/html; charset=utf-8',
-  css: 'text/css; charset=utf-8',
-  js: 'text/javascript; charset=utf-8',
-  svg: 'image/svg+xml',
-  png: 'image/png',
-  woff2: 'font/woff2',
-})
 
 // A path in the plugin: lower case names, digits, dots, dashes and underscores, one known extension. No segment starts
 // with a dot, so none is . or .., and nothing escaped gets through

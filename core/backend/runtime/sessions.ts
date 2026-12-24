@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { Session } from 'electron'
 import { hostOnly, parsedUrl } from '../lib/url.ts'
 import { SCHEME } from './before-ready.ts'
-import type { ServedHost } from './lib.ts'
+import { TYPES, type ServedHost } from './lib.ts'
 import { frameOwner } from '../../api/ids.ts'
 
 // Each role's fixed hosts. Every page of a role lives in its session and nothing in it reaches another role's hosts.
@@ -23,15 +23,6 @@ export const partition = (role: Role): string => `hetu-${role}`
 // The pages folder each host serves from. A plugin's frames are served from what main holds of it while it runs, images
 // from the notes folder through the luoshu, content has none until its pages exist
 const PAGES: Readonly<Record<string, string>> = Object.freeze({ editor: 'editor', trusted: 'trusted', workers: 'workers' })
-
-const TYPES: Readonly<Record<string, string>> = Object.freeze({
-  html: 'text/html; charset=utf-8',
-  css: 'text/css; charset=utf-8',
-  js: 'text/javascript; charset=utf-8',
-  svg: 'image/svg+xml',
-  png: 'image/png',
-  woff2: 'font/woff2',
-})
 
 // Lower case names, dashes and one known extension. No dot segment, backslash, colon or escape gets through, so a path
 // can't leave its folder or name a stream, and nothing like a README is served
