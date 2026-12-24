@@ -82,16 +82,6 @@ describe('the plugins found', () => {
     expect(words).not.toContain('quiet')
   })
 
-  it('lists one of another version with its tick', async () => {
-    const { app, page } = await started()
-    await picks(app, { quiet: { version: '1.0.1' } })
-    await openInstall(page)
-    await pickZip(page).click()
-    await until(async () => await box(page).count() === 1)
-    expect(await box(page).locator('fieldset').innerText()).toContain('replaces version 1.0.0')
-    expect(await tickOf(page, 'quiet').isChecked()).toBe(true)
-  })
-
   it('offer Cancel alone when every one is installed at its version, which drops the staging', async () => {
     const { dataDir, app, page } = await started()
     await picks(app, { quiet: {} })
@@ -144,12 +134,10 @@ describe('the bar holding Install and Cancel', () => {
     expect(rests).toBe(true)
   })
 
-  // Tab from the heading to Cancel and back, each control scrolled clear of the bar as it takes focus
-  it.each([[640, 720], [380, 420], [900, 300], [500, 260], [640, 180], [300, 200], [200, 120], [640, 40]])('covers no control that takes focus in a window of %i by %i', async (width, height) => {
+  // Tab from the heading to Cancel and back, each control scrolled clear of the bar as it takes focus. One window takes
+  // every size in turn, so each walk starts with the size taken and drawn, the page at its top and focus on the heading
+  it('covers no control that takes focus in a window of any size', async () => {
     const { page } = await reviewing()
-    await page.setViewportSize({ width, height })
-    expect(await page.evaluate(() => [window.innerWidth, window.innerHeight])).toEqual([width, height])
-    await page.evaluate(() => window.scrollTo(0, 0))
     const covered = () => page.evaluate(() => {
       const active = document.activeElement as HTMLElement
       const { left, right, top, bottom } = active.getBoundingClientRect()
@@ -159,19 +147,28 @@ describe('the bar holding Install and Cancel', () => {
       const under = !bar.contains(active) && bottom > bar.getBoundingClientRect().top && top < bar.getBoundingClientRect().bottom
       return { name, clear: over === active && !under }
     })
-    const walked: { name: string | null, clear: boolean }[] = []
-    await page.locator('#installing-heading').focus()
-    for (let at = 0; at < 10; at++) {
-      await page.keyboard.press('Tab')
-      walked.push(await covered())
-    }
-    for (let at = 0; at < 9; at++) {
-      await page.keyboard.press('Shift+Tab')
-      walked.push(await covered())
-    }
     const ticks = [...'abcdefgh'].map(letter => `tick:card-${letter}`)
-    expect(walked.map(each => each.name)).toEqual([...ticks, 'Cancel', 'Install', 'Cancel', ...ticks.toReversed()])
-    expect(walked.filter(each => !each.clear)).toEqual([])
+    for (const [width, height] of [[640, 720], [380, 420], [900, 300], [500, 260], [640, 180], [300, 200], [200, 120], [640, 40]] as const) {
+      const at = `in a window of ${width} by ${height}`
+      await page.setViewportSize({ width, height })
+      expect(await page.evaluate(() => [window.innerWidth, window.innerHeight]), at).toEqual([width, height])
+      // The heights of the header and the bar are measured as the window draws
+      await page.evaluate(() => new Promise<void>(drawn => requestAnimationFrame(() => requestAnimationFrame(() => drawn()))))
+      await page.evaluate(() => window.scrollTo(0, 0))
+      const walked: { name: string | null, clear: boolean }[] = []
+      await page.locator('#installing-heading').focus()
+      for (let step = 0; step < 10; step++) {
+        await page.keyboard.press('Tab')
+        walked.push(await covered())
+      }
+      for (let step = 0; step < 9; step++) {
+        await page.keyboard.press('Shift+Tab')
+        walked.push(await covered())
+      }
+      // Soft, so a size with a covered control doesn't hide what the sizes after it find
+      expect.soft(walked.map(each => each.name), at).toEqual([...ticks, 'Cancel', 'Install', 'Cancel', ...ticks.toReversed()])
+      expect.soft(walked.filter(each => !each.clear), at).toEqual([])
+    }
   })
 })
 

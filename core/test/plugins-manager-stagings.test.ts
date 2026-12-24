@@ -302,6 +302,10 @@ describe('the install actions main serves', () => {
     expect((await made.store.load()).state.plugins.search).toMatchObject({ class: 1, granted: [notes] })
     await until(() => made.runtime.order().includes('search'))
     expect(made.stagings.held(staged.staged)).toBeNull()
+    // A newer one staged over it names the installed version as what it replaces
+    const newer = await made.pluginsManager.stagedAnswer(await made.stagings.stagePicked('folder', await picked(made.base, plugin('search', { version: '1.0.1', capabilities: [notes] }), 'newer')))
+    if (!('staged' in newer)) throw new Error('nothing staged')
+    expect(newer.plugins).toMatchObject([{ id: 'search', version: '1.0.1', replaces: '1.0.0' }])
   })
 
   it('serves a release by its handle and a zip by its place, refusing a place past the list', async () => {

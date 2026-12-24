@@ -310,6 +310,16 @@ describe('the install flow against a fake main', () => {
     expect(box.plugins.map(row => [row.id, row.picked])).toEqual([['search', true], ['bad', false]])
   })
 
+  it('lists one of another version than the installed one with what it replaces and its tick', () => {
+    const { page, answer, last } = started()
+    page.installer.pick('zip')
+    answer(staged([found({ id: 'quiet', version: '1.0.1', replaces: '1.0.0' })]))
+    const box = last().screen.installing
+    if (box?.step !== 'found') throw new Error('no found box')
+    expect(box.plugins.map(row => [row.id, row.picked])).toEqual([['quiet', true]])
+    expect(box.plugins[0]!.line).toContain('replaces version 1.0.0')
+  })
+
   it('starts class 4 and a class it doesn’t know unticked and every other class ticked', () => {
     const { page, answer, last } = started()
     page.installer.pick('zip')
