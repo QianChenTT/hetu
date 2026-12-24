@@ -20,7 +20,7 @@
     "map": "node scripts/code-map.ts",
     "check:map": "node scripts/code-map.ts --check",
     "build:main": "node core/build/main.ts",
-    "test:e2e": "npm run build:main && npm run test:e2e -w hetu-core",
+    "test:e2e": "npm run test:e2e -w hetu-core",
     "package:dir": "node core/build/package.ts dir",
     "package": "node core/build/package.ts installer",
     "package:driven": "node core/build/package.ts driven",

@@ -34,6 +34,8 @@ export const NO_RETRY = [
 // (scripts/e2e-packaged.ts, npm run test:e2e:packaged) uses this config too, so it retries the same way
 export default defineConfig({
   test: {
+    // Builds hetu once a run, before any test. A project doesn't inherit a root globalSetup, so it runs once
+    globalSetup: ['test/e2e/build-first.ts'],
     fileParallelism: false,
     maxWorkers: 1,
     testTimeout: DRIVEN_TEST,

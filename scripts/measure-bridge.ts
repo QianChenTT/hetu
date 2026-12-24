@@ -142,7 +142,6 @@ const TEST = 'measures the bridge from a key to the text and to a decoration, qu
 
 if (import.meta.main) {
   const { values } = parseArgs({ options: { title: { type: 'string' }, conditions: { type: 'string' }, repeats: { type: 'string' } } })
-  if (run('npm run build:main', repo) !== 0) process.exit(1)
   const dir = await mkdtemp(path.join(tmpdir(), 'hetu-measure-'))
   const sittings: Sitting[] = []
   try {
