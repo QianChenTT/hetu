@@ -9,13 +9,19 @@ import { afterAll, beforeAll, describe, expect, it, type TestContext } from 'vit
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { V11, V4 } from '../look/drawn.ts'
 import { filesFor, writeFolder } from '../plugins-manager-fakes.ts'
-import { APP_STARTED } from '../waits.ts'
+import { APP_STARTED, CORE_ANSWER } from '../waits.ts'
 import { start, until, type Instance } from './instance.ts'
 import { nightManifest } from './night-theme.ts'
-import { agree, readState } from './state.ts'
-import { openFromFiles, step } from './journeys/steps.ts'
+import { readPage, viewRoot } from './state.ts'
+import { filesRow, framesDrawn, shownNote, sizeWindow } from './journeys/steps.ts'
 
 const SHIPPED = ['file-explorer', 'search', 'footnotes', 'images', 'links', 'note-history']
+// Each column's tab strip and each divider of the default layout
+const COLUMNS = ['tabs-left', 'tabs-main', 'tabs-bottom', 'tabs-right']
+const DIVIDERS = ['Resize left side', 'Resize right side', 'Resize bottom panel']
+// The content size, which fits a CI runner's screen of about 1024x768 and holds the default layout
+const WIDTH = 1000
+const HEIGHT = 700
 
 let night = ''
 beforeAll(async () => {
@@ -25,45 +31,55 @@ beforeAll(async () => {
 })
 afterAll(() => rm(night, { recursive: true, force: true }))
 
-// The seeded welcome note open, which the Links, Images and History views have something to say about
+// The seeded welcome note open, which the Links, Images and History views have something to say about. The waits here
+// and below read only what they wait for, where a read of every place takes seconds on a busy machine
 async function opened(context: TestContext): Promise<{ instance: Instance, editor: Page }> {
   const instance = await start(context, { seeded: true, tests: { night } })
   const editor = await instance.editor()
-  await step(instance, state => (state.files?.rows?.length ?? 0) > 0)
-  await openFromFiles(instance, editor, 'Welcome.md')
+  await sizeWindow(instance, editor, WIDTH, HEIGHT)
+  await instance.click(await filesRow(editor, 'Welcome'))
+  await until(async () => (await readPage(editor)).tabs.some(tab => tab.text === 'Welcome.md') && await shownNote(editor).isVisible(), 'the welcome note open', CORE_ANSWER)
   return { instance, editor }
 }
 
-// The theme picked in the Views menu, as a human picks it. The list is the system's own, which no test can open
-async function pickTheme(instance: Instance, editor: Page, id: string): Promise<void> {
+// The dark theme picked in the Views menu, as a human picks it. The list is the system's own, which no test can open
+async function pickNight(instance: Instance, editor: Page): Promise<void> {
   await instance.click(editor.getByRole('button', { name: 'Views', exact: true }))
-  await editor.getByRole('combobox', { name: 'Theme' }).selectOption(id)
+  const list = editor.getByRole('combobox', { name: 'Theme' })
+  await list.selectOption('night')
   instance.usedInput('Playwright selectOption on the Theme list')
   await instance.press(editor, 'Escape')
-  await step(instance, state => state.menu === null)
-  const background = id === '' ? 'rgb(255, 255, 255)' : 'rgb(16, 16, 16)'
-  await until(async () => (await lookOf(editor, 'editor')).background === background, `the ${id || 'hetu'} theme on the note`)
+  await until(async () => !(await list.isVisible()), 'the Views menu closed', CORE_ANSWER)
+  await until(async () => (await lookOf(editor, 'editor')).background === 'rgb(16, 16, 16)', 'the night theme on the note')
 }
 
-// The shipped view's tab pressed, so its column shows it
+// The shipped view's tab pressed, so its column shows it with something in it
 async function bringForward(instance: Instance, editor: Page, owner: string): Promise<void> {
-  const tab = (await readState(instance)).tabs.find(each => each.text.startsWith(`${owner} · `))
+  const tab = (await readPage(editor)).tabs.find(each => each.text.startsWith(`${owner} · `))
   if (tab === undefined) throw new Error(`no ${owner} tab`)
   await instance.click(editor.locator(`#stage [data-hetu-tab="${tab.instance}"]`))
   await until(async () => await editor.locator(`#stage [data-hetu-view][data-hetu-owner="${owner}"]`).isVisible(), `the ${owner} view shown`, APP_STARTED)
-  // The state reads Files on its own, the other views with their lines of text
-  await step(instance, state => owner === 'file-explorer' ? (state.files?.rows?.length ?? 0) > 0 && state.files!.shown : state.drawer.some(view => view.owner === owner && view.shown && view.lines.length > 0))
+  if (owner === 'file-explorer') return void await filesRow(editor, 'Welcome')
+  const { root } = await viewRoot(editor, owner)
+  await until(() => root.evaluate((body: HTMLElement) => body.innerText.trim() !== '' || body.querySelector('input, textarea') !== null), `something in the ${owner} view`, CORE_ANSWER)
 }
 
-// Every part of the page that stands on its own: the bar, the banner, each title, view, editor and divider
+// Every part of the page that stands on its own: the bar, the banner, each column's strip, title, view, editor and
+// divider, those drawn with a size, and the view or editor each strip says is in front
 const parts = (editor: Page) => editor.evaluate(() => {
-  const all = [...document.querySelectorAll<HTMLElement>('#bar, #banner, #stage [data-hetu-tab], #stage [data-hetu-view], #stage [data-hetu-editor], #base .hetu-divider')]
+  const all = [...document.querySelectorAll<HTMLElement>('#bar, #banner, #stage [role="tablist"], #stage [data-hetu-tab], #stage [data-hetu-view], #stage [data-hetu-editor], #base .hetu-divider')]
+  const owned = (strip: Element) => strip.getAttribute('aria-owns')!.split(' ').map(id => document.getElementById(id)!)
   return {
     window: { width: innerWidth, height: innerHeight },
-    parts: all.filter(each => each.checkVisibility() && each.getBoundingClientRect().width > 0).map(each => {
+    fronts: [...document.querySelectorAll('#stage [role="tablist"]')].map(strip => ({
+      column: owned(strip)[0]!.dataset.strip!,
+      instance: owned(strip).find(title => title.getAttribute('aria-selected') === 'true')?.dataset.hetuTab,
+    })),
+    parts: all.filter(each => each.checkVisibility() && each.getBoundingClientRect().width > 0 && each.getBoundingClientRect().height > 0).map(each => {
       const { left, top, width, height } = each.getBoundingClientRect()
-      const name = each.dataset.hetuOwner ?? each.getAttribute('aria-label') ?? (each.dataset.hetuEditor !== undefined ? 'editor' : each.id)
-      return { name, view: each.dataset.hetuOwner !== undefined || each.dataset.hetuEditor !== undefined, left, top, width, height }
+      const strip = each.getAttribute('role') === 'tablist'
+      const name = strip ? owned(each)[0]!.dataset.strip! : each.dataset.hetuOwner ?? each.getAttribute('aria-label') ?? (each.dataset.hetuEditor !== undefined ? 'editor' : each.id)
+      return { name, strip, title: each.dataset.hetuTab !== undefined, instance: each.dataset.hetuView ?? each.dataset.hetuEditor, view: each.dataset.hetuOwner !== undefined || each.dataset.hetuEditor !== undefined, left, top, width, height }
     }),
   }
 })
@@ -79,14 +95,17 @@ async function colours(instance: Instance, editor: Page, box: { left: number, to
   }, picture.toString('base64'))
 }
 
-// What is wrong with where things stand: two over each other, one past the window or a view or the editor blank
+// What is wrong with where things stand: one that should be there and isn't, two over each other, one past the window or
+// a view or the editor blank. A strip and the titles on it stand on each other by design
 async function misplaced(instance: Instance, editor: Page, owners: readonly string[]): Promise<string[]> {
-  const { window, parts: shown } = await parts(editor)
+  const { window, fronts, parts: shown } = await parts(editor)
   const wrong: string[] = []
-  for (const owner of [...owners, 'editor']) if (!shown.some(part => part.name === owner)) wrong.push(`${owner} is not shown`)
+  for (const name of [...COLUMNS, ...DIVIDERS, ...owners, 'editor']) if (!shown.some(part => part.name === name)) wrong.push(`${name} is not shown`)
+  for (const { column, instance } of fronts) if (!shown.some(part => part.instance !== undefined && part.instance === instance)) wrong.push(`the view in front of ${column} is not shown`)
   for (const [at, a] of shown.entries()) {
     if (a.left < -0.5 || a.top < -0.5 || a.left + a.width > window.width + 0.5 || a.top + a.height > window.height + 0.5) wrong.push(`${a.name} leaves the window`)
     for (const b of shown.slice(at + 1)) {
+      if ((a.strip && b.title) || (a.title && b.strip)) continue
       if (Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left) > 0.5 && Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top) > 0.5) wrong.push(`${a.name} overlaps ${b.name}`)
     }
     if (a.view && await colours(instance, editor, a) < 2) wrong.push(`${a.name} draws nothing`)
@@ -104,6 +123,7 @@ async function everyView(instance: Instance, editor: Page, when: string): Promis
 
 // What the look of a part is computed as: the ground it stands on, its text's colour and family. A surface drawn in
 // the page has no ground of its own and stands on the base layer's
+// Read from a view's body and the editor's text: a row, button or field a view styles apart from its body isn't seen
 type Look = { background: string, color: string, family: string }
 async function lookOf(editor: Page, owner: string): Promise<Look> {
   const read = (element: Element, under: string): Look => {
@@ -124,24 +144,40 @@ async function lookOf(editor: Page, owner: string): Promise<Look> {
   return frame.locator('body').evaluate(read, 'rgba(0, 0, 0, 0)')
 }
 
-// The bar above each column: its strip and a title on it
+// The bar above each column: its strip and the first title on it, which in the main column is the note's
 const barsAbove = (editor: Page) => editor.evaluate(() => [...document.querySelectorAll('#stage [role="tablist"]')].map(strip => {
   const title = document.getElementById(strip.getAttribute('aria-owns')!.split(' ')[0]!)!
   const [at, on] = [getComputedStyle(strip), getComputedStyle(title)]
   return {
-    ground: at.backgroundColor, under: `${at.borderBottomWidth} ${at.borderBottomStyle} ${at.borderBottomColor}`, height: at.height,
-    title: { background: on.backgroundColor, color: on.color, font: on.font },
+    column: title.dataset.strip!,
+    of: title.dataset.hetuTab!,
+    look: {
+      ground: at.backgroundColor, under: `${at.borderBottomWidth} ${at.borderBottomStyle} ${at.borderBottomColor}`, height: at.height,
+      title: { background: on.backgroundColor, color: on.color, font: on.font },
+    },
   }
 }))
 
-async function alike(instance: Instance, editor: Page, theme: string): Promise<void> {
+// The editor follows the theme's font-editor and the views its font-ui, which agree under hetu's own look and not under
+// the night theme. Nothing here says the two fonts are one
+type Fonts = { editor: string, ui: string }
+const HETU_FONTS = { editor: 'system-ui, sans-serif', ui: 'system-ui, sans-serif' }
+const NIGHT_FONTS = { editor: 'Courier', ui: 'Georgia' }
+
+async function alike(instance: Instance, editor: Page, theme: string, fonts: Fonts): Promise<void> {
+  const { family, ...note } = await lookOf(editor, 'editor')
+  expect(family, `the editor's font under ${theme}`).toBe(fonts.editor)
   for (const owner of SHIPPED) {
     await bringForward(instance, editor, owner)
-    expect(await lookOf(editor, owner), `${owner} beside the editor under ${theme}`).toEqual(await lookOf(editor, 'editor'))
+    const { family, ...view } = await lookOf(editor, owner)
+    expect(view, `${owner} beside the editor under ${theme}`).toEqual(note)
+    expect(family, `${owner}'s font under ${theme}`).toBe(fonts.ui)
   }
   const bars = await barsAbove(editor)
-  expect(bars.length, 'left, main, bottom and right').toBe(4)
-  for (const bar of bars) expect(bar, `the bar above each column under ${theme}`).toEqual(bars[0])
+  expect(bars.map(bar => bar.column).sort(), 'the columns with a bar').toEqual([...COLUMNS].sort())
+  const above = bars.find(bar => bar.column === 'tabs-main')!
+  expect(above.of, 'the first title in the main column is the note\'s').toMatch(/^n/)
+  for (const bar of bars) expect(bar.look, `the bar above ${bar.column} beside the editor's under ${theme}`).toEqual(above.look)
 }
 
 const CONTRAST = ['V4', V4, 'color: #999999; background: #aaaaaa'] as const
@@ -168,33 +204,48 @@ async function lookChecks(editor: Page, theme: string): Promise<void> {
   }
 }
 
+// How far each divider is dragged and the column it makes that much larger
+const DRAGS = [
+  { divider: 'Resize left side', column: 'tabs-left', side: 'width', by: 80, x: 80, y: 0 },
+  { divider: 'Resize right side', column: 'tabs-right', side: 'width', by: 60, x: -60, y: 0 },
+  { divider: 'Resize bottom panel', column: 'tabs-bottom', side: 'height', by: 90, x: 0, y: -90 },
+] as const
+
+const columnSize = (editor: Page, column: string, side: 'width' | 'height') => editor.evaluate(([column, side]) => {
+  const strip = [...document.querySelectorAll('#stage [role="tablist"]')].find(strip => document.getElementById(strip.getAttribute('aria-owns')!.split(' ')[0]!)!.dataset.strip === column)!
+  return strip.parentElement!.getBoundingClientRect()[side]
+}, [column, side] as const)
+
+// Each divider dragged out or back, its column's size read before and after, so a layout that didn't move fails
+async function dragDividers(instance: Instance, editor: Page, way: 1 | -1): Promise<void> {
+  for (const { divider, column, side, by, x, y } of DRAGS) {
+    const before = await columnSize(editor, column, side)
+    await instance.drag(editor.locator(`#base .hetu-divider[aria-label="${divider}"]`), { x: way * x, y: way * y })
+    await until(async () => Math.abs(await columnSize(editor, column, side) - before - way * by) <= 1, `${column} ${by} px ${way === 1 ? 'larger' : 'smaller'} after ${divider}`, CORE_ANSWER)
+  }
+  await framesDrawn(editor)
+}
+
 describe('the editor beside the shipped views on the driven build', () => {
   it('overlaps nothing, stays in the window and draws every view, before and after dividers move', async context => {
     const { instance, editor } = await opened(context)
-    for (const theme of ['', 'night']) {
-      const name = theme || 'hetu'
-      if (theme !== '') await pickTheme(instance, editor, theme)
+    for (const name of ['hetu', 'night']) {
+      if (name === 'night') await pickNight(instance, editor)
       await everyView(instance, editor, `under ${name}`)
       await lookChecks(editor, name)
-      for (const [divider, x, y] of [['Resize left side', 80, 0], ['Resize right side', -60, 0], ['Resize bottom panel', 0, -90]] as const) {
-        await instance.drag(editor.locator(`#base .hetu-divider[aria-label="${divider}"]`), { x, y })
-      }
-      await agree(instance, { landed: () => true })
+      await dragDividers(instance, editor, 1)
       await everyView(instance, editor, `under ${name} after the dividers moved`)
-      for (const [divider, x, y] of [['Resize left side', -80, 0], ['Resize right side', 60, 0], ['Resize bottom panel', 0, 90]] as const) {
-        await instance.drag(editor.locator(`#base .hetu-divider[aria-label="${divider}"]`), { x, y })
-      }
-      await agree(instance, { landed: () => true })
+      await dragDividers(instance, editor, -1)
     }
     await instance.quit()
   })
 
   // D-822: what the editor and the views draw alike today. What they draw differently is left unsaid here
-  it('draws the ground, text, family and the bar above as its neighbours do', async context => {
+  it('draws the ground, text and the bar above as its neighbours do, each in the font it follows', async context => {
     const { instance, editor } = await opened(context)
-    await alike(instance, editor, 'hetu')
-    await pickTheme(instance, editor, 'night')
-    await alike(instance, editor, 'night')
+    await alike(instance, editor, 'hetu', HETU_FONTS)
+    await pickNight(instance, editor)
+    await alike(instance, editor, 'night', NIGHT_FONTS)
     await instance.quit()
   })
 })
