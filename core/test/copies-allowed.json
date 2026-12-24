@@ -96,7 +96,7 @@
         "core/backend/boot/boot.ts:56-60",
         "core/backend/boot/state.ts:193-196"
       ],
-      "judged": "An unreadable lock file stops the start with a message naming the file while an unreadable state file goes up as its own error"
+      "judged": "An unreadable lock file stops the start with a message naming the file while an unreadable state file is passed to its caller, which marks it unreadable"
     },
     {
       "files": [
@@ -300,7 +300,7 @@
         "core/backend/providers/exec/exec.ts:239-244",
         "core/backend/providers/history/history.ts:444-449"
       ],
-      "judged": "not yet"
+      "judged": "Each provider starts and closes its own work and only the stop signal and the home folder repeat"
     },
     {
       "files": [

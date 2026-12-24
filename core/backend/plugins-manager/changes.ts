@@ -271,7 +271,7 @@ export abstract class PluginsChanges extends PluginsInventory {
   }
 
   // Holds a plugin stopped for an update and resolves once the pump has stopped it
-  private stopForUpdate(k: Known): Promise<void> {
+  private stopForChange(k: Known): Promise<void> {
     k.held = { kind: 'held', state: 'stopped', reason: 'update' }
     this.replan()
     return this.pumped()
@@ -281,7 +281,7 @@ export abstract class PluginsChanges extends PluginsInventory {
   protected async stoppedWhile<T>(k: Known, work: () => Promise<T>): Promise<T> {
     const running = k.live !== null
     if (running) {
-      await this.stopForUpdate(k)
+      await this.stopForChange(k)
     }
     try {
       return await work()
@@ -672,7 +672,7 @@ export abstract class PluginsChanges extends PluginsInventory {
     await this.settle(change.others, false)
     this.raiseOwed(this.touched(change))
     if (k.live !== null) {
-      await this.stopForUpdate(k)
+      await this.stopForChange(k)
     }
     if (old.version !== to) {
       await this.clearSpace('cache', id).catch(() => this.note('fault', { plugin: id, step: 'cache' }))
