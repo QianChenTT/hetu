@@ -16,6 +16,16 @@ const SHARE = 0.9
 // used, room for main to read up to 100 ms late
 export const PACE_WINDOW_MS = 1100
 
+// A throwing post, as a port's post of a value no port can copy, goes to onFail, else to the console
+export function posted(post: (message: unknown) => void, message: unknown, onFail?: (error: unknown) => void): void {
+  try {
+    post(message)
+  } catch (err) {
+    if (onFail === undefined) console.error('hetu: a message could not be sent', err)
+    else onFail(err)
+  }
+}
+
 // Every message a half sends, in order, at most 90% of perSecond in any window of PACE_WINDOW_MS, the rest held until
 // there is room. The router drops a message over the rate unread. Paced this way each of its windows stays under the
 // rate while main reads every message within 100 ms of its send. A post that throws, as a port's does for a value it
@@ -51,12 +61,7 @@ export class Sender {
       }
       this.times.push(now)
       const { message, onFail } = this.held.shift()!
-      try {
-        this.post(message)
-      } catch (err) {
-        if (onFail === undefined) console.error('hetu: a message could not be sent', err)
-        else onFail(err)
-      }
+      posted(this.post, message, onFail)
     }
   }
 }

@@ -613,18 +613,6 @@
         "core/sdk/serving.ts:39-43"
       ],
       "judged": "Two classes that take the same three parts, which is the shape of a constructor"
-    },
-    {
-      "files": [
-        "core/sdk/plugin.ts",
-        "core/sdk/transport.ts"
-      ],
-      "hash": "2d0d1c973c8b1292",
-      "at": [
-        "core/sdk/plugin.ts:75-80",
-        "core/sdk/transport.ts:55-60"
-      ],
-      "judged": "not yet"
     }
   ]
 }
