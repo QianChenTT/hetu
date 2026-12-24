@@ -155,9 +155,9 @@ export class QuitRun<W extends QuitWindow> {
   }
 
   // The first before-quit starts the quit and later ones join it. Set before any of it runs, so a close or a quit from
-  // inside it never starts a second. The windows hide before this returns, ahead of every other step, so none that
-  // fails or is slow keeps one on the screen. An announce that throws is told at the exit, and the quit goes on in its
-  // order with its grace, since some editor may have heard it
+  // inside it never starts a second. The app and then its windows hide before this returns, ahead of every other step,
+  // so none that fails or is slow keeps one on the screen. An announce that throws is told at the exit, and the quit
+  // goes on in its order with its grace, since some editor may have heard it
   start(): void {
     if (this.run !== null) return
     const graced = this.parts.graced()
