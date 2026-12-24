@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { promisify } from 'node:util'
+import { inspect, promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { findProgram } from '../../../lib/clean-env.ts'
 import type { Caller } from '../../../api/envelope.ts'
@@ -634,7 +634,8 @@ describe('what a stopped git leaves behind', () => {
       history.close()
       await going
       history = await started(where)
-      expect(await ask(history, 'history.commit', { paths: names, message: 'next' }), `closed after ${aimed ? 'a lock' : `${waited} ms`}`).toHaveProperty('commit')
+      const next = await ask(history, 'history.commit', { paths: names, message: 'next' })
+      expect(next, `closed after ${aimed ? 'a lock' : `${waited} ms`}, answered ${inspect(next)}`).toHaveProperty('commit')
     }
     for (const name of names) expect(await textsOf(history, name)).toEqual(texts)
   }, 60000)
