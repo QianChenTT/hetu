@@ -17,7 +17,7 @@ const SHARE = 0.9
 export const PACE_WINDOW_MS = 1100
 
 // A throwing post, as a port's post of a value no port can copy, goes to onFail, else to the console
-export function posted(post: (message: unknown) => void, message: unknown, onFail?: (error: unknown) => void): void {
+export function postOrFail(post: (message: unknown) => void, message: unknown, onFail?: (error: unknown) => void): void {
   try {
     post(message)
   } catch (err) {
@@ -61,7 +61,7 @@ export class Sender {
       }
       this.times.push(now)
       const { message, onFail } = this.held.shift()!
-      posted(this.post, message, onFail)
+      postOrFail(this.post, message, onFail)
     }
   }
 }

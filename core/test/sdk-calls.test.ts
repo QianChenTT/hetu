@@ -2,31 +2,31 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Calls } from '../sdk/calls.ts'
 import { definePlugin, type PluginContext, run, type RunOptions } from '../sdk/plugin.ts'
 import { attempt, Refused } from '../sdk/refused.ts'
-import { posted, Sender } from '../sdk/transport.ts'
+import { postOrFail, Sender } from '../sdk/transport.ts'
 import { cleanup, harness, tick, worker, until } from './router-fakes.ts'
 import { clientOn, sdkTransport, type TransportOptions } from './sdk-fakes.ts'
 
 afterEach(cleanup)
 
-describe('posted', () => {
+describe('postOrFail', () => {
   const thrown = new Error('could not be cloned')
   const post = () => { throw thrown }
 
   it('posts the message', () => {
     const sent: unknown[] = []
-    posted(message => sent.push(message), 'a')
+    postOrFail(message => sent.push(message), 'a')
     expect(sent).toEqual(['a'])
   })
 
   it('hands a throw to onFail', () => {
     const failed: unknown[] = []
-    posted(post, 'a', error => failed.push(error))
+    postOrFail(post, 'a', error => failed.push(error))
     expect(failed).toEqual([thrown])
   })
 
   it('says a throw on the console without onFail', () => {
     const said = vi.spyOn(console, 'error').mockImplementation(() => {})
-    posted(post, 'a')
+    postOrFail(post, 'a')
     expect(said.mock.calls).toEqual([['hetu: a message could not be sent', thrown]])
     said.mockRestore()
   })
