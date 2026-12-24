@@ -21,6 +21,7 @@ const PUBLIC = [
   /^the places showing hetu's state disagree:$/,
   /^a read failed: /,
   /^Search found nothing for Migrated/,
+  /^D-746: focus is [\w ,'-]+, hetu logged (?:no frame\.focus-taken|frame\.focus-taken for [\w ,-]+)(?=: expected )/,
   /^a harness miss: /,
   /^the delay never armed: /,
   /^pressed 3 times and never saw [\w ,'-]+(?=\. The page shows)/,

@@ -4,13 +4,17 @@ import { mkdir, readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Frame, Page } from 'playwright'
 import { expect } from 'vitest'
+import { frameOwner } from '../../../api/ids.ts'
 import { isAnyDraft, isKeptDraft } from '../../draft-files.ts'
 import { heard, mark } from '../input.ts'
 import { until, type Instance, type RunRecord } from '../instance.ts'
+import type { Logged } from '../log.ts'
 import { agree, readState, viewRoot, type Agreed, type AgreeOptions, type State } from '../state.ts'
 
 // A seed note in Inbox by its number
 export const note = (n: number) => `Inbox/Inbox note ${String(n).padStart(2, '0')}.md`
+
+const EDITOR = 'hetu://editor/'
 
 export const current = (state: State) => state.editors.find(editor => editor.current)
 export const tabOf = (state: State, instance: string | undefined) => state.tabs.find(tab => tab.instance === instance)
@@ -49,6 +53,27 @@ export async function openFromFiles(instance: Instance, editor: Page, note: stri
   }
   await instance.click(await filesRow(editor, parts.at(-1)!))
   return step(instance, state => currentTab(state) === (unsaved ? `${note} (unsaved)` : note))
+}
+
+// Where a read found focus when it should have been in the Files frame at files, and whether hetu took a frame's focus
+// for a theft in this launch's log. A public log prints it, so it holds plain words and plugin ids alone
+export function focusWords(state: State, files: string, log: readonly Logged[]): string {
+  const editor = state.focus.main.find(window => window.url === EDITOR)
+  const frame = editor?.focusedFrame
+  const active = state.focus.pages.find(page => page.url === EDITOR)?.frames.find(each => each.url === EDITOR)?.active
+  const inNote = state.editors.some(each => each.focused && each.current) ? 'in the note in front'
+    : state.editors.some(each => each.focused) ? 'in a note not in front' : null
+  const inPage = inNote ?? (active === 'span #title' ? 'on the note\'s title' : active === 'body' ? 'on nothing in it' : 'on another part of it')
+  const owner = frame == null || !URL.canParse(frame) ? null : frameOwner(new URL(frame).hostname)
+  const where = editor === undefined ? 'unknown, main names no editor window'
+    : frame === null ? 'in no frame of the editor window'
+      : frame === EDITOR ? `in the editor page ${inPage}`
+        : frame === files ? `in Files for main and ${inNote ?? 'nowhere else'} for the page`
+          : owner === null ? 'in a frame of no plugin' : `in ${owner === 'file-explorer' ? 'another' : 'a'} frame of ${owner}`
+  const windows = state.focus.main.filter(window => window.focused).map(window => (window.url === EDITOR ? 'the editor window' : 'the trusted window'))
+  const taken = [...new Set(log.filter(record => record.event === 'frame.focus-taken').map(record => record.plugin ?? 'no plugin'))]
+  return `D-746: focus is ${where}, the system has it in ${windows.join(' and ') || 'no window of hetu'}, `
+    + `hetu logged ${taken.length === 0 ? 'no frame.focus-taken' : `frame.focus-taken for ${taken.join(', ')}`}`
 }
 
 // What the note bar says on a tab whose note left its path

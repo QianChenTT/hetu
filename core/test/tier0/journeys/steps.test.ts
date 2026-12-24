@@ -1,7 +1,9 @@
 import type { Page } from 'playwright'
 import { describe, expect, it } from 'vitest'
 import type { Instance } from '../instance.ts'
-import { rowOf, typeInView } from './steps.ts'
+import { publicMessage } from '../public-report.ts'
+import type { State } from '../state.ts'
+import { focusWords, rowOf, typeInView } from './steps.ts'
 
 // An editor window whose views are drawn in frames or from trees, and an instance telling how it was driven
 function made(framed: boolean, dropped: number[] = []) {
@@ -43,5 +45,37 @@ describe('steps in a view drawn from a tree or in a frame', () => {
     const path = async (framed: boolean) => (await rowOf(made(framed).editor, 'links', 'a.md') as unknown as { path: string }).path
     expect(await path(false)).toBe('div[data-hetu-view][data-hetu-owner="links"] [data-hetu-note-path="a.md"]')
     expect(await path(true)).toBe('iframe[data-hetu-view][data-hetu-owner="links"] (its document) body [data-hetu-note="a.md"]')
+  })
+})
+
+describe('the words for focus not in Files', () => {
+  const ticket = (n: number) => String(n).repeat(32)
+  const files = `hetu://file-explorer.views/${ticket(1)}/dist/files.html`
+  const page = 'hetu://editor/'
+  type Where = { frame: string | null, active?: string, note?: 'current' | 'other', system?: string }
+  const state = ({ frame, active = 'body', note, system }: Where) => ({
+    title: 'Private title.md',
+    editors: [{ instance: 'n1', current: note !== 'other', shown: true, focused: note !== undefined, text: 'private words' }],
+    focus: {
+      main: [page, 'hetu://trusted/'].map(url => ({ url, focused: url === system, focusedFrame: url === page ? frame : null })),
+      pages: [{ url: page, frames: [{ url: page, hasFocus: true, active }] }],
+    },
+  }) as unknown as State
+
+  it.each<[string, Where, string[], string]>([
+    ['the note', { frame: page, active: 'div textbox', note: 'current' }, ['file-explorer', 'file-explorer'], 'in the editor page in the note in front, the system has it in no window of hetu, hetu logged frame.focus-taken for file-explorer'],
+    ['a note behind', { frame: page, note: 'other', system: page }, [], 'in the editor page in a note not in front, the system has it in the editor window, hetu logged no frame.focus-taken'],
+    ['the title', { frame: page, active: 'span #title' }, [], 'in the editor page on the note\'s title, the system has it in no window of hetu, hetu logged no frame.focus-taken'],
+    ['nothing', { frame: page }, [], 'in the editor page on nothing in it, the system has it in no window of hetu, hetu logged no frame.focus-taken'],
+    ['a button', { frame: page, active: 'button #private' }, [], 'in the editor page on another part of it, the system has it in no window of hetu, hetu logged no frame.focus-taken'],
+    ['no frame', { frame: null, system: 'hetu://trusted/' }, [], 'in no frame of the editor window, the system has it in the trusted window, hetu logged no frame.focus-taken'],
+    ['another view', { frame: `hetu://search.views/${ticket(2)}/private.html` }, ['search', 'links'], 'in a frame of search, the system has it in no window of hetu, hetu logged frame.focus-taken for search, links'],
+    ['an older Files frame', { frame: `hetu://file-explorer.views/${ticket(2)}/dist/files.html` }, [], 'in another frame of file-explorer, the system has it in no window of hetu, hetu logged no frame.focus-taken'],
+    ['a page of no plugin', { frame: 'about:blank' }, [], 'in a frame of no plugin, the system has it in no window of hetu, hetu logged no frame.focus-taken'],
+    ['Files and the note', { frame: files, note: 'current' }, [], 'in Files for main and in the note in front for the page, the system has it in no window of hetu, hetu logged no frame.focus-taken'],
+  ])('name %s and reach a public log whole, with no text or path in them', (_, where, taken, words) => {
+    const said = focusWords(state(where), files, [{ event: 'plugin.started', plugin: 'mcp' }, ...taken.map(plugin => ({ event: 'frame.focus-taken', plugin }))])
+    expect(said).toBe(`D-746: focus is ${words}`)
+    expect(publicMessage(`AssertionError: ${said}: expected 'hetu://editor/' to be '${files}' // Object.is equality\n at x`)).toBe(said)
   })
 })
