@@ -21,7 +21,6 @@ describe('the building blocks', () => {
     { kind: 'list', id: 'l', rowHeight: 24, rows: [text('r1', 'one'), text('r2', 'two')] },
     { kind: 'scroll', id: 'sc', children: [text('x', 'x')] },
     { kind: 'split', id: 'sp', direction: 'row', children: [box('l1'), box('l2')], sizes: [200, 400], min: [100, 100], resizable: true },
-    { kind: 'popover', id: 'p', anchor: 'b', side: 'below', children: [text('pt', 'menu')] },
     { kind: 'slot', id: 'sl', instance: 'v1' },
     { kind: 'slot', id: 'items', items: true },
     { kind: 'editor', id: 'e', instance: 'n3' },
@@ -37,6 +36,12 @@ describe('the building blocks', () => {
 
   it.each([
     ['an unknown block', { kind: 'iframe', id: 'x', src: 'https://example.com' }],
+    // The popover left the API before the first release (D-902, threat model row 33): no plugin draws a box over the note
+    ['a popover', { kind: 'popover', id: 'p', anchor: 'b', side: 'below', children: [text('pt', 'menu')] }],
+    ['a box holding a popover', box('a', [{ kind: 'button', id: 'b', text: 'A' }, { kind: 'popover', id: 'p', anchor: 'b', side: 'below' } as unknown as UiNode])],
+    ["a list's row holding a popover", { kind: 'list', id: 'l', rowHeight: 20, rows: [{ kind: 'popover', id: 'p', anchor: 'l', side: 'below' }] }],
+    ['a popover in props', { kind: 'text', id: 't', text: 'a', props: { kind: 'popover', id: 'p', anchor: 't', side: 'below' } }],
+    ['a popover two levels down', box('a', [box('b', [box('c', [{ kind: 'popover', id: 'p', anchor: 'a', side: 'below' } as unknown as UiNode])])])],
     ['an unknown property', { kind: 'text', id: 'x', text: 'a', html: '<b>a</b>' }],
     ['an id with a space', { kind: 'text', id: 'a b', text: 'a' }],
     ['an id past 64 characters', { kind: 'text', id: 'x'.repeat(65), text: 'a' }],
@@ -197,7 +202,6 @@ describe('applying operations', () => {
     ['an insert past the end', [{ op: 'insert', parent: 'side', at: 5, node: text('q', 'q') }]],
     ['removing the root', [{ op: 'remove', id: 'root' }]],
     ['a duplicate id', [{ op: 'insert', parent: 'side', at: 0, node: text('b', 'again') }]],
-    ['a popover anchored to no node', [{ op: 'insert', parent: 'root', at: 0, node: { kind: 'popover', id: 'p', anchor: 'gone', side: 'below', children: [] } }]],
   ] as [string, Op[]][])('refuses %s', (_name, ops) => {
     expect(run(start, ops)).toHaveProperty('problem')
   })
@@ -294,6 +298,8 @@ describe('the ui verbs on a plugin\'s port', () => {
     ['view.bind', { bindings: [{ key: 'Hyper-x', command: 'raw' }] }],
     ['view.bind', { bindings: [{ key: 'Mod-', command: 'x' }] }],
     ['layout.draw', { ops: [{ op: 'tree', root: tree }] }],
+    ['view.draw', { instance: 'v1', ops: [{ op: 'tree', root: { kind: 'box', id: 'r', children: [{ kind: 'button', id: 'b', text: 'A' }, { kind: 'popover', id: 'p', anchor: 'b', side: 'below' }] } }] }],
+    ['view.draw', { instance: 'v1', ops: [{ op: 'insert', parent: 'r', at: 0, node: { kind: 'popover', id: 'p', anchor: 'b', side: 'below' } }] }],
     ['editor.open', { path: '../secret.md' }],
     ['view.unknown', {}],
   ])('refuses %s with %j', (verb, args) => {

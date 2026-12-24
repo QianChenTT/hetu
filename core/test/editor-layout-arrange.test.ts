@@ -83,10 +83,22 @@ describe('the skeleton', () => {
     expect(all.filter(node => node.kind === 'slot').map(node => (node as { instance: string }).instance)).not.toContain('v2')
   })
 
-  it('folds items into a +n button with a popover holding their slots', () => {
-    const all = nodes(skeleton(arrangement, state, new Set(), new Set(['v3']), true))
-    expect(all.find(node => node.id === 'more')).toMatchObject({ kind: 'button', text: '+1' })
-    expect(all.find(node => node.kind === 'popover')).toMatchObject({ anchor: 'more' })
+  // The popover left the API (D-902), so +n opens a row of its own above the status row, in the skeleton's flow and
+  // over nothing
+  it('folds items into a +n button whose row above the status row holds their slots', () => {
+    const closed = skeleton(arrangement, state, new Set(), new Set(['v3']))
+    expect(nodes(closed).find(node => node.id === 'more')).toMatchObject({ kind: 'button', text: '+1' })
+    expect(nodes(closed).some(node => node.id === 'more-items')).toBe(false)
+    const open = skeleton(arrangement, state, new Set(), new Set(['v3']), { items: [{ key: 'v3', min: 80 }], at: 0, of: 1 })
+    const all = nodes(open)
+    expect(all.some(node => (node.kind as string) === 'popover')).toBe(false)
+    const row = all.find(node => node.id === 'more-items') as Extract<UiNode, { kind: 'box' }>
+    // The core's button first, disabled with one page, then the page's items
+    expect(row.children).toMatchObject([{ kind: 'button', id: 'more-next', text: 'Next', disabled: true }, { kind: 'slot', instance: 'v3' }])
+    expect(row.style?.position).toBeUndefined()
+    // The row sits between the body and the status row, in the root's column
+    const root = open as Extract<UiNode, { kind: 'box' }>
+    expect(root.children?.map(child => child.id)).toEqual(['body', 'more-items', 'status'])
   })
 
   it('shows the view the human picked in main in place of the editor', () => {

@@ -182,7 +182,7 @@ Tier 0's other tests, by file
 - a note's life on the driven build > closes Real text with Escape and gives focus back to the note
 - a note's life on the driven build > opens Real text by its key in place of the open Views menu (T-52)
 - a note's life on the driven build > opens Real text by its button in place of the open Views menu (T-52)
-- a note's life on the driven build > keeps the Marks popover open after Escape and a click outside (T-53)
+- a note's life on the driven build > opens the Marks settings as a view that Escape and a click outside leave open, shut by Marks again (T-53)
 - a note's life on the driven build > gives focus to a note whose tab was clicked, the next key landing in it (T-16)
 
 ### core/test/tier0/state.real.test.ts

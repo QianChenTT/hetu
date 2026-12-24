@@ -199,27 +199,29 @@ describe('a note\'s life on the driven build', () => {
     await instance.quit()
   })
 
-  it('keeps the Marks popover open after Escape and a click outside (T-53)', async context => {
+  // T-53 is gone with the popover (D-902): Marks opens hidden-marks' settings as a view in a column, which Escape and a
+  // click outside leave open as they leave any view, and Marks again shuts
+  it('opens the Marks settings as a view that Escape and a click outside leave open, shut by Marks again (T-53)', async context => {
     const instance = await start(context, { seeded: true })
     const editor = await instance.editor()
     await openFromFiles(instance, editor, LAUNCH)
     const marks = editor.getByRole('button', { name: 'Marks', exact: true })
     const choice = editor.getByRole('checkbox', { name: 'Code fences' })
     await instance.click(marks)
-    await until(() => choice.isVisible(), 'the Marks popover')
+    await until(() => choice.isVisible(), 'the Marks settings view')
+    expect(await editor.locator('#editors .hetu-surface').filter({ has: choice }).count(), 'the settings in a view').toBe(1)
     await step(instance, () => true)
     const since = await markInput(instance)
     await instance.press(editor, 'Escape')
     await heardKey(instance, since, 'Escape')
     await step(instance, () => true)
-    // PINNED (T-53): neither Escape nor a click outside closes the popover, only Marks again does
-    expect(await choice.isVisible(), 'T-53 after Escape').toBe(true)
+    expect(await choice.isVisible(), 'the view after Escape').toBe(true)
     // The click checks main heard its press and release and the note got both
     await instance.click(shownNote(editor))
     await step(instance, () => true)
-    expect(await choice.isVisible(), 'T-53 after a click outside').toBe(true)
+    expect(await choice.isVisible(), 'the view after a click outside').toBe(true)
     await instance.click(marks)
-    await until(async () => !(await choice.isVisible()), 'the Marks popover closed')
+    await until(async () => !(await choice.isVisible()), 'the Marks settings view shut')
     await step(instance, () => true)
     await instance.quit()
   })

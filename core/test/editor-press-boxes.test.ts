@@ -30,14 +30,14 @@ const kanban = 'hetu://kanban.views/0123456789abcdef0123456789abcdef/board.html'
 const board = 'hetu://board.views/fedcba9876543210fedcba9876543210/index.html'
 const placed = { position: 'absolute', zIndex: '1' } as const
 
-// The stage under a bar 40 high: the base, the lifted layer with what it holds and the overlay, then whatever the page
-// draws outside the stage
-function page(lifted: Fake[], overlay: Fake[] = [], outside: Fake[] = []) {
+// The stage under a bar 40 high: the base, the lifted layer with what it holds and anything the stage draws over that,
+// then whatever the page draws outside the stage
+function page(lifted: Fake[], over: Fake[] = [], outside: Fake[] = []) {
   const layer = el([0, 40, 1000, 560], { position: 'absolute', zIndex: '1', pointerEvents: 'none' }, lifted)
   const stage = el([0, 40, 1000, 560], { position: 'relative', overflowX: 'hidden', overflowY: 'hidden', contain: 'strict' }, [
     el([0, 40, 1000, 560], { position: 'absolute', zIndex: '0' }, [el([0, 40, 300, 560])]),
     layer,
-    el([0, 40, 1000, 560], { position: 'absolute', zIndex: '2', pointerEvents: 'none' }, overlay),
+    ...over,
   ])
   pageOf(el([0, 0, 1000, 600], {}, [el([0, 0, 0, 0], { display: 'contents' }, [el([0, 0, 1000, 40])]), stage, ...outside]))
   return layer
@@ -61,10 +61,10 @@ describe('what a press on the page could land on from the frames up, as main is 
     expect(boxes.filter(box => box.url !== null).map(box => box.url)).toEqual([kanban])
   })
 
-  it('takes a popover in the overlay and a menu or dialog outside the stage as over every frame', () => {
-    const popover = el([100, 100, 200, 100], { position: 'absolute', contain: 'paint' }, [el([100, 100, 200, 18])])
+  it('takes a box over the layer in the stage and a menu or dialog outside it as over every frame', () => {
+    const over = el([100, 100, 200, 100], { position: 'absolute', zIndex: '2', contain: 'paint' }, [el([100, 100, 200, 18])])
     const menu = el([0, 0, 0, 0], {}, [el([600, 30, 300, 400], { position: 'fixed', zIndex: '2147483645' }, [el([600, 30, 300, 20])])])
-    const boxes = places(page([el([0, 40, 300, 560], placed, [], kanban)], [popover], [menu]))
+    const boxes = places(page([el([0, 40, 300, 560], placed, [], kanban)], [over], [menu]))
     expect(boxes[0]!.url).toBe(kanban)
     expect(boxes.slice(1)).toEqual([
       { url: null, left: 100, top: 100, width: 200, height: 100 },
@@ -73,9 +73,9 @@ describe('what a press on the page could land on from the frames up, as main is 
     ])
   })
 
-  it('takes a box only where it is drawn: within the stage for the overlay, within what clips it, but one placed fixed wherever it is', () => {
+  it('takes a box only where it is drawn: within the stage for what it draws over the layer, within what clips it, but one placed fixed wherever it is', () => {
     const list = el([600, 100, 300, 200], { overflowX: 'auto', overflowY: 'auto' }, [el([600, 100, 300, 900]), el([0, 500, 50, 50], { position: 'fixed' })])
-    const boxes = places(page([], [el([900, 500, 300, 300], { position: 'absolute' })], [list]))
+    const boxes = places(page([], [el([900, 500, 300, 300], { position: 'absolute', zIndex: '2' })], [list]))
     expect(boxes).toContainEqual({ url: null, left: 900, top: 500, width: 100, height: 100 })
     expect(boxes).toContainEqual({ url: null, left: 600, top: 100, width: 300, height: 200 })
     expect(boxes).toContainEqual({ url: null, left: 0, top: 500, width: 50, height: 50 })
@@ -92,7 +92,7 @@ describe('what a press on the page could land on from the frames up, as main is 
     expect(boxes.filter(box => box.url === null)).toEqual([{ url: null, left: 0, top: 0, width: 1000, height: 40 }])
   })
 
-  it('takes what a box with no pointer events holds that does take them, as a drag\'s marks or the overlay\'s popovers', () => {
+  it('takes what a box with no pointer events holds that does take them, as a drag\'s marks', () => {
     const boxes = places(page([], [], [el([0, 0, 1000, 600], { position: 'fixed', pointerEvents: 'none' }, [el([10, 300, 100, 100], { position: 'fixed' })])]))
     expect(boxes).toContainEqual({ url: null, left: 10, top: 300, width: 100, height: 100 })
   })
@@ -100,7 +100,7 @@ describe('what a press on the page could land on from the frames up, as main is 
   it('takes an element in the top layer within the page and not within what clips its ancestors', () => {
     const dialog = el([100, 10, 200, 100], { position: 'absolute' })
     const clipped = (topLayer: boolean) => {
-      const layer = page([], [el([0, 40, 1000, 560], { position: 'absolute', overflowX: 'hidden', overflowY: 'hidden' }, [dialog])])
+      const layer = page([], [el([0, 40, 1000, 560], { position: 'absolute', zIndex: '2', overflowX: 'hidden', overflowY: 'hidden' }, [dialog])])
       return places(layer, element => topLayer && element === (dialog as unknown as Element))
     }
     expect(clipped(false).filter(box => box.top === 10)).toEqual([])

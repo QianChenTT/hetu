@@ -248,6 +248,65 @@ describe("the drawer's layout", () => {
     expect(held.kept).toBeNull()
   })
 
+  describe('the row +n opens', () => {
+    const item = (at: number, min?: number) => view(`v${at}`, `item${String(at).padStart(2, '0')}`, { kind: 'item', size: min === undefined ? {} : { min } })
+    const row = (tree: UiNode | null) => nodes(tree).find(node => node.id === 'more-items') as Extract<UiNode, { kind: 'box' }> | undefined
+    const paged = (tree: UiNode | null) => (row(tree)?.children ?? []).flatMap(child => (child.kind === 'slot' ? [child.instance!] : []))
+    const slots = (tree: UiNode | null) => nodes(tree).flatMap(node => (node.kind === 'slot' && node.instance !== undefined ? [node.instance] : []))
+
+    it('shows one page of what fits, turned by the core\'s button and round to the first, each folded item on one page', () => {
+      const views = Array.from({ length: 16 }, (_, at) => item(at + 1, 200))
+      const { layout, held } = started()
+      layout.state(state({ width: 900, views }))
+      expect(row(held.tree)).toBeUndefined()
+      layout.event('more', 'click')
+      // 4 items of 200 px fit the status row beside its button and 4 a page beside the next one
+      const seen: string[][] = []
+      for (let turn = 0; turn < 3; turn++) {
+        expect(row(held.tree)!.style).not.toHaveProperty('overflow-y')
+        expect(row(held.tree)!.children![0]).toMatchObject({ kind: 'button', id: 'more-next', text: 'Next', tip: `More items, page ${turn + 1} of 3`, disabled: false })
+        // An item off the page has no slot anywhere, so the page hides it
+        expect(slots(held.tree)).toHaveLength(4 + paged(held.tree).length)
+        seen.push(paged(held.tree))
+        layout.event('more-next', 'click')
+      }
+      expect(seen.map(page => page.length)).toEqual([4, 4, 4])
+      expect(new Set(seen.flat()).size).toBe(12)
+      expect(paged(held.tree)).toEqual(seen[0])
+      expect(held.kept).toBeNull()
+      // Shut and opened again it starts at its first page
+      layout.event('more-next', 'click')
+      layout.event('more', 'click')
+      expect(row(held.tree)).toBeUndefined()
+      layout.event('more', 'click')
+      expect(paged(held.tree)).toEqual(seen[0])
+    })
+
+    it('stays on the page of the item it showed first while other items come and go and the window changes', () => {
+      const views = [1, 2, 3, 4, 5, 6].map(at => item(at * 2, 3000))
+      const { layout, held } = started()
+      layout.state(state({ width: 800, views }))
+      layout.event('more', 'click')
+      layout.event('more-next', 'click')
+      layout.event('more-next', 'click')
+      expect(paged(held.tree)).toEqual(['v6'])
+      layout.state(state({ width: 800, views: [item(1, 3000), item(3, 3000), ...views] }))
+      expect(paged(held.tree)).toEqual(['v6'])
+      layout.state(state({ width: 500, views }))
+      expect(paged(held.tree)).toEqual(['v6'])
+      // That item gone, the page keeps its number
+      layout.state(state({ width: 500, views: views.filter(view => view.instance !== 'v6') }))
+      expect(paged(held.tree)).toEqual(['v8'])
+      // One page left keeps the button, so no item takes its place
+      layout.state(state({ width: 500, views: [item(2, 3000)] }))
+      expect(row(held.tree)!.children).toMatchObject([{ id: 'more-next', disabled: true }, { instance: 'v2', style: { 'min-width': `${500 - 16 - 48 - 8}px` } }])
+      layout.event('more-next', 'click')
+      expect(paged(held.tree)).toEqual(['v2'])
+      layout.state(state({ width: 500, views: [] }))
+      expect(row(held.tree)).toBeUndefined()
+    })
+  })
+
   it('draws again on each state and each change, and only then', () => {
     const { layout, held } = started()
     expect(held.draws).toBe(0)
