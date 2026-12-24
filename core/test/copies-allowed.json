@@ -454,21 +454,9 @@
       "hash": "68896b4242bd1aa6",
       "at": [
         "core/backend/runtime/workers.ts:83-89",
-        "core/backend/runtime/workers.ts:260-264"
+        "core/backend/runtime/workers.ts:262-266"
       ],
       "judged": "One posts to a renderer and the other finds the renderer to hand the call to, only the shape of short methods repeats"
-    },
-    {
-      "files": [
-        "core/backend/runtime/workers.ts",
-        "core/backend/runtime/workers.ts"
-      ],
-      "hash": "f122eef8b0be1ced",
-      "at": [
-        "core/backend/runtime/workers.ts:110-114",
-        "core/backend/runtime/workers.ts:173-178"
-      ],
-      "judged": "not yet"
     },
     {
       "files": [
@@ -477,7 +465,7 @@
       ],
       "hash": "8e4b47b52690d37c",
       "at": [
-        "core/backend/runtime/workers.ts:148-153",
+        "core/backend/runtime/workers.ts:155-160",
         "core/frontend/editor/link.ts:55-60"
       ],
       "judged": "Each side reads the messages of its own channel and only the check for an object repeats"
@@ -489,7 +477,7 @@
       ],
       "hash": "c45710cdb2adfb49",
       "at": [
-        "core/backend/runtime/workers.ts:148-153",
+        "core/backend/runtime/workers.ts:155-160",
         "core/frontend/trusted/view.ts:765-770"
       ],
       "judged": "Each side reads the messages of its own channel and only the check for an object repeats"
@@ -501,7 +489,7 @@
       ],
       "hash": "2981d94d33dbe4d6",
       "at": [
-        "core/backend/runtime/workers.ts:148-153",
+        "core/backend/runtime/workers.ts:155-160",
         "core/sdk/editor.ts:164-169"
       ],
       "judged": "Each side reads the messages of its own channel and only the check for an object repeats"

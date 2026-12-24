@@ -107,10 +107,17 @@ export class WorkerRenderer {
   // At the end of Quit, once the core has stopped its plugins
   close(): void {
     this.closed = true
+    this.dropRenderer()
+  }
+
+  // Closes every port not yet handed to the page, then ends the renderer
+  private dropRenderer(): void {
     for (const start of this.queue.splice(0)) start.port.close()
     this.closeWaiting()
+    // Its window stays until destroyed, so a run that loses renderers doesn't gather dead hidden windows
     this.renderer?.destroy()
     this.renderer = null
+    this.ready = false
   }
 
   private open(): void {
@@ -170,12 +177,7 @@ export class WorkerRenderer {
     this.ending.clear()
     this.options.record('renderer.gone', { reason, plugins: plugins.join(',') })
     this.running.clear()
-    for (const start of this.queue.splice(0)) start.port.close()
-    this.closeWaiting()
-    // Its window stays until destroyed, so a run that loses renderers doesn't gather dead hidden windows
-    this.renderer?.destroy()
-    this.renderer = null
-    this.ready = false
+    this.dropRenderer()
   }
 }
 
