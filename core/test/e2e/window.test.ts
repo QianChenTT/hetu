@@ -253,6 +253,51 @@ async function dots(app: ElectronApplication, dataDir: string) {
 const dotted = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) =>
   BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://editor/')!.isDocumentEdited())
 
+// A pick of the Edit menu's item over the editor window, run from main
+const pick = (app: ElectronApplication, label: 'Undo' | 'Redo') => app.evaluate(({ BrowserWindow, Menu }, label) => {
+  const window = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://editor/')!
+  const edit = Menu.getApplicationMenu()!.items.find(item => item.label === 'Edit')!
+  edit.submenu!.items.find(item => item.label === label)!.click(undefined, window, window.webContents)
+}, label)
+
+describe.skipIf(process.platform !== 'darwin')('the Edit menu\'s Undo and Redo on macOS', () => {
+  it('reach the note\'s own history with nothing typed since it opened', async () => {
+    const { app, editor } = await noted()
+    await openByHand(editor, 'Plans/One.md')
+    await note(editor).click()
+    const opened = await note(editor).innerText()
+    await editor.keyboard.press('Meta+a')
+    await editor.keyboard.press('Backspace')
+    const cut = await note(editor).innerText()
+    expect(cut).not.toBe(opened)
+    await pick(app, 'Undo')
+    await until(async () => (await note(editor).innerText()) === opened, 'the note as it opened')
+    await pick(app, 'Redo')
+    await until(async () => (await note(editor).innerText()) === cut, 'the note cut again')
+  })
+
+  it('reach a text box\'s own history outside a note, leaving the note as it is', async () => {
+    const { app, editor } = await noted()
+    await openByHand(editor, 'Plans/One.md')
+    await note(editor).click()
+    await editor.keyboard.type('kept')
+    const typed = await note(editor).innerText()
+    await editor.evaluate(() => {
+      const box = document.body.appendChild(document.createElement('input'))
+      box.setAttribute('aria-label', 'A box')
+      box.focus()
+    })
+    await editor.keyboard.type('x')
+    const box = editor.getByRole('textbox', { name: 'A box' })
+    expect(await box.inputValue()).toBe('x')
+    await pick(app, 'Undo')
+    await until(async () => (await box.inputValue()) === '', 'the box empty')
+    await pick(app, 'Redo')
+    await until(async () => (await box.inputValue()) === 'x', 'the box typed again')
+    expect(await note(editor).innerText()).toBe(typed)
+  })
+})
+
 describe('macOS\'s edited dot', () => {
   it('follows the unsaved state of the note in front: typing, a switch to a saved note and back, a save and a reload', async () => {
     const { app, editor, dataDir } = await noted()
