@@ -37,6 +37,9 @@ function draftOf(value: unknown): Draft | null {
   return { path, base, text, at, edits: named }
 }
 
+// Whether two are one draft, wherever each is kept
+export const sameDraft = (a: Draft, b: Draft) => a.at === b.at && a.text === b.text
+
 // The drafts stored under a key, the newest last: one under a draft's key, any number under an offer's
 export function draftsOf(value: unknown): Draft[] {
   return (Array.isArray(value) ? value : [value]).map(draftOf).filter(draft => draft !== null)
@@ -52,6 +55,9 @@ export function listOf(value: unknown): Set<string> {
 // What keeping a text answers while what is stored where it would go can't be read
 export const refusedRead: Reply = { ok: false, refusal: { code: 'failed' } }
 
+// An open tab as its drafts see it. stored is the draft that holds its text on disk, which text typed since isn't in
+export type DraftTab = { readonly path: string, readonly dirty: boolean, readonly stored: Draft | null }
+
 // The window's storage space as the notes keep their drafts in it
 export abstract class DraftSpace {
   protected readonly link: CoreLink
@@ -66,8 +72,19 @@ export abstract class DraftSpace {
     this.link = link
   }
 
+  // The open tabs by instance
+  protected abstract readonly opened: ReadonlyMap<string, DraftTab>
+
   // A tab on the path has text that isn't saved
-  protected abstract unsaved(path: string): boolean
+  protected unsaved(path: string): boolean {
+    return [...this.opened.values()].some(tab => tab.path === path && tab.dirty)
+  }
+
+  // Whether the draft is the unsaved text of an open tab other than this one, which nothing done in this one deletes, or
+  // of any with null
+  protected ofAnother(tab: DraftTab | null, draft: Draft): boolean {
+    return [...this.opened.values()].some(each => each !== tab && each.dirty && each.stored !== null && sameDraft(each.stored, draft))
+  }
 
   // work in a turn of its own, after every one and every draft sent before it. It never waits on another turn or a tab's
   // step
@@ -125,10 +142,11 @@ export abstract class DraftSpace {
   }
 
   // The draft answered goes from the key it is kept under, aside when it was answered on its way there, and no other
-  // does. From a turn
-  protected async answered(note: { path: string }, draft: Draft, key: string | null): Promise<void> {
+  // does. One that is the unsaved text of another open tab stays that tab's. From a turn
+  protected async answered(note: DraftTab, draft: Draft, key: string | null): Promise<void> {
+    if (this.ofAnother(note, draft)) return
     const kept = key === null ? [] : await this.keptAt(key, note.path) ?? []
-    const rest = kept.filter(each => each.at !== draft.at || each.text !== draft.text)
+    const rest = kept.filter(each => !sameDraft(each, draft))
     if (rest.length === kept.length) return
     if (rest.length > 0) await this.link.call('storage.set', { key, value: rest })
     else await this.link.call('storage.delete', { key })

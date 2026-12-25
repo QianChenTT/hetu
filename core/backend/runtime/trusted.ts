@@ -99,12 +99,14 @@ export type FolderDialog = (
 ) => Promise<{ canceled: boolean, filePaths: string[] }>
 
 // One path from the OS dialog over the trusted window, null when the human cancelled. With no trusted window open it
-// opens nothing, since only that window may ask
+// opens nothing, since only that window may ask. Nor does it once a quit started, since the dialog would show hetu
+// again. A dialog the quit found open answers null whatever it says, since the quit hiding the window ends it and a path
+// it then names may be one nobody picked
 async function pickOne(trusted: TrustedWindow, dialog: FolderDialog, options: Parameters<FolderDialog>[1]): Promise<string | null> {
   const parent = trusted.window
-  if (parent === null) return null
+  if (parent === null || trusted.quitting()) return null
   const picked = await dialog(parent, options)
-  return picked.canceled || picked.filePaths.length === 0 ? null : picked.filePaths[0]
+  return trusted.quitting() || picked.canceled || picked.filePaths.length === 0 ? null : picked.filePaths[0]
 }
 
 // The folder dialog for app.pickFolder, the folder picked then asked for as luoshu.pick, which waits for the Confirm. null
@@ -134,18 +136,24 @@ export function keepsOpen(state: { due: boolean, quitting: boolean, sessionEndin
 // The one trusted window: opened by a human's click on a core control, focused when one is open, what approves a change
 // held back by the focus delay in main where no page code can skip it, and by the first in line wait in the plugins
 // manager. A Confirm counts only from it once armed and with a press main let through just before, which can have been
-// anywhere in the window
+// anywhere in the window. Once a quit started it neither opens nor comes to the front and no Confirm counts, so what
+// waited for one ends with the run unapproved
 export class TrustedWindow {
   private readonly open: () => TrustedLike
+  // Whether a quit has started, asked of the run's one quit each time
+  readonly quitting: () => boolean
   private readonly clock: () => number
   private current: { window: TrustedLike, delay: TrustedInput } | null = null
 
-  constructor(options: { open: () => TrustedLike, clock?: () => number }) {
+  constructor(options: { open: () => TrustedLike, quitting: () => boolean, clock?: () => number }) {
     this.open = options.open
+    this.quitting = options.quitting
     this.clock = options.clock ?? (() => performance.now())
   }
 
-  show(): TrustedLike {
+  // The window opened or focused, null once a quit started, which shows nothing
+  show(): TrustedLike | null {
+    if (this.quitting()) return null
     const current = this.current
     if (current !== null && !current.window.isDestroyed()) {
       current.window.focus()
@@ -167,9 +175,10 @@ export class TrustedWindow {
     return window
   }
 
-  // Whether a call from caller that approves a change counts: the trusted window, open and past its delay
+  // Whether a call from caller that approves a change counts: the trusted window, open and past its delay, with no quit
+  // started
   armed(caller: Caller): boolean {
-    return this.delayOf(caller)?.armed() === true
+    return !this.quitting() && this.delayOf(caller)?.armed() === true
   }
 
   // Takes a press main let through just before a call from caller, wherever in the window it was. A press no call took
