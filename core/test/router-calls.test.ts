@@ -985,6 +985,21 @@ describe('the open calls when another notes folder is picked', () => {
     expect(all.running[0].call.signal?.aborted).toBe(true)
   })
 
+  // late's way in opened after search's, so search's read is met before the call it is made under
+  it('answers a read under a delivered call stale as that call, whichever way in opened first', async () => {
+    const { router, pluginsManager, gate, connect, search, all, performing } = picked()
+    pluginsManager.sandboxed('late', {})
+    gate.grants.late = [{ type: 'plugin.call', targets: ['search'] }]
+    const late = connect(worker('late'))
+    const id = late.call('search.query', {})
+    const { callId: parent } = await search.delivered('search.query')
+    const read = search.call('luoshu.read', { path: 'notes/a.md' }, { parent })
+    await performing(1)
+    router.folderLeft(namespaces)
+    all.running[0].end({ text: 'of the folder before' })
+    expect([code(await late.reply(id)), code(await search.reply(read))]).toEqual(['stale', 'stale'])
+  })
+
   // The provider's last look at the folder is over and the router hasn't sent the answer yet
   it('answers a read unavailable though its provider gave the text just before', async () => {
     const { router, scribe, all, performing } = picked()
