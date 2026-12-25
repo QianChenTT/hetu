@@ -658,7 +658,7 @@ describe("the fake drawer's ranges and commands", () => {
     expect(await ctx.editor.read(instance)).toEqual({ text: '>Hello!?', version: 3, selection: [{ anchor: 0, head: 0 }] })
   })
 
-  it('holds the answers to a verb until let go, refuses the next call of one with the code given, keeps the version marks came for and tells a closed note only to a plugin that marked it', async () => {
+  it('holds the answers to a verb until let go, refuses the next call of one with the code given, keeps the version marks came for and tells a note closed after it was told opened, marked or not', async () => {
     const drawer = new FakeDrawer()
     const { heard, ctx } = await listening(drawer)
     const first = drawer.openNote('notes/a.md', 'hello')
@@ -676,12 +676,16 @@ describe("the fake drawer's ranges and commands", () => {
     await expect(ctx.editor.read(first)).rejects.toMatchObject({ code: 'unavailable' })
     expect((await ctx.editor.read(first)).text).toBe('hello!')
     expect(drawer.calls.filter(verb => verb === 'editor.read')).toHaveLength(3)
+    const closed = (instance: string) => ({ v: 1, kind: 'event', topic: 'editor.closed', instance })
+    const secret = drawer.openNote('secret/a.md', 'hidden')
+    drawer.closeNote(secret)
     drawer.closeNote(second)
+    await until(() => heard.some(event => event.topic === 'editor.closed'))
     await ctx.editor.decorate(first, 0, 'set', [])
     expect(drawer.versions.get(`${first} set`)).toBe(0)
     drawer.closeNote(first)
-    await until(() => heard.some(event => event.topic === 'editor.closed'))
-    expect(heard.filter(event => event.topic === 'editor.closed')).toEqual([{ v: 1, kind: 'event', topic: 'editor.closed', instance: first }])
+    await until(() => heard.filter(event => event.topic === 'editor.closed').length === 2)
+    expect(heard.filter(event => event.topic === 'editor.closed')).toEqual([closed(second), closed(first)])
     expect(drawer.text(first)).toBeNull()
   })
 
