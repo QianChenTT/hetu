@@ -135,7 +135,9 @@ export class OldDrafts {
 
   // The note's drafts that couldn't be moved yet, each with the old key it is under. Undefined when none was found and one
   // couldn't be read. A move writes the new key before it empties the old one, so who reads both reads these first
-  async still(place: NotePlace): Promise<{ draft: Draft, key: string }[] | undefined> {
+  async still({ folder, path }: NotePlace): Promise<{ draft: Draft, key: string }[] | undefined> {
+    // A tab's path may change while its keys are read
+    const place = { folder, path }
     if (!this.mayHold(place)) return []
     const found: { draft: Draft, key: string }[] = []
     let unread = false
@@ -143,7 +145,7 @@ export class OldDrafts {
       const got = await this.get(key, this.link)
       if (!got.ok) unread = true
       const drafts = got.ok && got.result !== null ? oldDraftsOf(got.result, place) ?? [] : []
-      if (drafts.length > 0) this.offered.set(key, { folder: place.folder, path: place.path })
+      if (drafts.length > 0) this.offered.set(key, place)
       found.push(...drafts.map(draft => ({ draft, key })))
     }
     if (found.length > 0) return found

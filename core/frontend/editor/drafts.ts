@@ -167,7 +167,9 @@ export abstract class DraftSpace {
 
   // The notes leave the list in one write, each once no draft is kept for it and no tab on it has text that will be, whose
   // draft may be about to be sent
-  protected async unlist(places: readonly NotePlace[]): Promise<void> {
+  protected async unlist(leaving: readonly NotePlace[]): Promise<void> {
+    // A tab's path may change while its keys are read
+    const places = leaving.map(({ folder, path }) => ({ folder, path }))
     const listed = await this.list()
     if (listed === null) return
     const held = await Promise.all(places.map(async place => !listed.places.has(nameOf(place)) || (await this.keptFor(place))?.length !== 0))

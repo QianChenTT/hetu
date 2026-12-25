@@ -185,7 +185,7 @@ export class Notes extends TabDrafts {
       void this.step(note, async () => {
         const { folder, key: own, goneKey } = await this.keysOf(() => note.path)
         const key = note.gone ? goneKey : own
-        Object.assign(note, { folder, key, goneKey, apart: true, draftFrom: note.draft === null ? null : offerKey(key) })
+        Object.assign(note, { folder, key, goneKey, keyPath: note.path, apart: true, draftFrom: note.draft === null ? null : offerKey(key) })
       }).then(async () => {
         if (note.dirty) return this.keep(note)
         // Not before the drafts of before are where it looks
@@ -274,7 +274,7 @@ export class Notes extends TabDrafts {
     const instance = `n${++this.n}`
     this.editors.create(instance, read.text, read.path)
     const note: OpenNote = {
-      instance, path: read.path, ...keys, version: read.version, told: null, dirty: false, changes: 0, kept: 0, changedAt: 0, edits: new Set(), draft: null, saving: null,
+      instance, path: read.path, keyPath: read.path, ...keys, version: read.version, told: null, dirty: false, changes: 0, kept: 0, changedAt: 0, edits: new Set(), draft: null, saving: null,
       draftFrom: null, stored: null, unkept: null, restored: null, answers: [], unstored: [], offersUnkept: [], apart: true, gone: false, left: false,
     }
     this.opened.set(instance, note)
@@ -706,8 +706,9 @@ export class Notes extends TabDrafts {
       note.apart = true
       if (!note.dirty) return true
       const written = await this.write(note)
-      // The tab's own text alone, as a draft kept before drafts named their folder may have moved there since
-      if (written && stored !== null) await this.inTurn(async () => this.byPath.has(path) || this.answered(note, stored, left))
+      // The tab's own text alone, as another draft may be there since, one of a note at the path now too. By the path it was
+      // kept at, as a move may bring the tab back before this turn
+      if (written && stored !== null) await this.inTurn(() => this.answered(note, stored, left, { folder: note.folder, path }))
       return written
     })
     await this.reviving.get(note.instance)

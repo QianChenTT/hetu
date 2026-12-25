@@ -55,6 +55,8 @@ export type OpenNote = {
   key: string
   // Where its draft goes once the note leaves its path
   goneKey: string
+  // The path both keys were worked out for, which every draft under them names. The one it left until they follow a move
+  keyPath: string
   // The luoshu's version of the text the buffer started from or last saved, empty for a tab opened gone until a draft is
   // restored into it
   version: string
