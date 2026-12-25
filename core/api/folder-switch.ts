@@ -8,4 +8,4 @@ const OPEN_NOTES = 'Open notes are closed. Unsaved text is saved in the folder y
 export const folderSwitchLines = (picked: string | null): string[] => (picked === null ? [PLUGINS] : [PLUGINS, OPEN_NOTES])
 
 // The one line of a pick of the folder already picked, which only its Confirm says: its heading is that of a real switch
-export const SAME_FOLDER = 'This folder is already picked, so your notes, plugins and agents stay as they are'
+export const SAME_FOLDER = 'This folder is already picked, so your notes, plugins and connected programs stay as they are'

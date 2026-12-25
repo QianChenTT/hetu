@@ -28,7 +28,7 @@ afterEach(async () => {
 
 const PLUGINS = 'Plugins keep their permissions in the folder you pick. A plugin allowed to read or change all notes can do that there too, one allowed only some paths can do it at the same paths there'
 const OPEN_NOTES = 'Open notes are closed. Unsaved text is saved in the folder you are leaving, or kept as a draft for when you go back to it'
-const SAME = 'This folder is already picked, so your notes, plugins and agents stay as they are'
+const SAME = 'This folder is already picked, so your notes, plugins and connected programs stay as they are'
 
 const trusted: Caller = { kind: 'window', role: 'trusted', n: 1 }
 const past: Armed = { focus: false, request: null, staging: null, confirms: true }
