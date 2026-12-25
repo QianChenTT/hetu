@@ -1,12 +1,8 @@
-import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { ElectronApplication, Page, Worker } from 'playwright'
+import type { ElectronApplication, Page } from 'playwright'
 import type { Capability } from '../../api/capabilities.ts'
 import type { Mark } from '../../api/editor.ts'
-import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
-import { buildPlugin } from '../../sdk/build/esbuild.ts'
-import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
-import { editorPage, launch, logged, openByHand, records, temp, until, workersPage, writeOpener } from './helpers.ts'
+import { openByHand, records, until, writeOpener, addPlugin, builtWorker, dataWithNotes, pluginWorker, ready } from './helpers.ts'
 import { appWithPage } from './test-page.ts'
 
 // What the e2e tests of marks the drawer draws itself share: a note open with plugins marking it as a test tells them,
@@ -34,30 +30,14 @@ export const edits: Capability[] = [...read, { type: 'ui.edit', paths: ['**'] }]
 
 // page is the entry of a test page around the editor page's own, the shipped one without it
 export async function started(text: string, grants: Record<string, Capability[]>, page?: string) {
-  const folder = await temp()
-  await writeFile(path.join(folder, 'a.md'), text)
-  const dataDir = await temp()
-  const store = new StateStore(dataDir)
-  await store.writeSwitches(defaultSwitches())
-  await store.writeLuoshu({ folder })
+  const { dataDir, folder } = await dataWithNotes({ 'a.md': text })
   await writeOpener(dataDir)
-  const source = await temp()
-  await writeFolder(source, { 'src/worker.ts': fixture })
-  const [built] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
-  for (const [id, granted] of Object.entries(grants)) {
-    const root = path.join(dataDir, 'plugins', id)
-    await writeFolder(root, filesFor(workerManifest(id, { capabilities: granted }), { 'worker.js': built!.text }))
-    await writeApproved(store, id, root, { granted })
-  }
-  const app = await launch(dataDir, {}, [], page === undefined ? {} : { app: await appWithPage(page) })
-  const editor = await editorPage(app)
-  await until(() => logged(dataDir, 'core.ready'))
-  for (const id of Object.keys(grants)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
+  const built = await builtWorker(fixture)
+  for (const [id, granted] of Object.entries(grants)) await addPlugin(dataDir, id, { capabilities: granted }, { 'worker.js': built }, { granted })
+  const { app, editor } = await ready(dataDir, Object.keys(grants), page === undefined ? {} : { app: await appWithPage(page) })
   await openByHand(editor, 'a.md')
   const plugin = async (id: string) => {
-    const host = await workersPage(app, id)
-    await until(() => host.workers().length === 1)
-    const worker = host.workers()[0] as Worker
+    const worker = await pluginWorker(app, id)
     await until(async () => (await worker.evaluate(() => (globalThis as unknown as Scope).ctx.editor.instances!() as Promise<unknown[]>)).length === 1)
     return {
       // Answers the code the drawer refused the marks with, else null

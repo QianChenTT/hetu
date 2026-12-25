@@ -22,7 +22,7 @@ const list = (over: Partial<SecurityList> = {}): SecurityList => ({
   limits: { all: {}, plugins: {} }, luoshu: null, requests: [], identities: [], stopped: null, startupDue: false, ...over,
 })
 
-const past: Armed = { focus: false, request: null, staging: null, confirms: true }
+const past: Armed = { focus: false, request: null, staging: null, confirms: true, main: { input: true, confirm: true, says: null } }
 const none: Kept = { drafts: {}, keep: () => {}, drop: () => {}, advanced: false, fold: () => {} }
 const draw = (tab: Tab, over: Partial<SecurityList> = {}, armed = past, kept: Partial<Kept> = {}, changed: Partial<Screen> = {}) =>
   renderToStaticMarkup(<WindowBody shown={{ screen: { ...screen(list(over), null, tab), ...changed }, note: null, refused: false, asked: null }} armed={armed} page={page} kept={{ ...none, ...kept }} said="" />)
