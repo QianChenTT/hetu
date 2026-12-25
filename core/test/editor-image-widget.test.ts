@@ -231,7 +231,8 @@ describe('other marks beside a picture', () => {
       updates = 0
       view.dispatch({ selection: { anchor: 5 + at } })
       await turn()
-      expect(updates, `caret at ${at}`).toBeLessThan(10)
+      // A loop ends too, by the limit on the moves of a caret, but only after five
+      expect(updates, `caret at ${at}`).toBeLessThan(5)
     }
   })
 
