@@ -390,7 +390,7 @@ async function start(): Promise<void> {
     recording = wired.recording
     routerOf = wired.router
     parts = { leave: () => ending.leave(wired.pluginsManager), pluginsManager: wired.pluginsManager, router: wired.router, recording: wired.recording, release: booted.release }
-    // A locked build checks GitHub's latest full release for a signed update once the core is ready. Install quits the
+    // A locked build checks GitHub's latest full release for a signed update once the core is up. Install quits the
     // way Quit does and starts the installer just before the exit
     updater = createUpdater({
       locked: LOCKED, running: app.getVersion(), platform: process.platform, recording: wired.recording, dataDir: booted.dataDir,
@@ -493,8 +493,8 @@ async function start(): Promise<void> {
       onStopped: mode => onFailure({ action: 'stopped', mode, box: wired.pluginsManager.stoppedBox() }),
       editorShown: () => editor?.isDestroyed() === false,
       openEditor: () => { editor = show(editorWindow()) },
+      coreUp: () => updater?.ready(),
       ready: () => {
-        updater?.ready()
         // Over the editor, on the startup flow every install goes through
         if (wired.pluginsManager.startupDue()) trusted.show()
       },

@@ -1,3 +1,4 @@
+import { MAX_VIEW_SIZE } from '../../api/manifest.ts'
 import { MAX_PAYLOAD, type Payload, type PayloadType } from '../../api/ui.ts'
 
 // The drawer runs every drag itself on pointer events, so no mouse move waits for a worker: a view's title onto one of
@@ -58,7 +59,59 @@ export function stepSizes(from: readonly number[], min: readonly number[] | unde
 export function dividerRange(sizes: readonly number[], min: readonly number[] | undefined, index: number): { now: number, min: number, max: number } {
   const before = sizes[index] ?? 0
   const after = sizes[index + 1] ?? 0
-  return { now: before, min: min?.[index] ?? 0, max: before + after - (min?.[index + 1] ?? 0) }
+  return { now: Math.round(before), min: min?.[index] ?? 0, max: Math.round(before + after - (min?.[index + 1] ?? 0)) }
+}
+
+// A divider of hetu's own columns, whose sides narrow together in a window too narrow for their set widths. set is each
+// side's set width and null for main, which takes what the sides leave, from the widths drawn when the move began, room
+// what the columns share and index the divider, which has main on one side of it
+export type ColumnDivider = { set: readonly (number | null)[], min: readonly number[] | undefined, from: readonly number[], room: number, index: number }
+
+// The side a divider moves and how far it reaches: down to its least width and up to where the other side is at its
+// least and main at its own
+function reachOf({ set, min, room, index }: ColumnDivider) {
+  const side = set[index] === null ? index + 1 : index
+  const main = side === index ? index + 1 : index
+  const least = (at: number) => min?.[at] ?? 0
+  const others = set.flatMap((size, at) => (size === null || at === side ? [] : [{ size: Math.max(size, least(at)), least: least(at) }]))
+  const other = others.reduce((sum, each) => sum + each.size, 0)
+  const otherLeast = others.reduce((sum, each) => sum + each.least, 0)
+  // What the sides have between them
+  const shared = room - least(main)
+  return { side, main, other, otherLeast, shared, low: least(side), high: Math.max(least(side), shared - otherLeast) }
+}
+
+// The set widths once the divider moved by delta, the dragged side drawn under the pointer. A move that widens it past
+// the room there is pushes the other side, and then both are set to what they draw at, rounded down, so neither is set
+// wider than it was drawn. Any other move changes the dragged side's set width alone: its set width and the other's
+// share a window too narrow for both in proportion, so a side drawn t wide beside one set o in shared pixels is set
+// t * o / (shared - t). Null when the divider doesn't move, so nothing is kept
+export function columnMove(divider: ColumnDivider, delta: number): number[] | null {
+  const { set, from, index } = divider
+  const { side, other, shared, low, high } = reachOf(divider)
+  const drawn = from[side] as number
+  const want = Math.min(high, Math.max(low, drawn + (side === index ? delta : -delta)))
+  if (Math.abs(want - drawn) < 0.5) return null
+  const over = want + other > shared
+  const pushes = over && want > drawn
+  // A hair under a whole number is that number
+  const whole = (width: number) => Math.floor(width + 1e-6)
+  const width = pushes ? whole(want) : Math.round(over ? (want * other) / (shared - want) : want)
+  return set.map((size, at) => {
+    if (at === side) return Math.min(MAX_VIEW_SIZE, width)
+    if (size === null) return from[at] as number
+    return pushes ? whole(shared - want) : size
+  })
+}
+
+// What that divider announces: the size of the child before it and the least and most it can be moved to
+export function columnRange(divider: ColumnDivider): { now: number, min: number, max: number } {
+  const { from, room, index } = divider
+  const { side, other, otherLeast, shared, low, high } = reachOf(divider)
+  // What main is drawn at with the dragged side this wide
+  const mainAt = (width: number) => room - width - Math.min(other, Math.max(otherLeast, shared - width))
+  const [min, max] = side === index ? [low, high] : [mainAt(high), mainAt(low)]
+  return { now: Math.round(from[index] as number), min: Math.round(min), max: Math.round(max) }
 }
 
 // A press that becomes a drag once it travelled past the threshold. A press released before then is a click

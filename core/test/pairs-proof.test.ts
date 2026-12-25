@@ -10,7 +10,7 @@ import { boot } from '../backend/boot/boot.ts'
 import { defaultSwitches, StateStore } from '../backend/boot/state.ts'
 import { wireCore } from '../backend/wire.ts'
 import {
-  DOOR_CODE, entryFor, FakeRuntime, filesFor, hashOf, tempBase, throwingClassifier, tick, workerManifest, writeDoor, writeFolder,
+  DOOR_CODE, entryFor, FakeRuntime, filesFor, hashOf, listsFreely, tempBase, throwingClassifier, tick, workerManifest, writeDoor, writeFolder,
   type Half, type Message,
 } from './plugins-manager-fakes.ts'
 import { CORE_ANSWER, TEST_BODY } from './waits.ts'
@@ -52,7 +52,7 @@ async function world(options: { items?: Capability[], history?: boolean } = {}) 
     await rm(root, { recursive: true, force: true })
     await writeFolder(root, mcpOf(mcpVersion, items))
     const hash = await hashOf(root)
-    await store.writeSwitches({ ...defaultSwitches(), off: options.history === true ? [] : ['history'], allowUnsigned: [...allowed, hash] })
+    await store.writeSwitches(listsFreely({ ...defaultSwitches(), off: options.history === true ? [] : ['history'], allowUnsigned: [...allowed, hash] }, 'mcp'))
     await store.writePlugin('mcp', await entryFor(root, { version: mcpVersion, signer: null, granted: [role, ...items], class: 1 }))
   }
   // History switched off unless the test asks for it, as when the install held none
@@ -314,8 +314,8 @@ describe('the provider actions under a pair\'s chain in the joined core', () => 
     expect(outcome(await ask(mcp, 'luoshu.read', { path: 'inbox/a.md' }, two))).toBe('not-granted')
 
     // A listing: only what the pair may list, nothing for other
-    expect((await ask(mcp, 'luoshu.list', {}, one)).result).toEqual({ paths: ['inbox/a.md'], next: null })
-    expect((await ask(mcp, 'luoshu.list', {}, two)).result).toEqual({ paths: [], next: null })
+    expect(await ask(mcp, 'luoshu.list', {}, one)).toEqual(expect.objectContaining({ ok: true, result: { paths: ['inbox/a.md'], next: null } }))
+    expect(await ask(mcp, 'luoshu.list', {}, two)).toEqual(expect.objectContaining({ ok: true, result: { paths: [], next: null } }))
 
     // A write: inbox, which both hold. Not private, which client holds and mcp doesn't
     const written = await ask(mcp, 'luoshu.write', { path: 'inbox/new.md', text: 'new text' }, one)

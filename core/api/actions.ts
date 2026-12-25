@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import * as z from 'zod'
 import { MAX_SCOPES_PER_TYPE, screenText, text, type Capability, type CapabilityType } from './capabilities.ts'
 import {
   askedCapability, change, clientName, MAX_ASK_ITEMS, MAX_CLIENT_ID_LENGTH, MAX_REDIRECT_LENGTH, type ChangeKind,
@@ -397,18 +397,16 @@ export type ActionArgs = ArgsOf<typeof coreTable> & ArgsOf<typeof eventTable> & 
 // plugin is named in. A window draws it as a notice that opens the trusted window
 export type PendingRequest = { id: string, kind: ChangeKind, plugin: string | null }
 
-// Why hetu stopped: the install list didn't check out at start, a control that judges yes or no failed at start or the
-// event log failed while hetu ran, with the lifecycle reason. again says the restart marker held a log failure from an
-// earlier run, so hetu didn't restart
-export type StoppedMode = { control: string, why: 'tampered' | 'failed' | 'start-failed', reason: string | null, again: boolean }
+// Why hetu stopped: a control that judges yes or no failed at start or the event log failed while hetu ran, with the
+// lifecycle reason. again says the restart marker held a log failure from an earlier run, so hetu didn't restart
+export type StoppedMode = { control: string, why: 'failed' | 'start-failed', reason: string | null, again: boolean }
 
 // The reason of a control whose start marker the run before left: its start hung main and the run was ended
 export const START_HUNG = 'start-hung'
 
 // The words that name why hetu stopped, the same in the trusted window and in the native box
 export function stoppedCause(mode: StoppedMode): string {
-  if (mode.why === 'start-failed') return `hetu stopped: ${mode.control} failed at start`
-  return mode.control === 'log' ? 'hetu stopped: the event log can’t write' : 'hetu stopped: its install list doesn’t check out'
+  return mode.why === 'start-failed' ? `hetu stopped: ${mode.control} failed at start` : 'hetu stopped: the event log can’t write'
 }
 
 // One plugin as the trusted window's plugin list shows it: where its code came from (the core's own modules, the door

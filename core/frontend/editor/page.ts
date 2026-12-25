@@ -4,8 +4,8 @@ import { createRoot } from 'react-dom/client'
 import type { CoreViewsPlugin } from '../../api/actions.ts'
 import { DEFAULT_LINK_COLOR, type Payload, tokenNames } from '../../api/ui.ts'
 import { Drawer, type PortLike } from './bridge.ts'
-import { accepts, type Rect, DragGesture, fraction, stepSizes, zoneAt } from './drag.ts'
-import { type DrawHooks, setSizesOf, sizeChildren, splitChildren, taggedOf } from './draw.ts'
+import { accepts, type Rect, DragGesture, fraction, zoneAt } from './drag.ts'
+import { dividerHold, type DrawHooks, splitChildren, taggedOf } from './draw.ts'
 import { CoreLayer } from './core-layer.tsx'
 import { EditorViews } from './editor.ts'
 import { viewHooks } from './view-hooks.ts'
@@ -28,7 +28,7 @@ import { Settings } from './settings.ts'
 import { Shell } from './shell.ts'
 import { type EditorState, EditorStore, type Layer } from './store.ts'
 import { themeStyle } from './theme.ts'
-import { type Clicked, SKELETON } from './ui-port.ts'
+import { type Clicked, LAYOUT_OWNER, SKELETON } from './ui-port.ts'
 
 // The editor window's page, the drawer: the banner, the notes in CodeMirror, the raw view, the
 // views menu, the layout's skeleton with the views in it and each plugin's port. Everything here is drawn as text,
@@ -291,14 +291,18 @@ function start(bridge: WindowBridge): void {
     const spec = theLayers.treeOf(owner, surface).node(node)
     if (spec?.kind !== 'split') return
     const children = splitChildren(split)
-    const from = setSizesOf(children, spec.direction, spec)
-    let sizes = from.map(size => Math.round(size))
-    track(start, event => {
-      sizes = stepSizes(from, spec.min, index, spec.direction === 'row' ? event.clientX - start.clientX : event.clientY - start.clientY)
-      sizeChildren(children, spec, sizes)
+    const own = owner === LAYOUT_OWNER
+    const held = dividerHold(children, spec, index, own)
+    // The layout draws again on every move, as what it holds changes size, so it is told to leave the drag's sizes
+    if (own) split.dataset.dragged = ''
+    track(start, (event, dragging) => {
+      held.move(spec.direction === 'row' ? event.clientX - start.clientX : event.clientY - start.clientY, dragging)
       theLayers.schedule()
     }, (_event, how) => {
-      if (how !== 'cancel') ui.resized(owner, surface, node, sizes)
+      delete split.dataset.dragged
+      const sizes = held.end(how)
+      if (sizes !== null) ui.resized(owner, surface, node, sizes)
+      else theLayers.schedule()
     })
   }
 
@@ -763,9 +767,10 @@ function start(bridge: WindowBridge): void {
   void settings.load().then(() => {
     ui.arrangementLoaded(settings.arrangement)
     // The notes holding drafts open beside whatever the human works in, with no focus. The one kept last becomes current
-    // only with none current
-    void theNotes.reopen(id => {
-      if (views.current() === null) views.show(id, false)
+    // only with none current, and one that came late never takes the place of a view in front in main
+    void theNotes.reopen((id, late) => {
+      if (late && ui.viewInMain()) theLayers.schedule()
+      else if (views.current() === null) views.show(id, false)
     })
     return readViews()
   })

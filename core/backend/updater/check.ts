@@ -1,5 +1,5 @@
 import { createPublicKey, verify, type KeyObject } from 'node:crypto'
-import { z } from 'zod'
+import * as z from 'zod'
 import { parseStrict } from '../../lib/hashed-file.ts'
 import { FetchRefused, getFromGitHub, onGitHub, readRelease, releaseLimits, type Fetch, type FetchLimits, type ReleaseAnswer, type Wanted } from '../lib/github.ts'
 import type { QuietProblem, RefusedReason, UpdateFile } from './header.ts'

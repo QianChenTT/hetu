@@ -7,6 +7,7 @@ import type { MessagePort } from 'node:worker_threads'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
+import { capabilityKey, type Capability } from '../api/capabilities.ts'
 import type { Access } from '../api/policy-jobs.ts'
 import { doorId } from '../api/ids.ts'
 import { boot, type Booted } from '../backend/boot/boot.ts'
@@ -22,7 +23,7 @@ import { joinedCore } from './joined-core.ts'
 import { code, FakeStorage, FakeLuoshu, windowWay as windowWayWithin, worker } from './router-fakes.ts'
 import { luoshuModule, storageModule } from './modules-fakes.ts'
 import {
-  allowAll, DOOR_CODE, FakeRuntime, filesFor, hashOf, reasonOf, tempBase, workerManifest, writeFolder, type Files, type Message,
+  allowAll, DOOR_CODE, FakeRuntime, filesFor, hashOf, listsFreely, reasonOf, tempBase, workerManifest, writeFolder, type Files, type Message,
 } from './plugins-manager-fakes.ts'
 import { pollUntil } from './poll-until.ts'
 import { untilWithin } from './until.ts'
@@ -57,7 +58,7 @@ async function joined(options: {
   before?: (booted: Booted) => void
   // Runs on the data folder before boot reads it
   prepare?: (dataDir: string) => Promise<void>
-  wire?: Pick<WireOptions, 'guardsFor' | 'debug' | 'asks' | 'windows' | 'onFailure' | 'limited'>
+  wire?: Pick<WireOptions, 'guardsFor' | 'debug' | 'windows' | 'onFailure' | 'limited'>
 } = {}) {
   // No guard expected unless a test names its own, so the tests here hold their meaning with the lock module wired
   return joinedCore({
@@ -361,10 +362,11 @@ describe('shutdown through the joined core', () => {
 
 // The router must ask the same guards the plugins manager expects and report where the plugins manager's options say
 describe('what wireCore hands the router', () => {
-  async function writing(wire: Pick<WireOptions, 'guardsFor' | 'debug' | 'asks'>, gate = allowAll()) {
+  async function writing(wire: Pick<WireOptions, 'guardsFor' | 'debug'>, gate = allowAll(), asking: Capability[] = []) {
     const luoshu = new FakeLuoshu()
     const parts = await joined({
-      folder: { alpha: filesFor(workerManifest('alpha')) },
+      folder: { alpha: filesFor(workerManifest('alpha', { capabilities: asking })) },
+      ...(asking.length > 0 ? { entries: { alpha: { granted: asking, class: 4, firstUse: asking } } } : {}),
       modules: { gate, luoshu: luoshuModule(luoshu) },
       wire,
     })
@@ -410,13 +412,16 @@ describe('what wireCore hands the router', () => {
     expect(debug.map(entry => entry.plugin)).toContain('gate')
   })
 
-  it('hands the router the asks that raise a gate\'s prompt', async () => {
-    const raised: string[] = []
-    const gate = gateDeciding((access, view) => access.stage === 'raw' ? { allow: true, view } : { ask: 'luoshu.read notes/a.md', view })
-    const { runtime } = await writing({ asks: { raise: ask => { raised.push(ask); return 'req-1' } } }, gate)
-    const reply = await runtime.half('alpha').ask('luoshu.read', { path: 'notes/a.md' })
-    expect(reply?.refusal).toEqual({ code: 'needs-confirm', action: 'luoshu.read', request: 'req-1' })
-    expect(raised).toEqual(['luoshu.read notes/a.md'])
+  it('hands the router the plugins manager\'s asks, so a gate\'s prompt waits for the human', async () => {
+    // Class 4, so it asks at its first use
+    const item: Capability = { type: 'luoshu.write', paths: ['**'] }
+    const gate = gateDeciding((access, view) => access.stage === 'raw' ? { allow: true, view } : { ask: capabilityKey(item), view })
+    const { runtime, pluginsManager, luoshu } = await writing({}, gate, [item])
+    const reply = await runtime.half('alpha').ask('luoshu.write', { path: 'notes/a.md', text: 'x' })
+    const [held] = pluginsManager.pending()
+    expect(held).toMatchObject({ kind: 'item.on', plugin: 'alpha' })
+    expect(reply?.refusal).toEqual({ code: 'needs-confirm', action: 'luoshu.write', request: held.id })
+    expect(luoshu.performed).toEqual([])
   })
 })
 
@@ -651,7 +656,10 @@ describe('dot folders through the joined core', () => {
       entries: { alpha: { granted } },
       modules: { gate: createGate(), luoshu },
       prepare: dataDir => new StateStore(dataDir).writeLuoshu({ folder }),
-      before: booted => { if (gate === 'off') booted.state.switches.off = ['gate'] },
+      before: booted => {
+        booted.state.switches = listsFreely(booted.state.switches, 'zero')
+        if (gate === 'off') booted.state.switches.off = ['gate']
+      },
     })
     await parts.pluginsManager.start()
     await parts.pluginsManager.settled()

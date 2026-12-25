@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import * as z from 'zod'
 import { capabilities, folderCapabilities, screenText, text } from './capabilities.ts'
 import type { RefusalCode } from './envelope.ts'
 import { guardableActions, localName, MAX_NAME_LENGTH, pluginId } from './ids.ts'
@@ -40,9 +40,6 @@ export const apiChanges: Readonly<Record<number, ApiChange>> = table({
   // layout.draw and the layout topics reached only ui.layout holders, so a plugin naming no ui.layout loses nothing
   6: { added: [], removed: ['ui.layout'], reshaped: [], actionsChanged: false },
 })
-// Grant types a major removed with nothing in their place. A stored grant of one is dropped when the state is read and
-// the entry written back without it. ui.keys is not here: the state reads it as ui.keystream
-export const grantTypesDroppedOnRead: readonly string[] = ['ui.layout']
 
 // The types each major after the range's removed, oldest first, none for a range this core doesn't read. A manifest
 // written for that range may name one, which the schema has no place for

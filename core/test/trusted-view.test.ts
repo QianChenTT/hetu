@@ -433,21 +433,6 @@ describe('what the trusted window draws', () => {
   })
 
   describe('the stopped mode', () => {
-    // A core module that fails stops nothing, so only the log and the install list stop hetu
-    it('sends the human to the installer for an install list that doesn’t check out, with Quit alone', () => {
-      const drawn = screen(calm({ stopped: { control: 'install', why: 'tampered', reason: 'tampered', again: true } }))
-      expect(drawn.stopped).toEqual({
-        control: 'install',
-        lines: [
-          'hetu’s install list doesn’t check out, so hetu stopped',
-          'The event log also failed before, so hetu didn’t start again on its own',
-          'Repair hetu with its installer to get its files back',
-        ],
-        choices: ['quit'],
-        says: { quit: 'closes hetu' },
-      })
-    })
-
     it('offers Try again, Start with it switched off and Quit for a control that judges yes or no and failed at start', () => {
       const drawn = screen(calm({ stopped: { control: 'gate', why: 'start-failed', reason: 'state-changed', again: false } }))
       expect(drawn.stopped).toEqual({
@@ -470,7 +455,7 @@ describe('what the trusted window draws', () => {
     it('turns each choice into the change it asks for', () => {
       expect(choiceChange('log', 'switch-off')).toEqual({ kind: 'plugin.off', plugin: 'recording' })
       expect(choiceChange('log', 'quit')).toBe(null)
-      expect(choiceChange('install', 'quit')).toBe(null)
+      expect(choiceChange('gate', 'quit')).toBe(null)
     })
 
     it('offers to stop recording for a log that can’t write, and nothing to recover', () => {

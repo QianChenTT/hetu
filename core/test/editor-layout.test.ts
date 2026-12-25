@@ -61,6 +61,27 @@ describe("the drawer's layout", () => {
     expect(columnOf(held.tree, 'v2')).toBe('col-left')
   })
 
+  it('says a view is in front in main only while it draws one there (EP-95.2)', () => {
+    const { layout, held } = started({ places: { 'p/board': { column: 'main', order: 0, byHand: true } } })
+    expect(layout.viewInMain()).toBe(false)
+    layout.state(state())
+    // A view in main waits behind the note until the human picks it
+    expect(layout.viewInMain()).toBe(false)
+    layout.event('t-v2', 'click')
+    expect(layout.viewInMain()).toBe(true)
+    expect(nodes(held.tree).filter(node => node.kind === 'editor')).toEqual([])
+    // Gone, it leaves the note in main though the arrangement still names it
+    layout.state(state({ views: [view('v1', 'tree')] }))
+    expect(layout.viewInMain()).toBe(false)
+    layout.state(state())
+    expect(layout.viewInMain()).toBe(true)
+    layout.close('v2')
+    expect(layout.viewInMain()).toBe(false)
+    layout.open('v2')
+    layout.noteOpened()
+    expect(layout.viewInMain()).toBe(false)
+  })
+
   it('moves a dropped view and keeps where the human put it', () => {
     const { layout, held } = started()
     layout.state(state())
@@ -154,6 +175,15 @@ describe("the drawer's layout", () => {
     const ids = nodes(held.tree).map(node => node.id)
     expect(ids).toContain('col-left')
     expect(ids).toContain('rail-right')
+  })
+
+  it('keeps no width a drag of a rail\'s divider pushed the other side to, and draws again', () => {
+    const { layout, held } = started()
+    layout.state(state({ width: 560, views: [view('v1', 'tree'), view('v2', 'board', { favorite: 0 })] }))
+    const draws = held.draws
+    layout.resized('columns', [200, 320, 172])
+    expect(held.draws).toBe(draws + 1)
+    expect(held.kept).toBeNull()
   })
 
   it('shows a note the human opened in main, after a view was picked there', () => {
