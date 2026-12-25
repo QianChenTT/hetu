@@ -97,7 +97,7 @@ describe('a tier 0 instance', () => {
     expect([[], ['emitted show on the trusted window, which had none']]).toContainEqual(record.harness)
   })
 
-  it('keeps a failed test\'s trace and folders, only a passed one\'s record, and skips for memory saying so', async () => {
+  it('keeps a failed test\'s trace and folders, only a passed one\'s record, ends an app that hangs at its quit and skips for memory, each saying so', async () => {
     const run = await mkdtemp(path.join(os.tmpdir(), 'hetu-tier0-kept-'))
     try {
       const report = path.join(run, 'report.json')
@@ -106,9 +106,9 @@ describe('a tier 0 instance', () => {
       }).catch(() => {
         // One fixture fails on purpose, so the run exits 1. The report says the rest
       })
-      const states = (JSON.parse(await readFile(report, 'utf8')) as { testResults: { assertionResults: { title: string, status: string }[] }[] })
-        .testResults.flatMap(file => file.assertionResults).map(test => [test.title, test.status])
-      expect(Object.fromEntries(states)).toEqual({ passes: 'passed', fails: 'failed', 'waits for memory': 'skipped' })
+      const states = (JSON.parse(await readFile(report, 'utf8')) as { testResults: { assertionResults: { title: string, status: string, failureMessages: string[] }[] }[] })
+        .testResults.flatMap(file => file.assertionResults)
+      expect(Object.fromEntries(states.map(test => [test.title, test.status]))).toEqual({ passes: 'passed', fails: 'failed', 'hangs at its quit': 'failed', 'waits for memory': 'skipped' })
       const folder = async (prefix: string) => {
         const name = (await readdir(run)).find(entry => entry.startsWith(`${prefix}-`))!
         return { name, files: (await readdir(path.join(run, name))).sort() }
@@ -117,6 +117,14 @@ describe('a tier 0 instance', () => {
       const failed = await folder('kept-fail')
       expect(failed.files).toEqual(['data', 'notes', 'record.json', 'trace.zip'])
       expect(JSON.parse(await readFile(path.join(run, failed.name, 'record.json'), 'utf8')).trace).toBe(path.join(run, failed.name, 'trace.zip'))
+      const hung = await folder('kept-hung')
+      expect(hung.files).toEqual(['data', 'notes', 'record.json', 'trace.zip'])
+      expect(JSON.parse(await readFile(path.join(run, hung.name, 'record.json'), 'utf8'))).toMatchObject({ quitMs: null, exitCode: null })
+      expect(states.find(test => test.title === 'hangs at its quit')!.failureMessages.join()).toContain('the quit took over 20 s and the app was killed')
+      // Its main process is gone
+      const pid = Number(await readFile(path.join(run, hung.name, 'data', 'main.pid'), 'utf8'))
+      expect(pid).toBeGreaterThan(0)
+      expect(() => process.kill(pid, 0)).toThrow('ESRCH')
       const low = await folder('memory')
       expect(low.files).toEqual(['skipped.json'])
       expect(JSON.parse(await readFile(path.join(run, low.name, 'skipped.json'), 'utf8')).reason).toMatch(/^skipped for memory: 0\.50 GB free/)
