@@ -255,12 +255,7 @@ export abstract class PluginsBase {
     this.suspect = (['switches', 'luoshu', 'plugin-entry'] as const).filter(kind => failed.has(kind))
       .map(kind => (kind === 'plugin-entry' ? 'plugins' : kind))
     this.folderIds = new FolderId(booted.dataDir, result => this.note('folder-key.replaced', { result }))
-    this.leaving = new FolderWait({
-      leaves: folder => this.state.luoshu !== null && this.state.luoshu.folder !== folder,
-      heard: () => this.link.folderHeard(),
-      begin: () => this.link.tellFolderLeaving(),
-      capMs: options.leaveCapMs ?? DRAFT_GRACE_CAP_MS,
-    })
+    this.leaving = this.folderWait(options.leaveCapMs ?? DRAFT_GRACE_CAP_MS)
     this.requests = new Requests({
       effect: change => changeEffect(change),
       refuses: change => this.stoppedRefuses(change),
@@ -311,6 +306,16 @@ ${capabilityKey(change.capability)}`)
         return typeof id === 'string' && this.requests.changes().some(one => one.id === id && one.change === change)
       },
       inUse: pair => this.pairHeld(pair),
+    })
+  }
+
+  // The wait of a pick for the editor windows, told and heard through the router
+  private folderWait(capMs: number): FolderWait {
+    return new FolderWait({
+      leaves: folder => this.state.luoshu !== null && this.state.luoshu.folder !== folder,
+      heard: () => this.link.folderHeard(),
+      begin: () => this.link.tellFolderLeaving(),
+      capMs,
     })
   }
 
