@@ -9,7 +9,8 @@ import type { UiPort } from './ui-port.ts'
 // input is drawn, so what is typed meanwhile is lost and never lands in the note. An input that isn't really visible
 // gets no focus and loses the focus it had, looked at each time the page placed what it draws and again before anything
 // typed lands in it, so nothing is typed where the human can't see it. The ring is hetu's own, drawn by the class RING.
-// It ends once focus is anywhere else, by the human's press or key or the view closing, and never brings focus back
+// It ends once focus is anywhere else, by the human's press or key or the view closing, and never brings focus back from
+// there. Only a frame that took focus by itself loses it to here again, since what is typed next was meant for the input
 
 export type FocusDeps = {
   // The view's own element while it is on screen, null once it isn't
@@ -43,6 +44,9 @@ export class ShortcutFocus {
   // The input hetu took focus from as it was no longer seen, with its text then
   private left: { input: HTMLInputElement, value: string } | null = null
   private leaving = false
+  // Focus is on the page's title or on nothing since it left a view opened here with no act of the human's. What it
+  // was on, null for nothing
+  private rested: { on: Element | null } | null = null
 
   constructor(deps: FocusDeps) {
     this.deps = deps
@@ -62,16 +66,62 @@ export class ShortcutFocus {
       if (this.on !== root) (this.on as HTMLInputElement).select()
       return
     }
+    this.rest()
+  }
+
+  // Focus on the title, out of the note and of any frame
+  rest(): void {
     this.end()
     this.deps.rest()
+    this.rested = { on: this.deps.active() }
+  }
+
+  // A frame took focus by itself and the page takes it back: to the input here that held it while it is still seen, to
+  // the view that waited for one, else to the title. False when focus was the human's own to have elsewhere
+  back(): boolean {
+    const { held } = this
+    if (held === null) {
+      if (this.rested === null) return false
+      this.rest()
+      return true
+    }
+    if (held.pressed || this.deps.root(held.instance) !== held.root) {
+      this.rest()
+      return true
+    }
+    const waited = held.on === held.root
+    this.toInput(held)
+    if (this.deps.active() !== held.on || (held.on === held.root && !waited)) this.rest()
+    return true
+  }
+
+  // Focus moved in the page. Anywhere but where hetu put it, it is the human's. One back in the input hetu took it from
+  // may be an input method's, which typed() judges
+  moved(): void {
+    const active = this.deps.active()
+    if (this.held !== null && active !== this.on && active !== this.left?.input) this.end()
+    if (active !== this.rested?.on) this.rested = null
   }
 
   // Each time the page placed what it draws: the input may be there now, or no longer be visible
   settle(): void {
     const { held } = this
     if (held === null) return
-    if (this.deps.root(held.instance) !== held.root || !this.holds(held)) return this.end()
-    if (this.deps.active() === held.on) held.pressed = false
+    const active = this.deps.active()
+    // In a frame, which was let in, told by end(), or took it by itself, told by back()
+    if (active?.localName === 'iframe') return
+    if (active === held.on) held.pressed = false
+    if (this.deps.root(held.instance) !== held.root || !this.holds(held)) {
+      const lost = !held.pressed && (active === held.on || active === null || active.localName === 'body')
+      this.end()
+      if (lost) this.rested = { on: null }
+      return
+    }
+    this.toInput(held)
+  }
+
+  // Into the input while it is there and really seen, else on the view
+  private toInput(held: Held): void {
     const input = this.deps.input(held.instance, held.node)
     if (input === null || !this.deps.liftAndSee(input, held.root)) return this.toView(held)
     this.put(held, input)
@@ -136,12 +186,14 @@ export class ShortcutFocus {
     return on === null || active === on || (!pressed && !on.isConnected && (active === null || active.localName === 'body'))
   }
 
-  private end(): void {
+  // Focus went elsewhere by the human, into a frame let in too
+  end(): void {
     this.deps.lower()
     this.on?.classList.remove(RING)
     this.held?.root.removeAttribute('tabindex')
     this.held = null
     this.left = null
+    this.rested = null
   }
 }
 
@@ -194,6 +246,17 @@ export class ShortcutViews {
     page.addEventListener('pointerdown', event => {
       if (event.isTrusted) this.focus.pressed(event.target as Node | null)
     }, true)
+    page.addEventListener('focusin', () => this.focus.moved(), true)
+  }
+
+  // A frame was let in, by the human's press or the core's own move, and holds focus now
+  frameLetIn(): void {
+    this.focus.end()
+  }
+
+  // A frame took focus by itself: whether it went back into a view opened here or to the title, and not to the note
+  back(): boolean {
+    return this.focus.back()
   }
 
   opened(instance: string, node: string): void {
@@ -204,9 +267,9 @@ export class ShortcutViews {
   // A shortcut main took out of a plugin's frame, with how many it took so far. Focus leaves the frame before anything
   // else, so a shortcut that opens nothing any more leaves it on the title and never in the frame
   taken(key: unknown, moves: unknown): void {
-    const { drawer, frames, move, rest } = this.parts
+    const { drawer, frames } = this.parts
     frames.shortcutTaken(moves)
-    move(rest)
+    this.focus.rest()
     if (typeof key === 'string') drawer.shortcutKey(key)
   }
 

@@ -715,15 +715,18 @@ function start(bridge: WindowBridge): void {
   link.on('core.status', () => void readViews())
   link.on('core.security', () => void readViews())
 
-  // A frame that took focus on its own gives it back to the note and the core records it. The page sees focus leave its
-  // own document for a frame as a blur
+  // A frame that took focus on its own gives it back, to the view a shortcut opened when it was there and else to the
+  // note, and the core records it. The page sees focus leave its own document for a frame as a blur
   theFrames.onTheft = (url, again) => {
-    moveFocus('back', () => views.focus())
+    if (!shortcutViews.back()) moveFocus('back', () => views.focus())
     if (!again) void link.call('editor.focusTaken', { url })
   }
   // Main told the frame focus is let into, through the preload, so it drops keys headed for any other frame, and where
   // the frames sit, so it tests each press itself
-  theFrames.onLetIn = (url, seen, moves) => window.postMessage({ hetu: 'focus-let-in', url, seen, moves }, location.origin)
+  theFrames.onLetIn = (url, seen, moves) => {
+    if (url !== null) shortcutViews.frameLetIn()
+    window.postMessage({ hetu: 'focus-let-in', url, seen, moves }, location.origin)
+  }
   theFrames.onPlaced = places => window.postMessage({ hetu: 'frames-at', places }, location.origin)
   // Anything drawn outside the layers the layout places may sit over a frame, so main hears of it again
   watchOver(document.body, [element('base'), element('editors')], () => theFrames.overChanged())
