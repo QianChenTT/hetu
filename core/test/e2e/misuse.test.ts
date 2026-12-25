@@ -735,7 +735,18 @@ describe('a view frame', () => {
     await until(async () => (await said(at)).filter(data => data.opened !== undefined).length > before, `more than ${before} opens said by frame ${at}`)
   }
 
-  // Main's push of each press reaches the page ms late, after the frame took focus from it
+  // Everything main tells the page reaches it ms late and in order, as with main or the way to the page stalled. silent
+  // names a channel that never reaches it
+  const mainLate = (app: ElectronApplication, ms: number, silent: string | null = null) => app.evaluate(({ webContents }, [wait, never]) => {
+    const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
+    const send = contents.send.bind(contents)
+    contents.send = (channel: string, ...args: unknown[]) => {
+      if (channel === never) return
+      if (wait > 0) setTimeout(() => send(channel, ...args), wait)
+      else send(channel, ...args)
+    }
+  }, [ms, silent] as const)
+  // Main's push of each press alone reaches the page ms late, after the frame took focus from it
   const pushPressesLate = (app: ElectronApplication, ms: number) => app.evaluate(({ webContents }, wait) => {
     const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
     const send = contents.send.bind(contents)
@@ -911,7 +922,7 @@ describe('a view frame', () => {
   // An IME composing passes main's before-input-event only with the key it composes with, Process on Windows, never
   // with the composition or its commit. Once focus is in the frame of host, main's own handler is handed that key and
   // the debugger sends the composition and its commit to the frame holding focus once focus left the frame, or after
-  // 40 ms, before the page's own pull back could end its 50 ms hold. Answers whether main dropped the key and whether
+  // 40 ms. Answers whether main dropped the key and whether
   // focus left the frame in time
   const composeThroughMain = (app: ElectronApplication, host: string) => app.evaluate(async ({ webContents }, frameHost) => {
     const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
@@ -1197,23 +1208,100 @@ describe('a view frame', () => {
     expect(await logged(dataDir, 'frame.focus-taken')).toBe(false)
   })
 
-  it('is pulled back with no key typed once the hold for a late press ends after the human pressed in it and then in the note, which the core records', async () => {
+  it('is pulled back with no key typed once main answers that no press is on its way after the human pressed in it and then in the note, which the core records', async () => {
     const { editor, workers, said, dataDir } = await framed()
     await open(editor, 'a.md')
     await pressInFrame(editor, said)
     await shown(editor).click()
     await tell(workers[0]!, { field: 0 })
     await until(async () => (await said()).some(data => data.tried === true))
-    // The pull back comes once the hold ends, which is 50 ms after the move (FOCUS_HOLD_MS). The 2 s this check had before the waits moved is kept in place of DRAWN (5 s) so that a frame keeping focus for seconds is red. Fast-fail does not divide it
+    // The pull back comes once main answered the page's ask, a few ms after the move. The 2 s this check had before the waits moved is kept in place of DRAWN (5 s) so that a frame keeping focus for seconds is red. Fast-fail does not divide it
     await until(() => focusIsInNote(editor), 2000)
     await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
+  })
+
+  // How long each hold of focus by a frame lasts, counted in the page's own 10 ms timers that ran meanwhile. A page or a
+  // machine that stalls runs none of them, as it runs none of the page's looks, so only the guard's limit is counted
+  const countHolds = (editor: Page) => editor.evaluate(() => {
+    const scope = window as unknown as { holds: number[] }
+    scope.holds = []
+    let ticks = 0
+    let from: number | null = null
+    const next = () => {
+      ticks++
+      const held = document.activeElement?.tagName === 'IFRAME'
+      if (held && from === null) from = ticks
+      if (!held && from !== null) {
+        scope.holds.push(ticks - from)
+        from = null
+      }
+      // A fifth of the guard's 50 ms look, so a hold of one look counts five
+      setTimeout(next, 10)
+    }
+    next()
+  })
+  const holds = (editor: Page) => editor.evaluate(() => (window as unknown as { holds: number[] }).holds)
+
+  it('loses focus within the page\'s first look at 50 ms each time it takes it with main never answering, gets none of the typing meanwhile and is recorded once main was silent, the note focused then (EP-23.25)', async () => {
+    const { app, editor, workers, said, dataDir } = await framed()
+    await open(editor, 'a.md')
+    await pressInFrame(editor, said)
+    await shown(editor).click()
+    await mainLate(app, 0, 'hetu:presses-pushed')
+    await countHolds(editor)
+    await tell(workers[0]!, { steal: 0 })
+    await stealSaid(editor, said)
+    // Ten looks 50 ms apart (ANSWER_LOOKS), so 2 s is kept in place of DRAWN (5 s) for a note without focus for seconds to be red. Fast-fail does not divide it
+    await until(() => focusIsInNote(editor), 2000)
+    await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
+    await tell(workers[0]!, { steal: 0 })
+    await typeThroughMain(app, 'abc', 20)
+    // A key that reached the frame late would show within this time, so 300 ms is given before the frame's keys are read as none
+    await tick(300)
+    expect((await said()).filter(data => data.key !== undefined)).toEqual([])
+    await until(() => focusIsInNote(editor))
+    // The look comes 5 ticks on and the ten looks of the whole wait 50, so 7 leaves room for timers that run out of step
+    const held = await holds(editor)
+    expect(held.length).toBeGreaterThan(0)
+    expect(Math.max(...held)).toBeLessThanOrEqual(7)
+  })
+
+  // The press took no focus and opens the note already in front, so focus stays in the note until the frame takes it,
+  // within the 5 s Chromium lets it
+  it.each([
+    { since: 'nothing done since', typed: '', keyed: false, ends: 'title' },
+    { since: 'a key typed in the note since', typed: 'x', keyed: true, ends: 'note' },
+    { since: 'text put in the note with no key since, as dictation does', typed: 'x', keyed: false, ends: 'note' },
+  ])('gets neither focus nor typing when it refused focus on a press and takes it past the press with $since, which leaves focus on the $ends (EP-23.25)', async ({ typed, keyed, ends }) => {
+    const { app, editor, workers, said, dataDir } = await framed(['kanban'], false, { 'a.md': '' })
+    await open(editor, 'a.md')
+    await shown(editor).click()
+    await tell(workers[0]!, { openOnPress: 'a.md' })
+    // The command to refuse focus on a press is armed in the frame before the press, which has no reply, so 300 ms is given
+    await tick(300)
+    await pressInFrame(editor, said)
+    // The press counts for 500 ms (FOCUS_GRACE_MS), so 600 ms is given for it to be spent
+    await tick(600)
+    expect(await focusIsInNote(editor)).toBe(true)
+    if (keyed) await typeThroughMain(app, typed, 20)
+    else if (typed !== '') await editor.keyboard.insertText(typed)
+    await tell(workers[0]!, { steal: 0 })
+    await stealSaid(editor, said)
+    await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
+    if (ends === 'title') await until(() => editor.evaluate(() => document.activeElement?.id === 'title'))
+    else await until(() => focusIsInNote(editor))
+    await typeThroughMain(app, 'abc', 20)
+    // A key that reached the frame late would show within this time, so 300 ms is given before the frame's keys are read as none
+    await tick(300)
+    expect((await said()).filter(data => data.key !== undefined)).toEqual([])
+    expect((await shown(editor).innerText()).trim()).toBe(ends === 'title' ? '' : 'xabc')
   })
 
   // The page hears nothing when focus moves from one frame to another, so a hold started afresh on each move would
   // see the other frame each time it ends and never end
   // Known red on macOS since 2026-11-29: the pull back is measured late ("expected a time to be less than" another a few ms apart) on some runs, last seen 2026-11-29. Fixed in the batch round for macOS reds, not per PR (EP-28.25)
-  it('is pulled back once the hold ends when two frames of its plugin the human pressed in take focus from each other in turns, which the core records', async () => {
-    const { editor, workers, said, dataDir } = await framed(['kanban'], true)
+  it('is pulled back once main answers when two frames of its plugin the human pressed in take focus from each other in turns, which the core records', async () => {
+    const { app, editor, workers, said, dataDir } = await framed(['kanban'], true)
     // A second view on the same frame page, since the layout moves the instances of one view together as tabs, one
     // shown at a time. Put under the note when the sides show it as a tab beside the first
     const listTitle = editor.locator('#editors .hetu-title', { hasText: 'kanban · List' })
@@ -1233,16 +1321,17 @@ describe('a view frame', () => {
     await editor.evaluate(() => {
       const scope = window as unknown as { backAt: number | null, keepAwake: ReturnType<typeof setInterval> }
       scope.backAt = null
-      // Kept awake like the frames', since the page's own timer for the end of the hold comes late the same way. Cleared
-      // once the turns are done. Without it the pull back can land up to about 115 ms past its nominal time on an idle
-      // macOS app (165 ms after the first steal in one measured run, 139 to 304 ms across runs)
+      // Kept awake like the frames', since a page left idle on macOS runs its first turns late, by up to about 115 ms.
+      // Cleared once the turns are done
       scope.keepAwake = setInterval(() => { (window as unknown as { awake: number }).awake = Date.now() }, 5)
       document.addEventListener('focusin', event => {
         if (scope.backAt === null && event.target instanceof Element && event.target.closest('.cm-content') !== null) scope.backAt = Date.now()
       })
     })
-    // The first takes focus from the note, then each takes it from the other every 50 ms, half way between the page's
-    // looks at the end of each 50 ms hold started afresh, so each look would find the other one
+    // Main's answer comes 60 ms late, so both frames take turns while the page waits for it
+    await mainLate(app, 60)
+    // The first takes focus from the note, then each takes it from the other every 50 ms, so an ask made afresh on each
+    // move would be 60 ms from its answer each time
     const start = Date.now() + 300
     await tell(workers[0]!, { turns: { start, offset: 0, every: 100, times: 1 } }, 0)
     await tell(workers[0]!, { turns: { start, offset: 25, every: 100, times: 5 } }, 1)
@@ -1252,7 +1341,7 @@ describe('a view frame', () => {
     const steals = (await said()).flatMap(data => data.at === undefined ? [] : [data.at]).sort((a, b) => a - b)
     const backAt = await editor.evaluate('window.backAt') as number | null
     expect(backAt).not.toBe(null)
-    // Pulled back at the end of the first hold, before the second frame took focus a second time
+    // On the note on the answer to the first ask, before the second frame took focus a second time
     expect(backAt!).toBeLessThan(steals[3]!)
     await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
   })
@@ -1308,17 +1397,32 @@ describe('a view frame', () => {
     expect(await logged(dataDir, 'frame.focus-taken')).toBe(false)
   })
 
-  it('takes focus on a press in it whose push reaches the page after the move it caused, which the core records as no theft', async () => {
-    const { app, editor, said, dataDir } = await framed()
+  it.each([
+    { late: 'the press alone 25 ms', press: 25, all: 0, posted: false },
+    { late: 'the press alone 300 ms', press: 300, all: 0, posted: false },
+    { late: 'all main says 80 ms', press: 0, all: 80, posted: false },
+    { late: 'all main says 80 ms, once a frame of another plugin posted to the page\'s window', press: 0, all: 80, posted: true },
+    { late: 'all main says 300 ms', press: 0, all: 300, posted: false },
+    { late: 'all main says 450 ms', press: 0, all: 450, posted: false },
+  ])('keeps focus and hears the next keys on a press in it whose push reaches the page after the move it caused, late by $late, which the core records as no theft', async ({ press, all, posted }) => {
+    const { app, editor, said, dataDir } = await framed(posted ? ['kanban', 'board'] : ['kanban'])
     await open(editor, 'a.md')
     await shown(editor).click()
-    await pushPressesLate(app, 25)
+    if (posted) await editor.frames().find(each => each.url().startsWith('hetu://board.views/'))!.evaluate(() => window.parent.postMessage({}, '*'))
+    await countHolds(editor)
+    if (press > 0) await pushPressesLate(app, press)
+    if (all > 0) await mainLate(app, all)
     const at = await inRow(editor, 'kanban')
     await editor.mouse.click(at.x, at.y)
     await until(async () => (await said()).some(data => data.opened === 'row-1'))
-    // A late pull back of focus would show within this time, so 500 ms is given before the focus is read as still in the frame and no theft as recorded
-    await tick(500)
+    // A late pull back of focus would show within this time, so 500 ms past the press's push is given before the focus is read as still in the frame and no theft as recorded
+    await tick(press + all + 500)
     expect(await editor.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME')
+    // It lost focus once at most, until main named the press
+    expect((await holds(editor)).length).toBeLessThanOrEqual(1)
+    expect(await typeThroughMain(app, 'abc', 20)).toEqual([])
+    await until(async () => (await said()).filter(data => data.key !== undefined).length === 3)
+    expect((await said()).flatMap(data => data.key ?? [])).toEqual([...'abc'])
     expect(await logged(dataDir, 'frame.focus-taken')).toBe(false)
   })
 
