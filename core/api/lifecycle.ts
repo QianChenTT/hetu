@@ -88,6 +88,8 @@ export const ready = z.strictObject({ ...head, kind: z.literal('ready') })
 export const stop = z.strictObject({ ...head, kind: z.literal('stop'), graceMs: z.int().nonnegative() })
 export type Stop = z.infer<typeof stop>
 
+// From the plugin once its stop is done. With no stop asked it says start threw, which ends a starting run as
+// start-failed, and after ready it counts for nothing
 export const stopped = z.strictObject({ ...head, kind: z.literal('stopped') })
 
 // The heartbeat on a worker's port. A plugin that misses heartbeatMisses in a row reads unresponsive until it answers

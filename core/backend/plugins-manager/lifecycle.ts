@@ -39,6 +39,9 @@ export abstract class PluginsLifecycle extends PluginsBase {
     } else if (kind === 'stopped' && live.stop !== null) {
       run.stopped = true
       if ([...live.halves.values()].every(half => half.stopped)) this.finished(k, live)
+    } else if (kind === 'stopped') {
+      // No stop was asked, so while starting it says start threw. Once ready it counts for nothing
+      if (k.state === 'starting') this.die(k, 'start-failed')
     } else if ((kind === 'pong' || kind === 'alive') && live.beating !== null) {
       this.modules.heartbeat()?.heard(live.beating)
       if (k.state === 'unresponsive') {
@@ -480,7 +483,7 @@ export abstract class PluginsLifecycle extends PluginsBase {
     stop?.end()
   }
 
-  // A crash or a utility half whose bind failed, which crashed nothing. The states change first, every dependent
+  // A crash, a start that threw or a utility half whose bind failed, which crashed nothing. The states change first, every dependent
   // waiting, then the ways end, so no call is answered before the dependents moved
   protected die(k: Known, reason: StopReason): void {
     const live = k.live
