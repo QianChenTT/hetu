@@ -80,6 +80,10 @@ export const mark = z.union([
   // its cells' own. It draws only where the drawer's own parse finds a table at exactly the range. A plain click on it or
   // the caret moving into it shows its Markdown until the caret leaves. It was added without a major bump
   rangeOnly('table'),
+  // A picture's Markdown, '![](x.png)', whose file is read from the text and never from the mark. It counts only where
+  // the drawer's own parse finds an image at exactly the range. The drawer draws nothing for it yet. It was added without
+  // a major bump
+  rangeOnly('image'),
 ])
 export type Mark = z.infer<typeof mark>
 export type MarkStyle = typeof markStyles[number]
