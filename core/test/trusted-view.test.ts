@@ -440,7 +440,7 @@ describe('what the trusted window draws', () => {
         control: 'install',
         lines: [
           'hetu’s install list doesn’t check out, so hetu stopped',
-          'hetu already started again once after a failure, so it didn’t start again on its own',
+          'The event log also failed before, so hetu didn’t start again on its own',
           'Repair hetu with its installer to get its files back',
         ],
         choices: ['quit'],
@@ -480,7 +480,7 @@ describe('what the trusted window draws', () => {
         lines: [
           'The event log can’t write, so hetu stopped',
           'The event log records every change of what plugins may do',
-          'hetu already started again once after a failure, so it didn’t start again on its own',
+          'The event log also failed before, so hetu didn’t start again on its own',
           'Free space or fix the data folder’s permissions, then press Try again',
         ],
         choices: ['retry', 'switch-off', 'quit'],

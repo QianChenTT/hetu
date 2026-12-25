@@ -20,7 +20,7 @@ const skip: Change = { kind: 'skipVerification', on: true }
 const recordingOff: Change = { kind: 'plugin.off', plugin: 'recording' }
 const plugins = () => ({ folder: { alpha: filesFor(workerManifest('alpha')) }, entries: { alpha: (root: string) => entryFor(root) } })
 
-// Stopped by the log failing a second time, the run before having restarted for it
+// Stopped by the log failing a second time, the restart marker holding an earlier failure
 async function logFailed() {
   const failures: Failure[] = []
   const made = await harness({

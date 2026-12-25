@@ -267,8 +267,7 @@ describe('a log failure nobody saw because hetu was quitting (EP-13.157)', () =>
     timers[0]!()
     expect(did).toEqual(['stopped', 'quit 1 false'])
     expect(await quit(made, ending, QUIT_DEADLINES.leave)).toEqual([])
-    expect(existsSync(path.join(made.dataDir, RESTART))).toBe(true)
-    expect(base).not.toBe('')
+    expect(await nextStart(base)).toBe(REMEMBERED)
   }, LONG_TEST_BODY)
 
   it.each([['the stopped screen', false], ['the native box', true]])('is forgotten by Quit on %s, which somebody saw', async (_name, box) => {
