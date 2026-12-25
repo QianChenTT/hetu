@@ -260,13 +260,7 @@ export abstract class PluginsChanges extends PluginsInventory {
     if (entry.off !== undefined) changed.off = entry.off.filter(item => capabilityKey(item) !== key)
     // Classed whole as any other entry is, since one item's ask rests on every item and every link: a widened read makes
     // the plugin's own network ask. A widen is asked for on a Confirm, a narrow applies at once
-    const change = this.classes(add ? 'widen' : 'narrow', id, changed, confirm)
-    const next = change.own!.entry!
-    await this.settle(change.others, true)
-    await this.store.writePlugin(id, next)
-    this.putEntry(id, next)
-    await this.settle(change.others, false)
-    this.raiseOwed(this.touched(change))
+    await this.writeClassed(id, this.classes(add ? 'widen' : 'narrow', id, changed, confirm))
     this.bump()
   }
 
@@ -541,12 +535,7 @@ export abstract class PluginsChanges extends PluginsInventory {
         throw err
       })
       const entry = classed.own!.entry!
-      await this.withClassChange(classed, async () => {
-        await this.store.writePlugin(id, entry)
-        // A plugin replaced keeps its old entry in memory until it runs the new bytes, as an update does
-        this.state.plugins[id] = entry
-        this.entryChecks.set(id, 'ok')
-      })
+      await this.writeClassed(id, classed, true)
       builds.push({ old: before?.contentHash ?? null, next: entry.contentHash })
       this.landed(id, read, entry, before)
     }
@@ -667,12 +656,7 @@ export abstract class PluginsChanges extends PluginsInventory {
     if (relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)) await clear(staged.dir).catch(() => {})
     const change = this.classes('update', id, { ...old, version: to, contentHash: read.hash! }, confirm)
     const entry = change.own!.entry!
-    await this.settle(change.others, true)
-    await this.store.writePlugin(id, entry)
-    this.state.plugins[id] = entry
-    this.entryChecks.set(id, 'ok')
-    await this.settle(change.others, false)
-    this.raiseOwed(this.touched(change))
+    await this.writeClassed(id, change, true)
     if (k.live !== null) {
       await this.stopForChange(k)
     }
