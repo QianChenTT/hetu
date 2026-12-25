@@ -3592,6 +3592,207 @@ describe('reads of a note answering out of order', () => {
   })
 })
 
+// EP-19.42: hetu's own save is no outside change, so a save beside another of the note goes after it, over the version
+// that one made. Only a change hetu didn't make is refused stale
+describe('two saves of one note at once', () => {
+  // A note with text typed, its writes done and answered as they are let go, all sent by then at once
+  async function typedHeld() {
+    const window = started()
+    const { notes, views, core } = window
+    const instance = await notes.open('a.md')
+    const type = (text: string) => {
+      views.type(instance, text)
+      notes.changed(instance)
+    }
+    type('one')
+    const write = core.answers['luoshu.write']!
+    const gates: (() => void)[] = []
+    core.answers['luoshu.write'] = async (args, sent) => {
+      await new Promise<void>(resolve => gates.push(resolve))
+      return write(args, sent)
+    }
+    const letGo = async () => {
+      gates.splice(0).forEach(gate => gate())
+      await flush()
+    }
+    const written = () => core.calls('luoshu.write').map(call => call.args)
+    return { ...window, instance, type, letGo, written }
+  }
+
+  it('both land with nothing told, the second over the version the first made', async () => {
+    const { notes, instance, letGo, written, files, told, space } = await typedHeld()
+    const saves = Promise.all([notes.save(instance), notes.save(instance)])
+    await letGo()
+    await letGo()
+    expect(await saves).toEqual(['saved', 'saved'])
+    expect(written()).toEqual([{ path: 'a.md', text: 'one', baseVersion: 'v-note a' }, { path: 'a.md', text: 'one', baseVersion: 'v-one' }])
+    expect(files.get('a.md')?.text).toBe('one')
+    expect(told).toEqual([])
+    expect(notes.opened.get(instance)).toMatchObject({ dirty: false, version: 'v-one' })
+    expect(space.has(keyOf('a.md'))).toBe(false)
+  })
+
+  it('go one after another when three are asked with no gap, none refused', async () => {
+    const { notes, instance, letGo, written, told } = await typedHeld()
+    const saves = Promise.all([notes.save(instance), notes.save(instance), notes.save(instance)])
+    await flush()
+    expect(written()).toHaveLength(1)
+    await letGo()
+    expect(written()).toHaveLength(2)
+    await letGo()
+    expect(written()).toHaveLength(3)
+    await letGo()
+    expect(await saves).toEqual(['saved', 'saved', 'saved'])
+    expect(written().map(args => (args as { baseVersion: string }).baseVersion)).toEqual(['v-note a', 'v-one', 'v-one'])
+    expect(told).toEqual([])
+  })
+
+  it('leave the last text typed in the file, a letter typed between them and one after both', async () => {
+    const { notes, instance, type, letGo, files, told } = await typedHeld()
+    const first = notes.save(instance)
+    type('one two')
+    const second = notes.save(instance)
+    type('one two three')
+    await letGo()
+    await letGo()
+    expect(await Promise.all([first, second])).toEqual(['saved', 'saved'])
+    expect(files.get('a.md')?.text).toBe('one two three')
+    expect(told).toEqual([])
+    expect(notes.opened.get(instance)).toMatchObject({ dirty: false, version: 'v-one two three' })
+  })
+
+  it('refuse the second stale when another program wrote the note between them', async () => {
+    const { notes, instance, type, letGo, files, told, space, saveOutside } = await typedHeld()
+    const first = notes.save(instance)
+    type('one two')
+    const second = notes.save(instance)
+    await letGo()
+    expect(await first).toBe('saved')
+    saveOutside('a.md', 'theirs')
+    await letGo()
+    expect(await second).toBe('stale')
+    expect(files.get('a.md')?.text).toBe('theirs')
+    expect(told).toEqual([{ kind: 'stale', instance, path: 'a.md' }])
+    expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'one two', base: 'v-one' })
+  })
+
+  it('are both refused stale when the note changed outside before them', async () => {
+    const { notes, instance, letGo, files, saveOutside } = await typedHeld()
+    saveOutside('a.md', 'theirs')
+    const saves = Promise.all([notes.save(instance), notes.save(instance)])
+    await letGo()
+    await letGo()
+    expect(await saves).toEqual(['stale', 'stale'])
+    expect(files.get('a.md')?.text).toBe('theirs')
+  })
+
+  it('both land with Take over beside a save', async () => {
+    const { notes, instance, type, letGo, files, told, locked } = await typedHeld()
+    locked.add('a.md')
+    const refused = notes.save(instance)
+    await letGo()
+    expect(await refused).toBe('locked')
+    told.length = 0
+    // Whoever held it let go, so the save beside the take over lands too
+    locked.clear()
+    type('one two')
+    const saves = Promise.all([notes.save(instance), notes.takeOver(instance)])
+    await letGo()
+    await letGo()
+    expect(await saves).toEqual(['saved', 'saved'])
+    expect(files.get('a.md')?.text).toBe('one two')
+    expect(told).toEqual([])
+  })
+
+  it('both land when a save is asked while a quit\'s is on its way', async () => {
+    const { notes, core, instance, type, letGo, files, told } = await typedHeld()
+    core.event('core.quitting')
+    await vi.waitFor(() => expect(core.calls('luoshu.write')).toHaveLength(1), { interval: 1 })
+    type('one two')
+    const saved = notes.save(instance)
+    let ended = false
+    void saved.finally(() => { ended = true })
+    await vi.waitFor(async () => {
+      await letGo()
+      expect(ended).toBe(true)
+    }, { interval: 1 })
+    expect(await saved).toBe('saved')
+    expect(files.get('a.md')?.text).toBe('one two')
+    expect(told).toEqual([])
+  })
+
+  it('make the second over the version Keep mine took while the first was on its way', async () => {
+    const { notes, core, instance, letGo, files, saveOutside } = await typedHeld()
+    const first = notes.save(instance)
+    saveOutside('a.md', 'theirs')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    const second = notes.save(instance)
+    notes.keepMine(instance)
+    await letGo()
+    await letGo()
+    expect(await Promise.all([first, second])).toEqual(['stale', 'saved'])
+    expect(files.get('a.md')?.text).toBe('one')
+  })
+
+  it('write the second nowhere once the note went while it waited, its text kept as a draft', async () => {
+    const { notes, core, instance, type, letGo, written, files, space } = await typedHeld()
+    const first = notes.save(instance)
+    type('one two')
+    const second = notes.save(instance)
+    files.delete('a.md')
+    core.event('luoshu.changed', 'a.md')
+    await flush()
+    await letGo()
+    await first
+    expect(await second).toBe('gone')
+    expect(written()).toHaveLength(1)
+    expect(files.has('a.md')).toBe(false)
+    expect(space.get(goneKeyOf('a.md'))).toMatchObject({ text: 'one two' })
+  })
+
+  // The core tells of the first as the second goes out, and a slow read of it answers after the second landed
+  it('take nothing from a read of the first that answers once the second landed', async () => {
+    const { notes, views, core, instance, type, letGo, files, told } = await typedHeld()
+    const first = notes.save(instance)
+    type('one two')
+    const second = notes.save(instance)
+    await letGo()
+    expect(await first).toBe('saved')
+    const release = heldRead(core)
+    core.event('luoshu.changed', 'a.md')
+    await flush()
+    await letGo()
+    expect(await second).toBe('saved')
+    type('one two three')
+    release()
+    await flush()
+    expect(told).toEqual([])
+    expect(views.replaced).toEqual([])
+    expect(notes.opened.get(instance)?.version).toBe('v-one two')
+    expect(files.get('a.md')?.text).toBe('one two')
+  })
+
+  it('hide no outside change read while the second was on its way', async () => {
+    const { notes, core, instance, type, letGo, told, saveOutside } = await typedHeld()
+    const first = notes.save(instance)
+    type('one two')
+    const second = notes.save(instance)
+    await letGo()
+    await first
+    const release = heldRead(core)
+    core.event('luoshu.changed', 'a.md')
+    await flush()
+    await letGo()
+    await second
+    type('one two three')
+    saveOutside('a.md', 'theirs')
+    release()
+    await flush()
+    expect(told).toEqual([{ kind: 'outside', instance, path: 'a.md' }])
+  })
+})
+
 // EP-19.21: the human chose their text over the version the notice told, so the next save replaces that version and no
 // other. The write still names the version it is made over, so the core refuses any other
 describe('a save after Keep mine', () => {
