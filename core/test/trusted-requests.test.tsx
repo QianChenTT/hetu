@@ -3,10 +3,11 @@ import { describe, expect, it } from 'vitest'
 import { grantSentence } from '../api/trusted.ts'
 import type { Armed } from '../frontend/trusted/arming.ts'
 import { plansOf } from '../frontend/trusted/confirm-lines.ts'
+import { UNHEARD } from '../frontend/trusted/drawn.ts'
 import type { InstallBox } from '../frontend/trusted/install.ts'
 import { Answer, Failed, holdingOf, Waiting } from '../frontend/trusted/requests.tsx'
 import { requestKey, type Said, screen, type Screen, TrustedPage } from '../frontend/trusted/view.ts'
-import { Failsafe, pressedBack } from '../frontend/trusted/window.tsx'
+import { drawnOf, Failsafe, pressedBack } from '../frontend/trusted/window.tsx'
 
 // What the trusted window draws of what waits for the human, drawn to markup with no DOM. Focus, the swap of a request
 // and what a press does are end to end
@@ -26,7 +27,7 @@ const found = (over: object = {}): InstallBox => ({
 } as InstallBox)
 
 // A request named by its id alone stands for the one drawn, unchanged since it was armed
-const past: Armed = { focus: false, request: 'r1', staging: 's1', confirms: true }
+const past: Armed = { focus: false, request: 'r1', staging: 's1', confirms: true, main: { input: true, confirm: true, says: null } }
 const armedOf = (armed: Armed, drawn: Screen['request'] | undefined): Armed =>
   (armed.request !== null && armed.request === drawn?.id ? { ...armed, request: requestKey(drawn) } : armed)
 const draw = (over: Partial<Screen>, armed: Armed = past, note: string | null = null, refused = false) =>
@@ -52,6 +53,7 @@ describe('a request waiting for its Confirm', () => {
     const first = request()
     const changes: Partial<typeof first>[] = [
       { notes: ['n', 'more'] }, { heading: [{ text: 'Switch it off', label: false }] }, { type: 'gate' }, { revoke: { kind: 'identity.revoke', root: 'a', field: 'b' } },
+      { asker: 'Asked by you, in this window' },
     ]
     for (const change of changes) {
       const drawn = controls(draw({ request: request(change) }, { ...past, request: requestKey(first) }))
@@ -60,6 +62,37 @@ describe('a request waiting for its Confirm', () => {
     }
     expect(requestKey(request())).toBe(requestKey(first))
     expect(requestKey(request({ id: 'r2' }))).not.toBe(requestKey(first))
+  })
+
+  // A plugin that keeps asking would else keep Confirm grey (EP-88)
+  it('is the same one with another request behind it', () => {
+    const shown = (over: Partial<Screen>) => drawnOf({ screen: { ...empty, request: request(), ...over }, note: null, refused: false, asked: null }).key
+    expect(shown({ behind: 1, next: 'Switch lock off' })).toBe(shown({}))
+    expect(controls(draw({ request: request(), behind: 3, next: 'Switch lock off' }))).toEqual(['Cancel', 'Confirm'])
+  })
+
+  // Main answers from the page's word that it is drawn. A main kept busy or one that never answers leaves the way out (EP-88)
+  it('keeps Confirm and Install grey until main says nothing is left, and never Cancel, the choices of the stopped mode, Restart or Quit', () => {
+    const all = { stopped: { control: 'gate', lines: ['l'], choices: ['retry' as const, 'switch-off' as const, 'quit' as const] }, request: request(), installing: found() }
+    const free = ['Try again', 'Start without the gate', 'Quit', 'Cancel']
+    expect(controls(draw(all, { ...past, main: UNHEARD }))).toEqual([...free, 'Confirm grey', 'input', 'Cancel', 'Install grey'])
+    // Past the input delay alone, which is all an Install waits for
+    expect(controls(draw(all, { ...past, main: { ...UNHEARD, input: true } }))).toEqual([...free, 'Confirm grey', 'input', 'Cancel', 'Install'])
+    expect(controls(draw(all))).toEqual([...free, 'Confirm', 'input', 'Cancel', 'Install'])
+    expect(controls(renderToStaticMarkup(<Failed page={page} grey={false} />))).toEqual(['Restart hetu', 'Quit'])
+  })
+
+  it('says why Confirm waits under it, in room that is there before and after', () => {
+    const line = (says: Armed['main']['says'], over: Partial<Screen> = {}) =>
+      /<p class="why-grey" data-room="([^"]*)" aria-live="polite"><span>(.*?)<\/span><\/p><\/div><\/section>/.exec(draw({ request: request(), ...over }, { ...past, main: { ...UNHEARD, says } }))!.slice(1)
+    const silent = 'hetu can’t tell this window is drawn. Close it and open it again'
+    expect(line(null)).toEqual([silent, ''])
+    expect(line('busy')).toEqual([silent, 'hetu is busy, so Confirm waits'])
+    expect(line('silent')).toEqual([silent, silent])
+    // The startup flow's window can't be closed
+    const due = silent.replace('Close it and open it again', 'Restart hetu')
+    expect(line('silent', { startup: { steps: [], at: 0, suggested: '', due: true, held: null, left: null } })).toEqual([due, due])
+    expect(draw({ installing: found() }, { ...past, main: { ...UNHEARD, says: 'silent' } })).not.toContain('why-grey')
   })
 
   it('greys its own controls and disables Install with its Confirm in the draw that shows it, as a new staging does, and as one just gone still does', () => {

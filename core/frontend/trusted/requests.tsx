@@ -3,6 +3,7 @@
 import { type CSSProperties, Fragment, type ReactNode, useContext, useLayoutEffect, useRef, useState } from 'react'
 import type { Armed } from './arming.ts'
 import { Button } from './button.tsx'
+import type { Heard } from './drawn.ts'
 import { useHeight } from './height.ts'
 import { classLine, grantLine, type GrantLine, plansOf, type Plan } from './confirm-lines.ts'
 import { Commands } from './plugins.tsx'
@@ -11,6 +12,7 @@ import { rowKeyOf } from './rows.ts'
 import { DrawingContext, goToFirstRequest, useDrawing } from './drawing.tsx'
 import { type Choice, choiceChange, confirmPlace, confirmRefusal, inRow, type Part, placedKey, type Said, type Screen, type Shown, STOPPED_PLACE, topNote, type TrustedPage, wordBefore } from './view.ts'
 import { Word } from './word.tsx'
+import { BUSY, cannotTell } from './words.ts'
 
 // What the controls say while they take no press, in the foot of the window and never in the strip that names it
 const FAILED_LINE = 'hetu couldn’t draw this window, so nothing can be confirmed in it'
@@ -36,7 +38,7 @@ const choiceLabel = (choice: Choice, control: string): string =>
 // the place of the choices and its Cancel brings them back
 type StoppedProps = { stopped: NonNullable<Screen['stopped']>, page: TrustedPage, grey: boolean }
 function Stopped({ stopped, page, grey }: StoppedProps) {
-  const { confirm = null, notes = [] } = useContext(DrawingContext) ?? {}
+  const { confirm = null, notes = [], waits = false } = useContext(DrawingContext) ?? {}
   const choose = (choice: Choice) => {
     const change = choiceChange(stopped.control, choice)
     if (change !== null) page.ask(change, undefined, STOPPED_PLACE)
@@ -53,7 +55,7 @@ function Stopped({ stopped, page, grey }: StoppedProps) {
         <div className="choose-grid">
           {stopped.choices.map(choice => (
             <div key={choice} className="action choose">
-              <Button grey={grey} asks={choice === 'switch-off'} act={() => choose(choice)}>{choiceLabel(choice, stopped.control)}</Button>
+              <Button grey={grey || (waits && choice === 'switch-off')} asks={choice === 'switch-off'} act={() => choose(choice)}>{choiceLabel(choice, stopped.control)}</Button>
               <span className="muted">{stopped.says?.[choice] ?? ''}</span>
             </div>
           ))}
@@ -76,12 +78,14 @@ function Bar({ className, children }: { className: 'decide' | 'install-bar', chi
 
 // Keyed by the request and what is drawn of it, so the next one, or the same one changed, is new nodes with nothing typed and a press under way on the last lands on
 // nothing. armed is whether its own delay passed and confirms whether its Confirm is past every delay of something new.
-// Until then its Confirm is disabled outright. answer is the data-key of its answer in the list, where focus goes
+// Until then its Confirm is disabled outright. main is what main answered of its own count, which Confirm alone waits for too.
+// silent is what the window says once main never answered. answer is the data-key of its answer in the list, where focus goes
 // from it, as no press on an answer does anything
 type RequestProps = {
-  refusal?: ReactNode, answer?: string, request: NonNullable<Screen['request']>, heading?: Part[], behind: number, next: string | null, page: TrustedPage, grey: boolean, armed: boolean, confirms: boolean
+  refusal?: ReactNode, answer?: string, request: NonNullable<Screen['request']>, heading?: Part[], behind: number, next: string | null, page: TrustedPage, grey: boolean, armed: boolean, confirms: boolean, main: Heard, silent: string
 }
-function Request({ refusal, answer, request, heading, behind, next, page, grey, armed, confirms }: RequestProps) {
+function Request({ refusal, answer, request, heading, behind, next, page, grey, armed, confirms, main, silent }: RequestProps) {
+  const waits = useContext(DrawingContext)?.waits ?? false
   const [typed, setTyped] = useState('')
   const { id, type, revoke } = request
   const held = grey || !armed
@@ -114,12 +118,19 @@ function Request({ refusal, answer, request, heading, behind, next, page, grey, 
       {refusal}
       <Bar className="decide">
         <Button name={answer} grey={held} act={() => page.cancel(id)}>Cancel</Button>
-        <Button name={answer} disabled={!confirms} grey={grey || (type !== null && typed !== type)} act={() => page.confirm(id, type === null ? undefined : typed)}>Confirm</Button>
+        <Button name={answer} disabled={!confirms} grey={grey || !main.confirm || (type !== null && typed !== type)} act={() => page.confirm(id, type === null ? undefined : typed)}>Confirm</Button>
         {/* A revoke narrows, so it applies at once: the ask goes and the label never asks again */}
-        {revoke !== null && <Button grey={held} act={() => page.ask(revoke)}>Cancel and revoke</Button>}
+        {revoke !== null && <Button grey={held || waits} act={() => page.ask(revoke)}>Cancel and revoke</Button>}
+        <WhyGrey says={main.says} silent={silent} />
       </Bar>
     </section>
   )
+}
+
+// Why Confirm stays grey, under the buttons in room that is always there, as tall as the longest of its lines at any width,
+// so neither line moves Confirm or Cancel. The room is the stylesheet's, so nothing reads it out
+function WhyGrey({ says, silent }: { says: Heard['says'], silent: string }) {
+  return <p className="why-grey" data-room={silent} aria-live="polite"><span>{says === null ? '' : says === 'busy' ? BUSY : silent}</span></p>
 }
 
 // A line of the core's words about a Confirm. A line that is a class is plain, with High risk beside it where the class
@@ -233,8 +244,8 @@ function Found({ row, busy, page, grey }: FoundProps) {
 // A release's zips to pick from, or the plugins found with a box to tick each and its grants as sentences, then
 // Install, which waits the delay like a Confirm since its request can apply at once. Every plugin found left out leaves
 // Cancel alone. Keyed by the staging
-type InstallingProps = { box: InstallBox, page: TrustedPage, grey: boolean, armed: boolean, confirms: boolean }
-function Installing({ box, page, grey, armed, confirms }: InstallingProps) {
+type InstallingProps = { box: InstallBox, page: TrustedPage, grey: boolean, armed: boolean, confirms: boolean, main: Heard }
+function Installing({ box, page, grey, armed, confirms, main }: InstallingProps) {
   const held = grey || !armed
   const nothing = box.step === 'found' && box.plugins.length === 0
   const cancel = <Button grey={held} act={() => page.installer.cancel()}>Cancel</Button>
@@ -252,7 +263,7 @@ function Installing({ box, page, grey, armed, confirms }: InstallingProps) {
             <p className="ticked">{box.count}</p>
             {/* The staging drawn goes with the click, so a newer one never installs from a click on this one */}
             {cancel}
-            <Button disabled={!confirms} grey={grey || !box.ready || box.busy} act={() => page.installer.install(box.staged)}>Install</Button>
+            <Button disabled={!confirms} grey={grey || !main.input || !box.ready || box.busy} act={() => page.installer.install(box.staged)}>Install</Button>
           </Bar>
         </>
       )}
@@ -287,6 +298,7 @@ export function FirstRequest({ shown, armed, page, refusal }: WaitingProps & { r
   return (
     <Request
       key={placedKey(shown)} refusal={refusal} answer={place === null ? undefined : answerAt(place)} request={request} heading={heading} behind={behind} next={next} page={page} grey={armed.focus} armed={asked} confirms={confirms}
+      main={armed.main} silent={cannotTell(shown.screen.startup?.due === true)}
     />
   )
 }
@@ -304,6 +316,7 @@ export function Noted({ note, denied, place }: Pick<Said, 'note' | 'denied'> & {
 // own state and the press that asks again, never what went through, which the row shows itself
 export function Answer({ said, page, grey }: { said: Said, page: TrustedPage, grey: boolean }) {
   const { place, note, again } = said
+  const waits = useContext(DrawingContext)?.waits ?? false
   if (note === null && said.size === undefined) return <p className="note" tabIndex={-1} data-key={answerAt(place)} />
   if (note === null) {
     // Where the Confirm will stand, as large as it likely is, so it only grows down when it comes. Nothing in it presses
@@ -317,7 +330,7 @@ export function Answer({ said, page, grey }: { said: Said, page: TrustedPage, gr
   return (
     <p className="note" tabIndex={-1} data-key={answerAt(place)}>
       {said.denied !== null ? <DeniedNote note={note} denied={said.denied} /> : note}
-      {again !== undefined && <>{' '}<Button name={`${place} again`} grey={grey} act={() => page.ask(again, undefined, place)}>Ask again</Button></>}
+      {again !== undefined && <>{' '}<Button name={`${place} again`} grey={grey || waits} act={() => page.ask(again, undefined, place)}>Ask again</Button></>}
       {said.denied !== null && <>{' '}<Button name={`${place} dismiss`} grey={grey} act={() => page.dismiss(place)}>Dismiss</Button></>}
     </p>
   )
@@ -422,7 +435,7 @@ export function Waiting({ shown, armed, page }: WaitingProps) {
       {stopped !== null && <Stopped stopped={stopped} page={page} grey={grey} />}
       <Above shown={shown} armed={armed} page={page} refusal={inBox ? <Noted note={refusal} denied="REFUSED" /> : undefined} />
       {installing !== null && (
-        <Installing key={boxKey(installing)} box={installing} page={page} grey={grey} armed={staged} confirms={confirms} />
+        <Installing key={boxKey(installing)} box={installing} page={page} grey={grey} armed={staged} confirms={confirms} main={armed.main} />
       )}
       {/* There while empty too, so a screen reader hears it change. It is the one place its words are in */}
       <Noted note={inBox ? null : top.note} denied={inBox ? null : top.denied} />

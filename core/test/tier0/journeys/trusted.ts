@@ -42,6 +42,8 @@ export async function settled(page: Page): Promise<void> {
 // main still drops says the delay never armed or restarted on something the record missed
 export async function pressArmed(instance: Instance, target: Locator): Promise<void> {
   await armed(instance.app, target.page().url())
+  // A Confirm or Install waits for main's own count too, which the page asks main for
+  await until(async () => await target.isEnabled(), `the control pressed let go by the page: ${target}`, DRAWN)
   await settled(target.page())
   await instance.click(target).catch((err: unknown) => {
     if (err instanceof Dropped) throw new Error(`the delay never armed: main still dropped the press after the harness read its delay as run out on ${target.page().url()}`)

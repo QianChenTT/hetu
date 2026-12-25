@@ -1,7 +1,7 @@
 // The trusted window's logic, kept apart from the DOM so it runs in tests. The page hands it the preload's bridge and
 // draws what it shows as text. Every word on it is the core's or this file's, a plugin's only as an id or a
 // quoted scope
-import { coreTopic, type HeldRequest, type ListedIdentity, type ListedPlugin, type SecurityList, type StoppedMode } from '../../api/actions.ts'
+import { coreTopic, type DelaysLeft, type DrawnWord, type HeldRequest, type ListedIdentity, type ListedPlugin, type SecurityList, type StoppedMode } from '../../api/actions.ts'
 import { changeEffect, type Change } from '../../api/changes.ts'
 import { limitNames, defaultLimits, type LimitName } from '../../api/limits.ts'
 import { type Denial, isRead, limitLabels, waitsForApprove } from '../../api/trusted.ts'
@@ -55,6 +55,9 @@ export type Screen = {
   controls: PluginRow[]
   // Whether Confirms are asked for in this window, and the change that flips it
   protection: { on: boolean, change: Change }
+  // A change asked for here can apply with no Confirm, as main reads it: Confirms are off in this window or the security
+  // view is, so what asks for one waits as a Confirm does
+  unasked: boolean
   // The gate is off, so no grant of any plugin is checked
   gateOff: boolean
   // What is off, down or loosened among the controls, Confirm off and Dev, so nothing is so unseen while they are folded
@@ -236,6 +239,7 @@ export function screen(
     parts: list.plugins.filter(plugin => !plugin.security && plugin.from !== 'folder').map(row),
     controls: list.plugins.filter(plugin => plugin.security).map(row),
     protection: protectionOf(list),
+    unasked: list.switches.confirmOff || viewOff,
     gateOff,
     loosened: loosenedOf(list),
     switches: switchesOf(list),
@@ -302,8 +306,9 @@ function markOf(words: MarkWord[]): string | null {
 }
 
 // A request by its id and all that is drawn of it, so one whose words changed under its id is a new one on the page
-export const requestKey = ({ id, heading, notes, type, revoke }: NonNullable<Screen['request']>): string =>
-  JSON.stringify([id, heading, notes, type, revoke])
+// What waits behind it stays out, so a plugin that keeps asking never makes the first a new one
+export const requestKey = ({ id, heading, notes, type, revoke, asker }: NonNullable<Screen['request']>): string =>
+  JSON.stringify([id, heading, notes, type, revoke, asker])
 
 // An answer at the place it was pressed at, its note null while it is on its way. It stays until the tab is picked again
 // or the same place answers anew, so a press never takes a line away above what was pressed. One that went through is
@@ -466,6 +471,12 @@ export class TrustedPage extends Store<Shown | null> {
   readonly installer: Installer
   // What the window's own bar asks of main, and its handlers of core.window, which main sends this window alone
   private readonly windowHeard: ((event: { maximized?: unknown }) => void)[] = []
+  // The page's word on its drawing, and who hears that main counts it anew or refused a press as too soon
+  private readonly anewHeard: (() => void)[] = []
+  readonly wordLink = {
+    say: (word: DrawnWord, answered: (left: DelaysLeft | null) => void) => this.call('app.drawn', word, reply => answered(reply.ok === true ? reply.result as DelaysLeft : null)),
+    onAnew: (heard: () => void) => void this.anewHeard.push(heard),
+  }
   readonly barLink: BarLink = { call: (action, args) => this.call(action, args), on: (_topic, heard) => void this.windowHeard.push(heard) }
 
   // inFocusDelay says whether the input delay since the window showed or gained focus still runs
@@ -486,7 +497,7 @@ export class TrustedPage extends Store<Shown | null> {
 
   start(): void {
     this.bridge.listen(message => this.heard(message))
-    this.call('events.subscribe', { topics: [coreTopic.status, coreTopic.security] })
+    this.call('events.subscribe', { topics: [coreTopic.status, coreTopic.security, coreTopic.showing] })
     this.refresh()
   }
 
@@ -648,6 +659,8 @@ export class TrustedPage extends Store<Shown | null> {
     { from = null, answered = () => {}, again, loud = false, denied: word = null }: { from?: string | null, answered?: () => void, again?: Change, loud?: boolean, denied?: Denial } = {},
   ): void {
     const code = reply.ok === true ? null : reply.refusal?.code
+    // Main may count anew with its word of it lost
+    if (code === 'throttled') this.anew()
     // A Confirm answers throttled when it came too soon or with no press main heard. A request answers throttled inside
     // the input delay as well as when its sender's places are full or no press came with it, the delay told apart by the
     // one this page keeps beside main's
@@ -672,6 +685,10 @@ export class TrustedPage extends Store<Shown | null> {
   private cannotStart(from: string): string {
     const plugin = this.last?.plugins.find(one => `${one.from}:${one.id}` === rowKeyOf(from))
     return `hetu can’t start it now. ${wayOn(plugin?.reason ?? null)}`
+  }
+
+  private anew(): void {
+    for (const heard of this.anewHeard) heard()
   }
 
   private call(action: string, args?: unknown, then?: (reply: Reply) => void): void {
@@ -739,8 +756,6 @@ export class TrustedPage extends Store<Shown | null> {
   // event the core sends before its answer, and one answered whose place went as it applied. Every other is drawn at
   // once. One the core raised behind it waits behind it anyway
   // A request left out is left out of the rows too, so none says it stands somewhere it doesn't
-  // The first request left out while a press under way decides where it stands: one that press may have raised and one
-  // answered whose place went as it applied. Every other is drawn at once
   private settled(list: SecurityList): Screen {
     const next = this.drawn(list)
     const { request } = next
@@ -768,14 +783,16 @@ export class TrustedPage extends Store<Shown | null> {
       const then = this.pending.get(got.id)
       this.pending.delete(got.id)
       then?.(got)
-    } else if (got.kind === 'event' && (got.topic === coreTopic.status || got.topic === coreTopic.security || got.topic === coreTopic.window)) {
+    } else if (got.kind === 'event' && (got.topic === coreTopic.status || got.topic === coreTopic.security || got.topic === coreTopic.window || got.topic === coreTopic.showing)) {
       if (typeof got.seq === 'number') this.bridge.send({ v: 1, kind: 'ack', seq: got.seq })
-      if (got.topic !== coreTopic.window) this.refresh()
+      if (got.topic === coreTopic.showing) this.anew()
+      else if (got.topic !== coreTopic.window) this.refresh()
       else for (const heard of this.windowHeard) heard({ maximized: got.maximized })
     } else if (got.kind === 'event' && got.topic === 'events.dropped' && Array.isArray(got.topics)) {
       // A lost core.window word makes the bar hear one with no maximized and ask again. A lost core.status or core.security word
       // leaves the list stale, so it is read once, however many of the three the drop names
       if (got.topics.includes(coreTopic.window)) for (const heard of this.windowHeard) heard({})
+      if (got.topics.includes(coreTopic.showing)) this.anew()
       if (got.topics.includes(coreTopic.status) || got.topics.includes(coreTopic.security)) this.refresh()
     }
   }

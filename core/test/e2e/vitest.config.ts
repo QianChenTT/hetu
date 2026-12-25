@@ -19,6 +19,7 @@ export const NO_RETRY = [
   'test/e2e/shortcut.test.ts',
   'test/e2e/trusted.test.ts',
   'test/e2e/trusted-requests.test.ts',
+  'test/e2e/trusted-drawn.test.ts',
   'test/e2e/trusted-tabs.test.ts',
   'test/e2e/trusted-install.test.ts',
   'test/e2e/connect.test.ts',

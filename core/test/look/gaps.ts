@@ -37,8 +37,8 @@ function inkOf(item: Item, row: number, ground: string): Rect[] {
 }
 
 // Stretches of the content, from its top to its bottom, across its whole width, where nothing is drawn and that are taller
-// than one row. A space of a row is the gap a group keeps from the next. A reserved line, named by its selector, counts as drawn
-export async function blanks(page: Page, { scope = '.content', reserved = '#guide-held' } = {}): Promise<Result> {
+// than one row. A space of a row is the gap a group keeps from the next. Reserved lines, named by their selector, count as drawn
+export async function blanks(page: Page, { scope = '.content', reserved = '#guide-held, .why-grey' } = {}): Promise<Result> {
   // From the top, where what sticks under the strip stands in its own slot and leaves none empty
   await page.evaluate(() => scrollTo(0, 0))
   const items = await read(page)

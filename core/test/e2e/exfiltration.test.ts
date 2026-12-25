@@ -1,19 +1,16 @@
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { createSocket } from 'node:dgram'
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { appendFile, readFile } from 'node:fs/promises'
 import { connect, createServer } from 'node:net'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import type { ElectronApplication, Page, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
-import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { partition, ROLES, type Role } from '../../backend/runtime/sessions.ts'
-import { buildPlugin } from '../../sdk/build/esbuild.ts'
-import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { CORE_ANSWER } from '../waits.ts'
-import { cleanup, counting, editorPage, launch, logged, temp, tick, until, workersPage } from './helpers.ts'
+import { cleanup, counting, editorPage, launch, logged, temp, tick, until, addPlugin, builtWorker, dataWithNotes, pluginWorker, pluginsStarted } from './helpers.ts'
 
 const run = promisify(execFile)
 afterEach(cleanup)
@@ -47,37 +44,23 @@ const page = (script: string) => `<!doctype html><html><head><meta charset="utf-
 // the notes folder holding notes and each plugin granted to read the paths reads names. Answers once each plugin's
 // frame has said hello
 async function started(plugins: Record<string, Record<string, string>>, setup: { notes?: Record<string, Buffer>, reads?: string[] } = {}): Promise<{ app: ElectronApplication, editor: Page, dataDir: string, workers: Record<string, Worker> }> {
-  const dataDir = await temp()
-  const store = new StateStore(dataDir)
-  await store.writeSwitches({ ...defaultSwitches(), off: [] })
-  const folder = await temp()
-  for (const [name, bytes] of Object.entries(setup.notes ?? {})) {
-    await mkdir(path.dirname(path.join(folder, name)), { recursive: true })
-    await writeFile(path.join(folder, name), bytes)
-  }
-  await store.writeLuoshu({ folder })
-  const source = await temp()
-  await writeFolder(source, { 'src/worker.ts': worker })
-  const [built] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
+  const { dataDir } = await dataWithNotes(setup.notes, { off: [] })
+  const built = await builtWorker(worker)
   const granted: Capability[] = [{ type: 'ui.view' }, ...(setup.reads === undefined ? [] : [{ type: 'luoshu.read' as const, paths: setup.reads }])]
   for (const [id, files] of Object.entries(plugins)) {
-    const manifest = workerManifest(id, {
+    const manifest = {
       capabilities: granted,
       entries: { worker: 'worker.js', frames: { board: 'board.html' } },
       views: { board: { title: 'board', kind: 'view', frame: 'board' } },
-    })
-    const root = path.join(dataDir, 'plugins', id)
-    await writeFolder(root, filesFor(manifest, { 'worker.js': built.text, 'icon.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>', ...files }))
-    await writeApproved(store, id, root, { granted })
+    }
+    await addPlugin(dataDir, id, manifest, { 'worker.js': built, 'icon.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>', ...files }, { granted })
   }
   const app = await launch(dataDir)
   const editor = await editorPage(app)
-  for (const id of Object.keys(plugins)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
+  await pluginsStarted(dataDir, Object.keys(plugins))
   const workers: Record<string, Worker> = {}
   for (const id of Object.keys(plugins)) {
-    const host = await workersPage(app, id)
-    await until(() => host.workers().length === 1)
-    workers[id] = host.workers()[0] as Worker
+    workers[id] = await pluginWorker(app, id)
     await until(async () => (await messages(workers[id]!)).length >= 1, `${id} to have sent a message`)
   }
   return { app, editor, dataDir, workers }
