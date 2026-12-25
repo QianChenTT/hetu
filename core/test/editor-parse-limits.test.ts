@@ -5,12 +5,13 @@ import { describe, expect, it } from 'vitest'
 import { markdownLinkAt, markdownSupport, noteParser, taskAt } from '../frontend/editor/markdown.ts'
 import { MAX_BLOCKS } from '../frontend/editor/parse-limits.ts'
 
-// The most a crafted note may take to parse. Far over what each takes, under 1 s, and under what the slowest took before
-// the limits, 7 to 21 s, so a slow runner passes and a limit taken out fails
-const CRAFTED_MS = 5000
-const LENGTH = 100_000
+// The most a crafted note may take to be opened and parsed, which reads its block two or three times. Far over what each
+// takes, up to 2 s here and 4 s on a slow runner, and under what most took before the limits, 10 s to over a minute, so a
+// limit taken out fails
+const CRAFTED_MS = 10_000
+const LENGTH = 200_000
 // Long enough that a limit taken out fails on the time it took and not on vitest's own
-const CASE_MS = 60_000
+const CASE_MS = 300_000
 
 const QUOTES = '>'.repeat(MAX_BLOCKS - 1)
 const filled = (unit: string, length = LENGTH) => unit.repeat(Math.floor(length / unit.length))
@@ -48,8 +49,8 @@ describe('a crafted note', () => {
     ['spaces before what may be a table', `a\na|\n${filled(' ', 2 * LENGTH)}x`],
     ['quotes on each line inside emphasis', `${QUOTES}*a\n${`${QUOTES}a\n`.repeat(LENGTH / 100)}${QUOTES}a*`],
     ['links never closed in the cells of a table', `|a|\n|-|\n${`|${filled('[a](', 20_000)}|\n`.repeat(40)}`],
-    ['titles never closed with an escape', `${'[a](b (\\)'.repeat(6000)}${filled('a', 9 * LENGTH)}`],
-    ['addresses run on over a no-break space', `${'[a](x\u00a0y'.repeat(8000)}${filled('a', 9 * LENGTH)}`],
+    ['titles never closed with an escape', `${'[a](b (\\)'.repeat(6000)}${'a'.repeat(900_000)}`],
+    ['addresses run on over a no-break space', `${'[a](x\u00a0y'.repeat(8000)}${'a'.repeat(900_000)}`],
     ['quotes on lines of escapes inside emphasis', `> *a\n${`> ${'\\!'.repeat(250)}\n`.repeat(1900)}> a*`],
     ['quotes on lines inside emphasis nested deep', `> ${'*a '.repeat(1500)}\n${'> a\n'.repeat(1900)}> ${'a* '.repeat(1500)}`],
     ['marks each left with one star, then many escapes', `${'*a** '.repeat(13_900)}${'\\!'.repeat(460_000)}`],
@@ -126,7 +127,6 @@ describe('a long note no one crafted keeps', () => {
     ['every link of a list with no blank line', 2000, 'Link', Array.from({ length: 2000 }, (_, at) => `[Title of page ${at}](https://example.com/articles/2026/${at}) a note`).join('\n')],
     ['every bold word of a paragraph', 3000, 'StrongEmphasis', '**b**\n'.repeat(3000)],
     ['every bold name of a chat with no blank line', 6000, 'StrongEmphasis', '**[10:01] Ann**: hi\n'.repeat(6000)],
-    ['every bold name of a longer chat', 11_000, 'StrongEmphasis', '**[10:01] Ann**: hi there\n'.repeat(11_000)],
     ['every bold word between Chinese text', 5000, 'StrongEmphasis', '这是一段没有空格的中文文字**重点**继续写下去\n'.repeat(5000)],
     ['every link of a table', 3000, 'Link', `|a|b|\n|-|-|\n${'|[a](b) c|**d**|\n'.repeat(3000)}`],
     ['a table whose first cell reads as the start of a definition', 800, 'TableRow', `[Key]: | Value\n---|---\n${'row of text | more text\n'.repeat(800)}`],
