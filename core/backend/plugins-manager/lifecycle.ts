@@ -74,10 +74,15 @@ export abstract class PluginsLifecycle extends PluginsBase {
   // error to start hetu again. When the run before already restarted for a failure, hetu stops in the stopped mode
   // instead, so a log failing again and again can't restart it forever. A marker that can't be written stops it too,
   // since nothing would then bound the restarts. One failure is enough, the ones after it change nothing. Answers
-  // whether it took the failure, so a failure told while hetu starts or stops can be told again
+  // whether it took the failure, so a failure told while hetu starts or is stopped can be told again. One told once
+  // the shutdown began only leaves the marker for the next start, with no record, since the log is what failed (D-926)
   controlFailed(control: 'log', reason: 'log-failing'): boolean {
-    if (this.closing || this.phase !== 'all' || this.failing) return false
+    if (this.failing || (this.phase !== 'all' && !this.closing)) return false
     this.failing = true
+    if (this.closing) {
+      this.remember(control)
+      return true
+    }
     this.note('core.failed', { control, reason })
     const stop = (again: boolean) => {
       const mode: StoppedMode = { control, why: 'failed', reason, again }
@@ -108,11 +113,29 @@ export abstract class PluginsLifecycle extends PluginsBase {
     }
   }
 
-  // The human quit hetu: nothing failed, so the next failure restarts hetu again
-  async cleanQuit(): Promise<void> {
+  // The human quit hetu with nothing failed, or after a stop they saw, so the next failure restarts hetu again. The log
+  // failing with nobody told, since hetu was quitting, keeps the restart marker, so a second failure stops hetu and says
+  // so (D-926)
+  async cleanQuit(seen: boolean): Promise<void> {
     while (this.markerWork.size > 0) await Promise.all(this.markerWork)
+    const failed = this.failing
+    if (failed && !seen) return
     // A failed-once marker that stays only stops the next failure in the stopped mode, the safe side of a clean quit
     await clearFailedOnce(this.dataDir).catch(() => {})
+    // The log failed while the marker was on its way out, which may have taken the failure's own with it
+    if (!failed && this.failing) this.remember('log')
+  }
+
+  // The restart marker for a failure in a quit. It is no marker work, so a disk that never writes it holds no shutdown
+  private remember(control: 'log'): void {
+    this.remembering = writeFailedOnce(this.dataDir, control).catch(() => {
+      // Nothing can remember the failure then. At the next start a marker still refused stops hetu on its first failure
+    })
+  }
+
+  // Resolves once the marker of a failure in a quit is on the disk or was refused, at once without one
+  markerWritten(): Promise<void> {
+    return this.remembering
   }
 
   // The human chose Try again: every start marker goes, so the next launch starts as usual and a start that hangs again
