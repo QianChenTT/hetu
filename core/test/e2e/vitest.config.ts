@@ -25,6 +25,7 @@ export const NO_RETRY = [
   'test/e2e/shim.test.ts',
   'test/e2e/policy-jobs.test.ts',
   'test/e2e/luoshu.test.ts',
+  'test/e2e/folder-leaves.test.ts',
   'test/e2e/providers.test.ts',
   'test/e2e/history-exec.test.ts',
   'test/e2e/storage.test.ts',

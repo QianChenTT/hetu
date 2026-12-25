@@ -31,6 +31,13 @@ function started(files: Record<string, string>) {
 }
 
 describe('the raw view', () => {
+  it('lists none of the notes written last once it forgot them', async () => {
+    const { raw, core } = started({ 'a.md': 'a' })
+    core.event('luoshu.changed', 'a.md')
+    raw.forget()
+    expect([raw.recent(), await raw.show(null)]).toEqual([[], null])
+  })
+
   it("shows the focused instance's buffer, unsaved text included", async () => {
     const { notes, raw, texts } = started({ 'a.md': '**a**' })
     const instance = await notes.open('a.md')

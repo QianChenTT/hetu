@@ -43,6 +43,17 @@ describe('the editor window\'s store', () => {
     expect(told).toHaveLength(2)
   })
 
+  it('drops the name and the notice of a tab that closed, and no other\'s', () => {
+    const { names, store } = made()
+    for (const id of ['n1', 'n2']) {
+      store.noteChanged(id)
+      store.setNotice(notice(id))
+    }
+    names.delete('n1')
+    store.noteClosed('n1')
+    expect([[...store.snapshot().names.keys()], [...store.snapshot().notices.keys()]]).toEqual([['n2'], ['n2']])
+  })
+
   it('takes a notice in place of another only while that one is up', () => {
     const { store } = made()
     const first = notice('n1')

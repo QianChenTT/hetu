@@ -61,6 +61,7 @@ describe('the note bar', () => {
     expect(openFailedText('Inbox/gone.md', 'not-found')).toBe('"Inbox/gone.md" couldn\'t be opened, no note is there')
     expect(openFailedText('a.md', 'failed', 'too-large')).toBe('"a.md" couldn\'t be opened, it is past the size hetu takes')
     expect(openFailedText('a.md', 'failed')).toBe('"a.md" couldn\'t be opened, hetu couldn\'t read it')
+    expect(openFailedText('a.md', 'folder-leaving')).toBe('"a.md" couldn\'t be opened, another notes folder is being picked. Open it again in a moment')
     expect(openFailedText('a.md', 'unavailable')).toBe('"a.md" couldn\'t be opened, the notes folder can\'t be reached')
     // A name that would end its quotes early or turn the text after it around is escaped
     expect(openFailedText('a" b\u202e.md', 'not-found')).toBe('"a\\" b\\u202e.md" couldn\'t be opened, no note is there')

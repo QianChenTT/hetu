@@ -53,6 +53,17 @@ describe("the window's link to the core", () => {
     expect(core.sent.map(message => message.kind)).toEqual(['ack', 'ack', 'ack'])
   })
 
+  it('hands on the pick and its state from core.folderLeaving, which has no seq to ack', () => {
+    const core = fakeCore()
+    const link = new CoreLink(core.bridge)
+    const heard: unknown[] = []
+    link.on('core.folderLeaving', event => heard.push(event))
+    link.start()
+    for (const extra of [{ pick: 2, state: 'leaving' }, { pick: '2', state: 'leaving' }]) core.hears({ v: 1, kind: 'event', topic: 'core.folderLeaving', ...extra })
+    expect(heard).toEqual([{ topic: 'core.folderLeaving', pick: 2, state: 'leaving' }, { topic: 'core.folderLeaving' }])
+    expect(core.sent).toEqual([])
+  })
+
   it('subscribes to topics and keeps a handler that throws from stopping the others', async () => {
     const core = fakeCore({ 'events.subscribe': () => ({ ok: true, result: { standing: [] } }) })
     const link = new CoreLink(core.bridge)

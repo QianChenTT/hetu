@@ -709,6 +709,25 @@ describe('the trusted page', () => {
     expect(sent[3]).toMatchObject({ action: 'security.list' })
   })
 
+  // The notes were closed before the pick was written, so something changed
+  it('says of a pick that failed that the folder is the same and what became of the open notes, once there was a folder', () => {
+    const said = 'hetu couldn’t record or apply the change, so the notes folder is the same as before. Your open notes were closed for it and open again. Try again in a moment'
+    for (const [luoshu, note] of [['/work', said], [null, 'hetu couldn’t record or apply the change, so nothing changed. Try again in a moment']] as const) {
+      const pick: HeldRequest = { id: 'r1', kind: 'luoshu.pick', plugin: null, text: 't', notes: [], type: null, root: null, field: null }
+      const list = calm({ luoshu, requests: [pick] })
+      const { sent, page, hears } = started(list)
+      page.confirm('r1')
+      hears(refuse(sent.at(-1)!, 'failed'))
+      hears(replyTo(sent.at(-1)!, list))
+      expect(page.snapshot()).toMatchObject({ note, refused: true })
+      // With Confirms off the press itself is refused, said where it was made
+      page.pickFolder()
+      hears(refuse(sent.at(-1)!, 'failed'))
+      hears(replyTo(sent.at(-1)!, list))
+      expect(page.snapshot()!.said).toMatchObject([{ note, denied: 'REFUSED' }])
+    }
+  })
+
   it('says why a Confirm counted for nothing', () => {
     const { sent, page, hears, drawn } = started()
     for (const [code, note] of [
