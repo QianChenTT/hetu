@@ -70,6 +70,8 @@ export class CoreModules implements Holder {
   private halted = false
   // The notes folder the luoshu was last handed
   private luoshuHas: string | null = null
+  // Whether exec was handed a view in this run
+  private execHanded = false
 
   constructor(options: CoreModulesOptions) {
     this.off = new Set(options.off ?? [])
@@ -255,8 +257,10 @@ export class CoreModules implements Holder {
     return this.tell(before, null, ['gate', 'exec'])
   }
 
-  // The real path of a notes folder of this run became known, which only exec takes. Answers whether its state changed
+  // The real path of a notes folder of this run became known, which only exec takes. One not handed its view yet gets it
+  // with that one. Answers whether exec's state changed
   folderKnown(): boolean {
+    if (!this.execHanded) return false
     const before = this.states()
     this.push('exec')
     return this.tell(before, null, ['exec'])
@@ -363,8 +367,10 @@ export class CoreModules implements Holder {
     let step = 'stateChanged'
     try {
       if (id === 'gate') this.gateOf.stateChanged(handed.grants())
-      else if (id === 'exec') this.execOf.role.stateChanged(handed.exec())
-      else if (id === 'luoshu') {
+      else if (id === 'exec') {
+        this.execHanded = true
+        this.execOf.role.stateChanged(handed.exec())
+      } else if (id === 'luoshu') {
         step = 'open'
         this.openLuoshu(this.opening().folder)
       } else if (id === 'history' || id === 'lock') {

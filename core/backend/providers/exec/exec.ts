@@ -144,6 +144,7 @@ function createLooks(ms: number) {
       let over = false
       // One whose caller gave up before its turn never begins
       const turn = last.then(() => (over ? null : work()))
+      // A look that throws ends its turn like any other, its error goes to its own caller
       last = turn.catch(() => {})
       const answer = await inTime(turn, ms)
       over = true
