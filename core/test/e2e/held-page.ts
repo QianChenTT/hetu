@@ -7,6 +7,8 @@ import { CoreLink, type Reply } from '../../frontend/editor/link.ts'
 type Held = { action: string, let: (refused: boolean) => void }
 
 const holding = new Set<string>()
+// The actions refused with nothing sent, held or not
+const refusing = new Set<string>()
 const held: Held[] = []
 // Each of these calls that was answered, with the text it kept or saved
 const answered: { action: string, text: string | null }[] = []
@@ -16,7 +18,7 @@ CoreLink.prototype.call = async function (this: CoreLink, action, args, options)
   const { key, value, text } = (args ?? {}) as { key?: unknown, value?: { text?: string }, text?: string }
   const ofDraft = typeof key === 'string' && /^draft[0-9a-f]/.test(key)
   if (!ofDraft && action !== 'luoshu.write') return call.call(this, action, args, options)
-  const refused = holding.has(action) && await new Promise<boolean>(resolve => held.push({ action, let: resolve }))
+  const refused = refusing.has(action) || holding.has(action) && await new Promise<boolean>(resolve => held.push({ action, let: resolve }))
   const reply: Reply = refused ? { ok: false, refusal: { code: 'failed', reason: 'quota' } } : await call.call(this, action, args, options)
   answered.push({ action, text: value?.text ?? text ?? null })
   return reply
@@ -34,5 +36,6 @@ CoreLink.prototype.call = async function (this: CoreLink, action, args, options)
       each.let(refused)
     }
   },
+  refuse: (action: string, on: boolean) => void (on ? refusing.add(action) : refusing.delete(action)),
   answered: () => answered,
 }
