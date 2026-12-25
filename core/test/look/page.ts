@@ -11,11 +11,11 @@ export const LOOK = 'http://look.test/'
 export type QuietSize = { width: number, height: number, useContentSize?: boolean }
 
 // A window of Electron's Chromium with nothing of hetu's in it, opened the way hetu's own windows open in a quiet run
-// (quietPlacement in backend/runtime/windows.ts, as HETU_QUIET_WINDOWS=hidden sets it): past every display, at zero
-// opacity, unable to take focus off Linux, deaf to the mouse (launch's quiet call sets that) and shown without taking
-// focus once drawn. A window made with show: false draws 2 frames a
-// second on a heavy page where a shown one draws 230, and every click then waits for the page to stand still.
-// backgroundThrottling: false keeps a bench page's timers running where it is unseen
+// (quietPlacement in backend/runtime/windows.ts, as HETU_QUIET_WINDOWS=hidden sets it): past every display but on macOS,
+// which keeps it on one, at zero opacity, unable to take focus off Linux, deaf to the mouse (launch's quiet call sets
+// that) and shown without taking focus once drawn. A window made with show: false draws 2 frames a second on a heavy page
+// where a shown one draws 230, and every click then waits for the page to stand still. backgroundThrottling: false keeps
+// a bench page's timers running where it is unseen
 export async function quietWindow(size: QuietSize, options: { backgroundThrottling?: boolean } = {}): Promise<{ app: ElectronApplication, page: Page }> {
   const folder = await temp()
   const { at, hide } = quietPlacement({ packaged: false, env: { HETU_QUIET_WINDOWS: 'hidden' }, displays: [], cursorDisplay: 0 })
