@@ -5,6 +5,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu } from '../../../backend/providers/luoshu/luoshu.ts'
+import { retried } from '../../../lib/disk.ts'
 import { untilWithin } from '../../until.ts'
 import { SETTLED, TEST_BODY } from '../../waits.ts'
 import { SETTLE_MS, WATCH_START_MS } from './watch-timing.ts'
@@ -191,10 +192,10 @@ describe('a change of hetu\'s own on a disk that stalls past the settle time', (
 
 describe('a change of hetu\'s own still stalled in the folder left when another is picked', () => {
   const save = (text: string, was: string) => ({ path: 'a.md', text, baseVersion: sha(was) })
-  // Moved in whole, so it is one change
+  // Moved in whole, so it is one change, tried again on Windows, where a look at the note can still hold it
   const savedOver = async (at: string) => {
     await writeFile(path.join(base, 'theirs.md'), 'v2')
-    await rename(path.join(base, 'theirs.md'), at)
+    await retried(() => rename(path.join(base, 'theirs.md'), at))
   }
 
   beforeEach(async () => {

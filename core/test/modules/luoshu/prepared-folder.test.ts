@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Caller } from '../../../api/envelope.ts'
 import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu } from '../../../backend/providers/luoshu/luoshu.ts'
+import { retried } from '../../../lib/disk.ts'
 import { pollUntil } from '../../poll-until.ts'
 import { CORE_ANSWER, SETTLED, TEST_BODY } from '../../waits.ts'
 import { SETTLE_MS, WATCH_START_MS } from './watch-timing.ts'
@@ -107,9 +108,12 @@ const unavailable = { refused: { code: 'unavailable' } }
 const inSchool = async () => (await readdir(school, { recursive: true })).map(name => name.split(path.sep).join('/')).sort()
 const asItWas = ['a.md', 'journal', 'journal/b.md', 'journal/c.md']
 
+// Renames a folder, tried again on Windows, where the luoshu's walk at open can still hold it
+const renamed = (from: string, to: string) => retried(() => rename(from, to))
+
 // Work's journal moved away with a link in its place, so a look at it reads it as moved
 async function swapped(): Promise<void> {
-  await rename(path.join(work, 'journal'), path.join(work, 'was'))
+  await renamed(path.join(work, 'journal'), path.join(work, 'was'))
   await symlink(path.join(work, 'was'), path.join(work, 'journal'), 'junction')
 }
 
@@ -221,7 +225,7 @@ describe('a read or a listing running when another folder is picked', () => {
 
 // Work renamed on the disk and a link to School put in its place, no pick in it
 async function replaced(): Promise<void> {
-  await rename(work, path.join(base, 'was'))
+  await renamed(work, path.join(base, 'was'))
   await symlink(school, work, 'junction')
 }
 const notGranted = { refused: { code: 'not-granted' } }
