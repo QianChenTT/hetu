@@ -234,7 +234,7 @@ export async function saveNote(instance: Instance, editor: Page, landed: AgreeOp
 
 // The Views menu opened by its button
 export async function openViewsMenu(instance: Instance, editor: Page): Promise<Agreed> {
-  await instance.click(editor.getByRole('button', { name: 'Views', exact: true }))
+  await instance.click(editor.getByRole('button', { name: 'Views and look', exact: true }))
   return step(instance, state => state.menu !== null)
 }
 

@@ -44,12 +44,11 @@ async function opened(context: TestContext): Promise<{ instance: Instance, edito
   return { instance, editor }
 }
 
-// The dark theme picked in the Views menu, as a human picks it. The list is the system's own, which no test can open
+// The night theme picked in the Views menu, as a human picks it
 async function pickNight(instance: Instance, editor: Page): Promise<void> {
-  await instance.click(editor.getByRole('button', { name: 'Views', exact: true }))
-  const list = editor.getByRole('combobox', { name: 'Theme' })
-  await list.selectOption('night')
-  instance.usedInput('Playwright selectOption on the Theme list')
+  await instance.click(editor.getByRole('button', { name: 'Views and look', exact: true }))
+  const list = editor.getByRole('radiogroup', { name: 'Theme' })
+  await instance.click(list.getByRole('radio', { name: 'Night' }))
   await instance.press(editor, 'Escape')
   await until(async () => !(await list.isVisible()), 'the Views menu closed', CORE_ANSWER)
   await until(async () => (await lookOf(editor, 'editor')).background === 'rgb(16, 16, 16)', 'the night theme on the note')
@@ -153,9 +152,10 @@ async function lookOf(editor: Page, owner: string): Promise<Look> {
   return frame.locator('body').evaluate(read, 'rgba(0, 0, 0, 0)')
 }
 
-// The bar above each column: its strip and the first title on it, which in the main column is the note's
+// The bar above each column: its strip and the title in front on it, which in the main column is the note's
 const barsAbove = (editor: Page) => editor.evaluate(() => [...document.querySelectorAll('#stage [role="tablist"]')].map(strip => {
-  const title = document.getElementById(strip.getAttribute('aria-owns')!.split(' ')[0]!)!
+  const titles = strip.getAttribute('aria-owns')!.split(' ').map(id => document.getElementById(id)!)
+  const title = titles.find(each => each.getAttribute('aria-selected') === 'true') ?? titles[0]!
   const [at, on] = [getComputedStyle(strip), getComputedStyle(title)]
   return {
     column: title.dataset.strip!,
@@ -170,7 +170,8 @@ const barsAbove = (editor: Page) => editor.evaluate(() => [...document.querySele
 // The editor follows the theme's font-editor and the views its font-ui, which agree under hetu's own look and not under
 // the night theme. Nothing here says the two fonts are one
 type Fonts = { editor: string, ui: string }
-const HETU_FONTS = { editor: 'system-ui, sans-serif', ui: 'system-ui, sans-serif' }
+const MONO = '"IBM Plex Mono", ui-monospace, Consolas, "Microsoft YaHei", "PingFang SC", monospace'
+const HETU_FONTS = { editor: MONO, ui: MONO }
 const NIGHT_FONTS = { editor: 'Courier', ui: 'Georgia' }
 
 async function alike(instance: Instance, editor: Page, theme: string, fonts: Fonts): Promise<void> {
@@ -185,7 +186,7 @@ async function alike(instance: Instance, editor: Page, theme: string, fonts: Fon
   const bars = await barsAbove(editor)
   expect(bars.map(bar => bar.column).sort(), 'the columns with a bar').toEqual([...COLUMNS].sort())
   const above = bars.find(bar => bar.column === 'tabs-main')!
-  expect(above.of, 'the first title in the main column is the note\'s').toMatch(/^n/)
+  expect(above.of, 'the title in front in the main column is the note\'s').toMatch(/^n/)
   for (const bar of bars) expect(bar.look, `the bar above ${bar.column} beside the editor's under ${theme}`).toEqual(above.look)
 }
 

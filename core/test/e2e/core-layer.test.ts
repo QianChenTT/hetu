@@ -160,7 +160,7 @@ describe('a draw of the core layer that throws', () => {
     // The core keys and the page's other layers work without it
     await editor.keyboard.press('ControlOrMeta+/')
     await until(async () => (await editor.locator('#raw-text').innerText()) === 'alpha one two')
-    expect(await editor.locator('#bar').getByRole('button').allInnerTexts()).toEqual(['Real text', 'Views', 'Plugins and security', ...OWN_BUTTONS])
+    expect(await editor.locator('#bar').getByRole('button').allInnerTexts()).toEqual(['Real text', 'Views and look', 'Plugins and security…', ...OWN_BUTTONS])
     expect(await editor.locator('#title').innerText()).toBe('a.md')
   })
 
@@ -214,8 +214,12 @@ describe('the Views menu under the bar', () => {
     const [bar, menu] = [await box(editor, '#bar'), await box(editor, '#menu')]
     expect(menu.top).toBeGreaterThanOrEqual(bar.bottom)
     expect(menu.bottom).toBeLessThanOrEqual(await editor.evaluate(() => window.innerHeight))
-    expect(menu.right).toBe(await editor.evaluate(() => document.documentElement.clientWidth) - 16)
-    expect(await reached(editor)).toEqual(['Real text', 'Views', 'Plugins and security', ...OWN_BUTTONS].map(() => true))
+    // Under its button, from the button's left edge or, where that leaves the window, within it
+    const [views, width] = [await box(editor, '#views'), await editor.evaluate(() => document.documentElement.clientWidth)]
+    expect(menu.left).toBeGreaterThanOrEqual(0)
+    expect(menu.right).toBeLessThanOrEqual(width)
+    if (views.left + menu.width <= width) expect(menu.left).toBe(views.left)
+    expect(await reached(editor)).toEqual(['Real text', 'Views and look', 'Plugins and security…', ...OWN_BUTTONS].map(() => true))
   }
 
   it('starts below it with a banner, with a notice more and in a small window holding more than fits', async () => {

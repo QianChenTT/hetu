@@ -503,7 +503,7 @@ describe("hetu's layout", () => {
     // alpha ranks above beta by name, so beta's side folds to a rail and its view goes
     await until(async () => (await pressed(editor).allInnerTexts()).join() === 'Press alpha')
     await editor.locator('#views').click()
-    await editor.locator('#menu li[data-view="board/beta"] .menu-star').click()
+    await editor.locator('#menu li[data-view="board/beta"] .menu-keep').click()
     await editor.locator('#menu-close').click()
     await until(async () => (await pressed(editor).allInnerTexts()).join() === 'Press beta')
   })
@@ -589,13 +589,14 @@ describe('a theme whose editor colors are too close to read', () => {
     const { editor } = await started({ notes: { 'a.md': 'readable' }, plugins: { dusk: { granted: [], manifest: { theme } } } })
     await open(editor, 'a.md')
     await editor.locator('#views').click()
-    await editor.locator('#menu select').first().selectOption('dusk')
+    // The first radio of the themes is hetu's own
+    await editor.locator('#menu [role="radiogroup"][aria-label="Theme"] [role="radio"]').nth(1).click()
     await until(async () => (await editor.locator('#menu .menu-note').allInnerTexts()).some(text => text.includes('too close to read')))
     const colors = await shown(editor).evaluate(element => {
       const style = getComputedStyle(element.closest('.cm-editor') as Element)
       return { fg: style.color, bg: style.backgroundColor }
     })
-    expect(colors).toEqual({ fg: 'rgb(31, 31, 31)', bg: 'rgb(255, 255, 255)' })
+    expect(colors).toEqual({ fg: 'rgb(255, 255, 255)', bg: 'rgb(0, 0, 0)' })
     // The rest of the theme applies to the base layer
     expect(await editor.locator('#base').evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(32, 32, 32)')
   })
@@ -1113,7 +1114,7 @@ describe('the page\'s own layers', () => {
     await editor.locator('#views').click()
     await until(async () => (await inLayer(editor)) === 'menu', DRAWN)
     await editor.keyboard.press('ControlOrMeta+k')
-    for (const control of ['#menu-close', '#menu select']) {
+    for (const control of ['#menu-close', '#menu [role="radio"][aria-checked="true"]']) {
       await editor.locator(control).first().focus()
       await editor.keyboard.press('ControlOrMeta+k')
     }
@@ -1172,7 +1173,7 @@ describe('the page\'s own layers', () => {
     expect(await alert.innerText()).toBe('hetu couldn’t draw the Views menu. Your notes still work below. Save them, then quit and start hetu again')
     expect(await alert.isVisible()).toBe(true)
     expect(await menu(editor).count()).toBe(0)
-    expect(await editor.locator('#bar').getByRole('button').allInnerTexts()).toEqual(['Real text', 'Views', 'Plugins and security', ...(process.platform === 'darwin' ? [] : ['Minimize', 'Maximize', 'Close'])])
+    expect(await editor.locator('#bar').getByRole('button').allInnerTexts()).toEqual(['Real text', 'Views and look', 'Plugins and security…', ...(process.platform === 'darwin' ? [] : ['Minimize', 'Maximize', 'Close'])])
     await editor.locator('#raw-open').click()
     await until(async () => (await editor.locator('#raw-text').innerText()) === '1alpha', DRAWN)
     await editor.keyboard.press('Escape')

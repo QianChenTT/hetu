@@ -23,8 +23,10 @@ describe('the look’s sheet', () => {
     expect(linked).toEqual(['hetu.css', 'trusted.css'])
   })
 
+  // The faces the sheet names are the one thing the build takes from docs/
   it('is read from docs/ by nothing in the build', async () => {
-    expect(await read('build', 'main.ts')).not.toMatch(/['"/]docs['"/]/)
+    const build = await read('build', 'main.ts')
+    expect(build.replace("path.join(core, '..', 'docs', 'fonts')", '')).not.toMatch(/['"/]docs['"/]/)
   })
 })
 

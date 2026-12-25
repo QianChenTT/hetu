@@ -37,7 +37,7 @@ describe("a click on a task's box", () => {
     expect(await tasks.marks(tasksIn(NOTE))).toBe(null)
     await drawn(editor, 2)
     expect(await boxes(editor).evaluateAll(found => found.map(box => [box.textContent, box.getAttribute('role'), box.getAttribute('aria-checked')]))).toEqual([
-      ['☐', 'checkbox', 'false'], ['☑', 'checkbox', 'true'],
+      ['[ ]', 'checkbox', 'false'], ['[x]', 'checkbox', 'true'],
     ])
     await caretAt(editor, 5)
     await editor.keyboard.type('Z')

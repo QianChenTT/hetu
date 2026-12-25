@@ -352,7 +352,8 @@ describe('the theme in a frame', () => {
     expect(await sheetTheme(app)).toEqual(defaults)
     await editor.locator('#views').click()
     await until(async () => editor.locator('#menu').isVisible())
-    await editor.locator('#menu select').first().selectOption('kanban')
+    // The first radio of the themes is hetu's own
+    await editor.locator('#menu [role="radiogroup"][aria-label="Theme"] [role="radio"]').nth(1).click()
     await editor.locator('#menu-close').click()
     await until(async () => (await messages(worker)).length === 2)
     const variables = await pageTheme(editor)
