@@ -16,7 +16,7 @@ import { DrawerPorts, withDrawers } from './runtime/drawer-ports.ts'
 import { electronRuntime } from './runtime/electron.ts'
 import { utilityRuntime } from './runtime/utility.ts'
 import { freezeIntrinsics } from './runtime/intrinsics.ts'
-import { afterFailure, Ending, quitInOrder, QuitRun, relaunches, stoppedBox, type QuitParts } from './runtime/quit.ts'
+import { afterFailure, Ending, quitInOrder, QuitRun, relaunches, tellStartFailed, stoppedBox, type QuitParts } from './runtime/quit.ts'
 import { lockDown, partition, ROLES, type Role } from './runtime/sessions.ts'
 import { runShim, shimArgv, shimError } from './runtime/shim.ts'
 import { frameOwner } from '../api/ids.ts'
@@ -48,9 +48,13 @@ const reason = (err: unknown) => (err instanceof Error ? err.message : String(er
 
 // Before ready the dialog prints to stderr on Linux and shows on Windows and macOS
 function tell(err: unknown): void {
-  console.error(`hetu could not start: ${reason(err)}`)
-  dialog.showErrorBox('hetu could not start', reason(err))
+  tellStartFailed(reason(err), { quitting: () => quitAsked, say: line => console.error(line), showBox: (title, why) => dialog.showErrorBox(title, why) })
 }
+
+// Whether a quit was asked for, which a start that fails reads. Heard from before boot on, where the run's one quit
+// doesn't listen yet and Electron quits by itself
+let quitAsked = false
+app.once('before-quit', () => { quitAsked = true })
 
 // Only macOS hides an app as a whole. A native box that opens after it shows the app again
 const hideApp = () => {

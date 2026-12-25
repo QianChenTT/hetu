@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Caller } from '../api/envelope.ts'
-import { afterFailure, BOX_GRACE_MS, closeBecomesQuit, DRAFT_GRACE_CAP_MS, Ending, HIDE_WITHIN_MS, QUIT_GRACE_MS, QuitRun, quitInOrder, relaunches, stoppedBox, type FailureParts } from '../backend/runtime/quit.ts'
+import { afterFailure, BOX_GRACE_MS, closeBecomesQuit, DRAFT_GRACE_CAP_MS, Ending, HIDE_WITHIN_MS, QUIT_GRACE_MS, QuitRun, quitInOrder, relaunches, tellStartFailed, stoppedBox, type FailureParts } from '../backend/runtime/quit.ts'
 
 const never = () => new Promise<void>(() => {})
 const later = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
@@ -337,6 +337,23 @@ describe('a quit and the editor window closing', () => {
 describe('the limits of a quit', () => {
   it('gives a save five seconds, the windows a quarter of one on the screen and the native box its own 750 ms (EP-23.16)', () => {
     expect([DRAFT_GRACE_CAP_MS, HIDE_WITHIN_MS, BOX_GRACE_MS]).toEqual([5000, 250, 750])
+  })
+})
+
+describe('a start that fails', () => {
+  const told = (quitting: boolean) => {
+    const said: string[] = []
+    const boxes: string[][] = []
+    tellStartFailed('disk full', { quitting: () => quitting, say: line => said.push(line), showBox: (...box) => boxes.push(box) })
+    return { said, boxes }
+  }
+
+  it('says why on stderr and in the error box', () => {
+    expect(told(false)).toEqual({ said: ['hetu could not start: disk full'], boxes: [['hetu could not start', 'disk full']] })
+  })
+
+  it('says why on stderr and opens no box once a quit started (EP-23.28)', () => {
+    expect(told(true)).toEqual({ said: ['hetu could not start: disk full'], boxes: [] })
   })
 })
 
