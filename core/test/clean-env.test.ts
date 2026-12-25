@@ -2,6 +2,7 @@ import { access, chmod, mkdir, realpath, symlink, writeFile } from 'node:fs/prom
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { asOpened, baseEnv, behindLauncher, findProgram, inside, nullDevice, runClean, throughShare, withDeclared } from '../lib/clean-env.ts'
+import { bytesOf, mingw, older, says, ucrt } from './git-launcher.ts'
 import { tempDir } from './temp-dir.ts'
 import { CORE_ANSWER } from './waits.ts'
 
@@ -353,21 +354,8 @@ describe('a path the way Windows opens it', () => {
   })
 })
 
-// Git for Windows' launcher in cmd or bin and the git it starts, laid out as its installer does (EP-23.26). The strings are
-// those of git-wrapper.c in git-for-windows/MINGW-packages: the folder named when it is built, or in one of before 2026
-// put together as it runs
+// Git for Windows' launcher in cmd or bin and the git it starts, laid out as its installer does (EP-23.26)
 describe('the git behind the launcher', () => {
-  const [ucrt, mingw, older] = ['UCRT64\\bin', 'MINGW64\\bin', 'mingw%d\\bin']
-  const says = 'Top-level not found: %s\n'
-  // A program for Windows with these strings in it, 64-bit x86 unless told otherwise
-  const bytesOf = (strings: readonly string[], machine = 0x8664) => {
-    const head = Buffer.alloc(256)
-    head.write('MZ')
-    head.writeUInt32LE(128, 60)
-    head.write('PE\0\0', 128)
-    head.writeUInt16LE(machine, 132)
-    return Buffer.concat([head, ...strings.map(each => Buffer.from(`${each}\0`, 'utf16le'))])
-  }
   const put = async (dir: string, bytes: Buffer, name = 'git.exe') => {
     const file = await program(dir, name)
     await writeFile(file, bytes)
