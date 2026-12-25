@@ -13,7 +13,7 @@ const longFunctions = {
   'core/backend/door/clients.ts': 84,
   'core/backend/door/pipe.ts': 105,
   'core/backend/door/server.ts': 184,
-  'core/backend/lock/lock.ts': 132,
+  'core/backend/lock/lock.ts': 129,
   'core/backend/main.ts': 326,
   'core/backend/policy/gate/actions.ts': 128,
   'core/backend/providers/exec/exec.ts': 122,

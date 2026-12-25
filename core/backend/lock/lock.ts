@@ -33,11 +33,21 @@ function clientOf(call: CallHead): string {
   return JSON.stringify({ plugin: call.root.id, client: call.onBehalf === undefined ? null : grantKeyOf(call.onBehalf) })
 }
 
+// A name spelled with no dot that leads to a dot name is a missing one for a clear or a look, so the answer tells no
+// more than a missing name's. A set refuses it as the dot name
+function usable(action: string, found: Canonical | NotCanonical): Canonical | ProviderRefusal {
+  if (found.ok) return found
+  if (action !== 'lock.set' && found.code === 'not-granted' && found.absent !== undefined) return found.absent
+  return refused(found.code)
+}
+
 // Paths, expiry and holders in memory for the run, so a restart frees every lock. Expired locks go as they are read and
 // nothing runs on a timer, so an expiry is told only once a check, a lock action or another folder meets it
 export function createLock(options: LockOptions): Lock {
   const table = new Map<string, Held>()
   let opening: (Opening & { folder: string }) | null = null
+  // The folder each call was prepared under, so a call prepared before luoshu.pick never acts on another folder's notes
+  const preparedUnder = new WeakMap<Call, string>()
   const wall = options.wall ?? (() => Date.now())
 
   // Told once the step that noticed it ended, or at once where no lock action or guard step runs. A publish that throws
@@ -139,18 +149,11 @@ export function createLock(options: LockOptions): Lock {
     return { locks }
   }
 
-  // A name spelled with no dot that leads to a dot name is a missing one for a clear or a look, so the answer tells no
-  // more than a missing name's. A set refuses it as the dot name
-  function usable(action: string, found: Canonical | NotCanonical): Canonical | ProviderRefusal {
-    if (found.ok) return found
-    if (action !== 'lock.set' && found.code === 'not-granted' && found.absent !== undefined) return found.absent
-    return refused(found.code)
-  }
-
   const provider: Provider = {
     async prepare(call: Call): Promise<Prepared | ProviderRefusal> {
       if (opening === null) return refused('unavailable')
       const { folder, dataDir, installDir } = opening
+      preparedUnder.set(call, folder)
       const paths = (call.args as { paths?: unknown } | null)?.paths
       if (!Array.isArray(paths)) return refused('invalid')
       // A plugin's clear has no gate before it, so a path canonical refuses is a missing name it leaves out, which no
@@ -168,7 +171,9 @@ export function createLock(options: LockOptions): Lock {
 
     // One step with no await, so no guard or other lock call runs between the check and the change
     async perform(call: Call, prepared: Prepared): Promise<unknown> {
-      if (opening === null) throw refused('unavailable')
+      // Another folder picked since prepare, or none now, ends the call: its paths name the notes of the folder before.
+      // The same folder picked again keeps its locks, so the call goes on
+      if (opening === null || preparedUnder.get(call) !== opening.folder) throw refused('unavailable')
       const paths = prepared.scope.paths ?? []
       if (call.action === 'lock.set') return set(call, paths)
       if (call.action === 'lock.clear') return clear(call, paths)

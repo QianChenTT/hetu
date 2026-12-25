@@ -11,8 +11,10 @@ import { BYTES_READ } from './bytes.ts'
 import { stoppedAtExisting } from './folders.ts'
 import { absent, claimed, holds, isNote, present, stampFrom, stampOf } from './names.ts'
 import { hashOpen, holdsVersion, NOTE_READ } from './same-file.ts'
-import { filesUnder, fold, list, within } from './walk.ts'
+import { createPages, filesUnder, fold, list, within } from './walk.ts'
 
+// The folder the luoshu serves, as it was handed
+type Folder = LuoshuOpening & { folder: string }
 // Whether the gate allows a call to act on the path a look resolved again, which differs from the one it judged
 type Judged = (now: Canonical) => boolean
 // The same for every path of a call at once, in the order prepare gave them
@@ -47,6 +49,8 @@ const isTemp = (name: string) => name.startsWith('.') && name.endsWith(TEMP)
 const LEFT_MS = 60_000
 // How many times a note is opened when its name holds another file each time it is looked at again
 const OPENS = 3
+// The calls that change the disk, which finish in the folder they were prepared under and answer how they ended
+const CHANGES = new Set(['luoshu.write', 'luoshu.remove', 'luoshu.move'])
 
 // What a volume with no hard links answers a link with, so a move falls back to a rename after its check
 const NO_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV', 'EINVAL'])
@@ -57,6 +61,9 @@ const refused = (code: ProviderRefusal['code'], reason?: ProviderRefusal['reason
 // refusal, so the caller and the record get the gate's code or a guard's and not a missing grant whatever refused
 const passedOn = (err: unknown, denied: ProviderRefusal | null): unknown =>
   denied !== null && typeof err === 'object' && err !== null && !(err instanceof Error) && (err as ProviderRefusal).code === 'not-granted' ? denied : err
+
+// A caller's spelling resolved again in the folder its call was prepared under
+const again = ({ text, under }: { text: string, under: Folder }) => canonical(under.folder, text, { dataDir: under.dataDir, installDir: under.installDir })
 
 // The hash of a file's bytes read a piece at a time, so a large file never sits whole in main
 function hashFile(file: string): Promise<string> {
@@ -85,7 +92,12 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
   const readCap = options.readCap ?? defaultLimits.resultBytes
   let watcher: FSWatcher | null = null
   const settling = new Map<string, ReturnType<typeof setTimeout>>()
-  let opening: (LuoshuOpening & { folder: string }) | null = null
+  let opening: Folder | null = null
+  // Switched off: nothing is told or answered from then until the next open
+  let closed = false
+  // Whether the folder a call was prepared under is no longer the one served. The same one picked again still is
+  const left = (under: Folder) => closed || opening?.folder !== under.folder
+  const pages = createPages()
   // The tail of each key's latch queue and the releases of each call holding one latch or two
   const tails = new Map<string, Promise<void>>()
   const holding = new Map<string, (() => void)[]>()
@@ -93,11 +105,12 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
   // The to end of each move, beside its from end in resolved, and whether both ends are one file
   const moving = new Map<string, { to: Canonical, same: boolean }>()
   // The folder each call was prepared under, so a call prepared before luoshu.pick never acts on the folder after it
-  const preparedUnder = new Map<string, Opening>()
+  const preparedUnder = new Map<string, Folder>()
   // The paths that stand for a name spelled with no dot that leads to a dot name, which no write lands on
   const nowhere = new WeakSet<Canonical>()
-  // The path each target was prepared from, as the caller wrote it, so a look at its folder can resolve it again
-  const spelling = new WeakMap<Canonical, string>()
+  // The path each target was prepared from, as the caller wrote it, and the folder it was prepared under, so a look at
+  // its folder can resolve it again there, never in one picked while the call runs
+  const spelling = new WeakMap<Canonical, { text: string, under: Folder }>()
   // The hash of the bytes hetu itself last wrote to each key, so an event for its own write isn't taken for an outside one
   const own = new Map<string, string>()
   // Each note's size and modified time as last seen, from a walk once the watch began. An event for a note that still
@@ -209,9 +222,8 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
   // or another key. A path that stands for a name leading to a dot name has no file and is never resolved again
   async function namedAgain(prepared: Canonical, target: Canonical, opened: Opened, judged: Judged): Promise<Canonical | null> {
     const spelled = spelling.get(prepared)
-    const now = opening
-    if (now === null || spelled === undefined || nowhere.has(prepared)) return target
-    const found = await named(target, opened, () => canonical(now.folder, spelled, { dataDir: now.dataDir, installDir: now.installDir }), judged)
+    if (spelled === undefined || nowhere.has(prepared)) return target
+    const found = await named(target, opened, () => again(spelled), judged)
     if (found.state === 'held') {
       spelling.set(found.target, spelled)
       return found.target
@@ -251,7 +263,7 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
 
   // The version is checked under the latch. The bytes go to a temp file beside the note, synced, then a rename over it,
   // so a crash leaves the old note or the new one. A new note lands by a link in place of the rename (landNew)
-  async function write(prepared: Canonical, text: string, baseVersion: string | undefined, judged: Judged): Promise<unknown> {
+  async function write(prepared: Canonical, text: string, baseVersion: string | undefined, under: Folder, judged: Judged): Promise<unknown> {
     // The version check reads the note, so the folder is looked at before it as before a read, then again once the
     // folders the note needs exist
     let first = await lookAt(prepared, folderState, judged)
@@ -300,6 +312,9 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
           }, at.absolute)
         }
         await syncDir(path.dirname(at.absolute))
+        // Of a folder left while it ran, the write is done and its version true, but nothing is kept or told: the names
+        // here and in what subscribers read are the new folder's
+        if (left(under)) return
         own.set(at.key, made)
         // Not awaited: the walk taken when the watch began can still be running on a large folder, and a save doesn't
         // wait for it. The stamp still lands before any event for this write is judged, which waits on the same walk
@@ -346,9 +361,8 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
   // stands for a name leading to a dot name is never resolved again
   async function lookAt(prepared: Canonical, look: (absolute: string) => Promise<FolderState>, judged: Judged): Promise<{ state: FolderState, target: Canonical }> {
     const spelled = spelling.get(prepared)
-    const now = opening
-    if (now === null || spelled === undefined || nowhere.has(prepared)) return { state: await look(prepared.absolute), target: prepared }
-    const found = await looked(prepared, look, () => canonical(now.folder, spelled, { dataDir: now.dataDir, installDir: now.installDir }), judged)
+    if (spelled === undefined || nowhere.has(prepared)) return { state: await look(prepared.absolute), target: prepared }
+    const found = await looked(prepared, look, () => again(spelled), judged)
     spelling.set(found.target, spelled)
     return found
   }
@@ -382,9 +396,8 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
   // one judged, or one judged says the gate allows. Never for a path that stands for a name leading to a dot name
   async function resolvedAgain(prepared: Canonical, judged: Judged): Promise<Canonical | null> {
     const spelled = spelling.get(prepared)
-    const now = opening
-    if (now === null || spelled === undefined || nowhere.has(prepared)) return null
-    const found = await canonical(now.folder, spelled, { dataDir: now.dataDir, installDir: now.installDir })
+    if (spelled === undefined || nowhere.has(prepared)) return null
+    const found = await again(spelled)
     if (!found.ok || found.key !== prepared.key) return null
     if (found.relative !== prepared.relative && !judged(found)) return null
     spelling.set(found, spelled)
@@ -394,7 +407,8 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
   // To the bin the runtime hands the luoshu with its folder, so a remove can be undone with hetu closed. A bin that
   // refuses fails the remove and the note stays. Only at the version the remover read, as a write over a note, so no
   // version answers stale
-  async function remove(prepared: Canonical, baseVersion: string | undefined, trash: LuoshuOpening['trash'], judged: Judged): Promise<null> {
+  async function remove(prepared: Canonical, baseVersion: string | undefined, under: Folder, judged: Judged): Promise<null> {
+    const { trash } = under
     if (trash === undefined) throw refused('unavailable')
     const looked = await unmoved(prepared, judged)
     if (!(await isNote(looked.absolute))) throw refused('not-found')
@@ -407,6 +421,7 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
     await landed([[target.key, null]], async () => {
       await trash(target.absolute)
       await syncDir(path.dirname(target.absolute))
+      if (left(under)) return
       own.delete(target.key)
       void stamped(target.relative, null)
       publish('changed', target.relative)
@@ -417,7 +432,7 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
   // Never onto a name that exists: a hard link at to fails if anything is there, then from is unlinked. One file under a
   // new spelling of its name is a rename in place. A volume with no hard links checks to under both latches and renames,
   // which only a program outside hetu could race
-  async function move(source: Canonical, destination: Canonical, same: boolean, ask: Ask): Promise<null> {
+  async function move(source: Canonical, destination: Canonical, same: boolean, under: Folder, ask: Ask): Promise<null> {
     const ends = [source.relative, destination.relative]
     const end = (at: 0 | 1): Judged => now => {
       const paths = at === 0 ? [now.relative, ends[1]] : [ends[0], now.relative]
@@ -440,7 +455,7 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
     let to = destination
     if (same) {
       // The from end as it was looked at, with the last name as the caller wrote it
-      to = respelled(from, spelling.get(destination) ?? destination.relative)
+      to = respelled(from, spelling.get(destination)?.text ?? destination.relative)
       if (to.relative !== ends[1] && !end(1)(to)) throw refused('not-granted')
     } else {
       to = await madeUnder(to, end(1))
@@ -455,6 +470,7 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
       }
       await syncDir(path.dirname(from.absolute))
       await syncDir(path.dirname(to.absolute))
+      if (left(under)) return
       own.delete(from.key)
       // In this order, so a rename in place that only changed case ends stamped under its one folded name. The to end
       // is stamped as the file was looked at, which a link and a rename leave as it is, so a save by another program
@@ -526,6 +542,50 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
     return found.absent
   }
 
+  async function listed(call: Call, target: Canonical | undefined, under: Folder): Promise<unknown> {
+    // The router's canList is what keeps a name from a caller that may not list it, so no listing runs without it
+    if (call.canList === undefined) throw refused('failed')
+    const { folder, after } = call.args as { folder?: string, after?: string }
+    const asked = (from: string) => JSON.stringify([call.caller, call.onBehalf ?? null, folder ?? null, from])
+    // Going on from a page of another folder would join the names of two, so the caller starts over
+    if (after !== undefined && (pages.from(asked(after)) ?? under.folder) !== under.folder) throw refused('stale')
+    // The folder listed looked at again before the walk, as before a read. One gone since lists nothing
+    // Every name a listing gives is judged by canList on its own path, so its folder needs no judging again
+    const before = target === undefined ? undefined : await lookAt(target, listedState, () => true)
+    if (before?.state === 'moved') throw refused('not-granted')
+    const root = await realpath(under.folder)
+    const page = await list(root, before?.target.absolute ?? root, under, after, call.canList, pageSize)
+    // Once more after the walk, so a folder swapped for a junction while it was walked lists nothing
+    if (before !== undefined && (await lookAt(before.target, listedState, () => true)).state === 'moved') throw refused('not-granted')
+    if (page.next !== null && !left(under)) pages.gave(asked(page.next), under.folder)
+    return page
+  }
+
+  async function acted(call: Call, prepared: Prepared, target: Canonical | undefined, under: Folder): Promise<unknown> {
+    if (target === undefined) throw refused('failed')
+    // The gate asked again on the paths the call would act on now. With no judge on the call the answer is no. The
+    // judge's own refusal is kept, so a call refused for it answers what refused: the gate, a guard or a gate that
+    // is down
+    let denied: ProviderRefusal | null = null
+    const ask: Ask = paths => {
+      if (call.judge === undefined) return false
+      const answer = call.judge(paths)
+      denied = answer === null ? null : refused(answer.code, answer.reason)
+      return answer === null
+    }
+    const one: Judged = now => ask([now.relative])
+    try {
+      if (call.action === 'luoshu.read' || call.action === BYTES_READ) return await read(target, one, call.action === BYTES_READ)
+      if (call.action === 'luoshu.write') return await write(target, (call.args as { text: string }).text, prepared.baseVersion, under, one)
+      if (call.action === 'luoshu.remove') return await remove(target, prepared.baseVersion, under, one)
+      const moved = moving.get(call.callId)
+      if (call.action === 'luoshu.move' && moved !== undefined) return await move(target, moved.to, moved.same, under, ask)
+      throw refused('invalid')
+    } catch (err) {
+      throw passedOn(err, denied)
+    }
+  }
+
   const provider: Provider = {
     async prepare(call: Call): Promise<Prepared | ProviderRefusal> {
       if (opening === null) return refused('unavailable')
@@ -539,7 +599,7 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
         if (typeof args.folder !== 'string') return refused('invalid')
         const target = usable(await canonical(folder, args.folder, { dataDir, installDir }))
         if (!('ok' in target)) return target
-        spelling.set(target, args.folder)
+        spelling.set(target, { text: args.folder, under })
         resolved.set(call.callId, target)
         return took({ scope: {} })
       }
@@ -553,8 +613,8 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
         // Both ends resolve to one file when the move only changes the spelling of its name
         const same = found.absolute === from.absolute
         const to = same ? respelled(from, toText) : found
-        spelling.set(from, fromText)
-        spelling.set(to, toText)
+        spelling.set(from, { text: fromText, under })
+        spelling.set(to, { text: toText, under })
         for (const key of [...new Set([from.key, to.key])].sort()) await latch(key, call.callId)
         resolved.set(call.callId, from)
         moving.set(call.callId, { to, same })
@@ -563,7 +623,7 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
       if (typeof args.path !== 'string') return refused('invalid')
       const target = usable(await canonical(folder, args.path, { dataDir, installDir }))
       if (!('ok' in target)) return target
-      spelling.set(target, args.path)
+      spelling.set(target, { text: args.path, under })
       await latch(target.key, call.callId)
       resolved.set(call.callId, target)
       const scope = { paths: [target.relative] }
@@ -575,42 +635,12 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
       const under = preparedUnder.get(call.callId)
       try {
         // A folder picked since prepare, or none now, ends the call: its path belongs to the folder before
-        if (opening === null || under !== opening) throw refused('unavailable')
-        if (call.action === 'luoshu.list') {
-          // The router's canList is what keeps a name from a caller that may not list it, so no listing runs without it
-          if (call.canList === undefined) throw refused('failed')
-          // The folder listed looked at again before the walk, as before a read. One gone since lists nothing
-          // Every name a listing gives is judged by canList on its own path, so its folder needs no judging again
-          const listed = target === undefined ? undefined : await lookAt(target, listedState, () => true)
-          if (listed?.state === 'moved') throw refused('not-granted')
-          const root = await realpath(opening.folder)
-          const page = await list(root, listed?.target.absolute ?? root, opening, (call.args as { after?: string }).after, call.canList, pageSize)
-          // Once more after the walk, so a folder swapped for a junction while it was walked lists nothing
-          if (listed !== undefined && (await lookAt(listed.target, listedState, () => true)).state === 'moved') throw refused('not-granted')
-          return page
-        }
-        if (target === undefined) throw refused('failed')
-        // The gate asked again on the paths the call would act on now. With no judge on the call the answer is no. The
-        // judge's own refusal is kept, so a call refused for it answers what refused: the gate, a guard or a gate that
-        // is down
-        let denied: ProviderRefusal | null = null
-        const ask: Ask = paths => {
-          if (call.judge === undefined) return false
-          const answer = call.judge(paths)
-          denied = answer === null ? null : refused(answer.code, answer.reason)
-          return answer === null
-        }
-        const one: Judged = now => ask([now.relative])
-        try {
-          if (call.action === 'luoshu.read' || call.action === BYTES_READ) return await read(target, one, call.action === BYTES_READ)
-          if (call.action === 'luoshu.write') return await write(target, (call.args as { text: string }).text, prepared.baseVersion, one)
-          if (call.action === 'luoshu.remove') return await remove(target, prepared.baseVersion, opening.trash, one)
-          const moved = moving.get(call.callId)
-          if (call.action === 'luoshu.move' && moved !== undefined) return await move(target, moved.to, moved.same, ask)
-          throw refused('invalid')
-        } catch (err) {
-          throw passedOn(err, denied)
-        }
+        if (under === undefined || under !== opening) throw refused('unavailable')
+        if (CHANGES.has(call.action)) return await acted(call, prepared, target, under)
+        // A folder left while a listing or a read ran gives no name, no text and no refusal of its own
+        return await (call.action === 'luoshu.list' ? listed(call, target, under) : acted(call, prepared, target, under)).finally(() => {
+          if (left(under)) throw refused('unavailable')
+        })
       } finally {
         unlatch(call.callId)
       }
@@ -682,6 +712,7 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
   const role: LuoshuRole = {
     open(next: LuoshuOpening): void {
       stopWatching()
+      closed = false
       opening = next.folder === null ? null : { ...next, folder: next.folder }
       own.clear()
       stamps = Promise.resolve(new Map())
@@ -723,5 +754,9 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
   }
 
   const calls = () => new Set([...preparedUnder.keys(), ...resolved.keys(), ...moving.keys(), ...holding.keys()]).size
-  return { provider, role, close: stopWatching, calls }
+  const close = () => {
+    closed = true
+    stopWatching()
+  }
+  return { provider, role, close, calls }
 }
