@@ -134,9 +134,20 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-// Everything under way that waits on no timer and no held call ends. Hashes settle outside the faked timers
+// The hashes under way. They settle outside the faked timers, on threads that a busy machine runs late and in any order
+const hashing = new Set<Promise<unknown>>()
+const digest = crypto.subtle.digest.bind(crypto.subtle)
+crypto.subtle.digest = (algorithm, data) => {
+  const hash = digest(algorithm, data)
+  hashing.add(hash)
+  void hash.finally(() => hashing.delete(hash))
+  return hash
+}
+
+// Everything under way that waits on no timer and no held call ends, each turn once no hash is left
 const flush = async () => {
-  for (let turn = 0; turn < 30; turn++) {
+  for (let turn = 0; turn < 40; turn++) {
+    await Promise.all(hashing)
     await new Promise(resolve => setImmediate(resolve))
     await vi.advanceTimersByTimeAsync(0)
   }
