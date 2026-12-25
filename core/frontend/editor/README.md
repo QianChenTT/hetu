@@ -35,7 +35,7 @@ The page has two layers below the core layer's banner, bar, raw view and menu. T
 - `layers.ts`: what each layer holds and where: views, frames, titles and editors over their placeholders, and what the layout plans from. Each owner's redraws are held to 20,000 writes to the page a second, the rest drawn in the next second
 - `tab-strips.ts`: a strip of tabs over the box its caller gives: each title's words, note tabs as wide as their name, the tabs past the room behind `+n` and the list it opens
 - `tab-strip.ts`: the widths a strip gives its tabs and how a long name is cut, with no DOM
-- `tab-name.ts`: what a note's tab says: its file name, a folder where open notes share a name, `unsaved` or `GONE`
+- `tab-name.ts`: what a note's tab says, worked out from every open note's name when one changes: its file name, a folder where open notes share a name, `unsaved` or `GONE`. A name is drawn the way the window's title draws it
 - `lay.ts`: an element of the lifted layer laid over a box or hidden
 - `press-boxes.ts`: what a press could land on from the frames' layer up, as the page tells main, read from the page as drawn so no widget is listed: the lifted layer's children in the order drawn, each frame by its URL, then every box that takes a press over that layer, in the stage or outside it, each cut to what clips it. `watchOver` hears a change anywhere outside the base and lifted layers, which the layout places itself, so main is told again once the page drew it
 - `drag.ts`: the parts of a drag with no DOM: the zone under the pointer, where in it, a payload's checks, a split's sizes held to its minimums, a press becoming a drag

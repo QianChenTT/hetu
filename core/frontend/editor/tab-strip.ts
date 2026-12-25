@@ -6,9 +6,14 @@
 // The width of a text in the interface's face
 export type Measure = (text: string) => number
 
+let segmenter: { segment(text: string): Iterable<{ segment: string }> } | null | undefined
+
 const graphemes = (text: string): string[] => {
-  const Segmenter = (Intl as unknown as { Segmenter?: new (locale?: string, options?: { granularity: 'grapheme' }) => { segment(text: string): Iterable<{ segment: string }> } }).Segmenter
-  return Segmenter === undefined ? [...text] : [...new Segmenter(undefined, { granularity: 'grapheme' }).segment(text)].map(each => each.segment)
+  if (segmenter === undefined) {
+    const Segmenter = (Intl as unknown as { Segmenter?: new (locale?: string, options?: { granularity: 'grapheme' }) => NonNullable<typeof segmenter> }).Segmenter
+    segmenter = Segmenter === undefined ? null : new Segmenter(undefined, { granularity: 'grapheme' })
+  }
+  return segmenter === null ? [...text] : [...segmenter.segment(text)].map(each => each.segment)
 }
 
 // The cells of a name a tab never gives up
@@ -21,12 +26,13 @@ const wordChar = (char: string | undefined) => char !== undefined && /[\p{L}\p{N
 // replaced by …, from the segment before the one that tells them apart. A name with no sibling sharing at least 4
 // characters is shown whole, and no name is left under its 12 cells
 export function disambiguated(names: readonly string[]): string[] {
+  const split = names.map(graphemes)
   return names.map((name, at) => {
-    const chars = graphemes(name)
+    const chars = split[at]!
     let shared = 0
     names.forEach((other, to) => {
       if (to === at || other === name) return
-      const theirs = graphemes(other)
+      const theirs = split[to]!
       let same = 0
       while (same < chars.length && same < theirs.length && chars[same] === theirs[same]) same++
       shared = Math.max(shared, same)
@@ -72,16 +78,17 @@ export function middleCut(name: string, room: number, measure: Measure): string 
   return best
 }
 
-// What a note's tab takes whole and at its least. fixed is all of it but the folder and the name, name the room the name
-// keeps however narrow the tab. The folder gives way before the name, down to 4 cells
-export function noteWidths(tab: { name: string, folder: string, mark: string | null }, measure: Measure): { natural: number, least: number, fixed: number, name: number } {
+// What a note's tab takes whole and at its least. fixed is all of it but the folder and the name, name and folder the room
+// each keeps at the tab's least. The folder gives way before the name, down to 4 cells
+export function noteWidths(tab: { name: string, folder: string, mark: string | null }, measure: Measure): { natural: number, least: number, fixed: number, name: number, folder: number } {
   const ch = measure('0')
   // A cell either side, a cell after the name, a cell between it and each word after it and the line at the tab's end
   const fixed = 3 * ch + 1 + (tab.mark === null ? 0 : measure(tab.mark) + ch) + ch + measure('close')
   const name = Math.min(measure(tab.name), NAME_CELLS * ch)
   const folder = tab.folder === '' ? 0 : measure(tab.folder)
   const natural = Math.ceil(fixed + folder + measure(tab.name)) + 1
-  return { natural, least: Math.min(natural, Math.ceil(fixed + Math.min(folder, 4 * ch) + name) + 1), fixed, name }
+  const kept = Math.min(folder, 4 * ch)
+  return { natural, least: Math.min(natural, Math.ceil(fixed + kept + name) + 1), fixed, name, folder: kept }
 }
 
 // What a view's tab takes: its owner's id is never cut, only the view's own name gives way
@@ -126,11 +133,14 @@ export function arrange(tabs: readonly TabIn[], room: number, more: number, fill
   let end = tabs.length
   let start = 0
   const used = (from: number, to: number) => tabs.slice(from, to).reduce((sum, tab) => sum + tab.least, 0)
-  // The first tabs that fit, then the window slides to end on the current tab when it is past them
-  while (end > 0 && used(0, end) > space) end--
+  // The first tabs that fit, then the window slides to end on the current tab when it is past them. Each tab is taken off
+  // the sum once, so the work stays in step with the tabs
+  let held = used(0, end)
+  while (end > 0 && held > space) held -= tabs[--end]!.least
   if (current >= end) {
     end = current + 1
-    while (start < end - 1 && used(start, end) > space) start++
+    held = used(0, end)
+    while (start < end - 1 && held > space) held -= tabs[start++]!.least
   }
   const run = tabs.slice(start, Math.max(start + 1, end))
   return {

@@ -300,8 +300,8 @@ body { display: flex; flex-direction: column; }
 /* The layout's own boxes under the tabs, which draw nothing: its fold button beside them still does */
 #base [role="tablist"] > div { visibility: hidden; }
 
-/* A note's tab keeps its name and its status word and gives the folder way first. A name is cut in the middle by the
-   strip, to its tab's width */
+/* A note's tab keeps its name and its status word and gives the folder way first: the folder alone shrinks here. A name
+   is cut in the middle by the strip, to its tab's width */
 .hetu-title .tab-folder { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .hetu-title .tab-folder + .tab-name { margin-left: -1ch; }
@@ -309,7 +309,7 @@ body { display: flex; flex-direction: column; }
 .hetu-title .tab-name,
 #tab-more-list .tab-name { unicode-bidi: isolate; }
 
-.hetu-title .tab-name { flex: 0 1 auto; min-width: 0; margin-right: 1ch; overflow: hidden; }
+.hetu-title .tab-name { flex: none; margin-right: 1ch; }
 
 .hetu-title .tab-mark { flex: none; }
 
@@ -329,7 +329,12 @@ body { display: flex; flex-direction: column; }
    in */
 .tab-more { z-index: 2; }
 
-#tab-more-list { position: fixed; z-index: 4; overflow-y: auto; }
+#tab-more-list { position: fixed; z-index: 4; max-width: min(64ch, 100%); overflow-y: auto; }
+
+/* A row keeps its status word in sight, so the name gives way */
+#tab-more-list .tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+#tab-more-list .tab-mark { flex: none; }
 
 #tab-more-list [role="menuitem"] { gap: 1ch; }
 

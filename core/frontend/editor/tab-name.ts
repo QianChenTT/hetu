@@ -1,19 +1,19 @@
-// What a note's tab says of it. The store keeps each open note's name as one string, so a change in any part is a change,
-// and the tab and the bar's title each read the part they draw
+import { disambiguated } from './tab-strip.ts'
+
+// What a note's tab says of it, worked out from every open note's name at once when a name changes, then kept. The tab and
+// the bar's title each read the part they draw
 
 export type TabName = { path: string, unsaved: boolean, gone: boolean }
 
-// As JSON, since a note's path may hold any character
-export function encodeName({ path, unsaved, gone }: TabName): string {
-  return JSON.stringify([path, unsaved, gone])
-}
+// file and folder as they are drawn, short the file without what its siblings share at its start
+export type TabLabel = TabName & { folder: string, file: string, short: string }
 
-export function decodeName(text: string): TabName {
-  const [path, unsaved, gone] = JSON.parse(text) as [string, boolean, boolean]
-  return { path, unsaved, gone }
-}
+// A name as hetu draws one. Control characters and the marks that set the direction of text could reorder or hide what
+// stands around it, so each is U+FFFD
+export const drawnName = (name: string) => name.replace(/[\p{Cc}\p{Bidi_Control}]/gu, '\ufffd')
 
-const fileOf = (path: string) => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, '')
+// The name a note's tab and the window's title draw: the file name, without .md
+export const fileOf = (path: string) => drawnName(path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, ''))
 
 // The folder part of a path, with its slash, '' for a note at the top
 export function folderOf(path: string): string {
@@ -21,25 +21,31 @@ export function folderOf(path: string): string {
   return at < 0 ? '' : path.slice(0, at + 1)
 }
 
-export type TabLabel = { path: string, folder: string, file: string, unsaved: boolean, gone: boolean }
+const lastOf = (path: string, take: number) => folderOf(path).split('/').filter(part => part !== '').slice(-take).join('/')
+
+// As many of the path's last folders as it takes to differ from the others of its file name
+function tellingFolder(path: string, others: readonly string[]): string {
+  const depth = folderOf(path).split('/').length - 1
+  let folder = ''
+  for (let take = 1; take <= depth; take++) {
+    const tail = lastOf(path, take)
+    folder = `${tail}/`
+    if (others.every(other => lastOf(other, take) !== tail)) break
+  }
+  return folder
+}
 
 // A tab names its note by the file name, the part that tells notes apart. A folder is added only for open notes that share
-// a file name, as many of the path's last folders as it takes for them to differ
-export function tabLabel(names: ReadonlyMap<string, string>, instance: string): TabLabel | null {
-  const text = names.get(instance)
-  if (text === undefined) return null
-  const name = decodeName(text)
-  const file = fileOf(name.path)
-  const same = [...names.values()].map(decodeName).filter(other => fileOf(other.path) === file && other.path !== name.path)
-  const lastOf = (path: string, take: number) => folderOf(path).split('/').filter(part => part !== '').slice(-take).join('/')
-  let folder = ''
-  if (same.length > 0) {
-    const depth = folderOf(name.path).split('/').length - 1
-    for (let take = 1; take <= depth; take++) {
-      const tail = lastOf(name.path, take)
-      folder = `${tail}/`
-      if (same.every(other => lastOf(other.path, take) !== tail)) break
-    }
-  }
-  return { path: name.path, folder, file, unsaved: name.unsaved, gone: name.gone }
+// a file name
+export function tabLabels(names: ReadonlyMap<string, TabName>): Map<string, TabLabel> {
+  const files = [...names.values()].map(name => fileOf(name.path))
+  const short = disambiguated(files)
+  const paths = new Map<string, string[]>()
+  for (const [at, { path }] of [...names.values()].entries()) paths.set(files[at]!, [...paths.get(files[at]!) ?? [], path])
+  return new Map([...names].map(([instance, name], at) => {
+    const file = files[at]!
+    const others = paths.get(file)!.filter(other => other !== name.path)
+    const folder = others.length === 0 ? '' : drawnName(tellingFolder(name.path, others))
+    return [instance, { ...name, folder, file, short: short[at]! }]
+  }))
 }

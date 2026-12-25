@@ -27,7 +27,7 @@ import { RawSource, rawBox } from './raw.ts'
 import { Settings } from './settings.ts'
 import { Shell } from './shell.ts'
 import { type EditorState, EditorStore, type Layer } from './store.ts'
-import { encodeName, tabLabel } from './tab-name.ts'
+import { fileOf } from './tab-name.ts'
 import { themeStyle } from './theme.ts'
 import { type Clicked, LAYOUT_OWNER, SKELETON } from './ui-port.ts'
 
@@ -75,7 +75,7 @@ function start(bridge: WindowBridge): void {
   // the note itself
   const noteName = (id: string) => {
     const note = notes?.opened.get(id)
-    return note === undefined ? null : encodeName({ path: note.path, unsaved: note.dirty, gone: note.gone })
+    return note === undefined ? null : { path: note.path, unsaved: note.dirty, gone: note.gone }
   }
   const store = new EditorStore(noteName)
   const shell = new Shell(link, (lines, notices) => store.setBanner(lines, notices))
@@ -154,7 +154,7 @@ function start(bridge: WindowBridge): void {
           // The plugin by its id, which the core checks and no plugin can make read as hetu
           return held === null ? null : { owner: held.owner, name: held.runtimeTitle ?? held.spec.title, down: held.down }
         },
-        note: id => tabLabel(store.snapshot().names, id),
+        note: id => store.snapshot().labels.get(id) ?? null,
       },
       openLayers,
       hooks: {
@@ -165,7 +165,7 @@ function start(bridge: WindowBridge): void {
           if (store.snapshot().layer === 'raw') layRaw()
           ui.state({ ...geometry, views: ui.views.list(settings.value.favorites), editors: views.ids(), current: views.current() })
         },
-        viewsShownChanged: () => drawMenuSoon(),
+        viewsShownChanged: () => drawMenuSoon(), tabFocusLost: focusNote,
       },
     },
   )
@@ -445,6 +445,7 @@ function start(bridge: WindowBridge): void {
     ui.noteOpened()
     views.show(id)
     store.setLayer(null)
+    layers?.closeTabList() // A slow open can end with the list of tabs open over the note
   }
 
   // A draft offered before the notice and not answered is offered again in its place
@@ -658,7 +659,7 @@ function start(bridge: WindowBridge): void {
   window.addEventListener('keydown', event => {
     if (event.defaultPrevented || !event.isTrusted) return
     const active = document.activeElement
-    if (active === null || active.closest('.cm-editor, #page-layers') !== null) return
+    if (active === null || active.closest('.cm-editor, #page-layers, #tab-more-list') !== null) return
     const name = keyName(event, mac)
     if (name === null) return
     // On the bar's own buttons only the global bindings, a plugin's quick open among them
@@ -754,7 +755,7 @@ function start(bridge: WindowBridge): void {
   })))
   openLayers.start()
   // The tabs are drawn by placing
-  store.watch(state => state.names, () => theLayers.schedule())
+  store.watch(state => state.labels, () => theLayers.schedule())
   store.watch(state => state.layer, layerOpened)
   store.watch(state => state.current, () => {
     store.setRaw({ pick: null })
@@ -762,12 +763,10 @@ function start(bridge: WindowBridge): void {
   })
   // Any name a note has changes with its path and its unsaved state, so the store tells of each
   const shownNote = ({ current }: EditorState) => (current === null ? undefined : theNotes.opened.get(current))
-  // The window's title. Control characters and the marks that set the direction of text could reorder or hide what the
-  // system draws around a name, so each is U+FFFD
+  // The window's title, its name drawn as a tab draws one, so nothing in it reorders or hides what the system draws around it
   store.watch(state => {
     const path = shownNote(state)?.path
-    const name = path?.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, '').replace(/[\p{Cc}\p{Bidi_Control}]/gu, '\ufffd')
-    return name === undefined ? 'hetu' : `${name} - hetu`
+    return path === undefined ? 'hetu' : `${fileOf(path)} - hetu`
   }, title => {
     document.title = title
   })

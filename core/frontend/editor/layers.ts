@@ -58,6 +58,8 @@ type Hooks = {
   state(state: Omit<LayoutState, 'views' | 'editors' | 'current'>): void
   // Placing showed a view or took one away, which the views menu says
   viewsShownChanged(): void
+  // The tab or +n that held focus went and no tab is left to take it
+  tabFocusLost(): void
 }
 
 export class Layers {
@@ -177,6 +179,8 @@ export class Layers {
   // Everything laid out again: what the base layer holds, each view in its slot, each lifted element over its box
   place(): void {
     const { base, stage } = this.parts
+    // A tab or +n that holds focus, which this placing may hide or take away
+    const focused = document.activeElement as HTMLElement | null
     const skeleton = this.ui.drawing() !== null ? this.skeleton : null
     const top = skeleton === null ? this.plain : skeleton.root
     if (base.firstElementChild !== top || base.childElementCount !== 1) base.replaceChildren(top)
@@ -287,6 +291,17 @@ export class Layers {
     // seen, so they end within two
     this.hooks.state({ width: Math.round(stageBox.width), height: Math.round(stageBox.height), slots })
     if (shownSetChanged) this.hooks.viewsShownChanged()
+    this.keepTabFocus(focused)
+  }
+
+  // Focus on a tab or +n that went moves to the current tab of its strip, never to the page's body. A +n stands only in a
+  // strip with notes, the main one
+  private keepTabFocus(held: HTMLElement | null): void {
+    if (held?.matches('.hetu-title, .tab-more') !== true || (held.isConnected && !held.hidden)) return
+    if (document.activeElement !== held && document.activeElement !== document.body) return
+    const current = this.strips.get(held.dataset.strip ?? 'tabs-main')?.find(tab => tab.tabIndex === 0)
+    if (current === undefined) this.hooks.tabFocusLost()
+    else current.focus()
   }
 
   // With no layout drawing, the drawer's own plain arrangement: every view in one column, each under its title, the
@@ -514,7 +529,14 @@ function sizeOf(rect: Rect | undefined): { width: number, height: number } | nul
 // A strip's room for its tabs: its box, less what the layout stands at its end, such as the bottom panel's fold button
 function roomOf(strip: HTMLElement, places: readonly HTMLElement[], box: (element: HTMLElement) => Rect): Rect {
   const at = box(strip)
-  const others = ([...strip.children] as HTMLElement[]).filter(child => !places.some(place => child.contains(place)))
+  // Each place walked up to the strip's own child that holds it, once each
+  const holding = new Set<Element>()
+  for (const place of places) {
+    let child: Element | null = place
+    while (child !== null && child.parentElement !== strip) child = child.parentElement
+    if (child !== null) holding.add(child)
+  }
+  const others = ([...strip.children] as HTMLElement[]).filter(child => !holding.has(child))
   const end = Math.min(at.left + at.width, ...others.map(other => box(other).left))
   return { ...at, width: Math.max(0, end - at.left) }
 }
