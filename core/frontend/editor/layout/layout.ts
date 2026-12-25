@@ -4,7 +4,7 @@ import type { LayoutState, LayoutView, NodeEventType, UiNode } from '../../../ap
 import { viewKey } from '../settings.ts'
 import { type Arrangement, type Column, columnViews, dropView, emptyArrangement, keyOf, place, rank, skeleton, splitColumns, STRIP } from './arrange.ts'
 import { Covered } from './covered.ts'
-import { BOTTOM_DEFAULT, BOTTOM_MIN, fit, fitItems, ITEM_MIN, ROW_PADDING, type Side, SIDE_DEFAULT, sideMin } from './fit.ts'
+import { BOTTOM_DEFAULT, BOTTOM_MIN, fit, fitItems, ITEM_MIN, RAIL, ROW_PADDING, type Side, SIDE_DEFAULT, sideMin } from './fit.ts'
 import { MoreRow } from './more-row.ts'
 
 // hetu's layout, a part of the drawer. It hears the window's state, places every view, folds what doesn't fit and
@@ -170,6 +170,8 @@ export function startLayout(options: LayoutOptions): Layout {
         return
       }
       if (node !== 'columns') return
+      // A rail has no width to set, and what a drag of one pushed is nobody's
+      if (split.some((id, at) => id.startsWith('rail-') && Math.round(sizes[at] ?? RAIL) !== RAIL)) return draw()
       split.forEach((id, at) => {
         const size = sizes[at]
         if (size === undefined) return
@@ -213,8 +215,7 @@ export function startLayout(options: LayoutOptions): Layout {
     open(instance) {
       const key = loadedKey(instance)
       if (key === null) return
-      arrangement.hidden = arrangement.hidden.filter(each => each !== key)
-      arrangement = place(arrangement, state?.views ?? [])
+      arrangement = place({ ...arrangement, hidden: arrangement.hidden.filter(each => each !== key) }, state?.views ?? [])
       const column = arrangement.places[key]?.column
       if (column !== undefined) {
         arrangement = covered.show(arrangement, key, column)

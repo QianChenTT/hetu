@@ -252,11 +252,10 @@ export function stoppedBox(mode: StoppedMode): { title: string, message: string,
       buttons: ['Quit', 'Try again'],
     }
   }
-  const fix = mode.control === 'log' ? 'Free space or fix the data folder’s permissions, then start hetu' : 'Repair hetu with its installer'
   return {
     title: 'hetu stopped',
     message: stoppedCause(mode),
-    detail: `The security view is off, so the choices that would start hetu again can’t be made. ${fix}`,
+    detail: 'The security view is off, so the choices that would start hetu again can’t be made. Free space or fix the data folder’s permissions, then start hetu',
     buttons: ['Quit'],
   }
 }

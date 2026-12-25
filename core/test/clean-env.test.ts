@@ -1,7 +1,8 @@
 import { access, chmod, mkdir, realpath, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { asOpened, baseEnv, findProgram, inside, nullDevice, runClean, throughShare, withDeclared } from '../lib/clean-env.ts'
+import { asOpened, baseEnv, behindLauncher, findProgram, inside, nullDevice, runClean, throughShare, withDeclared } from '../lib/clean-env.ts'
+import { bytesOf, mingw, older, says, ucrt } from './git-launcher.ts'
 import { tempDir } from './temp-dir.ts'
 import { CORE_ANSWER } from './waits.ts'
 
@@ -350,5 +351,104 @@ describe('a path the way Windows opens it', () => {
     }
     for (const file of ['C:\\x', '\\\\?\\C:\\x', '\\\\.\\C:\\x', '\\x', 'x']) expect(throughShare(file, 'win32'), file).toBe(false)
     expect(throughShare('//server/share', 'linux')).toBe(false)
+  })
+})
+
+// Git for Windows' launcher in cmd or bin and the git it starts, laid out as its installer does (EP-23.26)
+describe('the git behind the launcher', () => {
+  const put = async (dir: string, bytes: Buffer, name = 'git.exe') => {
+    const file = await program(dir, name)
+    await writeFile(file, bytes)
+    return file
+  }
+  // An install with the launcher given and a git in each folder named
+  const install = async (launcher: Buffer, systems: readonly string[], folder = 'cmd') => {
+    const root = await temp()
+    const found = await put(path.join(root, folder), launcher)
+    for (const system of systems) await program(path.join(root, system, 'bin'), 'git.exe')
+    return { root, found, git: (system: string) => path.join(root, system, 'bin', 'git.exe') }
+  }
+  const behind = (found: string, outside: readonly string[] = [], platform: NodeJS.Platform = 'win32') => behindLauncher(found, { outside, platform })
+
+  it.each(['cmd', 'bin'])('is the one a launcher in %s names, whichever others lie beside it', async folder => {
+    // A launcher from 2.56 also holds the old folder's name, for a path that still leads there
+    for (const [strings, system] of [[[ucrt, '\\mingw64\\bin'], 'ucrt64'], [[mingw], 'mingw64'], [[older], 'mingw64']] as const) {
+      const { found, git } = await install(bytesOf([says, ...strings]), ['ucrt64', 'mingw64'], folder)
+      expect(await behind(found)).toBe(git(system))
+    }
+  })
+
+  it('is never one an attacker puts beside a git.exe that is no launcher, in a folder they can\'t write in', async () => {
+    const others = [
+      bytesOf([]), bytesOf([says]), bytesOf([ucrt]), bytesOf([mingw]), bytesOf(['ucrt64\\bin', says]),
+      Buffer.concat([bytesOf([]).subarray(2), bytesOf([says, ucrt])]), Buffer.from('MZ'), Buffer.alloc(0),
+    ]
+    for (const bytes of others) {
+      for (const planted of [['ucrt64'], ['mingw64'], ['ucrt64', 'mingw64']]) {
+        const { root, found } = await install(bytes, planted, 'bin')
+        // A marker of theirs is no proof either
+        for (const marker of [...planted, '.']) await put(path.join(root, marker), bytesOf([says, ucrt]), 'git-wrapper.exe')
+        expect(await behind(found)).toBe(found)
+      }
+    }
+  })
+
+  it('is never one an attacker puts in ucrt64 beside a launcher that starts the git in mingw64', async () => {
+    for (const name of [mingw, older]) {
+      const planted = await install(bytesOf([says, name]), ['ucrt64'])
+      expect(await behind(planted.found)).toBe(planted.found)
+    }
+  })
+
+  it('is the program found where the git it names is not there, may not run or lies in a folder nothing may run from', async () => {
+    const none = await install(bytesOf([says, ucrt]), ['mingw64'])
+    expect(await behind(none.found)).toBe(none.found)
+    const { root, found, git } = await install(bytesOf([says, ucrt]), ['ucrt64'])
+    expect(await behind(found, [path.join(root, 'ucrt64')])).toBe(found)
+    expect(await behind(found, [], 'darwin')).toBe(found)
+    expect(await behind(found)).toBe(git('ucrt64'))
+  })
+
+  it('is the program found where a link leads the folder into one nothing may run from', async () => {
+    const { root, found } = await install(bytesOf([says, ucrt]), [])
+    const notes = await temp()
+    await program(path.join(notes, 'bin'), 'git.exe')
+    await symlink(notes, path.join(root, 'ucrt64'), 'junction')
+    expect(await behind(found, [notes])).toBe(found)
+  })
+
+  it('is the program found for a launcher that names two folders, one for another processor and one for ARM', async () => {
+    for (const bytes of [bytesOf([says, ucrt, mingw]), bytesOf([says, older], 0x14c), bytesOf([says, mingw], 0xaa64), bytesOf([says, 'CLANGARM64\\bin'])]) {
+      const { found } = await install(bytes, ['ucrt64', 'mingw64'])
+      expect(await behind(found)).toBe(found)
+    }
+    // An older launcher starts the git of an ARM folder where there is one and the machine is ARM
+    for (const arm of ['clangarm64', 'arm64']) {
+      const { found } = await install(bytesOf([says, older]), ['mingw64', arm])
+      expect(await behind(found)).toBe(found)
+    }
+  })
+
+  it('is the program found for one in mingw64, whose launcher starts a git from a folder further up', async () => {
+    const root = await temp()
+    const found = await put(path.join(root, 'mingw64', 'bin'), bytesOf([says, ucrt]))
+    await program(path.join(root, 'mingw64', 'ucrt64', 'bin'), 'git.exe')
+    expect(await behind(found)).toBe(found)
+  })
+
+  it('is the program found for one too large to be the launcher, for one of another name and for one in another folder', async () => {
+    const launcher = bytesOf([says, ucrt])
+    const large = await install(Buffer.concat([launcher, Buffer.alloc(1024 * 1024)]), ['ucrt64'])
+    expect(await behind(large.found)).toBe(large.found)
+    const { root } = await install(launcher, ['ucrt64'])
+    for (const other of [await put(path.join(root, 'cmd'), launcher, 'tool.exe'), await put(path.join(root, 'shims'), launcher)]) {
+      expect(await behind(other)).toBe(other)
+    }
+  })
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('is the program found where the launcher can\'t be read', async () => {
+    const { found } = await install(bytesOf([says, ucrt]), ['ucrt64'])
+    await chmod(found, 0o111)
+    expect(await behind(found)).toBe(found)
   })
 })

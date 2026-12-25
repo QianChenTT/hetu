@@ -27,7 +27,7 @@ import { memoryLock, MemoryHistory, MemoryStorage, MemoryLuoshu } from './provid
 export { FakeDrawer, holds }
 export type { FakeFrame, FakeMode }
 
-export type FakeState = { state: 'ready' } | { state: 'waiting', reason: string } | { state: 'crashed', reason: 'start-timeout' }
+export type FakeState = { state: 'ready' } | { state: 'waiting', reason: string } | { state: 'crashed', reason: 'start-timeout' | 'start-failed' }
 export type FakeReply = { ok: true, result: unknown } | { ok: false, refusal: Refusal }
 
 // A call the router delivered to a stand-in, onBehalf only when the caller named one
@@ -178,18 +178,18 @@ class FakePluginsManager implements PluginTable {
     for (const listener of [...this.listeners]) listener(caller, kind)
   }
 
-  // Resolves true once caller sends kind, false after ms
-  waitFor(caller: Caller, kind: string, ms: number): Promise<boolean> {
+  // Resolves with the first of kinds that caller sends, null after ms
+  waitFor(caller: Caller, kinds: readonly string[], ms: number): Promise<string | null> {
     return new Promise(resolve => {
-      const done = (value: boolean) => {
+      const done = (value: string | null) => {
         clearTimeout(timer)
         this.listeners.delete(listener)
         resolve(value)
       }
       const listener = (from: Caller, heard: string) => {
-        if (heard === kind && sameCaller(from, caller)) done(true)
+        if (kinds.includes(heard) && sameCaller(from, caller)) done(heard)
       }
-      const timer = setTimeout(() => done(false), ms)
+      const timer = setTimeout(() => done(null), ms)
       this.listeners.add(listener)
     })
   }
@@ -352,8 +352,9 @@ export class FakeCore {
     }
   }
 
-  // Runs the plugin as the plugins manager would: init with its deps and lastStop, then ready within readyMs. A missing
-  // requirement holds it waiting with its reason, as the plugins manager does. Its start then never runs
+  // Runs the plugin as the plugins manager would: init with its deps and lastStop, then ready within readyMs. A start
+  // that throws reads crashed with start-failed at once. A missing requirement holds it waiting with its reason, as the
+  // plugins manager does. Its start then never runs
   async start(plugin: Plugin): Promise<FakeState> {
     if (this.live !== null || this.waiting !== null) throw new Error('a plugin is already running on this core')
     const absent = (this.manifest.requires ?? []).find(id => this.missing.has(id))
@@ -382,7 +383,7 @@ export class FakeCore {
     const caller = this.live
     if (caller === null) return
     this.markState('stopping')
-    const stopped = this.pluginsManager.waitFor(caller, 'stopped', defaultLimits.stopGraceMs)
+    const stopped = this.pluginsManager.waitFor(caller, ['stopped'], defaultLimits.stopGraceMs)
     this.router.send(caller, { v: VERSION, kind: 'stop', graceMs: defaultLimits.stopGraceMs })
     await stopped
     this.router.end(caller, 'stopped')
@@ -540,7 +541,8 @@ export class FakeCore {
       actions: this.manifest.provides?.actions ?? {},
       topics: this.manifest.provides?.topics ?? [],
     })
-    const ready = this.pluginsManager.waitFor(caller, 'ready', this.readyMs)
+    // stopped before ready, with no stop asked, is a start that threw
+    const answered = this.pluginsManager.waitFor(caller, ['ready', 'stopped'], this.readyMs)
     const transport = utility ? portTransportOf(this.router, caller, this.ports) : transportOf(this.router, caller)
     run(plugin, transport, this.drawer === null ? {} : { editor: this.drawer.fresh() })
     const running = () => ['starting', 'ready'].includes(this.pluginsManager.infos.get(this.manifest.id)?.state ?? '')
@@ -548,11 +550,14 @@ export class FakeCore {
     this.router.send(caller, {
       v: VERSION, kind: 'init', id: this.manifest.id, incarnation, api: API_VERSION, deps: this.deps(), lastStop: this.lastStop, previousVersion: null,
     })
-    if (!(await ready)) {
+    const answer = await answered
+    if (answer !== 'ready') {
+      const reason = answer === 'stopped' ? 'start-failed' : 'start-timeout'
       this.markState('crashed')
+      this.reason = reason
       this.router.end(caller, 'crashed')
-      this.lastStop = 'start-timeout'
-      return { state: 'crashed', reason: 'start-timeout' }
+      this.lastStop = reason
+      return { state: 'crashed', reason }
     }
     this.markState('ready')
     this.live = caller
