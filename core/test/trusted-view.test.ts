@@ -734,10 +734,13 @@ describe('the trusted page', () => {
 
   it('confirms a request with what was typed and reads the list again', () => {
     const { sent, page, hears } = started()
+    // The drawing its Confirm stands in, as the page last told main
+    page.wordLink.say({ showing: 1, draw: 4, request: 'r1', painted: false }, () => {})
+    page.wordLink.say({ showing: 1, draw: 5, request: 'r1', painted: true }, () => {})
     page.confirm('r1', 'gate')
-    expect(sent[2]).toMatchObject({ action: 'security.confirm', args: { requestId: 'r1', typed: 'gate' } })
-    hears(replyTo(sent[2], null))
-    expect(sent[3]).toMatchObject({ action: 'security.list' })
+    expect(sent[4]).toMatchObject({ action: 'security.confirm', args: { requestId: 'r1', draw: 5, typed: 'gate' } })
+    hears(replyTo(sent[4], null))
+    expect(sent[5]).toMatchObject({ action: 'security.list' })
   })
 
   it('says why a Confirm counted for nothing', () => {

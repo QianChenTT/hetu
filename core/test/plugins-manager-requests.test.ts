@@ -4,9 +4,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { capabilityKey, type Capability } from '../api/capabilities.ts'
 import type { SecurityList } from '../api/actions.ts'
 import type { Caller } from '../api/envelope.ts'
+import type { Press } from '../backend/router/header.ts'
 import { StateStore } from '../backend/boot/state.ts'
 import { createSecurityView } from '../backend/security-view/security-view.ts'
-import { allowAll, cleanup, entryFor, filesFor, harness, hashOf, reasonOf, stateOf, workerManifest, type Files } from './plugins-manager-fakes.ts'
+import { allowAll, cleanup, entryFor, filesFor, harness, hashOf, pressOn, reasonOf, stateOf, workerManifest, type Files } from './plugins-manager-fakes.ts'
 import { TEST_BODY } from './waits.ts'
 
 afterEach(cleanup)
@@ -452,14 +453,15 @@ describe('the wiring', () => {
 })
 
 describe('the core actions the plugins manager serves', () => {
-  const call = (caller: Caller, action: string, args?: unknown) => ({ callId: 'c1', caller, root: caller, action, args, deadline: Date.now() + TEST_BODY })
+  const call = (caller: Caller, action: string, args?: unknown, press?: Press) =>
+    ({ callId: 'c1', caller, root: caller, action, args, deadline: Date.now() + TEST_BODY, ...(press !== undefined ? { press } : {}) })
 
   it('takes a security request from a window and confirms or cancels it from the trusted one', async () => {
     const made = await harness()
     await made.pluginsManager.start()
     const answer = await made.pluginsManager.serve(call(editor, 'security.request', { change: { kind: 'skipVerification', on: true } })) as { held: string }
     expect(answer).toEqual({ held: expect.any(String) })
-    await made.pluginsManager.serve(call(trusted, 'security.confirm', { requestId: answer.held }))
+    await made.pluginsManager.serve(call(trusted, 'security.confirm', { requestId: answer.held, draw: 1 }, pressOn(answer.held)))
     expect((await stateIn(made.dataDir)).switches.skipVerification).toBe(true)
     const again = await made.pluginsManager.serve(call(editor, 'security.request', { change: { kind: 'confirmOff', on: true } })) as { held: string }
     expect(await made.pluginsManager.serve(call(trusted, 'security.cancel', { requestId: again.held }))).toBe(null)
@@ -470,8 +472,8 @@ describe('the core actions the plugins manager serves', () => {
     const made = await harness()
     await made.pluginsManager.start()
     const { held: id } = await made.pluginsManager.serve(call(editor, 'security.request', { change: { kind: 'plugin.off', plugin: 'gate' } })) as { held: string }
-    expect(await code(made.pluginsManager.serve(call(trusted, 'security.confirm', { requestId: id })))).toBe('invalid')
-    await made.pluginsManager.serve(call(trusted, 'security.confirm', { requestId: id, typed: 'gate' }))
+    expect(await code(made.pluginsManager.serve(call(trusted, 'security.confirm', { requestId: id, draw: 1 }, pressOn(id))))).toBe('invalid')
+    await made.pluginsManager.serve(call(trusted, 'security.confirm', { requestId: id, draw: 1, typed: 'gate' }, pressOn(id)))
     expect(made.pluginsManager.policyJob('gate')).toBe('off')
   })
 
@@ -628,30 +630,26 @@ describe('requests in one queue', () => {
   })
 })
 
-// After the human's Confirm the next request was drawn under the cursor and a second click counted. A
-// request counts only once it has been first in line for the input delay
+// After the human's Confirm the next request was drawn under the cursor and a second click counted. A request counts only
+// by a press that had it in view for the delay
 describe('the delay before a request counts', () => {
-  // The delay the harness gives the plugins manager here. The tests sleep it out and a little over, since the delay is
-  // a fact of the code under test and no event says it has passed
-  const CONFIRM_DELAY_MS = 200
-  it('refuses a Confirm until the request has been first in line for the delay, and starts it again for the next one', async () => {
+  it('refuses a Confirm whose press had its request in view for less than the delay, and starts again for the next one', async () => {
     // Two changes to two plugins' entries, so confirming the first leaves the second fresh
     const made = await harness({
-      pluginsManager: { confirmDelayMs: CONFIRM_DELAY_MS },
+      pluginsManager: { confirmDelayMs: 200 },
       folder: { alpha: worker('alpha'), beta: worker('beta') },
       entries: { alpha: signed(), beta: signed() },
     })
     await made.pluginsManager.start()
     const first = held(await made.pluginsManager.request({ kind: 'grant.widen', plugin: 'alpha', capability: notes }, editor))
     const second = held(await made.pluginsManager.request({ kind: 'grant.widen', plugin: 'beta', capability: notes }, editor))
-    expect(await code(made.pluginsManager.confirm(first, {}))).toBe('throttled')
-    // Only the first in line counts
-    await new Promise(resolve => setTimeout(resolve, CONFIRM_DELAY_MS + 50))
-    expect(await code(made.pluginsManager.confirm(second, {}))).toBe('throttled')
-    await made.pluginsManager.confirm(first, {})
-    expect(await code(made.pluginsManager.confirm(second, {}))).toBe('throttled')
-    await new Promise(resolve => setTimeout(resolve, CONFIRM_DELAY_MS + 50))
-    await made.pluginsManager.confirm(second, {})
+    const by = (request: string, seenMs: number) => ({ press: pressOn(request, { seenMs }) })
+    expect(await code(made.pluginsManager.confirm(first, by(first, 199)))).toBe('throttled')
+    // Only the one the press had in view counts
+    expect(await code(made.pluginsManager.confirm(second, by(first, 200)))).toBe('throttled')
+    await made.pluginsManager.confirm(first, by(first, 200))
+    expect(await code(made.pluginsManager.confirm(second, by(second, 0)))).toBe('throttled')
+    await made.pluginsManager.confirm(second, by(second, 200))
     expect((await stateIn(made.dataDir)).plugins.beta.granted).toEqual([notes])
   })
 })

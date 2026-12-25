@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Call } from '../api/policy-jobs.ts'
+import type { Press, ServedCall } from '../backend/router/header.ts'
+import { pressOn } from './plugins-manager-fakes.ts'
 import { cleanup, code, editor, harness, host, hostHalf, tick, until, trusted, windowWay, worker } from './router-fakes.ts'
 
 afterEach(cleanup)
@@ -117,11 +119,14 @@ describe('shape', () => {
   })
 })
 
+// A Confirm's arguments as the page sends them
+const confirming = { requestId: 'req-1', draw: 1 }
+
 describe('the floor', () => {
   // The roadmap's proof for step 14: no plugin reaches security.* or the window lifecycle actions, whatever the gate
   const securityActions = [
     ['security.request', { change: { kind: 'plugin.on', plugin: 'search' } }],
-    ['security.confirm', { requestId: 'req-1' }],
+    ['security.confirm', confirming],
     ['security.cancel', { requestId: 'req-1' }],
     ['app.openSecurity', undefined],
     ['security.list', undefined],
@@ -134,7 +139,7 @@ describe('the floor', () => {
 
   it.each(securityActions)('refuses %s for every plugin, MCP and host halves included, in every gate state, without asking the gate', async (action, args) => {
     const seen: Call[] = []
-    const { router, connect, gate, pluginsManager } = harness({ core: async call => { seen.push(call); return null }, armed: () => true })
+    const { router, connect, gate, pluginsManager } = harness({ core: async call => { seen.push(call); return null } })
     const plugins = [
       ...['mcp', 'search', 'gate'].map(id => connect(worker(id))),
       ...['luoshu', 'gate', 'exec'].map(id => hostHalf(router, host(id))),
@@ -149,7 +154,7 @@ describe('the floor', () => {
 
   it('takes the window lifecycle actions from the windows the core table names', async () => {
     const seen: string[] = []
-    const { router } = harness({ core: async call => { seen.push(`${call.caller.kind === 'window' ? call.caller.role : '?'} ${call.action}`); return null }, armed: () => true, takePress: () => true })
+    const { router } = harness({ core: async call => { seen.push(`${call.caller.kind === 'window' ? call.caller.role : '?'} ${call.action}`); return null }, takePress: () => pressOn('req-1') })
     const way = windowWay(router, { 'editor-1': editor, trusted })
     for (const [action, args] of securityActions) {
       for (const sender of ['editor-1', 'trusted']) await way.ask(sender, action, args)
@@ -161,25 +166,37 @@ describe('the floor', () => {
     ])
   })
 
-  // The input delay: a Confirm that arrives before the trusted window armed counts for nothing, whatever the page did
-  it('refuses a Confirm from the trusted window before it armed, and takes one after', async () => {
-    const seen: Call[] = []
-    let armed = false
-    const { router } = harness({ core: async call => { seen.push(call); return null }, armed: caller => caller.kind === 'window' && armed, takePress: () => true })
+  // The runtime gives no press inside the input delay, so a Confirm that arrives then counts for nothing, whatever the
+  // page did
+  it('refuses a Confirm from the trusted window with no press for it, and hands the press on with one that has it (EP-88)', async () => {
+    const seen: ServedCall[] = []
+    let press: Press | null = null
+    const { router } = harness({ core: async call => { seen.push(call); return null }, takePress: () => press })
     const way = windowWay(router, { trusted })
-    expect(code(await way.ask('trusted', 'security.confirm', { requestId: 'req-1' }))).toBe('throttled')
+    expect(code(await way.ask('trusted', 'security.confirm', confirming))).toBe('throttled')
     expect(seen).toEqual([])
-    armed = true
-    expect((await way.ask('trusted', 'security.confirm', { requestId: 'req-1' })).ok).toBe(true)
-    expect(seen.map(call => call.action)).toEqual(['security.confirm'])
+    press = pressOn('req-1', { seenMs: 1234, draw: 7 })
+    expect((await way.ask('trusted', 'security.confirm', confirming)).ok).toBe(true)
+    expect(seen.map(call => [call.action, call.press])).toEqual([['security.confirm', { request: 'req-1', seenMs: 1234, draw: 7 }]])
+    // One the page wrote into its call is refused as any field the contract doesn't name
+    expect(code(await way.ask('trusted', 'security.confirm', { ...confirming, press }))).toBe('invalid')
   })
 
-  // What approves a change waits for the delay: a Confirm always, and a request or a folder pick while changes apply with
-  // no Confirm. Every other action acts, since the delay is not the whole window's
-  it.each([['asked', false, false], ['applied at once', true, true]] as const)('holds a Confirm before it armed, and a request or a folder pick where changes are %s', async (_name, unasked, holds) => {
+  it('hands no press on with a call that takes none, though one waits', async () => {
+    const seen: ServedCall[] = []
+    const { router } = harness({ core: async call => { seen.push(call); return null }, takePress: () => pressOn('req-1') })
+    const way = windowWay(router, { trusted, 'editor-1': editor })
+    await way.ask('trusted', 'security.cancel', { requestId: 'req-1' })
+    await way.ask('editor-1', 'security.request', { change: { kind: 'plugin.on', plugin: 'search' } })
+    expect(seen.map(call => [call.action, call.press])).toEqual([['security.cancel', undefined], ['security.request', undefined]])
+  })
+
+  // What approves a change needs the press: a Confirm always, and a request or a folder pick while changes apply with no
+  // Confirm. Every other action acts, since the delay is not the whole window's
+  it.each([['asked', false, false], ['applied at once', true, true]] as const)('holds a Confirm with no press, and a request or a folder pick where changes are %s', async (_name, unasked, holds) => {
     const seen: string[] = []
-    let armed = false
-    const { router } = harness({ core: async call => { seen.push(call.action); return null }, armed: () => armed, takePress: () => true, appliesUnasked: () => unasked })
+    let press: Press | null = null
+    const { router } = harness({ core: async call => { seen.push(call.action); return null }, takePress: () => press, appliesUnasked: () => unasked })
     router.serve('runtime', async call => { seen.push(call.action); return null })
     const way = windowWay(router, { trusted, 'editor-1': editor })
     const held = ['security.confirm', ...holds ? ['security.request', 'app.pickFolder'] : []]
@@ -192,37 +209,31 @@ describe('the floor', () => {
     expect((await way.ask('trusted', 'core.status')).ok).toBe(true)
     // The editor has no delay of its own
     expect((await way.ask('editor-1', 'security.request', { change: { kind: 'plugin.on', plugin: 'search' } })).ok).toBe(true)
-    armed = true
-    for (const [action, args] of [['security.request', { change: { kind: 'plugin.on', plugin: 'search' } }], ['app.pickFolder', undefined], ['security.confirm', { requestId: 'req-1' }]] as const) {
+    press = pressOn(null)
+    for (const [action, args] of [['security.request', { change: { kind: 'plugin.on', plugin: 'search' } }], ['app.pickFolder', undefined], ['security.confirm', confirming]] as const) {
       expect((await way.ask('trusted', action, args)).ok, action).toBe(true)
     }
   })
 
-  it('holds a request before it armed when nothing says whether changes apply with no Confirm', async () => {
-    const { router } = harness({ core: async () => null, armed: () => false, takePress: () => true })
+  it('holds a request with no press when nothing says whether changes apply with no Confirm', async () => {
+    const { router } = harness({ core: async () => null, takePress: () => null })
     const way = windowWay(router, { trusted })
     expect(code(await way.ask('trusted', 'security.request', { change: { kind: 'plugin.on', plugin: 'search' } }))).toBe('throttled')
   })
 
-  it('holds a request before it armed when saying whether changes apply with no Confirm throws', async () => {
-    const { router } = harness({ core: async () => null, armed: () => false, takePress: () => true, appliesUnasked: () => { throw new Error('asked') } })
+  it('holds a request with no press when saying whether changes apply with no Confirm throws', async () => {
+    const { router } = harness({ core: async () => null, takePress: () => null, appliesUnasked: () => { throw new Error('asked') } })
     const way = windowWay(router, { trusted })
     expect(code(await way.ask('trusted', 'security.request', { change: { kind: 'plugin.on', plugin: 'search' } }))).toBe('throttled')
-  })
-
-  it('refuses every Confirm when nothing says the trusted window armed', async () => {
-    const { router } = harness({ core: async () => null })
-    const way = windowWay(router, { trusted })
-    expect(code(await way.ask('trusted', 'security.confirm', { requestId: 'req-1' }))).toBe('throttled')
   })
 
   // A script in the trusted page can send anything once the delay passed, so a Confirm needs the human's press too
   it('refuses a Confirm with no press behind it, and takes one press for one Confirm (D-768)', async () => {
     const seen: string[] = []
     let presses = 0
-    const { router } = harness({ core: async call => { seen.push(call.action); return null }, armed: () => true, takePress: caller => caller.kind === 'window' && caller.role === 'trusted' && presses-- > 0 })
+    const { router } = harness({ core: async call => { seen.push(call.action); return null }, takePress: caller => (caller.kind === 'window' && caller.role === 'trusted' && presses-- > 0 ? pressOn('req-1') : null) })
     const way = windowWay(router, { trusted })
-    const confirm = () => way.ask('trusted', 'security.confirm', { requestId: 'req-1' })
+    const confirm = () => way.ask('trusted', 'security.confirm', confirming)
     expect(code(await confirm())).toBe('throttled')
     expect(seen).toEqual([])
     presses = 1
@@ -238,7 +249,7 @@ describe('the floor', () => {
     let unasked = false
     let taken = 0
     let presses = false
-    const { router } = harness({ core: async () => null, armed: () => true, appliesUnasked: () => unasked, takePress: () => (taken++, presses) })
+    const { router } = harness({ core: async () => null, appliesUnasked: () => unasked, takePress: () => (taken++, presses ? pressOn(null) : null) })
     router.serve('runtime', async () => null)
     const way = windowWay(router, { trusted, 'editor-1': editor })
     const calls = [['security.request', { change: { kind: 'plugin.on', plugin: 'search' } }], ['app.pickFolder', undefined]] as const
@@ -254,7 +265,7 @@ describe('the floor', () => {
   })
 
   it('asks for no press behind the trusted window’s other actions', async () => {
-    const { router } = harness({ core: async () => null, armed: () => true, appliesUnasked: () => true, takePress: () => { throw new Error('asked') } })
+    const { router } = harness({ core: async () => null, appliesUnasked: () => true, takePress: () => { throw new Error('asked') } })
     const way = windowWay(router, { trusted })
     const pressing = ['security.request', 'security.confirm']
     for (const [action, args] of securityActions) {
@@ -264,26 +275,26 @@ describe('the floor', () => {
   })
 
   it('refuses a Confirm and a request when nothing says a press was let through', async () => {
-    const { router } = harness({ core: async () => null, armed: () => true })
+    const { router } = harness({ core: async () => null })
     const way = windowWay(router, { trusted })
-    expect(code(await way.ask('trusted', 'security.confirm', { requestId: 'req-1' }))).toBe('throttled')
+    expect(code(await way.ask('trusted', 'security.confirm', confirming))).toBe('throttled')
     expect(code(await way.ask('trusted', 'security.request', { change: { kind: 'plugin.on', plugin: 'search' } }))).toBe('throttled')
   })
 
   it('takes security.request from any window and security.confirm only from the trusted one, with the gate failed', async () => {
     const seen: Call[] = []
-    const { router, pluginsManager, gate } = harness({ core: async call => { seen.push(call); return { held: true } }, armed: () => true, takePress: () => true })
+    const { router, pluginsManager, gate } = harness({ core: async call => { seen.push(call); return { held: true } }, takePress: () => pressOn('req-1') })
     pluginsManager.policyJobs.gate = 'failed'
     const way = windowWay(router, { 'editor-1': editor, trusted })
     const change = { kind: 'plugin.on', plugin: 'search' }
     expect((await way.ask('editor-1', 'security.request', { change })).result).toEqual({ held: true })
     expect((await way.ask('trusted', 'security.request', { change })).ok).toBe(true)
-    expect(code(await way.ask('editor-1', 'security.confirm', { requestId: 'req-1' }))).toBe('not-granted')
-    expect((await way.ask('trusted', 'security.confirm', { requestId: 'req-1' })).ok).toBe(true)
+    expect(code(await way.ask('editor-1', 'security.confirm', confirming))).toBe('not-granted')
+    expect((await way.ask('trusted', 'security.confirm', confirming)).ok).toBe(true)
     expect(seen.map(call => [call.caller, call.action])).toEqual([
       [editor, 'security.request'], [trusted, 'security.request'], [trusted, 'security.confirm'],
     ])
-    expect(seen[2].args).toEqual({ requestId: 'req-1' })
+    expect(seen[2].args).toEqual(confirming)
     expect(gate.asked).toEqual([])
   })
 

@@ -24,13 +24,12 @@ describe('the security view', () => {
     expect(asked({ kind: 'plugin.off', plugin: 'security-view' }, trusted, true)).toBe('hold')
   })
 
-  it('counts a Confirm only once its request was first in line for the delay, with the word typed exactly', () => {
+  it('counts a Confirm only once its request had been seen first in line for the delay as its press went down, with the word typed exactly', () => {
     const off: Change = { kind: 'plugin.off', plugin: 'recording' }
-    expect(view.confirms(off, null, 'recording')).toBe('throttled')
-    expect(view.confirms(off, { waited: 999, delayMs: 1000 }, 'recording')).toBe('throttled')
-    expect(view.confirms(off, { waited: 1000, delayMs: 1000 }, 'log')).toBe('invalid')
-    expect(view.confirms(off, { waited: 1000, delayMs: 1000 }, 'recording')).toBe('ok')
-    expect(view.confirms({ kind: 'skipVerification', on: true }, { waited: 0, delayMs: 0 }, undefined)).toBe('ok')
+    expect(view.confirms(off, { seenMs: 999, delayMs: 1000 }, 'recording')).toBe('throttled')
+    expect(view.confirms(off, { seenMs: 1000, delayMs: 1000 }, 'log')).toBe('invalid')
+    expect(view.confirms(off, { seenMs: 1000, delayMs: 1000 }, 'recording')).toBe('ok')
+    expect(view.confirms({ kind: 'skipVerification', on: true }, { seenMs: 0, delayMs: 0 }, undefined)).toBe('ok')
   })
 
   it('asks for a security control\'s id to switch it off and for nothing else', () => {

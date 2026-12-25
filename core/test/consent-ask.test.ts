@@ -9,7 +9,7 @@ import { createSecurityView } from '../backend/security-view/security-view.ts'
 import type { Call } from '../api/policy-jobs.ts'
 import { defaultSwitches, StateStore } from '../backend/boot/state.ts'
 import { connectChange, Connects, type ConnectAsked } from '../backend/plugins-manager/connects.ts'
-import { allowAll, cleanup, DOOR_CODE, entryFor, filesFor, harness, hashOf, workerManifest } from './plugins-manager-fakes.ts'
+import { allowAll, cleanup, DOOR_CODE, entryFor, filesFor, harness, hashOf, pressOn, workerManifest } from './plugins-manager-fakes.ts'
 import { TEST_BODY } from './waits.ts'
 
 // A client's connect a utility half asks for: the consent.ask kind, its words, the request the plugins manager holds
@@ -386,11 +386,10 @@ describe('the answer to a connect', () => {
   it('refuses a Confirm inside the input delay, which leaves the connect waiting', async () => {
     const { pluginsManager, connect, collect, clock, first } = await started(1000)
     const handle = await connect()
-    clock.now += 999
-    expect(await code(pluginsManager.confirm(first(), {}))).toBe('throttled')
+    clock.now += 5000
+    expect(await code(pluginsManager.confirm(first(), { press: pressOn(first(), { seenMs: 999 }) }))).toBe('throttled')
     expect(await collect(handle)).toBe('waiting')
-    clock.now += 1
-    await pluginsManager.confirm(first(), {})
+    await pluginsManager.confirm(first(), { press: pressOn(first(), { seenMs: 1000 }) })
     expect(await collect(handle)).toBe('yes')
   })
 

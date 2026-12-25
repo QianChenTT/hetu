@@ -11,7 +11,7 @@ import { defaultSwitches, StateStore } from '../backend/boot/state.ts'
 import { wireCore } from '../backend/wire.ts'
 import {
   DOOR_CODE, entryFor, FakeRuntime, filesFor, hashOf, listsFreely, tempBase, throwingClassifier, tick, workerManifest, writeDoor, writeFolder,
-  type Half, type Message,
+  type Half, type Message, pressed,
 } from './plugins-manager-fakes.ts'
 import { CORE_ANSWER, TEST_BODY } from './waits.ts'
 import { pollUntil } from './poll-until.ts'
@@ -78,7 +78,8 @@ async function world(options: { items?: Capability[], history?: boolean } = {}) 
     const runtime = new FakeRuntime()
     // The core modules the core makes, closed at the plugins manager's shutdown
     const modules = grantRiskClassifier === undefined ? {} : { grantRiskClassifier }
-    const { recording, pluginsManager, router } = wireCore({ booted, installDir, doorFile, runtime, modules, confirmDelayMs: 0 })
+    const { recording, pluginsManager: wired, router } = wireCore({ booted, installDir, doorFile, runtime, modules, confirmDelayMs: 0 })
+    const pluginsManager = pressed(wired)
     const stop = async () => {
       await pluginsManager.shutdown().catch(() => {})
       router.close()

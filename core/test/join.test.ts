@@ -1,5 +1,4 @@
 import { execFile } from 'node:child_process'
-import { EventEmitter } from 'node:events'
 import { mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import http from 'node:http'
 import net, { type AddressInfo } from 'node:net'
@@ -7,17 +6,18 @@ import type { MessagePort } from 'node:worker_threads'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
+import type { DrawnWord } from '../api/actions.ts'
 import { capabilityKey, type Capability } from '../api/capabilities.ts'
 import type { Access } from '../api/policy-jobs.ts'
 import { doorId } from '../api/ids.ts'
 import { boot, type Booted } from '../backend/boot/boot.ts'
 import { defaultSwitches, StateStore, type Plugin } from '../backend/boot/state.ts'
-import type { RouterDoor } from '../backend/router/header.ts'
+import type { RouterDoor, Served } from '../backend/router/header.ts'
 import type { WireOptions } from '../backend/wire.ts'
 import { createGate } from '../backend/policy/gate/gate.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
 import { httpPlugin } from '../backend/door/keeper.ts'
-import { type FolderDialog, INPUT_DELAY_MS, pickFolder, TrustedWindow, type TrustedLike } from '../backend/runtime/trusted.ts'
+import { FIRST_IN_LINE_MS, type FolderDialog, INPUT_DELAY_MS, pickFolder, type TrustedWindow } from '../backend/runtime/trusted.ts'
 import { run } from '../sdk/plugin.ts'
 import { joinedCore } from './joined-core.ts'
 import { code, FakeStorage, FakeLuoshu, windowWay as windowWayWithin, worker } from './router-fakes.ts'
@@ -26,6 +26,7 @@ import {
   allowAll, DOOR_CODE, FakeRuntime, filesFor, hashOf, listsFreely, reasonOf, tempBase, workerManifest, writeFolder, type Files, type Message,
 } from './plugins-manager-fakes.ts'
 import { pollUntil } from './poll-until.ts'
+import { seenWindow } from './seen-window.ts'
 import { untilWithin } from './until.ts'
 import { CORE_ANSWER, SETTLED } from './waits.ts'
 
@@ -58,7 +59,7 @@ async function joined(options: {
   before?: (booted: Booted) => void
   // Runs on the data folder before boot reads it
   prepare?: (dataDir: string) => Promise<void>
-  wire?: Pick<WireOptions, 'guardsFor' | 'debug' | 'windows' | 'onFailure' | 'limited'>
+  wire?: Pick<WireOptions, 'guardsFor' | 'debug' | 'windows' | 'onFailure' | 'limited' | 'confirmDelayMs'>
 } = {}) {
   // No guard expected unless a test names its own, so the tests here hold their meaning with the lock module wired
   return joinedCore({
@@ -742,7 +743,7 @@ describe('the windows\' own actions', () => {
   it('go to the runtime for opening the trusted window, Quit and Restart hetu, and the rest to the plugins manager', async () => {
     const served: string[] = []
     const { router, pluginsManager } = await joined({
-      wire: { windows: { serve: async call => { served.push(call.action); return null }, armed: () => true, takePress: () => true, first() {} } },
+      wire: { windows: { serve: async call => { served.push(call.action); return null }, takePress: () => null, first() {} } },
     })
     await pluginsManager.start()
     const way = windowWay(router, { editor, trusted })
@@ -755,235 +756,299 @@ describe('the windows\' own actions', () => {
     expect((await way.ask('trusted', 'security.list')).ok).toBe(true)
   })
 
-  it('count a Confirm only once the runtime says the trusted window armed', async () => {
-    let armed = false
-    const { router, pluginsManager } = await joined({ wire: { windows: { serve: async () => null, armed: () => armed, takePress: () => true, first() {} } } })
+  // The trusted window's half of the wiring as main.ts makes it: the page's word and the presses go to the window
+  const wiredTo = (window: TrustedWindow, serve: Served = async () => null): WireOptions['windows'] => ({
+    serve: async call => (call.action === 'app.drawn' ? window.drew(call.caller, call.args as DrawnWord) : serve(call)),
+    takePress: caller => window.takePress(caller),
+    first: request => window.first(request),
+  })
+  const skip = { kind: 'skipVerification', on: true }
+
+  // The joined core with a trusted window on a clock moved by hand, its page and its human
+  async function atWindow(options: Omit<Parameters<typeof joined>[0] & object, 'wire'> & { serve?: Served, quitting?: () => boolean, confirmDelayMs?: number } = {}) {
+    const { serve, quitting, confirmDelayMs, ...rest } = options
+    const seen = seenWindow(quitting)
+    const parts = await joined({ ...rest, wire: { windows: wiredTo(seen.window, serve), confirmDelayMs: confirmDelayMs ?? 0 } })
+    const way = windowWay(parts.router, { trusted, editor })
+    const requests = async () => ((await way.ask('trusted', 'security.list')).result as { requests: { id: string, kind: string }[] }).requests
+    const skips = async () => ((await way.ask('trusted', 'security.list')).result as { switches: { skipVerification: boolean } }).switches.skipVerification
+    return {
+      ...seen, ...parts, way, requests, skips,
+      confirm: (requestId: string, draw = 1) => way.ask('trusted', 'security.confirm', { requestId, draw }),
+      ask: (change: object, from: 'trusted' | 'editor' = 'editor') => way.ask(from, 'security.request', { change }),
+      // The page draws the request as the draw named and says so over the bridge
+      draws: async (request: string | null, draw = 1) => {
+        const word = { showing: 0, draw, request, painted: true }
+        const { showing } = (await way.ask('trusted', 'app.drawn', word)).result as { showing: number }
+        return (await way.ask('trusted', 'app.drawn', { ...word, showing })).result
+      },
+    }
+  }
+  const heldId = (reply: { result?: unknown }) => (reply.result as { held: string }).held
+
+  it('count a Confirm only by a press on its request, taken from the window', async () => {
+    const { pluginsManager, ask, confirm, open: opens, draws, pass, click, skips } = await atWindow()
     await pluginsManager.start()
-    const way = windowWay(router, { editor, trusted })
-    const reply = await way.ask('editor', 'security.request', { change: { kind: 'skipVerification', on: true } })
-    const id = (reply.result as { held: string }).held
-    expect((await way.ask('trusted', 'security.confirm', { requestId: id })).refusal).toMatchObject({ code: 'throttled' })
-    armed = true
-    expect((await way.ask('trusted', 'security.confirm', { requestId: id })).ok).toBe(true)
+    const id = heldId(await ask(skip))
+    opens()
+    await draws(id)
+    pass(5000)
+    expect((await confirm(id)).refusal).toMatchObject({ code: 'throttled' })
+    click()
+    expect((await confirm(id)).ok).toBe(true)
+    expect(await skips()).toBe(true)
   })
 
   it.each([
     ['confirmOff on', { before: (booted: Booted) => { booted.state.switches.confirmOff = true } }],
     ['the security view off', { before: (booted: Booted) => { booted.state.switches.off.push('security-view') } }],
-  ])('apply a request at once with %s only with a press behind it (D-768)', async (_name, options) => {
-    let presses = 0
-    const { router, pluginsManager } = await joined({ ...options, wire: { windows: { serve: async () => null, armed: () => true, takePress: () => presses > 0 && presses-- > 0, first() {} } } })
+  ])('apply a request at once with %s only with a press behind it, 200 ms after the drawing (D-768, EP-88)', async (_name, options) => {
+    const { pluginsManager, ask, open: opens, draws, drew, pass, click, skips } = await atWindow(options)
     await pluginsManager.start()
-    const way = windowWay(router, { trusted })
-    const request = () => way.ask('trusted', 'security.request', { change: { kind: 'skipVerification', on: true } })
-    expect((await request()).refusal).toMatchObject({ code: 'throttled' })
-    expect(((await way.ask('trusted', 'security.list')).result as { switches: { skipVerification: boolean } }).switches.skipVerification).toBe(false)
-    presses = 1
-    expect((await request()).result).toEqual({ applied: true })
+    opens()
+    await draws(null)
+    pass(5000)
+    expect((await ask(skip, 'trusted')).refusal).toMatchObject({ code: 'throttled' })
+    // A new staging is a new drawing, so a press made before it installs nothing
+    click()
+    drew({ draw: 2, request: null, painted: false })
+    expect((await ask(skip, 'trusted')).refusal).toMatchObject({ code: 'throttled' })
+    await draws(null, 2)
+    pass(INPUT_DELAY_MS - 1)
+    click()
+    expect((await ask(skip, 'trusted')).refusal).toMatchObject({ code: 'throttled' })
+    expect(await skips()).toBe(false)
+    pass(1)
+    click()
+    expect((await ask(skip, 'trusted')).result).toEqual({ applied: true })
   })
 
   it('hold a request with no press behind it for its Confirm, which needs one of its own (D-768)', async () => {
-    let presses = 0
-    const { router, pluginsManager } = await joined({ wire: { windows: { serve: async () => null, armed: () => true, takePress: () => presses > 0 && presses-- > 0, first() {} } } })
+    const { pluginsManager, ask, confirm, open: opens, draws, pass, click } = await atWindow()
     await pluginsManager.start()
-    const way = windowWay(router, { trusted })
-    const requestId = ((await way.ask('trusted', 'security.request', { change: { kind: 'skipVerification', on: true } })).result as { held: string }).held
-    expect((await way.ask('trusted', 'security.confirm', { requestId })).refusal).toMatchObject({ code: 'throttled' })
+    const id = heldId(await ask(skip, 'trusted'))
+    opens()
+    await draws(id)
+    pass(5000)
+    expect((await confirm(id)).refusal).toMatchObject({ code: 'throttled' })
     // A press that made a held request is spent on it
-    presses = 1
-    expect((await way.ask('trusted', 'security.request', { change: { kind: 'skipVerification', on: true } })).result).toEqual({ held: requestId })
-    expect((await way.ask('trusted', 'security.confirm', { requestId })).refusal).toMatchObject({ code: 'throttled' })
-    presses = 1
-    expect((await way.ask('trusted', 'security.confirm', { requestId })).ok).toBe(true)
+    click()
+    expect((await ask(skip, 'trusted')).result).toEqual({ held: id })
+    expect((await confirm(id)).refusal).toMatchObject({ code: 'throttled' })
+    click()
+    expect((await confirm(id)).ok).toBe(true)
   })
 
   // The security view off, a Confirm counts with no wait first in line, so a press made before must not reach the next
   it.each(['on', 'off'] as const)('take no press made before a request was first in line, the security view %s (D-800)', async view => {
-    const fake = Object.assign(new EventEmitter(), { webContents: new EventEmitter(), focus() {}, isDestroyed: () => false })
-    let now = 0
-    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, quitting: () => false, showing: () => {}, clock: () => now })
-    const { router, pluginsManager } = await joined({
+    const { pluginsManager, ask, confirm, requests, open: opens, draws, pass, click } = await atWindow({
       // Found with no approval, so the core raises one for each
       prepare: async dataDir => {
         for (const id of ['alpha', 'beta']) await writeFolder(path.join(dataDir, 'plugins', id), filesFor(workerManifest(id)))
       },
       before: booted => { if (view === 'off') booted.state.switches.off.push('security-view') },
-      wire: {
-        windows: { serve: async () => null, armed: caller => window.armed(caller), takePress: caller => window.takePress(caller), first: request => window.first(request) },
-      },
     })
-    window.show()
-    fake.emit('show')
-    now = INPUT_DELAY_MS
-    const press = () => fake.webContents.emit('before-mouse-event', { preventDefault() {} }, { type: 'mouseUp', button: 'left' })
-    const way = windowWay(router, { trusted, editor })
-    const requests = async () => ((await way.ask('trusted', 'security.list')).result as { requests: { id: string }[] }).requests.map(one => one.id)
-    const confirm = (requestId: string) => way.ask('trusted', 'security.confirm', { requestId })
+    opens()
+    await draws(null)
+    pass(5000)
 
     // A new one comes first
-    press()
+    click()
     await pluginsManager.start()
-    const [first, second] = await requests()
+    const [first, second] = (await requests()).map(one => one.id)
     expect((await confirm(first!)).refusal).toMatchObject({ code: 'throttled' })
     // The one before it goes, with a second click's press still unspent
-    press()
-    press()
-    expect((await confirm(first!)).ok).toBe(true)
-    expect(await requests()).toEqual([second])
-    expect((await confirm(second!)).refusal).toMatchObject({ code: 'throttled' })
-    // Pressed once it is first, two fast clicks count as two presses
-    press()
-    press()
-    expect((await confirm('gone')).refusal).toMatchObject({ code: 'not-found' })
-    expect((await confirm(second!)).ok).toBe(true)
+    await draws(first!, 2)
+    pass(5000)
+    click()
+    const confirmed = confirm(first!, 2)
+    click()
+    expect((await confirmed).ok).toBe(true)
+    expect((await requests()).map(one => one.id)).toEqual([second])
+    expect((await confirm(second!, 2)).refusal).toMatchObject({ code: 'throttled' })
+    // Pressed once it is first and drawn. A press spent on a request that is gone counts for no other
+    await draws(second!, 3)
+    pass(5000)
+    click()
+    expect((await confirm('gone', 3)).refusal).toMatchObject({ code: 'not-found' })
+    expect((await confirm(second!, 3)).refusal).toMatchObject({ code: 'throttled' })
+    click()
+    expect((await confirm(second!, 3)).ok).toBe(true)
 
     // One raised behind the first takes nothing from a press for the first
     if (view === 'off') return
-    const ask = async (change: object) => ((await way.ask('editor', 'security.request', { change })).result as { held: string }).held
-    const ahead = await ask({ kind: 'skipVerification', on: true })
-    press()
+    const ahead = heldId(await ask(skip))
+    await draws(ahead, 4)
+    pass(5000)
+    click()
     await ask({ kind: 'confirmOff', on: true })
-    expect((await confirm(ahead)).ok).toBe(true)
+    expect((await confirm(ahead, 4)).ok).toBe(true)
   })
+
+  // By main's clock it had waited its second long before the window opened, so only the page's greying held it
+  it('refuse a Confirm on a request that waited an hour with no window open until it was seen for 1 s (EP-88)', async () => {
+    const { pluginsManager, ask, confirm, open: opens, draws, pass, click, skips } = await atWindow({ confirmDelayMs: FIRST_IN_LINE_MS })
+    await pluginsManager.start()
+    const id = heldId(await ask(skip))
+    pass(3_600_000)
+    opens()
+    expect(await draws(id)).toMatchObject({ input: INPUT_DELAY_MS, confirm: FIRST_IN_LINE_MS })
+    for (const ms of [INPUT_DELAY_MS, FIRST_IN_LINE_MS - INPUT_DELAY_MS - 1]) {
+      pass(ms)
+      click()
+      expect((await confirm(id)).refusal).toMatchObject({ code: 'throttled' })
+    }
+    expect(await skips()).toBe(false)
+    pass(1)
+    click()
+    expect((await confirm(id)).ok).toBe(true)
+  })
+
+  it('refuse a Confirm whose click waited while main was stuck, for the 200 ms and for the second (EP-88)', async () => {
+    const { pluginsManager, ask, confirm, open: opens, draws, pass, stall, click, skips } = await atWindow({ confirmDelayMs: FIRST_IN_LINE_MS })
+    await pluginsManager.start()
+    const id = heldId(await ask(skip))
+    opens()
+    await draws(id)
+    pass(20)
+    stall(400, click)
+    expect((await confirm(id)).refusal).toMatchObject({ code: 'throttled' })
+    pass(500)
+    stall(5000, click)
+    expect((await confirm(id)).refusal).toMatchObject({ code: 'throttled' })
+    expect(await skips()).toBe(false)
+  })
+
+  it('refuse a Confirm naming a drawing other than the one its press saw, whichever is newer (EP-88)', async () => {
+    const { pluginsManager, ask, confirm, open: opens, draws, pass, click, skips } = await atWindow()
+    await pluginsManager.start()
+    const id = heldId(await ask(skip))
+    opens()
+    await draws(id, 2)
+    // Main's word of draw 3 got lost, then a Confirm of a drawing that went
+    for (const draw of [3, 1]) {
+      pass(5000)
+      click()
+      expect((await confirm(id, draw)).refusal).toMatchObject({ code: 'throttled' })
+    }
+    expect(await skips()).toBe(false)
+    click()
+    expect((await confirm(id, 2)).ok).toBe(true)
+  })
+
+  // Off, the view asks for no second. The 200 ms and the press on that request stay
+  it('hold a Confirm for the 200 ms and its own press with the security view off (EP-88)', async () => {
+    const { pluginsManager, confirm, requests, open: opens, draws, pass, click } = await atWindow({
+      prepare: dataDir => writeFolder(path.join(dataDir, 'plugins', 'alpha'), filesFor(workerManifest('alpha'))),
+      before: booted => { booted.state.switches.off.push('security-view') },
+      confirmDelayMs: FIRST_IN_LINE_MS,
+    })
+    await pluginsManager.start()
+    const id = (await requests())[0]!.id
+    opens()
+    // The page draws no Confirm yet, so its press saw none
+    await draws(null)
+    pass(5000)
+    click()
+    expect((await confirm(id)).refusal).toMatchObject({ code: 'throttled' })
+    await draws(id, 2)
+    pass(INPUT_DELAY_MS - 1)
+    click()
+    expect((await confirm(id, 2)).refusal).toMatchObject({ code: 'throttled' })
+    pass(1)
+    click()
+    expect((await confirm(id, 2)).ok).toBe(true)
+  })
+
+  const folder = path.resolve('/notes/picked')
 
   // The OS dialog closing gives the trusted window focus again, which restarts its input delay. A request the page sent
   // with the folder then was refused throttled, so no folder could be picked
   it('hold the folder picked in main\'s dialog for its Confirm, though closing the dialog restarted the input delay', async () => {
-    let now = 0
-    const fake = Object.assign(new EventEmitter(), { webContents: new EventEmitter(), focus() {}, isDestroyed: () => false })
-    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, quitting: () => false, showing: () => {}, clock: () => now })
-    const folder = path.resolve('/notes/picked')
+    const parts: { made: Awaited<ReturnType<typeof atWindow>> | null } = { made: null }
     const dialog: FolderDialog = async () => {
-      fake.emit('focus')
+      parts.made!.windows[0]!.emit('focus')
       return { canceled: false, filePaths: [folder] }
     }
-    let manager: { request(change: unknown, from: typeof trusted): Promise<unknown> } | null = null
-    const { router, pluginsManager } = await joined({
-      wire: {
-        windows: {
-          serve: async call => call.action === 'app.pickFolder' ? pickFolder(window, dialog, change => manager!.request(change, trusted)) : null,
-          armed: caller => window.armed(caller),
-          takePress: caller => window.takePress(caller),
-          first: request => window.first(request),
-        },
-      },
+    parts.made = await atWindow({
+      serve: async call => (call.action === 'app.pickFolder' ? pickFolder(parts.made!.window, dialog, change => parts.made!.pluginsManager.request(change, trusted)) : null),
     })
-    manager = pluginsManager
+    const { pluginsManager, way, ask, confirm, requests, open: opens, draws, pass, click } = parts.made
     await pluginsManager.start()
-    window.show()
-    fake.emit('show')
+    opens()
+    await draws(null)
     // The folder picked waits for the Confirm, so the pick itself is not held by the delay
-    const way = windowWay(router, { trusted })
-    const picked = await way.ask('trusted', 'app.pickFolder')
-    const held = (picked.result as { held: string }).held
+    const held = heldId(await way.ask('trusted', 'app.pickFolder'))
     expect(typeof held).toBe('string')
-    now = INPUT_DELAY_MS
-    const list = (await way.ask('trusted', 'security.list')).result as { requests: { id: string, kind: string }[] }
-    expect(list.requests).toMatchObject([{ id: held, kind: 'luoshu.pick' }])
+    expect(await requests()).toMatchObject([{ id: held, kind: 'luoshu.pick' }])
     // The delay the dialog restarted still holds the Confirm, and a request waits for one of its own
-    expect((await way.ask('trusted', 'security.request', { change: { kind: 'skipVerification', on: true } })).ok).toBe(true)
-    expect((await way.ask('trusted', 'security.confirm', { requestId: held })).refusal).toMatchObject({ code: 'throttled' })
-    now = 2 * INPUT_DELAY_MS
-    // The click that opened the dialog came before the delay it restarted, so the Confirm needs a press of its own
-    expect((await way.ask('trusted', 'security.confirm', { requestId: held })).refusal).toMatchObject({ code: 'throttled' })
-    fake.webContents.emit('before-mouse-event', { preventDefault() {} }, { type: 'mouseUp', button: 'left' })
-    expect((await way.ask('trusted', 'security.confirm', { requestId: held })).ok).toBe(true)
+    await draws(held, 2)
+    expect((await ask(skip, 'trusted')).ok).toBe(true)
+    pass(INPUT_DELAY_MS - 1)
+    click()
+    expect((await confirm(held, 2)).refusal).toMatchObject({ code: 'throttled' })
+    pass(1)
+    // The Confirm needs a press of its own
+    expect((await confirm(held, 2)).refusal).toMatchObject({ code: 'throttled' })
+    click()
+    expect((await confirm(held, 2)).ok).toBe(true)
     expect(((await way.ask('trusted', 'security.list')).result as { luoshu: string | null }).luoshu).toBe(folder)
   })
 
   // The dialog stays open as long as the human likes, so the click that opened it is taken as the call arrives
   it('apply the folder picked at once with confirmOff on, however long the dialog stayed open', async () => {
-    let now = 0
-    const fake = Object.assign(new EventEmitter(), { webContents: new EventEmitter(), focus() {}, isDestroyed: () => false })
-    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, quitting: () => false, showing: () => {}, clock: () => now })
-    const folder = path.resolve('/notes/picked')
+    const parts: { made: Awaited<ReturnType<typeof atWindow>> | null } = { made: null }
     const dialog: FolderDialog = async () => {
-      now += 10 * 60_000
-      fake.emit('focus')
+      parts.made!.pass(10 * 60_000)
+      parts.made!.windows[0]!.emit('focus')
       return { canceled: false, filePaths: [folder] }
     }
-    let manager: { request(change: unknown, from: typeof trusted): Promise<unknown> } | null = null
-    const { router, pluginsManager } = await joined({
+    parts.made = await atWindow({
       before: booted => { booted.state.switches.confirmOff = true },
-      wire: {
-        windows: {
-          serve: async call => call.action === 'app.pickFolder' ? pickFolder(window, dialog, change => manager!.request(change, trusted)) : null,
-          armed: caller => window.armed(caller),
-          takePress: caller => window.takePress(caller),
-          first: request => window.first(request),
-        },
-      },
+      serve: async call => (call.action === 'app.pickFolder' ? pickFolder(parts.made!.window, dialog, change => parts.made!.pluginsManager.request(change, trusted)) : null),
     })
-    manager = pluginsManager
+    const { pluginsManager, way, open: opens, draws, pass, click } = parts.made
     await pluginsManager.start()
-    window.show()
-    fake.emit('show')
-    const way = windowWay(router, { trusted })
+    opens()
+    await draws(null)
     // A press in the delay behind it counts for nothing, since the folder picked would apply at once
-    fake.webContents.emit('before-mouse-event', { preventDefault() {} }, { type: 'mouseDown', button: 'left' })
-    fake.webContents.emit('before-mouse-event', { preventDefault() {} }, { type: 'mouseUp', button: 'left' })
+    click()
     expect((await way.ask('trusted', 'app.pickFolder')).refusal).toMatchObject({ code: 'throttled' })
-    now = INPUT_DELAY_MS
+    pass(INPUT_DELAY_MS)
     expect((await way.ask('trusted', 'app.pickFolder')).refusal).toMatchObject({ code: 'throttled' })
-    fake.webContents.emit('before-mouse-event', { preventDefault() {} }, { type: 'mouseUp', button: 'left' })
+    click()
     expect((await way.ask('trusted', 'app.pickFolder')).result).toEqual({ applied: true })
   })
 
   // A click still on its way as hetu quits. The request stays held and ends with the run, as one nobody answered does
   it('leave a change that waited for its Confirm unapplied when the Confirm comes after a quit started (EP-23.21)', async () => {
-    let now = 0
     let quitting = false
-    const fake = Object.assign(new EventEmitter(), { webContents: new EventEmitter(), focus() {}, isDestroyed: () => false })
-    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, quitting: () => quitting, showing: () => {}, clock: () => now })
-    const { router, pluginsManager } = await joined({
-      wire: {
-        windows: {
-          serve: async () => null,
-          armed: caller => window.armed(caller),
-          takePress: caller => window.takePress(caller),
-          first: request => window.first(request),
-        },
-      },
-    })
+    const { pluginsManager, ask, confirm, requests, skips, open: opens, draws, pass, click } = await atWindow({ quitting: () => quitting })
     await pluginsManager.start()
-    window.show()
-    fake.emit('show')
-    const way = windowWay(router, { trusted })
-    const { held } = (await way.ask('trusted', 'security.request', { change: { kind: 'skipVerification', on: true } })).result as { held: string }
-    const list = async () => (await way.ask('trusted', 'security.list')).result as { requests: { id: string }[], switches: { skipVerification: boolean } }
-    now = INPUT_DELAY_MS
-    fake.webContents.emit('before-mouse-event', { preventDefault() {} }, { type: 'mouseUp', button: 'left' })
+    opens()
+    const id = heldId(await ask(skip, 'trusted'))
+    await draws(id)
+    pass(5000)
+    click()
     quitting = true
-    expect((await way.ask('trusted', 'security.confirm', { requestId: held })).refusal).toMatchObject({ code: 'throttled' })
-    expect(await list()).toMatchObject({ requests: [{ id: held }], switches: { skipVerification: false } })
+    expect((await confirm(id)).refusal).toMatchObject({ code: 'throttled' })
+    expect([await requests(), await skips()]).toMatchObject([[{ id }], false])
     // The same press counts with no quit under way, so the quit alone refused it
     quitting = false
-    expect((await way.ask('trusted', 'security.confirm', { requestId: held })).ok).toBe(true)
-    expect(await list()).toMatchObject({ requests: [], switches: { skipVerification: true } })
+    expect((await confirm(id)).ok).toBe(true)
+    expect([await requests(), await skips()]).toEqual([[], true])
   })
 
   it('ask for nothing when the human cancels the folder dialog', async () => {
-    let now = 0
-    const fake = Object.assign(new EventEmitter(), { webContents: new EventEmitter(), focus() {}, isDestroyed: () => false })
-    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, quitting: () => false, showing: () => {}, clock: () => now })
     const asked: unknown[] = []
     const dialog: FolderDialog = async () => ({ canceled: true, filePaths: [] })
-    const { router, pluginsManager } = await joined({
-      wire: {
-        windows: {
-          serve: async call => call.action === 'app.pickFolder' ? pickFolder(window, dialog, async change => { asked.push(change); return null }) : null,
-          armed: caller => window.armed(caller),
-          takePress: caller => window.takePress(caller),
-          first: request => window.first(request),
-        },
-      },
+    const parts: { made: Awaited<ReturnType<typeof atWindow>> | null } = { made: null }
+    parts.made = await atWindow({
+      serve: async call => (call.action === 'app.pickFolder' ? pickFolder(parts.made!.window, dialog, async change => { asked.push(change); return null }) : null),
     })
-    await pluginsManager.start()
-    window.show()
-    fake.emit('show')
-    now = INPUT_DELAY_MS
-    const way = windowWay(router, { trusted })
-    expect((await way.ask('trusted', 'app.pickFolder')).result).toBeNull()
+    await parts.made.pluginsManager.start()
+    parts.made.open()
+    expect((await parts.made.way.ask('trusted', 'app.pickFolder')).result).toBeNull()
     expect(asked).toEqual([])
   })
 

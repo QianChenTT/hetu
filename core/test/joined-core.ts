@@ -6,10 +6,10 @@ import type { Caller } from '../api/envelope.ts'
 import { boot, type Booted } from '../backend/boot/boot.ts'
 import { defaultSwitches, StateStore, type Plugin, type Switches } from '../backend/boot/state.ts'
 import { wireCore, type WireOptions } from '../backend/wire.ts'
-import { FakeRuntime, filesFor, tempBase, until, workerManifest, writeApproved, writeDoor, writeFolder, type Files } from './plugins-manager-fakes.ts'
+import { FakeRuntime, filesFor, pressed, type Pressed, tempBase, until, workerManifest, writeApproved, writeDoor, writeFolder, type Files } from './plugins-manager-fakes.ts'
 
 export type CoreDirs = { base: string, installDir: string, dataDir: string, folder: string, store: StateStore }
-export type Core = ReturnType<typeof wireCore> & CoreDirs & { booted: Booted, runtime: FakeRuntime }
+export type Core = ReturnType<typeof wireCore> & { pluginsManager: Pressed } & CoreDirs & { booted: Booted, runtime: FakeRuntime }
 type Folders = Record<string, { files: Files, entry?: Partial<Plugin> }>
 
 // Worker folder plugins approved at class 4, each with the grants given
@@ -63,7 +63,8 @@ export async function joinedCore(options: {
   options.booted?.(booted)
   const runtime = new FakeRuntime()
   runtime.behave = options.behave ?? {}
-  const core: Core = { ...wireCore({ booted, installDir, doorFile, runtime, confirmDelayMs: 0, ...options.wire }), ...dirs, booted, runtime }
+  const wired = wireCore({ booted, installDir, doorFile, runtime, confirmDelayMs: 0, ...options.wire })
+  const core: Core = { ...wired, pluginsManager: pressed(wired.pluginsManager), ...dirs, booted, runtime }
   const { pluginsManager, router, recording } = core
   const closePorts = () => {
     for (const port of runtime.ports) port.close()

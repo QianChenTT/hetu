@@ -247,7 +247,6 @@ A fake is found by its name (`fake` or `memory`, as a function or a class) or by
 - `FakePortMain` in `core/test/runtime-electron.test.ts`
 - `FakeSession` in `core/test/runtime-sessions.test.ts`
 - `fakePipe` in `core/test/runtime-shim.test.ts`
-- `FakeWindow` in `core/test/runtime-trusted.test.ts`
 - `FakeParent` in `core/test/runtime-utility-child.test.ts`
 - `FakePortMain` in `core/test/runtime-utility-child.test.ts`
 - `FakeChild` in `core/test/runtime-utility.test.ts`
@@ -262,8 +261,8 @@ A fake is found by its name (`fake` or `memory`, as a function or a class) or by
 - `sdkTransport` in `core/test/sdk-fakes.ts`
 - `FakePortMain` in `core/test/sdk-utility.test.ts`
 - `FakePort` in `core/test/sdk-worker.test.ts`
+- `FakeWindow` in `core/test/seen-window.ts`
 - `fakeGh` in `core/test/sign-release.test.ts`
-- `FakeWindow` in `core/test/trusted-seen.test.ts`
 - `fakeLater` in `core/test/updater.test.ts`
 - `FakePort` in `core/test/workers-host.test.ts`
 - `FakeWorker` in `core/test/workers-host.test.ts`

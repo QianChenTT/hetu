@@ -1,221 +1,228 @@
-import { EventEmitter } from 'node:events'
 import { describe, expect, it } from 'vitest'
 import type { Caller } from '../api/envelope.ts'
-import { FIRST_IN_LINE_MS, type FolderDialog, INPUT_DELAY_MS, TrustedInput, keepsOpen, pickFolder, pickPlugins, PRESS_MS, TrustedWindow, type TrustedLike } from '../backend/runtime/trusted.ts'
+import { FIRST_IN_LINE_MS, type FolderDialog, INPUT_DELAY_MS, keepsOpen, pickFolder, pickPlugins, PRESS_MS, type TrustedLike } from '../backend/runtime/trusted.ts'
+import { inputEvent, key, mouse, seenWindow } from './seen-window.ts'
 
-const key = (type: 'keyDown' | 'keyUp', code: string, isAutoRepeat = false) => ({ type, code, key: code === 'Space' ? ' ' : code.replace('Numpad', ''), isAutoRepeat })
-const mouse = (type: string, button: 'left' | 'right' | 'middle' = 'left') => ({ type, button })
-
-function clocked() {
-  let now = 0
-  const delay = new TrustedInput(() => now)
-  return { delay, at: (ms: number) => { now = ms } }
+function trusted() {
+  let quitting = false
+  const parts = seenWindow(() => quitting)
+  return { ...parts, quit: (on: boolean) => { quitting = on } }
 }
 
-describe('the input delay', () => {
+// The window open and in focus with request a first in line, its Confirm just said to be painted
+function said() {
+  const parts = trusted()
+  parts.window.first('a')
+  parts.open()
+  parts.say()
+  return parts
+}
+
+const editorCaller: Caller = { kind: 'window', role: 'editor', n: 1 }
+type Parts = ReturnType<typeof said>
+
+describe('the press behind a call', () => {
   it('waits 200 ms for focus and keeps a request first in line 1000 ms (D-878)', () => {
     expect(INPUT_DELAY_MS).toBe(200)
     expect(FIRST_IN_LINE_MS).toBe(1000)
     expect(PRESS_MS).toBe(FIRST_IN_LINE_MS)
   })
 
-  // Whether a whole press and release of a key or a button counts for a call now
-  const clicks = (delay: TrustedInput) => {
-    delay.mouse(mouse('mouseDown'))
-    delay.mouse(mouse('mouseUp'))
-    return delay.takePress()
-  }
-
-  it('counts no press until the window shows', () => {
-    const { delay, at } = clocked()
-    at(5000)
-    expect(delay.armed()).toBe(false)
-    expect(clicks(delay)).toBe(false)
+  it('is none before the page said its word, however long the window shows (EP-88)', () => {
+    const { open, pass, click, take } = trusted()
+    open()
+    pass(60_000)
+    click()
+    expect(take()).toBeNull()
   })
 
-  it('arms INPUT_DELAY_MS after the window shows and again after each time it gains focus (D-878)', () => {
-    const { delay, at } = clocked()
-    delay.restart()
-    at(INPUT_DELAY_MS - 1)
-    expect(delay.armed()).toBe(false)
-    at(INPUT_DELAY_MS)
-    expect(delay.armed()).toBe(true)
-    delay.restart()
-    expect(delay.armed()).toBe(false)
-    at(2 * INPUT_DELAY_MS)
-    expect(delay.armed()).toBe(true)
+  it('is one that went down INPUT_DELAY_MS after the word, and none before, its late release included (EP-88)', () => {
+    const { pass, click, sendMouse, take } = said()
+    click()
+    expect(take()).toBeNull()
+    pass(INPUT_DELAY_MS - 1)
+    sendMouse('mouseDown')
+    pass(5000)
+    sendMouse('mouseUp')
+    expect(take()).toBeNull()
+    click()
+    expect(take()).toMatchObject({ request: 'a' })
   })
 
-  it('counts a whole press past the delay and none inside it', () => {
-    const { delay, at } = clocked()
-    delay.restart()
-    expect(clicks(delay)).toBe(false)
-    at(INPUT_DELAY_MS - 1)
-    expect(clicks(delay)).toBe(false)
-    at(INPUT_DELAY_MS)
-    expect(clicks(delay)).toBe(true)
+  it('counts at 200 ms to the ms', () => {
+    const { pass, click, take } = said()
+    pass(INPUT_DELAY_MS)
+    click()
+    expect(take()).toEqual({ request: 'a', seenMs: INPUT_DELAY_MS, draw: 1 })
   })
 
-  it('counts no release inside the delay, of a press made before it or of one made elsewhere', () => {
-    const { delay, at } = clocked()
-    delay.restart()
-    at(INPUT_DELAY_MS)
-    delay.mouse(mouse('mouseDown'))
-    delay.restart()
-    delay.mouse(mouse('mouseUp'))
-    delay.key(key('keyUp', 'Enter'))
-    expect(delay.takePress()).toBe(false)
+  it('says how long its request had been seen as it went down, not as it was let go or taken (EP-88)', () => {
+    const { pass, sendMouse, take } = said()
+    pass(300)
+    sendMouse('mouseDown')
+    pass(5000)
+    sendMouse('mouseUp')
+    pass(500)
+    expect(take()).toEqual({ request: 'a', seenMs: 300, draw: 1 })
   })
 
-  it('counts no press of a key or a button that went down in the delay, its repeats and its late release included', () => {
-    const { delay, at } = clocked()
-    delay.restart()
-    delay.key(key('keyDown', 'Enter'))
-    delay.mouse(mouse('mouseDown'))
-    at(5000)
-    delay.key(key('keyDown', 'Enter', true))
-    delay.key(key('keyUp', 'Enter'))
-    delay.mouse(mouse('mouseUp'))
-    expect(delay.takePress()).toBe(false)
+  it('names no request when the page draws none or another than the first in line', () => {
+    for (const request of [null, 'b']) {
+      const { open, window, say, pass, click, take } = trusted()
+      window.first('a')
+      open()
+      say({ request })
+      pass(5000)
+      click()
+      expect(take()).toEqual({ request: null, seenMs: 0, draw: 1 })
+    }
   })
 
-  it('counts the next press of a key or a button whose release in the delay never came', () => {
-    const { delay, at } = clocked()
-    delay.restart()
-    delay.key(key('keyDown', 'Enter'))
-    delay.mouse(mouse('mouseDown'))
-    at(5000)
-    delay.key(key('keyDown', 'Enter'))
-    delay.key(key('keyUp', 'Enter'))
-    expect(delay.takePress()).toBe(true)
-    expect(clicks(delay)).toBe(true)
-  })
-
-  it('counts the release of a button pressed while armed, even once a focus restarted the delay', () => {
-    const { delay, at } = clocked()
-    delay.restart()
-    at(INPUT_DELAY_MS)
-    delay.mouse(mouse('mouseDown'))
-    delay.restart()
-    at(5000)
-    delay.mouse(mouse('mouseUp'))
-    expect(delay.takePress()).toBe(true)
-  })
-})
-
-describe('the press behind a call', () => {
-  function armedNow() {
-    const made = clocked()
-    made.delay.restart()
-    made.at(INPUT_DELAY_MS)
-    return { ...made, now: INPUT_DELAY_MS }
-  }
-
-  it('is none with no input', () => {
-    expect(armedNow().delay.takePress()).toBe(false)
+  // A release with no down seen counted before
+  it.each([
+    ['the left button’s', ({ sendMouse }: Parts) => sendMouse('mouseUp')],
+    ['Enter’s', ({ sendKey }: Parts) => sendKey('keyUp', 'Enter')],
+    ['the number pad Enter’s', ({ sendKey }: Parts) => sendKey('keyUp', 'NumpadEnter')],
+    ['Space’s', ({ sendKey }: Parts) => sendKey('keyUp', 'Space')],
+    ['Enter’s after a repeat alone', ({ sendKey }: Parts) => (sendKey('keyDown', 'Enter', true), sendKey('keyUp', 'Enter'))],
+  ])('is none from %s release with no down seen (EP-88)', (_name, act) => {
+    const parts = said()
+    parts.pass(5000)
+    act(parts)
+    expect(parts.take()).toBeNull()
   })
 
   it.each([
-    ['the left button’s release', (delay: TrustedInput) => (delay.mouse(mouse('mouseDown')), delay.mouse(mouse('mouseUp'))), true],
-    ['a release that names no button', (delay: TrustedInput) => delay.mouse({ type: 'mouseUp' }), true],
-    ['Enter’s release', (delay: TrustedInput) => (delay.key(key('keyDown', 'Enter')), delay.key(key('keyUp', 'Enter'))), true],
-    ['the number pad Enter’s release', (delay: TrustedInput) => delay.key(key('keyUp', 'NumpadEnter')), true],
-    ['Space’s release', (delay: TrustedInput) => delay.key(key('keyUp', 'Space')), true],
-    ['a button going down', (delay: TrustedInput) => delay.mouse(mouse('mouseDown')), false],
-    ['Enter going down', (delay: TrustedInput) => delay.key(key('keyDown', 'Enter')), false],
-    ['the right button’s release', (delay: TrustedInput) => delay.mouse(mouse('mouseUp', 'right')), false],
-    ['another key’s release', (delay: TrustedInput) => delay.key(key('keyUp', 'Tab')), false],
-    ['a move', (delay: TrustedInput) => delay.mouse(mouse('mouseMove')), false],
-  ] as const)('%s', (_name, act, counts) => {
-    const { delay } = armedNow()
-    act(delay)
-    expect(delay.takePress()).toBe(counts)
-    expect(delay.takePress()).toBe(false)
+    ['the left button', (parts: Parts) => parts.click(), true],
+    ['a button with no name', ({ windows }: Parts) => {
+      for (const type of ['mouseDown', 'mouseUp']) windows[0]!.webContents.emit('before-mouse-event', inputEvent(), { type })
+    }, true],
+    ['Enter', ({ sendKey }: Parts) => (sendKey('keyDown', 'Enter'), sendKey('keyUp', 'Enter')), true],
+    ['the number pad Enter', ({ sendKey }: Parts) => (sendKey('keyDown', 'NumpadEnter'), sendKey('keyUp', 'NumpadEnter')), true],
+    ['Space', ({ sendKey }: Parts) => (sendKey('keyDown', 'Space'), sendKey('keyUp', 'Space')), true],
+    ['a button going down alone', ({ sendMouse }: Parts) => sendMouse('mouseDown'), false],
+    ['Enter going down alone', ({ sendKey }: Parts) => sendKey('keyDown', 'Enter'), false],
+    ['the right button', ({ sendMouse }: Parts) => (sendMouse('mouseDown', 'right'), sendMouse('mouseUp', 'right')), false],
+    ['another key', ({ sendKey }: Parts) => (sendKey('keyDown', 'Tab'), sendKey('keyUp', 'Tab')), false],
+    ['one button down and another up', ({ sendMouse }: Parts) => (sendMouse('mouseDown', 'right'), sendMouse('mouseUp')), false],
+    ['a move', ({ sendMouse }: Parts) => sendMouse('mouseMove'), false],
+  ])('from %s', (_name, act, counts) => {
+    const parts = said()
+    parts.pass(5000)
+    act(parts)
+    expect(parts.take() !== null).toBe(counts)
+    expect(parts.take()).toBeNull()
   })
 
-  it('counts each press once, for PRESS_MS from its release (D-768)', () => {
-    const { delay, at, now } = armedNow()
-    delay.mouse(mouse('mouseUp'))
-    delay.mouse(mouse('mouseUp'))
-    expect([delay.takePress(), delay.takePress(), delay.takePress()]).toEqual([true, true, false])
-    delay.mouse(mouse('mouseUp'))
-    at(now + PRESS_MS)
-    expect(delay.takePress()).toBe(true)
-    delay.mouse(mouse('mouseUp'))
-    at(now + 2 * PRESS_MS + 1)
-    expect(delay.takePress()).toBe(false)
+  it('keeps its down through a held key’s repeats, one that went down too early included (EP-88)', () => {
+    const { pass, sendKey, take } = said()
+    pass(100)
+    sendKey('keyDown', 'Enter')
+    pass(2000)
+    sendKey('keyDown', 'Enter', true)
+    sendKey('keyUp', 'Enter')
+    expect(take()).toBeNull()
+    const other = said()
+    other.pass(300)
+    other.sendKey('keyDown', 'Enter')
+    other.pass(2000)
+    other.sendKey('keyDown', 'Enter', true)
+    other.sendKey('keyUp', 'Enter')
+    expect(other.take()).toMatchObject({ seenMs: 300 })
   })
 
-  it('is none from a key or a button that went down in the delay, its late release included', () => {
-    const { delay, at, now } = armedNow()
-    delay.restart()
-    delay.mouse(mouse('mouseDown'))
-    delay.key(key('keyDown', 'Enter'))
-    delay.mouse(mouse('mouseUp'))
-    at(now + INPUT_DELAY_MS)
-    delay.key(key('keyUp', 'Enter'))
-    expect(delay.takePress()).toBe(false)
+  it('counts the next press of a key or a button whose release in the delay never came', () => {
+    const { pass, sendKey, sendMouse, click, take } = said()
+    sendKey('keyDown', 'Enter')
+    sendMouse('mouseDown')
+    pass(5000)
+    sendKey('keyDown', 'Enter')
+    sendKey('keyUp', 'Enter')
+    expect(take()).not.toBeNull()
+    click()
+    expect(take()).not.toBeNull()
   })
 
-  it('goes when the window shows, gains focus or loads again', () => {
-    const { delay, at, now } = armedNow()
-    delay.mouse(mouse('mouseUp'))
-    delay.restart()
-    at(now + INPUT_DELAY_MS)
-    expect(delay.takePress()).toBe(false)
+  const anew: [string, (parts: Parts) => void][] = [
+    ...['show', 'focus', 'restore', 'move', 'resize'].map((event): [string, (parts: Parts) => void] => [`the window’s ${event}`, ({ windows }) => void windows[0]!.emit(event)]),
+    ...['did-start-loading', 'did-navigate'].map((event): [string, (parts: Parts) => void] => [`its page’s ${event}`, ({ windows }) => void windows[0]!.webContents.emit(event)]),
+    ['another request first in line', ({ window }) => window.first('b')],
+    ['another draw', ({ say }) => void say({ draw: 2 })],
+    ['a draw not painted yet', ({ drew }) => void drew({ draw: 2, painted: false })],
+  ]
+  // A button held through a focus counted once the delay passed again, and a script could time its Confirm to it
+  it.each(anew)('is none once %s came after its down or its release, whatever is seen since (EP-88)', (_name, act) => {
+    const held = said()
+    held.pass(5000)
+    held.sendMouse('mouseDown')
+    act(held)
+    held.say({ draw: 3 })
+    held.pass(5000)
+    held.sendMouse('mouseUp')
+    expect(held.take()).toBeNull()
+    const released = said()
+    released.pass(5000)
+    released.click()
+    act(released)
+    expect(released.take()).toBeNull()
+  })
+
+  it('stands through the same word said again and a loss of focus, neither of which starts a count', () => {
+    const { windows, pass, say, click, take } = said()
+    pass(1500)
+    click()
+    say()
+    windows[0]!.emit('blur')
+    expect(take()!.seenMs).toBeGreaterThanOrEqual(FIRST_IN_LINE_MS)
+  })
+
+  // Contract run 5. Two fast clicks counted for two calls before
+  it('is the newest one, the ones before it gone with it, for PRESS_MS from its release (EP-88)', () => {
+    const { pass, click, take } = said()
+    pass(600)
+    click()
+    pass(250)
+    click()
+    expect(take()).toMatchObject({ seenMs: 850 })
+    expect(take()).toBeNull()
+    click()
+    pass(PRESS_MS)
+    expect(take()).not.toBeNull()
+    click()
+    pass(PRESS_MS + 1)
+    expect(take()).toBeNull()
+  })
+
+  it('is each click’s own when each has its call: 0.6 s then 1.2 s (EP-88)', () => {
+    const { pass, click, take } = said()
+    pass(600)
+    click()
+    expect(take()).toMatchObject({ seenMs: 600 })
+    pass(600)
+    click()
+    expect(take()!.seenMs).toBeGreaterThanOrEqual(FIRST_IN_LINE_MS)
   })
 })
 
-// A BrowserWindow as the trusted window uses it
-class FakeWindow extends EventEmitter {
-  readonly webContents = new EventEmitter()
-  destroyed = false
-  shown = 0
-  focused = 0
-
-  show(): void {
-    this.shown++
-    this.emit('show')
-  }
-
-  focus(): void {
-    this.focused++
-    this.emit('focus')
-  }
-
-  isDestroyed(): boolean {
-    return this.destroyed
-  }
-
-  close(): void {
-    this.destroyed = true
-    this.emit('closed')
-  }
-}
-
-function event() {
-  return { prevented: false, preventDefault() { this.prevented = true } }
-}
-
-function trusted() {
-  let now = 0
-  let quitting = false
-  const windows: FakeWindow[] = []
-  const window = new TrustedWindow({
-    open: () => {
-      const made = new FakeWindow()
-      windows.push(made)
-      return made as unknown as TrustedLike
-    },
-    quitting: () => quitting,
-    showing: () => {},
-    clock: () => now,
+describe('a press read once main woke', () => {
+  // Contract run 3
+  it('is none when it went down 20 ms after the word with main stuck for 400 ms, and none of its release (EP-88)', () => {
+    const { pass, stall, sendMouse, take } = said()
+    pass(20)
+    stall(400, () => sendMouse('mouseDown'))
+    pass(1000)
+    sendMouse('mouseUp')
+    expect(take()).toBeNull()
   })
-  return { window, windows, at: (ms: number) => { now = ms }, quit: (on: boolean) => { quitting = on } }
-}
 
-const trustedCaller: Caller = { kind: 'window', role: 'trusted', n: 1 }
-const editorCaller: Caller = { kind: 'window', role: 'editor', n: 1 }
+  // The named bound: each late tick adds 50 ms at most
+  it.each([[3, null], [4, 200], [19, 950], [20, 1000]] as const)('after %i late ticks in a row is of a request seen for %s ms (EP-88)', (ticks, seenMs) => {
+    const { stall, click, take } = said()
+    for (let i = 1; i < ticks; i++) stall(400)
+    stall(400, click)
+    expect(take()?.seenMs ?? null).toBe(seenMs)
+  })
+})
 
 describe('the trusted window', () => {
   it('opens one window and focuses it when asked again', () => {
@@ -234,64 +241,41 @@ describe('the trusted window', () => {
     expect(windows).toHaveLength(2)
   })
 
-  it('counts a Confirm only from the trusted window, past the delay since it showed or gained focus', () => {
-    const { window, windows, at } = trusted()
-    expect(window.armed(trustedCaller)).toBe(false)
-    window.show()
-    windows[0].emit('show')
-    expect(window.armed(trustedCaller)).toBe(false)
-    at(INPUT_DELAY_MS)
-    expect(window.armed(trustedCaller)).toBe(true)
-    expect(window.armed(editorCaller)).toBe(false)
-    windows[0].emit('focus')
-    expect(window.armed(trustedCaller)).toBe(false)
-    at(2 * INPUT_DELAY_MS)
-    expect(window.armed(trustedCaller)).toBe(true)
+  it('gives a press only to the trusted window, once, and none once it closed (D-800)', () => {
+    const { window, windows, pass, click, take } = said()
+    pass(5000)
+    click()
+    expect(window.takePress(editorCaller)).toBeNull()
+    expect(take()).not.toBeNull()
+    expect(take()).toBeNull()
+    click()
     windows[0].close()
-    expect(window.armed(trustedCaller)).toBe(false)
+    expect(take()).toBeNull()
   })
 
-  it('takes a press only for the trusted window, as main lets its release through (D-800)', () => {
-    const { window, windows, at } = trusted()
-    expect(window.takePress(trustedCaller)).toBe(false)
-    window.show()
-    windows[0].emit('show')
-    at(INPUT_DELAY_MS)
-    windows[0].webContents.emit('before-mouse-event', event(), mouse('mouseUp'))
-    expect(window.takePress(editorCaller)).toBe(false)
-    expect(window.takePress(trustedCaller)).toBe(true)
-    expect(window.takePress(trustedCaller)).toBe(false)
-    windows[0].webContents.emit('before-input-event', event(), key('keyUp', 'Enter'))
-    windows[0].close()
-    expect(window.takePress(trustedCaller)).toBe(false)
-  })
-
-  // A reload was a new page armed at once
-  it('starts the delay again whenever its page starts loading', () => {
-    const { window, windows, at } = trusted()
-    window.show()
-    windows[0].emit('show')
-    at(INPUT_DELAY_MS)
-    expect(window.armed(trustedCaller)).toBe(true)
-    windows[0].webContents.emit('did-start-loading')
-    expect(window.armed(trustedCaller)).toBe(false)
+  it('takes no input of a window that went as the open one’s (EP-88)', () => {
+    const { windows, open, say, pass, sendMouse, take } = said()
+    pass(5000)
+    windows[0].destroyed = true
+    open()
+    say()
+    pass(5000)
+    for (const type of ['mouseDown', 'mouseUp']) windows[0].webContents.emit('before-mouse-event', inputEvent(), mouse(type))
+    expect(take()).toBeNull()
+    sendMouse('mouseDown')
+    windows[0].webContents.emit('before-mouse-event', inputEvent(), mouse('mouseUp'))
+    expect(take()).toBeNull()
   })
 
   it('lets every input go on to the page, in the delay too, and counts none of it in it', () => {
-    const { window, windows, at } = trusted()
-    window.show()
-    windows[0].emit('show')
-    const events = [event(), event(), event(), event()]
+    const { windows, take } = said()
+    const events = [inputEvent(), inputEvent(), inputEvent(), inputEvent()]
     windows[0].webContents.emit('before-input-event', events[0], key('keyDown', 'Enter'))
     windows[0].webContents.emit('before-mouse-event', events[1], mouse('mouseDown'))
     windows[0].webContents.emit('before-mouse-event', events[2], mouse('mouseUp'))
     windows[0].webContents.emit('before-mouse-event', events[3], mouse('mouseMove'))
     expect(events.map(each => each.prevented)).toEqual([false, false, false, false])
-    expect(window.takePress(trustedCaller)).toBe(false)
-    at(INPUT_DELAY_MS)
-    windows[0].webContents.emit('before-mouse-event', event(), mouse('mouseDown'))
-    windows[0].webContents.emit('before-mouse-event', event(), mouse('mouseUp'))
-    expect(window.takePress(trustedCaller)).toBe(true)
+    expect(take()).toBeNull()
   })
 })
 
@@ -354,14 +338,14 @@ describe('the trusted window and its pickers once a quit started', () => {
     expect(requested).toEqual([])
   })
 
-  it('counts no Confirm that comes after the quit started, though the window is past its delay (EP-23.21)', () => {
-    const { window, windows, at, quit } = trusted()
-    window.show()
-    windows[0].emit('show')
-    at(INPUT_DELAY_MS)
-    expect(window.armed(trustedCaller)).toBe(true)
+  it('gives no press once a quit started, though one counted before it (EP-23.21, EP-88)', () => {
+    const { pass, click, take, quit } = said()
+    pass(5000)
+    click()
     quit(true)
-    expect(window.armed(trustedCaller)).toBe(false)
+    expect(take()).toBeNull()
+    quit(false)
+    expect(take()).not.toBeNull()
   })
 })
 
