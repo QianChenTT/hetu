@@ -18,7 +18,7 @@ const longFunctions = {
   'core/backend/policy/gate/actions.ts': 128,
   'core/backend/providers/exec/exec.ts': 122,
   'core/backend/providers/history/history.ts': 313,
-  'core/backend/providers/luoshu/luoshu.ts': 568,
+  'core/backend/providers/luoshu/luoshu.ts': 552,
   'core/backend/providers/storage/store.ts': 93,
   'core/backend/updater/updater.ts': 109,
   'core/frontend/editor/draw.ts': 115,
@@ -30,7 +30,7 @@ const longFunctions = {
 
 // File to its lines. Over the limit before the check, split when next changed
 const longFiles = {
-  'core/backend/providers/luoshu/luoshu.ts': 817,
+  'core/backend/providers/luoshu/luoshu.ts': 802,
 }
 
 // Source: shipped code and tooling. Tests, built output and installed packages are not. fixtures/ holds the inputs the
