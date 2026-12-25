@@ -178,6 +178,8 @@ Tier 0's other tests, by file
 ### core/test/tier0/journeys/notes.real.test.ts
 
 - a note's life on the driven build > opens three notes, reopens one in its own tab and leaves focus in Files after each open
+- a note's life on the driven build > keeps focus out of the note after the first open when Files takes the press 600 ms late
+- a note's life on the driven build > keeps focus out of the note after the first open when main tells the page 80 ms late
 - a note's life on the driven build > finds a note whose path has a space in Search and opens it from its row
 - a note's life on the driven build > types into a note and saves it with ⌘S through main
 - a note's life on the driven build > creates a new note from Files and types next

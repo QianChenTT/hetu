@@ -253,6 +253,12 @@ export function letInAfterPress(letIn: string | null, press: PagePress, places: 
   return places.boxes.slice(rank + 1).some(over => holds(over, press)) ? null : letIn
 }
 
+// The editor page's channels to main and back, as Electron's webContents has them
+type PageChannels = {
+  ipc: { on(channel: string, listener: (event: { senderFrame: unknown }, told: unknown) => void): unknown }
+  send(channel: string, ...args: unknown[]): void
+}
+
 // What main knows of the frame the editor page let focus into. The page's word lets a frame in, the press it last
 // heard of numbered, and main takes it only once the page heard every press main pushed, so a word older than a press
 // never undoes what that press ended. Main tests each press itself against where the page last placed its frames
@@ -260,6 +266,14 @@ export class LetIn {
   private url: string | null = null
   private places: FramePlaces | null = null
   private presses = 0
+
+  // Hears the page's words on its window's channels, those fromPage lets through alone. The page's ask for the last press
+  // is answered at once on the way the presses take, so the answer reaches the page after every press pushed before it
+  listen(contents: PageChannels, fromPage: (event: { senderFrame: unknown }) => boolean): void {
+    contents.ipc.on('hetu:focus-let-in', (event, told) => fromPage(event) && this.told(told))
+    contents.ipc.on('hetu:frames-at', (event, told) => fromPage(event) && this.placed(told))
+    contents.ipc.on('hetu:presses-asked', (event, ask) => fromPage(event) && contents.send('hetu:presses-pushed', { ask, n: this.presses }))
+  }
 
   // The frame let in, null for none, so a key headed for any frame is dropped
   current(): string | null {

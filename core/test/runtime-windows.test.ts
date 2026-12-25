@@ -657,6 +657,40 @@ describe('what main holds of the frame let in, the page\'s word and its own pres
     expect(letIn.current()).toBe(null)
   })
 
+  // The page's channels, each word heard in turn and each answer kept
+  const listening = (own: boolean) => {
+    const heard = new Map<string, (event: { senderFrame: unknown }, told: unknown) => void>()
+    const sent: [string, unknown][] = []
+    const letIn = placed()
+    letIn.listen({ ipc: { on: (channel, listener) => heard.set(channel, listener) }, send: (channel, told) => void sent.push([channel, told]) }, () => own)
+    return { letIn, sent, say: (channel: string, told: unknown) => heard.get(channel)!({ senderFrame: null }, told) }
+  }
+
+  it('answers the page\'s ask at once with the number of the last press it pushed, 0 before the first and once the page went (EP-23.25)', () => {
+    const { letIn, sent, say } = listening(true)
+    say('hetu:presses-asked', 1)
+    letIn.pressed(at(150, 300))
+    letIn.pressed(at(450, 300))
+    say('hetu:presses-asked', 2)
+    letIn.unloaded()
+    say('hetu:presses-asked', 1)
+    expect(sent).toEqual([['hetu:presses-pushed', { ask: 1, n: 0 }], ['hetu:presses-pushed', { ask: 2, n: 2 }], ['hetu:presses-pushed', { ask: 1, n: 0 }]])
+  })
+
+  it('hears the page\'s own frame alone, a frame\'s word or ask changing and answering nothing', () => {
+    const own = listening(true)
+    own.say('hetu:focus-let-in', { url: kanbanAt, seen: 0 })
+    expect(own.letIn.current()).toBe(kanbanAt)
+    own.say('hetu:frames-at', null)
+    own.letIn.pressed(at(150, 300))
+    expect(own.letIn.current()).toBe(null)
+    const other = listening(false)
+    other.say('hetu:focus-let-in', { url: kanbanAt, seen: 0 })
+    other.say('hetu:presses-asked', 1)
+    expect(other.letIn.current()).toBe(null)
+    expect(other.sent).toEqual([])
+  })
+
   it('forgets everything with the page, counting presses again from none', () => {
     const letIn = placed()
     letIn.pressed(at(150, 300))

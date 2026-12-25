@@ -414,11 +414,10 @@ async function start(): Promise<void> {
       // press main pushes lands outside it by where the page placed its frames. None at first, so a key headed for any
       // frame before the page's word is dropped
       const letIn = new LetIn()
-      // Main hears the page's word on it, with the last press the page heard, and where the page placed its frames, each
-      // word from the page's own frame only
+      // Main hears the page's word on it, with the last press the page heard, where the page placed its frames and its ask
+      // of the last press pushed, each from the page's own frame only
       const fromPage = (event: { senderFrame: unknown }) => checkSender(event.senderFrame as SenderFrame | null, contents.mainFrame, 'editor')
-      contents.ipc.on('hetu:focus-let-in', (event, told: unknown) => fromPage(event) && letIn.told(told))
-      contents.ipc.on('hetu:frames-at', (event, told: unknown) => fromPage(event) && letIn.placed(told))
+      letIn.listen(contents, fromPage)
       // macOS's edited dot, which follows the note in front as the page told it until a quit starts. Nothing elsewhere
       contents.ipc.on('hetu:edited', (event, told: { edited?: unknown } | null) => {
         if (!checkSender(event.senderFrame as SenderFrame | null, contents.mainFrame, 'editor')) return
