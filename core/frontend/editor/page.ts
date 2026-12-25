@@ -20,6 +20,7 @@ import { openFailedText, type NoteAction } from './note-bar.ts'
 import { FOCUS_HOLD_MS, FOCUS_WATCH_MS, Frames } from './frames.ts'
 import { watchOver } from './press-boxes.ts'
 import { onOwnMessage } from '../lib/own-messages.ts'
+import { ownEditsOnly } from './own-edits.ts'
 import { systemDrawsButtons, WindowState } from '../lib/window-bar.tsx'
 import type { WindowBridge } from '../preload/window-bridge.ts'
 import { OpenLayers } from '../ui/open-layers.ts'
@@ -631,6 +632,8 @@ function start(bridge: WindowBridge): void {
     coreKey(core)
   }, true)
 
+  ownEditsOnly(window)
+
   // What the human does after a click on a link mark, which ends the open it gave or the note's focus, or after a drop
   function acted(how: 'press' | 'key'): void {
     acts++
@@ -675,11 +678,11 @@ function start(bridge: WindowBridge): void {
       coreKey(data.key as CoreKey)
       return
     }
-    // Undo or Redo picked from the Edit menu. Outside a note, a text box's own, which the menu did by itself before
+    // Undo or Redo picked from the Edit menu. Outside a note main does the browser's own, which ownEditsOnly hears first
     if (data?.hetu === 'edit') {
       if (data.edit !== 'undo' && data.edit !== 'redo') return
       acts++
-      if (!views.history(data.edit)) document.execCommand(data.edit)
+      if (!views.history(data.edit)) window.postMessage({ hetu: 'own-edit', edit: data.edit }, location.origin)
       return
     }
     // Main moving focus into a frame, which counts as the core's own move
