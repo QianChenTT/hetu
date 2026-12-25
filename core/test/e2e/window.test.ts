@@ -299,8 +299,8 @@ describe.skipIf(process.platform !== 'darwin')('the Edit menu\'s Undo and Redo o
   })
 })
 
-// Chromium keeps one undo list for the whole page, so an Undo with nothing of its own to undo where focus is takes back
-// what was typed last anywhere, a note or another box, and moves focus there. The two ways a human undoes: the key,
+// Chromium keeps one undo list for the whole page, so an Undo takes back what was typed last anywhere, a note or another
+// box, even with typing left to undo where focus is, and moves focus there. The two ways a human undoes: the key,
 // and on macOS the Edit menu, which the driven key doesn't pass
 describe('Undo and Redo with nothing to undo where focus is', () => {
   type Press = (app: ElectronApplication, editor: Page, which: 'Undo' | 'Redo') => Promise<void>
@@ -343,6 +343,23 @@ describe('Undo and Redo with nothing to undo where focus is', () => {
     await until(async () => !(await note(editor).innerText()).includes('kept'), 'the note without what was typed')
     expect(await typed(editor)).toBe('box')
   })
+})
+
+// The page's word to main for the window's own Undo or Redo, which it says for the Edit menu with focus in no note
+it('the window\'s own Undo and Redo are asked for by its own page alone', async () => {
+  const { app } = await noted()
+  const did = await app.evaluate(({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://editor/')!.webContents
+    const did: string[] = []
+    contents.undo = () => did.push('undo')
+    contents.redo = () => did.push('redo')
+    const frame = { url: 'hetu://editor/', parent: contents.mainFrame, detached: false, isDestroyed: () => false }
+    for (const senderFrame of [null, frame]) contents.ipc.emit('hetu:own-edit', { senderFrame }, 'undo')
+    did.push('own page')
+    for (const told of ['undo', 'redo', 'cut', null]) contents.ipc.emit('hetu:own-edit', { senderFrame: contents.mainFrame }, told)
+    return did
+  })
+  expect(did).toEqual(['own page', 'undo', 'redo'])
 })
 
 describe('macOS\'s edited dot', () => {
