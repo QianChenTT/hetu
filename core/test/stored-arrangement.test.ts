@@ -210,6 +210,19 @@ describe('an arrangement of version 2', () => {
     expect(readArrangement(windows(MAX_WINDOWS + 1, { ...stamped, [EDITOR]: 0 }))!.shelf.map(each => each.key)).toStrictEqual([view(MAX_WINDOWS - 1)])
   })
 
+  it('puts a whole folded window of tabs on the shelf when it is the one past MAX_WINDOWS', () => {
+    const others = Array.from({ length: MAX_WINDOWS - 1 }, (_, at) => view(at))
+    const recent = Object.fromEntries(others.map((key, at) => [key, at + 1]))
+    const root = row(leaf(EDITOR), tabbed(SEARCH, FILES, SEARCH), ...others.map(key => leaf(key)))
+    const read = readArrangement({ ...withRoot(root), recent, folded: [SEARCH] })!
+    expect(read.root).toStrictEqual(row(leaf(EDITOR), ...others.map(key => leaf(key))))
+    expect(read.shelf).toStrictEqual([
+      { key: FILES, by: 'room', place: { near: EDITOR, edge: 'right' } },
+      { key: SEARCH, by: 'room', place: { near: FILES, edge: 'tab', at: 1 } },
+    ])
+    expect([read.folded, read.byHand]).toStrictEqual([[], []])
+  })
+
   it('keeps every view of a row of more than MAX_ARRANGED windows, the oldest shelf entries going', () => {
     const count = MAX_ARRANGED + 100
     const sizes = [null, ...Array.from({ length: count }, (_, at) => at)]
@@ -335,12 +348,12 @@ describe('the four columns read once into a tree', () => {
     const read = fromColumns(saved)!
     expect(read).toStrictEqual({
       ...withRoot(beside),
-      shelf: [{ key: SEARCH, by: 'hand', place: { near: FILES, edge: 'tab' } }, { key: LINKS, by: 'hand', place: { near: EDITOR, edge: 'right', up: 0 } }, { key: 'words/count', by: 'hand' }],
+      shelf: [{ key: SEARCH, by: 'hand', place: { near: FILES, edge: 'tab' } }, { key: LINKS, by: 'hand', place: { near: EDITOR, edge: 'right', up: 1 } }, { key: 'words/count', by: 'hand' }],
     })
     const back = showView(read, SEARCH, fit(read, () => ({}), { width: 1280, height: 775 }), () => ({}))
     expect(back.ok && back.arrangement.root).toStrictEqual(row(tabbed(SEARCH, FILES, SEARCH), leaf(EDITOR)))
     // With every view hidden the note is alone and they all wait
-    expect(fromColumns(placed({ [FILES]: ['left', 0] }, { hidden: [FILES] }))).toStrictEqual({ ...withRoot(leaf(EDITOR)), shelf: [{ key: FILES, by: 'hand', place: { near: EDITOR, edge: 'left', up: 0 } }] })
+    expect(fromColumns(placed({ [FILES]: ['left', 0] }, { hidden: [FILES] }))).toStrictEqual({ ...withRoot(leaf(EDITOR)), shelf: [{ key: FILES, by: 'hand', place: { near: EDITOR, edge: 'left', up: 1 } }] })
   })
 
   // The arrangement read from the columns with one view hidden, then that view shown
@@ -369,6 +382,43 @@ describe('the four columns read once into a tree', () => {
       expect(broughtBack({ [NOTES]: [at, 0] }, NOTES)).toStrictEqual(column(leaf(EDITOR), leaf(NOTES)))
       expect(broughtBack({ [FILES]: ['left', 0], [NOTES]: [at, 0], [LINKS]: ['right', 0] }, NOTES)).toStrictEqual(row(leaf(FILES), column(leaf(EDITOR), leaf(NOTES)), leaf(LINKS)))
     }
+  })
+
+  // The tree after these hidden views are shown again, one after another
+  const shownAgain = (saved: unknown, ...keys: string[]) => keys.reduce((read, key) => {
+    const back = showView(read, key, fit(read, () => ({}), { width: 1280, height: 775 }), () => ({}))
+    if (!back.ok) throw new Error(`${key} did not come back`)
+    return back.arrangement
+  }, fromColumns(saved)!).root
+
+  it('brings a hidden side and a hidden bottom back where the columns had them, in either order', () => {
+    const under = column(leaf(EDITOR), leaf(NOTES))
+    for (const [at, root] of [['left', row(leaf(FILES), under)], ['right', row(under, leaf(FILES))]] as const) {
+      const saved = placed({ [FILES]: [at, 0], [NOTES]: ['bottom', 0] }, { hidden: [FILES, NOTES] })
+      expect(shownAgain(saved, NOTES, FILES)).toStrictEqual(root)
+      expect(shownAgain(saved, FILES, NOTES)).toStrictEqual(root)
+    }
+  })
+
+  it('brings several hidden views of one side back as tabs of the first', () => {
+    for (const [at, other, from] of [['left', 'right', 'left'], ['right', 'left', 'right']] as const) {
+      const saved = placed({ [FILES]: [at, 0], [SEARCH]: [at, 1], [LINKS]: [other, 0] }, { hidden: [FILES, SEARCH] })
+      expect(fromColumns(saved)!.shelf).toStrictEqual([
+        { key: FILES, by: 'hand', place: { near: EDITOR, edge: from, up: 1 } },
+        { key: SEARCH, by: 'hand', place: { near: FILES, edge: 'tab' } },
+      ])
+      const side = (...windows: Node[]) => (at === 'left' ? row(...windows, leaf(EDITOR), leaf(LINKS)) : row(leaf(LINKS), leaf(EDITOR), ...windows.reverse()))
+      expect(shownAgain(saved, FILES, SEARCH)).toStrictEqual(side(tabbed(SEARCH, FILES, SEARCH)))
+      // The other order gives the first a window of its own
+      expect(shownAgain(saved, SEARCH, FILES)).toStrictEqual(side(leaf(FILES), leaf(SEARCH)))
+    }
+  })
+
+  it('brings hidden views of the bottom panel and of main back as tabs of one window under the note', () => {
+    const saved = placed({ [NOTES]: ['bottom', 0], [LINKS]: ['main', 0] }, { hidden: [NOTES, LINKS] })
+    expect(shownAgain(saved, NOTES, LINKS)).toStrictEqual(column(leaf(EDITOR), tabbed(LINKS, NOTES, LINKS)))
+    // The other order gives the first a window of its own, next to the note
+    expect(shownAgain(saved, LINKS, NOTES)).toStrictEqual(column(leaf(EDITOR), leaf(NOTES), leaf(LINKS)))
   })
 
   it('keeps the stored order of views whose order ties', () => {
