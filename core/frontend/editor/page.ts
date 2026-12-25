@@ -102,7 +102,7 @@ function start(bridge: WindowBridge): void {
         },
         arranged: arrangement => settings.keepArrangement(arrangement),
         showNote,
-        focusInput: (instance, node) => shortcutViews.opened(instance, node),
+        focusOpened: (instance, node) => shortcutViews.opened(instance, node),
         // A post that lands answers null, so a missing Frames has to be told apart from it
         post: (owner, instance, data) => (frames === null ? 'unavailable' : frames.post(owner, instance, data)),
         // A plugin's open adds the note without taking the human's focus or the current note from them, unless it follows
@@ -430,7 +430,7 @@ function start(bridge: WindowBridge): void {
     moving = null
   }
 
-  const shortcutViews = new ShortcutViews({ ui, layers: theLayers, mac, move: focus => moveFocus('shortcut', focus), toNote: () => toNote() })
+  const shortcutViews = new ShortcutViews({ ui, layers: theLayers, mac, move: focus => moveFocus('shortcut', focus), toNote: () => toNote(), rest: () => title.current?.focus() })
 
   // ---- the note on screen
 
@@ -644,13 +644,14 @@ function start(bridge: WindowBridge): void {
   }, true)
   theFrames.onPress = () => acted('press')
   theFrames.acts = () => acts
+  shortcutViews.watch(window)
 
   // A key outside the editors and the core layer: the focused view's own bindings, then the global ones. In an editor
   // CodeMirror's own keymaps come first and hand the rest to the bindings themselves
   window.addEventListener('keydown', event => {
     if (event.defaultPrevented || !event.isTrusted) return
     const active = document.activeElement
-    if (active === null || active.closest('.cm-editor, #page-layers') !== null || shortcutViews.escaped(event, active)) return
+    if (active === null || active.closest('.cm-editor, #page-layers') !== null || shortcutViews.takeEscape(event, active)) return
     const name = keyName(event, mac)
     if (name === null) return
     // On the bar's own buttons only the global bindings, a plugin's quick open among them

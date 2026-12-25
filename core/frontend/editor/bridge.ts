@@ -67,7 +67,7 @@ export const ANSWER_MS = 1000
 export const RETRY_MS = 250
 export const RETRY_CAP_MS = 4000
 
-const noHooks: UiHooks = { drawn() {}, changed() {}, arranged() {}, showNote() {}, focusInput() {}, post: () => 'unavailable', open: async () => {} }
+const noHooks: UiHooks = { drawn() {}, changed() {}, arranged() {}, showNote() {}, focusOpened() {}, post: () => 'unavailable', open: async () => {} }
 const noSettings = (): SettingsValue => ({ theme: null, favorites: [], keyOwners: {} })
 
 type Connection = {

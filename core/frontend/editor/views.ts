@@ -67,11 +67,11 @@ export class ViewList {
     return this.opened(this.firstOf(owner, view) ?? this.add(owner, view, true, this.specOf(owner, view) as ViewSpec))
   }
 
-  // The first instance of a view, opened anew when its owner closed it. Null while the owner is down, for a view it no
-  // longer declares and past the instances it may hold
-  first(owner: string, view: string): string | null {
+  // The instance of a view to show: its first, else another its owner opened, else one opened anew. Null while the owner
+  // is down, for a view it no longer declares and past the instances it may hold
+  toOpen(owner: string, view: string): string | null {
     if (!this.up.has(owner) || this.specOf(owner, view) === null) return null
-    const held = this.firstOf(owner, view)
+    const held = this.firstOf(owner, view) ?? [...this.instances.values()].find(each => each.owner === owner && each.view === view)
     if (held !== undefined) return held.instance
     return this.full(owner) ? null : this.startFirst(owner, view)
   }

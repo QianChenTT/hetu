@@ -22,8 +22,9 @@ export type UiHooks = {
   arranged(arrangement: Arrangement): void
   // The human clicked the tab of an open note
   showNote(instance: string): void
-  // hetu opened a view by its shortcut: focus goes to the input its manifest names
-  focusInput(instance: string, node: string): void
+  // hetu opened a view by its shortcut: focus goes to the input its manifest names, or to the view or the page's title
+  // without it, never staying in the note
+  focusOpened(instance: string, node: string): void
   // A frame view's message from its owner's worker
   post(owner: string, instance: string, data: unknown): RefusalCode | null
   // Opens a note in the editor with the window's own read, once the plugin's reach was checked on the path it named.
@@ -257,20 +258,25 @@ export class UiPort {
 
   // The shortcut a view of the owner's declares, named the page's way, null for none or while the owner may not use one
   shortcut(owner: string): string | null {
-    const opens = this.shortcuts.has(owner) ? shortcutOf(this.views.declaredViews(owner)) : null
+    const opens = this.opens(owner)
     return opens === null ? null : this.options.normal(opens.key)
+  }
+
+  // The view the owner's shortcut opens, null for none or while the owner may not use one
+  private opens(owner: string): ReturnType<typeof shortcutOf> {
+    return this.shortcuts.has(owner) ? shortcutOf(this.views.declaredViews(owner)) : null
   }
 
   // The human pressed the owner's shortcut: hetu shows its view and moves focus there itself, so no plugin ever asks for
   // focus. False when there is no view to open. The reach is the last one the core gave, since a key typed while the core
   // answers would land in the note. What is typed in the view still goes to its owner only on the reach at the send
   openByShortcut(owner: string): boolean {
-    const opens = this.shortcuts.has(owner) ? shortcutOf(this.views.declaredViews(owner)) : null
-    const instance = opens === null ? null : this.views.first(owner, opens.view)
+    const opens = this.opens(owner)
+    const instance = opens === null ? null : this.views.toOpen(owner, opens.view)
     if (opens === null || instance === null) return false
     this.options.hooks.changed()
     this.openView(instance)
-    this.options.hooks.focusInput(instance, opens.focus)
+    this.options.hooks.focusOpened(instance, opens.focus)
     return true
   }
 
