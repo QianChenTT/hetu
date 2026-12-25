@@ -26,6 +26,7 @@ const openFailures: ReadonlyMap<string, string> = new Map([
   ['switched-off', 'notes access is switched off'],
   ['throttled', 'hetu is busy. Open it again in a moment'],
   ['timeout', 'it took too long to read'],
+  ['folder-leaving', 'another notes folder is being picked. Open it again in a moment'],
   ['starting', 'hetu is still starting. Open it again in a moment'],
 ])
 
@@ -63,6 +64,11 @@ export function noteBar(notice: NoteNotice): { text: string, actions: NoteAction
       return { text: 'This note changed outside hetu while it has unsaved text. Reload keeps your text as a draft', actions: ['reload', 'keep-mine'] }
     case 'locked':
       return { text: `This note is locked, so it wasn't saved. ${draftText(notice.unkept)}. Take over frees it and saves`, actions: ['take-over', 'dismiss'] }
+    case 'left':
+      return {
+        text: `This note is in the notes folder you had before, so this tab can't save it. ${draftText(notice.unkept)}${notice.unkept === true ? '. Copy it before you close hetu' : ''}`,
+        actions: ['dismiss'],
+      }
     case 'gone':
       return { text: `This note was moved or deleted, so this tab can't save it${notice.kept ? '. Your text is kept as a draft' : ''}`, actions: ['dismiss'] }
     case 'refused':

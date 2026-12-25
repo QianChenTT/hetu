@@ -15,8 +15,9 @@ export type Editors = {
   moved(instance: string, path: string): void
 }
 
-// A save refused as the note changed or is locked. unkept marks one whose text couldn't be kept as a draft either
-export type SaveRefusedNotice = { kind: 'stale' | 'locked', instance: string, path: string, unkept?: true }
+// A save refused as the note changed or is locked, or a tab left behind in the notes folder before, which never saves.
+// unkept marks one whose text couldn't be kept as a draft either
+export type SaveRefusedNotice = { kind: 'stale' | 'locked' | 'left', instance: string, path: string, unkept?: true }
 
 export type NoteNotice =
   // gone marks one offered on a tab whose note is not at its path, another one offered after an answered one
@@ -26,6 +27,9 @@ export type NoteNotice =
   // kept says whether the tab's unsaved text is kept as a draft
   | { kind: 'gone', instance: string, path: string, kept: boolean }
   | { kind: 'refused', instance: string, path: string, code: string, reason?: string }
+
+// A tab closed as its notes folder was left. gone as on OpenNote
+export type ClosedTab = { readonly instance: string, readonly path: string, readonly gone: boolean }
 
 // A note that can't be read, which an open rejects with
 export class NoteRefused extends Error {
@@ -82,4 +86,6 @@ export type OpenNote = {
   // The note left its path, moved or removed. The tab keeps its text, with its draft under a key of its own, and never
   // saves to the path again. The path opens anew in a tab of its own
   gone: boolean
+  // Gone as another notes folder was picked, with a text that could be neither saved nor kept. No plugin reaches it
+  left: boolean
 }

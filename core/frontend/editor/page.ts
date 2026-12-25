@@ -16,7 +16,9 @@ import { CoreLink } from './link.ts'
 import type { MenuActs, MenuData } from './menu.tsx'
 import type { NoteNotice, NoteRefused } from './note-types.ts'
 import { Notes } from './notes.ts'
+import { NotesFolder } from './notes-folder.ts'
 import { openFailedText, type NoteAction } from './note-bar.ts'
+import { folderPage } from './folder-page.ts'
 import { FOCUS_HOLD_MS, FOCUS_WATCH_MS, Frames } from './frames.ts'
 import { watchOver } from './press-boxes.ts'
 import { onOwnMessage } from '../lib/own-messages.ts'
@@ -89,7 +91,7 @@ function start(bridge: WindowBridge): void {
   const views = new EditorViews(element('editors'), store, viewHooks(store, () => ({ notes, drawer, layers }), drawRawSoon, endNotice, mac), styleNonce, mac)
   const theNotes = new Notes(link, views, (notice, over) => store.setNotice(notice, over))
   notes = theNotes
-  const theDrawer = new Drawer(link, () => views.instances(), (instance, plugin) => theNotes.edited(instance, plugin), {
+  const theDrawer = new Drawer(link, () => views.instances().filter(({ id }) => theNotes.served(id)), (instance, plugin) => theNotes.edited(instance, plugin), {
     mac,
     ui: {
       settings: () => settings.value,
@@ -503,6 +505,8 @@ function start(bridge: WindowBridge): void {
       const opened = views.instance(id)
       if (via !== null && opened !== undefined) void drawer?.humanOpened(opened, via)
       const at = await place()
+      // Closed meanwhile, as the notes folder is being left
+      if (!theNotes.opened.has(id)) return
       if (at === 'behind') {
         // With no note current nothing the human types can go astray, so it becomes current, still without focus
         if (views.current() === null) views.show(id, false)
@@ -760,22 +764,17 @@ function start(bridge: WindowBridge): void {
   store.watch(state => shownNote(state)?.dirty === true, edited => window.postMessage({ hetu: 'edited', edited }, location.origin))
 
   if (mac) element('raw-key').textContent = '⌘/'
+  const loaded = settings.load().then(() => ui.arrangementLoaded(settings.arrangement))
   shell.start()
+  // First of what reads a note
+  const parts = { views, store, notes: theNotes, drawer: theDrawer, layers: theLayers, raw }
+  void new NotesFolder(link, theNotes, folderPage(parts, loaded, () => pickRaw(null))).start()
   theNotes.start()
   theDrawer.start()
   raw.start()
   // A change made in the last moments is written as the page goes
   window.addEventListener('pagehide', () => void settings.writeArrangement())
-  void settings.load().then(() => {
-    ui.arrangementLoaded(settings.arrangement)
-    // The notes holding drafts open beside whatever the human works in, with no focus. The one kept last becomes current
-    // only with none current, and one that came late never takes the place of a view in front in main
-    void theNotes.reopen((id, late) => {
-      if (late && ui.viewInMain()) theLayers.schedule()
-      else if (views.current() === null) views.show(id, false)
-    })
-    return readViews()
-  })
+  void loaded.then(readViews)
   theLayers.place()
 }
 

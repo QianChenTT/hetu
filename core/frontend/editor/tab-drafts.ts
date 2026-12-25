@@ -7,29 +7,42 @@ import type { Editors, NoteNotice, OpenNote } from './note-types.ts'
 export abstract class TabDrafts extends DraftSpace {
   protected abstract override readonly opened: ReadonlyMap<string, OpenNote>
   protected readonly editors: Editors
-  // With over, told only in place of that one, while it is still up
-  protected readonly tell: (notice: NoteNotice, over?: NoteNotice) => void
+  private readonly hears: (notice: NoteNotice, over?: NoteNotice) => void
   // Each tab's draft work in turn: a write, a delete or its keys following a move, so none lands under a key the tab
   // left. A step never waits on another step of its own tab
   protected readonly chains = new Map<string, Promise<unknown>>()
+  // The steps, saves and take overs under way, which a close waits for
+  protected readonly working = new Set<Promise<unknown>>()
   protected readonly clock: () => number
 
   constructor(link: CoreLink, editors: Editors, tell: (notice: NoteNotice, over?: NoteNotice) => void, clock: () => number) {
     super(link)
     this.editors = editors
-    this.tell = tell
+    this.hears = tell
     this.clock = clock
   }
 
   // Whether an open tab is the note at the path, not one that left it
   protected abstract liveAt(path: string): boolean
 
+  // With over, told only in place of that one, while it is still up. Nothing is told about a tab that closed
+  protected tell(notice: NoteNotice, over?: NoteNotice): void {
+    if (this.opened.has(notice.instance)) this.hears(notice, over)
+  }
+
+  // work counted as under way until it settled
+  protected underWay<T>(work: Promise<T>): Promise<T> {
+    const settled: Promise<unknown> = work.then(() => {}, () => {}).then(() => this.working.delete(settled))
+    this.working.add(settled)
+    return work
+  }
+
   // work in the tab's turn, after every step asked before it
   protected step<T>(note: OpenNote, work: () => Promise<T>): Promise<T> {
     const run = (this.chains.get(note.instance) ?? Promise.resolve()).then(work)
     // A step that failed already answered whoever asked it, so the turn only goes on to the next
     this.chains.set(note.instance, run.catch(() => {}))
-    return run
+    return this.underWay(run)
   }
 
   // A dirty note's text as its draft, in the tab's turn. False when the draft couldn't be kept, which the human is told
@@ -223,6 +236,7 @@ export abstract class TabDrafts extends DraftSpace {
   // A tab whose note left its path, with the draft offered there when there is one
   protected tellGone(note: OpenNote): void {
     if (note.draft !== null) this.offer(note)
+    else if (note.left) this.tell({ kind: 'left', instance: note.instance, path: note.path })
     else this.tell({ kind: 'gone', instance: note.instance, path: note.path, kept: note.dirty })
   }
 

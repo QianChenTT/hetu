@@ -1,0 +1,49 @@
+import type { Drawer } from './bridge.ts'
+import type { EditorViews } from './editor.ts'
+import type { Layers } from './layers.ts'
+import type { Notes } from './notes.ts'
+import type { FolderPage } from './notes-folder.ts'
+import type { RawSource } from './raw.ts'
+import type { EditorStore } from './store.ts'
+
+// What the page does as its notes folder is left and once the next one is read: the plugins hear each note closed, the
+// tabs, their names and their notices go, and after a pick that came to nothing they come back. ready is waited on
+// before a tab opens by itself, for the arrangement it is placed in
+export function folderPage(
+  parts: { views: EditorViews, store: EditorStore, notes: Notes, drawer: Drawer, layers: Layers, raw: RawSource }, ready: Promise<unknown>, drawRaw: () => void,
+): FolderPage {
+  const { views, store, notes, drawer, layers, raw } = parts
+  const reopened = (instance: string, late: boolean) => {
+    if (late && drawer.ui.viewInMain()) layers.schedule()
+    else if (views.current() === null) views.show(instance, false)
+  }
+  return {
+    current: () => views.current(),
+    closed: tabs => {
+      for (const { instance } of tabs) {
+        drawer.closed(instance)
+        store.noteClosed(instance)
+      }
+      // A tab that stays with its text is closed to the plugins alone
+      for (const id of views.ids()) drawer.closed(id)
+      layers.schedule()
+    },
+    arrived: same => {
+      for (const instance of views.instances()) if (notes.served(instance.id)) drawer.opened(instance)
+      if (same) return
+      raw.forget()
+      if (store.snapshot().layer === 'raw') drawRaw()
+    },
+    // The tab the human was in is current again. The notes holding drafts open beside whatever they work in, with no
+    // focus. The one kept last becomes current only with none current, and one that came late never takes the place of a
+    // view in front in main
+    reopen: async (tabs, current, still) => {
+      await ready
+      if (!still()) return
+      const now = (await notes.openAgain(tabs)).get(current ?? '')
+      if (!still()) return
+      if (now !== undefined) reopened(now, false)
+      await notes.reopen(reopened)
+    },
+  }
+}

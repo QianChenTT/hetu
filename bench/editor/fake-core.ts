@@ -233,6 +233,11 @@ export class FakeCore {
       case 'editor.viewKeys':
       case 'editor.draftsKept':
         return window ? ok() : refusal('not-granted')
+      // The bench picks no other folder, so its one id never changes and no close is ever waited for
+      case 'core.folderId':
+        return window ? ok({ id: 'bench' }) : refusal('not-granted')
+      case 'core.notesClosed':
+        return window ? ok() : refusal('not-granted')
       case 'app.openSecurity':
         // The trusted window isn't part of this bench
         return window ? ok() : refusal('not-granted')
