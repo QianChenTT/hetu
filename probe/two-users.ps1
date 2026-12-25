@@ -6,9 +6,10 @@ $root = 'C:\two-users'
 New-Item -ItemType Directory -Force $root | Out-Null
 Copy-Item -Recurse dist-package\driven\win-unpacked "$root\app"
 icacls $root /grant '*S-1-1-0:(OI)(CI)F' /T /Q | Out-Null
-$word = 'P' + [guid]::NewGuid().ToString('N').Substring(0, 12) + '!a'
+$word = 'P' + [guid]::NewGuid().ToString('N').Substring(0, 9) + '!a'
 foreach ($u in 'hetuplain', 'hetutask') { net user $u $word /add | Out-Null }
 net localgroup Administrators hetutask /add | Out-Null
+foreach ($u in 'hetuplain', 'hetutask') { if (-not (Get-LocalUser $u -ErrorAction SilentlyContinue)) { Write-Output "no user $u, nothing is shown"; exit 1 } }
 $cred = New-Object pscredential("$env:COMPUTERNAME\hetuplain", (ConvertTo-SecureString $word -AsPlainText -Force))
 
 function Wrapper($name, $data) {
@@ -18,7 +19,7 @@ function Wrapper($name, $data) {
 set HETU_DATA_DIR=$data
 set HETU_QUIET_WINDOWS=hidden
 "$root\app\hetu.exe" > "$root\$name.out" 2>&1
-echo %ERRORLEVEL%> "$root\$name.code"
+> "$root\$name.code" echo %ERRORLEVEL%
 "@ | Set-Content -Encoding ascii $file
   $file
 }
@@ -28,7 +29,7 @@ function End { taskkill /im hetu.exe /T /F 2>&1 | Out-Null; Start-Sleep 4 }
 function StartAs($who, $name, $data) {
   $cmd = Wrapper $name $data
   if ($who -eq 'same') { Start-Process cmd.exe -ArgumentList "/c $cmd" -WindowStyle Hidden }
-  if ($who -eq 'plain') { Start-Process cmd.exe -ArgumentList "/c $cmd" -Credential $cred -WorkingDirectory $root -WindowStyle Hidden }
+  if ($who -eq 'plain') { Start-Process cmd.exe -ArgumentList "/c $cmd" -Credential $cred -LoadUserProfile -WorkingDirectory $root -WindowStyle Hidden }
   if ($who -eq 'task') {
     schtasks /create /f /tn $name /ru hetutask /rp $word /sc once /st 23:59 /tr "cmd /c $cmd" /rl highest | Out-Null
     schtasks /run /tn $name | Out-Null
@@ -69,4 +70,5 @@ StartAs 'same' 'second-share' "\\localhost\hetuprobe\share"; Start-Sleep 20
 Tell 'SECOND, by a share path to the folder' 'second-share' $data $n
 End
 net share hetuprobe /delete /y | Out-Null
+foreach ($u in 'hetuplain', 'hetutask') { net user $u /delete | Out-Null }
 exit 0
