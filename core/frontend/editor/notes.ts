@@ -256,12 +256,12 @@ export class Notes extends DraftSpace {
     // A lock answers with no holder, so the notice names none
     if (code === 'stale' || code === 'locked') {
       if (code === 'locked') this.locked.add(instance)
-      // The notice says a draft is kept, so a clean text is unsaved from now, and an outside save's replace held for the
-      // composition's end is dropped
+      // The notice says whether the text is kept as a draft, so a clean one is unsaved from now, and an outside save's
+      // replace held for the composition's end is dropped
       this.replaceAfterComposing.release(instance)
       if (!note.dirty) this.changed(instance)
-      await this.keep(note)
-      this.tell({ kind: code, instance, path: note.path })
+      const kept = await this.keep(note)
+      this.tell({ kind: code, instance, path: note.path, ...kept ? {} : { unkept: true } })
       return code
     }
     this.refused(note, code, written.refusal?.reason)
