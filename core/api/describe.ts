@@ -1,5 +1,6 @@
 import type { Change, ClassRaised } from './changes.ts'
 import { grantKeyOf } from './envelope.ts'
+import { folderSwitchLines, SAME_FOLDER } from './folder-switch.ts'
 import { isSecurityControl } from './ids.ts'
 import { classNames } from './policy-jobs.ts'
 import { grantClause, limitLabels, quotedPath } from './trusted.ts'
@@ -24,7 +25,8 @@ const whileOff: Readonly<Record<string, string>> = Object.freeze({
 const RECOMMEND = 'hetu recommends keeping every security plugin on'
 const HEARTBEAT_OFF = 'Nothing then pings a plugin or ends a utility process that hangs, so a call to a hung plugin waits its whole deadline'
 
-export function describeChange(change: Change): Described {
+// picked is the notes folder picked now, null for none, which only a pick of a folder reads
+export function describeChange(change: Change, picked: string | null = null): Described {
   switch (change.kind) {
     case 'plugin.approve':
       return { text: `Approve ${change.plugin} with the grants its manifest asks for`, notes: [] }
@@ -61,8 +63,9 @@ export function describeChange(change: Change): Described {
       return { text: `Let ${change.plugin} ${grantClause(change.capability)}`, notes: [] }
     case 'item.off':
       return { text: `Stop letting ${change.plugin} ${grantClause(change.capability)}`, notes: [] }
+    // The folder already picked, spelled the same as the core compares them, leaves nothing and closes nothing
     case 'luoshu.pick':
-      return { text: `Use ${quotedPath(change.folder)} as the notes folder`, notes: [] }
+      return { text: `Use ${quotedPath(change.folder)} as the notes folder`, notes: change.folder === picked ? [SAME_FOLDER] : folderSwitchLines(picked) }
     case 'devMode':
       return change.on
         ? { text: `Load ${change.plugin} in dev mode`, notes: ['Its files then load without their hash check'] }

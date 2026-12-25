@@ -16,7 +16,7 @@ import { Word } from './word.tsx'
 // each greyed when it can't act, its reason under them. On the last step, once the flow ended, Next is Done and Go to
 // Plugins stands beside it. While it is due the last step says what is left. An install stays a request here, so its
 // Confirm is drawn above and waits out the delay
-function Guide({ startup }: { startup: Startup }) {
+function Guide({ startup, folderSwitch }: { startup: Startup, folderSwitch: string[] }) {
   const { page, grey, notes, confirm } = useDrawing()
   const step = startup.steps[startup.at]!
   const lastStep = startup.at === startup.steps.length - 1
@@ -35,6 +35,7 @@ function Guide({ startup }: { startup: Startup }) {
         {step.lines.map((line, at) => <p key={at}>{line}</p>)}
         {step.done !== null && <p className="done">{step.done}</p>}
         {step.offers === 'folder' && (asking ? <FolderConfirm /> : <Act asks act={() => page.pickFolder()}>Pick a folder</Act>)}
+        {step.offers === 'folder' && <FolderSwitchLines lines={folderSwitch} />}
         {step.offers === 'install' && <InstallControls list="startup" words="or from a GitHub link, a suggestion to edit or replace" suggested={startup.suggested} mac={isMac() ? INSTALL_LINE : null} />}
         {step.offers === 'install' && notes.find(note => note.slot === INSTALL_PLACE)?.node}
       </div>
@@ -56,6 +57,12 @@ function Guide({ startup }: { startup: Startup }) {
 function FolderConfirm() {
   const { confirm, notes } = useDrawing()
   return <>{confirm?.node}{notes.filter(note => note.slot === FOLDER_PLACE).map(note => note.node)}</>
+}
+
+// What picking another folder does, under the button that picks one. The Confirm that takes the button's place says it itself
+function FolderSwitchLines({ lines }: { lines: string[] }) {
+  const { confirm } = useDrawing()
+  return confirm?.slot === FOLDER_PLACE ? null : lines.map((line, at) => <p key={at} className="muted">{line}</p>)
 }
 
 // The actions that take each other's place
@@ -132,7 +139,7 @@ function Switches({ shown }: { shown: Screen }) {
   )
 }
 
-// The folder is a trust boundary, so the tab says so, shows the path whole and says what a switch does and doesn't do
+// The folder is a trust boundary, so the tab says so, shows the path whole and says what a switch does
 function NotesFolder({ shown }: { shown: Screen }) {
   const { page, confirm, notes } = useDrawing()
   const asking = confirm?.slot === FOLDER_PLACE
@@ -144,7 +151,7 @@ function NotesFolder({ shown }: { shown: Screen }) {
       {asking ? <FolderConfirm /> : <p><Act asks act={() => page.pickFolder()}>{none ? 'Pick a folder' : 'Pick another folder'}</Act></p>}
       {!asking && notes.filter(note => note.slot === FOLDER_PLACE).map(note => note.node)}
       {shown.folderWaits && <p>A new folder waits for your Confirm</p>}
-      <p className="muted">Another folder doesn’t reach plugins already running, which keep the old one until hetu restarts, and a draft made in one folder is offered again in the other at the same path</p>
+      <FolderSwitchLines lines={shown.folderSwitch} />
     </section>
   )
 }
@@ -310,7 +317,7 @@ function Limits({ shown }: { shown: Screen }) {
 
 // What the picked tab holds
 const contents: Readonly<Record<Tab, (shown: Screen) => ReactNode>> = {
-  start: shown => (shown.startup === null ? null : <Guide startup={shown.startup} />),
+  start: shown => (shown.startup === null ? null : <Guide startup={shown.startup} folderSwitch={shown.folderSwitch} />),
   plugins: shown => <Plugins shown={shown} />,
   switches: shown => <Switches shown={shown} />,
   notes: shown => <NotesFolder shown={shown} />,
