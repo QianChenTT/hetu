@@ -742,7 +742,7 @@ describe('the windows\' own actions', () => {
   it('go to the runtime for opening the trusted window, Quit and Restart hetu, and the rest to the plugins manager', async () => {
     const served: string[] = []
     const { router, pluginsManager } = await joined({
-      wire: { windows: { serve: async call => { served.push(call.action); return null }, armed: () => true, takePress: () => true, dropPresses() {} } },
+      wire: { windows: { serve: async call => { served.push(call.action); return null }, armed: () => true, takePress: () => true, first() {} } },
     })
     await pluginsManager.start()
     const way = windowWay(router, { editor, trusted })
@@ -757,7 +757,7 @@ describe('the windows\' own actions', () => {
 
   it('count a Confirm only once the runtime says the trusted window armed', async () => {
     let armed = false
-    const { router, pluginsManager } = await joined({ wire: { windows: { serve: async () => null, armed: () => armed, takePress: () => true, dropPresses() {} } } })
+    const { router, pluginsManager } = await joined({ wire: { windows: { serve: async () => null, armed: () => armed, takePress: () => true, first() {} } } })
     await pluginsManager.start()
     const way = windowWay(router, { editor, trusted })
     const reply = await way.ask('editor', 'security.request', { change: { kind: 'skipVerification', on: true } })
@@ -772,7 +772,7 @@ describe('the windows\' own actions', () => {
     ['the security view off', { before: (booted: Booted) => { booted.state.switches.off.push('security-view') } }],
   ])('apply a request at once with %s only with a press behind it (D-768)', async (_name, options) => {
     let presses = 0
-    const { router, pluginsManager } = await joined({ ...options, wire: { windows: { serve: async () => null, armed: () => true, takePress: () => presses > 0 && presses-- > 0, dropPresses() {} } } })
+    const { router, pluginsManager } = await joined({ ...options, wire: { windows: { serve: async () => null, armed: () => true, takePress: () => presses > 0 && presses-- > 0, first() {} } } })
     await pluginsManager.start()
     const way = windowWay(router, { trusted })
     const request = () => way.ask('trusted', 'security.request', { change: { kind: 'skipVerification', on: true } })
@@ -784,7 +784,7 @@ describe('the windows\' own actions', () => {
 
   it('hold a request with no press behind it for its Confirm, which needs one of its own (D-768)', async () => {
     let presses = 0
-    const { router, pluginsManager } = await joined({ wire: { windows: { serve: async () => null, armed: () => true, takePress: () => presses > 0 && presses-- > 0, dropPresses() {} } } })
+    const { router, pluginsManager } = await joined({ wire: { windows: { serve: async () => null, armed: () => true, takePress: () => presses > 0 && presses-- > 0, first() {} } } })
     await pluginsManager.start()
     const way = windowWay(router, { trusted })
     const requestId = ((await way.ask('trusted', 'security.request', { change: { kind: 'skipVerification', on: true } })).result as { held: string }).held
@@ -801,7 +801,7 @@ describe('the windows\' own actions', () => {
   it.each(['on', 'off'] as const)('take no press made before a request was first in line, the security view %s (D-800)', async view => {
     const fake = Object.assign(new EventEmitter(), { webContents: new EventEmitter(), focus() {}, isDestroyed: () => false })
     let now = 0
-    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, quitting: () => false, clock: () => now })
+    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, quitting: () => false, showing: () => {}, clock: () => now })
     const { router, pluginsManager } = await joined({
       // Found with no approval, so the core raises one for each
       prepare: async dataDir => {
@@ -809,7 +809,7 @@ describe('the windows\' own actions', () => {
       },
       before: booted => { if (view === 'off') booted.state.switches.off.push('security-view') },
       wire: {
-        windows: { serve: async () => null, armed: caller => window.armed(caller), takePress: caller => window.takePress(caller), dropPresses: () => window.dropPresses() },
+        windows: { serve: async () => null, armed: caller => window.armed(caller), takePress: caller => window.takePress(caller), first: request => window.first(request) },
       },
     })
     window.show()
@@ -851,7 +851,7 @@ describe('the windows\' own actions', () => {
   it('hold the folder picked in main\'s dialog for its Confirm, though closing the dialog restarted the input delay', async () => {
     let now = 0
     const fake = Object.assign(new EventEmitter(), { webContents: new EventEmitter(), focus() {}, isDestroyed: () => false })
-    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, quitting: () => false, clock: () => now })
+    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, quitting: () => false, showing: () => {}, clock: () => now })
     const folder = path.resolve('/notes/picked')
     const dialog: FolderDialog = async () => {
       fake.emit('focus')
@@ -864,7 +864,7 @@ describe('the windows\' own actions', () => {
           serve: async call => call.action === 'app.pickFolder' ? pickFolder(window, dialog, change => manager!.request(change, trusted)) : null,
           armed: caller => window.armed(caller),
           takePress: caller => window.takePress(caller),
-          dropPresses: () => window.dropPresses(),
+          first: request => window.first(request),
         },
       },
     })
@@ -895,7 +895,7 @@ describe('the windows\' own actions', () => {
   it('apply the folder picked at once with confirmOff on, however long the dialog stayed open', async () => {
     let now = 0
     const fake = Object.assign(new EventEmitter(), { webContents: new EventEmitter(), focus() {}, isDestroyed: () => false })
-    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, quitting: () => false, clock: () => now })
+    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, quitting: () => false, showing: () => {}, clock: () => now })
     const folder = path.resolve('/notes/picked')
     const dialog: FolderDialog = async () => {
       now += 10 * 60_000
@@ -910,7 +910,7 @@ describe('the windows\' own actions', () => {
           serve: async call => call.action === 'app.pickFolder' ? pickFolder(window, dialog, change => manager!.request(change, trusted)) : null,
           armed: caller => window.armed(caller),
           takePress: caller => window.takePress(caller),
-          dropPresses: () => window.dropPresses(),
+          first: request => window.first(request),
         },
       },
     })
@@ -934,14 +934,14 @@ describe('the windows\' own actions', () => {
     let now = 0
     let quitting = false
     const fake = Object.assign(new EventEmitter(), { webContents: new EventEmitter(), focus() {}, isDestroyed: () => false })
-    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, quitting: () => quitting, clock: () => now })
+    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, quitting: () => quitting, showing: () => {}, clock: () => now })
     const { router, pluginsManager } = await joined({
       wire: {
         windows: {
           serve: async () => null,
           armed: caller => window.armed(caller),
           takePress: caller => window.takePress(caller),
-          dropPresses: () => window.dropPresses(),
+          first: request => window.first(request),
         },
       },
     })
@@ -965,7 +965,7 @@ describe('the windows\' own actions', () => {
   it('ask for nothing when the human cancels the folder dialog', async () => {
     let now = 0
     const fake = Object.assign(new EventEmitter(), { webContents: new EventEmitter(), focus() {}, isDestroyed: () => false })
-    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, quitting: () => false, clock: () => now })
+    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, quitting: () => false, showing: () => {}, clock: () => now })
     const asked: unknown[] = []
     const dialog: FolderDialog = async () => ({ canceled: true, filePaths: [] })
     const { router, pluginsManager } = await joined({
@@ -974,7 +974,7 @@ describe('the windows\' own actions', () => {
           serve: async call => call.action === 'app.pickFolder' ? pickFolder(window, dialog, async change => { asked.push(change); return null }) : null,
           armed: caller => window.armed(caller),
           takePress: caller => window.takePress(caller),
-          dropPresses: () => window.dropPresses(),
+          first: request => window.first(request),
         },
       },
     })

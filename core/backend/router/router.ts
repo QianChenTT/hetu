@@ -66,6 +66,11 @@ export class Router implements RouterDoor {
     this.c.bus.emit(coreTopic.window, { maximized }, caller => caller.kind === 'window' && caller.role === role)
   }
 
+  // Main counts the trusted window's delays anew, so its page says again what is drawn: core.showing to that window alone
+  showing(): void {
+    if (!this.c.closed) this.c.bus.emit(coreTopic.showing, undefined, caller => caller.kind === 'window' && caller.role === 'trusted')
+  }
+
   // A core module's publish, as events.publish delivers one: <owner>.<topic> for a path, with the fields the contract's
   // moduleTopics gives the topic, none read as an empty set of them. A topic not there, fields that don't parse as its
   // own or a path the contract's path schema refuses, at the path or in a field that holds one, a dot segment among
