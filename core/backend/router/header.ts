@@ -59,6 +59,10 @@ export type RouterDoor = {
   // What a core module's topics speak of was replaced as a whole, as the notes folder is by a pick, or can be read
   // again: every live subscription of the module's topics hears one events.dropped, so its subscriber reads again
   resyncModule(module: string): void
+  // The notes folder is about to be another one, namespaces the ones whose providers serve it. Every open call delivered
+  // to a plugin ends stale with every call under it, and every read a provider of those namespaces performs for a call
+  // of its own answers unavailable, whatever it read
+  endForPick(namespaces: readonly string[]): void
   // Shutdown has begun. From this call on a policy job, guard or provider that is down answers stopped
   stopping(): void
   // A limit as the router enforces it for one plugin, so the start and stop deadlines follow the same values

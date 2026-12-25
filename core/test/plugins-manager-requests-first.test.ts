@@ -12,6 +12,7 @@ function fake() {
     effect: () => 'widens',
     refuses: () => stopped.refuses,
     fingerprint: async () => 'same',
+    picks: () => null,
     exclusive: work => work(),
     applyNow: async () => undefined,
     record: async () => 'landed',

@@ -1,7 +1,7 @@
 import { cancel as cancelSchema, VERSION, type Refusal, type RefusalCode } from '../../api/envelope.ts'
 import { MAX_TIMER_MS } from '../../api/limits.ts'
 import { frozen, measurePlain } from '../../api/plain.ts'
-import type { Call, LiveCall } from '../../api/policy-jobs.ts'
+import type { Call, LiveCall, Scope } from '../../api/policy-jobs.ts'
 import type { Charged, Held } from '../flood-control/header.ts'
 import { no, pairOf, refusalIn, type Context, type Send, type Way, type Root, type Pending, type Writable, type Kind, type No, type Outcome, type About, type Shaped } from './context.ts'
 
@@ -78,12 +78,30 @@ export function cancelled(c: Context, way: Way, message: unknown): void {
   if (pending !== undefined) stop(c, pending, 'stopped')
 }
 
+// Takes each step though one before it throws, so a sub-call whose end throws leaves neither the calls beside it nor
+// the call above it open. The first throw goes on to the caller once all are taken
+function throughAll(steps: readonly (() => void)[]): void {
+  const thrown: unknown[] = []
+  for (const step of steps) {
+    try {
+      step()
+    } catch (err) {
+      thrown.push(err)
+    }
+  }
+  if (thrown.length > 0) throw thrown[0]
+}
+
 // Ends a call early with its whole tree of sub-calls. Each callee is told, so its answer is no longer read
 export function stop(c: Context, pending: Pending, code: RefusalCode): void {
   if (pending.done) return
-  for (const child of [...pending.children]) stop(c, child, code)
-  if (pending.callee?.open) pending.callee.send?.({ v: VERSION, kind: 'cancel', callId: pending.callId })
-  finish(c, pending, no(code))
+  throughAll([
+    ...[...pending.children].map(child => () => stop(c, child, code)),
+    () => {
+      if (pending.callee?.open) pending.callee.send?.({ v: VERSION, kind: 'cancel', callId: pending.callId })
+      finish(c, pending, no(code))
+    },
+  ])
 }
 
 // 10 perform's result, within the cap of the plugin that made it, past which the call fails with too-large
@@ -111,7 +129,14 @@ export function thrown(c: Context, pending: Pending, plugin: string | null, step
 export function finish(c: Context, pending: Pending, outcome: Outcome): void {
   if (pending.done) return
   setDone(pending, true)
-  for (const child of [...pending.children]) stop(c, child, 'stopped')
+  throughAll([
+    ...[...pending.children].map(child => () => stop(c, child, 'stopped')),
+    () => settle(c, pending, outcome),
+  ])
+}
+
+// The end of one call once its sub-calls stopped: its room given back, its answer and its record
+function settle(c: Context, pending: Pending, outcome: Outcome): void {
   if (pending.timer !== null) clearTimeout(pending.timer)
   pending.ended.abort(outcome.ok ? 'answered' : outcome.code)
   pending.release?.()
@@ -124,7 +149,9 @@ export function finish(c: Context, pending: Pending, outcome: Outcome): void {
       ? { ...head, ok: true, result: outcome.result }
       : { ...head, ok: false, refusal: refusalOf(pending.action, outcome) })
   }
-  // 11 record
+  // 11 record. A call that ends refused joins others like it, but for a write on paths or a command its provider was
+  // performing: it may have landed all the same, so its record is its own and names them. A storage or cache write
+  // names nothing in its scope, so it joins
   const code = outcome.ok ? null : outcome.code
   const scope = !outcome.ok && pending.refusedScope !== undefined ? pending.refusedScope : pending.scope
   c.recordCall({
@@ -133,7 +160,12 @@ export function finish(c: Context, pending: Pending, outcome: Outcome): void {
     root: pending.root.caller, action: pending.action,
     ...(scope !== undefined ? { scope } : {}),
     code, ms: c.now() - pending.started, gate: pending.gate,
-  }, pending.coalesce || code !== null)
+  }, pending.coalesce || (code !== null && !(pending.performing && namesWhat(scope))))
+}
+
+// Whether a scope says what a write acts on: a path or a command
+function namesWhat(scope: Scope | undefined): boolean {
+  return (scope?.paths ?? []).length > 0 || scope?.command !== undefined
 }
 
 // A call refused before the ceiling took it, answered when its id could be read. Its record names onBehalf and the
@@ -178,13 +210,20 @@ export function callOf(pending: Pending, args: unknown, live?: LiveCall): Call {
 // stop it
 export function revoke(c: Context, pending: Pending, code: RefusalCode): void {
   if (pending.done || pending.revoked !== null) return
-  for (const child of [...pending.children]) {
-    revoke(c, child, code)
-    if (!child.done) pending.children.delete(child)
-  }
-  if (!pending.performing) return stop(c, pending, code)
-  setRevoked(pending, code)
-  pending.ended.abort(code)
+  throughAll([
+    ...[...pending.children].map(child => () => {
+      try {
+        revoke(c, child, code)
+      } finally {
+        if (!child.done) pending.children.delete(child)
+      }
+    }),
+    () => {
+      if (!pending.performing) return stop(c, pending, code)
+      setRevoked(pending, code)
+      pending.ended.abort(code)
+    },
+  ])
 }
 
 // The view of a live call a part gets with an action that names it, the same object for the call's life. pair is the

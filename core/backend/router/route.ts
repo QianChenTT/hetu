@@ -1,9 +1,9 @@
-import { coreTopic, roleActions, type EventAction } from '../../api/actions.ts'
+import { coreTopic, providerActions, roleActions, type EventAction } from '../../api/actions.ts'
 import { answer as answerSchema, calleeRefusalCodes, VERSION, type Caller } from '../../api/envelope.ts'
 import { frozen } from '../../api/plain.ts'
 import type { PluginInfo } from '../../api/policy-jobs.ts'
 import type { Served } from './header.ts'
-import { no, newId, isOne, keyOf, field, whoOf, topicsOf, joinTopics, type Context, type Send, type Way, type Pending, type Writable, type Target, type Kind } from './context.ts'
+import { no, newId, isOne, keyOf, field, namespaceOf, whoOf, topicsOf, joinTopics, type Context, type Send, type Way, type Pending, type Writable, type Target, type Kind } from './context.ts'
 import { charge, admitted, stop, result, thrown, finish, early, callOf, liveOf, revoke } from './open-calls.ts'
 import { judge, judgeAll, judgeDelivery, askable, provide, setScope } from './provide.ts'
 import { shape, floorOf } from './shape.ts'
@@ -187,6 +187,31 @@ export function endMovedRoles(c: Context): void {
       if (pending.scope?.target !== c.holderOf(pending.action)) revoke(c, pending, 'stale')
     }
   }
+}
+
+// Another notes folder is picked, before any module takes it. An open call delivered to a plugin ends stale with every
+// call under it, since what the plugin does next for it would be on notes of another folder. A write under it that
+// landed is no exception: its caller hears stale, as when a grant goes. Of the calls the core performs for a caller's
+// own call, a read one of namespaces performs answers unavailable, as its provider refuses one still running, so a
+// text it already gave goes no further. A write, a command and a read of the caller's own storage end as they do, each
+// begun where it was meant. One not yet performed goes on to its provider, which refuses a call prepared under another
+// folder. Gate on or off, since nothing is judged. One whose end throws is a fault and the rest still end
+export function endForPick(c: Context, namespaces: readonly string[]): void {
+  for (const way of [...c.ways.values()]) {
+    for (const pending of [...way.made.values()]) {
+      try {
+        if (pending.callee !== null) revoke(c, pending, 'stale')
+        else if (pending.parent === null && pending.performing && givesNotes(pending.action, namespaces)) revoke(c, pending, 'unavailable')
+      } catch {
+        c.fault('router', 'endForPick')
+      }
+    }
+  }
+}
+
+// Whether an action answers what one of these namespaces' providers read, rather than changing it
+function givesNotes(action: string, namespaces: readonly string[]): boolean {
+  return isOne(namespaces, namespaceOf(action)) && providerActions[action]?.write === false
 }
 
 // A callee's answer matches only a call delivered on this same way, so a reply on another port finds nothing

@@ -23,6 +23,9 @@ export type RequestHost = {
   refuses(change: Change): boolean
   // The digest of the state files the change reads, read from disk
   fingerprint(change: Change): Promise<string>
+  // How many picks of another notes folder this run applied, null for a change whose fingerprint reads no folder. In
+  // memory, so it is read at the moment a request is raised, where the fingerprint waits for a write under way
+  picks(change: Change): number | null
   // Runs work with no other change applying meanwhile
   exclusive<T>(work: () => Promise<T>): Promise<T>
   // Applies a change, only from inside exclusive. confirmed is whether the human clicked its Confirm. unchanged says the
@@ -57,10 +60,11 @@ export type RequestAnswer = { applied: true } | { held: string }
 // Why a request isn't held: not-granted for one the core would refuse to confirm, throttled with no place left for it
 export type HoldRefusal = { code: 'throttled' | 'not-granted' }
 
+// picks is host.picks as the request was asked for, so one asked before a pick finished never counts as raised after it.
 // raisedBy is the plugin whose call raised the request, null for one a window or the core raised. at is the clock time
 // it was raised and until the clock time it lapses at, null for one that waits until answered
 type Held = {
-  id: string, key: string, change: Change, fingerprint: Promise<string>, window: string, raisedBy: string | null, source: string, at: number, until: number | null
+  id: string, key: string, change: Change, fingerprint: Promise<string>, picks: number | null, window: string, raisedBy: string | null, source: string, at: number, until: number | null
 }
 
 // The same text for a change whatever order its fields came in, so a change asked twice is found again and its hash
@@ -131,7 +135,8 @@ export class Requests {
     return [...this.held.values()].map(({ id, change }) => ({ id, kind: change.kind, plugin: 'plugin' in change ? change.plugin : null }))
   }
 
-  async request(change: Change, from: Caller): Promise<RequestAnswer> {
+  // picks is host.picks as the change was asked for, named by a caller that waited on something since
+  async request(change: Change, from: Caller, picks = this.host.picks(change)): Promise<RequestAnswer> {
     const key = canonical(change)
     const fields = { ...fieldsOf(change, key), window: windowOf(from) }
     const asked = this.asked(change, from)
@@ -145,7 +150,7 @@ export class Requests {
       await this.host.exclusive(() => this.landThenApply(change, { ...fields, by: asked === 'land' ? 'confirm-off' : 'view-off' }))
       return { applied: true }
     }
-    const held = this.hold(change, key, fields, null, MAX_PENDING, fields.window as string)
+    const held = this.hold(change, key, fields, null, MAX_PENDING, fields.window as string, picks)
     if (typeof held !== 'string') throw held
     // Answered once the state it read is fingerprinted, so an edit made after the answer counts as a change
     await this.held.get(held)?.fingerprint
@@ -158,18 +163,21 @@ export class Requests {
   raise(change: Change, raisedBy: string | null, limit: number, source?: string): string | HoldRefusal {
     const key = canonical(change)
     const window = raisedBy === null ? 'core' : 'plugin'
-    return this.hold(change, key, { ...fieldsOf(change, key), window }, raisedBy, limit, source ?? raisedBy ?? 'core')
+    return this.hold(change, key, { ...fieldsOf(change, key), window }, raisedBy, limit, source ?? raisedBy ?? 'core', this.host.picks(change))
   }
 
   // source names whose places the request takes: a window role, the core or the plugin that raised it
   private hold(
-    change: Change, key: string, fields: Record<string, Field>, raisedBy: string | null, limit: number, source: string,
+    change: Change, key: string, fields: Record<string, Field>, raisedBy: string | null, limit: number, source: string, picks: number | null,
   ): string | HoldRefusal {
     // First, so nothing raised once hetu stopped stands before the choice the stopped page offers
     if (this.host.refuses(change)) return { code: 'not-granted' }
     this.lapse()
-    // The same change asked again finds the request and leaves its lapse where it was
-    for (const one of this.held.values()) if (one.key === key) return one.id
+    // The same change asked again finds the request and leaves its lapse where it was. One raised before a pick of
+    // another notes folder could only go stale, so it gives way to the one asked now
+    const same = [...this.held.values()].find(one => one.key === key)
+    if (same !== undefined && !this.outlived(same)) return same.id
+    if (same !== undefined) this.withdraw(change => change === same.change)
     const open = [...this.held.values()].filter(one => one.source === source).length
     if (open >= limit || this.held.size >= MAX_HELD) return { code: 'throttled' }
     const id = randomUUID()
@@ -177,7 +185,7 @@ export class Requests {
     const lapse = lapseOf(change)
     const at = this.host.clock()
     const until = lapse === null ? null : at + lapse
-    this.held.set(id, { id, key, change, fingerprint, window: fields.window as string, raisedBy, source, at, until })
+    this.held.set(id, { id, key, change, fingerprint, picks, window: fields.window as string, raisedBy, source, at, until })
     // So windows hear of it at the lapse though nothing reads the list then
     if (lapse !== null) setTimeout(() => this.lapse(), lapse).unref?.()
     void this.host.record('security.request', fields)
@@ -228,6 +236,11 @@ export class Requests {
     }
   }
 
+  // Whether another notes folder was picked since the request was raised, for a change that reads the folder
+  private outlived(one: Held): boolean {
+    return this.host.picks(one.change) !== one.picks
+  }
+
   private drop(id: string): void {
     this.held.delete(id)
     this.moved()
@@ -246,7 +259,7 @@ export class Requests {
       if (confirmed === 'locked') throw { code: 'not-granted' }
       if (confirmed !== 'ok') throw { code: confirmed }
       const fields = { ...fieldsOf(one.change, one.key), window: 'trusted' }
-      if (await this.host.fingerprint(one.change) !== await one.fingerprint) {
+      if (this.outlived(one) || await this.host.fingerprint(one.change) !== await one.fingerprint) {
         this.drop(id)
         void this.host.record('security.stale', fields)
         throw { code: 'stale' }

@@ -314,6 +314,8 @@ async function start(): Promise<void> {
       onFailure,
       // A removed note goes to the OS's bin, so it can be put back with hetu closed. A bin that refuses rejects
       trash: absolute => shell.trashItem(absolute),
+      // A dragged row's token and an image's name a note by its path, which another folder may hold too
+      endForPick: () => [images, dragTokens].forEach(tokens => tokens.endAll()),
       stagings,
       windows: {
         // Opening the trusted window, Quit and Restart hetu, the windows' own actions, which only main can do
@@ -431,8 +433,8 @@ async function start(): Promise<void> {
         drawers.unloaded(contents)
         views.unloaded()
         viewKeys.clear()
-        images.unloaded()
-        dragTokens.unloaded()
+        images.endAll()
+        dragTokens.endAll()
       }
       contents.on('did-navigate', unloaded)
       contents.on('render-process-gone', unloaded)

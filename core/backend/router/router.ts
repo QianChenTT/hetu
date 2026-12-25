@@ -8,7 +8,7 @@ import type { Asks, RouterDoor, RouterOptions, Heard, Port, Served, WayClosed } 
 import { topicsOf, whoOf, Context } from './context.ts'
 import { busState, listable, readable, recheck, rejudge, revokeAll } from './provide.ts'
 import { register, handle, window, end, send, limit, close } from './door.ts'
-import { endMovedRoles } from './route.ts'
+import { endForPick, endMovedRoles } from './route.ts'
 
 // The one path every call and reply takes, with the floor rules in it. The caller always comes from the way in.
 // Policy comes from the policy jobs it asks: the gate decides and the router enforces
@@ -123,6 +123,12 @@ export class Router implements RouterDoor {
   // module's topics is told to read again. It names topics and no path, so it tells a subscriber no note's name
   resyncModule(module: string): void {
     if (!this.c.closed && !this.c.shutting) this.c.bus.resyncModule(module)
+  }
+
+  // For the plugins manager at a pick of another notes folder, before any module takes it, so no call begun under the
+  // one before goes on or answers under it
+  endForPick(namespaces: readonly string[]): void {
+    if (!this.c.closed && !this.c.shutting) endForPick(this.c, namespaces)
   }
 
   // The door's pipes, each in door.ts

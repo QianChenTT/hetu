@@ -10,7 +10,7 @@ import type { Exec } from '../providers/exec/header.ts'
 import type { History } from '../providers/history/header.ts'
 import type { Luoshu } from '../providers/luoshu/header.ts'
 import {
-  luoshuTopics, moduleRequires, type LuoshuPublish, type CoreModules as Holder, type CoreModulesOptions, type Handed, type ModuleChange, type ModuleReason,
+  folderModules, luoshuTopics, moduleRequires, type LuoshuPublish, type CoreModules as Holder, type CoreModulesOptions, type Handed, type ModuleChange, type ModuleReason,
   type ModuleState, type StorageModule,
 } from './header.ts'
 
@@ -266,8 +266,7 @@ export class CoreModules implements Holder {
     return this.tell(before, null, ['exec'])
   }
 
-  // A new notes folder: the lock, the luoshu and history are handed it, the lock first so it tells the old folder's
-  // locks unlocked before any module takes the new one. Answers whether a module's state changed with it. A luoshu that
+  // A new notes folder: folderModules are handed it in turn. Answers whether a module's state changed with it. A luoshu that
   // is off takes the folder once it is on, but is told the one it had is left, so a write still running tells nobody
   picked(): boolean {
     const before = this.states()
@@ -278,9 +277,7 @@ export class CoreModules implements Holder {
         this.fault('luoshu', 'open')
       }
     }
-    this.push('lock')
-    this.push('luoshu')
-    this.push('history')
+    for (const id of folderModules) this.push(id)
     return this.tell(before, null, ['luoshu', 'history', 'lock'])
   }
 

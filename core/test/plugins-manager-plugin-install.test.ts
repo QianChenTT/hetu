@@ -256,6 +256,62 @@ describe('the Confirm\'s words read back into one block a plugin', () => {
   })
 })
 
+// The look at the disk before a request is held takes time, in which a pick asked before can finish
+describe('an install asked around a pick of the notes folder', () => {
+  const asks = install([{ id: 'search', digest: DIGEST }])
+
+  // With the folder notes picked. pickDuring asks for the install and picks the folder named while its look at the disk
+  // still runs
+  async function around() {
+    const made = await started([staged('search')])
+    const { pluginsManager, base } = made
+    const pick = (name: string) => pluginsManager.apply({ kind: 'luoshu.pick', folder: path.join(base, name) })
+    await pick('notes')
+    const disk = pluginsManager as unknown as { unapproved(id: string): Promise<boolean> }
+    const look = disk.unapproved.bind(pluginsManager)
+    const pickDuring = async (name: string) => {
+      let looked = () => {}
+      const waits = new Promise<void>(resolve => { looked = resolve })
+      disk.unapproved = async id => {
+        await waits
+        return look(id)
+      }
+      const asked = pluginsManager.request(asks, trusted)
+      await pick(name)
+      expect(pluginsManager.pending()).toEqual([])
+      disk.unapproved = look
+      looked()
+      return heldId(await asked)
+    }
+    return { ...made, pick, pickDuring }
+  }
+
+  it('goes stale at its Confirm when another folder was picked while it looked at the disk', async () => {
+    const made = await around()
+    const id = await made.pickDuring('other notes')
+    expect(await code(made.pluginsManager.confirm(id, {}))).toBe('stale')
+    expect(await entries(made)).toEqual([])
+    expect(made.link.events('security.stale')).toMatchObject([{ kind: 'plugin.install', target: 'search' }])
+  })
+
+  it('counts when the folder already picked was picked again meanwhile', async () => {
+    const made = await around()
+    const id = await made.pickDuring('notes')
+    expect(await code(made.pluginsManager.confirm(id, {}))).toBe('none')
+    expect(await entries(made)).toEqual(['search'])
+  })
+
+  it('counts when it is asked after the pick, in the place of one asked before it', async () => {
+    const made = await around()
+    const before = await made.pickDuring('other notes')
+    const after = heldId(await made.pluginsManager.request(asks, trusted))
+    expect(after).not.toBe(before)
+    expect(made.pluginsManager.pending().map(({ id }) => id)).toEqual([after])
+    expect(await code(made.pluginsManager.confirm(after, {}))).toBe('none')
+    expect(await entries(made)).toEqual(['search'])
+  })
+})
+
 describe('an install whose staging moved', () => {
   it('answers stale and installs nothing when the staging went before the Confirm', async () => {
     const made = await started([staged('search')])

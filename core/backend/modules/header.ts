@@ -94,6 +94,10 @@ export type Handed = {
   started(id: CoreModuleId): Promise<void>
 }
 
+// The modules handed the notes folder at a pick, each serving the namespace of its name, in the order they take it: the
+// lock first, so it tells the old folder's locks unlocked before any module takes the new one
+export const folderModules = Object.freeze(['lock', 'luoshu', 'history'] as const)
+
 // What each module requires, as its manifest said when it was a core plugin. History commits the notes the luoshu
 // holds and the lock locks them, so each serves only while the luoshu does and the graph shows it waiting meanwhile.
 // The lock's guard answers whatever the luoshu reads. Each list is frozen too, as frozen() would, since a header may

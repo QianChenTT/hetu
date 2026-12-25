@@ -52,6 +52,8 @@ export type PluginsManagerOptions = {
   // The human set a limit for this plugin, or for all and so for each, once the value is written, for the runtime to pass
   // the plugin's limits as they are now to its running halves
   limited?: (plugin: string) => void
+  // Another notes folder is picked, for the runtime to end what it holds of the one before
+  endForPick?: () => void
   // A clock no change of the wall clock moves, for how long a request is first in line and how long an ask for a pair
   // waits. performance.now unless a test names another
   clock?: () => number
@@ -180,6 +182,7 @@ export abstract class PluginsBase {
   protected queue: Promise<unknown> = Promise.resolve()
   protected readonly requests: Requests
   protected readonly onFailure: PluginsManagerOptions['onFailure']
+  protected readonly endForPick: PluginsManagerOptions['endForPick']
   // The runtime's limited, which never throws here
   protected readonly limited: (plugin: string) => void
   // starting until the door's code is read and the core modules started, all from then on, stopped once a control
@@ -196,6 +199,8 @@ export abstract class PluginsBase {
   // Each notes folder of this run, as it was at the start or its pick and again when it was left, which no command exec
   // runs may take code from. Kept here since exec hears nothing while it is off. A restart forgets them
   protected readonly runFolders: RunFolder[] = []
+  // Picks of another notes folder applied in this run
+  protected picks = 0
   // The look at each folder that still runs, by the folder as picked
   private readonly folderLooks = new Map<string, Promise<void>>()
   // Pairs whose ask the human cancelled, by the root plugin's id and the field on two lines, with the time from which
@@ -223,6 +228,7 @@ export abstract class PluginsBase {
     this.guardsFor = options.guardsFor ?? (action => expectedGuards[action])
     this.logWrites = options.logWrites ?? (() => true)
     this.onFailure = options.onFailure
+    this.endForPick = options.endForPick
     this.limited = plugin => {
       try {
         options.limited?.(plugin)
@@ -252,6 +258,8 @@ export abstract class PluginsBase {
         if (change.kind === 'plugin.install') return this.installPrint(change)
         return this.store.fingerprint('plugin' in change ? change.plugin : null)
       },
+      // A pick withdraws each ask for a pair itself and the other two read no folder
+      picks: change => (isOne(['class.raised', 'consent.ask', 'identity.ask'], change.kind) ? null : this.picks),
       exclusive: work => this.serial(work),
       applyNow: (change, confirmed) => this.applyNow(change, confirmed),
       cancelled: change => {
