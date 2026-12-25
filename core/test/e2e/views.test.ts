@@ -7,7 +7,7 @@ import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { DRAWN } from '../waits.ts'
-import { cleanup, editorPage, launch, logged, temp, tick, until, workersPage, openByHand, writeOpener } from './helpers.ts'
+import { cleanup, editorPage, launch, logged, temp, tick, until, workersPage, openByHand, writeOpener, resize } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -249,6 +249,155 @@ describe("hetu's layout", () => {
     const again = await running(dataDir, ['board'])
     await until(async () => (await again.editor.locator('#base .hetu-divider').count()) >= 1)
     await until(async () => Math.abs((await again.editor.locator('#base .hetu-divider').first().boundingBox())!.x - (before.x + 20)) < 4)
+  })
+
+  it('narrows both sides together in a window too narrow for their set widths and gives the widths back', async () => {
+    const { app, editor } = await started({ plugins: { board: { granted: viewer, manifest: { views: view('cards') } }, shelf: { granted: viewer, manifest: { views: view('books') } } } })
+    const [left, right] = ['left', 'right'].map(side => editor.locator(`#base [role="separator"][aria-label="Resize ${side} side"]`))
+    const zoom = (factor: number) => app.evaluate(({ BrowserWindow }, to) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://editor/')!.webContents.setZoomFactor(to), factor)
+    // The widths of the left side, main and the right side as the dividers leave them, the right one to the window's edge
+    const widths = async () => {
+      const [a, b] = [await left!.boundingBox(), await right!.boundingBox()]
+      const page = await editor.evaluate(() => innerWidth)
+      return a === null || b === null ? [] : [a.x, b.x - a.x - a.width, page - b.x - b.width]
+    }
+    const drawn = async (...want: number[]) => {
+      await until(async () => (await widths()).every((width, at) => Math.abs(width - want[at]!) <= 1.5), `columns of ${want.join(', ')}`).catch(async () => {
+        throw new Error(`expected columns of ${want.join(', ')}, drawn ${(await widths()).join(', ')}`)
+      })
+    }
+    const drag = async (divider: 'left' | 'right', by: number) => {
+      const box = (await (divider === 'left' ? left! : right!).boundingBox())!
+      await editor.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await editor.mouse.down()
+      if (by !== 0) await editor.mouse.move(box.x + box.width / 2 + by, box.y + box.height / 2, { steps: 4 })
+      await editor.mouse.up()
+    }
+    await resize(app, editor, 1100)
+    await drawn(240, 612, 240)
+    // 733 px of page: both narrow together
+    await resize(app, editor, 733)
+    await drawn(202.5, 320, 202.5)
+    await resize(app, editor, 1100)
+    await drawn(240, 612, 240)
+    // A drag while both are narrowed keeps the divider under the pointer, and letting go moves nothing
+    await resize(app, editor, 733)
+    await drawn(202.5, 320, 202.5)
+    const centre = async () => {
+      const box = (await left!.boundingBox())!
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    }
+    // One press that narrows, widens past the room, which pushes the other side, then lets go at by
+    const press = async (...stops: number[]) => {
+      const from = await centre()
+      await editor.mouse.move(from.x, from.y)
+      await editor.mouse.down()
+      for (const by of stops) {
+        await editor.mouse.move(from.x + by, from.y, { steps: 3 })
+        await until(async () => Math.abs((await centre()).x - (from.x + by)) <= 1, `the divider ${by} px from where it was pressed`)
+      }
+      const held = await widths()
+      await editor.mouse.up()
+      await drawn(...held)
+    }
+    // A click that wobbles 3 px either way keeps both set widths
+    for (const wobble of [3, -3]) {
+      const from = await centre()
+      await editor.mouse.move(from.x, from.y)
+      await editor.mouse.down()
+      await editor.mouse.move(from.x + wobble, from.y)
+      await editor.mouse.up()
+    }
+    await resize(app, editor, 1100)
+    await drawn(240, 612, 240)
+    await resize(app, editor, 733)
+    await drawn(202.5, 320, 202.5)
+    // A cancelled pointer, as an untrusted end of the press is read, puts the widths back and keeps nothing
+    const from = await centre()
+    await editor.mouse.move(from.x, from.y)
+    await editor.mouse.down()
+    await editor.mouse.move(from.x + 30, from.y, { steps: 3 })
+    await drawn(232, 320, 172)
+    await editor.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel')))
+    await drawn(202.5, 320, 202.5)
+    await editor.mouse.up()
+    await resize(app, editor, 1100)
+    await drawn(240, 612, 240)
+    await resize(app, editor, 733)
+    await drawn(202.5, 320, 202.5)
+    // Back where it was pressed, the pushed side has its set width again
+    await press(-30, 30, 0)
+    await resize(app, editor, 1100)
+    await drawn(240, 612, 240)
+    // A narrowing drag sets the dragged side alone
+    await resize(app, editor, 733)
+    await press(-30)
+    await resize(app, editor, 1100)
+    await drawn(178, 674, 240)
+    await drag('left', 62)
+    await drawn(240, 612, 240)
+    // A widening drag past the room sets both sides to what they are drawn at
+    await resize(app, editor, 733)
+    await press(30)
+    await resize(app, editor, 1100)
+    await drawn(232, 688, 172)
+    await drag('right', -68)
+    await drag('left', 8)
+    await drawn(240, 612, 240)
+    await resize(app, editor, 733)
+    await drawn(202.5, 320, 202.5)
+    // A press that jitters 1 px and comes back keeps both set widths
+    const still = await centre()
+    await editor.mouse.move(still.x, still.y)
+    await editor.mouse.down()
+    await editor.mouse.move(still.x + 1, still.y)
+    await editor.mouse.move(still.x, still.y)
+    await editor.mouse.up()
+    await resize(app, editor, 1100)
+    await drawn(240, 612, 240)
+    // The arrow keys move the divider by their step while narrowed, and it announces a whole number
+    await resize(app, editor, 733)
+    await drawn(202.5, 320, 202.5)
+    await left!.focus()
+    await editor.keyboard.press('ArrowLeft')
+    await drawn(182.5, 320, 222.5)
+    // The sides are drawn as the key is heard and the number is written with the next frame
+    await until(async () => /^18[23]$/.test((await left!.getAttribute('aria-valuenow'))!), 'the left divider to announce 182 or 183')
+    await editor.keyboard.press('ArrowRight')
+    await drawn(202.5, 320, 202.5)
+    await resize(app, editor, 1100)
+    await drawn(240, 612, 240)
+    // The opposite arrow gives the pushed side its set width back
+    await resize(app, editor, 733)
+    await drawn(202.5, 320, 202.5)
+    await editor.keyboard.press('ArrowRight')
+    await until(async () => Math.abs((await widths())[0]! - 222) <= 1.5 && Math.abs((await widths())[2]! - 182) <= 1.5, 'the right side pushed')
+    await editor.keyboard.press('ArrowLeft')
+    await drawn(202.5, 320, 202.5)
+    await resize(app, editor, 1100)
+    await drawn(240, 612, 240)
+    // The same page at zoom 1.5
+    await zoom(1.5)
+    await drawn(202.5, 320, 202.5)
+    await zoom(1)
+    await drawn(240, 612, 240)
+    // One side reaches its least width while the other goes on
+    await drag('left', 60)
+    await drag('right', 70)
+    await drawn(300, 622, 170)
+    await resize(app, editor, 733)
+    await drawn(245, 320, 160)
+    // A press on a divider keeps both set widths
+    await drag('left', 0)
+    await resize(app, editor, 1100)
+    await drawn(300, 622, 170)
+    // A drag while narrowed sets the side it moved and leaves the other's set width
+    await resize(app, editor, 733)
+    await drawn(245, 320, 160)
+    await drag('left', -45)
+    await drawn(200, 355, 170)
+    await resize(app, editor, 1100)
+    await drawn(200, 722, 170)
   })
 
   // The bottom panel drew its border outside the size the split set, so a step taken from the drawn size was 19 px one

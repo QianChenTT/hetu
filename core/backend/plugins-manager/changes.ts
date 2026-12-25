@@ -135,9 +135,9 @@ export abstract class PluginsChanges extends PluginsInventory {
   }
 
   // Whether the stopped mode refuses a change though a window may ask for it, so the core holds what the stopped page
-  // offers and the page is not the only holder. With the log failed only the log's switch-off is offered and with the
-  // install list tampered nothing is, since only its installer puts its files back. A control that failed at start is
-  // switched off by the page's choice as any change is asked for, so that mode refuses nothing here
+  // offers and the page is not the only holder. With the log failed only the log's switch-off is offered. A control
+  // that failed at start is switched off by the page's choice as any change is asked for, so that mode refuses nothing
+  // here
   protected stoppedRefuses(change: Change): boolean {
     const mode = this.stoppedMode
     if (mode === null || mode.why === 'start-failed') return false

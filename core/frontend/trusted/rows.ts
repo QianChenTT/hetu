@@ -173,7 +173,7 @@ const reasons: Readonly<Record<string, string>> = {
   unresponsive: 'It stopped answering hetu’s checks, so hetu ended it',
   'port-taken': 'Another program holds its port',
   'bind-failed': 'It couldn’t open its port',
-  'control-failed': 'Held back because hetu’s log or its install list failed',
+  'control-failed': 'Held back because hetu’s log or one of its controls failed',
   human: 'You stopped it',
   shutdown: 'hetu is closing',
   update: 'It is being updated',

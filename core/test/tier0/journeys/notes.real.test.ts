@@ -8,8 +8,9 @@ import { describe, expect, it } from 'vitest'
 import { start, until, type Instance } from '../instance.ts'
 import { logged } from '../log.ts'
 import { readState, type State } from '../state.ts'
+import { OPEN_GRACE_MS } from '../../../api/ui-limits.ts'
 import { SETTLED } from '../../waits.ts'
-import { current, currentTab, explorer, escapeViewsMenu, focusWords, heardKey, markInput, note, noteTabs, openFromFiles, openNameBox, openViewsMenu, rowOf, saveNote, shownNote, step, typeInNote, typeInView } from './steps.ts'
+import { current, currentTab, explorer, escapeViewsMenu, filesRow, focusWords, heardKey, holdWrites, markInput, nameBoxClosed, note, noteTabs, openFromFiles, openNameBox, openViewsMenu, rowOf, saveNote, shownNote, step, typeInNote, typeInView } from './steps.ts'
 
 const WELCOME = 'Welcome.md'
 const CAFE = 'Inbox/Café notes — résumé.md'
@@ -17,6 +18,7 @@ const LAUNCH = 'Inbox/🚀 Launch ideas.md'
 // The seed's one note holding the word Migrated, a path with a space (sealed F10, T-87)
 const README = 'README notes.md'
 const INBOX_1 = note(1)
+const T3 = 'Inbox/T3 note.md'
 
 // A drawer view brought to the front by a click on its tab, as views share a column
 async function viewInFront(instance: Instance, editor: Page, owner: string): Promise<State> {
@@ -54,6 +56,20 @@ async function keysLand(instance: Instance, editor: Page, text: string): Promise
   const before = current(await readState(instance))!.text!
   await instance.keys(editor, text)
   return step(instance, state => current(state)?.text === undefined ? false : current(state)!.text!.length === before.length + text.length)
+}
+
+// New note in Files beside the first note in Inbox, which is in front, the write of it held past the time hetu counts the
+// Enter behind it. Answers what lets the write go
+async function heldNewNote(instance: Instance, editor: Page): Promise<() => Promise<void>> {
+  await openFromFiles(instance, editor, note(1))
+  expect(await openNameBox(instance, editor, 'New note')).toBe('Inbox/')
+  const release = await holdWrites(instance, 'Inbox')
+  expect(await instance.frameKeys([...'T3 note', 'Enter'])).toEqual([])
+  await new Promise(resolve => setTimeout(resolve, OPEN_GRACE_MS + 100))
+  const held = await step(instance, state => currentTab(state) === note(1))
+  expect(held.disk.files).not.toContain(T3)
+  expect(noteTabs(held).map(tab => tab.text)).toEqual([note(1)])
+  return release
 }
 
 describe('a note\'s life on the driven build', () => {
@@ -168,16 +184,51 @@ describe('a note\'s life on the driven build', () => {
     const first = await readFile(path.join(instance.notes, note(1)), 'utf8')
     // Typed after the folder the box is filled with, as a person does
     expect(await openNameBox(instance, editor, 'New note')).toBe('Inbox/')
-    expect(await instance.frameKeys([...'T3 note', 'Enter'])).toEqual([])
-    const made = await step(instance, state => state.disk.files.includes('Inbox/T3 note.md'))
+    expect(await instance.frameKeys('T3 note')).toEqual([])
+    const asked = performance.now()
+    expect(await instance.frameKeys(['Enter'])).toEqual([])
+    await nameBoxClosed(editor)
+    const took = performance.now() - asked
     // Main let every key go to the frame with focus, which is where they end
     expect(await instance.frameKeys('XYZ')).toEqual([])
-    const after = await step(instance, () => true)
-    expect(await readFile(path.join(instance.notes, 'Inbox/T3 note.md'), 'utf8')).toBe('')
+    const after = await step(instance, state => state.disk.files.includes(T3) && noteTabs(state).length === 2)
+    expect(await readFile(path.join(instance.notes, T3), 'utf8')).toBe('')
     expect(await readFile(path.join(instance.notes, note(1)), 'utf8')).toBe(first)
     expect(after.editors.filter(each => each.text?.includes('XYZ'))).toEqual([])
-    // PINNED (T-3): the new note is written but not opened, the note before it staying current and focus in Files
-    expect(noteTabs(after).map(tab => tab.text), 'T-3').toEqual(noteTabs(made).map(tab => tab.text))
+    // T-3: a new note always opens. A machine too slow for hetu to count the Enter has it behind, as the next test holds
+    expect(noteTabs(after).map(tab => tab.text), 'T-3').toEqual([note(1), T3])
+    if (took < OPEN_GRACE_MS) expect(currentTab(after), 'T-3').toBe(T3)
+    await focusStaysInFiles(instance, editor, after)
+    await instance.quit()
+  })
+
+  // T-3: hetu no longer counts the Enter as the human's by then, so the note in front stays there
+  it('opens a new note whose write is slow behind the note in front, one Enter in Files from it', async context => {
+    const instance = await start(context, { seeded: true })
+    const editor = await instance.editor()
+    const release = await heldNewNote(instance, editor)
+    await release()
+    const opened = await step(instance, state => noteTabs(state).length === 2 && state.files?.rows?.find(row => row.selected)?.path === T3)
+    expect(noteTabs(opened).map(tab => tab.text), 'T-3').toEqual([note(1), T3])
+    expect(currentTab(opened), 'T-3').toBe(note(1))
+    await focusStaysInFiles(instance, editor, opened)
+    expect(await instance.frameKeys(['Enter'])).toEqual([])
+    const front = await step(instance, state => currentTab(state) === T3)
+    expect(noteTabs(front).map(tab => tab.text)).toEqual([note(1), T3])
+    await instance.quit()
+  })
+
+  it('opens no new note whose write is slow once the person opened another meanwhile', async context => {
+    const instance = await start(context, { seeded: true })
+    const editor = await instance.editor()
+    const release = await heldNewNote(instance, editor)
+    await instance.click(await filesRow(editor, path.basename(note(2), '.md')))
+    await step(instance, state => currentTab(state) === note(2))
+    await release()
+    await nameBoxClosed(editor)
+    // Held as long as agree holds a state, past the OPEN_HOLD_MS an open with no press behind it waits
+    const after = await step(instance, state => state.disk.files.includes(T3) && currentTab(state) === note(2))
+    expect(noteTabs(after).map(tab => tab.text), 'T-3').toEqual([note(1), note(2)])
     await focusStaysInFiles(instance, editor, after)
     await instance.quit()
   })

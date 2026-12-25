@@ -9,7 +9,7 @@ import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { typeThroughMain } from '../tier0/input.ts'
 import { CORE_ANSWER, DRAWN, FIRST_IN_LINE_WAIT, SETTLED } from '../waits.ts'
-import { cleanup, editorPage, exists, launch, logged, pageAt, records, temp, tick, until, visibleWindows, workersPage, openByHand, writeOpener } from './helpers.ts'
+import { cleanup, editorPage, exists, launch, logged, pageAt, records, temp, tick, until, visibleWindows, workersPage, openByHand, writeOpener, resize } from './helpers.ts'
 
 // Plugins drawing to mislead or to take what the human types, as the review of the views tried them, and writing notes
 // before the human's Confirm or past the folder the human narrowed them to, each held
@@ -256,17 +256,6 @@ describe('the +n row', () => {
     // Each key the plugin's frames heard and each event of its nodes
     const got = async () => (await heard(worker)).filter(event => event.topic === 'view.event' || (event.data as Said | undefined)?.key !== undefined).length
     return { ...made, worker, instances, item, got }
-  }
-  // The page's own width is what the row is fitted to. On Windows the window has no frame and its page can come out some
-  // pixels off the size asked for, so what is missing is asked for on top
-  async function resize(app: ElectronApplication, editor: Page, width: number): Promise<void> {
-    const inner = () => editor.evaluate(() => innerWidth)
-    const ask = (size: number) => app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://editor/')!.setContentSize(size, 650), size)
-    await ask(width)
-    await until(async () => Math.abs((await inner()) - width) <= 40, `the window to be about ${width} wide`)
-    const off = width - (await inner())
-    if (off !== 0) await ask(width + off)
-    await until(async () => (await inner()) === width, `the window to be ${width} wide, ${width - off} at the first try`)
   }
   const nextButton = (editor: Page) => editor.locator('#base').getByRole('button', { name: 'Next', exact: true })
   // The next page, once its items are laid over their places
