@@ -190,6 +190,32 @@ describe('while a pick waits for the editor window', () => {
     expect([await picked(), said()]).toEqual([work, ['1 leaving', '1 stays']])
   })
 
+  // The second is asked for while Confirms are off and its turn to wait comes once they are on
+  it('Confirms switched on again stale a second pick that stood behind the first, which closes no note', async () => {
+    const { pluginsManager, recording, dataDir, base, work, said, pickOf, closed, picked } = await made({ switches: { confirmOff: true } })
+    const first = refusal(pluginsManager.request(pickOf(path.join(base, 'School')), picker))
+    const second = refusal(pluginsManager.request(pickOf(path.join(base, 'Third')), picker))
+    await until(() => said().length > 0)
+    await pluginsManager.request({ kind: 'confirmOff', on: false }, picker)
+    await closed(1)
+    expect(await first).toBe('stale')
+    // Answered for a second one that waited for the window all the same
+    await quiet()
+    await closed(2)
+    expect(await second).toBe('stale')
+    expect([await picked(), said()]).toEqual([work, ['1 leaving', '1 stays']])
+    await recording.flush()
+    const log = await readFile(path.join(dataDir, 'events', 'events-1.jsonl'), 'utf8')
+    expect(log.split('"security.stale"')).toHaveLength(3)
+  })
+
+  it('Confirms switched on again right before it stale a pick no window waits for', async () => {
+    const { pluginsManager, work, school, pickOf, picked } = await made({ hears: false, switches: { confirmOff: true } })
+    const on = pluginsManager.request({ kind: 'confirmOff', on: false }, picker)
+    const pick = refusal(pluginsManager.request(pickOf(school), picker))
+    expect([await on, await pick, await picked()]).toEqual([{ applied: true }, 'stale', work])
+  })
+
   it('a second pick waits its turn and for an answer of its own, never ending on the first\'s', async () => {
     const { pluginsManager, base, school, said, pickOf, closed, picked } = await made({ switches: { confirmOff: true } })
     const third = path.join(base, 'Third')
@@ -316,6 +342,19 @@ describe('the id of the notes folder', () => {
     expect((await save('typed in School')).ok).toBe(true)
     await recording.flush()
     expect(await readFile(path.join(dataDir, 'events', 'events-1.jsonl'), 'utf8')).toContain('"step":"folderId"')
+  })
+
+  it('is under a new key once the one kept is broken, with a record that names the check alone', async () => {
+    const { dataDir, folderId, recording } = await made({ hears: false })
+    await writeFile(path.join(dataDir, 'folder-key'), 'broken')
+    const { id } = await folderId()
+    expect(id).toMatch(/^[0-9a-f]{64}$/)
+    await recording.flush()
+    const lines = (await readFile(path.join(dataDir, 'events', 'events-1.jsonl'), 'utf8')).split('\n').filter(line => line.includes('folder-key'))
+    expect(lines).toHaveLength(1)
+    expect(JSON.parse(lines[0])).toMatchObject({ event: 'folder-key.replaced', result: 'hash-missing' })
+    const key = (await readFile(path.join(dataDir, 'folder-key'), 'latin1')).split('\n')[0]
+    for (const secret of [id!, key, dataDir]) expect(lines[0]).not.toContain(secret)
   })
 
   it('and its key are in no record of the log, after asks, refusals and a pick', async () => {

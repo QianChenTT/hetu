@@ -16,7 +16,7 @@ async function made() {
   const dataDir = path.join(base, 'data')
   const [work, school] = [path.join(base, 'Work'), path.join(base, 'School')]
   for (const dir of [dataDir, work, school]) await mkdir(dir)
-  return { base, dataDir, work, school, file: path.join(dataDir, 'folder-key'), ids: new FolderId(dataDir) }
+  return { base, dataDir, work, school, file: path.join(dataDir, 'folder-key'), ids: new FolderId(dataDir, () => {}) }
 }
 
 describe('the id of a notes folder', () => {
@@ -25,7 +25,7 @@ describe('the id of a notes folder', () => {
     const id = await ids.of(work)
     expect(id).toMatch(/^[0-9a-f]{64}$/)
     expect(await ids.of(work)).toBe(id)
-    expect(await new FolderId(dataDir).of(work)).toBe(id)
+    expect(await new FolderId(dataDir, () => {}).of(work)).toBe(id)
     await symlink(work, path.join(base, 'link'), 'junction')
     for (const spelled of [path.join(base, 'link'), `${work}${path.sep}`, `${base}${path.sep}School${path.sep}..${path.sep}Work`]) expect(await ids.of(spelled)).toBe(id)
   })
@@ -46,7 +46,7 @@ describe('the id of a notes folder', () => {
     expect(await ids.of(path.join(base, 'Work 2'))).not.toBe(id)
     await rename(path.join(base, 'Work 2'), work)
     expect(await ids.of(work)).toBe(id)
-    expect(await new FolderId((await made()).dataDir).of(work)).not.toBe(id)
+    expect(await new FolderId((await made()).dataDir, () => {}).of(work)).not.toBe(id)
   })
 
   it('is none for a folder with no real path, and makes no key for it', async () => {
@@ -64,19 +64,21 @@ describe('the id of a notes folder', () => {
   })
 
   it.each([
-    ['missing', (file: string) => rm(file)],
-    ['empty', (file: string) => writeFile(file, '')],
-    ['cut short', async (file: string) => writeFile(file, (await readFile(file, 'latin1')).slice(0, 90))],
-    ['changed by a byte', async (file: string) => writeFile(file, (await readFile(file, 'latin1')).replace(/^./, first => (first === '0' ? '1' : '0')))],
-    ['whole and holds a shorter key', (file: string) => writeFile(file, withHash(Buffer.from('00\n')))],
-  ] as const)('gets a new key when the file is %s, kept from then on', async (_why, breaks) => {
+    ['missing', [], (file: string) => rm(file)],
+    ['empty', ['hash-missing'], (file: string) => writeFile(file, '')],
+    ['cut short', ['hash-missing'], async (file: string) => writeFile(file, (await readFile(file, 'latin1')).slice(0, 90))],
+    ['changed by a byte', ['hash-mismatch'], async (file: string) => writeFile(file, (await readFile(file, 'latin1')).replace(/^./, first => (first === '0' ? '1' : '0')))],
+    ['whole and holds a shorter key', ['invalid'], (file: string) => writeFile(file, withHash(Buffer.from('00\n')))],
+  ] as const)('gets a new key when the file is %s, kept from then on, and says how one that was there didn\'t check out', async (_why, results, breaks) => {
     const { dataDir, work, file, ids } = await made()
     const before = await ids.of(work)
     await breaks(file)
-    const after = await new FolderId(dataDir).of(work)
+    const said: string[] = []
+    const after = await new FolderId(dataDir, result => said.push(result)).of(work)
     expect(after).toMatch(/^[0-9a-f]{64}$/)
     expect(after).not.toBe(before)
-    expect(await new FolderId(dataDir).of(work)).toBe(after)
+    expect(await new FolderId(dataDir, result => said.push(result)).of(work)).toBe(after)
+    expect(said).toEqual(results)
     expect(await readFile(file, 'latin1')).toMatch(/^[0-9a-f]{64}\n[0-9a-f]{64}\n$/)
   })
 
@@ -84,7 +86,7 @@ describe('the id of a notes folder', () => {
     const { dataDir, work, file, ids } = await made()
     const id = await ids.of(work)
     await chmod(file, 0o000)
-    const later = new FolderId(dataDir)
+    const later = new FolderId(dataDir, () => {})
     await expect(later.of(work)).rejects.toMatchObject({ code: 'EACCES' })
     await chmod(file, 0o600)
     expect(await later.of(work)).toBe(id)
@@ -96,5 +98,18 @@ describe('the id of a notes folder', () => {
     await expect(ids.of(work)).rejects.toMatchObject({ code: 'EACCES' })
     await chmod(dataDir, 0o700)
     expect(await ids.of(work)).toMatch(/^[0-9a-f]{64}$/)
+  })
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('says nothing of a broken key it could not replace', async () => {
+    const { dataDir, work, file } = await made()
+    await writeFile(file, '')
+    await chmod(dataDir, 0o500)
+    const said: string[] = []
+    const ids = new FolderId(dataDir, result => said.push(result))
+    await expect(ids.of(work)).rejects.toMatchObject({ code: 'EACCES' })
+    expect(said).toEqual([])
+    await chmod(dataDir, 0o700)
+    await ids.of(work)
+    expect(said).toEqual(['hash-missing'])
   })
 })
