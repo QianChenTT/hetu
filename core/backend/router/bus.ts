@@ -180,8 +180,8 @@ export class Bus {
   // events.dropped for each subscriber, past its credits the one it gets once it catches up. Marked before the sync, so
   // a sync that has one to send for the gate sends that one alone. One that waits for the gate is told nothing here: a
   // live one keeps its mark until the gate is up and one held back gets its events.dropped as it starts
-  resyncOwner(owner: string): void {
-    const owned = (topic: string) => topic.startsWith(`${owner}.`)
+  resyncModule(module: string): void {
+    const owned = (topic: string) => topic.startsWith(`${module}.`)
     for (const subscriber of this.subscribers.values()) {
       for (const [topic, held] of subscriber.topics) if (held.live && owned(topic)) held.resync = true
     }

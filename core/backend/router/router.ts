@@ -119,10 +119,10 @@ export class Router implements RouterDoor {
     if (!this.c.closed) revokeAll(this.c)
   }
 
-  // For the plugins manager, once the notes folder is another one: every live subscription of the module's topics is
-  // told to read again. It names topics and no path, so it tells a subscriber no note's name
-  resync(owner: string): void {
-    if (!this.c.closed && !this.c.shutting) this.c.bus.resyncOwner(owner)
+  // For the plugins manager, once the notes folder is another one or the luoshu serves again: every live subscription of the
+  // module's topics is told to read again. It names topics and no path, so it tells a subscriber no note's name
+  resyncModule(module: string): void {
+    if (!this.c.closed && !this.c.shutting) this.c.bus.resyncModule(module)
   }
 
   // The door's pipes, each in door.ts
