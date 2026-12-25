@@ -1,7 +1,7 @@
 import { cancel as cancelSchema, VERSION, type Refusal, type RefusalCode } from '../../api/envelope.ts'
 import { MAX_TIMER_MS } from '../../api/limits.ts'
 import { frozen, measurePlain } from '../../api/plain.ts'
-import type { Call, LiveCall } from '../../api/policy-jobs.ts'
+import type { Call, LiveCall, Scope } from '../../api/policy-jobs.ts'
 import type { Charged, Held } from '../flood-control/header.ts'
 import { no, pairOf, refusalIn, type Context, type Send, type Way, type Root, type Pending, type Writable, type Kind, type No, type Outcome, type About, type Shaped } from './context.ts'
 
@@ -149,8 +149,9 @@ function settle(c: Context, pending: Pending, outcome: Outcome): void {
       ? { ...head, ok: true, result: outcome.result }
       : { ...head, ok: false, refusal: refusalOf(pending.action, outcome) })
   }
-  // 11 record. A call that ends refused joins others like it, but for a write its provider was performing: it may have
-  // landed all the same, so its record is its own and names its paths
+  // 11 record. A call that ends refused joins others like it, but for a write on paths or a command its provider was
+  // performing: it may have landed all the same, so its record is its own and names them. A storage or cache write
+  // names nothing in its scope, so it joins
   const code = outcome.ok ? null : outcome.code
   const scope = !outcome.ok && pending.refusedScope !== undefined ? pending.refusedScope : pending.scope
   c.recordCall({
@@ -159,7 +160,12 @@ function settle(c: Context, pending: Pending, outcome: Outcome): void {
     root: pending.root.caller, action: pending.action,
     ...(scope !== undefined ? { scope } : {}),
     code, ms: c.now() - pending.started, gate: pending.gate,
-  }, pending.coalesce || (code !== null && !pending.performing))
+  }, pending.coalesce || (code !== null && !(pending.performing && namesWhat(scope))))
+}
+
+// Whether a scope says what a write acts on: a path or a command
+function namesWhat(scope: Scope | undefined): boolean {
+  return (scope?.paths ?? []).length > 0 || scope?.command !== undefined
 }
 
 // A call refused before the ceiling took it, answered when its id could be read. Its record names onBehalf and the

@@ -48,8 +48,11 @@ export abstract class PluginsChanges extends PluginsInventory {
 
   protected async installRequest(change: Extract<Change, { kind: 'plugin.install' }>, from: Caller): Promise<RequestAnswer> {
     this.stagingOf(change)
+    // Counted before the look at the disk, so an install asked before a pick that finishes meanwhile goes stale at its
+    // Confirm
+    const picks = this.picks
     await this.noUnapproved(change)
-    return this.requests.request(change, from)
+    return this.requests.request(change, from, picks)
   }
 
   // A folder at plugins/<id> with no entry is a plugin the human never approved, found at start or put there since. An

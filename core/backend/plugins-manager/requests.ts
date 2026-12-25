@@ -60,7 +60,7 @@ export type RequestAnswer = { applied: true } | { held: string }
 // Why a request isn't held: not-granted for one the core would refuse to confirm, throttled with no place left for it
 export type HoldRefusal = { code: 'throttled' | 'not-granted' }
 
-// picks is host.picks as the request was raised, so one raised before a pick finished never counts as raised after it.
+// picks is host.picks as the request was asked for, so one asked before a pick finished never counts as raised after it.
 // raisedBy is the plugin whose call raised the request, null for one a window or the core raised. at is the clock time
 // it was raised and until the clock time it lapses at, null for one that waits until answered
 type Held = {
@@ -135,7 +135,8 @@ export class Requests {
     return [...this.held.values()].map(({ id, change }) => ({ id, kind: change.kind, plugin: 'plugin' in change ? change.plugin : null }))
   }
 
-  async request(change: Change, from: Caller): Promise<RequestAnswer> {
+  // picks is host.picks as the change was asked for, named by a caller that waited on something since
+  async request(change: Change, from: Caller, picks = this.host.picks(change)): Promise<RequestAnswer> {
     const key = canonical(change)
     const fields = { ...fieldsOf(change, key), window: windowOf(from) }
     const asked = this.asked(change, from)
@@ -149,7 +150,7 @@ export class Requests {
       await this.host.exclusive(() => this.landThenApply(change, { ...fields, by: asked === 'land' ? 'confirm-off' : 'view-off' }))
       return { applied: true }
     }
-    const held = this.hold(change, key, fields, null, MAX_PENDING, fields.window as string)
+    const held = this.hold(change, key, fields, null, MAX_PENDING, fields.window as string, picks)
     if (typeof held !== 'string') throw held
     // Answered once the state it read is fingerprinted, so an edit made after the answer counts as a change
     await this.held.get(held)?.fingerprint
@@ -162,12 +163,12 @@ export class Requests {
   raise(change: Change, raisedBy: string | null, limit: number, source?: string): string | HoldRefusal {
     const key = canonical(change)
     const window = raisedBy === null ? 'core' : 'plugin'
-    return this.hold(change, key, { ...fieldsOf(change, key), window }, raisedBy, limit, source ?? raisedBy ?? 'core')
+    return this.hold(change, key, { ...fieldsOf(change, key), window }, raisedBy, limit, source ?? raisedBy ?? 'core', this.host.picks(change))
   }
 
   // source names whose places the request takes: a window role, the core or the plugin that raised it
   private hold(
-    change: Change, key: string, fields: Record<string, Field>, raisedBy: string | null, limit: number, source: string,
+    change: Change, key: string, fields: Record<string, Field>, raisedBy: string | null, limit: number, source: string, picks: number | null,
   ): string | HoldRefusal {
     // First, so nothing raised once hetu stopped stands before the choice the stopped page offers
     if (this.host.refuses(change)) return { code: 'not-granted' }
@@ -184,7 +185,7 @@ export class Requests {
     const lapse = lapseOf(change)
     const at = this.host.clock()
     const until = lapse === null ? null : at + lapse
-    this.held.set(id, { id, key, change, fingerprint, picks: this.host.picks(change), window: fields.window as string, raisedBy, source, at, until })
+    this.held.set(id, { id, key, change, fingerprint, picks, window: fields.window as string, raisedBy, source, at, until })
     // So windows hear of it at the lapse though nothing reads the list then
     if (lapse !== null) setTimeout(() => this.lapse(), lapse).unref?.()
     void this.host.record('security.request', fields)
