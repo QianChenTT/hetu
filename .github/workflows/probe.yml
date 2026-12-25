@@ -31,6 +31,8 @@ jobs:
           PROBE_ROUNDS: 10
         run: |
           if [ "$LOAD" = disk ]; then for i in 1 2; do node -e "const fs=require('fs'),p=require('path').join(require('os').tmpdir(),'load-$i');const b=Buffer.alloc(16<<20,1);for(;;){const f=fs.openSync(p,'w');fs.writeSync(f,b);fs.fsyncSync(f);fs.closeSync(f)}" & done; fi
+          node core/plant-zip.ts "$RUNNER_TEMP/none.zip"
+          export HETU_PLUGINS_ZIP="$RUNNER_TEMP/none.zip"
           NO_COLOR=1 timeout 840 node scripts/tier0.ts test/tier0/instance.real.test.ts -t "kept probe" --silent=false > "$RUNNER_TEMP/out.log" 2>&1 || true
           grep -E "PROBE|Tests |Error" "$RUNNER_TEMP/out.log" || tail -30 "$RUNNER_TEMP/out.log"
           kill $(jobs -p) || true
