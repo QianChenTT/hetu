@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FakeCore, globTest, type Manifest } from './model.ts'
+import { FakeCore, type Manifest } from './model.ts'
 
 const manifest = (id: string, capabilities: Manifest['capabilities']): Manifest => ({ id, name: id, version: '0.1.0', entries: {}, capabilities })
 const core = (folder: 'full' | 'empty' = 'full', extra = {}) =>
@@ -9,11 +9,18 @@ const core = (folder: 'full' | 'empty' = 'full', extra = {}) =>
   ])
 
 describe('the fake core', () => {
-  it('matches globs as the manifests write them', () => {
-    expect(globTest('**').test('a/b.md')).toBe(true)
-    expect(globTest('**/*.png').test('assets/a.png')).toBe(true)
-    expect(globTest('**/*.png').test('a.png')).toBe(true)
-    expect(globTest('Projects/**').test('Home.md')).toBe(false)
+  it('matches a manifest path as the core matches a scope', async () => {
+    const paths = async (glob: string, path: string) => {
+      const c = new FakeCore({ folder: 'full', plugins: [] }, [{ manifest: manifest('p', [{ type: 'luoshu.read', paths: [glob] }]), real: false }])
+      return ((await c.call('window', 'gate.reach', { plugin: 'p', path })).reply as { result: { read: boolean } }).result.read
+    }
+    for (const [glob, path] of [['**', 'a/b.md'], ['**/*.png', 'assets/a.png'], ['**/*.png', 'a.png'], ['Projects/**', 'Projects/a.md']] as const) {
+      expect([glob, path, await paths(glob, path)]).toEqual([glob, path, true])
+    }
+    // A dot segment matches no scope at all, a scope naming one included, and a glob outside the grammar matches nothing
+    for (const [glob, path] of [['Projects/**', 'Home.md'], ['**', '.trash/a.md'], ['**', 'a/.hidden.md'], ['.trash/**', '.trash/a.md'], ['{a,b}.md', '{a,b}.md']] as const) {
+      expect([glob, path, await paths(glob, path)]).toEqual([glob, path, false])
+    }
   })
 
   it('reads, writes against a version and refuses a stale one', async () => {
@@ -61,13 +68,21 @@ describe('the fake core', () => {
     expect((await c.call('window', 'luoshu.move', { from: 'Home.md', to: 'Projects/Alpha/Plan.md' })).reply).toEqual({ ok: false, refusal: { code: 'stale' } })
   })
 
-  it('answers editor.image for an image the plugin reads and not-found for any other', async () => {
+  it('moves for a plugin only a note it may also read', async () => {
+    const writer = manifest('writer', [{ type: 'luoshu.write', paths: ['**'] }, { type: 'luoshu.read', paths: ['Projects/**'] }])
+    const c = new FakeCore({ folder: 'full', plugins: [] }, [{ manifest: writer, real: false }])
+    expect((await c.call('writer', 'luoshu.move', { from: 'Home.md', to: 'Projects/Home.md' })).reply).toEqual({ ok: false, refusal: { code: 'not-granted' } })
+    expect((await c.call('writer', 'luoshu.move', { from: 'Projects/Alpha/Plan.md', to: 'Plan.md' })).reply.ok).toBe(true)
+  })
+
+  it('answers editor.image for any image path the plugin reads and not-found for any other', async () => {
     const images: Manifest = manifest('images', [{ type: 'luoshu.read', paths: ['**'] }])
     const c = new FakeCore({ folder: 'full', plugins: [] }, [{ manifest: images, real: false }])
-    expect((await c.call('window', 'editor.image', { plugin: 'images', path: 'assets/diagram.png' })).reply.ok).toBe(true)
-    for (const path of ['Home.md', 'assets/missing.png']) {
-      expect((await c.call('window', 'editor.image', { plugin: 'images', path })).reply).toEqual({ ok: false, refusal: { code: 'not-found' } })
-    }
+    const image = async (path: string) => (await c.call('window', 'editor.image', { plugin: 'images', path })).reply as { ok: boolean, result: { url: string } }
+    expect((await image('assets/diagram.png')).result.url).toContain('data:image/svg+xml,')
+    // The core answers a URL without looking for the file, and the load then fails: a URL that draws nothing
+    expect(await image('assets/missing.png')).toEqual({ ok: true, result: { url: 'data:,' } })
+    for (const path of ['Home.md', '.trash/a.png']) expect(await image(path)).toEqual({ ok: false, refusal: { code: 'not-found' } })
   })
 
   it('lists a plugin with a theme and no view, its views naming no frame', async () => {
