@@ -78,7 +78,7 @@ function started(reach: Record<string, Reach>, settings: Partial<SettingsValue> 
         changed: () => void changed++,
         arranged: arrangement => void arranged.push(structuredClone(arrangement)),
         showNote: instance => void asked.push(instance),
-        focusInput: (instance, node) => void focused.push([instance, node]),
+        focusOpened: (instance, node) => void focused.push([instance, node]),
         post: (owner, instance, data) => {
           posted.push([owner, instance, data])
           return null

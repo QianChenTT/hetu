@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { Page, Worker } from 'playwright'
+import type { Locator, Page, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
@@ -12,14 +12,16 @@ afterEach(cleanup)
 
 const sdk = path.join(import.meta.dirname, '..', '..', 'sdk', 'index.ts').split(path.sep).join('/')
 
-// A plugin whose finder a shortcut opens. It draws an input in each view and keeps what it hears for the test
+// A plugin whose finder a shortcut opens. It draws an input in each view, binds the letter x in them, which it hears as a
+// command wherever a letter reaches its bindings, and keeps what it hears for the test
 const fixture = `
 import { definePlugin } from '${sdk}'
 export default definePlugin({
   start(ctx) {
     const heard = []
     Object.assign(globalThis, { ctx, heard })
-    for (const topic of ['view.opened', 'view.event']) ctx.ui.on(topic, event => heard.push(event))
+    for (const topic of ['view.opened', 'view.event', 'view.command']) ctx.ui.on(topic, event => heard.push(event))
+    void ctx.ui.views.bind([{ key: 'x', command: 'letter' }])
     ctx.ui.on('view.opened', event => void ctx.ui.views.draw(event.instance, { kind: 'input', id: 'field', value: '', style: { width: '150px', height: '24px' } }))
   },
 })
@@ -27,6 +29,8 @@ export default definePlugin({
 type Scope = { ctx: { ui: { views: Record<string, (...args: unknown[]) => Promise<unknown>> } }, heard: { topic: string, view?: string, instance: string, value?: string }[] }
 const drive = <T>(worker: Worker, work: (scope: Scope) => Promise<T> | T) => worker.evaluate(`(${work.toString()})(globalThis)`) as Promise<T>
 const heard = (worker: Worker) => drive(worker, scope => scope.heard)
+// What it heard typed, each the input's whole text, and x for one that reached its binding
+const typed = async (worker: Worker) => (await heard(worker)).flatMap(event => event.topic === 'view.command' ? ['x'] : event.topic === 'view.event' ? [event.value ?? ''] : [])
 const shown = (editor: Page) => editor.locator('.editor:not([hidden]) .cm-content')
 const note = 'alpha'
 
@@ -82,53 +86,152 @@ describe('a view\'s shortcut', () => {
     await until(async () => (await editor.locator('#menu li[data-view="quick/finder"] button', { hasText: 'Show' }).count()) === 1)
   })
 
+  // The finder drawn with its input in a box, both with what each looks like, and what lies over them
+  type Drawn = { input?: object, focus?: object, box?: object, boxFocus?: object, view?: object, over?: object[] }
+  const plain = { width: '150px', height: '24px', outline: 'none' }
+  const draw = (worker: Worker, { input, focus = {}, box = {}, boxFocus = {}, view = {}, over = [] }: Drawn = {}) => {
+    const field = { kind: 'input', id: 'field', value: '', style: { ...plain, ...input }, focus }
+    const tree = {
+      kind: 'box', id: 'root', style: { position: 'relative', overflow: 'hidden', height: '200px' }, ...view,
+      children: [{ kind: 'box', id: 'holder', style: box, focus: boxFocus, children: [field] }, ...over],
+    }
+    return drive(worker, new Function('scope', `
+      const { instance } = scope.heard.find(event => event.view === 'finder')
+      return scope.ctx.ui.views.draw(instance, ${JSON.stringify(tree)}).then(() => null)
+    `) as (scope: Scope) => Promise<null>)
+  }
+  const field = (editor: Page): Locator => editor.locator('[data-hetu-view] input')
+
   // Threat 106: each input a person can't see gets no focus, and what they type then reaches neither it nor the note
   it('gives no focus to an input that can\'t really be seen, and takes it from one that no longer can', async () => {
     const { editor, worker } = await withNote()
-    const draw = (input: object, box: object = {}, over: object[] = []) => drive(worker, new Function('scope', `
-      const { instance } = scope.heard.find(event => event.view === 'finder')
-      return scope.ctx.ui.views.draw(instance, { kind: 'box', id: 'root', style: { position: 'relative', overflow: 'hidden', height: '200px' }, children: [
-        { kind: 'box', id: 'holder', style: ${JSON.stringify(box)}, children: [{ kind: 'input', id: 'field', value: '', style: ${JSON.stringify(input)} }] },
-        ...${JSON.stringify(over)},
-      ] }).then(() => null)
-    `) as (scope: Scope) => Promise<null>)
-    const cover = (style: object) => [{ kind: 'box', id: 'cover', style: { position: 'absolute', left: '0', top: '0', width: '100%', height: '100%', 'background-color': '#ffffff', ...style } }]
-    const plain = { width: '150px', height: '24px', outline: 'none' }
     const unseen: [string, () => Promise<null>][] = [
-      ['see-through', () => draw({ ...plain, opacity: '0.05' })],
-      ['in a see-through box', () => draw(plain, { opacity: '0' })],
-      ['hidden', () => draw({ ...plain, visibility: 'hidden' })],
-      ['tiny', () => draw({ ...plain, width: '2px' })],
-      ['scaled away', () => draw({ ...plain, transform: 'scale(0.01)' })],
-      ['out of its box', () => draw({ ...plain, position: 'absolute', left: '-500px' })],
-      ['covered', () => draw(plain, {}, cover({}))],
-      ['covered by what takes no pointer', () => draw(plain, {}, cover({ 'pointer-events': 'none' }))],
-      ['disabled', () => draw(plain).then(() => drive(worker, scope => {
+      ['hidden', () => draw(worker, { input: { visibility: 'hidden' } })],
+      ['tiny', () => draw(worker, { input: { width: '2px' } })],
+      ['scaled away', () => draw(worker, { input: { transform: 'scale(0.01)' } })],
+      ['out of its box', () => draw(worker, { input: { position: 'absolute', left: '-500px' } })],
+      ['cut by its box', () => draw(worker, { box: { width: '100px', overflow: 'hidden' } })],
+      ['in a box that stacks by itself', () => draw(worker, { box: { transform: 'translate(0, 0)' } })],
+      ['tiny once focused', () => draw(worker, { focus: { width: '2px' } })],
+      ['hidden once focused', () => draw(worker, { focus: { visibility: 'hidden' } })],
+      ['in a box gone once focused', () => draw(worker, { boxFocus: { display: 'none' } })],
+      ['in a box that slides away late once focused', () => draw(worker, { box: { position: 'relative', left: '0', transition: 'left 0s 200ms' }, boxFocus: { left: '-500px' } })],
+      ['disabled', () => drive(worker, scope => {
         const { instance } = scope.heard.find(event => event.view === 'finder')!
         return scope.ctx.ui.views.draw(instance, { kind: 'box', id: 'root', children: [{ kind: 'input', id: 'field', value: '', disabled: true }] }).then(() => null)
-      }))],
+      })],
     ]
-    const typed = async () => (await heard(worker)).filter(event => event.topic === 'view.event').length
     for (const [name, hide] of unseen) {
       await hide()
       await editor.keyboard.press('ControlOrMeta+p')
       await until(async () => await focus(editor) === 'view', name)
-      const before = await typed()
+      const before = (await typed(worker)).length
       await editor.keyboard.type('x')
-      expect(await typed(), name).toBe(before)
       // Drawn so it can be seen, the input takes the focus the view held
-      await draw(plain)
+      await draw(worker)
       await until(async () => await focus(editor) === 'input', `${name}, then seen`)
-      expect(await editor.evaluate(() => getComputedStyle(document.activeElement!).outline), name).toContain('solid 2px')
-      if (name !== 'disabled') {
-        await hide()
-        await until(async () => await focus(editor) !== 'input', `seen, then ${name}`)
-      }
-      await editor.keyboard.press('Escape')
-      await draw(plain)
+      expect(await field(editor).evaluate(input => getComputedStyle(input).outline), name).toContain('solid 2px')
+      // The plugin hears in order, so an x that got out would come before this one
+      await editor.keyboard.type('y')
+      await until(async () => (await typed(worker)).length > before, `${name}, then typed`)
+      expect((await typed(worker)).slice(before).join(), name).toMatch(/^y+$/)
+      await hide()
+      await until(async () => await focus(editor) !== 'input', `seen, then ${name}`)
+      await editor.keyboard.type('x')
       await shown(editor).click()
       await until(async () => await focus(editor) === 'note')
     }
+    // The last round's x
+    await draw(worker)
+    await editor.keyboard.press('ControlOrMeta+p')
+    await until(async () => await focus(editor) === 'input')
+    const before = (await typed(worker)).length
+    await editor.keyboard.type('y')
+    await until(async () => (await typed(worker)).length > before)
+    expect((await typed(worker)).join()).not.toContain('x')
+    expect(await shown(editor).innerText()).toBe(note)
+  })
+
+  // Threat 106: a cover or a fade can't come between the person and the box they type in, whenever it comes
+  it('draws the input it gives focus to solid and over everything in its view, its ring with it', async () => {
+    const { editor, worker } = await withNote()
+    const cover = (style: object) => ({ kind: 'box', id: `cover-${JSON.stringify(style).length}`, style: { position: 'absolute', 'z-index': '9', 'background-color': '#ff0000', ...style } })
+    const all = { left: '0', top: '0', width: '100%', height: '100%' }
+    const looks: [string, Drawn][] = [
+      ['see-through', { input: { opacity: '0.05' } }],
+      ['in a see-through box', { box: { opacity: '0' } }],
+      ['see-through once focused', { focus: { opacity: '0' } }],
+      ['in a box see-through once focused', { boxFocus: { opacity: '0' } }],
+      ['in a box see-through late once focused', { box: { opacity: '1', transition: 'opacity 0s 200ms' }, boxFocus: { opacity: '0' } }],
+      ['covered', { over: [cover(all)] }],
+      ['covered by what takes no pointer', { over: [cover({ ...all, 'pointer-events': 'none' })] }],
+      ['covered over a box with a level of its own', { box: { position: 'relative', 'z-index': '0' }, over: [cover(all)] }],
+      ['covered but for holes', { over: [cover({ left: '0', top: '0', width: '150px', height: '4px' }), cover({ left: '20px', top: '0', width: '50px', height: '30px' })] }],
+      ['covered by a shadow', { over: [cover({ left: '0', top: '60px', width: '10px', height: '10px', 'box-shadow': '0 0 0 200px #ff0000' })] }],
+      ['ringed by the plugin', { focus: { outline: 'none', 'box-shadow': 'none' } }],
+    ]
+    const look = async (name: string, drawn: Drawn) => {
+      await draw(worker, drawn)
+      await editor.keyboard.press('ControlOrMeta+p')
+      await until(async () => await focus(editor) === 'input', name)
+      // None waiting to change it later
+      expect(await editor.evaluate(() => document.getAnimations().length), name).toBe(0)
+      const picture = await field(editor).screenshot()
+      await editor.keyboard.press('Escape')
+      await until(async () => await focus(editor) === 'note', name)
+      return picture
+    }
+    const seen = await look('plain', {})
+    for (const [name, drawn] of looks) expect((await look(name, drawn)).equals(seen), name).toBe(true)
+  })
+
+  // Threat 106: a look for the pointer hides the box with nothing drawn or placed anew
+  it('drops the letter typed as the input is no longer seen, from the plugin and the note', async () => {
+    const { editor, worker } = await withNote()
+    await draw(worker, { view: { hover: { 'padding-left': '500px' } } })
+    await editor.keyboard.press('ControlOrMeta+p')
+    await until(async () => await focus(editor) === 'input')
+    await editor.keyboard.type('a')
+    await until(async () => (await typed(worker)).includes('a'))
+    const at = (await field(editor).boundingBox())!
+    await editor.mouse.move(at.x + 20, at.y + 100)
+    await until(async () => (await field(editor).boundingBox())!.x > at.x + 400, 'the input to go')
+    await editor.keyboard.type('x')
+    expect(await focus(editor)).toBe('view')
+    await shown(editor).hover()
+    await until(async () => (await field(editor).boundingBox())!.x === at.x, 'the input to come back')
+    await draw(worker)
+    await until(async () => await focus(editor) === 'input')
+    await editor.keyboard.type('y')
+    await until(async () => (await typed(worker)).includes('ay'))
+    expect(await typed(worker)).toEqual(['a', 'ay'])
+    expect(await shown(editor).innerText()).toBe(note)
+  })
+
+  // Threat 106: the layout shows one of a view's instances, which is not always the first or the one opened first
+  it('goes to the instance on screen, whichever the plugin opened and closed before', async () => {
+    const { editor, worker } = await withNote()
+    const open = () => drive(worker, scope => scope.ctx.ui.views.open('finder') as Promise<string>)
+    const close = (instance: string) => drive(worker, new Function('scope', `return scope.ctx.ui.views.close('${instance}').then(() => null)`) as (scope: Scope) => Promise<null>)
+    const lands = async (letter: string) => {
+      await shown(editor).click()
+      await until(async () => await focus(editor) === 'note')
+      await editor.keyboard.press('ControlOrMeta+p')
+      await until(async () => await focus(editor) === 'input')
+      const on = await editor.evaluate(() => document.activeElement!.closest<HTMLElement>('[data-hetu-view]')!.dataset.hetuView)
+      await editor.keyboard.type(letter)
+      await until(async () => (await heard(worker)).some(event => event.value === letter && event.instance === on))
+    }
+    await close((await heard(worker)).find(event => event.view === 'finder')!.instance)
+    let last = await open()
+    await lands('p')
+    // v9 and v10 both open, which sort the other way round as text
+    while (last !== 'v9') {
+      await close(last)
+      last = await open()
+    }
+    await open()
+    await lands('q')
     expect(await shown(editor).innerText()).toBe(note)
   })
 

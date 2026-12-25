@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CoreViewsPlugin } from '../api/actions.ts'
 import type { LayoutState, LayoutView, UiNode } from '../api/ui.ts'
 import { Drawer, type PortLike } from '../frontend/editor/bridge.ts'
@@ -35,7 +35,7 @@ function drawerWith(verbs: Record<string, string[]>, declared: CoreViewsPlugin[]
       settings: () => settings,
       hooks: {
         drawn() {}, changed() {}, arranged() {}, showNote() {}, post: () => null, open: async () => {},
-        focusInput: (instance, node) => void focused.push([instance, node]),
+        focusOpened: (instance, node) => void focused.push([instance, node]),
       },
     },
   })
@@ -123,6 +123,17 @@ describe('a key a view declares as its shortcut', () => {
     expect(port.sent.filter(message => message.topic === 'view.opened').map(message => message.instance)).toEqual(['v1', 'v2'])
   })
 
+  // The letters would go to the note with the view the plugin opened in its place on screen
+  it('opens the one the plugin opened itself once it closed the first', async () => {
+    const { drawer, focused, connect } = drawerWith({ quick: held }, [quick('quick')])
+    const port = await connect('quick')
+    await port.call('view.close', { instance: 'v1' })
+    await port.call('view.open', { view: 'list' })
+    expect(drawer.key(null, 'Mod-p')).toBe(true)
+    expect(focused).toEqual([['v2', 'query']])
+    expect(drawer.ui.views.all().map(each => each.instance)).toEqual(['v2'])
+  })
+
   // Threat 106: a plugin can show a view of its own and never move focus there
   it('is the only way there: a plugin opening its view moves no focus', async () => {
     const { focused, connect } = drawerWith({ quick: held }, [quick('quick')])
@@ -183,6 +194,20 @@ describe('the place of a view with a shortcut', () => {
     expect(shown()).toEqual(['v4', 'v3'])
   })
 
+  it('leaves its own side as it was though another view was shown on the other since', () => {
+    const { layout, shown } = started([view('v2', 'a'), view('v3', 'b'), view('v4', 'c'), finder])
+    layout.event('t-v4', 'click')
+    layout.drop('v1', 'left', 1, 0)
+    layout.close('v1')
+    layout.event('t-v4', 'click')
+    layout.close('v3')
+    layout.open('v1')
+    layout.open('v3')
+    expect(shown()).toEqual(['v1', 'v3'])
+    layout.close('v1')
+    expect(shown()).toEqual(['v4', 'v3'])
+  })
+
   it('opens its side in a window too narrow for both, though the side held nothing before', () => {
     const { layout, shown } = started([view('v2', 'a'), finder], { width: 540 })
     expect(shown()).toEqual(['v2'])
@@ -194,8 +219,8 @@ describe('the place of a view with a shortcut', () => {
 // An element as ShortcutFocus reads one
 function element(name = 'div') {
   const classes = new Set<string>()
-  const made = {
-    localName: name, isConnected: true, tabIndex: 0, ring: () => classes.has(RING),
+  const made: { localName: string, isConnected: boolean, tabIndex: number, value: string, contains(at: unknown): boolean, ring(): boolean, classList: object, removeAttribute(): void } = {
+    localName: name, isConnected: true, tabIndex: 0, value: '', contains: (at: unknown) => at === made, ring: () => classes.has(RING),
     classList: { add: (each: string) => void classes.add(each), remove: (each: string) => void classes.delete(each) },
     removeAttribute: () => void (made.tabIndex = 0),
   }
@@ -204,20 +229,27 @@ function element(name = 'div') {
 type Fake = ReturnType<typeof element>
 const real = (fake: Fake) => fake as unknown as HTMLElement
 
-describe('hetu\'s focus in a view its shortcut opened', () => {
-  function made() {
-    const [note, root, input, body] = [element(), element(), element('input'), element('body')]
-    const page = { active: note, root: root as Fake | null, input: null as Fake | null, visible: true }
-    const deps: FocusDeps = {
-      root: () => page.root as unknown as HTMLElement | null,
-      input: () => page.input as unknown as HTMLElement | null,
-      visible: () => page.visible,
-      active: () => real(page.active),
-      focus: to => void (page.active = to as unknown as Fake),
-    }
-    return { page, note, root, input, body, focus: new ShortcutFocus(deps) }
+function made() {
+  const [note, root, input, body, title] = [element(), element(), element('input'), element('body'), element('span')]
+  // onFocus is what the plugin's look for the focused input does, commits what an input method does as focus leaves
+  const page = { active: note, root: root as Fake | null, input: null as Fake | null, visible: true, lifted: false, onFocus: () => {}, commits: () => {} }
+  const deps: FocusDeps = {
+    root: () => page.root as unknown as HTMLElement | null,
+    input: () => page.input as unknown as HTMLElement | null,
+    lift: () => page.lifted = page.visible,
+    lower: () => void (page.lifted = false),
+    active: () => real(page.active),
+    focus: to => {
+      if (page.active === input) page.commits()
+      page.active = to as unknown as Fake
+      if (page.active === input) page.onFocus()
+    },
+    rest: () => void (page.active = title),
   }
+  return { page, note, root, input, body, title, focus: new ShortcutFocus(deps) }
+}
 
+describe('hetu\'s focus in a view its shortcut opened', () => {
   // Threat 106: the letters typed before the box is drawn are lost and never in the note
   it('rests on the view until its input is drawn, then goes to it with hetu\'s ring', () => {
     const { page, root, input, focus } = made()
@@ -243,11 +275,65 @@ describe('hetu\'s focus in a view its shortcut opened', () => {
     expect([page.active === root, input.ring()]).toEqual([true, false])
   })
 
-  it('leaves focus where it was with the view not on screen', () => {
-    const { page, note, focus } = made()
+  // Threat 106: the key was taken, so what is typed next is never the note's
+  it('rests on the title with the view not on screen, out of the note', () => {
+    const { page, title, focus } = made()
     page.root = null
     focus.open('v1', 'query')
-    expect(page.active).toBe(note)
+    expect(page.active).toBe(title)
+  })
+
+  // Threat 106, S1 of the review: nothing placed since, so only a look at the key finds it
+  it('leaves an input that a look for its focus hides, at once', () => {
+    const { page, root, input, focus } = made()
+    page.input = input
+    page.onFocus = () => void (page.visible = false)
+    focus.open('v1', 'query')
+    expect([page.active === root, input.ring(), page.lifted]).toEqual([true, false, false])
+  })
+
+  it('drops what is typed in an input no longer seen, with nothing placed since, and lets go of it', () => {
+    const { page, root, input, focus } = made()
+    page.input = input
+    focus.open('v1', 'query')
+    expect([focus.typed('keydown', real(input)), page.active === input, page.lifted]).toEqual([false, true, true])
+    page.visible = false
+    expect([focus.typed('keydown', real(input)), page.active === root, input.ring(), page.lifted]).toEqual([true, true, false, false])
+    // Seen again, it has its focus and its letters back
+    page.visible = true
+    focus.settle()
+    expect([page.active === input, focus.typed('keydown', real(input)), focus.typed('input', real(input))]).toEqual([true, false, false])
+  })
+
+  it('takes out again what an input method puts in an input no longer seen, as focus leaves or after with focus back in it', () => {
+    const { page, root, input, focus } = made()
+    page.input = input
+    focus.open('v1', 'query')
+    input.value = 'k'
+    page.visible = false
+    const dropped: boolean[] = []
+    page.commits = () => {
+      input.value = 'ka'
+      dropped.push(focus.typed('input', real(input)))
+    }
+    dropped.push(focus.typed('beforeinput', real(input)))
+    page.commits = () => {}
+    expect([dropped, input.value, page.active === root]).toEqual([[true, true], 'k', true])
+    Object.assign(input, { value: 'kab' })
+    page.active = input
+    expect([focus.typed('input', real(input)), input.value, page.active === root]).toEqual([true, 'k', true])
+  })
+
+  it('drops nothing the human types in another input, or in this one once they put focus there', () => {
+    const { page, input, focus } = made()
+    page.input = input
+    focus.open('v1', 'query')
+    page.visible = false
+    expect(focus.typed('keydown', real(element('input')))).toBe(false)
+    focus.typed('keydown', real(input))
+    page.active = input
+    input.value = 'x'
+    expect([focus.typed('keydown', real(input)), focus.typed('input', real(input)), input.value]).toEqual([false, false, 'x'])
   })
 
   it('ends once the human moved focus, never taking it back for an input drawn later', () => {
@@ -276,17 +362,78 @@ describe('hetu\'s focus in a view its shortcut opened', () => {
   })
 })
 
+describe('a press while hetu\'s focus is in a view', () => {
+  // S3 of the review: a press on an empty area leaves focus on nothing too
+  it.each([['elsewhere', false], ['in the input', true]])('%s: a plugin drawing its input anew takes focus back: %s', (where, back) => {
+    const { page, root, input, body, note, focus } = made()
+    page.input = input
+    focus.open('v1', 'query')
+    focus.pressed(real(back ? input : note))
+    Object.assign(page, { active: body, input: null })
+    input.isConnected = false
+    focus.settle()
+    expect(page.active === root, where).toBe(back)
+  })
+})
+
+describe('the instance the shortcut leads to', () => {
+  // S2 of the review: the layout shows one instance of a view, which may be another than the one asked for
+  function opened(shown: string[]) {
+    const focused: string[] = []
+    const all = ['v2', 'v3'].map(instance => ({ instance, owner: 'quick', view: 'list', root: { ...element(), checkVisibility: () => shown.includes(instance), focus: () => focused.push(instance) } }))
+    const find = (instance: string) => all.find(each => each.instance === instance)
+    vi.stubGlobal('document', { get activeElement() { return find(focused.at(-1) ?? '')?.root ?? null } })
+    new ShortcutViews({
+      ui: { views: { get: find, all: () => all, owner: () => 'quick' } } as never,
+      layers: { place() {}, treeOf: (_owner: string, instance: string) => ({ root: find(instance)?.root, node: () => null }) } as never,
+      mac: false, move: focus => focus(), toNote: () => {}, rest: () => void focused.push('title'),
+    }).opened('v3', 'query')
+    return focused
+  }
+  afterEach(() => void vi.unstubAllGlobals())
+
+  it('is the one on screen, the one asked for first, and the title takes focus with none there', () => {
+    expect(opened(['v2'])).toEqual(['v2'])
+    expect(opened(['v2', 'v3'])).toEqual(['v3'])
+    expect(opened([])).toEqual(['title'])
+  })
+})
+
+describe('what is typed in the page', () => {
+  function watched(drops: boolean) {
+    const listeners = new Map<string, (event: unknown) => void>()
+    const views = new ShortcutViews({ ui: {}, layers: {}, mac: false, move() {}, toNote() {}, rest() {} } as never)
+    vi.spyOn(ShortcutFocus.prototype, 'typed').mockReturnValue(drops)
+    views.watch({ addEventListener: (type: string, listener: (event: unknown) => void, capture: boolean) => capture && listeners.set(type, listener) } as never)
+    return (type: string, more: object = {}) => {
+      const done: string[] = []
+      listeners.get(type)?.({ type, isTrusted: true, target: null, preventDefault: () => done.push('prevented'), stopImmediatePropagation: () => done.push('stopped'), ...more })
+      return done
+    }
+  }
+  afterEach(() => void vi.restoreAllMocks())
+
+  it.each(['keydown', 'compositionstart', 'beforeinput', 'input'])('is dropped at its %s before the input or any binding hears it, once the input is no longer seen', type => {
+    expect(watched(true)(type)).toEqual(['prevented', 'stopped'])
+    expect(watched(false)(type)).toEqual([])
+  })
+
+  it('goes on for Escape, which closes the view', () => {
+    expect(watched(true)('keydown', { key: 'Escape' })).toEqual([])
+  })
+})
+
 describe('Escape in a view with a shortcut', () => {
   function pressed(event: Partial<KeyboardEvent>, instance: string | null = 'v1', opens = true) {
     const done: string[] = []
     const views = new ShortcutViews({
       ui: { views: { get: () => ({ spec: opens ? { opens: {} } : {} }) }, closeView: (id: string) => void done.push(`close ${id}`) } as never,
       layers: { place: () => void done.push('place'), treeOf: () => { throw new Error('unused') } } as never,
-      mac: false, move: focus => focus(), toNote: () => void done.push('note'),
+      mac: false, move: focus => focus(), toNote: () => void done.push('note'), rest: () => void done.push('title'),
     })
     const active = { closest: () => (instance === null ? null : { dataset: { hetuView: instance } }) } as unknown as Element
     const full = { key: 'Escape', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, isTrusted: true, isComposing: false, repeat: false, preventDefault: () => void done.push('prevented'), ...event }
-    return { took: views.escaped(full as unknown as KeyboardEvent, active), done }
+    return { took: views.takeEscape(full as unknown as KeyboardEvent, active), done }
   }
 
   it('closes it, places the note again and then gives the note its focus', () => {
