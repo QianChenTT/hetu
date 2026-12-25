@@ -118,7 +118,7 @@
       "hash": "09d68e9ea771872d",
       "at": [
         "core/backend/boot/state.ts:154-161",
-        "core/backend/providers/luoshu/luoshu.ts:265-271"
+        "core/backend/providers/luoshu/luoshu.ts:256-262"
       ],
       "judged": "One reads a state file and the other hashes a note, and each module decides for itself which disk errors mean the file is gone"
     },
@@ -130,7 +130,7 @@
       "hash": "153d478ed3c86d72",
       "at": [
         "core/backend/boot/state.ts:153-158",
-        "core/backend/providers/luoshu/luoshu.ts:264-269"
+        "core/backend/providers/luoshu/luoshu.ts:255-260"
       ],
       "judged": "One reads a state file and the other hashes a note, and each module decides for itself which disk errors mean the file is gone"
     },
@@ -178,7 +178,7 @@
       "hash": "122a5fb9c12b2ea8",
       "at": [
         "core/backend/lock/lock.ts:13-18",
-        "core/backend/providers/exec/exec.ts:25-31"
+        "core/backend/providers/exec/exec.ts:27-33"
       ],
       "judged": "not yet"
     },
@@ -190,7 +190,7 @@
       "hash": "911be3f7847a0b79",
       "at": [
         "core/backend/lock/lock.ts:169-173",
-        "core/backend/providers/exec/exec.ts:166-169"
+        "core/backend/providers/exec/exec.ts:211-214"
       ],
       "judged": "Each provider answers its own scope and only the signature every provider has repeats"
     },
@@ -202,7 +202,7 @@
       "hash": "86f1184da745df2a",
       "at": [
         "core/backend/lock/lock.ts:149-155",
-        "core/backend/providers/luoshu/luoshu.ts:595-601"
+        "core/backend/providers/luoshu/luoshu.ts:583-589"
       ],
       "judged": "Only the signature every provider has and its check that it is open repeat, what each prepares is its own"
     },
@@ -259,9 +259,9 @@
         "core/backend/providers/exec/exec.ts",
         "core/backend/providers/history/history.ts"
       ],
-      "hash": "53ef9d2c8148efc5",
+      "hash": "ac876451b786f419",
       "at": [
-        "core/backend/providers/exec/exec.ts:214-222",
+        "core/backend/providers/exec/exec.ts:259-267",
         "core/backend/providers/history/history.ts:515-523"
       ],
       "judged": "Each provider answers its own parts in the shape every provider has"
@@ -273,7 +273,7 @@
       ],
       "hash": "b8ffacd3a37a55e5",
       "at": [
-        "core/backend/providers/exec/exec.ts:229-234",
+        "core/backend/providers/exec/exec.ts:274-279",
         "core/backend/providers/history/history.ts:527-532"
       ],
       "judged": "Each provider starts and closes its own work and only the stop signal and the home folder repeat"
@@ -295,10 +295,22 @@
         "core/backend/providers/history/history.ts",
         "core/backend/providers/luoshu/luoshu.ts"
       ],
-      "hash": "c2ff4a5623401847",
+      "hash": "3e5eca16e29feecc",
       "at": [
-        "core/backend/providers/history/history.ts:35-41",
-        "core/backend/providers/luoshu/luoshu.ts:59-67"
+        "core/backend/providers/history/history.ts:36-41",
+        "core/backend/providers/luoshu/luoshu.ts:59-66"
+      ],
+      "judged": "not yet"
+    },
+    {
+      "files": [
+        "core/backend/providers/history/history.ts",
+        "core/backend/providers/luoshu/luoshu.ts"
+      ],
+      "hash": "9c50b5879d24b999",
+      "at": [
+        "core/backend/providers/history/history.ts:35-40",
+        "core/backend/providers/luoshu/luoshu.ts:58-63"
       ],
       "judged": "not yet"
     },
@@ -309,8 +321,8 @@
       ],
       "hash": "188cc128a293af6f",
       "at": [
-        "core/backend/providers/luoshu/luoshu.ts:169-173",
-        "core/backend/providers/luoshu/luoshu.ts:362-364"
+        "core/backend/providers/luoshu/luoshu.ts:160-164",
+        "core/backend/providers/luoshu/luoshu.ts:353-355"
       ],
       "judged": "A read goes on when the folder is gone and answers that the note is not found while a write needs the folder held, so the two refuse on different states"
     },
@@ -321,7 +333,7 @@
       ],
       "hash": "07403823bec9272d",
       "at": [
-        "core/backend/providers/luoshu/luoshu.ts:301-307",
+        "core/backend/providers/luoshu/luoshu.ts:292-298",
         "core/lib/hashed-file.ts:42-46"
       ],
       "judged": "not yet"

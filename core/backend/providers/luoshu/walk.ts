@@ -13,23 +13,6 @@ export const within = (folder: string, target: string) => {
 // A temp file as a write names it, which a crash can leave: the note's name, then six random bytes
 const LEFT = /^\..+\.[0-9a-f]{12}\.hetu-tmp$/
 
-// The most pages createPages keeps. Past it the oldest goes, so a caller that lists under many names fills nothing
-const PAGES = 1024
-
-// The folder each next of a listing came from, by who asked for what. A caller pages on by sending the last name it
-// got, a plain name that would go on in any folder. No secret hangs on it, since each name is judged where it is listed
-export function createPages(): { gave(asked: string, folder: string): void, from(asked: string): string | undefined } {
-  const pages = new Map<string, string>()
-  return {
-    gave(asked, folder) {
-      pages.delete(asked)
-      pages.set(asked, folder)
-      if (pages.size > PAGES) pages.delete(pages.keys().next().value!)
-    },
-    from: asked => pages.get(asked),
-  }
-}
-
 // Every file under start, relative to root, past dot files and dot folders at any depth (.git and the temp files a
 // write makes among them), links, junctions and hetu's own folders. The dot check is the walk's own, since canList
 // lets every name through with the gate off by the human. readdir's entries name a link or junction as a link and

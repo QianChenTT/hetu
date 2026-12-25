@@ -68,6 +68,8 @@ export class CoreModules implements Holder {
   // Shutdown began or the stopped mode: no module is started, handed anything or switched from then on
   private closed = false
   private halted = false
+  // The notes folder the luoshu was last handed
+  private luoshuHas: string | null = null
 
   constructor(options: CoreModulesOptions) {
     this.off = new Set(options.off ?? [])
@@ -261,9 +263,17 @@ export class CoreModules implements Holder {
   }
 
   // A new notes folder: the lock, the luoshu and history are handed it, the lock first so it tells the old folder's
-  // locks unlocked before any module takes the new one. Answers whether a module's state changed with it
+  // locks unlocked before any module takes the new one. Answers whether a module's state changed with it. A luoshu that
+  // is off takes the folder once it is on, but is told the one it had is left, so a write still running tells nobody
   picked(): boolean {
     const before = this.states()
+    if (this.off.has('luoshu') && this.luoshuHas !== null && this.luoshuHas !== this.opening().folder) {
+      try {
+        this.openLuoshu(null)
+      } catch {
+        this.fault('luoshu', 'open')
+      }
+    }
     this.push('lock')
     this.push('luoshu')
     this.push('history')
@@ -356,7 +366,7 @@ export class CoreModules implements Holder {
       else if (id === 'exec') this.execOf.role.stateChanged(handed.exec())
       else if (id === 'luoshu') {
         step = 'open'
-        this.luoshuOf.role.open(this.trash === undefined ? this.opening() : { ...this.opening(), trash: this.trash })
+        this.openLuoshu(this.opening().folder)
       } else if (id === 'history' || id === 'lock') {
         step = 'open'
         const role = id === 'history' ? this.historyOf.role : this.lockOf.role
@@ -367,6 +377,11 @@ export class CoreModules implements Holder {
       this.pushFailed.add(id)
       this.fault(id, step)
     }
+  }
+
+  private openLuoshu(folder: string | null): void {
+    this.luoshuHas = folder
+    this.luoshuOf.role.open({ ...this.opening(), folder, ...(this.trash === undefined ? {} : { trash: this.trash }) })
   }
 
   private end(id: CoreModuleId): void {
