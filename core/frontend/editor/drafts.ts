@@ -2,7 +2,7 @@ import { actionPathProblem } from '../../api/paths.ts'
 import type { CoreLink, Reply } from './link.ts'
 
 // The drafts as the window's storage space holds them: their keys, the list of the paths holding them, what is read back,
-// which is data, and the turns their writes and deletes take. The notes' work on them is in notes.ts
+// which is data, and the turns their writes and deletes take. Each tab's work on its own is in tab-drafts.ts
 
 // edits names the plugins whose edits the text holds, which the save after a Restore names as onBehalf
 export type Draft = { path: string, base: string, text: string, at: number, edits: string[] }
