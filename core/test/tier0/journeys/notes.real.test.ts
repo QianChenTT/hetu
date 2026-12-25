@@ -108,7 +108,7 @@ describe('a note\'s life on the driven build', () => {
       const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
       const send = contents.send.bind(contents)
       contents.send = (channel, ...args) => {
-        if (ms > 0) setTimeout(() => send(channel, ...args), ms)
+        if (ms > 0) setTimeout(() => { if (!contents.isDestroyed()) send(channel, ...args) }, ms)
         else send(channel, ...args)
       }
     }, main)

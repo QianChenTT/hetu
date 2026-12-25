@@ -725,13 +725,14 @@ describe('a view frame', () => {
   }
 
   // Everything main tells the page reaches it ms late and in order, as with main or the way to the page stalled. silent
-  // names a channel that never reaches it
+  // names a channel that never reaches it. A message whose time comes once the app closed the page is dropped, as main
+  // throwing there opens an error dialog in a packed build that no close ends
   const mainLate = (app: ElectronApplication, ms: number, silent: string | null = null) => app.evaluate(({ webContents }, [wait, never]) => {
     const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
     const send = contents.send.bind(contents)
     contents.send = (channel: string, ...args: unknown[]) => {
       if (channel === never) return
-      if (wait > 0) setTimeout(() => send(channel, ...args), wait)
+      if (wait > 0) setTimeout(() => { if (!contents.isDestroyed()) send(channel, ...args) }, wait)
       else send(channel, ...args)
     }
   }, [ms, silent] as const)
@@ -740,7 +741,7 @@ describe('a view frame', () => {
     const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
     const send = contents.send.bind(contents)
     contents.send = (channel: string, ...args: unknown[]) => {
-      if (channel === 'hetu:press') setTimeout(() => send(channel, ...args), wait)
+      if (channel === 'hetu:press') setTimeout(() => { if (!contents.isDestroyed()) send(channel, ...args) }, wait)
       else send(channel, ...args)
     }
   }, ms)
