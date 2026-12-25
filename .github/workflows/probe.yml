@@ -30,7 +30,7 @@ jobs:
           LOAD: ${{ matrix.load }}
           PROBE_ROUNDS: 10
         run: |
-          npm run package:driven > pack.log 2>&1 || { tail -5 pack.log; exit 1; }
           if [ "$LOAD" = disk ]; then for i in 1 2; do node -e "const fs=require('fs'),p=require('path').join(require('os').tmpdir(),'load-$i');const b=Buffer.alloc(16<<20,1);for(;;){const f=fs.openSync(p,'w');fs.writeSync(f,b);fs.fsyncSync(f);fs.closeSync(f)}" & done; fi
-          cd core && timeout 720 npx vitest run --config test/tier0/vitest.config.ts test/tier0/instance.real.test.ts -t "kept probe" --silent=false 2>&1 | grep -E "PROBE|Tests |Error" || true
+          NO_COLOR=1 timeout 840 node scripts/tier0.ts test/tier0/instance.real.test.ts -t "kept probe" --silent=false > out.log 2>&1 || true
+          grep -E "PROBE|Tests |Error" out.log || tail -30 out.log
           kill $(jobs -p) || true
