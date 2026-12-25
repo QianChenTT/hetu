@@ -20,7 +20,7 @@ import type { Rect } from './drag.ts'
 // in it, by the focus-without-user-activation policy. A frame that takes focus any other way, within the 5 s an
 // activation lasts, is pulled back to the note once main answered that it pushed no press the page didn't hear, and
 // loses focus to the note's title after 50 ms with no answer, until main's word says whose it is. Caught twice in 5 s, it
-// loses that activation too and takes no focus until the human's next input in it. Main drops
+// loses that activation too once it ends the turn it is in and takes no focus until the human's next input in it. Main drops
 // each key headed for a frame other than the one the page told it it let in, so the frame hears none of what the human
 // types meanwhile. hetu's theme is offered to every frame as the page sets it, never checked or forced on one. A
 // frame may ask hetu to open a note, which is the human's only right after the human pressed in one of its plugin's
@@ -358,7 +358,8 @@ export class Frames {
   }
 
   // This frame was caught taking focus on its own. It can only do so for the 5 s its human's last input in it lasts, so
-  // the second time in them the page uses that input up and the frame can take none until the human's next one in it
+  // the second time in them the page uses that input up and the frame can take none until the human's next one in it. A
+  // frame hears of it between two turns of its own, so one that never ends a turn goes on until it does or the 5 s end
   private countTheft(held: Mounted): void {
     const now = performance.now()
     if (now - held.stoleAt <= THEFTS_WITHIN_MS) useUpActivation()
