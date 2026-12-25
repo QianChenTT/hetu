@@ -10,12 +10,12 @@
 // build or run, ending with 1 when a fault doesn't plant
 import { spawn } from 'node:child_process'
 import { existsSync, openSync } from 'node:fs'
-import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { faultsNamed, knownReds, type Fault, type Plant } from '../core/test/tier0/faults/faults.ts'
 import { failuresOf, mainVerdict, outcomeOf, refused, rerunArgs, summaryOf, toRerun, type MainReport, type Outcome, type Report, type Run } from '../core/test/tier0/faults/outcome.ts'
-import { cloneAt, cloneTree, commitPlant, copyCheckout, describePlant, git, plant, Refusal } from '../core/test/tier0/faults/plant.ts'
+import { cloneAt, cloneTree, commitPlant, copyCheckout, describePlant, git, plant, Refusal, refuseLinksOut, removeInside } from '../core/test/tier0/faults/plant.ts'
 import { pluginsDir } from '../core/test/tier0/instance.ts'
 import { passReport, PASSES } from '../core/test/tier0/passes.ts'
 
@@ -86,6 +86,8 @@ async function made(fault: Fault | null, folder: string, control: string): Promi
     for (const modules of ['node_modules', 'core/node_modules', 'core/sdk/node_modules']) {
       if (existsSync(path.join(repo, modules))) cloneTree(path.join(repo, modules), path.join(copy, modules))
     }
+    // Before anything is packed or run in the copy
+    await refuseLinksOut(copy)
     const plants = fault?.plants ?? []
     for (const each of plants.filter(one => one.repo === 'hetu')) plant(copy, each)
     for (const test of fault?.tests ?? []) {
@@ -104,7 +106,7 @@ async function made(fault: Fault | null, folder: string, control: string): Promi
 async function removed({ copy, scratch, folder }: Copy): Promise<void> {
   const runs = path.join(copy, 'dist-package', 'tier0')
   if (existsSync(runs)) await cp(runs, path.join(folder, 'tier0'), { recursive: true }).catch(() => undefined)
-  await rm(scratch, { recursive: true, force: true, maxRetries: 5 })
+  await removeInside(os.tmpdir(), scratch)
 }
 
 // Each fault planted in its copies and nothing built or run, answering the exit code
@@ -128,7 +130,7 @@ async function planting(scratchRoot: string): Promise<number> {
       result = `refused: ${err.message}`
       failed += 1
     } finally {
-      await rm(scratch, { recursive: true, force: true, maxRetries: 5 })
+      await removeInside(scratchRoot, scratch)
     }
     lines.push(`| ${fault.name} | ${how.replaceAll('|', '\\|')} | ${result.replaceAll('|', '\\|')} |`)
   }
@@ -219,5 +221,5 @@ const scratchRoot = await realpath(await mkdtemp(path.join(os.tmpdir(), 'hetu-re
 try {
   process.exitCode = plantOnly ? await planting(scratchRoot) : await replayAll(scratchRoot)
 } finally {
-  await rm(scratchRoot, { recursive: true, force: true, maxRetries: 5 })
+  await removeInside(os.tmpdir(), scratchRoot)
 }

@@ -1,9 +1,11 @@
 // The replay's throwaway copies and the plants in them. A copy has a git repository of its own with no remote, which
 // reads the objects of the checkout it was made from and writes none there, so nothing planted or committed in it can
-// reach a branch of that checkout, and a run cut off leaves nothing in it
+// reach a branch of that checkout, and a run cut off leaves nothing in it. A link in a copy is followed by whatever
+// deletes or writes through it, so a copy holding a link out of itself is refused and every delete and edit is checked
+// to land inside
 import { execFileSync, spawnSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
-import { copyFile, mkdir, rename, rm } from 'node:fs/promises'
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { copyFile, lstat, mkdir, readdir, readlink, realpath, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { patchFile, type Plant } from './faults.ts'
 
@@ -16,12 +18,43 @@ function ownEnv(): NodeJS.ProcessEnv {
   return env
 }
 
-export const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: ownEnv(), maxBuffer: 256 * 2 ** 20, stdio: ['ignore', 'pipe', 'pipe'] })
+// No optional locks, so reading a real checkout's status never writes its index
+export const git = (dir: string, ...args: string[]) => execFileSync('git', ['--no-optional-locks', '-C', dir, ...args], { encoding: 'utf8', env: ownEnv(), maxBuffer: 256 * 2 ** 20, stdio: ['ignore', 'pipe', 'pipe'] })
 
 // node_modules cloned in place of installed, as copy-on-write on APFS, so a copy costs seconds
 export function cloneTree(from: string, to: string): void {
-  if (process.platform === 'darwin') execFileSync('cp', ['-cR', from, to])
-  else execFileSync('cp', ['-R', from, to])
+  // cp copies a link given to it as a link, which would leave the copy pointing at the real folder
+  const source = realpathSync(from)
+  if (process.platform === 'darwin') execFileSync('cp', ['-cR', source, to])
+  else execFileSync('cp', ['-R', source, to])
+}
+
+const inside = (root: string, at: string) => at === root || at.startsWith(`${root}${path.sep}`)
+
+// Deletes only what really lies in the folder given, whatever links the path to it goes through
+export async function removeInside(root: string, target: string): Promise<void> {
+  const parent = await realpath(path.dirname(target)).catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'ENOENT') return null
+    throw err
+  })
+  if (parent === null) return
+  if (!inside(await realpath(root), parent)) throw new Refusal(`${target} isn't inside ${root}, so it isn't deleted`)
+  await rm(path.join(parent, path.basename(target)), { recursive: true, force: true, maxRetries: 5 })
+}
+
+// Refuses a folder holding a link out of it, one whose target isn't there yet included
+export async function refuseLinksOut(folder: string): Promise<void> {
+  const root = await realpath(folder)
+  const walk = async (dir: string): Promise<void> => {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const at = path.join(dir, entry.name)
+      if (entry.isSymbolicLink()) {
+        const target = await realpath(at).catch(async () => path.resolve(dir, await readlink(at)))
+        if (!inside(root, target)) throw new Refusal(`${path.relative(root, at)} in the copy is a link out of it, to ${target}`)
+      } else if (entry.isDirectory()) await walk(at)
+    }
+  }
+  await walk(root)
 }
 
 function bareOfRemotes(from: string, to: string): void {
@@ -38,19 +71,28 @@ export function cloneAt(from: string, to: string, commit: string): void {
 // A checkout with its files as they are, built and ignored ones too, as a repository of its own. The checkout may be a
 // git worktree: the copied .git, its own and each submodule's, would point back at the real repository, so none is kept
 export async function copyCheckout(from: string, to: string): Promise<void> {
-  cloneTree(from, to)
-  const submodules = git(from, 'ls-files', '--stage', '-z').split('\0').filter(line => line.startsWith('160000 ')).map(line => line.slice(line.indexOf('\t') + 1))
-  for (const dir of ['.', ...submodules]) await rm(path.join(to, dir, '.git'), { recursive: true, force: true })
+  const source = await realpath(from)
+  const submodules = git(source, 'ls-files', '--stage', '-z').split('\0').filter(line => line.startsWith('160000 ')).map(line => line.slice(line.indexOf('\t') + 1))
+  for (const dir of submodules) {
+    const at = path.join(source, dir)
+    const link = (await lstat(at).catch(() => null))?.isSymbolicLink() === true
+    if (link || await realpath(at).catch(() => at) !== at) throw new Refusal(`${dir} in ${from} is a link, so the checkout isn't copied`)
+    // The copy's submodule has no repository, so its changes would not show there and tier 0 would take them
+    if (git(source, 'status', '--porcelain', '--ignore-submodules=none', '--', dir) !== '') throw new Refusal(`${dir} has changes in ${from}, its own files or its commit`)
+  }
+  cloneTree(source, to)
+  await refuseLinksOut(to)
+  for (const dir of ['.', ...submodules]) await removeInside(to, path.join(to, dir, '.git'))
   const clone = `${to}.clone`
-  bareOfRemotes(from, clone)
+  bareOfRemotes(source, clone)
   await rename(path.join(clone, '.git'), path.join(to, '.git'))
-  await rm(clone, { recursive: true, force: true })
-  git(to, 'update-ref', '--no-deref', 'HEAD', git(from, 'rev-parse', 'HEAD').trim())
+  await removeInside(path.dirname(to), clone)
+  git(to, 'update-ref', '--no-deref', 'HEAD', git(source, 'rev-parse', 'HEAD').trim())
   // The index of that commit, the files left as copied
   git(to, 'reset', '--quiet')
   const exclude = path.join('info', 'exclude')
   await mkdir(path.join(to, '.git', 'info'), { recursive: true })
-  await copyFile(path.resolve(from, git(from, 'rev-parse', '--git-path', exclude).trim()), path.join(to, '.git', exclude)).catch(() => undefined)
+  await copyFile(path.resolve(source, git(source, 'rev-parse', '--git-path', exclude).trim()), path.join(to, '.git', exclude)).catch(() => undefined)
 }
 
 export const describePlant = (plant: Plant) => 'revert' in plant
@@ -71,13 +113,19 @@ export function edited(text: string, what: Extract<Plant, { find: unknown }>): s
 export function plant(dir: string, what: Plant): void {
   if ('find' in what) {
     const file = path.join(dir, what.file)
+    let real: string
     let text: string
     try {
-      text = readFileSync(file, 'utf8')
+      real = realpathSync(file)
+      text = readFileSync(real, 'utf8')
     } catch {
       throw new Refusal(`${describePlant(what)} doesn't apply: there is no such file`)
     }
-    writeFileSync(file, edited(text, what))
+    const root = realpathSync(dir)
+    if (!inside(root, real) || real !== path.join(root, what.file)) throw new Refusal(`${describePlant(what)} doesn't apply: the file is outside the copy or reached through a link`)
+    // The whole file is staged, so text not yet committed in it would go in with the plant and hide from tier 0
+    if (/^.[^ ]/m.test(git(dir, 'status', '--porcelain', '--ignored', '--', what.file))) throw new Refusal(`${describePlant(what)} doesn't apply: the file has uncommitted changes`)
+    writeFileSync(real, edited(text, what))
     git(dir, 'add', '--', what.file)
     return
   }
