@@ -4,7 +4,7 @@ import type { Arrangement } from '../frontend/editor/layout/arrange.ts'
 import { MAX_ARRANGED, startLayout } from '../frontend/editor/layout/layout.ts'
 
 const view = (instance: string, name: string, extra: Partial<LayoutView> = {}): LayoutView => ({
-  instance, owner: 'p', view: name, kind: 'view', title: name, size: {}, priority: null, favorite: null, down: false, ...extra,
+  instance, owner: 'p', view: name, kind: 'view', title: name, size: {}, priority: null, favorite: null, down: false, opens: false, ...extra,
 })
 
 const state = (over: Partial<LayoutState> = {}): LayoutState => ({

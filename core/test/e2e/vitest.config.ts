@@ -16,6 +16,7 @@ export const NO_RETRY = [
   'test/e2e/frame-opens.test.ts',
   'test/e2e/misuse.test.ts',
   'test/e2e/human-open.test.ts',
+  'test/e2e/shortcut.test.ts',
   'test/e2e/trusted.test.ts',
   'test/e2e/trusted-requests.test.ts',
   'test/e2e/trusted-tabs.test.ts',

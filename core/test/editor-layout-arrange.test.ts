@@ -3,7 +3,7 @@ import type { LayoutState, LayoutView, UiNode } from '../api/ui.ts'
 import { type Arrangement, DROP_BAND, dividerName, dropView, emptyArrangement, keyOf, place, rank, skeleton, STRIP } from '../frontend/editor/layout/arrange.ts'
 
 const view = (instance: string, view: string, extra: Partial<LayoutView> = {}): LayoutView => ({
-  instance, owner: 'p', view, kind: 'view', title: view, size: {}, priority: null, favorite: null, down: false, ...extra,
+  instance, owner: 'p', view, kind: 'view', title: view, size: {}, priority: null, favorite: null, down: false, opens: false, ...extra,
 })
 
 describe('ranking views', () => {

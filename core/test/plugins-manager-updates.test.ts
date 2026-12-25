@@ -246,6 +246,17 @@ describe('the request for an update', () => {
     expect(list.requests[0].notes).toContain('From 1.0.0 to 1.1.0')
   })
 
+  // Threat 106: an update brings its manifest's shortcut with no new grant, so its Confirm names it
+  it('names the shortcut the new version opens a view with', async () => {
+    const made = await running()
+    const dir = await stage(made, worker('alpha', {
+      version: '1.1.0', capabilities: [{ type: 'ui.view' }, { type: 'ui.command' }], views: { list: { title: 'List', kind: 'view', opens: { key: 'Mod-p', focus: 'query' } } },
+    }))
+    await made.pluginsManager.update('alpha', dir)
+    const list = await made.pluginsManager.serve(call('security.list')) as { requests: { kind: string, notes: string[] }[] }
+    expect(list.requests[0].notes).toContain(`${process.platform === 'darwin' ? 'Cmd' : 'Ctrl'}+P opens its view and puts the cursor in it`)
+  })
+
   it('is withdrawn when a newer update is staged, which raises a request of its own', async () => {
     const made = await running()
     await made.pluginsManager.update('alpha', await stage(made, worker('alpha', { version: '1.1.0' })))

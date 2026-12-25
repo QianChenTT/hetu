@@ -16,6 +16,8 @@ const fake: MakeDrawer = async context => {
     await core.close()
     vi.useRealTimers()
   })
+  // The note in front holds focus once clicked, which FakeDrawer doesn't say
+  let inNote = false
   let ask: ((ask: Ask) => Promise<unknown>) | null = null
   await core.start(probe(given => {
     ask = given
@@ -77,7 +79,18 @@ const fake: MakeDrawer = async context => {
       const instance = drawer.front()!
       drawer.clickTable(instance, drawer.tables(instance)[nth]!.from)
     },
-    topClick: async () => drawer.placeCaret(drawer.front()!, 0),
+    topClick: async () => {
+      drawer.pressedElsewhere()
+      drawer.placeCaret(drawer.front()!, 0)
+      inNote = true
+    },
+    shortcut: async () => {
+      if (drawer.shortcut('Mod-p')) inNote = false
+    },
+    escape: async () => {
+      if (drawer.escape()) inNote = true
+    },
+    focusAt: async () => drawer.focusInView() ?? (inNote ? 'note' : null),
     front: async () => (await instances()).find(each => each.instance === drawer.front())?.path ?? null,
     // Every note the human opened reaches the probe too, through its own ui.read
     humanPaths: async () => (await instances()).filter(each => drawer.isHuman(each.instance)).map(each => each.path).sort(),

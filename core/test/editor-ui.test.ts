@@ -61,6 +61,8 @@ function started(reach: Record<string, Reach>, settings: Partial<SettingsValue> 
   // What the plugin's reach answered for each path the page resolved a note to
   const resolved: Record<string, boolean> = {}
   const posted: unknown[] = []
+  // Each input hetu moved focus to as it opened a view by its shortcut
+  const focused: [string, string][] = []
   // Each arrangement the layout asked the page to keep
   const arranged: Arrangement[] = []
   let changed = 0
@@ -76,6 +78,7 @@ function started(reach: Record<string, Reach>, settings: Partial<SettingsValue> 
         changed: () => void changed++,
         arranged: arrangement => void arranged.push(structuredClone(arrangement)),
         showNote: instance => void asked.push(instance),
+        focusInput: (instance, node) => void focused.push([instance, node]),
         post: (owner, instance, data) => {
           posted.push([owner, instance, data])
           return null
@@ -94,7 +97,7 @@ function started(reach: Record<string, Reach>, settings: Partial<SettingsValue> 
   const runDue = () => {
     for (const run of due.splice(0)) run()
   }
-  return { core, drawer, drawn, opened, resolved, posted, value, arranged, asked, changes: () => changed, due, runDue }
+  return { core, drawer, focused, drawn, opened, resolved, posted, value, arranged, asked, changes: () => changed, due, runDue }
 }
 
 const text = (id: string, value: string): UiNode => ({ kind: 'text', id, text: value })
