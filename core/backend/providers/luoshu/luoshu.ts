@@ -112,8 +112,8 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
   // matches, or for a path missing then and now, is no news: macOS hands a new watch changes from just before it began
   let stamps: Promise<Map<string, string>> = Promise.resolve(new Map())
   // What a call of hetu's is making of each key on disk now: the stamp and hash the note will have, a null stamp for
-  // none. Kept until own and stamps hold it, since the sync of a folder can outlast settleMs. A move whose two names share
-  // a key makes two things of it
+  // none. Kept until own and stamps hold it or the call was refused, since the sync of a folder can outlast settleMs. A
+  // move whose two names share a key makes two things of it
   const landing = new Map<string, Landing[]>()
 
   async function latch(key: string, callId: string): Promise<void> {
@@ -693,7 +693,7 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
     const known = await stamps
     let made: string | null
     let stamp: string | null
-    // What a call of hetu's is making is looked at again once the call recorded it. Anything else at the name is judged
+    // What a call of hetu's is making is looked at again once the call ended. Anything else at the name is judged
     // at once, a save by another program while the call runs included
     for (let making: Landing | undefined; ; await making.ended) {
       try {
