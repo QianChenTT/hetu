@@ -24,8 +24,8 @@ const plugins = (entry: Partial<Plugin> = {}) => ({
   folder: { alpha: filesFor(workerManifest('alpha', { capabilities: entry.granted ?? [] })) }, entries: { alpha: (root: string) => entryFor(root, entry) },
 })
 
-// Stopped by the log failing a second time, the run before having restarted for it. meanwhile runs once the editor's
-// request is held and before the log fails
+// Stopped by the log failing a second time, the restart marker holding an earlier failure. meanwhile runs once the
+// editor's request is held and before the log fails
 async function logFailed({ entry = {}, recordMs, meanwhile = () => {} }: { entry?: Partial<Plugin>, recordMs?: number, meanwhile?: (made: Harness, raised: string) => unknown } = {}) {
   const failures: Failure[] = []
   const made = await harness({

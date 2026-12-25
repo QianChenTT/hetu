@@ -182,9 +182,11 @@ export abstract class PluginsBase {
   // failed at start or the log failed
   protected phase: 'starting' | 'all' | 'stopped' = 'starting'
   protected stoppedMode: StoppedMode | null = null
-  // What the run before restarted for, from the restart marker
+  // What failed in an earlier run, from the restart marker
   protected failedBefore: string | null = null
   protected failing = false
+  // The restart marker's write for a log failure in a quit, which the quit waits for in its flushes
+  protected remembering: Promise<void> = Promise.resolve()
   // Items whose ask the human cancelled this run, by plugin and item, which answer declined until Restart hetu
   protected readonly declinedAsks = new Set<string>()
   // Pairs whose ask the human cancelled, by the root plugin's id and the field on two lines, with the time from which
