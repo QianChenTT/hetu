@@ -1,10 +1,13 @@
 import { writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import type { MessagePort } from 'node:worker_threads'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PluginsManager } from '../backend/plugins-manager/plugins-manager.ts'
+import type { WorkerStart } from '../backend/runtime/header.ts'
+import { definePlugin, run } from '../sdk/plugin.ts'
 import {
-  allowAll, cleanup, DOOR_CODE, entryFor, fakeLuoshu, filesFor, harness, reasonOf, stateOf, tempBase, workerManifest,
+  allowAll, cleanup, DOOR_CODE, entryFor, fakeLuoshu, filesFor, harness, reasonOf, stateOf, tempBase, until, workerManifest,
 } from './plugins-manager-fakes.ts'
 import { FAKE_ANSWER } from './waits.ts'
 
@@ -106,26 +109,6 @@ describe('the start order', () => {
   })
 })
 
-describe('the marker of core plugin versions an older build kept', () => {
-  // installed.json held each core plugin's version and hash. Nothing reads it now, so the first start takes it away
-  it('goes at the first start and a start without it runs as before', async () => {
-    let marker = ''
-    const made = await harness({
-      door: DOOR_CODE,
-      before: async ({ dataDir }) => {
-        marker = path.join(dataDir, 'installed.json')
-        writeFileSync(marker, '{"format":1,"plugins":{}}\n')
-      },
-    })
-    await made.pluginsManager.start()
-    expect(stateOf(made.pluginsManager, 'mcp-http-handler')).toBe('ready')
-    await expect(readFile(marker)).rejects.toMatchObject({ code: 'ENOENT' })
-    const again = await harness({ base: made.base, door: DOOR_CODE })
-    await again.pluginsManager.start()
-    expect(stateOf(again.pluginsManager, 'mcp-http-handler')).toBe('ready')
-  })
-})
-
 describe('the door and policy jobs', () => {
   it('reads a guard role absent, which nothing holds, with the gate and the grant risk classifier from their modules', async () => {
     const { pluginsManager } = await harness({ switches: { off: ['grant-risk-classifier'] } })
@@ -199,6 +182,103 @@ describe('starting', () => {
     expect(reasonOf(pluginsManager, 'outline')).toBe('start-timeout')
     expect(runtime.terminated).toEqual([{ id: 'outline', incarnation: 1 }])
     expect(link.events('plugin.crashed')).toEqual([{ plugin: 'outline', incarnation: 1, reason: 'start-timeout' }])
+  })
+
+  it('marks a plugin crashed with start-failed at once when it says stopped before ready with no stop asked (EP-46.3)', async () => {
+    const { pluginsManager, runtime, link } = await harness({
+      folder: { outline: filesFor(workerManifest('outline')) },
+      entries: { outline: signed() },
+      behave: { outline: { ready: false } },
+      limits: { readyMs: 1500 },
+    })
+    const starting = pluginsManager.start()
+    await until(() => runtime.halves.has('outline:1:worker'))
+    runtime.half('outline').send({ v: 1, kind: 'stopped' })
+    await starting
+    expect(reasonOf(pluginsManager, 'outline')).toBe('start-failed')
+    expect(link.events('plugin.crashed')).toEqual([{ plugin: 'outline', incarnation: 1, reason: 'start-failed' }])
+    expect(runtime.terminated).toEqual([{ id: 'outline', incarnation: 1 }])
+  })
+
+  // readyMs past the test's own limit, so only the stopped can have ended the start
+  it('leaves the dependents of a plugin that says stopped while starting waiting at once, not after readyMs (EP-46.3)', async () => {
+    const { pluginsManager, runtime } = await harness({
+      folder: { outline: filesFor(workerManifest('outline')), indexer: filesFor(workerManifest('indexer', { requires: ['outline'] })) },
+      entries: { outline: signed(), indexer: signed() },
+      behave: { outline: { ready: false } },
+      limits: { readyMs: 600_000 },
+    })
+    const starting = pluginsManager.start()
+    await until(() => runtime.halves.has('outline:1:worker'))
+    runtime.half('outline').send({ v: 1, kind: 'stopped' })
+    await starting
+    expect(stateOf(pluginsManager, 'indexer')).toBe('waiting')
+    expect(reasonOf(pluginsManager, 'indexer')).toBe('dependency:outline:crashed')
+    expect(runtime.order()).toEqual(['outline'])
+  })
+
+  // indexer's stop waits its turn behind zeta's, so its start throws while it shows waiting and has had no stop. The
+  // grace is past the test's own waits, so only its answer can end its stop
+  it('ends the stop of a plugin whose start threw while it waited for its stop without waiting out the grace (EP-46.3)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    let fail: (error: Error) => void = () => {}
+    let started = false
+    const ran: string[] = []
+    const indexer = definePlugin({
+      start: ctx => {
+        ctx.onStop(() => { ran.push('onStop') })
+        return new Promise<void>((_, reject) => {
+          fail = reject
+          started = true
+        })
+      },
+      stop: () => { ran.push('stop') },
+    })
+    const worker = (start: WorkerStart) => {
+      const port = start.port as MessagePort
+      run(indexer, { post: message => port.postMessage(message), listen: next => { port.on('message', next) } })
+    }
+    const { pluginsManager, runtime, router, link } = await harness({
+      folder: {
+        outline: filesFor(workerManifest('outline')),
+        indexer: filesFor(workerManifest('indexer', { requires: ['outline'] })),
+        zeta: filesFor(workerManifest('zeta', { requires: ['outline'] })),
+      },
+      entries: { outline: signed(), indexer: signed(), zeta: signed() },
+      behave: { indexer: { worker }, zeta: { stopped: false } },
+      limits: { readyMs: 600_000, stopGraceMs: 30_000 },
+    })
+    const heard: string[] = []
+    router.onHeard((caller, kind) => {
+      if (caller.kind === 'plugin' && caller.id === 'indexer') heard.push(kind)
+    })
+    const starting = pluginsManager.start()
+    await until(() => started && stateOf(pluginsManager, 'zeta') === 'ready')
+    const stopping = pluginsManager.stop('outline', 'human')
+    await until(() => link.sentTo('zeta', 'stop').length === 1)
+    fail(new Error('broken'))
+    await until(() => heard.includes('stopped'))
+    expect(stateOf(pluginsManager, 'indexer')).toBe('waiting')
+    expect(link.sentTo('indexer', 'stop')).toEqual([])
+    runtime.half('zeta').send({ v: 1, kind: 'stopped' })
+    await until(() => link.events('plugin.stopped').some(fields => fields.plugin === 'indexer'))
+    await Promise.all([starting, stopping])
+    expect(ran.sort()).toEqual(['onStop', 'stop'])
+    expect(heard).toEqual(['stopped', 'stopped'])
+    expect(link.events('plugin.crashed')).toEqual([])
+  })
+
+  it('ignores a stopped no stop asked for once the plugin is ready (EP-46.3)', async () => {
+    const { pluginsManager, runtime, link } = await harness({
+      folder: { outline: filesFor(workerManifest('outline')) }, entries: { outline: signed() },
+    })
+    await pluginsManager.start()
+    runtime.half('outline').send({ v: 1, kind: 'stopped' })
+    // A call answered on the same port, so the stopped was heard before it
+    expect(await runtime.half('outline').ask('core.self')).toMatchObject({ ok: true })
+    expect(stateOf(pluginsManager, 'outline')).toBe('ready')
+    expect(link.events('plugin.crashed')).toEqual([])
+    expect(runtime.terminated).toEqual([])
   })
 
   it('crashes a worker the runtime can\'t start', async () => {

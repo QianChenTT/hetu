@@ -4,7 +4,7 @@ import { defaultLimits, type LimitName } from '../api/limits.ts'
 import type { GuardableAction } from '../api/ids.ts'
 import type { Booted } from './boot/header.ts'
 import { Router } from './router/router.ts'
-import type { Asks, RouterOptions, Debug, Served } from './router/header.ts'
+import type { RouterOptions, Debug, Served } from './router/header.ts'
 import { Limits } from './router/limits.ts'
 import { createFloodControl } from './flood-control/flood-control.ts'
 import { createHeartbeat } from './heartbeat/heartbeat.ts'
@@ -34,7 +34,6 @@ export type WireOptions = {
   // The guards expected on an action, the same list for the plugins manager and the router. Defaults to core/api's
   guardsFor?: (action: GuardableAction) => readonly string[]
   debug?: Debug
-  asks?: Asks
   // The human set one of this plugin's constants, for the runtime to pass on
   limited?: (plugin: string) => void
   // The windows' own actions the runtime serves, opening the trusted window, Quit and Restart hetu, and whether the
@@ -166,6 +165,5 @@ export function wireCore(options: WireOptions): { pluginsManager: PluginsManager
   })
   parts.pluginsManager = pluginsManager
   router.read(pluginsManager)
-  if (options.asks !== undefined) router.asks(options.asks)
   return { pluginsManager, router, modules, recording }
 }

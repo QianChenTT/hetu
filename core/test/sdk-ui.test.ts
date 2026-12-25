@@ -92,6 +92,15 @@ describe('ctx.ui', () => {
     expect(end.calls.map(call => (call.args as { ops: { op: string }[] }).ops[0]?.op)).toEqual(['tree', 'text', 'tree'])
   })
 
+  it('resolves a view bind with no port and sends it once a page connects (EP-46.3)', async () => {
+    const editor = new Editor()
+    const ui = new Ui(editor)
+    await expect(ui.views.bind([{ key: 'j', command: 'down' }])).resolves.toBeUndefined()
+    const page = drawerEnd()
+    editor.connect(page.transport)
+    expect(page.calls).toEqual([{ verb: 'view.bind', args: { bindings: [{ key: 'j', command: 'down' }] } }])
+  })
+
   it('forgets every tree on a new port, whose page numbers instances afresh, and sends its view bindings again', async () => {
     const editor = new Editor()
     const ui = new Ui(editor)
