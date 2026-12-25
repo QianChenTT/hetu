@@ -103,6 +103,11 @@ export async function editorOn(platform: Platform) {
       // Who the drawer was told made each change
       by,
       hidden: () => [...view.contentDOM.querySelectorAll('.cm-hetu-hidden')].map(each => each.textContent),
+      // The lines drawn as a quote's
+      quoted: () => [...view.contentDOM.querySelectorAll('.cm-hetu-line-quote')].map(each => each.textContent),
+      // The text as it saves
+      saved: () => views.text('n'),
+      compose: () => act(() => void view.contentDOM.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))),
       // The plugin marks the text as it is
       answer: (marks = marksOf(now()), owner = 'marks') => act(() => instance.setMarks(owner, 's', marks)),
       stop: () => act(() => instance.clearMarks('marks')),
