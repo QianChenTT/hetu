@@ -9,6 +9,7 @@ import type { Kept } from '../frontend/trusted/drawing.tsx'
 import { FOLDER_PLACE, screen, type Tab, TrustedPage } from '../frontend/trusted/view.ts'
 import { WindowBody } from '../frontend/trusted/window.tsx'
 import { cleanup, harness } from './plugins-manager-fakes.ts'
+import { TEST_BODY } from './waits.ts'
 
 // What a switch of the notes folder does, as the Confirm, the Notes folder tab and the guide's pick step say it, over the
 // list the plugins manager gives. The words are one source: planted ones, which no place could hold a copy of, are drawn
@@ -46,7 +47,7 @@ async function listed(picked: string | null, asked: string | null): Promise<Secu
   const folder = (name: string) => path.join(made.base, name)
   if (picked !== null) await made.pluginsManager.apply({ kind: 'luoshu.pick', folder: folder(picked) })
   if (asked !== null) await made.pluginsManager.request({ kind: 'luoshu.pick', folder: folder(asked) }, trusted)
-  return await made.pluginsManager.serve({ callId: 'list', caller: trusted, action: 'security.list', args: {}, deadline: Date.now() + 5000 } as never) as SecurityList
+  return await made.pluginsManager.serve({ callId: 'list', caller: trusted, action: 'security.list', args: {}, deadline: Date.now() + TEST_BODY } as never) as SecurityList
 }
 
 describe('what a switch of the notes folder does', () => {
