@@ -612,4 +612,5 @@ ${capabilityKey(change.capability)}`)
   protected abstract pairCount(pair: PairOf): number
   protected abstract applyNow(change: Change, confirm: boolean): Promise<void | 'unchanged'>
   protected abstract answered(id: string): Promise<void>
+  protected abstract stoppedRefuses(change: Change): boolean
 }
