@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { draftKey, goneKey, LIST } from '../frontend/editor/drafts.ts'
+import { type Draft, draftKey, goneKey, LIST } from '../frontend/editor/drafts.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
 import { noteBar } from '../frontend/editor/note-bar.ts'
 import type { ClosedTab, Editors, NoteNotice } from '../frontend/editor/note-types.ts'
@@ -12,15 +12,18 @@ import { until } from './until.ts'
 // editor-folder-joined.test.ts runs the same page over the real one
 
 const refuse = (code: string): Answer => ({ ok: false, refusal: { code } })
+const LEFT = 'This tab was open when you picked another notes folder, so it can\'t save its note'
 const ok = (result: unknown = null): Answer => ({ ok: true, result })
 type Folder = Record<string, string>
 
 // The window's page on two folders, Work picked. A call of a held action waits until its release
-function made(options: { work?: Folder, school?: Folder, space?: Map<string, unknown>, start?: boolean } = {}) {
+function made(options: { work?: Folder, school?: Folder, space?: Map<string, unknown>, start?: boolean, at?: 'work' | 'school', memory?: { id: string | null } } = {}) {
   const folders: Record<'work' | 'school', Map<string, string>> = {
     work: new Map(Object.entries(options.work ?? { 'todo.md': 'same' })), school: new Map(Object.entries(options.school ?? { 'todo.md': 'same' })),
   }
-  const at = { folder: 'work' as 'work' | 'school', owes: false }
+  const at = { folder: options.at ?? 'work', owes: false }
+  // What the window's name holds, which the next load reads
+  const memory = options.memory ?? { id: null }
   const ids = { work: 'id-work', school: 'id-school' } as Record<string, string | null>
   const space = options.space ?? new Map<string, unknown>()
   const locked = new Set<string>()
@@ -79,7 +82,12 @@ function made(options: { work?: Folder, school?: Folder, space?: Map<string, unk
   const page = { current: null as string | null, closed: [] as string[][], arrived: [] as boolean[], shown: [] as (string | undefined)[] }
   const folder = new NotesFolder(link, notes, {
     current: () => page.current,
-    closed: tabs => void page.closed.push(tabs.map(tab => tab.path)),
+    closed: tabs => {
+      page.closed.push(tabs.map(tab => tab.path))
+      if (tabs.some(tab => tab.instance === page.current)) page.current = null
+    },
+    remembered: () => memory.id,
+    remember: id => { memory.id = id },
     arrived: same => void page.arrived.push(same),
     reopen: async (tabs: readonly ClosedTab[], current, still) => {
       if (!still()) return
@@ -97,7 +105,7 @@ function made(options: { work?: Folder, school?: Folder, space?: Map<string, unk
     at.owes = true
   }
   return {
-    core, link, notes, folder, page, texts, told, folders, space, locked, at, ids, composing, started, say, swap, answers,
+    core, link, notes, folder, page, texts, told, folders, space, locked, at, ids, memory, composing, started, say, swap, answers,
     type: (instance: string, text: string) => {
       texts.set(instance, text)
       notes.changed(instance)
@@ -110,6 +118,8 @@ function made(options: { work?: Folder, school?: Folder, space?: Map<string, unk
       for (const go of going) go()
     },
     paths: () => [...notes.opened.values()].map(note => note.path),
+    // Every text a draft holds, wherever it is kept
+    kept: () => [...space].filter(([key]) => key !== LIST).flatMap(([, value]) => value as Draft | Draft[]).map(draft => draft.text).sort(),
     draft: async (path: string) => space.get(await draftKey(path)) as { text: string, edits: string[] } | undefined,
     // The actions called, in their order, those that say something of a note or of the folder
     order: (from = 0) => core.sent.slice(from).filter(sent => sent.kind === 'call' && /^(luoshu\.(read|write)|lock\.|core\.)/.test(sent.action!)).map(sent => sent.action),
@@ -188,6 +198,51 @@ describe('a page that loads', () => {
     w.core.event('core.security')
     await flush()
     expect(w.core.calls('core.folderId')).toHaveLength(2)
+  })
+})
+
+// The core told the load before of the pick, or nobody, and says nothing of it to this one
+describe('a page that loads just after another folder took the place of the one before', () => {
+  const kept = async () => new Map<string, unknown>([[LIST, ['todo.md']], [await draftKey('todo.md'), { path: 'todo.md', base: 'v-same', text: 'typed in Work', at: 1, edits: [] }]])
+
+  it('opens no draft of the folder before, by the id the load before left in the window', async () => {
+    const space = await kept()
+    const first = made({ space })
+    await flush()
+    expect([first.memory.id, first.paths()]).toEqual(['id-work', ['todo.md']])
+    const next = made({ space, memory: first.memory, at: 'school' })
+    await flush()
+    expect([next.paths(), next.page.arrived, next.memory.id]).toEqual([[], [false], 'id-school'])
+    expect(next.kept()).toEqual(['typed in Work'])
+    expect(await next.notes.open('todo.md')).toBe('n1')
+  })
+
+  it('opens them when it is still the same folder, told of a pick that came to nothing or not', async () => {
+    for (const told of [false, true]) {
+      const w = made({ space: await kept(), memory: { id: 'id-work' } })
+      if (told) for (const state of ['leaving', 'stays']) w.say(1, state)
+      await flush()
+      expect(w.paths()).toEqual(['todo.md'])
+    }
+  })
+
+  it('opens none while the folder has no id, and still knows the one before at the load after', async () => {
+    const memory = { id: 'id-work' as string | null }
+    const w = made({ space: await kept(), memory, start: false })
+    w.ids.work = null
+    await w.folder.start()
+    await flush()
+    expect([w.paths(), memory.id]).toEqual([[], 'id-work'])
+  })
+
+  it('knows the first folder picked in the load before', async () => {
+    const w = made()
+    w.ids.work = null
+    await flush()
+    w.ids.work = 'id-work'
+    w.core.event('core.security')
+    await flush()
+    expect(w.memory.id).toBe('id-work')
   })
 })
 
@@ -381,6 +436,8 @@ describe('a save under way as the folder is left', () => {
     w.release(action)
     await flush()
     expect(w.closedSent(1)).toBe(true)
+    // A folder is picked, so no refusal says that none is
+    for (const notice of w.told) expect(noteBar(notice).text).not.toContain('No notes folder is picked')
     expect(lateCalls(w)).toEqual([])
     expect(w.core.calls('luoshu.write').length).toBeGreaterThanOrEqual(writes)
     expect([...w.folders.school.values()]).toEqual(['a', 'b'])
@@ -488,6 +545,29 @@ describe('an open as the folder is left', () => {
     expect([w.core.calls('luoshu.read').length, w.paths()]).toEqual([1, []])
   })
 
+  it('that was working out its keys as the tabs closed adds none after', async () => {
+    const w = made()
+    await flush()
+    const digest = crypto.subtle.digest.bind(crypto.subtle)
+    let go: () => void = () => {}
+    const held = new Promise<void>(resolve => { go = resolve })
+    const spy = vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (...args) => {
+      await held
+      return digest(...args)
+    })
+    const open = w.notes.open('todo.md').then(() => null, (err: { code: string }) => err.code)
+    await until(() => spy.mock.calls.length > 0)
+    spy.mockRestore()
+    w.say(1, 'leaving')
+    await flush()
+    w.swap()
+    w.say(1, 'swapped')
+    await flush()
+    go()
+    expect(await open).toBe('folder-leaving')
+    expect([w.paths(), w.folder.id]).toEqual([[], 'id-school'])
+  })
+
   // A move in the folder picked names paths of that folder
   it('is not made by a move heard while the tabs of the folder before are still open', async () => {
     const w = await working()
@@ -529,6 +609,53 @@ describe('a pick that comes to nothing', () => {
     w.say(1, 'stays')
     await flush()
     expect([...w.notes.opened.values()].map(({ path, gone }) => [path, gone])).toEqual([['a.md', true]])
+  })
+
+  it.each([['none', 0, 'b.md'], ['one', 1, 'b.md'], ['the one the human was in', 1, 'a.md']])('opens them all again after a second pick heard with %s of them open yet', async (_name, open, current) => {
+    const w = await working()
+    w.page.current = current === 'a.md' ? w.a : w.b
+    w.say(1, 'leaving')
+    await flush()
+    w.hold('luoshu.read')
+    w.say(1, 'stays')
+    await until(() => w.waiting('luoshu.read') === 1)
+    if (open === 1) {
+      w.release('luoshu.read')
+      w.hold('luoshu.read')
+      await until(() => w.waiting('luoshu.read') === 1)
+    }
+    expect(w.paths()).toHaveLength(open)
+    w.say(2, 'leaving')
+    await flush()
+    w.release('luoshu.read')
+    w.say(2, 'stays')
+    await flush()
+    expect([w.paths(), w.page.shown.at(-1)]).toEqual([['a.md', 'b.md'], current])
+    // Nothing is held once they are open, so a later pick opens no note that is where one of them was
+    w.folders.work.delete('b.md')
+    w.folders.work.set('c.md', 'b')
+    w.core.event('luoshu.changed', 'c.md', { from: 'b.md' })
+    await flush()
+    w.folders.work.set('b.md', 'another note')
+    w.say(3, 'leaving')
+    await flush()
+    w.say(3, 'stays')
+    await flush()
+    expect(w.paths()).toEqual(['a.md', 'c.md'])
+  })
+
+  it('in the folder picked before it opens no tab of the one before that', async () => {
+    const w = await working()
+    w.say(1, 'leaving')
+    await flush()
+    w.swap()
+    w.say(1, 'swapped')
+    await flush()
+    w.say(2, 'leaving')
+    await flush()
+    w.say(2, 'stays')
+    await flush()
+    expect([w.folder.id, w.paths()]).toEqual(['id-school', []])
   })
 
   it('leaves a gone tab with nothing kept closed, though a note is at its path since', async () => {
@@ -689,9 +816,10 @@ describe('a text that can be neither saved nor kept', () => {
     w.swap()
     w.say(1, 'swapped')
     await flush()
-    expect(noteBar(w.told.at(-1)!).text).toBe('This note is in the notes folder you had before, so this tab can\'t save it. Your text couldn\'t be kept as a draft. Copy it before you close hetu')
+    // Storage took it as the quit tried again
+    expect(noteBar(w.told.at(-1)!).text).toBe(`${LEFT}. Your text is kept as a draft`)
     expect([await w.notes.save(w.a), w.notes.served(w.a), w.writes()]).toEqual(['gone', false, writes])
-    expect(noteBar(w.told.at(-1)!).text).toBe('This note is in the notes folder you had before, so this tab can\'t save it. Your text is kept as a draft')
+    expect(noteBar(w.told.at(-1)!).text).toBe(`${LEFT}. Your text is kept as a draft`)
     // A move there of a note at its path, with the version its text was read at, doesn't bring it back
     w.folders.school.set('z.md', 'a')
     w.core.event('luoshu.changed', 'z.md', { from: 'a.md' })
@@ -700,6 +828,82 @@ describe('a text that can be neither saved nor kept', () => {
     // The same path in the folder picked is a note and a tab of its own
     expect(await w.notes.open('a.md')).not.toBe(w.a)
     expect([w.texts.get(w.a), w.folders.school.get('a.md')]).toEqual(['a typed', 'a'])
+  })
+
+  it('typed in before the id came and kept then says it is kept', async () => {
+    const w = await stuck()
+    w.type(w.a, 'a typed on')
+    await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+    await flush()
+    expect(await w.draft('a.md')).toMatchObject({ text: 'a typed on' })
+    w.swap()
+    w.say(1, 'swapped')
+    await flush()
+    expect(noteBar(w.told.at(-1)!).text).toBe(`${LEFT}. Your text is kept as a draft`)
+  })
+
+  it('refused again after the swap still says so, with no code', async () => {
+    const w = await stuck()
+    w.swap()
+    w.say(1, 'swapped')
+    await flush()
+    w.core.answers['storage.set'] = () => refuse('failed')
+    w.type(w.a, 'a typed on')
+    await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+    await flush()
+    expect(noteBar(w.told.at(-1)!).text).toBe(`${LEFT}. Your text couldn't be kept as a draft. Copy it before you close hetu`)
+  })
+
+  // Its version is one the note in the folder picked can have, from the Restore on
+  it('with a draft restored after the swap is not taken for a note moved in the folder picked', async () => {
+    const w = made({ work: { 'a.md': 'a' }, school: { 'a.md': 'a' }, space: new Map<string, unknown>([[await draftKey('a.md'), { path: 'a.md', base: 'v-a', text: 'older', at: 1, edits: [] }]]) })
+    const a = await w.notes.open('a.md')
+    w.type(a, 'a typed')
+    const { 'storage.set': set, 'luoshu.write': write } = w.core.answers
+    w.core.answers['storage.set'] = w.core.answers['luoshu.write'] = () => refuse('failed')
+    w.say(1, 'leaving')
+    await flush()
+    w.swap()
+    w.say(1, 'swapped')
+    await flush()
+    expect(noteBar(w.told.at(-1)!)).toEqual({ text: `${LEFT}. Your text couldn't be kept as a draft. Copy it before you close hetu`, actions: ['dismiss'] })
+    Object.assign(w.core.answers, { 'storage.set': set, 'luoshu.write': write })
+    w.notes.offerAgain(a)
+    expect(noteBar(w.told.at(-1)!)).toEqual({ text: `${LEFT}. A draft of it from ${new Date(1).toLocaleString()} is kept`, actions: ['restore', 'discard'] })
+    w.notes.restore(a)
+    await flush()
+    w.folders.school.delete('a.md')
+    w.folders.school.set('z.md', 'a')
+    w.core.event('luoshu.changed', 'a.md')
+    w.core.event('luoshu.changed', 'z.md', { from: 'a.md' })
+    await flush()
+    expect(w.notes.opened.get(a)).toMatchObject({ gone: true, left: true, path: 'a.md' })
+    expect([await w.notes.save(a), w.folders.school.get('z.md')]).toEqual(['gone', 'a'])
+  })
+
+  // The read that would bring it back was asked in the folder before and answers in the one picked
+  it('gone before the pick is not brought back by a move followed then', async () => {
+    const w = made({ work: { 'a.md': 'a' }, school: { 'z.md': 'a' } })
+    const a = await w.notes.open('a.md')
+    w.type(a, 'a typed')
+    w.core.answers['storage.set'] = () => refuse('failed')
+    w.folders.work.delete('a.md')
+    w.core.event('luoshu.changed', 'a.md')
+    await flush()
+    const reads: ((answer: Answer) => void)[] = []
+    w.core.answers['luoshu.read'] = () => new Promise(resolve => { reads.push(resolve) })
+    w.core.event('luoshu.changed', 'z.md', { from: 'a.md' })
+    w.say(1, 'leaving')
+    await flush()
+    w.swap()
+    w.say(1, 'swapped')
+    await flush()
+    expect(w.notes.opened.get(a)).toMatchObject({ left: true, version: '' })
+    // As a Restore leaves it
+    w.notes.opened.get(a)!.version = 'v-a'
+    reads[0]!(ok({ text: 'a', version: 'v-a', path: 'z.md' }))
+    await flush()
+    expect(w.notes.opened.get(a)).toMatchObject({ gone: true, path: 'a.md' })
   })
 
   it('goes on as it was when the pick comes to nothing, and closes at the next one it is kept for', async () => {
@@ -711,6 +915,146 @@ describe('a text that can be neither saved nor kept', () => {
     w.say(2, 'leaving')
     await flush()
     expect([w.paths(), w.folders.work.get('a.md')]).toEqual([[], 'a typed'])
+  })
+})
+
+// The text typed goes from the editor at the Restore, so where storage refuses it the offer alone holds it
+describe('a text a Restore took the place of that storage refused', () => {
+  async function restored(stored = false) {
+    const space = new Map<string, unknown>([[LIST, ['todo.md']], [await draftKey('todo.md'), { path: 'todo.md', base: 'v-same', text: 'older', at: 1, edits: [] }]])
+    const w = made({ space })
+    const todo = await w.notes.open('todo.md')
+    await flush()
+    w.type(todo, 'typed')
+    if (stored) {
+      await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+      await flush()
+    }
+    const set = w.core.answers['storage.set']!
+    w.core.answers['storage.set'] = () => refuse('throttled')
+    w.notes.restore(todo)
+    await flush()
+    expect([w.texts.get(todo), w.kept()]).toEqual(['older', stored ? ['older', 'typed'] : ['older']])
+    return { ...w, todo, again: () => { w.core.answers['storage.set'] = set } }
+  }
+  const when = new Date(1000).toLocaleString()
+
+  it('is kept at a pick once storage takes it, and offered again when the pick comes to nothing', async () => {
+    const w = await restored()
+    w.again()
+    w.say(1, 'leaving')
+    await flush()
+    expect([w.paths(), w.folders.work.get('todo.md'), w.kept()]).toEqual([[], 'older', ['typed']])
+    w.say(1, 'stays')
+    await flush()
+    expect(noteBar(w.told.at(-1)!).text).toContain('A draft of this note from')
+    w.notes.restore([...w.notes.opened.keys()][0]!)
+    await flush()
+    expect([...w.texts.values()]).toEqual(['typed'])
+  })
+
+  it('keeps the tab while it is refused, though the text in the tab was saved, and says how to get it', async () => {
+    const w = await restored()
+    w.say(1, 'leaving')
+    await flush()
+    expect([w.closedSent(1), w.paths(), w.folders.work.get('todo.md')]).toEqual([true, ['todo.md'], 'older'])
+    w.swap()
+    w.say(1, 'swapped')
+    await flush()
+    expect(noteBar(w.told.at(-1)!)).toEqual({ text: `${LEFT}. Another draft of it from ${when} couldn't be kept. Restore it and copy it before you close hetu`, actions: ['restore', 'discard'] })
+    w.notes.restore(w.todo)
+    await flush()
+    expect(w.texts.get(w.todo)).toBe('typed')
+    expect(noteBar(w.told.at(-1)!).text).toBe(`${LEFT}. Your text couldn't be kept as a draft. Copy it before you close hetu`)
+    w.again()
+    expect(await w.notes.save(w.todo)).toBe('gone')
+    expect(noteBar(w.told.at(-1)!).text).toMatch(/ is kept$/)
+    expect(w.kept()).toContain('typed')
+    expect(w.folders.school.get('todo.md')).toBe('same')
+  })
+
+  it('discarded on the tab left behind is gone, and nothing is said to be kept', async () => {
+    const w = await restored()
+    w.say(1, 'leaving')
+    await flush()
+    w.swap()
+    w.say(1, 'swapped')
+    await flush()
+    await w.notes.discard(w.todo)
+    await flush()
+    expect(noteBar(w.told.at(-1)!).text).toBe(LEFT)
+    w.say(2, 'leaving')
+    await flush()
+    expect(w.paths()).toEqual([])
+    expect(w.kept()).not.toContain('typed')
+  })
+
+  it('stored after the swap is let go by a Discard', async () => {
+    const w = await restored()
+    w.say(1, 'leaving')
+    await flush()
+    w.swap()
+    w.say(1, 'swapped')
+    await flush()
+    w.again()
+    await w.notes.keepAll()
+    expect(w.kept()).toContain('typed')
+    await w.notes.discard(w.todo)
+    expect(w.kept()).not.toContain('typed')
+  })
+
+  it('stored under the tab\'s own key before is kept once', async () => {
+    const w = await restored(true)
+    w.again()
+    w.say(1, 'leaving')
+    await flush()
+    expect(w.kept().filter(text => text === 'typed')).toEqual(['typed'])
+  })
+
+  it('on a tab left behind is told as that tab\'s, with no code', async () => {
+    const w = await restored()
+    w.say(1, 'leaving')
+    await flush()
+    w.swap()
+    w.say(1, 'swapped')
+    await flush()
+    const from = w.told.length
+    // The text in the tab is kept, the one it takes the place of isn't
+    w.type(w.todo, 'typed on')
+    const set = w.answers['storage.set']!
+    w.core.answers['storage.set'] = async (args, sent) => ((args as { key: string }).key.startsWith('offer') ? refuse('failed') : set(args as Record<string, string>, sent))
+    w.notes.restore(w.todo)
+    await flush()
+    expect(w.notes.opened.get(w.todo)).toMatchObject({ draft: { text: 'typed on' }, left: true })
+    for (const notice of w.told.slice(from)) expect(noteBar(notice).text).toContain(LEFT)
+  })
+
+  it('is kept by a quit too, once storage takes it', async () => {
+    const w = await restored()
+    w.again()
+    w.core.event('core.quitting')
+    await flush()
+    expect([w.folders.work.get('todo.md'), w.kept()]).toEqual(['older', ['typed']])
+  })
+
+  it.each([['a Reload', async (w: Awaited<ReturnType<typeof restored>>) => {
+    await w.notes.reload(w.todo)
+  }], ['its note going', async (w: Awaited<ReturnType<typeof restored>>) => {
+    w.folders.work.delete('todo.md')
+    w.core.event('luoshu.changed', 'todo.md')
+    await flush()
+  }]])('is held through %s, which offers what storage has', async (_name, done) => {
+    const w = await restored()
+    // The text in the tab is kept, the one before it refused still
+    const set = w.answers['storage.set']!
+    w.core.answers['storage.set'] = async (args, sent) => ((args as { key: string }).key.startsWith('offer') ? refuse('throttled') : set(args as Record<string, string>, sent))
+    await done(w)
+    expect(w.notes.opened.get(w.todo)?.draft?.text).toBe('typed')
+    w.again()
+    w.say(1, 'leaving')
+    await flush()
+    expect(w.paths()).toEqual([])
+    expect(w.kept()).toContain('typed')
   })
 })
 

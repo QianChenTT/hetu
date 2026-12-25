@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import type { Caller } from '../api/envelope.ts'
 import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.ts'
 import { draftKey } from '../frontend/editor/drafts.ts'
+import { servedInstances } from '../frontend/editor/folder-page.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
 import type { Editors } from '../frontend/editor/note-types.ts'
 import { Notes } from '../frontend/editor/notes.ts'
@@ -40,6 +41,8 @@ async function made(options: { capMs?: number, off?: string[] } = {}) {
   }
   const { router, pluginsManager } = core
   const loads = new Map<string, Caller>()
+  // The window's name, which its loads share
+  let remembered: string | null = null
   const receive = router.window<string>(sender => loads.get(sender) ?? null)
 
   // A load of the editor's page. hold keeps its calls of an action in the page's own process until the release
@@ -81,14 +84,17 @@ async function made(options: { capMs?: number, off?: string[] } = {}) {
       moved() {},
     }
     const notes = new Notes(link, editors, () => {})
-    const drawer = new Drawer(link, () => [...open.values()].filter(({ id }) => notes.served(id)), (id, plugin) => notes.edited(id, plugin), { ui: {
+    const drawer = new Drawer(link, () => servedInstances({ instances: () => [...open.values()] }, notes), (id, plugin) => notes.edited(id, plugin), { ui: {
       settings: () => ({ theme: null, favorites: [], keyOwners: {} }),
       hooks: { drawn() {}, changed() {}, arranged() {}, showNote() {}, post: () => 'unavailable', open: (at, reads) => notes.open(at, reads).then(() => {}, () => {}) },
     } })
+    let arrived = 0
     const folder = new NotesFolder(link, notes, {
       current: () => null,
       closed: tabs => { for (const { instance } of tabs) drawer.closed(instance) },
-      arrived() {},
+      arrived: () => { arrived++ },
+      remembered: () => remembered,
+      remember: id => { remembered = id },
       reopen: async tabs => {
         await notes.openAgain(tabs)
         await notes.reopen(() => {})
@@ -111,7 +117,7 @@ async function made(options: { capMs?: number, off?: string[] } = {}) {
     }
     await until(() => folder.id !== null)
     return {
-      notes, folder, link, open, heard, plugin, caller,
+      notes, folder, link, open, heard, plugin, caller, arrived: () => arrived,
       hold: (action: string) => { held = { action, going: [] } },
       held: () => held?.going.length ?? 0,
       release: () => {
@@ -244,5 +250,25 @@ describe('the editor as another notes folder is picked', () => {
     expect(await second.draft('todo.md')).toMatchObject({ text: 'typed in Work' })
     await second.notes.open('todo.md')
     expect(second.paths()).toEqual(['todo.md'])
+  })
+
+  // The old load's end ends the wait and the pick applies before the next load subscribes, so nobody tells it
+  it('loaded again just after the pick applied opens nothing of the folder before', async () => {
+    const { router, school, load, pick, confirm, texts } = await made()
+    const first = await load(1)
+    const before = first.folder.id
+    first.open.get(await first.notes.open('todo.md'))!.type('typed in Work')
+    await first.notes.keepAll()
+    first.hold('luoshu.write')
+    const done = confirm(await pick(school))
+    await until(() => first.held() > 0)
+    router.end(first.caller)
+    expect(await done).toBeNull()
+    const second = await load(2)
+    await until(() => second.arrived() > 0 && second.folder.id !== before)
+    // Ten notes read one after another, by when one opened with its draft would have been read too
+    for (let read = 0; read < 10; read++) await second.link.call('luoshu.read', { path: 'todo.md' })
+    expect([second.paths(), await texts()]).toEqual([[], [SAME, SAME]])
+    expect(await second.draft('todo.md')).toMatchObject({ text: 'typed in Work' })
   })
 })
