@@ -91,8 +91,8 @@ describe('a note\'s life on the driven build', () => {
 
   // EP-23.25: a machine that stalls between a press in Files and what the editor page hears of it. The page asks main
   // for its last press before it takes a frame's focus for a theft, and gives focus back should the answer come late, so
-  // main's words may come at any pace, held here all alike as a stall holds them. Focus that comes past the 500 ms a press counts goes to the note's title, where the
-  // text and Delete meant for Files change no note
+  // main's words may come at any pace, held here all alike as a stall holds them. Focus that comes past the 500 ms a
+  // press counts goes to the note's title, where the text and Delete meant for Files change no note
   it.for([
     { stalled: 'Files takes the press 600 ms late', files: 600, main: 0 },
     { stalled: 'main tells the page 80 ms late', files: 0, main: 80 },

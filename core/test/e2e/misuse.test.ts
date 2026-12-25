@@ -1416,6 +1416,46 @@ describe('a view frame', () => {
     expect(await logged(dataDir, 'frame.focus-taken')).toBe(false)
   })
 
+  // A frame that took focus on its own leaves main an ask made before the press in the other, whose answer says nothing
+  // of that press. The first takes focus again after it, so the other's focus is taken before its press is heard
+  it.each([80, 300])('keeps the focus of a press in it that lands while the page waits to judge another frame, main %i ms late, the other alone recorded', async late => {
+    const { app, editor, workers, said, dataDir } = await framed(['kanban', 'board'])
+    await open(editor, 'a.md')
+    await pressInFrame(editor, said)
+    await shown(editor).click()
+    const at = await inRow(editor, 'board')
+    await mainLate(app, late)
+    await tell(workers[0]!, { turns: { start: Date.now() + 100, offset: 0, every: 90, times: 2 } })
+    // Once the first took focus and the page parked it, 50 ms on
+    await until(async () => (await said()).some(data => data.tried === true))
+    await tick(60)
+    await editor.mouse.click(at.x, at.y)
+    await until(async () => (await said(1)).some(data => data.opened === 'row-1'))
+    // The ask for this frame is made on the answer to the older one, so both come within twice main's delay, 500 ms on top
+    await tick(2 * late + 500)
+    expect(await editor.evaluate(() => (document.activeElement as HTMLIFrameElement).src?.startsWith('hetu://board.views/'))).toBe(true)
+    expect(await logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' })).toBe(true)
+    expect(await logged(dataDir, 'frame.focus-taken', { plugin: 'board' })).toBe(false)
+  })
+
+  it('is not given focus back by its press, 300 ms late, once the human clicked the title focus rests on meanwhile', async () => {
+    const { app, editor, said, dataDir } = await framed()
+    await open(editor, 'a.md')
+    await shown(editor).click()
+    await mainLate(app, 300)
+    const at = await inRow(editor, 'kanban')
+    await editor.mouse.click(at.x, at.y)
+    await until(async () => (await said()).some(data => data.opened === 'row-1'))
+    await until(() => editor.evaluate(() => document.activeElement?.tagName !== 'IFRAME'))
+    const rests = await editor.evaluateHandle(() => document.activeElement as HTMLElement)
+    const title = (await rests.boundingBox())!
+    await editor.mouse.click(title.x + title.width / 2, title.y + title.height / 2)
+    // Focus given back would show once both presses were heard, 300 ms late, so 800 ms is given
+    await tick(800)
+    expect(await rests.evaluate(element => document.activeElement === element)).toBe(true)
+    expect(await logged(dataDir, 'frame.focus-taken')).toBe(false)
+  })
+
   it('is found under a press at its point on the page with the page zoomed to 150%', async () => {
     const { app, editor, said } = await framed(['kanban', 'board'])
     await app.evaluate(({ webContents }) => {
