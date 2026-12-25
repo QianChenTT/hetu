@@ -35,7 +35,7 @@ function Guide({ startup, folderSwitch }: { startup: Startup, folderSwitch: stri
         {step.lines.map((line, at) => <p key={at}>{line}</p>)}
         {step.done !== null && <p className="done">{step.done}</p>}
         {step.offers === 'folder' && (asking ? <FolderConfirm /> : <Act asks act={() => page.pickFolder()}>Pick a folder</Act>)}
-        {step.offers === 'folder' && <FolderSwitch lines={folderSwitch} />}
+        {step.offers === 'folder' && <FolderSwitchLines lines={folderSwitch} />}
         {step.offers === 'install' && <InstallControls list="startup" words="or from a GitHub link, a suggestion to edit or replace" suggested={startup.suggested} mac={isMac() ? INSTALL_LINE : null} />}
         {step.offers === 'install' && notes.find(note => note.slot === INSTALL_PLACE)?.node}
       </div>
@@ -60,7 +60,7 @@ function FolderConfirm() {
 }
 
 // What picking another folder does, under the button that picks one. The Confirm that takes the button's place says it itself
-function FolderSwitch({ lines }: { lines: string[] }) {
+function FolderSwitchLines({ lines }: { lines: string[] }) {
   const { confirm } = useDrawing()
   return confirm?.slot === FOLDER_PLACE ? null : lines.map((line, at) => <p key={at} className="muted">{line}</p>)
 }
@@ -151,7 +151,7 @@ function NotesFolder({ shown }: { shown: Screen }) {
       {asking ? <FolderConfirm /> : <p><Act asks act={() => page.pickFolder()}>{none ? 'Pick a folder' : 'Pick another folder'}</Act></p>}
       {!asking && notes.filter(note => note.slot === FOLDER_PLACE).map(note => note.node)}
       {shown.folderWaits && <p>A new folder waits for your Confirm</p>}
-      <FolderSwitch lines={shown.folderSwitch} />
+      <FolderSwitchLines lines={shown.folderSwitch} />
     </section>
   )
 }

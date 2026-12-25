@@ -1,6 +1,6 @@
 import type { Change, ClassRaised } from './changes.ts'
 import { grantKeyOf } from './envelope.ts'
-import { folderSwitchLines } from './folder-switch.ts'
+import { folderSwitchLines, SAME_FOLDER } from './folder-switch.ts'
 import { isSecurityControl } from './ids.ts'
 import { classNames } from './policy-jobs.ts'
 import { grantClause, limitLabels, quotedPath } from './trusted.ts'
@@ -65,7 +65,7 @@ export function describeChange(change: Change, picked: string | null = null): De
       return { text: `Stop letting ${change.plugin} ${grantClause(change.capability)}`, notes: [] }
     // The folder already picked, spelled the same as the core compares them, leaves nothing and closes nothing
     case 'luoshu.pick':
-      return { text: `Use ${quotedPath(change.folder)} as the notes folder`, notes: change.folder === picked ? [] : folderSwitchLines(picked) }
+      return { text: `Use ${quotedPath(change.folder)} as the notes folder`, notes: change.folder === picked ? [SAME_FOLDER] : folderSwitchLines(picked) }
     case 'devMode':
       return change.on
         ? { text: `Load ${change.plugin} in dev mode`, notes: ['Its files then load without their hash check'] }
