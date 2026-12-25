@@ -97,7 +97,7 @@ describe('a tier 0 instance', () => {
     expect([[], ['emitted show on the trusted window, which had none']]).toContainEqual(record.harness)
   })
 
-  it('keeps a failed test\'s trace and folders, only a passed one\'s record, ends an app that hangs at its quit and skips for memory, each saying so', async () => {
+  it.each(Array.from({ length: Number(process.env.PROBE_ROUNDS ?? 1) }, (_, i) => i))('kept probe %i', async round => {
     const run = await mkdtemp(path.join(os.tmpdir(), 'hetu-tier0-kept-'))
     try {
       const report = path.join(run, 'report.json')
@@ -129,7 +129,24 @@ describe('a tier 0 instance', () => {
       expect(low.files).toEqual(['skipped.json'])
       expect(JSON.parse(await readFile(path.join(run, low.name, 'skipped.json'), 'utf8')).reason).toMatch(/^skipped for memory: 0\.50 GB free/)
     } finally {
-      await rm(run, { recursive: true, force: true })
+      const from = performance.now()
+      const failures: string[] = []
+      for (let tries = 0; tries < 400; tries++) {
+        try {
+          await rm(run, { recursive: true, force: true })
+          break
+        } catch (err) {
+          const { code, syscall, path: at } = err as NodeJS.ErrnoException
+          const line = `${code} ${syscall} ${path.relative(run, at ?? run)}`
+          if (failures.at(-1)?.endsWith(line) !== true) failures.push(`${Math.round(performance.now() - from)} ms ${line}`)
+          if (tries === 0 && process.platform === 'win32') {
+            const { stdout } = await promisify(execFile)('tasklist', ['/fo', 'csv', '/nh'])
+            failures.push('alive: ' + stdout.split(/\r?\n/).filter(line => /hetu|electron|crashpad/i.test(line)).map(line => line.split(',').slice(0, 2).join(' ')).join(' | '))
+          }
+          await new Promise(resolve => setTimeout(resolve, 10))
+        }
+      }
+      process.stdout.write(`\nPROBE ${round} removed after ${Math.round(performance.now() - from)} ms, failures: ${failures.join('; ')}\n`)
     }
   })
 
