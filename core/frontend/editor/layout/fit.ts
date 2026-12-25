@@ -1,23 +1,21 @@
 import type { LayoutView } from '../../../api/ui.ts'
+import { BOTTOM_DEFAULT, BOTTOM_MIN, type Side, SIDE_DEFAULT } from './stored-columns.ts'
 
 // Folding in hetu's own layout. Sizes are CSS, so Chromium resolves them as the window changes. When the minimums don't
 // fit, sides open greedily in rank order and the rest fold to rails, so the lowest-ranked goes first and the human can
 // predict what goes: an optimal packing could fold a view the human uses a lot to fit two small ones. A side folded
 // before opens only a margin past the width it needs, so a window near the edge doesn't flicker
 
-export type Side = 'left' | 'right'
+export { BOTTOM_DEFAULT, BOTTOM_MIN, type Side, SIDE_DEFAULT }
 
 export const MAIN_MIN = 320
 export const SIDE_MIN = 160
-export const SIDE_DEFAULT = 240
 export const RAIL = 36
 export const UNFOLD_MARGIN = 48
 // A plugin's declared minimum counts at most this share of the window, or every plugin would claim a large one
 export const HINT_SHARE = 0.4
 export const ITEM_MIN = 80
-// The bottom panel under the note: its height at first, its least and the least it leaves what main shows
-export const BOTTOM_DEFAULT = 200
-export const BOTTOM_MIN = 80
+// The least the bottom panel leaves what main shows
 export const EDITOR_MIN = 120
 // The status row and the row +n opens: the gap between two items, the padding on both sides and the width each row's
 // button is drawn at
