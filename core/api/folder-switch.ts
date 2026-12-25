@@ -2,7 +2,7 @@
 // notes of its change, the trusted window under the button that picks a folder, in the Notes folder tab and in the guide.
 // They stand there too since a pick applies with no Confirm while those are off
 const PLUGINS = 'Plugins keep their permissions in the folder you pick. A plugin allowed to read or change all notes can do that there too, one allowed only some paths can do it at the same paths there'
-const CONNECTED = 'Connected agents lose the access you gave them and have to ask again'
+const CONNECTED = 'Connected programs lose the access you gave them and have to ask again'
 const OPEN_NOTES = 'Open notes are closed. Unsaved text is saved in the folder you are leaving, or kept as a draft for when you go back to it'
 
 // picked is the folder picked now. With none there is no folder to leave and no note open. A connected
