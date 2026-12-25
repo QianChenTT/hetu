@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 import { folderPage, servedInstances } from '../frontend/editor/folder-page.ts'
 import type { ClosedTab, NoteNotice } from '../frontend/editor/note-types.ts'
@@ -9,7 +9,7 @@ import { EditorStore } from '../frontend/editor/store.ts'
 const tab = (instance: string, path: string): ClosedTab => ({ instance, path, gone: false })
 const notice = (instance: string): NoteNotice => ({ kind: 'stale', instance, path: 'a.md' })
 
-function made(options: { left?: string[], again?: Record<string, string>, kept?: [string, boolean][], inMain?: boolean, layer?: 'raw', served?: boolean, name?: string } = {}) {
+function made(options: { left?: string[], again?: Record<string, string>, kept?: [string, boolean][], inMain?: boolean, layer?: 'raw', served?: boolean } = {}) {
   const names = new Map([['n1', 'a.md'], ['n2', 'b.md']])
   const store = new EditorStore(id => names.get(id) ?? null)
   const told: string[] = []
@@ -39,7 +39,6 @@ function made(options: { left?: string[], again?: Record<string, string>, kept?:
     drawer: { closed: (id: string) => told.push(`closed ${id}`), opened: ({ id }: { id: string }) => told.push(`opened ${id}`), ui: { viewInMain: () => options.inMain ?? false } },
     layers: { schedule: () => told.push('placed') },
     raw: { forget: () => told.push('forgot') },
-    named: { name: options.name ?? '' },
   }
   let ready: () => void = () => {}
   const page = folderPage(parts as unknown as Parameters<typeof folderPage>[0], new Promise<void>(resolve => { ready = resolve }), () => told.push('raw drawn'))
@@ -85,13 +84,12 @@ describe('the page as its notes folder is left', () => {
     expect(source).not.toContain('views.instances(')
   })
 
-  it('remembers the folder in the window\'s name, and takes no other name for one', () => {
-    const first = made()
-    expect(first.page.remembered()).toBeNull()
-    first.page.remember('id-work')
-    expect(first.page.remembered()).toBe('id-work')
-    expect(made({ name: 'notes-folder id-work' }).page.remembered()).toBe('id-work')
-    for (const name of ['id-work', 'editor', 'my notes-folder id-work']) expect(made({ name }).page.remembered()).toBeNull()
+  // The folder's id goes to nothing that outlives the page but its own storage in the core
+  it('leaves nothing in the window, neither in its name nor in what the browser stores', async () => {
+    const dir = new URL('../frontend/editor/', import.meta.url)
+    const files = (await readdir(dir)).filter(name => /\.tsx?$/.test(name))
+    expect(files).toContain('page.ts')
+    for (const name of files) expect(await readFile(new URL(name, dir), 'utf8'), name).not.toMatch(/window\.name|named: window|sessionStorage|localStorage|history\.(replace|push)State/)
   })
 
   it('makes the tab the human was in current again, with no focus and ahead of the drafts', async () => {

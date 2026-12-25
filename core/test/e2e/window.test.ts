@@ -74,7 +74,7 @@ describe('a window\'s way in', () => {
       expect(await page.locator('#banner').isVisible()).toBe(false)
       expect(await focused(page)).toBe('title')
       // Nothing is stored, so the window's next load in the same run shows it too
-      expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0)
+      expect(await page.evaluate(() => localStorage.length + sessionStorage.length + window.name.length)).toBe(0)
       await page.reload()
       await showing(page, [unsigned])
     })
