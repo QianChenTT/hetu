@@ -1,7 +1,8 @@
-import type { NodeEventType, Payload, PayloadType, UiNode } from '../../api/ui.ts'
+import { type NodeEventType, noteOn, type Payload, type PayloadType, type UiNode } from '../../api/ui.ts'
 import { dividerRange, stepSizes } from './drag.ts'
 import { dividerDelta } from './keys.ts'
 import { dividerName } from './layout/arrange.ts'
+import { type EnterInput, RowEnter } from './row-enter.ts'
 import { SKELETON } from './ui-port.ts'
 
 // One plugin's tree drawn with the drawer's own elements. Nodes are kept by id, so a redraw changes elements in place
@@ -18,6 +19,10 @@ export type DrawHooks = {
   // A node carrying a payload was clicked from the keyboard, Enter or Space on it with focus, which counts as a click.
   // payload is the one it carried when the key went down
   payloadActivated(node: string, payload: Payload): void
+  // Enter in an input opens the note on the row its plugin named for it. acts is what acts answered at that Enter
+  rowEntered(note: string, acts: number): void
+  // How many times the human has acted, the key being handled counted
+  acts(): number
   // A split's divider was pressed
   divider(node: string, index: number, event: PointerEvent, split: HTMLElement): void
   // An arrow key moved a split's divider, to these sizes, which the owner hears as it hears a drag's end
@@ -68,6 +73,7 @@ export class TreeView {
   // Each list's height its rows were last counted for. A list whose box changes size draws its rows again
   private readonly listHeights = new Map<HTMLElement, number>()
   private sized: ResizeObserver | null = null
+  private readonly rowEnter = new RowEnter(() => performance.now())
   // Filled each draw: the layout's placeholders, zones and drop targets by node id
   placeholders = new Map<string, { node: UiNode, element: HTMLElement }>()
   zones = new Map<string, HTMLElement>()
@@ -109,8 +115,18 @@ export class TreeView {
       this.held.delete(id)
       this.writes++
     }
+    // Read before focus is put back, which would count as an act of the human's
+    const entered = this.rowEnter.drawn(id => this.inputNow(id))
     this.refocus(focused)
+    if (entered !== null) this.hooks.rowEntered(entered.note, entered.acts)
     return this.writes
+  }
+
+  // An input as Enter in it reads it, null when the tree draws none of that id that takes text
+  private inputNow(id: string): EnterInput | null {
+    const held = this.held.get(id)
+    if (held?.node.kind !== 'input' || held.node.disabled === true) return null
+    return { text: (held.element as HTMLInputElement).value, enter: held.node.enter, note: node => noteOn(this.tree, node), acts: this.hooks.acts() }
   }
 
   // The node of this tree holding focus, with the element in it that does
@@ -570,6 +586,9 @@ export class TreeView {
       })
       input.addEventListener('keydown', event => {
         if (event.isTrusted && event.key === 'Enter') this.hooks.event(id, 'submit', input.value)
+        const at = this.inputNow(id)
+        const note = at === null ? null : this.rowEnter.pressed(id, event, at)
+        if (at !== null && note !== null) this.hooks.rowEntered(note, at.acts)
       })
     }
     if (held.node.kind === 'checkbox') {

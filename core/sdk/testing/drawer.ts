@@ -3,14 +3,16 @@ import type { Capability } from '../../api/capabilities.ts'
 import { type BridgeEvent, linkAt, type Mark, ownsLink } from '../../api/editor.ts'
 import type { ViewSpec } from '../../api/manifest.ts'
 import { shortcutOf } from '../../api/keys.ts'
-import { applyOps, parseDrawerCall, type UiEvent, type UiNode } from '../../api/ui.ts'
+import { applyOps, nodeIn, noteOn, parseDrawerCall, type UiEvent, type UiNode } from '../../api/ui.ts'
 import { DRAG_TOKEN_MS, DRAG_TOKENS_PER_PLUGIN, dragTokenOf, FrameInbox, frameAsks, OpenCredit, OpenHold } from '../../api/ui-limits.ts'
 import { markdownLinkAt, noteParser, type Task, taskAt } from '../../frontend/editor/markdown.ts'
 import { rowsOf, showsMarkdown, type Table, tablesOf } from '../../frontend/editor/table.ts'
 import { Editor } from '../editor.ts'
+import type { EnterKey } from '../../frontend/editor/row-enter.ts'
 import type { Theme } from '../frame.ts'
 import type { Transport } from '../transport.ts'
 import { holds } from './gate.ts'
+import { FakeInputs } from './inputs.ts'
 
 // An editor page's drawer in memory, for a plugin's tests: the plugin's views and skeleton applied as the drawer would,
 // notes the test opens served through the editor bridge, and events the test sends. A note is the human's when the
@@ -31,6 +33,7 @@ import { holds } from './gate.ts'
 // drop of the token it was given, once. The shortcut a view declares opens it as hetu does, focus in its input or on the
 // view until that is drawn, and Escape in it closes it back to the note. Whether the input can really be seen isn't
 // modelled: hetu's drawer gives one too small, see-through or covered no focus
+// Text typed in an input and Enter in it, which opens the row its enter names, go as in hetu's drawer
 
 type Body = UiEvent extends infer E ? E extends UiEvent ? Omit<E, 'v' | 'kind'> : never : never
 type EditorBody = BridgeEvent extends infer E ? E extends BridgeEvent ? Omit<E, 'v' | 'kind'> : never : never
@@ -116,6 +119,8 @@ export class FakeDrawer {
   // The view hetu gave focus to by its shortcut, null for none
   private inView: string | null = null
   private readonly shownByShortcut = new Set<string>()
+  // The text in the inputs of its views
+  private readonly inputs = new FakeInputs()
   private readonly dragTokens = new Map<string, { path: string, until: number }>()
   private readonly notes = new Map<string, Note>()
   // The note in front, undefined once it closed
@@ -148,6 +153,7 @@ export class FakeDrawer {
     this.focused = null
     this.inView = null
     this.shownByShortcut.clear()
+    this.inputs.clear()
     this.dragTokens.clear()
     return this.editor
   }
@@ -211,6 +217,7 @@ export class FakeDrawer {
       pressed: () => {
         this.credit.pressed(SELF)
         this.linkCredit.pressed(null)
+        this.inputs.acted()
         this.focused = instance
         this.inView = null
       },
@@ -218,6 +225,7 @@ export class FakeDrawer {
         if (this.focused !== instance || this.frames.get(instance) !== received) return false
         this.credit.keyed(SELF)
         this.linkCredit.pressed(null)
+        this.inputs.acted()
         return true
       },
       released: () => this.credit.released(SELF),
@@ -256,6 +264,7 @@ export class FakeDrawer {
     }
     if (!this.shownByShortcut.has(instance)) this.emit({ topic: 'view.shown', instance, width: 320, height: 480 })
     this.shownByShortcut.add(instance)
+    this.inputs.acted()
     this.inView = instance
     this.focused = null
     return true
@@ -274,6 +283,7 @@ export class FakeDrawer {
   // tree kept, tells the plugin view.hidden and gives the note its focus. False with focus elsewhere
   escape(): boolean {
     if (this.focusInView() === null) return false
+    this.inputs.acted()
     this.emit({ topic: 'view.hidden', instance: this.inView as string })
     this.shownByShortcut.delete(this.inView as string)
     this.inView = null
@@ -283,6 +293,7 @@ export class FakeDrawer {
   // The human pressed outside the plugin's frames, on the note or in another plugin's frame. An open the plugin's frames
   // ask after it is the plugin's own, as hetu's drawer counts the presses main pushes
   pressedElsewhere(): void {
+    this.inputs.acted()
     this.credit.pressed(null)
     this.linkCredit.pressed(null)
     this.focused = null
@@ -356,8 +367,34 @@ export class FakeDrawer {
   // it counts as the human's only when the plugin reads or lists it, as hetu's drawer does, so a plugin can't name a
   // note it can't reach and read it through ui.read once clicked. Answers the note's instance, null when nothing opened
   press(instance: string, node: string): string | null {
-    const found = nodeIn(this.trees.get(instance) ?? null, node)
-    return found?.drag?.type === 'note' ? this.humanOpen(found.drag.value) : null
+    this.inputs.acted()
+    const note = noteOn(this.tree(instance), node)
+    return note === null ? null : this.humanOpen(note)
+  }
+
+  // The human typed in an input of the plugin's view, which then holds text. The plugin hears it as an input event.
+  // False when the view draws no such input or it is disabled
+  typeIn(instance: string, node: string, text: string): boolean {
+    if (!this.inputs.typed(instance, node, text)) return false
+    this.emit({ topic: 'view.event', instance, node, type: 'input', value: text })
+    return true
+  }
+
+  // The human pressed Enter in an input of the plugin's view, key saying what else held, a repeat say. The plugin hears
+  // submit and the note on the row the input's enter names opens as press opens one, focus going into it. Answers the
+  // note's instance, null when nothing opened, as while rows older than the text are waited for: the draw that catches
+  // up within 500 ms by Date opens the note then, unless the test had the human do anything since
+  enterIn(instance: string, node: string, key: Partial<Omit<EnterKey, 'key' | 'isTrusted'>> = {}): string | null {
+    const entered = this.inputs.entered(instance, node, this.tree(instance), key)
+    if (entered === null) return null
+    this.emit({ topic: 'view.event', instance, node, type: 'submit', value: entered.text })
+    return this.openEntered(entered.note)
+  }
+
+  private openEntered(note: string | null): string | null {
+    const opened = note === null ? null : this.humanOpen(note)
+    if (opened !== null) this.inView = null
+    return opened
   }
 
   // A note the plugin opens itself, in the background as hetu's drawer opens a plugin's: by editor.open, or from a frame
@@ -388,7 +425,9 @@ export class FakeDrawer {
     const open = [...this.notes].find(([, held]) => held.path === path)
     if (open === undefined) {
       const text = this.luoshuText(path)
-      return text === undefined ? null : this.openNote(path, text, undefined, reaches ? 'human' : 'plugin')
+      if (text === undefined) return null
+      // In front though it isn't the human's for ui.read, as the row's note is in hetu's drawer
+      return this.shown = this.openNote(path, text, undefined, reaches ? 'human' : 'plugin')
     }
     const [id, held] = open
     this.shown = id
@@ -419,6 +458,7 @@ export class FakeDrawer {
   // The human pressed the key the plugin bound to the command, in the note when one is named. False when the plugin
   // bound no key to it, so nothing is sent
   command(command: string, instance?: string, selection: Selection = [{ anchor: 0, head: 0 }]): boolean {
+    this.inputs.acted()
     if (!this.commands.has(command)) return false
     const note = instance === undefined ? undefined : this.notes.get(instance)
     this.answering = null
@@ -527,6 +567,7 @@ export class FakeDrawer {
     const note = this.notes.get(instance)
     if (note === undefined) throw new Error(`no note ${instance} is open`)
     this.answering = null
+    this.inputs.acted()
     const set = ChangeSet.of(changes, note.text.length)
     note.text = set.apply(note.text)
     this.moveMarks(instance, set, ['link', 'task', 'table'])
@@ -746,18 +787,7 @@ export class FakeDrawer {
     const applied = applyOps(this.trees.get(instance) ?? null, ops, { layout: false })
     if ('problem' in applied) throw new Refusal('invalid')
     this.trees.set(instance, applied.tree)
+    this.openEntered(this.inputs.drawn(instance, applied.tree))
     return null
   }
-}
-
-// The node of that id in a tree, null when none
-function nodeIn(tree: UiNode | null, id: string): UiNode | null {
-  if (tree === null) return null
-  if (tree.id === id) return tree
-  const kids = 'children' in tree ? tree.children ?? [] : tree.kind === 'list' ? tree.rows : []
-  for (const kid of kids) {
-    const found = nodeIn(kid, id)
-    if (found !== null) return found
-  }
-  return null
 }
