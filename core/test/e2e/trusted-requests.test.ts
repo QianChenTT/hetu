@@ -252,12 +252,24 @@ describe('a Confirm and an Install on the page together', () => {
 
     await watch(page, 'Install', 'section.request:not(.installing)')
     await tick(FIRST_IN_LINE_WAIT)
+    // When the request went and when Install next was live, by the page's clock
+    await page.evaluate(() => {
+      const went: { gone?: number, live?: number } = (window as unknown as { went: object }).went = {}
+      new MutationObserver(() => {
+        if (document.querySelector('section.request:not(.installing)') !== null) return
+        went.gone ??= performance.now()
+        const install = [...document.querySelectorAll<HTMLButtonElement>('section.installing button')].find(each => each.textContent === 'Install')
+        if (install !== undefined && !install.disabled && install.getAttribute('aria-disabled') !== 'true') went.live ??= performance.now()
+      }).observe(document, { subtree: true, childList: true, attributes: true })
+    })
     expect((await ask(page, 'security.cancel', { requestId: first })).ok).toBe(true)
     await until(async () => await confirmOf(page).count() === 0)
     // The request's own delay is over and starts no second one. What is drawn is another drawing, whose 200 ms main counts,
-    // so Install is greyed for that long and not disabled
+    // so Install is greyed for that long and not disabled, and never for a request's second
     expect(await installOf(page).evaluate((button: HTMLButtonElement) => button.disabled)).toBe(false)
     await until(async () => await installOf(page).isEnabled())
+    const went = await page.evaluate(() => (window as unknown as { went: { gone: number, live: number } }).went)
+    expect(went.live - went.gone).toBeLessThan(FIRST_IN_LINE_MS)
     await watch(page, 'Install', 'section.request:not(.installing)')
     const second = await held(editor, limit(30000))
     await showing(page, limitLine(30000))

@@ -57,7 +57,8 @@ describe('a tier 0 instance', () => {
     expect(record.build.inputs).toBe(treeState(repo).inputs)
     expect(record.os).toEqual({ platform: process.platform, release: os.release(), arch: process.arch })
     expect(record.input).toEqual([ROUTES.mouse])
-    expect([[], [EMITTED_SHOW]]).toContainEqual(record.harness)
+    // A hidden window never gets focus of its own, so the first ask for the trusted window emits it, once
+    expect(record.harness).toEqual([EMITTED_SHOW])
     expect(record.focus).toBe('emulated')
     expect(record.quiet).toEqual({ activation: process.platform === 'darwin' ? 'prohibited' : 'not set off macOS', mouse: 'ignored' })
     // The plugins: the zip's own facts, the one installed and the folders hetu held

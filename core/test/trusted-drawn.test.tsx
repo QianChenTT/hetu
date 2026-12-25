@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { DelaysLeft, DrawnWord, HeldRequest, ListedPlugin, SecurityList } from '../api/actions.ts'
 import { FIRST_IN_LINE_MS, INPUT_DELAY_MS } from '../api/trusted.ts'
-import { SeenCount, TICK_MS } from '../backend/runtime/trusted.ts'
+import { SeenCount, TICK_MS } from '../backend/runtime/seen-count.ts'
 import type { Armed } from '../frontend/trusted/arming.ts'
 import type { Kept } from '../frontend/trusted/drawing.tsx'
 import { ASK_MS, DrawnWords, NO_ANSWER_MS, UNHEARD } from '../frontend/trusted/drawn.ts'
@@ -19,14 +19,15 @@ const FRAMES = 32
 function silent() {
   const time = handClock()
   const said: (DrawnWord & { at: number, answer: (left: DelaysLeft | null) => void })[] = []
-  const words = new DrawnWords({ say: (word, answer) => void said.push({ ...word, at: time.clock(), answer }), frames: act => time.later(act, FRAMES), later: time.later, clock: time.clock })
+  const words = new DrawnWords({ say: (word, answer) => void said.push({ ...word, at: time.clock(), answer }), frames: act => time.later(act, FRAMES), later: time.later, clock: time.clock }, true)
   const painted = () => said.filter(word => word.painted)
   return { ...time, words, said, painted }
 }
 
-// Main as it is, its answers and its words to the page TRIP ms on their way
+// Main as it is, its answers and its words to the page TRIP ms on their way. focused is whether the window got focus as
+// it showed
 const TRIP = 2
-function withMain() {
+function withMain(focused = true) {
   const time = handClock()
   const said: DrawnWord[] = []
   // What the main under test may be kept from: its own timers and what is said to it wait
@@ -45,7 +46,7 @@ function withMain() {
       }), TRIP)
     },
     frames: act => time.later(act, FRAMES), later: time.later, clock: time.clock,
-  })
+  }, focused)
   const free = () => {
     busy = false
     const waited = line
@@ -61,7 +62,8 @@ function withMain() {
     }
   }
   main.first('a')
-  main.gainedFocus()
+  if (focused) main.gainedFocus()
+  else main.newShowing()
   // Until Confirm goes live, null for never in ms
   const live = (ms: number) => {
     const from = time.clock()
@@ -227,13 +229,91 @@ describe('when main’s answer lets Confirm go', () => {
     expect(words.snapshot().says).toBeNull()
     pass(1)
     expect(words.snapshot()).toEqual({ input: false, confirm: false, says: 'silent' })
+    // The same word was said again by then
     words.gainedFocus()
-    expect(painted()).toHaveLength(2)
-    painted()[0]!.answer({ showing: 0, input: 0, confirm: 0 })
+    expect(painted()).toHaveLength(3)
+    for (const older of painted().slice(0, 2)) older.answer({ showing: 0, input: 0, confirm: 0 })
     expect(words.snapshot()).toEqual({ input: false, confirm: false, says: 'silent' })
     pass(5000)
-    painted()[1]!.answer({ showing: 0, input: 0, confirm: 0 })
+    painted()[2]!.answer({ showing: 0, input: 0, confirm: 0 })
     expect(words.snapshot()).toEqual({ input: true, confirm: true, says: null })
+  })
+
+  // A word the router drops gets no reply
+  it('says a word with no reply again every 2 s while focused, its line there until an answer to any of them comes', () => {
+    for (const answered of [0, 1, 3]) {
+      const { words, painted, pass, waiting } = silent()
+      words.place('k1', 'a')
+      pass(FRAMES + NO_ANSWER_MS - 1)
+      expect(painted()).toHaveLength(1)
+      pass(1)
+      for (let i = 0; i < 2; i++) {
+        pass(NO_ANSWER_MS - 1)
+        expect(painted()).toHaveLength(2 + i)
+        pass(1)
+        expect(words.snapshot()).toEqual({ input: false, confirm: false, says: 'silent' })
+      }
+      expect(painted().map(({ at, showing, draw, request }) => [at, showing, draw, request])).toEqual([0, 1, 2, 3].map(i => [FRAMES + i * NO_ANSWER_MS, 0, 1, 'a']))
+      painted()[answered]!.answer({ showing: 0, input: 0, confirm: 0 })
+      expect(words.snapshot(), `the answer to word ${answered + 1}`).toEqual({ input: true, confirm: true, says: null })
+      expect(waiting()).toBe(0)
+      pass(10_000)
+      expect(painted()).toHaveLength(4)
+    }
+  })
+
+  it('waits for the two frames of a new number and says no word before them as main’s 2 s end', () => {
+    const { words, said, painted, pass } = silent()
+    words.place('k1', 'a')
+    pass(FRAMES + NO_ANSWER_MS - 1)
+    said[0]!.answer({ showing: 5, input: 200, confirm: 1000 })
+    pass(FRAMES - 1)
+    expect(painted()).toHaveLength(1)
+    pass(1)
+    expect(painted().slice(1)).toMatchObject([{ showing: 5, draw: 1 }])
+  })
+
+  it('takes one answer to a word said more than once, so one that comes later ends nothing', () => {
+    const { words, painted, pass } = silent()
+    words.place('k1', 'a')
+    pass(FRAMES + NO_ANSWER_MS)
+    painted()[0]!.answer({ showing: 3, input: 200, confirm: 1000 })
+    painted()[1]!.answer({ showing: 3, input: 0, confirm: 0 })
+    expect(words.snapshot()).toEqual(UNHEARD)
+    pass(FRAMES)
+    expect(painted()).toHaveLength(3)
+    expect(painted()[2]).toMatchObject({ showing: 3 })
+  })
+
+  it('goes live on no answer to a word main counted anew after, said more than once or not', () => {
+    const { words, painted, pass } = silent()
+    words.place('k1', 'a')
+    pass(FRAMES)
+    words.anew()
+    pass(NO_ANSWER_MS)
+    expect(painted()).toHaveLength(2)
+    painted()[0]!.answer({ showing: 0, input: 0, confirm: 0 })
+    expect(words.snapshot()).toEqual(UNHEARD)
+    expect(painted()).toHaveLength(3)
+    painted()[1]!.answer({ showing: 0, input: 0, confirm: 0 })
+    expect(words.snapshot()).toEqual(UNHEARD)
+    painted()[2]!.answer({ showing: 0, input: 0, confirm: 0 })
+    expect(words.snapshot().confirm).toBe(true)
+  })
+
+  it('says no word again while the window is without focus, and one as it is back', () => {
+    for (const leaves of [100, NO_ANSWER_MS + 100]) {
+      const { words, painted, pass, waiting } = silent()
+      words.place('k1', 'a')
+      pass(FRAMES + leaves)
+      const said = painted().length
+      words.lostFocus()
+      pass(20_000)
+      expect([painted().length, waiting()]).toEqual([said, 0])
+      expect(words.snapshot().says).toBe('silent')
+      words.gainedFocus()
+      expect(painted()).toHaveLength(said + 1)
+    }
   })
 })
 
@@ -288,6 +368,42 @@ describe('the page with main’s own count', () => {
     expect(words.snapshot()).toEqual({ input: false, confirm: false, says: 'silent' })
     free()
     expect(live(5000)).toBeGreaterThan(500)
+  })
+
+  // The person clicked elsewhere while it loaded, or the OS refused it the focus
+  it('says no line and stops asking in a window that never got focus, and goes live a second after it does', () => {
+    const { main, words, said, pass, live, waiting } = withMain(false)
+    words.place('k1', 'a')
+    pass(1000)
+    const first = said.length
+    for (let i = 0; i < 100; i++) {
+      expect(words.snapshot()).toMatchObject({ confirm: false, says: null })
+      pass(100)
+    }
+    expect([said.length, waiting()]).toEqual([first, 0])
+    main.gainedFocus()
+    words.gainedFocus()
+    const at = live(5000)!
+    expect(at).toBeGreaterThanOrEqual(FIRST_IN_LINE_MS)
+    expect(at).toBeLessThan(FIRST_IN_LINE_MS + 2 * FRAMES + 10 * TRIP + ASK_MS)
+    expect(words.snapshot().says).toBeNull()
+  })
+
+  it('drops the line that says main is busy as the window loses focus, and keeps the one that says it can’t tell', () => {
+    const { main, words, turns, pass, stick } = withMain()
+    words.place('k1', 'a')
+    turns(500, 6)
+    expect(words.snapshot().says).toBe('busy')
+    main.lostFocus()
+    words.lostFocus()
+    expect(words.snapshot()).toMatchObject({ confirm: false, says: null })
+    pass(5000)
+    expect(words.snapshot()).toMatchObject({ confirm: false, says: null })
+    stick()
+    words.gainedFocus()
+    pass(NO_ANSWER_MS)
+    words.lostFocus()
+    expect(words.snapshot().says).toBe('silent')
   })
 
   it('never says it is busy of a window that was only without focus', () => {

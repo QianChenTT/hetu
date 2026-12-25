@@ -3,7 +3,9 @@ import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import type { DrawnWord } from '../api/actions.ts'
 import type { Caller } from '../api/envelope.ts'
-import { FIRST_IN_LINE_MS, INPUT_DELAY_MS, MOST_AT_ONCE_MS, SeenCount, TICK_MS, TrustedWindow, type TrustedLike } from '../backend/runtime/trusted.ts'
+import { FIRST_IN_LINE_MS, INPUT_DELAY_MS } from '../api/trusted.ts'
+import { MOST_AT_ONCE_MS, SeenCount, TICK_MS } from '../backend/runtime/seen-count.ts'
+import { TrustedWindow, type TrustedLike } from '../backend/runtime/trusted.ts'
 import { handClock } from './hand-clock.ts'
 
 // What main counts of the trusted window really being seen, from the page's word that what it shows is painted (EP-88)
