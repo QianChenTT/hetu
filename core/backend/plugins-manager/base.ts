@@ -189,6 +189,9 @@ export abstract class PluginsBase {
   protected remembering: Promise<void> = Promise.resolve()
   // Items whose ask the human cancelled this run, by plugin and item, which answer declined until Restart hetu
   protected readonly declinedAsks = new Set<string>()
+  // The real path of each notes folder of this run, as it was at the start or its pick and again when it was left, which
+  // no command exec runs may take code from. Kept here since exec hears nothing while it is off. A restart forgets them
+  protected readonly picked: Promise<string>[] = []
   // Pairs whose ask the human cancelled, by the root plugin's id and the field on two lines, with the time from which
   // each may ask again
   protected readonly askPaused = new Map<string, number>()

@@ -1,10 +1,10 @@
 import { randomBytes } from 'node:crypto'
-import { mkdir, readdir, realpath, rm } from 'node:fs/promises'
+import { mkdir, readdir, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { commandKey, envNameProblem, EXEC_OUTPUT_BYTES, EXEC_RUNNING } from '../../../api/exec.ts'
 import type { Call, ExecRole, ExecView, Opening, Prepared, Provider, ProviderRefusal } from '../../../api/policy-jobs.ts'
-import { asOpened, baseEnv, findProgram, inside, runClean, throughShare, withDeclared } from '../../../lib/clean-env.ts'
+import { asOpened, baseEnv, findProgram, inside, resolvedDeep, runClean, throughShare, withDeclared } from '../../../lib/clean-env.ts'
 
 export type ExecOptions = {
   // The path programs are looked up on and the environment variables are passed through from, hetu's own but in tests
@@ -29,9 +29,10 @@ const refused = (code: ProviderRefusal['code'], reason?: ProviderRefusal['reason
 // One plugin's exec items as exec matches them: each command's key with the variables its items name, and every
 // variable the plugin's items name, for a command past the list
 type Held = { commands: Map<string, string[]>, env: string[] }
-type View = { plugins: Map<string, Held>, any: Set<string>, opening: Opening }
-// What prepare settled for a call: the command it judged, the program's real path and the variables it gets
-type Ready = { key: string, program: string, env: readonly string[] }
+type View = { plugins: Map<string, Held>, any: Set<string>, opening: Opening, picked: ExecView['picked'] }
+// What prepare settled for a call: the command it judged, the program's real path, the variables it gets and how many
+// folders the view it was judged on held as picked
+type Ready = { key: string, program: string, env: readonly string[], picked: number }
 
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string')
 
@@ -39,10 +40,11 @@ const strings = (value: unknown): value is string[] => Array.isArray(value) && v
 // it refusing
 function indexed(view: ExecView): View {
   if (typeof view !== 'object' || view === null) throw new Error('a view exec can\'t read')
-  const { plugins, any, opening } = view
+  const { plugins, any, opening, picked } = view
   if (typeof plugins !== 'object' || plugins === null || !strings(any)) throw new Error('a view with no plugins or no list of any-command plugins')
   if (typeof opening !== 'object' || opening === null || typeof opening.dataDir !== 'string' || typeof opening.installDir !== 'string'
     || (opening.folder !== null && typeof opening.folder !== 'string')) throw new Error('a view with no folders')
+  if (!Array.isArray(picked) || !picked.every(folder => folder instanceof Promise)) throw new Error('a view with no list of the folders picked')
   const held = new Map<string, Held>()
   for (const [id, items] of Object.entries(plugins)) {
     if (!Array.isArray(items)) throw new Error('a plugin with no items')
@@ -60,22 +62,7 @@ function indexed(view: ExecView): View {
     // A plugin whose items list no command holds nothing to run or to lift
     if (commands.size > 0) held.set(id, { commands, env: [...all] })
   }
-  return { plugins: held, any: new Set(any), opening: { folder: opening.folder, dataDir: opening.dataDir, installDir: opening.installDir } }
-}
-
-// The real path of the deepest part of a path that exists, with the names under it that don't. A path that can't be
-// resolved comes back as written
-async function resolvedDeep(file: string): Promise<string> {
-  let current = file
-  const rest: string[] = []
-  for (;;) {
-    const real = await realpath(current).catch(() => null)
-    if (real !== null) return path.join(real, ...rest)
-    const parent = path.dirname(current)
-    if (parent === current) return file
-    rest.unshift(path.basename(current))
-    current = parent
-  }
+  return { plugins: held, any: new Set(any), opening: { folder: opening.folder, dataDir: opening.dataDir, installDir: opening.installDir }, picked }
 }
 
 // What an argument could name as a file: the argument itself, what follows an equals sign in it and a file URL's path
@@ -101,7 +88,7 @@ function namedBy(arg: string): string[] | null {
 // and holds with the gate off: the caller's whole argument array has to be one its grants list, unless the human let
 // that plugin run any command. A program runs by its real path with no shell, in an environment built from empty with
 // only the variables its item names, in a new empty folder of exec's own, and neither the program nor any argument may
-// name a file in the notes folder or in hetu's data, where a plugin could have written it
+// name a file in a notes folder picked in this run or in hetu's data, where a plugin could have written it
 export function createExec(options: ExecOptions = {}): Exec {
   const ambient = options.ambient ?? process.env
   const lookup = options.path ?? ambient.PATH ?? ambient.Path
@@ -113,14 +100,14 @@ export function createExec(options: ExecOptions = {}): Exec {
   const running = new Map<string, number>()
   let stopping = new AbortController()
 
-  // The folders a command may take nothing from, by their real paths. One that doesn't exist holds nothing
-  async function closed(opening: Opening): Promise<string[]> {
-    const real: string[] = []
-    for (const folder of [opening.folder, opening.dataDir]) {
-      if (folder === null) continue
-      real.push(await resolvedDeep(folder))
+  // The folders a command may take nothing from, by their real paths: the notes folder, every one picked in the run and
+  // hetu's data. One that doesn't exist holds nothing
+  async function closed({ opening, picked }: View): Promise<string[]> {
+    const real = new Set<string>()
+    for (const folder of new Set([opening.folder, opening.dataDir, ...await Promise.all(picked)])) {
+      if (folder !== null) real.add(await resolvedDeep(folder))
     }
-    return real
+    return [...real]
   }
 
   // Whether an argument names a file in one of those folders, read the way Windows opens it. An absolute path counts
@@ -167,7 +154,7 @@ export function createExec(options: ExecOptions = {}): Exec {
       const env = listed ?? held.env
       // The schema refuses these names in a manifest, so one here came past it
       if (env.some(name => envNameProblem(name) !== null)) return refused('not-granted')
-      const roots = await closed(now.opening)
+      const roots = await closed(now)
       const program = await findProgram(command[0], { path: lookup, outside: roots })
       if (program === null) return refused('not-granted')
       // A working folder as each run gets one, which doesn't exist: the same depth, with nothing in it
@@ -175,7 +162,7 @@ export function createExec(options: ExecOptions = {}): Exec {
       for (const arg of command.slice(1)) {
         if (await reaches(arg, roots, cwd)) return refused('not-granted')
       }
-      ready.set(call.callId, { key, program, env })
+      ready.set(call.callId, { key, program, env, picked: now.picked.length })
       return { scope: {} }
     },
 
@@ -194,6 +181,9 @@ export function createExec(options: ExecOptions = {}): Exec {
       const cwd = path.join(dir, `run-${randomBytes(8).toString('hex')}`)
       try {
         await mkdir(cwd)
+        // Read last, with no await before the program starts. After a pick the folders prepare checked the command
+        // against are no longer all of them, so it could run code from the folder picked
+        if (view?.picked.length !== kept.picked) throw refused('unavailable')
         const ran = await runClean(kept.program, command.slice(1), {
           cwd, env: withDeclared(baseEnv(ambient), kept.env, ambient), maxOutput: outputBytes, deadline: call.deadline,
           // Killed when exec closes or when the call's signal aborts, a call the gate no longer lets on among them

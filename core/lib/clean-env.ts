@@ -95,6 +95,21 @@ export function inside(folder: string, target: string, platform: NodeJS.Platform
   return inner === outer || inner.startsWith(outer.endsWith(path.sep) ? outer : outer + path.sep)
 }
 
+// The real path of the deepest part of a path that exists, with the names under it that don't. A path that can't be
+// resolved comes back as written
+export async function resolvedDeep(file: string): Promise<string> {
+  let current = file
+  const rest: string[] = []
+  for (;;) {
+    const real = await realpath(current).catch(() => null)
+    if (real !== null) return path.join(real, ...rest)
+    const parent = path.dirname(current)
+    if (parent === current) return file
+    rest.unshift(path.basename(current))
+    current = parent
+  }
+}
+
 // The real path of each folder that exists. One that doesn't holds nothing a program could be found in
 async function realFolders(folders: readonly string[]): Promise<string[]> {
   const real: string[] = []
