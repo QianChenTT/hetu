@@ -233,6 +233,7 @@ export abstract class PluginsBase {
       .map(kind => (kind === 'plugin-entry' ? 'plugins' : kind))
     this.requests = new Requests({
       effect: change => changeEffect(change),
+      refuses: change => this.stoppedRefuses(change),
       // A notice of a class moved up and a connect change nothing when answered, so no state they read can go stale under
       // them. A connect's Confirm looks at the pair again instead. An ask for a pair reads that pair's items alone, held
       // in memory, so only a change to that pair stales it

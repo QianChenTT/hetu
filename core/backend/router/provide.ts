@@ -171,7 +171,7 @@ export function readable(c: Context, caller: Caller, path: string): boolean {
 // A subscription asked about again, at both stages as a subscribe is. No answer, a throw or one on an older
 // grants snapshot included, is down, so the bus holds the subscription back and asks again rather than ending it on a fault.
 // An ask is the item's first use: the prompt holds a request for the human or can't for now, while the subscription
-// waits for the Confirm. A declined ask refuses
+// waits for the Confirm. A declined ask refuses, as does one the stopped mode refuses
 export function recheck(c: Context, caller: Caller, topic: string): 'allow' | 'refuse' | 'down' | 'ask' {
   const asker: Asker = { caller, root: { caller }, onBehalf: undefined, action: subscribeAction.action }
   const scope: Scope = frozen({ topics: [topic] })
