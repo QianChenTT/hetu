@@ -1,3 +1,4 @@
+import type { shortcutOf } from '../../api/keys.ts'
 import { nodeIn, noteOn, type UiNode } from '../../api/ui.ts'
 import { type EnterInput, type EnterKey, RowEnter } from '../../frontend/editor/row-enter.ts'
 
@@ -56,6 +57,13 @@ export class FakeInputs {
     const input = nodeIn(tree, node)
     return text === undefined || input?.kind !== 'input' ? null : { text, enter: input.enter, note: row => noteOn(tree, row), acts: this.acts }
   }
+}
+
+// Where a view's shortcut puts focus: in the input it declares, or on the view while the tree draws none that takes text
+export function focusIn(tree: UiNode | null, opens: ReturnType<typeof shortcutOf>): 'input' | 'view' | null {
+  if (opens === null) return null
+  const node = nodeIn(tree, opens.focus)
+  return node?.kind === 'input' && node.disabled !== true ? 'input' : 'view'
 }
 
 // The inputs of a tree the human can type in

@@ -3,7 +3,7 @@ import type { Capability } from '../../api/capabilities.ts'
 import { type BridgeEvent, linkAt, type Mark, ownsLink } from '../../api/editor.ts'
 import type { ViewSpec } from '../../api/manifest.ts'
 import { shortcutOf } from '../../api/keys.ts'
-import { applyOps, nodeIn, noteOn, parseDrawerCall, type UiEvent, type UiNode } from '../../api/ui.ts'
+import { applyOps, noteOn, parseDrawerCall, type UiEvent, type UiNode } from '../../api/ui.ts'
 import { DRAG_TOKEN_MS, DRAG_TOKENS_PER_PLUGIN, dragTokenOf, FrameInbox, frameAsks, OpenCredit, OpenHold } from '../../api/ui-limits.ts'
 import { type Image, imagesOf } from '../../frontend/editor/image.ts'
 import { markdownLinkAt, noteParser, type Task, taskAt } from '../../frontend/editor/markdown.ts'
@@ -13,7 +13,7 @@ import type { EnterKey } from '../../frontend/editor/row-enter.ts'
 import type { Theme } from '../frame.ts'
 import type { Transport } from '../transport.ts'
 import { holds } from './gate.ts'
-import { FakeInputs } from './inputs.ts'
+import { FakeInputs, focusIn } from './inputs.ts'
 
 // An editor page's drawer in memory, for a plugin's tests: the plugin's views and skeleton applied as the drawer would,
 // notes the test opens served through the editor bridge, and events the test sends. A note is the human's when the
@@ -120,7 +120,6 @@ export class FakeDrawer {
   // The view hetu gave focus to by its shortcut, null for none
   private inView: string | null = null
   private readonly shownByShortcut = new Set<string>()
-  // The text in the inputs of its views
   private readonly inputs = new FakeInputs()
   private readonly dragTokens = new Map<string, { path: string, until: number }>()
   private readonly notes = new Map<string, Note>()
@@ -181,11 +180,14 @@ export class FakeDrawer {
     }
     this.editor.connect(transport)
     if (!this.has('ui.view')) return
-    for (const view of Object.keys(views)) {
-      const instance = `v${++this.n}`
-      this.instancesOf.set(instance, view)
-      this.emit({ topic: 'view.opened', instance, view })
-    }
+    for (const view of Object.keys(views)) this.openView(view)
+  }
+
+  private openView(view: string): string {
+    const instance = `v${++this.n}`
+    this.instancesOf.set(instance, view)
+    this.emit({ topic: 'view.opened', instance, view })
+    return instance
   }
 
   // The frame drawing an instance of a frame view loaded and holds its port
@@ -258,12 +260,7 @@ export class FakeDrawer {
   shortcut(key: string): boolean {
     const opens = shortcutOf(this.views)
     if (opens?.key !== key || !this.has('ui.view') || !this.has('ui.command')) return false
-    let instance = [...this.instancesOf].find(([, view]) => view === opens.view)?.[0]
-    if (instance === undefined) {
-      instance = `v${++this.n}`
-      this.instancesOf.set(instance, opens.view)
-      this.emit({ topic: 'view.opened', instance, view: opens.view })
-    }
+    const instance = [...this.instancesOf].find(([, view]) => view === opens.view)?.[0] ?? this.openView(opens.view)
     if (!this.shownByShortcut.has(instance)) this.emit({ topic: 'view.shown', instance, width: 320, height: 480 })
     this.shownByShortcut.add(instance)
     this.inputs.acted()
@@ -272,13 +269,10 @@ export class FakeDrawer {
     return true
   }
 
-  // Where focus is after a shortcut: in the input the view declares, on the view while its tree draws none that takes
-  // text, or null once it left the view
+  // Where focus is after a shortcut, as focusIn says, or null once it left the view
   focusInView(): 'input' | 'view' | null {
-    const opens = shortcutOf(this.views)
-    if (this.inView === null || opens === null || !this.instancesOf.has(this.inView)) return null
-    const node = nodeIn(this.tree(this.inView), opens.focus)
-    return node?.kind === 'input' && node.disabled !== true ? 'input' : 'view'
+    if (this.inView === null || !this.instancesOf.has(this.inView)) return null
+    return focusIn(this.tree(this.inView), shortcutOf(this.views))
   }
 
   // The human pressed Escape in the view a shortcut opened, cancelling no input method's candidate: hetu hides it, its
