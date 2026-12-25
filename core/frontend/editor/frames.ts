@@ -1,6 +1,7 @@
 import { ticketUrlOf } from '../../api/ids.ts'
 import { dragTokenOf, type FrameAsks, FrameInbox, frameAsks, type FramePlaces, OpenHold } from '../../api/ui-limits.ts'
 import { later } from '../lib/later.ts'
+import { useUpActivation } from '../lib/user-activation.ts'
 import { lay } from './layers.ts'
 import { Parked } from './parked.ts'
 import { PressAsks } from './press-asks.ts'
@@ -18,7 +19,8 @@ import type { Rect } from './drag.ts'
 // presses in it, as main tells the page of every press. A frame's own focus does nothing without the human's activation
 // in it, by the focus-without-user-activation policy. A frame that takes focus any other way, within the 5 s an
 // activation lasts, is pulled back to the note once main answered that it pushed no press the page didn't hear, and
-// loses focus to the note's title after 50 ms with no answer, until main's word says whose it is. Main drops
+// loses focus to the note's title after 50 ms with no answer, until main's word says whose it is. Caught twice in 5 s, it
+// loses that activation too and takes no focus until the human's next input in it. Main drops
 // each key headed for a frame other than the one the page told it it let in, so the frame hears none of what the human
 // types meanwhile. hetu's theme is offered to every frame as the page sets it, never checked or forced on one. A
 // frame may ask hetu to open a note, which is the human's only right after the human pressed in one of its plugin's
@@ -30,6 +32,8 @@ import type { Rect } from './drag.ts'
 export const FOCUS_GRACE_MS = 500
 // While a frame holds focus the page hears nothing when another frame takes it, so it looks again this often
 export const FOCUS_WATCH_MS = 50
+// A frame caught again this soon loses the activation it does it with. As long as Chromium's activation lasts
+export const THEFTS_WITHIN_MS = 5000
 
 // Who put focus in a frame: the human by a press that landed in it or the core by its own move, each counted for one
 // move into that frame and only for a short while. Any other move into a frame is the frame's own
@@ -156,6 +160,8 @@ type Mounted = {
   port: MessagePort | null
   inbox: FrameInbox
   asks: FrameAsks
+  // When it was last caught taking focus on its own
+  stoleAt: number
 }
 
 export class Frames {
@@ -259,7 +265,7 @@ export class Frames {
       held = undefined
     }
     if (held === undefined) {
-      held = { owner, frame, element: null, box: null, url: null, port: null, inbox: new FrameInbox(() => performance.now()), asks: frameAsks(() => performance.now()) }
+      held = { owner, frame, element: null, box: null, url: null, port: null, inbox: new FrameInbox(() => performance.now()), asks: frameAsks(() => performance.now()), stoleAt: -Infinity }
       this.mounted.set(instance, held)
       void this.mount(instance, held)
     }
@@ -337,6 +343,8 @@ export class Frames {
     for (const [instance, url] of parked.taken) {
       this.asks.told(instance)
       if (url !== null) this.onTheft?.(url)
+      const held = this.mounted.get(instance)
+      if (held !== undefined) this.countTheft(held)
     }
     if (holding === null) return
     // One whose own wait isn't over took focus from one of these with the page hearing nothing
@@ -347,6 +355,14 @@ export class Frames {
   // Main's word that the human let go of a press at this point of the page
   private released(x: number, y: number): void {
     this.credit.released(this.at(document.elementFromPoint(x, y))?.[1].owner ?? null)
+  }
+
+  // This frame was caught taking focus on its own. It can only do so for the 5 s its human's last input in it lasts, so
+  // the second time in them the page uses that input up and the frame can take none until the human's next one in it
+  private countTheft(held: Mounted): void {
+    const now = performance.now()
+    if (now - held.stoleAt <= THEFTS_WITHIN_MS) useUpActivation()
+    held.stoleAt = now
   }
 
   // Focus moved, in the page or into a frame. It is checked once the move is done, since focus pulled back while the
@@ -433,7 +449,7 @@ export class Frames {
     }
     const again = this.caught === instance
     this.caught = instance
-    // TODO: decide what a plugin caught taking focus gets (stop it, a notice), only pulled back for now
+    this.countTheft(held)
     this.takeBack(held, late ? 'title' : 'note')
     if (!again && held.url !== null) this.onTheft?.(held.url)
   }
