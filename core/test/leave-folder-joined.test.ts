@@ -30,10 +30,12 @@ const quiet = () => tick(30)
 const refusal = (work: Promise<unknown>) => work.then(() => null, (err: { code?: string }) => err.code ?? String(err))
 
 // Work is picked and School is not. Each holds todo.md with the same bytes, as a copied folder does
-async function made(options: { capMs?: number, hears?: boolean, picked?: null, switches?: Partial<Switches>, plugins?: Parameters<typeof atClass4>[0] } = {}) {
+async function made(options: { capMs?: number, hears?: boolean, failedBefore?: boolean, picked?: null, switches?: Partial<Switches>, plugins?: Parameters<typeof atClass4>[0] } = {}) {
   const core: Core = await joinedCore({
     wire: { leaveCapMs: options.capMs ?? LONG },
     ...(options.picked === null ? { picked: null } : {}),
+    // The restart marker of an earlier run, with which the log failing stops hetu
+    ...(options.failedBefore === true ? { fill: ({ dataDir }) => writeFile(path.join(dataDir, 'failed-once'), 'log') } : {}),
     ...(options.switches === undefined ? {} : { switches: options.switches }),
     plugins: atClass4(options.plugins ?? {}),
     ready: true,
@@ -283,6 +285,19 @@ describe('a pick that comes to nothing', () => {
     await other.request({ kind: 'skipVerification', on: false }, picker)
     expect(await refusal(other.confirm(id, {}))).toBe('stale')
     expect(heard()).toEqual([])
+  })
+
+  // The record could still land here, so only the stop itself refuses the pick
+  it.each([['its Confirm given', false, 'not-found'], ['Confirms off', true, 'not-granted']])('is dropped when the log fails and hetu stops during the wait, %s', async (_name, confirmOff, answer) => {
+    const { pluginsManager, work, school, said, confirming, pickOf, closed, picked, store } = await made({ failedBefore: true, switches: { confirmOff } })
+    const done = confirmOff ? refusal(pluginsManager.request(pickOf(school), picker)) : (await confirming()).done
+    await until(() => said().length > 0)
+    pluginsManager.controlFailed('log', 'log-failing')
+    await until(() => pluginsManager.stopped() !== null)
+    await closed(1)
+    expect(await done).toBe(answer)
+    expect([await picked(), said()]).toEqual([work, ['1 leaving', '1 stays']])
+    expect((await store.load()).state.luoshu).toEqual({ folder: work })
   })
 
   it('is dropped by a quit that begins once the wait is over, while its Confirm is recorded', async () => {
