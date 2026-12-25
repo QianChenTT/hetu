@@ -96,6 +96,9 @@ describe('the trusted window, each tab with a request and an install to review',
       await page.emulateMedia({ colorScheme: 'light' })
       await page.locator(`#tab-${tab}`).click()
       await until(async () => await page.locator('#panel').getAttribute('aria-labelledby') === `tab-${tab}`)
+      // A beat for what the page draws only once it saw where things are, as Show it under a Confirm out of sight. Coming
+      // while a check reads the page, it would be read as an element of no kind
+      await tick(100)
       // Every word here is read before a Confirm, so a button or a fold longer than a row of its own wraps and is never cut
       found.push(await check(page, { reads: 'p, li, h1, h2, h3, legend, label, button, summary', names: '.name', measured: '.app-actions' }))
     }
@@ -139,16 +142,17 @@ describe('the trusted window, switching tabs and a Confirm raised in a tab', () 
     expect(tabs.length).toBeGreaterThan(3)
     // Every tab twice, in an order that goes from a tall one to a short one and back, then fast and without a pause
     const order = [...tabs, ...[...tabs].reverse(), ...tabs, ...tabs]
-    await page.evaluate(() => {
+    await page.evaluate(buffered => {
       const shifts: string[] = []
       Object.assign(window, { shifts })
       // Every shift the page makes, the ones a press is near too
       new PerformanceObserver(list => {
-        for (const entry of list.getEntries() as unknown as { value: number, sources: { node: Element | null }[] }[]) {
-          if (entry.value > 0) shifts.push(entry.sources.map(({ node }) => node?.className || node?.nodeName).join(','))
+        for (const entry of list.getEntries() as unknown as { value: number, sources: { node: Element | null, previousRect: DOMRect, currentRect: DOMRect }[] }[]) {
+          if (entry.value > 0) shifts.push(entry.sources.map(({ node, previousRect: was, currentRect: is }) => `${node?.className || node?.nodeName} "${node?.textContent?.slice(0, 24)}" from ${was.x},${was.y} ${was.width}x${was.height} to ${is.x},${is.y} ${is.width}x${is.height}`).join(', '))
         }
-      }).observe({ type: 'layout-shift', buffered: true })
-    })
+      }).observe({ type: 'layout-shift', buffered })
+      // Those of the window opening too but on macOS, where the title makes room for the system's buttons a frame late
+    }, process.platform !== 'darwin')
     const seen: Record<string, Record<string, unknown>> = {}
     for (const [at, tab] of order.entries()) {
       await page.locator(`#tab-${tab}`).click()
