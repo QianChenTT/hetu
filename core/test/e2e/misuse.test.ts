@@ -1434,9 +1434,10 @@ describe('a view frame', () => {
     await shown(editor).click()
     const at = await inRow(editor, 'board')
     await mainLate(app, late)
+    // The first take is 100 ms on, so the order is in the frame before it is due, and the second 90 ms after that
     await tell(workers[0]!, { turns: { start: Date.now() + 100, offset: 0, every: 90, times: 2 } })
-    // Once the first took focus and the page parked it, 50 ms on
     await until(async () => (await said()).some(data => data.tried === true))
+    // The page parks focus 50 ms after the first take and the second comes at 90 ms, so 60 ms puts the click between them
     await tick(60)
     await editor.mouse.click(at.x, at.y)
     await until(async () => (await said(1)).some(data => data.opened === 'row-1'))
