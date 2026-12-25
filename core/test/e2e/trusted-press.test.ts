@@ -75,8 +75,8 @@ describe('a slow page', () => {
     await watchMouse(app)
     const strip = await middleOf(page.locator('header'))
     const cdp = await page.context().newCDPSession(page)
-    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 20 })
-    // The heading of the request takes longer to make than the whole second, on any machine
+    // The heading of the request takes longer to make than the whole second, on any machine. The CPU itself is not slowed,
+    // since that slows the press too and it would come after the second
     await page.evaluate(ms => {
       const real = document.createElement.bind(document)
       let slow = true
