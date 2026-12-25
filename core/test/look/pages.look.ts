@@ -145,12 +145,13 @@ describe('the trusted window, switching tabs and a Confirm raised in a tab', () 
     await page.evaluate(() => {
       const shifts: string[] = []
       Object.assign(window, { shifts })
-      // Every shift the page makes, the ones a press is near too
+      // Every shift from here on, the ones a press is near too. Not those from before, as on macOS the title makes room for
+      // the system's buttons a frame after the window opens
       new PerformanceObserver(list => {
         for (const entry of list.getEntries() as unknown as { value: number, sources: { node: Element | null, previousRect: DOMRect, currentRect: DOMRect }[] }[]) {
           if (entry.value > 0) shifts.push(entry.sources.map(({ node, previousRect: was, currentRect: is }) => `${node?.className || node?.nodeName} "${node?.textContent?.slice(0, 24)}" from ${was.x},${was.y} ${was.width}x${was.height} to ${is.x},${is.y} ${is.width}x${is.height}`).join(', '))
         }
-      }).observe({ type: 'layout-shift', buffered: true })
+      }).observe({ type: 'layout-shift' })
     })
     const seen: Record<string, Record<string, unknown>> = {}
     for (const [at, tab] of order.entries()) {
