@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { build } from 'esbuild'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -102,6 +102,25 @@ describe('hetu as an Electron app', () => {
     expect(await visibleWindows(first)).toEqual(['hetu://editor/'])
     const other = await launch(await temp())
     expect((await editorPage(other)).url()).toBe('hetu://editor/')
+  })
+
+  // By the pid alone main would stand in an error box here and launch time out. Elsewhere such a lock still refuses
+  it.runIf(process.platform === 'win32')('starts after a crash though its lock names a living program by then', async () => {
+    const dataDir = await temp()
+    await setUp(dataDir)
+    const first = await launch(dataDir)
+    await editorPage(first)
+    const done = exited(first)
+    // Main by its own pid, since Playwright starts it through a shell on Windows and holds that one
+    const pid = await first.evaluate(() => process.pid)
+    process.kill(pid, 'SIGKILL')
+    await done
+    const lock = path.join(dataDir, 'hetu.lock')
+    expect(await readFile(lock, 'utf8')).toBe(String(pid))
+    await writeFile(lock, String(process.pid))
+    const again = await launch(dataDir)
+    expect((await editorPage(again)).url()).toBe('hetu://editor/')
+    expect(await readFile(lock, 'utf8')).toBe(String(await again.evaluate(() => process.pid)))
   })
 
   it('starts again once its quit has ended when a second start came during it, not without one nor as the session ends', async () => {

@@ -103,9 +103,9 @@
         "core/backend/boot/boot.ts",
         "core/lib/event-log.ts"
       ],
-      "hash": "40393d23592acfa8",
+      "hash": "32b7dafc66406376",
       "at": [
-        "core/backend/boot/boot.ts:90-96",
+        "core/backend/boot/boot.ts:122-128",
         "core/lib/event-log.ts:408-411"
       ],
       "judged": "One cleans up a lock file it failed to write and the other an empty log segment, each under its own condition"

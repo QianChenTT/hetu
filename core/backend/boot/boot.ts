@@ -38,15 +38,21 @@ function alive(pid: number): boolean {
   }
 }
 
-// The locks this process holds, so a lock naming this pid can be told apart from one an earlier run left
+// The locks this process holds or is taking, so a second boot of it is refused and a lock naming its pid with none held
+// is one an earlier run left
 const held = new Set<string>()
 // An empty lock this young may be a start that hasn't written its pid yet
 const YOUNG_MS = 5000
 
-// Who holds the lock, or null when it was left by a run that is gone. A pid is only a name: after a reboot Windows hands
-// old pids to any program, so a lock from before this boot of the machine is stale whatever its pid. Reuse within one
-// uptime still reads as live, #66's single-instance lock closes that for the installed app
-async function holderOf(file: string): Promise<string | null> {
+// Who holds the lock, or null when it was left by a run that is gone. A pid is only a name: after a crash Windows can hand
+// the pid to any program within seconds, so there it says nothing. Electron's single-instance lock, which main takes in
+// the same folder before boot, is on Windows a file the running hetu holds open, so no other hetu gets here while it
+// runs, whichever user or path it comes by. On macOS and Linux that lock is given up once its socket in the temp folder
+// can't be reached, though its hetu still runs, so the pid decides. A lock from before this boot of the machine is stale
+// whatever its pid. Reuse within one uptime still reads as live there
+// https://source.chromium.org/chromium/chromium/src/+/refs/tags/156.0.8078.159:chrome/browser/process_singleton_posix.cc
+async function holderOf(file: string, platform: string): Promise<string | null> {
+  if (platform === 'win32') return null
   let text: string
   let written: number
   try {
@@ -61,23 +67,51 @@ async function holderOf(file: string): Promise<string | null> {
   if (text.trim() === '') return Date.now() - written < YOUNG_MS ? 'a hetu that is starting' : null
   const pid = Number(text)
   if (!Number.isSafeInteger(pid) || pid <= 0) return null
-  if (pid === process.pid) return held.has(file) ? `this process (pid ${pid})` : null
+  // lock refused a second boot of this process already
+  if (pid === process.pid) return null
   return alive(pid) ? `another hetu (pid ${pid})` : null
 }
 
 // Two hetus on one folder would write over each other's state and fork the log. A lock left by a run that is
-// gone is taken over. Two starts racing over the same stale lock can both get in, a later single-instance lock in #66
-// covers two copies of the same app
-async function lock(dataDir: string): Promise<() => Promise<void>> {
+// gone is taken over. Two starts racing over the same stale lock can both get in, if Electron's single-instance lock let
+// both come this far
+async function lock(dataDir: string, platform: string): Promise<() => Promise<void>> {
   const file = path.join(dataDir, 'hetu.lock')
+  const inUse = (holder: string) => new Error(`${holder} is using ${dataDir}. If no hetu is running, remove ${file}`)
+  if (held.has(file)) throw inUse(`this process (pid ${process.pid})`)
+  held.add(file)
+  try {
+    await take(file, platform, inUse)
+  } catch (err) {
+    held.delete(file)
+    throw err
+  }
+  let released = false
+  return async () => {
+    // Once only, and only its own lock, in case a takeover put someone else's there
+    if (released) return
+    released = true
+    held.delete(file)
+    let text: string
+    try {
+      text = await retried(() => readFile(file, 'utf8'), file, 'read')
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return
+      throw err
+    }
+    if (text === String(process.pid)) await retried(() => rm(file, { force: true }))
+  }
+}
+
+async function take(file: string, platform: string, inUse: (holder: string) => Error): Promise<void> {
   for (let attempt = 0; ; attempt++) {
     let handle
     try {
       handle = await open(file, 'wx')
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || attempt > 0) throw err
-      const holder = await holderOf(file)
-      if (holder !== null) throw new Error(`${holder} is using ${dataDir}. If no hetu is running, remove ${file}`)
+      const holder = await holderOf(file, platform)
+      if (holder !== null) throw inUse(holder)
       await retried(() => rm(file, { force: true }))
       continue
     }
@@ -86,28 +120,13 @@ async function lock(dataDir: string): Promise<() => Promise<void>> {
     } catch (err) {
       // The write's error is the one that goes up, a handle that won't close is held until hetu quits
       await handle.close().catch(() => {})
-      // A lock left here is empty or holds a pid the write cut short. The next start takes it over once it is old or
-      // its pid is gone, while a cut pid that reads as live fails closed with the file to remove
+      // A lock left here is empty or holds a pid the write cut short. The next start takes it over, off Windows once it
+      // is old or its pid is gone, while a cut pid that reads as live fails closed with the file to remove
       await rm(file, { force: true }).catch(() => {})
       throw err
     }
     await handle.close()
-    held.add(file)
-    let released = false
-    return async () => {
-      // Once only, and only its own lock, in case a takeover put someone else's there
-      if (released) return
-      released = true
-      held.delete(file)
-      let text: string
-      try {
-        text = await retried(() => readFile(file, 'utf8'), file, 'read')
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return
-        throw err
-      }
-      if (text === String(process.pid)) await retried(() => rm(file, { force: true }))
-    }
+    return
   }
 }
 
@@ -125,7 +144,7 @@ async function record(log: EventLog, event: string, fields: Record<string, strin
 export async function boot(options: BootOptions): Promise<Booted> {
   const { dataDir } = resolveDataDir(options)
   await mkdir(dataDir, { recursive: true })
-  const release = await lock(dataDir)
+  const release = await lock(dataDir, options.platform)
   try {
     return await checked(dataDir, options.platform, release)
   } catch (err) {
