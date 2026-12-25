@@ -7,6 +7,7 @@ import { HELD_MS } from '../frontend/editor/compose-hold.ts'
 import { noteBar } from '../frontend/editor/note-bar.ts'
 import type { Editors, NoteNotice } from '../frontend/editor/note-types.ts'
 import { DRAFT_PAUSE_MS, Notes } from '../frontend/editor/notes.ts'
+import { EditorStore } from '../frontend/editor/store.ts'
 import { type Answer, fakeCore } from './editor-fakes.ts'
 import { until } from './until.ts'
 
@@ -78,11 +79,16 @@ function started(files: Record<string, string> = { 'a.md': 'note a' }, links: Re
   const views = fakeEditors()
   const told: NoteNotice[] = []
   const clock = { at: 1000 }
-  const made = new Notes(link, views.editors, notice => told.push(notice), () => clock.at)
+  // What the window shows of them
+  const store = new EditorStore(() => null)
+  const made = new Notes(link, views.editors, (notice, over) => {
+    told.push(notice)
+    store.setNotice(notice, over)
+  }, () => clock.at)
   made.start()
   // Someone else saves a note, as an outside program or another plugin would
   const saveOutside = (path: string, text: string) => notes.set(path, { text, version: `v-${text}` })
-  return { core, notes: made, files: notes, space, views, told, clock, saveOutside, locked }
+  return { core, notes: made, files: notes, space, views, told, store, clock, saveOutside, locked }
 }
 
 const keyOf = (path: string) => `draft${createHash('sha256').update(path).digest('hex').slice(0, 56)}`
@@ -251,6 +257,74 @@ describe('saving', () => {
     expect(await notes.save(instance)).toBe(code)
     expect(space.size).toBe(0)
     expect(noteBar(told.at(-1)!).text).toBe(words)
+  })
+
+  // EP-19.41: room was made after the refusal, so the next letter's draft was kept with the notice still saying it wasn't
+  describe.each(['stale', 'locked'] as const)('answered %s with the draft refused', code => {
+    async function unkept() {
+      const window = started()
+      const { notes, views, core, store, locked, saveOutside } = window
+      const instance = await notes.open('a.md')
+      const type = async (text: string) => {
+        views.type(instance, text)
+        notes.changed(instance)
+        await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+      }
+      const set = core.answers['storage.set']!
+      const full = () => { core.answers['storage.set'] = () => ({ ok: false, refusal: { code: 'failed', reason: 'quota' } }) }
+      const room = () => { core.answers['storage.set'] = set }
+      full()
+      if (code === 'locked') locked.add('a.md')
+      else saveOutside('a.md', 'theirs')
+      views.type(instance, 'mine')
+      notes.changed(instance)
+      expect(await notes.save(instance)).toBe(code)
+      const up = () => store.snapshot().notices.get(instance)
+      expect(up()).toEqual({ kind: code, instance, path: 'a.md', unkept: true })
+      return { ...window, instance, type, full, room, up }
+    }
+
+    it('stops saying the text couldn\'t be kept once a draft of it is', async () => {
+      const { type, room, up, instance, space, files } = await unkept()
+      room()
+      await type('mine too')
+      expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'mine too', base: 'v-note a' })
+      expect(up()).toEqual({ kind: code, instance, path: 'a.md' })
+      expect(noteBar(up()!).text).toContain('Your text is kept as a draft')
+      expect(files.get('a.md')?.text).toBe(code === 'locked' ? 'note a' : 'theirs')
+    })
+
+    it('says nothing again once dismissed', async () => {
+      const { type, room, up, store, instance } = await unkept()
+      store.dropNotice(instance)
+      room()
+      await type('mine too')
+      expect(up()).toBeUndefined()
+    })
+
+    it('leaves a newer notice up', async () => {
+      const { type, room, up, core, instance, saveOutside } = await unkept()
+      saveOutside('a.md', 'theirs again')
+      core.event('luoshu.outside', 'a.md')
+      await flush()
+      room()
+      await type('mine too')
+      expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md' })
+    })
+
+    it('never says the text is kept once a later draft is refused, and says so of the next save', async () => {
+      const { type, full, room, up, notes, instance } = await unkept()
+      room()
+      await type('mine too')
+      full()
+      await type('mine three')
+      expect(up()).toEqual({ kind: 'refused', instance, path: 'a.md', code: 'failed', reason: 'quota' })
+      expect(await notes.save(instance)).toBe(code)
+      expect(up()).toEqual({ kind: code, instance, path: 'a.md', unkept: true })
+      room()
+      await type('mine four')
+      expect(up()).toEqual({ kind: code, instance, path: 'a.md' })
+    })
   })
 
   it('deletes the draft once a save lands', async () => {
