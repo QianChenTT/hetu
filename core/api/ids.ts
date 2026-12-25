@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import * as z from 'zod'
 import { frozen, isBadKey, table } from './plain.ts'
 
 export const MAX_ID_LENGTH = 64

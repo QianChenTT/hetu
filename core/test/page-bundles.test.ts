@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { readdir, readFile, writeFile } from 'node:fs/promises'
+import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import vm from 'node:vm'
 import { build, type BuildOptions } from 'esbuild'
@@ -71,7 +71,7 @@ describe("a page's script", () => {
     await expect(pageEntry(await temp({ 'page.ts': '', 'page.tsx': '' }))).rejects.toThrow('both page.ts and page.tsx')
   })
 
-  it('is minified on every page', async () => {
+  it('is minified on every page and stays under its size, main.js too', async () => {
     const out = await temp()
     await buildMain(out)
     for (const page of ['editor', 'trusted', 'workers']) {
@@ -79,6 +79,13 @@ describe("a page's script", () => {
       // The prelude in the workers page's script keeps its lines, so the start is what says the rest is minified
       expect(text, page).toMatch(/^(?:"use strict";)?\(\(\)=>\{/)
     }
+    // zod's z object brings all of zod, the words of its errors in some 60 languages too: close to 290 KB more on a page
+    // and 490 in main. New code of hetu's own can raise a limit. An import that brings in what nothing uses is fixed at
+    // the import
+    const kilobytes = async (...file: string[]) => (await stat(path.join(out, ...file))).size / 1000
+    expect(await kilobytes('frontend', 'trusted', 'page.js')).toBeLessThan(550)
+    expect(await kilobytes('frontend', 'editor', 'page.js')).toBeLessThan(1250)
+    expect(await kilobytes('main.js')).toBeLessThan(1150)
   }, LONG_TEST_BODY)
 
   // The prelude runs in each plugin's worker in the same script as its bytes, so it is text to the bundle

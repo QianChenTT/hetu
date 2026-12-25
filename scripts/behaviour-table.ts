@@ -8,7 +8,7 @@ import { globSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import ts from 'typescript'
-import { z } from 'zod'
+import * as z from 'zod'
 import { parts, type Part } from '../core/test/contract/behaviour-parts.ts'
 import { TEST_FILES } from '../core/test/tier0/vitest.config.ts'
 import { writeOrCheck } from './lib.ts'

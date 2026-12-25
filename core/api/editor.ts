@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import * as z from 'zod'
 import { screenText } from './capabilities.ts'
 import type { RefusalCode } from './envelope.ts'
 import { defaultLimits } from './limits.ts'
