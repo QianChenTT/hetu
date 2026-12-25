@@ -74,8 +74,8 @@ export class TreeView {
   private readonly listHeights = new Map<HTMLElement, number>()
   private sized: ResizeObserver | null = null
   private readonly rowEnter = new RowEnter(() => performance.now())
-  // The rows the inputs name for Enter anew in the draw going on
-  private named: string[] = []
+  // The row each input names for Enter anew in the draw going on, by the input
+  private named = new Map<string, string>()
   // Filled each draw: the layout's placeholders, zones and drop targets by node id
   placeholders = new Map<string, { node: UiNode, element: HTMLElement }>()
   zones = new Map<string, HTMLElement>()
@@ -106,7 +106,7 @@ export class TreeView {
     this.placedThisDraw = new Set()
     this.placeholders = new Map()
     this.zones = new Map()
-    this.named = []
+    this.named = new Map()
     const top = tree === null ? [] : [this.build(tree, seen)]
     this.writes += this.sync(this.root, top)
     for (const [id, held] of this.held) {
@@ -118,7 +118,9 @@ export class TreeView {
       this.held.delete(id)
       this.writes++
     }
-    for (const id of this.named) this.intoSight(id)
+    // For the input holding focus alone, so a draw naming rows for many inputs looks through its lists once
+    const named = focused === null ? undefined : this.named.get(focused.id)
+    if (named !== undefined) this.intoSight(named)
     // Read before focus is put back, which would count as an act of the human's
     const entered = this.rowEnter.drawn(id => this.inputNow(id))
     this.refocus(focused)
@@ -314,7 +316,7 @@ export class TreeView {
         held.value = node.value
         input.placeholder = node.placeholder ?? ''
         input.disabled = node.disabled === true
-        if (was?.kind === 'input' && node.enter !== undefined && namesAnew(was.enter, node.enter)) this.named.push(node.enter.node)
+        if (was?.kind === 'input' && node.enter !== undefined && namesAnew(was.enter, node.enter)) this.named.set(node.id, node.enter.node)
         break
       }
       case 'checkbox': {
