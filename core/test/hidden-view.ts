@@ -1,0 +1,205 @@
+import type { EditorView, KeyBinding } from '@codemirror/view'
+import { GFM, parser } from '@lezer/markdown'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Mark } from '../api/editor.ts'
+
+// The drawer's editor on a real view of CodeMirror's beside lines a plugin hides whole (EP-19.18), for tests that run in
+// happy-dom's page. That page has no layout, so a move up or down a line goes to the note's end at once. The e2e tests
+// press those
+
+const PLATFORMS = { mac: 'MacIntel', win: 'Win32' } as const
+export type Platform = keyof typeof PLATFORMS
+
+const HIDDEN = /^(?:=+|-{3,}|\*{3}|(?:```|~~~)\w*|## |> )/
+
+// Marks as a plugin that hides setext underlines, rules, fences and the markers of headings and quotes sends them, a code
+// block's two fences as one element
+function marksOf(text: string): Mark[] {
+  const marks: Mark[] = []
+  let at = 0
+  for (const line of text.split('\n')) {
+    const hidden = HIDDEN.exec(line)?.[0].length ?? 0
+    if (hidden > 0) marks.push({ kind: 'hide', from: at, to: at + hidden, ...(/^(?:```|~~~)/.test(line) ? { group: 'fence' } : {}) })
+    at += line.length + 1
+  }
+  return marks
+}
+
+const STYLES: Record<string, 'strong' | 'em' | 'code' | 'strike' | 'link'> = { StrongEmphasis: 'strong', Emphasis: 'em', InlineCode: 'code', Strikethrough: 'strike', Link: 'link' }
+const MARKERS = new Set(['EmphasisMark', 'StrikethroughMark', 'CodeMark', 'CodeInfo', 'LinkMark', 'URL', 'HeaderMark', 'QuoteMark', 'HorizontalRule'])
+const LINES: Record<string, 'h2' | 'quote' | 'codeblock' | 'rule'> = { ATXHeading2: 'h2', Blockquote: 'quote', FencedCode: 'codeblock', HorizontalRule: 'rule' }
+const markdown = parser.configure(GFM)
+const groupOf = ({ name, from }: { name: string, from: number }) => `${name.toLowerCase()}${from}`
+
+// Marks in the shape the hidden-marks plugin sends them, from a parse of the text: an element's style over it, its line
+// style on each of its lines and its markers hidden one by one, a bullet drawn as a widget
+export function pluginShaped(text: string): Mark[] {
+  const marks: Mark[] = []
+  markdown.parse(text).iterate({
+    enter(node) {
+      const { name, from, to } = node
+      const parent = node.node.parent ?? node
+      // Text in brackets alone is no link
+      if (name === 'Link' && node.node.getChild('URL') === null) return false
+      const style = STYLES[name]
+      if (style !== undefined) marks.push({ kind: 'mark', from, to, style })
+      const line = LINES[name]
+      if (line !== undefined) {
+        for (let at = text.lastIndexOf('\n', from - 1) + 1; at <= to; at = text.indexOf('\n', at) + 1) {
+          marks.push({ kind: 'line', from: at, style: line, group: groupOf(node) })
+          if (!text.includes('\n', at)) break
+        }
+      }
+      if (name === 'ListMark' && text[from] === '-') marks.push({ kind: 'widget', from, to, text: '•', group: groupOf(parent) })
+      if (!MARKERS.has(name)) return
+      // A heading's or a quote's marker is hidden with the space beside it
+      const opens = from === parent.from
+      const start = name === 'HeaderMark' && !opens && text[from - 1] === ' ' ? from - 1 : from
+      const end = (name === 'QuoteMark' || (name === 'HeaderMark' && opens)) && text[to] === ' ' ? to + 1 : to
+      marks.push({ kind: 'hide', from: start, to: end, group: groupOf(name === 'HorizontalRule' ? node : parent), ...name === 'HorizontalRule' ? {} : { edge: opens ? 'open' : 'close' } })
+    },
+  })
+  for (const { index, 0: all } of text.matchAll(/==[^=\n]+==/g)) {
+    const group = groupOf({ name: 'Highlight', from: index })
+    const to = index + all.length
+    marks.push({ kind: 'mark', from: index, to, style: 'highlight' }, { kind: 'hide', from: index, to: index + 2, group, edge: 'open' }, { kind: 'hide', from: to - 2, to, group, edge: 'close' })
+  }
+  return marks
+}
+
+const open: EditorView[] = []
+afterEach(() => {
+  for (const view of open.splice(0)) view.destroy()
+})
+
+// The editor as the drawer makes it. CodeMirror reads the platform once as it loads, so a test file has one
+export async function editorOn(platform: Platform) {
+  vi.stubGlobal('navigator', { platform: PLATFORMS[platform], userAgent: '', vendor: '', maxTouchPoints: 0 })
+  const { EditorViews, editorKeys } = await import('../frontend/editor/editor.ts')
+  const { EditorStore } = await import('../frontend/editor/store.ts')
+  const { hiddenKeys } = await import('../frontend/editor/hidden-rules.ts')
+  const { EditorView } = await import('@codemirror/view')
+  const note = async (text: string, marked = true) => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    const by: string[] = []
+    const views = new EditorViews(host, new EditorStore(() => null), {
+      created() {}, changed: (_instance, _changes, who) => void by.push(who), key: () => false, link() {}, viewport() {}, releaseHeld() {},
+    }, '', platform === 'mac')
+    views.create('n', text)
+    const view = EditorView.findFromDOM(host) as EditorView
+    const instance = views.instance('n')!
+    open.push(view)
+    const now = () => view.state.doc.toString()
+    // Each act with the drawer's settling after it
+    const settled = () => new Promise<void>(resolve => queueMicrotask(resolve))
+    const act = (run: () => void) => {
+      run()
+      return settled()
+    }
+    const made = {
+      text: now,
+      head: () => view.state.selection.main.head,
+      // Who the drawer was told made each change
+      by,
+      hidden: () => [...view.contentDOM.querySelectorAll('.cm-hetu-hidden')].map(each => each.textContent),
+      // The plugin marks the text as it is
+      answer: (marks = marksOf(now()), owner = 'marks') => act(() => instance.setMarks(owner, 's', marks)),
+      stop: () => act(() => instance.clearMarks('marks')),
+      edit: (changes: { from: number, to?: number, insert?: string }, caret?: number) => act(() => instance.apply(view.state.changes(changes), 'other', caret === undefined ? undefined : { anchor: caret, head: caret })),
+      // The note's text put in by the drawer, as an outside change or else a restored draft
+      replace: (text: string, remote: boolean) => act(() => views.replace('n', text, remote)),
+      change: (changes: { from: number, to?: number, insert?: string }, userEvent: string, caret?: number) => act(() => view.dispatch({ changes, userEvent, ...caret === undefined ? {} : { selection: { anchor: caret } } })),
+      range: (anchor: number, head: number) => act(() => view.dispatch({ selection: { anchor, head } })),
+      put: (at: number, userEvent?: string) => act(() => view.dispatch({ selection: { anchor: at }, ...userEvent === undefined ? {} : { userEvent } })),
+      press: (key: KeyboardEventInit) => act(() => void view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true }))),
+      cut: (span: { from: number, to: number }) => act(() => view.dispatch({ changes: span, selection: { anchor: span.from }, userEvent: 'delete.cut' })),
+      type: (char: string) => act(() => view.dispatch({ ...view.state.replaceSelection(char), userEvent: 'input.type' })),
+      // Keys typed one at a time, the plugin's marks in after each
+      async keys(text: string) {
+        for (const char of text) {
+          await (char === '\n' ? made.press({ key: 'Enter' }) : made.type(char))
+          await made.answer()
+        }
+      },
+    }
+    if (marked) await made.answer()
+    return made
+  }
+  return { keys: [...hiddenKeys, ...editorKeys], note }
+}
+type Editor = Awaited<ReturnType<typeof editorOn>>
+
+// A press of a key as a binding names it
+function pressOf(name: string, platform: Platform): KeyboardEventInit {
+  const parts = name.split(/-(?!$)/)
+  const key = parts.pop() as string
+  const mod = parts.includes('Mod')
+  const mac = platform === 'mac'
+  return {
+    key, altKey: parts.includes('Alt'), shiftKey: parts.includes('Shift'),
+    ctrlKey: parts.includes('Ctrl') || (mod && !mac), metaKey: parts.includes('Cmd') || (mod && mac),
+  }
+}
+
+// The names the platform gives the bindings, with Shift too for one that has a command for it
+function namesOf(keys: readonly KeyBinding[], platform: Platform): string[] {
+  return [...new Set(keys.flatMap(binding => {
+    const name = binding[platform] ?? binding.key
+    if (name === undefined) return []
+    return [...binding.run === undefined ? [] : [name], ...binding.shift === undefined ? [] : [`Shift-${name}`]]
+  }))]
+}
+
+// Where a key pressed from a place until it stops ends up, null for a key that changes the text
+async function pressed(editor: Editor, text: string, from: number, key: KeyboardEventInit): Promise<number | null> {
+  const note = await editor.note(text)
+  await note.put(from)
+  // Some keys go back and forth, such as the one to a matching bracket, so no more presses than there are places
+  for (let last = -1, times = 0; last !== note.head() && times <= text.length; times++) {
+    last = note.head()
+    await note.press(key)
+    if (note.text() !== text) return null
+  }
+  return note.head()
+}
+
+const NOTES = [
+  ['a setext underline', 'one Title\n===\nbody two'],
+  ['a rule right under text', 'one above\n***\nbelow two'],
+  ['a rule after an empty line', 'one above\n\n---\n\nbelow two'],
+  ['two rules one after another', 'one above\n***\n***\nbelow two'],
+  ['a code block', 'one above\n```js\ncode x\n```\nbelow two'],
+  ['a rule that ends it', 'one above\nmore two\n***'],
+  ['a rule that starts it', '***\none above\nbelow two'],
+] as const
+
+// Every key of the whole keymap that goes from one end of a note to the other does so past its hidden lines. The note
+// without those lines says which keys do. some are ones that must be among them
+export function everyMotion(platform: Platform, some: string[]): void {
+  describe('every key that moves the caret', () => {
+    it.each(NOTES)('goes past %s both ways', async (_what, text) => {
+      const editor = await editorOn(platform)
+      const seen = text.split('\n').filter(line => !HIDDEN.test(line)).join('\n')
+      const first = text.startsWith('***') ? 4 : 0
+      const last = text.endsWith('***') ? text.length - 4 : text.length
+      const moved: string[] = []
+      const stuck: string[] = []
+      for (const name of namesOf(editor.keys, platform)) {
+        const key = pressOf(name, platform)
+        if (await pressed(editor, seen, 0, key) === seen.length) {
+          moved.push(name)
+          const end = await pressed(editor, text, first, key)
+          if (end === null || end < last) stuck.push(`${name} down stops at ${end}`)
+        }
+        if (await pressed(editor, seen, seen.length, key) === 0) {
+          moved.push(name)
+          const end = await pressed(editor, text, last, key)
+          if (end === null || end > first) stuck.push(`${name} up stops at ${end}`)
+        }
+      }
+      expect(stuck).toEqual([])
+      expect(moved).toEqual(expect.arrayContaining(some))
+    })
+  })
+}

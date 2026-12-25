@@ -266,6 +266,7 @@ A fake is found by its name (`fake` or `memory`, as a function or a class) or by
 - `FakePortMain` in `core/test/sdk-utility.test.ts`
 - `FakePort` in `core/test/sdk-worker.test.ts`
 - `fakeGh` in `core/test/sign-release.test.ts`
+- `fakeMain` in `core/test/tier0/quit-reached.test.ts`
 - `FakeWindow` in `core/test/trusted-seen.test.ts`
 - `fakeLater` in `core/test/updater.test.ts`
 - `FakePort` in `core/test/workers-host.test.ts`

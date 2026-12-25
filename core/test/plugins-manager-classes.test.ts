@@ -13,7 +13,7 @@ import {
 } from './plugins-manager-fakes.ts'
 import { createGrantRiskClassifier } from '../backend/policy/grant-risk-classifier/grant-risk-classifier.ts'
 import { createGate } from '../backend/policy/gate/gate.ts'
-import { TEST_BODY } from './waits.ts'
+import { CORE_ANSWER, TEST_BODY } from './waits.ts'
 
 afterEach(cleanup)
 
@@ -1344,7 +1344,9 @@ describe('a pass whose answer the core refuses', () => {
     await made.pluginsManager.apply({ kind: 'plugin.on', plugin: 'grant-risk-classifier' })
     await until(() => made.pluginsManager.policyJob('grant-risk-classifier') === 'on')
     await made.pluginsManager.settled()
-    await tick(30)
+    // The pass goes on after the switch and settled don't wait for it, and writes reader's entry last
+    await until(async () => (await stored(made, 'reader')).class === null, CORE_ANSWER)
+    expect(await stored(made, 'reader')).toMatchObject({ class: null, firstUse: [read] })
     expect(await stored(made, 'listener')).toMatchObject({ class: null, firstUse: [fetchOne, hears] })
   })
 })
