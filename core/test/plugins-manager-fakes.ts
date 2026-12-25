@@ -13,7 +13,7 @@ import type { ExecView, Gate, GrantsSnapshot, Opening, Provider } from '../api/p
 import { defaultSwitches, StateStore, type Plugin, type Switches } from '../backend/boot/state.ts'
 import { Router } from '../backend/router/router.ts'
 import type { HumanLimits, PluginTable } from '../api/policy-jobs.ts'
-import type { Asks, RouterDoor, RouterOptions, Heard, Port, Served, WayClosed } from '../backend/router/header.ts'
+import type { Asks, FolderLeave, RouterDoor, RouterOptions, Heard, Port, Served, WayClosed } from '../backend/router/header.ts'
 import { Limits } from '../backend/router/limits.ts'
 import type { CoreModules, CoreModulesOptions } from '../backend/modules/header.ts'
 import { realModules } from './modules-fakes.ts'
@@ -46,8 +46,8 @@ export { until }
 // through the door is kept, so each router a test builds gets it
 export class FakeLink implements RouterDoor, PluginsRecording {
   router: Router | null = null
-  readonly handed: { served: Map<Part, Served>, asks: Asks | null, wayClosed: WayClosed[], heard: Heard[] } = {
-    served: new Map(), asks: null, wayClosed: [], heard: [],
+  readonly handed: { served: Map<Part, Served>, asks: Asks | null, wayClosed: WayClosed[], heard: Heard[], quitting: (() => void)[] } = {
+    served: new Map(), asks: null, wayClosed: [], heard: [], quitting: [],
   }
   readonly records: { event: string, fields: Record<string, Field> }[] = []
   readonly sent: { caller: Caller, message: Message }[] = []
@@ -120,6 +120,27 @@ export class FakeLink implements RouterDoor, PluginsRecording {
     this.left.push(namespaces)
   }
 
+  // The editor windows told of a pick, by the router attached
+  folderHeard(): boolean {
+    return this.router!.folderHeard()
+  }
+
+  leaveFolder(): FolderLeave {
+    return this.router!.leaveFolder()
+  }
+
+  notesClosed(caller: Caller, pick: number): boolean {
+    return this.router!.notesClosed(caller, pick)
+  }
+
+  folderRead(caller: Caller): void {
+    this.router!.folderRead(caller)
+  }
+
+  onQuitting(listener: () => void): void {
+    this.handed.quitting.push(listener)
+  }
+
   stopping(): void {
     this.stopped++
     this.timeline.push('stopping')
@@ -166,6 +187,7 @@ export class FakeLink implements RouterDoor, PluginsRecording {
     if (this.handed.asks !== null) router.asks(this.handed.asks)
     for (const listener of this.handed.wayClosed) router.onWayClosed(listener)
     for (const listener of this.handed.heard) router.onHeard(listener)
+    for (const listener of this.handed.quitting) router.onQuitting(listener)
   }
 
   events(name: string) {

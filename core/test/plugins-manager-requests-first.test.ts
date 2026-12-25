@@ -14,6 +14,7 @@ function fake() {
     fingerprint: async () => 'same',
     picks: () => null,
     exclusive: work => work(),
+    ahead: (_change, _check, turn) => turn(),
     applyNow: async () => undefined,
     record: async () => 'landed',
     view: () => null,
