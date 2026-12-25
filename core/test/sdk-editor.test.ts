@@ -104,6 +104,27 @@ describe("the SDK's editor side", () => {
     await stopping
   })
 
+  it('resolves a bind with no port and sends it once a page connects (EP-46.3)', async () => {
+    const editor = new Editor()
+    await expect(editor.bind([{ key: 'Mod-k', command: 'kill' }])).resolves.toBeUndefined()
+    const port = drawerPort()
+    editor.connect(port.transport)
+    expect(port.sent.map(call => [call.verb, call.args])).toEqual([['editor.bind', { bindings: [{ key: 'Mod-k', command: 'kill' }] }]])
+  })
+
+  it('resolves a bind in flight when a new port comes, and rejects one a connected page refuses (EP-46.3)', async () => {
+    const editor = new Editor()
+    const first = drawerPort()
+    editor.connect(first.transport)
+    const flying = editor.bind([{ key: 'Mod-k', command: 'kill' }])
+    const next = drawerPort()
+    editor.connect(next.transport)
+    await expect(flying).resolves.toBeUndefined()
+    const refused = editor.bind([{ key: 'Mod-j', command: 'kill' }])
+    next.refuses(next.sent.at(-1)!.id, 'not-granted')
+    await expect(refused).rejects.toMatchObject({ code: 'not-granted' })
+  })
+
   it('on a new port sends its bindings, key stream and ask for the range again and fails what was in flight on the old one', async () => {
     const editor = new Editor()
     const first = drawerPort()
