@@ -2159,6 +2159,23 @@ describe('the notes holding drafts at a start', () => {
     expect(at(notes, 'b.md')).toHaveLength(1)
   })
 
+  it('say of a note opened by a late list that it came late, so it covers no view in front (EP-95.2)', async () => {
+    const { notes, core } = startedWith({ 'a.md': 'note a' }, [{ path: 'a.md', text: 'draft a' }])
+    const allow = unlistable(core)
+    const heard: unknown[][] = []
+    await notes.reopen((...said: unknown[]) => { heard.push(said) })
+    allow()
+    core.event('core.security')
+    await until(() => expect(heard).toEqual([[at(notes, 'a.md')[0]!.instance, true]]))
+  })
+
+  it('say of a note opened at the start that it did not come late (EP-95.2)', async () => {
+    const { notes } = startedWith({ 'a.md': 'note a' }, [{ path: 'a.md', text: 'draft a' }])
+    const heard: unknown[][] = []
+    await notes.reopen((...said) => { heard.push(said) })
+    await until(() => expect(heard).toEqual([[at(notes, 'a.md')[0]!.instance, false]]))
+  })
+
   it('ask for a list refused twice no further', async () => {
     const { notes, core, told, reopen, space } = startedWith({ 'a.md': 'note a' }, [{ path: 'a.md', text: 'draft a' }])
     const allow = unlistable(core)

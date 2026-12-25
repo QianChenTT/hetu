@@ -28,6 +28,8 @@ export type Layout = {
   // The human opened a note or picked its tab, so main shows the current note, the editor in its place by the time this
   // is over
   noteOpened(): void
+  // Whether main shows a view in place of the current note
+  viewInMain(): boolean
   // The human asked from the views menu for a view to show, or to go
   open(instance: string): void
   close(instance: string): void
@@ -125,6 +127,9 @@ export function startLayout(options: LayoutOptions): Layout {
 
   return {
     noteOpened,
+
+    // As the skeleton picks it, so a view gone or hidden since the human picked it is none
+    viewInMain: () => loaded && state !== null && columnViews(arrangement, state.views, 'main').some(view => keyOf(view) === arrangement.active.main),
 
     loaded(saved) {
       arrangement = arrangementOf(saved)
