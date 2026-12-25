@@ -83,7 +83,7 @@ async function started() {
 const on = (platform: NodeJS.Platform) => Object.defineProperty(process, 'platform', { value: platform })
 const ended = () => child.exitCode !== null || child.signalCode !== null
 const commandOn = (platform: NodeJS.Platform) => (platform === 'win32' ? `taskkill /pid ${child.pid} /T /F` : `kill -${child.pid} SIGKILL`)
-const hung = 'the quit took over 20 s and the app was killed: main never took the quit. The log\'s last records: core.ready'
+const hung = 'the quit took over 20 s and the app was killed: main left no mark of the quit. The log\'s last records: core.ready'
 const left = async () => readdir(path.join(folder, (await readdir(folder)).find(name => name.startsWith('hung-'))!))
 
 describe.each(['win32', 'darwin'] as const)('an app that never ends, on %s', platform => {
@@ -124,6 +124,13 @@ describe('a quit that hung', () => {
     await expect(cleanup()).rejects.toThrow(hung)
     expect(await left()).toEqual(expect.arrayContaining(['data', 'notes', 'record.json']))
     expect(seen.commands).toHaveLength(1)
+  })
+
+  it('fails the test when its log cannot be read either', async () => {
+    const instance = await started()
+    await writeFile(path.join(instance.data, 'events', 'events-2.jsonl'), 'no record\n')
+    await instance.quit().catch(() => {})
+    await expect(cleanup()).rejects.toThrow('main left no mark of the quit. The log\'s last records: not read')
   })
 
   it('is ended too when main was stuck before the quit was asked for', async () => {

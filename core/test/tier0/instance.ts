@@ -317,6 +317,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
     let exitCode: number | null = null
     let trace: string | null = null
     let hung = false
+    let asked = 0
     try {
       // A run that quit hetu as a person does, with its keys, finds the process gone, which says how it ended. Nothing
       // is left to read focus or a trace from
@@ -339,7 +340,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
         // A main already stuck answers none of these, so the quit is asked for all the same
         if (await Promise.race([readied(), sleep(limit).then(() => 'stuck')]) === 'stuck') console.warn(`tier 0 asked for the quit without the focus or the trace, not read within ${limit / 1000} s`)
         const exited = new Promise<number | null>(resolve => child.once('exit', code => resolve(code)))
-        const asked = Date.now()
+        asked = Date.now()
         // The quit can take main down before its answer comes, and a stuck main never answers
         void askQuit(app, data).catch(() => {})
         const ended = await Promise.race([exited, sleep(limit).then(() => 'hung' as const)])
@@ -358,7 +359,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
       await writeFile(path.join(folder, 'record.json'), `${JSON.stringify(record, null, 2)}\n`)
     }
     if (hung) {
-      failed = hungQuit(await quitReached(data), (await logged(data)).slice(-6).map(each => each.event).join(', '))
+      failed = hungQuit(await quitReached(data, asked), await logged(data).then(records => records.slice(-6).map(each => each.event).join(', '), () => 'not read'))
       throw failed
     }
     return record

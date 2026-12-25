@@ -12,6 +12,7 @@ import { writeApproved } from '../plugins-manager-fakes.ts'
 import { closeOrKill, drivenApp, hungQuit, pageAt, processEnv, sleep, QUIT_HANG, START_LOCK, START_QUEUE_WAIT, until } from './instance.ts'
 import { SETTLED, WINDOW_PAINTED } from '../waits.ts'
 import { takeLock } from './lock.ts'
+import { stampOf, type Stamp } from './log.ts'
 import { freeGb } from './memory.ts'
 import { killTree } from './processes.ts'
 import { askQuit, quitReached } from './quit-reached.ts'
@@ -126,7 +127,7 @@ export async function timedRun(context: TestContext, data: string, kind: Kind, r
     clearTimeout(timer)
     if (ended === null) {
       await killTree(child)
-      throw hungQuit(await quitReached(data), await lastRecords(data, 6))
+      throw hungQuit(await quitReached(data, asked), await lastRecords(data, 6).catch(() => 'not read'))
     }
     const stopping = await logStamps(data, asked, ['core.stopping'])
     const boot = stamps['boot.check']
@@ -171,10 +172,7 @@ async function openFirstNote(editor: Page, row: string, text: string): Promise<n
   return (await drawn())! - down
 }
 
-type Stamped = { at: string, recordedAt?: string, event: string }
-
-// When a record was made. A line from before recordedAt has only when it was written
-const stampOf = (record: Stamped) => record.recordedAt ?? record.at
+type Stamped = Stamp & { event: string }
 
 async function readRecords(data: string): Promise<Stamped[]> {
   const folder = path.join(data, 'events')
