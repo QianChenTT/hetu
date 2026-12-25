@@ -889,7 +889,7 @@ describe('the fake core playing another plugin', () => {
     const { made, ctx } = await started(http)
     expect(await ctx.call('core', 'refused', { reason: 'host', count: 4 })).toBeNull()
     await until(() => made.coreRecords.some(record => record.event === 'mcp-http-handler.refused'))
-    expect(made.coreRecords.filter(record => record.event === 'mcp-http-handler.refused').map(record => record.fields)).toEqual([{ reason: 'host', count: 4 }])
+    expect(made.coreRecords.filter(record => record.event === 'mcp-http-handler.refused').map(record => record.fields)).toEqual([{ reason: 'host', countedBy: 'plugin', count: 4 }])
     // The core ends the half before any answer, as the plugins manager ends the process, so the call never settles
     void ctx.call('core', 'bindFailed', { reason: 'port-taken' }).catch(() => {})
     await until(() => made.coreCalls.length === 1)
