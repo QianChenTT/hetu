@@ -29,7 +29,7 @@ import type { Field } from '../lib/event-log.ts'
 import { hashFiles, readFiles } from '../lib/hash-files.ts'
 import { PollTimeout, pollUntil } from './poll-until.ts'
 import { until } from './until.ts'
-import { FAKE_ANSWER } from './waits.ts'
+import { FAKE_ANSWER, TEST_BODY } from './waits.ts'
 
 export type Message = Record<string, unknown>
 export type Files = Record<string, string>
@@ -164,9 +164,13 @@ export class FakeLink implements RouterDoor, PluginsRecording {
   }
 }
 
-// What a fake plugin does: answer init with ready and stop with stopped, or not. utility runs a utility half on its
+// What a fake plugin does: answer init with ready and stop with stopped, or not. worker and utility run a half on its
 // port in place of the scripted half, such as a real plugin through the SDK
-export type Behaviour = { ready: boolean, stopped: boolean, pong: boolean, throws: boolean, utility?: (start: UtilityStart) => void }
+export type Behaviour = {
+  ready: boolean, stopped: boolean, pong: boolean, throws: boolean
+  worker?: (start: WorkerStart) => void
+  utility?: (start: UtilityStart) => void
+}
 
 // A plugin half as the fake runtime started it. inbox holds what the core sent it
 export class Half {
@@ -266,6 +270,7 @@ export class FakeRuntime implements Runtime {
     if (start.drawer) this.drawers.push(start.id)
     const behaviour = this.of(start.id)
     if (behaviour.throws) throw new Error('the renderer is gone')
+    if (behaviour.worker !== undefined) return behaviour.worker(start)
     const port = start.port as MessagePort
     const half = new Half(message => port.postMessage(message), () => port.close())
     port.on('message', message => this.answer(half, start.id, message as Message))
@@ -467,6 +472,14 @@ export async function entryFor(root: string, extra: Partial<Plugin> = {}): Promi
 export function allowed(switches: Switches, ...entries: Plugin[]): Switches {
   const hashes = entries.filter(entry => entry.signer === null).map(entry => entry.contentHash)
   return { ...switches, allowUnsigned: [...new Set([...switches.allowUnsigned, ...hashes])] }
+}
+
+// The switches with one plugin's listings free of their time limit, for a test that lists several times in a row on the
+// real clock. A listing's time on the disk counts against filterMsPerSecond, 100 ms, so on a busy machine the next one
+// answers throttled. router-calls.test.ts holds that limit. Here it is longer than a test may run
+export function listsFreely(switches: Switches, id: string): Switches {
+  const { all, plugins } = switches.limits
+  return { ...switches, limits: { all, plugins: { ...plugins, [id]: { ...plugins[id], filterMsPerSecond: TEST_BODY } } } }
 }
 
 // An approved plugin written into a store: its entry and its build added to the allowUnsigned the switches file holds

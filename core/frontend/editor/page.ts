@@ -5,8 +5,8 @@ import type { CoreViewsPlugin } from '../../api/actions.ts'
 import { DEFAULT_LINK_COLOR, type Payload, tokenNames } from '../../api/ui.ts'
 import { keepHeldKey, keyActs, placeSince, textActs } from './acts.ts'
 import { Drawer, type PortLike } from './bridge.ts'
-import { accepts, type Rect, DragGesture, fraction, stepSizes, zoneAt } from './drag.ts'
-import { type DrawHooks, setSizesOf, sizeChildren, splitChildren, taggedOf } from './draw.ts'
+import { accepts, type Rect, DragGesture, fraction, zoneAt } from './drag.ts'
+import { dividerHold, type DrawHooks, splitChildren, taggedOf } from './draw.ts'
 import { CoreLayer } from './core-layer.tsx'
 import { EditorViews } from './editor.ts'
 import { viewHooks } from './view-hooks.ts'
@@ -31,7 +31,7 @@ import { Shell } from './shell.ts'
 import { ShortcutViews } from './shortcut-focus.ts'
 import { type EditorState, EditorStore, type Layer } from './store.ts'
 import { themeStyle } from './theme.ts'
-import { type Clicked, SKELETON } from './ui-port.ts'
+import { type Clicked, LAYOUT_OWNER, SKELETON } from './ui-port.ts'
 
 // The editor window's page, the drawer: the banner, the notes in CodeMirror, the raw view, the
 // views menu, the layout's skeleton with the views in it and each plugin's port. Everything here is drawn as text,
@@ -299,14 +299,18 @@ function start(bridge: WindowBridge): void {
     const spec = theLayers.treeOf(owner, surface).node(node)
     if (spec?.kind !== 'split') return
     const children = splitChildren(split)
-    const from = setSizesOf(children, spec.direction, spec)
-    let sizes = from.map(size => Math.round(size))
-    track(start, event => {
-      sizes = stepSizes(from, spec.min, index, spec.direction === 'row' ? event.clientX - start.clientX : event.clientY - start.clientY)
-      sizeChildren(children, spec, sizes)
+    const own = owner === LAYOUT_OWNER
+    const held = dividerHold(children, spec, index, own)
+    // The layout draws again on every move, as what it holds changes size, so it is told to leave the drag's sizes
+    if (own) split.dataset.dragged = ''
+    track(start, (event, dragging) => {
+      held.move(spec.direction === 'row' ? event.clientX - start.clientX : event.clientY - start.clientY, dragging)
       theLayers.schedule()
     }, (_event, how) => {
-      if (how !== 'cancel') ui.resized(owner, surface, node, sizes)
+      delete split.dataset.dragged
+      const sizes = held.end(how)
+      if (sizes !== null) ui.resized(owner, surface, node, sizes)
+      else theLayers.schedule()
     })
   }
 
@@ -696,10 +700,7 @@ function start(bridge: WindowBridge): void {
       return
     }
     // A press main saw, a frame's own included, which the page alone never hears
-    if (data?.hetu === 'press') {
-      theFrames.pushed(data.press)
-      return
-    }
+    if (data?.hetu === 'press') return theFrames.pushed(data.press)
     if (typeof data?.plugin !== 'string' || typeof data.incarnation !== 'number') return
     const port = event.ports[0]
     if (data.hetu === 'drawer' && port !== undefined) theDrawer.connect(data.plugin, data.incarnation, port as unknown as PortLike)

@@ -43,6 +43,7 @@ export const constants: ReadonlyMap<string, string> = await apiConstants(named)
 export const listed: readonly Place[] = [
   { place: 'lib/canonical.ts', text: "hidden: reached.some(isGitName) ? 'git'", hits: 1, why: 'the kind of hidden name a .git folder on the path is, not the git plugin' },
   { place: 'lib/canonical.ts', text: "refuse('git')", hits: 1, why: 'the refusal of a path inside a .git folder, not the git plugin' },
+  { place: 'lib/clean-env.ts', text: "name.toLowerCase() !== 'git.exe'", hits: 1, why: 'the git program of Git for Windows, not the git plugin' },
   { place: 'backend/providers/history/history.ts', text: "findProgram('git'", hits: 2, why: 'the git program history runs, not the git plugin' },
   { place: 'backend/policy/grant-risk-classifier/rules.ts', text: "'git', 'node', 'nodejs'", hits: 1, why: 'the git program among the commands that run others, not the git plugin' },
   { place: 'frontend/editor/ui-port.ts', text: "SKELETON = 'layout'", hits: 1, why: 'the surface the layout of the drawer draws on' },

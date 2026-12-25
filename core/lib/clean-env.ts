@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { constants } from 'node:fs'
-import { access, realpath, stat } from 'node:fs/promises'
+import { access, open, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { envNameProblem } from '../api/exec.ts'
 
@@ -154,6 +154,66 @@ export async function findProgram(name: string, options: FindOptions): Promise<s
   return null
 }
 
+// More than Git for Windows' launcher holds, about 45 KB, and less than the git it starts
+const LAUNCHER_BYTES = 1024 * 1024
+const wide = (text: string) => Buffer.from(text, 'utf16le')
+// What each launcher since 2016 says when it finds no install around it, among the strings in its bytes
+const LAUNCHER_SAYS = wide('Top-level not found: %s')
+// The folder a launcher starts its git from, as its bytes name it. From 2026 the name is set when it is built. Before,
+// it was mingw and the bits of the launcher, or a folder for ARM where the machine is one and the install has it
+const LAUNCHER_NAMES: readonly { folder: string, text: Buffer, unless: readonly string[] }[] = [
+  { folder: 'ucrt64', text: wide('UCRT64\\bin\0'), unless: [] },
+  { folder: 'mingw64', text: wide('MINGW64\\bin\0'), unless: [] },
+  { folder: 'mingw64', text: wide('mingw%d\\bin\0'), unless: ['clangarm64', 'arm64'] },
+]
+
+// Whether the bytes begin a 64-bit x86 Windows program
+function isX64Program(bytes: Buffer): boolean {
+  if (bytes.length < 64 || bytes.toString('latin1', 0, 2) !== 'MZ') return false
+  const at = bytes.readUInt32LE(60)
+  return at + 6 <= bytes.length && bytes.toString('latin1', at, at + 4) === 'PE\0\0' && bytes.readUInt16LE(at + 4) === 0x8664
+}
+
+// The one entry of LAUNCHER_NAMES a file's bytes hold when it is Git for Windows' launcher, null for any other file, one
+// too large to be it and one that can't be read
+async function launcherNames(file: string): Promise<typeof LAUNCHER_NAMES[number] | null> {
+  const handle = await open(file, 'r').catch(() => null)
+  if (handle === null) return null
+  try {
+    const { size } = await handle.stat()
+    if (size > LAUNCHER_BYTES) return null
+    const bytes = Buffer.alloc(size)
+    await handle.read(bytes, 0, size, 0)
+    if (!isX64Program(bytes) || !bytes.includes(LAUNCHER_SAYS)) return null
+    const names = LAUNCHER_NAMES.filter(({ text }) => bytes.includes(text))
+    return names.length === 1 ? names[0] : null
+  } catch {
+    return null
+  } finally {
+    // Only read from, so a close that fails loses nothing
+    await handle.close().catch(() => {})
+  }
+}
+
+// Git for Windows' git.exe in cmd or bin is a launcher: it starts the real git and waits, so ending it leaves the real one
+// at work. For one of those found by findProgram, the git it would start itself, when that is a file that may run outside
+// the same folders, else the program found. What tells a launcher and its git is the launcher's own bytes, never what
+// lies beside it: somebody who can't write in its folder may still be able to make a ucrt64 or mingw64 next to it
+export async function behindLauncher(found: string, options: Omit<FindOptions, 'path'>): Promise<string> {
+  const platform = options.platform ?? process.platform
+  const [folder, name] = [path.dirname(found), path.basename(found)]
+  if (platform !== 'win32' || name.toLowerCase() !== 'git.exe' || !['cmd', 'bin'].includes(path.basename(folder).toLowerCase())) return found
+  const root = path.dirname(folder)
+  // In mingw64\bin a launcher looks for the install one folder further up
+  if (path.basename(root).toLowerCase() === 'mingw64') return found
+  const names = await launcherNames(found)
+  if (names === null) return found
+  for (const other of names.unless) {
+    if (await stat(path.join(root, other, 'bin')).then(() => true, () => false)) return found
+  }
+  return await runnable(path.join(root, names.folder, 'bin', name), await realFolders(options.outside), platform) ?? found
+}
+
 export type RunOptions = {
   cwd: string
   env: Env
@@ -166,7 +226,7 @@ export type RunOptions = {
   // Ends the program when aborted
   signal?: AbortSignal
   // Told when the program was ended here, by the signal or at the deadline, and a process it started still holds its
-  // output, as the real git does once the small git.exe that Git for Windows puts on the PATH is ended. over resolves
+  // output, as the real git does once a git.exe of Git for Windows that only starts it is ended. over resolves
   // once the last such process lets go. With no left, or for a program that ended by itself, the output is closed under
   // them
   left?: (over: Promise<void>) => void
