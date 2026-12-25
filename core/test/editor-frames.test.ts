@@ -904,6 +904,70 @@ describe('a frame holding focus with no press seen', () => {
     expect(made.thefts).toEqual(['title', 'note'])
   })
 
+  // Each takes focus from the other with the page hearing nothing, just before main's answer to the ask made for the
+  // other, so a wait begun again for each would never come to its first look
+  it.each([4, 30, 49])('loses focus within 50 ms with another frame taking turns with it unheard, paced to main\'s answers %i ms apart', async apart => {
+    const made = await inNote()
+    made.frames.place('board', 'w1', 'board', null)
+    await vi.advanceTimersByTimeAsync(0)
+    made.move(made.element)
+    let held = 0
+    let longest = 0
+    for (let ms = 1; ms <= 2000; ms++) {
+      if (ms % apart === 0) {
+        if (made.at() === 'frame') made.page.activeElement = made.second
+        else if (made.at() === 'second') made.page.activeElement = made.element
+        made.answer()
+      }
+      vi.advanceTimersByTime(1)
+      held = made.at() === 'frame' || made.at() === 'second' ? held + 1 : 0
+      longest = Math.max(longest, held)
+      // Both take focus again as the page took it back
+      if (held === 0) made.move(made.element)
+    }
+    expect(longest).toBeLessThanOrEqual(FOCUS_WATCH_MS)
+    expect(made.thefts.length).toBeGreaterThan(0)
+  })
+
+  // Two frames that grab focus from the note, from each other unheard and again as they lose it, the human pressing in
+  // the note between, over main answering at every pace or never. Each run is drawn from its number, so a red one runs
+  // again the same
+  it('never keeps focus past 50 ms with no press in it, whatever two frames do and however main answers, in 1,000 drawn runs', async () => {
+    const made = await inNote()
+    made.frames.place('board', 'w1', 'board', null)
+    await vi.advanceTimersByTimeAsync(0)
+    const both: object[] = [made.element, made.second]
+    for (let run = 1; run <= 1000; run++) {
+      let drawn = run * 7919
+      const draw = (below: number) => {
+        drawn = (drawn * 1103515245 + 12345) & 0x7fffffff
+        return (drawn >> 8) % below
+      }
+      const late = [1, 4, 20, 40, 49, 60, 300, 600][draw(8)]!
+      const lost = draw(4) === 0
+      const eager = draw(2) === 0
+      const turns = [3, 10, 25, late][draw(4)]!
+      made.frames.onAsk = ask => {
+        if (!lost || draw(5) > 0) setTimeout(() => made.frames.answered({ ask, n: 0 }), late)
+      }
+      let held = 0
+      let longest = 0
+      for (let ms = 1; ms <= 600; ms++) {
+        const holds = made.at() === 'frame' || made.at() === 'second'
+        if (holds && ms % turns === 0 && draw(3) > 0) made.page.activeElement = both[made.at() === 'frame' ? 1 : 0]!
+        else if (!holds && (eager || draw(20) === 0)) made.move(both[draw(2)]!)
+        else if (draw(60) === 0) made.move(made.note)
+        vi.advanceTimersByTime(1)
+        held = made.at() === 'frame' || made.at() === 'second' ? held + 1 : 0
+        longest = Math.max(longest, held)
+      }
+      expect(longest, `run ${run}, answers ${late} ms late`).toBeLessThanOrEqual(FOCUS_WATCH_MS)
+      made.move(made.note)
+      vi.advanceTimersByTime(2000)
+      expect(made.at(), `run ${run} at its end`).toBe('note')
+    }
+  })
+
   it('is told no later for another frame that takes focus while main is silent, each told once 500 ms after it took it, the note focused with the last', async () => {
     const made = await inNote()
     made.frames.place('board', 'w1', 'board', null)

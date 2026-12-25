@@ -7,11 +7,12 @@ describe('the page asking main for its last press before it judges a frame', () 
     const asked: number[] = []
     const over: string[] = []
     let slow = 0
+    const holds = { frame: null as string | null }
     let timers: (() => void)[] = []
     const asks = new PressAsks(ask => void asked.push(ask), (due, last) => void over.push(due.join(' ') + (last ? '.' : '')), () => {
       slow++
       onSlow()
-    }, (run, ms) => {
+    }, () => holds.frame, (run, ms) => {
       expect(ms).toBe(ANSWER_LOOK_MS)
       timers.push(run)
       return () => {
@@ -21,7 +22,7 @@ describe('the page asking main for its last press before it judges a frame', () 
     const look = (times: number) => {
       for (let i = 0; i < times; i++) timers.splice(0).forEach(run => run())
     }
-    return { asks, asked, over: () => over.length, judged: over, slow: () => slow, look, timers: () => timers.length }
+    return { asks, asked, over: () => over.length, judged: over, slow: () => slow, holds, look, timers: () => timers.length }
   }
 
   it('is over once main answered and every press it pushed by then was heard', () => {
@@ -201,6 +202,31 @@ describe('the page asking main for its last press before it judges a frame', () 
     asks.answered({ ask: 2, n: 0 })
     asks.answered({ ask: 3, n: 0 })
     expect(judged).toEqual(['a', 'a.'])
+  })
+
+  it('never ends while another frame holds focus unasked, which joins with the looks going on, told in it or not', () => {
+    const { asks, asked, judged, slow, holds, look, timers } = made()
+    asks.start('a')
+    holds.frame = 'b'
+    asks.answered({ ask: 1, n: 0 })
+    expect(judged).toEqual(['a'])
+    expect(asked).toEqual([1, 2])
+    look(1)
+    expect(slow()).toBe(1)
+    asks.told('a')
+    holds.frame = 'a'
+    asks.answered({ ask: 2, n: 0 })
+    expect(judged).toEqual(['a', 'b'])
+    expect(asks.late()).toBe(true)
+    // Silent about the last of them with another holding focus, the looks go on
+    holds.frame = 'b'
+    look(ANSWER_LOOKS)
+    expect(judged).toEqual(['a', 'b', 'a'])
+    expect(timers()).toBe(1)
+    holds.frame = null
+    look(ANSWER_LOOKS)
+    expect(judged).toEqual(['a', 'b', 'a', 'b.'])
+    expect(timers()).toBe(0)
   })
 
   it('waits no longer for a frame let in, the others waiting on, and is over with the last of them', () => {
