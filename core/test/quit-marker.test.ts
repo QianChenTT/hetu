@@ -1,23 +1,25 @@
-// A quit whose marker delete never ends, over a real plugins manager and the markers on disk: it goes on after the step's
-// deadline and the next start is the one a finished delete gives or a stricter one
+// A quit whose deletes never end, over a real plugins manager and its files on disk: it goes on after each step's
+// deadline, the next start is the one a finished delete gives or a stricter one and it sweeps what the quit left
 import { existsSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Failure } from '../backend/runtime/header.ts'
+import { InstallStagings } from '../backend/plugins-manager/stagings.ts'
 import { Ending, QUIT_DEADLINES, quitInOrder } from '../backend/runtime/quit.ts'
-import { harness, tempBase, until, type Harness } from './plugins-manager-fakes.ts'
+import { filesFor, harness, tempBase, until, workerManifest, writeFolder, type Harness } from './plugins-manager-fakes.ts'
 import { LONG_TEST_BODY } from './waits.ts'
 
-// While on, the delete of a marker never settles, as on a disk that stopped answering. While held, the write of the
-// restart marker waits
+// While on, the delete of a marker or of the install leftovers never settles, as on a disk that stopped answering. While
+// held, the write of the restart marker waits
 const disk = vi.hoisted(() => ({ hangs: false, held: null as Promise<void> | null }))
 vi.mock('node:fs/promises', async original => {
   const real = await original<typeof import('node:fs/promises')>()
   const marker = (file: unknown) => /[\\/](failed-once|starting[\\/][^\\/]+)$/.test(String(file))
+  const deleted = (file: unknown) => marker(file) || /[\\/]staging[\\/]installs$/.test(String(file))
   return {
     ...real,
-    rm: (...args: Parameters<typeof real.rm>) => (disk.hangs && marker(args[0]) ? new Promise<void>(() => {}) : real.rm(...args)),
+    rm: (...args: Parameters<typeof real.rm>) => (disk.hangs && deleted(args[0]) ? new Promise<void>(() => {}) : real.rm(...args)),
     rename: async (...args: Parameters<typeof real.rename>) => {
       if (marker(args[1])) await disk.held
       return real.rename(...args)
@@ -35,7 +37,7 @@ const START = path.join('starting', 'gate')
 const quit = (made: Harness, ending: Ending, leave: number) => quitInOrder({
   leave: () => ending.leave(made.pluginsManager), pluginsManager: made.pluginsManager,
   router: { close: () => {} }, recording: { flush: async () => {} }, release: async () => {},
-}, { ...QUIT_DEADLINES, leave })
+}, { ...QUIT_DEADLINES, leave, leftovers: leave })
 
 // The start after a quit: the control it stops hetu for, else what a log failure in that run then does
 async function nextStart(base: string): Promise<string> {
@@ -97,5 +99,28 @@ describe('a quit whose marker delete never ends', () => {
     written()
     expect(await quitting).toEqual([])
     expect(existsSync(path.join(made.dataDir, RESTART))).toBe(true)
+  }, LONG_TEST_BODY)
+})
+
+describe('a quit whose delete of the install leftovers never ends', () => {
+  it('gives up on it at its own deadline and the next start sweeps what stayed', async () => {
+    const base = await tempBase()
+    const dataDir = path.join(base, 'data')
+    const installs = path.join(dataDir, 'staging', 'installs')
+    const picked = path.join(base, 'picked')
+    await writeFolder(picked, filesFor(workerManifest('search')))
+    const stagings = new InstallStagings({ dataDir })
+    const made = await harness({ base, pluginsManager: { stagings } })
+    await made.pluginsManager.start()
+    const staged = await stagings.stagePicked('folder', picked)
+    if (!('handle' in staged)) throw new Error(`refused ${staged.problem}`)
+    disk.hangs = true
+    // Not the shutdown, whose deadline is 30 s
+    expect(await quit(made, new Ending(), 50)).toEqual(['leave: no answer in 50 ms', 'leftovers: no answer in 50 ms'])
+    disk.hangs = false
+    expect(await readdir(installs)).toEqual([staged.handle])
+    // Its first staging waits for the sweep, so what is left after it is only its own
+    const next = await new InstallStagings({ dataDir }).stagePicked('folder', picked)
+    expect(await readdir(installs)).toEqual(['handle' in next ? next.handle : next.problem])
   }, LONG_TEST_BODY)
 })
