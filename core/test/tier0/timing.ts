@@ -30,7 +30,7 @@ export type Measure = keyof typeof MEASURES
 export type Kind = 'cold' | 'warm'
 // The machine as a run found it: free memory, the 1 minute load average and other hetu or Electron main processes
 export type Machine = { freeGb: number, load: number, others: number }
-export type Sample = { kind: Kind, ms: Record<Measure, number>, quitTotalMs: number, stoppingMs: number, before: Machine, after: Machine, othersRose: boolean }
+export type Sample = { kind: Kind, ms: Record<Measure, number>, quitTotalMs: number, stoppingMs: number, diag?: string, before: Machine, after: Machine, othersRose: boolean }
 
 // How a timed run is driven, for its record: the input it took, what the harness did beyond a person's run and how the
 // windows were shown

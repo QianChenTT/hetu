@@ -98,6 +98,7 @@ export function publicReport(report: Timed, allowSkips: boolean): { lines: strin
 export function timingLines(record: { baseline: { status: string }, samples: Sample[], summary: Summary }): string[] {
   const lines = [record.baseline.status === 'set' ? 'timing, judged against its baseline' : 'timing, a report only: no baseline is set here, so nothing was judged']
   for (const [name, { values, median, max, spread }] of Object.entries(record.summary)) lines.push(`  ${name}: median ${median} ms, slowest ${max}, spread ${spread} (${values.join(', ')})`)
+  for (const { diag } of record.samples) if (diag !== undefined) lines.push(`  ${diag}`)
   const free = record.samples.map(sample => sample.before.freeGb)
   if (free.length > 0) lines.push(`  ${free.length} samples, least free memory before one ${Math.min(...free).toFixed(1)} GB`)
   return lines

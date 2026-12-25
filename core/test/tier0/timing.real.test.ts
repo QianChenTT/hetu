@@ -8,7 +8,7 @@ import { MEMORY_WAIT, MIN_FREE_GB, runFacts } from './instance.ts'
 import { waitForMemory } from './memory.ts'
 import { baselineFile, check, DRIVEN, MEASURES, mediansLine, notesFolder, prepare, readBaseline, summarize, timedRun, type Sample } from './timing.ts'
 
-const RUNS = 5
+const RUNS = 12 // diagnostic, never merged
 
 describe('tier 0 timing', () => {
   // Known red on macOS since 2026-11-29: the first note's text does not reach the editor within 30 s of its row's click ("waited 30 s for Welcome's text in the editor") on some runs, last seen 2026-12-03. Fixed in the batch round for macOS reds, not per PR (EP-28.25)
@@ -48,8 +48,10 @@ describe('tier 0 timing', () => {
       await mkdir(notes, { recursive: true })
       await prepare(data, notes, unpacked, ids, notesFolder())
       // Cold then warm on the same folder, so a busy spell on the machine falls on both kinds alike
+      process.env.HETU_DIAG_BLOBS = String([1, 4, 8, 8, 4, 1][run % 6])
       for (const kind of ['cold', 'warm'] as const) {
         const timed = await timedRun(context, data, kind, 'Welcome', 'Start here.')
+        timed.sample.diag = `${process.env.HETU_DIAG_BLOBS} at once, ${kind} quit ${timed.sample.ms.quit} ms, ${(await readFile(path.join(data, 'history-diag.txt'), 'utf8').catch(() => 'no commit')).trim().split('\n').join(' | ')}`
         samples.push(timed.sample)
         quiet = timed.quiet
         await record()
@@ -64,5 +66,5 @@ describe('tier 0 timing', () => {
     if (baseline.status === 'pending') context.skip(`timed and not judged: the baseline in ${baselineFile()} is pending`)
     const failures = check(baseline, summary)
     expect(failures, failures.join('\n')).toEqual([])
-  }, 230_000)
+  }, 700_000)
 })

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { constants } from 'node:fs'
+import { appendFileSync, constants } from 'node:fs'
 import { lstat, mkdir, open, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { HistoryCommit } from '../../../api/actions.ts'
@@ -44,7 +44,30 @@ const NO_COMMIT = '0'.repeat(40)
 const OPENS = 3
 // How many gits store a commit's notes at once. One after another, 64 of them outlast the time a stopped plugin gets on a
 // slow machine, so a quit cuts the commit off and the next start makes it all over again
-export const BLOBS_AT_ONCE = 8
+export const BLOBS_AT_ONCE = Number(process.env.HETU_DIAG_BLOBS ?? 8) // diagnostic, never merged
+
+// Diagnostic: how long the notes' gits took and the longest main stood still meanwhile, a 2 ms timer's worst delay
+async function timed<R>(notes: number, work: () => Promise<R>): Promise<R> {
+  const begun = performance.now()
+  let last = begun
+  let worst = 0
+  const look = () => {
+    const now = performance.now()
+    worst = Math.max(worst, now - last - 2)
+    last = now
+  }
+  const timer = setInterval(look, 2)
+  let how = 'cut'
+  try {
+    const made = await work()
+    how = 'done'
+    return made
+  } finally {
+    look()
+    clearInterval(timer)
+    if (process.env.HETU_DATA_DIR !== undefined) appendFileSync(path.join(process.env.HETU_DATA_DIR, 'history-diag.txt'), `${BLOBS_AT_ONCE} at once: ${notes} notes ${how} in ${Math.round(performance.now() - begun)} ms, main stood still ${Math.round(worst)} ms at most\n`)
+  }
+}
 const BRANCH = 'refs/heads/main'
 // Every lock the git commands run here take, left in the repo when one is ended mid-write: read-tree, update-index and
 // write-tree the index's, update-ref the branch's and HEAD's or a reftable's list, init HEAD's and the config's
@@ -348,13 +371,13 @@ export function createHistory(options: HistoryOptions = {}): History {
       for (const note of notes.filter(entry => entry.bytes === null)) entries.push(`0 ${NO_COMMIT}\t${note.path}\0`)
       const kept = notes.filter((note): note is { path: string, bytes: Buffer } => note.bytes !== null)
       // hash-object writes objects alone and takes no lock, so several run side by side
-      entries.push(...await sideBySide(kept, async note => {
+      entries.push(...await timed(kept.length, () => sideBySide(kept, async note => {
         // The bytes as they are: no filter, no line ending or encoding change, whatever attribute files say. git applies
         // none to stdin with no path given, and the flag keeps it so
         const blob = (await git(repo, ['hash-object', '-w', '--no-filters', '--stdin'], { input: note.bytes })).trim()
         if (!commitId.test(blob)) throw new Error('git hash-object gave no id')
         return `100644 ${blob}\t${note.path}\0`
-      }))
+      })))
       await git(repo, ['update-index', '--add', '--replace', '-z', '--index-info'], { input: entries.join('') })
       const tree = (await git(repo, ['write-tree'])).trim()
       if (parent !== null && (await git(repo, ['rev-parse', '--verify', `${parent}^{tree}`])).trim() === tree) return { commit: null }
