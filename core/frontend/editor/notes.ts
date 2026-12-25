@@ -1,7 +1,7 @@
 import { FewAtOnce } from '../lib/few-at-once.ts'
 import { later } from '../lib/later.ts'
 import { HeldReplaces } from './compose-hold.ts'
-import { type Draft, draftKey, goneKey, offerKey, type Place, sameDraft } from './drafts.ts'
+import { type Draft, draftKey, goneKey, offerKey, type NotePlace, sameDraft } from './drafts.ts'
 import type { CoreLink, Reply } from './link.ts'
 import { type ClosedTab, type Editors, type NoteNotice, NoteRefused, type OpenNote, type SaveRefusedNotice } from './note-types.ts'
 import { ReadOrder } from './read-order.ts'
@@ -48,7 +48,7 @@ export class Notes extends TabDrafts {
   // starting until the notes folder's id was first read, which an open waits for. leaving while the notes are saved for
   // a pick of another folder. left from the tabs' close until the id was read again, when no call reaches a note. Only
   // here does a note open and a save, a take over or a change from outside begin
-  private folder: 'starting' | 'here' | 'leaving' | 'left' = 'here'
+  private phase: 'starting' | 'here' | 'leaving' | 'left' = 'here'
   private began = Promise.withResolvers<void>()
   // The id of the folder the tabs not left behind are in, null while none could be read
   private id: string | null = null
@@ -68,10 +68,10 @@ export class Notes extends TabDrafts {
   // The core refuses the window every note as unavailable while the folder goes, though one is picked
   protected override refused(note: OpenNote, code: string, reason: string | undefined): void {
     if (code === 'folder-unknown') this.askId()
-    super.refused(note, code === 'unavailable' && this.folder !== 'here' ? 'folder-leaving' : code, reason)
+    super.refused(note, code === 'unavailable' && this.phase !== 'here' ? 'folder-leaving' : code, reason)
   }
 
-  protected liveAt({ folder, path }: Place): boolean {
+  protected liveAt({ folder, path }: NotePlace): boolean {
     return folder === this.id && this.byPath.has(path)
   }
 
@@ -85,7 +85,7 @@ export class Notes extends TabDrafts {
     for (const topic of ['luoshu.changed', 'luoshu.outside']) {
       this.link.on(topic, event => {
         // It may be the folder picked that changed, and the tabs are about to close
-        if (this.folder !== 'here') return
+        if (this.phase !== 'here') return
         if (event.path !== undefined && event.from !== undefined && this.follow(event.from, event.path)) return
         if (event.path !== undefined) void this.outside(event.path)
         else for (const note of this.opened.values()) void this.outside(note.path)
@@ -97,7 +97,7 @@ export class Notes extends TabDrafts {
 
   // Before anything opens: each open waits for arrive. askId is asked while the id could not be read
   awaitFolder(askId: () => void): void {
-    this.folder = 'starting'
+    this.phase = 'starting'
     this.askId = askId
   }
 
@@ -107,9 +107,9 @@ export class Notes extends TabDrafts {
   // be neither saved nor kept stays, or the text would be lost, its own or one a Restore took the place of. Nothing is
   // sent for it until arrive says what becomes of it
   async leave(): Promise<ClosedTab[]> {
-    if (this.folder === 'left') return []
-    if (this.folder === 'starting') this.began.resolve()
-    this.folder = 'leaving'
+    if (this.phase === 'left') return []
+    if (this.phase === 'starting') this.began.resolve()
+    this.phase = 'leaving'
     this.visit++
     this.opening.clear()
     this.tryAgain = () => {}
@@ -127,7 +127,7 @@ export class Notes extends TabDrafts {
         if (!await this.keep(note).catch(() => false) || note.unstored.length > 0) refused.set(note, changes)
       }))
     }
-    this.folder = 'left'
+    this.phase = 'left'
     const stays = new Set(unkept())
     const closed = [...this.opened.values()].filter(note => !stays.has(note))
     for (const note of closed) this.close(note)
@@ -152,7 +152,7 @@ export class Notes extends TabDrafts {
   // closed in. A tab that stayed then goes on, else it is gone for good, its drafts still its own folder's: no version is
   // its own, so no move brings it back
   arrive(same: boolean, id: string | null): void {
-    this.folder = 'here'
+    this.phase = 'here'
     this.id = id
     this.began.resolve()
     for (const note of this.opened.values()) {
@@ -210,12 +210,12 @@ export class Notes extends TabDrafts {
 
   // Whether plugins reach the tab, which they don't once its folder is being left, so none edits a text that is being saved
   served(instance: string): boolean {
-    return this.folder === 'here' && this.opened.get(instance)?.left !== true
+    return this.phase === 'here' && this.opened.get(instance)?.left !== true
   }
 
   // Throws once the folder an open was asked in was left
   private stillIn(visit: number): void {
-    if (this.folder !== 'here' || visit !== this.visit) throw new NoteRefused('folder-leaving')
+    if (this.phase !== 'here' || visit !== this.visit) throw new NoteRefused('folder-leaving')
   }
 
   // The instance holding the note, read into a new one the first time. Rejects with NoteRefused when it can't be read,
@@ -223,8 +223,8 @@ export class Notes extends TabDrafts {
   // named by is that note with no read. A note leave says yes to once it is read stays closed, and an open that waited on
   // that one reads it again. Refused folder-leaving, whoever asks, once the notes folder it was asked in is being left
   open(path: string, reads?: (resolved: string) => Promise<boolean>, leave: (read: Read) => Promise<boolean> = async () => false): Promise<string> {
-    if (this.folder === 'starting') return this.began.promise.then(() => this.open(path, reads, leave))
-    if (this.folder !== 'here') return Promise.reject(new NoteRefused('folder-leaving'))
+    if (this.phase === 'starting') return this.began.promise.then(() => this.open(path, reads, leave))
+    if (this.phase !== 'here') return Promise.reject(new NoteRefused('folder-leaving'))
     if (this.id === null) this.askId()
     const { visit } = this
     const known = this.byPath.get(path)
@@ -280,7 +280,7 @@ export class Notes extends TabDrafts {
   // alone, so none while its id couldn't be read
   async reopen(shown: (instance: string, late: boolean) => void): Promise<void> {
     const { visit, id } = this
-    if (this.folder !== 'here' || id === null) return
+    if (this.phase !== 'here' || id === null) return
     const late = (instance: string) => shown(instance, true)
     const refused: string[] = []
     const read = () => this.inTurn(() => this.listedIn(id))
@@ -368,7 +368,7 @@ export class Notes extends TabDrafts {
   private async openGone(path: string, visit: number): Promise<string | null> {
     await this.broughtTo(path)
     const keys = await this.keysOf(() => path)
-    if (this.folder !== 'here' || visit !== this.visit || this.holds(path)) return null
+    if (this.phase !== 'here' || visit !== this.visit || this.holds(path)) return null
     const note = this.add({ text: '', version: '', path }, { ...keys, key: keys.goneKey })
     note.gone = true
     await this.offerDraft(note)
@@ -402,7 +402,7 @@ export class Notes extends TabDrafts {
 
   // None begins once the folder is being left, which saves the text itself
   async save(instance: string): Promise<'saved' | 'stale' | 'locked' | 'refused' | 'gone'> {
-    return this.folder === 'here' ? this.underWay(this.saveNow(instance)) : 'refused'
+    return this.phase === 'here' ? this.underWay(this.saveNow(instance)) : 'refused'
   }
 
   private async saveNow(instance: string): Promise<'saved' | 'stale' | 'locked' | 'refused' | 'gone'> {
@@ -447,7 +447,7 @@ export class Notes extends TabDrafts {
   // The note's text sent to its path over the version it holds. Nothing goes for a tab that closed, whose text is empty,
   // nor once the folder was left
   private async send(note: OpenNote): Promise<Reply> {
-    if (this.folder === 'left' || !this.opened.has(note.instance)) return { ok: false, refusal: { code: 'unavailable' } }
+    if (this.phase === 'left' || !this.opened.has(note.instance)) return { ok: false, refusal: { code: 'unavailable' } }
     const text = this.editors.text(note.instance)
     const changes = note.changes
     const edits = [...note.edits].sort()
@@ -481,7 +481,7 @@ export class Notes extends TabDrafts {
   }
 
   // The draft of a saved text goes, that of one changed since stays. The paths leave the list after it
-  private dropSaved(note: OpenNote, places: readonly Place[]): Promise<void> {
+  private dropSaved(note: OpenNote, places: readonly NotePlace[]): Promise<void> {
     return this.step(note, () => this.inTurn(async () => {
       if (!note.apart && !note.dirty) await this.link.call('storage.delete', { key: note.key })
       await this.unlist(places)
@@ -504,7 +504,7 @@ export class Notes extends TabDrafts {
   // version and answers null
   async takeOver(instance: string): Promise<'saved' | 'stale' | 'locked' | 'refused' | 'gone' | null> {
     const note = this.opened.get(instance)
-    if (this.folder !== 'here' || note === undefined || !this.locked.delete(instance)) return null
+    if (this.phase !== 'here' || note === undefined || !this.locked.delete(instance)) return null
     return this.underWay(this.clearAndSave(note))
   }
 
@@ -727,7 +727,7 @@ export class Notes extends TabDrafts {
     const gone = [...this.opened.values()].reverse().find(open => open.gone && open.path === from)
     if (gone === undefined) return false
     const reviving = this.read(to).then(read => {
-      if (this.folder === 'here' && this.opened.has(gone.instance) && gone.gone && !gone.left && gone.path === from && !this.byPath.has(to) && read.path === to && read.version === gone.version) this.moved(gone, from, to)
+      if (this.phase === 'here' && this.opened.has(gone.instance) && gone.gone && !gone.left && gone.path === from && !this.byPath.has(to) && read.path === to && read.version === gone.version) this.moved(gone, from, to)
     }, () => {}).finally(() => this.reviving.delete(gone.instance))
     this.reviving.set(gone.instance, reviving)
     return true

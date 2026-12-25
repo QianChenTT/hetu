@@ -1,4 +1,4 @@
-import { type Draft, draftKey, draftsOf, DraftSpace, goneKey, offerKey, type Place, refusedNoFolder, refusedRead, sameDraft } from './drafts.ts'
+import { type Draft, draftKey, draftsOf, DraftSpace, goneKey, offerKey, type NotePlace, refusedNoFolder, refusedRead, sameDraft } from './drafts.ts'
 import type { CoreLink, Reply } from './link.ts'
 import type { Editors, NoteNotice, OpenNote, SaveRefusedNotice } from './note-types.ts'
 import { OldDrafts } from './old-drafts.ts'
@@ -32,7 +32,7 @@ export abstract class TabDrafts extends DraftSpace {
   }
 
   // Whether an open tab is the note at the path in the folder, not one that left it
-  protected abstract liveAt(place: Place): boolean
+  protected abstract liveAt(place: NotePlace): boolean
 
   // With over, told only in place of that one, while it is still up. Nothing is told about a tab that closed
   protected tell(notice: NoteNotice, over?: NoteNotice): void {

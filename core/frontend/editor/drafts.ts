@@ -6,10 +6,10 @@ import type { CoreLink, Reply } from './link.ts'
 // on its own is in tab-drafts.ts, the drafts kept before they named a folder in old-drafts.ts
 
 // A note's path in the notes folder with that id, null for a folder whose id couldn't be read, where nothing is kept
-export type Place = { readonly folder: string | null, readonly path: string }
+export type NotePlace = { readonly folder: string | null, readonly path: string }
 
 // edits names the plugins whose edits the text holds, which the save after a Restore names as onBehalf
-export type Draft = Place & { base: string, text: string, at: number, edits: string[] }
+export type Draft = NotePlace & { base: string, text: string, at: number, edits: string[] }
 
 // The storage key of the list of the notes holding drafts, a pair of folder id and path each, since draft keys say nothing
 // of them and no call lists keys. Another key than the list of paths before it, which a hetu older than this one would
@@ -28,12 +28,12 @@ export async function hashedKey(text: string): Promise<string> {
 
 // Where a note's draft is kept, one key per folder and path, so a note at the same path in another folder never shares
 // it. No path holds a NUL. Empty with no folder's id, a key nothing is read from or written to
-export async function draftKey({ folder, path }: Place): Promise<string> {
+export async function draftKey({ folder, path }: NotePlace): Promise<string> {
   return folder === null ? '' : hashedKey(`folder\u0000${folder}\u0000${path}`)
 }
 
 // Where the draft of a tab whose note left the path is kept, apart from the draft of a note opened at the path since
-export function goneKey({ folder, path }: Place): Promise<string> {
+export function goneKey({ folder, path }: NotePlace): Promise<string> {
   return draftKey({ folder, path: `${path}\u0000gone` })
 }
 
@@ -61,17 +61,17 @@ export function draftsOf(value: unknown, folder: string | null): Draft[] | undef
   return drafts.every((draft): draft is Draft => draft !== null && draft.folder === folder) ? drafts : undefined
 }
 
-const nameOf = ({ folder, path }: Place) => `${folder}\u0000${path}`
+const nameOf = ({ folder, path }: NotePlace) => `${folder}\u0000${path}`
 
 // The list as stored: its notes by name, with a path an action takes, and what it holds of another shape, which goes back
 // with them
-type Listed = { places: Map<string, Place>, other: unknown[] }
+type Listed = { places: Map<string, NotePlace>, other: unknown[] }
 
 // The ones listed last up to the cap. Null for a value that is no list, which is never written over
 export function listOf(value: unknown): Listed | null {
   if (value === null || value === undefined) return { places: new Map(), other: [] }
   if (!Array.isArray(value)) return null
-  const places: Place[] = []
+  const places: NotePlace[] = []
   const other: unknown[] = []
   for (const each of value as unknown[]) {
     const [folder, path] = Array.isArray(each) ? each as unknown[] : []
@@ -87,7 +87,7 @@ export const refusedRead: Reply = { ok: false, refusal: { code: 'failed' } }
 export const refusedNoFolder: Reply = { ok: false, refusal: { code: 'folder-unknown' } }
 
 // An open tab as its drafts see it. stored is the draft that holds its text on disk, which text typed since isn't in
-export type DraftTab = Place & { readonly dirty: boolean, readonly stored: Draft | null }
+export type DraftTab = NotePlace & { readonly dirty: boolean, readonly stored: Draft | null }
 
 // The window's storage space as the notes keep their drafts in it
 export abstract class DraftSpace {
@@ -107,7 +107,7 @@ export abstract class DraftSpace {
   protected abstract readonly opened: ReadonlyMap<string, DraftTab>
 
   // A tab on the note has text that isn't saved
-  protected unsaved({ folder, path }: Place): boolean {
+  protected unsaved({ folder, path }: NotePlace): boolean {
     return [...this.opened.values()].some(tab => tab.path === path && tab.folder === folder && tab.dirty)
   }
 
@@ -150,7 +150,7 @@ export abstract class DraftSpace {
 
   // Written only with a note it doesn't hold. A refusal keeps no draft from being kept, and the next one asks again. True
   // once each is on it
-  protected async enlist(places: readonly Place[]): Promise<boolean> {
+  protected async enlist(places: readonly NotePlace[]): Promise<boolean> {
     const known = places.filter(place => place.folder !== null)
     const listed = await this.list()
     if (listed === null) return false
@@ -160,7 +160,7 @@ export abstract class DraftSpace {
 
   // The notes leave the list in one write, each once no draft is kept for it and no tab on it has text that will be, whose
   // draft may be about to be sent
-  protected async unlist(places: readonly Place[]): Promise<void> {
+  protected async unlist(places: readonly NotePlace[]): Promise<void> {
     const listed = await this.list()
     if (listed === null) return
     const held = await Promise.all(places.map(async place => !listed.places.has(nameOf(place)) || (await this.keptFor(place))?.length !== 0))
@@ -170,7 +170,7 @@ export abstract class DraftSpace {
 
   // The note's own draft is deleted when it holds the text just read of it, as a save that landed and stopped before it
   // deleted the draft leaves it. True when it was
-  protected async dropLanded(place: Place, text: string): Promise<boolean> {
+  protected async dropLanded(place: NotePlace, text: string): Promise<boolean> {
     const key = await draftKey(place)
     return this.inTurn(async () => {
       const kept = await this.keptAt(key, place)
@@ -193,7 +193,7 @@ export abstract class DraftSpace {
     await this.unlist([note])
   }
 
-  private async writeList(places: [string, Place][]): Promise<boolean> {
+  private async writeList(places: [string, NotePlace][]): Promise<boolean> {
     const other = this.listed?.other ?? []
     const set = await this.link.call('storage.set', { key: LIST, value: [...other, ...places.map(([, { folder, path }]) => [folder, path])] })
     if (set.ok) this.listed = { places: new Map(places), other }
@@ -202,7 +202,7 @@ export abstract class DraftSpace {
 
   // The note's drafts, its own key's and the gone key's with the offers kept aside for each, or null when none was found
   // and one couldn't be read
-  protected async keptFor(place: Place): Promise<Draft[] | null> {
+  protected async keptFor(place: NotePlace): Promise<Draft[] | null> {
     const found = []
     for (const key of [await draftKey(place), await goneKey(place)]) found.push(await this.keptAt(key, place), await this.keptAt(offerKey(key), place))
     const drafts = found.flatMap(kept => kept ?? [])
@@ -210,7 +210,7 @@ export abstract class DraftSpace {
   }
 
   // The note's drafts under the key, the newest last, undefined when they couldn't be read or one isn't known to be its
-  protected async keptAt(key: string, { folder, path }: Place): Promise<Draft[] | undefined> {
+  protected async keptAt(key: string, { folder, path }: NotePlace): Promise<Draft[] | undefined> {
     if (key === '') return undefined
     const got = await this.link.call('storage.get', { key })
     const drafts = got.ok ? draftsOf(got.result, folder) : undefined

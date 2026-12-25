@@ -1,6 +1,6 @@
 import { actionPathProblem } from '../../api/paths.ts'
 import { later } from '../lib/later.ts'
-import { type Draft, draftKey, goneKey, hashedKey, offerKey, type Place, sameDraft } from './drafts.ts'
+import { type Draft, draftKey, goneKey, hashedKey, offerKey, type NotePlace, sameDraft } from './drafts.ts'
 import type { CoreLink, Reply } from './link.ts'
 
 // The drafts kept before each named its notes folder: under a key made of the path alone, their paths on a list of their
@@ -22,8 +22,8 @@ const REST_MS = 100
 
 export type DraftShelf = {
   // True once each note is on the list
-  enlist(places: readonly Place[]): Promise<boolean>
-  keptAt(key: string, place: Place): Promise<Draft[] | undefined>
+  enlist(places: readonly NotePlace[]): Promise<boolean>
+  keptAt(key: string, place: NotePlace): Promise<Draft[] | undefined>
   setAside(key: string, drafts: readonly Draft[]): Promise<Reply>
   // Whether an open tab keeps its text under the key, where it would write over what is put there
   isTabs(key: string): boolean
@@ -38,7 +38,7 @@ function ownerOf(value: unknown): Owner | null | undefined {
 
 // The note's drafts under a key of before, one kept before drafts named their plugins naming none. Undefined when any is
 // something else, which no hetu offered and which stays where it is
-function oldDraftsOf(value: unknown, place: Place): Draft[] | undefined {
+function oldDraftsOf(value: unknown, place: NotePlace): Draft[] | undefined {
   const drafts: Draft[] = []
   for (const each of (Array.isArray(value) ? value : [value]) as unknown[]) {
     const { folder, path, base, text, at, edits } = (each ?? {}) as Record<string, unknown>
@@ -88,11 +88,11 @@ export class OldDrafts {
   }
 
   // Whether the old keys of a note about to be opened may hold a draft that was on no list, as the cap leaves some
-  mayHold({ folder, path }: Place): boolean {
+  mayHold({ folder, path }: NotePlace): boolean {
     return folder !== null && this.owner?.folder === folder && !this.looked.has(path)
   }
 
-  async lookFor(place: Place): Promise<void> {
+  async lookFor(place: NotePlace): Promise<void> {
     if (await this.move(place)) this.looked.add(place.path)
   }
 
@@ -104,7 +104,7 @@ export class OldDrafts {
     return this.link.call('storage.get', { key })
   }
 
-  private async moveAll(places: readonly Place[]): Promise<boolean> {
+  private async moveAll(places: readonly NotePlace[]): Promise<boolean> {
     if (!await this.shelf.enlist(places)) return false
     let all = true
     for (const [n, place] of places.entries()) {
@@ -118,7 +118,7 @@ export class OldDrafts {
   // The note's four keys, each to its own of the folder. One written there before a start was cut off is only deleted
   // here. A key there that holds another draft, or is an open tab's, isn't written over: the draft goes aside for it. False
   // while a call was refused
-  private async move(place: Place): Promise<boolean> {
+  private async move(place: NotePlace): Promise<boolean> {
     const [own, gone] = [await hashedKey(place.path), await hashedKey(`${place.path}\u0000gone`)]
     const [ownNow, goneNow] = [await draftKey(place), await goneKey(place)]
     let all = true
@@ -131,7 +131,7 @@ export class OldDrafts {
     return all
   }
 
-  private async moveOne(place: Place, drafts: Draft[], from: string, to: string): Promise<boolean> {
+  private async moveOne(place: NotePlace, drafts: Draft[], from: string, to: string): Promise<boolean> {
     const there = await this.shelf.keptAt(to, place)
     if (there === undefined) return false
     const more = drafts.filter(draft => !there.some(each => sameDraft(each, draft)))
