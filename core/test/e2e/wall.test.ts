@@ -1,9 +1,6 @@
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
-import { buildPlugin } from '../../sdk/build/esbuild.ts'
-import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
-import { cleanup, exited, launch, logged, temp, until, workersPage } from './helpers.ts'
+import { cleanup, exited, launch, logged, temp, until, workersPage, addPlugin, builtWorker, dataWithNotes } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -27,18 +24,8 @@ const read = [{ type: 'luoshu.read' as const, paths: ['**'] }]
 // off, so what is under test is the wall and not a grant
 async function prepared(): Promise<{ dataDir: string, installDir: string }> {
   const installDir = await temp()
-  const folder = await temp()
-  await writeFolder(folder, { 'notes/a.md': 'hello from the luoshu' })
-  const source = await temp()
-  await writeFolder(source, { 'src/worker.ts': hello })
-  const [built] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
-  const dataDir = await temp()
-  const store = new StateStore(dataDir)
-  await store.writeSwitches({ ...defaultSwitches(), off: ['gate'] })
-  await store.writeLuoshu({ folder })
-  const root = path.join(dataDir, 'plugins', 'hello')
-  await writeFolder(root, filesFor(workerManifest('hello', { requires: ['luoshu'], capabilities: read }), { 'worker.js': built.text }))
-  await writeApproved(store, 'hello', root, { granted: read })
+  const { dataDir } = await dataWithNotes({ 'notes/a.md': 'hello from the luoshu' }, { off: ['gate'] })
+  await addPlugin(dataDir, 'hello', { requires: ['luoshu'], capabilities: read }, { 'worker.js': await builtWorker(hello) }, { granted: read })
   return { dataDir, installDir }
 }
 

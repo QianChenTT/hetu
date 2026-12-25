@@ -1,7 +1,7 @@
 import type { ElectronApplication, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { SETTLED } from '../waits.ts'
-import { cleanup, counting, dataWith, launch, logged, until, workersPage } from './helpers.ts'
+import { cleanup, counting, dataWith, launch, logged, until, workersPage, pluginWorker } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -88,11 +88,7 @@ Promise.allSettled(pending).then(() => setTimeout(() => { results.done = true },
 // Each plugin's worker, in the renderer of its own
 async function probes(app: ElectronApplication, names: readonly string[]): Promise<Map<string, Worker>> {
   const byName = new Map<string, Worker>()
-  for (const name of names) {
-    const page = await workersPage(app, name)
-    await until(() => page.workers().length === 1)
-    byName.set(name, page.workers()[0])
-  }
+  for (const name of names) byName.set(name, await pluginWorker(app, name))
   return byName
 }
 

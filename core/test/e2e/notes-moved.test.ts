@@ -3,13 +3,10 @@ import path from 'node:path'
 import type { ElectronApplication, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
-import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { DRAFT_GRACE_CAP_MS, HIDE_WITHIN_MS } from '../../backend/runtime/quit.ts'
-import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { isAnyDraft, isKeptDraft } from '../draft-files.ts'
 import { openTrusted } from '../drive.ts'
-import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
-import { cleanup, editorPage, events, exited, launch, logged, openByHand, pageAt, slowWrites, temp, tick, until, visibleWindows, workersPage, writeOpener } from './helpers.ts'
+import { cleanup, editorPage, events, exited, launch, logged, openByHand, pageAt, slowWrites, temp, tick, until, visibleWindows, writeOpener, addPlugin, builtWorker, dataWithNotes, pluginWorker } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -47,26 +44,15 @@ async function launched(dataDir: string) {
 }
 
 async function started(notes: Record<string, string>) {
-  const folder = await temp()
-  for (const [name, text] of Object.entries(notes)) await writeFile(path.join(folder, name), text)
-  const dataDir = await temp()
-  const store = new StateStore(dataDir)
-  await store.writeSwitches(defaultSwitches())
-  await store.writeLuoshu({ folder })
-  const source = await temp()
-  await writeFolder(source, { 'src/worker.ts': fixture })
-  const [built] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
+  const { dataDir, folder } = await dataWithNotes(notes)
+  const built = await builtWorker(fixture)
   const granted: Capability[] = [{ type: 'ui.view' }, { type: 'luoshu.read', paths: ['**'] }, { type: 'luoshu.write', paths: ['**'] }, { type: 'ui.edit', paths: ['**'] }]
-  const root = path.join(dataDir, 'plugins', 'mover')
-  await writeFolder(root, filesFor(workerManifest('mover', { capabilities: granted }), { 'worker.js': built.text }))
   // Approved with each item's first use confirmed, so its writes ask nothing
-  await writeApproved(store, 'mover', root, { granted, class: 4, confirmed: granted })
+  await addPlugin(dataDir, 'mover', { capabilities: granted }, { 'worker.js': built }, { granted, class: 4, confirmed: granted })
   await writeOpener(dataDir)
   const { app, editor } = await launched(dataDir)
   await until(() => logged(dataDir, 'plugin.started', { plugin: 'mover' }))
-  const page = await workersPage(app, 'mover')
-  await until(() => page.workers().length === 1)
-  return { app, editor, folder, dataDir, worker: page.workers()[0] as Worker }
+  return { app, editor, folder, dataDir, worker: await pluginWorker(app, 'mover') }
 }
 
 const shown = (editor: Awaited<ReturnType<typeof editorPage>>) => editor.locator('.editor:not([hidden]) .cm-content')
