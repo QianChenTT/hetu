@@ -50,7 +50,7 @@ const YOUNG_MS = 5000
 // runs, whichever user or path it comes by. On macOS and Linux that lock is given up once its socket in the temp folder
 // can't be reached, though its hetu still runs, so the pid decides. A lock from before this boot of the machine is stale
 // whatever its pid. Reuse within one uptime still reads as live there
-// https://source.chromium.org/chromium/chromium/src/+/main:chrome/browser/process_singleton_posix.cc
+// https://source.chromium.org/chromium/chromium/src/+/refs/tags/156.0.8078.159:chrome/browser/process_singleton_posix.cc
 async function holderOf(file: string, platform: string): Promise<string | null> {
   if (platform === 'win32') return null
   let text: string
