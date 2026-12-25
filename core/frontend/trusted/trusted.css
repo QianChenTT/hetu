@@ -105,17 +105,15 @@ details[open] > summary[aria-disabled="true"]::before { content: " -  " / ""; }
 /* Text: a group is twice as far from the next as what is in it, a list's lines told apart by a mark */
 .waiting section { margin-bottom: var(--R); }
 .panel > * + *, .advanced > * + * { margin-top: var(--R); }
-.content p + p, .item, .limit, .identity + .identity { margin-top: calc(var(--R) / 4); }
+.content p + p, .limit { margin-top: calc(var(--R) / 4); }
 .content li { position: relative; padding-left: 2ch; }
 .content ul > li::before { content: "·" / ""; position: absolute; left: 0; }
 h2 { margin-bottom: calc(var(--R) / 2); border-bottom: 1px solid var(--t14); }
 :is(h1, summary, #panel, .stopped, input[type="checkbox"]):focus-visible { outline-offset: 0; }
 /* A button that doesn't fit goes to the next row whole and its words wrap only where a row of its own is too short */
-.plugin, .install-controls, .stopped, .decide, .install-bar, .limit, p:has(> button):not(.identity) { display: flex; flex-wrap: wrap; gap: 0 1ch; }
-:is(.plugin, .install-controls, .stopped) > :not(button), .limit > p { flex: 0 0 100%; min-width: 0; }
+.install-controls, .stopped, .decide, .install-bar, .limit, p:has(> button) { display: flex; flex-wrap: wrap; gap: 0 1ch; }
+:is(.install-controls, .stopped) > :not(button), .limit > p { flex: 0 0 100%; min-width: 0; }
 .installing > button { display: flex; }
-.plugin { padding: 8px 0; border-bottom: 1px solid var(--t14); }
-.item { padding-left: 2ch; }
 .limit .field { flex-basis: 12ch; }
 .install-controls { margin-bottom: calc(var(--R) / 2); }
 .why { color: var(--t70); }
@@ -132,7 +130,6 @@ h2 { margin-bottom: calc(var(--R) / 2); border-bottom: 1px solid var(--t14); }
 }
 
 .request h1,
-.identity,
 .entry-head > .name {
   overflow-wrap: anywhere;
 }
@@ -242,8 +239,6 @@ button.twist-name[aria-expanded="true"][aria-disabled="true"]::before { content:
 .entry-body > .actions-of, .entry-body > .facts { margin-top: calc(var(--R) / 2); }
 .apart { border-top: 1px solid var(--t14); padding-top: calc(var(--R) / 4); }
 .entry .request { margin: calc(var(--R) / 4) 0; }
-.plugins > .foot { margin-top: var(--R); padding: calc(var(--R) / 4) 0 0; }
-.plugins > .fold-line { padding-top: calc(var(--R) / 4); }
 /* Its height counts the gap under what it holds */
 .above { display: flow-root; }
 /* Room for the class in a column of its own */

@@ -229,7 +229,6 @@ function Entry({ name, rowKey, row }: { name: string, rowKey: string, row: Plugi
           {row.locked && <p>Locked while the security view is off</p>}
           {row.why !== null && <p>{row.why}</p>}
           {row.limitsWay && <p><LimitsWay /></p>}
-          {row.effect !== null && <p className="muted">{row.effect}</p>}
           {open ? <Opened row={row} /> : <AtRest row={row} />}
         </div>
       )}
