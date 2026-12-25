@@ -28,11 +28,9 @@ export async function holds(absolute: string, file: Opened): Promise<boolean> {
 
 // Whether the name holds the file given at the version given, file as it was before that version was hashed. A write in
 // place keeps the file id, so a file whose size or modified time differs is hashed again. Only other bytes are a change:
-// a program that sets the time or writes the same bytes again made none
+// a program that sets the time or writes the same bytes again made none. All of it through one handle, then the name
+// once more, since a note opened by name can be a link where the system has no flag against it
 export async function holdsVersion(absolute: string, file: BigIntStats, version: string): Promise<boolean> {
-  const there = await lstat(absolute, { bigint: true }).catch(() => null)
-  if (there === null || !same(there, file)) return false
-  if (there.size === file.size && there.mtimeNs === file.mtimeNs) return true
   let handle: FileHandle
   try {
     handle = await open(absolute, NOTE_READ)
@@ -42,8 +40,12 @@ export async function holdsVersion(absolute: string, file: BigIntStats, version:
     throw err
   }
   try {
-    return same(await handle.stat({ bigint: true }), file) && await hashOpen(handle) === version
+    const now = await handle.stat({ bigint: true })
+    if (!same(now, file)) return false
+    const untouched = now.size === file.size && now.mtimeNs === file.mtimeNs
+    if (!untouched && await hashOpen(handle) !== version) return false
   } finally {
     await handle.close()
   }
+  return holds(absolute, file)
 }
