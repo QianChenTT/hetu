@@ -128,21 +128,23 @@ export class Notes extends DraftSpace {
   }
 
   // Each note holding a draft opened with it offered, as a page that loads does. shown hears of the one kept last of
-  // those opened. A path refused with no word on where its note is keeps its entry and is tried once more on the next
+  // those opened and
+  // whether a later core.security pass opened it. A path refused with no word on where its note is keeps its entry and is tried once more on the next
   // core.security, as is a list refused here
-  async reopen(shown: (instance: string) => void): Promise<void> {
+  async reopen(shown: (instance: string, late: boolean) => void): Promise<void> {
+    const late = (instance: string) => shown(instance, true)
     const refused: string[] = []
     const read = () => this.inTurn(() => this.list())
     const listed = await read()
     let unread = listed === null
     this.link.on('core.security', () => {
       const again = refused.splice(0)
-      if (again.length > 0) void this.reopenEach(again, [], shown)
+      if (again.length > 0) void this.reopenEach(again, [], late)
       if (!unread) return
       unread = false
-      void read().then(late => this.reopenEach([...late ?? []], refused, shown))
+      void read().then(paths => this.reopenEach([...paths ?? []], refused, late))
     })
-    await this.reopenEach([...listed ?? []], refused, shown)
+    await this.reopenEach([...listed ?? []], refused, instance => shown(instance, false))
   }
 
   // The draft kept last first, a few at once, so one slow read holds no other back. A path with no draft leaves the list
@@ -256,12 +258,12 @@ export class Notes extends DraftSpace {
     // A lock answers with no holder, so the notice names none
     if (code === 'stale' || code === 'locked') {
       if (code === 'locked') this.locked.add(instance)
-      // The notice says a draft is kept, so a clean text is unsaved from now, and an outside save's replace held for the
-      // composition's end is dropped
+      // The notice says whether the text is kept as a draft, so a clean one is unsaved from now, and an outside save's
+      // replace held for the composition's end is dropped
       this.replaceAfterComposing.release(instance)
       if (!note.dirty) this.changed(instance)
-      await this.keep(note)
-      this.tell({ kind: code, instance, path: note.path })
+      const kept = await this.keep(note)
+      this.tell({ kind: code, instance, path: note.path, ...kept ? {} : { unkept: true } })
       return code
     }
     this.refused(note, code, written.refusal?.reason)

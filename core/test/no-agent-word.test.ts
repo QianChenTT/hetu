@@ -17,10 +17,6 @@ export type Place = { place: string, word: string, why: string }
 export const allowed: readonly Place[] = [
   { place: 'frontend/editor/page.ts', word: 'userAgent', why: 'the browser\'s own name for the text it reads to tell macOS from Windows' },
   { place: 'frontend/lib/window-bar.tsx', word: 'userAgent', why: 'the browser\'s own name for the text it reads to tell macOS, where the system keeps its own window buttons' },
-  { place: 'backend/boot/state.ts', word: 'agents', why: 'a field of a format 2 entry, which the reader for format 2 names to drop' },
-  { place: 'backend/boot/state.ts', word: 'revokedAgents', why: 'a field of a format 2 switches file, which the reader for format 2 names to drop' },
-  { place: 'backend/boot/README.md', word: 'agents', why: 'names the format 2 field the reader drops' },
-  { place: 'backend/boot/README.md', word: 'revokedAgents', why: 'names the format 2 field the reader drops' },
   { place: 'backend/lib/github.ts', word: 'agent', why: 'the user-agent header, which GitHub\'s API asks every request to send' },
 ]
 

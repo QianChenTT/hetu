@@ -129,7 +129,8 @@ describe('a tier 0 instance', () => {
       expect(low.files).toEqual(['skipped.json'])
       expect(JSON.parse(await readFile(path.join(run, low.name, 'skipped.json'), 'utf8')).reason).toMatch(/^skipped for memory: 0\.50 GB free/)
     } finally {
-      await rm(run, { recursive: true, force: true })
+      // Windows can hold a file of the app killed above a moment longer
+      await rm(run, { recursive: true, force: true, maxRetries: 5 })
     }
   })
 

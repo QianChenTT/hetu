@@ -46,6 +46,16 @@ function drawn() {
 }
 
 describe("the drawer's layout failing", () => {
+  it('says no view is in front in main while the plain layout draws (EP-95.2)', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { ui, state } = drawn()
+    ui.viewDropped('v1', 'main', 0, 0)
+    expect(ui.viewInMain()).toBe(true)
+    failing.add('state')
+    ui.state(state(1300))
+    expect(ui.viewInMain()).toBe(false)
+  })
+
   const calls: [string, (ui: UiPort) => void][] = [
     ['state', ui => ui.state({ width: 1300, height: 900, views: ui.views.list([]), editors: ['n1'], current: 'n1', slots: {} })],
     ['drop', ui => ui.viewDropped('v1', 'right', 1, 0)],

@@ -14,6 +14,7 @@ import { CORE_KEY_NAMES, type CoreKey, coreKeyOf, keyName } from '../../api/keys
 import { Layers } from './layers.ts'
 import { CoreLink } from './link.ts'
 import type { MenuActs, MenuData } from './menu.tsx'
+import type { NoteNotice } from './note-types.ts'
 import { type NoteRefused, Notes } from './notes.ts'
 import { openFailedText, type NoteAction } from './note-bar.ts'
 import { FOCUS_HOLD_MS, FOCUS_WATCH_MS, Frames } from './frames.ts'
@@ -460,9 +461,12 @@ function start(bridge: WindowBridge): void {
       endNotice(id)
     },
     dismiss: endNotice,
-    'take-over': id => void theNotes.takeOver(id).then(saved => {
-      if (saved !== null) settled(id, saved)
-    }),
+    'take-over': id => {
+      const up = store.snapshot().notices.get(id)
+      void theNotes.takeOver(id).then(saved => {
+        if (saved !== null) settled(id, saved, up)
+      })
+    },
   }
 
   // Focus from a note bar button that went: to the layer over the note when one is open, else the note's editor or, with
@@ -543,12 +547,18 @@ function start(bridge: WindowBridge): void {
 
   async function save(): Promise<void> {
     const id = views.current()
-    if (id !== null) settled(id, await theNotes.save(id))
+    if (id === null) return
+    const up = store.snapshot().notices.get(id)
+    settled(id, await theNotes.save(id), up)
   }
 
-  // A save that landed clears the note's notice, a draft's offer aside
-  function settled(id: string, saved: Awaited<ReturnType<Notes['save']>>): void {
-    if (saved === 'saved' && store.snapshot().notices.get(id)?.kind !== 'draft') store.dropNotice(id)
+  // A save that landed clears the note's notice, a draft's offer aside. up is the one that was up as the save began: one
+  // told since stays while the note has unsaved text or is gone, but for a draft's offer, which save() tells over it
+  function settled(id: string, saved: Awaited<ReturnType<Notes['save']>>, up: NoteNotice | undefined): void {
+    const notice = store.snapshot().notices.get(id)
+    const note = theNotes.opened.get(id)
+    const holds = notice !== up && (note?.dirty === true || note?.gone === true)
+    if (saved === 'saved' && notice?.kind !== 'draft' && !holds) store.dropNotice(id)
     store.noteChanged(id)
     theLayers.schedule()
   }
@@ -753,9 +763,10 @@ function start(bridge: WindowBridge): void {
   void settings.load().then(() => {
     ui.arrangementLoaded(settings.arrangement)
     // The notes holding drafts open beside whatever the human works in, with no focus. The one kept last becomes current
-    // only with none current
-    void theNotes.reopen(id => {
-      if (views.current() === null) views.show(id, false)
+    // only with none current, and one that came late never takes the place of a view in front in main
+    void theNotes.reopen((id, late) => {
+      if (late && ui.viewInMain()) theLayers.schedule()
+      else if (views.current() === null) views.show(id, false)
     })
     return readViews()
   })

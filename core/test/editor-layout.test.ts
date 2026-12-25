@@ -61,6 +61,27 @@ describe("the drawer's layout", () => {
     expect(columnOf(held.tree, 'v2')).toBe('col-left')
   })
 
+  it('says a view is in front in main only while it draws one there (EP-95.2)', () => {
+    const { layout, held } = started({ places: { 'p/board': { column: 'main', order: 0, byHand: true } } })
+    expect(layout.viewInMain()).toBe(false)
+    layout.state(state())
+    // A view in main waits behind the note until the human picks it
+    expect(layout.viewInMain()).toBe(false)
+    layout.event('t-v2', 'click')
+    expect(layout.viewInMain()).toBe(true)
+    expect(nodes(held.tree).filter(node => node.kind === 'editor')).toEqual([])
+    // Gone, it leaves the note in main though the arrangement still names it
+    layout.state(state({ views: [view('v1', 'tree')] }))
+    expect(layout.viewInMain()).toBe(false)
+    layout.state(state())
+    expect(layout.viewInMain()).toBe(true)
+    layout.close('v2')
+    expect(layout.viewInMain()).toBe(false)
+    layout.open('v2')
+    layout.noteOpened()
+    expect(layout.viewInMain()).toBe(false)
+  })
+
   it('moves a dropped view and keeps where the human put it', () => {
     const { layout, held } = started()
     layout.state(state())

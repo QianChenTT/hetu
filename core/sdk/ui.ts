@@ -1,6 +1,6 @@
 import type { Op, UiEvent, UiNode, UiTopic } from '../api/ui.ts'
 import { MAX_OPS } from '../api/ui-limits.ts'
-import type { Editor } from './editor.ts'
+import type { Editor, EditorClient } from './editor.ts'
 
 // ctx.ui: a plugin's views, drawn as trees of the drawer's building blocks. The drawer lays them out itself. A plugin
 // draws a whole tree each time, as React does, and the SDK sends the drawer only what changed. A new editor page
@@ -16,8 +16,11 @@ export type UiClient = {
     draw(instance: string, tree: UiNode): Promise<void>
     // A message to the frame drawing the instance
     post(instance: string, data: unknown): Promise<void>
-    // Bindings that fire while focus is in one of the plugin's instances
-    bind(bindings: { key: string, command: string }[]): Promise<void>
+    // Bindings that fire while focus is in one of the plugin's instances. With no editor page it resolves, the
+    // bindings kept and sent once one connects, so resolving doesn't say a page took them. A plugin that holds no
+    // ui item never gets a page, so its bindings are never sent. A connected page that refuses them rejects. A page
+    // that refuses them on connect says nothing. Asked as a page goes, it waits for the next one
+    bind: EditorClient['bind']
   }
   on<T extends UiTopic>(topic: T, handler: (event: Extract<UiEvent, { topic: T }>) => void): void
 }
@@ -70,8 +73,8 @@ export class Ui implements UiClient {
     this.drawer = drawer
     drawer.onConnect(() => {
       this.trees.clear()
-      // Rejected when this drawer page goes too or refuses them, so it runs without the bindings until the next connect
-      // binds them again
+      // Rejected when this drawer page refuses them, so it runs without the bindings until the next connect binds them
+      // again
       if (this.bindings !== null) drawer.call('view.bind', { bindings: this.bindings }).catch(() => {})
     })
     drawer.listen<{ instance: string }>('view.closed', event => this.trees.delete(event.instance))

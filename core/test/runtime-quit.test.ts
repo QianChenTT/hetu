@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Caller } from '../api/envelope.ts'
-import { afterFailure, BOX_GRACE_MS, closeBecomesQuit, DRAFT_GRACE_CAP_MS, Ending, HIDE_WITHIN_MS, QUIT_GRACE_MS, QuitRun, quitInOrder, relaunches, tellStartFailed, stoppedBox, type FailureParts } from '../backend/runtime/quit.ts'
+import { afterFailure, BOX_GRACE_MS, closeBecomesQuit, DRAFT_GRACE_CAP_MS, Ending, HIDE_WITHIN_MS, QUIT_DEADLINES, QUIT_GRACE_MS, QuitRun, quitInOrder, relaunches, stoppedBox, tellStartFailed, type FailureParts } from '../backend/runtime/quit.ts'
 
 const never = () => new Promise<void>(() => {})
 const later = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
 // The joined core's quit seams, writing down each call and when it settled
-function parts(over: { leave?: () => Promise<void>, shutdown?: () => Promise<void>, flush?: () => Promise<void>, close?: () => void, release?: () => Promise<void> } = {}) {
+function parts(over: { leave?: () => Promise<void>, shutdown?: () => Promise<void>, leftovers?: () => Promise<void>, flush?: () => Promise<void>, close?: () => void, release?: () => Promise<void> } = {}) {
   const calls: string[] = []
   let flushes = 0
   return {
@@ -22,6 +22,11 @@ function parts(over: { leave?: () => Promise<void>, shutdown?: () => Promise<voi
           calls.push('shutdown')
           await (over.shutdown ?? (async () => {}))()
           calls.push('shutdown done')
+        },
+        closeStagings: async () => {
+          calls.push('leftovers')
+          await (over.leftovers ?? (async () => {}))()
+          calls.push('leftovers done')
         },
       },
       router: {
@@ -47,25 +52,25 @@ function parts(over: { leave?: () => Promise<void>, shutdown?: () => Promise<voi
   }
 }
 
-const deadlines = { leave: 50, shutdown: 50, flush: 50, release: 50 }
+const deadlines = { leave: 50, shutdown: 50, leftovers: 50, flush: 50, release: 50 }
 
 describe('quit', () => {
-  it('runs leave, shutdown, a flush, close, a flush and release, each waiting for the one before', async () => {
+  it('runs leave, shutdown, leftovers, a flush, close, a flush and release, each waiting for the one before', async () => {
     const { calls, parts: quit } = parts({ shutdown: () => later(10), flush: () => later(5) })
     const missed = await quitInOrder(quit, deadlines)
     expect(calls).toEqual([
-      'leave', 'leave done', 'shutdown', 'shutdown done', 'flush 1', 'flush 1 done', 'close', 'flush 2', 'flush 2 done',
+      'leave', 'leave done', 'shutdown', 'shutdown done', 'leftovers', 'leftovers done', 'flush 1', 'flush 1 done', 'close', 'flush 2', 'flush 2 done',
       'release', 'release done',
     ])
     expect(missed).toEqual([])
   })
 
   it('goes on past a step that never settles once its deadline passes and says which', async () => {
-    const { calls, parts: quit } = parts({ leave: never, shutdown: never, flush: never })
+    const { calls, parts: quit } = parts({ leave: never, shutdown: never, leftovers: never, flush: never })
     const started = Date.now()
     const missed = await quitInOrder(quit, deadlines)
-    expect(calls).toEqual(['leave', 'shutdown', 'flush 1', 'close', 'flush 2', 'release', 'release done'])
-    expect(missed).toEqual(['leave: no answer in 50 ms', 'shutdown: no answer in 50 ms', 'flush: no answer in 50 ms', 'flush: no answer in 50 ms'])
+    expect(calls).toEqual(['leave', 'shutdown', 'leftovers', 'flush 1', 'close', 'flush 2', 'release', 'release done'])
+    expect(missed).toEqual(['leave: no answer in 50 ms', 'shutdown: no answer in 50 ms', 'leftovers: no answer in 50 ms', 'flush: no answer in 50 ms', 'flush: no answer in 50 ms'])
     expect(Date.now() - started).toBeLessThan(1000)
   })
 
@@ -335,6 +340,11 @@ describe('a quit and the editor window closing', () => {
 })
 
 describe('the limits of a quit', () => {
+  // A disk that stopped answering costs a quit the sum of these, so each but the shutdown's is a moment
+  it('gives a marker\'s delete, the install leftovers, a flush and the lock two seconds each and the shutdown thirty', () => {
+    expect(QUIT_DEADLINES).toEqual({ leave: 2000, shutdown: 30_000, leftovers: 2000, flush: 2000, release: 2000 })
+  })
+
   it('gives a save five seconds, the windows a quarter of one on the screen and the native box its own 750 ms (EP-23.16)', () => {
     expect([DRAFT_GRACE_CAP_MS, HIDE_WITHIN_MS, BOX_GRACE_MS]).toEqual([5000, 250, 750])
   })
