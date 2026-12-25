@@ -87,7 +87,7 @@ function start(bridge: WindowBridge): void {
   let layers: Layers | null = null
   let frames: Frames | null = null
   const views = new EditorViews(element('editors'), store, viewHooks(store, () => ({ notes, drawer, layers }), drawRawSoon, endNotice, mac), styleNonce, mac)
-  const theNotes = new Notes(link, views, notice => store.setNotice(notice))
+  const theNotes = new Notes(link, views, (notice, over) => store.setNotice(notice, over))
   notes = theNotes
   const theDrawer = new Drawer(link, () => views.instances(), (instance, plugin) => theNotes.edited(instance, plugin), {
     mac,
