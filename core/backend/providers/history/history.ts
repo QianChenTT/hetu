@@ -8,7 +8,7 @@ import { defaultLimits } from '../../../api/limits.ts'
 import { isDotName, MAX_SCOPE_LENGTH } from '../../../api/scope.ts'
 import { signatureOf, type Call, type HistoryRole, type Opening, type Prepared, type Provider, type ProviderRefusal } from '../../../api/policy-jobs.ts'
 import { canonical, folderState, lastNamed, looked, named, type Canonical } from '../../../lib/canonical.ts'
-import { baseEnv, type Env, findProgram, inside, nullDevice, runClean, setVariable } from '../../../lib/clean-env.ts'
+import { baseEnv, behindLauncher, type Env, findProgram, inside, nullDevice, runClean, setVariable } from '../../../lib/clean-env.ts'
 
 export type HistoryOptions = {
   // The path git is looked up on and the environment the base is read from, hetu's own but in tests
@@ -55,9 +55,10 @@ const SMALL = 1024 * 1024
 const FIELD = '\x1f'
 const RECORD = '\x1e'
 
-// The gits left running in each repo by a close, by the repo's folder. Git for Windows puts a small git.exe on the PATH
-// that starts the real one, so ending it leaves the real one at work. Kept for the whole process, so a history made anew
-// waits for them too
+// The gits left running in each repo by a close, by the repo's folder. A git on the PATH can be a launcher that starts the
+// real one, so ending it leaves the real one at work. history runs the real one of Git for Windows where behindLauncher
+// finds it, and any other launcher leaves its git here. Kept for the whole process, so a history made anew waits for them
+// too
 const left = new Map<string, Set<Promise<void>>>()
 
 function leave(dir: string, over: Promise<void>): void {
@@ -84,7 +85,7 @@ async function untilOver(dir: string, ms: number = defaultLimits.stopGraceMs, de
 
 // Only history writes the repo, one call at a time, each write waits for the gits before it to end and one hetu holds the
 // data folder, so a lock here was left by a git ended mid-write. The one exception is a git still running from a hetu
-// that has ended: any after a crash on macOS or Linux, the real one behind Git for Windows' small git.exe. A lock that is
+// that has ended: any after a crash on macOS or Linux, the real one behind a launcher that history had to run. A lock that is
 // no plain file, or lies in a folder a link leads to, is none of history's
 async function removeLocks(dir: string): Promise<void> {
   const under = path.dirname(path.dirname(dir))
@@ -215,9 +216,11 @@ export function createHistory(options: HistoryOptions = {}): History {
         // Never a git from the notes folder or from hetu's own data
         const found = await findProgram('git', { path: lookup, outside: [under.dataDir, real] })
         if (found === null || inside(real, found)) throw refused('unavailable')
+        // The real git where a launcher was found, so a close ends the git at work and not only what started it
+        const program = await behindLauncher(found, { outside: [under.dataDir, real] })
         const key = createHash('sha256').update(real).digest('hex').slice(0, 16)
         const dir = path.join(home!, key, 'shadow.git')
-        const repo: Repo = { dir, git: found, env: envFor(found) }
+        const repo: Repo = { dir, git: program, env: envFor(program) }
         const marker = path.join(path.dirname(dir), 'folder.txt')
         // folder.txt is written once init is done, so a repo without it may be half made
         if (!await Promise.all([stat(path.join(dir, 'HEAD')), readFile(marker)]).then(() => true, () => false)) {
