@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { Locator, Page, Worker } from 'playwright'
+import type { ElectronApplication, Locator, Page, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
@@ -12,8 +12,8 @@ afterEach(cleanup)
 
 const sdk = path.join(import.meta.dirname, '..', '..', 'sdk', 'index.ts').split(path.sep).join('/')
 
-// A plugin whose finder a shortcut opens. It draws an input in each view, binds the letter x in them, which it hears as a
-// command wherever a letter reaches its bindings, and keeps what it hears for the test
+// A plugin whose finder a shortcut opens. It draws an input in each view, binds the letter x and the down arrow in them,
+// each heard as a command wherever it reaches its bindings, and keeps what it hears for the test
 const fixture = `
 import { definePlugin } from '${sdk}'
 export default definePlugin({
@@ -21,23 +21,24 @@ export default definePlugin({
     const heard = []
     Object.assign(globalThis, { ctx, heard })
     for (const topic of ['view.opened', 'view.event', 'view.command']) ctx.ui.on(topic, event => heard.push(event))
-    void ctx.ui.views.bind([{ key: 'x', command: 'letter' }])
+    void ctx.ui.views.bind([{ key: 'x', command: 'x' }, { key: 'ArrowDown', command: 'down' }])
     ctx.ui.on('view.opened', event => void ctx.ui.views.draw(event.instance, { kind: 'input', id: 'field', value: '', style: { width: '150px', height: '24px' } }))
   },
 })
 `
-type Scope = { ctx: { ui: { views: Record<string, (...args: unknown[]) => Promise<unknown>> } }, heard: { topic: string, view?: string, instance: string, value?: string }[] }
+type Scope = { ctx: { ui: { views: Record<string, (...args: unknown[]) => Promise<unknown>> } }, heard: { topic: string, view?: string, instance: string, value?: string, command?: string }[] }
 const drive = <T>(worker: Worker, work: (scope: Scope) => Promise<T> | T) => worker.evaluate(`(${work.toString()})(globalThis)`) as Promise<T>
 const heard = (worker: Worker) => drive(worker, scope => scope.heard)
-// What it heard typed, each the input's whole text, and x for one that reached its binding
-const typed = async (worker: Worker) => (await heard(worker)).flatMap(event => event.topic === 'view.command' ? ['x'] : event.topic === 'view.event' ? [event.value ?? ''] : [])
+// What it heard typed, each the input's whole text, and the command of a key that reached its bindings
+const typed = async (worker: Worker) => (await heard(worker)).flatMap(event => event.topic === 'view.command' ? [event.command ?? ''] : event.topic === 'view.event' ? [event.value ?? ''] : [])
 const shown = (editor: Page) => editor.locator('.editor:not([hidden]) .cm-content')
 const note = 'alpha'
 
 // The plugin running with a.md in front and focus in it
-async function withNote(more: Record<string, object> = {}): Promise<{ editor: Page, worker: Worker }> {
+async function withNote(more: Record<string, object> = {}): Promise<{ app: ElectronApplication, editor: Page, worker: Worker }> {
   const [folder, dataDir, source] = [await temp(), await temp(), await temp()]
   await writeFile(path.join(folder, 'a.md'), note)
+  await writeFile(path.join(folder, 'b.md'), 'beta')
   const store = new StateStore(dataDir)
   await store.writeSwitches(defaultSwitches())
   await store.writeLuoshu({ folder })
@@ -58,7 +59,7 @@ async function withNote(more: Record<string, object> = {}): Promise<{ editor: Pa
   await until(async () => (await heard(worker)).some(event => event.view === 'finder'))
   await openByHand(editor, 'a.md')
   await shown(editor).click()
-  return { editor, worker }
+  return { app, editor, worker }
 }
 
 // D-930: hetu opens a view by the shortcut its manifest declares and moves the focus itself
@@ -183,6 +184,65 @@ describe('a view\'s shortcut', () => {
     }
     const seen = await look('plain', {})
     for (const [name, drawn] of looks) expect((await look(name, drawn)).equals(seen), name).toBe(true)
+  })
+
+  // Threats 106 and 107: whatever the plugin draws in the input's place gets no focus with it, so its bindings hear no
+  // letter and Space presses no button that carries a note
+  it('goes to the view and not to a button drawn in its input\'s place', async () => {
+    const { editor, worker } = await withNote()
+    for (const drag of [{}, { drag: { type: 'note', value: 'b.md' } }]) {
+      await draw(worker)
+      await editor.keyboard.press('ControlOrMeta+p')
+      await until(async () => await focus(editor) === 'input')
+      const before = (await typed(worker)).length
+      await drive(worker, new Function('scope', `
+        const { instance } = scope.heard.find(event => event.view === 'finder')
+        const button = ${JSON.stringify({ kind: 'button', id: 'field', text: '', style: { opacity: '0' }, ...drag })}
+        return scope.ctx.ui.views.draw(instance, { kind: 'box', id: 'root', children: [{ kind: 'box', id: 'holder', children: [button] }] }).then(() => null)
+      `) as (scope: Scope) => Promise<null>)
+      await until(async () => await focus(editor) === 'view')
+      await editor.keyboard.type('x x')
+      await draw(worker)
+      await until(async () => await focus(editor) === 'input')
+      // The plugin hears in order, so an x that got out would come before this one
+      await editor.keyboard.type('y')
+      await until(async () => (await typed(worker)).length > before)
+      expect((await typed(worker)).slice(before)).toEqual(['y'])
+      expect(await editor.locator('#title').innerText()).toMatch(/^a\.md/)
+      expect(await shown(editor).innerText()).toBe(note)
+      await editor.keyboard.press('Escape')
+      await until(async () => await focus(editor) === 'note')
+    }
+  })
+
+  it('selects the text in the input of a view already on screen, so typing starts anew', async () => {
+    const { editor, worker } = await withNote()
+    await editor.keyboard.press('ControlOrMeta+p')
+    await until(async () => await focus(editor) === 'input')
+    await editor.keyboard.type('old')
+    await editor.keyboard.press('ControlOrMeta+p')
+    await editor.keyboard.type('n')
+    await until(async () => (await typed(worker)).includes('n'))
+    expect(await typed(worker)).toEqual(['o', 'ol', 'old', 'n'])
+  })
+
+  // An arrow picks the input method's candidate then
+  it('fires no binding of the plugin\'s at a key while an input method composes in its input', async () => {
+    const { app, editor, worker } = await withNote()
+    await editor.keyboard.press('ControlOrMeta+p')
+    await until(async () => await focus(editor) === 'input')
+    const compose = (text: string) => app.evaluate(async ({ webContents }, text) => {
+      const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
+      if (!contents.debugger.isAttached()) contents.debugger.attach('1.3')
+      await contents.debugger.sendCommand('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+      if (text !== '') await contents.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 })
+    }, text)
+    await compose('ni')
+    await compose('')
+    // The plugin hears in order, so one that got out would come before this one
+    await editor.keyboard.press('ArrowDown')
+    await until(async () => (await typed(worker)).at(-1) === 'down')
+    expect((await typed(worker)).filter(event => event === 'down')).toEqual(['down'])
   })
 
   // Threat 106: a look for the pointer hides the box with nothing drawn or placed anew

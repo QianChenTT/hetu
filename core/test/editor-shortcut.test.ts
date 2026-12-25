@@ -219,8 +219,8 @@ describe('the place of a view with a shortcut', () => {
 // An element as ShortcutFocus reads one
 function element(name = 'div') {
   const classes = new Set<string>()
-  const made: { localName: string, isConnected: boolean, tabIndex: number, value: string, contains(at: unknown): boolean, ring(): boolean, classList: object, removeAttribute(): void } = {
-    localName: name, isConnected: true, tabIndex: 0, value: '', contains: (at: unknown) => at === made, ring: () => classes.has(RING),
+  const made: { localName: string, isConnected: boolean, tabIndex: number, value: string, selected: number, select(): void, contains(at: unknown): boolean, ring(): boolean, classList: object, removeAttribute(): void } = {
+    localName: name, isConnected: true, tabIndex: 0, value: '', selected: 0, select: () => void made.selected++, contains: (at: unknown) => at === made, ring: () => classes.has(RING),
     classList: { add: (each: string) => void classes.add(each), remove: (each: string) => void classes.delete(each) },
     removeAttribute: () => void (made.tabIndex = 0),
   }
@@ -236,7 +236,7 @@ function made() {
   const deps: FocusDeps = {
     root: () => page.root as unknown as HTMLElement | null,
     input: () => page.input as unknown as HTMLElement | null,
-    lift: () => page.lifted = page.visible,
+    liftAndSee: () => page.lifted = page.visible,
     lower: () => void (page.lifted = false),
     active: () => real(page.active),
     focus: to => {
@@ -258,6 +258,23 @@ describe('hetu\'s focus in a view its shortcut opened', () => {
     page.input = input
     focus.settle()
     expect([page.active === input, input.ring(), root.ring()]).toEqual([true, true, false])
+  })
+
+  // Typing starts anew, the text of before gone at the first letter
+  it('selects the text of an input already there at the shortcut, and at each press of it, but not of one drawn after', () => {
+    const { page, input, focus } = made()
+    page.input = input
+    focus.open('v1', 'query')
+    expect(input.selected).toBe(1)
+    focus.settle()
+    expect(input.selected).toBe(1)
+    focus.open('v1', 'query')
+    expect(input.selected).toBe(2)
+    page.input = null
+    focus.open('v1', 'query')
+    page.input = input
+    focus.settle()
+    expect([page.active === input, input.selected]).toEqual([true, 2])
   })
 
   it('stays on the view with no such input or one that isn\'t visible, and leaves one no longer visible', () => {

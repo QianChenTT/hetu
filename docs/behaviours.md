@@ -226,6 +226,8 @@ A fake is found by its name (`fake` or `memory`, as a function or a class) or by
 - `fakeEditors` in `core/test/editor-notes.test.ts`
 - `fakes` in `core/test/modules/core-modules.test.ts`
 - `fakeGate` in `core/test/modules/gate/actions.test.ts`
+- `FakeElement` in `core/test/page-fakes.ts`
+- `FakePage` in `core/test/page-fakes.ts`
 - `FakeLink` in `core/test/plugins-manager-fakes.ts`
 - `FakeRuntime` in `core/test/plugins-manager-fakes.ts`
 - `allowAll` in `core/test/plugins-manager-fakes.ts`
