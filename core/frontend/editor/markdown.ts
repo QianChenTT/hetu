@@ -1,7 +1,9 @@
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
+import { Language, LanguageSupport } from '@codemirror/language'
 import type { ChangeDesc, Extension, Text } from '@codemirror/state'
 import type { SyntaxNode, Tree } from '@lezer/common'
-import type { MarkdownConfig } from '@lezer/markdown'
+import type { MarkdownConfig, MarkdownParser } from '@lezer/markdown'
+import { limited } from './parse-limits.ts'
 
 // The markdown every editor instance parses notes with. What hides and how text is styled is the hidden marks plugin's,
 // behind the bridge
@@ -25,9 +27,10 @@ const Highlight: MarkdownConfig = {
   ],
 }
 
-// The language every editor instance parses notes with: GFM and ==highlight==
-const support = markdown({ base: markdownLanguage, extensions: [Highlight] })
-export const noteParser = support.language.parser
+// The language every editor instance parses notes with: GFM and ==highlight==, held to the limits on what a note may cost
+const unlimited = markdown({ base: markdownLanguage, extensions: [Highlight] })
+export const noteParser = limited(unlimited.language.parser as MarkdownParser)
+const support = new LanguageSupport(new Language(unlimited.language.data, noteParser, [], 'markdown'), unlimited.support)
 export function markdownSupport(): Extension {
   return support
 }

@@ -1,7 +1,7 @@
 import { access, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { z } from 'zod'
+import * as z from 'zod'
 import { folderManifest, type InstallManifest, installManifest, MAX_MANIFEST_BYTES, supportsApi } from '../../api/manifest.ts'
 import { entryPaths } from '../../backend/plugins-manager/verify.ts'
 import { parseStrict } from '../../lib/hashed-file.ts'

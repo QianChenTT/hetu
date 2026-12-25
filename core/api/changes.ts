@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import * as z from 'zod'
 import { folderCapability, pairCapability, screenText, seenText } from './capabilities.ts'
 import { label, token } from './envelope.ts'
 import { limitNames, MAX_TIMER_MS, timeLimitNames } from './limits.ts'

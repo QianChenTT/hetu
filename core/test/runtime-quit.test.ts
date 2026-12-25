@@ -470,6 +470,13 @@ describe('after a failure', () => {
     expect(timers).toEqual([])
   })
 
+  it('leaves the editors to a quit already under way when hetu stops, which closes them once their drafts are kept (EP-13.151)', () => {
+    const { made, did, timers } = parts({ quitting: () => true })
+    afterFailure({ action: 'stopped', mode: { control: 'log', why: 'failed', reason: 'log-failing', again: true }, box: false }, made)
+    expect(did).toEqual(['trusted'])
+    expect(timers).toEqual([])
+  })
+
   it('shows the native box with quit only when the plugins manager says so, then quits with exit code 1 and starts nothing again', () => {
     const { made, did, timers } = parts()
     afterFailure({ action: 'stopped', mode: { control: 'log', why: 'failed', reason: 'log-failing', again: true }, box: true }, made)
