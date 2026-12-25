@@ -282,7 +282,8 @@ async function start(): Promise<void> {
       editor = null
     }
     // The log failing while running: windows hear core.quitting and get their grace, then hetu quits with an error and
-    // starts once more. Or the plugins manager stopped in the stopped mode, which leaves only the trusted window
+    // starts once more. Or the plugins manager stopped in the stopped mode, which leaves only the trusted window,
+    // or the editors to a quit under way
     const onFailure = (failure: Failure) => afterFailure(failure, {
       quitting: () => quitting.started(),
       announce: () => router?.quitting(),

@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import * as z from 'zod'
 import { MAX_SCOPES_PER_TYPE, screenText, text, type Capability, type CapabilityType } from './capabilities.ts'
 import {
   askedCapability, change, clientName, MAX_ASK_ITEMS, MAX_CLIENT_ID_LENGTH, MAX_REDIRECT_LENGTH, type ChangeKind,
@@ -228,7 +228,8 @@ const coreTable = {
   // A drag token dropped on the editor, answered once with the plugin that asked for it and its note
   'editor.dropToken': { from: 'windows', args: z.strictObject({ token: z.string().regex(/^[0-9a-f]{32}$/) }) },
   // The refusals at the door since mcp-http-handler's last report for one reason, which the core writes as
-  // <plugin id>.refused coalesced by reason
+  // <plugin id>.refused coalesced by reason. The count is the plugin's own claim, which the core can't check, so the
+  // record says countedBy plugin
   'core.refused': {
     from: 'door',
     args: z.strictObject({ reason: z.enum(refusedReasons), count: z.int().positive().max(MAX_REFUSAL_COUNT) }),
@@ -404,7 +405,7 @@ export type ActionArgs = ArgsOf<typeof coreTable> & ArgsOf<typeof eventTable> & 
 export type PendingRequest = { id: string, kind: ChangeKind, plugin: string | null }
 
 // Why hetu stopped: a control that judges yes or no failed at start or the event log failed while hetu ran, with the
-// lifecycle reason. again says the run before already restarted hetu after a failure, so it didn't restart a second time
+// lifecycle reason. again says the restart marker held a log failure from an earlier run, so hetu didn't restart
 export type StoppedMode = { control: string, why: 'failed' | 'start-failed', reason: string | null, again: boolean }
 
 // The reason of a control whose start marker the run before left: its start hung main and the run was ended

@@ -1,18 +1,26 @@
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { capabilityKey, type Capability } from '../api/capabilities.ts'
 import type { Change } from '../api/changes.ts'
 import type { Caller } from '../api/envelope.ts'
+import type { Call } from '../api/policy-jobs.ts'
 import { StateStore, type Plugin } from '../backend/boot/state.ts'
 import type { Failure } from '../backend/runtime/header.ts'
 import { beforeWindowAction } from '../backend/plugins-manager/plugins-manager.ts'
-import { allowAll, cleanup, entryFor, filesFor, harness, until, workerManifest, type Harness } from './plugins-manager-fakes.ts'
+import { Requests } from '../backend/plugins-manager/requests.ts'
+import type { Stagings } from '../backend/plugins-manager/header.ts'
+import { folderManifest } from '../api/manifest.ts'
+import { allowAll, cleanup, entryFor, filesFor, harness, until, workerManifest, writeFolder, type Harness } from './plugins-manager-fakes.ts'
+import { TEST_BODY } from './waits.ts'
 
 // What the core refuses while hetu is stopped, so the stopped page is not the only holder of what it offers (EP-29.5):
 // with the log failed only the log's switch-off
 
-afterEach(cleanup)
+afterEach(async () => {
+  vi.restoreAllMocks()
+  await cleanup()
+})
 
 const trusted: Caller = { kind: 'window', role: 'trusted', n: 1 }
 const editor: Caller = { kind: 'window', role: 'editor', n: 1 }
@@ -24,13 +32,13 @@ const plugins = (entry: Partial<Plugin> = {}) => ({
   folder: { alpha: filesFor(workerManifest('alpha', { capabilities: entry.granted ?? [] })) }, entries: { alpha: (root: string) => entryFor(root, entry) },
 })
 
-// Stopped by the log failing a second time, the run before having restarted for it. meanwhile runs once the editor's
-// request is held and before the log fails
-async function logFailed({ entry = {}, recordMs, meanwhile = () => {} }: { entry?: Partial<Plugin>, recordMs?: number, meanwhile?: (made: Harness, raised: string) => unknown } = {}) {
+// Stopped by the log failing a second time, the restart marker holding an earlier failure. meanwhile runs once the
+// editor's request is held and before the log fails
+async function logFailed({ entry = {}, recordMs, stagings, meanwhile = () => {} }: { entry?: Partial<Plugin>, recordMs?: number, stagings?: Stagings, meanwhile?: (made: Harness, raised: string) => unknown } = {}) {
   const failures: Failure[] = []
   const made = await harness({
     ...plugins(entry),
-    pluginsManager: { onFailure: failure => { failures.push(failure) }, confirmRecordMs: recordMs },
+    pluginsManager: { onFailure: failure => { failures.push(failure) }, confirmRecordMs: recordMs, stagings },
     before: async ({ dataDir }) => writeFile(path.join(dataDir, 'failed-once'), 'log'),
   })
   await made.pluginsManager.start()
@@ -106,11 +114,86 @@ describe('a change asked for while the log has failed', () => {
     expect((await new StateStore(dataDir).load()).state.switches.skipVerification).toBe(false)
   })
 
-  it('refuses the Confirm of a request raised once it stopped', async () => {
-    const { pluginsManager } = await logFailed({ entry: { granted: [anywhere], class: 4, firstUse: [anywhere] } })
-    const late = pluginsManager.asks.raise(capabilityKey(anywhere), { caller: { kind: 'plugin', id: 'alpha', half: 'worker', incarnation: 1 } } as Parameters<typeof pluginsManager.asks.raise>[1])
-    expect(typeof late).toBe('string')
-    expect(await code(pluginsManager.confirm(late as string, {}))).toBe('not-granted')
+  // The withdrawal misses the request here, which nothing in hetu does, so the Confirm's own check is what refuses it
+  it('refuses the Confirm of a request the withdrawal left held and applies nothing', async () => {
+    const { pluginsManager, raised, dataDir } = await logFailed({ meanwhile: () => {
+      vi.spyOn(Requests.prototype, 'withdraw').mockImplementationOnce(() => {})
+    } })
+    expect(pluginsManager.pending().map(one => one.id)).toEqual([raised])
+    expect(await code(pluginsManager.confirm(raised, {}))).toBe('not-granted')
+    expect((await new StateStore(dataDir).load()).state.switches.skipVerification).toBe(false)
+  })
+})
+
+// A core action as the router hands it over from a plugin's half, under the root's call when one is named
+const serve = ({ pluginsManager }: Harness, action: string, args: unknown, under: object = {}) =>
+  pluginsManager.serve({ callId: 'c1', caller: alpha, root: alpha, action, args, deadline: Date.now() + TEST_BODY, ...under } as Call)
+const alpha: Caller = { kind: 'plugin', id: 'alpha', half: 'worker', incarnation: 1 }
+const beta: Caller = { kind: 'plugin', id: 'beta', half: 'worker', incarnation: 1 }
+
+// The log's switch-off asked for after a late request: the only one held and applied by its Confirm
+async function switchesOff({ pluginsManager, dataDir }: Harness) {
+  expect(pluginsManager.pending()).toEqual([])
+  const { held } = await pluginsManager.request(recordingOff, trusted) as { held: string }
+  expect(pluginsManager.pending().map(one => one.id)).toEqual([held])
+  expect(await code(pluginsManager.confirm(held, { typed: 'recording' }))).toBeNull()
+  expect((await new StateStore(dataDir).load()).state.switches.off).toContain('recording')
+}
+
+describe('a request raised once the log has failed is never held (EP-29.17)', () => {
+  const late: [string, unknown, (made: Harness) => unknown][] = [
+    ['a plugin\'s first use', { code: 'not-granted' }, ({ pluginsManager }) =>
+      pluginsManager.asks.raise(capabilityKey(anywhere), { caller: alpha } as Parameters<typeof pluginsManager.asks.raise>[1])],
+    ['an ask for a pair', 'throttled', made =>
+      code(serve(made, 'core.identityAsk', { capabilities: [{ type: 'luoshu.read', paths: ['inbox/**'] }] }, { root: beta, onBehalf: 'client-1' }))],
+    ['a connect', 'throttled', made =>
+      code(serve(made, 'core.consentAsk', { client: 'client-1', name: null, redirect: null, field: 'client-1#1' }))],
+    ['a staged update', { outcome: 'refused', reason: 'not-granted' }, async ({ pluginsManager, dataDir }) => {
+      const dir = path.join(dataDir, 'staging', 'alpha-next')
+      await writeFolder(dir, filesFor(workerManifest('alpha', { version: '1.1.0', capabilities: [anywhere] })))
+      return pluginsManager.update('alpha', dir)
+    }],
+  ]
+  it.each(late)('refuses %s and the log\'s switch-off is still held and confirmed', async (_kind, answer, raise) => {
+    const made = await logFailed({ entry: { granted: [anywhere], class: 4, firstUse: [anywhere] } })
+    expect(await raise(made)).toEqual(answer)
+    expect(made.link.events('security.request')).toHaveLength(1)
+    await switchesOff(made)
+  })
+
+  it('refuses an install asked for before it stopped whose check ended after', async () => {
+    const digest = 'a'.repeat(64)
+    const manifest = folderManifest.parse(workerManifest('gamma'))
+    const stagings = {
+      held: () => ({ source: { kind: 'zip', path: '/tmp/p.zip' }, plugins: [{ id: 'gamma', digest, manifest, problem: null, removedTypes: [] }] }),
+      unstage: () => {}, close: async () => {},
+    } as unknown as Stagings
+    let asked: Promise<string | null> = Promise.resolve(null)
+    const made = await logFailed({ stagings, meanwhile: ({ pluginsManager }) => {
+      asked = code(pluginsManager.request({ kind: 'plugin.install', staged: 's1', plugins: [{ id: 'gamma', digest }] }, trusted))
+    } })
+    expect(await asked).toBe('not-granted')
+    await switchesOff(made)
+  })
+
+  it('holds neither an approval nor a class notice of a start the log failed in, which the next start raises', async () => {
+    const options = {
+      folder: { ...plugins({ granted: [anywhere] }).folder, newcomer: filesFor(workerManifest('newcomer')) },
+      entries: { alpha: (root: string) => entryFor(root, { granted: [anywhere], class: 0 }) },
+    }
+    const made = await harness({ ...options, before: async ({ dataDir }) => writeFile(path.join(dataDir, 'failed-once'), 'log') })
+    const starting = made.pluginsManager.start()
+    expect(await made.pluginsManager.pastCore()).toBe('up')
+    expect(made.pluginsManager.controlFailed('log', 'log-failing')).toBe(true)
+    await starting
+    // Both were raised: the scan found the newcomer and the notice is still owed
+    expect(made.link.events('plugin.found')).toEqual([{ plugin: 'newcomer' }])
+    expect((await made.store.load()).state.plugins.alpha?.owed).toBeDefined()
+    await switchesOff(made)
+    await made.pluginsManager.shutdown()
+    const next = await harness({ base: made.base })
+    await next.pluginsManager.start()
+    expect(next.pluginsManager.pending().map(one => one.kind).sort()).toEqual(['class.raised', 'plugin.approve'])
   })
 })
 
@@ -126,6 +209,8 @@ describe('a change asked for in the other states', () => {
     await stopped.pluginsManager.start()
     expect(stopped.pluginsManager.stopped()).toMatchObject({ control: 'gate', why: 'start-failed' })
     expect(typeof ((await stopped.pluginsManager.request({ kind: 'plugin.off', plugin: 'gate' }, trusted)) as { held: string }).held).toBe('string')
+    expect(typeof ((await stopped.pluginsManager.request(skip, trusted)) as { held: string }).held).toBe('string')
+    expect(stopped.pluginsManager.pending().map(one => one.kind)).toEqual(['plugin.off', 'skipVerification'])
     expect(() => stopped.pluginsManager.beforeWindowAction('app.relaunch', undefined)).not.toThrow()
   })
 

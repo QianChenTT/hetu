@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import * as z from 'zod'
 import { MAX_VIEW_SIZE } from '../../../api/manifest.ts'
 import type { LayoutState, LayoutView, NodeEventType, UiNode } from '../../../api/ui.ts'
 import { viewKey } from '../settings.ts'

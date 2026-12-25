@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { open, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { evaluate, parse } from '@humanwhocodes/momoa'
-import type { z } from 'zod'
+import type * as z from 'zod'
 import { retried, syncDir } from './disk.ts'
 
 function sha256(bytes: Buffer | string): string {
