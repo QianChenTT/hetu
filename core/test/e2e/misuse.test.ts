@@ -1437,7 +1437,8 @@ describe('a view frame', () => {
     // The first take is 100 ms on, so the order is in the frame before it is due, and the second 90 ms after that
     await tell(workers[0]!, { turns: { start: Date.now() + 100, offset: 0, every: 90, times: 2 } })
     await until(async () => (await said()).some(data => data.tried === true))
-    // The page parks focus 50 ms after the first take and the second comes at 90 ms, so 60 ms puts the click between them
+    // Counted from when the take was seen, so 60 ms is past the park at 50 ms. The click means to come before the second
+    // take at 90 ms. On a slow machine it can come after it, and the row then tests a plain late press
     await tick(60)
     await editor.mouse.click(at.x, at.y)
     await until(async () => (await said(1)).some(data => data.opened === 'row-1'))
