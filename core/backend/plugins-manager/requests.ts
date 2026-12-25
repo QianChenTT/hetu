@@ -103,8 +103,8 @@ const controlOff = (change: Change) => change.kind === 'plugin.off' && isSecurit
 export class Requests {
   private readonly held = new Map<string, Held>()
   private readonly host: RequestHost
-  // The request first in line, which the trusted window draws
-  private head: string | null = null
+  // The id of the request first in line, which the trusted window draws
+  private firstId: string | null = null
 
   constructor(host: RequestHost) {
     this.host = host
@@ -207,8 +207,8 @@ export class Requests {
   private moved(): void {
     const first = this.held.keys().next()
     const id = first.done === true ? null : first.value
-    const same = this.head === id
-    this.head = id
+    const same = this.firstId === id
+    this.firstId = id
     try {
       if (!same) this.host.firstChanged?.(id)
       this.host.changed()

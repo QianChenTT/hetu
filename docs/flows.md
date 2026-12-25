@@ -299,8 +299,11 @@ sequenceDiagram
         end
     end
     TW->>RQ: security.confirm(requestId, draw) with its press
+    alt press on another request or drawing
+        RQ-->>TW: throttled
+    end
     RQ->>SV: confirms(inLine, typed)
-    alt press on another request or drawing, or seen too short
+    alt press that saw the request too short
         SV-->>TW: throttled
     else state files moved since the request
         RQ-->>TW: stale, request dropped
