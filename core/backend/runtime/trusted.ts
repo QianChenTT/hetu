@@ -16,8 +16,9 @@ export type MouseInput = { readonly type: string, readonly button?: string }
 export const PRESS_MS = FIRST_IN_LINE_MS
 
 // The presses main hears in one trusted window. A press is its down: what main had counted of the window being seen is
-// read as a key or button goes down and never later, so main stuck or a call that waits makes no press older than it
-// was. One that went down before INPUT_DELAY_MS was counted is none. Every input goes on to the page, so the rest of the
+// read as main hears a key or button go down and never later, so a call that waits makes no press older. Main hears a
+// press made while it was stuck only once it wakes, and each stall can make that one count up to MOST_AT_ONCE_MS early.
+// One heard before INPUT_DELAY_MS was counted is none. Every input goes on to the page, so the rest of the
 // window acts at once. A release counts only with its own down, seen since the last showing, draw or change of the
 // request first in line. A held key's repeat is no new down. The release that can act on a control, the left button's or
 // Enter's or Space's, is what makes the press one to take
