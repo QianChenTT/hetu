@@ -1,3 +1,4 @@
+import { VERSION } from '../api/version.ts'
 import { messageCap, newBudget, type RelayLimits, relayLimitsOf, spend, weigh } from '../api/rate.ts'
 import { Editor } from './editor.ts'
 import { type Plugin, run } from './plugin.ts'
@@ -116,7 +117,11 @@ export function runInWorker(plugin: Plugin, scope: WorkerScope = globalThis as u
       const limits = relayLimitsOf(data.limits)
       if (data.kind !== 'port' || limits === null) return
       held = limits
-      run(plugin, portTransport(port, limits), { limits: { messagesPerSecond: limits.messagesPerSecond }, editor })
+      const transport = portTransport(port, limits)
+      // Before init, so before start: the worker host page reads an error ahead of a worker's first message as a script
+      // that never came up. A pong no ping asked for counts for nothing in the core
+      transport.post({ v: VERSION, kind: 'pong' })
+      run(plugin, transport, { limits: { messagesPerSecond: limits.messagesPerSecond }, editor })
       return
     }
     if (data.kind === 'drawer') editor.connect(portTransport(port, held))

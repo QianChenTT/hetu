@@ -21,7 +21,7 @@ export type PortLike = {
 // The plugin's limits as the router applies them, sent with its start
 export type Limits = RelayLimits
 
-export type Report = { kind: 'cutoff', id: string, incarnation: number, reason: 'malformed' | 'flood' }
+export type Report = { kind: 'cutoff', id: string, incarnation: number, reason: 'malformed' | 'flood' | 'start-failed' }
 
 export type HostOptions = {
   // Runs first in every worker, in the same script as the plugin's bytes
@@ -50,6 +50,8 @@ type Running = Counters & {
   limits: Limits
   cap: number
   drawer: Drawer | null
+  // It sent a message, so its script loaded and ran
+  up: boolean
 }
 
 const key = (id: string, incarnation: number) => `${id}\u0000${incarnation}`
@@ -105,9 +107,15 @@ export class WorkerHost {
     const limit = (name: LimitName) => start.limits[name as keyof Limits]
     const run: Running = {
       id: start.id, incarnation: start.incarnation, worker, own, main, limits: start.limits, cap: messageCap(limit),
-      rate: newRate(), budget: newBudget(), drawer: null,
+      rate: newRate(), budget: newBudget(), drawer: null, up: false,
     }
-    worker.addEventListener('error', event => event.preventDefault())
+    // An error before the worker's first message is a script that was refused, didn't load or parse or threw at its top
+    // level, so its start is over. Once it spoke an error is a running plugin's own and ends nothing. The event may hold
+    // the plugin's own words, which are never read here
+    worker.addEventListener('error', event => {
+      event.preventDefault()
+      if (!run.up) this.cut(run, 'start-failed')
+    })
     own.onmessage = event => this.fromWorker(run, event.data, event.ports.length)
     own.onmessageerror = () => this.cut(run, 'malformed')
     // The worker's end closes when the worker closed itself or died. Main's port closes in turn, which the router reads
@@ -181,6 +189,7 @@ export class WorkerHost {
   // Whether a worker's message goes on, counted on the way it came by. One that isn't text within the cap, or that
   // floods, cuts the worker off here. One over the rate or past the byte budget is only dropped
   private admit(run: Running, way: Counters, data: unknown, ports: number): boolean {
+    run.up = true
     if (typeof data !== 'string' || ports > 0) return this.cut(run, 'malformed')
     const weighed = weigh(data, run.cap)
     if (!weighed.ok) return this.cut(run, 'malformed')
@@ -202,8 +211,8 @@ export class WorkerHost {
     drawer.outer.close()
   }
 
-  // False, since the message it ends the worker for never goes on
-  private cut(run: Running, reason: 'malformed' | 'flood'): false {
+  // Ends the worker, then tells main why. False, since a message it ends the worker for never goes on
+  private cut(run: Running, reason: Report['reason']): false {
     if (this.running.get(key(run.id, run.incarnation)) !== run) return false
     this.end(run)
     this.options.report({ kind: 'cutoff', id: run.id, incarnation: run.incarnation, reason })
