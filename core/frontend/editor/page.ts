@@ -11,6 +11,7 @@ import { EditorViews } from './editor.ts'
 import { viewHooks } from './view-hooks.ts'
 import { viewsHost } from '../../api/ids.ts'
 import { CORE_KEY_NAMES, type CoreKey, coreKeyOf, keyName } from '../../api/keys.ts'
+import { bindingKey } from './keys.ts'
 import { Layers } from './layers.ts'
 import { CoreLink } from './link.ts'
 import type { MenuActs, MenuData } from './menu.tsx'
@@ -652,7 +653,7 @@ function start(bridge: WindowBridge): void {
     if (event.defaultPrevented || !event.isTrusted) return
     const active = document.activeElement
     if (active === null || active.closest('.cm-editor, #page-layers') !== null || shortcutViews.takeEscape(event, active)) return
-    const name = keyName(event, mac)
+    const name = bindingKey(event, mac)
     if (name === null) return
     // On the bar's own buttons only the global bindings, a plugin's quick open among them
     if (active.closest('#bar, #note-bar, #notices') !== null) {

@@ -15,7 +15,7 @@ export type FocusDeps = {
   // The input its tree draws under this id now, null for none or a node of another kind
   input(instance: string, node: string): HTMLElement | null
   // The input lifted over what else its view draws: whether the human really sees it. lower() ends that
-  lift(input: HTMLElement, root: HTMLElement): boolean
+  liftAndSee(input: HTMLElement, root: HTMLElement): boolean
   lower(): void
   active(): Element | null
   // Focus moved by the page itself, never counted as the human's
@@ -55,7 +55,11 @@ export class ShortcutFocus {
       this.held = { instance, node, root, on: null, pressed: false }
       this.settle()
     }
-    if (this.on !== null && this.deps.active() === this.on) return
+    if (this.on !== null && this.deps.active() === this.on) {
+      // Typing starts anew over the text of before
+      if (this.on !== root) (this.on as HTMLInputElement).select()
+      return
+    }
     this.end()
     this.deps.rest()
   }
@@ -67,10 +71,10 @@ export class ShortcutFocus {
     if (this.deps.root(held.instance) !== held.root || !this.holds(held)) return this.end()
     if (this.deps.active() === held.on) held.pressed = false
     const input = this.deps.input(held.instance, held.node)
-    if (input === null || !this.deps.lift(input, held.root)) return this.toView(held)
+    if (input === null || !this.deps.liftAndSee(input, held.root)) return this.toView(held)
     this.put(held, input)
     // Looked at again with the look its plugin gives it on focus
-    if (!this.deps.lift(input, held.root)) this.toView(held)
+    if (!this.deps.liftAndSee(input, held.root)) this.toView(held)
   }
 
   // The human pressed there. Focus the press takes to nothing isn't an input its plugin took out
@@ -96,7 +100,7 @@ export class ShortcutFocus {
     if (target === null || target !== held.on || held.on === held.root) return false
     const input = held.on as HTMLInputElement
     const { value } = input
-    if (this.deps.lift(input, held.root)) return false
+    if (this.deps.liftAndSee(input, held.root)) return false
     this.left = { input, value }
     this.leaving = true
     this.toView(held)
@@ -166,7 +170,7 @@ export class ShortcutViews {
         const spec = tree.node(node)
         return spec?.kind === 'input' && spec.disabled !== true ? tree.element(node) : null
       },
-      lift: (input, root) => lifted.lift(input, root),
+      liftAndSee: (input, root) => lifted.liftAndSee(input, root),
       lower: () => lifted.lower(),
       active: () => document.activeElement,
       focus: element => parts.move(() => element.focus({ preventScroll: true })),

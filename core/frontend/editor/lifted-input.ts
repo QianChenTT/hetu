@@ -2,7 +2,7 @@
 // (D-930). A cover of any shape lies under it, and a see-through box, a transition or a look the plugin gives it on focus
 // can't fade it or hetu's ring, so there is no list of ways to hide it to keep. That holds with no box around it stacking
 // by itself, which z-index and opacity are kept from and a transform or position sticky is refused for. What still
-// hides it is its size, its place, a clip and visibility, which lift() measures anew each time
+// hides it is its size, its place, a clip and visibility, which liftAndSee() measures anew each time
 
 const VIEW = 'hetu-shortcut-view'
 const AROUND = 'hetu-shortcut-around'
@@ -17,7 +17,7 @@ export class LiftedInput {
   private marked: HTMLElement[] = []
 
   // Lifts the input in the view's root and answers whether the human really sees it, hetu's ring with it
-  lift(input: HTMLElement, root: HTMLElement): boolean {
+  liftAndSee(input: HTMLElement, root: HTMLElement): boolean {
     const around: HTMLElement[] = []
     for (let at = input.parentElement; at !== null && at !== root; at = at.parentElement) around.push(at)
     this.lower()
