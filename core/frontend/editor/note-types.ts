@@ -15,13 +15,14 @@ export type Editors = {
   moved(instance: string, path: string): void
 }
 
-// A save refused as the note changed or is locked, or a tab left behind in the notes folder before, which never saves.
-// unkept marks one whose text couldn't be kept as a draft either
-export type SaveRefusedNotice = { kind: 'stale' | 'locked' | 'left', instance: string, path: string, unkept?: true }
+// A save refused as the note changed or is locked, or a tab left behind as another notes folder was picked, which never
+// saves. unkept marks one whose text couldn't be kept as a draft either, clean a tab left behind with nothing unsaved
+export type SaveRefusedNotice = { kind: 'stale' | 'locked' | 'left', instance: string, path: string, unkept?: true, clean?: true }
 
 export type NoteNotice =
-  // gone marks one offered on a tab whose note is not at its path, another one offered after an answered one
-  | { kind: 'draft', instance: string, path: string, at: number, changedSince: boolean, gone?: true, another?: true }
+  // gone marks one offered on a tab whose note is not at its path, left on one left behind as another notes folder was
+  // picked, another one offered after an answered one and unkept one storage refused, which the window alone holds
+  | { kind: 'draft', instance: string, path: string, at: number, changedSince: boolean, gone?: true, left?: true, another?: true, unkept?: true }
   // clean marks a tab with nothing unsaved until the notice, whose text is kept as unsaved from then on
   | SaveRefusedNotice | { kind: 'outside', instance: string, path: string, clean?: true }
   // kept says whether the tab's unsaved text is kept as a draft
@@ -78,6 +79,9 @@ export type OpenNote = {
   // The drafts answered on the tab, so the next one offered is another. One that is another open tab's text stays kept and
   // isn't offered here again
   readonly answers: Draft[]
+  // The texts a Restore took the place of that storage refused, so nothing but this holds them. Each stays until it is
+  // stored, restored or discarded, whatever is offered meanwhile
+  unstored: readonly Draft[]
   // Its key may hold a draft that isn't the text in its tab: one not answered or one that couldn't be read. It is read
   // and kept aside before the text is kept there and never deleted by a save
   apart: boolean
@@ -86,6 +90,7 @@ export type OpenNote = {
   // The note left its path, moved or removed. The tab keeps its text, with its draft under a key of its own, and never
   // saves to the path again. The path opens anew in a tab of its own
   gone: boolean
-  // Gone as another notes folder was picked, with a text that could be neither saved nor kept. No plugin reaches it
+  // Gone as another notes folder was picked, with a text that could be neither saved nor kept, its own or an unstored
+  // one. No plugin reaches it and no move brings it back
   left: boolean
 }

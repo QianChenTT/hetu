@@ -173,10 +173,11 @@ export abstract class DraftSpace {
     return got.ok ? draftsOf(got.result).filter(draft => draft.path === path) : undefined
   }
 
-  // The drafts with those under an offer's key, which is never written over when it couldn't be read. From a turn
+  // The drafts with those under an offer's key, one there already once, which is never written over when it couldn't be
+  // read. From a turn
   protected async setAside(key: string, drafts: readonly Draft[]): Promise<Reply> {
     const held = await this.keptAt(key, drafts[0]!.path)
     if (held === undefined) return refusedRead
-    return this.link.call('storage.set', { key, value: [...held, ...drafts].sort((a, b) => a.at - b.at) })
+    return this.link.call('storage.set', { key, value: [...held.filter(each => !drafts.some(draft => sameDraft(each, draft))), ...drafts].sort((a, b) => a.at - b.at) })
   }
 }

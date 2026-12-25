@@ -12,8 +12,9 @@ export const notes: Readonly<Record<string, string>> = Object.freeze({
   'not-found': 'That request is gone',
 })
 
-// failed for a pick that would have left a notes folder, whose open notes are closed before it is written
-export const PICK_FAILED = 'hetu couldn’t record or apply the change, so the notes folder is the same as before. Your open notes were closed for it and open again. Try again in a moment'
+// failed for a pick with a notes folder already picked. The open notes close before another one is written and none does
+// for the same one again, which this page can't tell apart
+export const PICK_FAILED = 'hetu couldn’t record or apply the change, so the notes folder is the same as before. Notes that were closed for it open again. Try again in a moment'
 
 // What a press in the list that hetu turned down tells the human there, beside the row's own state: what refused and one
 // way on. The rest are said as anywhere else

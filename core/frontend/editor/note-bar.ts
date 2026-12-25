@@ -13,6 +13,7 @@ export const noteActionLabels: Readonly<Record<NoteAction, string>> = {
 export function refusalText(code: string, reason?: string): string {
   if (reason === 'too-large') return 'This note is past the size hetu takes, so it can\'t be saved or kept as a draft'
   if (code === 'unavailable') return 'No notes folder is picked, so nothing can be saved'
+  if (code === 'folder-leaving') return 'Another notes folder is being picked, so nothing can be saved now'
   if (code === 'throttled') return 'hetu is busy, so not every note is listed yet. Open this again in a moment'
   return `hetu refused: ${code}${reason === undefined ? '' : ` (${reason})`}`
 }
@@ -41,17 +42,20 @@ function draftText(unkept: true | undefined): string {
   return unkept === true ? 'Your text couldn\'t be kept as a draft' : 'Your text is kept as a draft'
 }
 
+// Why a tab can't save its note
+const GONE = 'This note was moved or deleted, so this tab can\'t save it'
+const LEFT = 'This tab was open when you picked another notes folder, so it can\'t save its note'
+
 // A locked note names no holder, since the refusal carries none
 export function noteBar(notice: NoteNotice): { text: string, actions: NoteAction[] } {
   switch (notice.kind) {
     case 'draft': {
       const when = new Date(notice.at).toLocaleString()
       const draft = notice.another === true ? 'Another draft' : 'A draft'
-      if (notice.gone === true) {
-        return { text: `This note was moved or deleted, so this tab can't save it. ${draft} of it from ${when} is kept`, actions: ['restore', 'discard'] }
-      }
+      const what = notice.unkept === true ? 'couldn\'t be kept. Restore it and copy it before you close hetu' : 'is kept'
+      if (notice.gone === true) return { text: `${notice.left === true ? LEFT : GONE}. ${draft} of it from ${when} ${what}`, actions: ['restore', 'discard'] }
       return {
-        text: `${draft} of this note from ${when} is kept${notice.changedSince ? ', made before the note last changed' : ''}`,
+        text: `${draft} of this note from ${when} ${what}${notice.changedSince && notice.unkept !== true ? ', made before the note last changed' : ''}`,
         actions: ['restore', 'discard'],
       }
     }
@@ -66,11 +70,11 @@ export function noteBar(notice: NoteNotice): { text: string, actions: NoteAction
       return { text: `This note is locked, so it wasn't saved. ${draftText(notice.unkept)}. Take over frees it and saves`, actions: ['take-over', 'dismiss'] }
     case 'left':
       return {
-        text: `This note is in the notes folder you had before, so this tab can't save it. ${draftText(notice.unkept)}${notice.unkept === true ? '. Copy it before you close hetu' : ''}`,
+        text: `${LEFT}${notice.clean === true ? '' : `. ${draftText(notice.unkept)}`}${notice.unkept === true ? '. Copy it before you close hetu' : ''}`,
         actions: ['dismiss'],
       }
     case 'gone':
-      return { text: `This note was moved or deleted, so this tab can't save it${notice.kept ? '. Your text is kept as a draft' : ''}`, actions: ['dismiss'] }
+      return { text: `${GONE}${notice.kept ? '. Your text is kept as a draft' : ''}`, actions: ['dismiss'] }
     case 'refused':
       return { text: refusalText(notice.code, notice.reason), actions: ['dismiss'] }
   }

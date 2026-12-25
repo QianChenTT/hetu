@@ -30,6 +30,9 @@ export type FolderPage = {
   // The tabs closed for a pick that came to nothing open again, then the notes holding drafts, as at a start, which has
   // no tabs. still answers whether that is still so, for a page that waits on something first
   reopen(tabs: readonly ClosedTab[], current: string | null, still: () => boolean): Promise<void>
+  // The id remembered last in this window, by a load before this one too, or null. It outlives a reload, not the window
+  remembered(): string | null
+  remember(id: string): void
 }
 
 // work's answer, or null once ms passed
@@ -41,22 +44,22 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
 
 export class NotesFolder {
   // The id of the folder the open notes are in, null for none. While a folder is left it is that one's until the id of
-  // the one picked was read, so what is kept meanwhile belongs to it
-  id: string | null = null
+  // the one picked was read, so what is kept meanwhile belongs to it. At a load it is the one the load before was in
+  id: string | null
   private readonly link: CoreLink
   private readonly notes: Notes
   private readonly page: FolderPage
   // The pick heard of last, the one the core was told the notes are closed for, how the last ended and whether any did
-  // with another folder since notes were open
+  // with another folder since notes were open, or may have before this load
   private pick = 0
   private answered = 0
   private ended = true
-  private swapped = false
+  private swapped: boolean
   // Whether notes may open, whether the way there is under way and how often it came to its end
   private here = false
   private going = false
   private arrivals = 0
-  // The tabs closed on the way and the one the human was in
+  // The tabs closed on the way and the one the human was in, held until all of them opened again
   private tabs: ClosedTab[] = []
   private current: string | null = null
   private quitting = false
@@ -67,6 +70,9 @@ export class NotesFolder {
     this.link = link
     this.notes = notes
     this.page = page
+    // A load that hears nothing of a pick made just before it, as the load before went, knows it by the id alone
+    this.id = page.remembered()
+    this.swapped = this.id !== null
   }
 
   // Before any note is read: a load that reads one and subscribes after a swap would be neither told nor refused. The
@@ -125,30 +131,47 @@ export class NotesFolder {
 
   private async close(): Promise<void> {
     const current = this.page.current()
-    const tabs = await this.notes.leave()
-    if (tabs.length > 0) [this.tabs, this.current] = [tabs, current]
-    this.page.closed(tabs)
+    const closed = await this.notes.leave()
+    this.hold(closed, current)
+    this.page.closed(closed)
+  }
+
+  // Those closed now with the ones still to open again from the pick before, each in its place there
+  private hold(closed: readonly ClosedTab[], current: string | null): void {
+    const again = (old: ClosedTab) => closed.find(({ path, gone }) => path === old.path && gone === old.gone) ?? old
+    const last = this.tabs.find(tab => tab.instance === this.current)
+    this.current = current ?? (last === undefined ? this.current : again(last).instance)
+    this.tabs = [...new Set([...this.tabs.map(again), ...closed])]
   }
 
   // The tabs open again only in the folder they were in: the pick came to nothing, or the folder now has the same id, as
-  // another spelling of it has. In another folder nothing opens by itself
+  // another spelling of it has. In another folder nothing opens by itself. Another pick meanwhile finds those still closed
+  // held
   private arrive(id: string | null): void {
-    const { tabs, current } = this
     const same = !this.swapped || (id !== null && id === this.id)
     this.id = id
+    if (id !== null) this.page.remember(id)
     this.swapped = false
-    this.tabs = []
+    if (!same) this.letGo()
     this.here = true
     const arrival = ++this.arrivals
     this.notes.arrive(same)
     this.page.arrived(same)
-    if (same && !this.quitting) void this.page.reopen(tabs, current, () => this.here && arrival === this.arrivals)
+    const still = () => this.here && arrival === this.arrivals
+    if (same && !this.quitting) void this.page.reopen(this.tabs, this.current, still).then(() => still() && this.letGo())
+  }
+
+  private letGo(): void {
+    this.tabs = []
+    this.current = null
   }
 
   private async idOfFirst(): Promise<void> {
     const { arrivals } = this
     const reply = await this.link.call('core.folderId')
-    if (reply.ok && this.here && arrivals === this.arrivals) this.id = (reply.result as { id: string | null }).id
+    if (!reply.ok || !this.here || arrivals !== this.arrivals) return
+    this.id = (reply.result as { id: string | null }).id
+    if (this.id !== null) this.page.remember(this.id)
   }
 
   // The call made until it is answered ok or invalid, or over says it is asked for nothing any more, which is looked at
