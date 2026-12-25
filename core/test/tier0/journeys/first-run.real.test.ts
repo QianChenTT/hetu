@@ -16,7 +16,7 @@ import { StateStore } from '../../../backend/boot/state.ts'
 import { noticeText } from '../../../frontend/editor/shell.ts'
 import { REQUEST_REFUSED, TOO_SOON } from '../../../frontend/trusted/words.ts'
 import { Dropped } from '../input.ts'
-import { armed, EMITTED_SHOW, PICKER_FOCUS, profiles, showUnseen, start, tickClass4, until, type Instance } from '../instance.ts'
+import { armed, EMITTED_SHOW, PICKER_FOCUS, profiles, start, tickClass4, until, type Instance } from '../instance.ts'
 import { counted, logged, type Logged } from '../log.ts'
 import { listenerOn, parentOf } from '../processes.ts'
 import { agree } from '../state.ts'
@@ -83,7 +83,6 @@ describe('first run and plugins on the driven build', () => {
     const editor = await instance.editor()
     const trusted = await instance.trusted()
     await until(async () => await trusted.getByRole('region', { name: 'Get started with hetu' }).count() === 1, 'the startup flow', WINDOW_PAINTED)
-    if (!await showUnseen(instance.app)) instance.harnessed(EMITTED_SHOW)
     expect(await editor.getByText(NO_FOLDER).count(), 'the editor saying no folder is picked').toBe(1)
     await agree(instance)
 
@@ -119,7 +118,6 @@ describe('first run and plugins on the driven build', () => {
     const editor = await instance.editor()
     const trusted = await instance.trusted()
     await until(async () => await trusted.getByRole('region', { name: 'Get started with hetu' }).count() === 1, 'the startup flow', WINDOW_PAINTED)
-    if (!await showUnseen(instance.app)) instance.harnessed(EMITTED_SHOW)
     const stored = async () => (await new StateStore(instance.data).load()).state
 
     // Turned off as a person does, on the Switches tab, which takes its own Confirm

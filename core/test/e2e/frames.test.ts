@@ -1,16 +1,15 @@
-import { appendFile, writeFile } from 'node:fs/promises'
+import { appendFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ElectronApplication, Page, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
 import { tokenNames } from '../../api/ui.ts'
-import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { partition } from '../../backend/runtime/sessions.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
-import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
+import { writeFolder } from '../plugins-manager-fakes.ts'
 import { rowOf } from '../trusted-rows.ts'
 import { DRAWN, FIRST_IN_LINE_WAIT } from '../waits.ts'
-import { cleanup, editorPage, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows, workersPage, openByHand, writeOpener } from './helpers.ts'
+import { cleanup, editorPage, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows, workersPage, openByHand, writeOpener, addPlugin, builtWorker, dataWithNotes, pluginWorker, pluginsStarted } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -114,37 +113,26 @@ type Frame = { html: string, files: Record<string, string> }
 type More = { views?: string[], others?: Record<string, string[]>, theme?: object }
 
 async function started(frame: Frame, notes: Record<string, string> = {}, more: More = {}): Promise<{ app: ElectronApplication, editor: Page, dataDir: string, worker: Worker }> {
-  const folder = await temp()
-  for (const [name, text] of Object.entries(notes)) await writeFile(path.join(folder, name), text)
-  const dataDir = await temp()
-  const store = new StateStore(dataDir)
-  await store.writeSwitches({ ...defaultSwitches(), off: [] })
-  await store.writeLuoshu({ folder })
+  const { dataDir } = await dataWithNotes(notes, { off: [] })
   await writeOpener(dataDir)
   // A plugin installed, so the startup flow has ended and the trusted window stays shut
   await setUp(dataDir)
-  const source = await temp()
-  await writeFolder(source, { 'src/worker.ts': worker })
-  const [built] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
+  const built = await builtWorker(worker)
   const granted: Capability[] = [{ type: 'ui.view' }]
   const plugins: [string, string[]][] = [['kanban', more.views ?? ['board']], ...Object.entries(more.others ?? {})]
   for (const [id, views] of plugins) {
-    const manifest = workerManifest(id, {
+    const manifest = {
       capabilities: granted,
       entries: { worker: 'worker.js', frames: { board: 'board.html' } },
       views: Object.fromEntries(views.map(view => [view, view === 'tree' ? { title: view, kind: 'view' } : { title: view, kind: 'view', frame: 'board' }])),
       ...(id === 'kanban' && more.theme !== undefined ? { theme: more.theme } : {}),
-    })
-    const root = path.join(dataDir, 'plugins', id)
-    await writeFolder(root, filesFor(manifest, { 'worker.js': built.text, 'board.html': frame.html, 'icon.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>', ...frame.files }))
-    await writeApproved(store, id, root, { granted })
+    }
+    await addPlugin(dataDir, id, manifest, { 'worker.js': built, 'board.html': frame.html, 'icon.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>', ...frame.files }, { granted })
   }
   const app = await launch(dataDir)
   const editor = await editorPage(app)
-  for (const id of ['kanban', ...Object.keys(more.others ?? {})]) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
-  const host = await workersPage(app, 'kanban')
-  await until(() => host.workers().length === 1)
-  return { app, editor, dataDir, worker: host.workers()[0] as Worker }
+  await pluginsStarted(dataDir, ['kanban', ...Object.keys(more.others ?? {})])
+  return { app, editor, dataDir, worker: await pluginWorker(app, 'kanban') }
 }
 
 type Heard = { topic: string, instance?: string, data?: unknown }

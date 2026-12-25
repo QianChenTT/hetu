@@ -1,11 +1,11 @@
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
+import { _electron as electron, type ElectronApplication, type Page, type Worker } from 'playwright'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
-import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
+import { defaultSwitches, StateStore, type Switches } from '../../backend/boot/state.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { quiet, standIns } from '../drive.ts'
 import { assertBuilt } from './built.ts'
@@ -57,19 +57,14 @@ let openerBuilt: string | null = null
 // The opener approved in a data folder, before hetu starts on it
 export async function writeOpener(dataDir: string): Promise<void> {
   if (openerBuilt === null) {
-    const source = await temp()
     const sdk = path.join(import.meta.dirname, '..', '..', 'sdk', 'index.ts').split(path.sep).join('/')
-    await writeFolder(source, { 'src/worker.ts': openerCode(sdk) })
-    const [built] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
-    openerBuilt = built!.text
+    openerBuilt = await builtWorker(openerCode(sdk))
   }
   const granted = [
     { type: 'ui.view' as const }, { type: 'luoshu.list' as const, paths: ['**'] },
     { type: 'events.subscribe' as const, topics: ['luoshu.changed', 'luoshu.outside'] },
   ]
-  const root = path.join(dataDir, 'plugins', OPENER_ID)
-  await writeFolder(root, filesFor(workerManifest(OPENER_ID, { capabilities: granted, views: { notes: { title: 'Notes', kind: 'view' } } }), { 'worker.js': openerBuilt }))
-  await writeApproved(new StateStore(dataDir), OPENER_ID, root, { granted })
+  await addPlugin(dataDir, OPENER_ID, { capabilities: granted, views: { notes: { title: 'Notes', kind: 'view' } } }, { 'worker.js': openerBuilt }, { granted })
 }
 
 // Opens a note through the opener's row, a click as the human makes, then waits for it in the bar
@@ -98,9 +93,7 @@ self.onmessage = event => {
 }
 `
 export async function setUp(dataDir: string): Promise<void> {
-  const root = path.join(dataDir, 'plugins', 'quiet')
-  await writeFolder(root, filesFor(workerManifest('quiet', { capabilities: [] }), { 'worker.js': QUIET }))
-  await writeApproved(new StateStore(dataDir), 'quiet', root, { granted: [] })
+  await addPlugin(dataDir, 'quiet', { capabilities: [] }, { 'worker.js': QUIET }, { granted: [] })
 }
 
 const running: ElectronApplication[] = []
@@ -260,13 +253,8 @@ export function exited(app: ElectronApplication): Promise<number | null> {
 // all plugins
 export async function dataWith(workers: Record<string, string>, limits: Record<string, number> = {}): Promise<string> {
   const dataDir = await temp()
-  const store = new StateStore(dataDir)
-  await store.writeSwitches({ ...defaultSwitches(), limits: { all: limits, plugins: {} } })
-  for (const [id, code] of Object.entries(workers)) {
-    const root = path.join(dataDir, 'plugins', id)
-    await writeFolder(root, filesFor(workerManifest(id), { 'worker.js': code }))
-    await writeApproved(store, id, root)
-  }
+  await new StateStore(dataDir).writeSwitches({ ...defaultSwitches(), limits: { all: limits, plugins: {} } })
+  for (const [id, code] of Object.entries(workers)) await addPlugin(dataDir, id, {}, { 'worker.js': code })
   return dataDir
 }
 
@@ -305,4 +293,60 @@ export async function tabOn(editor: Page): Promise<void> {
   await editor.keyboard.press('Tab')
   if (from && await inNote()) throw new Error('Escape then Tab left focus in the note')
   await note.dispose()
+}
+
+// A plugin's one worker, once its host page holds it
+export async function pluginWorker(app: ElectronApplication, id: string): Promise<Worker> {
+  const page = await workersPage(app, id)
+  await until(() => page.workers().length === 1, `the one worker of plugin ${id}`)
+  return page.workers()[0] as Worker
+}
+
+// The text of the worker.js a plugin whose src/worker.ts is code builds to
+export async function builtWorker(code: string): Promise<string> {
+  const source = await temp()
+  await writeFolder(source, { 'src/worker.ts': code })
+  const [built] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
+  return built!.text
+}
+
+// An approved folder plugin in dataDir: what its manifest says beside the usual, its files and what its approval
+// records. Answers its folder
+export async function addPlugin(
+  dataDir: string, id: string, manifest: Parameters<typeof workerManifest>[1], files: Parameters<typeof writeFolder>[1], entry?: Parameters<typeof writeApproved>[3],
+): Promise<string> {
+  const root = path.join(dataDir, 'plugins', id)
+  await writeFolder(root, filesFor(workerManifest(id, manifest), files))
+  await writeApproved(new StateStore(dataDir), id, root, entry)
+  return root
+}
+
+// A notes folder holding notes, and a data folder naming it, with these switches over the defaults
+export async function dataWithNotes(notes: Record<string, string | Buffer> = {}, switches: Partial<Switches> = {}): Promise<{ dataDir: string, folder: string }> {
+  const folder = await temp()
+  for (const [name, text] of Object.entries(notes)) {
+    await mkdir(path.dirname(path.join(folder, name)), { recursive: true })
+    await writeFile(path.join(folder, name), text)
+  }
+  const dataDir = await temp()
+  const store = new StateStore(dataDir)
+  await store.writeSwitches({ ...defaultSwitches(), ...switches })
+  await store.writeLuoshu({ folder })
+  return { dataDir, folder }
+}
+
+// Each of these plugins logged as started, a failure naming the one that is not
+export async function pluginsStarted(dataDir: string, ids: readonly string[]): Promise<void> {
+  for (const id of ids) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
+}
+
+// hetu up on dataDir: the editor's page, core.ready logged and each of these plugins started
+export async function ready(
+  dataDir: string, plugins: readonly string[] = [], options?: Parameters<typeof launch>[3],
+): Promise<{ app: ElectronApplication, editor: Page }> {
+  const app = await launch(dataDir, {}, [], options)
+  const editor = await editorPage(app)
+  await until(() => logged(dataDir, 'core.ready'))
+  await pluginsStarted(dataDir, plugins)
+  return { app, editor }
 }

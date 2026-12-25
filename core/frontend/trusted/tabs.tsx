@@ -34,7 +34,7 @@ function Guide({ startup }: { startup: Startup }) {
       <div key={startup.at} className="guide-step">
         {step.lines.map((line, at) => <p key={at}>{line}</p>)}
         {step.done !== null && <p className="done">{step.done}</p>}
-        {step.offers === 'folder' && (asking ? <FolderConfirm /> : <Act asks act={() => page.pickFolder()}>Pick a folder</Act>)}
+        {step.offers === 'folder' && (asking ? <FolderConfirm /> : <Act asks changes act={() => page.pickFolder()}>Pick a folder</Act>)}
         {step.offers === 'install' && <InstallControls list="startup" words="or from a GitHub link, a suggestion to edit or replace" suggested={startup.suggested} mac={isMac() ? INSTALL_LINE : null} />}
         {step.offers === 'install' && notes.find(note => note.slot === INSTALL_PLACE)?.node}
       </div>
@@ -141,7 +141,7 @@ function NotesFolder({ shown }: { shown: Screen }) {
     <section className="luoshu">
       <p>{none ? 'No folder is picked, so hetu has no notes to work on' : 'hetu works on the notes in this folder and reaches nothing outside it'}</p>
       {!none && <p><span className="label">{shown.luoshu}</span></p>}
-      {asking ? <FolderConfirm /> : <p><Act asks act={() => page.pickFolder()}>{none ? 'Pick a folder' : 'Pick another folder'}</Act></p>}
+      {asking ? <FolderConfirm /> : <p><Act asks changes act={() => page.pickFolder()}>{none ? 'Pick a folder' : 'Pick another folder'}</Act></p>}
       {!asking && notes.filter(note => note.slot === FOLDER_PLACE).map(note => note.node)}
       {shown.folderWaits && <p>A new folder waits for your Confirm</p>}
       <p className="muted">Another folder doesn’t reach plugins already running, which keep the old one until hetu restarts, and a draft made in one folder is offered again in the other at the same path</p>
@@ -160,7 +160,7 @@ function Identity({ row, at }: { row: IdentityRow, at: number }) {
     <div className="entry-head">
       <span className="label name">{label}</span>
       <span className="word">{state}</span>
-      <span className="do">{change !== null && <Act name={nameOf(change)} label={labelOf('Revoke', change)} act={() => page.ask(change, undefined, slot)}>Revoke</Act>}</span>
+      <span className="do">{change !== null && <Act changes name={nameOf(change)} label={labelOf('Revoke', change)} act={() => page.ask(change, undefined, slot)}>Revoke</Act>}</span>
     </div>
   )
   return (
@@ -244,7 +244,7 @@ function LimitRow({ limit, whoFor }: { limit: Limit, whoFor: string[] }) {
         ) : <span className="limit-now">{now}</span>}
         {!open && <span className="limit-default muted">{limit.allText === null ? '' : limit.fixedText}</span>}
         {open
-          ? <span className="limit-acts"><Act act={ask}>Set</Act><Act act={() => kept.keep(opened, '')}>Cancel</Act></span>
+          ? <span className="limit-acts"><Act changes act={ask}>Set</Act><Act act={() => kept.keep(opened, '')}>Cancel</Act></span>
           : <Act asks name={opened} label={`Change ${label}`} act={() => kept.keep(opened, '1')}>Change</Act>}
       </p>
       {open && refused !== null && <p className="limit-wrong"><Word hue="deny">REFUSED</Word>{` ${refused}`}</p>}

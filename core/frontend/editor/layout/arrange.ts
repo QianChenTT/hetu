@@ -1,6 +1,7 @@
 import type { LayoutState, LayoutView, UiNode } from '../../../api/ui.ts'
-import { BOTTOM_DEFAULT, BOTTOM_MIN, EDITOR_MIN, ITEM_MIN, MAIN_MIN, MORE_BUTTON, NEXT_BUTTON, RAIL, ROW_GAP, ROW_PADDING, type Side, SIDE_DEFAULT, sideMin } from './fit.ts'
+import { BOTTOM_MIN, EDITOR_MIN, ITEM_MIN, MAIN_MIN, MORE_BUTTON, NEXT_BUTTON, RAIL, ROW_GAP, ROW_PADDING, type Side, sideMin } from './fit.ts'
 import type { MorePage } from './more-row.ts'
+import { type Arrangement, type Column, emptyArrangement, type Place } from './stored-columns.ts'
 
 // hetu's own layout: three columns, left, main and right, over a status row, and a bottom panel under what main shows.
 // A side and the bottom show one view at a time with the others as tabs, main shows the current note or a view the
@@ -9,30 +10,7 @@ import type { MorePage } from './more-row.ts'
 // change with each editor page. Titles are the drawer's: the layout places them and never learns a note's path or a
 // title set while running
 
-export type Column = Side | 'main' | 'bottom'
-export type Place = { column: Column, order: number, byHand: boolean }
-export type Arrangement = {
-  places: Record<string, Place>
-  widths: Record<Side, number>
-  // The bottom panel's height and whether it is open or folded to its tab strip
-  bottom: { height: number, open: boolean }
-  // The view each column shows. main holds a view's key, null for the current note
-  active: { left: string | null, right: string | null, main: string | null, bottom: string | null }
-  hidden: string[]
-  // When each view was last shown by the human, as a counter
-  recent: Record<string, number>
-}
-
-export function emptyArrangement(): Arrangement {
-  return {
-    places: {},
-    widths: { left: SIDE_DEFAULT, right: SIDE_DEFAULT },
-    bottom: { height: BOTTOM_DEFAULT, open: true },
-    active: { left: null, right: null, main: null, bottom: null },
-    hidden: [],
-    recent: {},
-  }
-}
+export { type Arrangement, type Column, emptyArrangement, type Place }
 
 export function keyOf(view: Pick<LayoutView, 'owner' | 'view'>): string {
   return `${view.owner}/${view.view}`

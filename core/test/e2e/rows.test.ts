@@ -1,11 +1,8 @@
 import path from 'node:path'
 import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
-import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
-import { buildPlugin } from '../../sdk/build/esbuild.ts'
-import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { DRAWN } from '../waits.ts'
-import { cleanup, editorPage, launch, logged, temp, tick, until, workersPage } from './helpers.ts'
+import { cleanup, tick, until, addPlugin, builtWorker, dataWithNotes, pluginWorker, ready } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -53,29 +50,17 @@ export default definePlugin({
 `
 
 async function started(): Promise<{ app: ElectronApplication, editor: Page }> {
-  const dataDir = await temp()
-  const store = new StateStore(dataDir)
-  await store.writeSwitches(defaultSwitches())
-  await store.writeLuoshu({ folder: await temp() })
-  const source = await temp()
-  await writeFolder(source, { 'src/worker.ts': fixture })
-  const [built] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
+  const { dataDir } = await dataWithNotes()
   const granted = [{ type: 'ui.view' as const }]
-  const root = path.join(dataDir, 'plugins', 'rows')
-  await writeFolder(root, filesFor(workerManifest('rows', { capabilities: granted, views: { tree: { title: 'Tree', kind: 'view' } } }), { 'worker.js': built.text }))
-  await writeApproved(store, 'rows', root, { granted })
-  const app = await launch(dataDir)
-  const editor = await editorPage(app)
-  await until(() => logged(dataDir, 'core.ready'))
+  await addPlugin(dataDir, 'rows', { capabilities: granted, views: { tree: { title: 'Tree', kind: 'view' } } }, { 'worker.js': await builtWorker(fixture) }, { granted })
+  const { app, editor } = await ready(dataDir)
   await until(async () => (await row(editor, 0).count()) === 1)
   return { app, editor }
 }
 
 // Draws one row first in the list, from inside the plugin
 async function lift(app: ElectronApplication, at: number): Promise<void> {
-  const page = await workersPage(app, 'rows')
-  await until(() => page.workers().length === 1)
-  await page.workers()[0]!.evaluate(`globalThis.lift(${at})`)
+  await (await pluginWorker(app, 'rows')).evaluate(`globalThis.lift(${at})`)
 }
 
 const row = (editor: Page, at: number) => editor.locator('#editors .hetu-button', { hasText: new RegExp(`^Row ${at}$`) })

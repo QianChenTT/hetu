@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { CORE_ANSWER } from '../waits.ts'
-import { cleanup, dataWith, exited, launch, logged, records, until, visibleWindows, workersPage } from './helpers.ts'
+import { cleanup, dataWith, exited, launch, logged, records, until, visibleWindows, workersPage, pluginWorker } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -100,10 +100,9 @@ describe('sandboxed plugins as workers', () => {
     const spins = 'setTimeout(() => { for (;;) {} }, 300)'
     const dataDir = await dataWith({ spins }, { readyMs: 1500 })
     const app = await launch(dataDir)
-    const page = await workersPage(app, 'spins')
-    await until(() => page.workers().length === 1)
+    const worker = await pluginWorker(app, 'spins')
     let closedAt = 0
-    page.workers()[0].on('close', () => {
+    worker.on('close', () => {
       closedAt = Date.now()
     })
     await until(() => logged(dataDir, 'plugin.crashed', { plugin: 'spins', reason: 'start-timeout' }))
