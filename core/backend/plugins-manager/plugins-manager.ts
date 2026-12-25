@@ -68,11 +68,12 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
       case 'core.consentAnswer':
         if (call.caller.kind !== 'plugin') throw { code: 'not-granted' }
         return { answer: this.connects.answer(args.handle as string, call.caller.id) }
-      // Under the calling plugin's id, coalesced by reason with the counts added up. A throw in recording is that record
-      // lost
+      // Under the calling plugin's id, coalesced by reason with the counts added up. The counts are the plugin's own and
+      // a lying one can report too many or too few, so the record says who counted, set here and never from the
+      // arguments. A throw in recording is that record lost
       case 'core.refused':
         try {
-          if (call.caller.kind === 'plugin') this.recording.coalesced(`${call.caller.id}.refused`, { reason: args.reason as string }, undefined, args.count as number)
+          if (call.caller.kind === 'plugin') this.recording.coalesced(`${call.caller.id}.refused`, { reason: args.reason as string, countedBy: 'plugin' }, undefined, args.count as number)
         } catch {
           // The refusals the plugin reports go unrecorded, they happened in the plugin and this only counts them
         }
