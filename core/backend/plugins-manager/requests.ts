@@ -19,7 +19,7 @@ export const CONFIRM_RECORD_MS = 10_000
 // What the requests need from the plugins manager, which owns the state
 export type RequestHost = {
   effect(change: Change): ChangeEffect
-  // Whether the core would refuse the change's Confirm as hetu stands, so it is never held
+  // Whether the core would refuse the change's Confirm as hetu stands, so it is never held and never applies unasked
   refuses(change: Change): boolean
   // The digest of the state files the change reads, read from disk
   fingerprint(change: Change): Promise<string>
@@ -162,13 +162,15 @@ export class Requests {
 
   // A change that applies with no Confirm. In its turn it is stale once it would wait for one, Confirms or the security
   // view switched on again since the window asked, which a pick is looked at for before it closes a note too. One that
-  // waited first is stale as well when the state it was asked on moved meanwhile
+  // waited first is stale as well when the state it was asked on moved meanwhile. One hetu refuses since it stopped is
+  // not-granted, as one asked now would be
   private applyUnasked(change: Change, from: Caller, fields: Record<string, Field>): Promise<void> {
     const stale = () => {
       void this.host.record('security.stale', fields)
       return { code: 'stale' }
     }
     const unasked = () => {
+      if (this.host.refuses(change)) throw { code: 'not-granted' }
       if (this.asked(change, from) === 'hold') throw stale()
     }
     let read: string | null = null
