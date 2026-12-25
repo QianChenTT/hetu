@@ -196,6 +196,7 @@ describe('the shortcuts main is told to take out of plugins\' frames', () => {
 
 describe('a shortcut main took out of a frame', () => {
   it.each([true, false])('takes the frame\'s let-in and its focus before the view opens, whether one opens (%s) or not', opens => {
+    vi.stubGlobal('document', { activeElement: null })
     const done: string[] = []
     const views = new ShortcutViews({
       ui: {} as never, layers: {} as never, mac: false, toNote: () => void done.push('note'),
@@ -208,6 +209,7 @@ describe('a shortcut main took out of a frame', () => {
       rest: () => void done.push('title'),
     })
     views.taken('Mod-p', 3)
+    vi.unstubAllGlobals()
     expect(done).toEqual(['ended 3', 'own move', 'title', 'key Mod-p'])
   })
 })
@@ -406,6 +408,7 @@ describe('hetu\'s focus in a view its shortcut opened', () => {
     expect([dropped, input.value, page.active === root]).toEqual([[true, true], 'k', true])
     Object.assign(input, { value: 'kab' })
     page.active = input
+    focus.moved()
     expect([focus.typed('input', real(input)), input.value, page.active === root]).toEqual([true, 'k', true])
   })
 
@@ -447,6 +450,105 @@ describe('hetu\'s focus in a view its shortcut opened', () => {
   })
 })
 
+// A frame the human pressed in within 5 s may take focus by itself (threat 93). The page takes it back, and what is typed
+// next was meant for the box, never the note
+describe('focus a frame took from a view its shortcut opened', () => {
+  function taken() {
+    const all = made()
+    all.page.input = all.input
+    all.focus.open('v1', 'query')
+    all.page.active = element('iframe')
+    return all
+  }
+
+  it('goes back to its input, though the page placed what it draws meanwhile, as often as it is taken', () => {
+    const { page, input, focus } = taken()
+    for (const placed of [false, true, true]) {
+      page.active = element('iframe')
+      if (placed) focus.settle()
+      expect([focus.back(), page.active === input, input.ring(), page.lifted]).toEqual([true, true, true, true])
+    }
+    focus.settle()
+    expect(page.active).toBe(input)
+  })
+
+  it.each<[string, (all: ReturnType<typeof made>) => void]>([
+    ['is no longer seen', ({ page }) => void (page.visible = false)],
+    ['is hidden by its look for focus', ({ page }) => void (page.onFocus = () => void (page.visible = false))],
+    ['is no longer drawn', ({ page }) => void (page.input = null)],
+    ['went with its view', ({ page }) => void (page.root = null)],
+    ['went with its view, the page placed since', ({ page, focus }) => {
+      page.root = null
+      focus.settle()
+    }],
+    ['was left by a press elsewhere', ({ note, focus }) => focus.pressed(real(note))],
+  ])('goes to the title once that input %s, and each time after, never the note', (_how, change) => {
+    const all = taken()
+    change(all)
+    for (let time = 0; time < 2; time++) {
+      expect([all.focus.back(), all.page.active === all.title, all.input.ring(), all.page.lifted]).toEqual([true, true, false, false])
+      all.focus.moved()
+      all.page.active = element('iframe')
+    }
+  })
+
+  it('goes back to the view while its input is not drawn yet, then to the input', () => {
+    const { page, root, input, focus } = made()
+    focus.open('v1', 'query')
+    page.active = element('iframe')
+    expect([focus.back(), page.active === root]).toEqual([true, true])
+    page.input = input
+    focus.settle()
+    expect(page.active).toBe(input)
+  })
+
+  it('goes to the title when the shortcut led there', () => {
+    const { page, title, focus } = made()
+    page.root = null
+    focus.open('v1', 'query')
+    page.active = element('iframe')
+    expect([focus.back(), page.active === title]).toEqual([true, true])
+  })
+
+  // A plugin closing its own view moves no focus to the note (threat 108), nor does its frame then
+  it('goes to the title when the plugin closed the view before its frame took focus, or the frame let go of it once', () => {
+    for (const root of [null, element()]) {
+      const { page, body, title, input, focus } = made()
+      page.input = input
+      focus.open('v1', 'query')
+      Object.assign(page, { active: body, root: root === null ? null : page.root })
+      focus.settle()
+      page.active = element('iframe')
+      expect([focus.back(), page.active === title]).toEqual([true, true])
+    }
+  })
+
+  it('is no longer this one\'s to give back once the human moved focus or a frame was let in', () => {
+    for (const how of ['moved', 'let in']) {
+      const { page, note, input, focus } = made()
+      page.input = input
+      focus.open('v1', 'query')
+      if (how === 'moved') {
+        page.active = note
+        focus.moved()
+      } else {
+        page.active = element('iframe')
+        focus.end()
+      }
+      const frame = element('iframe')
+      page.active = frame
+      expect([focus.back(), page.active === frame, input.ring()], how).toEqual([false, true, false])
+    }
+    const { page, focus } = made()
+    page.root = null
+    focus.open('v1', 'query')
+    page.active = element('iframe')
+    focus.end()
+    expect(focus.back()).toBe(false)
+    expect(made().focus.back()).toBe(false)
+  })
+})
+
 describe('a press while hetu\'s focus is in a view', () => {
   // S3 of the review: a press on an empty area leaves focus on nothing too
   it.each([['elsewhere', false], ['in the input', true]])('%s: a plugin drawing its input anew takes focus back: %s', (where, back) => {
@@ -458,6 +560,20 @@ describe('a press while hetu\'s focus is in a view', () => {
     input.isConnected = false
     focus.settle()
     expect(page.active === root, where).toBe(back)
+  })
+})
+
+describe('what the page tells of focus moving', () => {
+  afterEach(() => void vi.restoreAllMocks())
+  it('ends hetu\'s focus in a view as a frame is let in, and looks at it as focus moves in the page', () => {
+    const listeners = new Map<string, () => void>()
+    const views = new ShortcutViews({ ui: {}, layers: {}, mac: false, move() {}, toNote() {}, rest() {} } as never)
+    const [moved, end] = [vi.spyOn(ShortcutFocus.prototype, 'moved').mockReturnValue(), vi.spyOn(ShortcutFocus.prototype, 'end').mockReturnValue()]
+    views.watch({ addEventListener: (type: string, listener: () => void) => listeners.set(type, listener) } as never)
+    listeners.get('focusin')?.()
+    expect([moved.mock.calls.length, end.mock.calls.length]).toEqual([1, 0])
+    views.frameLetIn()
+    expect([moved.mock.calls.length, end.mock.calls.length]).toEqual([1, 1])
   })
 })
 

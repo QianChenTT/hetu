@@ -853,6 +853,35 @@ describe('a view frame', () => {
     expect(await shown(editor).innerText()).toBe('')
   })
 
+  // The press before the shortcut lets the frame take focus by itself for 5 s (threat 93)
+  it('takes focus from the box only for it to go back there, and to the title once the box is closed, never to the note', async () => {
+    const { app, editor, workers, said, dataDir } = await framed(['kanban'], false, { 'a.md': '' }, { quick: finder })
+    const quick = await pluginWorker(app, 'quick')
+    const steal = async () => {
+      const before = (await said()).filter(data => data.focused === true).length
+      await tell(workers[0]!, { steal: 0 })
+      await until(async () => (await said()).filter(data => data.focused === true).length > before, 'the frame to have taken focus')
+    }
+    await open(editor, 'a.md')
+    await pressInFrame(editor, said)
+    await typeThroughMain(app, [shortcut], 0)
+    await until(() => focusIsInBox(editor))
+    await steal()
+    await until(() => focusIsInBox(editor))
+    await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
+    await typeThroughMain(app, 'mee', 20)
+    await until(async () => await boxValue(quick) === 'mee')
+    await run(quick, "await ctx.ui.views.close(heard.find(event => event.topic === 'view.opened').instance)")
+    await steal()
+    await until(() => editor.evaluate(() => document.activeElement !== document.body && document.activeElement?.tagName !== 'IFRAME'))
+    expect(await focusIsInNote(editor)).toBe(false)
+    await typeThroughMain(app, 'x', 0)
+    // A key that reached the note late would show within this time, so 300 ms is given before it is read
+    await tick(300)
+    expect(await shown(editor).innerText()).toBe('')
+    expect((await said()).flatMap(data => data.key ?? []).filter(key => key.length === 1)).toEqual([])
+  })
+
   it('keeps its own binding of the key another plugin\'s view declares, and its focus', async () => {
     const { app, editor, workers, said } = await framed(['kanban'], false, { 'a.md': '' }, { quick: finder })
     await run(workers[0]!, "ctx.ui.on('view.command', event => heard.push(event)); await ctx.ui.views.bind([{ key: 'Mod-p', command: 'mine' }])")
