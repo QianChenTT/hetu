@@ -190,12 +190,11 @@ jobs:
             dist-package/installer/hetu-update.json
             dist-package/installer/SHA256SUMS
 
-  # Tier 0: the driven build with the shipped plugins, on both systems. The plugins are private and this log is not, so
-  # they get a job of their own that keeps no cache and no artifact, and no step prints what a plugin's file or page
-  # holds. Skipped on a fork's and Dependabot's pull requests, which get no deploy key, and failed anywhere else without it
+  # Tier 0: the driven build with the shipped plugins, on both systems, the plugins built from their public repo at the
+  # pinned commit. It needs no secret, so a fork's and Dependabot's pull requests run it too
   tier0:
     needs: changes
-    if: needs.changes.outputs.code == 'true' && (github.event_name == 'push' || (github.actor != 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -204,53 +203,44 @@ jobs:
     timeout-minutes: 40
     env:
       # The plugins' commit, pinned here alone
-      PLUGINS_COMMIT: eeb8b168c65594e4bfcd4767066f1fbf23eba911
+      PLUGINS_COMMIT: 294bd516f1bc47dd324ee49ec998120c5855228f
     defaults:
       run:
         shell: bash
     steps:
-      - name: check the deploy key is there
-        env:
-          HAS_KEY: ${{ secrets.HETU_PLUGINS_MIRROR_KEY != '' }}
-        run: |
-          if [ "$HAS_KEY" != "true" ]; then
-            echo "::error::the plugins' deploy key is missing, so tier 0 can't run"
-            exit 1
-          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: hetu
           persist-credentials: false
-      # The branch and not the commit, since git prints the subject of a commit it checks out by hash. The next step
-      # moves to the pinned commit and prints nothing
+      # Every branch's history, so the next step can tell that the pinned commit is on main
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: QianChenTT/hetu-plugins-mirror
+          repository: QianChenTT/hetu-plugins
           ref: refs/heads/main
           fetch-depth: 0
           path: hetu-plugins
-          ssh-key: ${{ secrets.HETU_PLUGINS_MIRROR_KEY }}
           persist-credentials: false
       # hetu one level deep, the commit the plugins pin, for their SDK
       - name: move to the pinned commit
         working-directory: hetu-plugins
         run: |
+          if ! git merge-base --is-ancestor "$PLUGINS_COMMIT" origin/main; then
+            echo "::error::PLUGINS_COMMIT $PLUGINS_COMMIT is not on hetu-plugins' main"
+            exit 1
+          fi
           git checkout -q --detach "$PLUGINS_COMMIT"
           test "$(git rev-parse HEAD)" = "$PLUGINS_COMMIT"
-          test -z "$(git config --get core.sshCommand)"
           git submodule update -q --init --depth 1 hetu
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           package-manager-cache: false
-      # Each command says only whether it worked, since a build error quotes the source it stands in
       - name: pack the plugins
         working-directory: hetu-plugins
         run: |
-          quiet() { "$@" > /dev/null 2>&1 || { echo "::error::$* failed, its output withheld"; exit 1; }; }
-          quiet npm ci --ignore-scripts --prefix hetu
-          quiet npm ci --ignore-scripts
-          quiet npm run pack
+          npm ci --ignore-scripts --prefix hetu
+          npm ci --ignore-scripts
+          npm run pack
       - name: install packages
         working-directory: hetu
         run: npm ci --ignore-scripts

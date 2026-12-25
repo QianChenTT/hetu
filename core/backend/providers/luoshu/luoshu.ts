@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { constants, createReadStream, watch, type BigIntStats, type FSWatcher } from 'node:fs'
-import { link, lstat, open, readdir, realpath, rename, rm, stat, unlink, type FileHandle } from 'node:fs/promises'
+import { link, lstat, open, readdir, realpath, rename, rm, unlink, type FileHandle } from 'node:fs/promises'
 import path from 'node:path'
 import { LIST_PAGE } from '../../../api/actions.ts'
 import { defaultLimits } from '../../../api/limits.ts'
@@ -10,11 +10,13 @@ import { canonical, folderState, listedState, looked, named, type Canonical, typ
 import { retried, syncDir } from '../../../lib/disk.ts'
 import { BYTES_READ } from './bytes.ts'
 import { stoppedAtExisting } from './folders.ts'
+import { absent, claimed, holds, isNote, present, stampFrom, stampOf } from './names.ts'
 
 // Whether the gate allows a call to act on the path a look resolved again, which differs from the one it judged
 type Judged = (now: Canonical) => boolean
 // The same for every path of a call at once, in the order prepare gave them
 type Ask = (paths: string[]) => boolean
+type Landing = { stamp: string | null, version: string | undefined, ended: Promise<void> }
 
 export type Luoshu = {
   provider: Provider
@@ -51,7 +53,6 @@ const OPENS = 3
 
 // What a volume with no hard links answers a link with, so a move falls back to a rename after its check
 const NO_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV', 'EINVAL'])
-const absent = (err: unknown) => ['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException).code ?? '')
 
 const version = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 const refused = (code: ProviderRefusal['code'], reason?: ProviderRefusal['reason']): ProviderRefusal => (reason === undefined ? { code } : { code, reason })
@@ -111,6 +112,10 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
   // Each note's size and modified time as last seen, from a walk once the watch began. An event for a note that still
   // matches, or for a path missing then and now, is no news: macOS hands a new watch changes from just before it began
   let stamps: Promise<Map<string, string>> = Promise.resolve(new Map())
+  // What a call of hetu's is making of each key on disk now: the stamp and hash the note will have, a null stamp for
+  // none. Kept until own and stamps hold it, since the sync of a folder can outlast settleMs. A move whose two names share
+  // a key makes two things of it
+  const landing = new Map<string, Landing[]>()
 
   async function latch(key: string, callId: string): Promise<void> {
     const before = tails.get(key) ?? Promise.resolve()
@@ -127,6 +132,21 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
       if (tails.get(key) === tail) tails.delete(key)
     })
     holding.set(callId, held)
+  }
+
+  // act makes of each key what is given and records it. The latch on each key keeps two from one key
+  async function landed(makes: readonly [key: string, stamp: string | null, version?: string][], act: () => Promise<void>): Promise<void> {
+    let end!: () => void
+    const ended = new Promise<void>(resolve => {
+      end = resolve
+    })
+    for (const [key, stamp, version] of makes) landing.set(key, [...(landing.get(key) ?? []), { stamp, version, ended }])
+    try {
+      await act()
+    } finally {
+      for (const [key] of makes) landing.delete(key)
+      end()
+    }
   }
 
   function unlatch(callId: string): void {
@@ -244,17 +264,6 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
     }
   }
 
-  // A file's size and modified time to the nanosecond, null for no file
-  async function stampOf(file: string): Promise<string | null> {
-    try {
-      const found = await stat(file, { bigint: true })
-      return found.isFile() ? `${found.size}:${found.mtimeNs}` : null
-    } catch (err) {
-      if (absent(err)) return null
-      throw err
-    }
-  }
-
   async function stamped(relative: string, stamp: string | null): Promise<void> {
     const known = await stamps
     if (stamp === null) known.delete(fold(relative))
@@ -282,36 +291,43 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
     let target = await unmoved(await madeUnder(checked.target, judged), judged)
     const dir = path.dirname(target.absolute)
     const temp = path.join(dir, `.${path.basename(target.absolute)}.${randomBytes(6).toString('hex')}${TEMP}`)
+    const made = version(bytes)
     try {
+      let stamp: string
       const handle = await open(temp, 'wx')
       try {
         await handle.writeFile(bytes)
         await handle.sync()
+        // Of the file hetu made and not of what the name holds later, so a save by another program right after the
+        // landing is still told outside
+        stamp = stampFrom(await handle.stat({ bigint: true }))
       } finally {
         await handle.close()
       }
       // Once more with the temp file written, so a folder swapped since the look before the temp file was made carries
       // no note where it leads. The note lands on the path this look gives. The temp file is removed by the same path
       target = await unmoved(target, judged)
-      if (checked.file === null) await landNew(temp, target.absolute)
-      else {
-        // The note the version was checked on, still at the name by file id, so a note another program swapped in since
-        // is never replaced. What is left is the time between this look and the rename
-        if (!(await holds(target.absolute, checked.file))) throw refused('stale')
-        await retried(() => rename(temp, target.absolute), target.absolute)
-      }
+      const at = target
+      await landed([[at.key, stamp, made]], async () => {
+        if (checked.file === null) await landNew(temp, at.absolute)
+        else {
+          // The note the version was checked on, still at the name by file id, so a note another program swapped in since
+          // is never replaced. What is left is the time between this look and the rename
+          if (!(await holds(at.absolute, checked.file))) throw refused('stale')
+          await retried(() => rename(temp, at.absolute), at.absolute)
+        }
+        await syncDir(path.dirname(at.absolute))
+        own.set(at.key, made)
+        // Not awaited: the walk taken when the watch began can still be running on a large folder, and a save doesn't
+        // wait for it. The stamp still lands before any event for this write is judged, which waits on the same walk
+        void stamped(at.relative, stamp)
+        publish('changed', at.relative)
+      })
     } catch (err) {
       // A temp file left here is removed by the walk at open once it is old, the write's own error goes up
       await rm(temp, { force: true }).catch(() => {})
       throw err
     }
-    await syncDir(path.dirname(target.absolute))
-    const made = version(bytes)
-    own.set(target.key, made)
-    // Not awaited: the walk taken when the watch began can still be running on a large folder, and a save doesn't wait
-    // for it. The stamp still lands before any event for this write is judged, which waits on the same walk later
-    void stamped(target.relative, await stampOf(target.absolute).catch(() => null))
-    publish('changed', target.relative)
     return { version: made }
   }
 
@@ -334,38 +350,6 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
     await retried(() => unlink(temp), temp).catch(() => {})
   }
 
-  // The name claimed by an exclusive create, which fails when anything answers to it, then act run over the claim. A
-  // claim act leaves behind is taken back while the name still holds it. Between the claim and the act only another
-  // program can change the name, since hetu's writes to one key wait on each other and no other key reaches a claim
-  async function claimed(target: string, act: () => Promise<void>): Promise<void> {
-    let claim: FileHandle
-    try {
-      claim = await open(target, 'wx')
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw refused('stale')
-      throw err
-    }
-    let mine: Opened
-    try {
-      mine = await claim.stat({ bigint: true })
-    } finally {
-      await claim.close()
-    }
-    try {
-      await act()
-    } catch (err) {
-      // A claim that can't be taken back stays as an empty file at the note's name, the act's error still goes up
-      if (await holds(target, mine)) await retried(() => unlink(target), target).catch(() => {})
-      throw err
-    }
-  }
-
-  // Whether the name holds the file given, by file id
-  async function holds(absolute: string, file: Opened): Promise<boolean> {
-    const there = await lstat(absolute, { bigint: true }).catch(() => null)
-    return there !== null && there.ino === file.ino && there.dev === file.dev
-  }
-
   // The folder a name sits in, looked at again just before a write, a remove or a move changes the disk. One that no
   // longer resolves to itself, or is gone, is refused. Answers the path to act on
   async function unmoved(prepared: Canonical, judged: Judged): Promise<Canonical> {
@@ -384,17 +368,6 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
     const found = await looked(prepared, look, () => canonical(now.folder, spelled, { dataDir: now.dataDir, installDir: now.installDir }), judged)
     spelling.set(found.target, spelled)
     return found
-  }
-
-  // Anything at the name, a link included, which lstat never follows
-  async function present(absolute: string): Promise<boolean> {
-    try {
-      await lstat(absolute)
-      return true
-    } catch (err) {
-      if (absent(err)) return false
-      throw err
-    }
   }
 
   // The folders a write or a move's to end needs, made only below the deepest one that exists once that one still
@@ -435,16 +408,6 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
     return found
   }
 
-  // A regular file at the name itself, never a link put there since prepare and never a folder
-  async function isNote(absolute: string): Promise<boolean> {
-    try {
-      return (await lstat(absolute)).isFile()
-    } catch (err) {
-      if (absent(err)) return false
-      throw err
-    }
-  }
-
   // To the bin the runtime hands the luoshu with its folder, so a remove can be undone with hetu closed. A bin that
   // refuses fails the remove and the note stays. Only at the version the remover read, as a write over a note, so no
   // version answers stale
@@ -458,11 +421,13 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
     const { version: found, target, file } = await versionAt(prepared, looked, judged)
     if (found !== baseVersion || file === null) throw refused('stale')
     if (!(await holds(target.absolute, file))) throw refused('stale')
-    await trash(target.absolute)
-    await syncDir(path.dirname(target.absolute))
-    own.delete(target.key)
-    void stamped(target.relative, null)
-    publish('changed', target.relative)
+    await landed([[target.key, null]], async () => {
+      await trash(target.absolute)
+      await syncDir(path.dirname(target.absolute))
+      own.delete(target.key)
+      void stamped(target.relative, null)
+      publish('changed', target.relative)
+    })
     return null
   }
 
@@ -494,51 +459,59 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
       // The from end as it was looked at, with the last name as the caller wrote it
       to = respelled(from, spelling.get(destination) ?? destination.relative)
       if (to.relative !== ends[1] && !end(1)(to)) throw refused('not-granted')
-      if (to.absolute !== from.absolute) {
+    } else {
+      to = await madeUnder(to, end(1))
+      to = await unmoved(to, end(1))
+    }
+    await landed([[from.key, null], [to.key, stampFrom(there)]], async () => {
+      if (!same) from = await linkedOver(source, from, to, there, end(0))
+      else if (to.absolute !== from.absolute) {
         // The file looked at, at the name still, as before a write's rename
         if (!(await holds(from.absolute, there))) throw refused('stale')
         await retried(() => rename(from.absolute, to.absolute), from.absolute)
       }
-    } else {
-      to = await madeUnder(to, end(1))
-      to = await unmoved(to, end(1))
-      let linked = true
-      try {
-        await link(from.absolute, to.absolute)
-      } catch (err) {
-        const code = (err as NodeJS.ErrnoException).code ?? ''
-        if (code === 'EEXIST') throw refused('stale')
-        if (!NO_LINKS.has(code)) throw err
-        // The to end claimed as a new note's name is, so the rename lands on nothing another write made there since
-        await claimed(to.absolute, () => retried(() => rename(from.absolute, to.absolute), to.absolute))
-        linked = false
-      }
-      if (linked) {
-        // The file at the to end once linked. None there already leaves nothing to take back and the from end as it was
-        const made = await lstat(to.absolute, { bigint: true }).catch(() => null)
-        if (made === null) throw refused('stale')
-        try {
-          // The file linked is the one the from end holds as judged, else the link is taken back: another program can
-          // put a note under another case of the last name between the look and the link
-          const still = await namedAgain(source, from, made, end(0))
-          if (still === null) throw refused('stale')
-          from = still
-          await retried(() => unlink(still.absolute), still.absolute)
-        } catch (err) {
-          await takenBack(to.absolute, from.absolute, there)
-          throw err
-        }
-      }
-    }
-    await syncDir(path.dirname(from.absolute))
-    await syncDir(path.dirname(to.absolute))
-    own.delete(from.key)
-    // In this order, so a rename in place that only changed case ends stamped under its one folded name
-    void stamped(from.relative, null)
-    void stamped(to.relative, await stampOf(to.absolute).catch(() => null))
-    publish('changed', from.relative)
-    publish('changed', to.relative, { from: from.relative })
+      await syncDir(path.dirname(from.absolute))
+      await syncDir(path.dirname(to.absolute))
+      own.delete(from.key)
+      // In this order, so a rename in place that only changed case ends stamped under its one folded name. The to end
+      // is stamped as the file was looked at, which a link and a rename leave as it is, so a save by another program
+      // right after the landing is still told outside
+      void stamped(from.relative, null)
+      void stamped(to.relative, stampFrom(there))
+      publish('changed', from.relative)
+      publish('changed', to.relative, { from: from.relative })
+    })
     return null
+  }
+
+  // The file at a move's from end linked at its to end, then the from end unlinked. Answers the from end unlinked
+  async function linkedOver(source: Canonical, from: Canonical, to: Canonical, looked: BigIntStats, judged: Judged): Promise<Canonical> {
+    try {
+      await link(from.absolute, to.absolute)
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code ?? ''
+      if (code === 'EEXIST') throw refused('stale')
+      if (!NO_LINKS.has(code)) throw err
+      // The to end claimed as a new note's name is, so the rename lands on nothing another write made there since
+      await claimed(to.absolute, () => retried(() => rename(from.absolute, to.absolute), to.absolute))
+      return from
+    }
+    // The file at the to end once linked. None there already leaves nothing to take back and the from end as it was
+    const made = await lstat(to.absolute, { bigint: true }).catch(() => null)
+    if (made === null) throw refused('stale')
+    let left = from
+    try {
+      // The file linked is the one the from end holds as judged, else the link is taken back: another program can
+      // put a note under another case of the last name between the look and the link
+      const still = await namedAgain(source, from, made, judged)
+      if (still === null) throw refused('stale')
+      left = still
+      await retried(() => unlink(still.absolute), still.absolute)
+      return left
+    } catch (err) {
+      await takenBack(to.absolute, left.absolute, looked)
+      throw err
+    }
   }
 
   // A move's link at the to end taken back once the move is refused, only while the to end holds a file the link can
@@ -726,18 +699,26 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
     if (now === null) return
     const target = await canonical(now.folder, relative, { dataDir: now.dataDir, installDir: now.installDir })
     if (!target.ok || opening !== now) return
+    const known = await stamps
     let made: string | null
     let stamp: string | null
-    try {
-      made = await current(target.absolute)
-      stamp = await stampOf(target.absolute)
-    } catch {
-      return
+    // What a call of hetu's is making is looked at again once the call recorded it. Anything else at the name is judged
+    // at once, a save by another program while the call runs included
+    for (let making: Landing | undefined; ; await making.ended) {
+      try {
+        made = await current(target.absolute)
+        stamp = await stampOf(target.absolute)
+      } catch {
+        return
+      }
+      if (opening !== now) return
+      making = landing.get(target.key)?.find(one => one.stamp === stamp || (made !== null && one.version === made))
+      if (making === undefined) break
     }
-    const known = await stamps
-    if (opening !== now) return
-    const before = known.get(fold(target.relative)) ?? null
-    await stamped(target.relative, stamp)
+    const at = fold(target.relative)
+    const before = known.get(at) ?? null
+    if (stamp === null) known.delete(at)
+    else known.set(at, stamp)
     if (made !== null && own.get(target.key) === made) return
     if (before === stamp) return
     // The note no longer holds hetu's last write, so a later save of those same bytes is someone else's too

@@ -51,12 +51,10 @@ describe('a tier 0 instance', () => {
     const seen = await front.stop()
     expect(record.exitCode).toBe(0)
     expect(record.quitMs).toBeGreaterThan(0)
-    // The build is what was packed, and the tree it was packed from is the one here
+    // The build is what was packed, and nothing it was packed from has changed here since
     const stamp = await readBuildStamp(drivenOut())
-    const tree = treeState(repo)
     expect(record.build).toEqual({ ...stamp, app: drivenApp() })
-    expect(record.build.commit).toBe(tree.commit)
-    expect(record.build.dirty).toBe(tree.dirty)
+    expect(record.build.inputs).toBe(treeState(repo).inputs)
     expect(record.os).toEqual({ platform: process.platform, release: os.release(), arch: process.arch })
     expect(record.input).toEqual([ROUTES.mouse])
     expect(record.harness).toEqual([])

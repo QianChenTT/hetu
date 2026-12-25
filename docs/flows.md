@@ -369,7 +369,7 @@ The Confirm:
 ## Flow 4: boot to ready
 
 **Starts:** Electron loads `core/backend/main.ts`. `beforeReady` runs synchronously. The top-level code then runs the stdio shim when hetu was started as one, else calls `void start()` when `beforeReady` returned something other than `null`.
-**Ends:** either the editor window opens once the core modules are up and the fail-safe checks passed, while the door and the plugin folder's plugins still start behind it, and `core.ready` is recorded with every policy job's state once every plugin settled, after which the update check and the startup flow run, or hetu is in the stopped mode with only the trusted window, or the native box when the security view is off. The stopped mode after a fail-safe control (the gate, flood control or the lock) failed at start, or left a start marker that shows its start hung main the run before, offers three answers: Try again, Start with it switched off and Quit.
+**Ends:** either the editor window opens once the core modules are up and the fail-safe checks passed, while the update check starts and the door and the plugin folder's plugins still start behind it, and `core.ready` is recorded with every policy job's state once every plugin settled, after which the startup flow runs, or hetu is in the stopped mode with only the trusted window, or the native box when the security view is off. The stopped mode after a fail-safe control (the gate, flood control or the lock) failed at start, or left a start marker that shows its start hung main the run before, offers three answers: Try again, Start with it switched off and Quit.
 
 ```mermaid
 sequenceDiagram
@@ -418,10 +418,11 @@ sequenceDiagram
         PM-->>RT: pastCore up
         RT->>MAIN: openEditor
         MAIN->>RT: editor window with its window way
+        RT->>MAIN: coreUp, the update check
         PM->>PM: replan, pump, mint each half's port, the door first in its utility process
         PM->>PM: classAll, scan, replan, settled
         PM->>PM: core.ready
-        RT->>MAIN: ready, the update check and the startup flow
+        RT->>MAIN: ready, the startup flow
     end
 ```
 
@@ -451,11 +452,11 @@ sequenceDiagram
     - Try again: `relaunch` in `core/frontend/trusted/view.ts`, served by `core/backend/main.ts` `start` (`app.relaunch`). The quit that follows clears every start marker (`leave` in `core/backend/runtime/quit.ts`, `triedAgain` in `core/backend/plugins-manager/lifecycle.ts`)
     - Start with it switched off: `choiceChange` in `core/frontend/trusted/view.ts` asks for `plugin.off` of the control, which needs its id typed (flow 3), then `applyNow` in `core/backend/plugins-manager/changes.ts` clears the restart marker with the control's start marker and the page calls `app.relaunch`
     - Quit: `quit` in `core/frontend/trusted/view.ts`, served by `core/backend/main.ts` `start` (`app.quit`). A clean Quit keeps a start marker, so the next launch stops in the fail-safe again
-22. `core/backend/plugins-manager/plugins-manager.ts` `start`: otherwise `pastCore` says `up`, and `startWindows` opens the editor (`startWindows` in `core/backend/runtime/start-windows.ts`) unless a quit began or an editor is open already: `openEditor` in `core/backend/main.ts` `start` runs `editorWindow` and binds its `WindowWay`. No plugin has started yet, so a plugin that never says ready holds only itself. A second start before this opens nothing (the second-instance handler in `core/backend/main.ts` `start`)
+22. `core/backend/plugins-manager/plugins-manager.ts` `start`: otherwise `pastCore` says `up`, and `startWindows` opens the editor (`startWindows` in `core/backend/runtime/start-windows.ts`) unless a quit began or an editor is open already: `openEditor` in `core/backend/main.ts` `start` runs `editorWindow` and binds its `WindowWay`. Then `coreUp` runs unless a quit began: the updater's `ready`, which starts the first check. No plugin has started yet, so a plugin that never says ready holds only itself. A second start before this opens nothing (the second-instance handler in `core/backend/main.ts` `start`)
 23. `core/backend/plugins-manager/plugins-manager.ts` `start`: `phase` becomes `all`, then `replan`, `pump`, `launch` and `mint` (all in `core/backend/plugins-manager/lifecycle.ts`), which makes each half's port, registers it with the router in the same step and sends `init`. The door ranks before every plugin (`rank` in `core/backend/plugins-manager/base.ts`) and its port is registered as the utility process the core started, a worker's as a plain port (both in `mint`)
 24. `core/backend/plugins-manager/plugins-manager.ts` `start`: `classAll`, `scan` of the plugin folder (`scan` in `core/backend/plugins-manager/inventory.ts`), then `scanned` is set, `replan`, `settled`. Until `scanned`, a `plugin.` change and an install answer `unavailable` (`applyNow` and `installNow` in `core/backend/plugins-manager/changes.ts`, `installs` in `core/backend/plugins-manager/plugins-manager.ts`), since the scan would replace what they wrote
 25. `core/backend/plugins-manager/plugins-manager.ts` `start`: the `core.ready` record with every policy job's state
-26. `core/backend/runtime/start-windows.ts` `startWindows`: once the start ended with no quit and no stop, an editor not yet open opens now (only a start that ended before the core was up gets here without one) and `ready` runs (`ready` in the `startWindows` call in `core/backend/main.ts` `start`): the updater's `ready` and, while no plugin is installed, the startup flow in the trusted window over the editor
+26. `core/backend/runtime/start-windows.ts` `startWindows`: once the start ended with no quit and no stop, an editor not yet open opens now and `coreUp` runs (only a start that ended before the core was up gets here without them), then `ready` (`ready` in the `startWindows` call in `core/backend/main.ts` `start`): while no plugin is installed, the startup flow in the trusted window over the editor
 
 ### Where a change here usually goes wrong
 

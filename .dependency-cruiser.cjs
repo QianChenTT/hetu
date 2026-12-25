@@ -192,6 +192,13 @@ module.exports = {
       to: { path: partPath('tooling') },
     },
     {
+      name: 'build: no tests',
+      comment: 'what packs hetu imports no test, so a packed build stays good when only tests changed',
+      severity: 'error',
+      from: { path: ['^core/build/', '^core/sdk/build/'] },
+      to: { path: '^core/test/' },
+    },
+    {
       name: 'no part: imported',
       comment: 'shipped code imports no file outside the parts',
       severity: 'error',
