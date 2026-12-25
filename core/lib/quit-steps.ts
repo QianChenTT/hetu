@@ -1,5 +1,6 @@
 import { appendFileSync } from 'node:fs'
 import path from 'node:path'
+import { createHook } from 'node:async_hooks'
 
 // Diagnostic, never merged: when each step of the quit ended, one line each, written at once so the last ones before the
 // process ends are there too
@@ -24,6 +25,21 @@ export const pending = () => {
   for (const kind of process.getActiveResourcesInfo()) kinds[kind] = (kinds[kind] ?? 0) + 1
   return Object.entries(kinds).map(([kind, count]) => `${kind}=${count}`).join('+')
 }
+// Where each file operation not over yet was asked for, by the code that asked
+const open = new Map<number, string>()
+export function watchFiles(): void {
+  createHook({
+    init: (id, type) => {
+      if (type !== 'FSREQCALLBACK' && type !== 'FSREQPROMISE' && type !== 'FILEHANDLECLOSEREQ') return
+      const stack = (new Error().stack ?? '').split('\n').slice(2).map(line => line.trim().replace(/^at /, '').replace(/\(?[^( ]*[\\/](?=[^\\/]*$)/, '(')).slice(0, 9)
+      open.set(id, `${type}<${stack.join('<')}`)
+    },
+    after: id => void open.delete(id),
+    destroy: id => void open.delete(id),
+    promiseResolve: id => void open.delete(id),
+  }).enable()
+}
+export const openFiles = () => [...open.values()].map(each => each.replace(/,/g, ';')).join(' && ') || 'none'
 let last = 0
 export function watchLag(): void {
   last = Date.now()

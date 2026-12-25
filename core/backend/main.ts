@@ -18,7 +18,7 @@ import { utilityRuntime } from './runtime/utility.ts'
 import { freezeIntrinsics } from './runtime/intrinsics.ts'
 import { afterFailure, Ending, quitInOrder, QuitRun, relaunches, tellStartFailed, stoppedBox, type QuitParts } from './runtime/quit.ts'
 import { lockDown, partition, ROLES, type Role } from './runtime/sessions.ts'
-import { pending, quitStep, quitStepsTo, watchLag } from '../lib/quit-steps.ts'
+import { openFiles, pending, quitStep, quitStepsTo, watchFiles, watchLag } from '../lib/quit-steps.ts'
 import { runShim, shimArgv, shimError } from './runtime/shim.ts'
 import { frameOwner } from '../api/ids.ts'
 import type { WindowRole } from '../api/envelope.ts'
@@ -127,6 +127,7 @@ async function start(): Promise<void> {
   // still hold their workers, then the renderers end and the process exits. Before the core is wired there is only boot's
   // lock to give back. Electron closes no window itself, since the renderer must outlive the core's shutdown
   quitStepsTo(booted.dataDir)
+  watchFiles()
   app.once('before-quit', () => { quitStep('before-quit'); watchLag() })
   app.on('will-quit', () => quitStep('will-quit'))
   app.on('quit', () => quitStep('quit'))
@@ -168,7 +169,7 @@ async function start(): Promise<void> {
       if (err !== null) console.error(`quit: ${reason(err)}`)
       // An installer started starts hetu again itself, so it wins over a restart
       if (startAfterQuit !== null ? !startAfterQuit() : again) app.relaunch()
-      quitStep(`exit-called ${pending()}`)
+      quitStep(`exit-called ${pending()} files ${openFiles()}`)
       app.exit(code)
     },
     quit: () => app.quit(),

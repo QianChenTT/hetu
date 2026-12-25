@@ -22,6 +22,7 @@ import { logged, type Logged } from './log.ts'
 import { takeLock } from './lock.ts'
 import { seed } from './seed.ts'
 import { waitForMemory } from './memory.ts'
+import { watchQuit } from './quit-watch.ts'
 import { killTree } from './processes.ts'
 import { drivenOutDir, filesUnder, pluginsProvenance, readBuildStamp, sha256Of, type BuildStamp, type PluginsProvenance } from './provenance.ts'
 
@@ -310,7 +311,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
     // A hang the test caught is told again, so its cleanup fails the test
     if (failed !== null) throw failed
     if (record !== null) return record
-    const limit = options.quitHangMs ?? QUIT_HANG
+    const limit = options.quitHangMs ?? 90_000 // diagnostic
     let focus: RunRecord['focus'] = 'unknown'
     let quitMs: number | null = null
     let exitCode: number | null = null
@@ -338,6 +339,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
         // A main already stuck answers none of these, so the quit is asked for all the same
         if (await Promise.race([readied(), sleep(limit).then(() => 'stuck')]) === 'stuck') console.warn(`tier 0 asked for the quit without the focus or the trace, not read within ${limit / 1000} s`)
         const exited = new Promise<number | null>(resolve => child.once('exit', code => resolve(code)))
+        const seen = watchQuit(`main pass, ${context.task.name.slice(0, 50)}`, data, child)
         const asked = Date.now()
         // The quit takes main down while the call is out, so its answer never comes
         void app.evaluate(({ app }) => app.quit()).catch(() => {})
@@ -345,6 +347,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
         hung = ended === 'hung'
         if (ended === 'hung') await killTree(child)
         else [quitMs, exitCode] = [Date.now() - asked, ended]
+        await seen(quitMs)
         await Promise.race([closed, sleep(CORE_ANSWER)])
       }
     } finally {

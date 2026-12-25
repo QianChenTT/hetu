@@ -1,5 +1,6 @@
 // Tier 0's timing: how long hetu takes to start, to draw the first note and to quit on the driven build, read from the
 // app's own clocks (the event log's recordedAt stamps, main's and the pages' Date.now) and checked against a baseline
+import { watchQuit } from './quit-watch.ts'
 import { execFileSync } from 'node:child_process'
 import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -119,14 +120,16 @@ export async function timedRun(context: TestContext, data: string, kind: Kind, r
     const { made, shown } = (await shownAt())!
     const firstNote = await openFirstNote(await pageAt(app, 'hetu://editor/'), row, text)
     const stamps = await logStamps(data, begun, ['boot.check', 'core.ready'])
+    const seen = watchQuit(`timing, ${kind}`, data, child)
     const asked = await app.evaluate(({ app }) => {
       const at = Date.now()
       setTimeout(() => app.quit(), 0)
       return at
     })
     let timer: NodeJS.Timeout | undefined
-    const ended = await Promise.race([exit, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), QUIT_HANG) })])
+    const ended = await Promise.race([exit, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 90_000) })]) // diagnostic
     clearTimeout(timer)
+    await seen(ended === null ? null : ended - asked)
     if (ended === null) {
       await killTree(child)
       throw hungQuit(await lastRecords(data, 6))

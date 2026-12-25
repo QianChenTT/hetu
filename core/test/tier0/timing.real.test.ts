@@ -8,7 +8,7 @@ import { MEMORY_WAIT, MIN_FREE_GB, runFacts } from './instance.ts'
 import { waitForMemory } from './memory.ts'
 import { baselineFile, check, DRIVEN, MEASURES, mediansLine, notesFolder, prepare, readBaseline, summarize, timedRun, type Sample } from './timing.ts'
 
-const RUNS = 5
+const RUNS = 40
 
 describe('tier 0 timing', () => {
   // Known red on macOS since 2026-11-29: the first note's text does not reach the editor within 30 s of its row's click ("waited 30 s for Welcome's text in the editor") on some runs, last seen 2026-12-03. Fixed in the batch round for macOS reds, not per PR (EP-28.25)
@@ -64,5 +64,5 @@ describe('tier 0 timing', () => {
     if (baseline.status === 'pending') context.skip(`timed and not judged: the baseline in ${baselineFile()} is pending`)
     const failures = check(baseline, summary)
     expect(failures, failures.join('\n')).toEqual([])
-  }, 230_000)
+  }, 2_000_000)
 })
