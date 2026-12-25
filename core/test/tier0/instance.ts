@@ -24,7 +24,7 @@ import { seed } from './seed.ts'
 import { waitForMemory } from './memory.ts'
 import { killTree } from './processes.ts'
 import { askQuit, quitReached } from './quit-reached.ts'
-import { lastLogged, watchStarts, type Starts } from './start-reached.ts'
+import { reachedWords, watchStarts, type Starts } from './start-reached.ts'
 import { drivenOutDir, filesUnder, pluginsProvenance, readBuildStamp, sha256Of, type BuildStamp, type PluginsProvenance } from './provenance.ts'
 
 export const repo = path.join(import.meta.dirname, '..', '..', '..')
@@ -187,6 +187,8 @@ export type Instance = {
   // Names a step the harness took beyond input, such as an emitted show, for the record
   harnessed(step: string): void
   focus(): Promise<Focus>
+  // How far a plugin got since the launch, for the failure of a wait on its window or worker
+  reached(id: string): Promise<string>
   // Main's open dialog answering with picked from now on. focusTrusted as a real picker's close does
   picker(picked: string | null, options?: { focusTrusted?: boolean }): Promise<void>
   // Once hetu's process has ended and closed its pipes, after a quit the run asked for through its own keys
@@ -410,6 +412,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
     usedInput: route => void input.add(route),
     harnessed: step => void harness.push(step),
     focus: () => readFocus(app),
+    reached: async id => reachedWords((await logged(data)).slice(before.length), [id], starts),
     picker: async (picked, pick = {}) => {
       await stubPicker(app, picked, pick)
       if (pick.focusTrusted === true) harness.push(PICKER_FOCUS)
@@ -427,7 +430,6 @@ export async function start(context: TestContext, options: Options = {}): Promis
   const leftToTest = route === 'install' && options.firstRun === true
   if (route === 'install' && !leftToTest) await installThroughTrusted(instance, installed.zip, ids)
   if (!leftToTest) await pluginsStarted(data, [...ids, ...Object.keys(tests)], before, starts)
-  starts.stop()
   return instance
 }
 
@@ -612,8 +614,7 @@ export async function pluginsStarted(data: string, ids: readonly string[], befor
     missing = ids.filter(id => startsOf(now, id) <= startsOf(before, id))
     return missing.length === 0
   }, 'every plugin to start', ms).catch((err: Error) => {
-    const reached = missing.map(id => `${id} - ${lastLogged(records, id)} - ${starts.worker(id)}`)
-    throw new Error(`${err.message}, not started ${reached.join(', ')}, this process stood still ${starts.stoodStill()} ms at most`, { cause: err })
+    throw new Error(`${err.message}, not started ${reachedWords(records, missing, starts)}`, { cause: err })
   })
 }
 

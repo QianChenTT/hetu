@@ -62,3 +62,7 @@ export function lastLogged(records: readonly (Logged & { result?: string })[], i
   const last = records.findLast(record => record.plugin === id && record.event.startsWith('plugin.'))
   return last === undefined ? 'nothing logged' : `last logged${code(last.event.slice('plugin.'.length))}${code(last.reason ?? last.result)}`
 }
+
+// How far each of ids got among the records of this launch, the words a wait for a start or for a worker fails with
+export const reachedWords = (records: readonly Logged[], ids: readonly string[], starts: Pick<Starts, 'worker' | 'stoodStill'>) =>
+  `${ids.map(id => `${id} - ${lastLogged(records, id)} - ${starts.worker(id)}`).join(', ')}, this process stood still ${starts.stoodStill()} ms at most`

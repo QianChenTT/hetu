@@ -58,10 +58,17 @@ async function started(context: TestContext): Promise<{ instance: Instance, edit
   await until(async () => ((await element.boundingBox())?.width ?? 0) > 0, 'the probe\'s frame laid out', WINDOW_PAINTED)
   const startedWorker = async (id: string): Promise<Worker> => {
     let worker: Worker | undefined
+    // hetu logged its start by now, so a worker missing here is one Playwright lost or one that ended since
+    let last = ''
     await until(async () => {
       worker = instance.app.windows().find(page => page.url() === `hetu://workers/?for=${id}`)?.workers()[0]
-      return worker !== undefined && await worker.evaluate(() => 'probeWorker' in globalThis).catch(() => false)
-    }, `the ${id}'s worker started`, APP_STARTED)
+      last = worker === undefined ? 'no worker there now' : 'a worker there that never answered'
+      const answered = worker !== undefined && await worker.evaluate(() => 'probeWorker' in globalThis).catch(() => null)
+      if (answered === false && worker !== undefined) last = 'a worker there without the probe'
+      return answered === true
+    }, `the ${id}'s worker started`, APP_STARTED).catch(async (err: Error) => {
+      throw new Error(`${err.message}, ${last}, ${await instance.reached(id).catch(() => 'its log not read')}`, { cause: err })
+    })
     return worker!
   }
   const [worker, watcher] = [await startedWorker('probe'), await startedWorker('watcher')]
