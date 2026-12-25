@@ -1,7 +1,7 @@
 import { ticketUrlOf } from '../../api/ids.ts'
 import { dragTokenOf, type FrameAsks, FrameInbox, frameAsks, type FramePlaces, OpenHold } from '../../api/ui-limits.ts'
 import { later } from '../lib/later.ts'
-import { lay } from './layers.ts'
+import { lay } from './lay.ts'
 import { placesOf } from './press-boxes.ts'
 import type { CoreLink } from './link.ts'
 import type { Rect } from './drag.ts'

@@ -260,17 +260,18 @@ body { display: flex; flex-direction: column; }
 .editor .cm-content::selection { background: var(--hetu-color-editor-fg); color: var(--hetu-color-editor-bg); }
 
 /* What the drawer draws for plugins, in fixed styles no plugin or theme reaches. A title is a tab: second rank, the
-   current one in ink over the sheet's mark, the one under the pointer on tone 5 */
+   current one in ink over its mark, the one under the pointer on tone 5. A line stands between tabs. Paint order, bottom
+   to top: the hover fill, the words, the current mark, the focus ring */
 .hetu-title {
   z-index: 2;
-  /* A block, so a name too long for its tab ends in an ellipsis, which the text of a flex box can't */
-  display: block;
-  align-content: center;
+  display: flex;
+  align-items: center;
+  gap: 1ch;
   padding: 0 1ch;
   background: var(--g);
   color: var(--t70);
   white-space: nowrap;
-  text-overflow: ellipsis;
+  border-right: 1px solid var(--t14);
   user-select: none;
   cursor: default;
 }
@@ -278,6 +279,61 @@ body { display: flex; flex-direction: column; }
 .hetu-title:hover { background: var(--t5); color: var(--i); }
 
 .hetu-title[aria-selected="true"] { color: var(--i); }
+
+/* The current mark is the tab's own ::after, over its words and as wide as the tab, its line included, where the sheet's
+   inset shadow would paint under them. A tab clips what it holds to itself but for that line */
+#editors > .hetu-title { overflow: clip; overflow-clip-margin: 1px; }
+
+#editors > .hetu-title[aria-selected="true"] { box-shadow: none; }
+
+#editors > .hetu-title[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: -1px;
+  bottom: 0;
+  height: 2px;
+  background: var(--i);
+  pointer-events: none;
+}
+
+/* The layout's own boxes under the tabs, which draw nothing: its fold button beside them still does */
+#base [role="tablist"] > div { visibility: hidden; }
+
+/* A note's tab keeps its name and its status word and gives the folder way first. A name is cut in the middle by the
+   strip, to its tab's width */
+.hetu-title .tab-folder { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.hetu-title .tab-folder + .tab-name { margin-left: -1ch; }
+
+.hetu-title .tab-name,
+#tab-more-list .tab-name { unicode-bidi: isolate; }
+
+.hetu-title .tab-name { flex: 0 1 auto; min-width: 0; margin-right: 1ch; overflow: hidden; }
+
+.hetu-title .tab-mark { flex: none; }
+
+.tab-unsaved { color: var(--t70); }
+
+/* A word at the right end of a note's tab, its room kept on every tab so picking one moves nothing, drawn on the current
+   tab and the one under the pointer or focus */
+.hetu-title .tab-close { flex: none; margin-left: auto; color: var(--t70); visibility: hidden; }
+
+.hetu-title[aria-selected="true"] .tab-close,
+.hetu-title:hover .tab-close,
+.hetu-title:focus-visible .tab-close { visibility: visible; }
+
+.hetu-title .tab-viewname { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* +n at the end of a strip too short for its tabs and the list it opens, the core's own, over every layer a plugin draws
+   in */
+.tab-more { z-index: 2; }
+
+#tab-more-list { position: fixed; z-index: 4; overflow-y: auto; }
+
+#tab-more-list [role="menuitem"] { gap: 1ch; }
+
+#tab-more-list [role="menuitem"]:is(:hover, :focus-visible) { background: var(--t5); }
 
 /* A view that isn't running keeps its place and says so */
 .hetu-down { padding: 8px 2ch; color: var(--t70); background: var(--g); }

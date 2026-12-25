@@ -2,6 +2,7 @@ import type { MenuData } from './menu.tsx'
 import type { NoteNotice } from './note-types.ts'
 import type { RawView } from './raw.ts'
 import type { BannerLine, Notice } from './shell.ts'
+import { decodeName } from './tab-name.ts'
 
 // What the editor window's page knows and draws from: the current note, which the editors and the layout read and
 // never keep, the one layer of the page's own that is open, a failed open, each note's notice and the banner. A
@@ -14,7 +15,7 @@ export type Layer = 'menu' | 'raw'
 export type EditorState = {
   // The instance of the note the human works in, null with none
   readonly current: string | null
-  // Each open note's name, which its tab says and, for the current note, the title
+  // Each open note's name, encoded, which its tab says and, for the current note, the title
   readonly names: ReadonlyMap<string, string>
   // Why the last note the human opened couldn't be, in words, until they show a note, type in the current one or an open
   // note is at its path
@@ -29,7 +30,11 @@ export type EditorState = {
 }
 
 export function titleText(state: EditorState): string {
-  return state.failed?.text ?? (state.current === null ? null : state.names.get(state.current)) ?? 'No note open'
+  if (state.failed !== null) return state.failed.text
+  const name = state.current === null ? undefined : state.names.get(state.current)
+  if (name === undefined) return 'No note open'
+  const { path, unsaved } = decodeName(name)
+  return `${path}${unsaved ? ' (unsaved)' : ''}`
 }
 
 // The current note's notice

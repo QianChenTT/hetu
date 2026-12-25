@@ -27,6 +27,7 @@ import { RawSource, rawBox } from './raw.ts'
 import { Settings } from './settings.ts'
 import { Shell } from './shell.ts'
 import { type EditorState, EditorStore, type Layer } from './store.ts'
+import { encodeName, tabLabel } from './tab-name.ts'
 import { themeStyle } from './theme.ts'
 import { type Clicked, LAYOUT_OWNER, SKELETON } from './ui-port.ts'
 
@@ -74,7 +75,7 @@ function start(bridge: WindowBridge): void {
   // the note itself
   const noteName = (id: string) => {
     const note = notes?.opened.get(id)
-    return note === undefined ? null : `${note.path}${note.dirty ? ' (unsaved)' : ''}`
+    return note === undefined ? null : encodeName({ path: note.path, unsaved: note.dirty, gone: note.gone })
   }
   const store = new EditorStore(noteName)
   const shell = new Shell(link, (lines, notices) => store.setBanner(lines, notices))
@@ -146,16 +147,16 @@ function start(bridge: WindowBridge): void {
     { stage, base: element('base'), lifted: element('editors'), empty: element('empty') },
     {
       ui,
-      editors: views,
-      frames: theFrames,
+      editors: views, frames: theFrames,
       titles: {
         view: id => {
           const held = ui.views.get(id)
           // The plugin by its id, which the core checks and no plugin can make read as hetu
-          return held === null ? null : { text: `${held.owner} · ${held.runtimeTitle ?? held.spec.title}`, down: held.down }
+          return held === null ? null : { owner: held.owner, name: held.runtimeTitle ?? held.spec.title, down: held.down }
         },
-        note: id => store.snapshot().names.get(id) ?? null,
+        note: id => tabLabel(store.snapshot().names, id),
       },
+      openLayers,
       hooks: {
         drawHooks,
         titlePressed: (instance, event) => viewDrag(instance, event),
@@ -414,6 +415,8 @@ function start(bridge: WindowBridge): void {
 
   // What the layer that opened shows, read before it is drawn
   function layerOpened(layer: Layer | null): void {
+    // Opened from the keyboard, neither leaves the list of tabs up under it
+    if (layer !== null) layers?.closeTabList()
     if (layer === 'menu') drawMenu()
     else if (layer === 'raw') openRaw()
   }

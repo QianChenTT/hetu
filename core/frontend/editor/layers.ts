@@ -1,8 +1,12 @@
 import type { LayoutState, UiNode } from '../../api/ui.ts'
+import type { OpenLayers } from '../ui/open-layers.ts'
 import { type DrawHooks, TreeView } from './draw.ts'
 import type { Rect } from './drag.ts'
 import { picksTab, tabTarget } from './keys.ts'
+import { lay } from './lay.ts'
 import { STRIP_IDS } from './layout/arrange.ts'
+import type { TabLabel } from './tab-name.ts'
+import { drawTitle, type Tab, TabStrips, type TitleText } from './tab-strips.ts'
 import { LAYOUT_OWNER, SKELETON, type UiPort } from './ui-port.ts'
 
 // The editor window's layers below the core layer. The base layer holds the layout's skeleton, or the drawer's plain
@@ -30,9 +34,13 @@ export type FramesLike = {
 }
 
 export type TitleSource = {
-  view(instance: string): { text: string, down: boolean } | null
-  note(instance: string): string | null
+  // A view's title as its owner's id and the view's own name
+  view(instance: string): { owner: string, name: string, down: boolean } | null
+  note(instance: string): TabLabel | null
 }
+
+// What each strip of tabs is called to a screen reader, by the layout's box that holds it
+const STRIP_NAMES: Readonly<Record<typeof STRIP_IDS[number], string>> = { 'tabs-main': 'Notes', 'tabs-left': 'Left views', 'tabs-right': 'Right views', 'tabs-bottom': 'Bottom views' }
 
 export type LayersParts = { stage: HTMLElement, base: HTMLElement, lifted: HTMLElement, empty: HTMLElement }
 
@@ -73,8 +81,9 @@ export class Layers {
   private queued = false
   // Each strip's title elements in the order drawn, which the arrow keys move along
   private readonly strips = new Map<string, HTMLElement[]>()
+  private readonly tabStrips: TabStrips
 
-  constructor(parts: LayersParts, deps: { ui: UiPort, editors: EditorsLike, frames: FramesLike | null, titles: TitleSource, hooks: Hooks }) {
+  constructor(parts: LayersParts, deps: { ui: UiPort, editors: EditorsLike, frames: FramesLike | null, titles: TitleSource, openLayers: OpenLayers, hooks: Hooks }) {
     this.parts = parts
     this.ui = deps.ui
     this.editors = deps.editors
@@ -83,6 +92,7 @@ export class Layers {
     this.hooks = deps.hooks
     this.plain = document.createElement('div')
     this.plain.className = 'hetu-plain'
+    this.tabStrips = new TabStrips(deps.openLayers, () => this.schedule())
     const observer = new ResizeObserver(() => this.schedule())
     observer.observe(parts.stage)
     // A window resized or zoomed places everything again, the stage's size changed or not, so main hears where the
@@ -258,7 +268,7 @@ export class Layers {
     lay(this.parts.empty, emptyAt)
 
     // Titles over theirs, drawn by the drawer
-    const titled = this.layTitles(placeholders, skeleton, lay, box, of => (of.startsWith('v') ? shown.has(of) || noted.has(of) : placed.has(of)))
+    const titled = this.layTitles(placeholders, skeleton, box, of => (of.startsWith('v') ? shown.has(of) || noted.has(of) : placed.has(of)))
     for (const [id, element] of this.lifted) {
       if (titled.has(id)) continue
       element.remove()
@@ -377,26 +387,50 @@ export class Layers {
     element.dataset.of = of
     element.dataset.hetuTab = of
     element.dataset.layout = layout
-    const view = of.startsWith('v') ? this.titles.view(of) : null
-    const text = view !== null ? `${view.text}${view.down ? ' (not running)' : ''}` : this.titles.note(of) ?? ''
-    if (element.textContent !== text) element.textContent = text
-    element.title = text
+    drawTitle(element, this.titleText(of))
     return element
   }
 
-  // Each title the layout placed, drawn over its place and set up as a tab, the ids of those drawn
-  private layTitles(placeholders: { node: UiNode, element: HTMLElement }[], skeleton: TreeView | null, lay: (element: HTMLElement, at: Rect) => void, box: (element: HTMLElement) => Rect, selected: (of: string) => boolean): Set<string> {
+  private titleText(of: string): TitleText {
+    if (!of.startsWith('v')) return { kind: 'note', note: this.titles.note(of) }
+    const view = this.titles.view(of)
+    return { kind: 'view', owner: view?.owner ?? '', name: view === null ? '' : `${view.name}${view.down ? ' (not running)' : ''}` }
+  }
+
+  // Each title the layout placed, drawn over its place and set up as a tab, the ids of those drawn. The titles of a strip
+  // are laid by the strip over its box, any other over its own
+  private layTitles(placeholders: { node: UiNode, element: HTMLElement }[], skeleton: TreeView | null, box: (element: HTMLElement) => Rect, selected: (of: string) => boolean): Set<string> {
     const titled = new Set<string>()
     const tabs: { element: HTMLElement, place: HTMLElement, selected: boolean }[] = []
+    const rows = new Map<HTMLElement, { tabs: Tab[], places: HTMLElement[] }>()
+    const strips = STRIP_IDS.flatMap(id => skeleton?.element(id) ?? [])
     for (const { node, element } of placeholders) {
       if (node.kind !== 'title') continue
       titled.add(node.id)
-      const title = this.title(node.id, node.of, skeleton?.owner ?? '')
-      lay(title, box(element))
-      tabs.push({ element: title, place: element, selected: selected(node.of) })
+      const layout = skeleton?.owner ?? ''
+      const title = this.title(node.id, node.of, layout)
+      const current = selected(node.of)
+      const strip = strips.find(each => each.contains(element))
+      if (strip === undefined) lay(title, box(element))
+      else {
+        const row = rows.get(strip) ?? { tabs: [], places: [] }
+        row.tabs.push({ id: node.id, element: title, title: this.titleText(node.of), at: box(element), current, pick: () => this.hooks.titleClicked(layout, node.id) })
+        row.places.push(element)
+        rows.set(strip, row)
+      }
+      tabs.push({ element: title, place: element, selected: current })
     }
+    const sample = rows.values().next().value?.tabs[0]?.element
+    if (sample !== undefined) this.tabStrips.measuring(sample)
+    for (const [strip, row] of rows) this.tabStrips.lay(strip, row.tabs, roomOf(strip, row.places, box))
+    this.tabStrips.forgetBut(new Set(rows.keys()))
     this.markTabs(skeleton, tabs)
     return titled
+  }
+
+  // The list of the tabs past a strip's room, closed
+  closeTabList(): void {
+    this.tabStrips.close()
   }
 
   // The titles the layout placed in a tab strip are its tabs, the strip their tablist, and the one that takes the Tab key
@@ -412,12 +446,16 @@ export class Layers {
       if (own.length === 0) {
         strip.removeAttribute('role')
         strip.removeAttribute('aria-owns')
+        strip.removeAttribute('aria-label')
         continue
       }
       strip.setAttribute('role', 'tablist')
       strip.setAttribute('aria-owns', own.map(title => title.element.id).join(' '))
-      const stop = own.find(title => title.element === document.activeElement) ?? own.find(title => title.selected) ?? own[0] as (typeof own)[number]
-      this.strips.set(id, own.map(title => title.element))
+      strip.setAttribute('aria-label', STRIP_NAMES[id])
+      // A tab behind +n is reached from its list, so the arrows and the Tab key go to the ones shown
+      const shown = own.filter(title => !title.element.hidden)
+      const stop = shown.find(title => title.element === document.activeElement) ?? shown.find(title => title.selected) ?? shown[0]
+      this.strips.set(id, shown.map(title => title.element))
       for (const title of own) {
         inStrip.add(title.element)
         title.element.dataset.strip = id
@@ -473,14 +511,12 @@ function sizeOf(rect: Rect | undefined): { width: number, height: number } | nul
   return rect === undefined ? null : { width: Math.round(rect.width), height: Math.round(rect.height) }
 }
 
-// An element of the lifted layer laid over a box of the stage, or hidden
-export function lay(element: HTMLElement, box: Rect | null): void {
-  element.hidden = box === null
-  if (box === null) return
-  element.style.left = `${box.left}px`
-  element.style.top = `${box.top}px`
-  element.style.width = `${box.width}px`
-  element.style.height = `${box.height}px`
+// A strip's room for its tabs: its box, less what the layout stands at its end, such as the bottom panel's fold button
+function roomOf(strip: HTMLElement, places: readonly HTMLElement[], box: (element: HTMLElement) => Rect): Rect {
+  const at = box(strip)
+  const others = ([...strip.children] as HTMLElement[]).filter(child => !places.some(place => child.contains(place)))
+  const end = Math.min(at.left + at.width, ...others.map(other => box(other).left))
+  return { ...at, width: Math.max(0, end - at.left) }
 }
 
 function syncChildren(parent: HTMLElement, children: readonly HTMLElement[]): void {
