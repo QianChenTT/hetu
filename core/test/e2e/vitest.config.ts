@@ -9,6 +9,7 @@ import { RetryLog } from './retry-log.ts'
 export const NO_RETRY = [
   'test/e2e/wall.test.ts',
   'test/e2e/workers.test.ts',
+  'test/e2e/worker-script.test.ts',
   'test/e2e/probes.test.ts',
   'test/e2e/exfiltration.test.ts',
   'test/e2e/frames.test.ts',

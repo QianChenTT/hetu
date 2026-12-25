@@ -148,6 +148,9 @@ describe('the main bundle', () => {
     // Only the prelude names SharedWorker
     expect(await readFile(path.join(out, 'frontend', 'workers', 'page.js'), 'utf8')).toContain('SharedWorker')
     expect(built.prelude).not.toContain('frontend/workers')
+    // Main holds the same text, or it would know no worker's script and the request filter would let none through
+    const held = /PRELUDE = (?:true|typeof .* === "string") \? (.*) : ""/.exec(await readFile(path.join(out, 'main.js'), 'utf8'))
+    expect(held === null ? null : vm.runInNewContext(held[1]!)).toBe(built.prelude)
     const scope: Record<string, unknown> = { Worker: class {}, SharedWorker: class {}, fetch: () => {} }
     vm.runInContext(built.prelude, vm.createContext(scope))
     expect(['Worker', 'SharedWorker'].filter(name => name in scope)).toEqual([])

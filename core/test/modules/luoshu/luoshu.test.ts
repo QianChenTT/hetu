@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Caller } from '../../../api/envelope.ts'
 import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu } from '../../../backend/providers/luoshu/luoshu.ts'
+import { pollUntil } from '../../poll-until.ts'
 import { FAKE_ANSWER, TEST_BODY } from '../../waits.ts'
 
 const run = promisify(execFile)
@@ -140,20 +141,25 @@ describe('writing', () => {
 })
 
 describe('the latch from prepare to perform', () => {
+  // A call on another note asked after the one held and answered, so the held one had the time to get past the latch if
+  // nothing held it
+  async function anotherNote(made: ReturnType<typeof opened>): Promise<void> {
+    let other = false
+    void made.provider.prepare(callOf('luoshu.read', { path: 'journal/b.md' })).then(() => { other = true })
+    await pollUntil(() => other, { timeout: FAKE_ANSWER, interval: 2, what: 'a call on another note, which no latch holds' })
+  }
+
   it('holds a second call on the same note until the first one performs, and none on another note', async () => {
     const made = opened()
     const first = callOf('luoshu.write', { path: 'a.md', text: 'one', baseVersion: sha('note a') })
     const prepared = await made.provider.prepare(first)
     let second = false
-    let other = false
     void made.provider.prepare(callOf('luoshu.read', { path: 'a.md' })).then(() => { second = true })
-    void made.provider.prepare(callOf('luoshu.read', { path: 'journal/b.md' })).then(() => { other = true })
+    await anotherNote(made)
     await new Promise(resolve => setTimeout(resolve, 50))
     expect(second).toBe(false)
-    expect(other).toBe(true)
     await made.provider.perform(first, prepared as Prepared)
-    await new Promise(resolve => setTimeout(resolve, 20))
-    expect(second).toBe(true)
+    await pollUntil(() => second, { timeout: FAKE_ANSWER, interval: 2, what: 'the held call once the first one performed' })
   })
 
   it('lets go when the router stops the call after prepare', async () => {
@@ -174,6 +180,7 @@ describe('the latch from prepare to perform', () => {
     await made.provider.prepare(first)
     let second = false
     void made.provider.prepare(callOf('luoshu.read', { path: 'A.MD' })).then(() => { second = true })
+    await anotherNote(made)
     await new Promise(resolve => setTimeout(resolve, 50))
     expect(second).toBe(false)
   })

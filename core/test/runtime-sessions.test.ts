@@ -296,6 +296,6 @@ describe('where sessions are made', () => {
         if (/\bfromPartition\s*\(|\bfromPath\s*\(|\bpartition\s*:/.test(line)) made.push(`${file}: ${line.trim()} / ${lines[at + 1]?.trim()}`)
       })
     }
-    expect(made).toEqual(['main.ts: sessions[role] = session.fromPartition(partition(role)) / await lockDown(sessions[role], role, pages, views, images)'])
+    expect(made).toEqual(['main.ts: sessions[role] = session.fromPartition(partition(role)) / await lockDown(sessions[role], role, pages, views, images, scripts)'])
   })
 })

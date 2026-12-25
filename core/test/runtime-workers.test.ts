@@ -48,6 +48,9 @@ function runtime(endingMs = 1000) {
   const renderers: FakeRenderer[] = []
   const records: { event: string, fields: Record<string, unknown> }[] = []
   const cutoffs: unknown[][] = []
+  // What the filter was told of each worker's script, with how many starts its page had been handed by then
+  const scripts: unknown[][] = []
+  const handed = () => renderers.flatMap(starts).length
   const workers = new WorkerRenderer({
     open: () => {
       const renderer = new FakeRenderer()
@@ -56,10 +59,17 @@ function runtime(endingMs = 1000) {
     },
     record: (event, fields) => records.push({ event, fields }),
     limits: id => ({ ...LIMITS, resultBytes: id.length }),
+    scripts: {
+      starting: (id, incarnation, code) => {
+        scripts.push(['starting', id, incarnation, String(code), handed()])
+        return `mark of ${id} ${incarnation}`
+      },
+      ended: (id, incarnation) => scripts.push(['ended', id, incarnation]),
+    },
     cutoff: (id, incarnation, reason) => cutoffs.push([id, incarnation, reason]),
     endingMs,
   })
-  return { workers, renderers, records, cutoffs }
+  return { workers, renderers, records, cutoffs, scripts }
 }
 
 const start = (id = 'search', incarnation = 1) => {
@@ -70,7 +80,7 @@ const start = (id = 'search', incarnation = 1) => {
 const starts = (renderer: FakeRenderer) => renderer.posted.filter(post => post.channel === 'hetu:start')
 
 describe('the hidden renderer for workers', () => {
-  it('opens one renderer and holds starts until its page says ready, then sends each with its port', () => {
+  it('opens one renderer and holds starts until its page says ready, then sends each with its mark and port', () => {
     const { workers, renderers } = runtime()
     const first = start('search')
     const second = start('git')
@@ -80,8 +90,8 @@ describe('the hidden renderer for workers', () => {
     expect(starts(renderers[0])).toEqual([])
     renderers[0].says({ kind: 'ready' })
     expect(starts(renderers[0])).toEqual([
-      { channel: 'hetu:start', message: { id: 'search', incarnation: 1, code: Buffer.from('// search'), limits: { ...LIMITS, resultBytes: 6 } }, ports: [first.start.port] },
-      { channel: 'hetu:start', message: { id: 'git', incarnation: 1, code: Buffer.from('// git'), limits: { ...LIMITS, resultBytes: 3 } }, ports: [second.start.port] },
+      { channel: 'hetu:start', message: { id: 'search', incarnation: 1, code: Buffer.from('// search'), mark: 'mark of search 1', limits: { ...LIMITS, resultBytes: 6 } }, ports: [first.start.port] },
+      { channel: 'hetu:start', message: { id: 'git', incarnation: 1, code: Buffer.from('// git'), mark: 'mark of git 1', limits: { ...LIMITS, resultBytes: 3 } }, ports: [second.start.port] },
     ])
   })
 
@@ -207,6 +217,33 @@ describe('the hidden renderer for workers', () => {
   })
 })
 
+describe('the scripts the request filter lets through', () => {
+  it('names a worker\'s script right before its page is handed the start, never while the start waits or for one dropped', () => {
+    const { workers, renderers, scripts } = runtime()
+    workers.start(start('search').start)
+    workers.start(start('git').start)
+    workers.terminate('git', 1)
+    expect(scripts).toEqual([])
+    renderers[0].says({ kind: 'ready' })
+    expect(scripts).toEqual([['starting', 'search', 1, '// search', 0]])
+    expect(starts(renderers[0])).toHaveLength(1)
+  })
+
+  it.each<[string, (parts: ReturnType<typeof runtime>) => void]>([
+    ['main ends it', ({ workers }) => workers.terminate('search', 1)],
+    ['its page cut it off', ({ renderers }) => renderers[0].says({ kind: 'cutoff', id: 'search', incarnation: 1, reason: 'flood' })],
+    ['its renderer died', ({ renderers }) => renderers[0].dies('crashed')],
+    ['hetu quits', ({ workers }) => workers.close()],
+  ])('ends a worker\'s script once %s', (_name, end) => {
+    const parts = runtime()
+    parts.workers.start(start('search').start)
+    parts.renderers[0].says({ kind: 'ready' })
+    parts.scripts.length = 0
+    end(parts)
+    expect(parts.scripts).toEqual([['ended', 'search', 1]])
+  })
+})
+
 describe('a renderer per community plugin', () => {
   function routed(idleMs = 20) {
     const made: { group: string, workers: WorkerRenderer, renderers: FakeRenderer[] }[] = []
@@ -221,6 +258,7 @@ describe('a renderer per community plugin', () => {
         },
         record: (event, fields) => records.push({ event, fields }),
         limits: () => LIMITS,
+        scripts: { starting: () => '', ended: () => {} },
         cutoff: () => {},
       })
       made.push({ group, workers, renderers })

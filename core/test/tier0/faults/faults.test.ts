@@ -4,8 +4,9 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { pluginsDir, repo } from '../instance.ts'
-import { faults, faultsNamed, knownReds, patchFile } from './faults.ts'
+import { faults, faultsNamed, knownReds, patchFile, type Plant } from './faults.ts'
 import { builtOf, failuresOf, mainVerdict, outcomeOf, recallOf, refused, rerunArgs, summaryOf, type Failed, type Report, type Run } from './outcome.ts'
+import { edited } from './plant.ts'
 
 const root = '/copy/core/test/tier0'
 const report = (files: Report['testResults']): Report => ({ testResults: files })
@@ -25,7 +26,9 @@ describe('the replay set', () => {
   it('names one fault in any case or all, and refuses a name it doesn\'t hold', () => {
     expect(faultsNamed('x1').map(fault => fault.name)).toEqual(['X1'])
     expect(faultsNamed('all')).toHaveLength(faults.length)
+    expect(faultsNamed('x13,F8').map(fault => fault.name)).toEqual(['X13', 'F8'])
     expect(() => faultsNamed('F11')).toThrow(/no fault named F11: one of X13, W2/)
+    expect(() => faultsNamed('X13,F11')).toThrow(/no fault named F11/)
   })
 
   it('names only tier 0 files that exist here, a later step\'s file only on a fault that says it needs that step', () => {
@@ -40,9 +43,19 @@ describe('the replay set', () => {
   it('plants each hetu patch cleanly on this tree', () => {
     for (const fault of faults) {
       for (const plant of fault.plants.filter(each => each.repo === 'hetu')) {
-        if (!('revert' in plant)) expect(spawnSync('git', ['-C', repo, 'apply', '--check'], { input: readFileSync(patchFile(plant.patch)) }).stderr.toString(), fault.name).toBe('')
+        if ('patch' in plant) expect(spawnSync('git', ['-C', repo, 'apply', '--check'], { input: readFileSync(patchFile(plant.patch)) }).stderr.toString(), fault.name).toBe('')
       }
     }
+  })
+
+  const editsPlant = (dir: string, plants: readonly Plant[], name: string) => {
+    for (const plant of plants) {
+      if ('find' in plant) expect(() => edited(readFileSync(path.join(dir, plant.file), 'utf8'), plant), name).not.toThrow()
+    }
+  }
+
+  it('finds the one place each hetu edit names on this tree', () => {
+    for (const fault of faults) editsPlant(repo, fault.plants.filter(each => each.repo === 'hetu'), fault.name)
   })
 
   // A shallow clone, as CI's checkout is, holds no past commit to revert. The replay itself runs on a full clone
@@ -55,11 +68,15 @@ describe('the replay set', () => {
     }
   })
 
+  it.skipIf(!existsSync(path.join(pluginsDir(), '.git')))('finds the one place each plugin edit names in the plugins checkout', () => {
+    for (const fault of faults) editsPlant(pluginsDir(), fault.plants.filter(each => each.repo === 'plugins'), fault.name)
+  })
+
   it.skipIf(!existsSync(path.join(pluginsDir(), '.git')))('plants each plugin patch cleanly on the plugins checkout and each revert names a commit it holds', () => {
     for (const fault of faults) {
       for (const plant of fault.plants.filter(each => each.repo === 'plugins')) {
         if ('revert' in plant) execFileSync('git', ['-C', pluginsDir(), 'cat-file', '-e', `${plant.revert}^{commit}`])
-        else expect(spawnSync('git', ['-C', pluginsDir(), 'apply', '--check'], { input: readFileSync(patchFile(plant.patch)) }).stderr.toString(), fault.name).toBe('')
+        else if ('patch' in plant) expect(spawnSync('git', ['-C', pluginsDir(), 'apply', '--check'], { input: readFileSync(patchFile(plant.patch)) }).stderr.toString(), fault.name).toBe('')
       }
     }
   })

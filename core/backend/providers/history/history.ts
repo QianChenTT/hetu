@@ -42,6 +42,9 @@ const commitId = /^[0-9a-f]{40}$/
 const NO_COMMIT = '0'.repeat(40)
 // How many times a note is opened when its name holds another file each time it is looked at again
 const OPENS = 3
+// How many gits store a commit's notes at once. One after another, 64 of them outlast the time a stopped plugin gets on a
+// slow machine, so a quit cuts the commit off and the next start makes it all over again
+export const BLOBS_AT_ONCE = 8
 const BRANCH = 'refs/heads/main'
 // Every lock the git commands run here take, left in the repo when one is ended mid-write: read-tree, update-index and
 // write-tree the index's, update-ref the branch's and HEAD's or a reftable's list, init HEAD's and the config's
@@ -93,6 +96,29 @@ async function removeLocks(dir: string): Promise<void> {
     // A lock that stays is left to the git it stops, whose refusal says so
     await rm(lock, { force: true }).catch(() => {})
   }
+}
+
+// What work gives for each item, in the items' order, BLOBS_AT_ONCE of them under way at once. After one fails no more
+// start, and its error goes up only when every one started has settled, so no git a commit started writes beside what
+// comes next. A close ends them all, and one that goes on is in left by then
+async function sideBySide<T, R>(items: readonly T[], work: (item: T) => Promise<R>): Promise<R[]> {
+  const made: R[] = []
+  const failed = new Map<number, unknown>()
+  let next = 0
+  const lane = async () => {
+    while (failed.size === 0 && next < items.length) {
+      const at = next++
+      try {
+        made[at] = await work(items[at])
+      } catch (err) {
+        failed.set(at, err)
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: BLOBS_AT_ONCE }, lane))
+  // The first in the items' order, as when they went one after another
+  if (failed.size > 0) throw failed.get(Math.min(...failed.keys()))
+  return made
 }
 
 type Folder = Opening & { folder: string }
@@ -320,14 +346,15 @@ export function createHistory(options: HistoryOptions = {}): History {
       const entries: string[] = []
       // A note gone first, so a folder of its name can take its place in the same commit
       for (const note of notes.filter(entry => entry.bytes === null)) entries.push(`0 ${NO_COMMIT}\t${note.path}\0`)
-      for (const note of notes) {
-        if (note.bytes === null) continue
+      const kept = notes.filter((note): note is { path: string, bytes: Buffer } => note.bytes !== null)
+      // hash-object writes objects alone and takes no lock, so several run side by side
+      entries.push(...await sideBySide(kept, async note => {
         // The bytes as they are: no filter, no line ending or encoding change, whatever attribute files say. git applies
         // none to stdin with no path given, and the flag keeps it so
         const blob = (await git(repo, ['hash-object', '-w', '--no-filters', '--stdin'], { input: note.bytes })).trim()
         if (!commitId.test(blob)) throw new Error('git hash-object gave no id')
-        entries.push(`100644 ${blob}\t${note.path}\0`)
-      }
+        return `100644 ${blob}\t${note.path}\0`
+      }))
       await git(repo, ['update-index', '--add', '--replace', '-z', '--index-info'], { input: entries.join('') })
       const tree = (await git(repo, ['write-tree'])).trim()
       if (parent !== null && (await git(repo, ['rev-parse', '--verify', `${parent}^{tree}`])).trim() === tree) return { commit: null }
