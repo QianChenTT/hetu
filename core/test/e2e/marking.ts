@@ -7,6 +7,7 @@ import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { editorPage, launch, logged, openByHand, records, temp, until, workersPage, writeOpener } from './helpers.ts'
+import { appWithPage } from './test-page.ts'
 
 // What the e2e tests of marks the drawer draws itself share: a note open with plugins marking it as a test tells them,
 // the note's editor read and an IME driven
@@ -31,7 +32,8 @@ type Scope = { ctx: { editor: Record<string, (...args: unknown[]) => Promise<unk
 export const read: Capability[] = [{ type: 'luoshu.read', paths: ['**'] }, { type: 'ui.decoration' }]
 export const edits: Capability[] = [...read, { type: 'ui.edit', paths: ['**'] }]
 
-export async function started(text: string, grants: Record<string, Capability[]>) {
+// page is the entry of a test page around the editor page's own, the shipped one without it
+export async function started(text: string, grants: Record<string, Capability[]>, page?: string) {
   const folder = await temp()
   await writeFile(path.join(folder, 'a.md'), text)
   const dataDir = await temp()
@@ -47,7 +49,7 @@ export async function started(text: string, grants: Record<string, Capability[]>
     await writeFolder(root, filesFor(workerManifest(id, { capabilities: granted }), { 'worker.js': built!.text }))
     await writeApproved(store, id, root, { granted })
   }
-  const app = await launch(dataDir)
+  const app = await launch(dataDir, {}, [], page === undefined ? {} : { app: await appWithPage(page) })
   const editor = await editorPage(app)
   await until(() => logged(dataDir, 'core.ready'))
   for (const id of Object.keys(grants)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)

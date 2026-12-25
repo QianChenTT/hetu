@@ -65,6 +65,27 @@ describe('a message in a public log', () => {
     expect(publicMessage('Error: EPERM: operation not permitted, unlink plugin.js')).toBe(`${WITHHELD} (EPERM)`)
   })
 
+  it('names the system call of a file error, one of its own list and nothing of the path', () => {
+    for (const [line, said] of [
+      ["EBUSY: resource busy or locked, unlink 'C:\\Users\\x\\plugin.js'", 'EBUSY, unlink'],
+      ["ENOTEMPTY: directory not empty, rmdir '/tmp/x'", 'ENOTEMPTY, rmdir'],
+      ["EXDEV: cross-device link not permitted, rename '/a' -> '/b'", 'EXDEV, rename'],
+      ['EISDIR: illegal operation on a directory, read', 'EISDIR, read'],
+    ]) expect(publicMessage(`Error: ${line}`), line).toBe(`${WITHHELD} (${said})`)
+  })
+
+  it('keeps a word that is no known call, or one a plugin\'s text could put elsewhere, out', () => {
+    for (const line of [
+      "EBUSY: resource busy or locked, secret 'x'",
+      "EBUSY: resource busy or locked, constructor 'x'",
+      'EBUSY: resource busy or locked, unlink my secret note',
+      "EBUSY: my Secret: text, unlink 'x'",
+      "EBUSY: resource busy or locked, unlinksecret 'x'",
+      "a note said EBUSY: resource busy or locked, unlink 'x'",
+    ]) expect(publicMessage(`Error: ${line}`), line).toBe(`${WITHHELD} (EBUSY)`)
+    expect(publicMessage("Error: resource busy or locked, unlink 'x'")).toBe(WITHHELD)
+  })
+
   it('names places in hetu\'s own code alone, with / between names', () => {
     const stack = 'Error: x\n at f (file:///D:/a/hetu/hetu/hetu/core/test/tier0/state.ts:12:3)\n at D:\\a\\hetu\\hetu\\hetu\\core\\api\\keys.ts:4:1\n at hetu-plugin://links/dist/worker.js:9:9\n at /a/hetu-plugins/links/src/worker.ts:1:1'
     expect(publicPlaces(stack)).toEqual(['core/test/tier0/state.ts:12', 'core/api/keys.ts:4'])

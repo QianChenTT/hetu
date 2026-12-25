@@ -147,9 +147,14 @@ export abstract class PluginsLifecycle extends PluginsBase {
     }
     await this.pumped()
     this.modules.close()
-    // No staging outlives the run and no download goes on after it. One left on disk goes at the next start
-    await this.stagings?.close().catch(() => {})
     while (this.markerWork.size > 0) await Promise.all(this.markerWork)
+  }
+
+  // After the shutdown: no staging of the Install button outlives the run and no download goes on after it. The quit
+  // gives up on a slow delete on its own, sooner than on the shutdown
+  async closeStagings(): Promise<void> {
+    // One left on disk goes at the next start
+    await this.stagings?.close().catch(() => {})
   }
 
   // ---- the plan and its states
