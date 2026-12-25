@@ -23,6 +23,10 @@ export type Limits = RelayLimits
 
 export type Report = { kind: 'cutoff', id: string, incarnation: number, reason: 'malformed' | 'flood' | 'start-failed' }
 
+// How long a worker that raised an error before its first message gets to send one. A script that did load can throw
+// from a timer or a microtask of its own before the page's port message reaches it
+const FIRST_MESSAGE_WAIT_MS = 250
+
 export type HostOptions = {
   // Runs first in every worker, in the same script as the plugin's bytes
   prelude: string
@@ -52,6 +56,8 @@ type Running = Counters & {
   drawer: Drawer | null
   // It sent a message, so its script loaded and ran
   up: boolean
+  // Running since its first error before that message
+  errorWait: ReturnType<typeof setTimeout> | null
 }
 
 const key = (id: string, incarnation: number) => `${id}\u0000${incarnation}`
@@ -107,14 +113,17 @@ export class WorkerHost {
     const limit = (name: LimitName) => start.limits[name as keyof Limits]
     const run: Running = {
       id: start.id, incarnation: start.incarnation, worker, own, main, limits: start.limits, cap: messageCap(limit),
-      rate: newRate(), budget: newBudget(), drawer: null, up: false,
+      rate: newRate(), budget: newBudget(), drawer: null, up: false, errorWait: null,
     }
-    // An error before the worker's first message is a script that was refused, didn't load or parse or threw at its top
-    // level, so its start is over. Once it spoke an error is a running plugin's own and ends nothing. The event may hold
-    // the plugin's own words, which are never read here
+    // A worker that raised an error and then sends nothing is a script that was refused, didn't load or parse or threw at
+    // its top level, so its start is over. One that sends a message runs on, and its errors end nothing. The event may
+    // hold the plugin's own words, which are never read here
     worker.addEventListener('error', event => {
       event.preventDefault()
-      if (!run.up) this.cut(run, 'start-failed')
+      if (run.up || run.errorWait !== null || this.running.get(key(run.id, run.incarnation)) !== run) return
+      run.errorWait = setTimeout(() => {
+        if (!run.up) this.cut(run, 'start-failed')
+      }, FIRST_MESSAGE_WAIT_MS)
     })
     own.onmessage = event => this.fromWorker(run, event.data, event.ports.length)
     own.onmessageerror = () => this.cut(run, 'malformed')
@@ -221,6 +230,7 @@ export class WorkerHost {
 
   private end(run: Running): void {
     this.running.delete(key(run.id, run.incarnation))
+    if (run.errorWait !== null) clearTimeout(run.errorWait)
     this.endDrawer(run)
     run.worker.terminate()
     run.own.onmessage = null

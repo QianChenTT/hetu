@@ -30,13 +30,14 @@ export function portTransport(port: WorkerPort, given: WorkerLimits, clock: () =
 }
 
 // The worker's transport with limit, which takes new limits from then on and sends what waits as far as they allow.
-// fromPort says whether a message on the port that is not text may carry them, as the worker host page's does
+// fromPort says whether a message on the port that is not text may carry them, as the worker host page's does. announce
+// sends at once like a pong and takes a place in the message rate, which the relay counts it in, so what follows waits
 export function pacedTransport(
   port: WorkerPort,
   given: WorkerLimits,
   clock: () => number,
   fromPort: boolean,
-): Transport & { limit(limits: WorkerLimits): void } {
+): Transport & { limit(limits: WorkerLimits): void, announce(message: object): void } {
   let limits = given
   const capOf = () => messageCap(name => limits[name as keyof WorkerLimits])
   const budget = newBudget()
@@ -80,6 +81,10 @@ export function pacedTransport(
       held.push({ text, weight: weighed.weight })
       if (timer === null) flush()
     },
+    announce(message) {
+      this.post(message)
+      times.push(clock())
+    },
     listen(listener) {
       port.onmessage = ({ data }) => {
         if (typeof data !== 'string') {
@@ -117,10 +122,10 @@ export function runInWorker(plugin: Plugin, scope: WorkerScope = globalThis as u
       const limits = relayLimitsOf(data.limits)
       if (data.kind !== 'port' || limits === null) return
       held = limits
-      const transport = portTransport(port, limits)
-      // Before init, so before start: the worker host page reads an error ahead of a worker's first message as a script
-      // that never came up. A pong no ping asked for counts for nothing in the core
-      transport.post({ v: VERSION, kind: 'pong' })
+      const transport = pacedTransport(port, limits, () => performance.now(), true)
+      // Before init, so before start: the worker host page ends a worker that raised an error and sends nothing soon
+      // after, as a script that never came up. A pong no ping asked for counts for nothing in the core
+      transport.announce({ v: VERSION, kind: 'pong' })
       run(plugin, transport, { limits: { messagesPerSecond: limits.messagesPerSecond }, editor })
       return
     }
