@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import { FIRST_IN_LINE_MS, INPUT_DELAY_MS } from '../../api/trusted.ts'
 import { Arming } from './arming.ts'
+import { DrawnWords } from './drawn.ts'
 import { Held } from './held.ts'
 import { listenToInput, TrustedWindow } from './window.tsx'
 import type { WindowBridge } from '../preload/window-bridge.ts'
@@ -28,13 +29,22 @@ function later(act: () => void, ms: number): () => void {
   return () => clearTimeout(timer)
 }
 
+// Two frames on, so what was placed before the first is painted
+function frames(act: () => void): () => void {
+  let at = requestAnimationFrame(() => { at = requestAnimationFrame(act) })
+  return () => cancelAnimationFrame(at)
+}
+
 const body = document.getElementById('window')
 if (bridge !== undefined && body !== null) {
   const arming = new Arming(() => performance.now(), { focusMs: INPUT_DELAY_MS, placedMs: FIRST_IN_LINE_MS }, later)
   const held = new Held()
-  listenToInput(arming, held)
   const page = new TrustedPage(bridge, () => arming.focusDelayRuns())
-  createRoot(body).render(<TrustedWindow page={page} arming={arming} />)
+  const words = new DrawnWords({ say: page.wordLink.say, frames, later, clock: () => performance.now() })
+  words.subscribe(() => arming.answered(words.snapshot()))
+  page.wordLink.onAnew(() => words.anew())
+  listenToInput(arming, held, words)
+  createRoot(body).render(<TrustedWindow page={page} arming={arming} words={words} />)
   // The window's own minimize, maximize and close, at the right end of the strip at its top. On macOS the system's own
   // sit over its left end
   if (systemDrawsButtons()) document.documentElement.classList.add('system-buttons')

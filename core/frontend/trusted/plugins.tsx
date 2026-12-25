@@ -104,7 +104,7 @@ function Do({ row, action, slot }: { row: PluginRow, action: PluginAction, slot:
     return <Toggle key={action} name={slot} label={row.name} on={action === 'switch-off'} act={() => act(page, row.id, action, slot)} />
   }
   return (
-    <Act key={action} name={slot} label={`${actionLabels[action]} ${row.name}`} asks={UNDOABLE.includes(action)} act={() => act(page, row.id, action, slot)}>{actionLabels[action]}</Act>
+    <Act key={action} name={slot} label={`${actionLabels[action]} ${row.name}`} asks={UNDOABLE.includes(action)} changes={action !== 'stop' && action !== 'restart'} act={() => act(page, row.id, action, slot)}>{actionLabels[action]}</Act>
   )
 }
 

@@ -152,6 +152,11 @@ h2 { margin-bottom: calc(var(--R) / 2); border-bottom: 1px solid var(--t14); }
 .request:has(> :is(.decide, .install-bar):last-child) { padding-bottom: 0; }
 .decide, .install-bar { margin: calc(var(--R) / 2) -2ch 0; border-top: 1px solid var(--t14); padding: 8px 2ch; background: var(--g); }
 .ticked { margin-right: 1ch; }
+/* Why Confirm stays grey. Its longest line is laid out unseen in the same cell, so the row is as tall before it says
+   anything as after, at any width */
+.why-grey { display: grid; flex-basis: 100%; color: var(--t70); }
+.why-grey::after { content: attr(data-room) / ""; visibility: hidden; }
+.why-grey > span, .why-grey::after { grid-area: 1 / 1; }
 /* A window too low or too narrow for them and a control beside them scrolls to them. 8em is 128 px and 10em 160, since a media
    query reads the browser's own size and not the window's */
 @media (min-height: 8em) and (min-width: 10em) {

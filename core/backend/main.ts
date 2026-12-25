@@ -21,6 +21,7 @@ import { lockDown, partition, ROLES, type Role } from './runtime/sessions.ts'
 import { runShim, shimArgv, shimError } from './runtime/shim.ts'
 import { frameOwner } from '../api/ids.ts'
 import type { WindowRole } from '../api/envelope.ts'
+import type { DrawnWord } from '../api/actions.ts'
 import type { Call } from '../api/policy-jobs.ts'
 import { ViewFiles } from './runtime/views.ts'
 import { DragTokens } from './runtime/drag-tokens.ts'
@@ -256,7 +257,7 @@ async function start(): Promise<void> {
     // The one trusted window with its way into the router, made before its page loads. Its input delay lives here in
     // main, so a Confirm counts only once it armed
     const trusted = new TrustedWindow({
-      quitting: () => quitting.started(), open: () => {
+      quitting: () => quitting.started(), showing: () => router?.showing(), open: () => {
         const window = show(openTrusted(BrowserWindow, sessions.trusted, LOCKED, placement(() => !quitting.started()), path.join(here, 'trusted-preload.js')))
         if (router !== null) wayIn(window, 'trusted', router)
         // The startup flow has no way out until a plugin is installed, so the window stays. Quit still ends hetu, which
@@ -363,6 +364,7 @@ async function start(): Promise<void> {
             if (dropped === null) throw { code: 'not-found' }
             return dropped
           }
+          if (call.action === 'app.drawn') return trusted.drew(call.caller, call.args as DrawnWord)
           if (pageWord(call, { views, viewKeys, recording: () => recording })) return null
           // On the calling window alone
           if (isWindowButton(call.action)) return pressButton(call.action, callerWindow(call.caller, { editor: editor ?? null, trusted: trusted.window as BrowserWindow | null }), quitting.started())
@@ -380,7 +382,7 @@ async function start(): Promise<void> {
         },
         armed: caller => trusted.armed(caller),
         takePress: caller => trusted.takePress(caller),
-        dropPresses: () => trusted.dropPresses(),
+        first: request => trusted.first(request),
       },
     })
     router = wired.router

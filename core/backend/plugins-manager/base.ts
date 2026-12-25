@@ -44,8 +44,8 @@ export type PluginsManagerOptions = {
   onFailure?: (failure: Failure) => void
   // How long a request must be first in line before its Confirm counts. FIRST_IN_LINE_MS unless a test names another
   confirmDelayMs?: number
-  // Another request is first in line or none is
-  firstChanged?: () => void
+  // Another request is first in line or none is, null
+  firstChanged?: (request: string | null) => void
   // How long a Confirm waits for its record to land, 10 s unless a test names another
   confirmRecordMs?: number
   // The human set a limit for this plugin, or for all and so for each, once the value is written, for the runtime to pass
