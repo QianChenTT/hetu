@@ -32,7 +32,10 @@ const of = (doc: string, name: string) => drawn(doc).filter(([each]) => each ===
 describe('a note\'s own Markdown', () => {
   it('draws each heading level on its line, both ways of writing one', () => {
     for (let level = 1; level <= 6; level++) expect(of(`${'#'.repeat(level)} Title`, `cm-hetu-line-h${level}`)).toEqual([`${'#'.repeat(level)} Title`])
-    expect(of('Title\n=====', 'cm-hetu-line-h1')).toEqual(['Title', '====='])
+    expect(of('Title\n=====', 'cm-hetu-line-h1')).toEqual(['Title'])
+    // The underline keeps no heading's padding, which would leave a gap where a plugin hides it whole
+    expect(of('Two\nlines\n---', 'cm-hetu-line-h2')).toEqual(['Two', 'lines'])
+    expect(of('> Title\n> ==', 'cm-hetu-line-h1')).toEqual(['> Title'])
   })
 
   it('draws every line of a quote and of a fenced block, a rule, and code in a line', () => {
@@ -47,7 +50,7 @@ describe('a note\'s own Markdown', () => {
     expect(of(doc, 'cm-hetu-strong')).toEqual(['**bold**'])
     expect(of(doc, 'cm-hetu-em')).toEqual(['*slant*'])
     expect(of(doc, 'cm-native-link')).toEqual(['[a](b.md)', '[[Other note]]'])
-    // The class of a plugin's link mark says a click with Ctrl or Cmd acts there, which hetu's own drawing never does
+    // hetu's own drawing never wears the class a plugin's link mark is drawn with, so a test that looks for the mark finds it
     expect(of(doc, 'cm-hetu-link')).toEqual([])
     expect(of(doc, 'cm-hetu-muted')).toEqual(['-', '[ ]'])
   })

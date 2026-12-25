@@ -251,6 +251,9 @@ describe('agreement that counts', () => {
   it('counts no agreement before the action landed, and fails with the last read\'s error', async () => {
     await expect(settle(reads(agreeing()), { within: 200, landed: state => state.title === 'b.md' })).rejects.toThrow('the action never landed')
     await expect(settle(reads(new Error('frame navigated')), { within: 200 })).rejects.toThrow('a read failed: Error: frame navigated')
+    // Reads that agree but are too few for the time say so, never that hetu's state was wrong
+    const slow = () => new Promise<State>(resolve => setTimeout(() => resolve(agreeing()), 150))
+    await expect(settle(slow, { within: 100, hold: 100 })).rejects.toThrow(/^the reads were too slow: \d finished, the slowest in \d+ ms$/)
   })
 })
 

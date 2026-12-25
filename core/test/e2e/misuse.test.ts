@@ -1051,8 +1051,12 @@ describe('a view frame', () => {
     const { editor, said } = await framed()
     await open(editor, 'a.md')
     await shown(editor).click()
-    for (let i = 0; i < 8; i++) await tabOn(editor)
-    // Eight Tab presses were made and a late focus into the frame would show within this time, so 300 ms is given before its focus and key events are read as none
+    // Past every stop of the page and round again
+    for (let stop = 0; stop < 40; stop++) {
+      await tabOn(editor)
+      expect(await editor.evaluate(() => document.activeElement?.tagName)).not.toBe('IFRAME')
+    }
+    // A late focus into the frame would show within this time, so 300 ms is given before its focus and key events are read as none
     await tick(300)
     expect((await said()).filter(data => data.focused === true || data.key !== undefined)).toEqual([])
   })

@@ -287,11 +287,15 @@ export async function settle(read: () => Promise<State>, options: AgreeOptions =
   const began = Date.now()
   let since: number | null = null
   let reads = 0
-  let last = 'no read finished'
+  let last = ''
+  let finished = 0
+  let slowest = 0
   for (;;) {
     const at = Date.now()
     try {
       const state = await read()
+      finished++
+      slowest = Math.max(slowest, Date.now() - at)
       const found = disagreements(state)
       if (!landed(state)) last = 'the action never landed'
       else if (found.length > 0) last = `the places showing hetu's state disagree:\n${said(found)}`
@@ -304,7 +308,8 @@ export async function settle(read: () => Promise<State>, options: AgreeOptions =
       [since, reads] = [null, 0]
       last = `a read failed: ${String(err)}`
     }
-    if (Date.now() - began > within + hold) throw new Error(last)
+    // With no reason to name, every read that finished agreed but too few fitted in the time
+    if (Date.now() - began > within + hold) throw new Error(last || `the reads were too slow: ${finished} finished, the slowest in ${slowest} ms`)
     // The read's interval
     await new Promise(resolve => setTimeout(resolve, 50))
   }

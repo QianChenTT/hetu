@@ -37,6 +37,7 @@ const PUBLIC = [
   /^main heard [a-zA-Z, ]+ for one click on hetu:\/\/(?:editor|trusted)\/$/,
   /^the target (?:stayed disabled|never held still|left the page)/,
   /^the action never landed$/,
+  /^the reads were too slow: \d+ finished, the slowest in \d+ ms$/,
   /^the places showing hetu's state disagree:$/,
   /^a read failed: /,
   /^Search found nothing for Migrated/,
