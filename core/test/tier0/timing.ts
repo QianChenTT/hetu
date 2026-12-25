@@ -30,7 +30,7 @@ export type Measure = keyof typeof MEASURES
 export type Kind = 'cold' | 'warm'
 // The machine as a run found it: free memory, the 1 minute load average and other hetu or Electron main processes
 export type Machine = { freeGb: number, load: number, others: number }
-export type Sample = { kind: Kind, ms: Record<Measure, number>, quitTotalMs: number, stoppingMs: number, before: Machine, after: Machine, othersRose: boolean }
+export type Sample = { kind: Kind, ms: Record<Measure, number>, quitTotalMs: number, stoppingMs: number, steps?: Record<string, number>, before: Machine, after: Machine, othersRose: boolean }
 
 // How a timed run is driven, for its record: the input it took, what the harness did beyond a person's run and how the
 // windows were shown
@@ -119,11 +119,21 @@ export async function timedRun(context: TestContext, data: string, kind: Kind, r
     const { made, shown } = (await shownAt())!
     const firstNote = await openFirstNote(await pageAt(app, 'hetu://editor/'), row, text)
     const stamps = await logStamps(data, begun, ['boot.check', 'core.ready'])
-    const asked = await app.evaluate(({ app }) => {
+    const { at: asked, pid } = await app.evaluate(({ app }) => {
       const at = Date.now()
       setTimeout(() => app.quit(), 0)
-      return at
+      return { at, pid: process.pid }
     })
+    // Diagnostic: main's own process, which Playwright can hold through a shell
+    let mainGone: number | null = null
+    const watch = setInterval(() => {
+      try {
+        process.kill(pid, 0)
+      } catch {
+        mainGone ??= Date.now()
+      }
+    }, 5)
+    context.onTestFinished(() => clearInterval(watch))
     let timer: NodeJS.Timeout | undefined
     const ended = await Promise.race([exit, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), QUIT_HANG) })])
     clearTimeout(timer)
@@ -131,13 +141,17 @@ export async function timedRun(context: TestContext, data: string, kind: Kind, r
       await killTree(child)
       throw hungQuit(await lastRecords(data, 6))
     }
+    await until(() => mainGone !== null, 'main gone', QUIT_HANG)
+    clearInterval(watch)
+    const steps = await stepsSince(data, asked)
+    steps['main-gone'] = mainGone! - asked
     const stopping = await logStamps(data, asked, ['core.stopping'])
     const boot = stamps['boot.check']
     const ms = { ready: stamps['core.ready'] - boot, shown: shown - boot, editor: shown - made, firstNote, quit: ended - asked }
     const bad = Object.entries(ms).filter(([, value]) => !(Number.isFinite(value) && value > 0))
     if (bad.length > 0) throw new Error(`a ${kind} run timed ${bad.map(([name, value]) => `${name} at ${value} ms`).join(', ')}, not times above 0`)
     const after = machineNow()
-    return { sample: { kind, ms, quitTotalMs: ended - asked, stoppingMs: stopping['core.stopping'] - asked, before, after, othersRose: after.others > before.others }, quiet: quieted }
+    return { sample: { kind, ms, quitTotalMs: ended - asked, stoppingMs: stopping['core.stopping'] - asked, steps, before, after, othersRose: after.others > before.others }, quiet: quieted }
   } finally {
     await unlock()
     await closeOrKill(app, child)
@@ -186,6 +200,16 @@ async function readRecords(data: string): Promise<Stamped[]> {
     for (const line of (await readFile(path.join(folder, file), 'utf8')).split('\n')) if (line !== '') records.push(JSON.parse(line) as Stamped)
   }
   return records
+}
+
+// Diagnostic: when each step of the quit had ended, in ms after since, a step done twice with its count
+async function stepsSince(data: string, since: number): Promise<Record<string, number>> {
+  const steps: Record<string, number> = {}
+  for (const line of (await readFile(path.join(data, 'quit-steps.txt'), 'utf8')).trim().split('\n')) {
+    const [at, name] = [Number(line.slice(0, line.indexOf(' '))), line.slice(line.indexOf(' ') + 1)]
+    if (at >= since) steps[name in steps ? `${name}-2` : name] = at - since
+  }
+  return steps
 }
 
 // The last count records of the log, each its stamp and event, for a quit that hung

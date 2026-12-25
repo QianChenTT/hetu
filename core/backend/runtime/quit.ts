@@ -1,6 +1,7 @@
 import { stoppedCause, type StoppedMode } from '../../api/actions.ts'
 import type { Caller } from '../../api/envelope.ts'
 import type { Failure } from './header.ts'
+import { quitStep } from '../../lib/quit-steps.ts'
 
 // What Quit needs from the joined core and from boot
 export type QuitParts = {
@@ -39,6 +40,7 @@ export async function quitInOrder(parts: QuitParts, deadlines: Deadlines = QUIT_
     } catch (err) {
       missed.push(`${name}: ${reason(err)}`)
     } finally {
+      quitStep(name)
       clearTimeout(timer)
     }
   }
@@ -50,6 +52,7 @@ export async function quitInOrder(parts: QuitParts, deadlines: Deadlines = QUIT_
   } catch (err) {
     missed.push(`close: ${reason(err)}`)
   }
+  quitStep('router-close')
   await wait('flush', () => parts.recording.flush(), deadlines.flush)
   await wait('release', () => parts.release(), deadlines.release)
   return missed

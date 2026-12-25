@@ -1,3 +1,4 @@
+import { quitStep } from '../../lib/quit-steps.ts'
 import { roleActions, type StoppedMode } from '../../api/actions.ts'
 import { withdrawnWith } from '../../api/changes.ts'
 import { VERSION, type Caller } from '../../api/envelope.ts'
@@ -146,9 +147,12 @@ export abstract class PluginsLifecycle extends PluginsBase {
       this.replan()
     }
     await this.pumped()
+    quitStep('plugins-stopped')
     this.modules.close()
+    quitStep('modules-closed')
     // No staging outlives the run and no download goes on after it. One left on disk goes at the next start
     await this.stagings?.close().catch(() => {})
+    quitStep('stagings-cleared')
     while (this.markerWork.size > 0) await Promise.all(this.markerWork)
   }
 
