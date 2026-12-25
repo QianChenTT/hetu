@@ -18,6 +18,7 @@ import { utilityRuntime } from './runtime/utility.ts'
 import { freezeIntrinsics } from './runtime/intrinsics.ts'
 import { afterFailure, Ending, quitInOrder, QuitRun, relaunches, tellStartFailed, stoppedBox, type QuitParts } from './runtime/quit.ts'
 import { lockDown, partition, ROLES, type Role } from './runtime/sessions.ts'
+import { pending, quitStep, quitStepsTo, watchLag } from '../lib/quit-steps.ts'
 import { runShim, shimArgv, shimError } from './runtime/shim.ts'
 import { frameOwner } from '../api/ids.ts'
 import type { WindowRole } from '../api/envelope.ts'
@@ -125,6 +126,11 @@ async function start(): Promise<void> {
   // Quit runs once, in order: the windows a human sees close, the core stops its plugins while the hidden renderers
   // still hold their workers, then the renderers end and the process exits. Before the core is wired there is only boot's
   // lock to give back. Electron closes no window itself, since the renderer must outlive the core's shutdown
+  quitStepsTo(booted.dataDir)
+  app.once('before-quit', () => { quitStep('before-quit'); watchLag() })
+  app.on('will-quit', () => quitStep('will-quit'))
+  app.on('quit', () => quitStep('quit'))
+  process.on('exit', () => quitStep(`process-exit ${pending()}`))
   let parts: QuitParts | null = null
   let routerOf: Router | null = null
   let workers: WorkerRenderers | null = null
@@ -152,14 +158,17 @@ async function start(): Promise<void> {
     announce: () => routerOf?.quitting(),
     wait: ms => new Promise(resolve => setTimeout(resolve, ms)),
     finish: async () => {
+      quitStep('windows-closed')
       const missed = parts === null ? (await booted.release(), []) : await quitInOrder(parts)
       for (const line of missed) console.error(`quit: ${line}`)
+      quitStep(`missed-${missed.length}`)
       workers?.close()
     },
     exit: err => {
       if (err !== null) console.error(`quit: ${reason(err)}`)
       // An installer started starts hetu again itself, so it wins over a restart
       if (startAfterQuit !== null ? !startAfterQuit() : again) app.relaunch()
+      quitStep(`exit-called ${pending()}`)
       app.exit(code)
     },
     quit: () => app.quit(),
