@@ -19,7 +19,7 @@ import { httpPlugin } from '../backend/door/keeper.ts'
 import { type FolderDialog, INPUT_DELAY_MS, pickFolder, TrustedWindow, type TrustedLike } from '../backend/runtime/trusted.ts'
 import { run } from '../sdk/plugin.ts'
 import { joinedCore } from './joined-core.ts'
-import { code, FakeStorage, FakeLuoshu, windowWay, worker } from './router-fakes.ts'
+import { code, FakeStorage, FakeLuoshu, windowWay as windowWayWithin, worker } from './router-fakes.ts'
 import { luoshuModule, storageModule } from './modules-fakes.ts'
 import {
   allowAll, DOOR_CODE, FakeRuntime, filesFor, hashOf, reasonOf, tempBase, workerManifest, writeFolder, type Files, type Message,
@@ -30,6 +30,10 @@ import { CORE_ANSWER, SETTLED } from './waits.ts'
 
 // The one until, with SETTLED as its limit: a suite that waits on timers and a real boot
 const until = untilWithin(SETTLED)
+
+// A window on the real core. A change's reply waits until its record is on disk, behind every record the start made,
+// each with a sync of its own, so on a slow disk one reply takes seconds
+const windowWay: typeof windowWayWithin = (router, senders, ms = CORE_ANSWER) => windowWayWithin(router, senders, ms)
 
 const open: (() => Promise<void>)[] = []
 
