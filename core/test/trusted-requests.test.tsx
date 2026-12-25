@@ -100,6 +100,25 @@ describe('a request waiting for its Confirm', () => {
   })
 })
 
+describe('an install’s Confirm', () => {
+  const grant = (id: string) => [`${id}: Read all your notes`, `${id}: Class 1, Reader`]
+  const install = (notes: string[]) => draw({ request: request({ kind: 'plugin.install', notes }) })
+
+  // Each plugin is drawn as its own block, so one whose head wasn't read would go unseen after a new one
+  it.each(['replacing version 0.9.0', 'older than the version 2.0.0 it replaces'])('draws a plugin %s after a new one, with what it asks for', words => {
+    const markup = install(['source', '"Tags" (tags), version 1.0.0', ...grant('tags'), `"Alpha" (alpha), version 1.0.0, ${words}`, ...grant('alpha')])
+    expect(markup).toContain(`version 1.0.0, ${words}`)
+    expect(markup.match(/Read all your notes/g)).toHaveLength(2)
+  })
+
+  it('takes no grant’s own words for another plugin’s head', () => {
+    const planted = 'search: Read the notes at "x (tags), version 1"'
+    const markup = install(['source', '"Search" (search), version 1.0.0', planted, 'search: Class 1, Reader', '"Tags" (tags), version 1.0.0', ...grant('tags')])
+    expect(markup.match(/x \(tags\), version 1/g)).toHaveLength(1)
+    expect(markup.match(/Read all your notes/g)).toHaveLength(1)
+  })
+})
+
 describe('a command grant in a request', () => {
   // The core words the commands with JSON.stringify of each one joined by a comma and a space, so the page reads them as they are
   const lines = (commands: string[][]) => {

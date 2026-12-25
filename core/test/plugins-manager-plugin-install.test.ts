@@ -9,6 +9,7 @@ import { folderManifest } from '../api/manifest.ts'
 import type { StagedRead, Staging, Stagings } from '../backend/plugins-manager/header.ts'
 import { hashFiles } from '../lib/hash-files.ts'
 import type { Read } from '../backend/plugins-manager/verify.ts'
+import { plansOf } from '../frontend/trusted/confirm-lines.ts'
 import { cleanup, entryFor, filesFor, harness, until, workerManifest } from './plugins-manager-fakes.ts'
 import { TEST_BODY } from './waits.ts'
 
@@ -147,6 +148,73 @@ describe('the Install button\'s Confirm', () => {
     const made = await started([staged('search')])
     heldId(await made.pluginsManager.request(install([{ id: 'search', digest: DIGEST }]), editor))
     expect(await entries(made)).toEqual([])
+  })
+})
+
+// Han, 2026-12-25: an older version over a newer one is said plainly and still allowed. The words come from the staged
+// manifest and the core's own entry, in the order isNewer gives, so a plugin's own words can't turn them round
+describe('an install over another version of the plugin', () => {
+  const over = (installed: string, version: string, name?: string) => started([staged('alpha', { version, ...(name === undefined ? {} : { name }) })], {
+    folder: { alpha: filesFor(workerManifest('alpha', { version: installed })) }, entries: { alpha: root => entryFor(root, { version: installed }) },
+  })
+  const alpha = [{ id: 'alpha', digest: DIGEST }]
+  const headOf = async (made: Awaited<ReturnType<typeof started>>) => {
+    const id = heldId(await made.pluginsManager.request(install(alpha), trusted))
+    return { id, head: (await made.list()).requests.find(one => one.id === id)!.notes[2] }
+  }
+
+  it.each([
+    ['older', '2.0.0', '1.0.0', ', older than the version 2.0.0 it replaces'],
+    ['older by number though later as text', '1.10.0', '1.9.0', ', older than the version 1.10.0 it replaces'],
+    ['newer', '1.0.0', '2.0.0', ', replacing version 1.0.0'],
+    ['newer by number though earlier as text', '1.9.0', '1.10.0', ', replacing version 1.9.0'],
+    ['the same with other files', '1.0.0', '1.0.0', ', replacing version 1.0.0'],
+  ])('says so on the Confirm for a version that is %s', async (_name, installed, version, words) => {
+    const { head } = await headOf(await over(installed, version))
+    expect(head).toBe(`"alpha" (alpha), version ${version}${words}`)
+  })
+
+  it('says nothing of a version replaced for a plugin not installed before', async () => {
+    const { head } = await headOf(await started([staged('alpha', { version: '0.0.1' })]))
+    expect(head).toBe('"alpha" (alpha), version 0.0.1')
+  })
+
+  it('says it whatever the plugin calls itself, its name only quoted', async () => {
+    const name = 'Alpha" (alpha), version 3.0.0, replacing version 2.0.0'
+    const { head } = await headOf(await over('2.0.0', '1.0.0', name))
+    expect(head).toBe(`${JSON.stringify(name)} (alpha), version 1.0.0, older than the version 2.0.0 it replaces`)
+  })
+
+  it('still installs the older version on its Confirm', async () => {
+    const made = await over('2.0.0', '1.0.0')
+    const { id } = await headOf(made)
+    await made.pluginsManager.confirm(id, {})
+    expect((await made.store.load()).state.plugins.alpha.version).toBe('1.0.0')
+  })
+
+  // Found as an update of 1.0.0, then 3.0.0 is installed while its Confirm waits
+  it('turns to older once a newer version went in while the Confirm waited, and a Confirm of the first words is stale', async () => {
+    const made = await over('1.0.0', '2.0.0')
+    made.fake.held.set('s2', { source: { kind: 'zip', path: '/tmp/q.zip' }, plugins: [staged('alpha', { version: '3.0.0' })] })
+    const { id, head } = await headOf(made)
+    expect(head).toBe('"alpha" (alpha), version 2.0.0, replacing version 1.0.0')
+    await made.pluginsManager.apply(install(alpha, 's2'))
+    expect((await made.list()).requests.find(one => one.id === id)!.notes[2]).toBe('"alpha" (alpha), version 2.0.0, older than the version 3.0.0 it replaces')
+    expect(await code(made.pluginsManager.confirm(id, {}))).toBe('stale')
+    expect((await made.store.load()).state.plugins.alpha.version).toBe('3.0.0')
+  })
+
+  // The page reads the core's lines back into one block a plugin, so a head it doesn't know would leave a plugin out
+  it.each([['older', '2.0.0'], ['newer', '0.9.0']])('is read back by the page with every line of a plugin whose version is %s, after a new one', async (_name, installed) => {
+    const made = await started([staged('tags', { asks: [{ type: 'ui.view' }] }), staged('alpha', { asks: [notes, fetch] })], {
+      folder: { alpha: filesFor(workerManifest('alpha', { version: installed })) }, entries: { alpha: root => entryFor(root, { version: installed }) },
+    })
+    const id = heldId(await made.pluginsManager.request(install([{ id: 'tags', digest: DIGEST }, ...alpha]), trusted))
+    const lines = (await made.list()).requests.find(one => one.id === id)!.notes
+    const read = plansOf(lines)!
+    expect(read.before).toEqual(lines.slice(0, 2))
+    expect(read.plans.map(plan => plan.head)).toEqual(lines.filter(line => line.startsWith('"')))
+    expect(read.plans[1]).toMatchObject({ grants: [{ text: 'Read the notes at "notes/**"' }, { text: 'Send data to and get data from "example.com" over the network' }], class: { class: 'Class 4, Powerful', high: true } })
   })
 })
 
