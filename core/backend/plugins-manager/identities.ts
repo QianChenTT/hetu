@@ -26,7 +26,8 @@ function withAsked(held: readonly Capability[], change: IdentityAsk): Capability
 // sooner at a pick of another notes folder, the pairs the human revoked and a count per pair that an ask waiting for it is
 // held against. Also the asks a plugin's own call raises at an item's first use
 export abstract class PluginsIdentities extends PluginsLifecycle {
-  // Each root plugin's pairs by field, each with its items in the order the human gave them
+  // Each root plugin's pairs by field, each with its items in the order the human gave them. One whose items a pick ended
+  // stays with none, so the trusted window still lists it with its Revoke
   private readonly pairs = new Map<string, Map<string, Capability[]>>()
   // The fields the human revoked under each root plugin, refused for the rest of the run
   private readonly revokedPairs = new Map<string, Set<string>>()
@@ -56,6 +57,11 @@ ${ask}`)) return { code: 'not-granted', reason: 'declined' }
 
   private itemsOf(pair: PairOf): Capability[] {
     return this.pairs.get(pair.root)?.get(pair.field) ?? []
+  }
+
+  // The root plugin's pairs that hold an item, leaving out those a pick emptied
+  private holding(root: string): [field: string, items: Capability[]][] {
+    return [...this.pairs.get(root) ?? []].filter(([, items]) => items.length > 0)
   }
 
   private revoked(pair: PairOf): boolean {
@@ -122,17 +128,17 @@ ${ask}`)) return { code: 'not-granted', reason: 'declined' }
   }
 
   // Every item of the pair goes with its ask waiting and the pair is refused for the rest of the run. A pair that holds
-  // nothing is revoked only when the core saw it ask in this run, its ask waiting, the pause after a Cancel still running
-  // or items it held before, which a pick may have ended as the human clicked Revoke. So the human can turn away a pair
-  // that only asks and no window can fill the list with pairs that never asked. Any other pair changes nothing and
-  // answers unchanged. A field naming one session revokes its client
+  // nothing is revoked only when it is on the list, a pick having ended its items, or when the core saw it ask in this
+  // run, its ask waiting or the pause after a Cancel still running. So the human can turn away a pair that only asks and
+  // no window can fill the list with pairs that never asked. Any other pair changes nothing and answers unchanged. A
+  // field naming one session revokes its client
   protected identityRevoke(named: PairOf): void | 'unchanged' {
     const pair = { root: named.root, field: grantKeyOf(named.field) }
     const asked = this.requests.changes().some(({ change }) => this.waitingFor(pair)(change))
     this.requests.withdraw(this.waitingFor(pair))
     const paused = this.askPaused.get(keyOf(pair))
-    const seen = asked || (paused !== undefined && this.clock() < paused) || this.pairCount(pair) > 0
-    if (this.revoked(pair) || (this.itemsOf(pair).length === 0 && !seen)) return 'unchanged'
+    const listed = this.pairs.get(pair.root)?.has(pair.field) === true
+    if (this.revoked(pair) || !(listed || asked || (paused !== undefined && this.clock() < paused))) return 'unchanged'
     this.drop(pair)
     const fields = this.revokedPairs.get(pair.root) ?? new Set<string>()
     this.revokedPairs.set(pair.root, fields.add(pair.field))
@@ -146,25 +152,27 @@ ${ask}`)) return { code: 'not-granted', reason: 'declined' }
     if (fields?.size === 0) this.pairs.delete(pair.root)
   }
 
-  // A root plugin removed or reset takes its pairs' items with it, so a plugin given its id later finds none. The
-  // revoked pairs stay refused for the run
+  // A root plugin removed or reset takes its pairs with it, so a plugin given its id later finds no items. The revoked
+  // pairs stay refused for the run
   protected pairsGone(root: string): void {
-    const fields = [...this.pairs.get(root)?.keys() ?? []]
-    if (fields.length === 0) return
-    for (const field of fields) this.moved({ root, field })
+    const holding = this.holding(root)
     this.pairs.delete(root)
+    if (holding.length === 0) return
+    for (const [field] of holding) this.moved({ root, field })
     this.bump()
   }
 
   // Another notes folder picked: every pair's items go, each pair with a record naming the pick, since the human gave them
-  // with the folder before in mind. The pairs stay connected and may ask again, the revoked stay refused. The bump that
-  // tells the gate is the pick's own, in the same step
+  // with the folder before in mind. The pairs stay connected and may ask again, so each stays listed with no items and
+  // its Revoke, and one an earlier pick emptied gets no second record. The revoked stay refused. The bump that tells the
+  // gate is the pick's own, in the same step
   protected pairsLeaveFolder(): void {
-    const left = [...this.pairs].flatMap(([root, fields]) => [...fields.keys()].map(field => ({ root, field })))
-    this.pairs.clear()
-    for (const pair of left) {
-      this.moved(pair)
-      this.note('security.ended', { kind: 'identity.ask', target: pair.root, field: pair.field, by: 'luoshu.pick' })
+    const left = [...this.pairs].flatMap(([root, fields]) => this.holding(root).map(([field]) => ({ root, field, fields })))
+    // Every pair emptied before the first record, so a record that throws leaves none its items
+    for (const { field, fields } of left) fields.set(field, [])
+    for (const { root, field } of left) {
+      this.moved({ root, field })
+      this.note('security.ended', { kind: 'identity.ask', target: root, field, by: 'luoshu.pick' })
     }
   }
 
@@ -183,7 +191,8 @@ ${ask}`)) return { code: 'not-granted', reason: 'declined' }
     })
   }
 
-  // The trusted window's list: each pair holding items in the order its root plugin first got one, then each revoked
+  // The trusted window's list: each pair given items in the order its root plugin first got one, with none once a pick
+  // ended them, then each revoked
   protected listedIdentities(): ListedIdentity[] {
     const listed: ListedIdentity[] = []
     for (const [root, fields] of this.pairs) for (const [field, items] of fields) listed.push({ root, field, items: structuredClone(items), revoked: false })
@@ -191,13 +200,15 @@ ${ask}`)) return { code: 'not-granted', reason: 'declined' }
     return listed
   }
 
-  // The pairs as the grants snapshot carries them, none of them the root plugin's own, so none switches off or asks at
-  // first use
+  // The pairs that hold items as the grants snapshot carries them, none of them the root plugin's own, so none switches
+  // off or asks at first use
   protected pairsSnapshot(): { pairs: Record<string, Record<string, GrantedItem[]>>, revoked: Record<string, string[]> } {
     const pairs: Record<string, Record<string, GrantedItem[]>> = Object.create(null)
-    for (const [root, fields] of this.pairs) {
+    for (const root of this.pairs.keys()) {
+      const holding = this.holding(root)
+      if (holding.length === 0) continue
       pairs[root] = Object.create(null)
-      for (const [field, items] of fields) pairs[root][field] = items.map(capability => ({ capability: structuredClone(capability), off: false, firstUse: false }))
+      for (const [field, items] of holding) pairs[root][field] = items.map(capability => ({ capability: structuredClone(capability), off: false, firstUse: false }))
     }
     const revoked: Record<string, string[]> = Object.create(null)
     for (const [root, fields] of this.revokedPairs) revoked[root] = [...fields]
