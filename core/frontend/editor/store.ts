@@ -81,6 +81,12 @@ export class EditorStore {
     this.update({}, instance)
   }
 
+  // The note's tab closed, so its name and its notice go
+  noteClosed(instance: string): void {
+    this.update({})
+    this.dropNotice(instance)
+  }
+
   // The human changed a note's text, which ends a failed open's word when it is the current one
   typed(instance: string): void {
     this.update(instance === this.state.current ? { failed: null } : {}, instance)

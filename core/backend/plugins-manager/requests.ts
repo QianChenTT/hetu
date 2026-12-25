@@ -163,7 +163,7 @@ export class Requests {
   // A change that applies with no Confirm. In its turn it is stale once it would wait for one, Confirms or the security
   // view switched on again since the window asked, which a pick is looked at for before it closes a note too. One that
   // waited first is stale as well when the state it was asked on moved meanwhile. One hetu refuses since it stopped is
-  // not-granted, as one asked now would be
+  // not-granted, as one asked now would be, and applies nothing either when hetu stopped while its record landed
   private applyUnasked(change: Change, from: Caller, fields: Record<string, Field>): Promise<void> {
     const stale = () => {
       void this.host.record('security.stale', fields)
@@ -182,7 +182,7 @@ export class Requests {
     }, () => this.host.exclusive(async () => {
       unasked()
       if (read !== null && await this.host.fingerprint(change) !== read) throw stale()
-      await this.landThenApply(change, fields)
+      await this.landThenApply(change, fields, () => !this.host.refuses(change))
     }))
   }
 
@@ -380,7 +380,8 @@ export class Requests {
   // applies nothing, and a write that fails applies nothing either. Turning recording off is the one exception: it
   // writes what waits first and counts what still does in its own record, which is then the last one written,
   // and it applies even when that record is lost, since the log it switches off is what can't write. The drain and the
-  // record share the one wait. still says whether the request is still held once its record landed, for a Confirm
+  // record share the one wait. still says once the record landed whether the change may still apply: its request is held,
+  // for a Confirm, or hetu didn't stop meanwhile
   private async landThenApply(change: Change, fields: Record<string, Field>, still: () => boolean = () => true): Promise<void> {
     const stopping = change.kind === 'plugin.off' && change.plugin === 'recording'
     const whole = this.host.recordMs ?? CONFIRM_RECORD_MS

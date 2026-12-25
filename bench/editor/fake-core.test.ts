@@ -96,6 +96,13 @@ describe('the fake core', () => {
     expect(JSON.stringify((await c.call('window', 'core.views', {})).reply)).not.toContain('frame')
   })
 
+  it('answers the window alone the id of its one folder and its notes closed', async () => {
+    const c = core()
+    expect((await c.call('window', 'core.folderId', undefined)).reply).toEqual({ ok: true, result: { id: 'bench' } })
+    expect((await c.call('window', 'core.notesClosed', { pick: 1 })).reply).toEqual({ ok: true, result: null })
+    for (const action of ['core.folderId', 'core.notesClosed']) expect((await c.call('reader', action, { pick: 1 })).reply).toEqual({ ok: false, refusal: { code: 'not-granted' } })
+  })
+
   it('answers the drafts kept and keeps a plugin from clearing locks', async () => {
     const c = core()
     expect((await c.call('window', 'editor.draftsKept', {})).reply).toEqual({ ok: true, result: null })

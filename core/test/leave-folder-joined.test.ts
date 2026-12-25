@@ -300,6 +300,25 @@ describe('a pick that comes to nothing', () => {
     expect((await store.load()).state.luoshu).toEqual({ folder: work })
   })
 
+  it.each([['its Confirm given', false], ['Confirms off', true]])('is dropped when the log fails and hetu stops as its record lands, %s', async (_name, confirmOff) => {
+    const { pluginsManager, recording, work, school, said, confirming, pickOf, closed, picked, store } = await made({ failedBefore: true, switches: { confirmOff } })
+    const record = recording.record.bind(recording)
+    recording.record = async (event, fields, signal) => {
+      const landing = await record(event, fields, signal)
+      if (event === 'security.confirm') {
+        pluginsManager.controlFailed('log', 'log-failing')
+        await until(() => pluginsManager.stopped() !== null)
+      }
+      return landing
+    }
+    const done = confirmOff ? refusal(pluginsManager.request(pickOf(school), picker)) : (await confirming()).done
+    await until(() => said().length > 0)
+    await closed(1)
+    expect(await done).toBe('not-found')
+    expect([await picked(), said()]).toEqual([work, ['1 leaving', '1 stays']])
+    expect((await store.load()).state.luoshu).toEqual({ folder: work })
+  })
+
   it('is dropped by a quit that begins once the wait is over, while its Confirm is recorded', async () => {
     const { recording, router, work, said, confirming, closed, picked } = await made()
     const record = recording.record.bind(recording)

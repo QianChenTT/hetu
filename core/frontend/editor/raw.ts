@@ -58,6 +58,11 @@ export class RawSource {
     if (this.latest.length > RAW_RECENT) this.latest.length = RAW_RECENT
   }
 
+  // Another notes folder is picked, so none of these is known to be in it
+  forget(): void {
+    this.latest.length = 0
+  }
+
   recent(): string[] {
     return [...this.latest]
   }

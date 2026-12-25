@@ -50,6 +50,15 @@ describe('the note bar', () => {
     })
   })
 
+  it('says a draft storage refused is not kept, whatever tab offers it, and never of when the note changed', () => {
+    const when = new Date(5000).toLocaleString()
+    const unkept = `from ${when} couldn't be kept. Restore it and copy it before you close hetu`
+    const draft = { kind: 'draft', ...at, at: 5000, changedSince: true, unkept: true } as const
+    expect(noteBar(draft)).toEqual({ text: `A draft of this note ${unkept}`, actions: ['restore', 'discard'] })
+    expect(noteBar({ ...draft, gone: true }).text).toBe(`This note was moved or deleted, so this tab can't save it. A draft of it ${unkept}`)
+    expect(noteBar({ ...draft, gone: true, left: true }).text).toBe(`This tab was open when you picked another notes folder, so it can't save its note. A draft of it ${unkept}`)
+  })
+
   it('says a draft offered after an answered one is another', () => {
     const when = new Date(5000).toLocaleString()
     expect(noteBar({ kind: 'draft', ...at, at: 5000, changedSince: true, another: true }).text).toBe(`Another draft of this note from ${when} is kept, made before the note last changed`)
@@ -61,6 +70,7 @@ describe('the note bar', () => {
     expect(openFailedText('Inbox/gone.md', 'not-found')).toBe('"Inbox/gone.md" couldn\'t be opened, no note is there')
     expect(openFailedText('a.md', 'failed', 'too-large')).toBe('"a.md" couldn\'t be opened, it is past the size hetu takes')
     expect(openFailedText('a.md', 'failed')).toBe('"a.md" couldn\'t be opened, hetu couldn\'t read it')
+    expect(openFailedText('a.md', 'folder-leaving')).toBe('"a.md" couldn\'t be opened, another notes folder is being picked. Open it again in a moment')
     expect(openFailedText('a.md', 'unavailable')).toBe('"a.md" couldn\'t be opened, the notes folder can\'t be reached')
     // A name that would end its quotes early or turn the text after it around is escaped
     expect(openFailedText('a" b\u202e.md', 'not-found')).toBe('"a\\" b\\u202e.md" couldn\'t be opened, no note is there')
@@ -82,6 +92,7 @@ describe('the note bar', () => {
   it('says what a refusal means to the human', () => {
     expect(refusalText('invalid', 'too-large')).toBe('This note is past the size hetu takes, so it can\'t be saved or kept as a draft')
     expect(refusalText('unavailable')).toBe('No notes folder is picked, so nothing can be saved')
+    expect(refusalText('folder-leaving')).toBe('Another notes folder is being picked, so nothing can be saved now')
     expect(refusalText('throttled')).toBe('hetu is busy, so not every note is listed yet. Open this again in a moment')
     expect(refusalText('failed', 'quota')).toBe('hetu refused: failed (quota)')
   })

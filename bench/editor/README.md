@@ -36,6 +36,7 @@ Needs `hetu-plugins` beside this repo, or `HETU_PLUGINS`, with `npm run build` r
 | `lock.clear` | frees the paths for the window |
 | `editor.image` | a data URL for an image path the plugin reads: a drawing that names it, or one that fails to load where no file is. The core serves the image's bytes, and only to a plugin with a `ui` item |
 | `editor.theme` `frameGone` `focusTaken` `viewKeys` `draftsKept`, `app.openSecurity` | answers and does nothing |
+| `core.folderId` `notesClosed` | one id for the bench's one folder, and an answer nothing waits for |
 | `app.minimize` `maximize` `close` | a cover over the page, the frame filling its room or `core.quitting` |
 | anything else | refused `unavailable`, with a yellow `bench: not modelled` line in the window. A look run fails on it, naming the call |
 

@@ -2,7 +2,7 @@ import { actionPathProblem } from '../../api/paths.ts'
 import type { CoreLink, Reply } from './link.ts'
 
 // The drafts as the window's storage space holds them: their keys, the list of the paths holding them, what is read back,
-// which is data, and the turns their writes and deletes take. The notes' work on them is in notes.ts
+// which is data, and the turns their writes and deletes take. Each tab's work on its own is in tab-drafts.ts
 
 // edits names the plugins whose edits the text holds, which the save after a Restore names as onBehalf
 export type Draft = { path: string, base: string, text: string, at: number, edits: string[] }
@@ -173,10 +173,11 @@ export abstract class DraftSpace {
     return got.ok ? draftsOf(got.result).filter(draft => draft.path === path) : undefined
   }
 
-  // The drafts with those under an offer's key, which is never written over when it couldn't be read. From a turn
+  // The drafts with those under an offer's key, one there already once, which is never written over when it couldn't be
+  // read. From a turn
   protected async setAside(key: string, drafts: readonly Draft[]): Promise<Reply> {
     const held = await this.keptAt(key, drafts[0]!.path)
     if (held === undefined) return refusedRead
-    return this.link.call('storage.set', { key, value: [...held, ...drafts].sort((a, b) => a.at - b.at) })
+    return this.link.call('storage.set', { key, value: [...held.filter(each => !drafts.some(draft => sameDraft(each, draft))), ...drafts].sort((a, b) => a.at - b.at) })
   }
 }

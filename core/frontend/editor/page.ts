@@ -14,9 +14,12 @@ import { CORE_KEY_NAMES, type CoreKey, coreKeyOf, keyName } from '../../api/keys
 import { Layers } from './layers.ts'
 import { CoreLink } from './link.ts'
 import type { MenuActs, MenuData } from './menu.tsx'
-import type { NoteNotice, NoteRefused } from './note-types.ts'
+import type { NoteNotice } from './note-types.ts'
 import { Notes } from './notes.ts'
-import { openFailedText, type NoteAction } from './note-bar.ts'
+import { NotesFolder } from './notes-folder.ts'
+import type { NoteAction } from './note-bar.ts'
+import { folderPage, servedInstances } from './folder-page.ts'
+import { noteOpener } from './open-note.ts'
 import { FOCUS_HOLD_MS, FOCUS_WATCH_MS, Frames } from './frames.ts'
 import { watchOver } from './press-boxes.ts'
 import { onOwnMessage } from '../lib/own-messages.ts'
@@ -89,7 +92,7 @@ function start(bridge: WindowBridge): void {
   const views = new EditorViews(element('editors'), store, viewHooks(store, () => ({ notes, drawer, layers }), drawRawSoon, endNotice, mac), styleNonce, mac)
   const theNotes = new Notes(link, views, (notice, over) => store.setNotice(notice, over))
   notes = theNotes
-  const theDrawer = new Drawer(link, () => views.instances(), (instance, plugin) => theNotes.edited(instance, plugin), {
+  const theDrawer = new Drawer(link, () => servedInstances(views, theNotes), (instance, plugin) => theNotes.edited(instance, plugin), {
     mac,
     ui: {
       settings: () => settings.value,
@@ -492,33 +495,10 @@ function start(bridge: WindowBridge): void {
     window.addEventListener('keydown', held, true)
   }
 
-  // via names the plugin whose node or frame the human opened the note from, null for a plugin's own open, which isn't the
-  // human's. reads judges the path the luoshu resolved. place is asked once the note is read or couldn't be. focus shows
-  // the note in main with focus in it. stay shows it and leaves focus where it is, in the frame the human pressed in or
-  // on its way there, or on the title when what held it went from main. behind puts it beside the others for the layout to
-  // place, the current one staying current. It says nothing of a note that couldn't be opened
-  async function openNote(path: string, via: string | null, reads?: (resolved: string) => Promise<boolean>, place: () => Clicked['place'] | Promise<Clicked['place']> = () => 'focus'): Promise<void> {
-    try {
-      const id = await theNotes.open(path, reads)
-      const opened = views.instance(id)
-      if (via !== null && opened !== undefined) void drawer?.humanOpened(opened, via)
-      const at = await place()
-      if (at === 'behind') {
-        // With no note current nothing the human types can go astray, so it becomes current, still without focus
-        if (views.current() === null) views.show(id, false)
-        else theLayers.schedule()
-        return
-      }
-      if (at === 'focus') return showNote(id)
-      ui.noteOpened()
-      views.show(id, false)
-      await restFocus()
-    } catch (err) {
-      if (await place() === 'behind') return
-      const { code, reason } = err as Partial<NoteRefused>
-      store.setFailed(path, openFailedText(path, code ?? 'failed', reason))
-    }
-  }
+  const openNote = noteOpener({
+    notes: theNotes, views, showNote, restFocus, noteOpened: () => ui.noteOpened(), placeSoon: () => theLayers.schedule(),
+    humanOpened: (instance, via) => void theDrawer.humanOpened(instance, via), failed: (path, text) => store.setFailed(path, text),
+  })
 
   // The open can come before the page sees focus reach the frame the press was in. The body holds it until then, as it
   // does when that frame went, so focus is read a task later and rests on the title only once no press in a frame on
@@ -760,22 +740,17 @@ function start(bridge: WindowBridge): void {
   store.watch(state => shownNote(state)?.dirty === true, edited => window.postMessage({ hetu: 'edited', edited }, location.origin))
 
   if (mac) element('raw-key').textContent = '⌘/'
+  const loaded = settings.load().then(() => ui.arrangementLoaded(settings.arrangement))
   shell.start()
+  // First of what reads a note
+  const parts = { views, store, notes: theNotes, drawer: theDrawer, layers: theLayers, raw, named: window }
+  void new NotesFolder(link, theNotes, folderPage(parts, loaded, () => pickRaw(null))).start()
   theNotes.start()
   theDrawer.start()
   raw.start()
   // A change made in the last moments is written as the page goes
   window.addEventListener('pagehide', () => void settings.writeArrangement())
-  void settings.load().then(() => {
-    ui.arrangementLoaded(settings.arrangement)
-    // The notes holding drafts open beside whatever the human works in, with no focus. The one kept last becomes current
-    // only with none current, and one that came late never takes the place of a view in front in main
-    void theNotes.reopen((id, late) => {
-      if (late && ui.viewInMain()) theLayers.schedule()
-      else if (views.current() === null) views.show(id, false)
-    })
-    return readViews()
-  })
+  void loaded.then(readViews)
   theLayers.place()
 }
 

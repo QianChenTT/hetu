@@ -15,7 +15,7 @@ import { type Choice, stoppedScreen, type StoppedScreen } from './stopped.ts'
 import type { BarLink } from '../lib/window-bar.tsx'
 import type { WindowBridge } from '../preload/window-bridge.ts'
 import { Flag, Store } from './store.ts'
-import { CANCELLED, CONFIRMED, done, inList, notes, READ_OFF, REQUEST_REFUSED, sizeOf, TOO_SOON } from './words.ts'
+import { CANCELLED, CONFIRMED, done, inList, notes, PICK_FAILED, READ_OFF, REQUEST_REFUSED, sizeOf, TOO_SOON } from './words.ts'
 
 export type { Choice } from './stopped.ts'
 
@@ -505,7 +505,7 @@ export class TrustedPage extends Store<Shown | null> {
       // A choice in the stopped mode applied, so hetu starts again with it
       if (reply.ok === true && stopped !== null) this.call('app.relaunch')
       const said = reply.ok === true && from !== null && kind !== undefined ? done[kind] ?? CONFIRMED : undefined
-      this.settle(reply, 'other', said, { from, answered, again: reply.ok === true ? undefined : this.changes.get(requestId) })
+      this.settle(reply, 'other', said, { from, answered, again: reply.ok === true ? undefined : this.changes.get(requestId), pick: kind === 'luoshu.pick' })
     })
   }
 
@@ -582,7 +582,7 @@ export class TrustedPage extends Store<Shown | null> {
     // and a request it raised after a wait would else be drawn above the tabs and moved here
     const answered = this.press({ asks: { kind: 'luoshu.pick', folder: '' }, before: new Set(this.last?.requests.map(({ id }) => id)) }, Infinity)
     this.call('app.pickFolder', undefined, reply => {
-      if (reply.ok !== true || reply.result !== null) this.settleRequest(reply, stopped, FOLDER_PLACE, undefined, answered)
+      if (reply.ok !== true || reply.result !== null) this.settleRequest(reply, stopped, FOLDER_PLACE, undefined, answered, false, true)
       else answered()
     })
   }
@@ -641,25 +641,27 @@ export class TrustedPage extends Store<Shown | null> {
     if (this.said.some(one => one.place === place)) this.said = this.said.filter(one => one.place !== place)
   }
 
-  private settleRequest(reply: Reply, stopped: StoppedMode | null, from: string | null = null, did?: string, answered?: () => void, loud = false): void {
+  private settleRequest(reply: Reply, stopped: StoppedMode | null, from: string | null = null, did?: string, answered?: () => void, loud = false, pick = false): void {
     const applied = reply.ok === true && (reply.result as { applied?: unknown } | null)?.applied === true
     if (applied && stopped !== null) this.call('app.relaunch')
-    this.settle(reply, 'request', applied && from !== null ? did : undefined, { from, answered, loud })
+    this.settle(reply, 'request', applied && from !== null ? did : undefined, { from, answered, loud, pick })
   }
 
   // said is a note of the caller's own for an answer the core gave, from the place in the list or of the Install controls
-  // it was pressed at. denied is the word an Install problem is drawn under, which an answer that went through has no code for
+  // it was pressed at. denied is the word an Install problem is drawn under, which an answer that went through has no code for.
+  // pick says a notes folder was picked
   private settle(
     reply: Reply, sent: 'request' | 'other' = 'other', said?: string,
-    { from = null, answered = () => {}, again, loud = false, denied: word = null }: { from?: string | null, answered?: () => void, again?: Change, loud?: boolean, denied?: Denial } = {},
+    { from = null, answered = () => {}, again, loud = false, denied: word = null, pick = false }: { from?: string | null, answered?: () => void, again?: Change, loud?: boolean, denied?: Denial, pick?: boolean } = {},
   ): void {
     const code = reply.ok === true ? null : reply.refusal?.code
     // A Confirm answers throttled when it came too soon or with no press main heard. A request answers throttled inside
     // the input delay as well as when its sender's places are full or no press came with it, the delay told apart by the
     // one this page keeps beside main's
     const note = said !== undefined ? said
-      : code === 'throttled' && sent === 'request' ? (this.inFocusDelay() ? TOO_SOON : REQUEST_REFUSED)
-        : typeof code === 'string' ? (from !== null ? code === 'unavailable' ? this.cannotStart(from) : inList[code] : undefined) ?? notes[code] ?? `Refused: ${code}` : null
+      : code === 'failed' && pick && this.last?.luoshu != null ? PICK_FAILED
+        : code === 'throttled' && sent === 'request' ? (this.inFocusDelay() ? TOO_SOON : REQUEST_REFUSED)
+          : typeof code === 'string' ? (from !== null ? code === 'unavailable' ? this.cannotStart(from) : inList[code] : undefined) ?? notes[code] ?? `Refused: ${code}` : null
     const denied = word ?? (typeof code === 'string' ? 'REFUSED' : null)
     if (note !== null || from === null) this.put(note, denied, from, { quiet: said !== undefined && denied === null && !loud, again })
     else {
