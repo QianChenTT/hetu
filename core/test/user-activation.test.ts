@@ -16,12 +16,18 @@ describe('using up the activation', () => {
   })
 
   it('does nothing with no activation left, which the browser throws on', () => {
+    const reported: unknown[] = []
+    vi.stubGlobal('reportError', (error: unknown) => void reported.push(error))
     posting(() => { throw new DOMException('no activation', 'NotAllowedError') })
     expect(useUpActivation).not.toThrow()
+    expect(reported).toEqual([])
   })
 
-  it('throws on anything else', () => {
+  it('reports anything else and goes on', () => {
+    const reported: unknown[] = []
+    vi.stubGlobal('reportError', (error: unknown) => void reported.push(error))
     posting(() => { throw new DOMException('no such origin', 'SyntaxError') })
-    expect(useUpActivation).toThrow('no such origin')
+    expect(useUpActivation).not.toThrow()
+    expect(reported).toEqual([expect.objectContaining({ message: 'no such origin' })])
   })
 })
