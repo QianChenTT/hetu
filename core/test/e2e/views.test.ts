@@ -361,7 +361,8 @@ describe("hetu's layout", () => {
     await left!.focus()
     await editor.keyboard.press('ArrowLeft')
     await drawn(182.5, 320, 222.5)
-    expect(await left!.getAttribute('aria-valuenow')).toMatch(/^18[23]$/)
+    // The sides are drawn as the key is heard and the number is written with the next frame
+    await until(async () => /^18[23]$/.test((await left!.getAttribute('aria-valuenow'))!), 'the left divider to announce 182 or 183')
     await editor.keyboard.press('ArrowRight')
     await drawn(202.5, 320, 202.5)
     await resize(app, editor, 1100)
