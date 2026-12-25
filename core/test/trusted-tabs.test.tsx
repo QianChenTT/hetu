@@ -45,7 +45,7 @@ describe('the window around what waits', () => {
   it('draws each tab with its role, its mark and the panel it controls, the picked one alone in the Tab order', () => {
     const markup = draw('limits', { plugins: [plugin({ state: 'crashed' })] })
     expect(markup).toContain('<div role="tablist" aria-orientation="vertical" aria-label="Settings">')
-    // Identities is a tab only while a program is connected or a request for one waits
+    // Identities is a tab only while a pair not revoked is listed or a request for one waits
     expect([...markup.matchAll(/<button[^>]*role="tab"[^>]*>/g)]).toHaveLength(5)
     expect([...draw('limits', { identities: [{ root: 'a', field: 'f', items: [], revoked: false }] }).matchAll(/<button[^>]*role="tab"[^>]*>/g)]).toHaveLength(6)
     expect(markup).toContain('<button type="button" id="tab-plugins" class="tab" data-key="tab:plugins" role="tab" aria-selected="false" aria-controls="panel" aria-label="Plugins, 1 failed" tabindex="-1"><span class="tab-name">Plugins</span><span class="mark"><span data-status="deny">1 failed</span></span></button>')
@@ -233,6 +233,13 @@ describe('a plugin’s controls', () => {
   it('name the pair a Revoke is for with its field in quotes', () => {
     const pair = { root: 'mcp', items: [], revoked: false }
     expect(names(draw('identities', { identities: [{ ...pair, field: 'a' }, { ...pair, field: 'b under git' }] }), 'Revoke')).toEqual(['Revoke "a" under mcp', 'Revoke "b under git" under mcp'])
+  })
+
+  it('are a Revoke for a pair with no access, its state word beside its field', () => {
+    const markup = draw('identities', { identities: [{ root: 'mcp', field: 'a', items: [], revoked: false }] })
+    expect(markup).toContain('<span class="label name">&quot;a&quot;</span><span class="word">no access</span>')
+    expect(names(markup, 'Revoke')).toEqual(['Revoke "a" under mcp'])
+    expect(markup).not.toContain('What &quot;a&quot; may do')
   })
 })
 

@@ -5,6 +5,7 @@ import { coreActions, type SecurityList } from '../api/actions.ts'
 import type { Capability } from '../api/capabilities.ts'
 import type { Caller } from '../api/envelope.ts'
 import type { Call } from '../api/policy-jobs.ts'
+import { clientsOf } from '../backend/door/clients.ts'
 import { EventLog } from '../lib/event-log.ts'
 import { allowAll, cleanup, DOOR_CODE, entryFor, filesFor, harness, until, workerManifest, type FakeLink } from './plugins-manager-fakes.ts'
 import { TEST_BODY } from './waits.ts'
@@ -71,7 +72,7 @@ async function started(base?: string) {
     const dir = path.join(made.dataDir, 'state')
     return { switches: await readFile(path.join(dir, 'switches.json'), 'utf8'), mcp: await readFile(path.join(dir, 'plugins', 'mcp.json'), 'utf8') }
   }
-  return { ...made, gate, clock, ask, list, identities, granted, confirmAll, snapshot, files }
+  return { ...made, gate, clock, serve, ask, list, identities, granted, confirmAll, snapshot, files }
 }
 
 describe('an ask for a pair\'s items', () => {
@@ -517,7 +518,11 @@ describe('the items pairs hold when another notes folder is picked', () => {
       { kind: 'identity.ask', target: 'mcp-http-handler', field: 'client-1', by: 'luoshu.pick' },
       { kind: 'identity.ask', target: 'beta', field: 'note-bot', by: 'luoshu.pick' },
     ])
-    expect((await list()).identities).toEqual([{ root: 'mcp-http-handler', field: 'client-2', items: [], revoked: true }])
+    // Each stays on the list with nothing held, so the human can still turn it away
+    expect((await list()).identities).toEqual([
+      { root: 'mcp-http-handler', field: 'client-1', items: [], revoked: false }, { root: 'beta', field: 'note-bot', items: [], revoked: false },
+      { root: 'mcp-http-handler', field: 'client-2', items: [], revoked: true },
+    ])
     // The door closes a client's connections only at revoked
     expect(await identities(['client-1#1', 'client-2#1'])).toEqual([{ field: 'client-1#1', holds: 'none' }, { field: 'client-2#1', holds: 'revoked' }])
   })
@@ -564,7 +569,7 @@ describe('the items pairs hold when another notes folder is picked', () => {
     expect(snapshot().pairs).toEqual({})
   })
 
-  it('end though the open calls and the tokens could not', async () => {
+  it('end though the open calls could not', async () => {
     const { pluginsManager, school, link, snapshot } = await holding()
     link.endForPick = () => { throw new Error('a call that would not end') }
     await pluginsManager.apply(pick(school))
@@ -578,6 +583,39 @@ describe('the items pairs hold when another notes folder is picked', () => {
     await Promise.all([pluginsManager.apply(pick(school)), revoke('client-1'), revoke('client-9')])
     expect(snapshot().revoked).toEqual({ 'mcp-http-handler': ['client-2', 'client-1'] })
     expect(await code(ask('client-1', [inbox]))).toBe('not-granted')
+  })
+
+  it('end once: a second pick writes no second record of a pair that holds nothing and keeps it on the list', async () => {
+    const { pluginsManager, work, school, granted, link, list } = await holding()
+    await pluginsManager.apply(pick(school))
+    await granted('client-1', [inbox])
+    await pluginsManager.apply(pick(work))
+    expect(link.events('security.ended').map(({ field }) => field)).toEqual(['client-1', 'note-bot', 'client-1'])
+    expect((await list()).identities.map(({ field, items }) => [field, items])).toEqual([['client-1', []], ['note-bot', []], ['client-2', []]])
+  })
+
+  it('leave the pair a Revoke that marks it revoked and closes its connection at the door', async () => {
+    const { pluginsManager, school, snapshot, list, serve, granted, confirmAll } = await holding()
+    const clients = clientsOf({ call: (name, args) => serve(handler, `core.${name}`, args), answerEveryMs: 5, revokeEveryMs: 5 })
+    try {
+      const closed: string[] = []
+      const joining = clients.join('claude-code', 'Claude Code', () => closed.push('claude-code'))
+      await until(() => pluginsManager.pending().length === 1)
+      await confirmAll()
+      const { label } = (await joining)!
+      await granted(label, [inbox])
+      await pluginsManager.apply(pick(school))
+      expect(clients.connections()).toEqual([label])
+      const row = (await list()).identities.find(one => one.field === 'claude-code')!
+      expect(row).toEqual({ root: 'mcp-http-handler', field: 'claude-code', items: [], revoked: false })
+      await pluginsManager.request({ kind: 'identity.revoke', root: row.root, field: row.field }, trusted)
+      expect(snapshot().revoked).toEqual({ 'mcp-http-handler': ['client-2', 'claude-code'] })
+      await until(() => closed.length > 0)
+      expect(closed).toEqual(['claude-code'])
+      expect((await list()).identities.filter(one => one.field === 'claude-code')).toEqual([{ ...row, revoked: true }])
+    } finally {
+      clients.close()
+    }
   })
 })
 
@@ -617,5 +655,18 @@ describe('a root plugin removed or reset', () => {
     await pluginsManager.settled()
     expect(snapshot().pairs).toEqual({ 'mcp-http-handler': { 'client-1': [item(inbox)] } })
     expect(snapshot().revoked).toEqual({ beta: ['nag-1'] })
+  })
+
+  it.each(['plugin.remove', 'plugin.reset'] as const)('takes its pairs off the list on %s, those a pick emptied too, so a Revoke of one changes nothing', async kind => {
+    const { pluginsManager, granted, snapshot, list, base } = await started()
+    await granted('client-1', [inbox], gamma, beta)
+    await granted('client-1', [inbox])
+    await pluginsManager.apply({ kind: 'luoshu.pick', folder: path.join(base, 'school') })
+    const held = await pluginsManager.request({ kind, plugin: 'beta' }, trusted)
+    if ('held' in held) await pluginsManager.confirm(held.held, {})
+    await pluginsManager.settled()
+    expect((await list()).identities).toEqual([{ root: 'mcp-http-handler', field: 'client-1', items: [], revoked: false }])
+    await pluginsManager.request({ kind: 'identity.revoke', root: 'beta', field: 'client-1' }, trusted)
+    expect(snapshot().revoked).toEqual({})
   })
 })
