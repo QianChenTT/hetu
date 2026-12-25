@@ -21,7 +21,7 @@ export type CheckTimerOptions = {
   everyMs?: number
 }
 
-// When the checks run: once the core is ready, then every 7 days from the end of the last one, never in a build that
+// When the checks run: once the core is up, then every 7 days from the end of the last one, never in a build that
 // isn't locked and never while the switch is off. Switched on again once ready, it checks at once
 export class CheckTimer {
   private readonly options: CheckTimerOptions

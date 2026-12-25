@@ -92,8 +92,66 @@ describe('a plugin\'s life through the SDK', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const { heard } = running({ start: () => { throw new Error('broken') } })
     await tick(50)
-    expect(heard()).toEqual([])
+    expect(heard()).not.toContain('ready')
     expect(error).toHaveBeenCalled()
+  })
+
+  it('tells the core at once when start throws (EP-46.3)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { heard } = running({ start: () => { throw new Error('broken') } })
+    await until(() => heard().length > 0)
+    expect(heard()).toEqual(['stopped'])
+  })
+
+  it('answers one stopped and no ready to a stop that comes while a start still runs that then throws (EP-46.3)', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let fail: (error: Error) => void = () => {}
+    const { heard, send } = running({ start: () => new Promise<void>((_, reject) => { fail = reject }) })
+    send({ v: 1, kind: 'stop', graceMs: 3000 })
+    await until(() => heard().includes('stopped'))
+    fail(new Error('broken'))
+    await until(() => error.mock.calls.length > 0)
+    // A second stopped must not come, so nothing can be waited on: 20 ms lets one show
+    await tick(20)
+    expect(heard()).toEqual(['stopped'])
+  })
+
+  it('runs stop and every onStop and answers a stop that comes after a start threw (EP-46.3)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const order: string[] = []
+    const { heard, send } = running({
+      start: ctx => {
+        ctx.onStop(() => { order.push('onStop') })
+        throw new Error('broken')
+      },
+      stop: () => { order.push('stop') },
+    })
+    await until(() => heard().includes('stopped'))
+    expect(order).toEqual([])
+    send({ v: 1, kind: 'stop', graceMs: 3000 })
+    await until(() => heard().length === 2)
+    expect(heard()).toEqual(['stopped', 'stopped'])
+    expect(order.sort()).toEqual(['onStop', 'stop'])
+  })
+
+  it('sends no stopped of its own when start throws while a stop still runs (EP-46.3)', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let fail: (error: Error) => void = () => {}
+    let saved: (() => void) | null = null
+    const { heard, send } = running({
+      start: () => new Promise<void>((_, reject) => { fail = reject }),
+      stop: () => new Promise<void>(resolve => { saved = resolve }),
+    })
+    send({ v: 1, kind: 'stop', graceMs: 3000 })
+    await until(() => saved !== null)
+    fail(new Error('broken'))
+    await until(() => error.mock.calls.length > 0)
+    // No stopped must come while the stop runs, so nothing can be waited on: 20 ms lets one show
+    await tick(20)
+    expect(heard()).toEqual([])
+    saved!()
+    await until(() => heard().includes('stopped'))
+    expect(heard()).toEqual(['stopped'])
   })
 
   it('runs stop and every onStop, then answers stopped', async () => {

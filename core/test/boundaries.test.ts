@@ -94,6 +94,8 @@ describe('the import boundaries', () => {
     ['core/backend/main.ts', "import { Layer } from '../frontend/ui/open-layers.ts'", ['ui: editor and tests alone']],
     ['core/build/planted.ts', "import { Layer } from '../frontend/ui/open-layers.ts'", ['ui: editor and tests alone']],
     ['core/backend/main.ts', "import { x } from '../test/shipped-files.ts'", ['tooling: not shipped']],
+    ['core/build/planted.ts', "import { x } from '../test/shipped-files.ts'", ['build: no tests']],
+    ['core/sdk/build/planted.ts', "import { x } from '../../test/shipped-files.ts'", ['build: no tests']],
     ['core/frontend/editor/planted.tsx', "import { Menu } from '@ariakit/react/menu'", ['widgets: ariakit in ui alone']],
     ['core/frontend/editor/planted.ts', "import type { Store } from '@ariakit/store'", ['widgets: ariakit in ui alone']],
     ['core/frontend/lib/planted.ts', "export * from '@ariakit/react'", ['widgets: ariakit in ui alone']],
