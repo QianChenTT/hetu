@@ -442,6 +442,53 @@ describe('an ask that lapses or is withdrawn', () => {
   })
 })
 
+// The human read each ask while looking at the folder before, and its words name no folder
+describe('an ask waiting when another notes folder is picked', () => {
+  it('is withdrawn with a record, whichever pair asked, so its Confirm gives nothing, while another request stays', async () => {
+    const { pluginsManager, ask, link, base, snapshot } = await started()
+    await pluginsManager.apply({ kind: 'luoshu.pick', folder: path.join(base, 'work') })
+    await ask('client-1', [write])
+    await ask('note-bot', [log], gamma, beta)
+    await pluginsManager.request({ kind: 'plugin.clearStorage', plugin: 'gamma' }, trusted)
+    const [first, second, other] = pluginsManager.pending()
+    await pluginsManager.apply({ kind: 'luoshu.pick', folder: path.join(base, 'school') })
+    expect(pluginsManager.pending()).toEqual([other])
+    expect(link.events('security.withdrawn')).toMatchObject([
+      { kind: 'identity.ask', target: 'mcp-http-handler', field: 'client-1' }, { kind: 'identity.ask', target: 'beta', field: 'note-bot' },
+    ])
+    for (const { id } of [first, second]) expect(await code(pluginsManager.confirm(id, {}))).toBe('not-found')
+    expect(snapshot().pairs).toEqual({})
+  })
+
+  it('goes with the pick the human confirms before it', async () => {
+    const { pluginsManager, ask, base } = await started()
+    await pluginsManager.apply({ kind: 'luoshu.pick', folder: path.join(base, 'work') })
+    await pluginsManager.request({ kind: 'luoshu.pick', folder: path.join(base, 'school') }, trusted)
+    await ask('client-1', [write])
+    const [pick, waiting] = pluginsManager.pending()
+    const confirms = [pluginsManager.confirm(pick.id, {}), pluginsManager.confirm(waiting.id, {})]
+    expect(await Promise.all(confirms.map(code))).toEqual([null, 'not-found'])
+  })
+
+  it('is no Cancel of the human\'s, so the pair may ask again at once', async () => {
+    const { pluginsManager, ask, base, link } = await started()
+    await ask('client-1', [write])
+    await pluginsManager.apply({ kind: 'luoshu.pick', folder: path.join(base, 'school') })
+    expect(pluginsManager.pending()).toEqual([])
+    expect(await ask('client-1', [write])).toEqual({ asked: 'waiting' })
+    expect(link.events('security.cancel')).toEqual([])
+  })
+
+  it('stays when the folder already picked is picked again', async () => {
+    const { pluginsManager, ask, base, snapshot } = await started()
+    await pluginsManager.apply({ kind: 'luoshu.pick', folder: path.join(base, 'work') })
+    await ask('client-1', [write])
+    await pluginsManager.apply({ kind: 'luoshu.pick', folder: path.join(base, 'work') })
+    await pluginsManager.confirm(pluginsManager.pending()[0].id, {})
+    expect(snapshot().pairs).toEqual({ 'mcp-http-handler': { 'client-1': [item(write)] } })
+  })
+})
+
 describe('the records of an ask, its Confirm and a revoke', () => {
   // A field with quotes, a space and a letter outside ASCII, which the records carry whole
   const field = 'say "yes" bot \u00e9'

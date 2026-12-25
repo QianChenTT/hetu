@@ -113,6 +113,13 @@ export class FakeLink implements RouterDoor, PluginsRecording {
     this.resynced.push(module)
   }
 
+  // The namespaces each pick of another folder ended the open calls of
+  readonly left: (readonly string[])[] = []
+
+  folderLeft(namespaces: readonly string[]): void {
+    this.left.push(namespaces)
+  }
+
   stopping(): void {
     this.stopped++
     this.timeline.push('stopping')

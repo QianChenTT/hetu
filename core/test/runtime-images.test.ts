@@ -217,6 +217,35 @@ describe('the images host', () => {
     expect(most).toBe(4)
   })
 
+  // At a pick of another notes folder a token already asked for may wait its turn, and its path would then be read in
+  // the folder picked
+  it('serves nothing for a token minted before every token ended, whether its read runs or waits its turn', async () => {
+    const gates: (() => void)[] = []
+    const read: string[] = []
+    const images = new ViewImages({
+      running: () => 1,
+      reads: () => true,
+      read: async (_caller, at) => {
+        read.push(at)
+        await new Promise<void>(resolve => gates.push(resolve))
+        return { bytes: PNG }
+      },
+    })
+    const serve = (name: string) => images.serve(images.mint(editor, 'board', name)!)
+    const before = ['1.png', '2.png', '3.png', '4.png', '5.png'].map(serve)
+    await pollUntil(() => gates.length === 4, { timeout: FAKE_ANSWER, interval: 2, what: 'four reads at their gate' })
+    images.endAll()
+    const after = serve('6.png')
+    for (const open of gates.splice(0)) open()
+    await pollUntil(() => gates.length > 0, { timeout: FAKE_ANSWER, interval: 2, what: 'the read of a token minted since' })
+    for (const open of gates.splice(0)) open()
+    await pollUntil(() => read.includes('6.png'), { timeout: FAKE_ANSWER, interval: 2, what: 'the read of a token minted since' })
+    for (const open of gates.splice(0)) open()
+    expect(await Promise.all(before)).toEqual([null, null, null, null, null])
+    expect(bytesOf(await after)).toEqual(PNG)
+    expect(read).toEqual(['1.png', '2.png', '3.png', '4.png', '6.png'])
+  })
+
   it('serves any path in the notes with the gate off by the human, as every read is let on then', async () => {
     const { images, routed } = host()
     routed.gate.grants.board = []
@@ -231,7 +260,7 @@ describe('the images host', () => {
     let now = 1000
     const { images } = host({ now: () => now })
     const unloaded = images.mint(editor, 'board', 'pics/dot.png')!
-    images.unloaded()
+    images.endAll()
     expect(await images.serve(unloaded)).toBe(null)
     const late = images.mint(editor, 'board', 'pics/dot.png')!
     now += 10_001

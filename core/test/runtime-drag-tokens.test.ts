@@ -87,10 +87,10 @@ describe('drag tokens', () => {
     expect(made.redeem(editor, kept)).toEqual({ plugin: 'kanban', path: 'notes/b.md' })
   })
 
-  it('ends every token when the editor page unloads', () => {
+  it('ends every token when the editor page unloads or another notes folder is picked', () => {
     const { made } = tokens()
     const token = made.mint(editor, 'kanban', 'notes/a.md')!
-    made.unloaded()
+    made.endAll()
     expect(made.redeem(editor, token)).toBeNull()
   })
 

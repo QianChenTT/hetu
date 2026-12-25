@@ -89,23 +89,57 @@ describe('the luoshu\'s folder', () => {
   })
 })
 
-describe('a pick tells the luoshu\'s subscribers to read again', () => {
-  // A harness started on a notes folder of its own, with the folder it was started on
-  async function started(options: Parameters<typeof harness>[0] = {}) {
-    let first = ''
-    const made = await harness({
-      ...options,
-      before: async ({ dataDir }) => {
-        first = path.join(dataDir, '..', 'notes')
-        await new StateStore(dataDir).writeLuoshu({ folder: first })
-      },
-    })
-    await made.pluginsManager.start()
-    return { ...made, first, second: path.join(made.base, 'other notes') }
-  }
+// A harness started on a notes folder of its own, with the folder it was started on
+async function started(options: Parameters<typeof harness>[0] = {}) {
+  let first = ''
+  const made = await harness({
+    ...options,
+    before: async ({ dataDir }) => {
+      first = path.join(dataDir, '..', 'notes')
+      await new StateStore(dataDir).writeLuoshu({ folder: first })
+    },
+  })
+  await made.pluginsManager.start()
+  return { ...made, first, second: path.join(made.base, 'other notes') }
+}
 
-  // Before the router hears of the new grants snapshot, so a gate that comes back with the pick adds no second one
-  it('once the lock, the luoshu and history took the folder and before the router hears of the change', async () => {
+describe('a pick of another folder ends what was begun under the one before', () => {
+  it('its open calls and tokens, of the lock, the luoshu and history, never at the folder already picked', async () => {
+    let tokens = 0
+    const { pluginsManager, link, first, second } = await started({ pluginsManager: { folderLeft: () => { tokens++ } } })
+    await pluginsManager.apply({ kind: 'luoshu.pick', folder: first })
+    await pluginsManager.apply({ kind: 'confirmOff', on: true })
+    expect([link.left, tokens]).toEqual([[], 0])
+    await pluginsManager.apply({ kind: 'luoshu.pick', folder: second })
+    expect([link.left, tokens]).toEqual([[['lock', 'luoshu', 'history']], 1])
+  })
+
+  it('nothing when the pick could not be written', async () => {
+    let tokens = 0
+    const { pluginsManager, store, link, second } = await started({ pluginsManager: { folderLeft: () => { tokens++ } } })
+    store.writeLuoshu = async () => { throw new Error('the disk is full') }
+    await expect(pluginsManager.apply({ kind: 'luoshu.pick', folder: second })).rejects.toThrow('the disk is full')
+    expect([link.left, tokens]).toEqual([[], 0])
+  })
+
+  it('goes on past a step that throws, with a fault for it, and the modules still take the folder', async () => {
+    const luoshu = fakeLuoshu()
+    const { pluginsManager, link, second } = await started({
+      modules: { luoshu }, pluginsManager: { folderLeft: () => { throw new Error('a token that would not end') } },
+    })
+    link.folderLeft = () => { throw new Error('a call that would not end') }
+    await pluginsManager.apply({ kind: 'luoshu.pick', folder: second })
+    expect(link.events('fault')).toEqual(expect.arrayContaining([{ plugin: 'router', step: 'folderLeft' }, { plugin: 'runtime', step: 'folderLeft' }]))
+    expect(luoshu.opened.at(-1)?.folder).toBe(second)
+    expect(link.resynced).toEqual(['luoshu'])
+  })
+})
+
+describe('a pick tells the luoshu\'s subscribers to read again', () => {
+
+  // What was begun under the folder before ends while the modules still hold it, so nothing left open can act on the
+  // one picked. Before the router hears of the new grants snapshot, so a gate that comes back with the pick adds no second one
+  it('once what was open ended, then the lock, the luoshu and history took the folder and before the router hears of the change', async () => {
     const order: string[] = []
     const luoshu = fakeLuoshu()
     const history = fakeHistory()
@@ -117,12 +151,15 @@ describe('a pick tells the luoshu\'s subscribers to read again', () => {
         open(opening)
       }
     }
-    const { pluginsManager, link, second } = await started({ modules: { lock, luoshu, history } })
+    const { pluginsManager, link, second } = await started({
+      modules: { lock, luoshu, history }, pluginsManager: { folderLeft: () => { order.push('tokens end') } },
+    })
     order.length = 0
+    link.folderLeft = () => { order.push('calls end') }
     link.resyncModule = module => { order.push(`resync ${module}`) }
     link.changed = () => { order.push('changed') }
     await pluginsManager.apply({ kind: 'luoshu.pick', folder: second })
-    expect(order).toEqual(['lock other notes', 'luoshu other notes', 'history other notes', 'resync luoshu', 'changed'])
+    expect(order).toEqual(['calls end', 'tokens end', 'lock other notes', 'luoshu other notes', 'history other notes', 'resync luoshu', 'changed'])
   })
 
   it('on the first pick and on each pick of another folder, never for the folder already picked or another change', async () => {

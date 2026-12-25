@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { delivery, token, type Caller } from '../api/envelope.ts'
 import { LIST_PAGE, MAX_FILTER_PATHS } from '../api/actions.ts'
 import { MAX_TIMER_MS } from '../api/limits.ts'
+import type { Call, Prepared, Provider } from '../api/policy-jobs.ts'
 import type { RouterOptions } from '../backend/router/header.ts'
 import { cleanup, code, editor, FakeGuard, harness, type HarnessOptions, tick, until, windowWay, worker, type Side } from './router-fakes.ts'
 
@@ -898,5 +899,152 @@ describe('gate.reach', () => {
     const { connect } = made()
     const search = connect(worker('search'))
     expect(code(await search.ask('gate.reach', { plugin: 'alpha', path: 'notes/a.md' }))).toBe('not-granted')
+  })
+})
+
+// The plugins manager calls folderLeft with the namespaces that serve the notes as it picks another folder, with the
+// gate on or off, since what ends is found and not judged
+describe('the open calls when another notes folder is picked', () => {
+  const namespaces = ['lock', 'luoshu', 'history']
+
+  // A provider whose performs each wait until the test lets them go with a value
+  class Waiting implements Provider {
+    readonly running: { call: Call, end: (value: unknown) => void }[] = []
+
+    async prepare(call: Call): Promise<Prepared> {
+      const { path, paths, command } = call.args as { path?: string, paths?: string[], command?: string[] }
+      if (command !== undefined) return { scope: { command } }
+      return { scope: paths !== undefined ? { paths } : path !== undefined ? { paths: [path] } : {} }
+    }
+
+    perform(call: Call): Promise<unknown> {
+      return new Promise(resolve => this.running.push({ call, end: resolve }))
+    }
+  }
+
+  function picked() {
+    const parts = plugins()
+    const all = new Waiting()
+    for (const id of ['luoshu', 'history', 'lock', 'storage', 'exec']) parts.providers[id] = all
+    parts.gate.grants.scribe = [
+      ...parts.gate.grants.scribe, { type: 'luoshu.write', paths: ['notes/**'] }, { type: 'exec', commands: [['C:/tools/make.exe']], env: [] },
+      { type: 'history', access: 'read', paths: ['notes/**'] }, { type: 'history', access: 'commit', paths: ['notes/**'] },
+    ]
+    parts.gate.grants.search = [...parts.gate.grants.search, { type: 'luoshu.write', paths: ['notes/**'] }]
+    const performing = (count: number) => until(() => all.running.length === count)
+    return { ...parts, all, performing }
+  }
+
+  it.each(['on', 'off'] as const)('ends each one delivered to a plugin stale, the callee told and its late answer dropped, gate %s', async state => {
+    const { router, pluginsManager, http, scribe, search } = picked()
+    pluginsManager.policyJobs.gate = state
+    const ids = [scribe.call('search.query', {}), http.call('scribe.handle', {})]
+    const inSearch = await search.delivered('search.query')
+    const inScribe = await scribe.delivered('scribe.handle')
+    router.folderLeft(namespaces)
+    expect([code(await scribe.reply(ids[0])), code(await http.reply(ids[1]))]).toEqual(['stale', 'stale'])
+    await search.waitFor(message => message.kind === 'cancel' && message.callId === inSearch.callId)
+    search.answer(inSearch.callId, { found: 'in the folder before' })
+    scribe.answer(inScribe.callId, { found: 'in the folder before' })
+    await tick()
+    expect([scribe.repliesTo(ids[0]), http.repliesTo(ids[1])].map(replies => replies.length)).toEqual([1, 1])
+  })
+
+  it('ends the calls under one stale: a plugin\'s and one in prepare at once, a write in perform once it landed, and takes no new one under it', async () => {
+    const { router, scribe, search, git, all, performing, luoshu, providers } = picked()
+    const id = scribe.call('search.query', {})
+    const { callId: parent } = await search.delivered('search.query')
+    const nested = search.call('git.log', {}, { parent })
+    await git.delivered('git.log')
+    const write = search.call('luoshu.write', { path: 'notes/a.md', text: 'x' }, { parent })
+    await performing(1)
+    luoshu.hold.prepare = new Promise(() => {})
+    providers.luoshu = luoshu
+    const preparing = search.call('luoshu.read', { path: 'notes/a.md' }, { parent })
+    await until(() => luoshu.prepared.length === 1)
+    router.folderLeft(namespaces)
+    expect([code(await scribe.reply(id)), code(await search.reply(nested)), code(await search.reply(preparing))]).toEqual(['stale', 'stale', 'stale'])
+    expect(search.repliesTo(write)).toEqual([])
+    // As a write its grant no longer covers: it landed in the folder before and its caller hears stale all the same
+    all.running[0].end({ version: 'landed' })
+    expect(code(await search.reply(write))).toBe('stale')
+    expect(luoshu.performed).toEqual([])
+    expect(code(await search.ask('luoshu.read', { path: 'notes/a.md' }, { parent }))).toBe('invalid')
+  })
+
+  it.each([
+    ['luoshu.read', { path: 'notes/a.md' }], ['luoshu.list', {}], ['history.log', { path: 'notes/a.md' }],
+    ['history.read', { path: 'notes/a.md', commit: 'a'.repeat(40) }], ['lock.held', { paths: ['notes/a.md'] }],
+  ])('answers %s of a caller\'s own unavailable, whatever the provider reads', async (action, args) => {
+    const { router, scribe, all, performing } = picked()
+    const id = scribe.call(action, args)
+    await performing(1)
+    router.folderLeft(namespaces)
+    all.running[0].end({ paths: [], next: null })
+    expect(code(await scribe.reply(id))).toBe('unavailable')
+    expect(all.running[0].call.signal?.aborted).toBe(true)
+  })
+
+  // The provider's last look at the folder is over and the router hasn't sent the answer yet
+  it('answers a read unavailable though its provider gave the text just before', async () => {
+    const { router, scribe, all, performing } = picked()
+    const id = scribe.call('luoshu.read', { path: 'notes/a.md' })
+    await performing(1)
+    all.running[0].end({ text: 'of the folder before' })
+    router.folderLeft(namespaces)
+    expect(code(await scribe.reply(id))).toBe('unavailable')
+  })
+
+  it('lets a caller\'s own write, commit, command and storage read end as they do', async () => {
+    const { router, scribe, all, performing } = picked()
+    const ids: number[] = []
+    for (const [action, args] of [
+      ['luoshu.write', { path: 'notes/a.md', text: 'x' }], ['history.commit', { paths: ['notes/a.md'], message: 'x' }],
+      ['exec.run', { command: ['C:/tools/make.exe'] }], ['storage.get', { key: 'x' }],
+    ] as const) {
+      ids.push(scribe.call(action, args))
+      await performing(ids.length)
+    }
+    router.folderLeft(namespaces)
+    for (const { end } of all.running) end('ended as it did')
+    for (const id of ids) expect(await scribe.reply(id)).toMatchObject({ ok: true, result: 'ended as it did' })
+  })
+
+  // Its provider holds the folder the call was prepared under and refuses the perform
+  it('leaves a caller\'s own call still in prepare to its provider', async () => {
+    const { router, scribe, luoshu, providers } = picked()
+    let go = () => {}
+    luoshu.hold.prepare = new Promise<void>(resolve => { go = resolve })
+    luoshu.perform_ = () => { throw { code: 'unavailable' } }
+    providers.luoshu = luoshu
+    const id = scribe.call('luoshu.read', { path: 'notes/a.md' })
+    await until(() => luoshu.prepared.length === 1)
+    router.folderLeft(namespaces)
+    await tick()
+    expect(scribe.repliesTo(id)).toEqual([])
+    go()
+    expect(code(await scribe.reply(id))).toBe('unavailable')
+    expect(luoshu.performed).toHaveLength(1)
+  })
+
+  it('goes on past a call whose end throws, with a fault for it', async () => {
+    let breaks = 0
+    const now = () => {
+      if (breaks === 0) return Date.now()
+      breaks--
+      throw new Error('broken')
+    }
+    const { router, scribe, search, http, recording, log } = plugins({ now })
+    const first = http.call('scribe.handle', {})
+    await scribe.delivered('scribe.handle')
+    const second = scribe.call('search.query', {})
+    await search.delivered('search.query')
+    breaks = 1
+    router.folderLeft(namespaces)
+    expect(breaks).toBe(0)
+    expect([code(await http.reply(first)), code(await scribe.reply(second))]).toEqual(['stale', 'stale'])
+    router.close()
+    await recording.flush()
+    expect(log.events('fault').map(record => record.fields)).toContainEqual({ plugin: 'router', step: 'folderLeft', count: 1 })
   })
 })

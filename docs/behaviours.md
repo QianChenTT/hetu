@@ -236,6 +236,7 @@ A fake is found by its name (`fake` or `memory`, as a function or a class) or by
 - `fakeStagings` in `core/test/plugins-manager-plugin-install.test.ts`
 - `fake` in `core/test/plugins-manager-release.test.ts`
 - `fake` in `core/test/plugins-manager-requests-first.test.ts`
+- `Waiting` in `core/test/router-calls.test.ts`
 - `FakeGate` in `core/test/router-fakes.ts`
 - `FakeGuard` in `core/test/router-fakes.ts`
 - `FakeLog` in `core/test/router-fakes.ts`

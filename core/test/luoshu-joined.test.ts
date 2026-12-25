@@ -9,6 +9,7 @@ import type { Gate, GuardCall } from '../api/policy-jobs.ts'
 import type { WireOptions } from '../backend/wire.ts'
 import { createGate } from '../backend/policy/gate/gate.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
+import { DragTokens } from '../backend/runtime/drag-tokens.ts'
 import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
 import type { Editors } from '../frontend/editor/note-types.ts'
@@ -35,8 +36,8 @@ afterEach(async () => {
 // The joined core over a real boot, with the gate and the luoshu modules as they ship and the folder picked. Calls come
 // from the editor window, each reply handed back the moment the router sends it, or from a plugin-folder plugin
 // approved at class 4 with the grants and the API range given
-type Folder = Record<string, { granted: Capability[], api?: string }>
-async function joined(folder: string, options: { gate?: 'off', holder?: Gate, wire?: Pick<WireOptions, 'trash'>, plugins?: Folder } = {}) {
+type Folder = Record<string, { granted: Capability[], api?: string, actions?: Record<string, object> }>
+async function joined(folder: string, options: { gate?: 'off', holder?: Gate, wire?: Pick<WireOptions, 'trash' | 'folderLeft'>, plugins?: Folder } = {}) {
   // Publishing through the router once it is made, as the wiring does
   let published: ((topic: string, at: string, fields?: MovedFields) => void) | null = null
   const luoshu = createLuoshu({ publish: (topic, at, fields) => published?.(topic, at, fields) })
@@ -46,8 +47,8 @@ async function joined(folder: string, options: { gate?: 'off', holder?: Gate, wi
     // The gate switched off by the human, as the trusted window does
     switches: options.gate === 'off' ? { off: ['gate'] } : {},
     picked: folder,
-    plugins: Object.fromEntries(Object.entries(options.plugins ?? {}).map(([id, { granted, api }]) =>
-      [id, { files: filesFor(workerManifest(id, { capabilities: granted, ...(api === undefined ? {} : { api }) })), entry: { granted, class: 4 } }])),
+    plugins: Object.fromEntries(Object.entries(options.plugins ?? {}).map(([id, { granted, api, actions }]) =>
+      [id, { files: filesFor(workerManifest(id, { capabilities: granted, ...(api === undefined ? {} : { api }), ...(actions === undefined ? {} : { provides: { actions } }) })), entry: { granted, class: 4 } }])),
     wire: { modules: { gate, luoshu }, ...options.wire },
     close: () => luoshu.close(),
   })
@@ -456,6 +457,45 @@ describe('another folder picked', () => {
     expect(await listed()).toEqual({ paths: ['school.md'], next: null })
     const dropped = { v: 1, kind: 'event', topic: 'events.dropped', topics: ['luoshu.changed'] }
     expect([reader.got('event'), way.events()]).toEqual([[dropped], [dropped]])
+  })
+
+  // Over the real pick: a plugin holds an open call, a drag token names a note of the folder before, and both folders hold the
+  // note, so whatever went on would act on the folder picked
+  it('ends a call open in a plugin with the write it would make next, and a row dragged before it opens nothing', async () => {
+    const [work, school] = [await notes(), await notes()]
+    for (const folder of [work, school]) await writeFile(path.join(folder, 'todo.md'), 'the same in both')
+    const parts: { router: Awaited<ReturnType<typeof joined>>['router'] | null } = { router: null }
+    const dragTokens = new DragTokens({ running: () => 1, reads: (caller, at) => parts.router?.readsNote(caller, at) ?? false })
+    const { pluginsManager, router, runtime } = await joined(work, {
+      plugins: {
+        caller: { granted: [{ type: 'plugin.call', targets: ['tool'] }] },
+        tool: { granted: [{ type: 'luoshu.read', paths: ['**'] }, { type: 'luoshu.write', paths: ['**'] }], actions: { edit: {} } },
+      },
+      wire: { folderLeft: () => dragTokens.endAll() },
+    })
+    parts.router = router
+    for (const id of ['caller', 'tool']) await pollUntil(() => pluginsManager.plugin(id)?.state === 'ready', { timeout: CORE_ANSWER, interval: 5, what: `${id} ready` })
+    const tool = runtime.half('tool')
+    const editor = { kind: 'window', role: 'editor', n: 1 } as const
+    // A pick made while the tool holds the call and a token
+    let calls = 0
+    const pickDuring = async (folder: string) => {
+      const asked = runtime.half('caller').ask('tool.edit', {}) as Promise<Reply>
+      calls++
+      await pollUntil(() => tool.got('call').length === calls, { timeout: CORE_ANSWER, interval: 5, what: 'the call delivered' })
+      const token = dragTokens.mint(editor, 'tool', 'todo.md')!
+      await pluginsManager.apply({ kind: 'luoshu.pick', folder })
+      return { asked, callId: tool.got('call').at(-1)!.callId, dropped: dragTokens.redeem(editor, token) }
+    }
+    const other = await pickDuring(school)
+    expect(await other.asked).toMatchObject({ ok: false, refusal: { code: 'stale' } })
+    expect(other.dropped).toBeNull()
+    expect(await tool.ask('luoshu.write', { path: 'new.md', text: 'x' }, CORE_ANSWER, { parent: other.callId })).toMatchObject({ ok: false, refusal: { code: 'invalid' } })
+    expect(await readdir(school)).toEqual(['todo.md'])
+    // The folder already picked ends neither
+    const same = await pickDuring(school)
+    expect(same.dropped).toEqual({ plugin: 'tool', path: 'todo.md' })
+    expect(await tool.ask('luoshu.read', { path: 'todo.md' }, CORE_ANSWER, { parent: same.callId })).toMatchObject({ ok: true })
   })
 })
 
