@@ -7,7 +7,7 @@ import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu } from '../../../backend/providers/luoshu/luoshu.ts'
 import { untilWithin } from '../../until.ts'
 import { SETTLED, TEST_BODY } from '../../waits.ts'
-import { SETTLE_MS, WATCH_START_MS } from './watch-timing.ts'
+import { SETTLE_MS, watchStarted } from './watch-timing.ts'
 
 // The one until, with SETTLED as its limit: a suite that waits on timers and a real boot
 const until = untilWithin(SETTLED)
@@ -39,8 +39,7 @@ async function watching(): Promise<Luoshu & { heard: [string, string][] }> {
   const heard: [string, string][] = []
   made = Object.assign(createLuoshu({ publish: (topic, at) => heard.push([topic, at]), settleMs: SETTLE_MS }), { heard })
   made.role.open({ folder, dataDir: path.join(base, 'data'), installDir: path.join(base, 'install') })
-  // The watch starts once the folder is open, and nothing says when it has
-  await tick(WATCH_START_MS)
+  await watchStarted(folder, heard)
   return made
 }
 
