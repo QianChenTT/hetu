@@ -108,13 +108,12 @@ describe('the press a Confirm comes with', () => {
     expect(applied).toEqual([skip])
   })
 
-  it('saw the request for 1 s to the ms while the security view is on, which off asks for no second', async () => {
-    const on = made()
-    const id = on.raise(skip)
-    expect(await code(on.requests.confirm(id, { press: pressOn(id, { seenMs: FIRST_IN_LINE_MS - 1 }), draw: 1 }))).toBe('throttled')
-    expect(await code(on.requests.confirm(id, { press: pressOn(id, { seenMs: FIRST_IN_LINE_MS }), draw: 1 }))).toBeNull()
-    const none = made(null)
-    const other = none.raise(skip)
-    expect(await code(none.requests.confirm(other, { press: pressOn(other, { seenMs: 0 }), draw: 1 }))).toBeNull()
+  it.each([['on', createSecurityView()], ['off', null]] as const)('saw the request for 1 s to the ms, the security view %s', async (_name, view) => {
+    const { requests, raise, applied } = made(view)
+    const id = raise(skip)
+    expect(await code(requests.confirm(id, { press: pressOn(id, { seenMs: FIRST_IN_LINE_MS - 1 }), draw: 1 }))).toBe('throttled')
+    expect(applied).toEqual([])
+    expect(await code(requests.confirm(id, { press: pressOn(id, { seenMs: FIRST_IN_LINE_MS }), draw: 1 }))).toBeNull()
+    expect(applied).toEqual([skip])
   })
 })

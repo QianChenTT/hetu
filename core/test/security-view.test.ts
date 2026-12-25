@@ -3,7 +3,7 @@ import { changeEffect, type Change } from '../api/changes.ts'
 import type { Caller } from '../api/envelope.ts'
 import { createSecurityView } from '../backend/security-view/security-view.ts'
 
-// The security view on its own: whether a change waits for the Confirm and whether a click counts
+// The security view on its own: whether a change waits for the Confirm and whether what was typed is right
 const view = createSecurityView()
 const editor: Caller = { kind: 'window', role: 'editor', n: 1 }
 const trusted: Caller = { kind: 'window', role: 'trusted', n: 1 }
@@ -24,12 +24,12 @@ describe('the security view', () => {
     expect(asked({ kind: 'plugin.off', plugin: 'security-view' }, trusted, true)).toBe('hold')
   })
 
-  it('counts a Confirm only once its request had been seen first in line for the delay as its press went down, with the word typed exactly', () => {
+  it('counts a Confirm only with the word typed exactly, where one is asked for', () => {
     const off: Change = { kind: 'plugin.off', plugin: 'recording' }
-    expect(view.confirms(off, { seenMs: 999, delayMs: 1000 }, 'recording')).toBe('throttled')
-    expect(view.confirms(off, { seenMs: 1000, delayMs: 1000 }, 'log')).toBe('invalid')
-    expect(view.confirms(off, { seenMs: 1000, delayMs: 1000 }, 'recording')).toBe('ok')
-    expect(view.confirms({ kind: 'skipVerification', on: true }, { seenMs: 0, delayMs: 0 }, undefined)).toBe('ok')
+    expect(view.confirms(off, undefined)).toBe('invalid')
+    expect(view.confirms(off, 'log')).toBe('invalid')
+    expect(view.confirms(off, 'recording')).toBe('ok')
+    expect(view.confirms({ kind: 'skipVerification', on: true }, undefined)).toBe('ok')
   })
 
   it('asks for a security control\'s id to switch it off and for nothing else', () => {

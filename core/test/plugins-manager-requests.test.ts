@@ -769,12 +769,14 @@ describe('the security view', () => {
     expect(made.modules.state('security-view')).toBe('on')
   })
 
-  it('counts a Confirm of a notice the core raised with no delay and no word once off', async () => {
-    const made = await harness({ folder: { alpha: worker('alpha') }, switches: { off: ['security-view'] }, pluginsManager: { confirmDelayMs: 60_000 } })
+  it('counts a Confirm of a notice the core raised after the same delay and with no word once off', async () => {
+    const made = await harness({ folder: { alpha: worker('alpha') }, switches: { off: ['security-view'] }, pluginsManager: { confirmDelayMs: 200 } })
     await made.pluginsManager.start()
     const [notice] = made.pluginsManager.pending()
     expect(notice).toMatchObject({ kind: 'plugin.approve', plugin: 'alpha' })
-    await made.pluginsManager.confirm(notice.id, {})
+    expect(await code(made.pluginsManager.confirm(notice.id, { press: pressOn(notice.id, { seenMs: 199 }) }))).toBe('throttled')
+    expect((await stateIn(made.dataDir)).plugins.alpha).toBeUndefined()
+    await made.pluginsManager.confirm(notice.id, { press: pressOn(notice.id, { seenMs: 200 }) })
     expect((await stateIn(made.dataDir)).plugins.alpha).toBeDefined()
     expect(made.pluginsManager.pending()).toEqual([])
   })

@@ -839,7 +839,7 @@ describe('the windows\' own actions', () => {
     expect((await confirm(id)).ok).toBe(true)
   })
 
-  // The security view off, a Confirm counts with no wait first in line, so a press made before must not reach the next
+  // With no wait for the second here, so only its own request keeps a press made before from the next one
   it.each(['on', 'off'] as const)('take no press made before a request was first in line, the security view %s (D-800)', async view => {
     const { pluginsManager, ask, confirm, requests, open: opens, draws, pass, click } = await atWindow({
       // Found with no approval, so the core raises one for each
@@ -936,8 +936,7 @@ describe('the windows\' own actions', () => {
     expect((await confirm(id, 2)).ok).toBe(true)
   })
 
-  // Off, the view asks for no second. The 200 ms and the press on that request stay
-  it('hold a Confirm for the 200 ms and its own press with the security view off (EP-88)', async () => {
+  it('hold a Confirm for its own press and the whole second with the security view off (EP-88)', async () => {
     const { pluginsManager, confirm, requests, open: opens, draws, pass, click } = await atWindow({
       prepare: dataDir => writeFolder(path.join(dataDir, 'plugins', 'alpha'), filesFor(workerManifest('alpha'))),
       before: booted => { booted.state.switches.off.push('security-view') },
@@ -951,11 +950,15 @@ describe('the windows\' own actions', () => {
     pass(5000)
     click()
     expect((await confirm(id)).refusal).toMatchObject({ code: 'throttled' })
-    await draws(id, 2)
-    pass(INPUT_DELAY_MS - 1)
-    click()
-    expect((await confirm(id, 2)).refusal).toMatchObject({ code: 'throttled' })
+    // What the page holds its Confirm grey by is the same with the view off
+    expect(await draws(id, 2)).toMatchObject({ input: INPUT_DELAY_MS, confirm: FIRST_IN_LINE_MS })
+    for (const ms of [INPUT_DELAY_MS - 1, 1, FIRST_IN_LINE_MS - INPUT_DELAY_MS - 1]) {
+      pass(ms)
+      click()
+      expect((await confirm(id, 2)).refusal).toMatchObject({ code: 'throttled' })
+    }
     pass(1)
+    expect(await draws(id, 2)).toMatchObject({ input: 0, confirm: 0 })
     click()
     expect((await confirm(id, 2)).ok).toBe(true)
   })
