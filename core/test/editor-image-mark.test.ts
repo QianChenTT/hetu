@@ -3,7 +3,7 @@ import { EditorState, Text } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
 import { type Mark, mark, MAX_MARKS, parseBridgeCall } from '../api/editor.ts'
 import { pluginMarks, setMarks } from '../frontend/editor/editor.ts'
-import { imagesOf } from '../frontend/editor/image.ts'
+import { altOf, imagesOf, markedImages } from '../frontend/editor/image.ts'
 import { markdownSupport, noteParser } from '../frontend/editor/markdown.ts'
 import { MAX_BLOCKS } from '../frontend/editor/parse-limits.ts'
 
@@ -19,7 +19,10 @@ function everyRange(text: string): Mark[] {
   return marks
 }
 
-const found = (text: string, marks = everyRange(text), path = 'notes/sub/a.md') => imagesOf(marks, Text.of(text.split('\n')), noteParser.parse(text), path)
+const found = (text: string, marks = everyRange(text), path = 'notes/sub/a.md') => {
+  const doc = Text.of(text.split('\n'))
+  return imagesOf(marks, doc, noteParser.parse(text), path).map(image => ({ from: image.from, to: image.to, path: image.path, alt: altOf(image, doc) }))
+}
 // The files a text's images name, whatever range a plugin marks
 const files = (text: string, path?: string) => found(text, undefined, path).map(each => each.path)
 // The file of a picture with this between its parentheses, in notes/sub/a.md
@@ -79,6 +82,20 @@ describe("a picture's words", () => {
   it('are what is between its brackets, as written but for Markdown\'s escapes', () => {
     const words = (text: string) => found(text)[0]!.alt
     expect(['![a cat](x.png)', '![a \\[cat\\]](x.png "t")', '![a [cat]](x.png)', '![*a* <b>](x.png)'].map(words)).toEqual(['a cat', 'a [cat]', 'a [cat]', '*a* <b>'])
+  })
+})
+
+describe('pictures nested in each other\'s words', () => {
+  it('have only the outer one\'s words copied, so a long text in them is not copied for each', () => {
+    const text = `${'!['.repeat(200)}${'x'.repeat(10_000)}${'](x.png)'.repeat(200)}`
+    let copied = 0
+    const doc = Object.create(Text.of([text])) as Text
+    doc.sliceString = (from, to = text.length) => {
+      copied += to - from
+      return text.slice(from, to)
+    }
+    expect(markedImages(new Map([['a', marksIn(text)]]), doc, noteParser.parse(text), 'a.md')).toHaveLength(1)
+    expect(copied).toBeLessThan(5 * text.length)
   })
 })
 

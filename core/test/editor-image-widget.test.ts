@@ -2,9 +2,10 @@
 import { ensureSyntaxTree } from '@codemirror/language'
 import { EditorState, type StateEffect } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Mark } from '../api/editor.ts'
 import { pluginMarks, setMarks } from '../frontend/editor/editor.ts'
+import { hiddenRules } from '../frontend/editor/hidden-rules.ts'
 import { type ImageUrl, imageRules, noteMoved } from '../frontend/editor/image-widget.ts'
 import { markdownSupport, noteParser } from '../frontend/editor/markdown.ts'
 import { until } from './until.ts'
@@ -164,6 +165,26 @@ describe('a marked picture', () => {
     }
   })
 
+  it('asks no other plugin once it went while it loaded', async () => {
+    const marks = marksOf(TEXT)
+    const note = noteOf(TEXT, { amy: marks, zed: marks })
+    await until(() => note.begun.length === 1)
+    note.view.dispatch({ selection: { anchor: 4 } })
+    await turn()
+    expect(note.asked).toEqual(['amy sub/x.png'])
+  })
+
+  // Its height kept for another plugin would tell that one how tall a picture is it may not read
+  it('keeps the height it was drawn at for the plugins that marked it alone', async () => {
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(77)
+    const text = '![tall](tall.png) end'
+    const first = noteOf(text)
+    await first.end('load')
+    await until(() => (noteOf(text).boxes()[0] as HTMLElement).style.minHeight === '77px')
+    expect((noteOf(text, { b: marksOf(text) }).boxes()[0] as HTMLElement).style.minHeight).toBe('')
+    height.mockRestore()
+  })
+
   it('is worked out from the note\'s new folder once the note moved', async () => {
     const note = noteOf('![a](x.png) ![b](/y.png) end')
     await turn()
@@ -182,11 +203,36 @@ describe('other marks beside a picture', () => {
     return out
   }
 
-  it('inside a drawn one are not drawn, and are back with its Markdown', () => {
+  it('inside one are not drawn, with the caret in its Markdown neither', () => {
     const note = noteOf(TEXT, { a: marksOf(TEXT), b: [hide(from, from + 2), hide(from + 5, to), hide(to, to + 1)] })
     expect([hidden(note), note.boxes().length]).toEqual([[[to, to + 1]], 1])
     note.view.dispatch({ selection: { anchor: from + 3 } })
-    expect([hidden(note), note.boxes().length]).toEqual([[[from, from + 2], [from + 5, to], [to, to + 1]], 0])
+    expect([hidden(note), note.boxes().length]).toEqual([[[to, to + 1]], 0])
+  })
+
+  // The rules for hidden text move a caret off a hidden range in a microtask, so a loop would never give the page a turn.
+  // Updates past a bound are dropped here, or a red run would never end
+  it.each([
+    ['one plugin hides it whole and what follows it', '![](x.png)abcdef', [[0, 10], [10, 13]], [0, 10]],
+    ['another hides the signs of a link around it', '[![](x.png)](b.md) words', [[0, 1], [1, 11], [11, 18]], [1, 11]],
+    ['another hides the signs of bold around it', '**![](x.png)** words', [[0, 2], [2, 12], [12, 14]], [2, 12]],
+  ] as const)('leave the caret at rest beside it when %s', async (_says, line, hides, [start, end]) => {
+    const text = `top\n\n${line}\n\nend`
+    for (const at of [0, start, end, hides.at(-1)![1]]) {
+      let updates = 0
+      const view: EditorView = new EditorView({
+        state: EditorState.create({ doc: text, selection: { anchor: text.length }, extensions: [markdownSupport(), hiddenRules, imageRules('a.md', () => Promise.resolve(null), state => state.field(pluginMarks).drawnImages), pluginMarks] }),
+        dispatch: tr => { if (++updates <= 50) view.update([tr]) },
+      })
+      open.push(view)
+      view.dispatch({ effects: marked('pics', [{ kind: 'image', from: 5 + start, to: 5 + end }]) })
+      view.dispatch({ effects: marked('hider', hides.map(([a, b]) => hide(5 + a, 5 + b))) })
+      await turn()
+      updates = 0
+      view.dispatch({ selection: { anchor: 5 + at } })
+      await turn()
+      expect(updates, `caret at ${at}`).toBeLessThan(10)
+    }
   })
 
   it('over an edge of it or over more than it leave it as text, and a widget at its edge stays', () => {
