@@ -84,7 +84,9 @@ export class Settings {
     await this.set({ ...this.held, theme: id })
   }
 
+  // Picking the look already shown writes nothing, dark being the one shown with none stored
   async pickLook(look: Look): Promise<void> {
+    if (look === (this.held.look ?? 'dark')) return
     await this.set({ ...this.held, look })
   }
 

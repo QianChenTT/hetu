@@ -536,7 +536,7 @@ body { display: flex; flex-direction: column; }
 .cm-hetu-strike { text-decoration: line-through; }
 .cm-hetu-highlight { background: var(--t14); }
 .cm-hetu-code { background: var(--t5); padding: 0 .5ch; }
-.cm-hetu-link { color: var(--hetu-color-editor-link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.cm-hetu-link, .cm-native-link { color: var(--hetu-color-editor-link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .cm-hetu-muted { color: var(--t70); }
 .cm-hetu-error { text-decoration: underline wavy; }
 .cm-hetu-warning { text-decoration: underline dashed; }

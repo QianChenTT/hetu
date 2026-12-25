@@ -1,7 +1,8 @@
 // What hetu draws of a note's own Markdown with no plugin running: headings by size, frontmatter and code in tone, a quote
 // behind its line, a rule as a line, strong in weight, emphasis slanted, a link underlined and a list's or task's mark in
 // tone. The parse is the one every editor makes, and the classes are the drawer's own that hidden marks' line marks ask
-// for too, so the two never differ. What hides is a plugin's, never this
+// for too, so the two never differ. A link has a class of its own that looks the same, since a click opens a plugin's
+// link mark and never this. What hides is a plugin's, never this
 import { syntaxTree } from '@codemirror/language'
 import type { EditorState, Extension, Range } from '@codemirror/state'
 import { Decoration, type DecorationSet, type EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view'
@@ -17,7 +18,8 @@ const inlineCode = Decoration.mark({ class: 'cm-native-code' })
 // The drawer's own classes, which hidden marks' marks of the same kind use, so the two never differ
 const strong = Decoration.mark({ class: 'cm-hetu-strong' })
 const emphasis = Decoration.mark({ class: 'cm-hetu-em' })
-const link = Decoration.mark({ class: 'cm-hetu-link' })
+// Not the class of a plugin's link mark, which marks what a click with Ctrl or Cmd acts on
+const link = Decoration.mark({ class: 'cm-native-link' })
 const muted = Decoration.mark({ class: 'cm-hetu-muted' })
 // A note's own link, which the standard parse doesn't know
 const WIKILINK = /\[\[[^\]\n]+\]\]/g

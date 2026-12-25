@@ -220,7 +220,8 @@ function itemRows(items: readonly LayoutView[], foldedItems: ReadonlySet<string>
   const slotOf = (instance: string, min: number): UiNode => ({ kind: 'slot', id: `s-${instance}`, instance, style: { 'min-width': `${min}px`, height: '100%' } })
   const shownItems = items.filter(view => !foldedItems.has(view.instance))
   const folds = items.length - shownItems.length
-  const row = { display: 'flex', 'flex-direction': 'row', 'align-items': 'center', gap: `${ROW_GAP}px`, height: '24px', 'border-top': border, padding: `0 ${ROW_PADDING / 2}px` }
+  // The border is outside the height, so a button or an item of 24 px fits with nothing to scroll
+  const row = { 'box-sizing': 'content-box', display: 'flex', 'flex-direction': 'row', 'align-items': 'center', gap: `${ROW_GAP}px`, height: '24px', 'border-top': border, padding: `0 ${ROW_PADDING / 2}px` }
   // Drawn at the width the fold counts, whatever its text
   const rowButton = (id: string, text: string, tip: string, width: number, disabled = false): UiNode => ({ kind: 'button', id, text, tip, disabled, style: { flex: `0 0 ${width}px`, padding: '0' } })
   const status: UiNode = {

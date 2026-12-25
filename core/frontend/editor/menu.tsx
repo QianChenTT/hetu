@@ -66,7 +66,7 @@ function ViewList({ views, acts, items = false }: { views: MenuData['views'], ac
         {views.map(({ key, name, title, running, favorite, instance, shown }) => {
           const label = `${name} · ${title}`
           return (
-            <li key={key} data-view={key} data-hetu-menu-view={key}>
+            <li key={key} data-view={key} data-hetu-menu-view={key} data-hetu-menu-item={items ? '' : undefined}>
               {items
                 ? <span className="menu-keep" />
                 : <button type="button" role="checkbox" className="menu-keep" aria-checked={favorite} aria-label={`Keep ${label} on screen`} onClick={() => acts.favorite(key, !favorite)} />}
