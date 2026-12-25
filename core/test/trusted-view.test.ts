@@ -420,7 +420,7 @@ describe('what the trusted window draws', () => {
         },
         { label: '"https://claude.ai/oauth/claude-code-client-metadata#3"', state: 'revoked', via: 'connects through the plugin mcp-http-handler', grants: [], change: null },
       ],
-      about: 'Programs connected to hetu this run, what each may do and its Revoke. Both last until hetu quits',
+      about: 'Programs connected to hetu this run, what each may do and its Revoke. What each may do lasts until hetu quits or you pick another folder, a Revoke until hetu quits',
       empty: 'Nothing is connected to hetu this run',
     })
     expect(screen(calm()).identities.rows).toEqual([])

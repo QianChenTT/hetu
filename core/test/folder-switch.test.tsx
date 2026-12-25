@@ -27,6 +27,7 @@ afterEach(async () => {
 })
 
 const PLUGINS = 'Plugins keep their permissions in the folder you pick. A plugin allowed to read or change all notes can do that there too, one allowed only some paths can do it at the same paths there'
+const AGENTS = 'Connected agents lose the access you gave them and have to ask again'
 const OPEN_NOTES = 'Open notes are closed. Unsaved text is saved in the folder you are leaving, or kept as a draft for when you go back to it'
 const SAME = 'This folder is already picked, so your notes, plugins and connected programs stay as they are'
 
@@ -52,9 +53,9 @@ async function listed(picked: string | null, asked: string | null): Promise<Secu
 }
 
 describe('what a switch of the notes folder does', () => {
-  it('is said of plugins and open notes, and of plugins alone with no folder picked yet', () => {
-    expect(folderSwitchLines('/work')).toEqual([PLUGINS, OPEN_NOTES])
-    expect(folderSwitchLines(null)).toEqual([PLUGINS])
+  it('is said of plugins, connected agents and open notes, and not of open notes with no folder picked yet', () => {
+    expect(folderSwitchLines('/work')).toEqual([PLUGINS, AGENTS, OPEN_NOTES])
+    expect(folderSwitchLines(null)).toEqual([PLUGINS, AGENTS])
   })
 
   it.each<[string, Tab, string | null, string | null]>([
@@ -65,17 +66,17 @@ describe('what a switch of the notes folder does', () => {
     planted = ['a planted line', 'another planted line']
     const markup = draw(await listed('work', asked), tab, from)
     for (const line of planted) expect(count(markup, line), line).toBe(1)
-    for (const line of [PLUGINS, OPEN_NOTES]) expect(markup).not.toContain(line)
+    for (const line of [PLUGINS, AGENTS, OPEN_NOTES]) expect(markup).not.toContain(line)
   })
 
   it('stands on the Confirm of another folder', async () => {
     const [request] = (await listed('work', 'school')).requests
     expect(request!.text).toMatch(/^Use ".*school" as the notes folder$/)
-    expect(request!.notes).toEqual([PLUGINS, OPEN_NOTES])
+    expect(request!.notes).toEqual([PLUGINS, AGENTS, OPEN_NOTES])
   })
 
-  it('leaves the open notes out of the Confirm of the first folder', async () => {
-    expect((await listed(null, 'work')).requests[0]!.notes).toEqual([PLUGINS])
+  it('leaves the open notes alone out of the Confirm of the first folder', async () => {
+    expect((await listed(null, 'work')).requests[0]!.notes).toEqual([PLUGINS, AGENTS])
   })
 
   // Its heading is that of a real switch, so the one line says that nothing happens
@@ -88,16 +89,18 @@ describe('what a switch of the notes folder does', () => {
   it.each<Tab>(['notes', 'start'])('stands under the button of the %s tab, the open notes only once a folder is picked', async tab => {
     const first = draw(await listed(null, null), tab)
     expect(first.indexOf(PLUGINS)).toBeGreaterThan(first.indexOf('>Pick a folder</button>'))
+    expect(first.indexOf(AGENTS)).toBeGreaterThan(first.indexOf(PLUGINS))
     expect(first).not.toContain(OPEN_NOTES)
     const later = draw(await listed('work', null), tab)
     expect(later.indexOf(PLUGINS)).toBeGreaterThan(later.search(/>Pick a(nother)? folder<\/button>/))
-    expect(later.indexOf(OPEN_NOTES)).toBeGreaterThan(later.indexOf(PLUGINS))
+    expect(later.indexOf(AGENTS)).toBeGreaterThan(later.indexOf(PLUGINS))
+    expect(later.indexOf(OPEN_NOTES)).toBeGreaterThan(later.indexOf(AGENTS))
   })
 
   it.each<Tab>(['notes', 'start'])('is said once while the Confirm stands in place of the button of the %s tab', async tab => {
     const markup = draw(await listed('work', 'school'), tab, FOLDER_PLACE)
     expect(markup).toContain('>Confirm</button>')
-    for (const line of [PLUGINS, OPEN_NOTES]) expect(count(markup, line), line).toBe(1)
+    for (const line of [PLUGINS, AGENTS, OPEN_NOTES]) expect(count(markup, line), line).toBe(1)
     // The Confirm of the folder already picked says its own line in their place
     const same = draw(await listed('work', 'work'), tab, FOLDER_PLACE)
     expect(count(same, SAME)).toBe(1)
@@ -108,7 +111,7 @@ describe('what a switch of the notes folder does', () => {
     expect(draw(await listed('work', null), tab)).not.toContain(SAME)
   })
 
-  it('asks for no restart and promises agents nothing', async () => {
+  it('asks for no restart', async () => {
     const list = await listed('work', 'school')
     const start = draw(list, 'start')
     const guide = start.slice(start.indexOf('class="guide-step"'), start.indexOf('class="guide-moves"'))
@@ -116,7 +119,7 @@ describe('what a switch of the notes folder does', () => {
     const section = tab.slice(tab.indexOf('<section class="luoshu"'), tab.indexOf('class="app-actions"'))
     for (const said of [guide, section, ...list.requests[0]!.notes]) {
       expect(said.length).toBeGreaterThan(0)
-      expect(said).not.toMatch(/restart|agent/i)
+      expect(said).not.toMatch(/restart/i)
     }
   })
 })
