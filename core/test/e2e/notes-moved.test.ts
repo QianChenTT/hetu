@@ -6,7 +6,7 @@ import type { Capability } from '../../api/capabilities.ts'
 import { DRAFT_GRACE_CAP_MS, HIDE_WITHIN_MS } from '../../backend/runtime/quit.ts'
 import { isAnyDraft, isKeptDraft } from '../draft-files.ts'
 import { openTrusted } from '../drive.ts'
-import { cleanup, editorPage, events, exited, launch, logged, openByHand, pageAt, slowWrites, temp, tick, until, visibleWindows, writeOpener, addPlugin, builtWorker, dataWithNotes, pluginWorker, noteTab, noteTabTexts } from './helpers.ts'
+import { cleanup, editorPage, events, exited, launch, logged, openByHand, pageAt, slowWrites, temp, tick, until, visibleWindows, writeOpener, addPlugin, builtWorker, dataWithNotes, pluginWorker, noteTab, pickTab, noteTabTexts } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -218,7 +218,7 @@ describe('the notes holding drafts at a start', () => {
     await until(async () => (await editor.locator('#note-text').innerText()).startsWith('A draft of this note'))
     expect(await editor.evaluate(() => document.activeElement?.closest('.cm-editor') ?? null)).toBe(null)
     for (const [name, text, as] of [['a.md', 'alpha', 'alpha one'], ['b.md', 'beta', 'beta two']] as const) {
-      await noteTab(editor, name).click()
+      await pickTab(editor, name)
       await until(async () => (await title(editor)) === name && (await shown(editor).innerText()) === text, `the title to be ${name} and the shown text to be ${text}`)
       expect(await editor.getByRole('button', { name: 'Discard' }).isVisible()).toBe(true)
       await editor.getByRole('button', { name: 'Restore' }).click()

@@ -19,7 +19,8 @@ export default definePlugin({
   },
 })
 `
-const reads = [{ type: 'luoshu.read' as const, paths: ['**'] }]
+// A port to the editor comes with a ui item
+const reads = [{ type: 'luoshu.read' as const, paths: ['**'] }, { type: 'ui.command' as const }]
 
 async function started(notes: Record<string, string>) {
   const { dataDir, folder } = await dataWithNotes(notes)

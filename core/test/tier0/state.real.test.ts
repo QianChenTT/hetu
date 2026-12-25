@@ -107,7 +107,7 @@ describe('the places showing hetu\'s state on the driven build', () => {
     await open(instance, editor, 'a')
     const before = await open(instance, editor, 'b')
     const a = before.tabs.find(tab => tab.text === 'a.md')!.instance
-    await instance.click(editor.locator(`[data-hetu-tab="${a}"]`))
+    await instance.click(editor.locator(`[data-hetu-tab="${a}"] .tab-name`))
     const clicked = await agreeAfter(instance, 'tab click', state => state.editors.find(each => each.shown)?.instance === a)
     expect(clicked.title).toBe('a.md')
     expect(current(clicked)?.instance).toBe(a)

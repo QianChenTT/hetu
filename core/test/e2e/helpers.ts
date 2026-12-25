@@ -70,6 +70,9 @@ export async function writeOpener(dataDir: string): Promise<void> {
 // A note's tab, found by its note's path, which its title holds whole however its name is drawn
 export const noteTab = (editor: Page, notePath: string) => editor.locator(`#editors [data-hetu-tab^="n"][title="${notePath}"]`)
 
+// Picks a note's tab by a click on its name, as the word close at a tab's end closes it and is the middle of a short tab
+export const pickTab = (editor: Page, notePath: string) => noteTab(editor, notePath).locator('.tab-name').click()
+
 // Each note tab as its note's path, with (unsaved) where the tab says it
 export const noteTabTexts = (editor: Page) => editor.locator('[data-hetu-tab^="n"]').evaluateAll(tabs => tabs.map(tab => {
   const mark = tab.querySelector('.tab-mark')?.textContent

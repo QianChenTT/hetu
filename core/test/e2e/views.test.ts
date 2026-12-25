@@ -7,7 +7,7 @@ import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { DRAWN } from '../waits.ts'
-import { cleanup, editorPage, launch, logged, temp, tick, until, workersPage, openByHand, writeOpener, resize, noteTab } from './helpers.ts'
+import { cleanup, editorPage, launch, logged, temp, tick, until, workersPage, openByHand, writeOpener, resize, noteTab, pickTab } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -206,7 +206,7 @@ describe("hetu's layout", () => {
     await until(async () => (await editor.locator('#title').innerText()) === 'a.md')
     expect(await tabs.evaluateAll(all => all.map(each => each.getAttribute('aria-selected')))).toEqual(['true', 'false'])
     // A click picks a tab and leaves focus off the title, for the note to take
-    await noteTab(editor, 'b.md').click()
+    await pickTab(editor, 'b.md')
     await until(async () => (await editor.locator('#title').innerText()) === 'b.md')
     expect(await editor.evaluate(() => document.activeElement?.classList.contains('hetu-title'))).toBe(false)
     await noteTab(editor, 'b.md').focus()
@@ -794,7 +794,7 @@ describe('the current note', () => {
     await writeFile(path.join(folder, 'b.md'), 'changed outside')
     await until(async () => bar(editor).isVisible())
 
-    await tab(editor, 'a.md').click()
+    await pickTab(editor, 'a.md')
     expect(await title(editor)).toBe('a.md')
     expect(await bar(editor).isVisible()).toBe(false)
     expect(await shown(editor).innerText()).toBe('alpha')
@@ -810,13 +810,13 @@ describe('the current note', () => {
     expect(await readFile(path.join(folder, 'a.md'), 'utf8')).toBe('Aalpha')
     expect(await readFile(path.join(folder, 'b.md'), 'utf8')).toBe('changed outside')
 
-    await tab(editor, 'b.md').click()
+    await pickTab(editor, 'b.md')
     expect(await title(editor)).toBe('b.md (unsaved)')
     expect(await bar(editor).isVisible()).toBe(true)
     expect(await shown(editor).innerText()).toBe('Bbeta')
     expect(await shownIsCurrent(editor)).toBe(true)
     // A press of its own tab again leaves the keys in it
-    await tab(editor, 'b.md').click()
+    await pickTab(editor, 'b.md')
     await editor.keyboard.type('C')
     expect(await shown(editor).innerText()).toBe('BCbeta')
   })
@@ -826,7 +826,7 @@ describe('the current note', () => {
     await open(editor, 'a.md')
     await until(async () => (await pressed(editor).count()) === 1)
     await toMain(editor, 'board · Cards')
-    await tab(editor, 'a.md').click()
+    await pickTab(editor, 'a.md')
     expect(await title(editor)).toBe('a.md')
     expect(await shownIsCurrent(editor)).toBe(true)
     await editor.keyboard.type('A')
@@ -1002,7 +1002,7 @@ describe('a note that can\'t be opened', () => {
     await row.click()
     await until(async () => (await title()) === failed)
     // A tab click on the note still in front is a note shown
-    await noteTab(editor, 'a.md').click()
+    await pickTab(editor, 'a.md')
     await until(async () => (await title()) === 'a.md')
     await row.click()
     await until(async () => (await title()) === failed)
