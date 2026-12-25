@@ -94,7 +94,7 @@ export async function clear(dir: string): Promise<void> {
 }
 
 // What failed while hetu ran, the log, written before hetu quits to start again. A run that finds it and meets a
-// failure again stops in the stopped mode instead of restarting a second time. It can only hold hetu stopped, so it
+// failure again stops in the stopped mode instead of restarting. It can only hold hetu stopped, so it
 // needs no hash. Only a clean Quit or the human's choice clears it, and a log
 // failure in a quit writes it too
 export async function readFailedOnce(dataDir: string): Promise<string | null> {

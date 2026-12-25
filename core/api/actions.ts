@@ -398,8 +398,8 @@ export type ActionArgs = ArgsOf<typeof coreTable> & ArgsOf<typeof eventTable> & 
 export type PendingRequest = { id: string, kind: ChangeKind, plugin: string | null }
 
 // Why hetu stopped: the install list didn't check out at start, a control that judges yes or no failed at start or the
-// event log failed while hetu ran, with the lifecycle reason. again says the run before already restarted hetu after a
-// failure, so it didn't restart a second time
+// event log failed while hetu ran, with the lifecycle reason. again says the restart marker held a log failure from an
+// earlier run, so hetu didn't restart
 export type StoppedMode = { control: string, why: 'tampered' | 'failed' | 'start-failed', reason: string | null, again: boolean }
 
 // The reason of a control whose start marker the run before left: its start hung main and the run was ended

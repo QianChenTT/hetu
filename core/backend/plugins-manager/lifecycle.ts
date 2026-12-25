@@ -71,9 +71,9 @@ export abstract class PluginsLifecycle extends PluginsBase {
   }
 
   // The core's log failed while hetu ran, the one failure that stops hetu. The first time, the restart marker goes down and the runtime quits with an
-  // error to start hetu again. When the run before already restarted for a failure, hetu stops in the stopped mode
-  // instead, so a log failing again and again can't restart it forever. A marker that can't be written stops it too,
-  // since nothing would then bound the restarts. One failure is enough, the ones after it change nothing. Answers
+  // error to start hetu again. When the restart marker holds a failure from an earlier run, hetu stops in the
+  // stopped mode instead, so a log failing again and again can't restart it forever. A marker that can't be written
+  // stops it too, since nothing would then bound the restarts. One failure is enough, the ones after it change nothing. Answers
   // whether it took the failure, so a failure told while hetu starts or is stopped can be told again. One told once
   // the shutdown began only leaves the marker for the next start, with no record, since the log is what failed (D-926)
   controlFailed(control: 'log', reason: 'log-failing'): boolean {

@@ -182,7 +182,7 @@ export abstract class PluginsBase {
   // failed at start or the log failed
   protected phase: 'starting' | 'all' | 'stopped' = 'starting'
   protected stoppedMode: StoppedMode | null = null
-  // What the run before restarted for, from the restart marker
+  // What failed in an earlier run, from the restart marker
   protected failedBefore: string | null = null
   protected failing = false
   // The restart marker's write for a log failure in a quit, which the quit waits for in its flushes

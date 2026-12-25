@@ -32,7 +32,7 @@ export function stoppedScreen(mode: StoppedMode): StoppedScreen {
     }
   }
   const log = mode.control === 'log'
-  if (mode.again) lines.push('hetu already started again once after a failure, so it didn’t start again on its own')
+  if (mode.again) lines.push('The event log also failed before, so hetu didn’t start again on its own')
   lines.push(log
     ? 'Free space or fix the data folder’s permissions, then press Try again'
     : 'Repair hetu with its installer to get its files back')
