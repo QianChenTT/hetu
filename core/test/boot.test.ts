@@ -478,10 +478,34 @@ describe('one hetu per folder', () => {
     await utimes(lockFile(), when, when)
   }
 
-  // pid 4 is System on Windows and pid 1 is init elsewhere, both alive and both refuse a signal from this process
-  it('refuses a lock whose pid is alive even when it can not be signalled', async () => {
-    await leaveLock(process.platform === 'win32' ? '4' : '1')
-    await expect(boot(installed())).rejects.toThrow(/another hetu \(pid (4|1)\)/)
+  // pid 1 is init, which is alive and refuses a signal from this process
+  it.skipIf(onWindows)('refuses a lock whose pid is alive even when it can not be signalled, off Windows', async () => {
+    await leaveLock('1')
+    await expect(boot(installed())).rejects.toThrow(/another hetu \(pid 1\)/)
+  })
+
+  // By Windows' rules on any machine: a crash leaves the lock and Windows gives its pid to any program within seconds.
+  // Electron's single-instance lock keeps a second hetu off there, which app.test.ts of the end-to-end tests holds
+  describe('on Windows', () => {
+    const win = () => (onWindows ? installed() : { ...installed({ HETU_DATA_DIR: dataDir() }), packaged: false, platform: 'win32' })
+
+    // ppid is a program of this user's, pid 4 is System on Windows and pid 1 is init elsewhere
+    it.each([['of this user', process.ppid], ['of the system', onWindows ? 4 : 1]])('takes over a lock whose pid names a living program %s', async (_whose, pid) => {
+      await leaveLock(String(pid))
+      await started(win())
+      expect(await readFile(lockFile(), 'utf8')).toBe(String(process.pid))
+    })
+
+    it('takes over an empty lock however young', async () => {
+      await leaveLock('')
+      await started(win())
+    })
+
+    it('refuses a second boot of this process, one at the same time too', async () => {
+      const both = await Promise.allSettled([started(win()), started(win())])
+      expect(both.map(each => each.status).sort()).toEqual(['fulfilled', 'rejected'])
+      await expect(boot(win())).rejects.toThrow(/this process \(pid \d+\) is using/)
+    })
   })
 
   // After a reboot Windows hands old pids to any program, the lock's pid then names someone else
@@ -504,8 +528,8 @@ describe('one hetu per folder', () => {
 
   // Written after the machine started, so only the pid decides. Half the uptime in milliseconds, which reads as before
   // the start if uptime were taken as milliseconds instead of seconds
-  it('refuses a live lock written after the machine started, however long ago', async () => {
-    await leaveLock(process.platform === 'win32' ? '4' : '1', Math.min(uptime() * 500, 3_600_000))
+  it.skipIf(onWindows)('refuses a live lock written after the machine started, however long ago, off Windows', async () => {
+    await leaveLock('1', Math.min(uptime() * 500, 3_600_000))
     await expect(boot(installed())).rejects.toThrow(/another hetu/)
   })
 
@@ -529,7 +553,7 @@ describe('one hetu per folder', () => {
     expect(await readdir(dataDir())).not.toContain('hetu.lock')
   }, HOLD_TIMEOUT)
 
-  it('refuses an empty lock a start may still be writing', async () => {
+  it.skipIf(onWindows)('refuses an empty lock a start may still be writing, off Windows', async () => {
     await leaveLock('')
     await expect(boot(installed())).rejects.toThrow(/a hetu that is starting/)
   })
@@ -539,11 +563,11 @@ describe('one hetu per folder', () => {
     await started()
   })
 
-  it.runIf(onWindows)('refuses a lock it can not read, since it may well be held', async () => {
+  it.runIf(onWindows)('refuses to start while a program holds the lock with no sharing', async () => {
     await leaveLock(String(process.ppid))
     const holder = await holdOpen(lockFile(), 'None')
     try {
-      await expect(boot(installed())).rejects.toThrow(/can't read .*hetu\.lock/)
+      await expect(boot(installed())).rejects.toThrow(/hetu\.lock/)
     } finally {
       await release(holder)
     }
