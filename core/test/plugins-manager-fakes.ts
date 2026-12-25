@@ -29,7 +29,7 @@ import type { Field } from '../lib/event-log.ts'
 import { hashFiles, readFiles } from '../lib/hash-files.ts'
 import { PollTimeout, pollUntil } from './poll-until.ts'
 import { until } from './until.ts'
-import { FAKE_ANSWER } from './waits.ts'
+import { FAKE_ANSWER, TEST_BODY } from './waits.ts'
 
 export type Message = Record<string, unknown>
 export type Files = Record<string, string>
@@ -467,6 +467,14 @@ export async function entryFor(root: string, extra: Partial<Plugin> = {}): Promi
 export function allowed(switches: Switches, ...entries: Plugin[]): Switches {
   const hashes = entries.filter(entry => entry.signer === null).map(entry => entry.contentHash)
   return { ...switches, allowUnsigned: [...new Set([...switches.allowUnsigned, ...hashes])] }
+}
+
+// The switches with one plugin's listings free of their time limit, for a test that lists several times in a row on the
+// real clock. A listing's time on the disk counts against filterMsPerSecond, 100 ms, so on a busy machine the next one
+// answers throttled. router-calls.test.ts holds that limit. Here it is longer than a test may run
+export function listsFreely(switches: Switches, id: string): Switches {
+  const { all, plugins } = switches.limits
+  return { ...switches, limits: { all, plugins: { ...plugins, [id]: { ...plugins[id], filterMsPerSecond: TEST_BODY } } } }
 }
 
 // An approved plugin written into a store: its entry and its build added to the allowUnsigned the switches file holds

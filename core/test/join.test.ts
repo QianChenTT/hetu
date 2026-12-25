@@ -22,7 +22,7 @@ import { joinedCore } from './joined-core.ts'
 import { code, FakeStorage, FakeLuoshu, windowWay as windowWayWithin, worker } from './router-fakes.ts'
 import { luoshuModule, storageModule } from './modules-fakes.ts'
 import {
-  allowAll, DOOR_CODE, FakeRuntime, filesFor, hashOf, reasonOf, tempBase, workerManifest, writeFolder, type Files, type Message,
+  allowAll, DOOR_CODE, FakeRuntime, filesFor, hashOf, listsFreely, reasonOf, tempBase, workerManifest, writeFolder, type Files, type Message,
 } from './plugins-manager-fakes.ts'
 import { pollUntil } from './poll-until.ts'
 import { untilWithin } from './until.ts'
@@ -651,7 +651,10 @@ describe('dot folders through the joined core', () => {
       entries: { alpha: { granted } },
       modules: { gate: createGate(), luoshu },
       prepare: dataDir => new StateStore(dataDir).writeLuoshu({ folder }),
-      before: booted => { if (gate === 'off') booted.state.switches.off = ['gate'] },
+      before: booted => {
+        booted.state.switches = listsFreely(booted.state.switches, 'zero')
+        if (gate === 'off') booted.state.switches.off = ['gate']
+      },
     })
     await parts.pluginsManager.start()
     await parts.pluginsManager.settled()

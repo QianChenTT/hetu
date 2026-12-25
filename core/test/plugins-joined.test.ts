@@ -5,9 +5,9 @@ import type { Capability } from '../api/capabilities.ts'
 import { defaultSwitches, StateStore, type Plugin } from '../backend/boot/state.ts'
 import { joinedCore } from './joined-core.ts'
 import {
-  filesFor, hashOf, oldFirstPartyEntry, plant, tempBase, until, workerManifest, writeFolder, writeApproved,
+  filesFor, hashOf, listsFreely, oldFirstPartyEntry, plant, tempBase, until, workerManifest, writeFolder, writeApproved,
 } from './plugins-manager-fakes.ts'
-import { CORE_ANSWER, TEST_BODY } from './waits.ts'
+import { CORE_ANSWER } from './waits.ts'
 
 // Folder plugins on the joined core over a real boot, the core modules as they ship and the log on
 
@@ -119,10 +119,8 @@ const readsBy = (all: Record<string, unknown>[], id: string) => all
 describe('the reads the audit counts', () => {
   it('counts no read for a listing and one for each read', async () => {
     const { pluginsManager, records, call } = await joined(async (dataDir, store) => {
-      // A listing's time on the disk counts against filterMsPerSecond, 100 ms, so on a busy machine the next one answers
-      // throttled. router-calls.test.ts holds that limit. Here it is longer than the test may run. Written before the
-      // approval, which adds the build to these switches
-      await store.writeSwitches({ ...defaultSwitches(), limits: { all: {}, plugins: { lister: { filterMsPerSecond: TEST_BODY } } } })
+      // Written before the approval, which adds the build to these switches
+      await store.writeSwitches(listsFreely(defaultSwitches(), 'lister'))
       const root = path.join(dataDir, 'plugins', 'lister')
       await writeFolder(root, filesFor(workerManifest('lister', { capabilities: [listAll, readAll] })))
       await writeApproved(store, 'lister', root, { granted: [listAll, readAll], class: 1 })
