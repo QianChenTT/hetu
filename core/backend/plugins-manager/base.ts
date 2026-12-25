@@ -53,7 +53,7 @@ export type PluginsManagerOptions = {
   // the plugin's limits as they are now to its running halves
   limited?: (plugin: string) => void
   // Another notes folder is picked, for the runtime to end what it holds of the one before
-  folderLeft?: () => void
+  endForPick?: () => void
   // A clock no change of the wall clock moves, for how long a request is first in line and how long an ask for a pair
   // waits. performance.now unless a test names another
   clock?: () => number
@@ -182,7 +182,7 @@ export abstract class PluginsBase {
   protected queue: Promise<unknown> = Promise.resolve()
   protected readonly requests: Requests
   protected readonly onFailure: PluginsManagerOptions['onFailure']
-  protected readonly folderLeft: PluginsManagerOptions['folderLeft']
+  protected readonly endForPick: PluginsManagerOptions['endForPick']
   // The runtime's limited, which never throws here
   protected readonly limited: (plugin: string) => void
   // starting until the door's code is read and the core modules started, all from then on, stopped once a control
@@ -228,7 +228,7 @@ export abstract class PluginsBase {
     this.guardsFor = options.guardsFor ?? (action => expectedGuards[action])
     this.logWrites = options.logWrites ?? (() => true)
     this.onFailure = options.onFailure
-    this.folderLeft = options.folderLeft
+    this.endForPick = options.endForPick
     this.limited = plugin => {
       try {
         options.limited?.(plugin)

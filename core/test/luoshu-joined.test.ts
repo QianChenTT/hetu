@@ -37,7 +37,7 @@ afterEach(async () => {
 // from the editor window, each reply handed back the moment the router sends it, or from a plugin-folder plugin
 // approved at class 4 with the grants and the API range given
 type Folder = Record<string, { granted: Capability[], api?: string, actions?: Record<string, object> }>
-async function joined(folder: string, options: { gate?: 'off', holder?: Gate, wire?: Pick<WireOptions, 'trash' | 'folderLeft'>, plugins?: Folder } = {}) {
+async function joined(folder: string, options: { gate?: 'off', holder?: Gate, wire?: Pick<WireOptions, 'trash' | 'endForPick'>, plugins?: Folder } = {}) {
   // Publishing through the router once it is made, as the wiring does
   let published: ((topic: string, at: string, fields?: MovedFields) => void) | null = null
   const luoshu = createLuoshu({ publish: (topic, at, fields) => published?.(topic, at, fields) })
@@ -471,7 +471,7 @@ describe('another folder picked', () => {
         caller: { granted: [{ type: 'plugin.call', targets: ['tool'] }] },
         tool: { granted: [{ type: 'luoshu.read', paths: ['**'] }, { type: 'luoshu.write', paths: ['**'] }], actions: { edit: {} } },
       },
-      wire: { folderLeft: () => dragTokens.endAll() },
+      wire: { endForPick: () => dragTokens.endAll() },
     })
     parts.router = router
     for (const id of ['caller', 'tool']) await pollUntil(() => pluginsManager.plugin(id)?.state === 'ready', { timeout: CORE_ANSWER, interval: 5, what: `${id} ready` })

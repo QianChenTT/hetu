@@ -196,14 +196,14 @@ export function endMovedRoles(c: Context): void {
 // text it already gave goes no further. A write, a command and a read of the caller's own storage end as they do, each
 // begun where it was meant. One not yet performed goes on to its provider, which refuses a call prepared under another
 // folder. Gate on or off, since nothing is judged. One whose end throws is a fault and the rest still end
-export function endAtPick(c: Context, namespaces: readonly string[]): void {
+export function endForPick(c: Context, namespaces: readonly string[]): void {
   for (const way of [...c.ways.values()]) {
     for (const pending of [...way.made.values()]) {
       try {
         if (pending.callee !== null) revoke(c, pending, 'stale')
         else if (pending.parent === null && pending.performing && givesNotes(pending.action, namespaces)) revoke(c, pending, 'unavailable')
       } catch {
-        c.fault('router', 'folderLeft')
+        c.fault('router', 'endForPick')
       }
     }
   }

@@ -109,7 +109,7 @@ async function started(options: Parameters<typeof harness>[0] = {}) {
 describe('a pick of another folder ends what was begun under the one before', () => {
   it('its open calls and tokens, of the lock, the luoshu and history, never at the folder already picked', async () => {
     let tokens = 0
-    const { pluginsManager, link, first, second } = await started({ pluginsManager: { folderLeft: () => { tokens++ } } })
+    const { pluginsManager, link, first, second } = await started({ pluginsManager: { endForPick: () => { tokens++ } } })
     await pluginsManager.apply({ kind: 'luoshu.pick', folder: first })
     await pluginsManager.apply({ kind: 'confirmOff', on: true })
     expect([link.left, tokens]).toEqual([[], 0])
@@ -119,7 +119,7 @@ describe('a pick of another folder ends what was begun under the one before', ()
 
   it('nothing when the pick could not be written', async () => {
     let tokens = 0
-    const { pluginsManager, store, link, second } = await started({ pluginsManager: { folderLeft: () => { tokens++ } } })
+    const { pluginsManager, store, link, second } = await started({ pluginsManager: { endForPick: () => { tokens++ } } })
     store.writeLuoshu = async () => { throw new Error('the disk is full') }
     await expect(pluginsManager.apply({ kind: 'luoshu.pick', folder: second })).rejects.toThrow('the disk is full')
     expect([link.left, tokens]).toEqual([[], 0])
@@ -128,11 +128,11 @@ describe('a pick of another folder ends what was begun under the one before', ()
   it('goes on past a step that throws, with a fault for it, and the modules still take the folder', async () => {
     const luoshu = fakeLuoshu()
     const { pluginsManager, link, second } = await started({
-      modules: { luoshu }, pluginsManager: { folderLeft: () => { throw new Error('a token that would not end') } },
+      modules: { luoshu }, pluginsManager: { endForPick: () => { throw new Error('a token that would not end') } },
     })
-    link.folderLeft = () => { throw new Error('a call that would not end') }
+    link.endForPick = () => { throw new Error('a call that would not end') }
     await pluginsManager.apply({ kind: 'luoshu.pick', folder: second })
-    expect(link.events('fault')).toEqual(expect.arrayContaining([{ plugin: 'router', step: 'folderLeft' }, { plugin: 'runtime', step: 'folderLeft' }]))
+    expect(link.events('fault')).toEqual(expect.arrayContaining([{ plugin: 'router', step: 'endForPick' }, { plugin: 'runtime', step: 'endForPick' }]))
     expect(luoshu.opened.at(-1)?.folder).toBe(second)
     expect(link.resynced).toEqual(['luoshu'])
   })
@@ -155,10 +155,10 @@ describe('a pick tells the luoshu\'s subscribers to read again', () => {
       }
     }
     const { pluginsManager, link, second } = await started({
-      modules: { lock, luoshu, history }, pluginsManager: { folderLeft: () => { order.push('tokens end') } },
+      modules: { lock, luoshu, history }, pluginsManager: { endForPick: () => { order.push('tokens end') } },
     })
     order.length = 0
-    link.folderLeft = () => { order.push('calls end') }
+    link.endForPick = () => { order.push('calls end') }
     link.resyncModule = module => { order.push(`resync ${module}`) }
     link.changed = () => { order.push('changed') }
     await pluginsManager.apply({ kind: 'luoshu.pick', folder: second })

@@ -62,7 +62,7 @@ export type RouterDoor = {
   // The notes folder is about to be another one, namespaces the ones whose providers serve it. Every open call delivered
   // to a plugin ends stale with every call under it, and every read a provider of those namespaces performs for a call
   // of its own answers unavailable, whatever it read
-  folderLeft(namespaces: readonly string[]): void
+  endForPick(namespaces: readonly string[]): void
   // Shutdown has begun. From this call on a policy job, guard or provider that is down answers stopped
   stopping(): void
   // A limit as the router enforces it for one plugin, so the start and stop deadlines follow the same values

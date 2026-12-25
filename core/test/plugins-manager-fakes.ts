@@ -116,7 +116,7 @@ export class FakeLink implements RouterDoor, PluginsRecording {
   // The namespaces each pick of another folder ended the open calls of
   readonly left: (readonly string[])[] = []
 
-  folderLeft(namespaces: readonly string[]): void {
+  endForPick(namespaces: readonly string[]): void {
     this.left.push(namespaces)
   }
 

@@ -276,12 +276,12 @@ export abstract class PluginsChanges extends PluginsInventory {
       try {
         step()
       } catch {
-        this.note('fault', { plugin, step: 'folderLeft' })
+        this.note('fault', { plugin, step: 'endForPick' })
       }
     }
-    ended('router', () => this.link.folderLeft(folderModules))
+    ended('router', () => this.link.endForPick(folderModules))
     ended('plugins-manager', () => this.requests.withdraw(change => change.kind === 'identity.ask'))
-    ended('runtime', () => this.folderLeft?.())
+    ended('runtime', () => this.endForPick?.())
   }
 
   // Every subscriber of the luoshu's topics is told to read again, before the bump of the change that needs it, so a

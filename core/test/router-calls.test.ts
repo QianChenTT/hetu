@@ -902,7 +902,7 @@ describe('gate.reach', () => {
   })
 })
 
-// The plugins manager calls folderLeft with the namespaces that serve the notes as it picks another folder, with the
+// The plugins manager calls endForPick with the namespaces that serve the notes as it picks another folder, with the
 // gate on or off, since what ends is found and not judged
 describe('the open calls when another notes folder is picked', () => {
   const namespaces = ['lock', 'luoshu', 'history']
@@ -941,7 +941,7 @@ describe('the open calls when another notes folder is picked', () => {
     const ids = [scribe.call('search.query', {}), http.call('scribe.handle', {})]
     const inSearch = await search.delivered('search.query')
     const inScribe = await scribe.delivered('scribe.handle')
-    router.folderLeft(namespaces)
+    router.endForPick(namespaces)
     expect([code(await scribe.reply(ids[0])), code(await http.reply(ids[1]))]).toEqual(['stale', 'stale'])
     await search.waitFor(message => message.kind === 'cancel' && message.callId === inSearch.callId)
     search.answer(inSearch.callId, { found: 'in the folder before' })
@@ -962,7 +962,7 @@ describe('the open calls when another notes folder is picked', () => {
     providers.luoshu = luoshu
     const preparing = search.call('luoshu.read', { path: 'notes/a.md' }, { parent })
     await until(() => luoshu.prepared.length === 1)
-    router.folderLeft(namespaces)
+    router.endForPick(namespaces)
     expect([code(await scribe.reply(id)), code(await search.reply(nested)), code(await search.reply(preparing))]).toEqual(['stale', 'stale', 'stale'])
     expect(search.repliesTo(write)).toEqual([])
     // As a write its grant no longer covers: it landed in the folder before and its caller hears stale all the same
@@ -979,7 +979,7 @@ describe('the open calls when another notes folder is picked', () => {
     const { router, scribe, all, performing } = picked()
     const id = scribe.call(action, args)
     await performing(1)
-    router.folderLeft(namespaces)
+    router.endForPick(namespaces)
     all.running[0].end({ paths: [], next: null })
     expect(code(await scribe.reply(id))).toBe('unavailable')
     expect(all.running[0].call.signal?.aborted).toBe(true)
@@ -995,7 +995,7 @@ describe('the open calls when another notes folder is picked', () => {
     const { callId: parent } = await search.delivered('search.query')
     const read = search.call('luoshu.read', { path: 'notes/a.md' }, { parent })
     await performing(1)
-    router.folderLeft(namespaces)
+    router.endForPick(namespaces)
     all.running[0].end({ text: 'of the folder before' })
     expect([code(await late.reply(id)), code(await search.reply(read))]).toEqual(['stale', 'stale'])
   })
@@ -1006,7 +1006,7 @@ describe('the open calls when another notes folder is picked', () => {
     const id = scribe.call('luoshu.read', { path: 'notes/a.md' })
     await performing(1)
     all.running[0].end({ text: 'of the folder before' })
-    router.folderLeft(namespaces)
+    router.endForPick(namespaces)
     expect(code(await scribe.reply(id))).toBe('unavailable')
   })
 
@@ -1020,7 +1020,7 @@ describe('the open calls when another notes folder is picked', () => {
       ids.push(scribe.call(action, args))
       await performing(ids.length)
     }
-    router.folderLeft(namespaces)
+    router.endForPick(namespaces)
     for (const { end } of all.running) end('ended as it did')
     for (const id of ids) expect(await scribe.reply(id)).toMatchObject({ ok: true, result: 'ended as it did' })
   })
@@ -1034,7 +1034,7 @@ describe('the open calls when another notes folder is picked', () => {
     providers.luoshu = luoshu
     const id = scribe.call('luoshu.read', { path: 'notes/a.md' })
     await until(() => luoshu.prepared.length === 1)
-    router.folderLeft(namespaces)
+    router.endForPick(namespaces)
     await tick()
     expect(scribe.repliesTo(id)).toEqual([])
     go()
@@ -1055,12 +1055,12 @@ describe('the open calls when another notes folder is picked', () => {
     const second = scribe.call('search.query', {})
     await search.delivered('search.query')
     breaks = 1
-    router.folderLeft(namespaces)
+    router.endForPick(namespaces)
     expect(breaks).toBe(0)
     expect([code(await http.reply(first)), code(await scribe.reply(second))]).toEqual(['stale', 'stale'])
     router.close()
     await recording.flush()
-    expect(log.events('fault').map(record => record.fields)).toContainEqual({ plugin: 'router', step: 'folderLeft', count: 1 })
+    expect(log.events('fault').map(record => record.fields)).toContainEqual({ plugin: 'router', step: 'endForPick', count: 1 })
   })
 
   // The call above is met first, so the throw comes from inside its own end
@@ -1077,12 +1077,12 @@ describe('the open calls when another notes folder is picked', () => {
     const under = scribe.call('search.query', {}, { parent })
     await search.delivered('search.query')
     breaks = 1
-    router.folderLeft(namespaces)
+    router.endForPick(namespaces)
     expect(breaks).toBe(0)
     expect([code(await http.reply(above)), code(await scribe.reply(under))]).toEqual(['stale', 'stale'])
     router.close()
     await recording.flush()
-    expect(log.events('fault').map(record => record.fields)).toContainEqual({ plugin: 'router', step: 'folderLeft', count: 1 })
+    expect(log.events('fault').map(record => record.fields)).toContainEqual({ plugin: 'router', step: 'endForPick', count: 1 })
   })
 
   it('answers a call with what its callee gave though the end of a call under it throws', async () => {
@@ -1114,7 +1114,7 @@ describe('the open calls when another notes folder is picked', () => {
       search.call('luoshu.read', { path: 'notes/d.md' }, { parent }),
     ]
     await performing(4)
-    router.folderLeft(namespaces)
+    router.endForPick(namespaces)
     all.running[0].end({ version: 'landed' })
     all.running[1].end(Promise.reject(new Error('secret note text')))
     for (const { end } of all.running.slice(2)) end({ text: 'secret note text' })
