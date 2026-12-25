@@ -49,7 +49,15 @@ const PUBLIC = [
   new RegExp(`^expected ${plain} (?:not )?to (?:be|equal|deeply equal|strictly equal|be (?:greater|less) than(?: or equal to)?|be at (?:least|most)) ${plain}(?: //|$)`),
 ]
 
-// What its kind matched of a message's first line, or that the line is withheld, with the system error code it names
+// The system calls Node's own file errors name. One is printed from this list and never from the message, which may hold
+// plugin text
+const CALLS = [
+  'access', 'chmod', 'close', 'copyfile', 'fstat', 'fsync', 'ftruncate', 'futime', 'link', 'lstat', 'mkdir', 'mkdtemp',
+  'open', 'opendir', 'read', 'readlink', 'realpath', 'rename', 'rm', 'rmdir', 'scandir', 'stat', 'symlink', 'unlink', 'utime', 'watch', 'write',
+]
+
+// What its kind matched of a message's first line, or that the line is withheld, with the system error code it names and
+// the system call that failed
 export function publicMessage(message: string): string {
   const line = (message.replace(/\u001b\[[0-9;]*m/g, '').split('\n')[0] ?? '').replace(/^\w*Error: /, '').trim()
   for (const kind of PUBLIC) {
@@ -57,7 +65,11 @@ export function publicMessage(message: string): string {
     if (match !== null) return match[0].trim()
   }
   const code = /\b(?:E[A-Z]{3,12}|ERR_[A-Z_]+)\b(?=[:, ])/.exec(line)?.[0]
-  return `message withheld, it may hold plugin text${code === undefined ? '' : ` (${code})`}`
+  if (code === undefined) return 'message withheld, it may hold plugin text'
+  // Node writes a file error as "EBUSY: resource busy or locked, unlink 'the path'", with no path for a call on an open file
+  const named = /^E[A-Z]{3,12}: [a-z][a-z ()/-]*, ([a-z]+)(?: '|$)/.exec(line)?.[1]
+  const call = CALLS.find(known => known === named)
+  return `message withheld, it may hold plugin text (${code}${call === undefined ? '' : `, ${call}`})`
 }
 
 // The places in hetu's own code a stack names, at most 4, each a path in the repo with its line
