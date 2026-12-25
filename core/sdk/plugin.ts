@@ -65,7 +65,7 @@ export function definePlugin(spec: PluginSpec): Plugin {
   return Object.freeze({ kind: 'hetu-plugin', spec })
 }
 
-type Phase = 'init' | 'starting' | 'ready' | 'stopping' | 'stopped'
+type Phase = 'init' | 'starting' | 'ready' | 'failed' | 'stopping' | 'stopped'
 
 // A transport that paces itself, behind the Sender's shape. A post that throws goes to that message's onFail
 function direct(transport: Transport): Pick<Sender, 'send'> {
@@ -174,9 +174,10 @@ class Half {
     } catch (err) {
       console.error('hetu: start threw', err)
       // A stop that came while start ran answers stopped itself. Otherwise stopped goes out now with no stop asked,
-      // which ends the starting run, and a stop that crosses it on the way gets no second one
+      // which ends a starting run. A later stop still runs its hooks and answers, since the plugins manager passes the
+      // first one over for a plugin that already shows waiting or stopping
       if (this.phase === 'starting') {
-        this.phase = 'stopped'
+        this.phase = 'failed'
         this.post({ v: VERSION, kind: 'stopped' })
       }
       return
