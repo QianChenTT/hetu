@@ -706,10 +706,7 @@ function start(bridge: WindowBridge): void {
       return
     }
     // A press main saw, a frame's own included, which the page alone never hears
-    if (data?.hetu === 'press') {
-      theFrames.pushed(data.press)
-      return
-    }
+    if (data?.hetu === 'press') return theFrames.pushed(data.press)
     if (typeof data?.plugin !== 'string' || typeof data.incarnation !== 'number') return
     const port = event.ports[0]
     if (data.hetu === 'drawer' && port !== undefined) theDrawer.connect(data.plugin, data.incarnation, port as unknown as PortLike)
