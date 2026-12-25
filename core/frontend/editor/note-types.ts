@@ -88,6 +88,8 @@ export type OpenNote = {
   // The texts a Restore took the place of that storage refused, so nothing but this holds them. Each stays until it is
   // stored, restored or discarded, whatever is offered meanwhile
   unstored: readonly Draft[]
+  // The offers told of them that say so, one of which may still be up once they are stored
+  offersUnkept: readonly NoteNotice[]
   // Its key may hold a draft that isn't the text in its tab: one not answered or one that couldn't be read. It is read
   // and kept aside before the text is kept there and never deleted by a save
   apart: boolean

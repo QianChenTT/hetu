@@ -179,7 +179,7 @@ export class Notes extends TabDrafts {
   named(id: string | null): void {
     this.id = id
     if (id === null) return
-    this.broughtIn = this.inTurn(() => this.old.bringIn(id)).catch(() => false)
+    this.broughtIn = this.old.bringIn(id).catch(() => false)
     for (const note of this.opened.values()) {
       if (note.left || note.folder !== null) continue
       void this.step(note, async () => {
@@ -275,7 +275,7 @@ export class Notes extends TabDrafts {
     this.editors.create(instance, read.text, read.path)
     const note: OpenNote = {
       instance, path: read.path, ...keys, version: read.version, told: null, dirty: false, changes: 0, kept: 0, changedAt: 0, edits: new Set(), draft: null, saving: null,
-      draftFrom: null, stored: null, unkept: null, restored: null, answers: [], unstored: [], apart: true, gone: false, left: false,
+      draftFrom: null, stored: null, unkept: null, restored: null, answers: [], unstored: [], offersUnkept: [], apart: true, gone: false, left: false,
     }
     this.opened.set(instance, note)
     return note
@@ -302,8 +302,8 @@ export class Notes extends TabDrafts {
       if (again.length > 0) void this.reopenEach(again, [], late)
       if (!unread) return
       unread = false
-      this.broughtIn = this.inTurn(() => this.old.bringIn(id)).catch(() => false)
-      void read().then(paths => {
+      this.broughtIn = this.old.bringIn(id).catch(() => false)
+      void this.broughtIn.then(read).then(paths => {
         if (visit === this.visit) void this.reopenEach(all(paths), refused, late)
       })
     }
@@ -701,13 +701,13 @@ export class Notes extends TabDrafts {
     this.timers.delete(note.instance)
     const kept = await this.step(note, async () => {
       if (!still()) return false
-      const { key: left, apart } = note
+      const { key: left, stored } = note
       note.key = note.goneKey
       note.apart = true
       if (!note.dirty) return true
       const written = await this.write(note)
-      // A draft that isn't the tab's text and a note opened at the path since hold it as theirs
-      if (written && !apart && !this.byPath.has(path)) await this.link.call('storage.delete', { key: left })
+      // The tab's own text alone, as a draft kept before drafts named their folder may have moved there since
+      if (written && stored !== null) await this.inTurn(async () => this.byPath.has(path) || this.answered(note, stored, left))
       return written
     })
     await this.reviving.get(note.instance)
