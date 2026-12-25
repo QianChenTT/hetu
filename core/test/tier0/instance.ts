@@ -426,7 +426,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
   // A first run on the install route leaves the install to the test
   const leftToTest = route === 'install' && options.firstRun === true
   if (route === 'install' && !leftToTest) await installThroughTrusted(instance, installed.zip, ids)
-  if (!leftToTest) await pluginsStarted(data, [...ids, ...Object.keys(tests)], before, SETTLED, starts)
+  if (!leftToTest) await pluginsStarted(data, [...ids, ...Object.keys(tests)], before, starts)
   starts.stop()
   return instance
 }
@@ -603,7 +603,7 @@ const startsOf = (records: readonly Logged[], id: string) => records.filter(reco
 // logged over a plugin that failed to start too, and on the install route before any plugin is in, so neither it nor
 // the plugin folders say which plugins run. The failure says how far each one missing got. A public log prints it, so it
 // holds ids, hetu's own codes and plain words only
-export async function pluginsStarted(data: string, ids: readonly string[], before: readonly Logged[], ms = SETTLED, starts?: Starts): Promise<void> {
+export async function pluginsStarted(data: string, ids: readonly string[], before: readonly Logged[], starts: Pick<Starts, 'worker' | 'stoodStill'>, ms = SETTLED): Promise<void> {
   let missing = ids
   let records: readonly Logged[] = []
   await until(async () => {
@@ -612,9 +612,8 @@ export async function pluginsStarted(data: string, ids: readonly string[], befor
     missing = ids.filter(id => startsOf(now, id) <= startsOf(before, id))
     return missing.length === 0
   }, 'every plugin to start', ms).catch((err: Error) => {
-    const reached = missing.map(id => [id, lastLogged(records, id), ...(starts === undefined ? [] : [starts.worker(id)])].join(' - '))
-    const still = starts === undefined ? '' : `, this process stood still ${starts.stoodStill()} ms at most`
-    throw new Error(`${err.message}, not started ${reached.join(', ')}${still}`, { cause: err })
+    const reached = missing.map(id => `${id} - ${lastLogged(records, id)} - ${starts.worker(id)}`)
+    throw new Error(`${err.message}, not started ${reached.join(', ')}, this process stood still ${starts.stoodStill()} ms at most`, { cause: err })
   })
 }
 

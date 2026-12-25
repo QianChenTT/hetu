@@ -11,7 +11,8 @@ const BEAT_MS = 100
 export type Starts = {
   // What Playwright saw of a plugin's worker since the launch, kept once its window closed
   worker(id: string): string
-  // The longest this process stood still since the launch, in ms. No window or worker of the app starts meanwhile
+  // The longest gap between two beats since the launch, in ms, so this process stood still no longer than that. An
+  // idle one reads about a beat
   stoodStill(): number
   stop(): void
 }
@@ -33,7 +34,7 @@ export function watchStarts(app: Pick<ElectronApplication, 'on' | 'windows'>): S
   let last = performance.now()
   const beat = () => {
     const now = performance.now()
-    longest = Math.max(longest, now - last - BEAT_MS)
+    longest = Math.max(longest, now - last)
     last = now
   }
   const timer = setInterval(beat, BEAT_MS) // no wait: how often the gap is read
@@ -46,14 +47,15 @@ export function watchStarts(app: Pick<ElectronApplication, 'on' | 'windows'>): S
     },
     stoodStill: () => {
       beat()
-      return Math.max(0, Math.round(longest))
+      return Math.round(longest)
     },
     stop: () => clearInterval(timer),
   }
 }
 
-// A code of hetu's own, never a sentence
-const code = (value: unknown) => (typeof value === 'string' && /^[a-z]+(?:-[a-z]+)*$/.test(value) ? ` ${value}` : '')
+// A code of hetu's own, never a sentence. A wait on another plugin names it and why between colons, which a public log's
+// filter doesn't take
+const code = (value: unknown) => (typeof value === 'string' && /^(?:dependency:[a-z0-9_-]+:)?[a-z]+(?:-[a-z]+)*$/.test(value) ? ` ${value.replaceAll(':', ' ')}` : '')
 
 // The last thing hetu's log says of a plugin among records, such as "crashed start-timeout"
 export function lastLogged(records: readonly (Logged & { result?: string })[], id: string): string {
