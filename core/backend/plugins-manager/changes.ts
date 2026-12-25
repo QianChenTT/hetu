@@ -637,7 +637,12 @@ export abstract class PluginsChanges extends PluginsInventory {
     }
     // A newer update replaces the staged one, so the request the human may have seen for the older one goes
     this.requests.withdraw(change => change.kind === 'plugin.update' && change.plugin === id)
-    this.requests.raise({ kind: 'plugin.update', plugin: id }, null, MAX_PENDING)
+    const held = this.requests.raise({ kind: 'plugin.update', plugin: id }, null, MAX_PENDING)
+    // With no Confirm waiting the update can't be answered, so nothing of it stays staged
+    if (typeof held !== 'string') {
+      this.staged.delete(id)
+      return { outcome: 'refused', reason: held.code }
+    }
     return { outcome: 'confirm', stops }
   }
 
