@@ -151,7 +151,8 @@ export function refused(id: number, code: RefusalCode): BridgeReply {
   return { v: VERSION, kind: 'reply', id, ok: false, refusal: { code } }
 }
 
-// What the drawer tells a plugin unasked. Each event about an instance goes only to plugins that read its note. A
+// What the drawer tells a plugin unasked. Each event about an instance goes only to plugins that read its note, but for
+// closed: every plugin told a note opened hears it closed once, when the note closes or the plugin stops reading it. A
 // command names its note, the selection at the key and the version it was taken at only to a plugin that reads the
 // note. The viewport is the range of the text the editor draws, told only to a plugin that asked with editor.viewports,
 // once a note is told opened and again each time it moves. The selection, the viewport and its verb came within API

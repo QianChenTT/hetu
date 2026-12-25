@@ -317,8 +317,9 @@ describe('the selection and the viewport', () => {
     await settle()
     await settle()
     const opened = { v: 1, kind: 'event', topic: 'editor.opened', instance: 'n1' }
-    expect(alpha.events()).toEqual([opened, range('n1', 0, 0, 9), opened, range('n1', 0, 2, 9)])
-    expect(beta.events()).toEqual([opened, opened])
+    const closed = { ...opened, topic: 'editor.closed' }
+    expect(alpha.events()).toEqual([opened, range('n1', 0, 0, 9), closed, opened, range('n1', 0, 2, 9)])
+    expect(beta.events()).toEqual([opened, closed, opened])
     drawer.viewport(notes[0].instance, 3, 9)
     await settle()
     expect(viewports(alpha)).toEqual([range('n1', 0, 0, 9), range('n1', 0, 2, 9), range('n1', 0, 3, 9)])
@@ -338,7 +339,8 @@ describe('the selection and the viewport', () => {
     await settle()
     await settle()
     const opened = { v: 1, kind: 'event', topic: 'editor.opened', instance: 'n1' }
-    expect(alpha.events()).toEqual([opened, range('n1', 0, 0, 9), opened, range('n1', 1, 0, 9)])
+    const closed = { ...opened, topic: 'editor.closed' }
+    expect(alpha.events()).toEqual([opened, range('n1', 0, 0, 9), closed, opened, range('n1', 1, 0, 9)])
   })
 
   // The core's answers to gate.reach held while hold says so, each given as the gate stood when asked
@@ -373,7 +375,8 @@ describe('the selection and the viewport', () => {
     await settle()
     await settle()
     const opened = { v: 1, kind: 'event', topic: 'editor.opened', instance: 'n1' }
-    expect(alpha.events()).toEqual([opened, range('n1', 0, 0, 9), opened, range('n1', 1, 0, 9)])
+    const closed = { ...opened, topic: 'editor.closed' }
+    expect(alpha.events()).toEqual([opened, range('n1', 0, 0, 9), closed, opened, range('n1', 1, 0, 9)])
   })
 
   it('keeps sending ranges to a plugin whose read went and came back while the drawer still checked the note against the first', async () => {
@@ -971,6 +974,136 @@ describe("the bridge's drawer end", () => {
     drawer.connect('alpha', 2, alpha.port)
     drawer.end('alpha', 1)
     expect(alpha.port.closed).toBe(false)
+  })
+})
+
+// Every plugin told a note opened hears it closed exactly once, when the note closes or the plugin stops reading it. A
+// closed names the instance its opened named and nothing else
+describe('editor.closed', () => {
+  const opened = { v: 1, kind: 'event', topic: 'editor.opened', instance: 'n1' }
+  const closed = { v: 1, kind: 'event', topic: 'editor.closed', instance: 'n1' }
+  const settled = async () => {
+    for (let i = 0; i < 4; i++) await settle()
+  }
+  // The note closes in the editor, as the page tells the drawer
+  const close = ({ drawer, notes }: ReturnType<typeof started>) => {
+    const [gone] = notes.splice(0, 1)
+    drawer.closed(gone.instance.id)
+  }
+  const connected = async (made: ReturnType<typeof started>, plugin = 'alpha') => {
+    const at = port()
+    made.drawer.connect(plugin, 1, at.port)
+    await settled()
+    return at
+  }
+
+  it('goes to every plugin told the note opened when it closes, marks or none, and to no plugin never told', async () => {
+    const made = started({ alpha: { read: ['a.md'] }, marker: reader, other: { read: ['b.md'], verbs: ['ui.decoration'] } })
+    const [alpha, marker, other] = [await connected(made), await connected(made, 'marker'), await connected(made, 'other')]
+    expect(await marker.call('editor.decorate', { instance: 'n1', version: 0, set: 's', marks: [{ kind: 'hide', from: 0, to: 1 }] })).toMatchObject({ ok: true })
+    close(made)
+    await settled()
+    expect(alpha.events()).toEqual([opened, closed])
+    expect(marker.events()).toEqual([opened, closed])
+    expect(other.events()).toEqual([])
+  })
+
+  it('goes to a plugin that read the note through ui.read once the human opened it', async () => {
+    const made = started({ alpha: { uiRead: ['a.md'] } })
+    const alpha = await connected(made)
+    await made.drawer.humanOpened(made.notes[0].instance, 'explorer')
+    await settled()
+    close(made)
+    await settled()
+    expect(alpha.events()).toEqual([opened, closed])
+  })
+
+  it('goes to a plugin whose read is taken back, at the check, with nothing more of the note after', async () => {
+    const reach: Record<string, Reach> = { alpha: { read: ['a.md'] }, beta: { read: ['a.md'] } }
+    const made = started(reach)
+    const [alpha, beta] = [await connected(made), await connected(made, 'beta')]
+    reach.alpha = { read: [] }
+    made.core.event('core.security')
+    await settled()
+    expect(alpha.events()).toEqual([opened, closed])
+    expect(beta.events()).toEqual([opened])
+    made.drawer.changed(made.notes[0].instance, made.notes[0].type(0, 'x'))
+    made.core.event('core.security')
+    await settled()
+    close(made)
+    await settled()
+    expect(alpha.events()).toEqual([opened, closed])
+    expect(beta.events().map(event => event.topic)).toEqual(['editor.opened', 'editor.changed', 'editor.closed'])
+  })
+
+  it('goes to a plugin once the note moved to a path it does not read, naming no path', async () => {
+    const made = started({ alpha: { read: ['a.md'] } })
+    const alpha = await connected(made)
+    made.notes[0].instance.path = 'secret/a.md'
+    made.drawer.changed(made.notes[0].instance, made.notes[0].type(0, 'x'))
+    await settled()
+    expect(alpha.events()).toEqual([opened, closed])
+    close(made)
+    await settled()
+    expect(alpha.events()).toEqual([opened, closed])
+  })
+
+  it('goes to no plugin whose reach is answered after the note closed, nor does an opened or a change', async () => {
+    const made = started({ alpha: { read: ['a.md'] }, beta: { read: ['a.md'] } })
+    const beta = await connected(made, 'beta')
+    const answer = made.core.answers['gate.reach']
+    const held: (() => void)[] = []
+    made.core.answers['gate.reach'] = (args, sent) => {
+      const got = answer(args, sent)
+      return new Promise(resolve => held.push(() => resolve(got)))
+    }
+    const alpha = await connected(made)
+    made.drawer.forget()
+    made.drawer.changed(made.notes[0].instance, made.notes[0].type(0, 'x'))
+    await settled()
+    expect(held.length).toBeGreaterThan(0)
+    close(made)
+    while (held.length > 0) {
+      for (const each of held.splice(0)) each()
+      await settled()
+    }
+    expect(alpha.events()).toEqual([])
+    expect(beta.events()).toEqual([opened, closed])
+  })
+
+  it('goes once per opened, as the note closes and opens again and as a read goes and comes back', async () => {
+    const reach: Record<string, Reach> = { alpha: { read: ['a.md'] } }
+    const made = started(reach)
+    const alpha = await connected(made)
+    close(made)
+    made.notes.push(note('n1', 'a.md', 'again'))
+    made.drawer.opened(made.notes[0].instance)
+    await settled()
+    expect(alpha.events()).toEqual([opened, closed, opened])
+    reach.alpha = { read: [] }
+    made.core.event('core.security')
+    await settled()
+    reach.alpha = { read: ['a.md'] }
+    made.core.event('core.security')
+    await settled()
+    expect(alpha.events()).toEqual([opened, closed, opened, closed, opened])
+    close(made)
+    made.drawer.closed('n1')
+    await settled()
+    expect(alpha.events()).toEqual([opened, closed, opened, closed, opened, closed])
+  })
+
+  it('goes to no plugin that marked the note and was never told it opened', async () => {
+    const made = started({ alpha: reader })
+    const answer = made.core.answers['gate.reach']
+    let asked = 0
+    made.core.answers['gate.reach'] = (args, sent) =>
+      (args as { path?: string }).path !== undefined && asked++ === 0 ? { ok: false, refusal: { code: 'throttled' } } : answer(args, sent)
+    const alpha = await connected(made)
+    expect(await alpha.call('editor.decorate', { instance: 'n1', version: 0, set: 's', marks: [] })).toMatchObject({ ok: true })
+    close(made)
+    await settled()
+    expect(alpha.events()).toEqual([])
   })
 })
 

@@ -127,8 +127,8 @@ export class FakeDrawer {
   // Answers held back by verb and the code the next call of a verb is refused with
   private readonly held = new Map<string, (() => void)[]>()
   private readonly refusals = new Map<string, string>()
-  // Notes the plugin sent marks for, the only ones hetu's drawer tells closed
-  private readonly marked = new Set<string>()
+  // Notes this run of the plugin was told opened, each told closed once, as hetu's drawer does
+  private readonly toldOpened = new Set<string>()
 
   // A client for the next run of the plugin
   fresh(): Editor {
@@ -156,6 +156,7 @@ export class FakeDrawer {
     this.running = running
     this.asked = false
     this.sent.clear()
+    this.toldOpened.clear()
     this.commands = new Set()
     const transport: Transport = {
       post: message => void this.serve(message),
@@ -286,10 +287,15 @@ export class FakeDrawer {
     this.notes.set(instance, note)
     // With no note in front the first one opened is, whoever opened it
     if (by === 'human' || this.shown === null) this.shown = instance
-    if (!this.reads(note)) return instance
+    if (this.reads(note)) this.tellOpened(instance, note)
+    return instance
+  }
+
+  // Told opened, then the range its editor draws
+  private tellOpened(instance: string, note: Note): void {
+    this.toldOpened.add(instance)
     this.tell({ topic: 'editor.opened', instance })
     this.sendRange(instance, note)
-    return instance
   }
 
   // The note in front: the one last opened as the human's or by the plugin's open right after a link click, else the first
@@ -348,10 +354,7 @@ export class FakeDrawer {
     // Told once, as hetu's drawer tells each plugin of a note once
     const told = this.reads(held)
     held.human = true
-    if (!told && this.reads(held)) {
-      this.tell({ topic: 'editor.opened', instance: id })
-      this.sendRange(id, held)
-    }
+    if (!told && this.reads(held)) this.tellOpened(id, held)
     return id
   }
 
@@ -499,12 +502,13 @@ export class FakeDrawer {
     }
   }
 
-  // The note closed in the editor, told to the plugin only when it sent marks for it
+  // The note closed in the editor, told to a plugin that was told it opened, marks or none. hetu's drawer tells closed
+  // too when the plugin stops reading a note, which can't happen here: a run's grants and a note's path stay
   closeNote(instance: string): void {
     if (!this.notes.delete(instance)) throw new Error(`no note ${instance} is open`)
     this.sent.delete(instance)
     if (this.shown === instance) this.shown = undefined
-    if (this.marked.delete(instance)) this.tell({ topic: 'editor.closed', instance })
+    if (this.toldOpened.delete(instance)) this.tell({ topic: 'editor.closed', instance })
   }
 
   // Holds each answer to verb, made when the call comes, until the function returned lets them go, as a slow drawer
@@ -675,7 +679,6 @@ export class FakeDrawer {
         const held = note(call.args.instance)
         this.marks.set(`${call.args.instance} ${call.args.set}`, call.args.marks)
         this.versions.set(`${call.args.instance} ${call.args.set}`, call.args.version)
-        this.marked.add(call.args.instance)
         return { version: held.version }
       }
       case 'editor.bind':
