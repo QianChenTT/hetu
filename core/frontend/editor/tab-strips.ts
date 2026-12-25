@@ -61,6 +61,9 @@ export class TabStrips {
   private readonly held = new Map<HTMLElement, Held>()
   // The list +n opens, on the body so nothing a plugin draws and no row of the page's own covers it
   private list: { strip: HTMLElement, element: HTMLElement, closed: () => void } | null = null
+  // The widths each strip laid last, by tab, and the strips that keep them until the pointer leaves
+  private readonly laid = new Map<HTMLElement, ReadonlyMap<string, number>>()
+  private readonly keeping = new Map<HTMLElement, ReadonlyMap<string, number>>()
   private canvas: CanvasRenderingContext2D | null = null
   private measure: Measure = text => text.length * 7
 
@@ -69,6 +72,20 @@ export class TabStrips {
     this.layers = layers
     // Tabs are measured in the face they are drawn in, so a face that arrives late lays them again
     document.fonts?.addEventListener?.('loadingdone', changed)
+    window.addEventListener('pointermove', ({ clientX, clientY }) => {
+      for (const strip of this.keeping.keys()) {
+        const at = strip.getBoundingClientRect()
+        if (clientX >= at.left && clientX <= at.right && clientY >= at.top && clientY <= at.bottom) continue
+        this.keeping.delete(strip)
+        changed()
+      }
+    }, { capture: true, passive: true })
+  }
+
+  // A press on a tab's close: the tabs left keep their widths while the pointer stays in the strip, so tabs cut to one
+  // width bring the next close under it (Chrome)
+  hold(id: string): void {
+    for (const [strip, widths] of this.laid) if (widths.has(id)) this.keeping.set(strip, widths)
   }
 
   // The face the tabs are drawn in, read from one of them
@@ -99,9 +116,10 @@ export class TabStrips {
     const views = tabs.every(tab => tab.title.kind === 'view')
     const arranged = arrange(
       sized.map((each): TabIn => ({ id: each.tab.id, natural: each.natural, least: each.least, current: each.tab.current })),
-      box.width, more + ch, views && tabs.length === 1, views,
+      box.width, more + ch, views && tabs.length === 1, views, this.keeping.get(strip),
     )
     const widths = new Map(arranged.shown.map(each => [each.id, each.width]))
+    this.laid.set(strip, widths)
     let left = box.left
     const hidden: Hidden[] = []
     for (const { tab, note, shown, fixed, name } of sized) {
@@ -262,8 +280,9 @@ export class TabStrips {
     this.held.delete(strip)
   }
 
-  // The strips the layout no longer has lose their +n
+  // The strips the layout no longer has lose their +n and their widths
   forgetBut(strips: ReadonlySet<HTMLElement>): void {
     for (const strip of [...this.held.keys()]) if (!strips.has(strip)) this.drop(strip)
+    for (const widths of [this.laid, this.keeping]) for (const strip of widths.keys()) if (!strips.has(strip)) widths.delete(strip)
   }
 }

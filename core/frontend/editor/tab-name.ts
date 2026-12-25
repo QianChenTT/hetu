@@ -15,6 +15,10 @@ export function decodeName(text: string): TabName {
 
 const fileOf = (path: string) => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, '')
 
+// A note's file name as text drawn outside its editor. Control characters and the marks that set the direction of text
+// could reorder or hide what is drawn around it, so each is U+FFFD
+export const shownName = (path: string) => fileOf(path).replace(/[\p{Cc}\p{Bidi_Control}]/gu, '\ufffd')
+
 // The folder part of a path, with its slash, '' for a note at the top
 export function folderOf(path: string): string {
   const at = path.lastIndexOf('/')

@@ -27,6 +27,9 @@ export type NoteNotice =
   | { kind: 'gone', instance: string, path: string, kept: boolean }
   | { kind: 'refused', instance: string, path: string, code: string, reason?: string }
 
+// A note as luoshu.read answered it, path where it is
+export type Read = { text: string, version: string, path: string }
+
 // A note that can't be read, which an open rejects with
 export class NoteRefused extends Error {
   readonly code: string
@@ -66,6 +69,8 @@ export type OpenNote = {
   // out of there
   draft: Draft | null
   draftFrom: string | null
+  // The draft offered is on no disk, as when a Restore took its place and it couldn't be kept aside
+  loose: boolean
   // The draft that holds the tab's text on disk, its own or one just restored into it. No other tab deletes it while the
   // text is unsaved
   stored: Draft | null

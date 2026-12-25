@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import type { CoreViewsPlugin } from '../../api/actions.ts'
 import { type Payload, tokenNames } from '../../api/ui.ts'
 import { Drawer, type PortLike } from './bridge.ts'
-import { accepts, type Rect, DragGesture, fraction, zoneAt } from './drag.ts'
+import { accepts, type Rect, fraction, track, zoneAt } from './drag.ts'
 import { dividerHold, type DrawHooks, splitChildren, taggedOf } from './draw.ts'
 import { CoreLayer } from './core-layer.tsx'
 import { EditorViews } from './editor.ts'
@@ -27,7 +27,8 @@ import { RawSource, rawBox } from './raw.ts'
 import { Settings } from './settings.ts'
 import { Shell } from './shell.ts'
 import { type EditorState, EditorStore, type Layer } from './store.ts'
-import { encodeName, tabLabel } from './tab-name.ts'
+import { TabClose } from './tab-close.ts'
+import { encodeName, shownName, tabLabel } from './tab-name.ts'
 import { themeStyle } from './theme.ts'
 import { type Clicked, LAYOUT_OWNER, SKELETON } from './ui-port.ts'
 
@@ -51,21 +52,25 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
 
 const pass = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
-// A press followed on the window until it is released, as a click or a drag
-function track(start: PointerEvent, moved: (event: PointerEvent, dragging: boolean) => void, ended: (event: PointerEvent, how: 'drop' | 'click' | 'cancel') => void): void {
-  const gesture = new DragGesture(start.clientX, start.clientY)
-  const move = (event: PointerEvent) => {
-    if (event.isTrusted) moved(event, gesture.move(event.clientX, event.clientY) === 'dragging')
+// A key still held from a press, not typed into what now has focus
+function dropHeldKey(): void {
+  const held = (event: KeyboardEvent) => {
+    if (!event.repeat) {
+      window.removeEventListener('keydown', held, true)
+      return
+    }
+    event.preventDefault()
+    event.stopImmediatePropagation()
   }
-  const up = (event: PointerEvent) => {
-    window.removeEventListener('pointermove', move, true)
-    window.removeEventListener('pointerup', up, true)
-    window.removeEventListener('pointercancel', up, true)
-    ended(event, event.type === 'pointercancel' || !event.isTrusted ? 'cancel' : gesture.end())
-  }
-  window.addEventListener('pointermove', move, true)
-  window.addEventListener('pointerup', up, true)
-  window.addEventListener('pointercancel', up, true)
+  window.addEventListener('keydown', held, true)
+}
+
+// What is dragged, by its words beside the pointer
+function moveGhost(ghost: HTMLElement, event: PointerEvent, text: string): void {
+  ghost.textContent = text
+  ghost.hidden = false
+  ghost.style.left = `${event.clientX + 12}px`
+  ghost.style.top = `${event.clientY + 12}px`
 }
 
 function start(bridge: WindowBridge): void {
@@ -161,6 +166,7 @@ function start(bridge: WindowBridge): void {
         drawHooks,
         titlePressed: (instance, event) => viewDrag(instance, event),
         titleClicked: (owner, node) => ui.nodeEvent(owner, SKELETON, node, 'click'),
+        closeNote: id => void tabs.close(id),
         state: geometry => {
           if (store.snapshot().layer === 'raw') layRaw()
           ui.state({ ...geometry, views: ui.views.list(settings.value.favorites), editors: views.ids(), current: views.current() })
@@ -188,13 +194,6 @@ function start(bridge: WindowBridge): void {
     target.style.height = `${box.height}px`
   }
 
-  function moveGhost(event: PointerEvent, text: string): void {
-    ghost.textContent = text
-    ghost.hidden = false
-    ghost.style.left = `${event.clientX + 12}px`
-    ghost.style.top = `${event.clientY + 12}px`
-  }
-
   // A view's title dragged onto one of the layout's zones. The zones light up as the pointer moves with no worker asked,
   // and only the drop goes to the layout
   function viewDrag(instance: string, start: PointerEvent): void {
@@ -205,7 +204,7 @@ function start(bridge: WindowBridge): void {
     let outlined = ''
     track(start, (event, dragging) => {
       if (!dragging) return
-      moveGhost(event, text)
+      moveGhost(ghost, event, text)
       const at = onStage(event)
       // Read again on each move, so a layout drawn again mid-drag is outlined and hit where it is now
       zones = theLayers.zones()
@@ -263,7 +262,7 @@ function start(bridge: WindowBridge): void {
   function payloadDrag(owner: string, payload: Payload, start: PointerEvent): void {
     track(start, (event, dragging) => {
       if (!dragging) return
-      moveGhost(event, payload.value)
+      moveGhost(ghost, event, payload.value)
       const target = dropTarget(event, payload)
       if (target === null) showAt(mark, null)
       else if ('editor' in target) showAt(mark, { left: 0, top: 0, width: stage.clientWidth, height: stage.clientHeight })
@@ -440,10 +439,10 @@ function start(bridge: WindowBridge): void {
 
   // ---- the note on screen
 
-  // The note the human picked, by its tab or an open, in main with focus and no layer over it
-  function showNote(id: string): void {
+  // The note the human picked, by its tab or an open, in main with no layer over it and with focus unless told not to
+  function showNote(id: string, focus = true): void {
     ui.noteOpened()
-    views.show(id)
+    views.show(id, focus)
     store.setLayer(null)
   }
 
@@ -452,6 +451,12 @@ function start(bridge: WindowBridge): void {
     store.dropNotice(id)
     notes?.offerAgain(id)
   }
+
+  const tabs = new TabClose({
+    mac, notes: theNotes, views, drawer: theDrawer, store, show: showNote, toNote: focusNote, failed: openFailed,
+    tabHasFocus: id => document.activeElement?.closest<HTMLElement>('.hetu-title')?.dataset.of === id,
+    restore: id => noteActions.restore(id),
+  })
 
   // What a press in the note bar does, about the note it named
   const noteActions: Record<NoteAction, (id: string) => void> = {
@@ -482,22 +487,14 @@ function start(bridge: WindowBridge): void {
   }
 
   // Focus from a note bar button that went: to the layer over the note when one is open, else the note's editor or, with
-  // it not on screen, the title. A key still held from the press isn't typed into what now has focus
+  // it not on screen, the title
   const title = createRef<HTMLElement>()
   function toNote(): void {
     const { layer } = store.snapshot()
     const open = layer === null ? null : document.getElementById(layer)
     if (open === null) focusNote()
     else open.focus()
-    const held = (event: KeyboardEvent) => {
-      if (!event.repeat) {
-        window.removeEventListener('keydown', held, true)
-        return
-      }
-      event.preventDefault()
-      event.stopImmediatePropagation()
-    }
-    window.addEventListener('keydown', held, true)
+    dropHeldKey()
   }
 
   // via names the plugin whose node or frame the human opened the note from, null for a plugin's own open, which isn't the
@@ -511,6 +508,8 @@ function start(bridge: WindowBridge): void {
       const opened = views.instance(id)
       if (via !== null && opened !== undefined) void drawer?.humanOpened(opened, via)
       const at = await place()
+      // Its tab closed meanwhile
+      if (views.instance(id) === undefined) return
       if (at === 'behind') {
         // With no note current nothing the human types can go astray, so it becomes current, still without focus
         if (views.current() === null) views.show(id, false)
@@ -523,9 +522,13 @@ function start(bridge: WindowBridge): void {
       await restFocus()
     } catch (err) {
       if (await place() === 'behind') return
-      const { code, reason } = err as Partial<NoteRefused>
-      store.setFailed(path, openFailedText(path, code ?? 'failed', reason))
+      openFailed(path, err)
     }
+  }
+
+  function openFailed(path: string, err: unknown): void {
+    const { code, reason } = err as Partial<NoteRefused>
+    store.setFailed(path, openFailedText(path, code ?? 'failed', reason))
   }
 
   // The open can come before the page sees focus reach the frame the press was in. The body holds it until then, as it
@@ -639,6 +642,8 @@ function start(bridge: WindowBridge): void {
     coreKey(core)
   }, true)
 
+  window.addEventListener('keydown', event => tabs.key(event), true)
+
   // What the human does after a click on a link mark, which ends the open it gave or the note's focus, or after a drop
   function acted(how: 'press' | 'key'): void {
     acts++
@@ -750,7 +755,7 @@ function start(bridge: WindowBridge): void {
   // Drawn at once, so the stage is first placed under it
   const coreLayer = createRoot(element('core-layer'))
   flushSync(() => coreLayer.render(createElement(CoreLayer, {
-    store, shell, title, views: createRef<HTMLButtonElement>(), act: (id, action) => noteActions[action](id), toNote, layers: { openLayers, menu: menuActs, pickRaw }, windowState: new WindowState(link),
+    store, shell, title, views: createRef<HTMLButtonElement>(), act: (id, action) => noteActions[action](id), reopen: () => void tabs.reopen(), toNote, layers: { openLayers, menu: menuActs, pickRaw }, windowState: new WindowState(link),
   })))
   openLayers.start()
   // The tabs are drawn by placing
@@ -762,12 +767,10 @@ function start(bridge: WindowBridge): void {
   })
   // Any name a note has changes with its path and its unsaved state, so the store tells of each
   const shownNote = ({ current }: EditorState) => (current === null ? undefined : theNotes.opened.get(current))
-  // The window's title. Control characters and the marks that set the direction of text could reorder or hide what the
-  // system draws around a name, so each is U+FFFD
+  // The window's title
   store.watch(state => {
     const path = shownNote(state)?.path
-    const name = path?.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, '').replace(/[\p{Cc}\p{Bidi_Control}]/gu, '\ufffd')
-    return name === undefined ? 'hetu' : `${name} - hetu`
+    return path === undefined ? 'hetu' : `${shownName(path)} - hetu`
   }, title => {
     document.title = title
   })

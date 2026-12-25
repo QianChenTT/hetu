@@ -54,6 +54,8 @@ type Hooks = {
   titlePressed(instance: string, event: PointerEvent): void
   // A title the layout placed was clicked
   titleClicked(owner: string, node: string): void
+  // The close of a note's tab was clicked, or Delete pressed on the tab
+  closeNote(instance: string): void
   // Placing changed what the layout plans from
   state(state: Omit<LayoutState, 'views' | 'editors' | 'current'>): void
   // Placing showed a view or took one away, which the views menu says
@@ -379,7 +381,13 @@ export class Layers {
         if (event.isTrusted && event.button === 0 && instance?.startsWith('v') === true) this.hooks.titlePressed(instance, event)
       })
       element.addEventListener('click', event => {
-        if (event.isTrusted) this.hooks.titleClicked(element?.dataset.layout ?? '', id)
+        if (!event.isTrusted) return
+        const instance = element?.dataset.of ?? ''
+        if (instance.startsWith('n') && event.target instanceof Element && event.target.closest('.tab-close') !== null) {
+          this.tabStrips.hold(id)
+          return this.hooks.closeNote(instance)
+        }
+        this.hooks.titleClicked(element?.dataset.layout ?? '', id)
       })
       this.parts.lifted.append(element)
       this.lifted.set(id, element)
@@ -478,13 +486,18 @@ export class Layers {
     }
   }
 
-  // Arrows, Home and End move focus along the strip a title is in, Enter and Space pick it as a click does. No other key
-  // does anything, and none goes to a frame
+  // Arrows, Home and End move focus along the strip a title is in, Enter and Space pick it as a click does and Delete
+  // closes a note's. No other key does anything, and none goes to a frame
   private titleKey(element: HTMLElement, id: string, event: KeyboardEvent): void {
     if (!event.isTrusted || event.altKey || event.ctrlKey || event.metaKey) return
     if (picksTab(event.key)) {
       event.preventDefault()
       if (!event.repeat) this.hooks.titleClicked(element.dataset.layout ?? '', id)
+      return
+    }
+    if (event.key === 'Delete' && element.dataset.of?.startsWith('n') === true) {
+      event.preventDefault()
+      if (!event.repeat) this.hooks.closeNote(element.dataset.of)
       return
     }
     const strip = this.strips.get(element.dataset.strip ?? '')

@@ -108,14 +108,20 @@ export type Arranged = {
 
 // The widths of every tab given the room. more is the room +n takes. A lone tab fills the strip when fill says so, as a
 // view's title does, and else hugs its name like any other. With keepAll no tab goes behind +n: past the room at their
-// least each gives way to an even share
-export function arrange(tabs: readonly TabIn[], room: number, more: number, fill = false, keepAll = false): Arranged {
+// least each gives way to an even share. held is the widths a strip keeps for a while after a close, taken while they fit
+// and every tab has one
+export function arrange(tabs: readonly TabIn[], room: number, more: number, fill = false, keepAll = false, held?: ReadonlyMap<string, number>): Arranged {
   if (tabs.length === 0) return { shown: [], hidden: [] }
   if (tabs.length === 1) return { shown: [{ id: tabs[0]!.id, width: Math.floor(fill ? room : Math.min(tabs[0]!.natural, room)) }], hidden: [] }
   if (keepAll) {
     const share = Math.floor(room / tabs.length)
     tabs = tabs.map(tab => ({ ...tab, least: Math.min(tab.least, share) }))
   }
+  const kept = tabs.flatMap(({ id }) => {
+    const width = held?.get(id)
+    return width === undefined ? [] : [{ id, width }]
+  })
+  if (kept.length === tabs.length && kept.reduce((sum, { width }) => sum + width, 0) <= room) return { shown: kept, hidden: [] }
   const total = tabs.reduce((sum, tab) => sum + tab.natural, 0)
   if (total <= room) return { shown: tabs.map(tab => ({ id: tab.id, width: tab.natural })), hidden: [] }
   // Shrinking: every tab at its least fits, so they give way together

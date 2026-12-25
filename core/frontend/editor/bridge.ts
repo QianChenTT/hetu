@@ -50,10 +50,11 @@ export type PortLike = {
 
 // The keys the drawer takes for itself before CodeMirror or any binding: the raw view, save and Quit
 export const CORE_KEYS: readonly string[] = Object.freeze(['Mod-/', 'Mod-s', 'Mod-q'])
-// No binding takes these: the core keys, the raw view's key where / needs Shift, and the editor's own copy, cut, paste,
-// undo, redo and select all
+// No binding takes these: the core keys, the raw view's key where / needs Shift, the editor's own copy, cut, paste, undo,
+// redo and select all, and the tabs' own close, reopen, next and previous. Ctrl+Tab is named Mod-Tab off macOS
 export const RESERVED_KEYS: readonly string[] = Object.freeze([
   ...CORE_KEYS, 'Mod-Shift-/', 'Mod-c', 'Mod-x', 'Mod-v', 'Mod-z', 'Mod-y', 'Mod-Shift-z', 'Mod-a',
+  'Mod-w', 'Mod-Shift-t', 'Ctrl-Tab', 'Ctrl-Shift-Tab', 'Mod-Tab', 'Mod-Shift-Tab',
 ])
 
 // read is the plugin's luoshu.read and uiRead its ui.read, which counts only for a note the human opened
