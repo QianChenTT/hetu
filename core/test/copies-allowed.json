@@ -353,18 +353,6 @@
     {
       "files": [
         "core/backend/providers/luoshu/luoshu.ts",
-        "core/lib/canonical.ts"
-      ],
-      "hash": "15dc1334c925a1d2",
-      "at": [
-        "core/backend/providers/luoshu/luoshu.ts:358-365",
-        "core/lib/canonical.ts:198-203"
-      ],
-      "judged": "not yet"
-    },
-    {
-      "files": [
-        "core/backend/providers/luoshu/luoshu.ts",
         "core/lib/clean-env.ts"
       ],
       "hash": "32644c2af2a75255",
