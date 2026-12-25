@@ -3,11 +3,10 @@ import type { ElectronApplication, Locator, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defaultSwitches, type Plugin, StateStore, type Switches } from '../../backend/boot/state.ts'
 import { ask, openTrusted } from '../drive.ts'
-import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
 import { editLimit, openInstall, rowOf, switchOf } from '../trusted-rows.ts'
 import { FIRST_IN_LINE_WAIT } from '../waits.ts'
 import { drawNow, hearDraws } from './draw-number.ts'
-import { cleanup, editorPage, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows, QUIET } from './helpers.ts'
+import { cleanup, editorPage, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows, QUIET, addPlugin } from './helpers.ts'
 
 // The trusted window's tabs: what a press, an Enter, a focus and a field half typed live through, the Tab order, the
 // Advanced fold, the window's scroll and what it does when its screen can't be built
@@ -20,12 +19,10 @@ const limitLine = (value: number) => `Set the limit Time to start (ms) to ${valu
 // reader reads notes and reaches the network, each of its items with a switch
 async function started(switches: Partial<Switches> = {}, reader: Partial<Plugin> = {}): Promise<{ dataDir: string, app: ElectronApplication, editor: Page }> {
   const dataDir = await temp()
-  const store = new StateStore(dataDir)
-  await store.writeSwitches({ ...defaultSwitches(), ...switches })
+  await new StateStore(dataDir).writeSwitches({ ...defaultSwitches(), ...switches })
   await setUp(dataDir)
-  const root = path.join(dataDir, 'plugins', 'reader')
-  await writeFolder(root, filesFor(workerManifest('reader', { capabilities: [{ type: 'luoshu.read', paths: ['**'] }] }), { 'worker.js': QUIET }))
-  await writeApproved(store, 'reader', root, { granted: [{ type: 'luoshu.read', paths: ['**'] }], ...reader })
+  const read = [{ type: 'luoshu.read' as const, paths: ['**'] }]
+  await addPlugin(dataDir, 'reader', { capabilities: read }, { 'worker.js': QUIET }, { granted: read, ...reader })
   const app = await launch(dataDir, { HETU_INSTALL_DIR: await temp(), HETU_NO_RELAUNCH: '1' })
   const editor = await editorPage(app)
   await hearDraws(app)

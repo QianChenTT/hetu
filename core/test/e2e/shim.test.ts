@@ -8,10 +8,8 @@ import { pipeName } from '../../api/pipe.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { DOOR_FILE } from '../../backend/plugins-manager/verify.ts'
 import { hashFiles, readFiles } from '../../lib/hash-files.ts'
-import { buildPlugin } from '../../sdk/build/esbuild.ts'
-import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { CORE_ANSWER, FIRST_IN_LINE_WAIT } from '../waits.ts'
-import { appCommand, assertAppBuilt, cleanup, editorPage, env, launch, logged, pageAt, repo, sandboxArgs, temp, tick, until, visibleWindows } from './helpers.ts'
+import { appCommand, assertAppBuilt, cleanup, editorPage, env, launch, logged, pageAt, repo, sandboxArgs, temp, tick, until, visibleWindows, addPlugin, builtWorker } from './helpers.ts'
 
 // The shim's proof: hetu.exe --mcp-stdio twice against a running hetu with the shipped http and a fake mcp in the
 // test install only. The first claude-code session waits for one Confirm in the trusted window, the second joins with
@@ -53,15 +51,10 @@ async function install(): Promise<string> {
 // A data folder with the fake mcp in the plugin folder, approved unsigned by its hash
 async function data(): Promise<string> {
   const dataDir = await temp()
-  const source = await temp()
-  await writeFolder(source, { 'src/worker.ts': mcp })
-  const [built] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
-  const root = path.join(dataDir, 'plugins', 'mcp')
+  const built = await builtWorker(mcp)
   const role = { type: 'door.handle' as const }
-  await writeFolder(root, filesFor(workerManifest('mcp', { capabilities: [role] }), { 'worker.js': built!.text }))
-  const store = new StateStore(dataDir)
-  await writeApproved(store, 'mcp', root, { signer: null, granted: [role] })
-  await store.writeSwitches({ ...defaultSwitches(), allowUnsigned: [hashFiles(await readFiles(root))] })
+  const root = await addPlugin(dataDir, 'mcp', { capabilities: [role] }, { 'worker.js': built }, { signer: null, granted: [role] })
+  await new StateStore(dataDir).writeSwitches({ ...defaultSwitches(), allowUnsigned: [hashFiles(await readFiles(root))] })
   return dataDir
 }
 

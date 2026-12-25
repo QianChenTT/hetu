@@ -4,7 +4,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { FIRST_IN_LINE_WAIT } from '../waits.ts'
-import { cleanup, editorPage, launch, logged, pageAt, temp, tick, until, visibleWindows } from './helpers.ts'
+import { cleanup, editorPage, launch, logged, pageAt, temp, tick, until, visibleWindows, ready } from './helpers.ts'
 import { ask, stubPicker, type Reply } from '../drive.ts'
 
 afterEach(cleanup)
@@ -32,10 +32,7 @@ async function started(): Promise<{ app: ElectronApplication, editor: Page, data
   await mkdir(path.join(notes, '.git'), { recursive: true })
   await writeFile(path.join(notes, '.git', 'config'), '[core]\n')
   await writeFile(path.join(notes, 'a.md'), 'note a')
-  const app = await launch(dataDir)
-  const editor = await editorPage(app)
-  await until(() => logged(dataDir, 'core.ready'))
-  return { app, editor, dataDir, notes }
+  return { ...await ready(dataDir), dataDir, notes }
 }
 
 describe('the luoshu in the install', () => {

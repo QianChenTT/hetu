@@ -128,8 +128,9 @@ export function configFor(stage: string, kind: PackageKind, fuses: Readonly<Reco
 }
 
 // The stage, the package around it and, beside a setup, the unsigned update file and a SHA256SUMS file over both. The
-// tool sits behind this one function and every proof tests what it made
-export async function packageHetu(kind: PackageKind): Promise<{ appOutDir: string, made: string[] }> {
+// tool sits behind this one function and every proof tests what it made. staged is called once hetu's part is built,
+// right before electron-builder starts
+export async function packageHetu(kind: PackageKind, staged?: () => void): Promise<{ appOutDir: string, made: string[] }> {
   // The driven build takes the inspector and the environment's folders, so it never ships
   if (kind.target === 'installer' && !kind.locked) throw new Error('an installer is built only around a locked build')
   const stage = path.join(kind.out, 'stage')
@@ -143,6 +144,7 @@ export async function packageHetu(kind: PackageKind): Promise<{ appOutDir: strin
   // From Electron 42 npm ci fetches no binary: the package fetches it, checked against its checksums, the first time it
   // is required. electronDist reads the folder directly, so a fresh checkout has none until this runs
   require('electron')
+  staged?.()
   const made = await build({
     targets: platform.createTarget(kind.target === 'installer' && process.platform === 'win32' ? ['nsis'] : ['dir'], arch),
     config: configFor(stage, kind, fuses),
