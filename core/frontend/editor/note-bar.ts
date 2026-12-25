@@ -14,6 +14,7 @@ export function refusalText(code: string, reason?: string): string {
   if (reason === 'too-large') return 'This note is past the size hetu takes, so it can\'t be saved or kept as a draft'
   if (code === 'unavailable') return 'No notes folder is picked, so nothing can be saved'
   if (code === 'folder-leaving') return 'Another notes folder is being picked, so nothing can be saved now'
+  if (code === 'folder-unknown') return 'hetu couldn\'t tell which notes folder this note is in, so your text wasn\'t kept as a draft. Save the note'
   if (code === 'throttled') return 'hetu is busy, so not every note is listed yet. Open this again in a moment'
   return `hetu refused: ${code}${reason === undefined ? '' : ` (${reason})`}`
 }

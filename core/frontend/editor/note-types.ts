@@ -46,9 +46,11 @@ export class NoteRefused extends Error {
 
 export type OpenNote = {
   readonly instance: string
+  // The id of the notes folder it was opened in, which its drafts are kept with, null until it could be read
+  folder: string | null
   // The path the luoshu resolved, never the spelling it was opened under, the new one once hetu moved the note
   path: string
-  // Where its draft is kept, worked out once and again when the note leaves its path
+  // Where its draft is kept, worked out once and again when the note leaves its path, empty with no folder
   key: string
   // Where its draft goes once the note leaves its path
   goneKey: string

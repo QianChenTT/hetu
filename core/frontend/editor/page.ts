@@ -743,7 +743,7 @@ function start(bridge: WindowBridge): void {
   const loaded = settings.load().then(() => ui.arrangementLoaded(settings.arrangement))
   shell.start()
   // First of what reads a note
-  const parts = { views, store, notes: theNotes, drawer: theDrawer, layers: theLayers, raw, named: window }
+  const parts = { views, store, notes: theNotes, drawer: theDrawer, layers: theLayers, raw }
   void new NotesFolder(link, theNotes, folderPage(parts, loaded, () => pickRaw(null))).start()
   theNotes.start()
   theDrawer.start()
