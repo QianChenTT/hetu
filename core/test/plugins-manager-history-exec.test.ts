@@ -1,3 +1,4 @@
+import { mkdir, realpath, rm, symlink } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { StateStore } from '../backend/boot/state.ts'
@@ -120,6 +121,50 @@ describe('exec\'s view of the grants', () => {
     await made.pluginsManager.apply({ kind: 'plugin.off', plugin: 'git' })
     expect(made.exec.views.at(-1)!.plugins).toEqual({})
     expect(made.exec.views.length).toBeGreaterThanOrEqual(4)
+  })
+
+  it('holds the real path of every folder picked in the run, as it was at its pick and when it was left', async () => {
+    const made = await started()
+    const picked = () => Promise.all(made.exec.views.at(-1)!.picked)
+    const at = (name: string) => path.join(real, name)
+    const real = await realpath(made.base)
+    for (const name of ['one', 'two', 'three', 'school']) await mkdir(path.join(made.base, name))
+    const link = path.join(made.base, 'link')
+    const pick = (folder: string) => made.pluginsManager.apply({ kind: 'luoshu.pick', folder })
+    expect(await picked()).toEqual([])
+    await symlink(path.join(made.base, 'one'), link, 'junction')
+    await pick(link)
+    expect(await picked()).toEqual([at('one')])
+    const count = made.exec.views.length
+    await made.pluginsManager.apply({ kind: 'exec.anyCommand', plugin: 'git', on: true })
+    expect(made.exec.views.length).toBeGreaterThan(count)
+    expect(await picked()).toEqual([at('one')])
+    // The link leads elsewhere by the time its folder is left, then elsewhere again
+    await rm(link)
+    await symlink(path.join(made.base, 'two'), link, 'junction')
+    await pick(path.join(made.base, 'school'))
+    await rm(link)
+    await symlink(path.join(made.base, 'three'), link, 'junction')
+    expect(await picked()).toEqual([at('one'), at('two'), at('school')])
+  })
+
+  it('holds the folder the run started with, and one picked while exec is off once it is on again', async () => {
+    const exec = fakeExec()
+    let first = ''
+    const made = await harness({
+      modules: { exec }, switches: { off: ['exec'] },
+      before: async ({ dataDir }) => {
+        first = path.join(path.dirname(dataDir), 'notes')
+        await mkdir(first)
+        await new StateStore(dataDir).writeLuoshu({ folder: first })
+      },
+    })
+    await made.pluginsManager.start()
+    const second = path.join(made.base, 'school')
+    await mkdir(second)
+    await made.pluginsManager.apply({ kind: 'luoshu.pick', folder: second })
+    await made.pluginsManager.apply({ kind: 'plugin.on', plugin: 'exec' })
+    expect(await Promise.all(exec.views.at(-1)!.picked)).toEqual(await Promise.all([first, first, second].map(folder => realpath(folder))))
   })
 
   // Exec keeps its own list with the gate off, so an item the human switched off leaves that list too. Otherwise the
