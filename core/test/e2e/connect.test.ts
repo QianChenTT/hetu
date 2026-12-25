@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { FIRST_IN_LINE_MS } from '../../api/trusted.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { APP_STARTED, FIRST_IN_LINE_WAIT } from '../waits.ts'
+import { markConfirm, marksOf } from './confirm-marks.ts'
 import { command, fakeDoor, handleRefusals, installDoor, outcome, reports, startedWith, writeHolder } from './door-driver.ts'
+import { drawNow, hearDraws } from './draw-number.ts'
 import { cleanup, logged, pageAt, temp, tick, until, visibleWindows, setUp } from './helpers.ts'
 import { ask } from '../drive.ts'
 
@@ -40,6 +42,7 @@ const collect = async (worker: Worker, handle: string) => (await command(worker,
 // The trusted page, with the test's clock just before the click that showed it. main's input delay starts at the show,
 // so no later than that
 async function trustedPage(app: ElectronApplication, editor: Page): Promise<{ page: Page, clicked: number }> {
+  await hearDraws(app)
   const notice = editor.getByRole('button', { name: 'A client asks to connect through "mcp-http-handler"' })
   await notice.waitFor()
   await tick(FIRST_IN_LINE_WAIT)
@@ -49,25 +52,6 @@ async function trustedPage(app: ElectronApplication, editor: Page): Promise<{ pa
   await until(async () => (await visibleWindows(app)).includes('hetu://trusted/'))
   return { page, clicked }
 }
-
-type Marks = { shown?: number, enabled?: number }
-
-// Put in the trusted page before its own code runs: when a request's heading first showed and when its Confirm first
-// turned enabled after, each by the page's clock, so a slow machine can't make the check of the delay miss it
-function markConfirm(): void {
-  if (!location.href.startsWith('hetu://trusted/')) return
-  const marks: Marks = {}
-  ;(window as unknown as { confirmMarks: Marks }).confirmMarks = marks
-  new MutationObserver(() => {
-    const request = document.querySelector('section.request')
-    if (request === null || request.querySelector('h1') === null) return
-    marks.shown ??= performance.now()
-    const confirm = [...request.querySelectorAll('button')].find(button => button.textContent === 'Confirm')
-    if (marks.enabled === undefined && confirm !== undefined && !confirm.disabled) marks.enabled = performance.now()
-  }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled'] })
-}
-
-const marksOf = (page: Page) => page.evaluate(() => ({ ...(window as unknown as { confirmMarks: Marks }).confirmMarks }))
 
 describe('a connect in the trusted window', () => {
   it('shows the host first, the name and the label in quotes, takes no Confirm inside the delay and hands the yes once', async () => {
@@ -91,12 +75,12 @@ describe('a connect in the trusted window', () => {
     ])
     expect(await page.locator('section.request').getByRole('button').allInnerTexts()).toEqual(['Cancel', 'Confirm'])
 
-    // Inside the delay the core refuses a Confirm sent anyway. Sent only while the test's clock is in the first half of
-    // the delay since the click, the rest left for the call to reach main. A slower machine skips it, the delay checked
-    // by the marks below
+    // Inside the delay the core refuses a Confirm sent anyway, for the drawing on screen. Sent only while the test's
+    // clock is in the first half of the delay since the click, the rest left for the call to reach main. A slower
+    // machine skips it, the delay checked by the marks below
     const id = ((await ask(editor, 'core.status')).result as { pending: { id: string }[] }).pending[0]!.id
     if (Date.now() - clicked < FIRST_IN_LINE_MS / 2) {
-      expect((await ask(page, 'security.confirm', { requestId: id, draw: 1 })).refusal?.code).toBe('throttled')
+      expect((await ask(page, 'security.confirm', { requestId: id, draw: await drawNow(app) })).refusal?.code).toBe('throttled')
       expect(await collect(worker, handle)).toEqual({ answer: 'waiting' })
     }
 
@@ -137,9 +121,10 @@ describe('a connect in the trusted window', () => {
     await until(async () => ((await ask(editor, 'core.status')).result as { pending: unknown[] }).pending.length === 0)
     await tick(FIRST_IN_LINE_WAIT)
     // Sent by a script the core counts it for nothing. With a real press just before, it finds the request gone
-    expect((await ask(page, 'security.confirm', { requestId: id, draw: 1 })).refusal?.code).toBe('throttled')
+    const draw = await drawNow(app)
+    expect((await ask(page, 'security.confirm', { requestId: id, draw })).refusal?.code).toBe('throttled')
     await page.locator('header').click()
-    expect((await ask(page, 'security.confirm', { requestId: id, draw: 1 })).refusal?.code).toBe('not-found')
+    expect((await ask(page, 'security.confirm', { requestId: id, draw })).refusal?.code).toBe('not-found')
     // The door started again reaches the holder as its second incarnation, which asks about the old handle
     await until(async () => (await reports(worker)).some(report => report.incarnation === 2), APP_STARTED)
     const after = await command(worker, 'collect', { handle: second })

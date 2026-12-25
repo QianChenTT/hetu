@@ -1,11 +1,14 @@
+import path from 'node:path'
 import type { CDPSession, ElectronApplication, Locator, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { FIRST_IN_LINE_MS, INPUT_DELAY_MS } from '../../api/trusted.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { ask, openTrusted, type Reply } from '../drive.ts'
+import { filesFor, workerManifest, writeFolder } from '../plugins-manager-fakes.ts'
 import { FIRST_IN_LINE_WAIT, WINDOW_PAINTED } from '../waits.ts'
+import { markConfirm, marksOf } from './confirm-marks.ts'
 import { drawNow, hearDraws } from './draw-number.ts'
-import { cleanup, editorPage, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows } from './helpers.ts'
+import { cleanup, editorPage, launch, logged, pageAt, records, setUp, temp, tick, until, visibleWindows, QUIET } from './helpers.ts'
 
 // Main refuses an early press by itself, in the built app, on a slow page and with main stuck, the page's grey working or
 // not (EP-88). What a press is and how each Confirm is judged by it is runtime-trusted.test.ts and join.test.ts
@@ -24,10 +27,11 @@ async function held(editor: Page, value: number): Promise<string> {
   return (reply.result as { held: string }).held
 }
 
-async function started(): Promise<{ dataDir: string, app: ElectronApplication, editor: Page }> {
+async function started(prepare: (dataDir: string) => Promise<void> = async () => {}): Promise<{ dataDir: string, app: ElectronApplication, editor: Page }> {
   const dataDir = await temp()
   await new StateStore(dataDir).writeSwitches(defaultSwitches())
   await setUp(dataDir)
+  await prepare(dataDir)
   const app = await launch(dataDir, { HETU_INSTALL_DIR: await temp(), HETU_NO_RELAUNCH: '1' })
   const editor = await editorPage(app)
   await hearDraws(app)
@@ -188,5 +192,29 @@ describe('a click 40 ms after the window showed or gained focus, main stuck for 
     if (broken) await clickAt(cdp, at)
     else await button(page, 'Confirm').click()
     await until(() => logged(dataDir, 'security.applied', { kind: 'limit.set', by: 'confirm' }))
+  })
+})
+
+// With the view off a window's own ask applies with no Confirm, so the request is the core's, for a plugin found with no
+// approval
+describe('the security view switched off', () => {
+  it('leaves a Confirm grey for the whole second, then one click on it counts', async () => {
+    const { dataDir, app, editor } = await started(async dataDir => {
+      await new StateStore(dataDir).writeSwitches({ ...defaultSwitches(), off: ['security-view'] })
+      await writeFolder(path.join(dataDir, 'plugins', 'found'), filesFor(workerManifest('found', { capabilities: [] }), { 'worker.js': QUIET }))
+    })
+    await until(async () => (await pending(editor)).length === 1, WINDOW_PAINTED, 'the approval waiting')
+    await app.context().addInitScript(markConfirm)
+    const page = await opened(app, editor)
+    await until(async () => (await marksOf(page)).enabled !== undefined, WINDOW_PAINTED, 'Confirm live')
+    const marks = await marksOf(page)
+    expect(marks.enabled! - marks.shown!).toBeGreaterThanOrEqual(FIRST_IN_LINE_MS)
+    expect(await logged(dataDir, 'security.confirm')).toBe(false)
+
+    await button(page, 'Confirm').click()
+    await until(() => logged(dataDir, 'security.applied', { kind: 'plugin.approve', target: 'found', by: 'confirm' }))
+    expect(await pending(editor)).toEqual([])
+    const confirms = (await records(dataDir)).filter(record => record.event === 'security.confirm')
+    expect(confirms).toMatchObject([{ kind: 'plugin.approve', target: 'found', by: 'confirm' }])
   })
 })
