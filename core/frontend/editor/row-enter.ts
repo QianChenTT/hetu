@@ -1,7 +1,7 @@
-import type { Enter } from '../../api/ui.ts'
+import { type Enter, nodeIn, type UiNode } from '../../api/ui.ts'
 
-// Enter in an input whose plugin named the row it stands for (D-930): which note it opens, with no DOM, so the SDK's
-// fake drawer decides by the same code. Only a plain Enter of the human's own, not a held key's repeat and not one an
+// Enter in an input whose plugin named the row it stands for (D-930): which note it opens, with no DOM in RowEnter, so the
+// SDK's fake drawer decides by the same code. Only a plain Enter of the human's own, not a held key's repeat and not one an
 // input method takes, opens a row. The note is taken as the key goes down, so a row drawn anew after it changes
 // nothing. With rows older than the text it is taken from the draw that catches up within ENTER_WAIT_MS, unless the
 // human did anything since
@@ -48,4 +48,24 @@ export class RowEnter {
     const note = at.note(at.enter.node)
     return note === null ? null : { note, acts: waiting.acts }
   }
+}
+
+// Whether Enter stands for another row now, or for one of other text's rows, which may sit elsewhere
+export const namesAnew = (was: Enter | undefined, now: Enter): boolean => was?.node !== now.node || was.typed !== now.typed
+
+// The row holding this node scrolled into sight, its list alone moved and no further than it takes, answering how many
+// lists moved. The scroll draws the rows then on screen as the human's own does
+export function intoSight(id: string, drawn: Iterable<{ node: UiNode, element: HTMLElement }>): number {
+  let moved = 0
+  for (const { node, element } of drawn) {
+    const at = node.kind === 'list' ? node.rows.findIndex(row => nodeIn(row, id) !== null) : -1
+    const room = element.clientHeight
+    if (node.kind !== 'list' || at === -1 || room === 0) continue
+    const top = at * node.rowHeight
+    const to = Math.min(top, Math.max(element.scrollTop, top + node.rowHeight - room))
+    if (to === element.scrollTop) continue
+    element.scrollTop = to
+    moved++
+  }
+  return moved
 }

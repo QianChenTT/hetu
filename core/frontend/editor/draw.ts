@@ -1,8 +1,8 @@
-import { type Enter, nodeIn, type NodeEventType, noteOn, type Payload, type PayloadType, type UiNode } from '../../api/ui.ts'
+import { type NodeEventType, noteOn, type Payload, type PayloadType, type UiNode } from '../../api/ui.ts'
 import { dividerRange, type ColumnDivider, columnMove, columnRange, stepSizes } from './drag.ts'
 import { dividerDelta } from './keys.ts'
 import { dividerName } from './layout/arrange.ts'
-import { type EnterInput, RowEnter } from './row-enter.ts'
+import { type EnterInput, intoSight, namesAnew, RowEnter } from './row-enter.ts'
 import { LAYOUT_OWNER, SKELETON } from './ui-port.ts'
 
 // One plugin's tree drawn with the drawer's own elements. Nodes are kept by id, so a redraw changes elements in place
@@ -120,27 +120,12 @@ export class TreeView {
     }
     // For the input holding focus alone, so a draw naming rows for many inputs looks through its lists once
     const named = focused === null ? undefined : this.named.get(focused.id)
-    if (named !== undefined) this.intoSight(named)
+    if (named !== undefined) this.writes += intoSight(named, this.held.values())
     // Read before focus is put back, which would count as an act of the human's
     const entered = this.rowEnter.drawn(id => this.inputNow(id))
     this.refocus(focused)
     if (entered !== null) this.hooks.rowEntered(entered.note, entered.acts)
     return this.writes
-  }
-
-  // The row holding this node scrolled into sight, its list alone moved and no further than it takes. The scroll draws the
-  // rows then on screen as the human's own does
-  private intoSight(id: string): void {
-    for (const { node, element } of this.held.values()) {
-      const at = node.kind === 'list' ? node.rows.findIndex(row => nodeIn(row, id) !== null) : -1
-      const room = element.clientHeight
-      if (node.kind !== 'list' || at === -1 || room === 0) continue
-      const top = at * node.rowHeight
-      const to = Math.min(top, Math.max(element.scrollTop, top + node.rowHeight - room))
-      if (to === element.scrollTop) continue
-      element.scrollTop = to
-      this.writes++
-    }
   }
 
   // An input as Enter in it reads it, null when the tree draws none of that id that takes text
@@ -651,9 +636,6 @@ export class TreeView {
     return this.held.get(id)?.node.accepts ?? []
   }
 }
-
-// Whether Enter stands for another row now, or for one of other text's rows, which may sit elsewhere
-const namesAnew = (was: Enter | undefined, now: Enter): boolean => was?.node !== now.node || was.typed !== now.typed
 
 // The children of a split drawn by the drawer, its dividers left out
 export function splitChildren(split: HTMLElement): HTMLElement[] {
