@@ -75,6 +75,7 @@ jobs:
           HETU_TIER0_BASELINE: none
           HETU_QUIT_PROBE: ${{ github.workspace }}/quit-probe.txt
           HETU_QUIT_MINUTES: '15'
+          HETU_PROBE_BLOBS: ${{ (matrix.shard == 1 || matrix.shard == 3) && 8 || 1 }}
         run: npm run tier0 -- --public-log --maxWorkers=3 quit-loop
 
       - name: what the quits did

@@ -24,6 +24,7 @@ const DISK = `const fs=require('fs'),p=require('path');const f=p.join(process.ar
 export function quitLoop(name: string, profile: Profile, seeded: boolean, minutes: number) {
   let end = 0
   for (let n = 1; n <= 400; n++) it(`quits over and over: ${name} ${n}`, { timeout: 400_000 }, async context => {
+    if (end === 0) say(`${name}: gits at once ${process.env.HETU_PROBE_BLOBS ?? 'not set'}`)
     end ||= Date.now() + minutes * 60_000
     if (Date.now() > end) return
     const stalls: string[] = []

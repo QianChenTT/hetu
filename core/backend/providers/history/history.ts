@@ -44,7 +44,7 @@ const NO_COMMIT = '0'.repeat(40)
 const OPENS = 3
 // How many gits store a commit's notes at once. One after another, 64 of them outlast the time a stopped plugin gets on a
 // slow machine, so a quit cuts the commit off and the next start makes it all over again
-export const BLOBS_AT_ONCE = 8
+export const BLOBS_AT_ONCE = Number(process.env.HETU_PROBE_BLOBS ?? 8) // diagnostic, never merged
 const BRANCH = 'refs/heads/main'
 // Every lock the git commands run here take, left in the repo when one is ended mid-write: read-tree, update-index and
 // write-tree the index's, update-ref the branch's and HEAD's or a reftable's list, init HEAD's and the config's
