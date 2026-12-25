@@ -5,7 +5,7 @@
 // notes in the background, as any plugin's `editor.open` does
 import { defaultLimits } from '../../core/api/limits.ts'
 import { RELAY_LIMITS } from '../../core/api/rate.ts'
-import type { FakeCore } from './model.ts'
+import type { FakeCore } from './fake-core.ts'
 import { HAND, loaded, params, REAL, sink, state, tell } from './bridge.ts'
 
 const limits = Object.fromEntries(RELAY_LIMITS.map(name => [name, defaultLimits[name]]))

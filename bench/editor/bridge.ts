@@ -1,10 +1,10 @@
-// The fake core behind the preload's bridge, the one seam between the editor page and main (window-bridge.ts). It hands
-// each call to the model, which keeps the notes folder in memory from the state named in ?state=, then sends the events
-// the call raised and its reply in that order. The same model answers each plugin worker's port (plugins.ts), and a
+// The preload's bridge with the fake core behind it, the one seam between the editor page and main (window-bridge.ts). It
+// hands each call to the fake core, which keeps the notes folder in memory from the state named in ?state=, then sends the events
+// the call raised and its reply in that order. The same fake core answers each plugin worker's port (plugins.ts), and a
 // change one makes is told to the window and to the other plugins that subscribed. A reload starts the state again.
 // Imported before page.ts, which reads window.hetu as it loads
 import type { WindowBridge } from '../../core/frontend/preload/window-bridge.ts'
-import { FakeCore, type CoreEvent, type Manifest, type PluginInfo } from './model.ts'
+import { FakeCore, type CoreEvent, type Manifest, type PluginInfo } from './fake-core.ts'
 import { states } from './states.ts'
 import { startMaximized, tellWindow, windowAction } from './window.ts'
 

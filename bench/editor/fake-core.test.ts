@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FakeCore, type Manifest } from './model.ts'
+import { FakeCore, type Manifest } from './fake-core.ts'
 
 const manifest = (id: string, capabilities: Manifest['capabilities']): Manifest => ({ id, name: id, version: '0.1.0', entries: {}, capabilities })
 const core = (folder: 'full' | 'empty' = 'full', extra = {}) =>
