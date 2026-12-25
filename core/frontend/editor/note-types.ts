@@ -18,7 +18,8 @@ export type NoteNotice =
   // gone marks one offered on a tab whose note is not at its path, another one offered after an answered one
   | { kind: 'draft', instance: string, path: string, at: number, changedSince: boolean, gone?: true, another?: true }
   // clean marks a tab with nothing unsaved until the notice, whose text is kept as unsaved from then on
-  | { kind: 'stale' | 'locked', instance: string, path: string } | { kind: 'outside', instance: string, path: string, clean?: true }
+  // unkept marks a save refused whose text couldn't be kept as a draft either
+  | { kind: 'stale' | 'locked', instance: string, path: string, unkept?: true } | { kind: 'outside', instance: string, path: string, clean?: true }
   // kept says whether the tab's unsaved text is kept as a draft
   | { kind: 'gone', instance: string, path: string, kept: boolean }
   | { kind: 'refused', instance: string, path: string, code: string, reason?: string }
