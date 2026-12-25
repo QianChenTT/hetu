@@ -424,8 +424,7 @@ export abstract class PluginsChanges extends PluginsInventory {
     this.putEntry(id, entry)
     // The human switching a plugin on is the human's restart of it
     if (on) k.held = null
-    this.bump()
-    this.replan()
+    this.bump(true)
   }
 
   // The entry from the one read the request was made on: its hash, version and the manifest's grants
@@ -435,8 +434,7 @@ export abstract class PluginsChanges extends PluginsInventory {
       throw new Error(`nothing to approve for ${id}`)
     }
     await this.writeClassed(id, this.classes('approve', id, this.approval(k), confirm))
-    this.bump()
-    this.replan()
+    this.bump(true)
   }
 
   // The entry goes first so nothing can run, then the plugin stops with its dependents, then its code, storage and
@@ -479,8 +477,7 @@ export abstract class PluginsChanges extends PluginsInventory {
   // it waits for approval as a start finds it
   private async cleared(k: Known): Promise<void> {
     const { id } = k
-    this.bump()
-    this.replan()
+    this.bump(true)
     await this.pumped()
     const gone = await clear(folders.plugins(this.dataDir, id)).then(() => true, () => {
       this.note('fault', { plugin: id, step: 'remove' })
@@ -688,7 +685,6 @@ export abstract class PluginsChanges extends PluginsInventory {
     k.place = placeOf('folder')
     await this.allowBuild(old.contentHash, entry.contentHash)
     if (k.held?.reason === 'update') k.held = null
-    this.bump()
-    this.replan()
+    this.bump(true)
   }
 }

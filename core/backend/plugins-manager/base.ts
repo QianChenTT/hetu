@@ -517,13 +517,12 @@ ${capabilityKey(change.capability)}`)
   protected async writeSwitches(next: { [K in keyof Switches]: unknown }): Promise<void> {
     await this.store.writeSwitches(next)
     this.state = { ...this.state, switches: next as Switches }
-    this.bump()
-    this.replan()
+    this.bump(true)
   }
 
   // One applied change: a new grants snapshot pushed to the gate, exec's view of the grants renewed with it and the router
-  // told. When a core module failed or recovered on the way, with this push or one just before it, the plan is made
-  // again so what requires it waits or starts
+  // told. The plan is made again when the change moves a plugin or a core module failed or recovered on the way, with
+  // this push or one just before it, so what requires it waits or starts. That tells the router too, so it is told once
   protected bump(moved = false): void {
     this.n++
     const changed = this.modules.bumped() || moved
