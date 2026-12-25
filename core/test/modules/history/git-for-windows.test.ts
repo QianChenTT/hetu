@@ -50,13 +50,21 @@ async function gitsWith(text: string): Promise<string[]> {
   return out.split(/\r?\n/).filter(line => line.includes(text)).map(line => line.split('\t')[0])
 }
 
+// The install the first git on the PATH belongs to, and a PATH of its cmd folder alone. In Git Bash that first git is the
+// real one in ucrt64 or mingw64, so history given the whole PATH would meet no launcher
+async function installed(): Promise<{ root: string, cmd: string }> {
+  const found = (await findProgram('git', { path: process.env.PATH, outside: [] }))!
+  const above = path.dirname(path.dirname(found))
+  const root = ['ucrt64', 'mingw64'].includes(path.basename(above).toLowerCase()) ? path.dirname(above) : above
+  return { root, cmd: path.join(root, 'cmd') }
+}
+
 describe.skipIf(process.platform !== 'win32')('history on the Git for Windows installed', () => {
   it('runs the git in ucrt64 or mingw64 and never the launcher on the PATH', async () => {
-    const found = (await findProgram('git', { path: process.env.PATH, outside: [] }))!
-    const root = path.dirname(path.dirname(found))
+    const { root, cmd } = await installed()
     const where = await place()
     await writeFile(path.join(where.notes, 'a.md'), 'one')
-    const history = await started(where)
+    const history = await started(where, { path: cmd })
     const commit = await commitOf(history, ['a.md'], 'first')
     expect(await ask(history, 'history.read', { path: 'a.md', commit })).toMatchObject({ text: 'one' })
     expect((await logOf(history, 'a.md')).map(({ message }) => message)).toEqual(['first'])
@@ -68,9 +76,10 @@ describe.skipIf(process.platform !== 'win32')('history on the Git for Windows in
   // The launcher run as it is shows that the hold would tell: its git outlives the close
   it.each([{ launcher: false, left: 0 }, { launcher: true, left: 1 }])('leaves $left running after a close in the middle of one, launcher: $launcher', async ({ launcher, left }) => {
     how.launcher = launcher
+    const { cmd } = await installed()
     const where = await place()
     await writeFile(path.join(where.notes, 'a.md'), 'x'.repeat(4 * 1024 * 1024))
-    const history = await started(where)
+    const history = await started(where, { path: cmd })
     const commit = await commitOf(history, ['a.md'])
     how.hold = true
     const reading = ask(history, 'history.read', { path: 'a.md', commit })
