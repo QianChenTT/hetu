@@ -8,7 +8,7 @@ import { defaultLimits } from '../../../api/limits.ts'
 import { isDotName, MAX_SCOPE_LENGTH } from '../../../api/scope.ts'
 import { signatureOf, type Call, type HistoryRole, type Opening, type Prepared, type Provider, type ProviderRefusal } from '../../../api/policy-jobs.ts'
 import { canonical, folderState, lastNamed, looked, named, type Canonical } from '../../../lib/canonical.ts'
-import { baseEnv, behindLauncher, type Env, findProgram, inside, nullDevice, runClean, setVariable } from '../../../lib/clean-env.ts'
+import { baseEnv, behindLauncher, type Env, findProgram, inside, nullDevice, resolvedDeep, runClean, setVariable } from '../../../lib/clean-env.ts'
 
 export type HistoryOptions = {
   // The path git is looked up on and the environment the base is read from, hetu's own but in tests
@@ -133,7 +133,7 @@ type Repo = Git & { dir: string }
 async function gitFor(under: Folder, lookup: string | undefined): Promise<string> {
   const real = await realpath(under.folder)
   // Never a git from the notes folder or from hetu's own data
-  const outside = [under.dataDir, real]
+  const outside = [await resolvedDeep(under.dataDir), real]
   const found = await findProgram('git', { path: lookup, outside })
   if (found === null || inside(real, found)) throw refused('unavailable')
   // The real git where a launcher was found, so a close ends the git at work and not only what started it
@@ -520,7 +520,7 @@ export function createHistory(options: HistoryOptions = {}): History {
     role,
 
     async start(dataDir: string): Promise<void> {
-      const found = await findProgram('git', { path: lookup, outside: [dataDir] })
+      const found = await findProgram('git', { path: lookup, outside: [await resolvedDeep(dataDir)] })
       if (found === null) throw new Error('history needs git and found none on the path outside hetu\'s own folders')
       const dir = path.join(dataDir, 'host', 'history')
       await mkdir(path.join(dir, 'empty'), { recursive: true })

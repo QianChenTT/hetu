@@ -29,6 +29,7 @@ export type CoreModules = {
   start(off: readonly string[], handed: Handed): Promise<void>
   apply(off: readonly string[]): Promise<void>
   bumped(): boolean
+  folderKnown(): boolean
   picked(): boolean
   close(): void
   stop(off: readonly string[]): void

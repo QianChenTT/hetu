@@ -253,6 +253,13 @@ export class CoreModules implements Holder {
     return this.tell(before, null, ['gate', 'exec'])
   }
 
+  // The real path of a notes folder of this run became known, which only exec takes. Answers whether its state changed
+  folderKnown(): boolean {
+    const before = this.states()
+    this.push('exec')
+    return this.tell(before, null, ['exec'])
+  }
+
   // A new notes folder: the lock, the luoshu and history are handed it, the lock first so it tells the old folder's
   // locks unlocked before any module takes the new one. Answers whether a module's state changed with it
   picked(): boolean {

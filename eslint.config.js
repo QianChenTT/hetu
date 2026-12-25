@@ -16,7 +16,7 @@ const longFunctions = {
   'core/backend/lock/lock.ts': 129,
   'core/backend/main.ts': 326,
   'core/backend/policy/gate/actions.ts': 128,
-  'core/backend/providers/exec/exec.ts': 122,
+  'core/backend/providers/exec/exec.ts': 106,
   'core/backend/providers/history/history.ts': 313,
   'core/backend/providers/luoshu/luoshu.ts': 512,
   'core/backend/providers/storage/store.ts': 93,

@@ -18,7 +18,6 @@ import { PluginsInventory } from './inventory.ts'
 import type { Classed } from './classes.ts'
 import { type UpdateOutcome, type Known, isOne, isModule, refused, placeOf, toggled } from './base.ts'
 import { bare } from '../lib/bare.ts'
-import { resolvedDeep } from '../../lib/clean-env.ts'
 
 // The changes: the queue of held requests, applying a change the human confirmed or that narrows and the staged
 // updates, each written through the state store
@@ -249,10 +248,10 @@ export abstract class PluginsChanges extends PluginsInventory {
   protected async pick(folder: string): Promise<void> {
     const before = this.state.luoshu?.folder
     const another = folder !== before
-    // Not awaited, so a folder on a drive that no longer answers holds up no change, only the commands exec checks
-    const real = [before, folder].filter(one => one !== undefined).map(resolvedDeep)
+    // Begun before the write, so a drive that answers has by the time exec takes the folder
+    const looks = [before, folder].filter(one => one !== undefined).map(one => this.lookAtFolder(one))
     await this.store.writeLuoshu({ folder })
-    this.picked.push(...real)
+    this.runFolders.push(...looks)
     this.state = { ...this.state, luoshu: { folder } }
     const moved = this.modules.picked()
     if (another || moved) this.readAgain()
@@ -403,7 +402,7 @@ export abstract class PluginsChanges extends PluginsInventory {
       }
       if (held.length > 0) plugins[id] = held
     }
-    return frozen({ plugins, any: [...this.state.switches.execAnyCommand], opening: this.opening(), picked: [...this.picked] })
+    return frozen({ plugins, any: [...this.state.switches.execAnyCommand], opening: this.opening(), runFolders: this.realRunFolders() })
   }
 
   // A core module's switch is written, then the module is closed or started again with it, so the grants snapshot and

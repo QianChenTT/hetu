@@ -180,15 +180,16 @@ export type HistoryRole = { open(opening: Opening): void }
 export type ExecGrant = { readonly commands: readonly (readonly string[])[], readonly env: readonly string[] }
 
 // What exec checks a command against on its own, gate off included: each plugin's exec items, the plugins the human let
-// run any command and the folders no command may run code from. picked holds the notes folders of this run, the one
+// run any command and the folders no command may run code from. runFolders holds the notes folders of this run, the one
 // picked now among them, each by its real path as it was when it was picked and when it was left, so a link pointed
-// elsewhere since hides none. It only grows, with every pick, and none of it rejects. Read-only, renewed with every
-// grants snapshot
+// elsewhere since hides none. null stands for one whose real path isn't known yet, for which exec refuses every
+// command. Every pick makes it longer and nothing in it goes away in the run. Read-only, renewed with every grants
+// snapshot and when a real path becomes known
 export type ExecView = {
   readonly plugins: Readonly<Record<string, readonly ExecGrant[]>>
   readonly any: readonly string[]
   readonly opening: Opening
-  readonly picked: readonly Promise<string>[]
+  readonly runFolders: readonly (string | null)[]
 }
 
 // How the core hands exec its view, with every grants snapshot. A throw marks exec failed
