@@ -30,7 +30,7 @@ export function stoppedScreen(mode: StoppedMode): StoppedScreen {
       says: { retry: hung ? 'starts hetu again, which may hang again' : 'starts hetu again, for a failure that has passed', 'switch-off': without, quit: 'closes hetu' },
     }
   }
-  if (mode.again) lines.push('hetu already started again once after a failure, so it didn’t start again on its own')
+  if (mode.again) lines.push('The event log also failed before, so hetu didn’t start again on its own')
   lines.push('Free space or fix the data folder’s permissions, then press Try again')
   return {
     control: mode.control, lines, choices: ['retry', 'switch-off', 'quit'],

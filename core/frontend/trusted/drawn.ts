@@ -89,6 +89,12 @@ export class DrawnWords extends Store<Heard> {
     this.anew()
   }
 
+  // A press or a key came. In a window with focus that never told the page so, it stands in for the event, or Confirm
+  // would stay grey with no line
+  pressed(focus: boolean): void {
+    if (focus && !this.focused) this.gainedFocus()
+  }
+
   // Main holds the request's count now, so asking on would hear the same and nothing says it is busy
   lostFocus(): void {
     this.focused = false

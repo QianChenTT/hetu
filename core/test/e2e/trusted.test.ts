@@ -118,7 +118,7 @@ describe('the core\'s log failing while hetu runs', () => {
     await breakLog(dataDir)
     await ask(second, 'security.request', { change: { kind: 'confirmOff', on: false } })
     const page = await trustedPage(again)
-    await showing(page, 'hetu already started again once after a failure')
+    await showing(page, 'The event log also failed before')
     await until(async () => (await visibleWindows(again)).length === 1)
   })
 

@@ -20,6 +20,7 @@ function made(view: SecurityView | null = createSecurityView()) {
   let last: Promise<unknown> = Promise.resolve()
   const host: RequestHost = {
     effect: () => 'widens',
+    refuses: () => false,
     fingerprint: async () => 'same',
     // One change at a time, each after the one before it
     exclusive: work => {

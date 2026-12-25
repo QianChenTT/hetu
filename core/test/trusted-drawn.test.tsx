@@ -1,16 +1,19 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DelaysLeft, DrawnWord, HeldRequest, ListedPlugin, SecurityList } from '../api/actions.ts'
 import { FIRST_IN_LINE_MS, INPUT_DELAY_MS } from '../api/trusted.ts'
 import { SeenCount, TICK_MS } from '../backend/runtime/seen-count.ts'
-import type { Armed } from '../frontend/trusted/arming.ts'
+import { type Armed, Arming } from '../frontend/trusted/arming.ts'
 import type { Kept } from '../frontend/trusted/drawing.tsx'
 import { ASK_MS, DrawnWords, NO_ANSWER_MS, UNHEARD } from '../frontend/trusted/drawn.ts'
+import { Held } from '../frontend/trusted/held.ts'
 import { FOLDER_PLACE, placedKey, screen, type Shown, STOPPED_PLACE, SWITCH_PLACE, type Tab, TrustedPage } from '../frontend/trusted/view.ts'
-import { drawnOf, WindowBody } from '../frontend/trusted/window.tsx'
+import { drawnOf, listenToInput, WindowBody } from '../frontend/trusted/window.tsx'
 import { handClock } from './hand-clock.ts'
 
 // What the trusted page tells main of its drawing and when main's answer lets its Confirm go (EP-88)
+
+afterEach(() => void vi.unstubAllGlobals())
 
 // Two frames of 16 ms
 const FRAMES = 32
@@ -387,6 +390,34 @@ describe('the page with main’s own count', () => {
     expect(at).toBeGreaterThanOrEqual(FIRST_IN_LINE_MS)
     expect(at).toBeLessThan(FIRST_IN_LINE_MS + 2 * FRAMES + 10 * TRIP + ASK_MS)
     expect(words.snapshot().says).toBeNull()
+  })
+
+  // The focus event never came, or came before the page listened, though main counts the window as focused
+  it('goes live after a press or a key in a window the page never heard got focus, and asks nothing for one without focus', () => {
+    for (const type of ['pointerdown', 'keydown']) {
+      const { main, words, said, pass, live } = withMain(false)
+      main.gainedFocus()
+      words.place('k1', 'a')
+      pass(10_000)
+      expect(words.snapshot()).toMatchObject({ confirm: false, says: null })
+      const page = new EventTarget()
+      let focus = false
+      vi.stubGlobal('window', page)
+      vi.stubGlobal('document', { hasFocus: () => focus })
+      for (const name of ['Element', 'HTMLElement', 'HTMLInputElement']) vi.stubGlobal(name, class {})
+      listenToInput(new Arming(() => 0, { focusMs: 0, placedMs: 0 }, () => () => {}), new Held(), words)
+      const before = said.length
+      page.dispatchEvent(new Event(type))
+      pass(1000)
+      expect(said.length).toBe(before)
+      focus = true
+      page.dispatchEvent(new Event(type))
+      expect(words.snapshot().confirm).toBe(false)
+      expect(live(5000)).not.toBeNull()
+      // Heard once, a press greys nothing
+      page.dispatchEvent(new Event(type))
+      expect(words.snapshot().confirm).toBe(true)
+    }
   })
 
   it('drops the line that says main is busy as the window loses focus, and keeps the one that says it can’t tell', () => {

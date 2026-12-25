@@ -5,7 +5,7 @@ import path from 'node:path'
 import { parse } from 'acorn'
 import { simple } from 'acorn-walk'
 import { build, type BuildOptions, type Plugin } from 'esbuild'
-import { z } from 'zod'
+import * as z from 'zod'
 
 // Electron 45's Chromium
 const TARGET = 'chrome156'

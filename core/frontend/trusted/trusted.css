@@ -151,6 +151,10 @@ h2 { margin-bottom: calc(var(--R) / 2); border-bottom: 1px solid var(--t14); }
    scrolls it stays at the window's foot, across the box's padding and never over its border */
 .request:has(> :is(.decide, .install-bar):last-child) { padding-bottom: 0; }
 .decide, .install-bar { margin: calc(var(--R) / 2) -2ch 0; border-top: 1px solid var(--t14); padding: 8px 2ch; background: var(--g); }
+/* A greyed button has blanks for its brackets. Two cells hold either in any face, so none here moves as one greys: where
+   the system has no fixed-width face named in the sheet, as on macOS, a blank is wider than a bracket */
+:is(.decide, .install-bar) button::before, :is(.decide, .install-bar) button::after { width: 2ch; }
+:is(.decide, .install-bar) button::after { text-align: right; }
 .ticked { margin-right: 1ch; }
 /* Why Confirm stays grey. Its longest line is laid out unseen in the same cell, so the row is as tall before it says
    anything as after, at any width */

@@ -281,6 +281,46 @@ describe('starting', () => {
     expect(runtime.terminated).toEqual([])
   })
 
+  // readyMs past the test's own limit, so only the page's word can have ended the start
+  it('crashes a worker whose script failed as soon as main hears it, with one line and its dependents waiting, and restarts it when asked (EP-23.24)', async () => {
+    const { pluginsManager, runtime, link } = await harness({
+      folder: { outline: filesFor(workerManifest('outline')), indexer: filesFor(workerManifest('indexer', { requires: ['outline'] })) },
+      entries: { outline: signed(), indexer: signed() },
+      behave: { outline: { ready: false } },
+      limits: { readyMs: 600_000 },
+    })
+    const worker = (incarnation: number) => ({ kind: 'plugin', id: 'outline', half: 'worker', incarnation }) as const
+    const starting = pluginsManager.start()
+    await until(() => runtime.halves.has('outline:1:worker'))
+    for (let i = 0; i < 100; i++) pluginsManager.crashed(worker(1), 'start-failed')
+    await starting
+    expect(stateOf(pluginsManager, 'outline')).toBe('crashed')
+    expect(reasonOf(pluginsManager, 'outline')).toBe('start-failed')
+    expect(reasonOf(pluginsManager, 'indexer')).toBe('dependency:outline:crashed')
+    expect(link.events('plugin.crashed')).toEqual([{ plugin: 'outline', incarnation: 1, reason: 'start-failed' }])
+    expect(runtime.terminated).toEqual([{ id: 'outline', incarnation: 1 }])
+
+    const again = pluginsManager.restart('outline', 'human')
+    await until(() => runtime.halves.has('outline:2:worker'))
+    // A late word about the first start says nothing about the second
+    pluginsManager.crashed(worker(1), 'start-failed')
+    expect(stateOf(pluginsManager, 'outline')).toBe('starting')
+    runtime.half('outline', 2).send({ v: 1, kind: 'ready' })
+    await again
+    await until(() => stateOf(pluginsManager, 'outline') === 'ready')
+    expect(link.events('plugin.crashed')).toHaveLength(1)
+  })
+
+  it('reads a page\'s word that a ready plugin\'s start failed as its way closed, since main heard it ready (EP-23.24)', async () => {
+    const { pluginsManager, runtime, link } = await harness({
+      folder: { outline: filesFor(workerManifest('outline')) }, entries: { outline: signed() },
+    })
+    await pluginsManager.start()
+    pluginsManager.crashed({ kind: 'plugin', id: 'outline', half: 'worker', incarnation: 1 }, 'start-failed')
+    expect(link.events('plugin.crashed')).toEqual([{ plugin: 'outline', incarnation: 1, reason: 'closed' }])
+    expect(runtime.terminated).toEqual([{ id: 'outline', incarnation: 1 }])
+  })
+
   it('crashes a worker the runtime can\'t start', async () => {
     const { pluginsManager } = await harness({
       folder: { outline: filesFor(workerManifest('outline')) },

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { constants, createReadStream, watch, type BigIntStats, type FSWatcher } from 'node:fs'
+import { createReadStream, watch, type BigIntStats, type FSWatcher } from 'node:fs'
 import { link, lstat, open, readdir, realpath, rename, rm, unlink, type FileHandle } from 'node:fs/promises'
 import path from 'node:path'
 import { LIST_PAGE } from '../../../api/actions.ts'
@@ -11,6 +11,7 @@ import { retried, syncDir } from '../../../lib/disk.ts'
 import { BYTES_READ } from './bytes.ts'
 import { stoppedAtExisting } from './folders.ts'
 import { absent, claimed, holds, isNote, present, stampFrom, stampOf } from './names.ts'
+import { hashOpen, holdsVersion, NOTE_READ } from './same-file.ts'
 
 // Whether the gate allows a call to act on the path a look resolved again, which differs from the one it judged
 type Judged = (now: Canonical) => boolean
@@ -46,8 +47,6 @@ const isTemp = (name: string) => name.startsWith('.') && name.endsWith(TEMP)
 const LEFT = /^\..+\.[0-9a-f]{12}\.hetu-tmp$/
 // How old a temp file has to be before the walk at open takes it for one a crash left and removes it
 const LEFT_MS = 60_000
-// Opening a note to read it: no link at the last name and no wait on a FIFO, where the system has the flags
-const NOTE_READ = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)
 // How many times a note is opened when its name holds another file each time it is looked at again
 const OPENS = 3
 
@@ -113,8 +112,8 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
   // matches, or for a path missing then and now, is no news: macOS hands a new watch changes from just before it began
   let stamps: Promise<Map<string, string>> = Promise.resolve(new Map())
   // What a call of hetu's is making of each key on disk now: the stamp and hash the note will have, a null stamp for
-  // none. Kept until own and stamps hold it, since the sync of a folder can outlast settleMs. A move whose two names share
-  // a key makes two things of it
+  // none. Kept until own and stamps hold it or the call was refused, since the sync of a folder can outlast settleMs. A
+  // move whose two names share a key makes two things of it
   const landing = new Map<string, Landing[]>()
 
   async function latch(key: string, callId: string): Promise<void> {
@@ -229,22 +228,10 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
     return null
   }
 
-  // The hash of a note's bytes read through its open handle a piece at a time, so a large note never sits whole in main
-  async function hashOpen(handle: FileHandle): Promise<string> {
-    const hash = createHash('sha256')
-    const piece = Buffer.alloc(64 * 1024)
-    for (let at = 0; ;) {
-      const { bytesRead } = await handle.read(piece, 0, piece.length, at)
-      if (bytesRead === 0) return hash.digest('hex')
-      hash.update(piece.subarray(0, bytesRead))
-      at += bytesRead
-    }
-  }
-
   // The version of the note a write or a remove acts on, checked under the latch: the note opened as a read opens it,
   // null for none, with the path to act on and the file opened, which the name has to hold still right before the act.
   // A folder at the name throws as reading one does
-  async function versionAt(prepared: Canonical, target: Canonical, judged: Judged): Promise<{ version: string | null, target: Canonical, file: Opened | null }> {
+  async function versionAt(prepared: Canonical, target: Canonical, judged: Judged): Promise<{ version: string, target: Canonical, file: BigIntStats } | { version: null, target: Canonical, file: null }> {
     const note = await openedNote(prepared, target, judged)
     if (note === null) return { version: null, target, file: null }
     try {
@@ -311,10 +298,14 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
       await landed([[at.key, stamp, made]], async () => {
         if (checked.file === null) await landNew(temp, at.absolute)
         else {
-          // The note the version was checked on, still at the name by file id, so a note another program swapped in since
-          // is never replaced. What is left is the time between this look and the rename
-          if (!(await holds(at.absolute, checked.file))) throw refused('stale')
-          await retried(() => rename(temp, at.absolute), at.absolute)
+          // The note the version was checked on, still at the name by file id and at that version, so a note another
+          // program swapped in or wrote in place since is never replaced. Looked at before each try of the rename, since
+          // on Windows a try fails while that program holds the note open and its text can land before the next. What is
+          // left is the time between the look and the rename right after it
+          await retried(async () => {
+            if (!(await holdsVersion(at.absolute, checked.file, checked.version))) throw refused('stale')
+            await rename(temp, at.absolute)
+          }, at.absolute)
         }
         await syncDir(path.dirname(at.absolute))
         own.set(at.key, made)
@@ -702,7 +693,7 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
     const known = await stamps
     let made: string | null
     let stamp: string | null
-    // What a call of hetu's is making is looked at again once the call recorded it. Anything else at the name is judged
+    // What a call of hetu's is making is looked at again once the call ended. Anything else at the name is judged
     // at once, a save by another program while the call runs included
     for (let making: Landing | undefined; ; await making.ended) {
       try {

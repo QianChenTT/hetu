@@ -26,7 +26,8 @@ export type Heard = (caller: Caller, kind: 'ready' | 'pong' | 'stopped' | 'alive
 export type WayClosed = (caller: Caller, reason: 'closed' | 'flood' | 'malformed') => void
 
 // Raises the prompt behind a gate's ask and names the held request, or refuses: throttled while another ask from the
-// same plugin is open, not-granted for an item that doesn't ask and with declined for one the human cancelled this run
+// same plugin is open, not-granted for an item that doesn't ask or while the stopped mode refuses it and with declined
+// for one the human cancelled this run
 export type AskRefusal = { code: 'throttled' } | { code: 'not-granted', reason?: 'declined' }
 export type Asks = { raise(ask: string, access: Access): string | AskRefusal }
 
