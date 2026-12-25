@@ -351,8 +351,8 @@ The Confirm:
 15. `core/backend/plugins-manager/changes.ts` `applyNow`, which refuses a `plugin.` change `unavailable` until the start scanned the plugin folder: `item.on` goes to `switchItem` (no classing, the entry's item leaves `firstUse`), `grant.widen` and `grant.narrow` to `grant`
 16. `core/backend/plugins-manager/changes.ts` `classes` in `core/backend/plugins-manager/classes.ts`: `askClasses` calls the classifier (`core/backend/policy/grant-risk-classifier/decide.ts` `classes`) and checks the answer with `checkedAnswer` in `core/api/classes.ts`. Down, or an answer the check refuses, counts as the highest class with every item asking
 17. `core/backend/plugins-manager/classes.ts` `decided`: each entry's class and asks with whether it `rises`, read from the stored class numbers
-18. `core/backend/plugins-manager/changes.ts` `grant`: `settle(others, true)` writes entries that rise first (`settle` in `core/backend/plugins-manager/classes.ts`), then the plugin's own entry through `core/backend/boot/state.ts` `writePlugin`, then `settle(others, false)` for the ones that fall
-19. `core/backend/plugins-manager/changes.ts` `raiseOwed` then `bump`
+18. `core/backend/plugins-manager/changes.ts` `grant` calls `writeClassed` in `core/backend/plugins-manager/classes.ts`: `settle(others, true)` writes entries that rise first, then the plugin's own entry through `core/backend/boot/state.ts` `writePlugin`, then `settle(others, false)` for the ones that fall
+19. `core/backend/plugins-manager/classes.ts` `raiseOwed` raises each notice owed, then `grant` calls `bump`
 20. `core/backend/plugins-manager/base.ts` `bump`: `n` plus one, `modules.bumped` in `core/backend/modules/modules.ts` pushes to the gate, which reads `grantsSnapshot` in `core/backend/plugins-manager/changes.ts` into `stateChanged` in `core/backend/policy/gate/gate.ts`
 21. `core/backend/plugins-manager/lifecycle.ts` `refresh` calls `link.changed()`, which is `core/backend/router/router.ts` `changed`: `bus.sync` asks again about subscriptions, then `rejudge`
 22. `core/backend/router/provide.ts` `rejudge`: every open call the gate let on is judged again on its frozen scope, no prompt raised. A refusal calls `revoke` with `stale`, or `policy-down` when the gate can't judge
@@ -360,7 +360,7 @@ The Confirm:
 
 ### Where a change here usually goes wrong
 
-- The write order: entries that rise before the change's own write, entries that fall after (`settle` in `core/backend/plugins-manager/classes.ts`, `grant` in `core/backend/plugins-manager/changes.ts`). A failed write then leaves a class too high, never too low. Reordering them, or awaiting the falling writes as the rising ones are, breaks that
+- The write order: entries that rise before the change's own write, entries that fall after (`withClassChange` and `settle` in `core/backend/plugins-manager/classes.ts`). A failed write then leaves a class too high, never too low. Reordering them, or awaiting the falling writes as the rising ones are, breaks that
 - Record before apply: `landThenApply` applies nothing when the `security.confirm` record is lost (`landThenApply` in `core/backend/plugins-manager/requests.ts`). The one exception is switching recording off (`stopping`), which applies even with its record lost, since the log it switches off is what can't write. A shortcut that applies first loses the trail for exactly the widening changes
 - The fingerprint must cover every file the change reads (`fingerprint` in `core/backend/plugins-manager/base.ts`, `fingerprint` in `core/backend/boot/state.ts`). A new change kind that reads another file needs it there, or a Confirm applies over an edit made after the request
 - Every applied change that moves grants must end in `bump` in `core/backend/plugins-manager/base.ts`. A path that writes an entry without it leaves the gate on the old snapshot and open calls never judged again
