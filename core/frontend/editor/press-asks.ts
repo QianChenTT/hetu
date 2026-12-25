@@ -28,8 +28,9 @@ export class PressAsks {
   private heard = 0
   // The wait going on: each frame that took focus with the first ask made since, null while an older one is still on its
   // way, main's answer to it and the look it came at. Each is judged by its own, never by one made before it took focus,
-  // so a frame that takes focus often gets no other frame judged before its press is heard
-  private wait: { frames: Map<string, { ask: number | null, pushed: number | null, from: number }>, looks: number, stop: () => void } | null = null
+  // so a frame that takes focus often gets no other frame judged before its press is heard. told are the frames recorded
+  // while others still wait, kept here so none outlives the wait
+  private wait: { frames: Map<string, { ask: number | null, pushed: number | null, from: number }>, told: Set<string>, looks: number, stop: () => void } | null = null
 
   constructor(ask: (ask: number) => void, over: (due: string[], last: boolean) => void, slow: () => void, later: Later) {
     this.ask = ask
@@ -38,12 +39,12 @@ export class PressAsks {
     this.later = later
   }
 
-  // This frame took focus with no press seen. One already waiting waits no longer for it, so frames taking turns gain
-  // no time
+  // This frame took focus with no press seen. One already waiting waits no longer for it and one told waits for nothing
+  // more in this wait, so frames taking turns gain no time
   start(instance: string): void {
     const going = this.wait
-    this.wait ??= { frames: new Map(), looks: 0, stop: () => {} }
-    if (this.wait.frames.has(instance)) return
+    this.wait ??= { frames: new Map(), told: new Set(), looks: 0, stop: () => {} }
+    if (this.wait.frames.has(instance) || this.wait.told.has(instance)) return
     this.wait.frames.set(instance, { ask: null, pushed: null, from: this.wait.looks })
     this.send()
     if (going === null) this.look()
@@ -60,8 +61,14 @@ export class PressAsks {
     this.wait = null
   }
 
+  // This frame was recorded as taking focus on its own
+  told(instance: string): void {
+    this.wait?.told.add(instance)
+  }
+
   // This frame was let in, so the next time it takes focus counts afresh
   letIn(instance: string): void {
+    this.wait?.told.delete(instance)
     if (this.wait?.frames.has(instance) === true) this.finish([instance], [])
   }
 
@@ -110,8 +117,9 @@ export class PressAsks {
     wait.stop = this.later(() => {
       wait.looks++
       const silent = [...wait.frames].filter(([, frame]) => wait.looks - frame.from >= ANSWER_LOOKS)
-      // The next ask is made afresh, and a late answer to this one counts for none
-      if (silent.some(([, frame]) => frame.ask === this.out)) this.out = null
+      // The next ask is made afresh, and a late answer to this one counts for none. A frame with no ask yet was kept from
+      // it by one of an earlier wait whose answer never came
+      if (silent.some(([, frame]) => frame.ask === this.out || frame.ask === null)) this.out = null
       if (silent.length < wait.frames.size) this.look()
       if (silent.length > 0) this.finish(silent.map(([instance]) => instance), silent.map(([instance]) => instance))
       this.send()

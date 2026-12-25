@@ -328,10 +328,16 @@ export class Frames {
   private waitOver(due: string[], last: boolean): void {
     const holding = this.at(document.activeElement)
     const taken = holding !== null && due.includes(holding[0])
-    if (taken) this.parked.drop(holding[0])
-    const { urls, to } = this.parked.end(due, last)
-    if (holding === null && to === 'note') this.onBack?.('note')
-    for (const url of urls) this.onTheft?.(url)
+    if (taken) {
+      this.parked.drop(holding[0])
+      this.asks.told(holding[0])
+    }
+    const parked = this.parked.end(due, last)
+    if (holding === null && parked.to === 'note') this.onBack?.('note')
+    for (const [instance, url] of parked.taken) {
+      this.asks.told(instance)
+      if (url !== null) this.onTheft?.(url)
+    }
     if (holding === null) return
     // One whose own wait isn't over took focus from one of these with the page hearing nothing
     if (taken) this.guard.settled()
@@ -358,7 +364,7 @@ export class Frames {
     // Main is asked as focus lands and not once the move is done, so a frame keeping the page busy doesn't hold off the
     // verdict by one more turn of it
     const into = this.at(active)
-    if (into !== null && !this.guard.holding(into[0]) && this.guard.awaited() !== into[0]) this.asksFor(into[0])
+    if (into !== null && !this.guard.holding(into[0]) && this.guard.awaited() !== into[0]) this.asks.start(into[0])
     if (this.checking) return
     this.checking = true
     setTimeout(() => {
@@ -390,11 +396,6 @@ export class Frames {
     this.watching(true)
   }
 
-  // Main is asked for a frame holding focus with no press seen, but one told already while others still wait
-  private asksFor(instance: string): void {
-    if (!this.parked.wasTold(instance)) this.asks.start(instance)
-  }
-
   // atOnce judges a frame holding focus with no press seen at once, with no ask
   private check(atOnce = false): void {
     const found = this.at(document.activeElement)
@@ -409,7 +410,7 @@ export class Frames {
     this.reportLetIn()
     const late = this.pressedIn?.instance === instance && this.pressedIn.done === this.done()
     if (verdict === 'wait') {
-      this.asksFor(instance)
+      this.asks.start(instance)
       if (!this.asks.late()) return
       this.parked.add(instance, held.url, late)
       this.takeBack(held, 'title')
