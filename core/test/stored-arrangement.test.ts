@@ -409,16 +409,92 @@ describe('the four columns read once into a tree', () => {
       ])
       const side = (...windows: Node[]) => (at === 'left' ? row(...windows, leaf(EDITOR), leaf(LINKS)) : row(leaf(LINKS), leaf(EDITOR), ...windows.reverse()))
       expect(shownAgain(saved, FILES, SEARCH)).toStrictEqual(side(tabbed(SEARCH, FILES, SEARCH)))
-      // The other order gives the first a window of its own
-      expect(shownAgain(saved, SEARCH, FILES)).toStrictEqual(side(leaf(FILES), leaf(SEARCH)))
     }
   })
 
   it('brings hidden views of the bottom panel and of main back as tabs of one window under the note', () => {
     const saved = placed({ [NOTES]: ['bottom', 0], [LINKS]: ['main', 0] }, { hidden: [NOTES, LINKS] })
     expect(shownAgain(saved, NOTES, LINKS)).toStrictEqual(column(leaf(EDITOR), tabbed(LINKS, NOTES, LINKS)))
-    // The other order gives the first a window of its own, next to the note
-    expect(shownAgain(saved, LINKS, NOTES)).toStrictEqual(column(leaf(EDITOR), leaf(NOTES), leaf(LINKS)))
+  })
+
+  // Three views hidden from one side, then every way of showing them and putting them away again, seven presses deep. The
+  // columns bring a view back to the side it was hidden from, among the tabs there, and show the one just asked for
+  const hiddenThree = [FILES, SEARCH, HISTORY]
+  const size = { width: 1280, height: 775 }
+  const presses = (at: 'left' | 'right') => {
+    const places = { [FILES]: [at, 0], [SEARCH]: [at, 1], [HISTORY]: [at, 2], [LINKS]: [at === 'left' ? 'right' : 'left', 0] } as Record<string, [string, number]>
+    return fromColumns(placed(places, { hidden: hiddenThree }))!
+  }
+  const wrongAfter = (at: 'left' | 'right', order: readonly string[]): string[] => {
+    const wrong: string[] = []
+    let arrangement = presses(at)
+    const done: string[] = []
+    for (const key of order) {
+      const back = showView(arrangement, key, fit(arrangement, () => ({}), size), () => ({}))
+      if (!back.ok) return [`${done.join()} then ${key}: ${back.why}`]
+      arrangement = back.arrangement
+      done.push(key)
+      const shownNow = hiddenThree.filter(each => leavesOf(arrangement.root).includes(each))
+      const window = windowsOf(arrangement.root).find(each => each.key === key)
+      const tabs = window?.tabs ?? (window === undefined ? [] : [window.key])
+      const { windows } = fit(arrangement, () => ({}), size)
+      const side = windows.get(key) !== undefined && (windows.get(key)!.x < windows.get(EDITOR)!.x ? 'left' : 'right')
+      if ([...tabs].sort().join() !== [...shownNow].sort().join() || side !== at) wrong.push(`${done.join()}: ${side} with ${tabs.join()}`)
+    }
+    return wrong
+  }
+  const orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]].map(order => order.map(i => hiddenThree[i]!))
+
+  it('brings three hidden views of one side back as tabs of one window in every order of showing them', () => {
+    for (const at of ['left', 'right'] as const) for (const order of orders) expect(wrongAfter(at, order)).toStrictEqual([])
+  })
+
+  it('brings them back so when the first one hidden is never shown again, its plugin gone', () => {
+    for (const at of ['left', 'right'] as const) {
+      expect(wrongAfter(at, [SEARCH, HISTORY])).toStrictEqual([])
+      expect(wrongAfter(at, [HISTORY, SEARCH])).toStrictEqual([])
+    }
+  })
+
+  it('brings a later view back to its side when the two before it were shown and put away again', () => {
+    for (const at of ['left', 'right'] as const) {
+      let arrangement = presses(at)
+      const show = (key: string) => {
+        const back = showView(arrangement, key, fit(arrangement, () => ({}), size), () => ({}))
+        if (!back.ok) throw new Error(back.why)
+        arrangement = back.arrangement
+      }
+      show(FILES)
+      show(SEARCH)
+      arrangement = shelve(shelve(arrangement, FILES), SEARCH)
+      show(HISTORY)
+      expect(arrangement.root).toStrictEqual(at === 'left' ? row(leaf(HISTORY), leaf(EDITOR), leaf(LINKS)) : row(leaf(LINKS), leaf(EDITOR), leaf(HISTORY)))
+    }
+  })
+
+  it('keeps every view on its side and in its window through any presses of show and put away', () => {
+    const wrong: string[] = []
+    for (const at of ['left', 'right'] as const) {
+      const seen = new Set<string>()
+      const walk = (arrangement: Arrangement, done: readonly string[], left: number) => {
+        const state = JSON.stringify([arrangement.root, arrangement.shelf])
+        if (left === 0 || wrong.length > 0 || seen.has(`${left}${state}`)) return
+        seen.add(`${left}${state}`)
+        for (const key of hiddenThree) {
+          const here = leavesOf(arrangement.root).includes(key)
+          const back = here ? null : showView(arrangement, key, fit(arrangement, () => ({}), size), () => ({}))
+          const next = back === null ? shelve(arrangement, key) : back.ok ? back.arrangement : arrangement
+          const trail = [...done, `${here ? 'put away' : 'show'} ${key}`]
+          const together = windowsOf(next.root).filter(each => (each.tabs ?? [each.key]).some(view => hiddenThree.includes(view)))
+          const { windows } = fit(next, () => ({}), size)
+          const sides = together.map(each => windows.get(each.key)!.x < windows.get(EDITOR)!.x ? 'left' : 'right')
+          if (back?.ok === false || together.length > 1 || sides.some(side => side !== at)) wrong.push(`${at}: ${trail.join(', ')}`)
+          walk(next, trail, left - 1)
+        }
+      }
+      walk(presses(at), [], 7)
+    }
+    expect(wrong).toStrictEqual([])
   })
 
   it('keeps the stored order of views whose order ties', () => {
