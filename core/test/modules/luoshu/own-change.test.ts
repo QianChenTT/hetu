@@ -12,6 +12,8 @@ import { SETTLE_MS, WATCH_START_MS } from './watch-timing.ts'
 // A disk that stalls right after hetu changed a name: the change is there and the call that made it goes on only once
 // the test lets it. A slow folder sync does the same on a loaded machine
 const stall = { name: '', reached: null as null | (() => void), go: Promise.resolve() }
+// Runs once a save made its temp file, after its version check and before its look right before the rename
+const meanwhile = { act: null as null | (() => Promise<void>) }
 
 async function stalled(name: unknown): Promise<void> {
   if (stall.reached === null || path.basename(String(name)) !== stall.name) return
@@ -25,6 +27,15 @@ vi.mock('node:fs/promises', async original => {
   const real = await original<typeof import('node:fs/promises')>()
   return {
     ...real,
+    open: (async (...args: Parameters<typeof real.open>) => {
+      const handle = await real.open(...args)
+      const { act } = meanwhile
+      if (act !== null && String(args[0]).endsWith('.hetu-tmp')) {
+        meanwhile.act = null
+        await act()
+      }
+      return handle
+    }) as typeof real.open,
     link: (async (from: string, to: string) => {
       await real.link(from, to)
       await stalled(to)
@@ -67,9 +78,17 @@ beforeEach(async () => {
 afterEach(async () => {
   release()
   stall.reached = null
+  meanwhile.act = null
   luoshu.close()
   await rm(base, { recursive: true, force: true })
 })
+
+async function started(action: string, args: unknown): Promise<{ ended: Promise<unknown> }> {
+  const window = { kind: 'window', role: 'editor', n: 0 } as const
+  const call: Call = { callId: 'c', caller: window, root: window, action, args, deadline: Date.now() + TEST_BODY }
+  const prepared = await luoshu.provider.prepare(call)
+  return { ended: luoshu.provider.perform(call, prepared as Prepared) }
+}
 
 // Starts the call and answers once the disk stalls on the name. end lets the disk go on and waits the call out
 async function stallAt(name: string, action: string, args: unknown): Promise<{ end: () => Promise<unknown> }> {
@@ -80,10 +99,7 @@ async function stallAt(name: string, action: string, args: unknown): Promise<{ e
     stall.reached = resolve
   })
   stall.name = name
-  const window = { kind: 'window', role: 'editor', n: 0 } as const
-  const call: Call = { callId: 'c', caller: window, root: window, action, args, deadline: Date.now() + TEST_BODY }
-  const prepared = await luoshu.provider.prepare(call)
-  const ended = luoshu.provider.perform(call, prepared as Prepared)
+  const { ended } = await started(action, args)
   await Promise.race([reached, ended.then(() => Promise.reject(new Error(`the call never reached ${name}`)))])
   return {
     end: () => {
@@ -146,5 +162,16 @@ describe('a change of hetu\'s own on a disk that stalls past the settle time', (
     await until(() => heard.some(([topic]) => topic === 'outside'))
     expect(heard).toContainEqual(['changed', 'a.md'])
     expect(await readFile(path.join(folder, 'a.md'), 'utf8')).toBe('from another program')
+  })
+
+  // The very bytes the save was making too, which hetu never landed, so they are no write of its own
+  it.each([['other bytes', 'theirs'], ['the save\'s own bytes', 'v2']])('tells another program\'s write in place of %s as outside once when it refuses the save', async (_what, text) => {
+    meanwhile.act = () => writeFile(path.join(folder, 'a.md'), text)
+    const { ended } = await started('luoshu.write', { path: 'a.md', text: 'v2', baseVersion: sha('note a') })
+    await expect(ended).rejects.toEqual({ code: 'stale' })
+    await until(() => heard.length > 0)
+    await heardAfter('after.md')
+    expect(heard).toEqual([['outside', 'a.md'], ['outside', 'after.md']])
+    expect(await readFile(path.join(folder, 'a.md'), 'utf8')).toBe(text)
   })
 })

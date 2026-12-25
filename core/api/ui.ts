@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import * as z from 'zod'
 import { screenText } from './capabilities.ts'
 import { bridgeCall } from './editor.ts'
 import { defaultLimits } from './limits.ts'

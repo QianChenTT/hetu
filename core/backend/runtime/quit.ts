@@ -6,8 +6,9 @@ import type { Failure } from './header.ts'
 export type QuitParts = {
   // The markers this run leaves on disk, by how it ends
   leave(): Promise<void>
-  // closeStagings takes the Install button's leftovers off the disk, once nothing can install any more
-  pluginsManager: { shutdown(): Promise<void>, closeStagings(): Promise<void> }
+  // closeStagings takes the Install button's leftovers off the disk, once nothing can install any more. markerWritten
+  // waits for the restart marker of a log failure in the quit
+  pluginsManager: { shutdown(): Promise<void>, closeStagings(): Promise<void>, markerWritten(): Promise<void> }
   router: { close(): void }
   recording: { flush(): Promise<void> }
   release(): Promise<void>
@@ -43,16 +44,24 @@ export async function quitInOrder(parts: QuitParts, deadlines: Deadlines = QUIT_
       clearTimeout(timer)
     }
   }
+  // Also waits, within the same deadline, for the restart marker of a log failure that came in the quit
+  const flush = async () => {
+    try {
+      await parts.recording.flush()
+    } finally {
+      await parts.pluginsManager.markerWritten()
+    }
+  }
   await wait('leave', () => parts.leave(), deadlines.leave)
   await wait('shutdown', () => parts.pluginsManager.shutdown(), deadlines.shutdown)
   await wait('leftovers', () => parts.pluginsManager.closeStagings(), deadlines.leftovers)
-  await wait('flush', () => parts.recording.flush(), deadlines.flush)
+  await wait('flush', flush, deadlines.flush)
   try {
     parts.router.close()
   } catch (err) {
     missed.push(`close: ${reason(err)}`)
   }
-  await wait('flush', () => parts.recording.flush(), deadlines.flush)
+  await wait('flush', flush, deadlines.flush)
   await wait('release', () => parts.release(), deadlines.release)
   return missed
 }
@@ -60,14 +69,21 @@ export async function quitInOrder(parts: QuitParts, deadlines: Deadlines = QUIT_
 // How a run ends, which decides the restart marker. Only a clean Quit clears it: a quit after a failure keeps it and so
 // does one that starts hetu again, Try again on the stopped screen or in the native box and Restart hetu. A change
 // applied in the stopped mode clears it on its own. Try again and Restart hetu clear the start markers instead, so a
-// control whose start hung starts as usual at the next launch
+// control whose start hung starts as usual at the next launch. A log failure nobody saw, since hetu was quitting, keeps it
+// too, which the plugins manager decides from whether hetu showed the stop
 export class Ending {
   private failed = false
   private again = false
+  private seen = false
 
   // The log failed while hetu ran and the windows heard core.quitting
   fail(): void {
     this.failed = true
+  }
+
+  // hetu stopped and showed it, on the stopped screen or in the native box
+  shown(): void {
+    this.seen = true
   }
 
   // Try again or Restart hetu
@@ -80,9 +96,9 @@ export class Ending {
     return !this.failed
   }
 
-  async leave(pluginsManager: { cleanQuit(): Promise<void>, triedAgain?(): Promise<void> } | null): Promise<void> {
+  async leave(pluginsManager: { cleanQuit(seen: boolean): Promise<void>, triedAgain?(): Promise<void> } | null): Promise<void> {
     if (this.again) await pluginsManager?.triedAgain?.()
-    else if (!this.failed) await pluginsManager?.cleanQuit()
+    else if (!this.failed) await pluginsManager?.cleanQuit(this.seen)
   }
 }
 
@@ -262,7 +278,8 @@ export function stoppedBox(mode: StoppedMode): { title: string, message: string,
 
 // A control that failed while hetu ran: windows hear core.quitting, then after the grace hetu quits with exit code 1
 // and starts again, unless HETU_NO_RELAUNCH says not to. Once the plugins manager stopped in the stopped mode instead, only the
-// trusted window stays
+// trusted window stays. A quit already under way closes the editors itself, once their drafts are kept or its grace ended,
+// so a write on its way when hetu stopped can land
 export function afterFailure(
   failure: Failure,
   parts: FailureParts,
@@ -276,6 +293,7 @@ export function afterFailure(
         return
       }
       parts.closeEditors()
+      parts.ending.shown()
       const retry = parts.showBox(failure.mode) === 'retry'
       if (retry) parts.ending.relaunch()
       parts.quit(1, retry && relaunches({ packaged: parts.packaged, env: parts.env }))
@@ -288,7 +306,9 @@ export function afterFailure(
   }
   if (failure.action === 'stopped') {
     parts.showTrusted()
-    parts.closeEditors()
+    if (!parts.quitting()) parts.closeEditors()
+    // The trusted window never shows once a quit started
+    if (!parts.quitting()) parts.ending.shown()
     return
   }
   if (parts.quitting()) return

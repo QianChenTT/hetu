@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ENVELOPE_ROOM } from '../api/rate.ts'
+import { countMessage, ENVELOPE_ROOM, newRate } from '../api/rate.ts'
 import { definePlugin } from '../sdk/plugin.ts'
 import { portTransport, runInWorker, type WorkerLimits } from '../sdk/worker.ts'
 
@@ -134,6 +134,38 @@ describe('a plugin started in a worker', () => {
     port.gets(JSON.stringify({ v: 1, kind: 'init', id: 'hello', incarnation: 1, api: 1, deps: {}, lastStop: null, previousVersion: null }))
     await vi.waitFor(() => expect(port.posted).toContain('{"v":1,"kind":"ready"}'))
     expect(started).toBe(true)
+  })
+
+  // The worker host page ends a worker that raised an error and sends nothing soon after
+  it('says it runs before the plugin\'s start does, so an error start leaves is a running plugin\'s (EP-23.24)', async () => {
+    const self = scope()
+    const port = new FakePort()
+    let before: string[] | null = null
+    runInWorker(definePlugin({ start: () => { before = port.posted.map(String) } }), self)
+    expect(port.posted).toEqual([])
+    self.onmessage?.({ data: { v: 1, kind: 'port', limits }, ports: [port] })
+    port.gets(JSON.stringify({ v: 1, kind: 'init', id: 'hello', incarnation: 1, api: 1, deps: {}, lastStop: null, previousVersion: null }))
+    await vi.waitFor(() => expect(port.posted).toContain('{"v":1,"kind":"ready"}'))
+    expect(before).toEqual(['{"v":1,"kind":"pong"}'])
+    expect(port.posted).toEqual(['{"v":1,"kind":"pong"}', '{"v":1,"kind":"ready"}'])
+  })
+
+  it('counts its first pong against the message rate, so at 1 a second the relay still passes ready (EP-23.24)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    const self = scope()
+    const port = new FakePort()
+    const rate = newRate()
+    const relayed: string[] = []
+    const one = { ...limits, messagesPerSecond: 1 }
+    port.postMessage = text => {
+      const verdict = countMessage(rate, performance.now(), name => one[name as keyof WorkerLimits])
+      relayed.push(`${verdict} ${(JSON.parse(text) as { kind: string }).kind}`)
+    }
+    runInWorker(definePlugin({ start: () => {} }), self)
+    self.onmessage?.({ data: { v: 1, kind: 'port', limits: one }, ports: [port] })
+    port.gets(JSON.stringify({ v: 1, kind: 'init', id: 'hello', incarnation: 1, api: 1, deps: {}, lastStop: null, previousVersion: null }))
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(relayed).toEqual(['pass pong', 'pass ready'])
   })
 
   it('takes a port to the drawer any time after its port, and no second port', async () => {

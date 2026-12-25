@@ -166,6 +166,22 @@ describe('pairs through the joined core', () => {
     expect(outcome(await ask(mcp, 'core.identityAsk', { capabilities: [{ type: 'luoshu.read', paths: ['inbox/**'] }] }, await request(door, mcp, 'client-1')))).toBe('not-granted')
   })
 
+  // The revoke lands while the read is in perform. The router judges the open read again and the gate the next one
+  it('ends client-1\'s read still running once revoked, its text never answered, refuses the next one and still serves client-3', async () => {
+    const { pluginsManager, door, mcp, hooks } = await joined('on')
+    const one = await request(door, mcp, 'client-1')
+    const trusted = { kind: 'window', role: 'trusted', n: 1 } as const
+    let revoked: unknown
+    hooks.before = async () => {
+      revoked = await pluginsManager.request({ kind: 'identity.revoke', root: 'mcp-http-handler', field: 'client-1' }, trusted)
+    }
+    expect(outcome(await ask(mcp, 'luoshu.read', { path: 'inbox/a.md' }, one))).toBe('stale')
+    expect(revoked).toEqual({ applied: true })
+    expect(JSON.stringify(mcp.inbox)).not.toContain('inbox text')
+    expect(outcome(await ask(mcp, 'luoshu.read', { path: 'inbox/a.md' }, one))).toBe('not-granted')
+    expect(outcome(await ask(mcp, 'luoshu.read', { path: 'inbox/a.md' }, await request(door, mcp, 'client-3')))).toBe('inbox text')
+  })
+
   it('lets client-1 reach nothing under the handler\'s next call once revoked and still serves client-3', async () => {
     const { pluginsManager, door, mcp } = await joined('on')
     const trusted = { kind: 'window', role: 'trusted', n: 1 } as const

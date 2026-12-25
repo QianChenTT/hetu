@@ -2,7 +2,7 @@
 // offline. Node's own fetch, not Electron's net, which goes through the default session that refuses every request
 // and keeps cookies. Node's fetch keeps none and no cookie or credential is sent here
 
-import { z } from 'zod'
+import * as z from 'zod'
 import { hostOnly, parsedUrl } from './url.ts'
 
 // The fetch main uses, Node's global one unless a test hands in its own

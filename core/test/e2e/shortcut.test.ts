@@ -177,7 +177,10 @@ describe('a view\'s shortcut', () => {
       await until(async () => await focus(editor) === 'input', name)
       // None waiting to change it later
       expect(await editor.evaluate(() => document.getAnimations().length), name).toBe(0)
-      const picture = await field(editor).screenshot()
+      // An input that starts between two pixels gets a picture a row taller than it, and a cover rightly shows there
+      const { x, y, width, height } = (await field(editor).boundingBox())!
+      const [left, top] = [Math.ceil(x), Math.ceil(y)]
+      const picture = await editor.screenshot({ clip: { x: left, y: top, width: Math.floor(x + width) - left, height: Math.floor(y + height) - top } })
       await editor.keyboard.press('Escape')
       await until(async () => await focus(editor) === 'note', name)
       return picture

@@ -260,13 +260,7 @@ export abstract class PluginsChanges extends PluginsInventory {
     if (entry.off !== undefined) changed.off = entry.off.filter(item => capabilityKey(item) !== key)
     // Classed whole as any other entry is, since one item's ask rests on every item and every link: a widened read makes
     // the plugin's own network ask. A widen is asked for on a Confirm, a narrow applies at once
-    const change = this.classes(add ? 'widen' : 'narrow', id, changed, confirm)
-    const next = change.own!.entry!
-    await this.settle(change.others, true)
-    await this.store.writePlugin(id, next)
-    this.putEntry(id, next)
-    await this.settle(change.others, false)
-    this.raiseOwed(this.touched(change))
+    await this.writeClassed(id, this.classes(add ? 'widen' : 'narrow', id, changed, confirm))
     this.bump()
   }
 
@@ -424,8 +418,7 @@ export abstract class PluginsChanges extends PluginsInventory {
     this.putEntry(id, entry)
     // The human switching a plugin on is the human's restart of it
     if (on) k.held = null
-    this.bump()
-    this.replan()
+    this.bump(true)
   }
 
   // The entry from the one read the request was made on: its hash, version and the manifest's grants
@@ -435,8 +428,7 @@ export abstract class PluginsChanges extends PluginsInventory {
       throw new Error(`nothing to approve for ${id}`)
     }
     await this.writeClassed(id, this.classes('approve', id, this.approval(k), confirm))
-    this.bump()
-    this.replan()
+    this.bump(true)
   }
 
   // The entry goes first so nothing can run, then the plugin stops with its dependents, then its code, storage and
@@ -479,8 +471,7 @@ export abstract class PluginsChanges extends PluginsInventory {
   // it waits for approval as a start finds it
   private async cleared(k: Known): Promise<void> {
     const { id } = k
-    this.bump()
-    this.replan()
+    this.bump(true)
     await this.pumped()
     const gone = await clear(folders.plugins(this.dataDir, id)).then(() => true, () => {
       this.note('fault', { plugin: id, step: 'remove' })
@@ -544,12 +535,7 @@ export abstract class PluginsChanges extends PluginsInventory {
         throw err
       })
       const entry = classed.own!.entry!
-      await this.withClassChange(classed, async () => {
-        await this.store.writePlugin(id, entry)
-        // A plugin replaced keeps its old entry in memory until it runs the new bytes, as an update does
-        this.state.plugins[id] = entry
-        this.entryChecks.set(id, 'ok')
-      })
+      await this.writeClassed(id, classed, true)
       builds.push({ old: before?.contentHash ?? null, next: entry.contentHash })
       this.landed(id, read, entry, before)
     }
@@ -637,7 +623,12 @@ export abstract class PluginsChanges extends PluginsInventory {
     }
     // A newer update replaces the staged one, so the request the human may have seen for the older one goes
     this.requests.withdraw(change => change.kind === 'plugin.update' && change.plugin === id)
-    this.requests.raise({ kind: 'plugin.update', plugin: id }, null, MAX_PENDING)
+    const held = this.requests.raise({ kind: 'plugin.update', plugin: id }, null, MAX_PENDING)
+    // With no Confirm waiting the update can't be answered, so nothing of it stays staged
+    if (typeof held !== 'string') {
+      this.staged.delete(id)
+      return { outcome: 'refused', reason: held.code }
+    }
     return { outcome: 'confirm', stops }
   }
 
@@ -665,12 +656,7 @@ export abstract class PluginsChanges extends PluginsInventory {
     if (relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)) await clear(staged.dir).catch(() => {})
     const change = this.classes('update', id, { ...old, version: to, contentHash: read.hash! }, confirm)
     const entry = change.own!.entry!
-    await this.settle(change.others, true)
-    await this.store.writePlugin(id, entry)
-    this.state.plugins[id] = entry
-    this.entryChecks.set(id, 'ok')
-    await this.settle(change.others, false)
-    this.raiseOwed(this.touched(change))
+    await this.writeClassed(id, change, true)
     if (k.live !== null) {
       await this.stopForChange(k)
     }
@@ -683,7 +669,6 @@ export abstract class PluginsChanges extends PluginsInventory {
     k.place = placeOf('folder')
     await this.allowBuild(old.contentHash, entry.contentHash)
     if (k.held?.reason === 'update') k.held = null
-    this.bump()
-    this.replan()
+    this.bump(true)
   }
 }
