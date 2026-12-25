@@ -202,10 +202,8 @@ describe("the core's words for a class moved up with no Confirm", () => {
 
   it.each([
     ['approve', 'the approval of "reader" without a Confirm'],
-    ['copy', 'the copy of "reader" hetu shipped, made at start'],
     ['update', 'the update of "reader" without a Confirm'],
     ['widen', 'a grant given to "reader" without a Confirm'],
-    ['restore', 'the restore of "reader" without a Confirm'],
     ['slot-on', 'the grant risk classifier switched on again'],
   ] as [ClassRaised['cause'], string][])('says why for %s', (cause, why) => {
     expect(describeChange(raised(cause, cause === 'slot-on' ? null : 'reader')).notes[0]).toBe(`Why: ${why}`)

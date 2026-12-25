@@ -12,7 +12,7 @@ import type { PluginTable } from '../../api/policy-jobs.ts'
 import type { Plugin } from '../boot/header.ts'
 import type { Made, StagedRead, Staging, Stagings } from './header.ts'
 import type { Served } from '../router/header.ts'
-import { clearStartMarker, dropRetired, readFailedOnce, readStartMarkers, writeStartMarker } from './folders.ts'
+import { clearStartMarker, readFailedOnce, readStartMarkers, writeStartMarker } from './folders.ts'
 import { type ConnectAsked } from './connects.ts'
 import { viewsOf } from './reads.ts'
 import { PluginsChanges } from './changes.ts'
@@ -345,7 +345,6 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
 
   private async starting(): Promise<void> {
     await this.readDoor()
-    await dropRetired(this.dataDir).catch(() => this.note('fault', { plugin: null, step: 'retired' }))
     this.failedBefore = await readFailedOnce(this.dataDir)
     // The controls that judge yes or no go first and alone. Only core modules hold a guard, so any other expected guard
     // the human hasn't switched off reads absent and stops hetu in the fail-safe before any module begins. Off is no step,
