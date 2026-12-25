@@ -41,7 +41,7 @@ function fakeMain(does: { quit: () => void }) {
   return { app, exits, end: () => ends.forEach(run => run()), driven: { evaluate } as unknown as ElectronApplication }
 }
 // The public line a quit asked for at asked and hung now would leave
-const line = async (asked: number) => publicMessage(String(hungQuit(await quitReached(data, asked), 'plugin.stopped, words of a plugin')))
+const line = async (asked: number, launched = asked) => publicMessage(String(hungQuit(await quitReached(data, launched, asked), 'plugin.stopped, words of a plugin')))
 const said = 'the quit took over 20 s and the app was killed: '
 
 describe('a hung quit\'s public line', () => {
@@ -57,7 +57,7 @@ describe('a hung quit\'s public line', () => {
     expect(await line(1000)).toBe(`${said}its process said it ends and stayed, 950 ms after it was asked`)
   })
 
-  it('reads the stop from this quit\'s records alone, a module that failed meanwhile being no end of it', async () => {
+  it('reads the stop from this run\'s records alone, a module that failed meanwhile being no end of it', async () => {
     await marks('5010 asked\n5020 begun\n')
     const before: Rec[] = [['core.stopping', 1000], ['module.state', 1100, 'shutdown'], ['core.ready', 3000]]
     await log(...before)
@@ -66,6 +66,9 @@ describe('a hung quit\'s public line', () => {
     expect(await line(5000)).toBe(`${said}hetu was stopping its plugins and logged no end of that`)
     await log(...before, ['core.stopping', 5030], ['module.state', 5050, 'shutdown'])
     expect(await line(5000)).toBe(`${said}hetu had stopped its plugins and left no mark of being done`)
+    // Asked again after a quit its test began with the keys
+    await log(...before, ['core.stopping', 4500], ['module.state', 4600, 'shutdown'])
+    expect(await line(5000, 4000)).toBe(`${said}hetu had stopped its plugins and left no mark of being done`)
   })
 
   it('says what could not be read and claims nothing about main then', async () => {
@@ -92,22 +95,22 @@ describe('asking for the quit', () => {
     // What stands in the file as hetu's own listener, there first, starts
     const atListener = new Promise<string>(resolve => main.app.once('before-quit', () => resolve(readFileSync(path.join(data, 'quit-marks.txt'), 'utf8'))))
     await askQuit(main.driven, data)
-    expect(await quitReached(data, asked)).toBe('main took the quit and left no mark of beginning it')
+    expect(await quitReached(data, asked, asked)).toBe('main took the quit and left no mark of beginning it')
     await vi.waitFor(() => expect(quit).toHaveBeenCalledOnce())
     main.app.emit('before-quit')
     expect(await atListener).toMatch(/ begun\n$/)
-    expect(await quitReached(data, asked)).toMatch(/^hetu began to quit and logged no stop, \d+ ms/)
+    expect(await quitReached(data, asked, asked)).toMatch(/^hetu began to quit and logged no stop, \d+ ms/)
     main.app.exit(3)
     expect(main.exits).toEqual([3])
-    expect(await quitReached(data, asked)).toMatch(/^hetu was done and its process did not end, \d+ ms/)
+    expect(await quitReached(data, asked, asked)).toMatch(/^hetu was done and its process did not end, \d+ ms/)
     main.end()
-    expect(await quitReached(data, asked)).toMatch(/^its process said it ends and stayed, \d+ ms/)
+    expect(await quitReached(data, asked, asked)).toMatch(/^its process said it ends and stayed, \d+ ms/)
   })
 
   it('takes an earlier quit\'s marks away, so a main that never answers shows none', async () => {
     await marks('10 asked\n20 begun\n30 done\n40 ending\n')
     void askQuit({ evaluate: () => new Promise(() => {}) } as unknown as ElectronApplication, data)
-    await vi.waitFor(async () => expect(await quitReached(data, 1000)).toBe('main left no mark of the quit'))
+    await vi.waitFor(async () => expect(await quitReached(data, 1000, 1000)).toBe('main left no mark of the quit'))
   })
 
   it('quits when no mark can be written', async () => {

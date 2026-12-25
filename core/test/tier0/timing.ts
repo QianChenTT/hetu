@@ -121,13 +121,14 @@ export async function timedRun(context: TestContext, data: string, kind: Kind, r
     const { made, shown } = (await shownAt())!
     const firstNote = await openFirstNote(await pageAt(app, 'hetu://editor/'), row, text)
     const stamps = await logStamps(data, begun, ['boot.check', 'core.ready'])
+    const asking = Date.now()
     const asked = await askQuit(app, data)
     let timer: NodeJS.Timeout | undefined
     const ended = await Promise.race([exit, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), QUIT_HANG) })])
     clearTimeout(timer)
     if (ended === null) {
       await killTree(child)
-      throw hungQuit(await quitReached(data, asked), await lastRecords(data, 6).catch(() => 'not read'))
+      throw hungQuit(await quitReached(data, begun, asking), await lastRecords(data, 6).catch(() => 'not read'))
     }
     const stopping = await logStamps(data, asked, ['core.stopping'])
     const boot = stamps['boot.check']

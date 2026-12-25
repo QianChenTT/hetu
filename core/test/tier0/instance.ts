@@ -359,7 +359,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
       await writeFile(path.join(folder, 'record.json'), `${JSON.stringify(record, null, 2)}\n`)
     }
     if (hung) {
-      failed = hungQuit(await quitReached(data, asked), await logged(data).then(records => records.slice(-6).map(each => each.event).join(', '), () => 'not read'))
+      failed = hungQuit(await quitReached(data, begun, asked), await logged(data).then(records => records.slice(-6).map(each => each.event).join(', '), () => 'not read'))
       throw failed
     }
     return record

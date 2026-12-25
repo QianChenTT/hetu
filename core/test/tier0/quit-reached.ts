@@ -62,8 +62,8 @@ export const REACHED_WORDS = `(?:${[
   ...Object.values(REACHED), ...[REACHED.begun, REACHED.done, REACHED.ending].map(words => timed(words, '\\d+')),
 ].join('|')})`
 
-// The last step of the quit asked for at asked. It never throws, so a hung quit fails its test whatever can be read
-export async function quitReached(data: string, asked: number): Promise<string> {
+// The last step of the quit asked for at asked, in the run launched at launched. It never throws, so a hung quit fails its test whatever can be read
+export async function quitReached(data: string, launched: number, asked: number): Promise<string> {
   const text = await readFile(marksIn(data), 'utf8').catch((err: NodeJS.ErrnoException) => (err.code === 'ENOENT' ? '' : null))
   if (text === null) return REACHED.unread
   const marks = new Map(text.split('\n').slice(0, -1).map(line => [line.split(' ')[1]!, Number(line.split(' ')[0])]))
@@ -71,8 +71,8 @@ export async function quitReached(data: string, asked: number): Promise<string> 
   if (!marks.has('begun')) return marks.has('asked') ? REACHED.asked : REACHED.nothing
   const records = await logged(data).catch(() => null)
   if (records === null) return REACHED.unlogged
-  // The data folder's earlier runs stopped too
-  const since = records.filter(record => Date.parse(stampOf(record)) >= asked)
+  // The data folder's earlier runs stopped too. This one may have before the ask, by a quit a test began with its keys
+  const since = records.filter(record => Date.parse(stampOf(record)) >= launched)
   // The modules close once every plugin stopped, and one that fails or is switched off meanwhile names another reason
   if (since.some(record => record.event === 'module.state' && record.reason === 'shutdown')) return REACHED.stopped
   return since.some(record => record.event === 'core.stopping') ? REACHED.stopping : timed(REACHED.begun, marks.get('begun')! - asked)
