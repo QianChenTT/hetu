@@ -14,6 +14,7 @@ import { SETTLED, WINDOW_PAINTED } from '../waits.ts'
 import { takeLock } from './lock.ts'
 import { freeGb } from './memory.ts'
 import { killTree } from './processes.ts'
+import { askQuit, quitReached } from './quit-reached.ts'
 
 // Each measure, where it starts and ends and what it takes in. Every start measure begins at main's first log record,
 // so Electron's own process start and Playwright's attach before main's code runs are left out. A log stamp is
@@ -119,17 +120,13 @@ export async function timedRun(context: TestContext, data: string, kind: Kind, r
     const { made, shown } = (await shownAt())!
     const firstNote = await openFirstNote(await pageAt(app, 'hetu://editor/'), row, text)
     const stamps = await logStamps(data, begun, ['boot.check', 'core.ready'])
-    const asked = await app.evaluate(({ app }) => {
-      const at = Date.now()
-      setTimeout(() => app.quit(), 0)
-      return at
-    })
+    const asked = await askQuit(app, data)
     let timer: NodeJS.Timeout | undefined
     const ended = await Promise.race([exit, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), QUIT_HANG) })])
     clearTimeout(timer)
     if (ended === null) {
       await killTree(child)
-      throw hungQuit(await lastRecords(data, 6))
+      throw hungQuit(await quitReached(data), await lastRecords(data, 6))
     }
     const stopping = await logStamps(data, asked, ['core.stopping'])
     const boot = stamps['boot.check']

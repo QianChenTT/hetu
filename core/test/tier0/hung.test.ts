@@ -83,7 +83,7 @@ async function started() {
 const on = (platform: NodeJS.Platform) => Object.defineProperty(process, 'platform', { value: platform })
 const ended = () => child.exitCode !== null || child.signalCode !== null
 const commandOn = (platform: NodeJS.Platform) => (platform === 'win32' ? `taskkill /pid ${child.pid} /T /F` : `kill -${child.pid} SIGKILL`)
-const hung = 'the quit took over 20 s and the app was killed. The log\'s last records: core.ready'
+const hung = 'the quit took over 20 s and the app was killed: main never took the quit. The log\'s last records: core.ready'
 const left = async () => readdir(path.join(folder, (await readdir(folder)).find(name => name.startsWith('hung-'))!))
 
 describe.each(['win32', 'darwin'] as const)('an app that never ends, on %s', platform => {
