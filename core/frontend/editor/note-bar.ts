@@ -35,6 +35,11 @@ export function openFailedText(path: string, code: string, reason?: string): str
   return `${quotedPath(path)} couldn't be opened, ${why}`
 }
 
+// Whether the text of a save that was refused is kept
+function draftText(unkept: true | undefined): string {
+  return unkept === true ? 'Your text couldn\'t be kept as a draft' : 'Your text is kept as a draft'
+}
+
 // A locked note names no holder, since the refusal carries none
 export function noteBar(notice: NoteNotice): { text: string, actions: NoteAction[] } {
   switch (notice.kind) {
@@ -50,14 +55,14 @@ export function noteBar(notice: NoteNotice): { text: string, actions: NoteAction
       }
     }
     case 'stale':
-      return { text: 'This note changed outside hetu since it was opened, so it wasn\'t saved. Your text is kept as a draft', actions: ['reload'] }
+      return { text: `This note changed outside hetu since it was opened, so it wasn't saved. ${draftText(notice.unkept)}`, actions: ['reload'] }
     case 'outside':
       if (notice.clean === true) {
         return { text: 'This note changed outside hetu while you were typing. Reload takes the new text, Keep mine keeps yours', actions: ['reload', 'keep-mine'] }
       }
       return { text: 'This note changed outside hetu while it has unsaved text. Reload keeps your text as a draft', actions: ['reload', 'keep-mine'] }
     case 'locked':
-      return { text: 'This note is locked, so it wasn\'t saved. Your text is kept as a draft. Take over frees it and saves', actions: ['take-over', 'dismiss'] }
+      return { text: `This note is locked, so it wasn't saved. ${draftText(notice.unkept)}. Take over frees it and saves`, actions: ['take-over', 'dismiss'] }
     case 'gone':
       return { text: `This note was moved or deleted, so this tab can't save it${notice.kept ? '. Your text is kept as a draft' : ''}`, actions: ['dismiss'] }
     case 'refused':

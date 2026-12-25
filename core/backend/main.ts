@@ -16,7 +16,7 @@ import { DrawerPorts, withDrawers } from './runtime/drawer-ports.ts'
 import { electronRuntime } from './runtime/electron.ts'
 import { utilityRuntime } from './runtime/utility.ts'
 import { freezeIntrinsics } from './runtime/intrinsics.ts'
-import { afterFailure, Ending, quitInOrder, QuitRun, relaunches, stoppedBox, type QuitParts } from './runtime/quit.ts'
+import { afterFailure, Ending, quitInOrder, QuitRun, relaunches, tellStartFailed, stoppedBox, type QuitParts } from './runtime/quit.ts'
 import { lockDown, partition, ROLES, type Role } from './runtime/sessions.ts'
 import { runShim, shimArgv, shimError } from './runtime/shim.ts'
 import { frameOwner } from '../api/ids.ts'
@@ -33,6 +33,7 @@ import { InstallStagings } from './plugins-manager/stagings.ts'
 import { appMenu, guardedKeyOf, guardContents, LetIn, openEditor, openTrusted, childFrameOf, quietPlacement, typedInFrame } from './runtime/windows.ts'
 import { startWindows } from './runtime/start-windows.ts'
 import { openWorkersRenderer, WorkerRenderer, WorkerRenderers } from './runtime/workers.ts'
+import { PRELUDE, WorkerScripts } from './runtime/worker-scripts.ts'
 import type { Updater } from './updater/header.ts'
 import { createUpdater } from './updater/updater.ts'
 import { wireCore } from './wire.ts'
@@ -48,9 +49,13 @@ const reason = (err: unknown) => (err instanceof Error ? err.message : String(er
 
 // Before ready the dialog prints to stderr on Linux and shows on Windows and macOS
 function tell(err: unknown): void {
-  console.error(`hetu could not start: ${reason(err)}`)
-  dialog.showErrorBox('hetu could not start', reason(err))
+  tellStartFailed(reason(err), { quitting: () => quitAsked, say: line => console.error(line), showBox: (title, why) => dialog.showErrorBox(title, why) })
 }
+
+// Whether a quit was asked for, which a start that fails reads. Heard from before boot on, where the run's one quit
+// doesn't listen yet and Electron quits by itself
+let quitAsked = false
+app.once('before-quit', () => { quitAsked = true })
 
 // Only macOS hides an app as a whole. A native box that opens after it shows the app again
 const hideApp = () => {
@@ -97,6 +102,9 @@ function wayIn(window: BrowserWindow, role: WindowRole, router: Router): void {
   tellMaximized(window, window.webContents, maximized => router.windowMaximized(role, maximized))
 }
 
+// The scripts of the workers just started, which the workers session's request filter lets through once each
+const scripts = new WorkerScripts(PRELUDE)
+
 async function start(): Promise<void> {
   let installDir: string
   let codeDir: string
@@ -118,7 +126,6 @@ async function start(): Promise<void> {
   // still hold their workers, then the renderers end and the process exits. Before the core is wired there is only boot's
   // lock to give back. Electron closes no window itself, since the renderer must outlive the core's shutdown
   let parts: QuitParts | null = null
-  let pluginsManagerOf: PluginsManager | null = null
   let routerOf: Router | null = null
   let workers: WorkerRenderers | null = null
   let updater: Updater | null = null
@@ -145,7 +152,6 @@ async function start(): Promise<void> {
     announce: () => routerOf?.quitting(),
     wait: ms => new Promise(resolve => setTimeout(resolve, ms)),
     finish: async () => {
-      await ending.leave(pluginsManagerOf)
       const missed = parts === null ? (await booted.release(), []) : await quitInOrder(parts)
       for (const line of missed) console.error(`quit: ${line}`)
       workers?.close()
@@ -208,7 +214,7 @@ async function start(): Promise<void> {
     const sessions = {} as Record<Role, Session>
     for (const role of Object.keys(ROLES) as Role[]) {
       sessions[role] = session.fromPartition(partition(role))
-      await lockDown(sessions[role], role, pages, views, images)
+      await lockDown(sessions[role], role, pages, views, images, scripts)
     }
 
     let recording: Recording | null = null
@@ -220,7 +226,7 @@ async function start(): Promise<void> {
     // A renderer per plugin, opened when its first worker starts.
     // A worker's start waits for its page, within the plugin's own ready deadline
     const renderer = new WorkerRenderers(plugin => new WorkerRenderer({
-      open: () => openWorkersRenderer(BrowserWindow, sessions.workers, workersPreload, LOCKED, plugin),
+      open: () => openWorkersRenderer(BrowserWindow, sessions.workers, workersPreload, LOCKED, plugin), scripts,
       record: (event, fields) => recording?.coreRecord(event, fields),
       limits: id => Object.fromEntries(RELAY_LIMITS.map(name => [name, limit(id, name)])),
       cutoff: (id, incarnation, reason) => pluginsManager?.crashed({ kind: 'plugin', id, half: 'worker', incarnation }, reason),
@@ -250,7 +256,7 @@ async function start(): Promise<void> {
     // The one trusted window with its way into the router, made before its page loads. Its input delay lives here in
     // main, so a Confirm counts only once it armed
     const trusted = new TrustedWindow({
-      open: () => {
+      quitting: () => quitting.started(), open: () => {
         const window = show(openTrusted(BrowserWindow, sessions.trusted, LOCKED, placement(() => !quitting.started()), path.join(here, 'trusted-preload.js')))
         if (router !== null) wayIn(window, 'trusted', router)
         // The startup flow has no way out until a plugin is installed, so the window stays. Quit still ends hetu, which
@@ -381,9 +387,8 @@ async function start(): Promise<void> {
     pluginsManager = wired.pluginsManager
     modules = wired.modules
     recording = wired.recording
-    pluginsManagerOf = wired.pluginsManager
     routerOf = wired.router
-    parts = { pluginsManager: wired.pluginsManager, router: wired.router, recording: wired.recording, release: booted.release }
+    parts = { leave: () => ending.leave(wired.pluginsManager), pluginsManager: wired.pluginsManager, router: wired.router, recording: wired.recording, release: booted.release }
     // A locked build checks GitHub's latest full release for a signed update once the core is ready. Install quits the
     // way Quit does and starts the installer just before the exit
     updater = createUpdater({

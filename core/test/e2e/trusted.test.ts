@@ -4,12 +4,11 @@ import type { ElectronApplication, Page, Worker as PageWorker } from 'playwright
 import { afterEach, describe, expect, it } from 'vitest'
 import { FIRST_IN_LINE_MS, INPUT_DELAY_MS } from '../../api/trusted.ts'
 import { defaultSwitches, StateStore, type Plugin, type Switches } from '../../backend/boot/state.ts'
-import { buildPlugin } from '../../sdk/build/esbuild.ts'
-import { filesFor, hashOf, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
+import { filesFor, hashOf, workerManifest, writeFolder } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
 import { editLimit, openInstall, rowOf, switchOf } from '../trusted-rows.ts'
 import { FIRST_IN_LINE_WAIT } from '../waits.ts'
-import { cleanup, editorPage, exited, launch, logged, pageAt, records, temp, tick, until, visibleWindows, workersPage } from './helpers.ts'
+import { cleanup, editorPage, exited, launch, logged, pageAt, records, temp, tick, until, visibleWindows, addPlugin, builtWorker, pluginWorker } from './helpers.ts'
 import { ask, openTrusted, stubPicker } from '../drive.ts'
 
 afterEach(cleanup)
@@ -44,13 +43,10 @@ const quiet: Worker = { code: lifecycle(), manifest: { capabilities: [] }, entry
 
 async function data(options: { switches?: Partial<Switches>, workers?: Record<string, Worker>, before?: (dataDir: string) => Promise<void>, startup?: boolean } = {}): Promise<string> {
   const dataDir = await temp()
-  const store = new StateStore(dataDir)
-  await store.writeSwitches({ ...defaultSwitches(), ...options.switches })
+  await new StateStore(dataDir).writeSwitches({ ...defaultSwitches(), ...options.switches })
   const workers = { ...(options.startup === true ? {} : { quiet }), ...options.workers }
   for (const [id, worker] of Object.entries(workers)) {
-    const root = path.join(dataDir, 'plugins', id)
-    await writeFolder(root, filesFor(workerManifest(id, worker.manifest ?? {}), { 'worker.js': worker.code }))
-    await writeApproved(store, id, root, worker.entry ?? {})
+    await addPlugin(dataDir, id, worker.manifest ?? {}, { 'worker.js': worker.code }, worker.entry ?? {})
   }
   await options.before?.(dataDir)
   return dataDir
@@ -478,12 +474,6 @@ export default definePlugin({
   },
 })
 `
-  const built = async (code: string) => {
-    const source = await temp()
-    await writeFolder(source, { 'src/worker.ts': code })
-    const [one] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
-    return one!.text
-  }
   const askFor = (worker: PageWorker, field: string) => worker.evaluate(field => (globalThis as unknown as {
     ctx: { call(target: string, action: string, args: unknown, options: object): Promise<unknown> }
   }).ctx.call('callee', 'ask', {}, { onBehalf: field }), field)
@@ -492,16 +482,14 @@ export default definePlugin({
     const calls = [{ type: 'plugin.call' as const, targets: ['callee'] }]
     const dataDir = await data({
       workers: {
-        asker: { code: await built(asker), manifest: { requires: ['callee'], capabilities: calls }, entry: { granted: calls } },
-        callee: { code: await built(callee), manifest: { provides: { actions: { ask: {} } } } },
+        asker: { code: await builtWorker(asker), manifest: { requires: ['callee'], capabilities: calls }, entry: { granted: calls } },
+        callee: { code: await builtWorker(callee), manifest: { provides: { actions: { ask: {} } } } },
       },
     })
     const app = await start(dataDir, await install())
     const editor = await editorPage(app)
     await until(() => logged(dataDir, 'plugin.started', { plugin: 'asker' }))
-    const workers = await workersPage(app, 'asker')
-    await until(() => workers.workers().length === 1)
-    const worker = workers.workers()[0] as PageWorker
+    const worker = await pluginWorker(app, 'asker')
     const prefix = 'https://claude.ai/oauth/'
     const long = `${prefix}${'x'.repeat(255 - prefix.length)}-7`
     const fields = [long, 'client-1', 'cIient-1']
@@ -788,6 +776,57 @@ describe('the Install button', () => {
     expect(state.plugins.greeter).toMatchObject({ class: 1, signer: null, granted: [{ type: 'luoshu.read', paths: ['notes/**'] }] })
     expect(state.switches.allowUnsigned).toContain(await hashOf(path.join(dataDir, 'plugins', 'greeter')))
     expect(await readdir(path.join(dataDir, 'staging', 'installs'))).toEqual([])
+  })
+})
+
+// A real picker needs a person at the screen, so this one stands in for it: the first stays open until the quit started
+// and then names a folder nobody picked, any later one shows its window as a real sheet does
+describe('the trusted window and its pickers during a quit', () => {
+  it('opens no picker, shows no window and asks for no folder while a quit waits for the editor (EP-23.21)', async () => {
+    const dataDir = await data()
+    const folder = await temp()
+    const app = await start(dataDir, await install())
+    const editor = await editorPage(app)
+    await openTrusted(editor)
+    const page = await trustedPage(app)
+    await until(() => logged(dataDir, 'core.ready'))
+    await app.evaluate(({ app, BrowserWindow, dialog }, folder) => {
+      const shared = globalThis as unknown as { seen: { pickers: number, focused: number, opened: number } }
+      shared.seen = { pickers: 0, focused: 0, opened: 0 }
+      const at = (url: string) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === url)!
+      // The editor's word that its drafts are kept never arrives, so the quit waits its whole grace
+      const ipc = at('hetu://editor/').webContents.ipc
+      const emit = ipc.emit.bind(ipc)
+      ipc.emit = (channel, ...rest) => (rest[1] as { action?: string } | undefined)?.action === 'editor.draftsKept' || emit(channel, ...rest)
+      const trusted = at('hetu://trusted/')
+      const focus = trusted.focus.bind(trusted)
+      trusted.focus = () => {
+        shared.seen.focused++
+        focus()
+      }
+      app.on('browser-window-created', () => { shared.seen.opened++ })
+      dialog.showOpenDialog = (async (parent: InstanceType<typeof BrowserWindow>) => {
+        if (++shared.seen.pickers === 1) await new Promise<void>(resolve => app.once('before-quit', () => resolve()))
+        else parent.showInactive()
+        return { canceled: false, filePaths: [folder] }
+      }) as unknown as typeof dialog.showOpenDialog
+    }, folder)
+    const seen = () => app.evaluate(() => (globalThis as unknown as { seen: { pickers: number, focused: number, opened: number } }).seen)
+    const open = ask(page, 'app.pickFolder')
+    await until(async () => (await seen()).pickers === 1)
+    const done = exited(app)
+    await app.evaluate(({ app }) => { setImmediate(() => app.quit()) })
+    await until(async () => (await visibleWindows(app)).length === 0)
+
+    const answers = { open: await open, folder: await ask(page, 'app.pickFolder'), zip: await ask(page, 'app.stagePicked', { source: 'zip' }), security: await ask(editor, 'app.openSecurity') }
+    const { requests } = (await ask(page, 'security.list')).result as { requests: unknown[] }
+    const visible = await visibleWindows(app)
+    expect({ ...await seen(), visible, requests, answers }).toMatchObject({
+      pickers: 1, focused: 0, opened: 0, visible: [], requests: [],
+      answers: { open: { ok: true, result: null }, folder: { ok: true, result: null }, zip: { ok: true, result: null }, security: { ok: true, result: null } },
+    })
+    expect(await done).toBe(0)
+    expect((await new StateStore(dataDir).load()).state.luoshu ?? null).toBeNull()
   })
 })
 

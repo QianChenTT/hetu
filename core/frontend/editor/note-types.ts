@@ -18,7 +18,8 @@ export type NoteNotice =
   // gone marks one offered on a tab whose note is not at its path, another one offered after an answered one
   | { kind: 'draft', instance: string, path: string, at: number, changedSince: boolean, gone?: true, another?: true }
   // clean marks a tab with nothing unsaved until the notice, whose text is kept as unsaved from then on
-  | { kind: 'stale' | 'locked', instance: string, path: string } | { kind: 'outside', instance: string, path: string, clean?: true }
+  // unkept marks a save refused whose text couldn't be kept as a draft either
+  | { kind: 'stale' | 'locked', instance: string, path: string, unkept?: true } | { kind: 'outside', instance: string, path: string, clean?: true }
   // kept says whether the tab's unsaved text is kept as a draft
   | { kind: 'gone', instance: string, path: string, kept: boolean }
   | { kind: 'refused', instance: string, path: string, code: string, reason?: string }
@@ -50,8 +51,12 @@ export type OpenNote = {
   // out of there
   draft: Draft | null
   draftFrom: string | null
-  // A draft offered on the tab was answered, so the next one is another
-  another: boolean
+  // The draft that holds the tab's text on disk, its own or one just restored into it. No other tab deletes it while the
+  // text is unsaved
+  stored: Draft | null
+  // The drafts answered on the tab, so the next one offered is another. One that is another open tab's text stays kept and
+  // isn't offered here again
+  readonly answers: Draft[]
   // Its key may hold a draft that isn't the text in its tab: one not answered or one that couldn't be read. It is read
   // and kept aside before the text is kept there and never deleted by a save
   apart: boolean

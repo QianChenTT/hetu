@@ -177,9 +177,11 @@ describe('Real text on the driven build', () => {
     await until(() => shownNote(editor).isVisible(), 'the note in front again')
 
     // A window small enough that the pixels are the least, not the share. Height first: a box over the share and under
-    // 200 px takes the stage
-    const low = await resize(instance, editor, 900, 450)
+    // 200 px takes the stage. The window is wide enough that the editor's box stays over the least width with a view on
+    // each side, so only its height decides
+    const low = await resize(instance, editor, 1000, 450)
     expect(least(low).height, 'the pixels are the least height here').toBe(200)
+    expect((await boxOf(editor, EDITOR)).width, 'the editor\'s box over the least width here').toBeGreaterThan(least(low).width)
     await shrinkEditor(instance, editor, BOTTOM, Math.floor((await boxOf(editor, EDITOR)).height - 201))
     await openRaw(instance, editor)
     await overEditor(editor, 'a box of just over 200 px tall')
@@ -187,11 +189,15 @@ describe('Real text on the driven build', () => {
     await covers(editor)
     await closeRaw(instance, editor)
 
-    // Width: at 700 px 40% is 280, so 320 is the least. The main column stops at 320, so a drag reaches the threshold
-    // from above only, and at it the editor's box is kept
-    const slim = await resize(instance, editor, 700, 600)
+    // Width: at 780 px 40% is 312, so 320 is the least. The left side gives up 130 px first, so with a view on each side
+    // the editor starts wider than that. The main column stops at 320, so a drag reaches the threshold from above only,
+    // and at it the editor's box is kept
+    await shrinkEditor(instance, editor, LEFT, -130)
+    const slim = await resize(instance, editor, 780, 600)
     expect(least(slim).width, 'the pixels are the least width here').toBe(320)
-    await shrinkEditor(instance, editor, LEFT, Math.floor((await boxOf(editor, EDITOR)).width - 320))
+    const wide = (await boxOf(editor, EDITOR)).width
+    expect(wide, 'the editor\'s box over the least width before the drag').toBeGreaterThan(320)
+    await shrinkEditor(instance, editor, LEFT, Math.floor(wide - 320))
     expect((await boxOf(editor, EDITOR)).width).toBe(320)
     await openRaw(instance, editor)
     await overEditor(editor, 'a box of 320 px wide')

@@ -4,25 +4,29 @@ import type { Failure } from './header.ts'
 
 // What Quit needs from the joined core and from boot
 export type QuitParts = {
-  pluginsManager: { shutdown(): Promise<void> }
+  // The markers this run leaves on disk, by how it ends
+  leave(): Promise<void>
+  // closeStagings takes the Install button's leftovers off the disk, once nothing can install any more
+  pluginsManager: { shutdown(): Promise<void>, closeStagings(): Promise<void> }
   router: { close(): void }
   recording: { flush(): Promise<void> }
   release(): Promise<void>
 }
 
-// The longest Quit waits on each step before it goes on. Shutdown stops one plugin at a time, each within its stop
-// grace, so its deadline only catches a plugins manager that hangs. A flush waits on an append that may never settle
-export type Deadlines = { readonly shutdown: number, readonly flush: number, readonly release: number }
-export const QUIT_DEADLINES: Deadlines = Object.freeze({ shutdown: 30_000, flush: 2_000, release: 2_000 })
+// The longest Quit waits on each step before it goes on. A marker whose delete is given up on stays, which only makes the
+// next start stricter. Shutdown stops one plugin at a time, each within its stop grace, so its deadline only catches a
+// plugins manager that hangs. Leftovers given up on go at the next start's sweep. A flush waits on an append that may
+// never settle
+export type Deadlines = { readonly leave: number, readonly shutdown: number, readonly leftovers: number, readonly flush: number, readonly release: number }
+export const QUIT_DEADLINES: Deadlines = Object.freeze({ leave: 2_000, shutdown: 30_000, leftovers: 2_000, flush: 2_000, release: 2_000 })
 
 const reason = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
-// shutdown, flush, close, flush and release. The first flush writes what the audit queue holds and gives a core record
-// backlog waiting to retry one more try before close drops it. Closing the router ends every way and closes
-// recording. The second flush writes the records of the calls close stopped and waits for the drain close leaves
-// running, which carries the counts close writes.
-// The lock goes last, once nothing more is written. Returns each step that didn't finish and why, since the log is
-// closed by then
+// leave, shutdown, leftovers, flush, close, flush and release. The first flush writes what the audit queue holds and
+// gives a core record backlog waiting to retry one more try before close drops it. Closing the router ends every way
+// and closes recording. The second flush writes the records of the calls close stopped and waits for the drain close
+// leaves running, which carries the counts close writes. The lock goes last, once nothing more is written. Returns each
+// step that didn't finish and why, since the log is closed by then
 export async function quitInOrder(parts: QuitParts, deadlines: Deadlines = QUIT_DEADLINES): Promise<string[]> {
   const missed: string[] = []
   const wait = async (name: string, work: () => Promise<void>, ms: number) => {
@@ -39,7 +43,9 @@ export async function quitInOrder(parts: QuitParts, deadlines: Deadlines = QUIT_
       clearTimeout(timer)
     }
   }
+  await wait('leave', () => parts.leave(), deadlines.leave)
   await wait('shutdown', () => parts.pluginsManager.shutdown(), deadlines.shutdown)
+  await wait('leftovers', () => parts.pluginsManager.closeStagings(), deadlines.leftovers)
   await wait('flush', () => parts.recording.flush(), deadlines.flush)
   try {
     parts.router.close()
@@ -292,6 +298,13 @@ export function afterFailure(
   parts.announce()
   const again = relaunches({ packaged: parts.packaged, env: parts.env })
   parts.later(() => parts.quit(1, again), QUIT_GRACE_MS)
+}
+
+// A start that failed, told on stderr and in the OS's error box. Once a quit started no box opens: it blocks main until
+// somebody closes it, the save and the exit with it, and on macOS it shows the hidden app again
+export function tellStartFailed(why: string, parts: { quitting(): boolean, say(line: string): void, showBox(title: string, why: string): void }): void {
+  parts.say(`hetu could not start: ${why}`)
+  if (!parts.quitting()) parts.showBox('hetu could not start', why)
 }
 
 // Whether hetu starts again after quitting for a failure. A run from the source with HETU_NO_RELAUNCH set to 1, as the

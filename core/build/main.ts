@@ -47,8 +47,9 @@ export type Built = {
 // source has neither
 export type BuildKind = { packaged?: boolean, locked?: boolean }
 
-// How main.ts is bundled, each option the build of main.js takes, which a test builds other code with to see it load
-export function mainOptions(outfile: string, kind: BuildKind = {}): BuildOptions {
+// How main.ts is bundled, each option the build of main.js takes, which a test builds other code with to see it load.
+// The prelude is put in as text, so main knows each worker's whole script (runtime/worker-scripts.ts)
+export function mainOptions(outfile: string, kind: BuildKind = {}, prelude = ''): BuildOptions {
   return {
     ...shared,
     absWorkingDir: core,
@@ -58,7 +59,10 @@ export function mainOptions(outfile: string, kind: BuildKind = {}): BuildOptions
     format: 'esm',
     target: NODE,
     external: ['electron'],
-    define: { __HETU_PACKAGED__: String(kind.packaged === true), __HETU_LOCKED__: String(kind.locked === true) },
+    define: {
+      __HETU_PACKAGED__: String(kind.packaged === true), __HETU_LOCKED__: String(kind.locked === true),
+      __HETU_PRELUDE__: JSON.stringify(prelude),
+    },
     banner: { js: MAIN_BANNER },
   }
 }
@@ -89,7 +93,9 @@ export function pageOptions(entry: string, outfile: string, prelude: string): Bu
 
 export async function buildMain(outDir: string = path.join(core, 'dist'), kind: BuildKind = {}): Promise<Built> {
   await mkdir(outDir, { recursive: true })
-  const main = await build(mainOptions(path.join(outDir, 'main.js'), kind))
+  // As written: a transform would turn its top-level this into undefined and make the plugin's code strict
+  const prelude = await readFile(path.join(frontend, 'workers', 'prelude.js'), 'utf8')
+  const main = await build(mainOptions(path.join(outDir, 'main.js'), kind, prelude))
   // Each bundle's inputs with the folder esbuild read their paths from, for the notices file. The door imports only Node's
   // built-ins, which buildHost holds it to
   const bundles: Bundled[] = [{ metafile: main.metafile!, from: core }]
@@ -111,9 +117,6 @@ export async function buildMain(outDir: string = path.join(core, 'dist'), kind: 
   // plugins manager reads it once and starts it in a utility process of its own through the bootstrap
   const door = await buildHost(core, 'backend/door/host.ts', doorNode)
   await writeFile(path.join(outDir, DOOR_FILE), door.text)
-
-  // As written: a transform would turn its top-level this into undefined and make the plugin's code strict
-  const prelude = await readFile(path.join(frontend, 'workers', 'prelude.js'), 'utf8')
 
   const pagesOut = path.join(outDir, 'frontend')
   await rm(pagesOut, { recursive: true, force: true })

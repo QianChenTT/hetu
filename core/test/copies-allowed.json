@@ -247,10 +247,10 @@
         "core/backend/main.ts",
         "core/backend/runtime/quit.ts"
       ],
-      "hash": "5f7a884fa170e4bd",
+      "hash": "8292379fbe71c9d0",
       "at": [
         "core/backend/main.ts:45-50",
-        "core/backend/runtime/quit.ts:16-26"
+        "core/backend/runtime/quit.ts:21-30"
       ],
       "judged": "Each place that reads the text of an error is listed on its own with where that text goes, so the two stay apart"
     },

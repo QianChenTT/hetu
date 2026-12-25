@@ -3,6 +3,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import type { Capability } from '../../api/capabilities.ts'
 import type { Mark } from '../../api/editor.ts'
 import { openByHand, records, until, writeOpener, addPlugin, builtWorker, dataWithNotes, pluginWorker, ready } from './helpers.ts'
+import { appWithPage } from './test-page.ts'
 
 // What the e2e tests of marks the drawer draws itself share: a note open with plugins marking it as a test tells them,
 // the note's editor read and an IME driven
@@ -27,12 +28,13 @@ type Scope = { ctx: { editor: Record<string, (...args: unknown[]) => Promise<unk
 export const read: Capability[] = [{ type: 'luoshu.read', paths: ['**'] }, { type: 'ui.decoration' }]
 export const edits: Capability[] = [...read, { type: 'ui.edit', paths: ['**'] }]
 
-export async function started(text: string, grants: Record<string, Capability[]>) {
+// page is the entry of a test page around the editor page's own, the shipped one without it
+export async function started(text: string, grants: Record<string, Capability[]>, page?: string) {
   const { dataDir, folder } = await dataWithNotes({ 'a.md': text })
   await writeOpener(dataDir)
   const built = await builtWorker(fixture)
   for (const [id, granted] of Object.entries(grants)) await addPlugin(dataDir, id, { capabilities: granted }, { 'worker.js': built }, { granted })
-  const { app, editor } = await ready(dataDir, Object.keys(grants))
+  const { app, editor } = await ready(dataDir, Object.keys(grants), page === undefined ? {} : { app: await appWithPage(page) })
   await openByHand(editor, 'a.md')
   const plugin = async (id: string) => {
     const worker = await pluginWorker(app, id)

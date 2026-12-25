@@ -16,6 +16,7 @@ import { createRecording } from '../backend/recording/recording.ts'
 import { createGateActions } from '../backend/policy/gate/actions.ts'
 import type { Asks, RouterOptions, Served } from '../backend/router/header.ts'
 import { FAKE_ANSWER } from './waits.ts'
+import { pollUntil } from './poll-until.ts'
 import { until } from './until.ts'
 
 export const worker = (id: string, incarnation = 1): Caller => ({ kind: 'plugin', id, half: 'worker', incarnation })
@@ -483,8 +484,9 @@ export function harness(given: HarnessOptions = {}) {
   return { router, pluginsManager, gate, luoshu, storage, guards, providers, log: log as FakeLog, debug, asks, connect, recording: handed as Recording }
 }
 
-// A window's way in with a sender check that knows one sender per window
-export function windowWay(router: Router, senders: Record<string, Caller>) {
+// A window's way in with a sender check that knows one sender per window. ms is how long an ask waits for its reply: a
+// suite on the real core hands CORE_ANSWER, since a reply there can wait on the disk
+export function windowWay(router: Router, senders: Record<string, Caller>, ms = FAKE_ANSWER) {
   const receive = router.window<string>(sender => senders[sender] ?? null)
   const replies: Message[] = []
   let id = 1
@@ -500,12 +502,9 @@ export function windowWay(router: Router, senders: Record<string, Caller>) {
     async ask(sender: string, action: string, args?: unknown, extra: object = {}): Promise<Message> {
       const mine = id++
       receive(sender, { v: 1, kind: 'call', id: mine, action, args, ...extra }, reply => { replies.push(reply as Message) })
-      for (let i = 0; i < 200; i++) {
-        const found = replies.find(reply => reply.id === mine)
-        if (found !== undefined) return found
-        await tick(5)
-      }
-      throw new Error('no reply in time')
+      const answered = () => replies.find(reply => reply.id === mine)
+      await pollUntil(() => answered() !== undefined, { timeout: ms, interval: 2, what: `the reply to ${action}` })
+      return answered()!
     },
   }
 }
@@ -521,12 +520,9 @@ export function hostHalf(router: Router, caller: Caller) {
     async ask(action: string, args?: unknown, extra: object = {}): Promise<Message> {
       const mine = id++
       handle.post({ v: 1, kind: 'call', id: mine, action, args, ...extra })
-      for (let i = 0; i < 400; i++) {
-        const found = inbox.find(message => message.kind === 'reply' && message.id === mine)
-        if (found !== undefined) return found
-        await tick(2)
-      }
-      throw new Error('no reply in time')
+      const answered = () => inbox.find(message => message.kind === 'reply' && message.id === mine)
+      await pollUntil(() => answered() !== undefined, { timeout: FAKE_ANSWER, interval: 2, what: `the reply to ${action}` })
+      return answered()!
     },
   }
 }

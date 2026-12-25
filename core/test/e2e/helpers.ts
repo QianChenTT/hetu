@@ -317,8 +317,10 @@ export async function pluginsStarted(dataDir: string, ids: readonly string[]): P
 }
 
 // hetu up on dataDir: the editor's page, core.ready logged and each of these plugins started
-export async function ready(dataDir: string, plugins: readonly string[] = []): Promise<{ app: ElectronApplication, editor: Page }> {
-  const app = await launch(dataDir)
+export async function ready(
+  dataDir: string, plugins: readonly string[] = [], options?: Parameters<typeof launch>[3],
+): Promise<{ app: ElectronApplication, editor: Page }> {
+  const app = await launch(dataDir, {}, [], options)
   const editor = await editorPage(app)
   await until(() => logged(dataDir, 'core.ready'))
   await pluginsStarted(dataDir, plugins)
