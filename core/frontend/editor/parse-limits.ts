@@ -36,6 +36,15 @@ const block = { since: 0, late: false, quoteMarks: 0 }
 // takes more than the one before it
 type Seen = { parts: number, steps: number, left: number, next: number }
 const seenIn = new WeakMap<InlineContext, Seen>()
+// The text asked about last, nearly always the one asked about next
+let last: { cx: InlineContext, seen: Seen } | null = null
+function seenOf(cx: InlineContext, pos: number): Seen {
+  if (last?.cx === cx) return last.seen
+  let seen = seenIn.get(cx)
+  if (seen === undefined) seenIn.set(cx, seen = { parts: 0, steps: 0, left: 0, next: pos })
+  last = { cx, seen }
+  return seen
+}
 
 const code = (char: string) => char.charCodeAt(0)
 const [SPACE, STAR, UNDERSCORE] = [...' *_'].map(code)
@@ -44,6 +53,10 @@ const MARKS = new Set([...'\\&`<*_[]!~=^:'].map(code))
 const DOUBLED = new Set([...'~='].map(code))
 const OPEN = code('[')
 const WORD = /\w/
+// Whether a character is a letter or a digit of ASCII
+const inWord = (char: number) => (char >= 97 && char <= 122) || (char >= 65 && char <= 90) || (char >= 48 && char <= 57)
+// The letters an address starts with
+const STARTS = new Set([...'hmwx'].map(code))
 const ADDRESS = new RegExp(`^(?:www\\.|https?:\\/\\/|mailto:|xmpp:)([\\w.:-]{0,${MAX_HOST + 1}})(?:\\/[^\\s<]*)?`)
 const CUT = new Set('?!.,:*_~)')
 
@@ -62,16 +75,23 @@ function costly([address, host]: RegExpExecArray): boolean {
 // Asked at each place of a text before any other rule. Takes the place as text by returning where to go on, or leaves it
 // to the rules after it with -1
 function limitInline(cx: InlineContext, char: number, pos: number): number {
-  let seen = seenIn.get(cx)
-  if (seen === undefined) seenIn.set(cx, seen = { parts: 0, steps: 0, left: 0, next: pos })
+  const seen = seenOf(cx, pos)
   // Something took more than one character, such as code or an address
   if (pos > seen.next) seen.parts++
   seen.next = pos + 1
   // Only the first of a run of spaces can start a line break, and Lezer reads the run to its end from each
-  if (char === SPACE) return cx.char(pos - 1) === SPACE ? pos + 1 : -1
-  const wordBefore = WORD.test(cx.slice(pos - 1, pos))
+  if (char === SPACE) return pos > cx.offset && cx.char(pos - 1) === SPACE ? pos + 1 : -1
+  const before = pos > cx.offset ? cx.char(pos - 1) : -1
+  const wordBefore = inWord(before) || before === UNDERSCORE
+  if (inWord(char) && wordBefore) {
+    // No rule starts inside a word, so the rest of it is passed over at once
+    let to = pos + 1
+    while (inWord(cx.char(to))) to++
+    seen.next = to
+    return to
+  }
   if (!MARKS.has(char)) {
-    const address = wordBefore ? null : ADDRESS.exec(cx.slice(pos, cx.end))
+    const address = STARTS.has(char) ? ADDRESS.exec(cx.slice(pos, cx.end)) : null
     if (address === null) return -1
     return late() ? cx.end : costly(address) ? pos + 1 : -1
   }
