@@ -298,6 +298,13 @@ export function afterFailure(
   parts.later(() => parts.quit(1, again), QUIT_GRACE_MS)
 }
 
+// A start that failed, told on stderr and in the OS's error box. Once a quit started no box opens: it blocks main until
+// somebody closes it, the save and the exit with it, and on macOS it shows the hidden app again
+export function tellStartFailed(why: string, parts: { quitting(): boolean, say(line: string): void, showBox(title: string, why: string): void }): void {
+  parts.say(`hetu could not start: ${why}`)
+  if (!parts.quitting()) parts.showBox('hetu could not start', why)
+}
+
 // Whether hetu starts again after quitting for a failure. A run from the source with HETU_NO_RELAUNCH set to 1, as the
 // end-to-end tests run it, exits without starting again, so the test starts the next run itself. A packaged build
 // ignores it
