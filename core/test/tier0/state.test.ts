@@ -105,7 +105,7 @@ describe('which places disagree', () => {
     expect(pairs(state)).toEqual([['disk f', 'Files tree'], ['disk a.md', 'Files tree']])
   })
 
-  it('names a menu star against the settings, a row with no one star, and focus against the current note and main', () => {
+  it('names a menu keep box against the settings, a row with no one box, and focus against the current note and main', () => {
     const state = agreeing()
     state.menu = { 'links/links': true, 'search/search': null }
     state.favorites = []
@@ -117,8 +117,8 @@ describe('which places disagree', () => {
     expect(pairs(state)).toEqual([
       ['focus', 'current note'],
       ['main\'s focused frame in hetu://editor/', 'that frame\'s document'],
-      ['Views menu star of links/links', 'settings favorites'],
-      ['Views menu star of search/search', 'settings favorites'],
+      ['Views menu keep box of links/links', 'settings favorites'],
+      ['Views menu keep box of search/search', 'settings favorites'],
     ])
   })
 
@@ -127,6 +127,26 @@ describe('which places disagree', () => {
     state.drawer = [{ owner: 'links', instance: 'v2', shown: true, lines: [], notes: ['gone.md'] }, { owner: 'search', instance: 'v3', shown: false, lines: [], notes: [] }]
     state.tabs[1]!.text = 'search · Search'
     expect(pairs(state)).toEqual([['links row for gone.md', 'disk gone.md'], ['links\'s view v2', 'tab v2'], ['links\'s view v2', 'its text']])
+  })
+})
+
+describe('the Views menu as the state reads it', () => {
+  afterEach(() => void vi.unstubAllGlobals())
+  // A row by its view key, with the keep boxes in it. A status row item has the empty cell in a box's place
+  const row = (key: string, boxes: string[], item = false) => ({
+    dataset: { hetuMenuView: key },
+    querySelector: (selector: string) => (selector === 'span.menu-keep' && item ? {} : null),
+    querySelectorAll: (selector: string) => (selector === '[role=checkbox]' ? boxes.map(checked => ({ getAttribute: () => checked })) : []),
+  })
+
+  it('takes each view row\'s keep box as ticked or not, null with no one box, and leaves a status row item out', async () => {
+    const rows = [row('a/kept', ['true']), row('a/not', ['false']), row('a/none', []), row('a/item', [], true)]
+    vi.stubGlobal('document', {
+      querySelector: (selector: string) => (selector === '[data-hetu="views-menu"]' ? { checkVisibility: () => true } : null),
+      querySelectorAll: (selector: string) => (selector === '[data-hetu-menu-view]' ? rows : []),
+    })
+    const { menu } = await readPage({ evaluate: async (inPage: () => unknown) => inPage() } as unknown as Pick<Page, 'evaluate'>)
+    expect(menu).toEqual({ 'a/kept': true, 'a/not': false, 'a/none': null })
   })
 })
 

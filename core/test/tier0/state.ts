@@ -27,8 +27,8 @@ export type State = {
   noteBar: string | null
   editors: Editor[]
   tabs: Tab[]
-  // The Views menu's stars by view key while it is open, null while it is closed, a star null when no one button in
-  // the row is named ★ or ☆
+  // The Views menu's keep boxes by view key while it is open, null while it is closed, a box null when its row holds no
+  // one box. A status row item has no box, so its row is left out
   menu: Record<string, boolean | null> | null
   // The favorites as settings hold them on disk, null before any were written
   favorites: string[] | null
@@ -53,10 +53,10 @@ export const readPage = (editor: Pick<Page, 'evaluate'>) => editor.evaluate(() =
     const view = (content?.cmTile?.root?.view ?? content?.cmView?.rootView?.view) as { state: { sliceDoc(): string } } | undefined
     return view === undefined ? null : view.state.sliceDoc()
   }
-  // A row's star: the one button in it named ★ or ☆, by its label or else its text
-  const starOf = (row: HTMLElement) => {
-    const named = all('button, [role=button]', row).map(button => (button.getAttribute('aria-label') ?? button.textContent ?? '').trim()).filter(name => name === '★' || name === '☆')
-    return named.length === 1 ? named[0] === '★' : null
+  // A row's keep box: the one checkbox in it, ticked or not
+  const keptOf = (row: HTMLElement) => {
+    const boxes = all('[role=checkbox]', row)
+    return boxes.length === 1 ? boxes[0]!.getAttribute('aria-checked') === 'true' : null
   }
   const menu = document.querySelector<HTMLElement>('[data-hetu="views-menu"]')
   const bar = document.querySelector<HTMLElement>('[data-hetu="note-bar"]')
@@ -68,7 +68,7 @@ export const readPage = (editor: Pick<Page, 'evaluate'>) => editor.evaluate(() =
       focused: element.contains(document.activeElement), text: textOf(element),
     })),
     tabs: all('[data-hetu-tab]').map(element => ({ instance: element.dataset.hetuTab!, text: element.textContent ?? '', title: element.title })),
-    menu: seen(menu) ? Object.fromEntries(all('[data-hetu-menu-view]').map(row => [row.dataset.hetuMenuView!, starOf(row)])) : null,
+    menu: seen(menu) ? Object.fromEntries(all('[data-hetu-menu-view]').filter(row => row.querySelector('span.menu-keep') === null).map(row => [row.dataset.hetuMenuView!, keptOf(row)])) : null,
     drawer: all('div[data-hetu-view]').map(root => ({
       owner: root.dataset.hetuOwner!, instance: root.dataset.hetuView!, shown: seen(root),
       // A field draws its value, else its placeholder, which innerText leaves out, so a view of a field alone, as
@@ -182,7 +182,7 @@ const foldersOf = (file: string) => file.split('/').slice(0, -1).map((_, at, par
 //   skeleton and the plain one alike, so two shown is a disagreement too
 // - each note whose tab says saved against its file, a note whose file left only with the note bar saying so
 // - focus in an editor against the current note, and the frame main says has focus against that frame's own word
-// - the menu's stars against the settings
+// - the menu's keep boxes against the settings
 // - the Files rows of a shown Files view, notes and folders, against the files both ways, and a shown Files view whose
 //   rows can't be read
 // - each row of a drawn view carrying a note against the files, each drawn view against its tab and a shown one
@@ -230,8 +230,8 @@ export function disagreements(state: State): Disagreement[] {
 
   if (state.menu !== null) {
     const favorites = new Set(state.favorites ?? [])
-    for (const [key, star] of Object.entries(state.menu)) {
-      if (star !== favorites.has(key)) differ(`Views menu star of ${key}`, star === null ? '(no one star)' : star ? '★' : '☆', 'settings favorites', [...favorites])
+    for (const [key, kept] of Object.entries(state.menu)) {
+      if (kept !== favorites.has(key)) differ(`Views menu keep box of ${key}`, kept === null ? '(no one box)' : kept ? 'ticked' : 'unticked', 'settings favorites', [...favorites])
     }
   }
 

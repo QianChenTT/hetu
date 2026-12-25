@@ -10,7 +10,7 @@ describe('a theme as the drawer sets it', () => {
   it('sets a variable for each token, the editor\'s colors among them', () => {
     expect(themeStyle({ tokens: { 'color-bg': '#101010', 'color-fg': '#f0f0f0', radius: '6px' } })).toEqual({
       variables: {
-        '--hetu-color-bg': '#101010', '--hetu-color-fg': '#f0f0f0', '--hetu-radius': '6px',
+        '--hetu-color-bg': '#101010', '--hetu-color-fg': '#f0f0f0', '--hetu-radius': '6px', '--hetu-color-selection': '#3d3d3d',
         '--hetu-color-editor-fg': '#f0f0f0', '--hetu-color-editor-bg': '#101010', '--hetu-color-editor-link': '#f0f0f0',
       },
       editorFallback: false,

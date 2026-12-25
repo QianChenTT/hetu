@@ -9,7 +9,7 @@ import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { typeThroughMain } from '../tier0/input.ts'
 import { CORE_ANSWER, DRAWN, FIRST_IN_LINE_WAIT, SETTLED } from '../waits.ts'
-import { cleanup, editorPage, exists, launch, logged, pageAt, records, temp, tick, until, visibleWindows, workersPage, openByHand, writeOpener, resize } from './helpers.ts'
+import { cleanup, editorPage, exists, launch, logged, pageAt, records, temp, tick, until, visibleWindows, workersPage, openByHand, writeOpener, resize, tabOn } from './helpers.ts'
 
 // Plugins drawing to mislead or to take what the human types, as the review of the views tried them, and writing notes
 // before the human's Confirm or past the folder the human narrowed them to, each held
@@ -447,7 +447,7 @@ describe('the +n row', () => {
     await editor.keyboard.type('SECRET')
     // Past every stop of the page and round again
     for (let stop = 0; stop < 40; stop++) {
-      await editor.keyboard.press('Tab')
+      await tabOn(editor)
       expect(await inside()).toBe(false)
     }
     // A key the item got would reach the plugin within 300 ms
@@ -1051,7 +1051,7 @@ describe('a view frame', () => {
     const { editor, said } = await framed()
     await open(editor, 'a.md')
     await shown(editor).click()
-    for (let i = 0; i < 8; i++) await editor.keyboard.press('Tab')
+    for (let i = 0; i < 8; i++) await tabOn(editor)
     // Eight Tab presses were made and a late focus into the frame would show within this time, so 300 ms is given before its focus and key events are read as none
     await tick(300)
     expect((await said()).filter(data => data.focused === true || data.key !== undefined)).toEqual([])

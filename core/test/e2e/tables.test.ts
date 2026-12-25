@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
 import type { Mark } from '../../api/editor.ts'
 import { noteParser } from '../../frontend/editor/markdown.ts'
-import { cleanup, records, tick, until } from './helpers.ts'
+import { cleanup, records, tabOn, tick, until } from './helpers.ts'
 import { caretAt, commit, compose, doc, edits, read, saved, settle, started as startedWith, state, type View } from './marking.ts'
 
 // The table the drawer draws over a table's Markdown, clicked by the human through the page's own input
@@ -457,7 +457,7 @@ describe('a wide table', () => {
         expect(await doc(editor)).toBe(`Q${text}`)
       }
       for (let i = 0; i < 6; i++) {
-        await editor.keyboard.press('Tab')
+        await tabOn(editor)
         expect(await editor.evaluate(() => document.activeElement?.closest('.cm-hetu-table') !== null)).toBe(false)
       }
       await cleanup()

@@ -260,11 +260,12 @@ describe('themes', () => {
   })
 
   it('keeps the editor\'s text at 4.5 to 1 against its background, else hetu\'s colors', () => {
-    expect(editorColors({ 'color-editor-fg': '#202020', 'color-editor-bg': '#fdfdfd' })).toEqual({ ok: true, fg: '#202020', bg: '#fdfdfd' })
-    expect(editorColors({ 'color-editor-fg': '#ffffff', 'color-editor-bg': '#fefefe' })).toEqual({ ok: false, fg: '#1f1f1f', bg: '#ffffff' })
+    const own = { fg: '#1f1f1f', bg: '#ffffff' }
+    expect(editorColors({ 'color-editor-fg': '#202020', 'color-editor-bg': '#fdfdfd' }, own)).toEqual({ ok: true, fg: '#202020', bg: '#fdfdfd' })
+    expect(editorColors({ 'color-editor-fg': '#ffffff', 'color-editor-bg': '#fefefe' }, own)).toEqual({ ok: false, fg: '#1f1f1f', bg: '#ffffff' })
     // The general colors stand in for the editor's
-    expect(editorColors({ 'color-fg': '#eeeeee', 'color-bg': '#111111' })).toEqual({ ok: true, fg: '#eeeeee', bg: '#111111' })
-    expect(editorColors({ 'color-fg': '#eeeeee' })).toEqual({ ok: false, fg: '#1f1f1f', bg: '#ffffff' })
+    expect(editorColors({ 'color-fg': '#eeeeee', 'color-bg': '#111111' }, own)).toEqual({ ok: true, fg: '#eeeeee', bg: '#111111' })
+    expect(editorColors({ 'color-fg': '#eeeeee' }, own)).toEqual({ ok: false, fg: '#1f1f1f', bg: '#ffffff' })
   })
 
   it('takes a theme of tokens and refuses anything else', () => {

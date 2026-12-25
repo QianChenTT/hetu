@@ -294,3 +294,9 @@ export const slowWrites = (app: ElectronApplication, folder: string, ms: number)
   }
   process.getBuiltinModule('node:module').syncBuiltinESMExports()
 }, [folder, ms] as const)
+
+// Tab in a note indents it, so the keyboard leaves one by Escape and then Tab
+export async function tabOn(editor: Page): Promise<void> {
+  if (await editor.evaluate(() => document.activeElement?.closest('.cm-content') != null)) await editor.keyboard.press('Escape')
+  await editor.keyboard.press('Tab')
+}

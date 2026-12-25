@@ -81,7 +81,7 @@ export const faults: readonly Fault[] = [
     name: 'F2',
     id: 'sealed 2',
     plants: [{ repo: 'hetu', patch: 'f2.patch' }],
-    what: 'the Views menu star stays empty after it is clicked',
+    what: 'the Views menu keep box stays unticked after it is clicked',
     expected: ['state.real.test.ts'],
   },
   {
