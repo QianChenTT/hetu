@@ -7,8 +7,8 @@ import type { Transport } from './transport.ts'
 
 // A worker's side of its port to the editor page's drawer: the editor bridge, shaped like CodeMirror, and the ui verbs
 // ctx.ui sends on the same port. The runtime hands a new port for each editor page load and none while no editor page is
-// open or the plugin holds no ui item, so every call answers unavailable then. The drawer checks every call against
-// what the gate gives the plugin
+// open or the plugin holds no ui item, so every call answers unavailable then, but a bind, which is kept and resolves.
+// The drawer checks every call against what the gate gives the plugin
 export type EditorTopic = 'opened' | 'closed' | 'changed' | 'command' | 'key' | 'viewport' | 'link'
 
 export type EditorClient = {
@@ -25,12 +25,15 @@ export type EditorClient = {
   // selection places the cursor after it, taken only in answer to the command the human just invoked on that note at
   // its version and inside the range the edit changed
   edit(instance: string, version: number, changes: ChangeJson, selection?: { anchor: number, head: number }): Promise<{ version: number }>
-  // Replaces every binding. The command named comes back as a command event
-  bind(bindings: { key: string, command: string }[]): Promise<void>
   // Starts or stops key events, each key pressed in a note the plugin reads. Needs ui.keystream
   keystream(on: boolean): Promise<void>
   // Asks for the range each open note's editor draws as viewport events, of the notes the plugin reads, or stops them
   viewports(on: boolean): Promise<void>
+  // Replaces every binding. The command named comes back as a command event. With no editor page it resolves, the
+  // bindings kept and sent once one connects, so resolving doesn't say a page took them. A plugin that holds no ui item
+  // never gets a page, so its bindings are never sent. A connected page that refuses them rejects. A page that refuses
+  // them on connect says nothing. Asked as a page goes, it waits for the next one
+  bind(bindings: { key: string, command: string }[]): Promise<void>
   // Opens a note in the editor in the background: it takes no focus and shows only when no note is shown, and the open
   // never counts as the human's, so a plugin reading notes through ui.read alone never hears of it. Needs ui.view and
   // luoshu.read on the path and on the note it resolves to, a list or ui.read grant isn't enough. For the human's own
@@ -46,6 +49,8 @@ export type EditorClient = {
 type Verb = EditorVerb | UiVerb
 // Events held before start ran. Past it the rest are dropped, as a start that hangs would otherwise hold them all
 const MAX_HELD_EVENTS = 1000
+// Kept and sent on each new port, so with no page to answer they resolve
+const BINDS: ReadonlySet<Verb> = new Set<Verb>(['editor.bind', 'view.bind'])
 type Waiting = { verb: Verb, resolve: (value: unknown) => void, reject: (error: Refused) => void }
 
 export class Editor implements EditorClient {
@@ -61,17 +66,19 @@ export class Editor implements EditorClient {
   private keystreamOn = false
   private ranges = false
 
-  // A port to a new editor page load. Calls in flight on the last one fail unavailable
+  // A port to a new editor page load. A bind in flight on the last one resolves, every other call fails unavailable
   connect(transport: Transport): void {
     this.transport = transport
     const waiting = [...this.pending.values()]
     this.pending.clear()
-    for (const call of waiting) call.reject(new Refused('unavailable', call.verb))
+    for (const call of waiting) {
+      if (BINDS.has(call.verb)) call.resolve(undefined)
+      else call.reject(new Refused('unavailable', call.verb))
+    }
     transport.listen(message => {
       if (this.transport === transport) this.heard(message)
     })
-    // Rejected when this page goes too or refuses them, so it runs without the bindings until the next connect sends
-    // them again
+    // Rejected when this page refuses them, so it runs without the bindings until the next connect sends them again
     if (this.bindings !== null) this.send('editor.bind', { bindings: this.bindings }).catch(() => {})
     // Rejected when this page goes too or refuses it, so it sends no keys until the next connect asks again
     if (this.keystreamOn) this.send('editor.keystream', { on: true }).catch(() => {})
@@ -130,7 +137,7 @@ export class Editor implements EditorClient {
     return this.send('editor.edit', args) as Promise<{ version: number }>
   }
 
-  async bind(bindings: { key: string, command: string }[]): Promise<void> {
+  async bind(bindings: Parameters<EditorClient['bind']>[0]): Promise<void> {
     this.bindings = bindings.map(binding => ({ key: binding.key, command: binding.command }))
     await this.send('editor.bind', { bindings: this.bindings })
   }
@@ -151,7 +158,7 @@ export class Editor implements EditorClient {
 
   private send(verb: Verb, args: unknown): Promise<unknown> {
     const transport = this.transport
-    if (transport === null) return Promise.reject(new Refused('unavailable', verb))
+    if (transport === null) return BINDS.has(verb) ? Promise.resolve(undefined) : Promise.reject(new Refused('unavailable', verb))
     const id = ++this.id
     return new Promise((resolve, reject) => {
       this.pending.set(id, { verb, resolve, reject })

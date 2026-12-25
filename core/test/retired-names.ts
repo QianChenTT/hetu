@@ -63,7 +63,7 @@ export const retiredNames: readonly RetiredName[] = [
     now: 'policy job',
     pattern: slotPattern,
     allowed: [
-      { place: 'core/api/changes.ts', text: 'slot-on', why: 'a class move\'s cause, in classCauses: the class.raised notice and owed.cause in state files store it and an old state file must still read' },
+      { place: 'core/api/changes.ts', text: 'slot-on', why: 'a class move\'s cause, in classCauses: the class.raised notice and owed.cause in state files store it, so a rename changes the format of stored data' },
       { place: 'core/api/describe.ts', text: 'slot-on', why: 'describes the stored cause slot-on' },
       { place: 'core/backend/plugins-manager/classes.ts', text: 'slot-on', why: 'raises and passes the stored cause slot-on' },
       { place: 'core/backend/plugins-manager/changes.ts', text: 'slot-on', why: 'the pass once the grant risk classifier is switched on again carries the stored cause slot-on' },
@@ -111,7 +111,7 @@ export const retiredNames: readonly RetiredName[] = [
     now: 'recording, a core module whose switch is in switches.off',
     // The name only, since record nothing as plain words names no switch
     pattern: /\brecordNothing\b/g,
-    allowed: [{ place: 'core/backend/boot/state.ts', why: 'a switches file from before recording was a core module still holds it, read once as recording in off' }],
+    allowed: [],
   },
   // The core actions renamed into the namespace of the part that serves them
   { name: 'core.filterReadable', now: 'gate.filterReadable', pattern: /\bcore\.filterReadable\b/g, allowed: [] },

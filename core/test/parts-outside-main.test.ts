@@ -17,8 +17,8 @@ import { shippedFiles } from './shipped-files.ts'
 const repo = path.join(import.meta.dirname, '..', '..')
 const files = shippedFiles({ kinds: ['ts', 'js'] }).filter(file => file !== 'core/api/ids.ts')
 
-// The parts outside main are plugins: the ids of plugins the core once named. leases is a core plugin that is gone,
-// which an old switches file still names. The first-party ids went with the first-party plugins: hetu ships none and a
+// The parts outside main are plugins: the ids of plugins the core once named. leases is a core plugin that is gone.
+// The first-party ids went with the first-party plugins: hetu ships none and a
 // user installs each in the plugin folder, so the core names them no more than any other plugin. Core modules run in
 // main and the namespaces are the core's, net among them, so neither counts. The door is core code in a utility process
 // the core starts and switches by its id, so its id names the core's own part
@@ -46,7 +46,6 @@ export const listed: readonly Place[] = [
   { place: 'backend/providers/history/history.ts', text: "findProgram('git'", hits: 2, why: 'the git program history runs, not the git plugin' },
   { place: 'backend/policy/grant-risk-classifier/rules.ts', text: "'git', 'node', 'nodejs'", hits: 1, why: 'the git program among the commands that run others, not the git plugin' },
   { place: 'frontend/editor/ui-port.ts', text: "SKELETON = 'layout'", hits: 1, why: 'the surface the layout of the drawer draws on' },
-  { place: 'backend/boot/state.ts', text: "droppedOff = ['watchdog', 'leases', 'net', 'hidden-marks']", hits: 2, why: 'a reader dropping retired ids from an old switches file (D-631)' },
   { place: 'backend/door/checks.ts', text: "route: 'mcp'", hits: 1, why: 'the route of the door\'s one endpoint, POST /mcp, named for the protocol and not the mcp plugin' },
 ]
 

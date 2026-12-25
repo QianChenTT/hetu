@@ -242,6 +242,11 @@ export class UiPort {
     this.arrange(layout => layout.noteOpened())
   }
 
+  // Whether a view is in front in main as the window is drawn. The plain layout shows none there
+  viewInMain(): boolean {
+    return this.drawing() !== null && this.layout.viewInMain()
+  }
+
   // The human asked from the views menu for a view to show, or to go
   openView(instance: string): void {
     if (this.views.get(instance) !== null) this.arrange(layout => layout.open(instance))
