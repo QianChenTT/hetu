@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { BrowserWindow, Session, WebContents } from 'electron'
 import { describe, expect, it } from 'vitest'
 import { MAX_FRAME_PLACES } from '../api/ui-limits.ts'
-import { appMenu, menuEdit, coreKeyOfInput, ownBar, guardedKeyOf, editorKeyOfInput, frameKeyOfInput, childFrameOf, framePlacesOf, guardContents, LetIn, letInAfterPress, openEditor, openTrusted, quietPlacement, TRUSTED_URL, typedInFrame, webPreferences } from '../backend/runtime/windows.ts'
+import { appMenu, menuEdit, pageEdit, coreKeyOfInput, ownBar, guardedKeyOf, editorKeyOfInput, frameKeyOfInput, childFrameOf, framePlacesOf, guardContents, LetIn, letInAfterPress, openEditor, openTrusted, quietPlacement, TRUSTED_URL, typedInFrame, webPreferences } from '../backend/runtime/windows.ts'
 
 // A web contents as the guard sees it: events to answer, the window open handler and the WebRTC policy
 class FakeContents extends EventEmitter {
@@ -311,6 +311,18 @@ describe('the application menu', () => {
     menuEdit('redo', window, action => system.push(action))
     expect(system).toEqual(['redo:'])
     expect(told).toEqual([])
+  })
+
+  it.each([
+    ['an undo', 'undo', { url: 'hetu://editor/', parent: null }, ['undo']],
+    ['a redo with focus nowhere', 'redo', null, ['redo']],
+    ['nothing once focus is in a plugin’s frame', 'undo', framed, []],
+    ['nothing for another word', 'selectAll', null, []],
+    ['nothing for no word', undefined, null, []],
+  ])('does %s of the window’s own at the page’s answer', (_what, told, focusedFrame, done) => {
+    const did: string[] = []
+    pageEdit(told, { focusedFrame, undo: () => did.push('undo'), redo: () => did.push('redo') })
+    expect(did).toEqual(done)
   })
 
   // The keys of Electron's own items in the two roles on macOS, as its lib/browser/api/menu-item-roles.ts lists
