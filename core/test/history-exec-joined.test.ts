@@ -1,6 +1,7 @@
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import type { Capability } from '../api/capabilities.ts'
 import type { Switches } from '../backend/boot/state.ts'
 import { joinedCore, atClass4, editorWindow, type Reply } from './joined-core.ts'
@@ -14,7 +15,7 @@ const say = (text: string) => [node, '-e', `process.stdout.write(${JSON.stringif
 
 // The joined core over a real boot with the gate, the luoshu, history and exec as they ship, the notes folder picked and
 // folder plugins with entries in the state, each a fake worker whose calls go through the real router
-async function joined(folders: Folder[], switches: Partial<Switches> = {}) {
+async function joined(folders: Folder[], switches: Partial<Switches> = {}, picked?: string) {
   // The grant risk classifier off beside any switch given, so no item of a class 4 plugin asks at first use. The core
   // modules are the ones the core makes, started on the data folder as the plugins manager starts and closed at its
   // shutdown
@@ -22,6 +23,7 @@ async function joined(folders: Folder[], switches: Partial<Switches> = {}) {
     switches: { ...switches, off: ['grant-risk-classifier', ...switches.off ?? []] },
     plugins: atClass4(Object.fromEntries(folders.map(({ id, granted }) => [id, granted]))),
     ready: true,
+    ...(picked === undefined ? {} : { picked }),
   })
   const window = editorWindow(router).ask
   // A call from a folder plugin's worker, its reply within the deadline a command needs
@@ -70,6 +72,29 @@ describe('exec through the joined core', () => {
   it('refuses the editor window, which holds no exec', async () => {
     const { window } = await joined([runner], { off: ['gate'] })
     expect((await window('exec.run', { command: listed })).refusal?.code).toBe('not-granted')
+  })
+})
+
+describe('exec after another notes folder is picked', () => {
+  it.each([['on', false], ['off', true]])('still refuses a file of the folder before, exec %s at the pick', async (_, off) => {
+    const base = await realpath(await mkdtemp(path.join(tmpdir(), 'hetu-picked-')))
+    onTestFinished(() => rm(base, { recursive: true, force: true }))
+    const [work, school] = [path.join(base, 'work'), path.join(base, 'school')]
+    for (const folder of [work, school]) {
+      await mkdir(folder)
+      await writeFile(path.join(folder, 'x.js'), 'process.stdout.write("ran")')
+    }
+    const commands = [[node, path.join(work, 'x.js')], [node, path.join(school, 'x.js')]]
+    const { pluginsManager, plugin } = await joined([{ id: 'runner', granted: [{ type: 'exec', commands, env: [] }] }], {}, work)
+    const asked = async (command: string[]) => {
+      const reply = await plugin('runner', 'exec.run', { command })
+      return reply?.refusal?.code ?? (reply?.result as { stdout: string }).stdout
+    }
+    expect([await asked(commands[0]), await asked(commands[1])]).toEqual(['not-granted', 'ran'])
+    if (off) await pluginsManager.apply({ kind: 'plugin.off', plugin: 'exec' })
+    await pluginsManager.apply({ kind: 'luoshu.pick', folder: school })
+    if (off) await pluginsManager.apply({ kind: 'plugin.on', plugin: 'exec' })
+    expect([await asked(commands[0]), await asked(commands[1])]).toEqual(['not-granted', 'not-granted'])
   })
 })
 

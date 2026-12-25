@@ -206,7 +206,7 @@ export class MemoryStorage implements Provider {
 // lock.* and the lock guard of the lock module itself, its table, holder, caps and expiry on the clock given and its
 // lock.changed through the publish given, with the paths taken as spelled where the module makes them canonical on the
 // disk. As the module's prepare does, a spelling the canonical string rule breaks is refused invalid and a dot name
-// not-granted, and a plugin's clear leaves either out. The folder it is handed is one no prepare here reads
+// not-granted, and a plugin's clear leaves either out. The one folder it is handed is never picked again
 export function memoryLock(options: LockOptions): { provider: Provider, guard: Guard } {
   const lock = createLock(options)
   lock.role.open({ folder: 'memory', dataDir: '', installDir: '' })
@@ -218,6 +218,9 @@ export function memoryLock(options: LockOptions): { provider: Provider, guard: G
   return {
     provider: {
       prepare: async call => {
+        // The module refuses a call it never prepared, so it takes this one too, before anything here is awaited. What
+        // it makes of the paths on the disk is left out
+        void lock.provider.prepare(call).catch(() => {})
         const paths = (call.args as { paths?: unknown } | null)?.paths
         if (!Array.isArray(paths)) return { code: 'invalid' }
         if (call.action === 'lock.clear' && call.caller.kind !== 'window') return { scope: { paths: paths.filter(path => refusalOf(path) === null) } }

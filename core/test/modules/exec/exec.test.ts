@@ -43,7 +43,7 @@ const touch = js(`require('node:fs').writeFileSync(${JSON.stringify('MARKER')}, 
 const marks = () => touch.map(arg => arg.replace('MARKER', marker.split(path.sep).join('/')))
 
 function viewOf(plugins: Record<string, ExecGrant[]>, more: Partial<ExecView> = {}): ExecView {
-  return { plugins: Object.assign(Object.create(null), plugins), any: [], opening: { folder: notes, dataDir, installDir }, ...more }
+  return { plugins: Object.assign(Object.create(null), plugins), any: [], opening: { folder: notes, dataDir, installDir }, runFolders: [notes], ...more }
 }
 
 async function started(view: ExecView | null, options: ExecOptions = {}): Promise<Exec> {
@@ -86,7 +86,8 @@ describe('before it can serve', () => {
     for (const bad of [null, {}, { plugins: {}, any: 'git', opening: { folder: null, dataDir, installDir } }, { plugins: {}, any: [] },
       { plugins: { git: 'all' }, any: [], opening: { folder: null, dataDir, installDir } },
       { plugins: { git: [{ commands: [['a', 7]], env: [] }] }, any: [], opening: { folder: null, dataDir, installDir } },
-      { plugins: {}, any: [], opening: { folder: 7, dataDir, installDir } }]) {
+      { plugins: {}, any: [], opening: { folder: 7, dataDir, installDir } }, { plugins: {}, any: [], opening: { folder: null, dataDir, installDir } },
+      { plugins: {}, any: [], opening: { folder: null, dataDir, installDir }, runFolders: [Promise.resolve(notes)] }]) {
       expect(() => exec.role.stateChanged(bad as never)).toThrow()
     }
   })
@@ -359,9 +360,74 @@ describe('write-then-run: no file from the notes folder or hetu\'s data as a pro
     await writeFile(stored(), '')
     await writeFile(noted(), 'process.stdout.write("ran")')
     const commands = [[node, stored()], [node, noted()]]
-    const exec = await started(viewOf({ git: [{ commands, env: [] }] }, { opening: { folder: null, dataDir, installDir } }))
+    const exec = await started(viewOf({ git: [{ commands, env: [] }] }, { opening: { folder: null, dataDir, installDir }, runFolders: [] }))
     expect(await run(exec, commands[0])).toEqual(notGranted)
     expect(await run(exec, commands[1])).toMatchObject({ stdout: 'ran' })
+  })
+})
+
+describe('the folders picked in the run', () => {
+  let school: string
+  // What the plugins manager hands once school is picked over notes
+  const after = (commands: string[][]) => viewOf({ git: [{ commands, env: [] }] }, {
+    opening: { folder: school, dataDir, installDir }, runFolders: [notes, notes, school],
+  })
+  const before = (commands: string[][]) => viewOf({ git: [{ commands, env: [] }] })
+
+  beforeEach(async () => {
+    school = path.join(base, 'school')
+    await mkdir(school)
+    for (const folder of [notes, school]) await writeFile(path.join(folder, 'x.js'), `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'ran')`)
+  })
+
+  it('refuses a file of a folder picked earlier as one of the folder picked now', async () => {
+    const commands = [[node, path.join(notes, 'x.js')], [node, path.join(school, 'x.js')]]
+    const exec = await started(after(commands))
+    for (const command of commands) expect(await run(exec, command)).toEqual(notGranted)
+    expect(await exists(marker)).toBe(false)
+  })
+
+  it('refuses a folder\'s real path as it was when picked, though the link picked leads elsewhere now', async () => {
+    const link = path.join(base, 'link')
+    const real = path.join(base, 'real')
+    await mkdir(real)
+    await writeFile(path.join(real, 'x.js'), '')
+    await symlink(school, link, 'junction')
+    const command = [node, path.join(real, 'x.js')]
+    const exec = await started(viewOf({ git: [{ commands: [command], env: [] }] }, {
+      opening: { folder: link, dataDir, installDir }, runFolders: [real],
+    }))
+    expect(await run(exec, command)).toEqual(notGranted)
+  })
+
+  it('refuses a command checked before a pick and run after it, which could be code of the folder picked', async () => {
+    const command = [node, path.join(school, 'x.js')]
+    const exec = await started(before([command]))
+    const call = callOf(command)
+    expect(await exec.provider.prepare(call)).toEqual({ scope: {} })
+    exec.role.stateChanged(after([command]))
+    await expect(exec.provider.perform(call, { scope: { command } })).rejects.toEqual({ code: 'unavailable' })
+    expect(await exists(marker)).toBe(false)
+  })
+
+  it('refuses it when the pick lands while its working folder is made, and leaves no working folder', async () => {
+    const command = [node, path.join(school, 'x.js')]
+    const exec = await started(before([command]))
+    const call = callOf(command)
+    await exec.provider.prepare(call)
+    const running = exec.provider.perform(call, { scope: { command } })
+    exec.role.stateChanged(after([command]))
+    await expect(running).rejects.toEqual({ code: 'unavailable' })
+    expect(await exists(marker)).toBe(false)
+    expect((await readdir(path.join(dataDir, 'host', 'exec'))).filter(name => name.startsWith('run-'))).toEqual([])
+  })
+
+  it('runs a command checked before a change that picks no folder', async () => {
+    const exec = await started(before([marks()]))
+    const call = callOf(marks())
+    await exec.provider.prepare(call)
+    exec.role.stateChanged(before([marks()]))
+    expect(await exec.provider.perform(call, { scope: { command: marks() } })).toMatchObject({ code: 0 })
   })
 })
 

@@ -95,14 +95,19 @@ export function inside(folder: string, target: string, platform: NodeJS.Platform
   return inner === outer || inner.startsWith(outer.endsWith(path.sep) ? outer : outer + path.sep)
 }
 
-// The real path of each folder that exists. One that doesn't holds nothing a program could be found in
-async function realFolders(folders: readonly string[]): Promise<string[]> {
-  const real: string[] = []
-  for (const folder of folders) {
-    const found = await realpath(folder).catch(() => null)
-    if (found !== null) real.push(found)
+// The real path of the deepest part of a path that exists, with the names under it that don't. A path that can't be
+// resolved comes back as written
+export async function resolvedDeep(file: string): Promise<string> {
+  let current = file
+  const rest: string[] = []
+  for (;;) {
+    const real = await realpath(current).catch(() => null)
+    if (real !== null) return path.join(real, ...rest)
+    const parent = path.dirname(current)
+    if (parent === current) return file
+    rest.unshift(path.basename(current))
+    current = parent
   }
-  return real
 }
 
 // A shell would run these, and Node refuses to start one without a shell
@@ -111,8 +116,10 @@ const scripts = new Set(['.cmd', '.bat'])
 const extensions = ['.exe', '.com']
 
 // The file as a program to run: its real path when it is a file the user may execute, outside every folder named and
-// no script
+// no script. One whose own path is in such a folder is never looked at, since that folder may be on a drive that no
+// longer answers
 async function runnable(file: string, outside: readonly string[], platform: NodeJS.Platform): Promise<string | null> {
+  if (outside.some(folder => inside(folder, path.resolve(file), platform))) return null
   const info = await stat(file).catch(() => null)
   if (info === null || !info.isFile()) return null
   const real = await realpath(file).catch(() => null)
@@ -125,7 +132,8 @@ async function runnable(file: string, outside: readonly string[], platform: Node
 export type FindOptions = {
   // The PATH to search, hetu's own
   path: string | undefined
-  // Folders a command may run nothing from: a program found inside one, or through a link into one, is passed over
+  // Folders a command may run nothing from, each by its real path, which is not resolved again: a program found inside
+  // one, or through a link into one, is passed over
   outside: readonly string[]
   platform?: NodeJS.Platform
 }
@@ -135,11 +143,10 @@ export type FindOptions = {
 // refused for the same reason
 export async function findProgram(name: string, options: FindOptions): Promise<string | null> {
   const platform = options.platform ?? process.platform
-  const outside = await realFolders(options.outside)
   const spellings = (file: string) => (platform === 'win32' && path.extname(file) === '' ? extensions.map(extension => file + extension) : [file])
   const firstOf = async (file: string) => {
     for (const spelling of spellings(file)) {
-      const found = await runnable(spelling, outside, platform)
+      const found = await runnable(spelling, options.outside, platform)
       if (found !== null) return found
     }
     return null
@@ -211,7 +218,7 @@ export async function behindLauncher(found: string, options: Omit<FindOptions, '
   for (const other of names.unless) {
     if (await stat(path.join(root, other, 'bin')).then(() => true, () => false)) return found
   }
-  return await runnable(path.join(root, names.folder, 'bin', name), await realFolders(options.outside), platform) ?? found
+  return await runnable(path.join(root, names.folder, 'bin', name), options.outside, platform) ?? found
 }
 
 export type RunOptions = {

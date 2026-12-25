@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Caller } from '../../../api/envelope.ts'
-import type { Call, GuardCall } from '../../../api/policy-jobs.ts'
+import type { Call, GuardCall, Prepared } from '../../../api/policy-jobs.ts'
 import { MAX_LOCK_MS, MAX_LOCKS_PER_CLIENT, MAX_LOCKS_PER_ROOT } from '../../../backend/lock/header.ts'
 import { createLock, type Lock } from '../../../backend/lock/lock.ts'
 import { LONG_TEST_BODY, TEST_BODY } from '../../waits.ts'
@@ -265,6 +265,42 @@ describe('the canonical paths', () => {
     lock.role.open({ ...opening, folder: path.join(base, 'data') })
     lock.role.open(opening)
     expect(check(lock, ['projects/plan.md'], { root: editor })).toBe('allow')
+  })
+})
+
+describe('a pick between a call\'s prepare and its perform', () => {
+  const chain = agent('claude-code#1')
+  const opening = () => ({ folder, dataDir: path.join(base, 'data'), installDir: path.join(base, 'install') })
+  const calls: [string, unknown][] = [
+    ['lock.set', { paths: ['projects/plan.md'], ms: 600000 }], ['lock.clear', { paths: ['projects/plan.md'] }], ['lock.held', { paths: ['projects/plan.md'] }],
+  ]
+
+  it.each(calls)('refuses a %s prepared under the folder before and leaves the new folder\'s locks as they are', async (action, args) => {
+    const { lock } = made()
+    const call = callOf(action, args, chain)
+    const prepared = await lock.provider.prepare(call) as Prepared
+    lock.role.open({ ...opening(), folder: base })
+    if (action !== 'lock.set') expect(await ask(lock, 'lock.set', { paths: ['projects/plan.md'], ms: 600000 }, chain)).toEqual({ ms: 600000 })
+    await expect(lock.provider.perform(call, prepared)).rejects.toEqual({ code: 'unavailable' })
+    expect(check(lock, ['projects/plan.md'], agent('other#1'))).toBe(action === 'lock.set' ? 'allow' : 'deny')
+  })
+
+  it('refuses a set when the pick lands while its paths are resolved', async () => {
+    const { lock } = made()
+    const call = callOf('lock.set', { paths: ['projects/plan.md'], ms: 600000 }, chain)
+    const preparing = lock.provider.prepare(call)
+    lock.role.open({ ...opening(), folder: base })
+    await expect(lock.provider.perform(call, await preparing as Prepared)).rejects.toEqual({ code: 'unavailable' })
+    expect(check(lock, ['projects/plan.md'], { root: editor })).toBe('allow')
+  })
+
+  it('goes on when the same folder is picked again, which frees no lock', async () => {
+    const { lock } = made()
+    const call = callOf('lock.set', { paths: ['projects/plan.md'], ms: 600000 }, chain)
+    const prepared = await lock.provider.prepare(call) as Prepared
+    lock.role.open(opening())
+    expect(await lock.provider.perform(call, prepared)).toEqual({ ms: 600000 })
+    expect(check(lock, ['projects/plan.md'], { root: editor })).toBe('deny')
   })
 })
 

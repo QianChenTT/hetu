@@ -361,6 +361,7 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
     if (hung !== undefined) return this.enterStopped({ control: hung, why: 'start-failed', reason: START_HUNG, again: false })
     const guard = controls.find(id => !isModule(id) && this.policyJob(id) !== 'on' && this.policyJob(id) !== 'off')
     if (guard !== undefined) return this.enterStopped({ control: guard, why: 'start-failed', reason: this.policyJob(guard), again: false })
+    if (this.state.luoshu !== null) this.runFolders.push(this.lookAtFolder(this.state.luoshu.folder))
     await this.modules.start(this.state.switches.off, {
       grants: () => this.grantsSnapshot(),
       exec: () => this.execView(),

@@ -8,6 +8,7 @@ import {
 } from '../../api/ids.ts'
 import { capabilityKey, type Capability } from '../../api/capabilities.ts'
 import type { HumanLimits, Opening, PluginInfo, PluginState, PolicyJobState } from '../../api/policy-jobs.ts'
+import { resolvedDeep } from '../../lib/clean-env.ts'
 import type { Field } from '../../lib/event-log.ts'
 import type { Booted, FileResult, Plugin, SecurityState, StateStore, Switches } from '../boot/header.ts'
 import type { RouterDoor } from '../router/header.ts'
@@ -113,6 +114,9 @@ export type Known = {
   previousVersion: string | null
 }
 
+// A notes folder of this run as it was picked, with the real path one look gave, null until it answers
+export type RunFolder = { readonly folder: string, real: string | null }
+
 export type Staged = { dir: string, read: Read }
 
 export const FOLDER_RANK = 1000
@@ -189,6 +193,11 @@ export abstract class PluginsBase {
   protected remembering: Promise<void> = Promise.resolve()
   // Items whose ask the human cancelled this run, by plugin and item, which answer declined until Restart hetu
   protected readonly declinedAsks = new Set<string>()
+  // Each notes folder of this run, as it was at the start or its pick and again when it was left, which no command exec
+  // runs may take code from. Kept here since exec hears nothing while it is off. A restart forgets them
+  protected readonly runFolders: RunFolder[] = []
+  // The look at each folder that still runs, by the folder as picked
+  private readonly folderLooks = new Map<string, Promise<void>>()
   // Pairs whose ask the human cancelled, by the root plugin's id and the field on two lines, with the time from which
   // each may ask again
   protected readonly askPaused = new Map<string, number>()
@@ -533,6 +542,27 @@ ${capabilityKey(change.capability)}`)
   // The folder in the state and hetu's own folders, which no command exec runs may take code from
   protected opening(): Opening {
     return { folder: this.state.luoshu?.folder ?? null, dataDir: this.dataDir, installDir: this.installDir }
+  }
+
+  // One look at a notes folder's real path, for the caller to put in runFolders. Never awaited by a change, since a drive
+  // that no longer answers never answers this either. The looks at one folder wait on each other, so such a drive holds
+  // one of Node's few file threads however often its folder is picked and left. Exec is told once it answers
+  protected lookAtFolder(folder: string): RunFolder {
+    const held: RunFolder = { folder, real: null }
+    const look: Promise<void> = (this.folderLooks.get(folder) ?? Promise.resolve()).then(async () => {
+      held.real = await resolvedDeep(folder)
+      if (this.folderLooks.get(folder) === look) this.folderLooks.delete(folder)
+      if (this.runFolders.includes(held) && this.modules.folderKnown()) this.replan()
+    }).catch(() => this.note('fault', { plugin: 'exec', step: 'runFolders' }))
+    this.folderLooks.set(folder, look)
+    return held
+  }
+
+  // Each by its real path. One whose own look hasn't answered counts as the last look at the same folder found it, null
+  // when none has. Nothing can be run from where such a look would lead before the drive under it answers the look too
+  protected realRunFolders(): (string | null)[] {
+    const known = new Map(this.runFolders.filter(({ real }) => real !== null).map(({ folder, real }) => [folder, real]))
+    return this.runFolders.map(({ folder, real }) => real ?? known.get(folder) ?? null)
   }
 
   // A written entry in the state and on its plugin. One whose bytes are replaced keeps the old entry until it runs the new

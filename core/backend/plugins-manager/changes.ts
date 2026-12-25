@@ -246,8 +246,12 @@ export abstract class PluginsChanges extends PluginsInventory {
   // moves what requires it. In another folder every note a subscriber of the luoshu knew is of the one before and one that
   // asked a failed module got no answer, so each is told to read again
   protected async pick(folder: string): Promise<void> {
-    const another = folder !== this.state.luoshu?.folder
+    const before = this.state.luoshu?.folder
+    const another = folder !== before
+    // Begun before the write, so a drive that answers has by the time exec takes the folder
+    const looks = [before, folder].filter(one => one !== undefined).map(one => this.lookAtFolder(one))
     await this.store.writeLuoshu({ folder })
+    this.runFolders.push(...looks)
     this.state = { ...this.state, luoshu: { folder } }
     const moved = this.modules.picked()
     if (another || moved) this.readAgain()
@@ -398,7 +402,7 @@ export abstract class PluginsChanges extends PluginsInventory {
       }
       if (held.length > 0) plugins[id] = held
     }
-    return frozen({ plugins, any: [...this.state.switches.execAnyCommand], opening: this.opening() })
+    return frozen({ plugins, any: [...this.state.switches.execAnyCommand], opening: this.opening(), runFolders: this.realRunFolders() })
   }
 
   // A core module's switch is written, then the module is closed or started again with it, so the grants snapshot and

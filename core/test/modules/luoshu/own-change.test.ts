@@ -5,6 +5,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu } from '../../../backend/providers/luoshu/luoshu.ts'
+import { retried } from '../../../lib/disk.ts'
 import { untilWithin } from '../../until.ts'
 import { SETTLED, TEST_BODY } from '../../waits.ts'
 import { SETTLE_MS, WATCH_START_MS } from './watch-timing.ts'
@@ -57,6 +58,7 @@ const foldsCase = process.platform === 'win32' || process.platform === 'darwin'
 
 let base: string
 let folder: string
+let calls = 0
 let luoshu: Luoshu
 let heard: string[][]
 let release = () => {}
@@ -68,11 +70,7 @@ beforeEach(async () => {
   await writeFile(path.join(folder, 'a.md'), 'note a')
   heard = []
   luoshu = createLuoshu({ publish: (topic, at) => heard.push([topic, at]), settleMs: SETTLE_MS })
-  // The bin is on the same mocked disk, so a remove stalls once the note is in it
-  const trash = (file: string) => rename(file, path.join(base, 'binned.md'))
-  luoshu.role.open({ folder, dataDir: path.join(base, 'data'), installDir: path.join(base, 'install'), trash })
-  // The watch starts once the folder is open, and nothing says when it has
-  await new Promise(resolve => setTimeout(resolve, WATCH_START_MS))
+  await pick(folder)
 })
 
 afterEach(async () => {
@@ -83,18 +81,34 @@ afterEach(async () => {
   await rm(base, { recursive: true, force: true })
 })
 
+async function pick(picked: string): Promise<void> {
+  folder = picked
+  // The bin is on the same mocked disk, so a remove stalls once the note is in it
+  const trash = (file: string) => rename(file, path.join(base, 'binned.md'))
+  luoshu.role.open({ folder, dataDir: path.join(base, 'data'), installDir: path.join(base, 'install'), trash })
+  // The watch starts once the folder is open, and nothing says when it has
+  await new Promise(resolve => setTimeout(resolve, WATCH_START_MS))
+}
+
 async function started(action: string, args: unknown): Promise<{ ended: Promise<unknown> }> {
   const window = { kind: 'window', role: 'editor', n: 0 } as const
-  const call: Call = { callId: 'c', caller: window, root: window, action, args, deadline: Date.now() + TEST_BODY }
+  const call: Call = { callId: `c${++calls}`, caller: window, root: window, action, args, deadline: Date.now() + TEST_BODY }
   const prepared = await luoshu.provider.prepare(call)
   return { ended: luoshu.provider.perform(call, prepared as Prepared) }
 }
 
 // Starts the call and answers once the disk stalls on the name. end lets the disk go on and waits the call out
 async function stallAt(name: string, action: string, args: unknown): Promise<{ end: () => Promise<unknown> }> {
+  let go!: () => void
   stall.go = new Promise(resolve => {
-    release = resolve
+    go = resolve
   })
+  // A call still stalled from before is let go too once the test is over
+  const before = release
+  release = () => {
+    before()
+    go()
+  }
   const reached = new Promise<void>(resolve => {
     stall.reached = resolve
   })
@@ -103,7 +117,7 @@ async function stallAt(name: string, action: string, args: unknown): Promise<{ e
   await Promise.race([reached, ended.then(() => Promise.reject(new Error(`the call never reached ${name}`)))])
   return {
     end: () => {
-      release()
+      go()
       return ended
     },
   }
@@ -118,7 +132,7 @@ async function heardAfter(name: string): Promise<void> {
 }
 
 describe('a change of hetu\'s own on a disk that stalls past the settle time', () => {
-  const calls: { title: string, stalls: string, action: string, args: unknown, changed: string[] }[] = [
+  const changes: { title: string, stalls: string, action: string, args: unknown, changed: string[] }[] = [
     { title: 'a new note', stalls: 'new.md', action: 'luoshu.write', args: { path: 'new.md', text: 'new' }, changed: ['new.md'] },
     { title: 'a save', stalls: 'a.md', action: 'luoshu.write', args: { path: 'a.md', text: 'v2', baseVersion: sha('note a') }, changed: ['a.md'] },
     { title: 'a remove', stalls: 'binned.md', action: 'luoshu.remove', args: { path: 'a.md', baseVersion: sha('note a') }, changed: ['a.md'] },
@@ -126,7 +140,7 @@ describe('a change of hetu\'s own on a disk that stalls past the settle time', (
     // In place where names fold case, a link and an unlink where they don't
     { title: 'a move that changes only case', stalls: foldsCase ? 'A.md' : 'a.md', action: 'luoshu.move', args: { from: 'a.md', to: 'A.md' }, changed: ['a.md', 'A.md'] },
   ]
-  for (const { title, stalls, action, args, changed } of calls) {
+  for (const { title, stalls, action, args, changed } of changes) {
     it(`tells ${title} as changed alone, never as outside`, async () => {
       const call = await stallAt(stalls, action, args)
       await heardAfter('during.md')
@@ -173,5 +187,45 @@ describe('a change of hetu\'s own on a disk that stalls past the settle time', (
     await heardAfter('after.md')
     expect(heard).toEqual([['outside', 'a.md'], ['outside', 'after.md']])
     expect(await readFile(path.join(folder, 'a.md'), 'utf8')).toBe(text)
+  })
+})
+
+describe('a change of hetu\'s own still stalled in the folder left when another is picked', () => {
+  const save = (text: string, was: string) => ({ path: 'a.md', text, baseVersion: sha(was) })
+  // Moved in whole, so it is one change, tried again on Windows, where a look at the note can still hold it
+  const savedOver = async (at: string) => {
+    await writeFile(path.join(base, 'theirs.md'), 'v2')
+    await retried(() => rename(path.join(base, 'theirs.md'), at))
+  }
+
+  beforeEach(async () => {
+    await mkdir(path.join(base, 'other'))
+    await writeFile(path.join(base, 'other', 'a.md'), 'other a')
+  })
+
+  // The same name in the two folders is two notes, so what the call makes of one says nothing of the other
+  it.each([
+    { title: 'delete', stalls: 'binned.md', action: 'luoshu.remove', args: { path: 'a.md', baseVersion: sha('note a') }, act: (at: string) => rm(at) },
+    { title: 'save of the same bytes', stalls: 'a.md', action: 'luoshu.write', args: save('v2', 'note a'), act: savedOver },
+  ])('tells another program\'s $title in the folder picked before the call ended', async ({ stalls, action, args, act }) => {
+    const call = await stallAt(stalls, action, args)
+    await pick(path.join(base, 'other'))
+    await act(path.join(folder, 'a.md'))
+    await until(() => heard.length > 0)
+    expect(heard).toEqual([['outside', 'a.md']])
+    await call.end()
+    await heardAfter('after.md')
+    expect(heard).toEqual([['outside', 'a.md'], ['outside', 'after.md']])
+  })
+
+  it('takes no mark with it of a change to the same name in the folder picked', async () => {
+    const left = await stallAt('a.md', 'luoshu.write', save('v2', 'note a'))
+    await pick(path.join(base, 'other'))
+    const call = await stallAt('a.md', 'luoshu.write', save('v3', 'other a'))
+    await left.end()
+    await heardAfter('during.md')
+    expect(heard).toEqual([['outside', 'during.md']])
+    await call.end()
+    expect(heard).toEqual([['outside', 'during.md'], ['changed', 'a.md']])
   })
 })

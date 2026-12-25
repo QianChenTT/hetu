@@ -71,6 +71,22 @@ describe('the luoshu\'s folder', () => {
     await made.pluginsManager.apply({ kind: 'plugin.off', plugin: 'luoshu' })
     expect(luoshu.closed).toBe(1)
   })
+
+  // A write still running tells its change with the luoshu off, so it has to know when its folder is no longer the one
+  it('is none for a luoshu switched off once another is picked, and stays for the same one picked again', async () => {
+    const luoshu = fakeLuoshu()
+    const made = await harness({ modules: { luoshu } })
+    await made.pluginsManager.start()
+    const [first, second] = [path.join(made.base, 'notes'), path.join(made.base, 'other notes')]
+    await made.pluginsManager.apply({ kind: 'luoshu.pick', folder: first })
+    await made.pluginsManager.apply({ kind: 'plugin.off', plugin: 'luoshu' })
+    await made.pluginsManager.apply({ kind: 'luoshu.pick', folder: first })
+    expect(luoshu.opened.map(opening => opening.folder)).toEqual([null, first])
+    await made.pluginsManager.apply({ kind: 'luoshu.pick', folder: second })
+    expect(luoshu.opened.map(opening => opening.folder)).toEqual([null, first, null])
+    await made.pluginsManager.apply({ kind: 'plugin.on', plugin: 'luoshu' })
+    expect(luoshu.opened.at(-1)!.folder).toBe(second)
+  })
 })
 
 describe('a pick tells the luoshu\'s subscribers to read again', () => {
