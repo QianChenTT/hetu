@@ -123,8 +123,22 @@ async function sideBySide<T, R>(items: readonly T[], work: (item: T) => Promise<
 }
 
 type Folder = Opening & { folder: string }
-// One notes folder's repo with the git that serves it
-type Repo = { dir: string, git: string, env: Env }
+// The git one call runs, with its environment
+type Git = { program: string, env: Env }
+// One notes folder's repo with the git that serves it for one call
+type Repo = Git & { dir: string }
+
+// The git a call runs, looked up on the path at each one and used for every git of that call. An update of Git while the
+// notes folder is open moves it, and a path kept from before could then hold nothing or a program somebody else put there
+async function gitFor(under: Folder, lookup: string | undefined): Promise<string> {
+  const real = await realpath(under.folder)
+  // Never a git from the notes folder or from hetu's own data
+  const outside = [under.dataDir, real]
+  const found = await findProgram('git', { path: lookup, outside })
+  if (found === null || inside(real, found)) throw refused('unavailable')
+  // The real git where a launcher was found, so a close ends the git at work and not only what started it
+  return behindLauncher(found, { outside })
+}
 
 // history.commit, history.log and history.read over a repo hetu owns, one per notes folder, under the data folder.
 // git never sees the notes folder: it runs with --git-dir alone from an empty folder of history's own, takes each
@@ -137,7 +151,8 @@ export function createHistory(options: HistoryOptions = {}): History {
   const lookup = options.path ?? ambient.PATH ?? ambient.Path
   let home: string | null = null
   let opening: Folder | null = null
-  const repos = new Map<Folder, Promise<Repo>>()
+  // The repo's folder for each notes folder, once it is made
+  const repos = new Map<Folder, Promise<string>>()
   const resolved = new Map<string, Canonical[]>()
   const preparedUnder = new Map<string, Folder>()
   // The path each target was prepared from, as the caller wrote it, so a look at its folder can resolve it again
@@ -187,7 +202,7 @@ export function createHistory(options: HistoryOptions = {}): History {
       // No transport at all: a remote, a submodule or a promisor named in an edited config can't run upload-pack or ssh
       '-c', 'protocol.allow=never',
     ]
-    return runClean(repo.git, [...fixed, ...args], {
+    return runClean(repo.program, [...fixed, ...args], {
       cwd: emptyDir(), env: more.env ?? repo.env, input: more.input, maxOutput: more.maxOutput ?? SMALL, signal: stopping.signal, left: over => leave(repo.dir, over),
     })
   }
@@ -206,31 +221,25 @@ export function createHistory(options: HistoryOptions = {}): History {
     if (home === null) throw refused('unavailable')
   }
 
-  // The repo for a notes folder, made the first time the folder is used. Its name comes from the folder's real path,
-  // so two spellings of one folder share a history and two folders never do
-  function repoOf(under: Folder): Promise<Repo> {
+  // The repo for a notes folder, made by the git given the first time the folder is used. Its name comes from the
+  // folder's real path, so two spellings of one folder share a history and two folders never do
+  function repoOf(under: Folder, made: Git): Promise<string> {
     let known = repos.get(under)
     if (known === undefined) {
       known = (async () => {
         const real = await realpath(under.folder)
-        // Never a git from the notes folder or from hetu's own data
-        const found = await findProgram('git', { path: lookup, outside: [under.dataDir, real] })
-        if (found === null || inside(real, found)) throw refused('unavailable')
-        // The real git where a launcher was found, so a close ends the git at work and not only what started it
-        const program = await behindLauncher(found, { outside: [under.dataDir, real] })
         const key = createHash('sha256').update(real).digest('hex').slice(0, 16)
         const dir = path.join(home!, key, 'shadow.git')
-        const repo: Repo = { dir, git: program, env: envFor(program) }
         const marker = path.join(path.dirname(dir), 'folder.txt')
         // folder.txt is written once init is done, so a repo without it may be half made
         if (!await Promise.all([stat(path.join(dir, 'HEAD')), readFile(marker)]).then(() => true, () => false)) {
           await mkdir(path.dirname(dir), { recursive: true })
           await unlock(dir)
           // No template, so the repo starts with no hooks folder and no sample files
-          await git(repo, ['init', '--quiet', '--bare', '--template=', '--initial-branch=main', dir], { bare: true })
+          await git({ ...made, dir }, ['init', '--quiet', '--bare', '--template=', '--initial-branch=main', dir], { bare: true })
           await writeFile(marker, `${real}\n`)
         }
-        return repo
+        return dir
       })()
       repos.set(under, known)
       known.catch(() => {
@@ -483,7 +492,11 @@ export function createHistory(options: HistoryOptions = {}): History {
         // A call waits its turn behind the others, so what held at perform is asked again
         if (Date.now() > call.deadline) throw refused('timeout')
         if (home === null || opening !== under) throw refused('unavailable')
-        const repo = await repoOf(under)
+        const program = await gitFor(under, lookup)
+        // Off or another folder picked while it looked ends the call too
+        if (home === null || opening !== under) throw refused('unavailable')
+        const found: Git = { program, env: envFor(program) }
+        const repo: Repo = { ...found, dir: await repoOf(under, found) }
         if (call.action === 'history.commit') return commit(repo, call, targets, under)
         if (call.action === 'history.log') return log(repo, call, targets[0])
         if (call.action === 'history.read') return read(repo, call, targets[0])
