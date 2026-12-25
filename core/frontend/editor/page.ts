@@ -17,10 +17,11 @@ import type { MenuActs, MenuData } from './menu.tsx'
 import type { NoteNotice } from './note-types.ts'
 import { type NoteRefused, Notes } from './notes.ts'
 import { openFailedText, type NoteAction } from './note-bar.ts'
-import { FOCUS_HOLD_MS, FOCUS_WATCH_MS, Frames } from './frames.ts'
+import { FOCUS_WATCH_MS, Frames } from './frames.ts'
 import { watchOver } from './press-boxes.ts'
 import { onOwnMessage } from '../lib/own-messages.ts'
 import { systemDrawsButtons, WindowState } from '../lib/window-bar.tsx'
+import type { PressBridge } from '../preload/press-bridge.ts'
 import type { WindowBridge } from '../preload/window-bridge.ts'
 import { OpenLayers } from '../ui/open-layers.ts'
 import { RawSource, rawBox } from './raw.ts'
@@ -36,6 +37,7 @@ import { type Clicked, SKELETON } from './ui-port.ts'
 
 // The preload's bridge, there only in the window's top frame
 const bridge = (window as unknown as { hetu?: WindowBridge }).hetu
+const presses = (window as unknown as { hetuPresses?: PressBridge }).hetuPresses
 const mac = /Mac/.test(navigator.userAgent)
 // The system's own window buttons sit over the bar's left end, which keeps room for them
 if (systemDrawsButtons()) document.documentElement.classList.add('system-buttons')
@@ -48,6 +50,8 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
   return found as T
 }
 
+// How long a drop waits for main's push of a press made by then
+const PRESS_PUSH_MS = 50
 const pass = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 // A press followed on the window until it is released, as a click or a drag
@@ -416,9 +420,10 @@ function start(bridge: WindowBridge): void {
     else views.focus()
   }
 
-  // How many times the human pressed, typed a key or moved focus, in a frame included
+  // How many times the human pressed, typed a key, put in text or moved focus, in a frame included
   let acts = 0
-  // Focus the page is moving by itself: to rest on the title as an open hid what held it, or back from a frame
+  // Focus the page is moving by itself: to rest on the title as an open hid what held it, or back from a frame, to the
+  // note or to the title
   let moving: 'rest' | 'back' | null = null
   function moveFocus(why: 'rest' | 'back', move: () => void): void {
     moving = why
@@ -534,7 +539,7 @@ function start(bridge: WindowBridge): void {
   // times they had acted. Read once main's push of a press made by now has had its time to come
   function openDropped(path: string, via: string, since: number, reads?: (resolved: string) => Promise<boolean>): Promise<void> {
     return openNote(path, via, reads, async () => {
-      await pass(FOCUS_HOLD_MS)
+      await pass(PRESS_PUSH_MS)
       return acts === since ? 'focus' : 'stay'
     })
   }
@@ -631,10 +636,16 @@ function start(bridge: WindowBridge): void {
     theDrawer.acted(how)
   }
   window.addEventListener('pointerdown', event => {
-    if (event.isTrusted) acted('press')
+    if (!event.isTrusted) return
+    acted('press')
+    theFrames.pagePressed()
   }, true)
   window.addEventListener('keydown', event => {
     if (event.isTrusted && keyName(event, mac) !== null) acted('key')
+  }, true)
+  // Text put in with no key, such as dictation, is something done too
+  window.addEventListener('beforeinput', event => {
+    if (event.isTrusted) acts++
   }, true)
   theFrames.onPress = () => acted('press')
   theFrames.acts = () => acts
@@ -661,7 +672,7 @@ function start(bridge: WindowBridge): void {
 
   // ---- each plugin's port to the bridge, from main through the preload
 
-  onOwnMessage<{ hetu?: unknown, plugin?: unknown, incarnation?: unknown, key?: unknown, url?: unknown, press?: { down?: unknown, x?: unknown, y?: unknown } }>((data, event) => {
+  onOwnMessage<{ hetu?: unknown, plugin?: unknown, incarnation?: unknown, key?: unknown, url?: unknown, press?: { down?: unknown, x?: unknown, y?: unknown }, pushed?: unknown }>((data, event) => {
     // Each key main took or let go on to a frame, which the page never hears as one
     if (data?.hetu === 'key' || data?.hetu === 'view-key' || data?.hetu === 'key-dropped' || data?.hetu === 'frame-key') acts++
     // A core key main took before any frame could, since a frame with focus would hear it first
@@ -691,6 +702,10 @@ function start(bridge: WindowBridge): void {
       theFrames.pushed(data.press)
       return
     }
+    if (data?.hetu === 'presses-pushed') {
+      theFrames.answered(data.pushed)
+      return
+    }
     if (typeof data?.plugin !== 'string' || typeof data.incarnation !== 'number') return
     const port = event.ports[0]
     if (data.hetu === 'drawer' && port !== undefined) theDrawer.connect(data.plugin, data.incarnation, port as unknown as PortLike)
@@ -701,14 +716,16 @@ function start(bridge: WindowBridge): void {
   link.on('core.security', () => void readViews())
 
   // A frame that took focus on its own gives it back to the note and the core records it. The page sees focus leave its
-  // own document for a frame as a blur
-  theFrames.onTheft = (url, again) => {
-    moveFocus('back', () => views.focus())
-    if (!again) void link.call('editor.focusTaken', { url })
-  }
+  // own document for a frame as a blur. It goes to the title, where no key changes a note, while main hasn't said whose
+  // focus it was, and from a frame that took it late, on the human's last press in it, since what they do next is meant
+  // for the frame
+  theFrames.onBack = to => moveFocus('back', () => to === 'title' ? title.current?.focus() : views.focus())
+  theFrames.onTheft = url => void link.call('editor.focusTaken', { url })
   // Main told the frame focus is let into, through the preload, so it drops keys headed for any other frame, and where
   // the frames sit, so it tests each press itself
   theFrames.onLetIn = (url, seen) => window.postMessage({ hetu: 'focus-let-in', url, seen }, location.origin)
+  // Main asked for the number of the last press it pushed, over the bridge, answered as presses-pushed
+  theFrames.onAsk = ask => presses?.ask(ask)
   theFrames.onPlaced = places => window.postMessage({ hetu: 'frames-at', places }, location.origin)
   // Anything drawn outside the layers the layout places may sit over a frame, so main hears of it again
   watchOver(document.body, [element('base'), element('editors')], () => theFrames.overChanged())
@@ -721,7 +738,7 @@ function start(bridge: WindowBridge): void {
   window.addEventListener('blur', () => theFrames.focusMoved())
   document.addEventListener('focusin', () => {
     if (moving === null) acts++
-    theFrames.focusMoved(moving === 'rest')
+    theFrames.focusMoved(moving ?? 'human')
   })
 
   // ---- the page's own DOM, drawn again as what it shows in the store changes

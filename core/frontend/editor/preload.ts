@@ -1,9 +1,12 @@
 import { ipcRenderer } from 'electron'
+import { exposePressBridge } from '../preload/press-bridge.ts'
 import { exposeWindowBridge } from '../preload/window-bridge.ts'
 import { onOwnMessage } from '../lib/own-messages.ts'
 
 // The shell's way to the core, the bridge every window has
 exposeWindowBridge()
+// The page's ask of main which press it pushed last, answered on hetu:presses-pushed
+exposePressBridge()
 
 // A plugin worker's port to the drawer and its end, from main only, named with the plugin and its incarnation. A port
 // can't cross the context bridge, so it reaches the page by window.postMessage, as in the worker host page
@@ -25,6 +28,11 @@ ipcRenderer.on('hetu:focus-frame', (_event, asked: { url?: unknown }) => {
 // Each press and release in the window, a frame's included, at its point on the page, as main saw it
 ipcRenderer.on('hetu:press', (_event, press: unknown) => {
   window.postMessage({ hetu: 'press', press }, location.origin)
+})
+// Main's answer to the page's ask, with the number of the last press it pushed. It takes the way of the presses, both
+// hops of it, so the page heard every press pushed before it
+ipcRenderer.on('hetu:presses-pushed', (_event, pushed: unknown) => {
+  window.postMessage({ hetu: 'presses-pushed', pushed }, location.origin)
 })
 // Main's word that it dropped a key headed for a frame the page didn't let focus into, so the page takes focus back
 ipcRenderer.on('hetu:key-dropped', () => {
