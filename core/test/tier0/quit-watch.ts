@@ -10,7 +10,7 @@ const out = process.env.HETU_QUIT_PROBE ?? path.join(process.cwd(), 'quit-probe.
 const say = (line: string) => appendFileSync(out, `${new Date().toISOString().slice(11, 23)} ${line}\n`)
 
 // Every process of the app and what it started, by kind only
-const LIST = 'Get-CimInstance Win32_Process | Where-Object { $_.Name -match "hetu|electron|git|cmd|WerFault|conhost" } | ForEach-Object { $t = if ($_.CommandLine -match "--type=([a-z-]+)") { $matches[1] } else { "-" }; $h = (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue); $w = ($h.Threads | ForEach-Object { "$($_.ThreadState):$($_.WaitReason)" } | Group-Object | ForEach-Object { "$($_.Name)x$($_.Count)" }) -join ","; "$($_.ProcessId)<$($_.ParentProcessId) $($_.Name) $t threads=$($_.ThreadCount) handles=$($_.HandleCount) $w" }'
+const LIST = 'Get-CimInstance Win32_Process | Where-Object { $_.Name -match "hetu|electron|git|cmd|WerFault|conhost" } | ForEach-Object { $t = if ($_.CommandLine -match "--type=([a-z-]+)") { $matches[1] } else { "-" }; $h = (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue); $w = ($h.Threads | ForEach-Object { "$($_.ThreadState):$($_.WaitReason)" } | Group-Object | ForEach-Object { "$($_.Name)x$($_.Count)" }) -join ","; "$($_.ProcessId)<$($_.ParentProcessId) $($_.Name) $t cpu=$([math]::Round($h.CPU,1)) threads=$($_.ThreadCount) handles=$($_.HandleCount) $w" }'
 const list = () => new Promise<string>(resolve => {
   if (process.platform !== 'win32') return resolve('not Windows')
   execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', LIST], { encoding: 'utf8', timeout: 15_000 }, (err, stdout) => resolve(err ? `list failed ${err.message.slice(0, 60)}` : stdout.trim().split(/\r?\n/).join('\n      ')))

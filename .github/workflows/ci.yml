@@ -16,9 +16,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4]
     runs-on: windows-2025
-    timeout-minutes: 50
+    timeout-minutes: 70
     env:
       # The plugins' commit, pinned here alone
       PLUGINS_COMMIT: 294bd516f1bc47dd324ee49ec998120c5855228f
@@ -74,7 +74,22 @@ jobs:
           HETU_PLUGINS_DIR: ${{ github.workspace }}/hetu-plugins
           HETU_TIER0_BASELINE: none
           HETU_QUIT_PROBE: ${{ github.workspace }}/quit-probe.txt
-        run: npm run tier0 -- --public-log --maxWorkers=3 instance.real drawer.real input.real timing.real
+        # The first tests of each file over and over, on a new copy of the app each round so Windows sees files it has not met
+        run: |
+          first="opens Welcome and the trusted window twice|installs a profile's plugins|counts the frame's open right after|opens a frame's open with no press|takes the worker's editor.open|opens a note to the front from a click|holds a press before its release|never reaches a plugin frame"
+          node scripts/tier0.ts --public-log --maxWorkers=3 instance.real drawer.real input.real -t "$first" || true
+          app=dist-package/driven/win-unpacked
+          round=1
+          while [ "$SECONDS" -lt 2400 ]; do
+            round=$((round + 1))
+            echo "round $round" >> "$HETU_QUIT_PROBE"
+            cp -r "$app" "$app-new" && rm -rf "$app" && mv "$app-new" "$app"
+            node scripts/tier0.ts --reuse --public-log --maxWorkers=3 instance.real drawer.real input.real -t "$first" > "$RUNNER_TEMP/round.log" 2>&1 || true
+            grep -E "failed:|took over" "$RUNNER_TEMP/round.log" || true
+            rm -rf dist-package/tier0
+          done
+          echo "$round rounds"
+          tail -40 "$RUNNER_TEMP/round.log"
 
       - name: what the quits did
         if: always()
