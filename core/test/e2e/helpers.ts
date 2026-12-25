@@ -67,6 +67,15 @@ export async function writeOpener(dataDir: string): Promise<void> {
   await addPlugin(dataDir, OPENER_ID, { capabilities: granted, views: { notes: { title: 'Notes', kind: 'view' } } }, { 'worker.js': openerBuilt }, { granted })
 }
 
+// A note's tab, found by its note's path, which its title holds whole however its name is drawn
+export const noteTab = (editor: Page, notePath: string) => editor.locator(`#editors [data-hetu-tab^="n"][title="${notePath}"]`)
+
+// Each note tab as its note's path, with (unsaved) where the tab says it
+export const noteTabTexts = (editor: Page) => editor.locator('[data-hetu-tab^="n"]').evaluateAll(tabs => tabs.map(tab => {
+  const mark = tab.querySelector('.tab-mark')?.textContent
+  return `${(tab as HTMLElement).title}${mark === 'unsaved' ? ' (unsaved)' : ''}`
+}))
+
 // Opens a note through the opener's row, a click as the human makes, then waits for it in the bar
 export async function openByHand(editor: Page, name: string): Promise<void> {
   const row = editor.locator('#editors').getByRole('button', { name, exact: true })

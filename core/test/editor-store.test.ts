@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { NoteNotice } from '../frontend/editor/note-types.ts'
 import { EditorStore, noticeOf, titleText } from '../frontend/editor/store.ts'
+import { encodeName } from '../frontend/editor/tab-name.ts'
+
+const named = (path: string, unsaved = false) => encodeName({ path, unsaved, gone: false })
 
 // The store over notes named by a map the test changes, as the open notes' paths and unsaved marks change
 function made() {
-  const names = new Map([['n1', 'a.md'], ['n2', 'b.md']])
+  const names = new Map([['n1', named('a.md')], ['n2', named('b.md')]])
   const store = new EditorStore(id => names.get(id) ?? null)
   const told: ReturnType<EditorStore['snapshot']>[] = []
   store.subscribe(() => told.push(store.snapshot()))
@@ -62,12 +65,12 @@ describe('the editor window\'s store', () => {
     store.setCurrent('n1')
     store.setCurrent('n2')
     expect(told.map(state => [state.current, titleText(state)])).toEqual([['n1', 'a.md'], ['n2', 'b.md']])
-    names.set('n2', 'moved.md (unsaved)')
+    names.set('n2', named('moved.md', true))
     expect(titleText(store.snapshot())).toBe('b.md')
     store.noteChanged('n2')
     expect(titleText(store.snapshot())).toBe('moved.md (unsaved)')
     // A note that isn't current has no part in the title
-    names.set('n1', 'a.md (unsaved)')
+    names.set('n1', named('a.md', true))
     store.noteChanged('n1')
     expect(titleText(store.snapshot())).toBe('moved.md (unsaved)')
     store.setCurrent(null)
@@ -80,12 +83,12 @@ describe('the editor window\'s store', () => {
     store.watch(state => state.names, now => heard.push([...now]))
     store.setCurrent('n1')
     store.noteChanged('n2')
-    expect(heard).toEqual([[['n1', 'a.md']], [['n1', 'a.md'], ['n2', 'b.md']]])
+    expect(heard).toEqual([[['n1', named('a.md')]], [['n1', named('a.md')], ['n2', named('b.md')]]])
     const before = store.snapshot()
-    names.set('n2', 'moved.md')
+    names.set('n2', named('moved.md'))
     store.noteChanged('n2')
-    expect(heard[2]).toEqual([['n1', 'a.md'], ['n2', 'moved.md']])
-    expect(before.names.get('n2')).toBe('b.md')
+    expect(heard[2]).toEqual([['n1', named('a.md')], ['n2', named('moved.md')]])
+    expect(before.names.get('n2')).toBe(named('b.md'))
     expect(titleText(store.snapshot())).toBe('a.md')
     // No name of its own, or the same names, changes nothing
     store.noteChanged('n9')
@@ -103,7 +106,7 @@ describe('the editor window\'s store', () => {
       store.setLayer('raw')
       store.setLayer(null)
       // A change to the note in front that isn't the human's typing, a plugin's edit, a save or a reload, ends nothing
-      names.set('n1', names.get('n1') === 'a.md' ? 'a.md (unsaved)' : 'a.md')
+      names.set('n1', names.get('n1') === named('a.md') ? named('a.md', true) : named('a.md'))
       store.noteChanged('n1')
       store.noteChanged('n2')
       // Nor does a note behind it or one opened or moved elsewhere

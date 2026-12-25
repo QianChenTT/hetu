@@ -67,7 +67,14 @@ export const readPage = (editor: Pick<Page, 'evaluate'>) => editor.evaluate(() =
       instance: element.dataset.hetuEditor!, current: element.hasAttribute('data-hetu-current'), shown: seen(element),
       focused: element.contains(document.activeElement), text: textOf(element),
     })),
-    tabs: all('[data-hetu-tab]').map(element => ({ instance: element.dataset.hetuTab!, text: element.textContent ?? '', title: element.title })),
+    // A note's tab reads as its note's path, which its title holds whole, and (unsaved) where it says so, a GONE tab saying
+    // it by its mark on the element. A view's tab reads as it is drawn
+    tabs: all('[data-hetu-tab]').map(element => {
+      const instance = element.dataset.hetuTab!
+      const mark = element.querySelector('.tab-mark')?.textContent
+      const unsaved = mark === 'unsaved' || (mark === 'GONE' && element.dataset.unsaved !== undefined)
+      return { instance, text: instance.startsWith('v') ? element.textContent ?? '' : `${element.title}${unsaved ? ' (unsaved)' : ''}`, title: element.title }
+    }),
     menu: seen(menu) ? Object.fromEntries(all('[data-hetu-menu-view]').filter(row => row.dataset.hetuMenuItem === undefined).map(row => [row.dataset.hetuMenuView!, keptOf(row)])) : null,
     drawer: all('div[data-hetu-view]').map(root => ({
       owner: root.dataset.hetuOwner!, instance: root.dataset.hetuView!, shown: seen(root),

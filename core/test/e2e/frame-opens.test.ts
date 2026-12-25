@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
 import { busyClick, typeThroughMain } from '../tier0/input.ts'
 import { DRAWN } from '../waits.ts'
-import { cleanup, logged, slowReads, tick, until, addPlugin, builtWorker, dataWithNotes, pluginWorker, ready } from './helpers.ts'
+import { cleanup, logged, slowReads, tick, until, addPlugin, builtWorker, dataWithNotes, pluginWorker, ready, noteTab } from './helpers.ts'
 
 // A note opened from a plugin's frame: the human's only right after a press or Enter in that plugin's frames, and a
 // note dragged out of a frame by the token main minted for it
@@ -259,7 +259,7 @@ describe('a note opened from a frame', () => {
     }
     // Focus is in the frame the human clicked, which the tab's click takes it from
     expect(await editor.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME')
-    await editor.locator('#editors .hetu-title', { hasText: 'a.md' }).click()
+    await noteTab(editor, 'a.md').click()
     await editor.keyboard.press('q')
     await until(async () => (await editor.locator('.editor:not([hidden]) .cm-content').innerText()) === 'qalpha')
     const pad = await inFrame(editor, 'kanban', 'pad')
@@ -369,7 +369,7 @@ describe('a note opened from a frame', () => {
     const raw = async () => [await editor.locator('#raw-title').innerText(), await editor.locator('#raw-text').innerText(), await editor.locator('#raw-recent').inputValue()]
     await press(0)
     await until(async () => (await title(editor)).startsWith('a.md'))
-    await editor.locator('#editors .hetu-title', { hasText: 'a.md' }).click()
+    await noteTab(editor, 'a.md').click()
     await editor.keyboard.type('A')
     await editor.keyboard.press('ControlOrMeta+s')
     await until(async () => (await title(editor)) === 'a.md')
