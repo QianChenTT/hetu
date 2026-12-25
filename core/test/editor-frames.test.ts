@@ -1084,6 +1084,30 @@ describe('a frame caught taking focus twice (EP-13.160)', () => {
     expect(used).toHaveLength(times)
   })
 
+  it('counts each theft from the last one and not from the first', async () => {
+    const { element, used, steal } = await caught()
+    steal(element, 'answers')
+    vi.advanceTimersByTime(THEFTS_WITHIN_MS + 1)
+    steal(element, 'answers')
+    expect(used).toEqual([])
+    vi.advanceTimersByTime(1000)
+    steal(element, 'answers')
+    expect(used).toEqual(once)
+  })
+
+  it('counts a grab made as it loses focus, before the page looked again', async () => {
+    const { element, move, answer, settle, thefts, used } = await caught()
+    move(element)
+    settle()
+    answer()
+    expect(thefts).toHaveLength(1)
+    expect(used).toEqual([])
+    move(element)
+    settle()
+    answer()
+    expect(used).toEqual(once)
+  })
+
   it('loses it again at once when it takes focus soon after the human pressed in it again', async () => {
     const { element, note, press, move, used, steal } = await caught()
     steal(element, 'answers')
