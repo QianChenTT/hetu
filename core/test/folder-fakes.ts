@@ -145,8 +145,15 @@ crypto.subtle.digest = (algorithm, data) => {
 // Everything under way that waits on no timer and no held call ends, each turn once no hash is left
 export const flush = async () => {
   for (let turn = 0; turn < 40; turn++) {
+    await settled(1)
+    await vi.advanceTimersByTimeAsync(0)
+  }
+}
+
+// What waits on hashes alone goes on, for a test that moves the clock itself
+export const settled = async (turns = 4) => {
+  for (let turn = 0; turn < turns; turn++) {
     await Promise.all(hashing)
     await new Promise(resolve => setImmediate(resolve))
-    await vi.advanceTimersByTimeAsync(0)
   }
 }

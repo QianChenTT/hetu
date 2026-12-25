@@ -405,6 +405,45 @@ describe('with no id for the folder', () => {
     expect(w.kept()).toEqual(['older'])
   })
 
+  // A tab with text a Restore took the place of, so the window alone holds it
+  async function takenPlaceOf() {
+    const w = await nameless(new Map())
+    const todo = await w.notes.open('todo.md')
+    w.type(todo, 'typed')
+    w.notes.opened.get(todo)!.draft = { folder: null, path: 'todo.md', base: 'v-same', text: 'older', at: 1, edits: [] }
+    w.notes.restore(todo)
+    await flush()
+    const named = async () => {
+      w.ids.work = 'id-work'
+      w.core.event('core.security')
+      await flush()
+    }
+    return { ...w, todo, named, up: () => w.store.snapshot().notices.get(todo)! }
+  }
+
+  it('a text a Restore took the place of is offered as kept once it is, never still as one that couldn\'t be', async () => {
+    for (const dismissed of [false, true]) {
+      const w = await takenPlaceOf()
+      if (dismissed) {
+        w.store.dropNotice(w.todo)
+        w.notes.offerAgain(w.todo)
+        expect(noteBar(w.up()).text).toContain('couldn\'t be kept')
+      }
+      await w.named()
+      expect(w.kept()).toEqual(['older', 'typed'])
+      expect(noteBar(w.up())).toEqual({ text: expect.stringMatching(/ is kept(, made before the note last changed)?$/), actions: ['restore', 'discard'] })
+    }
+  })
+
+  it('an offer comes back over no newer notice', async () => {
+    const w = await takenPlaceOf()
+    w.folders.work.set('todo.md', 'changed outside')
+    w.core.event('luoshu.outside', 'todo.md')
+    await flush()
+    await w.named()
+    expect([w.kept(), w.up().kind]).toEqual([['older', 'typed'], 'outside'])
+  })
+
   it('that had one and is still picked it keeps the one it had', async () => {
     const w = made({ space: await spaceOf({ ...WORK, text: 'typed in Work' }) })
     await flush()
