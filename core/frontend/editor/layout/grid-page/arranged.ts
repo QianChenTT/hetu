@@ -60,13 +60,13 @@ function read<T>(shape: z.ZodType<T>, value: unknown): T | undefined {
   return parsed.success ? parsed.data : undefined
 }
 
-// The entries that read among the newest MAX_ARRANGED, which are the last, the others left out
+// The entries that read among the last MAX_ARRANGED of a list, the others left out
 function listOf<T>(shape: z.ZodType<T>, value: unknown): T[] {
   if (!Array.isArray(value)) return []
   return value.slice(-MAX_ARRANGED).flatMap(each => read(shape, each) ?? [])
 }
 
-// Names with no stamp past MAX_ARRANGED: those of views in the tree are kept first, then the newest, in stored order
+// Names with no stamp past MAX_ARRANGED: those of views in the tree are kept first, then the last stored, in stored order
 function namesOf(value: unknown, inTree: ReadonlySet<Key>): Key[] {
   if (!Array.isArray(value)) return []
   const standing = new Set(value.filter((each): each is Key => each !== EDITOR && inTree.has(each as Key)).slice(-MAX_ARRANGED))
@@ -84,7 +84,7 @@ function recordOf<T>(name: z.ZodType<string>, entries: readonly [string, unknown
   }))
 }
 
-// The newest MAX_ARRANGED entries of a map, which are the last stored
+// The last MAX_ARRANGED entries of a map, in stored order
 const lastOf = (value: unknown): [string, unknown][] => (isObject(value) ? Object.entries(value).slice(-MAX_ARRANGED) : [])
 
 // When each view was used, past MAX_ARRANGED the latest used
@@ -225,8 +225,8 @@ export function readArrangement(value: unknown): Arrangement | null {
 // The columns' arrangement as a tree, read as the columns themselves read it. Each side is one window beside the note, its views
 // the tabs they were and the one it showed shown. The bottom panel's views and those that shared main with the note are one
 // window under it, folded when the panel was. A width or height other than the one a column starts at is kept as the window's px.
-// A hidden view waits on the shelf by hand, the views of its column named so it returns among them, and with none shown the
-// side of the note its column was on. null when no view was placed or hidden
+// A hidden view waits on the shelf by hand, to return among the tabs of its column's window. With no view of that column shown,
+// the first hidden one returns to its side of the note and the later ones among its tabs. null when no view was placed or hidden
 export function fromColumns(value: unknown): Arrangement | null {
   const columns = readColumns(value)
   const hidden = new Set(columns.hidden)
@@ -259,19 +259,24 @@ export function fromColumns(value: unknown): Arrangement | null {
   if (right !== null) { children.push(right); sizes.push(sized(widths.right, SIDE_DEFAULT)) }
 
   const homes: Record<Column, Leaf | null> = { left, right, main: under, bottom: under }
-  // A side stands beside the note and whatever is under it, which is one split up from the note
-  const up = under === null ? 0 : 1
+  // A side stands beside the note and whatever is under it, also what comes back under it first: one split up from the note
   const beside: Record<Column, Place> = {
-    left: { near: EDITOR, edge: 'left', up },
-    right: { near: EDITOR, edge: 'right', up },
+    left: { near: EDITOR, edge: 'left', up: 1 },
+    right: { near: EDITOR, edge: 'right', up: 1 },
     main: { near: EDITOR, edge: 'bottom' },
     bottom: { near: EDITOR, edge: 'bottom' },
   }
+  // The first hidden view of a place with no window, which the later ones of that place stand among the tabs of. The bottom
+  // panel and main are one place, the window under the note
+  const firsts = new Map<Column, Key>()
   const shelf = [...hidden].map((each): Waiting => {
     const column = columns.places[each]?.column
     if (column === undefined) return { key: each, by: 'hand' }
-    const home = homes[column]
-    return { key: each, by: 'hand', place: home === null ? beside[column] : { near: home.key, edge: 'tab' } }
+    const stands = column === 'main' ? 'bottom' : column
+    const near = homes[column]?.key ?? firsts.get(stands)
+    if (near !== undefined) return { key: each, by: 'hand', place: { near, edge: 'tab' } }
+    firsts.set(stands, each)
+    return { key: each, by: 'hand', place: beside[column] }
   })
   return {
     version: 2,
