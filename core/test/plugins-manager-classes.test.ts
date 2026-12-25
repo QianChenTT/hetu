@@ -1870,4 +1870,37 @@ describe('the one function a class change goes through', () => {
       expect(await stored(made, 'tool')).toEqual(before)
     })
   })
+
+  it('lists an updated plugin with its old class until it runs the new bytes', async () => {
+    const real = createGrantRiskClassifier()
+    const rising: GrantRiskClassifier = {
+      classes(table) {
+        const answer = real.classes(table)
+        if (table.cause !== 'update') return answer
+        return { ...answer, plugins: [...answer.plugins.map(row => (row.id === 'tool' ? { ...row, class: 4 } : row)), { id: 'high', class: 0, firstUse: [], owed: null }] }
+      },
+    }
+    const made = await harness({
+      modules: { grantRiskClassifier: rising },
+      folder: { tool: worker('tool'), high: worker('high') },
+      entries: { tool: root => entryFor(root, { granted: [read], class: 1 }), high: root => entryFor(root, { granted: [fetchOne], class: 3 }) },
+    })
+    await made.pluginsManager.start()
+    const shown = async () => (await listed(made)).plugins.find(row => row.id === 'tool')!.class
+    const next = path.join(made.dataDir, 'staging', 'tool-next')
+    await writeFolder(next, filesFor(workerManifest('tool', { version: '1.1.0' })))
+    await made.pluginsManager.update('tool', next)
+    const old = await shown()
+    const write = made.store.writePlugin.bind(made.store)
+    let between: number | null = null
+    // The lowered entry is written after the plugin's own, while its old bytes still run
+    made.store.writePlugin = async (id, entry) => {
+      if (id === 'high') between = await shown()
+      await write(id, entry)
+    }
+    await made.pluginsManager.apply({ kind: 'plugin.update', plugin: 'tool' })
+    expect(old).not.toBe(4)
+    expect(between).toBe(old)
+    expect(await shown()).toBe(4)
+  })
 })
