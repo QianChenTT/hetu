@@ -108,6 +108,7 @@ describe('a tier 0 instance', () => {
       })
       const states = (JSON.parse(await readFile(report, 'utf8')) as { testResults: { assertionResults: { title: string, status: string, failureMessages: string[] }[] }[] })
         .testResults.flatMap(file => file.assertionResults)
+      process.stdout.write('\nPROBE messages ' + states.map(test => test.title + ': ' + test.failureMessages.join().slice(0, 160).replace(/\s+/g, ' ')).join(' | ') + '\n')
       expect(Object.fromEntries(states.map(test => [test.title, test.status]))).toEqual({ passes: 'passed', fails: 'failed', 'hangs at its quit': 'failed', 'waits for memory': 'skipped' })
       const folder = async (prefix: string) => {
         const name = (await readdir(run)).find(entry => entry.startsWith(`${prefix}-`))!
