@@ -50,7 +50,7 @@ describe('a stored limit under its old name', () => {
     const loaded = await made.store.load()
     expect(resultOf(loaded.checks, 'switches')).toBe('invalid')
     expect(loaded.suspect).toBe(true)
-    // The other limit, the module switched off and the typed word are gone with it
+    // The other limit, the module switched off and "apply changes in this window without a Confirm" are gone with it
     expect(loaded.state.switches).toMatchObject({ off: [], confirmOff: false, allowUnsigned: [], limits: { all: {}, plugins: {} } })
     // No build is allowed unsigned any more, so the installed plugin is refused though its entry reads
     expect(resultOf(loaded.checks, 'plugin-entry', 'alpha')).toBe('ok')
