@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { Session } from 'electron'
+import type { OnBeforeRequestListenerDetails, Session } from 'electron'
 import { hostOnly, parsedUrl } from '../lib/url.ts'
 import { SCHEME } from './before-ready.ts'
 import { CONTENT_TYPES, type ServedHost } from './lib.ts'
 import { frameOwner } from '../../api/ids.ts'
+import type { WorkerScripts } from './worker-scripts.ts'
 
 // Each role's fixed hosts. Every page of a role lives in its session and nothing in it reaches another role's hosts.
 // The editor role also owns a host for each plugin id's frames, which allowed checks by frameOwner, so this list
@@ -124,10 +125,11 @@ export async function serve(role: Role, request: { url: string, method: string }
 // https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md
 const PROXY_TO_NOWHERE = Object.freeze({ mode: 'fixed_servers', proxyRules: 'socks5://127.0.0.1:1', proxyBypassRules: '<-loopback>' } as const)
 
-// Denies every permission and device, every download and every request but the role's own hosts, and puts the session
-// behind the proxy to nowhere. Done once the proxy is set, and fails when it can't be. The default session gets role
-// null, so nothing loads in it
-export async function lockDown(ses: Session, role: Role | null, root: string, frames?: ServedHost, images?: ServedHost): Promise<void> {
+// Denies every permission and device, every download and every request but the role's own hosts and, in the workers
+// session alone, each started worker's own script once (WorkerScripts), and puts the session behind the proxy to
+// nowhere. Done once the proxy is set, and fails when it can't be. The default session gets role null, so nothing loads
+// in it
+export async function lockDown(ses: Session, role: Role | null, root: string, frames?: ServedHost, images?: ServedHost, scripts?: WorkerScripts): Promise<void> {
   const proxied = ses.setProxy({ ...PROXY_TO_NOWHERE })
   ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
   ses.setPermissionCheckHandler(() => false)
@@ -135,7 +137,9 @@ export async function lockDown(ses: Session, role: Role | null, root: string, fr
   // The spellchecker can fetch its dictionaries from the network
   ses.setSpellCheckerEnabled(false)
   ses.on('will-download', event => event.preventDefault())
-  ses.webRequest.onBeforeRequest((details, callback) => callback({ cancel: role === null || !allowed(role, details.url) }))
+  const lets = (details: OnBeforeRequestListenerDetails) =>
+    role !== null && (allowed(role, details.url) || (role === 'workers' && scripts !== undefined && scripts.take(details)))
+  ses.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !lets(details) }))
   if (role !== null) ses.protocol.handle(SCHEME, request => serve(role, request, root, ...(role === 'editor' ? [frames, images] : [])))
   await proxied
 }

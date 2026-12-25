@@ -1,6 +1,7 @@
 import type { BrowserWindow, MessagePortMain, Session } from 'electron'
 import type { Field } from '../../lib/event-log.ts'
 import type { WorkerStart } from './header.ts'
+import type { WorkerScripts } from './worker-scripts.ts'
 import { SCHEME } from './before-ready.ts'
 import { webPreferences } from './windows.ts'
 
@@ -23,6 +24,9 @@ export type WorkerRendererOptions = {
   record(event: string, fields: Record<string, Field>): void
   // The limits the page's relay applies to a plugin's messages, sent with its start
   limits(id: string): Readonly<Record<string, number>>
+  // Told of each worker's script before the page is handed its start, and of each worker's end, so the session's filter
+  // lets that script's load through and no other
+  scripts: Pick<WorkerScripts, 'starting' | 'ended'>
   // The page cut a worker off: it ended the worker and the plugin crashed for reason
   cutoff(id: string, incarnation: number, reason: 'malformed' | 'flood'): void
   // How long an ended worker still counts as held for a renderer that dies. Its ports close a few ms before Electron
@@ -77,6 +81,7 @@ export class WorkerRenderer {
     }
     const at = key(id, incarnation)
     if (!this.running.delete(at)) return
+    this.options.scripts.ended(id, incarnation)
     const timer = setTimeout(() => this.ending.delete(at), this.options.endingMs ?? 1000)
     timer.unref?.()
     this.ending.set(at, { id, timer })
@@ -114,6 +119,7 @@ export class WorkerRenderer {
   private dropRenderer(): void {
     for (const start of this.queue.splice(0)) start.port.close()
     this.closeWaiting()
+    for (const run of this.running.values()) this.options.scripts.ended(run.id, run.incarnation)
     // Its window stays until destroyed, so a run that loses renderers doesn't gather dead hidden windows
     this.renderer?.destroy()
     this.renderer = null
@@ -142,8 +148,9 @@ export class WorkerRenderer {
 
   private send(start: Start): void {
     this.running.set(key(start.id, start.incarnation), { id: start.id, incarnation: start.incarnation })
+    const mark = this.options.scripts.starting(start.id, start.incarnation, start.code)
     const limits = this.options.limits(start.id)
-    this.renderer?.post('hetu:start', { id: start.id, incarnation: start.incarnation, code: start.code, limits }, [start.port])
+    this.renderer?.post('hetu:start', { id: start.id, incarnation: start.incarnation, code: start.code, mark, limits }, [start.port])
     const at = key(start.id, start.incarnation)
     const drawer = this.waiting.get(at)
     this.waiting.delete(at)
@@ -166,6 +173,7 @@ export class WorkerRenderer {
     if (typeof id !== 'string' || typeof incarnation !== 'number') return
     // The page already ended the worker, so the plugins manager's end that follows has nothing to send
     if (kind === 'cutoff' && (reason === 'malformed' || reason === 'flood') && this.running.delete(key(id, incarnation))) {
+      this.options.scripts.ended(id, incarnation)
       this.options.cutoff(id, incarnation, reason)
     }
   }
@@ -176,8 +184,8 @@ export class WorkerRenderer {
     for (const ended of this.ending.values()) clearTimeout(ended.timer)
     this.ending.clear()
     this.options.record('renderer.gone', { reason, plugins: plugins.join(',') })
-    this.running.clear()
     this.dropRenderer()
+    this.running.clear()
   }
 }
 

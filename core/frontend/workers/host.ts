@@ -60,13 +60,14 @@ function base64(bytes: Uint8Array): string {
   return btoa(binary)
 }
 
-function startOf(value: unknown): { id: string, incarnation: number, code: Uint8Array, limits: Limits } | null {
+function startOf(value: unknown): { id: string, incarnation: number, code: Uint8Array, mark: string, limits: Limits } | null {
   if (typeof value !== 'object' || value === null) return null
-  const { id, incarnation, code, limits } = value as Record<string, unknown>
+  const { id, incarnation, code, mark, limits } = value as Record<string, unknown>
   const checked = relayLimitsOf(limits)
   if (typeof id !== 'string' || !Number.isSafeInteger(incarnation) || (incarnation as number) <= 0) return null
   if (!(code instanceof Uint8Array) || checked === null) return null
-  return { id, incarnation: incarnation as number, code, limits: checked }
+  if (typeof mark !== 'string' || !/^[0-9a-f]{32}$/.test(mark)) return null
+  return { id, incarnation: incarnation as number, code, mark, limits: checked }
 }
 
 // Starts each worker from the bytes main sent, relays its messages to main and ends it when main says. Every message
@@ -93,9 +94,12 @@ export class WorkerHost {
       main.close()
       return
     }
-    const script = new Uint8Array(this.prelude.length + start.code.length)
-    script.set(this.prelude)
-    script.set(start.code, this.prelude.length)
+    // The start's mark first, by which main's request filter knows this start's script (runtime/worker-scripts.ts)
+    const mark = new TextEncoder().encode(`//${start.mark}\n`)
+    const script = new Uint8Array(mark.length + this.prelude.length + start.code.length)
+    script.set(mark)
+    script.set(this.prelude, mark.length)
+    script.set(start.code, mark.length + this.prelude.length)
     const { port1: own, port2: theirs } = this.options.channel()
     const worker = this.options.spawn(`data:text/javascript;base64,${base64(script)}`, start.id)
     const limit = (name: LimitName) => start.limits[name as keyof Limits]
