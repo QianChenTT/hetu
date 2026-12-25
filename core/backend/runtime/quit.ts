@@ -263,7 +263,8 @@ export function stoppedBox(mode: StoppedMode): { title: string, message: string,
 
 // A control that failed while hetu ran: windows hear core.quitting, then after the grace hetu quits with exit code 1
 // and starts again, unless HETU_NO_RELAUNCH says not to. Once the plugins manager stopped in the stopped mode instead, only the
-// trusted window stays
+// trusted window stays. A quit already under way closes the editors itself, once their drafts are kept or its grace ended,
+// so a write on its way when hetu stopped can land
 export function afterFailure(
   failure: Failure,
   parts: FailureParts,
@@ -289,7 +290,7 @@ export function afterFailure(
   }
   if (failure.action === 'stopped') {
     parts.showTrusted()
-    parts.closeEditors()
+    if (!parts.quitting()) parts.closeEditors()
     return
   }
   if (parts.quitting()) return
