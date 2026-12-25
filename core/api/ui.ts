@@ -195,7 +195,8 @@ export type Payload = { type: PayloadType, value: string }
 
 // The row Enter in an input opens: node carries the note in its drag, in the same tree, and typed is the text its rows
 // were drawn for, exactly as the input's event told it. Only Enter with the input still holding typed opens the row.
-// While they differ hetu waits a moment for the draw that catches up. A node that isn't there stands for no row
+// While they differ hetu waits a moment for the draw that catches up. A node that isn't there stands for no row. A draw
+// that changes either scrolls the list holding the row, so the row is in sight
 export type Enter = { node: string, typed: string }
 
 type Common = {

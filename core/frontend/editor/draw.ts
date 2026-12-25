@@ -1,4 +1,4 @@
-import { type NodeEventType, noteOn, type Payload, type PayloadType, type UiNode } from '../../api/ui.ts'
+import { type Enter, nodeIn, type NodeEventType, noteOn, type Payload, type PayloadType, type UiNode } from '../../api/ui.ts'
 import { dividerRange, stepSizes } from './drag.ts'
 import { dividerDelta } from './keys.ts'
 import { dividerName } from './layout/arrange.ts'
@@ -74,6 +74,8 @@ export class TreeView {
   private readonly listHeights = new Map<HTMLElement, number>()
   private sized: ResizeObserver | null = null
   private readonly rowEnter = new RowEnter(() => performance.now())
+  // The rows the inputs name for Enter anew in the draw going on
+  private named: string[] = []
   // Filled each draw: the layout's placeholders, zones and drop targets by node id
   placeholders = new Map<string, { node: UiNode, element: HTMLElement }>()
   zones = new Map<string, HTMLElement>()
@@ -104,6 +106,7 @@ export class TreeView {
     this.placedThisDraw = new Set()
     this.placeholders = new Map()
     this.zones = new Map()
+    this.named = []
     const top = tree === null ? [] : [this.build(tree, seen)]
     this.writes += this.sync(this.root, top)
     for (const [id, held] of this.held) {
@@ -115,11 +118,27 @@ export class TreeView {
       this.held.delete(id)
       this.writes++
     }
+    for (const id of this.named) this.intoSight(id)
     // Read before focus is put back, which would count as an act of the human's
     const entered = this.rowEnter.drawn(id => this.inputNow(id))
     this.refocus(focused)
     if (entered !== null) this.hooks.rowEntered(entered.note, entered.acts)
     return this.writes
+  }
+
+  // The row holding this node scrolled into sight, its list alone moved and no further than it takes. The scroll draws the
+  // rows then on screen as the human's own does
+  private intoSight(id: string): void {
+    for (const { node, element } of this.held.values()) {
+      const at = node.kind === 'list' ? node.rows.findIndex(row => nodeIn(row, id) !== null) : -1
+      const room = element.clientHeight
+      if (node.kind !== 'list' || at === -1 || room === 0) continue
+      const top = at * node.rowHeight
+      const to = Math.min(top, Math.max(element.scrollTop, top + node.rowHeight - room))
+      if (to === element.scrollTop) continue
+      element.scrollTop = to
+      this.writes++
+    }
   }
 
   // An input as Enter in it reads it, null when the tree draws none of that id that takes text
@@ -295,6 +314,7 @@ export class TreeView {
         held.value = node.value
         input.placeholder = node.placeholder ?? ''
         input.disabled = node.disabled === true
+        if (was?.kind === 'input' && node.enter !== undefined && namesAnew(was.enter, node.enter)) this.named.push(node.enter.node)
         break
       }
       case 'checkbox': {
@@ -610,6 +630,9 @@ export class TreeView {
     return this.held.get(id)?.node.accepts ?? []
   }
 }
+
+// Whether Enter stands for another row now, or for one of other text's rows, which may sit elsewhere
+const namesAnew = (was: Enter | undefined, now: Enter): boolean => was?.node !== now.node || was.typed !== now.typed
 
 // The children of a split drawn by the drawer, its dividers left out
 export function splitChildren(split: HTMLElement): HTMLElement[] {
