@@ -5,11 +5,12 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, drivenApp, until } from './helpers.ts'
 import { caretAt, settle, started } from './marking.ts'
 
-// EP-19.23: a save that lands ends the note's notice, but not one told since the save began that still holds
+// EP-19.23: a save that lands ends the note's notice, but not one told since the save began that still holds. EP-19.42:
+// two saves with no gap are both hetu's own, so neither leaves a notice
 
 afterEach(cleanup)
 
-type HeldPage = { hold(action: string): void, held(): string[], release(refused: boolean): void, answered(): { action: string, text: string | null }[] }
+type HeldPage = { hold(action: string): void, held(): string[], release(refused: boolean, action?: string): void, refuse(action: string, on: boolean): void, answered(): { action: string, text: string | null }[] }
 const on = <T>(editor: Page, run: (page: HeldPage) => T) => editor.evaluate(`(${run.toString()})(window.heldPage)`) as Promise<T>
 
 describe.skipIf(drivenApp !== undefined)('the notice of a note once its save landed', () => {
@@ -50,5 +51,88 @@ describe.skipIf(drivenApp !== undefined)('the notice of a note once its save lan
     // The draft's delete comes after its refusal was told
     await until(async () => (await on(editor, page => page.answered())).some(each => each.action === 'storage.delete'))
     await until(async () => !(await bar.isVisible()))
+  })
+
+  it('is none after two saves with a letter typed between them and no gap, the last text in the file', async () => {
+    const { editor, file, bar } = await typed()
+    await on(editor, page => page.hold('luoshu.write'))
+    await editor.keyboard.type(' typed')
+    await editor.keyboard.press('ControlOrMeta+s')
+    await editor.keyboard.type('!')
+    await editor.keyboard.press('ControlOrMeta+s')
+    await editor.keyboard.press('ControlOrMeta+s')
+    expect(await readFile(file, 'utf8')).toBe('hello')
+    await on(editor, page => page.release(false))
+    await until(async () => (await on(editor, page => page.answered())).filter(each => each.action === 'luoshu.write').length === 3)
+    await until(async () => (await readFile(file, 'utf8')) === 'hello typed!')
+    // Past the pause a draft of unsaved text is kept after, so the last save ended and a notice of it would be up
+    await new Promise(resolve => setTimeout(resolve, 1500))
+    expect(await bar.isVisible()).toBe(false)
+    expect(await editor.locator('#title').innerText()).toBe('a.md')
+  })
+
+  it('goes with a save that landed after one refused stale, Keep mine pressed between them and text typed on', async () => {
+    const { editor, file, bar } = await typed()
+    await on(editor, page => page.hold('luoshu.write'))
+    await on(editor, page => page.hold('storage.set'))
+    await editor.keyboard.type(' typed')
+    await editor.keyboard.press('ControlOrMeta+s')
+    await writeFile(file, 'from outside')
+    await until(() => bar.getByRole('button', { name: 'Keep mine' }).isVisible())
+    await editor.keyboard.press('ControlOrMeta+s')
+    await bar.getByRole('button', { name: 'Keep mine' }).click()
+    await on(editor, page => page.release(false, 'luoshu.write'))
+    // The second save is in the file and waits on the draft the first one keeps
+    await until(async () => (await readFile(file, 'utf8')) === 'hello typed')
+    await caretAt(editor, 11)
+    await editor.keyboard.type('!')
+    await on(editor, page => page.release(false))
+    await until(async () => (await on(editor, page => page.answered())).some(each => each.action === 'storage.set' && each.text === 'hello typed!'))
+    await settle(editor)
+    expect(await bar.isVisible()).toBe(false)
+  })
+
+  // EP-19.41
+  it('of a save refused stale stops saying the text couldn\'t be kept once a draft of it is', async () => {
+    const { editor, file, bar } = await typed()
+    await on(editor, page => page.refuse('storage.set', true))
+    await editor.keyboard.type(' typed')
+    await writeFile(file, 'from outside')
+    await until(() => bar.getByRole('button', { name: 'Keep mine' }).isVisible())
+    await editor.keyboard.press('ControlOrMeta+s')
+    const words = editor.locator('#note-text')
+    await until(async () => (await words.innerText()).endsWith('so it wasn\'t saved. Your text couldn\'t be kept as a draft'))
+    await on(editor, page => page.refuse('storage.set', false))
+    await editor.keyboard.type('!')
+    await until(async () => (await words.innerText()).endsWith('so it wasn\'t saved. Your text is kept as a draft'))
+    expect(await on(editor, page => page.answered())).toContainEqual({ action: 'storage.set', text: 'hello typed!' })
+    expect(await readFile(file, 'utf8')).toBe('from outside')
+  })
+
+  // EP-19.40
+  it('of an outside change stays before a draft offer not answered, which comes back with Keep mine', async () => {
+    const { editor, file, bar } = await typed()
+    const press = (name: string) => bar.getByRole('button', { name })
+    await editor.keyboard.type(' typed')
+    await writeFile(file, 'theirs')
+    await until(() => press('Reload').isVisible())
+    await press('Reload').click()
+    await until(() => press('Restore').isVisible())
+    await caretAt(editor, 6)
+    await on(editor, page => page.hold('storage.get'))
+    await editor.keyboard.type(' one')
+    await editor.keyboard.press('ControlOrMeta+s')
+    // The text is in the file and the save waits on the drafts kept for the path
+    await until(async () => (await readFile(file, 'utf8')) === 'theirs one' && (await on(editor, page => page.held())).length > 0)
+    await editor.keyboard.type('!')
+    await writeFile(file, 'theirs again')
+    await until(() => press('Keep mine').isVisible())
+    await on(editor, page => page.release(false))
+    await until(async () => (await on(editor, page => page.answered())).some(each => each.action === 'storage.set' && each.text === 'theirs one!'))
+    await settle(editor)
+    expect(await press('Keep mine').isVisible()).toBe(true)
+    await press('Keep mine').click()
+    await until(() => press('Restore').isVisible())
+    expect(await readFile(file, 'utf8')).toBe('theirs again')
   })
 })

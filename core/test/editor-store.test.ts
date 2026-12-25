@@ -43,6 +43,20 @@ describe('the editor window\'s store', () => {
     expect(told).toHaveLength(2)
   })
 
+  it('takes a notice in place of another only while that one is up', () => {
+    const { store } = made()
+    const first = notice('n1')
+    const next = notice('n1', 'locked')
+    store.setNotice(first)
+    store.setNotice(next, first)
+    expect(store.snapshot().notices.get('n1')).toBe(next)
+    store.setNotice(first, first)
+    expect(store.snapshot().notices.get('n1')).toBe(next)
+    store.dropNotice('n1')
+    store.setNotice(first, next)
+    expect(store.snapshot().notices.has('n1')).toBe(false)
+  })
+
   it('names the current note and its name in one change, and its new name once the note changed', () => {
     const { names, store, told } = made()
     store.setCurrent('n1')

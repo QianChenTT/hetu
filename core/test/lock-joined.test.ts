@@ -127,6 +127,7 @@ describe('the lock module through the joined core', () => {
     const baseVersion = createHash('sha256').update('as it was').digest('hex')
     const save = () => windowAsk(router, 'luoshu.write', { path: 'a.md', text: 'human', baseVersion })
     expect((await save()).refusal).toEqual({ code: 'locked', action: 'luoshu.write' })
+    expect(await readFile(path.join(folder, 'a.md'), 'utf8')).toBe('as it was')
     expect(refusal(await windowAsk(router, 'lock.clear', { paths: ['a.md'] }))).toBe('ok')
     expect(refusal(await save())).toBe('ok')
     expect(await readFile(path.join(folder, 'a.md'), 'utf8')).toBe('human')

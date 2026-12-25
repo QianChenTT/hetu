@@ -4,8 +4,9 @@
 // and approves them is that request's, in the plugins manager's words. The box's words are this file's and
 // api/trusted.ts's, a plugin's own text only quoted
 import { MAX_LINK_LENGTH, type InstallProblem, type ReleaseAsset, type StagedPlugin, type StagedProblem, type StagedSource } from '../../api/actions.ts'
+import { isNewer } from '../../api/plugin-version.ts'
 import { classNames } from '../../api/policy-jobs.ts'
-import { type Denial, installProblemDenials, installProblemWords, sourceLine, UNSIGNED } from '../../api/trusted.ts'
+import { type Denial, installProblemDenials, installProblemWords, olderThan, sourceLine, UNSIGNED } from '../../api/trusted.ts'
 import { grantView, type GrantView } from './grants.ts'
 
 export type InstallFlow =
@@ -79,6 +80,12 @@ function leftOutOf(plugins: StagedPlugin[]): string | null {
   return `${all ? 'Every plugin found is already installed at its version, so there is nothing to install' : 'Already installed at this version and left out'}: ${names.join(', ')}`
 }
 
+// The version a plugin replaces, said plainly when the one found is older, empty for a new plugin
+function replacesOf({ version, replaces }: StagedPlugin): string[] {
+  if (replaces === null) return []
+  return [version !== null && isNewer(replaces, version) ? olderThan(replaces) : `replaces version ${replaces}`]
+}
+
 // The plugin's name as its author wrote it in quotes, then its id and version as hetu read them. A class is said once: line
 // holds it, and the reasons below drop what only says it again. A plugin that can't install has no class line
 function rowOf(plugin: StagedPlugin, picked: ReadonlySet<string>): FoundRow {
@@ -90,7 +97,7 @@ function rowOf(plugin: StagedPlugin, picked: ReadonlySet<string>): FoundRow {
   return {
     id: plugin.id,
     label,
-    line: classed ? [known, ...(plugin.replaces === null ? [] : [`replaces version ${plugin.replaces}`])].join(' · ') : '',
+    line: classed ? [known, ...replacesOf(plugin)].join(' · ') : '',
     high,
     // A reason leads with the class it explains, which the line above says already
     lines: classed ? plugin.lines.map(reasonOf).filter(line => line !== '') : [],

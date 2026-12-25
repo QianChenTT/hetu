@@ -5,8 +5,8 @@
 // notes in the background, as any plugin's `editor.open` does
 import { defaultLimits } from '../../core/api/limits.ts'
 import { RELAY_LIMITS } from '../../core/api/rate.ts'
-import type { FakeCore } from './model.ts'
-import { HAND, loaded, params, REAL, sink, state, tell } from './fake-core.ts'
+import type { FakeCore } from './fake-core.ts'
+import { HAND, loaded, params, REAL, sink, state, tell } from './bridge.ts'
 
 const limits = Object.fromEntries(RELAY_LIMITS.map(name => [name, defaultLimits[name]]))
 
@@ -156,7 +156,7 @@ export async function openNotes(paths: string[]): Promise<void> {
 // are drawn, the plugins' start and their first draw, so a run waiting on it reads the page after them and not before
 export async function startPlugins(): Promise<void> {
   const core = await loaded
-  // ?start=ms holds the plugins back that long, a slow start for a test to make, as ?answer=ms slows the core's replies
+  // ?start=ms holds the plugins back that long, a slow start for a test to make
   const delay = Number(params.get('start') ?? 0)
   if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay))
   const drawn: Promise<void>[] = []

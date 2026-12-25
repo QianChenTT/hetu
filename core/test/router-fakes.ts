@@ -452,7 +452,7 @@ export function harness(given: HarnessOptions = {}) {
     if (call.action !== 'core.refused') throw { code: 'unavailable' }
     const { reason, count } = call.args as { reason: string, count: number }
     const handed = over.recording !== undefined ? over.recording : recording
-    if (call.caller.kind === 'plugin') handed?.coalesced(`${call.caller.id}.refused`, { reason }, undefined, count)
+    if (call.caller.kind === 'plugin') handed?.coalesced(`${call.caller.id}.refused`, { reason, countedBy: 'plugin' }, undefined, count)
     return null
   })
   for (const part of ['plugins-manager', 'runtime'] as const) router.serve(part, core)

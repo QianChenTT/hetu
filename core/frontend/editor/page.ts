@@ -14,8 +14,8 @@ import { CORE_KEY_NAMES, type CoreKey, coreKeyOf, keyName } from '../../api/keys
 import { Layers } from './layers.ts'
 import { CoreLink } from './link.ts'
 import type { MenuActs, MenuData } from './menu.tsx'
-import type { NoteNotice } from './note-types.ts'
-import { type NoteRefused, Notes } from './notes.ts'
+import type { NoteNotice, NoteRefused } from './note-types.ts'
+import { Notes } from './notes.ts'
 import { openFailedText, type NoteAction } from './note-bar.ts'
 import { FOCUS_HOLD_MS, FOCUS_WATCH_MS, Frames } from './frames.ts'
 import { watchOver } from './press-boxes.ts'
@@ -87,7 +87,7 @@ function start(bridge: WindowBridge): void {
   let layers: Layers | null = null
   let frames: Frames | null = null
   const views = new EditorViews(element('editors'), store, viewHooks(store, () => ({ notes, drawer, layers }), drawRawSoon, endNotice, mac), styleNonce, mac)
-  const theNotes = new Notes(link, views, notice => store.setNotice(notice))
+  const theNotes = new Notes(link, views, (notice, over) => store.setNotice(notice, over))
   notes = theNotes
   const theDrawer = new Drawer(link, () => views.instances(), (instance, plugin) => theNotes.edited(instance, plugin), {
     mac,
@@ -562,12 +562,14 @@ function start(bridge: WindowBridge): void {
   }
 
   // A save that landed clears the note's notice, a draft's offer aside. up is the one that was up as the save began: one
-  // told since stays while the note has unsaved text or is gone, but for a draft's offer, which save() tells over it
+  // told since stays while the note has unsaved text or is gone, but for a draft's offer, which save() tells over any but an
+  // outside change's, and for a stale or locked one, told of a save before this one since each waits for the last
   function settled(id: string, saved: Awaited<ReturnType<Notes['save']>>, up: NoteNotice | undefined): void {
     const notice = store.snapshot().notices.get(id)
     const note = theNotes.opened.get(id)
-    const holds = notice !== up && (note?.dirty === true || note?.gone === true)
-    if (saved === 'saved' && notice?.kind !== 'draft' && !holds) store.dropNotice(id)
+    const ofSaveBefore = notice?.kind === 'stale' || notice?.kind === 'locked'
+    const holds = notice !== up && !ofSaveBefore && (note?.dirty === true || note?.gone === true)
+    if (saved === 'saved' && notice?.kind !== 'draft' && !holds) endNotice(id)
     store.noteChanged(id)
     theLayers.schedule()
   }

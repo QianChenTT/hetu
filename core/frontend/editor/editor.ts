@@ -71,7 +71,7 @@ function hullsOf(sets: ReadonlyMap<string, readonly Mark[]> | undefined, doc: Te
   const hulls = new Map<string, { from: number, to: number }>()
   for (const marks of sets?.values() ?? []) {
     for (const mark of marks) {
-      if (mark.kind === 'task' || mark.kind === 'table' || mark.group === undefined || mark.from > doc.length) continue
+      if (mark.kind === 'task' || mark.kind === 'table' || mark.kind === 'image' || mark.group === undefined || mark.from > doc.length) continue
       const span = mark.kind === 'line' ? doc.lineAt(mark.from) : mark
       const hull = hulls.get(mark.group)
       hulls.set(mark.group, hull === undefined ? { from: span.from, to: span.to } : { from: Math.min(hull.from, span.from), to: Math.max(hull.to, span.to) })

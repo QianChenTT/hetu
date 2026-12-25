@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,6 +17,8 @@ const disk = {
   looked: '',
   lstats: 0,
   afterLook: null as null | (() => Promise<void>),
+  // Runs in place of the next rename of a temp file over a note, which fails as one over a file held open does on Windows
+  onRename: null as null | (() => Promise<void>),
 }
 
 vi.mock('node:fs/promises', async original => {
@@ -45,6 +47,13 @@ vi.mock('node:fs/promises', async original => {
       }
       return found
     }) as typeof real.lstat,
+    rename: async (...args: Parameters<typeof real.rename>) => {
+      const act = disk.onRename
+      if (act === null || !String(args[0]).endsWith('.hetu-tmp')) return real.rename(...args)
+      disk.onRename = null
+      await act()
+      throw Object.assign(new Error('held open'), { code: 'EPERM' })
+    },
   }
 })
 
@@ -64,7 +73,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  Object.assign(disk, { name: '', afterClose: null, looked: '', lstats: 0, afterLook: null })
+  Object.assign(disk, { name: '', afterClose: null, looked: '', lstats: 0, afterLook: null, onRename: null })
   for (const made of live.splice(0)) made.close()
   await rm(base, { recursive: true, force: true })
 })
@@ -134,5 +143,55 @@ describe('a note left as it was after the version check', () => {
     expect(await performed('luoshu.move', { from: 'box/m.md', to: 'box/M.md' })).toBeNull()
     expect(await names('box')).toEqual(foldsCase ? ['M.md', 'w.md'] : ['M.md', 'w.md'])
     expect(await readdir(path.join(base, 'bin'))).toEqual(['1-r.md'])
+  })
+})
+
+// The note keeps its file id through each of these. Its time is set back first, so a write right after it is made never
+// gets the same time from a coarse clock
+describe('a note another program writes in place after the version check', () => {
+  const write = async (then: () => Promise<void>) => {
+    await writeFile(at('box', 'n.md'), 'OWN')
+    await utimes(at('box', 'n.md'), 1000, 1000)
+    Object.assign(disk, { name: at('box', 'n.md'), afterClose: then })
+    const answer = await performed('luoshu.write', { path: 'box/n.md', text: 'MINE', baseVersion: sha('OWN') })
+    expect(disk.afterClose).toBeNull()
+    expect(await names('box')).toEqual(['n.md'])
+    return { answer, text: await readFile(at('box', 'n.md'), 'utf8') }
+  }
+
+  it.each([['of another size', 'OTHER'], ['of the same size', 'NEW']])('is not written over with a text %s: the write answers stale', async (_what, text) => {
+    expect(await write(() => writeFile(at('box', 'n.md'), text))).toEqual({ answer: stale, text })
+  })
+
+  it('is written over when only its time changed', async () => {
+    expect(await write(() => utimes(at('box', 'n.md'), 2000, 2000))).toEqual({ answer: { version: sha('MINE') }, text: 'MINE' })
+  })
+
+  it('is written over when it got the same bytes again', async () => {
+    expect(await write(() => writeFile(at('box', 'n.md'), 'OWN'))).toEqual({ answer: { version: sha('MINE') }, text: 'MINE' })
+  })
+
+  // A rename refused once as on Windows, with what the program holding the note open does meanwhile
+  const refusedOnce = async (meanwhile: () => Promise<void>) => {
+    const real = process.platform
+    try {
+      disk.onRename = async () => {
+        await meanwhile()
+        Object.defineProperty(process, 'platform', { value: 'win32' })
+      }
+      const wrote = await write(async () => {})
+      expect(disk.onRename).toBeNull()
+      return wrote
+    } finally {
+      Object.defineProperty(process, 'platform', { value: real })
+    }
+  }
+
+  it('is not written over by a rename tried again on Windows once the note is let go', async () => {
+    expect(await refusedOnce(() => writeFile(at('box', 'n.md'), 'OTHER'))).toEqual({ answer: stale, text: 'OTHER' })
+  })
+
+  it('is written over by a rename tried again on Windows when the note was only held open', async () => {
+    expect(await refusedOnce(async () => {})).toEqual({ answer: { version: sha('MINE') }, text: 'MINE' })
   })
 })

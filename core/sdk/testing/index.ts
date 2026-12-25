@@ -594,7 +594,7 @@ export class FakeCore {
     if (call.action === 'core.self') return call.caller
     if (call.action === 'core.refused') {
       const { reason, count } = call.args as { reason: string, count: number }
-      if (call.caller.kind === 'plugin') this.recording.coalesced(`${call.caller.id}.refused`, { reason }, undefined, count)
+      if (call.caller.kind === 'plugin') this.recording.coalesced(`${call.caller.id}.refused`, { reason, countedBy: 'plugin' }, undefined, count)
       return null
     }
     this.coreCalls.push({ action: call.action, args: call.args, caller: call.caller })

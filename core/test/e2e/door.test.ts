@@ -159,7 +159,9 @@ describe('the door', () => {
     // A quiet period before the counts are read: the log of a refusal is one record per reason with its count so no event says a refusal is the last, so 1.5 s is given for any more to be counted
     await tick(1500)
     const refused = (await records(dataDir)).filter(record => record.event === 'mcp-http-handler.refused')
-    expect(refused.map(record => [record.reason, record.count]).sort()).toEqual([['host', 2], ['origin', 1], ['token', 1]])
+    expect(refused.map(record => [record.reason, record.countedBy, record.count]).sort()).toEqual([
+      ['host', 'plugin', 2], ['origin', 'plugin', 1], ['token', 'plugin', 1],
+    ])
     expect((await records(dataDir)).filter(record => record.event === 'audit.call' && record.action === 'door.handle')).toEqual([])
   })
 

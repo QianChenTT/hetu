@@ -178,6 +178,7 @@ describe('a draw of the core layer that throws', () => {
     expect(await editor.locator('#banner').getByRole('alert').count()).toBe(1)
     await asked(editor, limit)
     await until(async () => (await notice(editor, 'A limit change for every plugin').count()) === 1)
+    expect(await readFile(path.join(folder, 'a.md'), 'utf8')).toBe('alpha')
     await takeOver.click()
     await until(async () => (await readFile(path.join(folder, 'a.md'), 'utf8')) === '1alpha')
     await until(async () => !(await editor.locator('#note-bar').isVisible()))

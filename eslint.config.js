@@ -18,7 +18,7 @@ const longFunctions = {
   'core/backend/policy/gate/actions.ts': 128,
   'core/backend/providers/exec/exec.ts': 122,
   'core/backend/providers/history/history.ts': 313,
-  'core/backend/providers/luoshu/luoshu.ts': 544,
+  'core/backend/providers/luoshu/luoshu.ts': 536,
   'core/backend/providers/storage/store.ts': 93,
   'core/backend/updater/updater.ts': 109,
   'core/frontend/editor/draw.ts': 115,

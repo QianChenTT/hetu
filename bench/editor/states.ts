@@ -1,7 +1,7 @@
 // The named states on the index. A state is a fake core's start (the notes folder, which plugins run, what the core refuses)
 // and what the bench does as a person would once the page is up: notes opened in the background in order,
 // a note scrolled, text typed, a key pressed. The page and the plugins do the rest
-import type { CoreState } from './model.ts'
+import type { CoreState } from './fake-core.ts'
 
 export type Step =
   // Scroll the note in front, 0 the top and 1 the end
@@ -189,7 +189,7 @@ export const states: Record<string, State> = {
     status: { crashed: ['links'], allowUnsigned: 1 },
   },
   asks: {
-    title: 'Requests waiting for the human: one, then three',
+    title: 'A request waiting for the human',
     folder: 'full',
     plugins: ['file-explorer'],
     open: ['Home.md'],
