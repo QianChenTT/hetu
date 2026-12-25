@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FRAME_ASKS_PER_SECOND, FRAME_MESSAGES_PER_SECOND, FrameInbox, frameAsks, MAX_FRAME_MESSAGE, OPEN_GRACE_MS, OpenCredit, DRAG_PREFIX, dragTokenOf, type FramePlaces } from '../api/ui-limits.ts'
-import { createFrameElement, FOCUS_GRACE_MS, FOCUS_WATCH_MS, FocusGuard, FrameLoads, Frames } from '../frontend/editor/frames.ts'
+import { createFrameElement, FOCUS_GRACE_MS, FOCUS_WATCH_MS, FocusGuard, FrameLoads, Frames, THEFTS_WITHIN_MS } from '../frontend/editor/frames.ts'
 import type { Rect } from '../frontend/editor/drag.ts'
 import type { CoreLink } from '../frontend/editor/link.ts'
 
@@ -404,6 +404,10 @@ async function letIn(box: Rect | null = null) {
     port1 = { postMessage: () => {}, close: () => {} }
     port2 = {}
   })
+  // How the page used the human's activation up, once each time
+  const used: unknown[] = []
+  vi.stubGlobal('location', { origin: 'hetu://editor' })
+  vi.stubGlobal('window', { postMessage: (_data: unknown, options: unknown) => void used.push(options) })
   const view = { innerWidth: 1000, innerHeight: 600, addEventListener: () => {} }
   const host = { append: (child: object) => void children.push(child), children, parentElement: null, ownerDocument: { defaultView: view, body: { children: [] } }, getBoundingClientRect: () => ({ left: 0, top: 0, width: 2000, height: 2000 }) }
   const frames = new Frames(link, host as unknown as HTMLElement, () => {}, () => false)
@@ -450,7 +454,7 @@ async function letIn(box: Rect | null = null) {
   // Main's answer to the page's last ask, the last press it pushed the one named, by default the last of all
   const answer = (n = presses) => frames.answered({ ask: asked.at(-1), n })
   const settle = () => vi.advanceTimersByTime(0)
-  return { frames, page, told, seen, placed, view, move, press, element, second, body, note, title, shows, at, asked, thefts, human, answer, settle }
+  return { frames, page, told, seen, placed, view, move, press, element, second, body, note, title, shows, at, asked, thefts, human, answer, settle, used }
 }
 
 describe('what main is told as focus moves', () => {
@@ -1035,6 +1039,115 @@ describe('a frame holding focus with no press seen', () => {
     frames.focusFrame('v1')
     vi.advanceTimersByTime(1000)
     expect(asked).toEqual([])
+  })
+})
+
+describe('a frame caught taking focus twice (EP-13.160)', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+  // The note has focus and the press before it is long spent
+  const caught = async () => {
+    const made = await letIn()
+    made.press(made.note)
+    made.move(made.note)
+    vi.advanceTimersByTime(FOCUS_GRACE_MS + 1)
+    // Taken with main answering at once, or silent for all of the wait
+    const steal = (from: object, main: 'answers' | 'silent') => {
+      made.move(from)
+      made.settle()
+      if (main === 'answers') made.answer()
+      else vi.advanceTimersByTime(FOCUS_GRACE_MS)
+      made.settle()
+      expect(made.at()).toBe('note')
+    }
+    return { ...made, steal }
+  }
+  const once = [{ targetOrigin: 'hetu://editor', delegate: 'fullscreen' }]
+
+  it.each([['answers', 'answers'], ['silent', 'silent'], ['answers', 'silent'], ['silent', 'answers']] as const)('loses the activation it does it with the second time and not the first, main %s then %s', async (first, second) => {
+    const { element, used, thefts, steal } = await caught()
+    steal(element, first)
+    expect(used).toEqual([])
+    vi.advanceTimersByTime(1000)
+    steal(element, second)
+    expect(used).toEqual(once)
+    expect(thefts).toHaveLength(2)
+  })
+
+  it.each([[THEFTS_WITHIN_MS, 1], [THEFTS_WITHIN_MS + 1, 0]])('counts a theft %i ms after the last, using it up %i times', async (apart, times) => {
+    const { element, used, steal } = await caught()
+    steal(element, 'answers')
+    vi.advanceTimersByTime(apart)
+    steal(element, 'answers')
+    expect(used).toHaveLength(times)
+  })
+
+  it('counts each theft from the last one and not from the first', async () => {
+    const { element, used, steal } = await caught()
+    steal(element, 'answers')
+    vi.advanceTimersByTime(THEFTS_WITHIN_MS + 1)
+    steal(element, 'answers')
+    expect(used).toEqual([])
+    vi.advanceTimersByTime(1000)
+    steal(element, 'answers')
+    expect(used).toEqual(once)
+  })
+
+  it('counts a grab made as it loses focus, before the page looked again', async () => {
+    const { element, move, answer, settle, thefts, used } = await caught()
+    move(element)
+    settle()
+    answer()
+    expect(thefts).toHaveLength(1)
+    expect(used).toEqual([])
+    move(element)
+    settle()
+    answer()
+    expect(used).toEqual(once)
+  })
+
+  it('loses it again at once when it takes focus soon after the human pressed in it again', async () => {
+    const { element, note, press, move, used, steal } = await caught()
+    steal(element, 'answers')
+    steal(element, 'answers')
+    press()
+    move(element)
+    vi.advanceTimersByTime(FOCUS_GRACE_MS + 1)
+    expect(used).toHaveLength(1)
+    press(note)
+    move(note)
+    vi.advanceTimersByTime(FOCUS_GRACE_MS + 1)
+    steal(element, 'answers')
+    expect(used).toHaveLength(2)
+  })
+
+  it('is counted for itself alone, one theft each by two frames using nothing up', async () => {
+    const { frames, element, second, used, steal } = await caught()
+    frames.place('gitgraph', 'v2', 'graph', null)
+    await vi.advanceTimersByTimeAsync(0)
+    steal(element, 'answers')
+    steal(second, 'answers')
+    expect(used).toEqual([])
+    steal(second, 'answers')
+    expect(used).toEqual(once)
+  })
+
+  it('is never one the human keeps pressing in, main late or not', async () => {
+    const { element, note, press, move, answer, used, thefts } = await caught()
+    for (const late of [0, 30, 300, 0, 300]) {
+      move(element)
+      vi.advanceTimersByTime(late)
+      press()
+      answer()
+      vi.advanceTimersByTime(100)
+      press(note)
+      move(note)
+      vi.advanceTimersByTime(100)
+    }
+    expect(thefts).toEqual([])
+    expect(used).toEqual([])
   })
 })
 
