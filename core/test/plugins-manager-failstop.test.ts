@@ -203,6 +203,9 @@ describe('the log failing while hetu runs', () => {
     const { made, failures } = await failing()
     await made.pluginsManager.shutdown()
     made.pluginsManager.controlFailed('log', 'log-failing')
+    // It only leaves the restart marker, whose write shutdown doesn't wait for and cleanup would meet
+    await made.pluginsManager.markerWritten()
+    expect(await readFile(path.join(made.dataDir, 'failed-once'), 'utf8')).toBe('log')
     await new Promise(resolve => setTimeout(resolve, 50))
     expect(failures).toEqual([])
   })

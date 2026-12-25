@@ -7,7 +7,7 @@ import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu } from '../../../backend/providers/luoshu/luoshu.ts'
 import { untilWithin } from '../../until.ts'
 import { SETTLED, TEST_BODY } from '../../waits.ts'
-import { SETTLE_MS, WATCH_START_MS } from './watch-timing.ts'
+import { SETTLE_MS, watchStarted } from './watch-timing.ts'
 
 // A disk that stalls right after hetu changed a name: the change is there and the call that made it goes on only once
 // the test lets it. A slow folder sync does the same on a loaded machine
@@ -71,8 +71,7 @@ beforeEach(async () => {
   // The bin is on the same mocked disk, so a remove stalls once the note is in it
   const trash = (file: string) => rename(file, path.join(base, 'binned.md'))
   luoshu.role.open({ folder, dataDir: path.join(base, 'data'), installDir: path.join(base, 'install'), trash })
-  // The watch starts once the folder is open, and nothing says when it has
-  await new Promise(resolve => setTimeout(resolve, WATCH_START_MS))
+  await watchStarted(folder, heard)
 })
 
 afterEach(async () => {
