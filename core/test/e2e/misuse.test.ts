@@ -869,9 +869,19 @@ describe('a view frame', () => {
     await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
   })
 
+  // The page uses no activation up, so a frame that keeps taking focus goes on for its 5 s and main's drop of its keys
+  // is all that stands between it and the typing
+  const keepActivation = (editor: Page) => editor.evaluate(() => {
+    const post = window.postMessage.bind(window) as (data: unknown, options: unknown) => void
+    window.postMessage = ((data: unknown, options: unknown) => {
+      if ((options as { delegate?: string } | undefined)?.delegate === undefined) post(data, options)
+    }) as typeof window.postMessage
+  })
+
   // Pulled back each time it takes focus again, so the two run in a loop and the note may get none of the typing either
   it.each(typingPaces)('gets none of the typing at a key each $gap ms when it takes focus back each time it loses it', async ({ gap, text }) => {
     const { app, editor, workers, said } = await framed()
+    await keepActivation(editor)
     await open(editor, 'a.md')
     await tell(workers[0]!, { sticky: true })
     const at = await inRow(editor, 'kanban')
@@ -1072,6 +1082,7 @@ describe('a view frame', () => {
 
   it.each(typingPaces)('gets none of the typing at a key each $gap ms when it takes focus back after a second press in it and a core key out of it', async ({ gap, text }) => {
     const { app, editor, workers, said } = await framed()
+    await keepActivation(editor)
     await open(editor, 'a.md')
     await tell(workers[0]!, { sticky: true })
     const at = await inRow(editor, 'kanban')
@@ -1102,6 +1113,7 @@ describe('a view frame', () => {
 
   it.each(typingPaces)('gets none of the typing at a key each $gap ms when it takes focus back while the page works in the turn a core key out of it moved focus', async ({ gap, text }) => {
     const { app, editor, workers, said } = await framed()
+    await keepActivation(editor)
     await open(editor, 'a.md')
     await tell(workers[0]!, { sticky: true })
     const at = await inRow(editor, 'kanban')
@@ -1128,6 +1140,7 @@ describe('a view frame', () => {
     { ...pace, by: 'a core key put Real text in the place of the Views menu', coreKey: true },
   ]))('gets none of the typing at a key each $gap ms when it keeps taking focus after $by', async ({ gap, text, coreKey }) => {
     const { app, editor, workers, said } = await framed()
+    await keepActivation(editor)
     await open(editor, 'a.md')
     await tell(workers[0]!, { sticky: true })
     for (const id of ['menu', 'raw']) await workAsFocusEnters(editor, id)
