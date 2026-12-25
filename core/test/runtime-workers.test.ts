@@ -187,6 +187,24 @@ describe('the hidden renderer for workers', () => {
     expect(renderers[0].posted.filter(post => post.channel === 'hetu:terminate')).toEqual([])
   })
 
+  it('hands on a start that failed under the id main started, once, with nothing else the page said (EP-23.24)', () => {
+    const { workers, renderers, records, cutoffs, scripts } = runtime()
+    workers.start(start('search').start)
+    renderers[0].says({ kind: 'ready' })
+    renderers[0].says({ kind: 'cutoff', id: 'git', incarnation: 1, reason: 'start-failed' })
+    renderers[0].says({ kind: 'cutoff', id: 'search', incarnation: 2, reason: 'start-failed' })
+    expect(cutoffs).toEqual([])
+    for (let i = 0; i < 100; i++) {
+      renderers[0].says({ kind: 'cutoff', id: 'search', incarnation: 1, reason: 'start-failed', count: 7, message: 'the plugin\'s words' })
+    }
+    expect(cutoffs).toEqual([['search', 1, 'start-failed']])
+    expect(records).toEqual([])
+    // Its script is let through no more
+    expect(scripts.at(-1)).toEqual(['ended', 'search', 1])
+    workers.start(start('search', 2).start)
+    expect(starts(renderers[0])).toHaveLength(2)
+  })
+
   it('ends the renderer at close and refuses later starts by closing their ports', () => {
     const { workers, renderers } = runtime()
     workers.start(start('search').start)

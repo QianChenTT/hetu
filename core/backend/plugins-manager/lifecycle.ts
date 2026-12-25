@@ -18,14 +18,15 @@ import { type HalfName, type Run, type Live, type Known, isOne, isModule, ok, Pl
 // graph order and starts in graph order, starting and stopping incarnations, the stops the human asked for and the
 // stopped mode
 export abstract class PluginsLifecycle extends PluginsBase {
-  // A way closed under its plugin, was closed for a flood or the worker host page cut its worker off for a flood or a
-  // message that wasn't text within the cap. Every dependent is waiting before this returns, then the
-  // ways of the plugin's other halves end. A close during a planned stop is that stop ending. A caller from an
-  // incarnation that is over finds nothing
-  crashed(caller: Caller, reason: 'closed' | 'flood' | 'malformed'): void {
+  // A way closed under its plugin, was closed for a flood or the worker host page cut its worker off for a flood, a
+  // message that wasn't text within the cap or a script that never came up. Every dependent is waiting before this
+  // returns, then the ways of the plugin's other halves end. A close during a planned stop is that stop ending. A caller
+  // from an incarnation that is over finds nothing. A half main heard ready did come up, so a page that says its start
+  // failed only closed it
+  crashed(caller: Caller, reason: 'closed' | 'flood' | 'malformed' | 'start-failed'): void {
     const found = this.runOf(caller)
     if (found === null) return
-    this.die(found.k, reason)
+    this.die(found.k, reason === 'start-failed' && found.run.ready ? 'closed' : reason)
   }
 
   heard(caller: Caller, kind: 'ready' | 'pong' | 'stopped' | 'alive'): void {
