@@ -57,7 +57,7 @@ async function keysLand(instance: Instance, editor: Page, text: string): Promise
 }
 
 describe('a note\'s life on the driven build', () => {
-  it.for(Array.from({ length: 12 }, (_, round) => [[8, 1, 1, 8][round % 4]!, round]))('%i gits at once, round %i: focus stays in Files', async ([blobs], context) => {
+  it.for(Array.from({ length: 12 }, (_, round) => [[8, 4, 1, 1, 4, 8][round % 6]!, round]))('%i gits at once, round %i: focus stays in Files', async ([blobs], context) => {
     process.env.HETU_DIAG_BLOBS = String(blobs)
     const instance = await start(context, { seeded: true })
     const editor = await instance.editor()

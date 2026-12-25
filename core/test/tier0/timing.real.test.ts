@@ -48,7 +48,7 @@ describe('tier 0 timing', () => {
       await mkdir(notes, { recursive: true })
       await prepare(data, notes, unpacked, ids, notesFolder())
       // Cold then warm on the same folder, so a busy spell on the machine falls on both kinds alike
-      process.env.HETU_DIAG_BLOBS = String([1, 4, 8, 8, 4, 1][run % 6])
+      process.env.HETU_DIAG_BLOBS = String([4, 8, 8, 4][run % 4])
       for (const kind of ['cold', 'warm'] as const) {
         const timed = await timedRun(context, data, kind, 'Welcome', 'Start here.')
         timed.sample.diag = `${process.env.HETU_DIAG_BLOBS} at once, ${kind} quit ${timed.sample.ms.quit} ms, ${(await readFile(path.join(data, 'history-diag.txt'), 'utf8').catch(() => 'no commit')).trim().split('\n').join(' | ')}`
