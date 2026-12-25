@@ -3666,6 +3666,82 @@ describe('reads of a note answering out of order', () => {
   })
 })
 
+// EP-19.40: the outside change is answered first, the draft offered after it
+describe('a draft offer not answered as a save lands', () => {
+  // A note offering a draft, its save landed and not answered yet, text typed on
+  async function saving() {
+    const window = started()
+    const { notes, views, core, space, store } = window
+    space.set(keyOf('a.md'), { path: 'a.md', base: 'v-note a', text: 'draft text', at: 500, edits: [] })
+    const instance = await notes.open('a.md')
+    const up = () => store.snapshot().notices.get(instance)
+    expect(up()).toMatchObject({ kind: 'draft', at: 500 })
+    const type = (text: string) => {
+      views.type(instance, text)
+      notes.changed(instance)
+    }
+    type('one')
+    const write = core.answers['luoshu.write']!
+    let release = () => {}
+    const gate = new Promise<void>(resolve => { release = resolve })
+    core.answers['luoshu.write'] = async (args, sent) => {
+      core.answers['luoshu.write'] = write
+      const answer = await write(args, sent)
+      await gate
+      return answer
+    }
+    const saved = notes.save(instance)
+    await flush()
+    type('one two')
+    return { ...window, instance, up, release, saved }
+  }
+  async function outsideTold() {
+    const window = await saving()
+    window.saveOutside('a.md', 'theirs')
+    window.core.event('luoshu.outside', 'a.md')
+    await flush()
+    expect(window.up()).toMatchObject({ kind: 'outside' })
+    window.release()
+    expect(await window.saved).toBe('saved')
+    return window
+  }
+
+  it('is told again with no change from outside', async () => {
+    const { up, release, saved, told } = await saving()
+    release()
+    expect(await saved).toBe('saved')
+    expect(told.map(notice => notice.kind)).toEqual(['draft', 'draft'])
+    expect(up()).toMatchObject({ kind: 'draft', at: 500, changedSince: true })
+  })
+
+  it('leaves a change from outside up and comes back once Keep mine answered it', async () => {
+    const { notes, store, instance, up, files } = await outsideTold()
+    expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md' })
+    // As the page does at the press
+    notes.keepMine(instance)
+    store.dropNotice(instance)
+    notes.offerAgain(instance)
+    expect(up()).toMatchObject({ kind: 'draft', at: 500 })
+    expect(await notes.save(instance)).toBe('saved')
+    expect(files.get('a.md')?.text).toBe('one two')
+    expect(up()).toMatchObject({ kind: 'draft', at: 500 })
+  })
+
+  it('leaves a change from outside up and comes back after the text a Reload took over', async () => {
+    const { notes, store, views, instance, up } = await outsideTold()
+    expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md' })
+    store.dropNotice(instance)
+    await notes.reload(instance)
+    expect(views.texts.get(instance)).toBe('theirs')
+    expect(up()).toMatchObject({ kind: 'draft', at: 1000 })
+    store.dropNotice(instance)
+    await notes.discard(instance)
+    expect(up()).toMatchObject({ kind: 'draft', at: 500, another: true })
+    notes.restore(instance)
+    expect(views.texts.get(instance)).toBe('draft text')
+  })
+})
+
 // EP-19.42: hetu's own save is no outside change, so a save beside another of the note goes after it, over the version
 // that one made. Only a change hetu didn't make is refused stale
 describe('two saves of one note at once', () => {
