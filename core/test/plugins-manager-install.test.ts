@@ -182,7 +182,7 @@ describe('starting', () => {
   })
 
   // readyMs past the test's own limit, so only the page's word can have ended the start
-  it('crashes a worker whose script failed at once with one line and its dependents waiting, and restarts it when asked (EP-23.24)', async () => {
+  it('crashes a worker whose script failed as soon as main hears it, with one line and its dependents waiting, and restarts it when asked (EP-23.24)', async () => {
     const { pluginsManager, runtime, link } = await harness({
       folder: { outline: filesFor(workerManifest('outline')), indexer: filesFor(workerManifest('indexer', { requires: ['outline'] })) },
       entries: { outline: signed(), indexer: signed() },

@@ -112,7 +112,7 @@ describe('sandboxed plugins as workers', () => {
     expect(closedAt - at(crashed)).toBeLessThan(1500)
   })
 
-  it('fails a worker whose code is broken or throws at its top level at once, with none of its words in the log (EP-23.24)', async () => {
+  it('fails a worker whose code is broken or throws at its top level long before its start limit, with none of its words in the log (EP-23.24)', async () => {
     const dataDir = await dataWith({
       broken: `const secretword = ;`,
       throws: `throw new Error('secretword')`,
@@ -125,6 +125,19 @@ describe('sandboxed plugins as workers', () => {
     await new Promise(resolve => setTimeout(resolve, 500))
     const all = await records(dataDir)
     expect(all.filter(record => record.event === 'plugin.crashed').map(record => record.plugin).sort()).toEqual(['broken', 'throws'])
+    expect(JSON.stringify(all)).not.toContain('secretword')
+  })
+
+  it('runs a worker whose top level left a timer that throws before its first message (EP-23.24)', async () => {
+    const early = `setTimeout(() => { throw new Error('secretword') }, 0)\n${lifecycle()}`
+    const dataDir = await dataWith({ early }, { readyMs: 60_000 })
+    await launch(dataDir)
+    await until(() => logged(dataDir, 'plugin.started', { plugin: 'early' }))
+    // A crash would show within this time, past the page's wait for a first message, which no event announces, so 500 ms
+    // is given
+    await new Promise(resolve => setTimeout(resolve, 500))
+    const all = await records(dataDir)
+    expect(all.filter(record => record.event === 'plugin.crashed')).toEqual([])
     expect(JSON.stringify(all)).not.toContain('secretword')
   })
 

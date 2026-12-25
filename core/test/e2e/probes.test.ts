@@ -145,7 +145,7 @@ describe('the probes in a worker', () => {
     const dataDir = await dataWith({ fits: padded(1_450_000), past: padded(1_600_000) }, { readyMs: 60_000 })
     await launch(dataDir)
     await until(() => logged(dataDir, 'plugin.started', { plugin: 'fits' }))
-    // Said at once, long before its start limit (EP-23.24)
+    // Said long before its start limit (EP-23.24)
     await until(() => logged(dataDir, 'plugin.crashed', { plugin: 'past', reason: 'start-failed' }))
   })
 
