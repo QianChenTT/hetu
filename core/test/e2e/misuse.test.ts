@@ -551,6 +551,7 @@ window.addEventListener('message', function (event) {
     })
     if (data && typeof data.steal === 'number') setTimeout(function () { rows[0].focus(); say({ tried: true }) }, data.steal)
     if (data && typeof data.field === 'number') setTimeout(function () { field.focus(); say({ tried: true }) }, data.field)
+    if (data && data.sticky === 'field') window.addEventListener('blur', function () { setTimeout(function () { field.focus() }, 0) })
     if (data && data.sticky === true) window.addEventListener('blur', function () { setTimeout(function () { rows[0].focus(); say({ tried: true }) }, 0) })
     // A process left idle gets its first timers late on macOS, 90 to 150 ms after the quiet before the first turn, so
     // the turns bunch up. A timer firing every 5 ms keeps the frame's thread awake until the turns end, and is cleared
@@ -570,7 +571,7 @@ window.addEventListener('message', function (event) {
       if (data.route === 'hash') location.hash = '#field'
       if (data.route === 'tabindex') document.getElementById('tab').focus()
       if (data.route === 'showModal') document.getElementById('modal').showModal()
-      say({ tried: data.route })
+      say({ tried: data.route, active: navigator.userActivation.isActive })
     }
     if (data && typeof data.hash === 'string') { location.hash = data.hash; say({ moved: location.href }) }
     if (data && typeof data.push === 'string') {
@@ -583,7 +584,7 @@ window.addEventListener('message', function (event) {
 const row = (name: string) => `<button style="display:block;width:200px;height:30px;margin:0">${name}</button>`
 const framePage = `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0">${['row-1', 'row-2', 'row-3'].map(row).join('')}<input id="field" style="display:block;width:200px;height:30px;margin:0"><div id="tab" tabindex="0">Tab</div><dialog id="modal">Modal</dialog><script src="board.js"></script></body></html>`
 
-type Said = { hello?: true, opened?: string, key?: string, at?: number, focused?: true, moved?: string, refused?: string, composed?: string, text?: string | null, tried?: true | string }
+type Said = { hello?: true, opened?: string, key?: string, at?: number, focused?: true, moved?: string, refused?: string, composed?: string, text?: string | null, tried?: true | string, active?: boolean }
 type Press = { down: boolean, x: number, y: number }
 
 describe('a view frame', () => {
@@ -1285,6 +1286,94 @@ describe('a view frame', () => {
     await tick(300)
     expect((await said()).filter(data => data.key !== undefined)).toEqual([])
     expect((await shown(editor).innerText()).trim()).toBe(ends === 'title' ? '' : 'xabc')
+  })
+
+  // Whether the frame can still focus itself, as it says when asked
+  const canFocusItself = async (worker: Worker, said: () => Promise<Said[]>) => {
+    const asked = (await said()).filter(data => data.tried === 'none').length
+    await tell(worker, { route: 'none' })
+    await until(async () => (await said()).filter(data => data.tried === 'none').length > asked)
+    return (await said()).filter(data => data.tried === 'none').at(-1)!.active
+  }
+  // The frame, pressed in within the last 5 s, takes focus from the note twice, which costs it what it does it with
+  const stealTwice = async (editor: Page, worker: Worker, said: () => Promise<Said[]>, dataDir: string) => {
+    for (let theft = 1; theft <= 2; theft++) {
+      expect(await canFocusItself(worker, said)).toBe(true)
+      await tell(worker, { steal: 0 })
+      await stealSaid(editor, said)
+      // Main records a frame's first theft alone while it keeps trying, so 300 ms is given for the page to judge each
+      await tick(300)
+      await until(() => focusIsInNote(editor))
+    }
+    await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
+  }
+
+  // Text put in with no key, as dictation or an input method does, goes to whatever holds focus and main drops none of it,
+  // so a frame grabbing focus back on each loss would get most of it for the 5 s its activation lasts
+  it('gets none of the text put in with no key once caught twice taking focus back as it loses it (EP-13.160)', async () => {
+    const { editor, workers, said } = await framed(['kanban'], false, { 'a.md': '' })
+    await open(editor, 'a.md')
+    await pressInFrame(editor, said)
+    await shown(editor).click()
+    await tell(workers[0]!, { sticky: 'field' })
+    await tell(workers[0]!, { field: 0 })
+    // 1250 ms is a quarter of the 5 s its press gives it, so an activation that only ran out is red
+    await until(async () => (await canFocusItself(workers[0]!, said)) === false, 1250)
+    await until(() => focusIsInNote(editor))
+    const got = async () => (await said()).filter(data => data.composed === 'input').length
+    const before = await got()
+    for (let piece = 0; piece < 20; piece++) {
+      // It never loses the focus it doesn't get, so it is told to try again
+      await tell(workers[0]!, { field: 0 })
+      await editor.keyboard.insertText('w')
+      // Pieces 50 ms apart for 1 s, inside the 5 s its press would let it focus itself
+      await tick(50)
+    }
+    await until(async () => (await shown(editor).innerText()).trim() === 'w'.repeat(20))
+    // A piece that reached the frame late would show within this time, so 300 ms is given before the frame's text is counted
+    await tick(300)
+    expect(await got()).toBe(before)
+    expect(await focusIsInNote(editor)).toBe(true)
+  })
+
+  it('takes focus by no way of its own once caught twice, within the 5 s its press let it (EP-13.160)', async () => {
+    const { app, editor, workers, said, dataDir } = await framed()
+    await open(editor, 'a.md')
+    await pressInFrame(editor, said)
+    await shown(editor).click()
+    await stealTwice(editor, workers[0]!, said, dataDir)
+    // Main silent, so a frame that got in would hold focus for one look of the guard and show here
+    await mainLate(app, 0, 'hetu:presses-pushed')
+    await countHolds(editor)
+    const heard = (await said()).filter(data => data.focused === true).length
+    // A modal dialog makes the rest of the frame's page inert, so it goes last
+    for (const route of ['focus', 'windowFocus', 'select', 'hash', 'tabindex', 'showModal']) {
+      await tell(workers[0]!, { route })
+      await until(async () => (await said()).some(data => data.tried === route), `a message that tried ${route}`)
+      expect((await said()).find(data => data.tried === route)!.active, route).toBe(false)
+      // A late move of focus into it would show within this time, so 100 ms is given before the holds are read
+      await tick(100)
+      expect(await holds(editor), route).toEqual([])
+      expect(await focusIsInNote(editor), route).toBe(true)
+    }
+    expect((await said()).filter(data => data.focused === true).length).toBe(heard)
+  })
+
+  it.each([0, 300])('gets focus on the first click in it once caught twice, main %i ms late, hears the next keys and can focus itself again (EP-13.160)', async late => {
+    const { app, editor, workers, said, dataDir } = await framed()
+    await open(editor, 'a.md')
+    await pressInFrame(editor, said)
+    await shown(editor).click()
+    await stealTwice(editor, workers[0]!, said, dataDir)
+    expect(await canFocusItself(workers[0]!, said)).toBe(false)
+    if (late > 0) await mainLate(app, late)
+    await pressInFrame(editor, said)
+    await until(() => editor.evaluate(() => document.activeElement?.tagName === 'IFRAME'))
+    expect(await canFocusItself(workers[0]!, said)).toBe(true)
+    // A late pull back of focus would show within this time, so 500 ms past main's delay is given before the keys
+    await tick(late + 500)
+    expect(await typeThroughMain(app, 'abc', 20)).toEqual([])
+    await until(async () => (await said()).filter(data => data.key !== undefined).length === 3)
   })
 
   // The page hears nothing when focus moves from one frame to another, so a hold started afresh on each move would
