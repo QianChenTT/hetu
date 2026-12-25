@@ -733,6 +733,464 @@ describe('a note moved or removed by hetu', () => {
   })
 })
 
+// A gone tab keeps its text until it is quit, whatever is answered, saved or typed in another tab on its path. What a
+// crash leaves is what the storage space holds
+describe('the unsaved text of a gone tab', () => {
+  type Window = ReturnType<typeof started>
+
+  // The hashes of the draft keys under way and how many began. They run on another thread, so on a slow machine one can
+  // outlast any count of turns
+  const hashing = new Set<Promise<unknown>>()
+  let begun = 0
+  beforeEach(() => {
+    const digest = crypto.subtle.digest.bind(crypto.subtle)
+    vi.spyOn(crypto.subtle, 'digest').mockImplementation((...args) => {
+      const hash = digest(...args)
+      begun++
+      hashing.add(hash)
+      return hash.finally(() => hashing.delete(hash))
+    })
+  })
+  afterEach(() => {
+    vi.mocked(crypto.subtle.digest).mockRestore()
+  })
+
+  // Every step under way ended: the turns go by with no hash under way and none begun. Not keepAll, which would write
+  // each tab's text again
+  async function settled() {
+    for (let before = -1; before !== begun;) {
+      before = begun
+      await Promise.all(hashing)
+      for (let turn = 0; turn < 20; turn++) await new Promise(resolve => setImmediate(resolve))
+    }
+  }
+
+  async function typed({ notes, views, clock }: Window, instance: string, text: string, at: number) {
+    clock.at = at
+    views.type(instance, text)
+    notes.changed(instance)
+    await vi.advanceTimersByTimeAsync(1000)
+    await settled()
+  }
+
+  // The note's tab holds text and the note goes, then is made again and opened in a tab of its own
+  async function goneWith(window: Window, text: string, at: number) {
+    const instance = await window.notes.open('a.md')
+    await typed(window, instance, text, at)
+    window.files.delete('a.md')
+    window.core.event('luoshu.changed', 'a.md')
+    await until(() => window.notes.opened.get(instance)?.key === goneKeyOf('a.md'))
+    await settled()
+    window.files.set('a.md', { text: 'made again', version: 'v-made again' })
+    return instance
+  }
+
+  async function madeAgain() {
+    const window = started()
+    const gone = await goneWith(window, 'of the gone tab', 1000)
+    const again = await window.notes.open('a.md')
+    return { ...window, window, gone, again, texts: () => textsKept(window.space) }
+  }
+
+  const textsKept = (space: Map<string, unknown>) =>
+    [...space].filter(([key]) => key !== LIST).flatMap(([, value]) => (Array.isArray(value) ? value : [value]) as { text: string }[]).map(draft => draft.text).sort()
+
+  // What each start after a crash offers, one Discard after another
+  async function offeredAfterCrash(window: Window) {
+    const next = await restarted(window)
+    const texts: string[] = []
+    for (const { instance } of next.notes.opened.values()) {
+      for (let draft = next.notes.opened.get(instance)!.draft; draft !== null; draft = next.notes.opened.get(instance)!.draft) {
+        texts.push(draft.text)
+        await next.notes.discard(instance)
+      }
+    }
+    return texts.sort()
+  }
+
+  it('stays kept through a Discard in the note opened anew, which offers it no more', async () => {
+    const { window, notes, again, gone, told, texts } = await madeAgain()
+    expect(told.at(-1)).toMatchObject({ kind: 'draft', instance: again })
+    const deletes = window.core.calls('storage.delete').length
+    await notes.discard(again)
+    // Never deleted to be written again, which a crash between the two would lose
+    expect(window.core.calls('storage.delete')).toHaveLength(deletes)
+    expect(texts()).toEqual(['of the gone tab'])
+    expect(window.space.get(LIST)).toEqual(['a.md'])
+    expect(notes.opened.get(again)?.draft).toBe(null)
+    expect(notes.opened.get(gone)?.dirty).toBe(true)
+    await notes.reload(again)
+    expect(told.filter(notice => notice.kind === 'draft')).toHaveLength(1)
+    expect(await offeredAfterCrash(window)).toEqual(['of the gone tab'])
+  })
+
+  it('stays kept through a Discard while newer text typed in its tab is not kept yet', async () => {
+    const { notes, views, again, gone, texts } = await madeAgain()
+    views.type(gone, 'of the gone tab, and more')
+    notes.changed(gone)
+    await notes.discard(again)
+    expect(texts()).toEqual(['of the gone tab'])
+  })
+
+  it('stays kept through a Restore in the note opened anew, its text changed and saved there', async () => {
+    const { window, notes, views, again, texts } = await madeAgain()
+    notes.restore(again)
+    expect(views.texts.get(again)).toBe('of the gone tab')
+    await typed(window, again, 'another text', 2000)
+    expect(texts()).toEqual(['another text', 'of the gone tab'])
+    expect(await notes.save(again)).toBe('saved')
+    expect(texts()).toEqual(['of the gone tab'])
+    expect(await offeredAfterCrash(window)).toEqual(['of the gone tab'])
+  })
+
+  it('stays kept under the path it left when the note opened anew is moved and answers it there', async () => {
+    const { window, notes, files, core, again, texts } = await madeAgain()
+    files.set('b.md', files.get('a.md')!)
+    files.delete('a.md')
+    core.event('luoshu.changed', 'a.md')
+    core.event('luoshu.changed', 'b.md', { from: 'a.md' })
+    await until(() => notes.opened.get(again)?.key === keyOf('b.md'))
+    await settled()
+    await notes.discard(again)
+    expect(texts()).toEqual(['of the gone tab'])
+    expect(window.space.get(goneKeyOf('a.md'))).toMatchObject({ path: 'a.md', text: 'of the gone tab' })
+  })
+
+  // Two tabs whose note left the same path, both unsaved
+  async function twoGone() {
+    const window = started()
+    const first = await goneWith(window, 'first', 1000)
+    const second = await goneWith(window, 'second', 2000)
+    return { ...window, window, first, second, texts: () => textsKept(window.space) }
+  }
+
+  it('stays kept beside the text of another gone tab of the path, whichever is typed in', async () => {
+    const { window, first, second, texts } = await twoGone()
+    expect(texts()).toEqual(['first', 'second'])
+    // What a crash after each change would leave
+    const left: string[][] = []
+    for (const name of ['storage.set', 'storage.delete']) {
+      const answer = window.core.answers[name]!
+      window.core.answers[name] = async (args, sent) => {
+        const answered = await answer(args, sent)
+        left.push(texts())
+        return answered
+      }
+    }
+    await typed(window, first, 'first, more', 3000)
+    expect(texts()).toEqual(['first, more', 'second'])
+    await typed(window, second, 'second, more', 4000)
+    expect(texts()).toEqual(['first, more', 'second, more'])
+    await typed(window, first, 'first, last', 5000)
+    expect(texts()).toEqual(['first, last', 'second, more'])
+    // A quit keeps both again, however often, and nothing more
+    for (let quit = 0; quit < 3; quit++) await window.notes.keepAll()
+    expect(texts()).toEqual(['first, last', 'second, more'])
+    expect(left.length).toBeGreaterThan(6)
+    for (const kept of left) for (const tab of ['first', 'second']) expect(kept.some(text => text.startsWith(tab)), kept.join()).toBe(true)
+    expect(window.told.filter(notice => notice.kind === 'draft' && notice.gone)).toEqual([])
+    expect(await offeredAfterCrash(window)).toEqual(['first, last', 'second, more'])
+  })
+
+  it('stays kept in both gone tabs of the path as a quit keeps the text of each at once', async () => {
+    const window = await twoGone()
+    // What is read under the shared key reaches the window late
+    const get = window.core.answers['storage.get']!
+    window.core.answers['storage.get'] = async (args, sent) => {
+      const got = await get(args, sent)
+      if ((args as { key: string }).key === goneKeyOf('a.md')) await settled()
+      return got
+    }
+    window.clock.at = 3000
+    for (const name of ['first', 'second'] as const) {
+      window.views.type(window[name], `${name}, more`)
+      window.notes.changed(window[name])
+    }
+    await window.notes.keepAll()
+    expect(window.texts()).toEqual(['first, more', 'second, more'])
+  })
+
+  it('stays kept in both gone tabs of the path as the note opened anew answers the offer of each', async () => {
+    const { window, notes, views, texts } = await twoGone()
+    const again = await notes.open('a.md')
+    expect(notes.opened.get(again)?.draft?.text).toBe('second')
+    await notes.discard(again)
+    expect(notes.opened.get(again)?.draft?.text).toBe('first')
+    notes.restore(again)
+    expect(views.texts.get(again)).toBe('first')
+    expect(await notes.save(again)).toBe('saved')
+    expect(texts()).toEqual(['first', 'second'])
+    expect(await offeredAfterCrash(window)).toEqual(['first', 'second'])
+  })
+
+  it('stays kept when the note opened anew goes too, its offer of that text not answered', async () => {
+    const { notes, window, files, core, again, texts } = await madeAgain()
+    await typed(window, again, 'of the second tab', 2000)
+    files.delete('a.md')
+    core.event('luoshu.changed', 'a.md')
+    await until(() => notes.opened.get(again)?.key === goneKeyOf('a.md'))
+    await settled()
+    await notes.discard(again)
+    expect(texts()).toEqual(['of the gone tab', 'of the second tab'])
+  })
+
+  it('stays kept beside a draft offered in the gone tab from a Reload before its note went', async () => {
+    const { window, notes, files, core, again, texts } = await madeAgain()
+    await notes.discard(again)
+    await typed(window, again, 'before the reload', 2000)
+    await notes.reload(again)
+    files.delete('a.md')
+    core.event('luoshu.changed', 'a.md')
+    await until(() => notes.opened.get(again)?.key === goneKeyOf('a.md'))
+    await settled()
+    await typed(window, again, 'after it went', 3000)
+    expect(texts()).toEqual(['after it went', 'before the reload', 'of the gone tab'])
+  })
+
+  it('stays kept where it was once restored in the gone tab after a start, its write refused, as the note there discards it', async () => {
+    const next = await restarted((await madeAgain()).window)
+    const again = [...next.notes.opened.keys()][0]!
+    next.files.delete('a.md')
+    next.core.event('luoshu.changed', 'a.md')
+    await until(() => next.notes.opened.get(again)?.key === goneKeyOf('a.md'))
+    await settled()
+    next.files.set('a.md', { text: 'made again', version: 'v-made again' })
+    const third = await next.notes.open('a.md')
+    expect(next.notes.opened.get(third)?.draft?.text).toBe('of the gone tab')
+    next.core.answers['storage.set'] = () => ({ ok: false, refusal: { code: 'failed' } })
+    next.notes.restore(again)
+    await next.notes.discard(third)
+    expect(textsKept(next.space)).toEqual(['of the gone tab'])
+  })
+
+  // The tab's note leaves its path, removed by hetu
+  async function leaves({ notes, files, core }: Window, instance: string, path = 'a.md') {
+    files.delete(path)
+    core.event('luoshu.changed', path)
+    await until(() => notes.opened.get(instance)?.key === goneKeyOf(path))
+    await settled()
+  }
+
+  // hetu moves the tab's note from a.md
+  async function renamed({ notes, files, core }: Window, instance: string, to = 'b.md') {
+    files.set(to, files.get('a.md')!)
+    files.delete('a.md')
+    core.event('luoshu.changed', 'a.md')
+    core.event('luoshu.changed', to, { from: 'a.md' })
+    await until(() => notes.opened.get(instance)?.key === keyOf(to))
+    await settled()
+  }
+
+  // A start after a crash with the note gone: its gone tab offers the draft, and the note made again went too, its tab
+  // offered the draft and not typed in yet
+  async function offeredGone() {
+    const before = started()
+    await goneWith(before, 'before the crash', 1000)
+    before.files.delete('a.md')
+    const window = await restarted(before)
+    const first = [...window.notes.opened.keys()][0]!
+    expect(window.notes.opened.get(first)).toMatchObject({ gone: true, draft: { text: 'before the crash' } })
+    window.files.set('a.md', { text: 'made again', version: 'v-made again' })
+    return { window, first, second: await window.notes.open('a.md'), texts: () => textsKept(window.space) }
+  }
+
+  it('stays kept through a Restore in another gone tab of the path, whichever is typed in after', async () => {
+    const { window, first, second, texts } = await offeredGone()
+    await typed(window, second, 'of the second tab', 2000)
+    await leaves(window, second)
+    window.clock.at = 3000
+    window.notes.restore(first)
+    await settled()
+    expect(texts()).toEqual(['before the crash', 'of the second tab'])
+    await typed(window, first, 'before the crash, more', 4000)
+    expect(texts()).toEqual(['before the crash, more', 'of the second tab'])
+    await typed(window, second, 'of the second tab, more', 5000)
+    expect(texts()).toEqual(['before the crash, more', 'of the second tab, more'])
+    await window.notes.keepAll()
+    expect(texts()).toEqual(['before the crash, more', 'of the second tab, more'])
+  })
+
+  it('stays kept in both gone tabs of the path when neither held text as its note went', async () => {
+    const { window, first, second, texts } = await offeredGone()
+    await leaves(window, second)
+    await window.notes.discard(first)
+    await window.notes.discard(second)
+    await typed(window, first, 'first', 3000)
+    await typed(window, second, 'second', 4000)
+    expect(texts()).toEqual(['first', 'second'])
+  })
+
+  // The Restore comes at each point of the write in turn
+  it('stays kept as it is offered once a Restore took its place, its write still under way and the other gone tab typed in', async () => {
+    for (let after = 0; after < 40; after++) {
+      const { window, first, second, texts } = await offeredGone()
+      await typed(window, second, 'second', 2000)
+      await leaves(window, second)
+      window.clock.at = 3000
+      window.views.type(first, 'first')
+      window.notes.changed(first)
+      vi.advanceTimersByTime(1000)
+      for (let turn = 0; turn < after; turn++) await Promise.resolve()
+      window.notes.restore(first)
+      window.clock.at = 4000
+      window.views.type(second, 'second, more')
+      window.notes.changed(second)
+      await window.notes.save(second)
+      await settled()
+      expect(texts(), `after ${after}`).toEqual(expect.arrayContaining(['before the crash', 'first', 'second, more']))
+    }
+  })
+
+  // The note at a.md is offered a draft from before a crash, and b.md went with its tab open
+  async function offeredBesideGone(text: string | null) {
+    const before = started({ 'a.md': 'note a', 'b.md': 'note b' })
+    await goneWith(before, 'offered', 1000)
+    const window = await restarted(before)
+    const again = [...window.notes.opened.keys()][0]!
+    expect(window.notes.opened.get(again)).toMatchObject({ gone: false, draft: { text: 'offered' } })
+    const gone = await window.notes.open('b.md')
+    if (text !== null) await typed(window, gone, text, 2000)
+    await leaves(window, gone, 'b.md')
+    return { window, notes: window.notes, again, gone, texts: () => textsKept(window.space) }
+  }
+
+  it('stays kept beside the draft offered to a note renamed onto its path, a quit after it too', async () => {
+    const { window, notes, again, gone, texts } = await offeredBesideGone('of the gone tab')
+    await renamed(window, again)
+    expect(texts()).toEqual(['of the gone tab', 'offered'])
+    await typed(window, gone, 'of the gone tab, more', 3000)
+    await notes.keepAll()
+    expect(texts()).toEqual(['of the gone tab, more', 'offered'])
+    expect(notes.opened.get(again)?.draft?.text).toBe('offered')
+    await notes.discard(again)
+    expect(texts()).toEqual(['of the gone tab, more'])
+  })
+
+  it('is kept beside the draft offered to a note renamed onto its path before anything was typed in the gone tab', async () => {
+    const { window, again, gone, texts } = await offeredBesideGone(null)
+    await renamed(window, again)
+    await typed(window, gone, 'of the gone tab', 3000)
+    expect(texts()).toEqual(['of the gone tab', 'offered'])
+  })
+
+  it('stays kept beside the draft offered to a note renamed onto its path while it can\'t be read', async () => {
+    const { window, again, texts } = await offeredBesideGone('of the gone tab')
+    const get = window.core.answers['storage.get']!
+    window.core.answers['storage.get'] = (args, sent) => ((args as { key: string }).key === goneKeyOf('b.md') ? { ok: false, refusal: { code: 'failed' } } : get(args, sent))
+    await renamed(window, again)
+    expect(texts()).toEqual(['of the gone tab', 'offered'])
+  })
+
+  it('is kept beside the draft offered to a note renamed onto its path once the gone tab discarded its own', async () => {
+    const before = started({ 'a.md': 'note a', 'b.md': 'note b' })
+    const b = await before.notes.open('b.md')
+    await typed(before, b, 'of the gone tab before the crash', 500)
+    await leaves(before, b, 'b.md')
+    await goneWith(before, 'offered', 1000)
+    const window = await restarted(before)
+    const tabs = [...window.notes.opened.values()]
+    const gone = tabs.find(tab => tab.gone)!.instance
+    await window.notes.discard(gone)
+    await renamed(window, tabs.find(tab => !tab.gone)!.instance)
+    await typed(window, gone, 'of the gone tab', 3000)
+    expect(textsKept(window.space)).toEqual(['of the gone tab', 'offered'])
+  })
+
+  // The text of a gone tab whose draft couldn't be kept as its note went, so it is still where the note's own draft goes
+  async function refusedGone(files?: Record<string, string>) {
+    const window = started(files)
+    const path = files === undefined ? 'a.md' : 'b.md'
+    const gone = await window.notes.open(path)
+    await typed(window, gone, 'of the gone tab', 1000)
+    const set = window.core.answers['storage.set']!
+    window.core.answers['storage.set'] = () => ({ ok: false, refusal: { code: 'failed' } })
+    await leaves(window, gone, path)
+    window.core.answers['storage.set'] = set
+    expect(window.space.get(keyOf(path))).toMatchObject({ text: 'of the gone tab' })
+    return { window, notes: window.notes, texts: () => textsKept(window.space) }
+  }
+
+  it('stays kept where its refused write left it as the note opened anew restores it and changes it', async () => {
+    const { window, notes, texts } = await refusedGone()
+    window.files.set('a.md', { text: 'made again', version: 'v-made again' })
+    const again = await notes.open('a.md')
+    expect(notes.opened.get(again)?.draft?.text).toBe('of the gone tab')
+    notes.restore(again)
+    await typed(window, again, 'another text', 2000)
+    expect(texts()).toEqual(['another text', 'of the gone tab'])
+    expect(await notes.save(again)).toBe('saved')
+    expect(texts()).toEqual(['of the gone tab'])
+  })
+
+  it.each([['kept', 1000], ['not kept yet', 0]])('stays kept where its refused write left it as a note with text %s is renamed onto its path', async (_name, wait) => {
+    const { window, notes, texts } = await refusedGone({ 'a.md': 'note a', 'b.md': 'note b' })
+    const other = await notes.open('a.md')
+    window.clock.at = 2000
+    window.views.type(other, 'of the note')
+    notes.changed(other)
+    await vi.advanceTimersByTimeAsync(wait)
+    await settled()
+    await renamed(window, other)
+    expect(texts()).toEqual(['of the gone tab', 'of the note'])
+    await typed(window, other, 'of the note, more', 3000)
+    expect(texts()).toEqual(['of the gone tab', 'of the note, more'])
+  })
+
+  it('leaves no older copy once the other gone tab of the path is brought back by a move', async () => {
+    const { window, notes, files, core, first, second, texts } = await twoGone()
+    files.delete('a.md')
+    files.set('c.md', { text: 'made again', version: notes.opened.get(second)!.version })
+    core.event('luoshu.changed', 'c.md', { from: 'a.md' })
+    await until(() => notes.opened.get(second)?.key === keyOf('c.md'))
+    await settled()
+    expect(texts()).toEqual(['first', 'second'])
+    await typed(window, first, 'first, more', 3000)
+    await typed(window, second, 'second, more', 4000)
+    expect(texts()).toEqual(['first, more', 'second, more'])
+  })
+
+  // What is kept aside for the path holds the second tab's text beside a draft of no open tab
+  it('stays kept under its path when the note there is renamed, offered a draft kept beside it', async () => {
+    const { window, first, second, texts } = await offeredGone()
+    await typed(window, second, 'of the second tab', 2000)
+    await leaves(window, second)
+    window.files.set('a.md', { text: 'third', version: 'v-third' })
+    const third = await window.notes.open('a.md')
+    await window.notes.discard(third)
+    expect(window.notes.opened.get(third)?.draft?.text).toBe('before the crash')
+    await typed(window, first, 'of the first tab', 3000)
+    expect(window.space.get(`offer${goneKeyOf('a.md').slice(5)}`)).toMatchObject([{ text: 'before the crash' }, { text: 'of the second tab' }])
+    await renamed(window, third)
+    expect(texts()).toEqual(['before the crash', 'of the first tab', 'of the second tab'])
+    const kept = [...window.space].filter(([key]) => key !== LIST).flatMap(([, value]) => value as { path: string, text: string }[])
+    expect(kept.find(draft => draft.text === 'of the second tab')).toMatchObject({ path: 'a.md' })
+  })
+
+  it('goes while an offer of its tab is discarded, the one kept beside that one offered next', async () => {
+    const window = started()
+    const instance = await window.notes.open('a.md')
+    await typed(window, instance, 'older', 1000)
+    await window.notes.reload(instance)
+    await typed(window, instance, 'newer', 2000)
+    await window.notes.reload(instance)
+    expect(window.notes.opened.get(instance)?.draft?.text).toBe('newer')
+    window.files.delete('a.md')
+    window.core.event('luoshu.changed', 'a.md')
+    await window.notes.discard(instance)
+    await settled()
+    expect(window.notes.opened.get(instance)).toMatchObject({ gone: true, draft: { text: 'older' } })
+    expect(textsKept(window.space)).toEqual(['older'])
+  })
+
+  it('goes with a Discard once no open tab holds it, as after a start', async () => {
+    const { window } = await madeAgain()
+    const next = await restarted(window)
+    await next.notes.discard([...next.notes.opened.keys()][0]!)
+    expect(textsKept(next.space)).toEqual([])
+    expect(next.space.get(LIST)).toEqual([])
+  })
+})
+
 describe('the draft of a note hetu moved or removed', () => {
   it('is kept under a key of its own, which a note opened anew at the path never writes or deletes', async () => {
     const { notes, files, core, space, views, clock } = started()
@@ -757,7 +1215,7 @@ describe('the draft of a note hetu moved or removed', () => {
     expect(space.has(keyOf('a.md'))).toBe(false)
   })
 
-  it('is offered when the path opens again with no draft of its own, and goes once restored and saved', async () => {
+  it('is offered when the path opens again with no draft of its own, and stays its gone tab\'s once restored and saved', async () => {
     const { notes, files, core, space, views, told } = started()
     const gone = await notes.open('a.md')
     views.type(gone, 'typed before it went')
@@ -771,7 +1229,8 @@ describe('the draft of a note hetu moved or removed', () => {
     notes.restore(again)
     expect(views.texts.get(again)).toBe('typed before it went')
     expect(await notes.save(again)).toBe('saved')
-    expect(space.has(goneKeyOf('a.md'))).toBe(false)
+    expect(files.get('a.md')?.text).toBe('typed before it went')
+    expect(space.get(goneKeyOf('a.md'))).toMatchObject({ text: 'typed before it went' })
   })
 
   it('stays when a save on its way lands after the note went, and the save answers gone', async () => {

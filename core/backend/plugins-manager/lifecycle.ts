@@ -118,8 +118,9 @@ export abstract class PluginsLifecycle extends PluginsBase {
   // The human chose Try again: every start marker goes, so the next launch starts as usual and a start that hangs again
   // leaves a new one
   async triedAgain(): Promise<void> {
-    // A marker that stays holds hetu in the fail-safe at the next launch again, the safe side of a Try again
-    for (const id of failSafeControls(action => this.guardsFor(action))) await this.marking(clearStartMarker(this.dataDir, id)).catch(() => {})
+    // A marker that stays holds hetu in the fail-safe at the next launch again, the safe side of a Try again. The quit
+    // waits for this on its own, so it is no marker work, which its shutdown would wait for a second time
+    for (const id of failSafeControls(action => this.guardsFor(action))) await clearStartMarker(this.dataDir, id).catch(() => {})
   }
 
   // Resolves once nothing is starting or stopping and nothing more can start

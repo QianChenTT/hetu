@@ -789,7 +789,7 @@ describe('the windows\' own actions', () => {
   it.each(['on', 'off'] as const)('take no press made before a request was first in line, the security view %s (D-800)', async view => {
     const fake = Object.assign(new EventEmitter(), { webContents: new EventEmitter(), focus() {}, isDestroyed: () => false })
     let now = 0
-    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, clock: () => now })
+    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, quitting: () => false, clock: () => now })
     const { router, pluginsManager } = await joined({
       // Found with no approval, so the core raises one for each
       prepare: async dataDir => {
@@ -839,7 +839,7 @@ describe('the windows\' own actions', () => {
   it('hold the folder picked in main\'s dialog for its Confirm, though closing the dialog restarted the input delay', async () => {
     let now = 0
     const fake = Object.assign(new EventEmitter(), { webContents: new EventEmitter(), focus() {}, isDestroyed: () => false })
-    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, clock: () => now })
+    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, quitting: () => false, clock: () => now })
     const folder = path.resolve('/notes/picked')
     const dialog: FolderDialog = async () => {
       fake.emit('focus')
@@ -883,7 +883,7 @@ describe('the windows\' own actions', () => {
   it('apply the folder picked at once with confirmOff on, however long the dialog stayed open', async () => {
     let now = 0
     const fake = Object.assign(new EventEmitter(), { webContents: new EventEmitter(), focus() {}, isDestroyed: () => false })
-    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, clock: () => now })
+    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, quitting: () => false, clock: () => now })
     const folder = path.resolve('/notes/picked')
     const dialog: FolderDialog = async () => {
       now += 10 * 60_000
@@ -917,10 +917,43 @@ describe('the windows\' own actions', () => {
     expect((await way.ask('trusted', 'app.pickFolder')).result).toEqual({ applied: true })
   })
 
+  // A click still on its way as hetu quits. The request stays held and ends with the run, as one nobody answered does
+  it('leave a change that waited for its Confirm unapplied when the Confirm comes after a quit started (EP-23.21)', async () => {
+    let now = 0
+    let quitting = false
+    const fake = Object.assign(new EventEmitter(), { webContents: new EventEmitter(), focus() {}, isDestroyed: () => false })
+    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, quitting: () => quitting, clock: () => now })
+    const { router, pluginsManager } = await joined({
+      wire: {
+        windows: {
+          serve: async () => null,
+          armed: caller => window.armed(caller),
+          takePress: caller => window.takePress(caller),
+          dropPresses: () => window.dropPresses(),
+        },
+      },
+    })
+    await pluginsManager.start()
+    window.show()
+    fake.emit('show')
+    const way = windowWay(router, { trusted })
+    const { held } = (await way.ask('trusted', 'security.request', { change: { kind: 'skipVerification', on: true } })).result as { held: string }
+    const list = async () => (await way.ask('trusted', 'security.list')).result as { requests: { id: string }[], switches: { skipVerification: boolean } }
+    now = INPUT_DELAY_MS
+    fake.webContents.emit('before-mouse-event', { preventDefault() {} }, { type: 'mouseUp', button: 'left' })
+    quitting = true
+    expect((await way.ask('trusted', 'security.confirm', { requestId: held })).refusal).toMatchObject({ code: 'throttled' })
+    expect(await list()).toMatchObject({ requests: [{ id: held }], switches: { skipVerification: false } })
+    // The same press counts with no quit under way, so the quit alone refused it
+    quitting = false
+    expect((await way.ask('trusted', 'security.confirm', { requestId: held })).ok).toBe(true)
+    expect(await list()).toMatchObject({ requests: [], switches: { skipVerification: true } })
+  })
+
   it('ask for nothing when the human cancels the folder dialog', async () => {
     let now = 0
     const fake = Object.assign(new EventEmitter(), { webContents: new EventEmitter(), focus() {}, isDestroyed: () => false })
-    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, clock: () => now })
+    const window = new TrustedWindow({ open: () => fake as unknown as TrustedLike, quitting: () => false, clock: () => now })
     const asked: unknown[] = []
     const dialog: FolderDialog = async () => ({ canceled: true, filePaths: [] })
     const { router, pluginsManager } = await joined({
