@@ -1,6 +1,6 @@
 // Where a tier 0 run's build and plugins came from, read from what made them rather than from the tree at test time
 import { execFileSync } from 'node:child_process'
-import { readdirSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { lstat, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -10,16 +10,25 @@ import { unpackZip } from '../../backend/plugins-manager/unpack.ts'
 const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', maxBuffer: 256 * 2 ** 20 })
 const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex')
 
-// A tree's commit, whether it differs from it and a hash of how: the diff, the untracked files and their contents
-export function treeState(dir: string): { commit: string, dirty: boolean, state: string } {
-  const status = git(dir, 'status', '--porcelain')
-  const untracked = git(dir, 'ls-files', '--others', '--exclude-standard', '-z').split('\0').filter(name => name !== '')
-  const hash = createHash('sha256').update(git(dir, 'diff', 'HEAD', '--binary'))
-  for (const name of untracked.sort()) hash.update(name).update(execFileSync('git', ['-C', dir, 'hash-object', '--', name], { encoding: 'utf8' }))
-  return { commit: git(dir, 'rev-parse', 'HEAD').trim(), dirty: status !== '', state: hash.digest('hex') }
+const names = (dir: string, ...args: string[]) => git(dir, 'ls-files', '-z', ...args).split('\0').filter(name => name !== '')
+// The one folder the pack reads nothing from: lint:boundaries refuses an import of it by anything that ships
+const TESTS = 'core/test/'
+
+// A tree's commit, whether it differs from it and a hash of what a pack can read: the name and bytes of every file git
+// tracks or would track, all but the tests, and npm's record of the packages installed. The plugins pin counts, its CI
+// file being one of them
+export type TreeState = { commit: string, dirty: boolean, inputs: string }
+export function treeState(dir: string): TreeState {
+  const hash = createHash('sha256')
+  const read = new Set([...names(dir, '--cached', '--others', '--exclude-standard'), 'node_modules/.package-lock.json'])
+  for (const name of [...read].filter(each => !each.startsWith(TESTS)).sort()) {
+    const file = path.join(dir, name)
+    hash.update(`${name}\0${existsSync(file) ? sha256(readFileSync(file)) : 'none'}\0`)
+  }
+  return { commit: git(dir, 'rev-parse', 'HEAD').trim(), dirty: git(dir, 'status', '--porcelain') !== '', inputs: hash.digest('hex') }
 }
 
-export type BuildStamp = { commit: string, dirty: boolean, state: string, locked: boolean, packedAt: string }
+export type BuildStamp = TreeState & { locked: boolean, packedAt: string }
 const STAMP = 'tier0-build.json'
 
 // Written beside the packed folders right after packing, from the tree the pack read
@@ -35,12 +44,16 @@ export async function readBuildStamp(out: string): Promise<BuildStamp> {
   return JSON.parse(text) as BuildStamp
 }
 
-// A packed build is reused only for the tree it was packed from
-export function checkReuse(stamp: BuildStamp, now: { commit: string, state: string }): void {
-  if (stamp.commit !== now.commit || stamp.state !== now.state) {
-    throw new Error(`the tree changed since it was packed (${stamp.commit.slice(0, 7)} to ${now.commit.slice(0, 7)}${stamp.state === now.state ? '' : ', its changes too'}): run npm run tier0 without --reuse`)
-  }
+// A packed build is reused only while everything it was packed from is the same, so an edit or a commit of tests alone
+// keeps it
+export function checkReuse(stamp: BuildStamp, now: TreeState): void {
+  if (stamp.inputs !== now.inputs) throw new Error(`the tree changed since it was packed (from ${packedFrom(stamp)}): run npm run tier0 without --reuse`)
 }
+
+const packedFrom = ({ commit, dirty }: BuildStamp) => `${commit.slice(0, 7)}${dirty ? ' with changes' : ''}`
+
+// Which build a run drives, said at its start
+export const buildLine = (stamp: BuildStamp, reused: boolean) => `tier 0 drives the build packed from ${packedFrom(stamp)} at ${stamp.packedAt}, its inputs ${stamp.inputs.slice(0, 12)}${reused ? ', reused' : ''}`
 
 // The folder electron-builder packed into, found as packageHetu finds it
 export function drivenOutDir(out: string): string {
@@ -76,7 +89,7 @@ export async function pluginsProvenance(dir: string, zip: string) {
   }
   const zipTime = (await stat(zip)).mtimeMs
   let newerThanTree = true
-  for (const name of git(dir, 'ls-files', '-z').split('\0').filter(entry => entry !== '')) {
+  for (const name of names(dir)) {
     const found = await stat(path.join(dir, name)).catch(() => null)
     if (found !== null && found.mtimeMs > zipTime) newerThanTree = false
   }
