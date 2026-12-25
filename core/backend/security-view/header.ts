@@ -10,11 +10,12 @@ import type { Caller } from '../../api/envelope.ts'
 // it applies, or it waits for the Confirm
 export type Asked = 'apply' | 'land' | 'hold'
 
-// Whether a Confirm counts: yes, too soon or not first in line, or the word typed doesn't match
+// Whether a Confirm counts: yes, too soon, or the word typed doesn't match
 export type Confirmed = 'ok' | 'throttled' | 'invalid'
 
-// How long the request has been first in line, null while it isn't, with how long it must be before a click counts
-export type InLine = { waited: number, delayMs: number } | null
+// How long the request had been seen first in line as the press behind its Confirm went down, with how long it
+// must have been before the Confirm counts
+export type InLine = { seenMs: number, delayMs: number }
 
 export type SecurityView = {
   // effect is the core's reading of the change's structure. confirmOff is the human's knob, which skips the second

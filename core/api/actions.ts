@@ -77,8 +77,8 @@ export const MAX_REFUSAL_COUNT = 1_000_000
 export const MAX_FIELDS_ASKED = 64
 // live: args.call names a live call delivered to the caller on the same way in, which the part serving the action gets
 // a view of. press: from the trusted window it approves a change, always for the Confirm and for a request or a folder
-// pick only while one can apply with no Confirm. Then it counts for nothing inside the window's input delay and needs a
-// press of the human's that main heard in that window just before. joins: like calls in one second are one audit record
+// pick only while one can apply with no Confirm. Then it needs a press of the human's that
+// main heard in that window just before and that went down past its input delay. joins: like calls in one second are one audit record
 // with their count, though the namespace keeps each call's own
 export type CoreAction = {
   readonly from: CoreFrom, readonly args: z.ZodType, readonly live?: true, readonly press?: 'always' | 'while-unasked', readonly joins?: true
@@ -174,8 +174,9 @@ const coreTable = {
   'log.verify': { from: 'windows', args: nothing },
   'security.request': { from: 'windows', args: z.strictObject({ change }), press: 'while-unasked' },
   // requestId is the request a needs-confirm refusal or a request named. typed is what the human typed to prove
-  // attention, which the core checks where the change asks for it
-  'security.confirm': { from: 'trusted', args: z.strictObject({ requestId: token, typed: z.string().max(MAX_ID_LENGTH).optional() }), press: 'always' },
+  // attention, which the core checks where the change asks for it. draw is the page's number of the drawing its Confirm
+  // stood in, as app.drawn named it
+  'security.confirm': { from: 'trusted', args: z.strictObject({ requestId: token, draw: z.int().positive(), typed: z.string().max(MAX_ID_LENGTH).optional() }), press: 'always' },
   'security.cancel': { from: 'trusted', args: z.strictObject({ requestId: token }) },
   // Opens the trusted window, at the named request or else at the plugin list, and focuses one already open. Only a
   // human's click on a core control sends it, a notice's included

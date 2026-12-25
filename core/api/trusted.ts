@@ -6,15 +6,15 @@ import type { LimitName } from './limits.ts'
 // of its own. The page's bundle takes zod through the runtime imports its other files make of api/actions.ts and
 // api/ids.ts (see page-bundles.test.ts)
 
-// How long the trusted window takes no input after it shows or gains focus. Main also counts it from the page's word that
-// what it shows is painted, which what approves a change waits for on the page (app.drawn). A click or a key already on its way lands
-// within a human reaction time of a few hundred ms, and two clicks are needed to turn anything, the first in line wait
-// below covering a double click. Main refuses an approving call inside it and the page greys its controls for the same
-// time (D-878)
+// How long the trusted window takes no input after it shows or gains focus. Main counts it from the page's word that
+// what it shows is painted, which what approves a change waits for on the page too (app.drawn). A click or a key already on its
+// way lands within a human reaction time of a few hundred ms, and two clicks are needed to turn anything, the first in
+// line wait below covering a double click. Main counts no press that went down inside it for an approving call and the
+// page greys its controls for the same time (D-878)
 export const INPUT_DELAY_MS = 200
 
-// How long a request is first in line before its Confirm counts, and how long the page greys something new before its
-// controls take a press. It stays above the system's double-click interval of about 500 ms, so a double click can't
+// How long a request is seen first in line before a press can confirm it, and how long the page greys something new
+// before its controls take a press. It stays above the system's double-click interval of about 500 ms, so a double click can't
 // confirm what appeared under its first click. The editor's notice waits it too before it opens the trusted window
 export const FIRST_IN_LINE_MS = 1000
 

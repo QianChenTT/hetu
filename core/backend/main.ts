@@ -254,8 +254,8 @@ async function start(): Promise<void> {
     })
     const runtime = electronRuntime(() => new MessageChannelMain(), withDrawers(renderer, drawers, views), limit, utility)
 
-    // The one trusted window with its way into the router, made before its page loads. Its input delay lives here in
-    // main, so a Confirm counts only once it armed
+    // The one trusted window with its way into the router, made before its page loads. What it hears and counts lives
+    // here in main, so a Confirm counts only by a press main itself judged
     const trusted = new TrustedWindow({
       quitting: () => quitting.started(), showing: () => router?.showing(), open: () => {
         const window = show(openTrusted(BrowserWindow, sessions.trusted, LOCKED, placement(() => !quitting.started()), path.join(here, 'trusted-preload.js')))
@@ -380,7 +380,6 @@ async function start(): Promise<void> {
           else throw { code: 'unavailable' }
           return null
         },
-        armed: caller => trusted.armed(caller),
         takePress: caller => trusted.takePress(caller),
         first: request => trusted.first(request),
       },

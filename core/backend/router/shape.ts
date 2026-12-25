@@ -87,17 +87,17 @@ export function floorOf(c: Context, way: Way, target: Target, args: unknown, par
   const trusted = caller.kind === 'window' && caller.role === 'trusted'
   if (target.kind === 'action' || target.kind === 'role') {
     if (!admits(way, target.spec.from, parent)) return { code: 'not-granted' }
-    // Inside its input delay the trusted window's call that can approve a change counts for nothing, whatever the page
-    // did: a Confirm, and while changes apply with no Confirm a request that applies at once or a folder pick. The rest
-    // acts
-    const press = target.kind === 'action' ? target.spec.press : undefined
-    if (trusted && press !== undefined && c.approves(press) && !c.armed(caller)) return { code: 'throttled' }
-    // Past the delay it needs a press main let through in the last second, so a script in
-    // the page approves nothing with no press. A press isn't tied to a target, so a script can use one real click
-    // anywhere in the window in the last second for a request that waits. Taken here as the call arrives, so a dialog
-    // the call then waits on never outlasts it
-    if (trusted && press !== undefined && !c.takesPress(caller, press)) return { code: 'throttled' }
-    return { kind: target.kind }
+    if (target.kind === 'role') return { kind: 'role' }
+    const { press } = target.spec
+    if (!trusted || press === undefined) return { kind: 'action' }
+    // The trusted window's call that can approve a change counts for nothing without a press main heard in the last
+    // second that went down past the input delay, whatever the page did: a Confirm, and while changes apply with no
+    // Confirm a request that applies at once or a folder pick. The rest acts. So a script in the page approves nothing
+    // with no press. A press isn't tied to a target, so a script can use one real click anywhere in the window for the
+    // request that click had in view. Taken here as the call arrives and handed on with it, so nothing the call then
+    // waits on makes the press another or older
+    const taken = c.pressFor(caller, press)
+    return taken === null ? { code: 'throttled' } : { kind: 'action', ...taken }
   }
   if (target.kind === 'bus') return eventsFloor(c, caller, target.spec, args)
   // The trusted window holds core actions and the core topics only and never note content

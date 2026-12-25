@@ -4,6 +4,7 @@ import { lapseOf, type Change, type ChangeEffect } from '../../api/changes.ts'
 import { isSecurityControl } from '../../api/ids.ts'
 import type { Caller } from '../../api/envelope.ts'
 import type { Field } from '../../lib/event-log.ts'
+import type { Press } from '../router/header.ts'
 import type { Asked, Confirmed, InLine, SecurityView } from '../security-view/header.ts'
 import type { Landing, PluginsRecording } from './header.ts'
 
@@ -38,9 +39,10 @@ export type RequestHost = {
   cancelled?(change: Change): Promise<void>
   // A request was raised or went, so windows read core.status again
   changed(): void
-  // Another request is first in line or none is, null, so a press made before it counts for nothing
+  // Another request is first in line or none is, null, so what was seen of the one before counts for nothing
   firstChanged?(request: string | null): void
-  // A clock no change of the wall clock moves, and how long a request must be first in line before its Confirm counts
+  // A clock no change of the wall clock moves, and how long a request must have been seen before its Confirm counts and
+  // held before a notice's click opens the trusted window
   clock(): number
   delayMs: number
   // How long a Confirm waits for its record to land, CONFIRM_RECORD_MS unless a test names another
@@ -49,6 +51,10 @@ export type RequestHost = {
   // writes nothing until recording is off or resume is called
   recording: Pick<PluginsRecording, 'drain' | 'resume'>
 }
+
+// What a Confirm comes with: the press the router took for it, null for none, the page's number of the draw it stood in
+// and what was typed
+export type Confirming = { press: Press | null, draw: number, typed?: string }
 
 export type RequestAnswer = { applied: true } | { held: string }
 
@@ -97,8 +103,8 @@ const controlOff = (change: Change) => change.kind === 'plugin.off' && isSecurit
 export class Requests {
   private readonly held = new Map<string, Held>()
   private readonly host: RequestHost
-  // The request first in line, which the trusted window draws, and since when
-  private head: { id: string, at: number } | null = null
+  // The request first in line, which the trusted window draws
+  private head: string | null = null
 
   constructor(host: RequestHost) {
     this.host = host
@@ -197,12 +203,12 @@ export class Requests {
     return one
   }
 
-  // The list changed: the request first in line starts its delay when it becomes first, and windows hear of it
+  // The list changed: whoever counts how long the first in line is seen hears of another, and windows hear of the change
   private moved(): void {
     const first = this.held.keys().next()
     const id = first.done === true ? null : first.value
-    const same = (this.head?.id ?? null) === id
-    if (!same) this.head = id === null ? null : { id, at: this.host.clock() }
+    const same = this.head === id
+    this.head = id
     try {
       if (!same) this.host.firstChanged?.(id)
       this.host.changed()
@@ -226,15 +232,15 @@ export class Requests {
     this.moved()
   }
 
-  // Only the trusted window's Confirm reaches here, which the router checks first. The security view says whether the
-  // click counts, from how long the request has been first in line and what was typed. One whose state moved since the
-  // request is dropped as stale
-  confirm(id: string, options: { typed?: string }): Promise<void> {
+  // Only the trusted window's Confirm reaches here, which the router checks first. It counts only by its own
+  // press, which had this request in view in the draw the Confirm names, so one that waits here for another change is
+  // judged by what its press saw and not by the time since. The security view says whether that was long enough and what
+  // was typed right. One whose state moved since the request is dropped as stale
+  confirm(id: string, { press, draw, typed }: Confirming): Promise<void> {
     return this.host.exclusive(async () => {
       const one = this.heldOne(id)
-      const head = this.head
-      const inLine: InLine = head === null || head.id !== id ? null : { waited: this.host.clock() - head.at, delayMs: this.host.delayMs }
-      const confirmed = this.confirmed(one.change, inLine, options.typed)
+      if (press === null || press.request !== id || press.draw !== draw) throw { code: 'throttled' }
+      const confirmed = this.confirmed(one.change, { seenMs: press.seenMs, delayMs: this.host.delayMs }, typed)
       // A control's off waits for the view to be on again, where its word is asked
       if (confirmed === 'locked') throw { code: 'not-granted' }
       if (confirmed !== 'ok') throw { code: confirmed }

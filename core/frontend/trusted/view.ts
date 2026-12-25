@@ -471,10 +471,11 @@ export class TrustedPage extends Store<Shown | null> {
   readonly installer: Installer
   // What the window's own bar asks of main, and its handlers of core.window, which main sends this window alone
   private readonly windowHeard: ((event: { maximized?: unknown }) => void)[] = []
-  // The page's word on its drawing, and who hears that main counts it anew or refused a press as too soon
+  // The page's word on its drawing, whose number a Confirm names, and who hears that main counts it anew or refused a press
+  private draw = 0
   private readonly anewHeard: (() => void)[] = []
   readonly wordLink = {
-    say: (word: DrawnWord, answered: (left: DelaysLeft | null) => void) => this.call('app.drawn', word, reply => answered(reply.ok === true ? reply.result as DelaysLeft : null)),
+    say: (word: DrawnWord, answered: (left: DelaysLeft | null) => void) => (this.draw = word.draw, this.call('app.drawn', word, reply => answered(reply.ok === true ? reply.result as DelaysLeft : null))),
     onAnew: (heard: () => void) => void this.anewHeard.push(heard),
   }
   readonly barLink: BarLink = { call: (action, args) => this.call(action, args), on: (_topic, heard) => void this.windowHeard.push(heard) }
@@ -506,7 +507,7 @@ export class TrustedPage extends Store<Shown | null> {
     const from = this.fromOf(requestId)
     const kind = this.last?.requests.find(request => request.id === requestId)?.kind
     const answered = this.answering(requestId, from)
-    this.call('security.confirm', typed === undefined ? { requestId } : { requestId, typed }, reply => {
+    this.call('security.confirm', { requestId, draw: this.draw, ...(typed === undefined ? {} : { typed }) }, reply => {
       // A choice in the stopped mode applied, so hetu starts again with it
       if (reply.ok === true && stopped !== null) this.call('app.relaunch')
       const said = reply.ok === true && from !== null && kind !== undefined ? done[kind] ?? CONFIRMED : undefined
