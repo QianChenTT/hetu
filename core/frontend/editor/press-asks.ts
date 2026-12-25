@@ -20,6 +20,8 @@ export class PressAsks {
   private readonly over: (due: string[], last: boolean) => void
   // Told once per wait, at the first look with no answer yet
   private readonly slow: () => void
+  // The frame holding focus now that no press let in, null for none
+  private readonly holder: () => string | null
   private readonly later: Later
   private asks = 0
   // The ask main hasn't answered yet
@@ -32,10 +34,11 @@ export class PressAsks {
   // while others still wait, kept here so none outlives the wait
   private wait: { frames: Map<string, { ask: number | null, pushed: number | null, from: number }>, told: Set<string>, looks: number, stop: () => void } | null = null
 
-  constructor(ask: (ask: number) => void, over: (due: string[], last: boolean) => void, slow: () => void, later: Later) {
+  constructor(ask: (ask: number) => void, over: (due: string[], last: boolean) => void, slow: () => void, holder: () => string | null, later: Later) {
     this.ask = ask
     this.over = over
     this.slow = slow
+    this.holder = holder
     this.later = later
   }
 
@@ -102,10 +105,17 @@ export class PressAsks {
     if (due.length > 0) this.finish(due, due)
   }
 
-  // These frames wait no longer, of them due took focus on their own
+  // These frames wait no longer, of them due took focus on their own. Another frame may have taken focus from one of them
+  // with the page hearing nothing. It joins this wait, told in it or not, so no wait ends while a frame no press let in
+  // holds focus and the looks go on over frames that take turns
   private finish(done: string[], due: string[]): void {
     if (this.wait === null) return
     for (const instance of done) this.wait.frames.delete(instance)
+    const holder = this.holder()
+    if (holder !== null && !done.includes(holder)) {
+      this.wait.told.delete(holder)
+      this.start(holder)
+    }
     const last = this.wait.frames.size === 0
     if (last) this.end()
     this.over(due, last)
@@ -120,8 +130,10 @@ export class PressAsks {
       // The next ask is made afresh, and a late answer to this one counts for none. A frame with no ask yet was kept from
       // it by one of an earlier wait whose answer never came
       if (silent.some(([, frame]) => frame.ask === this.out || frame.ask === null)) this.out = null
-      if (silent.length < wait.frames.size) this.look()
-      if (silent.length > 0) this.finish(silent.map(([instance]) => instance), silent.map(([instance]) => instance))
+      const due = silent.map(([instance]) => instance)
+      if (due.length > 0) this.finish(due, due)
+      if (this.wait !== wait) return
+      this.look()
       this.send()
       if (wait.looks === 1) this.slow()
     }, ANSWER_LOOK_MS)

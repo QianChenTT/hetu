@@ -173,7 +173,7 @@ export class Frames {
   private checking = false
   private watch: ReturnType<typeof setInterval> | null = null
   // Main asked which press it pushed last, while a frame holds focus with no press seen
-  private readonly asks = new PressAsks(ask => this.onAsk?.(ask), (due, last) => this.waitOver(due, last), () => this.check(), later)
+  private readonly asks = new PressAsks(ask => this.onAsk?.(ask), (due, last) => this.waitOver(due, last), () => this.check(), () => this.unasked(), later)
   // The frames that lost focus with main's answer still to come
   private readonly parked = new Parked()
   // The element the page moved focus to by itself, as an open hid what held it or back from a frame, the human's own
@@ -363,8 +363,8 @@ export class Frames {
     }
     // Main is asked as focus lands and not once the move is done, so a frame keeping the page busy doesn't hold off the
     // verdict by one more turn of it
-    const into = this.at(active)
-    if (into !== null && !this.guard.holding(into[0]) && this.guard.awaited() !== into[0]) this.asks.start(into[0])
+    const into = this.unasked()
+    if (into !== null) this.asks.start(into)
     if (this.checking) return
     this.checking = true
     setTimeout(() => {
@@ -394,6 +394,12 @@ export class Frames {
     this.onBack?.(to)
     if (held.element !== null && document.activeElement === held.element) held.element.blur()
     this.watching(true)
+  }
+
+  // The frame holding focus that no press let in, nor one that may still bring focus into it, null for none
+  private unasked(): string | null {
+    const instance = this.at(document.activeElement)?.[0] ?? null
+    return instance === null || this.guard.holding(instance) || this.guard.awaited() === instance ? null : instance
   }
 
   // atOnce judges a frame holding focus with no press seen at once, with no ask
