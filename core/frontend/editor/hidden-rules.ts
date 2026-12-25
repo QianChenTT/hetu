@@ -1,18 +1,20 @@
 import { deleteGroupBackward, deleteGroupForward } from '@codemirror/commands'
 import {
-  EditorSelection, type EditorState, type Extension, Facet, findClusterBreak, Prec, StateEffect, StateField, type TransactionSpec,
+  EditorSelection, type EditorState, type Extension, Facet, findClusterBreak, type Line, Prec, StateEffect, StateField, type Transaction, type TransactionSpec,
 } from '@codemirror/state'
-import { type DecorationSet, EditorView, type KeyBinding, keymap, ViewPlugin } from '@codemirror/view'
+import { type DecorationSet, EditorView, type KeyBinding, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 
-// The drawer's rules for text a plugin hid, the same for every plugin: the caret never rests inside it, arrows step over
-// it to the next character the human sees, the keys that delete take only characters the human sees, Enter never splits
-// an element from its markers and a selection takes hidden text at its edges only with the whole element it belongs to.
-// A widget is one character the human sees. Nothing here runs during an IME composition
+// The drawer's rules for text a plugin hid, the same for every plugin: the caret never rests inside it nor on a line
+// hidden whole, arrows step over it to the next character the human sees, the keys that delete stop at a line hidden
+// whole and else take the characters the human sees, Enter never splits an element from its markers and a selection takes
+// hidden text at its edges only with the whole element it belongs to. A widget is one character the human sees. Nothing
+// here runs from an IME composition's start to its end
 
 // The hidden ranges and widgets of each source, as the drawer draws them
 export const hiddenText = Facet.define<(view: EditorView) => DecorationSet>()
 
 type Sets = readonly DecorationSet[]
+type Spot = { from: number, to: number }
 type Piece = { from: number, to: number, widget: boolean, task: boolean, group: string | undefined, edge: string | undefined }
 
 function near(sets: Sets, from: number, to: number): Piece[] {
@@ -26,7 +28,7 @@ function near(sets: Sets, from: number, to: number): Piece[] {
 }
 
 // The stretch of hidden text pos touches, or pos alone. Every place in it draws at one spot on screen
-function spotAt(sets: Sets, pos: number): { from: number, to: number } {
+function spotAt(sets: Sets, pos: number): Spot {
   let from = pos
   let to = pos
   for (let moved = true; moved;) {
@@ -40,17 +42,62 @@ function spotAt(sets: Sets, pos: number): { from: number, to: number } {
   return { from, to }
 }
 
+const widgetIn = (sets: Sets, { from, to }: Spot) => near(sets, from, to).some(piece => piece.widget)
+
+// Whether a spot hides whole lines, from a line's start to a line's end with nothing drawn at it, so the lines take no
+// place on screen and a caret there would be drawn nowhere. One that starts at an empty line keeps that line's place
+function hiddenWhole(state: EditorState, sets: Sets, spot: Spot): boolean {
+  const first = state.doc.lineAt(spot.from)
+  if (first.length === 0 || first.from !== spot.from || state.doc.lineAt(spot.to).to !== spot.to) return false
+  return !widgetIn(sets, spot)
+}
+
+// The hidden ranges and widgets drawn, without the hidden ranges within the line when only whitespace of the line would
+// be seen. A widget strictly inside a hidden range is not seen, any other is
+export function bareLine(drawn: DecorationSet, line: Line): DecorationSet {
+  const pieces = near([drawn], line.from, line.to).sort((a, b) => a.from - b.from)
+  const under = ({ from, to }: Piece) => near([drawn], from, to).some(piece => !piece.widget && piece.from < from && piece.to > to)
+  if (pieces.some(piece => piece.widget && !under(piece))) return drawn
+  let seen = ''
+  let at = 0
+  for (const { from, to } of pieces.filter(piece => !piece.widget)) {
+    seen += line.text.slice(at, Math.max(at, from - line.from))
+    at = Math.max(at, to - line.from)
+  }
+  if ((seen + line.text.slice(at)).trim() !== '') return drawn
+  return drawn.update({ filterFrom: line.from, filterTo: line.to, filter: (from, to, { spec }) => spec.widget !== undefined || from < line.from || to > line.to })
+}
+
+// The first spot above or below the one given, itself included, that is not lines hidden whole. Null when they reach
+// the note's edge
+function spotOffHiddenLines(state: EditorState, sets: Sets, spot: Spot, up: boolean): Spot | null {
+  let at = spot
+  while (hiddenWhole(state, sets, at)) {
+    if (up ? at.from === 0 : at.to === state.doc.length) return null
+    at = spotAt(sets, up ? at.from - 1 : at.to + 1)
+  }
+  return at
+}
+
 // Where the caret rests in a spot: before the hidden text, so typing joins the visible text to its left, or after it
 // and a widget opening the line when the spot starts its line, so typing at a heading's or an item's start stays in it.
 // Chromium puts typed text there too. Always after a task's box, nested or quoted too, since text typed before it would
-// end the task
-function restAt(state: EditorState, sets: Sets, pos: number): number {
-  const spot = spotAt(sets, pos)
+// end the task. On an empty line before the hidden text that starts at it, so typing there stays out of the lines below
+function restIn(state: EditorState, sets: Sets, spot: Spot): number {
   const task = near(sets, spot.to, spot.to).find(piece => piece.task && piece.from === spot.to)
   if (task !== undefined) return task.to
-  if (state.doc.lineAt(spot.from).from !== spot.from) return spot.from
+  const first = state.doc.lineAt(spot.from)
+  if (first.from !== spot.from || (first.length === 0 && first.to < spot.to)) return spot.from
   const widget = near(sets, spot.to, spot.to).find(piece => piece.widget && piece.from === spot.to && piece.to > piece.from)
   return widget === undefined ? spot.to : widget.to
+}
+
+// Where a caret put at pos rests: in its spot, or off lines hidden whole, at the end of the line above them or, for one
+// that travelled down, the start of the line below. On the other side when the note ends first, in its spot when the
+// whole note is hidden
+function restAt(state: EditorState, sets: Sets, pos: number, up = true): number {
+  const spot = spotAt(sets, pos)
+  return restIn(state, sets, spotOffHiddenLines(state, sets, spot, up) ?? spotOffHiddenLines(state, sets, spot, !up) ?? spot)
 }
 
 // The place one character on from pos, a line break or a widget counting as one
@@ -116,15 +163,26 @@ export function typedAt(state: EditorState, sets: Sets, from: number, to: number
 }
 
 // The selection the rules allow in place of the one there, or null when it already holds. A caret placed just after a
-// closing marker stays, so typing there goes past the run
-export function settle(state: EditorState, sets: Sets): EditorSelection | null {
+// closing marker stays, so typing there goes past the run, except on a line hidden whole. from is where a motion took the
+// caret from, null when none did: the caret and a selection's end go past lines hidden whole the way they travelled
+export function settle(state: EditorState, sets: Sets, from: number | null = null): EditorSelection | null {
   const range = state.selection.main
   const kept = state.field(placed, false)
-  if (range.empty && kept === range.head && near(sets, kept, kept).some(piece => piece.to === kept && piece.edge === 'close')) return null
-  let next = EditorSelection.cursor(restAt(state, sets, range.head))
+  if (range.empty && kept === range.head && !hiddenWhole(state, sets, spotAt(sets, kept))
+    && near(sets, kept, kept).some(piece => piece.to === kept && piece.edge === 'close')) return null
+  const up = from === null || range.head <= from
+  let next = EditorSelection.cursor(restAt(state, sets, range.head, up))
   if (!range.empty) {
-    const { from, to } = trim(state, sets, range.from, range.to)
-    if (from < to) next = range.head > range.anchor ? EditorSelection.range(from, to) : EditorSelection.range(to, from)
+    const down = range.head > range.anchor
+    let span = trim(state, sets, range.from, range.to)
+    if (range.head !== from && (down ? span.to : span.from) === from) {
+      // Brought back to where the motion took it from, a selection's end would stay there at every press. With nothing on
+      // the far side it stays there, keeping the line break it took, where going back would drop it and the next take it
+      const rest = restAt(state, sets, range.head, up)
+      const head = up ? Math.min(rest, from) : Math.max(rest, from)
+      span = trim(state, sets, Math.min(range.anchor, head), Math.max(range.anchor, head))
+    }
+    if (span.from < span.to) next = down ? EditorSelection.range(span.from, span.to) : EditorSelection.range(span.to, span.from)
     else next = EditorSelection.cursor(restAt(state, sets, range.from))
   }
   return next.anchor === range.anchor && next.head === range.head ? null : EditorSelection.create([next])
@@ -134,23 +192,41 @@ export function settle(state: EditorState, sets: Sets): EditorSelection | null {
 export function move(state: EditorState, sets: Sets, forward: boolean, extend: boolean): TransactionSpec {
   const range = state.selection.main
   let head = range.head
-  if (!extend && !range.empty) head = restAt(state, sets, forward ? range.to : range.from)
+  if (!extend && !range.empty) head = restAt(state, sets, forward ? range.to : range.from, !forward)
   else {
-    // On until the caret's spot on screen changes, past a place it can't rest at
-    const was = restAt(state, sets, range.head)
+    // On until the caret's spot on screen changes, past a place it can't rest at. A selection's end may stop on a line
+    // hidden whole, so one step takes in that line and not the line break past it too
+    const rest = (pos: number) => (extend ? restIn(state, sets, spotAt(sets, pos)) : restAt(state, sets, pos))
+    const was = rest(range.head)
     let at = range.head
     do {
       const spot = spotAt(sets, at)
       const next = charFrom(state, sets, forward ? spot.to : spot.from, forward)
       if (next === at) break
       at = next
-      head = restAt(state, sets, at)
+      head = rest(at)
     } while (head === was)
   }
   return { selection: extend ? EditorSelection.range(range.anchor, head) : EditorSelection.cursor(head), scrollIntoView: true, userEvent: 'select' }
 }
 
-// Backspace or Delete: the character the human sees next to the caret, a widget whole, or the selection as trim allows
+// Whether nothing of the line at pos is drawn. An empty line is hidden only inside a hidden range, not at its edge
+function lineHidden(state: EditorState, sets: Sets, pos: number): boolean {
+  const line = state.doc.lineAt(pos)
+  const spot = spotAt(sets, pos)
+  const covered = line.length > 0 ? spot.from <= line.from && spot.to >= line.to : spot.from < line.from && spot.to > line.to
+  return covered && !widgetIn(sets, line)
+}
+
+// Whether a delete from at to other would take a line break beside a line hidden whole, which joins that line's hidden
+// text to a line the human sees
+function joinsHiddenLine(state: EditorState, sets: Sets, at: number, other: number): boolean {
+  if (state.doc.lineAt(at).number === state.doc.lineAt(other).number) return false
+  return lineHidden(state, sets, at) || lineHidden(state, sets, other)
+}
+
+// Backspace or Delete: the character the human sees next to the caret, a widget whole, or the selection as trim
+// allows. Null at a line hidden whole
 export function remove(state: EditorState, sets: Sets, forward: boolean): TransactionSpec | null {
   const range = state.selection.main
   let span = range.empty ? null : trim(state, sets, range.from, range.to)
@@ -158,12 +234,16 @@ export function remove(state: EditorState, sets: Sets, forward: boolean): Transa
     const spot = spotAt(sets, range.head)
     const line = state.doc.lineAt(spot.from)
     if (line.length > 0 && spot.from === line.from && spot.to === line.to) {
-      // A line hidden whole, such as a rule, goes whole with one line break
+      // The caret's own line with all its text hidden goes whole with one line break. The caret is on one a widget draws on
+      // or one in a note hidden whole
       const after = forward ? line.to < state.doc.length : line.from === 0
-      span = after ? { from: line.from, to: Math.min(line.to + 1, state.doc.length) } : { from: line.from - 1, to: line.to }
+      const beside = after ? line.to + 1 : line.from - 1
+      if (beside >= 0 && beside <= state.doc.length && lineHidden(state, sets, beside)) return null
+      span = after ? { from: line.from, to: Math.min(line.to + 1, state.doc.length) } : { from: Math.max(line.from - 1, 0), to: line.to }
     } else {
       const at = forward ? spot.to : spot.from
       const other = charFrom(state, sets, at, forward)
+      if (joinsHiddenLine(state, sets, at, other)) return null
       span = { from: Math.min(at, other), to: Math.max(at, other) }
     }
   }
@@ -192,11 +272,13 @@ export function beforeBreak(state: EditorState, sets: Sets): TransactionSpec | n
 }
 
 // A word or the rest of the line: CodeMirror's word or the line's start or end from the spot's edge, the line break
-// when the spot is at it, less any hidden text inside
+// when the spot is at it, less any hidden text inside. Null at a line hidden whole
 export function removeTo(state: EditorState, sets: Sets, forward: boolean, reach: 'word' | 'line'): TransactionSpec | null {
   if (!state.selection.main.empty) return remove(state, sets, forward)
   const spot = spotAt(sets, state.selection.main.head)
   const at = forward ? spot.to : spot.from
+  const beside = Math.min(Math.max(at + (forward ? 1 : -1), 0), state.doc.length)
+  if (joinsHiddenLine(state, sets, at, beside)) return null
   const spans: { from: number, to: number }[] = []
   if (reach === 'word') {
     ;(forward ? deleteGroupForward : deleteGroupBackward)({
@@ -229,11 +311,23 @@ const setsOf = (view: EditorView): Sets => view.state.facet(hiddenText).map(read
 // of CodeMirror's takes hidden text in its place
 function bound(rule: (state: EditorState, sets: Sets) => TransactionSpec | null): (view: EditorView) => boolean {
   return view => {
-    if (view.composing) return false
+    if (view.compositionStarted) return false
     const spec = rule(view.state, setsOf(view))
     if (spec !== null) view.dispatch(spec)
     return true
   }
+}
+
+// Where the caret was before the motion a transaction makes, seen by its user event: CodeMirror gives every motion by key
+// select, the mouse select.pointer, and a plugin's edit and marks neither. earlier is the start of a motion not settled
+// yet, kept through a transaction that moves nothing
+function motionFrom(tr: Transaction, earlier: number | null): number | null {
+  if (tr.docChanged) return null
+  if (tr.selection === undefined) return earlier
+  if (!tr.isUserEvent('select') || tr.isUserEvent('select.pointer')) return null
+  const was = tr.startState.selection.main
+  // A selection collapsed to its lower end travelled down from its upper one, though its head may not have moved
+  return earlier ?? (tr.newSelection.main.empty && !was.empty && tr.newSelection.main.head === was.to ? was.from : was.head)
 }
 
 // The caret and the selection settled after each update, once it is done, so a click, a vertical move or a plugin's new
@@ -241,26 +335,43 @@ function bound(rule: (state: EditorState, sets: Sets) => TransactionSpec | null)
 const settler = ViewPlugin.define(view => {
   let queued = false
   let gone = false
+  let from: number | null = null
+  const settleNow = () => {
+    const travelled = from
+    from = null
+    if (gone || view.compositionStarted) return
+    const selection = settle(view.state, setsOf(view), travelled)
+    if (selection !== null) view.dispatch({ selection, userEvent: 'select' })
+  }
   return {
-    update() {
+    update(update: ViewUpdate) {
+      for (const tr of update.transactions) from = motionFrom(tr, from)
       if (queued) return
       queued = true
       queueMicrotask(() => {
         queued = false
-        if (gone || view.composing) return
-        const selection = settle(view.state, setsOf(view))
-        if (selection !== null) view.dispatch({ selection, userEvent: 'select' })
+        settleNow()
       })
+    },
+    // Marks that came during a composition settle once CodeMirror took its last change, since its end may bring no update
+    composed() {
+      setTimeout(settleNow)
     },
     destroy() {
       gone = true
     },
   }
+}, {
+  eventObservers: {
+    compositionend() {
+      this.composed()
+    },
+  },
 })
 
 // Enter moves the caret and lets the next binding, markdown's or CodeMirror's, break the line where it now is
 function breakHere(view: EditorView): boolean {
-  if (view.composing) return false
+  if (view.compositionStarted) return false
   const spec = beforeBreak(view.state, setsOf(view))
   if (spec !== null) view.dispatch(spec)
   return false
@@ -269,7 +380,7 @@ function breakHere(view: EditorView): boolean {
 // The Mac's Ctrl+T swaps the characters either side of the caret, so the key is taken, doing nothing, when one is hidden
 function swapHere(view: EditorView): boolean {
   const head = view.state.selection.main.head
-  return !view.composing && near(setsOf(view), Math.max(head - 1, 0), head + 1).some(piece => piece.from < head + 1 && piece.to > head - 1)
+  return !view.compositionStarted && near(setsOf(view), Math.max(head - 1, 0), head + 1).some(piece => piece.from < head + 1 && piece.to > head - 1)
 }
 
 const char = (forward: boolean) => bound((state, sets) => remove(state, sets, forward))
@@ -295,7 +406,7 @@ export const hiddenKeys: readonly KeyBinding[] = [
 
 // Text typed at a placed caret, outside an IME composition, goes where the caret was placed
 const typedHere = EditorView.inputHandler.of((view, from, to, text) => {
-  const at = view.composing ? null : typedAt(view.state, setsOf(view), from, to)
+  const at = view.compositionStarted ? null : typedAt(view.state, setsOf(view), from, to)
   if (at === null) return false
   view.dispatch({ changes: { from: at, insert: text }, selection: { anchor: at + text.length }, userEvent: 'input.type' })
   return true
