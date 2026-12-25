@@ -497,15 +497,13 @@ describe('a storage reply that doesn\'t come while they move', () => {
     }
   })
 
-  it('ends the move at the first one lost, so a text typed is kept as soon as storage answers again', async () => {
+  it('ends the move at the first one lost, so a text typed is kept with no wait for the next', async () => {
     const w = start(before())
-    const answers = Object.fromEntries(storage.map(action => [action, w.core.answers[action]!]))
-    for (const action of storage) w.core.answers[action] = () => new Promise(() => {})
+    const get = w.core.answers['storage.get']!
+    w.core.answers['storage.get'] = (args, sent) => ([OLD_OWNER, OLD_LIST].includes((args as { key: string }).key) ? new Promise(() => {}) : get(args, sent))
     const open = w.notes.open('b.md')
     await flush()
-    await vi.advanceTimersByTimeAsync(MOVE_WAIT_MS - 1)
-    Object.assign(w.core.answers, answers)
-    await vi.advanceTimersByTimeAsync(1)
+    await vi.advanceTimersByTimeAsync(MOVE_WAIT_MS)
     await flush()
     w.type(await open, 'typed since')
     await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
