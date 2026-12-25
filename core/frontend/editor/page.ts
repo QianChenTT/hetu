@@ -642,7 +642,6 @@ function start(bridge: WindowBridge): void {
   }, true)
 
   ownEditsOnly(window)
-
   // What the human does after a click on a link mark, which ends the open it gave or the note's focus, or after a drop
   function acted(how: 'press' | 'key'): void {
     acts++
