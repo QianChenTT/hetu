@@ -129,16 +129,12 @@ function why(change: ClassRaised): string {
   switch (change.cause) {
     case 'approve':
       return `the approval of ${by} without a Confirm`
-    case 'copy':
-      return `the copy of ${by} hetu shipped, made at start`
     case 'update':
       return `the update of ${by} without a Confirm`
     case 'widen':
       return `a grant given to ${by} without a Confirm`
     case 'narrow':
       return `a grant taken from ${by}`
-    case 'restore':
-      return `the restore of ${by} without a Confirm`
     case 'remove':
       return `the removal of ${by}`
     case 'reset':

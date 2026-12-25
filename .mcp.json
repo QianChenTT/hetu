@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "hetu": {
-      "command": "C:\\Program Files\\hetu\\hetu.exe",
+      "command": "${LOCALAPPDATA}\\Programs\\hetu\\hetu.exe",
       "args": ["--mcp-stdio"]
     }
   }
