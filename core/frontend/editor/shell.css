@@ -295,6 +295,17 @@ body {
   font: 12px system-ui, sans-serif;
 }
 
+/* What hetu gave focus to as it opened a view by its shortcut: hetu's own ring over any style of the plugin's */
+.hetu-shortcut-focus:focus {
+  outline: 2px solid var(--hetu-color-accent, #1a5fb4) !important;
+  outline-offset: -2px !important;
+  transition: none !important;
+}
+
+.hetu-hit-probe * {
+  pointer-events: auto !important;
+}
+
 /* Plugin nodes: text stays inside its own box when it reorders, slots clip what they hold */
 .hetu-text {
   unicode-bidi: isolate;

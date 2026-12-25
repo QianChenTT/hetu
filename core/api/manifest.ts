@@ -2,9 +2,10 @@ import { z } from 'zod'
 import { capabilities, folderCapabilities, screenText, text } from './capabilities.ts'
 import type { RefusalCode } from './envelope.ts'
 import { guardableActions, localName, MAX_NAME_LENGTH, pluginId } from './ids.ts'
+import { RESERVED_KEYS, SHORTCUT, shortcutOf } from './keys.ts'
 import { plain, table } from './plain.ts'
 import { pathProblem } from './scope.ts'
-import { themeSpec } from './ui.ts'
+import { nodeId, themeSpec } from './ui.ts'
 
 // The core API's major version. A manifest whose api range leaves this version out still parses and is refused with
 // api, not invalid. Version 2 renamed the ui items to ui.view and ui.layout and added views and themes. Version 3 added
@@ -127,10 +128,17 @@ export const viewSpec = z.strictObject({
   priority: z.int().min(0).max(100).optional(),
   // A frame entry draws it in place of a tree
   frame: frameName.optional(),
-})
+  // The shortcut hetu opens the view with and the input of its tree hetu then puts the cursor in (D-930). The approval
+  // names it. No plugin can ask for focus itself. It came within API version 6 as an addition
+  opens: z.strictObject({
+    key: z.string().regex(SHORTCUT, 'not Mod with a letter, a digit or an F key').refine(key => !RESERVED_KEYS.includes(key), 'a key hetu keeps'),
+    focus: nodeId,
+  }).optional(),
+}).refine(view => view.opens === undefined || (view.kind === 'view' && view.frame === undefined), 'a shortcut on an item or a frame')
 export type ViewSpec = z.infer<typeof viewSpec>
 
 const views = map(localName, viewSpec).refine(entries => Object.keys(entries).length <= MAX_VIEWS, `more than ${MAX_VIEWS} views`)
+  .refine(entries => Object.values(entries).filter(view => view.opens !== undefined).length <= 1, 'more than one shortcut')
 
 const folderEntries = { worker: entryPath.optional(), frames: map(frameName, entryPath).optional() }
 const installEntries = { ...folderEntries, host: entryPath.optional() }
@@ -168,6 +176,12 @@ function framesHeld(manifest: Drawn): boolean {
   return Object.values(manifest.views ?? {}).every(view => view.frame === undefined || Object.hasOwn(frames, view.frame))
 }
 
+// hetu opens a view by its shortcut only while the plugin holds both, so a manifest naming one asks for both
+function shortcutHeld(manifest: { views?: Record<string, ViewSpec> | undefined, capabilities?: readonly { type: string }[] | undefined }): boolean {
+  return shortcutOf(manifest.views) === null || ['ui.view', 'ui.command'].every(type => manifest.capabilities?.some(asked => asked.type === type))
+}
+const NO_SHORTCUT = 'a shortcut without ui.view and ui.command'
+
 // A manifest from the install, where a host entry, guards, the Node built-ins and install-only types may
 // appear
 export const installManifest = plain(
@@ -180,7 +194,7 @@ export const installManifest = plain(
   }).refine(
     manifest => !manifest.guards?.length || manifest.capabilities?.some(granted => granted.type === 'guard.hook'),
     'guards without guard.hook',
-  ).refine(framesHeld, 'a view whose frame is no frame entry'),
+  ).refine(framesHeld, 'a view whose frame is no frame entry').refine(shortcutHeld, NO_SHORTCUT),
   MAX_MANIFEST_BYTES,
 )
 export type InstallManifest = z.infer<typeof installManifest>
@@ -191,7 +205,7 @@ export const folderManifest = plain(
     ...common,
     entries: z.strictObject(folderEntries).refine(someEntry, 'no entry'),
     capabilities: folderCapabilities.optional(),
-  }).refine(framesHeld, 'a view whose frame is no frame entry'),
+  }).refine(framesHeld, 'a view whose frame is no frame entry').refine(shortcutHeld, NO_SHORTCUT),
   MAX_MANIFEST_BYTES,
 )
 export type FolderManifest = z.infer<typeof folderManifest>

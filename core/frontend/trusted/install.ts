@@ -52,7 +52,8 @@ function grantsOf(plugin: StagedPlugin): GrantView[] {
   const plain = (sentence: string): GrantView => ({ sentence, commands: [] })
   if (plugin.problem === 'invalid') return []
   if (plugin.removedTypes.length > 0) return plugin.removedTypes.map(type => plain(`It names ${type}, which this hetu no longer has`))
-  return plugin.capabilities.length === 0 ? [plain('It asks for nothing')] : plugin.capabilities.map(grantView)
+  const asked = plugin.capabilities.length === 0 ? [plain('It asks for nothing')] : plugin.capabilities.map(grantView)
+  return plugin.shortcut === null ? asked : [...asked, plain(plugin.shortcut)]
 }
 
 const size = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`)

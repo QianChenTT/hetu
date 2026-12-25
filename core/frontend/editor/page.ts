@@ -26,6 +26,7 @@ import { OpenLayers } from '../ui/open-layers.ts'
 import { RawSource, rawBox } from './raw.ts'
 import { Settings } from './settings.ts'
 import { Shell } from './shell.ts'
+import { ShortcutViews } from './shortcut-focus.ts'
 import { type EditorState, EditorStore, type Layer } from './store.ts'
 import { themeStyle } from './theme.ts'
 import { type Clicked, SKELETON } from './ui-port.ts'
@@ -101,6 +102,7 @@ function start(bridge: WindowBridge): void {
         },
         arranged: arrangement => settings.keepArrangement(arrangement),
         showNote,
+        focusInput: (instance, node) => shortcutViews.opened(instance, node),
         // A post that lands answers null, so a missing Frames has to be told apart from it
         post: (owner, instance, data) => (frames === null ? 'unavailable' : frames.post(owner, instance, data)),
         // A plugin's open adds the note without taking the human's focus or the current note from them, unless it follows
@@ -163,6 +165,7 @@ function start(bridge: WindowBridge): void {
         state: geometry => {
           if (store.snapshot().layer === 'raw') layRaw()
           ui.state({ ...geometry, views: ui.views.list(settings.value.favorites), editors: views.ids(), current: views.current() })
+          shortcutViews.placed()
         },
         viewsShownChanged: () => drawMenuSoon(),
       },
@@ -418,13 +421,16 @@ function start(bridge: WindowBridge): void {
 
   // How many times the human pressed, typed a key or moved focus, in a frame included
   let acts = 0
-  // Focus the page is moving by itself: to rest on the title as an open hid what held it, or back from a frame
-  let moving: 'rest' | 'back' | null = null
-  function moveFocus(why: 'rest' | 'back', move: () => void): void {
+  // Focus the page is moving by itself: to rest on the title as an open hid what held it, back from a frame, or into a
+  // view its shortcut opened and out of it at Escape
+  let moving: 'rest' | 'back' | 'shortcut' | null = null
+  function moveFocus(why: 'rest' | 'back' | 'shortcut', move: () => void): void {
     moving = why
     move()
     moving = null
   }
+
+  const shortcutViews = new ShortcutViews({ ui, layers: theLayers, mac, move: focus => moveFocus('shortcut', focus), toNote: () => toNote() })
 
   // ---- the note on screen
 
@@ -644,7 +650,7 @@ function start(bridge: WindowBridge): void {
   window.addEventListener('keydown', event => {
     if (event.defaultPrevented || !event.isTrusted) return
     const active = document.activeElement
-    if (active === null || active.closest('.cm-editor, #page-layers') !== null) return
+    if (active === null || active.closest('.cm-editor, #page-layers') !== null || shortcutViews.escaped(event, active)) return
     const name = keyName(event, mac)
     if (name === null) return
     // On the bar's own buttons only the global bindings, a plugin's quick open among them

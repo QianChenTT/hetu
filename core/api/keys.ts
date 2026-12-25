@@ -21,6 +21,30 @@ export function coreKeyOf(event: Pressed & { code: string }, mac: boolean): Core
   return null
 }
 
+// The core keys by name, taken before CodeMirror or any binding: the raw view, save and Quit
+export const CORE_KEYS: readonly string[] = Object.freeze(['Mod-/', 'Mod-s', 'Mod-q'])
+// No binding and no view's shortcut takes these: the core keys, the raw view's key where / needs Shift, the editor's own
+// copy, cut, paste, undo, redo and select all, and Mod-1, kept for a key of hetu's own that moves focus to the note
+export const RESERVED_KEYS: readonly string[] = Object.freeze([
+  ...CORE_KEYS, 'Mod-Shift-/', 'Mod-c', 'Mod-x', 'Mod-v', 'Mod-z', 'Mod-y', 'Mod-Shift-z', 'Mod-a', 'Mod-1',
+])
+
+// The key a view may declare to be opened with: Mod and one letter, digit or F key, so never Alt, which types characters
+// on macOS, and never a key typing alone makes
+export const SHORTCUT = /^Mod-(?:[a-z0-9]|F(?:[1-9]|1[0-2]))$/
+
+// The view of a plugin that names a shortcut, with it, null for none. A manifest names at most one
+export type Opens = { key: string, focus: string }
+export function shortcutOf(views: Readonly<Record<string, { opens?: Opens | undefined }>> | undefined): Opens & { view: string } | null {
+  for (const [view, { opens }] of Object.entries(views ?? {})) if (opens !== undefined) return { view, ...opens }
+  return null
+}
+
+// A shortcut as the human reads it on their keyboard, Ctrl+P or Cmd+P
+export function shortcutText(key: string, mac: boolean): string {
+  return key.replace(/^Mod-/, mac ? 'Cmd+' : 'Ctrl+').replace(/[a-z]$/, letter => letter.toUpperCase())
+}
+
 // Key names as the drawer compares them, and main for a key pressed in a frame: Mod, Ctrl, Alt, Shift and Meta in that
 // order, then the key, a single character in lower case. Mod is Ctrl off macOS and Cmd on it, as CodeMirror reads it,
 // so a binding and a key pressed name the same key whichever way a plugin spelled it

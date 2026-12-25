@@ -5,7 +5,7 @@ import {
 } from '../../api/editor.ts'
 import type { RefusalCode } from '../../api/envelope.ts'
 import { type DrawerCall, parseDrawerCall, type UiCall, uiNeeds } from '../../api/ui.ts'
-import { normalKey } from '../../api/keys.ts'
+import { normalKey, RESERVED_KEYS } from '../../api/keys.ts'
 import { type Later, OpenCredit } from '../../api/ui-limits.ts'
 import { later } from '../lib/later.ts'
 import { ComposeHold } from './compose-hold.ts'
@@ -48,14 +48,6 @@ export type PortLike = {
   onmessage: ((event: { data: unknown }) => void) | null
 }
 
-// The keys the drawer takes for itself before CodeMirror or any binding: the raw view, save and Quit
-export const CORE_KEYS: readonly string[] = Object.freeze(['Mod-/', 'Mod-s', 'Mod-q'])
-// No binding takes these: the core keys, the raw view's key where / needs Shift, and the editor's own copy, cut, paste,
-// undo, redo and select all
-export const RESERVED_KEYS: readonly string[] = Object.freeze([
-  ...CORE_KEYS, 'Mod-Shift-/', 'Mod-c', 'Mod-x', 'Mod-v', 'Mod-z', 'Mod-y', 'Mod-Shift-z', 'Mod-a',
-])
-
 // read is the plugin's luoshu.read and uiRead its ui.read, which counts only for a note the human opened
 type Reach = { read: boolean, edit: boolean, uiRead: boolean, list: boolean, verbs: readonly string[] }
 const none: Reach = Object.freeze({ read: false, edit: false, uiRead: false, list: false, verbs: Object.freeze([]) })
@@ -75,7 +67,7 @@ export const ANSWER_MS = 1000
 export const RETRY_MS = 250
 export const RETRY_CAP_MS = 4000
 
-const noHooks: UiHooks = { drawn() {}, changed() {}, arranged() {}, showNote() {}, post: () => 'unavailable', open: async () => {} }
+const noHooks: UiHooks = { drawn() {}, changed() {}, arranged() {}, showNote() {}, focusInput() {}, post: () => 'unavailable', open: async () => {} }
 const noSettings = (): SettingsValue => ({ theme: null, favorites: [], keyOwners: {} })
 
 type Connection = {
@@ -263,7 +255,8 @@ export class Drawer {
   // A key in the editor, named as keys.ts names it, after the core keys. The plugin bound to it hears its command while
   // the reach at the send holds ui.command, with the note's instance, the selection at the key and its version only
   // when it reads the note. True says the key was taken. A key two plugins bind goes to the one the human picked in the
-  // views menu, else to neither.
+  // views menu, else to neither. A shortcut a view declares counts as its plugin's binding, and hetu opens that view
+  // itself, telling the plugin no command (D-930).
   // Otherwise each plugin holding the key stream that reads the note hears the key. Either one naming the note is an
   // event about it, so a plugin never told the note opened hears that first. Each is judged on an answer no newer
   // core.security came during
@@ -271,9 +264,10 @@ export class Drawer {
     if (RESERVED_KEYS.includes(key)) return false
     const open = instance === null ? undefined : this.find(instance)
     this.closeAnswering()
-    const bound = [...this.connections.values()].filter(conn => conn.bindings.has(key))
+    const bound = this.boundTo(key)
     const picked = this.settings().keyOwners[key]
     const owner = bound.length === 1 ? bound[0] : bound.find(conn => conn.plugin === picked)
+    if (owner !== undefined && this.ui.shortcut(owner.plugin) === key) return this.ui.openByShortcut(owner.plugin)
     if (owner !== undefined) {
       const conn = owner
       const command = conn.bindings.get(key) as string
@@ -359,13 +353,15 @@ export class Drawer {
     return this.ui.viewKey(instance, key) || this.key(null, key)
   }
 
-  // The keys two plugins bind, which fire for neither until the human picks an owner
+  // The plugins a key belongs to, by a binding or the shortcut a view of theirs declares
+  private boundTo(key: string): Connection[] {
+    return [...this.connections.values()].filter(conn => conn.bindings.has(key) || this.ui.shortcut(conn.plugin) === key)
+  }
+
+  // The keys two plugins bind or declare, which fire for neither until the human picks an owner
   conflicts(): { key: string, plugins: string[] }[] {
-    const byKey = new Map<string, string[]>()
-    for (const conn of this.connections.values()) {
-      for (const key of conn.bindings.keys()) byKey.set(key, [...byKey.get(key) ?? [], conn.plugin])
-    }
-    return [...byKey].filter(([, plugins]) => plugins.length > 1).map(([key, plugins]) => ({ key, plugins: plugins.sort() }))
+    const keys = new Set([...this.connections.values()].flatMap(conn => [...conn.bindings.keys(), this.ui.shortcut(conn.plugin) ?? []].flat()))
+    return [...keys].map(key => ({ key, plugins: this.boundTo(key).map(conn => conn.plugin).sort() })).filter(({ plugins }) => plugins.length > 1)
   }
 
   // Something changed what plugins may reach: ask again, and take back what a plugin no longer reaches

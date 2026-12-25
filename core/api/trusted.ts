@@ -1,9 +1,10 @@
 import type { InstallProblem, ListedPlugin, SecurityList, StagedSource } from './actions.ts'
 import type { Capability } from './capabilities.ts'
+import { type Opens, shortcutOf, shortcutText } from './keys.ts'
 import type { LimitName } from './limits.ts'
 
-// What the trusted window's page shares with the core. This file takes only types from the contract, so it adds no zod
-// of its own. The page's bundle takes zod through the runtime imports its other files make of api/actions.ts and
+// What the trusted window's page shares with the core. This file takes only types from the contract and
+// keys.ts, which has none, so it adds no zod of its own. The page's bundle takes zod through the runtime imports its other files make of api/actions.ts and
 // api/ids.ts (see page-bundles.test.ts)
 
 // How long the trusted window takes no input after it shows or gains focus. A click or a key already on its way lands
@@ -107,6 +108,12 @@ export function grantSentence(granted: Capability): string {
 export function grantClause(granted: Capability): string {
   const sentence = grantSentence(granted)
   return sentence.charAt(0).toLowerCase() + sentence.slice(1)
+}
+
+// What an approval says of a view's shortcut (D-930), the key as this computer's keyboard names it, none with no shortcut
+export function shortcutLines(views: Readonly<Record<string, { opens?: Opens | undefined }>> | undefined, mac: boolean): string[] {
+  const opens = shortcutOf(views)
+  return opens === null ? [] : [`${shortcutText(opens.key, mac)} opens its view and puts the cursor in it`]
 }
 
 // What reads notes or the log, so switching it off can't take back what was read

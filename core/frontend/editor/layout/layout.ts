@@ -3,6 +3,7 @@ import { MAX_VIEW_SIZE } from '../../../api/manifest.ts'
 import type { LayoutState, LayoutView, NodeEventType, UiNode } from '../../../api/ui.ts'
 import { viewKey } from '../settings.ts'
 import { type Arrangement, type Column, columnViews, dropView, emptyArrangement, keyOf, place, rank, skeleton, splitColumns, STRIP } from './arrange.ts'
+import { Covered } from './covered.ts'
 import { BOTTOM_DEFAULT, BOTTOM_MIN, fit, fitItems, ITEM_MIN, ROW_PADDING, type Side, SIDE_DEFAULT, sideMin } from './fit.ts'
 import { MoreRow } from './more-row.ts'
 
@@ -80,6 +81,7 @@ export function startLayout(options: LayoutOptions): Layout {
   const moreRow = new MoreRow()
   // A side the human opened from its rail, which folds last
   let opened: Side | null = null
+  const covered = new Covered()
   let counter = 0
   // The columns the last skeleton split, in order, for a resize's sizes
   let split: string[] = []
@@ -215,9 +217,9 @@ export function startLayout(options: LayoutOptions): Layout {
       arrangement = place(arrangement, state?.views ?? [])
       const column = arrangement.places[key]?.column
       if (column !== undefined) {
-        arrangement.active[column] = key
-        if ((column === 'left' || column === 'right') && folded.has(column)) opened = column
-        if (column === 'bottom') arrangement.bottom = { ...arrangement.bottom, open: true }
+        arrangement = covered.show(arrangement, key, column)
+        // Its side folds last, one that held nothing before too
+        if (column === 'left' || column === 'right') opened = column
       }
       shown(key)
       save()
@@ -228,6 +230,7 @@ export function startLayout(options: LayoutOptions): Layout {
       const key = loadedKey(instance)
       if (key === null) return
       if (!arrangement.hidden.includes(key)) arrangement.hidden = [...arrangement.hidden, key]
+      arrangement = covered.putBack(arrangement, key)
       save()
       draw()
     },
