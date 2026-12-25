@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -227,5 +227,20 @@ describe('a change of hetu\'s own still stalled in the folder left when another 
     expect(heard).toEqual([['outside', 'during.md']])
     await call.end()
     expect(heard).toEqual([['outside', 'during.md'], ['changed', 'a.md']])
+  })
+
+  // Its own folder is the one picked again, so the call is told there as any other. The new watch began after the save
+  // landed, so a touch that keeps its bytes stands for the late event a disk may still send of it
+  it('tells the call as changed alone once its own folder is picked again before it ended', async () => {
+    const work = folder
+    const call = await stallAt('a.md', 'luoshu.write', save('v2', 'note a'))
+    await pick(path.join(base, 'other'))
+    await pick(work)
+    await utimes(path.join(work, 'a.md'), new Date(), new Date())
+    await heardAfter('during.md')
+    expect(heard).toEqual([['outside', 'during.md']])
+    await call.end()
+    await heardAfter('after.md')
+    expect(heard).toEqual([['outside', 'during.md'], ['changed', 'a.md'], ['outside', 'after.md']])
   })
 })

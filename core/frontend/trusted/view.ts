@@ -23,8 +23,9 @@ export type { Choice } from './stopped.ts'
 export type Part = { text: string, label: boolean }
 
 // A pair's row as a plugin's is drawn: its field in quotes as the name, its state word, the plugin it connects through and
-// each grant it holds on a line of its own. change is its Revoke, null once revoked
-export type IdentityRow = { label: string, state: 'on' | 'revoked', via: string, grants: string[], change: Change | null }
+// each grant it holds on a line of its own. A pair whose items a pick of another notes folder ended has no access.
+// change is its Revoke, null once revoked
+export type IdentityRow = { label: string, state: 'on' | 'no access' | 'revoked', via: string, grants: string[], change: Change | null }
 
 // The tabs on the left, one drawn at a time on the right. What waits for a Confirm is drawn above whichever is picked
 export const tabs = ['start', 'plugins', 'switches', 'notes', 'identities', 'limits'] as const
@@ -90,14 +91,14 @@ export type Screen = {
 // The page draws it only on macOS, inside the Install area
 export const INSTALL_LINE = 'On macOS, programs running as you can change hetu’s install'
 // What the identities list holds: the pairs the core holds for this run, each the field its root plugin set for a client
-const IDENTITIES_LINE = 'Programs connected to hetu this run, what each may do and its Revoke. Both last until hetu quits'
-const NOTHING_CONNECTED = 'Nothing is connected to hetu this run'
+const IDENTITIES_LINE = 'Programs connected to hetu this run, what each may do and its Revoke. What each may do lasts until hetu quits or you pick another folder, a Revoke until hetu quits'
+const NO_ACCESS = 'No connected program has access'
 
 // A pair's field in quotes as data, then the plugin it connects through, its state and each item it holds
 function identityRow(pair: ListedIdentity): IdentityRow {
   const base = { label: JSON.stringify(pair.field), via: `connects through the plugin ${pair.root}` }
   if (pair.revoked) return { ...base, state: 'revoked', grants: [], change: null }
-  return { ...base, state: 'on', grants: pair.items.map(item => grantView(item).sentence), change: { kind: 'identity.revoke', root: pair.root, field: pair.field } }
+  return { ...base, state: pair.items.length > 0 ? 'on' : 'no access', grants: pair.items.map(item => grantView(item).sentence), change: { kind: 'identity.revoke', root: pair.root, field: pair.field } }
 }
 
 // Who asked, from what the core gives. A pair's request names the program and the plugin it came through, an approval is
@@ -249,7 +250,7 @@ export function screen(
     folderWaits: folderWaits(list),
     folderSwitch: folderSwitchLines(list.luoshu),
     installNote: INSTALL_LINE,
-    identities: { rows: list.identities.map(identityRow), about: IDENTITIES_LINE, empty: NOTHING_CONNECTED },
+    identities: { rows: list.identities.map(identityRow), about: IDENTITIES_LINE, empty: NO_ACCESS },
     installing: installBox(flow),
     startup: startupScreen(list, at),
     tab: picked ?? (list.startupDue ? 'start' : 'plugins'),
@@ -257,8 +258,9 @@ export function screen(
   }
 }
 
-// The Identities tab is there only while a program is connected or one waits for a Confirm. It stays while the human is on it
-// and a pair is listed, so a Revoke they pressed there keeps its answer in view instead of the tab going under them
+// The Identities tab is there only while a pair not revoked is listed, one with no access too, or a program waits for a
+// Confirm. It stays while the human is on it and a pair is listed, so a Revoke they pressed there keeps its answer in view
+// instead of the tab going under them
 function identitiesShown(list: SecurityList, tab: Tab | null, inPlace: string | null): boolean {
   if (list.identities.some(pair => !pair.revoked)) return true
   if (list.requests.some(request => requestTab(request, list) === 'identities')) return true

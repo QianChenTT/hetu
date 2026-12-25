@@ -96,7 +96,7 @@ export const askedCapability = pairCapability.refine(scoped, 'an item with no sc
 // An ask for a pair's items the core raises alone from core.identityAsk, never one security.request carries. plugin is
 // the plugin the root of the chain called, which asked. root and field are the chain's pair, read from the chain and
 // never from an argument. capabilities are the items the pair lacks in key order. A Confirm adds them to the pair's
-// items for the run
+// items, held until hetu quits or another notes folder is picked
 export const identityAsk = z.strictObject({
   kind: z.literal('identity.ask'),
   plugin: pluginId,

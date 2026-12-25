@@ -196,6 +196,27 @@ describe('pairs through the joined core', () => {
     expect(outcome(await ask(mcp, 'luoshu.read', { path: 'inbox/a.md' }))).toBe('inbox text')
   })
 
+  // Both folders hold inbox/a.md, so whatever went on under the old items would read or write the folder picked. The pick
+  // lands while client-1's read is on the disk, its text already on its way
+  it('ends a pair\'s read under way as another folder is picked, refuses the pair there and takes its ask again', async () => {
+    const { pluginsManager, door, mcp, folder, hooks } = await joined('on')
+    const school = path.join(path.dirname(folder), 'school')
+    await mkdir(path.join(school, 'inbox'), { recursive: true })
+    await writeFile(path.join(school, 'inbox', 'a.md'), 'school text')
+    const before = await request(door, mcp, 'client-1')
+    hooks.before = () => pluginsManager.apply({ kind: 'luoshu.pick', folder: school })
+    expect(outcome(await ask(mcp, 'luoshu.read', { path: 'inbox/a.md' }, before))).toBe('stale')
+    // The call the pair's was made under ended, so nothing more goes under it
+    expect(outcome(await ask(mcp, 'luoshu.read', { path: 'inbox/a.md' }, before))).toBe('invalid')
+    // Still connected: its next request is delivered and refused with the code that says to ask
+    const after = await request(door, mcp, 'client-1')
+    expect(outcome(await ask(mcp, 'luoshu.read', { path: 'inbox/a.md' }, after))).toBe('not-granted')
+    expect((await ask(mcp, 'luoshu.list', {}, after)).result).toEqual({ paths: [], next: null })
+    expect((await ask(mcp, 'core.identityAsk', { capabilities: [{ type: 'luoshu.read', paths: ['inbox/**'] }] }, after)).result).toEqual({ asked: 'waiting' })
+    await pluginsManager.confirm(pluginsManager.pending()[0].id, {})
+    expect(outcome(await ask(mcp, 'luoshu.read', { path: 'inbox/a.md' }, after))).toBe('school text')
+  })
+
   // The luoshu resolves inbox/a.md again once inbox is renamed INBOX after prepare and asks the judge about INBOX/a.md,
   // which the grants snapshot keeps apart from inbox. mcp holds every path, so the pair's items decide
   const caseOnly = process.platform === 'win32' || process.platform === 'darwin'

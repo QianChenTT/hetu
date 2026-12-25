@@ -404,10 +404,11 @@ describe('what the trusted window draws', () => {
     expect(drawn.identities.rows[0].grants).toContain('Call the plugin "notes"')
   })
 
-  it('lists each pair by its field in quotes under its root plugin with its items and a Revoke, a revoked one with no button, then what the list holds', () => {
+  it('lists each pair by its field in quotes under its root plugin with its items and a Revoke, one that lost its items with a Revoke and no access, a revoked one with no button, then what the list holds', () => {
     const drawn = screen(calm({
       identities: [
         { root: 'mcp-http-handler', field: 'client#1', items: [{ type: 'luoshu.read', paths: ['inbox/**'] }, { type: 'luoshu.write', paths: ['say "hi"/**'] }], revoked: false },
+        { root: 'mcp-http-handler', field: 'client#2', items: [], revoked: false },
         { root: 'mcp-http-handler', field: 'https://claude.ai/oauth/claude-code-client-metadata#3', items: [], revoked: true },
       ],
     }))
@@ -418,16 +419,20 @@ describe('what the trusted window draws', () => {
           grants: ['Read the notes at "inbox/**"', 'Create, change, move and delete the notes at "say \\"hi\\"/**"'],
           change: { kind: 'identity.revoke', root: 'mcp-http-handler', field: 'client#1' },
         },
+        {
+          label: '"client#2"', state: 'no access', via: 'connects through the plugin mcp-http-handler', grants: [],
+          change: { kind: 'identity.revoke', root: 'mcp-http-handler', field: 'client#2' },
+        },
         { label: '"https://claude.ai/oauth/claude-code-client-metadata#3"', state: 'revoked', via: 'connects through the plugin mcp-http-handler', grants: [], change: null },
       ],
-      about: 'Programs connected to hetu this run, what each may do and its Revoke. Both last until hetu quits',
-      empty: 'Nothing is connected to hetu this run',
+      about: 'Programs connected to hetu this run, what each may do and its Revoke. What each may do lasts until hetu quits or you pick another folder, a Revoke until hetu quits',
+      empty: 'No connected program has access',
     })
     expect(screen(calm()).identities.rows).toEqual([])
   })
 
   it('has no word agent in what the trusted window draws of its own', () => {
-    const drawn = screen(calm({ identities: [{ root: 'beta', field: 'f', items: [], revoked: true }] }))
+    const drawn = screen(calm({ identities: [{ root: 'beta', field: 'f', items: [], revoked: true }, { root: 'beta', field: 'g', items: [], revoked: false }] }))
     const words = JSON.stringify(drawn.identities)
     expect(words).not.toMatch(/\bagents?\b/i)
   })
@@ -943,7 +948,7 @@ describe('the trusted page', () => {
     expect(drawn.at(-1)?.screen.request).not.toBeNull()
   })
 
-  it('shows the Identities tab only while a program is connected or a request for one waits, and while the human stays on it with a pair listed', () => {
+  it('shows the Identities tab only while a pair not revoked is listed, one with no access too, or a request for one waits, and while the human stays on it with a pair listed', () => {
     const labels = (list: SecurityList, tab: Parameters<typeof screen>[2] = null) => screen(list, null, tab).tabs.map(each => each.label)
     const pair = { root: 'mcp-http-handler', field: 'client#1', items: [], revoked: false }
     expect(labels(calm())).not.toContain('Identities')

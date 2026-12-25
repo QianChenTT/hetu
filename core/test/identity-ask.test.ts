@@ -5,6 +5,7 @@ import { coreActions, type SecurityList } from '../api/actions.ts'
 import type { Capability } from '../api/capabilities.ts'
 import type { Caller } from '../api/envelope.ts'
 import type { Call } from '../api/policy-jobs.ts'
+import { clientsOf } from '../backend/door/clients.ts'
 import { EventLog } from '../lib/event-log.ts'
 import { allowAll, cleanup, DOOR_CODE, entryFor, filesFor, harness, until, workerManifest, type FakeLink } from './plugins-manager-fakes.ts'
 import { TEST_BODY } from './waits.ts'
@@ -71,7 +72,7 @@ async function started(base?: string) {
     const dir = path.join(made.dataDir, 'state')
     return { switches: await readFile(path.join(dir, 'switches.json'), 'utf8'), mcp: await readFile(path.join(dir, 'plugins', 'mcp.json'), 'utf8') }
   }
-  return { ...made, gate, clock, ask, list, identities, granted, confirmAll, snapshot, files }
+  return { ...made, gate, clock, serve, ask, list, identities, granted, confirmAll, snapshot, files }
 }
 
 describe('an ask for a pair\'s items', () => {
@@ -85,7 +86,7 @@ describe('an ask for a pair\'s items', () => {
     expect(shown[0].text).toBe('Give "client-1" under mcp-http-handler what it asks for through mcp')
     expect(shown[0].notes).toEqual([
       'It asks to read the notes at "inbox/**"', 'It asks to create, change, move and delete the notes at "inbox/**"',
-      'Each call made for it reaches only what the calling plugin holds as well', 'mcp-http-handler may pass on to it what a plugin it called found that it may read, without holding that itself', 'It holds the items until hetu quits',
+      'Each call made for it reaches only what the calling plugin holds as well', 'mcp-http-handler may pass on to it what a plugin it called found that it may read, without holding that itself', 'It holds the items until hetu quits or another folder is picked',
       'Cancel and revoke turns it away until hetu quits, as Revoke in the identities list does once it holds an item',
     ])
     expect(shown[0].type).toBeNull()
@@ -489,6 +490,135 @@ describe('an ask waiting when another notes folder is picked', () => {
   })
 })
 
+// The human gave them with the folder before in mind, so in the one picked each pair asks again
+describe('the items pairs hold when another notes folder is picked', () => {
+  const pick = (folder: string) => ({ kind: 'luoshu.pick', folder }) as const
+
+  // One pair holding items under each of two root plugins and one revoked, with the folder work picked
+  async function holding() {
+    const made = await started()
+    const [work, school] = [path.join(made.base, 'work'), path.join(made.base, 'school')]
+    await made.pluginsManager.apply(pick(work))
+    await made.granted('client-1', [inbox, write])
+    await made.granted('note-bot', [log], gamma, beta)
+    await made.ask('client-2', [read])
+    await made.pluginsManager.request({ kind: 'identity.revoke', root: 'mcp-http-handler', field: 'client-2' }, trusted)
+    return { ...made, work, school, held: { 'mcp-http-handler': { 'client-1': [item(inbox), item(write)] }, beta: { 'note-bot': [item(log)] } } }
+  }
+
+  it('end for every pair in one grants snapshot, a record naming each, while the plugins keep theirs', async () => {
+    const { pluginsManager, school, snapshot, held, gate, link, list, identities } = await holding()
+    expect(snapshot().pairs).toEqual(held)
+    const [pushed, plugins] = [gate.seen.length, snapshot().plugins]
+    await pluginsManager.apply(pick(school))
+    expect(gate.seen).toHaveLength(pushed + 1)
+    expect(snapshot().pairs).toEqual({})
+    expect(snapshot().plugins).toEqual(plugins)
+    expect(link.events('security.ended')).toEqual([
+      { kind: 'identity.ask', target: 'mcp-http-handler', field: 'client-1', by: 'luoshu.pick' },
+      { kind: 'identity.ask', target: 'beta', field: 'note-bot', by: 'luoshu.pick' },
+    ])
+    // Each stays on the list with nothing held, so the human can still turn it away
+    expect((await list()).identities).toEqual([
+      { root: 'mcp-http-handler', field: 'client-1', items: [], revoked: false }, { root: 'beta', field: 'note-bot', items: [], revoked: false },
+      { root: 'mcp-http-handler', field: 'client-2', items: [], revoked: true },
+    ])
+    // The door closes a client's connections only at revoked
+    expect(await identities(['client-1#1', 'client-2#1'])).toEqual([{ field: 'client-1#1', holds: 'none' }, { field: 'client-2#1', holds: 'revoked' }])
+  })
+
+  it('are asked for and confirmed again at once, while a revoked pair stays refused', async () => {
+    const { pluginsManager, school, snapshot, ask, confirmAll } = await holding()
+    await pluginsManager.apply(pick(school))
+    expect(await ask('client-1', [inbox])).toEqual({ asked: 'waiting' })
+    expect(await code(ask('client-2', [read]))).toBe('not-granted')
+    expect(snapshot().pairs).toEqual({})
+    await confirmAll()
+    expect(snapshot().pairs).toEqual({ 'mcp-http-handler': { 'client-1': [item(inbox)] } })
+    expect(snapshot().revoked).toEqual({ 'mcp-http-handler': ['client-2'] })
+  })
+
+  it('stay when the folder already picked is picked again', async () => {
+    const { pluginsManager, work, snapshot, held, link } = await holding()
+    await pluginsManager.apply(pick(work))
+    expect(snapshot().pairs).toEqual(held)
+    expect(link.events('security.ended')).toEqual([])
+  })
+
+  it('stay when the pick can\'t be written', async () => {
+    const { pluginsManager, store, school, snapshot, held, link } = await holding()
+    store.writeLuoshu = async () => { throw new Error('the disk is full') }
+    await expect(pluginsManager.apply(pick(school))).rejects.toThrow('the disk is full')
+    expect(snapshot().pairs).toEqual(held)
+    expect(link.events('security.ended')).toEqual([])
+  })
+
+  it('end at the first pick too, given with no folder to look at', async () => {
+    const { pluginsManager, base, granted, snapshot } = await started()
+    await granted('client-1', [read])
+    await pluginsManager.apply(pick(path.join(base, 'work')))
+    expect(snapshot().pairs).toEqual({})
+  })
+
+  it('end though the human confirmed them right before the pick landed', async () => {
+    const { pluginsManager, school, ask, snapshot } = await holding()
+    await ask('client-3', [read])
+    await pluginsManager.request(pick(school), trusted)
+    const [asked, picked] = pluginsManager.pending()
+    expect(await Promise.all([asked, picked].map(one => code(pluginsManager.confirm(one.id, {}))))).toEqual([null, null])
+    expect(snapshot().pairs).toEqual({})
+  })
+
+  it('end though the open calls could not', async () => {
+    const { pluginsManager, school, link, snapshot } = await holding()
+    link.endForPick = () => { throw new Error('a call that would not end') }
+    await pluginsManager.apply(pick(school))
+    expect(snapshot().pairs).toEqual({})
+  })
+
+  // The click was on a row the pick emptied, so without it the pair could ask again though the human turned it away
+  it('leave a Revoke clicked as the pick landed its effect, and still none for a pair that never asked', async () => {
+    const { pluginsManager, school, ask, snapshot } = await holding()
+    const revoke = (field: string) => pluginsManager.request({ kind: 'identity.revoke', root: 'mcp-http-handler', field }, trusted)
+    await Promise.all([pluginsManager.apply(pick(school)), revoke('client-1'), revoke('client-9')])
+    expect(snapshot().revoked).toEqual({ 'mcp-http-handler': ['client-2', 'client-1'] })
+    expect(await code(ask('client-1', [inbox]))).toBe('not-granted')
+  })
+
+  it('end once: a second pick writes no second record of a pair that holds nothing and keeps it on the list', async () => {
+    const { pluginsManager, work, school, granted, link, list } = await holding()
+    await pluginsManager.apply(pick(school))
+    await granted('client-1', [inbox])
+    await pluginsManager.apply(pick(work))
+    expect(link.events('security.ended').map(({ field }) => field)).toEqual(['client-1', 'note-bot', 'client-1'])
+    expect((await list()).identities.map(({ field, items }) => [field, items])).toEqual([['client-1', []], ['note-bot', []], ['client-2', []]])
+  })
+
+  it('leave the pair a Revoke that marks it revoked and closes its connection at the door', async () => {
+    const { pluginsManager, school, snapshot, list, serve, granted, confirmAll } = await holding()
+    const clients = clientsOf({ call: (name, args) => serve(handler, `core.${name}`, args), answerEveryMs: 5, revokeEveryMs: 5 })
+    try {
+      const closed: string[] = []
+      const joining = clients.join('claude-code', 'Claude Code', () => closed.push('claude-code'))
+      await until(() => pluginsManager.pending().length === 1)
+      await confirmAll()
+      const { label } = (await joining)!
+      await granted(label, [inbox])
+      await pluginsManager.apply(pick(school))
+      expect(clients.connections()).toEqual([label])
+      const row = (await list()).identities.find(one => one.field === 'claude-code')!
+      expect(row).toEqual({ root: 'mcp-http-handler', field: 'claude-code', items: [], revoked: false })
+      await pluginsManager.request({ kind: 'identity.revoke', root: row.root, field: row.field }, trusted)
+      expect(snapshot().revoked).toEqual({ 'mcp-http-handler': ['client-2', 'claude-code'] })
+      await until(() => closed.length > 0)
+      expect(closed).toEqual(['claude-code'])
+      expect((await list()).identities.filter(one => one.field === 'claude-code')).toEqual([{ ...row, revoked: true }])
+    } finally {
+      clients.close()
+    }
+  })
+})
+
 describe('the records of an ask, its Confirm and a revoke', () => {
   // A field with quotes, a space and a letter outside ASCII, which the records carry whole
   const field = 'say "yes" bot \u00e9'
@@ -525,5 +655,18 @@ describe('a root plugin removed or reset', () => {
     await pluginsManager.settled()
     expect(snapshot().pairs).toEqual({ 'mcp-http-handler': { 'client-1': [item(inbox)] } })
     expect(snapshot().revoked).toEqual({ beta: ['nag-1'] })
+  })
+
+  it.each(['plugin.remove', 'plugin.reset'] as const)('takes its pairs off the list on %s, those a pick emptied too, so a Revoke of one changes nothing', async kind => {
+    const { pluginsManager, granted, snapshot, list, base } = await started()
+    await granted('client-1', [inbox], gamma, beta)
+    await granted('client-1', [inbox])
+    await pluginsManager.apply({ kind: 'luoshu.pick', folder: path.join(base, 'school') })
+    const held = await pluginsManager.request({ kind, plugin: 'beta' }, trusted)
+    if ('held' in held) await pluginsManager.confirm(held.held, {})
+    await pluginsManager.settled()
+    expect((await list()).identities).toEqual([{ root: 'mcp-http-handler', field: 'client-1', items: [], revoked: false }])
+    await pluginsManager.request({ kind: 'identity.revoke', root: 'beta', field: 'client-1' }, trusted)
+    expect(snapshot().revoked).toEqual({})
   })
 })
