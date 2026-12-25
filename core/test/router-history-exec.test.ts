@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { Access, AuditRecord, Call, Prepared, Provider } from '../api/policy-jobs.ts'
 import { auditFields } from '../backend/recording/audit.ts'
 import type { Router } from '../backend/router/router.ts'
-import { cleanup, code, editor, type FakeLog, harness, sha256, trusted, windowWay, worker } from './router-fakes.ts'
+import { cleanup, code, editor, type FakeLog, harness, type HarnessOptions, sha256, trusted, windowWay, worker } from './router-fakes.ts'
 
 afterEach(cleanup)
 
@@ -29,8 +29,8 @@ class Recording implements Provider {
   }
 }
 
-function started() {
-  const made = harness()
+function started(over: HarnessOptions = {}) {
+  const made = harness(over)
   const history = new Recording()
   const exec = new Recording()
   made.providers.history = history
@@ -96,7 +96,8 @@ describe('a history call through the router', () => {
   })
 
   it('records a commit once with its paths and access, and reads coalesced', async () => {
-    const { recording, router, connect, gate, log } = started()
+    // Reads join within one second of the clock, so on the real clock two reads around a second's turn make two records
+    const { recording, router, connect, gate, log } = started({ now: () => Date.UTC(2026, 10, 9) })
     gate.grants.git = [{ type: 'history', access: 'commit', paths: ['**'] }, { type: 'history', access: 'read', paths: ['**'] }]
     const git = connect(worker('git'))
     await git.ask('history.commit', { paths: ['notes/a.md'], message: 'a secret message' })
