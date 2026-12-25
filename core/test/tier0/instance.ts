@@ -24,6 +24,7 @@ import { seed } from './seed.ts'
 import { waitForMemory } from './memory.ts'
 import { killTree } from './processes.ts'
 import { askQuit, quitReached } from './quit-reached.ts'
+import { lastLogged, watchStarts, type Starts } from './start-reached.ts'
 import { drivenOutDir, filesUnder, pluginsProvenance, readBuildStamp, sha256Of, type BuildStamp, type PluginsProvenance } from './provenance.ts'
 
 export const repo = path.join(import.meta.dirname, '..', '..', '..')
@@ -302,6 +303,8 @@ export async function start(context: TestContext, options: Options = {}): Promis
   held.close = () => closeOrKill(app, child)
   const closed = new Promise<void>(resolve => child.once('close', () => resolve()))
   const launched = Date.now()
+  const starts = watchStarts(app)
+  held.releases.push(async () => starts.stop())
   // The first call into main, before anything can bring a window forward
   const quieted = await quiet(app)
   await watchDelays(app)
@@ -423,7 +426,8 @@ export async function start(context: TestContext, options: Options = {}): Promis
   // A first run on the install route leaves the install to the test
   const leftToTest = route === 'install' && options.firstRun === true
   if (route === 'install' && !leftToTest) await installThroughTrusted(instance, installed.zip, ids)
-  if (!leftToTest) await pluginsStarted(data, [...ids, ...Object.keys(tests)], before)
+  if (!leftToTest) await pluginsStarted(data, [...ids, ...Object.keys(tests)], before, SETTLED, starts)
+  starts.stop()
   return instance
 }
 
@@ -597,15 +601,20 @@ const startsOf = (records: readonly Logged[], id: string) => records.filter(reco
 
 // Waits until each of ids has logged plugin.started since before, the log as read ahead of the launch. core.ready is
 // logged over a plugin that failed to start too, and on the install route before any plugin is in, so neither it nor
-// the plugin folders say which plugins run. A public log prints the failure, so it holds ids and plain words only
-export async function pluginsStarted(data: string, ids: readonly string[], before: readonly Logged[], ms = SETTLED): Promise<void> {
+// the plugin folders say which plugins run. The failure says how far each one missing got. A public log prints it, so it
+// holds ids, hetu's own codes and plain words only
+export async function pluginsStarted(data: string, ids: readonly string[], before: readonly Logged[], ms = SETTLED, starts?: Starts): Promise<void> {
   let missing = ids
+  let records: readonly Logged[] = []
   await until(async () => {
     const now = await logged(data)
+    records = now.slice(before.length)
     missing = ids.filter(id => startsOf(now, id) <= startsOf(before, id))
     return missing.length === 0
   }, 'every plugin to start', ms).catch((err: Error) => {
-    throw new Error(`${err.message}, not started ${missing.join(', ')}`, { cause: err })
+    const reached = missing.map(id => [id, lastLogged(records, id), ...(starts === undefined ? [] : [starts.worker(id)])].join(' - '))
+    const still = starts === undefined ? '' : `, this process stood still ${starts.stoodStill()} ms at most`
+    throw new Error(`${err.message}, not started ${reached.join(', ')}${still}`, { cause: err })
   })
 }
 

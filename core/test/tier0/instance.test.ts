@@ -20,9 +20,9 @@ describe('the wait for every plugin to have started', () => {
 
   // core.ready is logged over a plugin whose start failed, so it says nothing of which plugins run
   it('fails naming each plugin that never started, in words a public log prints', async () => {
-    await write([up('links'), { event: 'plugin.failed', plugin: 'file-explorer' }, { event: 'core.ready' }])
+    await write([up('links'), { event: 'plugin.crashed', plugin: 'file-explorer', reason: 'start-timeout' }, { event: 'core.ready' }])
     const failed: Error = await pluginsStarted(data, ['file-explorer', 'links', 'mcp'], [], 100).then(() => new Error('passed'), (err: Error) => err)
-    expect(failed.message).toBe('waited 0.1 s for every plugin to start, not started file-explorer, mcp')
+    expect(failed.message).toBe('waited 0.1 s for every plugin to start, not started file-explorer - last logged crashed start-timeout, mcp - nothing logged')
     expect(publicMessage(`Error: ${failed.message}`)).toBe(failed.message)
   })
 
