@@ -763,9 +763,10 @@ function start(bridge: WindowBridge): void {
   void settings.load().then(() => {
     ui.arrangementLoaded(settings.arrangement)
     // The notes holding drafts open beside whatever the human works in, with no focus. The one kept last becomes current
-    // only with none current
-    void theNotes.reopen(id => {
-      if (views.current() === null) views.show(id, false)
+    // only with none current, and one that came late never takes the place of a view in front in main
+    void theNotes.reopen((id, late) => {
+      if (late && ui.viewInMain()) theLayers.schedule()
+      else if (views.current() === null) views.show(id, false)
     })
     return readViews()
   })
