@@ -1,0 +1,62 @@
+import { createHash } from 'node:crypto'
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { pageCopier } from './page-copy.ts'
+
+// One save fires several file system events on Windows, so the copy runs again before the last one is done. The stamp
+// must end as the hash of what the page is made of now, never of an older read that finished last
+// A write while a copy has the file open is refused on Windows, as it is for an editor saving then: tried again
+async function save(file: string, text: string): Promise<void> {
+  for (let tries = 0; ; tries++) {
+    try {
+      return await writeFile(file, text)
+    } catch (error) {
+      if (tries > 200) throw error
+      await new Promise(resolve => setImmediate(resolve))
+    }
+  }
+}
+
+describe('the bench copying its page', () => {
+  it('ends with the stamp of the newest content when copies overlap', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'page-copy-'))
+    const folders = { sdk: path.join(root, 'sdk'), editor: path.join(root, 'editor'), out: path.join(root, 'out'), stamp: path.join(root, 'stamp.ts') }
+    for (const folder of [folders.sdk, folders.editor, folders.out]) await mkdir(folder)
+    const copy = pageCopier(folders)
+    await writeFile(path.join(folders.sdk, 'hetu.css'), 'a {}')
+    await writeFile(path.join(folders.editor, 'index.html'), 'first')
+    await copy()
+    const wrong: number[] = []
+    for (let round = 0; round < 1500; round++) {
+      // Each save is followed by an event and a second event before the first copy is done
+      const pending: Promise<void>[] = []
+      for (let n = 0; n < 5; n++) {
+        await save(path.join(folders.editor, 'index.html'), `round ${round} save ${n}`)
+        pending.push(copy().catch(() => {}))
+        if (n < 4) await new Promise(resolve => setImmediate(resolve))
+      }
+      await Promise.all(pending)
+      const now = createHash('sha256').update(await readFile(path.join(folders.editor, 'index.html'))).update('a {}').digest('hex')
+      if (!(await readFile(folders.stamp, 'utf8')).includes(now)) wrong.push(round)
+    }
+    expect(wrong).toEqual([])
+  }, 60_000)
+
+  it('writes the same stamp for a touch that changes nothing', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'page-copy-'))
+    const folders = { sdk: path.join(root, 'sdk'), editor: path.join(root, 'editor'), out: path.join(root, 'out'), stamp: path.join(root, 'stamp.ts') }
+    for (const folder of [folders.sdk, folders.editor, folders.out]) await mkdir(folder)
+    await writeFile(path.join(folders.sdk, 'hetu.css'), 'a {}')
+    await writeFile(path.join(folders.editor, 'index.html'), 'page')
+    const copy = pageCopier(folders)
+    await copy()
+    const first = await readFile(folders.stamp, 'utf8')
+    await copy()
+    expect(await readFile(folders.stamp, 'utf8')).toBe(first)
+    await writeFile(path.join(folders.editor, 'index.html'), 'changed')
+    await copy()
+    expect(await readFile(folders.stamp, 'utf8')).not.toBe(first)
+  })
+})

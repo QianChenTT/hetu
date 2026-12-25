@@ -16,9 +16,9 @@ export const stopReasons = frozen([
   'place', 'cycle', 'entry', 'newer', 'role-taken',
   // found with no entry yet, waiting for the human's approval
   'new',
-  // its run: no ready in time, a start that threw, its way closed or flooded, a core module whose push threw, a worker
-  // the relay cut off for a message that wasn't text within the cap, a utility process that exited by itself, was
-  // killed or missed its beats and mcp-http-handler's bind on its port, taken by another program or failing otherwise
+  // its run: no ready in time, a start that threw or code that didn't load, its way closed or flooded, a core module
+  // whose push threw, a worker the relay cut off for a message that wasn't text within the cap, a utility process that
+  // exited by itself, was killed or missed its beats and mcp-http-handler's bind on its port, taken by another program or failing otherwise
   'start-timeout', 'start-failed', 'closed', 'flood', 'state-changed', 'malformed', 'exited', 'killed',
   'unresponsive', 'port-taken', 'bind-failed',
   // held back because the log or a control at start failed and hetu stopped

@@ -18,6 +18,13 @@ describe('the plugins manager\'s core actions', () => {
   it('writes core.refused as mcp-http-handler.refused through recording, coalesced by reason with the count as its weight', async () => {
     const { pluginsManager, link } = await harness()
     expect(await pluginsManager.serve(call(http, 'core.refused', { reason: 'host', count: 3 }))).toBeNull()
-    expect(link.coalesces).toEqual([{ event: 'mcp-http-handler.refused', fields: { reason: 'host' }, weight: 3 }])
+    expect(link.coalesces).toEqual([{ event: 'mcp-http-handler.refused', fields: { reason: 'host', countedBy: 'plugin' }, weight: 3 }])
+  })
+
+  // The floor's schema refuses the argument before it gets here, so this is the core's own answer if one ever did
+  it('says itself that the plugin counted, whatever an argument of that name says', async () => {
+    const { pluginsManager, link } = await harness()
+    await pluginsManager.serve(call(http, 'core.refused', { reason: 'host', count: 3, countedBy: 'core' }))
+    expect(link.coalesces.map(({ fields }) => fields)).toEqual([{ reason: 'host', countedBy: 'plugin' }])
   })
 })
