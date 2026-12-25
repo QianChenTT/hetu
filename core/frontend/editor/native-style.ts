@@ -18,7 +18,8 @@ const inlineCode = Decoration.mark({ class: 'cm-native-code' })
 // The drawer's own classes, which hidden marks' marks of the same kind use, so the two never differ
 const strong = Decoration.mark({ class: 'cm-hetu-strong' })
 const emphasis = Decoration.mark({ class: 'cm-hetu-em' })
-// Not the class of a plugin's link mark, which marks what a click with Ctrl or Cmd acts on
+// Not the class a plugin's link mark is drawn with. Some that wear that one open nothing either, such as a link in a
+// drawn table, so a class never says what a click opens
 const link = Decoration.mark({ class: 'cm-native-link' })
 const muted = Decoration.mark({ class: 'cm-hetu-muted' })
 // A note's own link, which the standard parse doesn't know
@@ -41,7 +42,9 @@ export function nativeMarks(state: EditorState, visible: readonly { from: number
         // The parse reads frontmatter's lines as Markdown, a closing --- as the underline of a title
         if (front >= 0 && node.to <= front) return false
         const heading = HEADING.exec(node.name)
-        if (heading !== null) lined(node.from, node.to, lineStyles[`h${heading[1]}` as 'h1'])
+        // A heading underlined with === or --- is styled down to the line above its underline, so the underline takes no
+        // room once a plugin hides it
+        if (heading !== null) lined(node.from, node.name.startsWith('Setext') ? doc.lineAt(node.to).from - 1 : node.to, lineStyles[`h${heading[1]}` as 'h1'])
         else if (node.name === 'FencedCode' || node.name === 'CodeBlock') lined(node.from, node.to, lineStyles.codeblock)
         else if (node.name === 'Blockquote') lined(node.from, node.to, lineStyles.quote)
         else if (node.name === 'HorizontalRule') lined(node.from, node.to, lineStyles.rule)
