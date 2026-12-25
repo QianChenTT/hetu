@@ -882,6 +882,28 @@ describe('a frame holding focus with no press seen', () => {
     expect(made.thefts).toEqual([])
   })
 
+  it('loses focus as it takes it again once the human moved on from the wait it was told in, another frame gone from that wait unseen', async () => {
+    const made = await inNote()
+    made.frames.place('board', 'w1', 'board', null)
+    await vi.advanceTimersByTimeAsync(0)
+    made.move(made.element)
+    vi.advanceTimersByTime(50)
+    // Another takes focus and loses it before the page looks at it, so it waits and is never parked
+    made.move(made.second, null)
+    made.move(made.title, 'back')
+    vi.advanceTimersByTime(1)
+    made.answer()
+    expect(made.thefts).toEqual(['title'])
+    made.move(made.note)
+    vi.advanceTimersByTime(100)
+    made.move(made.element)
+    vi.advanceTimersByTime(FOCUS_WATCH_MS)
+    expect(made.at()).toBe('title')
+    vi.advanceTimersByTime(1000)
+    expect(made.at()).toBe('note')
+    expect(made.thefts).toEqual(['title', 'note'])
+  })
+
   it('is told no later for another frame that takes focus while main is silent, each told once 500 ms after it took it, the note focused with the last', async () => {
     const made = await inNote()
     made.frames.place('board', 'w1', 'board', null)
