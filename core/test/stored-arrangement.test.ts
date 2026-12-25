@@ -421,13 +421,13 @@ describe('the four columns read once into a tree', () => {
   // columns bring a view back to the side it was hidden from, among the tabs there, and show the one just asked for
   const hiddenThree = [FILES, SEARCH, HISTORY]
   const size = { width: 1280, height: 775 }
-  const presses = (at: 'left' | 'right') => {
+  const threeHidden = (at: 'left' | 'right') => {
     const places = { [FILES]: [at, 0], [SEARCH]: [at, 1], [HISTORY]: [at, 2], [LINKS]: [at === 'left' ? 'right' : 'left', 0] } as Record<string, [string, number]>
     return fromColumns(placed(places, { hidden: hiddenThree }))!
   }
   const wrongAfter = (at: 'left' | 'right', order: readonly string[]): string[] => {
     const wrong: string[] = []
-    let arrangement = presses(at)
+    let arrangement = threeHidden(at)
     const done: string[] = []
     for (const key of order) {
       const back = showView(arrangement, key, fit(arrangement, () => ({}), size), () => ({}))
@@ -458,7 +458,7 @@ describe('the four columns read once into a tree', () => {
 
   it('brings a later view back to its side when the two before it were shown and put away again', () => {
     for (const at of ['left', 'right'] as const) {
-      let arrangement = presses(at)
+      let arrangement = threeHidden(at)
       const show = (key: string) => {
         const back = showView(arrangement, key, fit(arrangement, () => ({}), size), () => ({}))
         if (!back.ok) throw new Error(back.why)
@@ -492,7 +492,7 @@ describe('the four columns read once into a tree', () => {
           walk(next, trail, left - 1)
         }
       }
-      walk(presses(at), [], 7)
+      walk(threeHidden(at), [], 7)
     }
     expect(wrong).toStrictEqual([])
   })

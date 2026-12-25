@@ -106,14 +106,41 @@ describe('the views of one window back from the shelf', () => {
   it('a window put away whole comes back as one window in every order, left of the note as it stood', () => {
     const a = withRoot(row({ kind: 'leaf', key: 'files', tabs: ['files', 'search', 'history'] }, leaf(EDITOR)))
     const away = shelveWindow(a, 'files')
-    for (const order of [['files', 'search', 'history'], ['files', 'history', 'search'], ['search', 'files', 'history'], ['search', 'history', 'files'], ['history', 'files', 'search'], ['history', 'search', 'files']]) {
-      const back = order.reduce(show, away)
-      const own = windowOf(back.root, order[2]!)!
-      expect([own.key, [...own.tabs ?? []].sort()]).toEqual([order[2], ['files', 'history', 'search']])
+    // The tabs after each order of showing them. The last order is out of the order they stood in: a place keeps where a
+    // view stood among the tabs, not which of those still away stood before it
+    for (const [order, tabs] of [
+      [['files', 'search', 'history'], ['files', 'search', 'history']],
+      [['files', 'history', 'search'], ['files', 'search', 'history']],
+      [['search', 'files', 'history'], ['files', 'search', 'history']],
+      [['search', 'history', 'files'], ['files', 'search', 'history']],
+      [['history', 'files', 'search'], ['files', 'search', 'history']],
+      [['history', 'search', 'files'], ['files', 'history', 'search']],
+    ] as const) {
+      const back = order.reduce<Arrangement>(show, away)
+      const own = windowOf(back.root, order[2])!
+      expect([own.key, own.tabs]).toEqual([order[2], tabs])
       expect(back.root).toMatchObject({ axis: 'row', children: [own, leaf(EDITOR)] })
     }
-    // The second tab shown first still takes the first one in before it
-    expect(windowOf(['search', 'files', 'history'].reduce(show, away).root, 'files')!.tabs).toEqual(['files', 'search', 'history'])
+  })
+
+  it('tabs put away one at a time come back between the ones still on screen, the others still away', () => {
+    const a = withRoot(row({ kind: 'leaf', key: 'files', tabs: ['files', 'search', 'history'] }, leaf(EDITOR)))
+    const away = shelve(shelve(a, 'files'), 'history')
+    expect(windowOf(show(away, 'history').root, 'history')!.tabs).toEqual(['search', 'history'])
+  })
+
+  describe('a view that stood under a window of tabs comes back under it when the tab it stood by is still away', () => {
+    const a = withRoot(row(column({ kind: 'leaf', key: 'files', tabs: ['files', 'search'] }, leaf('history')), leaf(EDITOR)))
+    const under = row(column(leaf('search'), leaf('history')), leaf(EDITOR))
+
+    it('the whole window put away after it', () => {
+      const away = shelveWindow(shelve(a, 'history'), 'files')
+      expect(show(show(away, 'search'), 'history').root).toStrictEqual(under)
+    })
+
+    it('that one tab put away after it', () => {
+      expect(show(shelve(shelve(a, 'history'), 'files'), 'history').root).toStrictEqual(under)
+    })
   })
 
   it('a view joining a folded window opens it, and no tab of it folds it again', () => {
