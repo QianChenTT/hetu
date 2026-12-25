@@ -427,8 +427,7 @@ async function start(): Promise<void> {
       contents.ipc.on('hetu:own-edit', (event, told: unknown) => fromPage(event) && pageEdit(told, contents))
       // macOS's edited dot, which follows the note in front as the page told it until a quit starts. Nothing elsewhere
       contents.ipc.on('hetu:edited', (event, told: { edited?: unknown } | null) => {
-        if (!checkSender(event.senderFrame as SenderFrame | null, contents.mainFrame, 'editor')) return
-        if (!window.isDestroyed()) window.setDocumentEdited(told?.edited === true && !quitting.started())
+        if (fromPage(event) && !window.isDestroyed()) window.setDocumentEdited(told?.edited === true && !quitting.started())
       })
       // A frame's drag token ends with the page that framed it
       const unloaded = () => {
