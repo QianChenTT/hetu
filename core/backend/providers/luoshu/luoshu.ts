@@ -107,7 +107,8 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
   // Each note's size and modified time as last seen, from a walk once the watch began. An event for a note that still
   // matches, or for a path missing then and now, is no news: macOS hands a new watch changes from just before it began
   let stamps: Promise<Map<string, string>> = Promise.resolve(new Map())
-  // What a call of hetu's is making of each key on disk now: the stamp and hash the note will have, a null stamp for
+  // What a call of hetu's is making of each note on disk now, by its latch key, since a call can still run in a folder
+  // left while the folder picked has a note of the same name: the stamp and hash the note will have, a null stamp for
   // none. Kept until own and stamps hold it or the call was refused, since the sync of a folder can outlast settleMs. A
   // move whose two names share a key makes two things of it
   const landing = new Map<string, Landing[]>()
@@ -129,7 +130,7 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
     holding.set(callId, held)
   }
 
-  // act makes of each key what is given and records it. The latch on each key keeps two from one key
+  // act makes of each latch key what is given and records it. The latch on each keeps two calls from one key
   async function landed(makes: readonly [key: string, stamp: string | null, version?: string][], act: () => Promise<void>): Promise<void> {
     let end!: () => void
     const ended = new Promise<void>(resolve => {
@@ -290,7 +291,7 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
       // no note where it leads. The note lands on the path this look gives. The temp file is removed by the same path
       target = await unmoved(target, judged)
       const at = target
-      await landed([[at.key, stamp, made]], async () => {
+      await landed([[latchKey(at), stamp, made]], async () => {
         if (checked.file === null) await landNew(temp, at.absolute)
         else {
           // The note the version was checked on, still at the name by file id and at that version, so a note another
@@ -409,7 +410,7 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
     const { version: found, target, file } = await versionAt(prepared, looked, judged)
     if (found !== baseVersion || file === null) throw refused('stale')
     if (!(await holds(target.absolute, file))) throw refused('stale')
-    await landed([[target.key, null]], async () => {
+    await landed([[latchKey(target), null]], async () => {
       await trash(target.absolute)
       await syncDir(path.dirname(target.absolute))
       if (left(under)) return
@@ -452,7 +453,7 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
       to = await madeUnder(to, end(1))
       to = await unmoved(to, end(1))
     }
-    await landed([[from.key, null], [to.key, stampFrom(there)]], async () => {
+    await landed([[latchKey(from), null], [latchKey(to), stampFrom(there)]], async () => {
       if (!same) from = await linkedOver(source, from, to, there, end(0))
       else if (to.absolute !== from.absolute) {
         // The file looked at, at the name still, as before a write's rename
@@ -664,7 +665,7 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
         return
       }
       if (opening !== now) return
-      making = landing.get(target.key)?.find(one => one.stamp === stamp || (made !== null && one.version === made))
+      making = landing.get(latchKey(target))?.find(one => one.stamp === stamp || (made !== null && one.version === made))
       if (making === undefined) break
     }
     const at = fold(target.relative)
