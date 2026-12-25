@@ -112,6 +112,22 @@ describe('sandboxed plugins as workers', () => {
     expect(closedAt - at(crashed)).toBeLessThan(1500)
   })
 
+  it('fails a worker whose code is broken or throws at its top level at once, with none of its words in the log (EP-23.24)', async () => {
+    const dataDir = await dataWith({
+      broken: `const secretword = ;`,
+      throws: `throw new Error('secretword')`,
+      late: lifecycle(`setTimeout(() => { throw new Error('secretword') }, 0)`),
+    }, { readyMs: 60_000 })
+    await launch(dataDir)
+    for (const plugin of ['broken', 'throws']) await until(() => logged(dataDir, 'plugin.crashed', { plugin, reason: 'start-failed' }))
+    await until(() => logged(dataDir, 'plugin.started', { plugin: 'late' }))
+    // A crash of the plugin that threw once it ran would show within this time, which no event announces, so 500 ms is given
+    await new Promise(resolve => setTimeout(resolve, 500))
+    const all = await records(dataDir)
+    expect(all.filter(record => record.event === 'plugin.crashed').map(record => record.plugin).sort()).toEqual(['broken', 'throws'])
+    expect(JSON.stringify(all)).not.toContain('secretword')
+  })
+
   it('records a renderer that crashed, with the plugins it held, and each of their workers as crashed', async () => {
     const dataDir = await dataWith({ hello: lifecycle() })
     const app = await launch(dataDir)

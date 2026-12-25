@@ -136,6 +136,20 @@ describe('a plugin started in a worker', () => {
     expect(started).toBe(true)
   })
 
+  // The worker host page reads an error before a worker's first message as a script that never came up
+  it('says it runs before the plugin\'s start does, so an error start leaves is a running plugin\'s (EP-23.24)', async () => {
+    const self = scope()
+    const port = new FakePort()
+    let before: string[] | null = null
+    runInWorker(definePlugin({ start: () => { before = port.posted.map(String) } }), self)
+    expect(port.posted).toEqual([])
+    self.onmessage?.({ data: { v: 1, kind: 'port', limits }, ports: [port] })
+    port.gets(JSON.stringify({ v: 1, kind: 'init', id: 'hello', incarnation: 1, api: 1, deps: {}, lastStop: null, previousVersion: null }))
+    await vi.waitFor(() => expect(port.posted).toContain('{"v":1,"kind":"ready"}'))
+    expect(before).toEqual(['{"v":1,"kind":"pong"}'])
+    expect(port.posted).toEqual(['{"v":1,"kind":"pong"}', '{"v":1,"kind":"ready"}'])
+  })
+
   it('takes a port to the drawer any time after its port, and no second port', async () => {
     const self = scope()
     const seen: string[] = []

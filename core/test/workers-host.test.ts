@@ -27,8 +27,12 @@ class FakeWorker {
     this.listeners.push(listener)
   }
 
-  fail(): void {
-    for (const listener of this.listeners) listener({ preventDefault() {} })
+  // An error event as Chromium sends it, with the plugin's own words on it. Returns whether the page kept it to itself
+  fail(words: object = {}): boolean {
+    let prevented = false
+    const event = { ...words, preventDefault: () => { prevented = true } }
+    for (const listener of this.listeners) listener(event)
+    return prevented
   }
 }
 
@@ -163,6 +167,61 @@ describe('the worker host page', () => {
     expect(reports).toEqual([])
     page.terminate('search', 1)
     expect(main.posted).toEqual([])
+  })
+
+  // A script Chromium refused or couldn't fetch gives a bare event, one that doesn't parse or throws at its top level an
+  // event with the plugin's own words
+  it.each([
+    ['couldn\'t load', {}],
+    ['threw at its top level', Object.fromEntries(['message', 'filename', 'lineno', 'colno', 'error'].map(name => [name, 'the plugin\'s words']))],
+  ])('ends a worker whose script %s and tells main at once in fixed words alone (EP-23.24)', (_name, words) => {
+    const { worker, own, main, reports } = running()
+    expect(worker.fail(words)).toBe(true)
+    expect(worker.ended).toBe(true)
+    expect(own.closed).toBe(true)
+    expect(reports).toEqual([{ kind: 'cutoff', id: 'search', incarnation: 1, reason: 'start-failed' }])
+    expect(main.posted).toEqual([])
+    // main's port is the router's to close, so the reason reaches main first
+    expect(main.closed).toBe(false)
+  })
+
+  it('tells main once of a script that failed, however many errors come, and nothing for a worker main ended (EP-23.24)', () => {
+    const { worker, reports } = running()
+    for (let i = 0; i < 100; i++) worker.fail()
+    expect(reports).toHaveLength(1)
+    const ended = running()
+    ended.page.terminate('search', 1)
+    ended.worker.fail()
+    expect(ended.reports).toEqual([])
+  })
+
+  it('fails one start alone: another worker runs on and the next start of the same plugin runs (EP-23.24)', () => {
+    const { page, workers, reports } = running()
+    page.start(start('git'), new FakePort())
+    workers[0].fail()
+    expect(workers[1].ended).toBe(false)
+    page.start(start('search', 2), new FakePort())
+    expect(workers).toHaveLength(3)
+    // An error of the first start that comes late says nothing about the second
+    workers[0].fail()
+    expect(workers[2].ended).toBe(false)
+    expect(reports).toHaveLength(1)
+  })
+
+  it.each([
+    ['to main', (parts: ReturnType<typeof running>) => parts.own.gets('{"v":1,"kind":"pong"}')],
+    ['to the drawer', (parts: ReturnType<typeof running>) => {
+      parts.page.drawer('search', 1, new FakePort())
+      parts.inner[1].port1.gets('{"v":1,"kind":"call"}')
+    }],
+  ])('only keeps an error to itself once the worker sent a message %s (EP-23.24)', (_name, speak) => {
+    const parts = running()
+    speak(parts)
+    expect(parts.worker.fail({ message: 'the plugin\'s words' })).toBe(true)
+    expect(parts.worker.ended).toBe(false)
+    expect(parts.reports).toEqual([])
+    parts.own.gets('{"v":1,"kind":"ready"}')
+    expect(parts.main.posted.at(-1)).toBe('{"v":1,"kind":"ready"}')
   })
 
   it('drops a message over the rate, as the router does', () => {
