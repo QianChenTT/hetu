@@ -1,8 +1,8 @@
-// Tier 0: packs the driven build and stamps what it was packed from, or with --reuse keeps the one packed if the tree
-// is still the one stamped, then runs tier 0's real tests on it with the shipped plugin zip, each instance's record
-// under one run folder. Arguments after the options go to vitest, a test file's name among them. With --public-log
-// vitest's own output stays in the run folder and only what public-report.ts lets out is printed, for a log anyone can
-// read, and a skipped test fails the run
+// Tier 0: packs the driven build and stamps what it was packed from, or with --reuse keeps the one packed if nothing
+// but core/test changed since, says which build it drives, then runs tier 0's real tests on it with the shipped plugin
+// zip, each instance's record under one run folder. Arguments after the options go to vitest, a test file's name among
+// them. With --public-log vitest's own output stays in the run folder and only what public-report.ts lets out is
+// printed, for a log anyone can read, and a skipped test fails the run
 import { spawnSync } from 'node:child_process'
 import { closeSync, openSync } from 'node:fs'
 import { mkdir, readdir, readFile } from 'node:fs/promises'
@@ -10,7 +10,7 @@ import path from 'node:path'
 import { packageHetu } from '../core/build/package.ts'
 import { passArgs, type Pass } from '../core/test/tier0/passes.ts'
 import { publicReport, timingLines } from '../core/test/tier0/public-report.ts'
-import { checkReuse, readBuildStamp, stampBuild, treeState } from '../core/test/tier0/provenance.ts'
+import { buildLine, checkReuse, readBuildStamp, stampBuild, treeState } from '../core/test/tier0/provenance.ts'
 
 const repo = path.join(import.meta.dirname, '..')
 const args = process.argv.slice(2)
@@ -18,13 +18,17 @@ const reuse = args.includes('--reuse')
 const publicLog = args.includes('--public-log')
 const forVitest = args.filter(arg => arg !== '--reuse' && arg !== '--public-log')
 const out = path.join(repo, 'dist-package', 'driven')
-if (reuse) checkReuse(await readBuildStamp(out), treeState(repo))
-else {
+if (reuse) {
+  const stamp = await readBuildStamp(out)
+  checkReuse(stamp, treeState(repo))
+  console.log(buildLine(stamp, true))
+} else {
   // Read before the pack, which reads the tree as it is then
   const tree = treeState(repo)
   await packageHetu({ target: 'dir', locked: false, out })
   const stamp = await stampBuild(out, repo, false)
-  if (stamp.state !== tree.state) throw new Error('the tree changed while it was packed: pack again')
+  if (stamp.inputs !== tree.inputs) throw new Error('the tree changed while it was packed: pack again')
+  console.log(buildLine(stamp, false))
 }
 const run = path.join(repo, 'dist-package', 'tier0', new Date().toISOString().replace(/[:.]/g, '-'))
 await mkdir(run, { recursive: true })

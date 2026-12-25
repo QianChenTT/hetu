@@ -82,8 +82,14 @@ async function closeRaw(instance: Instance, editor: Page): Promise<void> {
   await until(async () => !(await editor.locator('#raw').isVisible()), 'Real text closed')
 }
 
-// Drags a divider so the editor's box loses this many pixels on the side the divider moves, or gains them when negative
+// Drags a divider so the editor's box loses this many pixels on the side the divider moves, or gains them when negative.
+// A press on a divider that travels 4 px or less is a click and moves nothing, so a smaller step is two drags: back past
+// it, then on
 async function shrinkEditor(instance: Instance, editor: Page, divider: typeof LEFT | typeof BOTTOM, by: number): Promise<void> {
+  if (by !== 0 && Math.abs(by) <= 4) {
+    await shrinkEditor(instance, editor, divider, -10)
+    return shrinkEditor(instance, editor, divider, by + 10)
+  }
   const side = divider === LEFT ? 'width' : 'height'
   const locator = editor.locator(`#base .hetu-divider[aria-label="${divider}"]`)
   const before = await boxOf(editor, EDITOR)

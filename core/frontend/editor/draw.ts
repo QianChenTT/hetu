@@ -1,8 +1,8 @@
 import type { NodeEventType, Payload, PayloadType, UiNode } from '../../api/ui.ts'
-import { dividerRange, stepSizes } from './drag.ts'
+import { dividerRange, type ColumnDivider, columnMove, columnRange, stepSizes } from './drag.ts'
 import { dividerDelta } from './keys.ts'
 import { dividerName } from './layout/arrange.ts'
-import { SKELETON } from './ui-port.ts'
+import { LAYOUT_OWNER, SKELETON } from './ui-port.ts'
 
 // One plugin's tree drawn with the drawer's own elements. Nodes are kept by id, so a redraw changes elements in place
 // and an input keeps its focus and what is typed. Styles go in as values with style.setProperty, already checked
@@ -195,6 +195,8 @@ export class TreeView {
   }
 
   private writes = 0
+  // The arrow presses a focused divider is in the middle of
+  private readonly arrows = new WeakMap<HTMLElement, ReturnType<typeof arrowSteps>>()
 
   // A property set only when it differs, counted
   private put(element: HTMLElement, name: string, value: string): void {
@@ -368,10 +370,16 @@ export class TreeView {
     this.put(element, 'flex-direction', node.direction)
     const ordered: HTMLElement[] = []
     const filler = fillerOf(node.sizes, children.length)
+    // In hetu's own layout the sides narrow together in a window too narrow for their set widths, each down to its least.
+    // A plugin's split keeps the sizes it set
+    const shrink = this.owner === LAYOUT_OWNER && node.direction === 'row' ? 1 : 0
+    // While the human drags a divider the children stay as the drag left them, whatever draws again meanwhile
+    const dragged = element.dataset.dragged !== undefined
     children.forEach((child, at) => {
       const size = node.sizes?.[at]
       const last = at === children.length - 1
-      const flex = at === filler || size === undefined ? '1 1 0' : `0 0 ${size}px`
+      const drawn = at === filler || size === undefined ? '1 1 0' : `0 ${shrink} ${size}px`
+      const flex = dragged ? child.style.flex || drawn : drawn
       const min = node.direction === 'row' ? 'min-width' : 'min-height'
       this.place(this.heldOf(child), { row: false, style: { flex, [min]: `${node.min?.[at] ?? 0}px` } })
       ordered.push(child)
@@ -394,6 +402,7 @@ export class TreeView {
     divider.setAttribute('role', 'separator')
     divider.setAttribute('aria-orientation', node.direction === 'row' ? 'vertical' : 'horizontal')
     divider.addEventListener('focus', () => this.announce(divider))
+    divider.addEventListener('blur', () => this.arrows.delete(divider))
     divider.addEventListener('keydown', event => {
       const delta = event.isTrusted && !event.altKey && !event.ctrlKey && !event.metaKey ? dividerDelta(event.key, node.direction) : null
       if (delta === null) return
@@ -421,9 +430,13 @@ export class TreeView {
   // divider with nothing laid out says nothing and stays out of the Tab order
   announce(divider: HTMLElement): void {
     const at = this.splitOf(divider)
-    const sizes = at === null ? [] : setSizesOf(splitChildren(at.split), at.spec.direction, at.spec)
-    if (at === null || sizes.every(size => size === 0)) return
-    const { now, min, max } = dividerRange(sizes, at.spec.min, Number(divider.dataset.divider))
+    if (at === null) return
+    const children = splitChildren(at.split)
+    const sizes = standingSizesOf(children, at.spec.direction, at.spec)
+    if (sizes.every(size => size === 0)) return
+    const index = Number(divider.dataset.divider)
+    const column = columnDividerOf(children, at.spec, sizes, index)
+    const { now, min, max } = column === null ? dividerRange(sizes, at.spec.min, index) : columnRange(column)
     divider.setAttribute('aria-valuenow', String(now))
     divider.setAttribute('aria-valuemin', String(min))
     divider.setAttribute('aria-valuemax', String(max))
@@ -436,9 +449,15 @@ export class TreeView {
     const at = this.splitOf(divider)
     if (at === null) return null
     const children = splitChildren(at.split)
-    const sizes = stepSizes(setSizesOf(children, at.spec.direction, at.spec), at.spec.min, Number(divider.dataset.divider), delta)
-    sizeChildren(children, at.spec, sizes)
-    return sizes
+    const index = Number(divider.dataset.divider)
+    if (narrowableSetSizes(children).every(size => size === null)) {
+      const { sizes } = dividerMoves(children, at.spec, index)(delta)
+      sizeChildren(children, at.spec, sizes)
+      return sizes
+    }
+    let run = this.arrows.get(divider)
+    if (run === undefined || !run.holds(children)) this.arrows.set(divider, run = arrowSteps(children, at.spec, index))
+    return run.step(delta)
   }
 
   // Every divider of the tree announcing where it stands, which the page asks once the boxes are laid out
@@ -602,17 +621,99 @@ export function sizesOf(children: readonly HTMLElement[], direction: 'row' | 'co
   return children.map(child => (direction === 'row' ? child.getBoundingClientRect().width : child.getBoundingClientRect().height))
 }
 
-// The sizes a split last set on its children: each child's flex basis where it was given one in pixels, the filler what
-// the split has left for it, neither under the child's minimum, which it is drawn at in a split too small for them all.
-// A child with nothing set yet is read as drawn. A step or a drag starts from these, since a border or padding makes a
-// child draw over its set size and a step from the drawn size would carry the difference
-export function setSizesOf(children: readonly HTMLElement[], direction: 'row' | 'column', spec: Extract<UiNode, { kind: 'split' }>): number[] {
+// The flex basis in pixels a child was set to, null for one that takes what the others leave
+function basisOf(child: HTMLElement): number | null {
+  const basis = child.style.flexGrow === '0' ? /^(\d+(?:\.\d+)?)px$/.exec(child.style.flexBasis) : null
+  return basis === null ? null : Number(basis[1])
+}
+
+// Whether a child was set a size it may be drawn under once its split runs out of room, true when it has room too
+function mayNarrow(child: HTMLElement): boolean {
+  return child.style.flexGrow === '0' && child.style.flexShrink === '1'
+}
+
+// What each child that may be drawn narrower than it was set was set to, null for the others
+export function narrowableSetSizes(children: readonly HTMLElement[]): (number | null)[] {
+  return children.map(child => (mayNarrow(child) ? basisOf(child) : null))
+}
+
+// The divider as hetu's own columns move it, null in a split whose children don't narrow
+function columnDividerOf(children: readonly HTMLElement[], spec: Extract<UiNode, { kind: 'split' }>, from: readonly number[], index: number): ColumnDivider | null {
+  const set = narrowableSetSizes(children)
+  const room = set.every(size => size === null) ? null : roomOf(children[0]?.parentElement ?? null, spec.direction)
+  return room === null ? null : { set, min: spec.min, from, room, index }
+}
+
+// The moves of one divider from where its split stands now, as a drag or an arrow key makes them: the sizes a move by
+// delta leaves the children set to and whether the owner keeps them
+export function dividerMoves(children: readonly HTMLElement[], spec: Extract<UiNode, { kind: 'split' }>, index: number): (delta: number) => { sizes: number[], kept: boolean } {
+  const from = standingSizesOf(children, spec.direction, spec)
+  const column = columnDividerOf(children, spec, from, index)
+  if (column === null) return delta => ({ sizes: stepSizes(from, spec.min, index, delta), kept: true })
+  const unmoved = from.map((size, at) => column.set[at] ?? size)
+  return delta => {
+    const moved = columnMove(column, delta)
+    return { sizes: moved ?? unmoved, kept: moved !== null }
+  }
+}
+
+// A divider held by the pointer: move follows it and end answers the sizes to keep, null to keep none. In hetu's own
+// layout nothing moves before the press is a drag, so a click that wobbles keeps and draws nothing. A cancelled pointer
+// puts every child back as the press found it
+export function dividerHold(children: readonly HTMLElement[], spec: Extract<UiNode, { kind: 'split' }>, index: number, own: boolean): { move: (delta: number, dragging: boolean) => void, end: (how: 'drop' | 'click' | 'cancel') => number[] | null } {
+  const found = children.map(child => child.style.flex)
+  const moves = dividerMoves(children, spec, index)
+  let last = moves(0)
+  return {
+    move(delta, dragging) {
+      if (own && !dragging) return
+      last = moves(delta)
+      sizeChildren(children, spec, last.sizes)
+    },
+    end(how) {
+      if (how === 'cancel') {
+        children.forEach((child, at) => child.style.setProperty('flex', found[at] as string))
+        return null
+      }
+      return (own && how === 'click') || !last.kept ? null : last.sizes
+    },
+  }
+}
+
+// The arrow presses on one divider of hetu's own columns, counted from where the first found them as one drag is, so
+// the opposite arrow gives back what a press took, the pushed side's set width too. A press that moves nothing is not
+// counted. holds answers whether the columns still stand as the last press left them
+export function arrowSteps(children: readonly HTMLElement[], spec: Extract<UiNode, { kind: 'split' }>, index: number): { step: (delta: number) => number[] | null, holds: (now: readonly HTMLElement[]) => boolean } {
+  const move = dividerMoves(children, spec, index)
+  const room = () => roomOf(children[0]?.parentElement ?? null, spec.direction)
+  const began = room()
+  let total = 0
+  let last = move(0).sizes
+  return {
+    step(delta) {
+      const { sizes } = move(total + delta)
+      if (sizes.every((size, at) => size === last[at])) return null
+      total += delta
+      last = sizes
+      sizeChildren(children, spec, sizes)
+      return sizes
+    },
+    holds: now => room() === began && narrowableSetSizes(now).every((size, at) => now[at] === children[at] && (size === null || size === last[at])),
+  }
+}
+
+// The sizes a split's children stand at: each child's flex basis where it was given one in pixels and keeps it, the
+// filler what the split has left for it, neither under the child's minimum, which it is drawn at in a split too small
+// for them all. A child that narrows with its split or has nothing set yet is read as drawn. A step or a drag starts
+// from these: a child that keeps its set size draws over it with a border or padding, and a step from the drawn size
+// would carry the difference. The columns of hetu's layout, which narrow, have neither
+export function standingSizesOf(children: readonly HTMLElement[], direction: 'row' | 'column', spec: Extract<UiNode, { kind: 'split' }>): number[] {
   const drawn = sizesOf(children, direction)
   const filler = fillerOf(spec.sizes, children.length)
   const least = (at: number) => spec.min?.[at] ?? 0
   const sizes = children.map((child, at) => {
-    const basis = child.style.flexGrow === '0' ? /^(\d+(?:\.\d+)?)px$/.exec(child.style.flexBasis) : null
-    return basis === null ? (drawn[at] as number) : Math.max(least(at), Number(basis[1]))
+    const basis = mayNarrow(child) ? null : basisOf(child)
+    return basis === null ? (drawn[at] as number) : Math.max(least(at), basis)
   })
   const room = roomOf(children[0]?.parentElement ?? null, direction)
   const others = sizes.reduce((sum, size, at) => (at === filler ? sum : sum + size), 0)
@@ -637,7 +738,7 @@ function roomOf(split: HTMLElement | null, direction: 'row' | 'column'): number 
 // The children sized as a divider's move leaves them, the one that takes what the others leave still taking it
 export function sizeChildren(children: readonly HTMLElement[], spec: Extract<UiNode, { kind: 'split' }>, sizes: readonly number[]): void {
   const filler = fillerOf(spec.sizes, children.length)
-  children.forEach((child, at) => child.style.setProperty('flex', at === filler ? '1 1 0' : `0 0 ${sizes[at]}px`))
+  children.forEach((child, at) => child.style.setProperty('flex', at === filler ? '1 1 0' : `0 ${mayNarrow(child) ? 1 : 0} ${sizes[at]}px`))
 }
 
 // The child of a split that takes the space the others leave: the one sized 0, else the last

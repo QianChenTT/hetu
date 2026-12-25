@@ -27,6 +27,7 @@ function starting(options: { past?: 'up' | 'ended', stopped?: StoppedMode, later
       did.push('editor')
       editor = true
     },
+    coreUp: () => did.push('check'),
     ready: () => did.push('ready'),
   })
   return {
@@ -52,10 +53,20 @@ describe('the windows at start', () => {
     expect(did).toEqual([])
     pastCore()
     await settled()
-    expect(did).toEqual(['editor'])
+    expect(did).toEqual(['editor', 'check'])
     end()
     await run
-    expect(did).toEqual(['editor', 'ready'])
+    expect(did).toEqual(['editor', 'check', 'ready'])
+  })
+
+  it('starts the first update check once the core is up, with a plugin still holding the start, and once alone (EP-46.4)', async () => {
+    const { did, pastCore, end, run } = starting()
+    pastCore()
+    await settled()
+    expect(did).toEqual(['editor', 'check'])
+    end()
+    await run
+    expect(did).toEqual(['editor', 'check', 'ready'])
   })
 
   it('opens no second editor when one is already open once the core is up (EP-13.7)', async () => {
@@ -63,7 +74,7 @@ describe('the windows at start', () => {
     pastCore()
     end()
     await run
-    expect(did).toEqual(['ready'])
+    expect(did).toEqual(['check', 'ready'])
   })
 
   it('opens no editor in the stopped mode, only the stopped mode once the start ended (EP-46.1)', async () => {
@@ -82,7 +93,7 @@ describe('the windows at start', () => {
     await settled()
     end()
     await run
-    expect(did).toEqual(['editor'])
+    expect(did).toEqual(['editor', 'check'])
   })
 
   it('opens nothing once a quit started (EP-46.1)', async () => {
@@ -110,6 +121,16 @@ describe('the windows at start', () => {
     expect(did).toEqual([])
     end()
     await run
-    expect(did).toEqual(['editor', 'ready'])
+    expect(did).toEqual(['editor', 'check', 'ready'])
+  })
+
+  it('still starts the first update check, once, when a start ended before the core was up with no stop (EP-46.4)', async () => {
+    const { did, pastCore, end, run } = starting({ past: 'ended' })
+    pastCore()
+    await settled()
+    expect(did).not.toContain('check')
+    end()
+    await run
+    expect(did.filter(step => step === 'check')).toEqual(['check'])
   })
 })

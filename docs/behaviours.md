@@ -182,6 +182,8 @@ Tier 0's other tests, by file
 - a note's life on the driven build > finds a note whose path has a space in Search and opens it from its row
 - a note's life on the driven build > types into a note and saves it with ⌘S through main
 - a note's life on the driven build > creates a new note from Files and types next
+- a note's life on the driven build > opens a new note whose write is slow behind the note in front, one Enter in Files from it
+- a note's life on the driven build > opens no new note whose write is slow once the person opened another meanwhile
 - a note's life on the driven build > closes the Views menu with Escape and gives focus back to the note
 - a note's life on the driven build > closes Real text with Escape and gives focus back to the note
 - a note's life on the driven build > opens Real text by its key in place of the open Views menu (T-52)

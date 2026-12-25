@@ -1,6 +1,6 @@
-// What a tier 0 run says where its log is public and the plugins are not: each test's title, state and time, where in
-// hetu's own code a failure stands and a message only when its first line is of a kind hetu's own code writes. Anything
-// else in a failure (page text, an element's markup, a page's stack) may come from the plugins and is withheld
+// What a tier 0 run says where its log is public: each test's title, state and time, where in hetu's own code a failure
+// stands and a message only when its first line is of a kind hetu's own code writes. Anything else in a failure (page
+// text, an element's markup, a page's stack) may come from the plugins and is withheld
 import type { Report } from './faults/outcome.ts'
 import type { Sample, Summary } from './timing.ts'
 

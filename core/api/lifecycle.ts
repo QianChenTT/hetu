@@ -21,7 +21,7 @@ export const stopReasons = frozen([
   // killed or missed its beats and mcp-http-handler's bind on its port, taken by another program or failing otherwise
   'start-timeout', 'start-failed', 'closed', 'flood', 'state-changed', 'malformed', 'exited', 'killed',
   'unresponsive', 'port-taken', 'bind-failed',
-  // held back because the log or the install list failed and hetu stopped
+  // held back because the log or a control at start failed and hetu stopped
   'control-failed',
   // who stopped it: the human's switch, the human, the core's own shutdown, an update or a removal. A core plugin
   // Recover reset waits for Restart hetu
@@ -88,6 +88,8 @@ export const ready = z.strictObject({ ...head, kind: z.literal('ready') })
 export const stop = z.strictObject({ ...head, kind: z.literal('stop'), graceMs: z.int().nonnegative() })
 export type Stop = z.infer<typeof stop>
 
+// From the plugin once its stop is done. With no stop asked it says start threw, which ends a starting run as
+// start-failed, and after ready it counts for nothing. A half whose start threw still answers a later stop with another
 export const stopped = z.strictObject({ ...head, kind: z.literal('stopped') })
 
 // The heartbeat on a worker's port. A plugin that misses heartbeatMisses in a row reads unresponsive until it answers
