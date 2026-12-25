@@ -209,6 +209,8 @@ describe('the core actions', () => {
     ['core.refused', { reason: 'refused at the door', count: 1 }, false],
     ['core.refused', { reason: 'token', count: 1, host: 'evil.example' }, false],
     ['core.refused', { reason: 'token', count: 1, plugin: 'search' }, false],
+    // The core says who counted, so a plugin can't name it
+    ['core.refused', { reason: 'token', count: 1, countedBy: 'core' }, false],
     ['core.bindFailed', { reason: 'port-taken' }, true],
     ['core.bindFailed', { reason: 'bind-failed' }, true],
     ['core.bindFailed', { reason: 'crashed' }, false],

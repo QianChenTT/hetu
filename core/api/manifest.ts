@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import * as z from 'zod'
 import { capabilities, folderCapabilities, screenText, text } from './capabilities.ts'
 import type { RefusalCode } from './envelope.ts'
 import { guardableActions, localName, MAX_NAME_LENGTH, pluginId } from './ids.ts'

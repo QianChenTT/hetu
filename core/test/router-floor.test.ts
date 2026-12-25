@@ -327,7 +327,7 @@ describe('the floor', () => {
     expect(gate.asked).toEqual([])
     router.close()
     await tick()
-    expect(log.events('mcp-http-handler.refused').map(record => record.fields)).toEqual([{ reason: 'host', count: 3 }])
+    expect(log.events('mcp-http-handler.refused').map(record => record.fields)).toEqual([{ reason: 'host', countedBy: 'plugin', count: 3 }])
   })
 
   it.each(['on', 'off', 'failed'] as const)('hands core.bindFailed from http\'s host half on its utility port to the plugins manager with the gate %s, asking no gate', async state => {

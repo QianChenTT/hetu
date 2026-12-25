@@ -24,7 +24,8 @@ describe('grants snapshot versions', () => {
     await made.pluginsManager.apply({ kind: 'limit.set', constant: 'readyMs', value: 20000, plugin: null })
     expect(made.pluginsManager.view()).toBe(3)
     expect(gate.views).toEqual([1, 2, 3])
-    expect(made.link.changes).toBeGreaterThan(changes)
+    // The router judges its open calls again once for each change
+    expect(made.link.changes).toBe(changes + 2)
     // The router refuses an answer made on an older one, so what the gate holds is what the router compares
     expect(made.pluginsManager.limits().all.readyMs).toBe(20000)
   })

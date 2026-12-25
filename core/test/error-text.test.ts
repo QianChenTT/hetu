@@ -28,6 +28,7 @@ export const listed: readonly Place[] = [
   { place: 'backend/runtime/windows.ts', text: "console.error(`the editor page didn't load", hits: 1, why: 'the main process console, when the editor page does not load' },
   { place: 'backend/runtime/windows.ts', text: "console.error(`the trusted page didn't load", hits: 1, why: 'the main process console, when the trusted page does not load' },
   { place: 'backend/runtime/workers.ts', text: "console.error(`the worker host page didn't load", hits: 1, why: 'the main process console, when a worker host page does not load' },
+  { place: 'frontend/editor/parse-limits.ts', text: "error.message.includes('call stack')", hits: 1, why: 'tells a full stack from any other RangeError, shown to no one' },
 ]
 
 type Fn = Node & { params: Node[] }

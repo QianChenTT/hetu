@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import * as z from 'zod'
 import { MAX_NAME_LENGTH } from './ids.ts'
 
 // The manifest's version grammar: three whole numbers and no ranges, since everything in v1 ships together

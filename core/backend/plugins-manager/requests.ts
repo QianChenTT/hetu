@@ -19,6 +19,8 @@ export const CONFIRM_RECORD_MS = 10_000
 // What the requests need from the plugins manager, which owns the state
 export type RequestHost = {
   effect(change: Change): ChangeEffect
+  // Whether the core would refuse the change's Confirm as hetu stands, so it is never held
+  refuses(change: Change): boolean
   // The digest of the state files the change reads, read from disk
   fingerprint(change: Change): Promise<string>
   // Runs work with no other change applying meanwhile
@@ -51,6 +53,9 @@ export type RequestHost = {
 }
 
 export type RequestAnswer = { applied: true } | { held: string }
+
+// Why a request isn't held: not-granted for one the core would refuse to confirm, throttled with no place left for it
+export type HoldRefusal = { code: 'throttled' | 'not-granted' }
 
 // raisedBy is the plugin whose call raised the request, null for one a window or the core raised. at is the clock time
 // it was raised and until the clock time it lapses at, null for one that waits until answered
@@ -150,7 +155,7 @@ export class Requests {
   // A request a plugin's call or the core raised: never applied at once, since nobody clicked anything. A plugin may
   // hold open requests up to its limit, the same change asked again finds its id. source names whose places it takes,
   // the plugin or the core unless one is named
-  raise(change: Change, raisedBy: string | null, limit: number, source?: string): string | { code: 'throttled' } {
+  raise(change: Change, raisedBy: string | null, limit: number, source?: string): string | HoldRefusal {
     const key = canonical(change)
     const window = raisedBy === null ? 'core' : 'plugin'
     return this.hold(change, key, { ...fieldsOf(change, key), window }, raisedBy, limit, source ?? raisedBy ?? 'core')
@@ -159,7 +164,9 @@ export class Requests {
   // source names whose places the request takes: a window role, the core or the plugin that raised it
   private hold(
     change: Change, key: string, fields: Record<string, Field>, raisedBy: string | null, limit: number, source: string,
-  ): string | { code: 'throttled' } {
+  ): string | HoldRefusal {
+    // First, so nothing raised once hetu stopped stands before the choice the stopped page offers
+    if (this.host.refuses(change)) return { code: 'not-granted' }
     this.lapse()
     // The same change asked again finds the request and leaves its lapse where it was
     for (const one of this.held.values()) if (one.key === key) return one.id

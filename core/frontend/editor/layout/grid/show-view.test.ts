@@ -1,0 +1,151 @@
+// Showing a view: dropped from the queue onto a window, asked back, or arriving by itself
+import { describe, expect, it } from 'vitest'
+import { showView, drop, EDITOR, fit, leavesOf, shelve } from './index.ts'
+import type { Arrangement, Dropped, Key } from './index.ts'
+import { column, leaf, row, sizeOf, withRoot } from './fixture.ts'
+
+const NINE = { width: 900, height: 700 }
+const crowded = (extra: Partial<Arrangement> = {}): Arrangement => withRoot(
+  row(leaf('files'), leaf('search'), column(leaf(EDITOR), row(leaf('footnotes'), leaf('images'))), leaf('links'), leaf('history')),
+  { recent: { files: 6, footnotes: 5, history: 4, images: 3, links: 2, search: 1 }, ...extra },
+)
+const ok = (d: Dropped): Extract<Dropped, { ok: true }> => { if (!d.ok) throw new Error(`refused: ${d.why}`); return d }
+
+describe('a waiting view dropped on a window', () => {
+  it('joins the target’s tabs and moves nobody else, the editor stays where it is', () => {
+    const a = crowded()
+    const f = fit(a, sizeOf, NINE)
+    const waiting = f.queued[0]!
+    const target = [...f.windows.keys()].find(k => k !== EDITOR && k !== 'footnotes')!
+    const done = ok(drop(a, waiting, target, 'middle', f, sizeOf))
+    const after = fit(done.arrangement, sizeOf, NINE)
+    const [was, now] = [f.windows.get(EDITOR)!, after.windows.get(EDITOR)!]
+    expect(Math.abs(was.x - now.x)).toBeLessThanOrEqual(2)
+    expect(Math.abs(was.width - now.width)).toBeLessThanOrEqual(2)
+    expect(now.y).toBe(was.y)
+    expect(done.arrangement.shelf).toEqual([])
+    expect(after.queued).toEqual(f.queued.filter(k => k !== waiting))
+    expect(done.pushed).toEqual([])
+    expect(leavesOf(done.arrangement.root)).toContain(target)
+  })
+
+  it('never takes the editor’s window, whichever way the view waits', () => {
+    const a = crowded()
+    const f = fit(a, sizeOf, NINE)
+    expect(drop(a, f.queued[0]!, EDITOR, 'middle', f, sizeOf)).toEqual({ ok: false, why: 'note-alone' })
+    const shelved = shelve(a, 'links')
+    expect(drop(shelved, 'links', EDITOR, 'middle', fit(shelved, sizeOf, NINE), sizeOf)).toEqual({ ok: false, why: 'note-alone' })
+    const roomy = withRoot(row(leaf('files'), leaf(EDITOR), leaf('links')))
+    expect(drop(roomy, 'files', EDITOR, 'middle', fit(roomy, sizeOf, { width: 1920, height: 1080 }), sizeOf)).toEqual({ ok: false, why: 'note-alone' })
+  })
+
+  it('names the views a drop sends to the queue and the box the view lands in', () => {
+    const a = withRoot(row(leaf('files'), leaf(EDITOR), leaf('links')), { shelf: [{ key: 'history', by: 'hand' }] })
+    const room = { width: 1000, height: 800 }
+    const done = ok(drop(a, 'history', EDITOR, 'right', fit(a, sizeOf, room), sizeOf))
+    // Links declares the larger minimum of the two, so it is the one that waits
+    expect(done.pushed).toEqual(['links'])
+    expect(done.landing).toMatchObject({ width: expect.any(Number) })
+    expect(done.landing!.width).toBeGreaterThanOrEqual(200)
+  })
+})
+
+describe('bring a view back', () => {
+  it('a view queued for room ranks first and the lowest ranked shown view gives way', () => {
+    const a = crowded()
+    const f = fit(a, sizeOf, NINE)
+    const waiting = f.queued[0]
+    const done = ok(showView(a, waiting, f, sizeOf))
+    const after = fit(done.arrangement, sizeOf, NINE)
+    expect(after.queued).not.toContain(waiting)
+    expect(done.pushed.length).toBeGreaterThan(0)
+    expect(done.pushed).not.toContain(waiting)
+    expect(done.arrangement.shelf).toEqual([])
+    expect(done.arrangement.root).toEqual(a.root)
+  })
+
+  it('a view on the shelf returns beside the window it left from', () => {
+    const a = withRoot(row(leaf('files'), column(leaf(EDITOR), leaf('footnotes')), leaf('links')))
+    const away = shelve(a, 'footnotes')
+    expect(away.shelf[0]).toMatchObject({ key: 'footnotes', by: 'hand', place: { near: EDITOR, edge: 'bottom' } })
+    const room = { width: 1280, height: 800 }
+    const back = ok(showView(away, 'footnotes', fit(away, sizeOf, room), sizeOf))
+    expect(back.arrangement.root).toEqual(a.root)
+    expect(back.arrangement.shelf).toEqual([])
+  })
+
+  it('a view that stood beside a split of several windows returns beside that split, not beside one of its windows', () => {
+    const a = withRoot(row(leaf('files'), column(leaf(EDITOR), leaf('footnotes')), leaf('links')))
+    const away = shelve(a, 'links')
+    expect(away.shelf[0]?.place).toEqual({ near: EDITOR, up: 1, edge: 'right' })
+    const back = ok(showView(away, 'links', fit(away, sizeOf, { width: 1440, height: 800 }), sizeOf))
+    expect(back.arrangement.root).toEqual(a.root)
+  })
+
+  it('is refused when the view would still wait with every other view gone, and changes nothing', () => {
+    const a = withRoot(row(leaf('files'), leaf(EDITOR)), { shelf: [{ key: 'links', by: 'hand' }] })
+    const small = { width: 500, height: 700 }
+    const before = JSON.stringify(a)
+    expect(showView(a, 'links', fit(a, sizeOf, small), sizeOf)).toEqual({ ok: false, why: 'too-small' })
+    expect(JSON.stringify(a)).toBe(before)
+  })
+
+  it('opens a folded window and says a shown one is already there', () => {
+    const a = withRoot(row(leaf('files'), leaf(EDITOR)), { folded: ['files'] })
+    const f = fit(a, sizeOf, { width: 1280, height: 800 })
+    expect(ok(showView(a, 'files', f, sizeOf)).arrangement.folded).toEqual([])
+    const b = withRoot(row(leaf('files'), leaf(EDITOR)))
+    expect(showView(b, 'files', fit(b, sizeOf, { width: 1280, height: 800 }), sizeOf)).toEqual({ ok: false, why: 'same-place' })
+  })
+})
+
+describe('where a view arrives', () => {
+  const room = { width: 1440, height: 900 }
+  const arrive = (a: Arrangement, key: Key, side?: 'left' | 'right') => ok(showView(a, key, fit(a, sizeOf, room), sizeOf, { side })).arrangement
+
+  it('a view that declares a height goes under the editor’s own window only', () => {
+    const a = arrive(arrive(withRoot(row(leaf('history'), leaf(EDITOR)), { shelf: [{ key: 'footnotes', by: 'hand' }, { key: 'images', by: 'hand' }] }), 'footnotes'), 'images')
+    const f = fit(a, sizeOf, room)
+    const history = f.windows.get('history')!
+    for (const key of ['footnotes', 'images']) expect(f.windows.get(key)!.x).toBeGreaterThanOrEqual(history.x + history.width)
+    expect(f.windows.get(EDITOR)!.x).toBe(f.windows.get('footnotes')!.x)
+  })
+
+  it('a view that declares a width only is a column at the edge, the side asked for', () => {
+    const base = withRoot(column(leaf(EDITOR), leaf('footnotes')), { shelf: [{ key: 'links', by: 'hand' }, { key: 'history', by: 'hand' }] })
+    const right = arrive(base, 'links', 'right')
+    const f = fit(right, sizeOf, room)
+    expect(f.windows.get('links')).toMatchObject({ height: 900, x: expect.any(Number) })
+    expect(f.windows.get('links')!.x).toBeGreaterThan(f.windows.get(EDITOR)!.x)
+    const left = fit(arrive(right, 'history'), sizeOf, room)
+    expect(left.windows.get('history')).toMatchObject({ x: 0, height: 900 })
+  })
+})
+
+describe('a view arriving by itself leaves the note its reading size', () => {
+  const one = withRoot(row(leaf('files'), leaf(EDITOR)), { shelf: [{ key: 'search', by: 'room' }] })
+
+  it('is refused when the note would go under its reading size, named note-first', () => {
+    const room = { width: 1000, height: 700 }
+    const f = fit(one, sizeOf, room)
+    expect(f.windows.get(EDITOR)!.width).toBeGreaterThanOrEqual(640)
+    expect(showView(one, 'search', f, sizeOf, { keepNote: true })).toEqual({ ok: false, why: 'note-first' })
+    // A person's own press is not held to it, the note may go to its minimum
+    expect(ok(showView(one, 'search', f, sizeOf)).landing).not.toBeNull()
+  })
+
+  it('arrives with exactly 600 px left for the note and waits with 599', () => {
+    // Files 260, Search 280 and two dividers of 9 beside the note
+    const arriving = (width: number) => showView(one, 'search', fit(one, sizeOf, { width, height: 700 }), sizeOf, { keepNote: true })
+    const done = ok(arriving(1158))
+    expect(fit(done.arrangement, sizeOf, { width: 1158, height: 700 }).windows.get(EDITOR)!.width).toBe(600)
+    expect(arriving(1157)).toEqual({ ok: false, why: 'note-first' })
+  })
+
+  it('is taken when the note keeps its reading size', () => {
+    const room = { width: 1500, height: 800 }
+    const done = ok(showView(one, 'search', fit(one, sizeOf, room), sizeOf, { keepNote: true }))
+    expect(done.pushed).toEqual([])
+    expect(fit(done.arrangement, sizeOf, room).windows.get(EDITOR)!.width).toBeGreaterThanOrEqual(640)
+  })
+})

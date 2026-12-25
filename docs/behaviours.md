@@ -154,6 +154,7 @@ Tier 0's other tests, by file
 ### core/test/tier0/journeys/first-run.real.test.ts
 
 - first run and plugins on the driven build > picks the notes folder and installs the zip through the startup flow, each Confirm counting only after its delay (D-768)
+- first run and plugins on the driven build > picks the notes folder with Confirms turned off in the startup flow, the pick applying at once
 - first run and plugins on the driven build > says a broken zip is no zip, once (T-56), then leaves out every plugin of the same zip, installed at its version
 - first run and plugins on the driven build > presses a trusted window control only once the window has stopped redrawing
 - first run and plugins on the driven build > records the Plugins tab pressed again after a redraw took the first press

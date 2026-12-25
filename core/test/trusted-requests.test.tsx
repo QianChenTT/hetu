@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { grantSentence } from '../api/trusted.ts'
 import type { Armed } from '../frontend/trusted/arming.ts'
+import { plansOf } from '../frontend/trusted/confirm-lines.ts'
 import { UNHEARD } from '../frontend/trusted/drawn.ts'
 import type { InstallBox } from '../frontend/trusted/install.ts'
 import { Answer, Failed, holdingOf, Waiting } from '../frontend/trusted/requests.tsx'
@@ -130,6 +131,36 @@ describe('a request waiting for its Confirm', () => {
     expect(markup).toContain('<section class="request"><h1 tabindex="-1">Give <span class="label">&quot;&lt;b&gt;x&lt;/b&gt;&quot;</span></h1><p class="muted asker">Not asked in this window. hetu doesn’t say who asked</p><ul><li>&lt;img src=x&gt;</li></ul>')
     expect(markup).toContain('<p class="muted next">Next: Switch lock off, and 1 more waiting</p>')
     expect(markup).not.toContain('autofocus')
+  })
+})
+
+describe('an install’s Confirm', () => {
+  const grant = (id: string) => [`${id}: Read all your notes`, `${id}: Class 1, Reader`]
+  const install = (notes: string[]) => draw({ request: request({ kind: 'plugin.install', notes }) })
+
+  // Each plugin is drawn as its own block, so one whose head wasn't read would go unseen after a new one
+  it.each(['replacing version 0.9.0', 'older than the version 2.0.0 it replaces'])('draws a plugin %s after a new one, with what it asks for', words => {
+    const markup = install(['source', '"Tags" (tags), version 1.0.0', ...grant('tags'), `"Alpha" (alpha), version 1.0.0, ${words}`, ...grant('alpha')])
+    expect(markup).toContain(`version 1.0.0, ${words}`)
+    expect(markup.match(/Read all your notes/g)).toHaveLength(2)
+  })
+
+  it('takes no grant’s own words for another plugin’s head', () => {
+    const planted = `search: ${grantSentence({ type: 'net.fetch', hosts: ['x (tags), version 1'] })}`
+    const markup = install(['source', '"Search" (search), version 1.0.0', planted, 'search: Class 1, Reader', '"Tags" (tags), version 1.0.0', ...grant('tags')])
+    expect(markup.match(/x \(tags\), version 1/g)).toHaveLength(1)
+    expect(markup.match(/Read all your notes/g)).toHaveLength(1)
+  })
+
+  // A block holds only its own plugin's lines, so any other line after a head would go unseen
+  it.each([
+    ['a line of no plugin', 'left over'],
+    ['a line of another plugin', 'search: Read the log'],
+  ])('lists every line as it is, once, for %s under a head', (_name, stray) => {
+    const notes = ['source', '"Search" (search), version 1.0.0', 'search: Class 1, Reader', '"Tags" (tags), version 1.0.0', 'tags: Keep data of its own', stray, 'tags: Class 1, Reader']
+    expect(plansOf(notes)).toBeNull()
+    const drawn = [...install(notes).matchAll(/<li>(.*?)<\/li>/g)].map(match => match[1]!.replaceAll('&quot;', '"'))
+    expect(drawn).toEqual(notes)
   })
 })
 

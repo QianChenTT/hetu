@@ -82,6 +82,27 @@ describe('the plugins found', () => {
     expect(words).not.toContain('quiet')
   })
 
+  // The plugin that replaces another version comes after a new one, which once left it off the Confirm
+  it('say one is older than the version it replaces, on its card and on the Confirm, and still install it', async () => {
+    const { dataDir, app, editor, page } = await started()
+    await picks(app, { greeter: {}, quiet: { version: '0.9.0', capabilities: [READ] } })
+    await openInstall(page)
+    await pickZip(page).click()
+    await until(async () => await box(page).count() === 1)
+    const older = 'older than the version 1.0.0 it replaces'
+    expect(await box(page).locator('fieldset', { hasText: '(quiet)' }).innerText()).toContain(older)
+    await until(() => installOf(page).isEnabled())
+    await installOf(page).click()
+    await until(async () => await pending(editor) === 1)
+    const request = page.locator('section.request:not(.installing)')
+    await until(async () => await request.count() === 1)
+    expect(await request.locator('.plan-head').allInnerTexts()).toEqual(['"greeter" (greeter), version 1.0.0', `"quiet" (quiet), version 0.9.0, ${older}`])
+    expect(await request.locator('.plan').nth(1).innerText()).toContain('Read the notes at "notes/**"')
+    await until(() => request.getByRole('button', { name: 'Confirm', exact: true }).isEnabled())
+    await request.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await until(async () => (await new StateStore(dataDir).load()).state.plugins.quiet?.version === '0.9.0')
+  })
+
   it('offer Cancel alone when every one is installed at its version, which drops the staging', async () => {
     const { dataDir, app, page } = await started()
     await picks(app, { quiet: {} })
