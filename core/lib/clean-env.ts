@@ -165,6 +165,11 @@ export type RunOptions = {
   deadline?: number
   // Ends the program when aborted
   signal?: AbortSignal
+  // Told when the program was ended here, by the signal or at the deadline, and a process it started still holds its
+  // output, as the real git does once the small git.exe that Git for Windows puts on the PATH is ended. over resolves
+  // once the last such process lets go. With no left, or for a program that ended by itself, the output is closed under
+  // them
+  left?: (over: Promise<void>) => void
 }
 
 export type Ran = { code: number | null, signal: string | null, stdout: Buffer, stderr: Buffer, truncated: boolean, timedOut: boolean }
@@ -202,7 +207,9 @@ export function runClean(program: string, args: readonly string[], options: RunO
     }
     const stdout = collect(child.stdout)
     const stderr = collect(child.stderr)
-    const end = () => { child.kill() }
+    let cut = false
+    // kill answers false for a program that has already ended by itself
+    const end = () => { cut = child.kill() || cut }
     const left = options.deadline === undefined ? null : Math.min(Math.max(0, options.deadline - Date.now()), MAX_TIMER_MS)
     const timer = left === null ? null : setTimeout(() => {
       timedOut = true
@@ -217,12 +224,15 @@ export function runClean(program: string, args: readonly string[], options: RunO
       if (grace !== null) clearTimeout(grace)
       options.signal?.removeEventListener('abort', end)
     }
-    const answer = (code: number | null, signal: string | null) => {
+    const answer = (code: number | null, signal: string | null, over?: Promise<void>) => {
       if (settled) return
       done()
       // A child of the program may still hold the pipes. What it writes later is the child's, not the program's
-      child.stdout.destroy()
-      child.stderr.destroy()
+      if (cut && over !== undefined && options.left !== undefined) options.left(over)
+      else {
+        child.stdout.destroy()
+        child.stderr.destroy()
+      }
       resolve({ code, signal, stdout: stdout(), stderr: stderr(), truncated, timedOut })
     }
     child.on('error', err => {
@@ -234,7 +244,8 @@ export function runClean(program: string, args: readonly string[], options: RunO
     // for as long as it likes. So the answer comes when the program itself has ended and its output drained, or a
     // moment after it ended at the latest
     child.on('exit', (code, signal) => {
-      grace = setTimeout(() => answer(code, signal), EXIT_GRACE_MS)
+      const over = new Promise<void>(resolve => child.once('close', () => resolve()))
+      grace = setTimeout(() => answer(code, signal, over), EXIT_GRACE_MS)
     })
     child.on('close', (code, signal) => answer(code, signal))
     // A program that ends without reading its input closes the pipe under the write

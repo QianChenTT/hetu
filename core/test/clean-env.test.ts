@@ -1,8 +1,9 @@
-import { chmod, mkdir, realpath, symlink, writeFile } from 'node:fs/promises'
+import { access, chmod, mkdir, realpath, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { asOpened, baseEnv, findProgram, inside, nullDevice, runClean, throughShare, withDeclared } from '../lib/clean-env.ts'
 import { tempDir } from './temp-dir.ts'
+import { CORE_ANSWER } from './waits.ts'
 
 const temp = async () => realpath(await tempDir('hetu-clean-env-'))
 
@@ -289,6 +290,49 @@ describe('a program whose own child outlives it', () => {
     const ran = await runClean(process.execPath, leaves(' setInterval(() => {}, 1000)'), { cwd, env: baseEnv(), maxOutput: 1024, deadline: Date.now() + 500 }) // a deadline the program's child must outlast, so it is short on purpose
     expect(Date.now() - began).toBeLessThan(2500)
     expect(ran.timedOut).toBe(true)
+  })
+
+  afterEach(() => { vi.useRealTimers() })
+
+  // As a close of history ends Git for Windows' small git.exe and not the real one it started. Detached, since node ends
+  // a child that isn't with its parent on Windows. The child gives up by itself after a minute, for a test that failed.
+  // Both scripts are fixed text and get the paths, and the first the second's script, as arguments
+  it.each(['its signal', 'the deadline'])('tells once the child of a program ended by %s has let go too, and not before', async by => {
+    const cwd = await temp()
+    const [up, release] = [path.join(cwd, 'up'), path.join(cwd, 'release')]
+    const child = "const [, up, release] = process.argv; let n = 0; const wait = () => (n++ > 3000 || require('node:fs').existsSync(release) ? process.exit(0) : setTimeout(wait, 20)); wait(); require('node:fs').writeFileSync(up, '')"
+    const parent = "require('node:child_process').spawn(process.execPath, ['-e', ...process.argv.slice(1)], { stdio: 'inherit', detached: true, cwd: require('node:os').tmpdir() }); setInterval(() => {}, 1000)"
+    const stop = new AbortController()
+    let over: Promise<void> | null = null
+    // The deadline's timer moves by hand, so it runs out once the child is up however slow the machine
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const running = runClean(process.execPath, ['-e', parent, child, up, release], {
+      cwd, env: baseEnv(), maxOutput: 1024, signal: stop.signal, left: promise => { over = promise },
+      ...(by === 'the deadline' ? { deadline: Date.now() + CORE_ANSWER } : {}),
+    })
+    await expect.poll(() => access(up).then(() => true, () => false), { timeout: CORE_ANSWER }).toBe(true)
+    if (by === 'the deadline') vi.advanceTimersByTime(CORE_ANSWER)
+    vi.useRealTimers()
+    if (by === 'its signal') stop.abort()
+    expect((await running).timedOut).toBe(by === 'the deadline')
+    let told = false
+    expect(over).not.toBeNull()
+    void over!.then(() => { told = true })
+    // Long enough for a promise that didn't wait for the child to have resolved
+    await new Promise(resolve => setTimeout(resolve, 200))
+    expect(told).toBe(false)
+    await writeFile(release, '')
+    await expect.poll(() => told, { timeout: CORE_ANSWER }).toBe(true)
+  })
+
+  it('tells of nothing left for a program that ends by itself, whether a child of it runs on or not', async () => {
+    const cwd = await temp()
+    let left = 0
+    for (const args of [leaves(), ['-e', 'process.stdout.write("done")']]) {
+      const ran = await runClean(process.execPath, args, { cwd, env: baseEnv(), maxOutput: 1024, left: () => { left++ } })
+      expect(ran.stdout.toString('utf8')).toBe('done')
+    }
+    expect(left).toBe(0)
   })
 })
 
