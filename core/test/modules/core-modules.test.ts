@@ -40,7 +40,7 @@ function handing(folder: string | null = null, readyMs = 10000) {
   let n = 1
   const handed: Handed = {
     grants: () => snapshot(n),
-    exec: (): ExecView => ({ plugins: Object.create(null), any: [], opening: { folder, dataDir, installDir }, picked: [] }),
+    exec: (): ExecView => ({ plugins: Object.create(null), any: [], opening: { folder, dataDir, installDir }, runFolders: [] }),
     folder: () => folder,
     readyMs: () => readyMs,
     fault: (id, step) => faults.push(`${id} ${step}`),

@@ -43,7 +43,7 @@ const touch = js(`require('node:fs').writeFileSync(${JSON.stringify('MARKER')}, 
 const marks = () => touch.map(arg => arg.replace('MARKER', marker.split(path.sep).join('/')))
 
 function viewOf(plugins: Record<string, ExecGrant[]>, more: Partial<ExecView> = {}): ExecView {
-  return { plugins: Object.assign(Object.create(null), plugins), any: [], opening: { folder: notes, dataDir, installDir }, picked: [Promise.resolve(notes)], ...more }
+  return { plugins: Object.assign(Object.create(null), plugins), any: [], opening: { folder: notes, dataDir, installDir }, runFolders: [notes], ...more }
 }
 
 async function started(view: ExecView | null, options: ExecOptions = {}): Promise<Exec> {
@@ -87,7 +87,7 @@ describe('before it can serve', () => {
       { plugins: { git: 'all' }, any: [], opening: { folder: null, dataDir, installDir } },
       { plugins: { git: [{ commands: [['a', 7]], env: [] }] }, any: [], opening: { folder: null, dataDir, installDir } },
       { plugins: {}, any: [], opening: { folder: 7, dataDir, installDir } }, { plugins: {}, any: [], opening: { folder: null, dataDir, installDir } },
-      { plugins: {}, any: [], opening: { folder: null, dataDir, installDir }, picked: [notes] }]) {
+      { plugins: {}, any: [], opening: { folder: null, dataDir, installDir }, runFolders: [Promise.resolve(notes)] }]) {
       expect(() => exec.role.stateChanged(bad as never)).toThrow()
     }
   })
@@ -360,7 +360,7 @@ describe('write-then-run: no file from the notes folder or hetu\'s data as a pro
     await writeFile(stored(), '')
     await writeFile(noted(), 'process.stdout.write("ran")')
     const commands = [[node, stored()], [node, noted()]]
-    const exec = await started(viewOf({ git: [{ commands, env: [] }] }, { opening: { folder: null, dataDir, installDir }, picked: [] }))
+    const exec = await started(viewOf({ git: [{ commands, env: [] }] }, { opening: { folder: null, dataDir, installDir }, runFolders: [] }))
     expect(await run(exec, commands[0])).toEqual(notGranted)
     expect(await run(exec, commands[1])).toMatchObject({ stdout: 'ran' })
   })
@@ -370,7 +370,7 @@ describe('the folders picked in the run', () => {
   let school: string
   // What the plugins manager hands once school is picked over notes
   const after = (commands: string[][]) => viewOf({ git: [{ commands, env: [] }] }, {
-    opening: { folder: school, dataDir, installDir }, picked: [notes, notes, school].map(folder => Promise.resolve(folder)),
+    opening: { folder: school, dataDir, installDir }, runFolders: [notes, notes, school],
   })
   const before = (commands: string[][]) => viewOf({ git: [{ commands, env: [] }] })
 
@@ -395,7 +395,7 @@ describe('the folders picked in the run', () => {
     await symlink(school, link, 'junction')
     const command = [node, path.join(real, 'x.js')]
     const exec = await started(viewOf({ git: [{ commands: [command], env: [] }] }, {
-      opening: { folder: link, dataDir, installDir }, picked: [Promise.resolve(real)],
+      opening: { folder: link, dataDir, installDir }, runFolders: [real],
     }))
     expect(await run(exec, command)).toEqual(notGranted)
   })

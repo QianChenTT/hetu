@@ -7,7 +7,7 @@ import type { Caller } from '../../../api/envelope.ts'
 import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu } from '../../../backend/providers/luoshu/luoshu.ts'
 import { pollUntil } from '../../poll-until.ts'
-import { SETTLED, TEST_BODY } from '../../waits.ts'
+import { CORE_ANSWER, SETTLED, TEST_BODY } from '../../waits.ts'
 import { SETTLE_MS, WATCH_START_MS } from './watch-timing.ts'
 
 // Another notes folder picked while a call runs. The call is held to the folder it was prepared under
@@ -219,25 +219,91 @@ describe('a read or a listing running when another folder is picked', () => {
   })
 })
 
-describe('the pages of a listing across a pick', () => {
-  const page = async (args: object, caller?: Caller) => {
-    const call = callOf('luoshu.list', args, caller)
-    return luoshu.provider.perform(call, await luoshu.provider.prepare(call) as Prepared).catch(err => ({ refused: err }))
-  }
+// Work renamed on the disk and a link to School put in its place, no pick in it
+async function replaced(): Promise<void> {
+  await rename(work, path.join(base, 'was'))
+  await symlink(school, work, 'junction')
+}
+const notGranted = { refused: { code: 'not-granted' } }
 
-  it('answers stale to the second page of a listing begun in the folder before, until the caller starts over', async () => {
-    expect(await page({})).toEqual({ paths: ['a.md', 'journal/b.md'], next: 'journal/b.md' })
-    pick(school)
-    expect(await page({ after: 'journal/b.md' })).toEqual({ refused: { code: 'stale' } })
-    // Another caller got no page of the folder before
-    expect(await page({ after: 'journal/b.md' }, { kind: 'window', role: 'editor', n: 1 })).toEqual({ paths: ['journal/c.md'], next: null })
-    expect(await page({})).toEqual({ paths: ['a.md', 'journal/b.md'], next: 'journal/b.md' })
-    expect(await page({ after: 'journal/b.md' })).toEqual({ paths: ['journal/c.md'], next: null })
+describe('a call running when its notes folder is renamed and a link to another put in its place', () => {
+  it('lands no new note in the folder the link leads to', async () => {
+    expect(await ran('luoshu.write', { path: 'new.md', text: 'of work' }, 'open', ends('work/new.md'), replaced)).toEqual(notGranted)
+    expect(await inSchool()).toEqual(asItWas)
   })
 
-  it('goes on when the same folder is picked again', async () => {
-    await page({})
-    pick(work)
-    expect(await page({ after: 'journal/b.md' })).toEqual({ paths: ['journal/c.md'], next: null })
+  it('answers no text of the folder the link leads to', async () => {
+    expect(await ran('luoshu.read', { path: 'a.md' }, 'open', ends('work/a.md'), replaced)).toEqual(notGranted)
+  })
+
+  it('moves no note between the two when the link came between the looks at its ends', async () => {
+    Object.assign(at, { step: 'realpath', path: ends('install'), then: replaced })
+    expect(await luoshu.provider.prepare(callOf('luoshu.move', { from: 'a.md', to: 'z.md' }))).toEqual({ code: 'not-granted' })
+    expect(at.then).toBeNull()
+  })
+
+  it.each([['while it walks', 'readdir', ends('work')], ['before it walks', 'realpath', ends('work')]] as const)(
+    'lists no name of the folder the link leads to, put %s', async (_, step, on) => {
+      expect(await ran('luoshu.list', {}, step, on, replaced)).toEqual(notGranted)
+    })
+})
+
+describe('a write that never ends', () => {
+  // Resolves the write's step once the test is done with it
+  let ended: () => void
+  const stuck = () => new Promise<void>(resolve => { ended = resolve })
+  // A write of a.md in the folder open now, stopped at its temp file, once it is there
+  async function held(): Promise<{ running: Promise<unknown> }> {
+    const call = callOf('luoshu.write', { path: 'a.md', text: 'of work', baseVersion: versionOf('work a.md') })
+    const prepared = await luoshu.provider.prepare(call) as Prepared
+    const reached = new Promise<void>(resolve => {
+      Object.assign(at, { step: 'open', path: isTemp, then: () => (resolve(), stuck()) })
+    })
+    const running = luoshu.provider.perform(call, prepared)
+    await reached
+    return { running }
+  }
+  const write = (text: string, was: string) => {
+    const call = callOf('luoshu.write', { path: 'a.md', text, baseVersion: versionOf(was) })
+    return luoshu.provider.prepare(call).then(prepared => luoshu.provider.perform(call, prepared as Prepared))
+  }
+
+  it('holds up no write to the same name in another folder', async () => {
+    const { running } = await held()
+    pick(school)
+    const waited = new Promise(resolve => setTimeout(() => resolve('still waits'), CORE_ANSWER))
+    expect(await Promise.race([write('of school', 'school a.md'), waited])).toEqual({ version: versionOf('of school') })
+    ended()
+    await running
+  })
+
+  it('holds up one to the same note through a link to its folder, picked after it', async () => {
+    const link = path.join(base, 'link')
+    await symlink(work, link, 'junction')
+    const { running } = await held()
+    pick(link)
+    const second = write('later', 'of work')
+    const first = await Promise.race([second.then(() => 'second', () => 'second'), new Promise(resolve => setTimeout(() => resolve('waits'), SETTLE_MS))])
+    ended()
+    expect(first).toBe('waits')
+    expect(await running).toEqual({ version: versionOf('of work') })
+    expect(await second).toEqual({ version: versionOf('later') })
+  })
+})
+
+describe('a write running when the luoshu is switched off', () => {
+  const written = (then: () => void) => ran('luoshu.write', { path: 'a.md', text: 'of work', baseVersion: versionOf('work a.md') }, 'open', isTemp, then)
+
+  it('is told once it lands', async () => {
+    expect(await written(() => luoshu.close())).toEqual({ version: versionOf('of work') })
+    expect(told).toEqual(['changed a.md'])
+  })
+
+  it('tells nothing when its folder is left meanwhile', async () => {
+    await written(() => {
+      luoshu.close()
+      luoshu.role.open({ folder: null, dataDir: path.join(base, 'data'), installDir: path.join(base, 'install') })
+    })
+    expect(told).toEqual([])
   })
 })

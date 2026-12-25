@@ -3,6 +3,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { StateStore } from '../backend/boot/state.ts'
 import { cleanup, entryFor, fakeExec, fakeHistory, fakeLuoshu, filesFor, harness, workerManifest } from './plugins-manager-fakes.ts'
+import { CORE_ANSWER } from './waits.ts'
 
 afterEach(cleanup)
 
@@ -125,27 +126,27 @@ describe('exec\'s view of the grants', () => {
 
   it('holds the real path of every folder picked in the run, as it was at its pick and when it was left', async () => {
     const made = await started()
-    const picked = () => Promise.all(made.exec.views.at(-1)!.picked)
+    const picked = () => made.exec.views.at(-1)!.runFolders
     const at = (name: string) => path.join(real, name)
     const real = await realpath(made.base)
     for (const name of ['one', 'two', 'three', 'school']) await mkdir(path.join(made.base, name))
     const link = path.join(made.base, 'link')
     const pick = (folder: string) => made.pluginsManager.apply({ kind: 'luoshu.pick', folder })
-    expect(await picked()).toEqual([])
+    await expect.poll(picked, { timeout: CORE_ANSWER }).toEqual([])
     await symlink(path.join(made.base, 'one'), link, 'junction')
     await pick(link)
-    expect(await picked()).toEqual([at('one')])
+    await expect.poll(picked, { timeout: CORE_ANSWER }).toEqual([at('one')])
     const count = made.exec.views.length
     await made.pluginsManager.apply({ kind: 'exec.anyCommand', plugin: 'git', on: true })
     expect(made.exec.views.length).toBeGreaterThan(count)
-    expect(await picked()).toEqual([at('one')])
+    await expect.poll(picked, { timeout: CORE_ANSWER }).toEqual([at('one')])
     // The link leads elsewhere by the time its folder is left, then elsewhere again
     await rm(link)
     await symlink(path.join(made.base, 'two'), link, 'junction')
     await pick(path.join(made.base, 'school'))
     await rm(link)
     await symlink(path.join(made.base, 'three'), link, 'junction')
-    expect(await picked()).toEqual([at('one'), at('two'), at('school')])
+    await expect.poll(picked, { timeout: CORE_ANSWER }).toEqual([at('one'), at('two'), at('school')])
   })
 
   it('holds the folder the run started with, and one picked while exec is off once it is on again', async () => {
@@ -164,7 +165,7 @@ describe('exec\'s view of the grants', () => {
     await mkdir(second)
     await made.pluginsManager.apply({ kind: 'luoshu.pick', folder: second })
     await made.pluginsManager.apply({ kind: 'plugin.on', plugin: 'exec' })
-    expect(await Promise.all(exec.views.at(-1)!.picked)).toEqual(await Promise.all([first, first, second].map(folder => realpath(folder))))
+    await expect.poll(() => exec.views.at(-1)!.runFolders, { timeout: CORE_ANSWER }).toEqual(await Promise.all([first, first, second].map(folder => realpath(folder))))
   })
 
   // Exec keeps its own list with the gate off, so an item the human switched off leaves that list too. Otherwise the
