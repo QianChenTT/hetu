@@ -20,7 +20,7 @@ import type { Beating } from '../heartbeat/header.ts'
 import { DRAFT_GRACE_CAP_MS, type Failure, type Runtime } from '../runtime/header.ts'
 import type { PluginsRecording, Staging, Stagings } from './header.ts'
 import { FolderId } from './folder-id.ts'
-import { LeaveFolder } from './leave-folder.ts'
+import { FolderWait } from './folder-wait.ts'
 import { Requests } from './requests.ts'
 import { type Read } from './verify.ts'
 import { infoOf } from './reads.ts'
@@ -205,7 +205,7 @@ export abstract class PluginsBase {
   // runs may take code from. Kept here since exec hears nothing while it is off. A restart forgets them
   protected readonly runFolders: RunFolder[] = []
   // What a pick of another notes folder waits for before its turn
-  protected readonly leaving: LeaveFolder
+  protected readonly leaving: FolderWait
   protected readonly folderIds: FolderId
   // Picks of another notes folder applied in this run
   protected picks = 0
@@ -255,10 +255,10 @@ export abstract class PluginsBase {
     this.suspect = (['switches', 'luoshu', 'plugin-entry'] as const).filter(kind => failed.has(kind))
       .map(kind => (kind === 'plugin-entry' ? 'plugins' : kind))
     this.folderIds = new FolderId(booted.dataDir, result => this.note('folder-key.replaced', { result }))
-    this.leaving = new LeaveFolder({
+    this.leaving = new FolderWait({
       leaves: folder => this.state.luoshu !== null && this.state.luoshu.folder !== folder,
       heard: () => this.link.folderHeard(),
-      begin: () => this.link.leaveFolder(),
+      begin: () => this.link.tellFolderLeaving(),
       capMs: options.leaveCapMs ?? DRAFT_GRACE_CAP_MS,
     })
     this.requests = new Requests({

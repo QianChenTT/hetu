@@ -73,11 +73,11 @@ export type RouterDoor = {
   // Whether an editor window hears core.folderLeaving now
   folderHeard(): boolean
   // The notes folder is about to be left: the editor windows that hear it are told. One leave at a time
-  leaveFolder(): FolderLeave
+  tellFolderLeaving(): FolderLeave
   // An editor window said its notes are closed for a pick. False for a pick it was never told of
   notesClosed(caller: Caller, pick: number): boolean
   // An editor window was answered the id of the notes folder picked now
-  folderRead(caller: Caller): void
+  folderIdAnswered(caller: Caller): void
   // Shutdown has begun. From this call on a policy job, guard or provider that is down answers stopped
   stopping(): void
   // A limit as the router enforces it for one plugin, so the start and stop deadlines follow the same values

@@ -140,7 +140,7 @@ export class Router implements RouterDoor {
   }
 
   // For the plugins manager, before a pick of another notes folder takes its turn, with no change held up meanwhile
-  leaveFolder(): FolderLeave {
+  tellFolderLeaving(): FolderLeave {
     return this.c.leaving.begin(this.c.closed ? [] : this.c.ways.values())
   }
 
@@ -150,7 +150,7 @@ export class Router implements RouterDoor {
   }
 
   // By the caller itself and not its name, since the answer waits on the disk and the window may be another one by then
-  folderRead(caller: Caller): void {
+  folderIdAnswered(caller: Caller): void {
     const way = this.c.ways.get(keyOf(caller))
     if (way?.caller === caller) this.c.leaving.read(way)
   }

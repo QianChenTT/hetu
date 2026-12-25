@@ -262,7 +262,7 @@ export abstract class PluginsChanges extends PluginsInventory {
       return null
     })
     if (picks !== this.picks) throw { code: 'stale' }
-    this.link.folderRead(from)
+    this.link.folderIdAnswered(from)
     return { id }
   }
 
@@ -276,7 +276,7 @@ export abstract class PluginsChanges extends PluginsInventory {
   // 4. the bump, with which exec takes the folder and what requires a module that failed or recovered moves
   // An editor window has had its time to close its notes by then. A quit that began since drops the pick
   protected async pick(folder: string): Promise<void> {
-    this.leaving.going()
+    this.leaving.refuseOnceQuitting()
     const before = this.state.luoshu?.folder
     const another = folder !== before
     // Begun before the write, so a drive that answers has by the time exec takes the folder
@@ -286,7 +286,7 @@ export abstract class PluginsChanges extends PluginsInventory {
     this.state = { ...this.state, luoshu: { folder } }
     if (another) {
       this.picks++
-      this.leaveFolder()
+      this.endForFolder()
     }
     const moved = this.modules.picked()
     if (another || moved) this.readAgain()
@@ -298,7 +298,7 @@ export abstract class PluginsChanges extends PluginsInventory {
   // Cancel of theirs ends, so no pause follows, then the items the pairs hold, then the runtime's tokens naming a note.
   // One that fails is a fault and the pick goes on, since it is written. Before them all the router takes the folder from
   // each editor window that hasn't closed its notes
-  private leaveFolder(): void {
+  private endForFolder(): void {
     const ended = (plugin: string, step: () => void) => {
       try {
         step()

@@ -19,7 +19,7 @@ export type LeaveHost = {
 // What a pick of another notes folder does before it takes its turn among the changes: the editor windows save and
 // close their notes in the folder before, for at most capMs. Picks go one at a time here and every other change goes
 // on meanwhile, a revoke among them. A quit drops the pick that waits and each one after it
-export class LeaveFolder {
+export class FolderWait {
   private readonly host: LeaveHost
   private queue: Promise<unknown> = Promise.resolve()
   // How many picks wait or are under way
@@ -48,19 +48,19 @@ export class LeaveFolder {
   }
 
   private async one<T>(folder: string, check: () => Promise<void>, turn: () => Promise<T>): Promise<T> {
-    this.going()
+    this.refuseOnceQuitting()
     if (!this.host.leaves(folder)) return turn()
     const heard = this.host.heard()
     if (heard) {
       await check()
-      this.going()
+      this.refuseOnceQuitting()
     }
     const leave = this.host.begin()
     this.leave = leave
     try {
       if (heard) {
         await this.closed(leave)
-        this.going()
+        this.refuseOnceQuitting()
       }
       return await turn()
     } finally {
@@ -83,7 +83,7 @@ export class LeaveFolder {
   }
 
   // Throws once a quit began, asked again right before the pick is written
-  going(): void {
+  refuseOnceQuitting(): void {
     if (this.over) throw { code: 'stopped' }
   }
 

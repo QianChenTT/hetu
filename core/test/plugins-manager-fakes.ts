@@ -125,16 +125,16 @@ export class FakeLink implements RouterDoor, PluginsRecording {
     return this.router!.folderHeard()
   }
 
-  leaveFolder(): FolderLeave {
-    return this.router!.leaveFolder()
+  tellFolderLeaving(): FolderLeave {
+    return this.router!.tellFolderLeaving()
   }
 
   notesClosed(caller: Caller, pick: number): boolean {
     return this.router!.notesClosed(caller, pick)
   }
 
-  folderRead(caller: Caller): void {
-    this.router!.folderRead(caller)
+  folderIdAnswered(caller: Caller): void {
+    this.router!.folderIdAnswered(caller)
   }
 
   onQuitting(listener: () => void): void {

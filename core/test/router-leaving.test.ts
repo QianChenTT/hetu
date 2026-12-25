@@ -17,7 +17,7 @@ function made() {
   const parts = harness({ core: async call => {
     const { pick } = (call.args ?? {}) as { pick: number }
     if (call.action === 'core.notesClosed' && !parts.router.notesClosed(call.caller, pick)) throw { code: 'invalid' }
-    if (call.action === 'core.folderId') parts.router.folderRead(call.caller)
+    if (call.action === 'core.folderId') parts.router.folderIdAnswered(call.caller)
     return null
   } })
   parts.luoshu.files.set('a.md', 'text')
@@ -41,9 +41,9 @@ describe('the editor window told that the notes folder is leaving', () => {
   it('hears the pick by its number, then its end, in the contract\'s shape with no folder', async () => {
     const { router, way, hears, said } = made()
     await hears('one')
-    const first = router.leaveFolder()
+    const first = router.tellFolderLeaving()
     first.end()
-    const second = router.leaveFolder()
+    const second = router.tellFolderLeaving()
     second.swapped(NOTES)
     second.end()
     second.end()
@@ -56,7 +56,7 @@ describe('the editor window told that the notes folder is leaving', () => {
     const { router, way, hears, over, connect } = made()
     await hears('trusted')
     expect(code(await connect(worker('search')).ask('events.subscribe', { topics: [TOPIC] }))).toBe('not-granted')
-    const leave = router.leaveFolder()
+    const leave = router.tellFolderLeaving()
     expect(await over(leave)).toBe(true)
     leave.end()
     expect(way.events()).toEqual([])
@@ -68,14 +68,14 @@ describe('the editor window told that the notes folder is leaving', () => {
     await hears('one')
     for (let n = 0; n < 400; n++) router.status()
     expect(way.events().length).toBeLessThan(400)
-    router.leaveFolder()
+    router.tellFolderLeaving()
     expect(said(way.events())).toEqual([[1, 'leaving']])
   })
 
   it('is told and waited for when it subscribes in the middle of the wait, and once for each load', async () => {
     const { router, way, hears, said, closed, over } = made()
     await hears('one')
-    const leave = router.leaveFolder()
+    const leave = router.tellFolderLeaving()
     await hears('two')
     await hears('one')
     expect(said(way.events())).toEqual([[1, 'leaving'], [1, 'leaving']])
@@ -90,7 +90,7 @@ describe('the wait for the editor window', () => {
   it('is none when no window hears the topic, and nothing is refused after', async () => {
     const { router, over, read, way } = made()
     await way.ask('one', 'events.subscribe', { topics: ['core.quitting'] })
-    const leave = router.leaveFolder()
+    const leave = router.tellFolderLeaving()
     expect(await over(leave)).toBe(true)
     leave.swapped(NOTES)
     leave.end()
@@ -101,8 +101,8 @@ describe('the wait for the editor window', () => {
   it('ends on the answer to this pick alone, never on a late one to the pick before', async () => {
     const { router, hears, closed, over } = made()
     await hears('one')
-    router.leaveFolder().end()
-    const second = router.leaveFolder()
+    router.tellFolderLeaving().end()
+    const second = router.tellFolderLeaving()
     expect(await closed(1)).toBeNull()
     expect(await over(second)).toBe(false)
     expect(await closed(2)).toBeNull()
@@ -113,7 +113,7 @@ describe('the wait for the editor window', () => {
     const { router, hears, closed, over, connect } = made()
     expect(await closed(1)).toBe('invalid')
     await hears('one')
-    const leave = router.leaveFolder()
+    const leave = router.tellFolderLeaving()
     expect(await closed(2)).toBe('invalid')
     expect(await closed(1, 'two')).toBe('invalid')
     expect(await closed(1, 'trusted')).toBe('not-granted')
@@ -124,7 +124,7 @@ describe('the wait for the editor window', () => {
   it('ends when the load is gone, by a crash, a reload or a close', async () => {
     const { router, hears, over } = made()
     await hears('one')
-    const leave = router.leaveFolder()
+    const leave = router.tellFolderLeaving()
     router.end(load(1))
     expect(await over(leave)).toBe(true)
   })
@@ -134,7 +134,7 @@ describe('an editor window whose folder went before it closed its notes', () => 
   async function swapped() {
     const parts = made()
     await parts.hears('one')
-    const leave = parts.router.leaveFolder()
+    const leave = parts.router.tellFolderLeaving()
     expect(await parts.read()).toBeNull()
     leave.swapped(NOTES)
     leave.end()
@@ -171,7 +171,7 @@ describe('an editor window whose folder went before it closed its notes', () => 
   it('needs the id read after the swap though it answered in time', async () => {
     const { router, way, hears, closed, read } = made()
     await hears('one')
-    const leave = router.leaveFolder()
+    const leave = router.tellFolderLeaving()
     await closed(1)
     await way.ask('one', 'core.folderId')
     leave.swapped(NOTES)
@@ -185,7 +185,7 @@ describe('an editor window whose folder went before it closed its notes', () => 
   it('needs the id read after the swap though it read one before and answers late', async () => {
     const { router, way, hears, closed, read } = made()
     await hears('one')
-    const leave = router.leaveFolder()
+    const leave = router.tellFolderLeaving()
     await way.ask('one', 'core.folderId')
     leave.swapped(NOTES)
     leave.end()
@@ -197,13 +197,13 @@ describe('an editor window whose folder went before it closed its notes', () => 
 
   it('is never let in by an answer to the pick before, and is by one to a later pick that came to nothing', async () => {
     const { router, way, closed, read } = await swapped()
-    const second = router.leaveFolder()
+    const second = router.tellFolderLeaving()
     second.swapped(NOTES)
     second.end()
     await way.ask('one', 'core.folderId')
     expect(await closed(1)).toBeNull()
     expect(await read()).toBe('unavailable')
-    const third = router.leaveFolder()
+    const third = router.tellFolderLeaving()
     third.end()
     expect(await closed(3)).toBeNull()
     expect(await read()).toBeNull()
@@ -229,7 +229,7 @@ describe('a pick that came to nothing', () => {
   it('refuses nothing, answered or not', async () => {
     const { router, hears, read } = made()
     await hears('one')
-    router.leaveFolder().end()
+    router.tellFolderLeaving().end()
     expect(await read()).toBeNull()
   })
 })
