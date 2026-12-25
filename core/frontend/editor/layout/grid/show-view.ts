@@ -2,7 +2,7 @@
 import type { Arrangement, Dropped, Fitted, Key, Node, Options, Place, Size, Waiting } from './types.ts'
 import { EDITOR } from './types.ts'
 import { AXIS, settle, without2 } from './drop.ts'
-import { beside, besideRoot, besideUp, has, join, pick, stamped, tidy, windowOf } from './tree.ts'
+import { beside, besideRoot, besideUp, has, join, pick, stamped, tabsOf, tidy, windowOf } from './tree.ts'
 
 // Show a view where it was: a view queued for room has its leaf in the tree and needs only to rank first, so the
 // lowest ranked shown views give way. A view on the shelf goes where it left from when that is still in the tree, else where a
@@ -23,22 +23,60 @@ export function showView(arrangement: Arrangement, key: Key, fitted: Fitted, siz
   let next: Arrangement = {
     ...arrangement,
     root: tidy(root),
-    shelf: without2(arrangement.shelf, key),
+    shelf: without2(own === null ? regrouped(arrangement, key) : arrangement.shelf, key),
     recent: options.stamp === false ? arrangement.recent : stamped(arrangement.recent, key),
   }
   if (options.stamp !== false) next = pick(next, key)
-  const shown = windowOf(next.root, key)!.key
-  next = { ...next, folded: next.folded.filter(k => k !== shown) }
+  // By every tab, since a view that joins a folded window leaves that window named by the view shown before
+  const opened = tabsOf(windowOf(next.root, key)!)
+  next = { ...next, folded: next.folded.filter(k => !opened.includes(k)) }
   return settle(next, [key], key, fitted, sizeOf, options)
+}
+
+const placesOf = (shelf: readonly Waiting[]) => new Map(shelf.map(w => [w.key, w.place]))
+
+// The shelf as this view comes off it. A view that waits for the tabs of one that waits too leads there, through any number
+// of them, to the view that holds the place of them all. Once this view is back without that one, it holds the place: that
+// one and every view bound for it go to this view's tabs, so each joins it whatever the order they are shown in
+function regrouped(arrangement: Arrangement, key: Key): Waiting[] {
+  const { root, shelf } = arrangement
+  const places = placesOf(shelf)
+  const waitsFor = (place: Place | undefined) => (place?.edge === 'tab' && !has(root, place.near) ? place.near : undefined)
+  let head = key
+  const passed = new Set([key])
+  for (let next = waitsFor(places.get(head)); next !== undefined && !passed.has(next); next = waitsFor(places.get(head))) {
+    head = next
+    passed.add(head)
+  }
+  const last = places.get(head)
+  // A view that leads to a window on screen joins it, and so does every other view that leads there
+  if (head === key || (last?.edge === 'tab' && has(root, last.near))) return shelf
+  const boundFor = new Map<Key, Key[]>()
+  for (const [each, place] of places) {
+    const near = waitsFor(place)
+    if (near !== undefined) boundFor.set(near, [...boundFor.get(near) ?? [], each])
+  }
+  // A set is walked in the order it grows, and takes each view once
+  const bound = new Set([head])
+  for (const each of bound) for (const other of boundFor.get(each) ?? []) bound.add(other)
+  // A view that had a tab before its place among them leaves the head to stand first
+  const first = (places.get(key)?.at ?? 0) > 0 ? { at: 0 } : {}
+  return shelf.map((w): Waiting => {
+    if (!bound.has(w.key)) return w
+    const at = w.key === head ? first : w.place?.at === undefined ? {} : { at: w.place.at }
+    return { ...w, place: { near: key, edge: 'tab', ...at } }
+  })
 }
 
 // Where a view with no place of its own goes, and where a remembered place sends it
 function spot(root: Node, shelf: readonly Waiting[], key: Key, sizeOf: (key: Key) => Size, options: Options): Node {
-  let place: Place | undefined = shelf.find(w => w.key === key)?.place
-  // Its neighbour waits too: the neighbour's own place, one hop
-  if (place && !has(root, place.near)) {
-    const near = place.near
-    place = shelf.find(w => w.key === near)?.place
+  const places = placesOf(shelf)
+  let place = places.get(key)
+  // Its neighbour waits too: the neighbour's own place, and so on to one that stands. Stored places may name each other
+  const passed = new Set([key])
+  while (place && !has(root, place.near) && !passed.has(place.near)) {
+    passed.add(place.near)
+    place = places.get(place.near)
   }
   if (place && has(root, place.near)) {
     if (place.edge === 'tab') return join(root, place.near, [key], place.at, options.stamp === false ? undefined : key)
