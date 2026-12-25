@@ -738,9 +738,31 @@ describe('a note moved or removed by hetu', () => {
 describe('the unsaved text of a gone tab', () => {
   type Window = ReturnType<typeof started>
 
-  // Every step under way ended, its digests too. Not keepAll, which would write each tab's text again
+  // The hashes of the draft keys under way and how many began. They run on another thread, so on a slow machine one can
+  // outlast any count of turns
+  const hashing = new Set<Promise<unknown>>()
+  let begun = 0
+  beforeEach(() => {
+    const digest = crypto.subtle.digest.bind(crypto.subtle)
+    vi.spyOn(crypto.subtle, 'digest').mockImplementation((...args) => {
+      const hash = digest(...args)
+      begun++
+      hashing.add(hash)
+      return hash.finally(() => hashing.delete(hash))
+    })
+  })
+  afterEach(() => {
+    vi.mocked(crypto.subtle.digest).mockRestore()
+  })
+
+  // Every step under way ended: the turns go by with no hash under way and none begun. Not keepAll, which would write
+  // each tab's text again
   async function settled() {
-    for (let turn = 0; turn < 20; turn++) await new Promise(resolve => setImmediate(resolve))
+    for (let before = -1; before !== begun;) {
+      before = begun
+      await Promise.all(hashing)
+      for (let turn = 0; turn < 20; turn++) await new Promise(resolve => setImmediate(resolve))
+    }
   }
 
   async function typed({ notes, views, clock }: Window, instance: string, text: string, at: number) {
