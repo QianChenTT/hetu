@@ -4,11 +4,11 @@ import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { ask, openTrusted, stubPicker } from '../drive.ts'
-import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
+import { filesFor, workerManifest } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
 import { editLimit, openInstall } from '../trusted-rows.ts'
 import { FIRST_IN_LINE_WAIT } from '../waits.ts'
-import { cleanup, editorPage, launch, pageAt, setUp, temp, tick, until, visibleWindows, QUIET } from './helpers.ts'
+import { cleanup, editorPage, launch, pageAt, setUp, temp, tick, until, visibleWindows, QUIET, addPlugin } from './helpers.ts'
 
 // How the trusted window is drawn: dark whatever the system’s theme, its strip, its brackets, nothing cut or out of the
 // window at any width and what decides kept in view
@@ -27,13 +27,10 @@ const READ = { type: 'luoshu.read' as const, paths: ['notes/**'] }
 // waits.ts can divide
 async function started(dark: boolean, failing = false): Promise<{ app: ElectronApplication, editor: Page, page: Page }> {
   const dataDir = await temp()
-  const store = new StateStore(dataDir)
   const base = { ...defaultSwitches(), skipVerification: true }
-  await store.writeSwitches(failing ? { ...base, limits: { all: { readyMs: 1000 }, plugins: {} } } : base)
+  await new StateStore(dataDir).writeSwitches(failing ? { ...base, limits: { all: { readyMs: 1000 }, plugins: {} } } : base)
   await setUp(dataDir)
-  const root = path.join(dataDir, 'plugins', LONG)
-  await writeFolder(root, filesFor(workerManifest(LONG, { capabilities: [READ] }), { 'worker.js': failing ? '' : QUIET }))
-  await writeApproved(store, LONG, root, { granted: [READ] })
+  await addPlugin(dataDir, LONG, { capabilities: [READ] }, { 'worker.js': failing ? '' : QUIET }, { granted: [READ] })
   const app = await launch(dataDir, { HETU_INSTALL_DIR: await temp(), HETU_NO_RELAUNCH: '1' })
   await app.evaluate(({ nativeTheme }, theme) => { nativeTheme.themeSource = theme }, dark ? 'dark' as const : 'light' as const)
   const editor = await editorPage(app)

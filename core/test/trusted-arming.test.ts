@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { FIRST_IN_LINE_MS, INPUT_DELAY_MS } from '../api/trusted.ts'
 import { Arming, type Armed } from '../frontend/trusted/arming.ts'
+import { UNHEARD } from '../frontend/trusted/drawn.ts'
 
 // A clock and its timers, moved by at. A timer runs at its time or when at passes it
 function started(focusMs = 1000, placedMs = 1000) {
@@ -41,9 +42,9 @@ describe('when the page arms its controls', () => {
     arming.place('request', 'r1')
     arming.place('staging', 's1')
     at(5999)
-    expect(arming.snapshot()).toEqual({ focus: false, request: null, staging: null, confirms: false })
+    expect(arming.snapshot()).toEqual({ focus: false, request: null, staging: null, confirms: false, main: UNHEARD })
     at(6100)
-    expect(arming.snapshot()).toEqual({ focus: false, request: 'r1', staging: 's1', confirms: true })
+    expect(arming.snapshot()).toEqual({ focus: false, request: 'r1', staging: 's1', confirms: true, main: UNHEARD })
   })
 
   it('waits the delay after the window shows and after each time it gains focus', () => {
@@ -90,17 +91,17 @@ describe('when the page arms its controls', () => {
     const { arming, at } = started()
     at(2000)
     arming.place('staging', 's1')
-    expect(arming.snapshot()).toEqual({ focus: false, request: null, staging: null, confirms: false })
+    expect(arming.snapshot()).toEqual({ focus: false, request: null, staging: null, confirms: false, main: UNHEARD })
     at(2500)
     arming.place('request', 'r1')
     at(3100)
-    expect(arming.snapshot()).toEqual({ focus: false, request: null, staging: 's1', confirms: false })
+    expect(arming.snapshot()).toEqual({ focus: false, request: null, staging: 's1', confirms: false, main: UNHEARD })
     at(3600)
-    expect(arming.snapshot()).toEqual({ focus: false, request: 'r1', staging: 's1', confirms: true })
+    expect(arming.snapshot()).toEqual({ focus: false, request: 'r1', staging: 's1', confirms: true, main: UNHEARD })
     arming.place('request', 'r1')
     expect(arming.snapshot().request).toBe('r1')
     arming.place('request', 'r2')
-    expect(arming.snapshot()).toEqual({ focus: false, request: null, staging: 's1', confirms: false })
+    expect(arming.snapshot()).toEqual({ focus: false, request: null, staging: 's1', confirms: false, main: UNHEARD })
   })
 
   it('arms the buttons that approve only once the delay passed since the last new one of either kind, one gone since included', () => {
@@ -116,7 +117,7 @@ describe('when the page arms its controls', () => {
     at(4000)
     expect(arming.snapshot().confirms).toBe(false)
     at(4200)
-    expect(arming.snapshot()).toEqual({ focus: false, request: null, staging: 's1', confirms: true })
+    expect(arming.snapshot()).toEqual({ focus: false, request: null, staging: 's1', confirms: true, main: UNHEARD })
   })
 
   it('waits again for a staging placed after none, though it is one placed before', () => {
@@ -139,10 +140,23 @@ describe('when the page arms its controls', () => {
     let more = 0
     const leave = arming.subscribe(() => more++)
     at(1100)
-    expect(heard).toEqual([{ focus: false, request: null, staging: null, confirms: true }])
+    expect(heard).toEqual([{ focus: false, request: null, staging: null, confirms: true, main: UNHEARD }])
     leave()
     leave()
     arming.focused()
     expect([heard.length, more]).toEqual([2, 1])
+  })
+
+  it('holds what main answered through its own delays, and tells of each answer', () => {
+    const { arming, at, heard } = started()
+    const live = { input: true, confirm: true, says: null }
+    arming.answered(live)
+    expect(heard).toEqual([{ focus: true, request: null, staging: null, confirms: true, main: live }])
+    at(1100)
+    arming.place('request', 'r1')
+    expect(arming.snapshot()).toEqual({ focus: false, request: null, staging: null, confirms: false, main: live })
+    arming.answered(UNHEARD)
+    at(2200)
+    expect(arming.snapshot()).toEqual({ focus: false, request: 'r1', staging: null, confirms: true, main: UNHEARD })
   })
 })

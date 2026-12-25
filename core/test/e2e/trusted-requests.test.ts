@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
-import { FIRST_IN_LINE_MS } from '../../api/trusted.ts'
+import { FIRST_IN_LINE_MS, INPUT_DELAY_MS } from '../../api/trusted.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { ask, openTrusted, stubPicker } from '../drive.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
@@ -252,9 +252,29 @@ describe('a Confirm and an Install on the page together', () => {
 
     await watch(page, 'Install', 'section.request:not(.installing)')
     await tick(FIRST_IN_LINE_WAIT)
+    // When the request went, whether Install was greyed from then on and when it next was live, by the page's clock
+    await page.evaluate(() => {
+      const went: { gone?: number, greyed?: boolean, live?: number } = (window as unknown as { went: object }).went = {}
+      new MutationObserver(() => {
+        if (document.querySelector('section.request:not(.installing)') !== null) return
+        went.gone ??= performance.now()
+        const install = [...document.querySelectorAll<HTMLButtonElement>('section.installing button')].find(each => each.textContent === 'Install')
+        if (install === undefined) return
+        const grey = install.disabled || install.getAttribute('aria-disabled') === 'true'
+        went.greyed ??= grey
+        if (!grey) went.live ??= performance.now()
+      }).observe(document, { subtree: true, childList: true, attributes: true })
+    })
     expect((await ask(page, 'security.cancel', { requestId: first })).ok).toBe(true)
     await until(async () => await confirmOf(page).count() === 0)
-    expect(await installOf(page).isEnabled()).toBe(true)
+    // The request's own delay is over and starts no second one. What is drawn is another drawing, whose 200 ms main counts,
+    // so Install is greyed for that long and not disabled, and never for a request's second
+    expect(await installOf(page).evaluate((button: HTMLButtonElement) => button.disabled)).toBe(false)
+    await until(async () => await installOf(page).isEnabled())
+    const went = await page.evaluate(() => (window as unknown as { went: { gone: number, greyed: boolean, live: number } }).went)
+    expect(went.greyed).toBe(true)
+    expect(went.live - went.gone).toBeGreaterThanOrEqual(INPUT_DELAY_MS)
+    expect(went.live - went.gone).toBeLessThan(FIRST_IN_LINE_MS)
     await watch(page, 'Install', 'section.request:not(.installing)')
     const second = await held(editor, limit(30000))
     await showing(page, limitLine(30000))

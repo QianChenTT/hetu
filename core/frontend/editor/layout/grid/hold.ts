@@ -12,11 +12,12 @@ import { has, pick, shelve, shelveWindow, tabsOf, windowOf, windowsOf } from './
 // The views named, those still in the tree, moved to the shelf as waiting for room with the place each stood in. A window
 // whose views are all named goes whole
 export function shelveForRoom(arrangement: Arrangement, keys: readonly Key[]): Arrangement {
+  const named = new Set(keys)
   let next = arrangement
   for (const key of keys) {
     const own = key === EDITOR ? null : windowOf(next.root, key)
     if (own === null) continue
-    next = tabsOf(own).every(each => keys.includes(each)) ? shelveWindow(next, key, 'room') : shelve(next, key, 'room')
+    next = tabsOf(own).every(each => named.has(each)) ? shelveWindow(next, key, 'room') : shelve(next, key, 'room')
   }
   return next
 }

@@ -1,16 +1,15 @@
 import { copyFile, readdir } from 'node:fs/promises'
 import net from 'node:net'
 import path from 'node:path'
-import type { ElectronApplication, Page, Worker } from 'playwright'
+import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { DOOR_FILE } from '../../backend/plugins-manager/verify.ts'
 import { hashFiles, readFiles } from '../../lib/hash-files.ts'
-import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { entryFor, filesFor, workerManifest, writeFolder } from '../plugins-manager-fakes.ts'
 import { rowOf } from '../trusted-rows.ts'
 import { INPUT_DELAY_WAIT } from '../waits.ts'
-import { cleanup, editorPage, launch, logged, pageAt, records, repo, temp, tick, until, workersPage, setUp } from './helpers.ts'
+import { cleanup, editorPage, launch, logged, pageAt, records, repo, temp, tick, until, setUp, builtWorker, pluginWorker } from './helpers.ts'
 import { ask, openTrusted } from '../drive.ts'
 
 // The door's proof: the shipped http in its utility process on 127.0.0.1:4747, with a fake mcp in the plugin folder.
@@ -46,13 +45,6 @@ export default definePlugin({
   },
 })
 `
-
-const builtWorker = async (text: string) => {
-  const source = await temp()
-  await writeFolder(source, { 'src/worker.ts': text })
-  const [built] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
-  return built!.text
-}
 
 // An install folder holding the door as built, which holds no mcp
 async function install(): Promise<string> {
@@ -168,9 +160,7 @@ describe('the door', () => {
   it('refuses another plugin\'s worker that holds plugin.call on mcp at door.handle and finds no mcp.handle', async () => {
     const { app, dataDir } = await started('approved')
     await until(() => logged(dataDir, 'plugin.started', { plugin: 'mcp' }))
-    const page = await workersPage(app, 'caller')
-    await until(() => page.workers().length === 1)
-    const worker = page.workers()[0] as Worker
+    const worker = await pluginWorker(app, 'caller')
     const ask = (target: string) => worker.evaluate(`globalThis.ctx.call('${target}', 'handle', { body: '{}', headers: {} }, { onBehalf: 'claude-code#1' }).then(value => ({ value }), error => ({ refused: error.code }))`)
     expect(await ask('door')).toEqual({ refused: 'not-granted' })
     expect(await ask('mcp')).toEqual({ refused: 'not-found' })

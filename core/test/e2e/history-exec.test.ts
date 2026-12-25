@@ -2,13 +2,11 @@ import { execFile } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import type { ElectronApplication, Worker } from 'playwright'
+import type { Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
-import { defaultSwitches, StateStore, type Switches } from '../../backend/boot/state.ts'
-import { buildPlugin } from '../../sdk/build/esbuild.ts'
-import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
-import { cleanup, editorPage, exists, launch, logged, records, temp, until, workersPage } from './helpers.ts'
+import type { Switches } from '../../backend/boot/state.ts'
+import { cleanup, exists, records, temp, until, addPlugin, builtWorker, dataWithNotes, pluginWorker, ready } from './helpers.ts'
 import { ask } from '../drive.ts'
 
 // History and exec as the install ships them, called by a folder plugin's worker and by the editor window
@@ -34,32 +32,13 @@ const say = (text: string) => [node, '-e', `process.stdout.write(${JSON.stringif
 type Outcome = { ok: boolean, result?: unknown, code?: string }
 
 async function started(setup: { notes?: Record<string, string>, plugins: Record<string, Capability[]>, off?: Record<string, Capability[]>, switches?: Partial<Switches> }) {
-  const folder = await temp()
-  for (const [name, text] of Object.entries(setup.notes ?? {})) await writeFile(path.join(folder, name), text)
-  const dataDir = await temp()
-  const store = new StateStore(dataDir)
-  await store.writeSwitches({ ...defaultSwitches(), off: [], ...setup.switches })
-  await store.writeLuoshu({ folder })
-  const source = await temp()
-  await writeFolder(source, { 'src/worker.ts': fixture })
-  const [built] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
+  const { dataDir, folder } = await dataWithNotes(setup.notes, { off: [], ...setup.switches })
+  const built = await builtWorker(fixture)
   for (const [id, granted] of Object.entries(setup.plugins)) {
-    const root = path.join(dataDir, 'plugins', id)
-    await writeFolder(root, filesFor(workerManifest(id, { capabilities: granted }), { 'worker.js': built!.text }))
-    await writeApproved(store, id, root, { granted, class: 4, confirmed: granted, off: setup.off?.[id] ?? [] })
+    await addPlugin(dataDir, id, { capabilities: granted }, { 'worker.js': built }, { granted, class: 4, confirmed: granted, off: setup.off?.[id] ?? [] })
   }
-  const app = await launch(dataDir)
-  const editor = await editorPage(app)
   // The luoshu, history and exec are core modules, started before core.ready
-  await until(() => logged(dataDir, 'core.ready'))
-  for (const id of Object.keys(setup.plugins)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
-  return { app, editor, dataDir, folder }
-}
-
-async function pluginWorker(app: ElectronApplication, id: string): Promise<Worker> {
-  const page = await workersPage(app, id)
-  await until(() => page.workers().length === 1)
-  return page.workers()[0] as Worker
+  return { ...await ready(dataDir, Object.keys(setup.plugins)), dataDir, folder }
 }
 
 // One of ctx's typed calls from the plugin's worker, as its result or the code it was refused with

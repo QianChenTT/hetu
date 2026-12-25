@@ -208,6 +208,7 @@ function trusted() {
       return made as unknown as TrustedLike
     },
     quitting: () => quitting,
+    showing: () => {},
     clock: () => now,
   })
   return { window, windows, at: (ms: number) => { now = ms }, quit: (on: boolean) => { quitting = on } }

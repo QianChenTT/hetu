@@ -4,7 +4,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defaultSwitches, StateStore, type Switches } from '../../backend/boot/state.ts'
 import { INPUT_DELAY_WAIT } from '../waits.ts'
-import { cleanup, editorPage, launch, logged, pageAt, temp, tick, until, visibleWindows } from './helpers.ts'
+import { cleanup, logged, pageAt, temp, tick, until, visibleWindows, ready } from './helpers.ts'
 import { ask, openTrusted } from '../drive.ts'
 
 afterEach(cleanup)
@@ -17,10 +17,8 @@ async function data(switches: Partial<Switches> = {}): Promise<string> {
 
 // The built app up, storage among its core modules, and the editor's page open
 async function started(dataDir: string): Promise<{ app: ElectronApplication, page: Page }> {
-  const app = await launch(dataDir)
-  const page = await editorPage(app)
-  await until(() => logged(dataDir, 'core.ready'))
-  return { app, page }
+  const { app, editor } = await ready(dataDir)
+  return { app, page: editor }
 }
 
 const favorites = path.join('storage', 'window.editor', 'key-favorites')

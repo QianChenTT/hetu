@@ -39,14 +39,17 @@ export function useKept(): Kept {
 export type Placed = { slot: string, node: ReactNode, answering?: boolean }
 
 // Any control of the window draws from these. grey is whether the delay since the window showed or gained focus runs.
-export type Drawing = { page: TrustedPage, grey: boolean, holding: boolean, kept: Kept, confirm: Placed | null, notes: readonly Placed[] }
+// waits is whether what asks for a change waits for main's own count too, as it does while one can apply with no Confirm
+export type Drawing = { page: TrustedPage, grey: boolean, waits: boolean, holding: boolean, kept: Kept, confirm: Placed | null, notes: readonly Placed[] }
 export const DrawingContext = createContext<Drawing | null>(null)
 export const useDrawing = () => useContext(DrawingContext)!
 
-// name is its data-key, by which focus finds what took its place. held greys it past the delay too
-type ActProps = { name?: string, label?: string, why?: string, held?: boolean, asks?: boolean, act: () => void, children: ReactNode }
-export function Act({ name, label, why, held = false, asks, act, children }: ActProps) {
-  return <Button name={name} label={label} why={why} grey={useDrawing().grey || held} asks={asks} act={act}>{children}</Button>
+// name is its data-key, by which focus finds what took its place. held greys it past the delay too. changes is for one
+// that asks for a change
+type ActProps = { name?: string, label?: string, why?: string, held?: boolean, asks?: boolean, changes?: boolean, act: () => void, children: ReactNode }
+export function Act({ name, label, why, held = false, asks, changes = false, act, children }: ActProps) {
+  const { grey, waits } = useDrawing()
+  return <Button name={name} label={label} why={why} grey={grey || held || (changes && waits)} asks={asks} act={act}>{children}</Button>
 }
 
 // num is a number, drawn right-aligned in the sheet's narrow field
@@ -59,9 +62,10 @@ export function Field({ field, value, num = false, ...rest }: { field: string, v
   )
 }
 
-// A yes or no drawn as the sheet's switch, its state as a word beside it
+// A yes or no drawn as the sheet's switch, its state as a word beside it. Each asks for a change
 export function Toggle({ name, label, on, act }: { name: string, label: string, on: boolean, act: () => void }) {
-  return <button type="button" role="switch" aria-checked={on} data-key={name} aria-label={label} aria-disabled={useDrawing().grey || undefined} onClick={act} />
+  const { grey, waits } = useDrawing()
+  return <button type="button" role="switch" aria-checked={on} data-key={name} aria-label={label} aria-disabled={grey || waits || undefined} onClick={act} />
 }
 
 // A choice's row: what it says, its switch and the switch's state as a word. The switch is a new one once it turned, so a
