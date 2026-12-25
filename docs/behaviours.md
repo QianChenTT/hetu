@@ -108,6 +108,8 @@ No tier 0 test sets, reads or clears a lock, none is planned
 | turns a box on a plain click, told to the worker as a change of one character, and on no click with Ctrl or Cmd | case | — | case |
 | draws a table only for a table mark on exactly a table of the parse, its cells from the text, refusing no other | case | — | case |
 | shows a table's Markdown on a plain click until the caret leaves it, the note unchanged and nothing told to the worker | case | — | case |
+| draws a picture only for an image mark on exactly an image of the parse whose file the plugin reads, refusing no other | case | — | case |
+| shows a picture's Markdown on a plain click until the caret leaves it, the note unchanged and nothing told to the worker | case | — | case |
 | carries the frame's posts to the worker and the worker's posts to the frame, in order | case | — | case |
 | gives the frame a drag token for a note its luoshu.read reaches and none for one it only lists | case | — | case |
 | counts a click on the shipped explorer's row as the human's open, reached through another plugin's ui.read | — | — | case |

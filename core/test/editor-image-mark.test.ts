@@ -1,10 +1,11 @@
-import { ensureSyntaxTree } from '@codemirror/language'
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
 import { EditorState, Text } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
-import { type Mark, mark, parseBridgeCall } from '../api/editor.ts'
+import { type Mark, mark, MAX_MARKS, parseBridgeCall } from '../api/editor.ts'
 import { pluginMarks, setMarks } from '../frontend/editor/editor.ts'
 import { imagesOf } from '../frontend/editor/image.ts'
 import { markdownSupport, noteParser } from '../frontend/editor/markdown.ts'
+import { MAX_BLOCKS } from '../frontend/editor/parse-limits.ts'
 
 // The image mark: a range alone, its file read from the note's text where the parse finds an image at exactly that range,
 // worked out from the note's folder and never one outside the notes folder
@@ -43,7 +44,7 @@ describe("an image mark's shape", () => {
 describe('where an image mark finds a picture', () => {
   it('is an image at exactly the range, none a character off either end', () => {
     const text = 'a ![](x.png) b ![two](y.png) c'
-    expect(found(text)).toEqual([{ from: 2, to: 12, path: 'notes/sub/x.png' }, { from: 15, to: 28, path: 'notes/sub/y.png' }])
+    expect(found(text)).toEqual([{ from: 2, to: 12, path: 'notes/sub/x.png', alt: '' }, { from: 15, to: 28, path: 'notes/sub/y.png', alt: 'two' }])
     for (const [from, to] of [[1, 12], [3, 12], [2, 11], [2, 13], [2, 28], [0, text.length], [2, 999], [400, 410]] as const) expect(found(text, [image(from, to)]), `${from} ${to}`).toEqual([])
   })
 
@@ -57,7 +58,7 @@ describe('where an image mark finds a picture', () => {
   })
 
   it('takes the outer address of an image in an image\'s words only at the outer range', () => {
-    expect(found('![![](x.png)](y.png)')).toEqual([{ from: 0, to: 20, path: 'notes/sub/y.png' }, { from: 2, to: 12, path: 'notes/sub/x.png' }])
+    expect(found('![![](x.png)](y.png)')).toEqual([{ from: 0, to: 20, path: 'notes/sub/y.png', alt: '![](x.png)' }, { from: 2, to: 12, path: 'notes/sub/x.png', alt: '' }])
   })
 
   it('is none in a table, in frontmatter or over two lines', () => {
@@ -71,6 +72,13 @@ describe('where an image mark finds a picture', () => {
       '![](a b.png)', '![https://a.b/x.png]',
     ]
     for (const text of texts) expect(files(text), JSON.stringify(text)).toEqual([])
+  })
+})
+
+describe("a picture's words", () => {
+  it('are what is between its brackets, as written but for Markdown\'s escapes', () => {
+    const words = (text: string) => found(text)[0]!.alt
+    expect(['![a cat](x.png)', '![a \\[cat\\]](x.png "t")', '![a [cat]](x.png)', '![*a* <b>](x.png)'].map(words)).toEqual(['a cat', 'a [cat]', 'a [cat]', '*a* <b>'])
   })
 })
 
@@ -121,6 +129,13 @@ describe('the file a picture names', () => {
     for (const each of ['b//x.png', 'b//../x.png', 'b/', '/', '.', '..', '.x.png', '.git/x.png', 'b/.obsidian/x.png', '..\u200c/x.png', '\u200c.git/x.png']) expect(file(each), each).toBe(null)
   })
 
+  // The folder it would end at is called like a picture here, so the extension alone would let it through
+  it('is none for an address ending in . or .., which names a folder', () => {
+    for (const each of ['.', './', '..', 'b/..', '%2e', '%2E%2e', './.']) expect(file(each, 'cat.png/n.md'), each).toBe(null)
+    for (const each of ['..', '../.', 'b/../..']) expect(file(each, 'cat.png/deep/n.md'), each).toBe(null)
+    expect(file('../x.png', 'cat.png/deep/n.md')).toBe('cat.png/x.png')
+  })
+
   it('is one of the picture types by its extension in any case, and nothing else', () => {
     for (const each of ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'svg', 'PNG']) expect(file(`x.${each}`), each).toBe(`notes/sub/x.${each}`)
     for (const each of ['x', 'x.md', 'x.html', 'x.png.exe', 'x.pdf', 'png', 'x.png.', 'x.png%20', 'x.png?a=1', 'x.png#a', 'x.svg#a']) expect(file(each), each).toBe(null)
@@ -141,20 +156,72 @@ describe('the file a picture names', () => {
   })
 })
 
+function editorOf(text: string, marks = marksIn(text), anchor = 0): EditorState {
+  const made = EditorState.create({ doc: text, extensions: [markdownSupport(), pluginMarks] })
+  return made.update({ effects: setMarks.of({ owner: 'marks', set: 's', marks }), selection: { anchor } }).state
+}
+// An image mark for each image the parse finds
+function marksIn(text: string): Mark[] {
+  const marks: Mark[] = []
+  noteParser.parse(text).iterate({ enter: node => void (node.name === 'Image' && marks.push(image(node.from, node.to))) })
+  return marks
+}
+const drawnIn = (state: EditorState) => state.field(pluginMarks).drawnImages.map(each => [each.from, each.to])
+
 describe('an image mark in the editor', () => {
-  it('draws the note as it was, beside the marks of others', () => {
-    const text = 'a ![](x.png) b'
-    const drawn = (marks: Mark[]) => {
-      const made = EditorState.create({ doc: text, extensions: [markdownSupport(), pluginMarks] })
-      ensureSyntaxTree(made, text.length)
-      const out: unknown[] = []
-      const sets = made.update({ effects: setMarks.of({ owner: 'marks', set: 's', marks }) }).state.field(pluginMarks).drawn
-      for (const kind of ['marks', 'hidden', 'tables'] as const) sets[kind].between(0, text.length, (from, to, value) => void out.push([kind, from, to, value.spec]))
-      return out
-    }
-    const strong: Mark = { kind: 'mark', from: 0, to: 1, style: 'strong' }
-    expect(drawn([image(2, 12)])).toEqual([])
-    expect(drawn([strong])).toHaveLength(1)
-    expect(drawn([image(2, 12), strong])).toEqual(drawn([strong]))
+  it('draws the picture over its text and leaves the marks of others as they were', () => {
+    const state = editorOf('a ![](x.png) b', [image(2, 12), { kind: 'mark', from: 0, to: 1, style: 'strong' }])
+    const { drawn } = state.field(pluginMarks)
+    const out: unknown[] = []
+    for (const kind of ['marks', 'hidden', 'tables', 'images'] as const) drawn[kind].between(0, 14, (from, to) => void out.push([kind, from, to]))
+    expect(out).toEqual([['marks', 0, 1], ['images', 2, 12]])
   })
+
+  it('moves with an edit before it and goes with one that ends it', () => {
+    const state = editorOf('a ![](x.png) b')
+    const moved = state.update({ changes: { from: 0, insert: 'zz' } }).state
+    expect(drawnIn(moved)).toEqual([[4, 14]])
+    expect(drawnIn(moved.update({ changes: { from: 13, to: 14 } }).state)).toEqual([])
+  })
+
+  // The parse goes on after a note is opened, with no change to say so
+  it('is drawn once the parse reaches it', () => {
+    const text = `${'words\n\n'.repeat(60_000)}![](x.png)`
+    const state = editorOf(text)
+    expect([syntaxTree(state).length < text.length, drawnIn(state)]).toEqual([true, []])
+    ensureSyntaxTree(state, text.length, 10_000)
+    expect(drawnIn(state.update({}).state)).toEqual([[text.length - 10, text.length]])
+  })
+})
+
+describe('a crafted note of pictures', () => {
+  // Past the limits on what a block may cost, its text is plain, so nothing there is a picture however it is marked
+  it('has none in the text past the most quotes around a line or past the time of its block', () => {
+    const at = (text: string) => image(text.indexOf('!['), text.indexOf('![') + 10)
+    const nested = (blocks: number) => `${'>'.repeat(blocks)}![](x.png)`
+    expect(found(nested(MAX_BLOCKS - 1), [at(nested(MAX_BLOCKS - 1))])).toHaveLength(1)
+    expect(found(nested(MAX_BLOCKS + 1), [at(nested(MAX_BLOCKS + 1))])).toEqual([])
+    const costly = `${'*a* '.repeat(20_000)}![](x.png)\n\n![](x.png)`
+    expect(found(costly, [at(costly), image(costly.length - 10, costly.length)]).map(each => each.from)).toEqual([costly.length - 10])
+  })
+
+  // Read again on each key, so a key has to stay quick with as many as a plugin may mark. Far over what each takes
+  it.each([
+    ['behind thousands of quote marks', `${'>'.repeat(5000)}${'![](x.png) '.repeat(MAX_MARKS)}`],
+    ['behind as many quote marks as nest', `${'>'.repeat(MAX_BLOCKS - 1)}${'![](x.png) '.repeat(MAX_MARKS)}`],
+    ['each on a line of quote marks', `${'>'.repeat(MAX_BLOCKS - 1)}![](x.png)\n`.repeat(MAX_MARKS)],
+    ['nested deep', `${'!['.repeat(MAX_MARKS)}a${'](x.png)'.repeat(MAX_MARKS)}`],
+  ])('takes a key in time with 5,000 %s', (_what, text) => {
+    const spans = [...text.matchAll(/!\[\]\(x\.png\)/g)].map(each => image(each.index, each.index + 10))
+    // Nested, each is marked where the parse would find it, from the outermost in
+    const marks = spans.length > 0 ? spans : Array.from({ length: MAX_MARKS }, (_, i) => image(2 * i, text.length - 8 * i))
+    const made = EditorState.create({ doc: text, extensions: [markdownSupport(), pluginMarks] })
+    ensureSyntaxTree(made, text.length, 10_000)
+    const marked = made.update({ effects: setMarks.of({ owner: 'marks', set: 's', marks }) }).state
+    const start = performance.now()
+    const typed = marked.update({ changes: { from: text.length, insert: ' x' } }).state
+    const took = performance.now() - start
+    expect(typed.field(pluginMarks).owned.size).toBe(1)
+    expect(took).toBeLessThan(2000)
+  }, 60_000)
 })

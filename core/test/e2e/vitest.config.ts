@@ -29,6 +29,7 @@ export const NO_RETRY = [
   'test/e2e/providers.test.ts',
   'test/e2e/history-exec.test.ts',
   'test/e2e/storage.test.ts',
+  'test/e2e/note-images.test.ts',
 ]
 
 // Each test starts the built app, so one file at a time with room for Electron to start. On CI a failed test runs once

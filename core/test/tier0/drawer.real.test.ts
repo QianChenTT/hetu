@@ -14,7 +14,7 @@ import { APP_STARTED, WINDOW_PAINTED } from '../waits.ts'
 // The real drawer on the drawer's cases: the driven build with the shipped explorer, the probe and the watcher written
 // approved beside it. Presses and Enter go through main's input route. Each answer is read where the probe meets it: its
 // worker's port through the workers page and its frame's SDK through the frame, never the editor page's DOM but for which
-// note is in front and the boxes and tables drawn in it
+// note is in front and the boxes, tables and pictures drawn in it
 
 let probeFolder = ''
 let watcherFolder = ''
@@ -101,6 +101,8 @@ async function started(context: TestContext): Promise<{ instance: Instance, edit
     boxClick: async (nth, how) => void await instance.click(editor.locator('.editor:not([hidden]) .cm-hetu-task').nth(nth), { mod: how === 'mod' }),
     tables: () => editor.locator('.editor:not([hidden]) .cm-hetu-table table').evaluateAll(found => found.map(table => [...(table as HTMLTableElement).rows].map(row => [...row.cells].map(cell => cell.innerText)))),
     tableClick: async nth => void await instance.click(editor.locator('.editor:not([hidden]) .cm-hetu-table').nth(nth).locator('th').first()),
+    images: () => editor.locator('.editor:not([hidden]) .cm-hetu-image img').evaluateAll(found => found.map(image => (image as HTMLImageElement).alt)),
+    imageClick: async nth => void await instance.click(editor.locator('.editor:not([hidden]) .cm-hetu-image img').nth(nth)),
     topClick: async () => void await instance.click(editor.locator('.editor:not([hidden]) .cm-line').first()),
     // The one answer no plugin has, read off the page: what the bar names
     front: async () => (await editor.locator('#title').innerText()).replace(/ \(unsaved\)$/, ''),
