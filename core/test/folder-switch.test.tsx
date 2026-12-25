@@ -18,7 +18,7 @@ import { TEST_BODY } from './waits.ts'
 let planted: string[] | null = null
 vi.mock('../api/folder-switch.ts', async importOriginal => {
   const real = await importOriginal<typeof import('../api/folder-switch.ts')>()
-  return { folderSwitchLines: (...args: Parameters<typeof real.folderSwitchLines>) => planted ?? real.folderSwitchLines(...args) }
+  return { ...real, folderSwitchLines: (...args: Parameters<typeof real.folderSwitchLines>) => planted ?? real.folderSwitchLines(...args) }
 })
 
 afterEach(async () => {
@@ -26,8 +26,9 @@ afterEach(async () => {
   await cleanup()
 })
 
-const PLUGINS = 'Plugins keep their permissions, and those now cover this folder. A plugin allowed to read or change all notes can do that here too'
-const OPEN_NOTES = 'Open notes are saved in the folder you are leaving, then closed'
+const PLUGINS = 'Plugins keep their permissions in the folder you pick. A plugin allowed to read or change all notes can do that there too, one allowed only some paths can do it at the same paths there'
+const OPEN_NOTES = 'Open notes are closed. Unsaved text is saved in the folder you are leaving, or kept as a draft for when you go back to it'
+const SAME = 'This folder is already picked, so your notes, plugins and agents stay as they are'
 
 const trusted: Caller = { kind: 'window', role: 'trusted', n: 1 }
 const past: Armed = { focus: false, request: null, staging: null, confirms: true }
@@ -77,11 +78,11 @@ describe('what a switch of the notes folder does', () => {
     expect((await listed(null, 'work')).requests[0]!.notes).toEqual([PLUGINS])
   })
 
-  // Nothing ends, closes or moves then, so a line here would say what doesn't happen
-  it('says nothing on the Confirm of the folder already picked', async () => {
+  // Its heading is that of a real switch, so the one line says that nothing happens
+  it('says on the Confirm of the folder already picked that all stays, and nothing else', async () => {
     const [request] = (await listed('work', 'work')).requests
     expect(request!.text).toMatch(/^Use ".*work" as the notes folder$/)
-    expect(request!.notes).toEqual([])
+    expect(request!.notes).toEqual([SAME])
   })
 
   it.each<Tab>(['notes', 'start'])('stands under the button of the %s tab, the open notes only once a folder is picked', async tab => {
@@ -97,8 +98,14 @@ describe('what a switch of the notes folder does', () => {
     const markup = draw(await listed('work', 'school'), tab, FOLDER_PLACE)
     expect(markup).toContain('>Confirm</button>')
     for (const line of [PLUGINS, OPEN_NOTES]) expect(count(markup, line), line).toBe(1)
-    // The Confirm of the folder already picked says none of it, so the tab doesn't either
-    expect(draw(await listed('work', 'work'), tab, FOLDER_PLACE)).not.toContain(PLUGINS)
+    // The Confirm of the folder already picked says its own line in their place
+    const same = draw(await listed('work', 'work'), tab, FOLDER_PLACE)
+    expect(count(same, SAME)).toBe(1)
+    expect(same).not.toContain(PLUGINS)
+  })
+
+  it.each<Tab>(['notes', 'start'])('leaves the line of the folder already picked to the Confirm, never under the button of the %s tab', async tab => {
+    expect(draw(await listed('work', null), tab)).not.toContain(SAME)
   })
 
   it('asks for no restart and promises agents nothing', async () => {
