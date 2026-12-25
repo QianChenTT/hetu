@@ -127,7 +127,7 @@ function editMenu(picked: (which: Edit, window: PickedOver) => void): MenuEntry 
   const edit = (label: string, which: Edit, accelerator: string): MenuEntry => ({ label, accelerator, click: (_item, window) => picked(which, window as PickedOver) })
   const roles = (...names: string[]): MenuEntry[] => names.map(role => ({ role }))
   const separator: MenuEntry = { type: 'separator' }
-  return { label: 'Edit', submenu: [
+  return { label: 'Edit', role: 'editMenu', submenu: [
     edit('Undo', 'undo', 'CommandOrControl+Z'), edit('Redo', 'redo', 'Shift+CommandOrControl+Z'), separator,
     ...roles('cut', 'copy', 'paste', 'pasteAndMatchStyle', 'delete', 'selectAll'), separator,
     { label: 'Substitutions', submenu: [...roles('showSubstitutions'), separator, ...roles('toggleSmartQuotes', 'toggleSmartDashes', 'toggleTextReplacement')] },
