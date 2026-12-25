@@ -435,7 +435,7 @@ export type ListedPlugin = {
 // both null for every other request
 export type HeldRequest = PendingRequest & { text: string, notes: string[], type: string | null, root: string | null, field: string | null }
 
-// One pair as the trusted window's identities list shows it, from what the plugins manager holds for the run: the root
+// One pair as the trusted window's identities list shows it, from what the plugins manager holds in memory: the root
 // plugin's id, the field, the items and whether the human revoked it
 export type ListedIdentity = { root: string, field: string, items: Capability[], revoked: boolean }
 

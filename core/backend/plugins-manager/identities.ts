@@ -22,9 +22,9 @@ function withAsked(held: readonly Capability[], change: IdentityAsk): Capability
   return [...held, ...change.capabilities.filter(capability => !keys.has(capabilityKey(capability)))]
 }
 
-// The pairs' state, in memory alone so nothing of it outlives a run of hetu: the items each pair holds, the pairs the
-// human revoked and a count per pair that an ask waiting for it is held against. Also the asks a plugin's own call
-// raises at an item's first use
+// The pairs' state, in memory alone so nothing of it outlives a run of hetu: the items each pair holds, which end
+// sooner at a pick of another notes folder, the pairs the human revoked and a count per pair that an ask waiting for it is
+// held against. Also the asks a plugin's own call raises at an item's first use
 export abstract class PluginsIdentities extends PluginsLifecycle {
   // Each root plugin's pairs by field, each with its items in the order the human gave them
   private readonly pairs = new Map<string, Map<string, Capability[]>>()
@@ -109,7 +109,8 @@ ${ask}`)) return { code: 'not-granted', reason: 'declined' }
     return { asked: 'waiting' }
   }
 
-  // An ask confirmed: its items added to the pair's for the run, none when one can't be
+  // An ask confirmed: its items added to the pair's until hetu quits or another notes folder is picked, none when one
+  // can't be
   protected identityGrant(change: IdentityAsk): void {
     if (this.revoked(change)) throw new Error('a revoked pair')
     if (!this.fits(change)) throw new Error('past the caps')
@@ -121,15 +122,16 @@ ${ask}`)) return { code: 'not-granted', reason: 'declined' }
   }
 
   // Every item of the pair goes with its ask waiting and the pair is refused for the rest of the run. A pair that holds
-  // nothing is revoked only when the core saw it ask in this run, its ask waiting or the pause after a Cancel still
-  // running, so the human can turn away a pair that only asks and no window can fill the list with pairs that never
-  // asked. Any other pair changes nothing and answers unchanged. A field naming one session revokes its client
+  // nothing is revoked only when the core saw it ask in this run, its ask waiting, the pause after a Cancel still running
+  // or items it held before, which a pick may have ended as the human clicked Revoke. So the human can turn away a pair
+  // that only asks and no window can fill the list with pairs that never asked. Any other pair changes nothing and
+  // answers unchanged. A field naming one session revokes its client
   protected identityRevoke(named: PairOf): void | 'unchanged' {
     const pair = { root: named.root, field: grantKeyOf(named.field) }
     const asked = this.requests.changes().some(({ change }) => this.waitingFor(pair)(change))
     this.requests.withdraw(this.waitingFor(pair))
     const paused = this.askPaused.get(keyOf(pair))
-    const seen = asked || (paused !== undefined && this.clock() < paused)
+    const seen = asked || (paused !== undefined && this.clock() < paused) || this.pairCount(pair) > 0
     if (this.revoked(pair) || (this.itemsOf(pair).length === 0 && !seen)) return 'unchanged'
     this.drop(pair)
     const fields = this.revokedPairs.get(pair.root) ?? new Set<string>()
@@ -152,6 +154,18 @@ ${ask}`)) return { code: 'not-granted', reason: 'declined' }
     for (const field of fields) this.moved({ root, field })
     this.pairs.delete(root)
     this.bump()
+  }
+
+  // Another notes folder picked: every pair's items go, each pair with a record naming the pick, since the human gave them
+  // with the folder before in mind. The pairs stay connected and may ask again, the revoked stay refused. The bump that
+  // tells the gate is the pick's own, in the same step
+  protected pairsLeaveFolder(): void {
+    const left = [...this.pairs].flatMap(([root, fields]) => [...fields.keys()].map(field => ({ root, field })))
+    this.pairs.clear()
+    for (const pair of left) {
+      this.moved(pair)
+      this.note('security.ended', { kind: 'identity.ask', target: pair.root, field: pair.field, by: 'luoshu.pick' })
+    }
   }
 
   // Whether the core holds the pair already: items, a revoke or an ask waiting. A connect for such a pair would hand

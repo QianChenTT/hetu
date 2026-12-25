@@ -272,8 +272,8 @@ export abstract class PluginsChanges extends PluginsInventory {
 
   // What the human or a plugin began while the folder before was picked: the open calls first, so none can ask or act
   // after the rest went, then each ask for a pair's items, which the human read with that folder in mind and which no
-  // Cancel of theirs ends, so no pause follows, then the runtime's tokens naming a note. One that fails is a fault and
-  // the pick goes on, since it is written
+  // Cancel of theirs ends, so no pause follows, then the items the pairs hold, then the runtime's tokens naming a note.
+  // One that fails is a fault and the pick goes on, since it is written
   private leaveFolder(): void {
     const ended = (plugin: string, step: () => void) => {
       try {
@@ -284,6 +284,7 @@ export abstract class PluginsChanges extends PluginsInventory {
     }
     ended('router', () => this.link.endForPick(folderModules))
     ended('plugins-manager', () => this.requests.withdraw(change => change.kind === 'identity.ask'))
+    ended('plugins-manager', () => this.pairsLeaveFolder())
     ended('runtime', () => this.endForPick?.())
   }
 

@@ -90,7 +90,7 @@ export type Screen = {
 // The page draws it only on macOS, inside the Install area
 export const INSTALL_LINE = 'On macOS, programs running as you can change hetu’s install'
 // What the identities list holds: the pairs the core holds for this run, each the field its root plugin set for a client
-const IDENTITIES_LINE = 'Programs connected to hetu this run, what each may do and its Revoke. Both last until hetu quits'
+const IDENTITIES_LINE = 'Programs connected to hetu this run, what each may do and its Revoke. What each may do lasts until hetu quits or you pick another folder, a Revoke until hetu quits'
 const NOTHING_CONNECTED = 'Nothing is connected to hetu this run'
 
 // A pair's field in quotes as data, then the plugin it connects through, its state and each item it holds
