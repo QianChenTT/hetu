@@ -215,8 +215,7 @@ export function startLayout(options: LayoutOptions): Layout {
     open(instance) {
       const key = loadedKey(instance)
       if (key === null) return
-      arrangement.hidden = arrangement.hidden.filter(each => each !== key)
-      arrangement = place(arrangement, state?.views ?? [])
+      arrangement = place({ ...arrangement, hidden: arrangement.hidden.filter(each => each !== key) }, state?.views ?? [])
       const column = arrangement.places[key]?.column
       if (column !== undefined) {
         arrangement = covered.show(arrangement, key, column)
