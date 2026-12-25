@@ -1,70 +1,44 @@
-html,
-body {
-  height: 100%;
-}
+/* hetu's look is the SDK's sheet, hetu.css, linked first. This sheet places the page's parts and keeps what that sheet
+   doesn't say. It draws dark by default and light under data-theme="light", which the page sets on the root from the
+   human's pick, so the core layer takes its two colors and three hues from the sheet. The core layer takes no plugin
+   theme */
+/* The faces the look is drawn in, shipped beside the page (OFL, docs/fonts), so every machine draws the same */
+@font-face { font-family: "IBM Plex Mono"; font-weight: 400; src: url(fonts/ibm-plex-mono-400.woff2) format("woff2"); font-display: block; }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 600; src: url(fonts/ibm-plex-mono-600.woff2) format("woff2"); font-display: block; }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 400; font-style: italic; src: url(fonts/ibm-plex-mono-400-italic.woff2) format("woff2"); font-display: block; }
+@font-face { font-family: Newsreader; font-weight: 300; src: url(fonts/newsreader-300.woff2) format("woff2"); font-display: block; }
 
-body {
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  font-family: system-ui, sans-serif;
-  background: #ffffff;
-  color: #1f1f1f;
-}
+:root { color-scheme: dark; }
+
+:root[data-theme="light"] { color-scheme: light; }
+
+html,
+body { height: 100%; }
+
+body { display: flex; flex-direction: column; }
 
 /* Its parts are laid as the body's own */
-#core-layer {
-  display: contents;
-}
+#core-layer { display: contents; }
 
-#banner {
-  margin: 0;
-  padding: 6px 12px;
-  list-style: none;
-  background: #fff4d6;
-  border-bottom: 1px solid #e0c46c;
-  color: #4a3b00;
-  font-size: 13px;
-}
+/* The banner holds what stays true: a line each, read text so it wraps. The sheet's .line.read draws each */
+#banner { margin: 0; }
 
-#banner li {
-  display: inline;
-}
+/* What waits for the human: one word, then a button each, on the sheet's .line. Buttons that don't fit go to the next
+   row whole */
+#notices { flex-wrap: wrap; }
 
-#banner li + li::before {
-  content: " · ";
-}
-
-#banner button {
-  margin-left: 6px;
-  padding: 0 6px;
-  border: 1px solid currentcolor;
-  border-radius: 3px;
-  background: none;
-  color: inherit;
-  font: inherit;
-}
-
-#notices {
-  padding: 6px 12px;
-  background: #e8f0fe;
-  border-bottom: 1px solid #9db7e8;
-}
-
-#notices button {
-  margin-right: 8px;
-}
+#notices::before { content: "ASKS"; color: var(--s-warn); }
 
 #bar {
   anchor-name: --bar;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  --bar-end: 12px;
-  padding: 6px var(--bar-end) 6px 12px;
-  border-bottom: 1px solid #dddddd;
-  font-size: 13px;
+  gap: 0 1ch;
+  min-height: var(--R);
+  --bar-end: 2ch;
+  padding: 0 var(--bar-end);
+  border-bottom: 1px solid var(--t14);
 }
 
 /* The bar stands in the system's title bar's place: its title and empty part drag the window, what is pressed in it
@@ -76,74 +50,88 @@ body {
 /* On macOS the system's own buttons sit over the bar's left end */
 .system-buttons #bar { padding-left: 80px; }
 
+/* The app's buttons at the bar's left end, the window's at its right, the title and the drag between */
+#app-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1ch; margin-right: 1ch; }
+
 /* The window's own minimize, maximize and close at the bar's right end. Maximize and Restore share a cell as wide as the
    longer, so Close stays put when one becomes the other. A bar too narrow for one row wraps, never past the window's
-   edge, and they keep to its right end */
-/* Close takes the bar's own end and top, so a press flung into the window's top right corner lands on it as on Windows' own:
-   the controls reach out over the bar's end padding and the last button carries it as its own, and it alone reaches over the bar's top and bottom padding */
-.window-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin: 0 calc(-1 * var(--bar-end)) 0 auto; }
+   edge, and they keep to its right end. Close takes the bar's own end, so a press flung into the window's top right
+   corner lands on it as on Windows' own */
+.window-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0 1ch; margin: 0 calc(-1 * var(--bar-end)) 0 auto; }
 
-.window-controls button:last-child { align-self: stretch; margin: -6px 0; padding-right: var(--bar-end); }
+.window-controls button:last-child { padding-right: var(--bar-end); }
 
 .window-controls .window-size { min-width: 12ch; }
 
 #title {
   flex: 1;
+  min-width: 12ch;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  color: var(--t70);
 }
 
-#core-failed {
-  flex: 1;
-}
+#core-failed { flex: 1; }
 
-#note-bar[hidden] {
-  display: none;
-}
+#note-bar[hidden] { display: none; }
 
-#note-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  background: #fdecea;
-  border-bottom: 1px solid #e5a29b;
-  font-size: 13px;
-}
+#note-bar { border-bottom: 1px solid var(--t14); }
 
-#note-text {
-  flex: 1;
-}
+#note-text { flex: 1; min-width: 0; }
 
-#page-layers [role="alert"] {
-  display: block;
-  padding: 6px 12px;
-  background: #fdecea;
-  font-size: 13px;
-}
+/* A part that failed to draw says so in its place: the word, then what happened, on the sheet's .pad */
+#page-layers [role="alert"],
+#banner [role="alert"],
+#notices [role="alert"],
+#bar [role="alert"],
+#note-bar [role="alert"] { display: block; overflow-wrap: anywhere; }
+
+[role="alert"]::before { content: "FAILED "; color: var(--s-deny); }
 
 /* The stage plugins draw in. Nothing in it reaches above it: the base layer is a stacking context of its own below the
    lifted layer, which holds the editors, titles and frames over their placeholders. Theme variables are set on the base
    and lifted layers only */
-/* Every token's value with no theme picked, which a theme's own values set on the same layers replace */
+/* Every token's value with no theme picked, which a theme's own values set on the same layers replace. A token reaches a
+   frame as a plain color, so these are the sheet's two colors and its tones of the ink over the ground written out, where
+   the sheet's own are variables: muted is tone 70, border 14, surface 5. The accent and the selection are the ink, the
+   radius none, the space 8px and the text size the sheet's 12px */
 #base,
 #editors {
-  --hetu-color-bg: #ffffff;
-  --hetu-color-fg: #1f1f1f;
-  --hetu-color-muted: #6b6b6b;
-  --hetu-color-accent: #1a5fb4;
-  --hetu-color-border: #dddddd;
-  --hetu-color-surface: #f6f6f6;
-  --hetu-color-editor-bg: #ffffff;
-  --hetu-color-editor-fg: #1f1f1f;
-  --hetu-color-selection: #d7e4f7;
-  --hetu-font-ui: system-ui, sans-serif;
-  --hetu-font-editor: system-ui, sans-serif;
-  --hetu-font-mono: ui-monospace, monospace;
-  --hetu-font-size: 13px;
+  --hetu-color-bg: #000000;
+  --hetu-color-fg: #ffffff;
+  --hetu-color-muted: #b3b3b3;
+  --hetu-color-accent: #ffffff;
+  --hetu-color-border: #242424;
+  --hetu-color-surface: #0d0d0d;
+  --hetu-color-editor-bg: var(--hetu-color-bg);
+  --hetu-color-editor-fg: var(--hetu-color-fg);
+  --hetu-color-editor-link: var(--hetu-color-fg);
+  --hetu-color-selection: #ffffff;
+  --hetu-font-ui: "IBM Plex Mono", ui-monospace, Consolas, "Microsoft YaHei", "PingFang SC", monospace;
+  --hetu-font-editor: "IBM Plex Mono", ui-monospace, Consolas, "Microsoft YaHei", "PingFang SC", monospace;
+  --hetu-font-title: Newsreader, Georgia, serif;
+  --hetu-font-mono: "IBM Plex Mono", ui-monospace, Consolas, "Microsoft YaHei", "PingFang SC", monospace;
+  --hetu-font-size: 12px;
   --hetu-space: 8px;
-  --hetu-radius: 4px;
+  --hetu-radius: 0;
+  /* What the theme picked is the ink and the ground of everything in these layers, so the sheet's tones follow it */
+  --ground: var(--hetu-color-bg);
+  --ink: var(--hetu-color-fg);
+  --g: var(--ground);
+  --i: var(--ink);
+}
+
+/* The light look of the same tokens, the two colors swapped and the tones written out */
+:root[data-theme="light"] #base,
+:root[data-theme="light"] #editors {
+  --hetu-color-bg: #ffffff;
+  --hetu-color-fg: #000000;
+  --hetu-color-muted: #4d4d4d;
+  --hetu-color-accent: #000000;
+  --hetu-color-border: #dbdbdb;
+  --hetu-color-surface: #f2f2f2;
+  --hetu-color-selection: #000000;
 }
 
 #stage {
@@ -162,16 +150,23 @@ body {
   isolation: isolate;
   contain: strict;
   overflow: hidden;
-  background: var(--hetu-color-bg, #ffffff);
-  color: var(--hetu-color-fg, #1f1f1f);
-  font-family: var(--hetu-font-ui, system-ui, sans-serif);
-  font-size: var(--hetu-font-size, 13px);
+  background: var(--g);
+  color: var(--i);
+  font-family: var(--hetu-font-ui);
+  font-size: var(--hetu-font-size);
 }
 
 #base > * {
   width: 100%;
   height: 100%;
 }
+
+/* The layout sizes its strips and lays each title over a box in them, which the sheet's room between tabs would move */
+#base [role="tablist"] { gap: 0; }
+
+/* The layout's own buttons are one mark each, with no brackets round it */
+#base button::before,
+#base button::after { content: none; }
 
 #editors {
   position: absolute;
@@ -188,17 +183,15 @@ body {
   pointer-events: auto;
 }
 
-#editors > [hidden] {
-  display: none;
-}
+#editors > [hidden] { display: none; }
 
+/* Empty: the sheet's .pad and .muted */
 #empty {
   margin: 0;
-  padding: 24px;
-  color: #666666;
-  background: #ffffff;
-  font: 14px system-ui, sans-serif;
+  background: var(--g);
 }
+
+#raw-key { color: var(--i); }
 
 /* In the lifted layer: views and frames, then titles, then editors, so nothing a layout places over an editor's box,
    its titles included, covers the note */
@@ -210,27 +203,22 @@ body {
   contain: paint;
 }
 
-.hetu-frame {
-  border: 0;
-}
+.hetu-frame { border: 0; }
 
 #editors > .hetu-surface {
-  color: var(--hetu-color-fg, #1f1f1f);
-  font-family: var(--hetu-font-ui, system-ui, sans-serif);
-  font-size: var(--hetu-font-size, 13px);
-}
-
-/* The layout's button that does nothing, greyed as Chromium greys a disabled one */
-#base button[aria-disabled='true'] {
-  border-color: rgb(118 118 118 / 30%);
-  background-color: rgb(239 239 239 / 30%);
-  color: rgb(16 16 16 / 30%);
+  background: var(--g);
+  color: var(--i);
+  font-family: var(--hetu-font-ui);
+  font-size: var(--hetu-font-size);
 }
 
 .hetu-items {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 0 2ch;
+  padding: 0 2ch;
+  color: var(--t70);
+  border-top: 1px solid var(--t14);
 }
 
 .editor {
@@ -239,121 +227,90 @@ body {
   contain: paint;
 }
 
-.editor .cm-editor {
-  height: 100%;
-  background: var(--hetu-color-editor-bg, #ffffff);
-  color: var(--hetu-color-editor-fg, #1f1f1f);
-}
+/* The note is the one place with more than one size: 15px on the interface's 24px line, 66 cells at most. The sheet's
+   bare rules stay off CodeMirror's own parts */
+.editor .cm-editor { height: 100%; background: var(--hetu-color-editor-bg); color: var(--hetu-color-editor-fg); }
 
 .editor .cm-content {
-  font-family: var(--hetu-font-editor, system-ui, sans-serif);
+  max-width: 66ch;
+  margin: 0 auto;
+  padding: 0;
+  font-family: var(--hetu-font-editor);
 }
+
+.editor .cm-scroller { padding: 8px 4ch; font-size: 1.25rem; line-height: var(--R); }
+
+.editor .cm-line { padding: 0; }
 
 /* No wider than the editor for a wide table in it */
-.editor .cm-content:has(> .cm-hetu-table) {
-  min-width: 0;
-}
+.editor .cm-content:has(> .cm-hetu-table) { min-width: 0; }
 
-/* The caret and CodeMirror's dotted focus outline in the editor's text color, so they show wherever the text does.
-   Three classes outweigh the base theme's black caret and #212121 outline */
-.editor .cm-editor .cm-content {
-  caret-color: var(--hetu-color-editor-fg, #1f1f1f);
-}
+/* The caret in the editor's text color, so it shows wherever the text does. The keyboard's place in the note is the
+   caret, so the editor takes no outline of its own */
+.editor .cm-editor .cm-content { caret-color: var(--hetu-color-editor-fg); }
 
-.editor .cm-editor.cm-focused {
-  outline-color: var(--hetu-color-editor-fg, #1f1f1f);
-}
+.editor .cm-editor.cm-focused { outline: none; }
+
+/* Selected text swaps the note's two colors, which a theme is held to 4.5 to 1 on */
+.editor .cm-content ::selection,
+.editor .cm-content::selection { background: var(--hetu-color-editor-fg); color: var(--hetu-color-editor-bg); }
 
 .editor .cm-selectionBackground,
-.editor .cm-focused .cm-selectionBackground {
-  background: var(--hetu-color-selection, #d7e4f7) !important;
-}
+.editor .cm-focused .cm-selectionBackground { background: var(--hetu-color-selection) !important; }
 
-/* What the drawer draws for plugins, in fixed styles no plugin or theme reaches */
+/* What the drawer draws for plugins, in fixed styles no plugin or theme reaches. A title is a tab: second rank, the
+   current one in ink over the sheet's mark, the one under the pointer on tone 5 */
 .hetu-title {
   z-index: 2;
-  display: flex;
-  align-items: center;
-  padding: 0 6px;
-  background: #f3f3f3;
-  color: #1f1f1f;
-  font: 12px system-ui, sans-serif;
+  /* A block, so a name too long for its tab ends in an ellipsis, which the text of a flex box can't */
+  display: block;
+  align-content: center;
+  padding: 0 1ch;
+  background: var(--g);
+  color: var(--t70);
   white-space: nowrap;
   text-overflow: ellipsis;
   user-select: none;
   cursor: default;
 }
 
-.hetu-title:focus-visible {
-  outline: 2px solid var(--hetu-color-accent, #1a5fb4);
-  outline-offset: -2px;
-}
+.hetu-title:hover { background: var(--t5); color: var(--i); }
 
-.hetu-down {
-  padding: 12px;
-  color: #666666;
-  font: 12px system-ui, sans-serif;
-}
+.hetu-title[aria-selected="true"] { color: var(--i); }
+
+/* A view that isn't running keeps its place and says so */
+.hetu-down { padding: 8px 2ch; color: var(--t70); background: var(--g); }
 
 /* Plugin nodes: text stays inside its own box when it reorders, slots clip what they hold */
-.hetu-text {
-  unicode-bidi: isolate;
-}
+.hetu-text { unicode-bidi: isolate; }
 
-.hetu-slot {
-  contain: paint;
-  overflow: hidden;
-}
+.hetu-slot { contain: paint; overflow: hidden; }
 
-.hetu-scroll {
-  overflow: auto;
-}
+.hetu-scroll { overflow: auto; }
 
-.hetu-list {
-  overflow: auto;
-}
+.hetu-list { overflow: auto; }
 
-.hetu-list > div {
-  position: relative;
-}
+.hetu-list > div { position: relative; }
 
-.hetu-row {
-  position: absolute;
-  left: 0;
-  right: 0;
-}
+.hetu-row { position: absolute; left: 0; right: 0; }
 
-.hetu-divider {
-  flex: 0 0 4px;
-  background: #dddddd;
-}
+/* What divides panes: 9px to grab and 1px of tone 14, 2px of ink along its whole length on hover or focus. The divider
+   is a flex child the layout measures, which the sheet's negative margins would move and the views laid over its
+   neighbours would cover, so the line is a band inside the padding */
+.hetu-divider { flex: 0 0 9px; margin: 0; background-color: var(--t14); background-clip: content-box; }
 
-.hetu-divider-row {
-  cursor: col-resize;
-}
+.hetu-divider::before { content: none; }
 
-.hetu-divider-column {
-  cursor: row-resize;
-}
+.hetu-divider-row { cursor: col-resize; padding: 0 4px; }
 
-/* A focused divider is drawn as a hovered one is: 2px of ink in the middle of its band, which takes no room of its own */
-.hetu-divider:focus-visible {
-  outline: none;
-}
+.hetu-divider.hetu-divider-column { cursor: row-resize; margin: 0; height: auto; padding: 4px 0; }
 
-.hetu-divider-row:focus-visible {
-  background: linear-gradient(var(--hetu-color-fg, #1f1f1f), var(--hetu-color-fg, #1f1f1f)) center / 2px 100% no-repeat, var(--hetu-color-border, #dddddd);
-}
+.hetu-divider-row:is(:hover, :focus-visible) { background-color: var(--i); padding: 0 3.5px; }
 
-.hetu-divider-column:focus-visible {
-  background: linear-gradient(var(--hetu-color-fg, #1f1f1f), var(--hetu-color-fg, #1f1f1f)) center / 100% 2px no-repeat, var(--hetu-color-border, #dddddd);
-}
+.hetu-divider.hetu-divider-column:is(:hover, :focus-visible) { background-color: var(--i); padding: 3.5px 0; }
 
 /* The drawer's own arrangement with no layout drawing: the views in one column beside the editor */
-.hetu-plain {
-  position: relative;
-  display: flex;
-}
+.hetu-plain { position: relative; display: flex; }
 
 .hetu-plain-views {
   display: flex;
@@ -361,38 +318,55 @@ body {
   width: 280px;
   min-width: 0;
   overflow-y: auto;
-  border-right: 1px solid var(--hetu-color-border, #dddddd);
+  border-right: 1px solid var(--t14);
 }
 
-.hetu-plain-title {
-  height: 28px;
-  min-height: 28px;
-  border-bottom: 1px solid var(--hetu-color-border, #dddddd);
+.hetu-plain-title { height: var(--R); min-height: var(--R); }
+
+.hetu-plain-slot { flex: 1 0 160px; }
+
+.hetu-plain-items { height: var(--R); min-height: var(--R); }
+
+.hetu-plain-editor { flex: 1; min-width: 0; }
+
+/* A plugin's checkbox is the sheet's [x] and [ ] with a cell before its label, not the browser's box */
+#stage label:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 1ch;
+  min-height: var(--R);
+  cursor: pointer;
 }
 
-.hetu-plain-slot {
-  flex: 1 0 160px;
+#stage input[type="checkbox"] {
+  appearance: none;
+  flex: none;
+  margin: 0;
+  width: 3ch;
+  height: var(--R);
+  display: inline-flex;
+  align-items: center;
+  font: inherit;
+  cursor: pointer;
 }
 
-.hetu-plain-items {
-  height: 28px;
-  min-height: 28px;
-  border-top: 1px solid var(--hetu-color-border, #dddddd);
-}
+#stage input[type="checkbox"]::before { content: "[ ]"; }
 
-.hetu-plain-editor {
-  flex: 1;
-  min-width: 0;
-}
+#stage input[type="checkbox"]:checked::before { content: "[x]"; }
 
+#stage input[type="checkbox"]:disabled::before { content: " - "; }
+
+#stage input[type="checkbox"]:disabled:checked::before { content: " x "; }
+
+/* What a drag carries floats: an edge of ink, no shadow */
 #drag-ghost {
   position: fixed;
   z-index: 2147483644;
-  max-width: 240px;
-  padding: 2px 8px;
-  background: #333333;
-  color: #ffffff;
-  font: 12px system-ui, sans-serif;
+  max-width: 36ch;
+  padding: 0 1ch;
+  background: var(--g);
+  color: var(--i);
+  border: 1px solid var(--i);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -403,8 +377,9 @@ body {
   position: fixed;
   z-index: 2147483643;
   box-sizing: border-box;
-  border: 2px solid #1a5fb4;
-  background: rgb(26 95 180 / 12%);
+  outline: 2px solid var(--s-ok);
+  outline-offset: -2px;
+  background: var(--t10);
   pointer-events: none;
 }
 
@@ -419,17 +394,18 @@ body {
 .drop-zone {
   position: fixed;
   box-sizing: border-box;
-  border: 2px dashed #1a5fb4;
+  outline: 1px dashed var(--t40);
+  outline-offset: -1px;
 }
 
 .drop-zone span {
   position: absolute;
   top: 2px;
   left: 2px;
-  padding: 0 4px;
-  background: #1a5fb4;
-  color: #ffffff;
-  font: 11px system-ui, sans-serif;
+  padding: 0 1ch;
+  background: var(--i);
+  color: var(--g);
+  text-transform: uppercase;
   white-space: nowrap;
 }
 
@@ -445,175 +421,197 @@ body {
 
 #drag-ghost[hidden],
 #drop-zones[hidden],
-#drop-mark[hidden] {
-  display: none;
-}
+#drop-mark[hidden] { display: none; }
 
-/* The views menu, in the core layer. It starts below the bar, but never so low that under 160px are left, where it
-   covers what is under the bar instead. It stays off the bar however many rows the bar wraps to, unless the window is
-   too short for both, and no part of it drags the window. Its insets hold it to 80vh and the window, and it is no
-   taller than what they leave */
+/* The views menu, in the core layer. It floats: an edge of ink, no shadow. It opens under its button and starts at its
+   left edge (the WAI-ARIA menu button), flips to its right edge where it would leave the window and keeps 8px of the
+   window's edge where neither fits. It starts below the bar, but never so low that under 160px are left, where it covers
+   what is under the bar instead. It stays off the bar however many rows the bar wraps to, unless the window is too short
+   for both, and no part of it drags the window. Its insets hold it to 80vh and the window, and it is no taller than what
+   they leave */
+#views { anchor-name: --views; }
+
 #menu {
   position: fixed;
-  position-anchor: --bar;
-  top: max(min(anchor(bottom), max(13px, 100vh - 173px)), min(anchor(bottom) + 13px, 100vh - 173px));
-  right: 16px;
-  bottom: max(13px, anchor(bottom) - 13px - 80vh);
+  position-anchor: --views;
+  top: min(anchor(--bar bottom), max(13px, 100vh - 173px));
+  left: anchor(left);
+  bottom: max(13px, anchor(--bar bottom) - 13px - 80vh);
   align-self: start;
-  width: min(420px, 90vw);
+  width: max-content;
+  min-width: min(48ch, 90vw);
+  max-width: 90vw;
   max-height: stretch;
+  position-try-fallbacks: flip-inline, --menu-edge;
   z-index: 2147483645;
   -webkit-app-region: no-drag;
   display: flex;
   flex-direction: column;
-  background: #ffffff;
-  color: #1f1f1f;
-  border: 1px solid #999999;
-  box-shadow: 0 6px 24px rgb(0 0 0 / 20%);
-  font: 13px system-ui, sans-serif;
+  background: var(--g);
+  color: var(--i);
+  border: 1px solid var(--i);
 }
 
-#menu header {
+@position-try --menu-edge { left: 8px; right: auto; }
+
+#menu header,
+#raw header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 6px 10px;
-  background: #eeeeee;
-  border-bottom: 1px solid #cccccc;
-  font-weight: bold;
+  gap: 0 2ch;
+  min-height: var(--R);
+  padding: 0 2ch;
+  border-bottom: 1px solid var(--t14);
 }
 
-#menu-body {
-  overflow-y: auto;
-  padding: 4px 10px 10px;
-}
+#menu header { justify-content: space-between; color: var(--t70); }
 
-#menu h2 {
-  margin: 10px 0 4px;
-  font-size: 12px;
-  color: #555555;
-}
+#menu-body { overflow-y: auto; padding-bottom: 8px; }
+
+/* A group's name is second rank, with the space above it the sheet's .group gives */
+#menu h2 { margin: 0; color: var(--t70); }
 
 #menu .menu-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 2px 0;
+  gap: 0 1ch;
+  min-height: var(--R);
+  padding: 0 2ch;
 }
 
-#menu .menu-views {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
+#menu [role="radiogroup"] { padding: 0 2ch; }
 
+#menu [role="radiogroup"] > p { min-height: var(--R); }
+
+#menu [role="radiogroup"] > p.menu-row { padding: 0; }
+
+#menu .menu-views { margin: 0; padding: 0; }
+
+/* The views menu's columns are named once, over the rows they head */
+#menu .menu-head,
 #menu .menu-views li {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 2px 0;
+  gap: 0 1ch;
+  min-height: var(--R);
+  padding: 0 2ch;
 }
 
+#menu .menu-views li:hover { background: var(--t5); }
+
+#menu .menu-head span:nth-child(2) { flex: 1; }
+
+#menu .menu-head span:first-child,
+#menu .menu-keep { flex: 0 0 8ch; justify-content: flex-start; }
+
+/* A name is never cut: the menu grows to the longest name, up to the window, and a longer one wraps */
 #menu .menu-name {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#menu .menu-note {
+  margin: 0;
+  color: var(--t70);
+  overflow-wrap: anywhere;
+}
+
+#menu .foot { color: var(--t70); }
+
+/* A button that fills its row of height R keeps its ring inside it, so a row or the window's edge never cuts it */
+#bar button:focus-visible,
+#note-bar button:focus-visible,
+#notices button:focus-visible,
+#banner button:focus-visible,
+#menu header button:focus-visible,
+#raw header button:focus-visible { outline-offset: -2px; }
+
+/* The looks marks may ask for, the drawer's own. Titles are a light serif on lines of R, 1.5R and 2R, with 2R above and
+   R/2 below, and h4 to h6 mono at 600. Colors are the ink and its tones, a hue only with its word, which a mark can't
+   carry, so the diagnostics differ by line */
+.cm-hetu-strong { font-weight: 600; }
+.cm-hetu-em { font-style: italic; }
+.cm-hetu-strike { text-decoration: line-through; }
+.cm-hetu-highlight { background: var(--t14); }
+.cm-hetu-code { background: var(--t5); padding: 0 .5ch; }
+.cm-hetu-link { color: var(--hetu-color-editor-link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.cm-hetu-muted { color: var(--t70); }
+.cm-hetu-error { text-decoration: underline wavy; }
+.cm-hetu-warning { text-decoration: underline dashed; }
+.cm-hetu-info { text-decoration: underline dotted; }
+.cm-hetu-widget { color: var(--t70); }
+/* A hit area as tall as the line and a cell either side of the drawn brackets */
+.cm-hetu-task {
+  display: inline-block;
+  vertical-align: top;
+  min-width: 3ch;
+  height: var(--R);
+  line-height: var(--R);
+  padding: 0 1ch;
+  margin: 0 0 0 -1ch;
+  cursor: pointer;
+  user-select: none;
+}
+/* A table is lines between rows and nothing else, a heading row at second rank. It keeps to its cells' words and scrolls
+   inside itself, so it never widens the note */
+.cm-hetu-table { width: fit-content; max-width: 100%; overflow: auto; cursor: text; }
+.cm-hetu-table-quoted { padding-left: 2ch; }
+.cm-hetu-table table { border-collapse: collapse; white-space: normal; overflow-wrap: break-word; word-break: normal; font-size: 1rem; }
+.cm-hetu-table th, .cm-hetu-table td { max-width: 30em; padding: 0 2ch 0 0; border: 0; border-bottom: 1px solid var(--t14); vertical-align: top; font-weight: 400; }
+.cm-hetu-table th { text-align: left; color: var(--t70); }
+.cm-hetu-hidden { display: none; }
+.editor .cm-line.cm-hetu-line-h1 { font: 300 3rem/calc(2 * var(--R)) var(--hetu-font-title); letter-spacing: -.015em; padding-top: calc(2 * var(--R)); padding-bottom: calc(var(--R) / 2); }
+.editor .cm-line.cm-hetu-line-h2 { font: 300 2.25rem/calc(1.5 * var(--R)) var(--hetu-font-title); letter-spacing: -.015em; padding-top: calc(2 * var(--R)); padding-bottom: calc(var(--R) / 2); }
+.editor .cm-line.cm-hetu-line-h3 { font: 300 1.6667rem/var(--R) var(--hetu-font-title); letter-spacing: -.015em; padding-top: var(--R); padding-bottom: calc(var(--R) / 2); }
+.editor .cm-line.cm-hetu-line-h4,
+.editor .cm-line.cm-hetu-line-h5,
+.editor .cm-line.cm-hetu-line-h6 { font: 600 1.25rem/var(--R) var(--hetu-font-editor); }
+.editor .cm-line.cm-hetu-line-h6 { color: var(--t70); }
+.editor .cm-line.cm-hetu-line-h1:first-child,
+.editor .cm-line.cm-hetu-line-h2:first-child { padding-top: 0; }
+/* A quote is second rank, set in 2 cells, with no line */
+.editor .cm-line.cm-hetu-line-quote { padding-left: 2ch; color: var(--t70); }
+.cm-hetu-line-codeblock { background: var(--t5); }
+.cm-hetu-line-rule { border-bottom: 1px solid var(--t14); }
+/* Frontmatter is second rank */
+.cm-hetu-line-front { color: var(--t70); }
+.cm-native-code { background: var(--t5); }
+
+/* The core layer: the raw view sits over the editor's box, which the page sets, above every layer plugins draw in, in
+   fixed styles. It floats: an edge of ink and no shadow, and its label names it as a badge, which no plugin can draw as
+   the core's own */
+#raw {
+  position: fixed;
+  box-sizing: border-box;
+  z-index: 2147483647;
+  border: 1px solid var(--i);
+  display: flex;
+  flex-direction: column;
+  background: var(--g);
+  color: var(--i);
+}
+
+#raw-title {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-#menu .menu-star {
-  border: 0;
-  background: none;
-  font-size: 15px;
-  cursor: pointer;
-}
+#raw-recent { font: inherit; color: inherit; background: var(--g); border: 0; border-bottom: 1px solid var(--t70); }
 
-#menu .menu-note {
-  margin: 4px 0;
-  color: #666666;
-}
-
-.editor .cm-scroller {
-  padding: 16px 24px;
-  font-size: 15px;
-  line-height: 1.6;
-}
-
-/* The looks marks may ask for, the drawer's own */
-.cm-hetu-strong { font-weight: bold; }
-.cm-hetu-em { font-style: italic; }
-.cm-hetu-strike { text-decoration: line-through; }
-.cm-hetu-highlight { background: #fff3a3; }
-.cm-hetu-code { font-family: ui-monospace, monospace; background: #f2f2f2; border-radius: 3px; }
-.cm-hetu-link { color: var(--hetu-color-editor-link, #1a5fb4); text-decoration: underline; }
-.cm-hetu-muted { color: #888888; }
-.cm-hetu-error { text-decoration: underline wavy #c01c28; }
-.cm-hetu-warning { text-decoration: underline wavy #c88800; }
-.cm-hetu-info { text-decoration: underline dotted #1a5fb4; }
-.cm-hetu-widget { color: #555555; }
-.cm-hetu-task { margin-right: 0.4em; cursor: pointer; user-select: none; }
-/* A table keeps to its cells' words and scrolls inside itself, so it never widens the note */
-.cm-hetu-table { width: fit-content; max-width: 100%; overflow: auto; cursor: text; }
-.cm-hetu-table-quoted { padding-left: 12px; border-left: 3px solid #cccccc; }
-.cm-hetu-table table { border-collapse: collapse; white-space: normal; overflow-wrap: break-word; word-break: normal; }
-.cm-hetu-table th, .cm-hetu-table td { max-width: 30em; padding: 2px 10px; border: 1px solid #cccccc; vertical-align: top; }
-.cm-hetu-table th { text-align: left; }
-.cm-hetu-hidden { display: none; }
-.cm-hetu-line-h1 { font-size: 1.8em; font-weight: bold; }
-.cm-hetu-line-h2 { font-size: 1.5em; font-weight: bold; }
-.cm-hetu-line-h3 { font-size: 1.3em; font-weight: bold; }
-.cm-hetu-line-h4 { font-size: 1.15em; font-weight: bold; }
-.cm-hetu-line-h5 { font-size: 1.05em; font-weight: bold; }
-.cm-hetu-line-h6 { font-size: 1em; font-weight: bold; color: #555555; }
-/* Three classes outweigh the base theme's padding on every .cm-line */
-.editor .cm-line.cm-hetu-line-quote { border-left: 3px solid #cccccc; padding-left: 12px; color: #555555; }
-.cm-hetu-line-codeblock { font-family: ui-monospace, monospace; background: #f6f6f6; }
-.cm-hetu-line-rule { border-bottom: 1px solid #cccccc; }
-
-/* The core layer: the raw view sits over the editor's box, which the page sets, above every layer plugins draw in, in
-   fixed styles */
-#raw {
-  position: fixed;
-  box-sizing: border-box;
-  z-index: 2147483647;
-  border: 2px solid #000000;
-  display: flex;
-  flex-direction: column;
-  background: #ffffff;
-  color: #000000;
-  font: 13px/1.5 ui-monospace, Consolas, monospace;
-}
-
-#raw header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 6px 12px;
-  background: #eeeeee;
-  border-bottom: 1px solid #999999;
-  font: 13px system-ui, sans-serif;
-}
-
-/* Fixed words of the core's own, so a view drawn beside the real text can't pass for it */
-#raw-label {
-  padding: 1px 6px;
-  background: #000000;
-  color: #ffffff;
-  font-weight: bold;
-}
-
-#raw-title {
-  flex: 1;
-  font-weight: bold;
-}
-
+/* The note's own size and its own column, 66 cells centred between 4 cells at the edges, so the real text reads as the
+   note's text, in the place the eye was */
 #raw-text {
   flex: 1;
   margin: 0;
-  padding: 12px 16px;
+  padding: 8px max(4ch, calc((100% - 66ch) / 2));
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: inherit;
+  font-size: 1.25rem;
+  line-height: var(--R);
 }

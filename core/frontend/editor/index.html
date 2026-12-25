@@ -3,6 +3,11 @@
 <head>
 <meta charset="utf-8">
 <title>hetu</title>
+<link rel="stylesheet" href="hetu.css">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/ibm-plex-mono-400.woff2">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/ibm-plex-mono-600.woff2">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/ibm-plex-mono-400-italic.woff2">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/newsreader-300.woff2">
 <link rel="stylesheet" href="shell.css">
 <script src="page.js" nonce="{{style-nonce}}" defer></script>
 </head>
@@ -10,7 +15,7 @@
 <div id="core-layer"></div>
 <main id="stage">
 <div id="base"></div>
-<div id="editors"><p id="empty" hidden>No note is open. Open one from a plugin's view, such as a file list. <span id="raw-key">Ctrl+/</span> shows the real text of a note</p></div>
+<div id="editors"><p id="empty" class="pad muted" hidden>No note is open. Open one from a plugin's view, such as a file list. <span id="raw-key">Ctrl+/</span> shows the real text of a note</p></div>
 </main>
 <div id="drag-ghost" hidden></div>
 <div id="drop-zones" hidden></div>

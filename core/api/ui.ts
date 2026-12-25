@@ -88,13 +88,14 @@ export function contrast(a: string, b: string): number {
   return (high + 0.05) / (low + 0.05)
 }
 
-// The editor's colors under a theme. The general colors stand in for the editor's own
-export function editorColors(tokens: Tokens): { ok: boolean, fg: string, bg: string } {
+// The editor's colors under a theme. The general colors stand in for the editor's own, and own, hetu's colors in the
+// look the window draws, for what the theme leaves out or gets wrong
+export function editorColors(tokens: Tokens, own: Readonly<{ fg: string, bg: string }> = DEFAULT_EDITOR_COLORS): { ok: boolean, fg: string, bg: string } {
   const fg = tokens['color-editor-fg'] ?? tokens['color-fg']
   const bg = tokens['color-editor-bg'] ?? tokens['color-bg']
-  if (fg === undefined && bg === undefined) return { ok: true, ...DEFAULT_EDITOR_COLORS }
-  const pair = { fg: fg ?? DEFAULT_EDITOR_COLORS.fg, bg: bg ?? DEFAULT_EDITOR_COLORS.bg }
-  return contrast(pair.fg, pair.bg) >= MIN_CONTRAST ? { ok: true, ...pair } : { ok: false, ...DEFAULT_EDITOR_COLORS }
+  if (fg === undefined && bg === undefined) return { ok: true, ...own }
+  const pair = { fg: fg ?? own.fg, bg: bg ?? own.bg }
+  return contrast(pair.fg, pair.bg) >= MIN_CONTRAST ? { ok: true, ...pair } : { ok: false, ...own }
 }
 
 // The color links in the editor are drawn in: the theme's accent while it keeps 4.5 to 1 against the editor's

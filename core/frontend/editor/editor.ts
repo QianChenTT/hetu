@@ -1,5 +1,5 @@
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
-import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory } from '@codemirror/commands'
 import {
   Annotation, type ChangeSet, EditorState, type Extension, Prec, StateEffect, StateField, type Text, Transaction, type TransactionSpec,
 } from '@codemirror/state'
@@ -11,11 +11,12 @@ import type { Rect } from './drag.ts'
 import { lay } from './layers.ts'
 import { carryFrontmatter, markdownLinkAt, markdownSupport } from './markdown.ts'
 import { buried, drawMarks } from './marks.ts'
+import { nativeStyle } from './native-style.ts'
 import type { Editors } from './note-types.ts'
 import type { EditorStore } from './store.ts'
 import { covered, showsMarkdown, type Table, tablesOf } from './table.ts'
 import { drawTables, tableRules, tableUnder } from './table-widget.ts'
-import { taskClicks, taskUnder } from './task-box.ts'
+import { taskClicks, taskLabels, taskUnder } from './task-box.ts'
 import { mapThrough, Versions } from './versions.ts'
 
 // The drawer's editor slots: a CodeMirror view per open note, each laid over the box of the editor slot the layout
@@ -162,6 +163,21 @@ export const pluginMarks = StateField.define<{ owned: Owned, shown: readonly Sho
 
 const tablesDrawn = (state: EditorState) => state.field(pluginMarks).drawnTables
 
+// An Alt+click on a note shows the element under the pointer, the click taken whole. False for a click it leaves to
+// CodeMirror
+function altClick(view: EditorView, event: MouseEvent): boolean {
+  if (!event.altKey) return false
+  const table = tableUnder(view, event.target, tablesDrawn)
+  const pos = table === null ? view.posAtCoords({ x: event.clientX, y: event.clientY }) : table.from + table.at
+  const shown = pos === null ? null : revealClick(view.state, pos, taskUnder(view, event.target))
+  const spec = shown ?? (table === null ? null : { selection: { anchor: table.from + table.at } })
+  if (spec === null) return false
+  event.preventDefault()
+  view.dispatch(spec)
+  view.focus()
+  return true
+}
+
 // The plugins whose hidden ranges or widgets a change removes text from, in the text before it. None for a task or a table
 // mark, whose drawing is hetu's and stands for the text it covers
 export function hiddenBy(owned: Owned, changes: ChangeSet): string[] {
@@ -214,8 +230,9 @@ export function linkClickAt(state: EditorState, pos: number): { hit: LinkHit | '
 }
 
 // CodeMirror's own keys, less Mod-i, which selects the syntax node around the cursor and would keep italic's key from
-// reaching a plugin's binding
-export const editorKeys: readonly KeyBinding[] = [...defaultKeymap.filter(binding => binding.key !== 'Mod-i'), ...historyKeymap]
+// reaching a plugin's binding. Tab indents inside the note, and Escape then Tab leaves it for the next part, which
+// CodeMirror holds for 2 seconds after Escape (its documented way out of a Tab trap, WCAG 2.1.2)
+export const editorKeys: readonly KeyBinding[] = [...defaultKeymap.filter(binding => binding.key !== 'Mod-i'), ...historyKeymap, indentWithTab]
 
 type Open = { view: EditorView, element: HTMLElement, instance: Instance }
 
@@ -259,11 +276,13 @@ export class EditorViews implements Editors {
           EditorView.cspNonce.of(this.nonce),
           history(),
           markdownSupport(),
+          nativeStyle(),
           hiddenRules,
           EditorView.lineWrapping,
           keymap.of(editorKeys),
           Prec.lowest(EditorView.domEventHandlers({ keydown: event => this.hooks.key(id, event) })),
           taskClicks(),
+          taskLabels(),
           tableRules(tablesDrawn),
           // A click into a note another slot shows makes it the current one
           EditorView.domEventHandlers({
@@ -279,16 +298,7 @@ export class EditorViews implements Editors {
             mousedown: (event, view) => {
               if (event.button !== 0) return false
               if (!event.altKey && (this.mac ? event.metaKey : event.ctrlKey)) return this.linkClick(id, view, event)
-              if (!event.altKey) return false
-              const table = tableUnder(view, event.target, tablesDrawn)
-              const pos = table === null ? view.posAtCoords({ x: event.clientX, y: event.clientY }) : table.from + table.at
-              const shown = pos === null ? null : revealClick(view.state, pos, taskUnder(view, event.target))
-              const spec = shown ?? (table === null ? null : { selection: { anchor: table.from + table.at } })
-              if (spec === null) return false
-              event.preventDefault()
-              view.dispatch(spec)
-              view.focus()
-              return true
+              return altClick(view, event)
             },
           }),
           pluginMarks,

@@ -1,7 +1,7 @@
 import { isolateHistory } from '@codemirror/commands'
 import { syntaxTree } from '@codemirror/language'
-import type { Extension } from '@codemirror/state'
-import { Decoration, type EditorView, WidgetType } from '@codemirror/view'
+import type { EditorState, Extension } from '@codemirror/state'
+import { Decoration, type EditorView, ViewPlugin, type ViewUpdate, WidgetType } from '@codemirror/view'
 import { placeCaret } from './hidden-rules.ts'
 import { type Task, taskAt } from './markdown.ts'
 import { plainClicks } from './plain-clicks.ts'
@@ -31,7 +31,7 @@ class TaskBox extends WidgetType {
   // The element kept as its box turns
   updateDOM(box: HTMLElement): boolean {
     box.setAttribute('aria-checked', String(this.checked))
-    box.textContent = this.checked ? '☑' : '☐'
+    box.textContent = this.checked ? '[x]' : '[ ]'
     return true
   }
 
@@ -58,3 +58,24 @@ export const taskClicks = (): Extension => plainClicks(taskUnder, (view, task) =
   annotations: isolateHistory.of('full'),
   userEvent: 'input.task',
 }))
+
+// What a box is named by: its task's own words, or Task with none
+export function taskLabel(state: EditorState, at: number): string {
+  const task = taskAt(syntaxTree(state), state.doc, at)
+  const words = task === null ? '' : state.doc.sliceString(task.to, state.doc.lineAt(task.to).to).trim()
+  return words === '' ? 'Task' : words
+}
+
+// A box is named by its task's text, so a reader hears which task it turns and its state from aria-checked
+export const taskLabels = (): Extension => ViewPlugin.fromClass(class {
+  // On every update, since a plugin's marks come as an effect with no change to the text
+  update(update: ViewUpdate): void {
+    const { view } = update
+    view.requestMeasure({
+      read: () => [...view.contentDOM.querySelectorAll<HTMLElement>('.cm-hetu-task')].map(box => ({ box, label: taskLabel(view.state, view.posAtDOM(box)) })),
+      write: named => {
+        for (const { box, label } of named) if (box.getAttribute('aria-label') !== label) box.setAttribute('aria-label', label)
+      },
+    })
+  }
+})
