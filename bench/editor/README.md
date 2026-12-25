@@ -12,7 +12,7 @@ Needs `hetu-plugins` beside this repo, or `HETU_PLUGINS`, with `npm run build` r
 
 ## Files
 
-`states.ts` holds the states, `seed.ts` the notes, `model.ts` is the fake core (notes, storage and grants in memory), `fake-core.ts` puts it behind `window.hetu`, `window.ts` answers the window's own buttons, `plugins.ts` hosts the plugins' ports, `drive.ts` does a state's steps, `frame.ts` is the page's entry and `serve.ts` the server
+`states.ts` holds the states, `seed.ts` the notes, `model.ts` is the fake core (notes, storage and grants in memory), `bridge.ts` puts it behind `window.hetu`, `window.ts` answers the window's own buttons, `plugins.ts` hosts the plugins' ports, `drive.ts` does a state's steps, `frame.ts` is the page's entry and `serve.ts` the server
 
 ## Real
 

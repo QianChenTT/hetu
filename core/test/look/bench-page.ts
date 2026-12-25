@@ -63,7 +63,7 @@ export async function startBench(env: Record<string, string> = {}): Promise<{ po
   return { port, server }
 }
 
-// Fails on a call the page or a plugin made that the fake core doesn't model (bench/editor/fake-core.ts lists them), since
+// Fails on a call the page or a plugin made that the fake core doesn't model (bench/editor/bridge.ts lists them), since
 // what was drawn after its refusal is not what hetu would draw
 export async function assertModelled(page: Page, state: string): Promise<void> {
   const calls = await page.evaluate(() => (window as unknown as { benchUnmodelled?: string[] }).benchUnmodelled ?? [])

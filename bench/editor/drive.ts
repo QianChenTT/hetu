@@ -1,5 +1,5 @@
 // The steps of a state, done on the page's own DOM as a person would: a note scrolled, text typed, a key
-import { loaded, tell } from './fake-core.ts'
+import { loaded, tell } from './bridge.ts'
 import type { Step } from './states.ts'
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))

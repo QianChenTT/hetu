@@ -1,7 +1,7 @@
 // The editor window's real page with the fake core under it, then what the bench does as a person would once the page is
 // up: the notes opened, the tab picked, the steps of the state. esbuild's reload event redraws it
-import './fake-core.ts'
-import { state } from './fake-core.ts'
+import './bridge.ts'
+import { state } from './bridge.ts'
 import { openNotes, startPlugins } from './plugins.ts'
 import { drive } from './drive.ts'
 
