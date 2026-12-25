@@ -41,9 +41,10 @@ export function classLine(line: string): { class: string, high: boolean, why: st
 // One plugin of a Confirm: its head as the core words it, each grant, its class and why the class is what it is
 export type Plan = { head: string, grants: GrantLine[], class: ReturnType<typeof classLine>, why: string[] }
 
-// The plugins of an install's Confirm. A plugin's head is a line ending in its id in brackets and its version, its other
-// lines each start with its id and a colon. null for a Confirm that holds no such block
-const HEAD = /^(.+) \(([^()\s]+)\)(?:, version \S+)?$/
+// The plugins of an install's Confirm. A plugin's head is its name in quotes, its id in brackets, then its version
+// and whatever the core says of the version it replaces. Its other lines each start with its id and a colon, so none
+// reads as a head. A head missed here would leave its plugin off the Confirm. null for a Confirm that holds no such block
+const HEAD = /^(".*") \(([^()\s]+)\)(?:, version .+)?$/
 export function plansOf(lines: readonly string[]): { before: string[], plans: Plan[] } | null {
   const heads = lines.map((line, at) => ({ at, id: HEAD.exec(line)?.[2] })).filter((head): head is { at: number, id: string } => head.id !== undefined && lines.some(line => line.startsWith(`${head.id}: `)))
   if (heads.length === 0) return null
