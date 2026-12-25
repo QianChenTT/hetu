@@ -348,3 +348,26 @@ describe('a line that becomes hidden whole under the caret', () => {
     expect(await state(editor)).toEqual({ doc: 'abc\n## ', anchor: 7, head: 7 })
   })
 })
+
+// EP-19.57: a table is drawn while the caret is off it, so a hide over its text and one over the line break after it sent
+// the caret from one end of that break to the other for good, and the page never drew or took a key again
+describe('a table whose marks send the caret on from each place beside it', () => {
+  it('leaves the page alive with the caret put at its end, and the next key lands in the note and on disk', async () => {
+    const table = '| a |\n|---|\n| b |'
+    const text = `top\n\n${table}\n\nwords\n\nend`
+    const { editor, folder, plugin } = await started(text, { marks: read })
+    const marks = await plugin('marks')
+    const [from, to] = [5, 5 + table.length]
+    expect(await marks.marks([{ kind: 'table', from, to }, hide(from, to), hide(to, to + 4)])).toBe(null)
+    await settle(editor)
+    for (const at of [to, to + 4]) {
+      await caretAt(editor, at)
+      const { head } = await state(editor)
+      expect([to, to + 4]).toContain(head)
+    }
+    await caretAt(editor, text.length)
+    await editor.keyboard.type('!')
+    await editor.keyboard.press('ControlOrMeta+s')
+    await until(async () => await onDisk(folder) === `${text}!`)
+  })
+})
