@@ -244,7 +244,8 @@ export abstract class PluginsChanges extends PluginsInventory {
 
   // Another notes folder, or the one already picked handed over again. Once its write landed, in one step with no await
   // between:
-  // 1. for another folder, what was begun under the one before ends, while the modules still hold that one
+  // 1. for another folder, what was begun under the one before ends, while the modules still hold that one. A request
+  //    still held goes stale at its Confirm, one raised while the write was under way too
   // 2. the lock, the luoshu and history take the folder. One that is off takes it once switched on
   // 3. the luoshu's subscribers are told to read again, for another folder, whose notes none of them knows, or when a
   //    module failed or recovered on the folder, since one that asked a failed module got no answer
@@ -257,7 +258,10 @@ export abstract class PluginsChanges extends PluginsInventory {
     await this.store.writeLuoshu({ folder })
     this.runFolders.push(...looks)
     this.state = { ...this.state, luoshu: { folder } }
-    if (another) this.leaveFolder()
+    if (another) {
+      this.picks++
+      this.leaveFolder()
+    }
     const moved = this.modules.picked()
     if (another || moved) this.readAgain()
     this.bump(moved)

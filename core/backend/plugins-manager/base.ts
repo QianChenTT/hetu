@@ -199,6 +199,8 @@ export abstract class PluginsBase {
   // Each notes folder of this run, as it was at the start or its pick and again when it was left, which no command exec
   // runs may take code from. Kept here since exec hears nothing while it is off. A restart forgets them
   protected readonly runFolders: RunFolder[] = []
+  // Picks of another notes folder applied in this run
+  protected picks = 0
   // The look at each folder that still runs, by the folder as picked
   private readonly folderLooks = new Map<string, Promise<void>>()
   // Pairs whose ask the human cancelled, by the root plugin's id and the field on two lines, with the time from which
@@ -256,6 +258,8 @@ export abstract class PluginsBase {
         if (change.kind === 'plugin.install') return this.installPrint(change)
         return this.store.fingerprint('plugin' in change ? change.plugin : null)
       },
+      // A pick withdraws each ask for a pair itself and the other two read no folder
+      picks: change => (isOne(['class.raised', 'consent.ask', 'identity.ask'], change.kind) ? null : this.picks),
       exclusive: work => this.serial(work),
       applyNow: (change, confirmed) => this.applyNow(change, confirmed),
       cancelled: change => {
