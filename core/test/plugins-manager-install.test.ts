@@ -1,8 +1,11 @@
 import { writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import type { MessagePort } from 'node:worker_threads'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PluginsManager } from '../backend/plugins-manager/plugins-manager.ts'
+import type { WorkerStart } from '../backend/runtime/header.ts'
+import { definePlugin, run } from '../sdk/plugin.ts'
 import {
   allowAll, cleanup, DOOR_CODE, entryFor, fakeLuoshu, filesFor, harness, reasonOf, stateOf, tempBase, until, workerManifest,
 } from './plugins-manager-fakes.ts'
@@ -232,6 +235,57 @@ describe('starting', () => {
     expect(stateOf(pluginsManager, 'indexer')).toBe('waiting')
     expect(reasonOf(pluginsManager, 'indexer')).toBe('dependency:outline:crashed')
     expect(runtime.order()).toEqual(['outline'])
+  })
+
+  // indexer's stop waits its turn behind zeta's, so its start throws while it shows waiting and has had no stop. The
+  // grace is past the test's own waits, so only its answer can end its stop
+  it('ends the stop of a plugin whose start threw while it waited for its stop without waiting out the grace (EP-46.3)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    let fail: (error: Error) => void = () => {}
+    let started = false
+    const ran: string[] = []
+    const indexer = definePlugin({
+      start: ctx => {
+        ctx.onStop(() => { ran.push('onStop') })
+        return new Promise<void>((_, reject) => {
+          fail = reject
+          started = true
+        })
+      },
+      stop: () => { ran.push('stop') },
+    })
+    const worker = (start: WorkerStart) => {
+      const port = start.port as MessagePort
+      run(indexer, { post: message => port.postMessage(message), listen: next => { port.on('message', next) } })
+    }
+    const { pluginsManager, runtime, router, link } = await harness({
+      folder: {
+        outline: filesFor(workerManifest('outline')),
+        indexer: filesFor(workerManifest('indexer', { requires: ['outline'] })),
+        zeta: filesFor(workerManifest('zeta', { requires: ['outline'] })),
+      },
+      entries: { outline: signed(), indexer: signed(), zeta: signed() },
+      behave: { indexer: { worker }, zeta: { stopped: false } },
+      limits: { readyMs: 600_000, stopGraceMs: 30_000 },
+    })
+    const heard: string[] = []
+    router.onHeard((caller, kind) => {
+      if (caller.kind === 'plugin' && caller.id === 'indexer') heard.push(kind)
+    })
+    const starting = pluginsManager.start()
+    await until(() => started && stateOf(pluginsManager, 'zeta') === 'ready')
+    const stopping = pluginsManager.stop('outline', 'human')
+    await until(() => link.sentTo('zeta', 'stop').length === 1)
+    fail(new Error('broken'))
+    await until(() => heard.includes('stopped'))
+    expect(stateOf(pluginsManager, 'indexer')).toBe('waiting')
+    expect(link.sentTo('indexer', 'stop')).toEqual([])
+    runtime.half('zeta').send({ v: 1, kind: 'stopped' })
+    await until(() => link.events('plugin.stopped').some(fields => fields.plugin === 'indexer'))
+    await Promise.all([starting, stopping])
+    expect(ran.sort()).toEqual(['onStop', 'stop'])
+    expect(heard).toEqual(['stopped', 'stopped'])
+    expect(link.events('plugin.crashed')).toEqual([])
   })
 
   it('ignores a stopped no stop asked for once the plugin is ready (EP-46.3)', async () => {

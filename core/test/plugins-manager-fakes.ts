@@ -164,9 +164,13 @@ export class FakeLink implements RouterDoor, PluginsRecording {
   }
 }
 
-// What a fake plugin does: answer init with ready and stop with stopped, or not. utility runs a utility half on its
+// What a fake plugin does: answer init with ready and stop with stopped, or not. worker and utility run a half on its
 // port in place of the scripted half, such as a real plugin through the SDK
-export type Behaviour = { ready: boolean, stopped: boolean, pong: boolean, throws: boolean, utility?: (start: UtilityStart) => void }
+export type Behaviour = {
+  ready: boolean, stopped: boolean, pong: boolean, throws: boolean
+  worker?: (start: WorkerStart) => void
+  utility?: (start: UtilityStart) => void
+}
 
 // A plugin half as the fake runtime started it. inbox holds what the core sent it
 export class Half {
@@ -266,6 +270,7 @@ export class FakeRuntime implements Runtime {
     if (start.drawer) this.drawers.push(start.id)
     const behaviour = this.of(start.id)
     if (behaviour.throws) throw new Error('the renderer is gone')
+    if (behaviour.worker !== undefined) return behaviour.worker(start)
     const port = start.port as MessagePort
     const half = new Half(message => port.postMessage(message), () => port.close())
     port.on('message', message => this.answer(half, start.id, message as Message))
