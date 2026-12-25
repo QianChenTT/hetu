@@ -47,8 +47,8 @@ const keyPushes = (app: ElectronApplication) => app.evaluate(() => (globalThis a
 async function started(context: TestContext): Promise<{ instance: Instance, editor: Page, side: DrawerSide }> {
   const instance = await start(context, { profile: { name: 'drawer', plugins: ['file-explorer'] }, notes, tests: { probe: probeFolder, watcher: watcherFolder } })
   const editor = await instance.editor()
-  // The probe's frame and the two plugins' workers come up behind the editor, with the plugins still starting, so a wait
-  // for them is part of the start and takes APP_STARTED
+  // Both plugins logged their start by now. The probe's frame comes up behind the editor and Playwright shows the two
+  // workers in its own time, so a wait for them is still part of the start and takes APP_STARTED
   let frame: Frame | undefined
   await until(async () => {
     frame = editor.frames().find(each => each.url().startsWith('hetu://probe.views/'))
@@ -59,12 +59,15 @@ async function started(context: TestContext): Promise<{ instance: Instance, edit
   const startedWorker = async (id: string): Promise<Worker> => {
     let worker: Worker | undefined
     // hetu logged its start by now, so a worker missing here is one Playwright lost or one that ended since
+    const without = 'a worker there without the probe'
     let last = ''
     await until(async () => {
       worker = instance.app.windows().find(page => page.url() === `hetu://workers/?for=${id}`)?.workers()[0]
-      last = worker === undefined ? 'no worker there now' : 'a worker there that never answered'
+      // An ask the limit cuts short leaves what an earlier one answered
+      if (worker === undefined) last = 'no worker there now'
+      else if (last !== without) last = 'a worker there that never answered'
       const answered = worker !== undefined && await worker.evaluate(() => 'probeWorker' in globalThis).catch(() => null)
-      if (answered === false && worker !== undefined) last = 'a worker there without the probe'
+      if (answered === false && worker !== undefined) last = without
       return answered === true
     }, `the ${id}'s worker started`, APP_STARTED).catch(async (err: Error) => {
       throw new Error(`${err.message}, ${last}, ${await instance.reached(id).catch(() => 'its log not read')}`, { cause: err })
