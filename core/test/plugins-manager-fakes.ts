@@ -6,6 +6,7 @@ import path from 'node:path'
 import { MessageChannel, type MessagePort } from 'node:worker_threads'
 import type { Caller } from '../api/envelope.ts'
 import { defaultLimits, type LimitName } from '../api/limits.ts'
+import { FIRST_IN_LINE_MS } from '../api/trusted.ts'
 import type { Part } from '../api/ids.ts'
 import { DOOR_FILE } from '../backend/plugins-manager/verify.ts'
 import type { ClassTable, GrantRiskClassifier } from '../api/classes.ts'
@@ -13,7 +14,7 @@ import type { ExecView, Gate, GrantsSnapshot, Opening, Provider } from '../api/p
 import { defaultSwitches, StateStore, type Plugin, type Switches } from '../backend/boot/state.ts'
 import { Router } from '../backend/router/router.ts'
 import type { HumanLimits, PluginTable } from '../api/policy-jobs.ts'
-import type { Asks, RouterDoor, RouterOptions, Heard, Port, Served, WayClosed } from '../backend/router/header.ts'
+import type { Asks, Press, RouterDoor, RouterOptions, Heard, Port, Served, WayClosed } from '../backend/router/header.ts'
 import { Limits } from '../backend/router/limits.ts'
 import type { CoreModules, CoreModulesOptions } from '../backend/modules/header.ts'
 import { realModules } from './modules-fakes.ts'
@@ -23,6 +24,7 @@ import type { History } from '../backend/providers/history/history.ts'
 import type { Luoshu } from '../backend/providers/luoshu/luoshu.ts'
 import { PluginsManager, type PluginsManagerOptions } from '../backend/plugins-manager/plugins-manager.ts'
 import type { Landing, PluginsRecording } from '../backend/plugins-manager/header.ts'
+import type { Confirming } from '../backend/plugins-manager/requests.ts'
 import type { Runtime, UtilityStart, WorkerStart } from '../backend/runtime/header.ts'
 import { routerOptions } from '../backend/wire.ts'
 import type { Field } from '../lib/event-log.ts'
@@ -517,6 +519,19 @@ export function wire(pluginsManager: PluginsManager, modules: CoreModules, link:
   return router
 }
 
+// A press as main hands it on, the request seen for its whole second in the page's first draw unless a test says less
+export const pressOn = (request: string | null, given: Partial<Press> = {}): Press => ({ request, seenMs: FIRST_IN_LINE_MS, draw: 1, ...given })
+
+// A plugins manager whose Confirm comes with a press on the request first in line, as a person's click on the window
+// does. A test about the press hands its own
+export type Pressed = PluginsManager & { confirm(id: string, given: Partial<Confirming>): Promise<void> }
+export function pressed(pluginsManager: PluginsManager): Pressed {
+  const confirm = pluginsManager.confirm.bind(pluginsManager)
+  return Object.assign(pluginsManager, {
+    confirm: (id: string, given: Partial<Confirming>) => confirm(id, { press: pressOn(pluginsManager.pending()[0]?.id ?? null), draw: 1, ...given }),
+  })
+}
+
 export type Harness = {
   base: string
   installDir: string
@@ -527,7 +542,7 @@ export type Harness = {
   modules: CoreModules
   // The gate the core modules hold, the one handed in or one that allows everything
   gate: Gate
-  pluginsManager: PluginsManager
+  pluginsManager: Pressed
   router: Router
 }
 
@@ -591,7 +606,7 @@ export async function harness(options: {
   const modules = coreModules({ dataDir, installDir }, link, { ...options.modules, gate, off: loaded.state.switches.off }, (plugin, name) => limits.of(plugin, name))
   // No guard expected unless a test names its own, the same list for the plugins manager and the router
   const guardsFor = options.pluginsManager?.guardsFor ?? (() => [])
-  const pluginsManager = new PluginsManager({
+  const pluginsManager = pressed(new PluginsManager({
     booted: { state: loaded.state, checks: loaded.checks, store, dataDir },
     installDir,
     doorFile,
@@ -604,7 +619,7 @@ export async function harness(options: {
     confirmDelayMs: 0,
     ...options.pluginsManager,
     guardsFor,
-  })
+  }))
   human.limits = () => pluginsManager.limits()
   const router = wire(pluginsManager, modules, link, guardsFor)
   const made = { base, installDir, dataDir, store, link, runtime, modules, gate, pluginsManager, router }

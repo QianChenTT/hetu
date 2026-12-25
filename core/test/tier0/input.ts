@@ -220,7 +220,7 @@ export const typeThroughMain = (app: ElectronApplication, typed: string | readon
   return { key: chord.key, modifiers: held, flags: { control: chord.control, meta: chord.meta, alt: chord.alt, shift: chord.shift } }
 }), gap, page?.url() ?? 'hetu://editor/'] as const)
 
-// Main dropped the click or drag: its handler prevented a press or release, as the trusted window's input delay does
+// Main dropped the click or drag: its handler prevented a press or release, which the trusted window's never does
 export class Dropped extends Error {}
 
 export type Clicked = { x: number, y: number, page: { x: number, y: number }, intended: { x: number, y: number } }

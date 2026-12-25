@@ -8,6 +8,7 @@ import { filesFor, hashOf, workerManifest, writeFolder } from '../plugins-manage
 import { makeZip } from '../zip-maker.ts'
 import { editLimit, openInstall, rowOf, switchOf } from '../trusted-rows.ts'
 import { FIRST_IN_LINE_WAIT } from '../waits.ts'
+import { drawNow, hearDraws } from './draw-number.ts'
 import { cleanup, editorPage, exited, launch, logged, pageAt, records, temp, tick, until, visibleWindows, addPlugin, builtWorker, pluginWorker } from './helpers.ts'
 import { ask, openTrusted, stubPicker } from '../drive.ts'
 
@@ -206,6 +207,7 @@ describe('a prompt a plugin\'s call raises', () => {
     const name = 'The plugin "asker" asks to use something for the first time'
     await app.context().addInitScript(recordNoticeTimes, name)
     await recordTrustedCreated(app)
+    await hearDraws(app)
     const editor = await editorPage(app)
     await editor.evaluate(recordNoticeTimes, name)
     const notice = editor.getByRole('button', { name })
@@ -234,7 +236,7 @@ describe('a prompt a plugin\'s call raises', () => {
     const status = (await ask(editor, 'core.status')).result as { pending: { id: string, kind: string }[] }
     const request = status.pending[0]
     expect(request.kind).toBe('item.on')
-    expect((await ask(editor, 'security.confirm', { requestId: request.id })).refusal?.code).toBe('not-granted')
+    expect((await ask(editor, 'security.confirm', { requestId: request.id, draw: 1 })).refusal?.code).toBe('not-granted')
 
     await tick(FIRST_IN_LINE_WAIT)
     await notice.click()
@@ -250,7 +252,7 @@ describe('a prompt a plugin\'s call raises', () => {
     await app.evaluate(({ BrowserWindow }) => {
       for (const window of BrowserWindow.getAllWindows()) if (window.webContents.getURL().startsWith('hetu://trusted/')) window.emit('focus')
     })
-    const pressed = await page.evaluate(async ([id, requestId, within]) => {
+    const pressed = await page.evaluate(async ([id, requestId, draw, within]) => {
       const gained = performance.now()
       window.dispatchEvent(new Event('focus'))
       const bridge = (window as unknown as { hetu: { send(m: unknown): void, listen(f: (m: unknown) => void): void } }).hetu
@@ -259,14 +261,14 @@ describe('a prompt a plugin\'s call raises', () => {
           const one = message as { kind?: string, id?: number }
           if (one.kind === 'reply' && one.id === id) resolve(message as { refusal?: { code: string } })
         })
-        bridge.send({ v: 1, kind: 'call', id, action: 'security.confirm', args: { requestId } })
+        bridge.send({ v: 1, kind: 'call', id, action: 'security.confirm', args: { requestId, draw } })
       })
       const cancel = [...document.querySelectorAll('button')].find(each => each.textContent === 'Cancel')!
       while (!cancel.hasAttribute('aria-disabled') && performance.now() - gained < within) await new Promise(resolve => setTimeout(resolve, 1))
       const clicked = cancel.hasAttribute('aria-disabled') && performance.now() - gained < within
       if (clicked) cancel.click()
       return { confirmed: reply.refusal?.code, clicked }
-    }, [9_100_001, request.id, INPUT_DELAY_MS - CLOCK_SLACK_MS] as const)
+    }, [9_100_001, request.id, await drawNow(app), INPUT_DELAY_MS - CLOCK_SLACK_MS] as const)
     // The press inside the delay is throttled and a late effect on the held request would show within this time, so 200 ms is given before the answer and the pending request are read
     await tick(200)
     expect(pressed.confirmed).toBe('throttled')
@@ -335,6 +337,7 @@ describe('the press behind a Confirm', () => {
     const app = await start(dataDir, await install())
     const editor = await editorPage(app)
     const held = (await ask(editor, 'security.request', { change: { kind: 'limit.set', constant: 'readyMs', value: 20000, plugin: null } })).result as { held: string }
+    await hearDraws(app)
     await openTrusted(editor)
     const page = await trustedPage(app)
     await showing(page, 'Set the limit Time to start (ms) to 20000 for every plugin')
@@ -344,15 +347,16 @@ describe('the press behind a Confirm', () => {
   const limitSet = async (dataDir: string) => (await new StateStore(dataDir).load()).state.switches.limits.all.readyMs === 20000
 
   it('takes no Confirm a script sends, then takes the click on it (D-768)', async () => {
-    const { dataDir, page, requestId } = await holding()
-    expect((await ask(page, 'security.confirm', { requestId })).refusal?.code).toBe('throttled')
+    const { dataDir, app, page, requestId } = await holding()
+    // Each names the drawing on screen, so only the missing press refuses it
+    expect((await ask(page, 'security.confirm', { requestId, draw: await drawNow(app) })).refusal?.code).toBe('throttled')
     // The button's own click made by a script has no press behind it either
     await page.evaluate(() => [...document.querySelectorAll('button')].find(button => button.textContent === 'Confirm')!.click())
     await showing(page, 'no click or key press came with it')
     // A press spent on a tab a while ago counts for nothing
     await tabTo(page, 'Limits')
     await tick(FIRST_IN_LINE_WAIT)
-    expect((await ask(page, 'security.confirm', { requestId })).refusal?.code).toBe('throttled')
+    expect((await ask(page, 'security.confirm', { requestId, draw: await drawNow(app) })).refusal?.code).toBe('throttled')
     expect(await limitSet(dataDir)).toBe(false)
 
     await page.getByRole('button', { name: 'Confirm' }).click()
@@ -613,7 +617,7 @@ describe('a plugin', () => {
   // editor.draftsKept among them, so no plugin ends a quit's draft grace (EP-46.1)
   it('reaches no security.* or window lifecycle action, each refused not-granted and recorded', async () => {
     const actions = ['security.request', 'security.confirm', 'security.cancel', 'app.openSecurity', 'security.list', 'core.stop', 'core.restart', 'app.quit', 'app.relaunch', 'editor.draftsKept']
-    const calls = actions.map((action, i) => `send({ v: 1, kind: 'call', id: ${i + 1}, action: '${action}', args: ${action === 'security.request' ? "{ change: { kind: 'plugin.off', plugin: 'gate' } }" : action.startsWith('core.') && action !== 'app.quit' && action !== 'app.relaunch' ? "{ plugin: 'reacher' }" : action === 'security.confirm' || action === 'security.cancel' ? "{ requestId: 'r1' }" : '{}'} })`).join('\n')
+    const calls = actions.map((action, i) => `send({ v: 1, kind: 'call', id: ${i + 1}, action: '${action}', args: ${action === 'security.request' ? "{ change: { kind: 'plugin.off', plugin: 'gate' } }" : action.startsWith('core.') && action !== 'app.quit' && action !== 'app.relaunch' ? "{ plugin: 'reacher' }" : action === 'security.confirm' ? "{ requestId: 'r1', draw: 1 }" : action === 'security.cancel' ? "{ requestId: 'r1' }" : '{}'} })`).join('\n')
     const dataDir = await data({ workers: { reacher: { code: lifecycle(calls) } } })
     const app = await start(dataDir, await install())
     await editorPage(app)

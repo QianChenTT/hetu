@@ -42,7 +42,6 @@ const PUBLIC = [
   /^Search found nothing for Migrated/,
   FOCUS,
   /^a harness miss: /,
-  /^the delay never armed: /,
   /^pressed 3 times and never saw [\w ,'-]+(?=\. The page shows)/,
   /^a (?:cold|warm) run timed [\w ,]+/,
   new RegExp(`^the quit took over 20 s and the app was killed: ${REACHED_WORDS}(?=\\. The log's last records: )`),

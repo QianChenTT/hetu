@@ -46,7 +46,7 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
       case 'security.request':
         return this.request(args.change, call.caller)
       case 'security.confirm':
-        await this.confirm(args.requestId as string, args.typed === undefined ? {} : { typed: args.typed as string })
+        await this.confirm(args.requestId as string, { press: call.press ?? null, draw: args.draw as number, ...(args.typed === undefined ? {} : { typed: args.typed as string }) })
         return null
       case 'security.cancel':
         await this.cancel(args.requestId as string)

@@ -1,6 +1,7 @@
 import type { DelaysLeft, DrawnWord } from '../../api/actions.ts'
 import { FIRST_IN_LINE_MS, INPUT_DELAY_MS } from '../../api/trusted.ts'
 import type { Later } from '../../api/ui-limits.ts'
+import type { Press } from '../router/header.ts'
 
 // How often main adds to what it counted of the trusted window being seen, and the most one add takes. Main stuck for
 // longer than that saw nothing of it, so a stall adds this much at most
@@ -17,6 +18,7 @@ export class SeenCount {
   private readonly later: Later
   private readonly tell: () => void
   private showing = 0
+  private anew = 0
   // The page's number of its last draw, null before one and once a page loads, which counts its own from 1
   private draw: number | null = null
   // What the word that started the counts named, null while none did for this showing and draw
@@ -41,6 +43,7 @@ export class SeenCount {
   newShowing(): void {
     this.add()
     this.showing++
+    this.anew++
     this.inputMs = 0
     this.word = null
     this.run()
@@ -111,11 +114,27 @@ export class SeenCount {
     if (this.focused && this.seesRequest()) this.requestMs += ms
   }
 
+  // Another number once a showing, a draw or another request first in line started a count anew, so a press that went
+  // down before is told from one after
+  get since(): number {
+    return this.anew
+  }
+
+  // What a key or button going down now is as a press: the request in view, how long it had been seen and the draw it was
+  // seen in. null inside the input delay. Read once what went by was added
+  press(): Press | null {
+    if (this.word === null || this.draw === null || this.inputMs < INPUT_DELAY_MS) return null
+    return this.seesRequest()
+      ? { request: this.request, seenMs: this.requestMs, draw: this.draw }
+      : { request: null, seenMs: 0, draw: this.draw }
+  }
+
   private seesRequest(): boolean {
     return this.word !== null && this.word.request !== null && this.word.request === this.request
   }
 
   private zero(): void {
+    this.anew++
     this.inputMs = 0
     this.requestMs = 0
   }

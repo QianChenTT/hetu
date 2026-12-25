@@ -1,7 +1,7 @@
 // The trusted window's logic, kept apart from the DOM so it runs in tests. The page hands it the preload's bridge and
 // draws what it shows as text. Every word on it is the core's or this file's, a plugin's only as an id or a
 // quoted scope
-import { coreTopic, type DelaysLeft, type DrawnWord, type HeldRequest, type ListedIdentity, type ListedPlugin, type SecurityList, type StoppedMode } from '../../api/actions.ts'
+import { coreTopic, type HeldRequest, type ListedIdentity, type ListedPlugin, type SecurityList, type StoppedMode } from '../../api/actions.ts'
 import { changeEffect, type Change } from '../../api/changes.ts'
 import { limitNames, defaultLimits, type LimitName } from '../../api/limits.ts'
 import { type Denial, isRead, limitLabels, waitsForApprove } from '../../api/trusted.ts'
@@ -14,6 +14,7 @@ import { type Choice, stoppedScreen, type StoppedScreen } from './stopped.ts'
 import type { BarLink } from '../lib/window-bar.tsx'
 import type { WindowBridge } from '../preload/window-bridge.ts'
 import { Flag, Store } from './store.ts'
+import { WordLink } from './word-link.ts'
 import { CANCELLED, CONFIRMED, done, inList, notes, READ_OFF, REQUEST_REFUSED, sizeOf, TOO_SOON } from './words.ts'
 
 export type { Choice } from './stopped.ts'
@@ -471,12 +472,7 @@ export class TrustedPage extends Store<Shown | null> {
   readonly installer: Installer
   // What the window's own bar asks of main, and its handlers of core.window, which main sends this window alone
   private readonly windowHeard: ((event: { maximized?: unknown }) => void)[] = []
-  // The page's word on its drawing, and who hears that main counts it anew or refused a press as too soon
-  private readonly anewHeard: (() => void)[] = []
-  readonly wordLink = {
-    say: (word: DrawnWord, answered: (left: DelaysLeft | null) => void) => this.call('app.drawn', word, reply => answered(reply.ok === true ? reply.result as DelaysLeft : null)),
-    onAnew: (heard: () => void) => void this.anewHeard.push(heard),
-  }
+  readonly wordLink = new WordLink((word, then) => this.call('app.drawn', word, then))
   readonly barLink: BarLink = { call: (action, args) => this.call(action, args), on: (_topic, heard) => void this.windowHeard.push(heard) }
 
   // inFocusDelay says whether the input delay since the window showed or gained focus still runs
@@ -506,7 +502,7 @@ export class TrustedPage extends Store<Shown | null> {
     const from = this.fromOf(requestId)
     const kind = this.last?.requests.find(request => request.id === requestId)?.kind
     const answered = this.answering(requestId, from)
-    this.call('security.confirm', typed === undefined ? { requestId } : { requestId, typed }, reply => {
+    this.call('security.confirm', { requestId, draw: this.wordLink.draw, ...(typed === undefined ? {} : { typed }) }, reply => {
       // A choice in the stopped mode applied, so hetu starts again with it
       if (reply.ok === true && stopped !== null) this.call('app.relaunch')
       const said = reply.ok === true && from !== null && kind !== undefined ? done[kind] ?? CONFIRMED : undefined
@@ -660,7 +656,7 @@ export class TrustedPage extends Store<Shown | null> {
   ): void {
     const code = reply.ok === true ? null : reply.refusal?.code
     // Main may count anew with its word of it lost
-    if (code === 'throttled') this.anew()
+    if (code === 'throttled') this.wordLink.anew()
     // A Confirm answers throttled when it came too soon or with no press main heard. A request answers throttled inside
     // the input delay as well as when its sender's places are full or no press came with it, the delay told apart by the
     // one this page keeps beside main's
@@ -685,10 +681,6 @@ export class TrustedPage extends Store<Shown | null> {
   private cannotStart(from: string): string {
     const plugin = this.last?.plugins.find(one => `${one.from}:${one.id}` === rowKeyOf(from))
     return `hetu can’t start it now. ${wayOn(plugin?.reason ?? null)}`
-  }
-
-  private anew(): void {
-    for (const heard of this.anewHeard) heard()
   }
 
   private call(action: string, args?: unknown, then?: (reply: Reply) => void): void {
@@ -785,14 +777,14 @@ export class TrustedPage extends Store<Shown | null> {
       then?.(got)
     } else if (got.kind === 'event' && (got.topic === coreTopic.status || got.topic === coreTopic.security || got.topic === coreTopic.window || got.topic === coreTopic.showing)) {
       if (typeof got.seq === 'number') this.bridge.send({ v: 1, kind: 'ack', seq: got.seq })
-      if (got.topic === coreTopic.showing) this.anew()
+      if (got.topic === coreTopic.showing) this.wordLink.anew()
       else if (got.topic !== coreTopic.window) this.refresh()
       else for (const heard of this.windowHeard) heard({ maximized: got.maximized })
     } else if (got.kind === 'event' && got.topic === 'events.dropped' && Array.isArray(got.topics)) {
       // A lost core.window word makes the bar hear one with no maximized and ask again. A lost core.status or core.security word
       // leaves the list stale, so it is read once, however many of the three the drop names
       if (got.topics.includes(coreTopic.window)) for (const heard of this.windowHeard) heard({})
-      if (got.topics.includes(coreTopic.showing)) this.anew()
+      if (got.topics.includes(coreTopic.showing)) this.wordLink.anew()
       if (got.topics.includes(coreTopic.status) || got.topics.includes(coreTopic.security)) this.refresh()
     }
   }
