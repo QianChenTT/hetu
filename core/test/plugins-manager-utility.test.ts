@@ -83,6 +83,17 @@ describe('a utility half', () => {
     expect(JSON.stringify(made.link.sentTo('mcp-http-handler', 'init'))).not.toContain(made.dataDir)
   })
 
+  it('is killed and reads crashed with start-failed when it says stopped before ready (EP-46.3)', async () => {
+    const made = await harness({ door, behave: { 'mcp-http-handler': { ready: false } }, limits: { readyMs: 600_000 } })
+    const starting = made.pluginsManager.start()
+    await until(() => made.runtime.halves.has('mcp-http-handler:1:utility'))
+    made.runtime.half('mcp-http-handler', 1, 'utility').send({ v: 1, kind: 'stopped' })
+    await starting
+    expect(stateOf(made.pluginsManager, 'mcp-http-handler')).toBe('crashed')
+    expect(reasonOf(made.pluginsManager, 'mcp-http-handler')).toBe('start-failed')
+    expect(made.runtime.killed).toEqual([{ id: 'mcp-http-handler', incarnation: 1 }])
+  })
+
   it('is killed and reads crashed when it isn\'t ready by its deadline', async () => {
     const made = await harness({ door, behave: { 'mcp-http-handler': { ready: false } }, limits: { readyMs: 60 } })
     await made.pluginsManager.start()

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { definePlugin, type PluginContext } from '../sdk/plugin.ts'
 import { type FakeCore, fakeCore, type FakeCoreOptions, FakeDrawer, type FakeMode, type StandIn } from '../sdk/testing/index.ts'
 import type { Capability } from '../api/capabilities.ts'
@@ -22,6 +22,7 @@ import { TEST_BODY } from './waits.ts'
 const cores: FakeCore[] = []
 afterEach(async () => {
   for (const core of cores.splice(0)) await core.close()
+  vi.restoreAllMocks()
 })
 
 const manifest = (over: object = {}) => ({
@@ -201,6 +202,13 @@ describe('the fake core', () => {
   it('reports crashed with start-timeout when ready never comes', async () => {
     const fake = core(undefined, {}, { readyMs: 100 })
     expect(await fake.start(definePlugin({ start: () => new Promise(() => {}) }))).toEqual({ state: 'crashed', reason: 'start-timeout' })
+  })
+
+  it('reports crashed with start-failed at once when start throws (EP-46.3)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const fake = core(undefined, {}, { readyMs: 600_000 })
+    expect(await fake.start(definePlugin({ start: () => { throw new Error('broken') } }))).toEqual({ state: 'crashed', reason: 'start-failed' })
+    expect(fake.status()).toEqual({ state: 'crashed', reason: 'start-failed' })
   })
 
   it('stops the plugin within its grace', async () => {

@@ -4,6 +4,7 @@ import { DRAFT_GRACE_CAP_MS } from '../backend/runtime/quit.ts'
 import { draftKey } from '../frontend/editor/drafts.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
 import { HELD_MS } from '../frontend/editor/compose-hold.ts'
+import { noteBar } from '../frontend/editor/note-bar.ts'
 import type { Editors, NoteNotice } from '../frontend/editor/note-types.ts'
 import { DRAFT_PAUSE_MS, Notes } from '../frontend/editor/notes.ts'
 import { type Answer, fakeCore } from './editor-fakes.ts'
@@ -233,6 +234,23 @@ describe('saving', () => {
     expect(await notes.save(instance)).toBe('stale')
     expect(space.get(keyOf('a.md'))).toEqual({ path: 'a.md', base: 'v-note a', text: 'mine', at: 1000, edits: [] })
     expect(told).toContainEqual({ kind: 'stale', instance, path: 'a.md' })
+  })
+
+  // The notice took the place of the draft's refusal and said the text was kept
+  it.each([
+    ['stale', 'This note changed outside hetu since it was opened, so it wasn\'t saved. Your text couldn\'t be kept as a draft'],
+    ['locked', 'This note is locked, so it wasn\'t saved. Your text couldn\'t be kept as a draft. Take over frees it and saves'],
+  ])('says a save answered %s wasn\'t made and the text isn\'t kept when the draft is refused', async (code, words) => {
+    const { notes, views, space, told, core, locked, saveOutside } = started()
+    core.answers['storage.set'] = () => ({ ok: false, refusal: { code: 'failed', reason: 'quota' } })
+    const instance = await notes.open('a.md')
+    if (code === 'locked') locked.add('a.md')
+    else saveOutside('a.md', 'theirs')
+    views.type(instance, 'mine')
+    notes.changed(instance)
+    expect(await notes.save(instance)).toBe(code)
+    expect(space.size).toBe(0)
+    expect(noteBar(told.at(-1)!).text).toBe(words)
   })
 
   it('deletes the draft once a save lands', async () => {
@@ -2139,6 +2157,23 @@ describe('the notes holding drafts at a start', () => {
     core.event('core.security')
     await until(() => expect(told).toHaveLength(2))
     expect(at(notes, 'b.md')).toHaveLength(1)
+  })
+
+  it('say of a note opened by a late list that it came late, so it covers no view in front (EP-95.2)', async () => {
+    const { notes, core } = startedWith({ 'a.md': 'note a' }, [{ path: 'a.md', text: 'draft a' }])
+    const allow = unlistable(core)
+    const heard: unknown[][] = []
+    await notes.reopen((...said: unknown[]) => { heard.push(said) })
+    allow()
+    core.event('core.security')
+    await until(() => expect(heard).toEqual([[at(notes, 'a.md')[0]!.instance, true]]))
+  })
+
+  it('say of a note opened at the start that it did not come late (EP-95.2)', async () => {
+    const { notes } = startedWith({ 'a.md': 'note a' }, [{ path: 'a.md', text: 'draft a' }])
+    const heard: unknown[][] = []
+    await notes.reopen((...said) => { heard.push(said) })
+    await until(() => expect(heard).toEqual([[at(notes, 'a.md')[0]!.instance, false]]))
   })
 
   it('ask for a list refused twice no further', async () => {

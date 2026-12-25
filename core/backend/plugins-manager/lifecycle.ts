@@ -39,6 +39,9 @@ export abstract class PluginsLifecycle extends PluginsBase {
     } else if (kind === 'stopped' && live.stop !== null) {
       run.stopped = true
       if ([...live.halves.values()].every(half => half.stopped)) this.finished(k, live)
+    } else if (kind === 'stopped') {
+      // No stop was asked, so while starting it says start threw. Once ready it counts for nothing
+      if (k.state === 'starting') this.die(k, 'start-failed')
     } else if ((kind === 'pong' || kind === 'alive') && live.beating !== null) {
       this.modules.heartbeat()?.heard(live.beating)
       if (k.state === 'unresponsive') {
@@ -147,9 +150,14 @@ export abstract class PluginsLifecycle extends PluginsBase {
     }
     await this.pumped()
     this.modules.close()
-    // No staging outlives the run and no download goes on after it. One left on disk goes at the next start
-    await this.stagings?.close().catch(() => {})
     while (this.markerWork.size > 0) await Promise.all(this.markerWork)
+  }
+
+  // After the shutdown: no staging of the Install button outlives the run and no download goes on after it. The quit
+  // gives up on a slow delete on its own, sooner than on the shutdown
+  async closeStagings(): Promise<void> {
+    // One left on disk goes at the next start
+    await this.stagings?.close().catch(() => {})
   }
 
   // ---- the plan and its states
@@ -480,7 +488,7 @@ export abstract class PluginsLifecycle extends PluginsBase {
     stop?.end()
   }
 
-  // A crash or a utility half whose bind failed, which crashed nothing. The states change first, every dependent
+  // A crash, a start that threw or a utility half whose bind failed, which crashed nothing. The states change first, every dependent
   // waiting, then the ways end, so no call is answered before the dependents moved
   protected die(k: Known, reason: StopReason): void {
     const live = k.live

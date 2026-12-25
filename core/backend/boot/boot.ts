@@ -172,10 +172,6 @@ async function checked(dataDir: string, platform: string, release: () => Promise
     }
   }
 
-  // Each file in the format before written back in this build's format, the fields that format drops gone. Before
-  // anything else is recorded too
-  const upgraded = await store.upgrade(state)
-
   // With recording off nothing goes in, boot's core records included. Only switches that checked out can turn it off
   // and the defaults record, so a wipe or an edit is still recorded
   if (!state.switches.off.includes('recording')) {
@@ -190,11 +186,6 @@ async function checked(dataDir: string, platform: string, release: () => Promise
         ? record(log, 'boot.default-written', { file })
         : record(log, 'boot.default-failed', { file, error }))
     }
-    for (const { check, id, error } of upgraded) {
-      const fields: Record<string, string> = { file: check, ...(id !== undefined ? { id } : {}) }
-      await (error === undefined ? record(log, 'boot.upgraded', fields) : record(log, 'boot.upgrade-failed', { ...fields, error }))
-    }
-    for (const id of loaded.dropped) await record(log, 'boot.dropped', { file: 'switches', id })
   }
 
   return {

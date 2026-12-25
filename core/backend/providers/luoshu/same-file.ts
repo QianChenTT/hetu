@@ -1,12 +1,10 @@
 import { createHash } from 'node:crypto'
 import { constants, type BigIntStats } from 'node:fs'
-import { lstat, open, type FileHandle } from 'node:fs/promises'
-import type { Opened } from '../../../lib/canonical.ts'
+import { open, type FileHandle } from 'node:fs/promises'
+import { holds } from './names.ts'
 
 // Opening a note to read it: no link at the last name and no wait on a FIFO, where the system has the flags
 export const NOTE_READ = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)
-
-const same = (one: Opened, other: Opened) => one.ino === other.ino && one.dev === other.dev
 
 // The hash of a note's bytes read through its open handle a piece at a time, so a large note never sits whole in main
 export async function hashOpen(handle: FileHandle): Promise<string> {
@@ -18,12 +16,6 @@ export async function hashOpen(handle: FileHandle): Promise<string> {
     hash.update(piece.subarray(0, bytesRead))
     at += bytesRead
   }
-}
-
-// Whether the name holds the file given, by file id
-export async function holds(absolute: string, file: Opened): Promise<boolean> {
-  const there = await lstat(absolute, { bigint: true }).catch(() => null)
-  return there !== null && same(there, file)
 }
 
 // Whether the name holds the file given at the version given, file as it was before that version was hashed. A write in
@@ -41,7 +33,7 @@ export async function holdsVersion(absolute: string, file: BigIntStats, version:
   }
   try {
     const now = await handle.stat({ bigint: true })
-    if (!same(now, file)) return false
+    if (now.ino !== file.ino || now.dev !== file.dev) return false
     const untouched = now.size === file.size && now.mtimeNs === file.mtimeNs
     if (!untouched && await hashOpen(handle) !== version) return false
   } finally {
