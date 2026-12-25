@@ -290,6 +290,18 @@ describe('audit records', () => {
     ])
   })
 
+  // The page says one per drawing and showing, so a record each would fill the log, while a flood of them still shows
+  it('joins the page\'s words on its drawing in one second into one record with their count (EP-88)', async () => {
+    let clock = 1_000_000
+    const { recording, router, log } = harness({ now: () => clock, core: async () => ({ showing: 1, input: 0, confirm: 0 }) })
+    const way = windowWay(router, { trusted })
+    const word = (draw: number) => way.ask('trusted', 'app.drawn', { showing: 1, draw, request: null, painted: true })
+    for (const draw of [1, 1, 2]) await word(draw)
+    clock += 1000
+    await word(2)
+    expect((await written(recording, log)).map(record => [record.action, record.code, record.count])).toEqual([['app.drawn', null, 3], ['app.drawn', null, 1]])
+  })
+
   // A record joins only calls that share every field it names, the A-05 case of two agents behind one MCP among them
   it('keeps two agents behind one caller apart', async () => {
     const clock = 1_000_000

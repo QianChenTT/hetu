@@ -15,7 +15,7 @@ import { FIRST_IN_LINE_MS, installProblemDenials, installProblemWords } from '..
 import { StateStore } from '../../../backend/boot/state.ts'
 import { noticeText } from '../../../frontend/editor/shell.ts'
 import { Dropped } from '../input.ts'
-import { armed, EMITTED_SHOW, PICKER_FOCUS, profiles, showUnseen, start, tickClass4, until, type Instance } from '../instance.ts'
+import { armed, EMITTED_SHOW, PICKER_FOCUS, profiles, start, tickClass4, until, type Instance } from '../instance.ts'
 import { counted } from '../log.ts'
 import { listenerOn, parentOf } from '../processes.ts'
 import { agree } from '../state.ts'
@@ -82,7 +82,6 @@ describe('first run and plugins on the driven build', () => {
     const editor = await instance.editor()
     const trusted = await instance.trusted()
     await until(async () => await trusted.getByRole('region', { name: 'Get started with hetu' }).count() === 1, 'the startup flow', WINDOW_PAINTED)
-    if (!await showUnseen(instance.app)) instance.harnessed(EMITTED_SHOW)
     expect(await editor.getByText(NO_FOLDER).count(), 'the editor saying no folder is picked').toBe(1)
     await agree(instance)
 

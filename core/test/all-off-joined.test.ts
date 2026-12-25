@@ -24,7 +24,7 @@ async function joined(on: readonly string[] = []) {
   const core = await joinedCore({
     switches: { off: everything.filter(id => !on.includes(id)) },
     door: DOOR_CODE,
-    wire: { windows: { serve: async call => (served.push(call.action), null), armed: () => false, takePress: () => false, dropPresses() {} } },
+    wire: { windows: { serve: async call => (served.push(call.action), null), armed: () => false, takePress: () => false, first() {} } },
     quit: quitted,
   })
   const { pluginsManager, router, runtime, dataDir } = core

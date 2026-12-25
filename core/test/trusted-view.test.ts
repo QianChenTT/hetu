@@ -567,11 +567,47 @@ describe('the trusted page', () => {
   it('hears core.status and core.security, reads the list and draws it, then reads it again on each event, acking it', () => {
     const { sent, drawn, hears } = started()
     expect(sent.slice(0, 2).map(message => [message.action, message.args])).toEqual([
-      ['events.subscribe', { topics: ['core.status', 'core.security'] }], ['security.list', undefined],
+      ['events.subscribe', { topics: ['core.status', 'core.security', 'core.showing'] }], ['security.list', undefined],
     ])
     expect(drawn).toHaveLength(1)
     hears({ v: 1, kind: 'event', topic: 'core.security', seq: 3 })
     expect(sent.slice(2)).toEqual([{ v: 1, kind: 'ack', seq: 3 }, expect.objectContaining({ action: 'security.list' })])
+  })
+
+  it('says a word as app.drawn and hands on main\'s answer, none for a refusal (EP-88)', () => {
+    const { sent, page, hears } = started()
+    const word = { showing: 0, draw: 1, request: 'r1', painted: true }
+    const answers: unknown[] = []
+    for (let i = 0; i < 2; i++) page.wordLink.say(word, left => answers.push(left))
+    const [first, second] = sent.slice(-2)
+    expect([first!.action, first!.args]).toEqual(['app.drawn', word])
+    hears(replyTo(first!, { showing: 3, input: 200, confirm: 1000 }))
+    hears({ v: 1, kind: 'reply', id: second!.id, ok: false, refusal: { code: 'throttled', action: 'app.drawn' } })
+    expect(answers).toEqual([{ showing: 3, input: 200, confirm: 1000 }, null])
+  })
+
+  // A lost push would else leave Confirm live on the page and refused by main until something is drawn
+  it('hears that main counts anew by core.showing, by a drop that names it and by each press refused as too soon, and reads no list for it (EP-88)', () => {
+    const { sent, page, hears } = started()
+    let anew = 0
+    page.wordLink.onAnew(() => anew++)
+    const before = sent.length
+    hears({ v: 1, kind: 'event', topic: 'core.showing', seq: 5 })
+    expect(sent.slice(before)).toEqual([{ v: 1, kind: 'ack', seq: 5 }])
+    hears({ v: 1, kind: 'event', topic: 'events.dropped', topics: ['core.showing'] })
+    expect([anew, sent.length]).toEqual([2, before + 1])
+    const refuse = (code: string) => hears({ v: 1, kind: 'reply', id: sent.at(-1)!.id, ok: false, refusal: { code, action: '' } })
+    page.confirm('r1')
+    refuse('throttled')
+    expect(anew).toBe(3)
+    page.ask({ kind: 'plugin.off', plugin: 'gate' })
+    refuse('throttled')
+    page.pickFolder()
+    refuse('throttled')
+    expect(anew).toBe(5)
+    page.confirm('r1')
+    refuse('stale')
+    expect(anew).toBe(5)
   })
 
   // EP-21.10: two security.list reads in flight, the older one answered last

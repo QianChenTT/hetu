@@ -6,7 +6,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { heard, ROUTES } from './input.ts'
-import { drivenApp, drivenOut, isSerial, pluginsZip, profiles, repo, start, until, watchFrontmost } from './instance.ts'
+import { drivenApp, drivenOut, EMITTED_SHOW, isSerial, pluginsZip, profiles, repo, start, until, watchFrontmost } from './instance.ts'
 import { logged } from './log.ts'
 import { readBuildStamp, treeState } from './provenance.ts'
 import { WINDOW_PAINTED } from '../waits.ts'
@@ -57,7 +57,7 @@ describe('a tier 0 instance', () => {
     expect(record.build.inputs).toBe(treeState(repo).inputs)
     expect(record.os).toEqual({ platform: process.platform, release: os.release(), arch: process.arch })
     expect(record.input).toEqual([ROUTES.mouse])
-    expect(record.harness).toEqual([])
+    expect([[], [EMITTED_SHOW]]).toContainEqual(record.harness)
     expect(record.focus).toBe('emulated')
     expect(record.quiet).toEqual({ activation: process.platform === 'darwin' ? 'prohibited' : 'not set off macOS', mouse: 'ignored' })
     // The plugins: the zip's own facts, the one installed and the folders hetu held
@@ -92,7 +92,7 @@ describe('a tier 0 instance', () => {
     expect(installed).not.toBe(record.plugins.sha256)
     expect(record.plugins.folders).toEqual(['file-explorer'])
     // Whether the startup window gave its own show differs from run to run, so either answer is recorded as it came
-    expect([[], ['emitted show on the trusted window, which had none']]).toContainEqual(record.harness)
+    expect([[], [EMITTED_SHOW]]).toContainEqual(record.harness)
   })
 
   it('keeps a failed test\'s trace and folders, only a passed one\'s record, ends an app that hangs at its quit and skips for memory, each saying so', async () => {
