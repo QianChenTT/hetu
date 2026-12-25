@@ -405,6 +405,15 @@ describe('the answer to a connect', () => {
     expect(await collect(handle)).toBe('gone')
   })
 
+  // It gives nothing of a folder, so a pick doesn't end it
+  it('stays waiting over a pick of another notes folder and its Confirm answers yes', async () => {
+    const { pluginsManager, connect, collect, first, base } = await started()
+    const handle = await connect()
+    await pluginsManager.apply({ kind: 'luoshu.pick', folder: path.join(base, 'notes') })
+    await pluginsManager.confirm(first(), {})
+    expect(await collect(handle)).toBe('yes')
+  })
+
   it('drops a yes the plugin never collected when it stops', async () => {
     const { pluginsManager, connect, collect, first } = await started()
     const handle = await connect()

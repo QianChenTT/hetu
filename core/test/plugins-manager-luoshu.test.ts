@@ -1,9 +1,12 @@
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import type { Capability } from '../api/capabilities.ts'
+import type { Change } from '../api/changes.ts'
+import type { Caller } from '../api/envelope.ts'
 import type { Opening } from '../api/policy-jobs.ts'
 import { StateStore } from '../backend/boot/state.ts'
 import { createLock } from '../backend/lock/lock.ts'
-import { cleanup, fakeHistory, fakeLuoshu, harness } from './plugins-manager-fakes.ts'
+import { cleanup, entryFor, fakeHistory, fakeLuoshu, filesFor, harness, workerManifest } from './plugins-manager-fakes.ts'
 
 afterEach(cleanup)
 
@@ -229,5 +232,94 @@ describe('a pick tells the luoshu\'s subscribers to read again', () => {
     await pluginsManager.apply({ kind: 'luoshu.pick', folder: second })
     expect(link.events('fault')).toContainEqual({ plugin: 'router', step: 'resync' })
     expect(link.changes).toBeGreaterThan(before)
+  })
+})
+
+// A request says nothing of the notes folder, so the human reads it with the one picked in mind
+describe('a request held over a pick of another folder', () => {
+  const trusted: Caller = { kind: 'window', role: 'trusted', n: 1 }
+  const notes: Capability = { type: 'luoshu.read', paths: ['notes/**'] }
+  const on: Change = { kind: 'item.on', plugin: 'alpha', capability: notes }
+  const off: Change = { kind: 'item.off', plugin: 'alpha', capability: notes }
+  const code = (work: Promise<unknown>) => work.then(() => null, (err: { code?: string }) => err.code ?? String(err))
+
+  // alpha holds notes switched off
+  async function waiting() {
+    const made = await started({
+      folder: { alpha: filesFor(workerManifest('alpha', { capabilities: [notes] })) },
+      entries: { alpha: root => entryFor(root, { granted: [notes] }) },
+      pluginsManager: { confirmDelayMs: 0 },
+    })
+    const { pluginsManager, store, second } = made
+    await pluginsManager.apply(off)
+    const ask = async (change: Change = on) => {
+      const answer = await pluginsManager.request(change, trusted)
+      if (!('held' in answer)) throw new Error('applied, not held')
+      return answer.held
+    }
+    // Picks folder and does what the test asks once the write of luoshu.json is under way
+    const pickDuring = async <T>(during: () => Promise<T>, folder = second): Promise<T> => {
+      const write = store.writeLuoshu.bind(store)
+      let done: Promise<T> | null = null
+      store.writeLuoshu = input => {
+        store.writeLuoshu = write
+        const written = write(input)
+        done = during()
+        return written
+      }
+      await pluginsManager.apply({ kind: 'luoshu.pick', folder })
+      return done!
+    }
+    const isOff = async () => (await store.load()).state.plugins.alpha.off
+    return { ...made, ask, pickDuring, isOff }
+  }
+
+  it('goes stale at its Confirm when it was raised while the pick was being written', async () => {
+    const { pluginsManager, link, ask, pickDuring, isOff } = await waiting()
+    const before = await isOff()
+    const id = await pickDuring(() => ask())
+    expect(await code(pluginsManager.confirm(id, {}))).toBe('stale')
+    expect(await isOff()).toEqual(before)
+    expect(link.events('security.stale')).toMatchObject([{ kind: 'item.on', target: 'alpha' }])
+  })
+
+  it('goes stale though the folder it was raised under is picked again', async () => {
+    const { pluginsManager, ask, first, second } = await waiting()
+    const id = await ask()
+    for (const folder of [second, first]) await pluginsManager.apply({ kind: 'luoshu.pick', folder })
+    expect(await code(pluginsManager.confirm(id, {}))).toBe('stale')
+  })
+
+  it('gives way to the same change asked again after the pick, whose Confirm counts', async () => {
+    const { pluginsManager, link, ask, pickDuring, isOff } = await waiting()
+    const before = await pickDuring(() => ask())
+    const after = await ask()
+    expect(after).not.toBe(before)
+    expect(pluginsManager.pending().map(({ id }) => id)).toEqual([after])
+    expect(link.events('security.withdrawn')).toMatchObject([{ kind: 'item.on', target: 'alpha' }])
+    expect(await code(pluginsManager.confirm(before, {}))).toBe('not-found')
+    expect(await ask()).toBe(after)
+    expect(await code(pluginsManager.confirm(after, {}))).toBeNull()
+    expect(await isOff()).toEqual([])
+  })
+
+  it('stays good when the folder already picked is picked again or the pick can\'t be written', async () => {
+    const { pluginsManager, store, ask, pickDuring, first, second } = await waiting()
+    const id = await pickDuring(() => ask(), first)
+    const write = store.writeLuoshu
+    store.writeLuoshu = async () => { throw new Error('the disk is full') }
+    await expect(pluginsManager.apply({ kind: 'luoshu.pick', folder: second })).rejects.toThrow('the disk is full')
+    store.writeLuoshu = write
+    expect(await ask()).toBe(id)
+    expect(await code(pluginsManager.confirm(id, {}))).toBeNull()
+  })
+
+  it('holds back no narrowing asked while the pick is written, which applies with no Confirm', async () => {
+    const { pluginsManager, ask, pickDuring, isOff } = await waiting()
+    const before = await isOff()
+    await pluginsManager.confirm(await ask(), {})
+    expect(await isOff()).not.toEqual(before)
+    expect(await pickDuring(() => pluginsManager.request(off, trusted))).toEqual({ applied: true })
+    expect(await isOff()).toEqual(before)
   })
 })

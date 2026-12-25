@@ -922,8 +922,8 @@ describe('the open calls when another notes folder is picked', () => {
     }
   }
 
-  function picked() {
-    const parts = plugins()
+  function picked(over: HarnessOptions = {}) {
+    const parts = plugins(over)
     const all = new Waiting()
     for (const id of ['luoshu', 'history', 'lock', 'storage', 'exec']) parts.providers[id] = all
     parts.gate.grants.scribe = [
@@ -1061,5 +1061,70 @@ describe('the open calls when another notes folder is picked', () => {
     router.close()
     await recording.flush()
     expect(log.events('fault').map(record => record.fields)).toContainEqual({ plugin: 'router', step: 'folderLeft', count: 1 })
+  })
+
+  // The call above is met first, so the throw comes from inside its own end
+  it('ends the call above a sub-call whose end throws, with a fault for it', async () => {
+    let breaks = 0
+    const now = () => {
+      if (breaks === 0) return Date.now()
+      breaks--
+      throw new Error('broken')
+    }
+    const { router, scribe, search, http, recording, log } = plugins({ now })
+    const above = http.call('scribe.handle', {})
+    const { callId: parent } = await scribe.delivered('scribe.handle')
+    const under = scribe.call('search.query', {}, { parent })
+    await search.delivered('search.query')
+    breaks = 1
+    router.folderLeft(namespaces)
+    expect(breaks).toBe(0)
+    expect([code(await http.reply(above)), code(await scribe.reply(under))]).toEqual(['stale', 'stale'])
+    router.close()
+    await recording.flush()
+    expect(log.events('fault').map(record => record.fields)).toContainEqual({ plugin: 'router', step: 'folderLeft', count: 1 })
+  })
+
+  it('answers a call with what its callee gave though the end of a call under it throws', async () => {
+    let breaks = 0
+    const now = () => {
+      if (breaks === 0) return Date.now()
+      breaks--
+      throw new Error('broken')
+    }
+    const { scribe, search, http } = plugins({ now })
+    const above = http.call('scribe.handle', {})
+    const { callId: parent } = await scribe.delivered('scribe.handle')
+    scribe.call('search.query', {}, { parent })
+    await search.delivered('search.query')
+    breaks = 1
+    scribe.answer(parent, { found: 1 })
+    expect(await http.reply(above)).toMatchObject({ ok: true, result: { found: 1 } })
+  })
+
+  // Each may have landed in the folder before, so the log names every note. Reads tell nothing of what changed
+  it('records each write it ended in perform by itself with its path and no text, and still joins the reads', async () => {
+    const { router, scribe, search, all, performing, recording, log } = picked({ now: () => 1_000_000 })
+    const id = scribe.call('search.query', {})
+    const { callId: parent } = await search.delivered('search.query')
+    const calls = [
+      search.call('luoshu.write', { path: 'notes/a.md', text: 'secret note text' }, { parent }),
+      search.call('luoshu.write', { path: 'notes/b.md', text: 'secret note text' }, { parent }),
+      search.call('luoshu.read', { path: 'notes/c.md' }, { parent }),
+      search.call('luoshu.read', { path: 'notes/d.md' }, { parent }),
+    ]
+    await performing(4)
+    router.folderLeft(namespaces)
+    all.running[0].end({ version: 'landed' })
+    all.running[1].end(Promise.reject(new Error('secret note text')))
+    for (const { end } of all.running.slice(2)) end({ text: 'secret note text' })
+    for (const call of calls) expect(code(await search.reply(call))).toBe('stale')
+    await scribe.reply(id)
+    await recording.flush()
+    const records = log.events('audit.call').map(({ fields }) => fields)
+    expect(records.filter(({ action }) => action === 'luoshu.write').map(({ paths, code, count }) => [paths, code, count]))
+      .toEqual([['["notes/a.md"]', 'stale', 1], ['["notes/b.md"]', 'stale', 1]])
+    expect(records.filter(({ action }) => action === 'luoshu.read').map(({ count }) => count)).toEqual([2])
+    expect(JSON.stringify(log.records)).not.toContain('secret note text')
   })
 })
