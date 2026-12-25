@@ -791,6 +791,57 @@ describe('the Install button', () => {
   })
 })
 
+// A real picker needs a person at the screen, so this one stands in for it: the first stays open until the quit started
+// and then names a folder nobody picked, any later one shows its window as a real sheet does
+describe('the trusted window and its pickers during a quit', () => {
+  it('opens no picker, shows no window and asks for no folder while a quit waits for the editor (EP-23.21)', async () => {
+    const dataDir = await data()
+    const folder = await temp()
+    const app = await start(dataDir, await install())
+    const editor = await editorPage(app)
+    await openTrusted(editor)
+    const page = await trustedPage(app)
+    await until(() => logged(dataDir, 'core.ready'))
+    await app.evaluate(({ app, BrowserWindow, dialog }, folder) => {
+      const shared = globalThis as unknown as { seen: { pickers: number, focused: number, opened: number } }
+      shared.seen = { pickers: 0, focused: 0, opened: 0 }
+      const at = (url: string) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === url)!
+      // The editor's word that its drafts are kept never arrives, so the quit waits its whole grace
+      const ipc = at('hetu://editor/').webContents.ipc
+      const emit = ipc.emit.bind(ipc)
+      ipc.emit = (channel, ...rest) => (rest[1] as { action?: string } | undefined)?.action === 'editor.draftsKept' || emit(channel, ...rest)
+      const trusted = at('hetu://trusted/')
+      const focus = trusted.focus.bind(trusted)
+      trusted.focus = () => {
+        shared.seen.focused++
+        focus()
+      }
+      app.on('browser-window-created', () => { shared.seen.opened++ })
+      dialog.showOpenDialog = (async (parent: InstanceType<typeof BrowserWindow>) => {
+        if (++shared.seen.pickers === 1) await new Promise<void>(resolve => app.once('before-quit', () => resolve()))
+        else parent.showInactive()
+        return { canceled: false, filePaths: [folder] }
+      }) as unknown as typeof dialog.showOpenDialog
+    }, folder)
+    const seen = () => app.evaluate(() => (globalThis as unknown as { seen: { pickers: number, focused: number, opened: number } }).seen)
+    const open = ask(page, 'app.pickFolder')
+    await until(async () => (await seen()).pickers === 1)
+    const done = exited(app)
+    await app.evaluate(({ app }) => { setImmediate(() => app.quit()) })
+    await until(async () => (await visibleWindows(app)).length === 0)
+
+    const answers = { open: await open, folder: await ask(page, 'app.pickFolder'), zip: await ask(page, 'app.stagePicked', { source: 'zip' }), security: await ask(editor, 'app.openSecurity') }
+    const { requests } = (await ask(page, 'security.list')).result as { requests: unknown[] }
+    const visible = await visibleWindows(app)
+    expect({ ...await seen(), visible, requests, answers }).toMatchObject({
+      pickers: 1, focused: 0, opened: 0, visible: [], requests: [],
+      answers: { open: { ok: true, result: null }, folder: { ok: true, result: null }, zip: { ok: true, result: null }, security: { ok: true, result: null } },
+    })
+    expect(await done).toBe(0)
+    expect((await new StateStore(dataDir).load()).state.luoshu ?? null).toBeNull()
+  })
+})
+
 // A control the human is on stays the same one through every change
 describe('the trusted page across a redraw', () => {
   it('keeps a link being typed in the same field with its caret when an event redraws the page, beside a status line read aloud', async () => {

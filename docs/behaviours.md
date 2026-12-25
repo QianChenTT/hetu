@@ -187,6 +187,10 @@ Tier 0's other tests, by file
 - a note's life on the driven build > opens the Marks settings as a view that Escape and a click outside leave open, shut by Marks again (T-53)
 - a note's life on the driven build > gives focus to a note whose tab was clicked, the next key landing in it (T-16)
 
+### core/test/tier0/journeys/quit-marker.real.test.ts
+
+- a quit on the driven build > ends when the delete of the restart marker never does, naming the step, and the next start is as usual
+
 ### core/test/tier0/look.real.test.ts
 
 - the editor beside the shipped views on the driven build > overlaps nothing, stays in the window and draws every view, before and after dividers move
