@@ -3,17 +3,15 @@
 // a new drawing at once as not painted yet, which ends the counts of the last one, and as painted two frames later. A
 // showing main started anew it says again, and learns main's number of it from the answer
 import type { DelaysLeft, DrawnWord } from '../../api/actions.ts'
+import type { Later } from '../../api/ui-limits.ts'
 import { Store } from './store.ts'
-
-// Runs act after ms and answers how to call it off
-export type Later = (act: () => void, ms: number) => () => void
 
 // Whether main said nothing is left, of the input delay alone and with the request's second, and what the window says
 // while a Confirm waits: main kept busy, or silent for too long
 export type Heard = { readonly input: boolean, readonly confirm: boolean, readonly says: 'busy' | 'silent' | null }
 export const UNHEARD: Heard = Object.freeze({ input: false, confirm: false, says: null })
 
-// How long main may take to answer before the window says it can't tell
+// How long main may take to answer before the window says it can't tell and the page says the word again
 export const NO_ANSWER_MS = 2000
 // The least between a word and the same one asked again
 export const ASK_MS = 100
@@ -37,8 +35,7 @@ export class DrawnWords extends Store<Heard> {
   private showing = 0
   private draw = 0
   private placed: { readonly key: string, readonly request: string | null } | null = null
-  // Until the window lost focus it counts as focused, since a page isn't told of the focus it opened with
-  private focused = true
+  private focused: boolean
   // A word waiting for its frames, none for no word
   private painting: (() => void) | null = null
   // The newest word said as painted, whether its answer is out and whether main started anew since it was said
@@ -47,14 +44,16 @@ export class DrawnWords extends Store<Heard> {
   private waiting = false
   private again = false
   private callOffAsk = nothing
-  // Runs from the first word with no answer
+  // Runs from the first word with no answer, then from each time it was said again
   private silence: (() => void) | null = null
   // When main's count should be over by its first answer to this drawing in this showing
   private due: number | null = null
 
-  constructor(ways: DrawnWays) {
+  // focused is whether the page has focus now, since no event tells it of the focus it opened with or without
+  constructor(ways: DrawnWays, focused: boolean) {
     super(UNHEARD)
     this.ways = ways
+    this.focused = focused
   }
 
   // What the page drew. Another key is another drawing. request is the one whose Confirm is in it
@@ -90,11 +89,12 @@ export class DrawnWords extends Store<Heard> {
     this.anew()
   }
 
-  // Main holds the request's count now, so asking on would hear the same
+  // Main holds the request's count now, so asking on would hear the same and nothing says it is busy
   lostFocus(): void {
     this.focused = false
     this.due = null
     this.callOffAsk()
+    if (this.snapshot().says === 'busy') this.show({ ...this.snapshot(), says: null })
   }
 
   // The drawing went and no other takes its place
@@ -129,20 +129,31 @@ export class DrawnWords extends Store<Heard> {
       this.again = true
       return
     }
-    const said = ++this.newest
+    this.newest++
     this.waiting = true
+    this.say()
+  }
+
+  // Says the newest word, the first time or again. The first answer to any of its times counts and no other
+  private say(): void {
+    const said = this.newest
     this.saidAt = this.ways.clock()
     this.silence ??= this.ways.later(() => this.silent(), NO_ANSWER_MS)
     this.ways.say(this.word(true), left => {
-      if (said === this.newest) this.heard(left)
+      if (said !== this.newest) return
+      this.newest++
+      this.heard(left)
     })
   }
 
+  // The word or its answer may be lost, so it is said again, unless one that waits for its frames is said soon anyway.
+  // Coming back with the focus says it too
   private silent(): void {
     this.silence = null
-    // The next reason to say it does, though this one never came back. Its own late answer still counts
+    // The next reason to say one does, though this one never came back. Its own late answer still counts
     this.waiting = false
     this.show({ input: false, confirm: false, says: 'silent' })
+    if (this.focused && this.painting === null) this.say()
   }
 
   private heard(left: DelaysLeft | null): void {

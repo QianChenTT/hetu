@@ -40,7 +40,7 @@ if (bridge !== undefined && body !== null) {
   const arming = new Arming(() => performance.now(), { focusMs: INPUT_DELAY_MS, placedMs: FIRST_IN_LINE_MS }, later)
   const held = new Held()
   const page = new TrustedPage(bridge, () => arming.focusDelayRuns())
-  const words = new DrawnWords({ say: page.wordLink.say, frames, later, clock: () => performance.now() })
+  const words = new DrawnWords({ say: page.wordLink.say, frames, later, clock: () => performance.now() }, document.hasFocus())
   words.subscribe(() => arming.answered(words.snapshot()))
   page.wordLink.onAnew(() => words.anew())
   listenToInput(arming, held, words)

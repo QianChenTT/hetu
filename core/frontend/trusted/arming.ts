@@ -4,7 +4,8 @@
 // Main refuses an approving call inside INPUT_DELAY_MS and a Confirm until its request was first in line
 // FIRST_IN_LINE_MS, and the page greys with the same two constants so no control looks live while main refuses it. What
 // approves a change also waits for main's own count of the window being seen (drawn.ts)
-import { type Heard, type Later, UNHEARD } from './drawn.ts'
+import type { Later } from '../../api/ui-limits.ts'
+import { type Heard, UNHEARD } from './drawn.ts'
 import { Store } from './store.ts'
 
 export type Kind = 'request' | 'staging'
