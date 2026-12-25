@@ -108,10 +108,12 @@ describe('where a table mark draws', () => {
     const head = '| h |\n|---|\n| '
     expect(found(`${head}${'x'.repeat(MAX_TABLE_CHARS - head.length)}`)).toHaveLength(1)
     expect(found(`${head}${'x'.repeat(MAX_TABLE_CHARS - head.length + 1)}`)).toEqual([])
-    // Styled runs, whatever of the four, one marker's nesting making more of them
+    // Styled runs, whatever of the four, one marker's nesting making more of them, over more cells than one, whose marks
+    // the parse holds to a limit of its own
+    const rows = (run: string, runs: number) => `| h |\n|---|\n${`| ${run.repeat(runs / 10)}|\n`.repeat(10)}`
     for (const [run, each] of [['**a** ', 1], ['*a* ', 1], ['`a` ', 1], ['[a](b) ', 1], ['**a *b* c** ', 3]] as const) {
-      expect(found(`${head}${run.repeat(6000 / each)}`), run).toHaveLength(1)
-      expect(found(`${head}${run.repeat(6000 / each)} *x*`), run).toEqual([])
+      expect(found(rows(run, 6000 / each)), run).toHaveLength(1)
+      expect(found(`${rows(run, 6000 / each)}| *x* |`), run).toEqual([])
     }
     expect(found(`${head}${'~~a~~ [b] '.repeat(7000)}`)).toHaveLength(1)
   })
