@@ -22,7 +22,7 @@ async function repoWith(files: Record<string, string>): Promise<string> {
 const head = (dir: string) => execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
 
 describe('the build a tier 0 run drives', () => {
-  it('stamps the commit and whether the tree was dirty when packed, and refuses a reuse once either moved', async () => {
+  it('stamps the commit and whether the tree was dirty when packed, and refuses a reuse once a shipped file changed, committed or not', async () => {
     const repo = await repoWith({ 'a.ts': 'one' })
     const out = await tempDir('hetu-driven-')
     await mkdir(path.join(out, 'mac-arm64'), { recursive: true })
@@ -42,7 +42,7 @@ describe('the build a tier 0 run drives', () => {
     expect(drivenOutDir(out)).toBe(path.join(out, 'mac-arm64'))
   })
 
-  it('reuses a build after an edit, a new file or a commit of tests alone, and says which build it is', async () => {
+  it('reuses a build after an edit, a new file or a commit of tests alone', async () => {
     const repo = await repoWith({ 'core/backend/a.ts': 'one', 'core/test/a.test.ts': 'one', '.gitignore': 'node_modules/\n' })
     const out = await tempDir('hetu-driven-')
     const stamp = await stampBuild(out, repo)
@@ -53,7 +53,12 @@ describe('the build a tier 0 run drives', () => {
     execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'tests'])
     expect(treeState(repo).commit).not.toBe(stamp.commit)
     expect(() => checkReuse(stamp, treeState(repo))).not.toThrow()
-    expect(buildLine(stamp, true)).toBe(`tier 0 drives the build packed from ${stamp.commit.slice(0, 7)} at ${stamp.packedAt}, its inputs ${stamp.inputs.slice(0, 12)}, reused`)
+  })
+
+  it('names the build a run drives by its commit, its time and its inputs', () => {
+    const stamp = { commit: '0123456789abcdef', dirty: false, inputs: 'fedcba9876543210', locked: false, packedAt: '2026-12-25T06:00:00.000Z' }
+    expect(buildLine(stamp, true)).toBe('tier 0 drives the build packed from 0123456 at 2026-12-25T06:00:00.000Z, its inputs fedcba987654, reused')
+    expect(buildLine({ ...stamp, dirty: true }, false)).toBe('tier 0 drives the build packed from 0123456 with changes at 2026-12-25T06:00:00.000Z, its inputs fedcba987654')
   })
 
   it.each([
@@ -78,6 +83,10 @@ describe('the build a tier 0 run drives', () => {
     const stamp = await stampBuild(await tempDir('hetu-driven-'), repo)
     await rm(path.join(repo, 'core/backend/b.ts'))
     expect(() => checkReuse(stamp, treeState(repo))).toThrow(/changed since it was packed/)
+    // Packed without the file, the build stays good once the removal is committed
+    const without = await stampBuild(await tempDir('hetu-driven-'), repo)
+    execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qam', 'removed'])
+    expect(() => checkReuse(without, treeState(repo))).not.toThrow()
   })
 
   it('refuses a build with no stamp', async () => {
