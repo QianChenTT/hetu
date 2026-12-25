@@ -111,6 +111,7 @@ describe('a plugin\'s life through the SDK', () => {
     await until(() => heard().includes('stopped'))
     fail(new Error('broken'))
     await until(() => error.mock.calls.length > 0)
+    // A second stopped must not come, so nothing can be waited on: 20 ms lets one show
     await tick(20)
     expect(heard()).toEqual(['stopped'])
   })
@@ -120,6 +121,7 @@ describe('a plugin\'s life through the SDK', () => {
     const { heard, send } = running({ start: () => { throw new Error('broken') } })
     await until(() => heard().includes('stopped'))
     send({ v: 1, kind: 'stop', graceMs: 3000 })
+    // A second stopped must not come, so nothing can be waited on: 30 ms lets one show
     await tick(30)
     expect(heard()).toEqual(['stopped'])
   })
