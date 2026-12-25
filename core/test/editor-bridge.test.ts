@@ -80,7 +80,7 @@ function port() {
 // The gate's answers for each plugin, which gate.reach gives back. explorer lists every note, the plugin whose node a
 // test's human opens a note from
 // later runs the drawer's timers, on clock's time
-function started(reach: Record<string, Reach>, notes = [note('n1', 'a.md', 'hello world')], clock?: () => number, later?: Later) {
+function started(reach: Record<string, Reach>, notes = [note('n1', 'a.md', 'hello world')], clock?: () => number, later?: Later, mac = false) {
   // Added to the object a test holds, which some tests change as the grants move
   reach.explorer ??= { list: notes.map(made => made.instance.path) }
   const core = fakeCore({
@@ -106,7 +106,7 @@ function started(reach: Record<string, Reach>, notes = [note('n1', 'a.md', 'hell
   link.start()
   const edited: { instance: string, plugin: string }[] = []
   const ticks = timers()
-  const drawer = new Drawer(link, () => notes.map(made => made.instance), (instance, plugin) => edited.push({ instance, plugin }), { clock, later, timer: ticks.timer })
+  const drawer = new Drawer(link, () => notes.map(made => made.instance), (instance, plugin) => edited.push({ instance, plugin }), { mac, clock, later, timer: ticks.timer })
   drawer.start()
   return { core, drawer, notes, edited, timers: ticks }
 }
@@ -770,8 +770,9 @@ describe("the bridge's drawer end", () => {
     expect(await alpha.call('editor.bind', { bindings: [{ key, command: 'grab' }] })).toMatchObject({ ok: false, refusal: { code: 'invalid' } })
   })
 
-  it.each(['Mod-/', 'Mod-Shift-/', 'Ctrl-/', 'Mod-s', 'Mod-q', 'Mod-c', 'Mod-x', 'Mod-v', 'Mod-z', 'Mod-y', 'Mod-Shift-z', 'Mod-a'])(
-    'refuses a binding on %s, a core key or one the editor keeps for itself, and never fires one',
+  it.each(['Mod-/', 'Mod-Shift-/', 'Ctrl-/', 'Mod-s', 'Mod-q', 'Mod-c', 'Mod-x', 'Mod-v', 'Mod-z', 'Mod-y', 'Mod-Shift-z', 'Mod-a',
+    'Mod-w', 'Ctrl-w', 'Ctrl-Tab', 'Ctrl-Shift-Tab', 'Mod-Shift-t'])(
+    'refuses a binding on %s, a core key or one the editor or the tabs keep, and never fires one',
     async key => {
       const { drawer } = started({ alpha: { verbs: ['ui.command'] } })
       const alpha = port()
@@ -779,9 +780,16 @@ describe("the bridge's drawer end", () => {
       expect(await alpha.call('editor.bind', { bindings: [{ key: 'Mod-k', command: 'ok' }, { key, command: 'grab' }] }))
         .toMatchObject({ ok: false, refusal: { code: 'invalid' } })
       expect(drawer.key('n1', key)).toBe(false)
-      expect(RESERVED_KEYS).toContain(key === 'Ctrl-/' ? 'Mod-/' : key)
+      expect(RESERVED_KEYS).toContain(key.replace('Ctrl', 'Mod'))
     },
   )
+
+  it.each(['Mod-w', 'Cmd-w', 'Ctrl-Tab', 'Ctrl-Shift-Tab', 'Mod-Shift-t'])('refuses a binding on %s on macOS too, where Ctrl is its own key', async key => {
+    const { drawer } = started({ alpha: { verbs: ['ui.command'] } }, [], undefined, undefined, true)
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    expect(await alpha.call('editor.bind', { bindings: [{ key, command: 'grab' }] })).toMatchObject({ ok: false, refusal: { code: 'invalid' } })
+  })
 
   it('takes back marks from a plugin that keeps ui.decoration but loses read of the note', async () => {
     const made = note('n1', 'a.md', 'hello')

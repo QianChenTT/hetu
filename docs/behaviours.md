@@ -224,6 +224,7 @@ A fake is found by its name (`fake` or `memory`, as a function or a class) or by
 - `fakeCore` in `core/test/door/pipe.test.ts`
 - `fakeDoor` in `core/test/e2e/door-driver.ts`
 - `fakeCore` in `core/test/editor-fakes.ts`
+- `fakeEditors` in `core/test/editor-notes-close.test.ts`
 - `fakeEditors` in `core/test/editor-notes.test.ts`
 - `fakes` in `core/test/modules/core-modules.test.ts`
 - `fakeGate` in `core/test/modules/gate/actions.test.ts`

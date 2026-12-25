@@ -73,6 +73,16 @@ describe('the widths a tab takes and gives way to', () => {
 })
 
 describe('arrange', () => {
+  it('keeps the widths held after a close while every tab left has one and they fit', () => {
+    const tabs = ['b', 'c'].map(id => ({ id, natural: 300, least: 100, current: id === 'b' }))
+    const held = new Map([['a', 150], ['b', 150], ['c', 150]])
+    expect(arrange(tabs, 450, 40, false, false, held).shown).toEqual([{ id: 'b', width: 150 }, { id: 'c', width: 150 }])
+    expect(arrange(tabs, 450, 40).shown).toEqual([{ id: 'b', width: 225 }, { id: 'c', width: 225 }])
+    // One that has none, as a tab opened since or one from behind +n, and a room too narrow are laid as ever
+    expect(arrange([...tabs, { id: 'd', natural: 300, least: 100, current: false }], 450, 40, false, false, held).shown.map(each => each.width)).toEqual([150, 150, 150])
+    expect(arrange(tabs, 280, 40, false, false, held).shown.map(each => each.width)).toEqual([140, 140])
+  })
+
   const tab = (id: string, natural: number, current = false, least = Math.min(natural, 84)) => ({ id, natural, least, current })
 
   it('lets tabs hug their names when they fit', () => {
