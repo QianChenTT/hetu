@@ -1,5 +1,6 @@
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { ElectronApplication, Locator, Page, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
@@ -85,6 +86,25 @@ describe('a view\'s shortcut', () => {
     // The menu lists it, to be shown by hand too
     await editor.locator('#views').click()
     await until(async () => (await editor.locator('#menu li[data-view="quick/finder"] button', { hasText: 'Show' }).count()) === 1)
+  })
+
+  // Threat 108: the browser's Undo takes back what was typed last on the page, the note's text here, and goes there
+  it('keeps focus in its empty input at an Undo, by key and as the Edit menu does it, and leaves the note as it is', async () => {
+    const { app, editor, worker } = await withNote()
+    await editor.keyboard.type('kept')
+    const text = await shown(editor).innerText()
+    await editor.keyboard.press('ControlOrMeta+p')
+    await until(async () => await focus(editor) === 'input')
+    const menu = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://editor/')!.webContents.undo())
+    for (const undo of [() => editor.keyboard.press('ControlOrMeta+z'), menu, menu]) {
+      await undo()
+      // Nothing says that nothing came of it, so a moment for it to land
+      await sleep(300)
+      expect([await focus(editor), await shown(editor).innerText()]).toEqual(['input', text])
+    }
+    await editor.keyboard.type('mee')
+    await until(async () => (await heard(worker)).some(event => event.value === 'mee'))
+    expect(await shown(editor).innerText()).toBe(text)
   })
 
   // The finder drawn with its input in a box, both with what each looks like, and what lies over them

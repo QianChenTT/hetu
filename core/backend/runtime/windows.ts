@@ -119,6 +119,12 @@ export function menuEdit(which: Edit, window: PickedOver, system: (action: `${Ed
   else system(`${which}:`)
 }
 
+// The page's answer to one with focus in no note: the window's own Undo or Redo, which the browser announces first, so
+// the page can stop one that reaches past what holds focus. Never a frame's, had focus gone into one since
+export function pageEdit(told: unknown, contents: { focusedFrame: FrameChain | null, undo(): void, redo(): void }): void {
+  if ((told === 'undo' || told === 'redo') && childFrameOf(contents.focusedFrame) === null) contents[told]()
+}
+
 type MenuEntry = { role?: string, type?: 'separator', label?: string, accelerator?: string, click?: (item: unknown, window: unknown) => void, submenu?: MenuEntry[] }
 
 // The items of Electron's editMenu role on macOS, as its lib/browser/api/menu-item-roles.ts lists them, with Undo and
