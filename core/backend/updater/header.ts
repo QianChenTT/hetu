@@ -54,9 +54,9 @@ export type Updater = {
   check(): Promise<UpdateState>
   // Downloads the installer found and checks it against the signed file, then quits and starts it
   install(): Promise<InstallResult>
-  // The switch: off stops the checks at start and every 7 days, on checks at once once the core is ready
+  // The switch: off stops the checks at start and every 7 days, on checks at once once the core is up
   switchChecks(on: boolean): void
-  // The core is ready: the first check and the 7 days from it
+  // The core is up: the first check and the 7 days from it
   ready(): void
   // Stops the timer and any check or download under way
   close(): void

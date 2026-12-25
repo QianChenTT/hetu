@@ -179,6 +179,31 @@ export async function enterNotePath(instance: Instance, editor: Page, button: 'N
   return held
 }
 
+export async function nameBoxClosed(editor: Page): Promise<void> {
+  const files = await explorer(editor)
+  await until(async () => !await files.getByRole('textbox', { name: 'Note path' }).isVisible(), 'the name box closed')
+}
+
+// Every write of a note into the folder of that name waits from now on, where main opens the file it writes the text
+// into before the rename, until the function this answers is called
+export async function holdWrites(instance: Instance, folder: string): Promise<() => Promise<void>> {
+  await instance.app.evaluate((_electron, folder) => {
+    const files = process.getBuiltinModule('node:fs/promises') as unknown as { open: (...args: unknown[]) => Promise<unknown> }
+    const { basename, dirname } = process.getBuiltinModule('node:path')
+    const { syncBuiltinESMExports } = process.getBuiltinModule('node:module')
+    const { promise, resolve } = Promise.withResolvers<void>()
+    const open = files.open
+    files.open = async (...args) => {
+      if (args[1] === 'wx' && basename(dirname(String(args[0]))) === folder) await promise
+      return open(...args)
+    }
+    syncBuiltinESMExports()
+    Object.assign(globalThis, { tier0ReleaseWrites: resolve })
+  }, folder)
+  instance.harnessed(`held the writes of notes into ${folder}`)
+  return () => instance.app.evaluate(() => (globalThis as unknown as { tier0ReleaseWrites: () => void }).tier0ReleaseWrites())
+}
+
 // Rename in Files on the selected note, whose path the box must hold. to is its new path less .md, a / moving it
 export async function renameInFiles(instance: Instance, editor: Page, to: string): Promise<Agreed> {
   const from = (await readState(instance)).files?.rows?.find(row => row.selected)?.path

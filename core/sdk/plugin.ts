@@ -172,9 +172,14 @@ class Half {
     try {
       await this.spec.start(ctx)
     } catch (err) {
-      // No ready goes out, so the plugins manager's start-timeout ends the half
-      this.phase = 'failed'
       console.error('hetu: start threw', err)
+      // A stop that came while start ran answers stopped itself. Otherwise stopped goes out now with no stop asked,
+      // which ends a starting run. A later stop still runs its hooks and answers, since the plugins manager passes the
+      // first one over for a plugin that already shows waiting or stopping
+      if (this.phase === 'starting') {
+        this.phase = 'failed'
+        this.post({ v: VERSION, kind: 'stopped' })
+      }
       return
     } finally {
       this.editor.release()

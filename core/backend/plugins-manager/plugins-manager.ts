@@ -11,7 +11,7 @@ import type { PluginTable } from '../../api/policy-jobs.ts'
 import type { Plugin } from '../boot/header.ts'
 import type { Made, StagedRead, Staging, Stagings } from './header.ts'
 import type { Served } from '../router/header.ts'
-import { clearStartMarker, dropRetired, readFailedOnce, readStartMarkers, writeStartMarker } from './folders.ts'
+import { clearStartMarker, readFailedOnce, readStartMarkers, writeStartMarker } from './folders.ts'
 import { type ConnectAsked } from './connects.ts'
 import { viewsOf } from './reads.ts'
 import { PluginsChanges } from './changes.ts'
@@ -265,15 +265,9 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
     this.installs()
   }
 
-  // Throws not-granted while the install list is tampered, so main starts hetu again from no choice the page offers
-  canRelaunch(): void {
-    if (this.stoppedMode?.why === 'tampered') throw { code: 'not-granted' }
-  }
-
-  // What main asks before it does a window's action itself: the refusals of a click on a notice and of a relaunch
+  // What main asks before it does a window's action itself: the refusals of a click on a notice
   beforeWindowAction(action: string, args: unknown): void {
     if (action === 'app.openSecurity') this.noticeOpens((args as { requestId?: string } | undefined)?.requestId)
-    else if (action === 'app.relaunch') this.canRelaunch()
   }
 
   // A manifest naming a type a later major removed was read without it, so its list goes out empty rather than as
@@ -349,7 +343,6 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
 
   private async starting(): Promise<void> {
     await this.readDoor()
-    await dropRetired(this.dataDir).catch(() => this.note('fault', { plugin: null, step: 'retired' }))
     this.failedBefore = await readFailedOnce(this.dataDir)
     // The controls that judge yes or no go first and alone. Only core modules hold a guard, so any other expected guard
     // the human hasn't switched off reads absent and stops hetu in the fail-safe before any module begins. Off is no step,
@@ -402,8 +395,8 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
   }
 }
 
-// Main's check before a window's action when it may hold no plugins manager: the two actions it guards fail closed with
-// unavailable then, as the picks do, never pass unchecked
+// Main's check before a window's action when it may hold no plugins manager: a click on a notice and a relaunch fail closed
+// with unavailable then, as the picks do, never pass unchecked
 export function beforeWindowAction(manager: PluginsManager | null, action: string, args: unknown): void {
   if (manager === null) {
     if (action === 'app.openSecurity' || action === 'app.relaunch') throw { code: 'unavailable' }
