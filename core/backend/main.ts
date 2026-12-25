@@ -33,6 +33,7 @@ import { InstallStagings } from './plugins-manager/stagings.ts'
 import { appMenu, guardedKeyOf, guardContents, LetIn, openEditor, openTrusted, childFrameOf, quietPlacement, typedInFrame } from './runtime/windows.ts'
 import { startWindows } from './runtime/start-windows.ts'
 import { openWorkersRenderer, WorkerRenderer, WorkerRenderers } from './runtime/workers.ts'
+import { PRELUDE, WorkerScripts } from './runtime/worker-scripts.ts'
 import type { Updater } from './updater/header.ts'
 import { createUpdater } from './updater/updater.ts'
 import { wireCore } from './wire.ts'
@@ -100,6 +101,9 @@ function wayIn(window: BrowserWindow, role: WindowRole, router: Router): void {
   new WindowWay(window.webContents as unknown as WindowContents, role, router)
   tellMaximized(window, window.webContents, maximized => router.windowMaximized(role, maximized))
 }
+
+// The scripts of the workers just started, which the workers session's request filter lets through once each
+const scripts = new WorkerScripts(PRELUDE)
 
 async function start(): Promise<void> {
   let installDir: string
@@ -210,7 +214,7 @@ async function start(): Promise<void> {
     const sessions = {} as Record<Role, Session>
     for (const role of Object.keys(ROLES) as Role[]) {
       sessions[role] = session.fromPartition(partition(role))
-      await lockDown(sessions[role], role, pages, views, images)
+      await lockDown(sessions[role], role, pages, views, images, scripts)
     }
 
     let recording: Recording | null = null
@@ -222,7 +226,7 @@ async function start(): Promise<void> {
     // A renderer per plugin, opened when its first worker starts.
     // A worker's start waits for its page, within the plugin's own ready deadline
     const renderer = new WorkerRenderers(plugin => new WorkerRenderer({
-      open: () => openWorkersRenderer(BrowserWindow, sessions.workers, workersPreload, LOCKED, plugin),
+      open: () => openWorkersRenderer(BrowserWindow, sessions.workers, workersPreload, LOCKED, plugin), scripts,
       record: (event, fields) => recording?.coreRecord(event, fields),
       limits: id => Object.fromEntries(RELAY_LIMITS.map(name => [name, limit(id, name)])),
       cutoff: (id, incarnation, reason) => pluginsManager?.crashed({ kind: 'plugin', id, half: 'worker', incarnation }, reason),
