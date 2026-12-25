@@ -80,8 +80,9 @@ function host() {
   return { page, workers, inner, reports, at: (ms: number) => { time = ms } }
 }
 
+const mark = '0123456789abcdef'.repeat(2)
 const start = (id = 'search', incarnation = 1, text = 'run()', over: Partial<Limits> = {}) =>
-  ({ id, incarnation, code: new TextEncoder().encode(text), limits: { ...limits, ...over } })
+  ({ id, incarnation, code: new TextEncoder().encode(text), mark, limits: { ...limits, ...over } })
 
 // A started worker: the page's end of its channel, main's port and the worker
 function running(over: Partial<Limits> = {}) {
@@ -98,11 +99,11 @@ function script(url: string): string {
 }
 
 describe('the worker host page', () => {
-  it('starts a worker from one data: script, the prelude first and then the bytes it was given', () => {
+  it('starts a worker from one data: script, the start\'s mark on its first line, then the prelude and the bytes it was given', () => {
     const { page, workers } = host()
     page.start(start('search', 1, 'run("héllo")'), new FakePort())
     expect(workers).toHaveLength(1)
-    expect(script(workers[0].url)).toBe('delete globalThis.Worker\nrun("héllo")')
+    expect(script(workers[0].url)).toBe(`//${mark}\ndelete globalThis.Worker\nrun("héllo")`)
     expect(workers[0].name).toBe('search')
   })
 
@@ -252,7 +253,7 @@ describe('the worker host page', () => {
     expect(second.closed).toBe(true)
   })
 
-  it('refuses a start that isn\'t { id, incarnation, code, limits } with a port', () => {
+  it('refuses a start that isn\'t { id, incarnation, code, mark, limits } with a port', () => {
     const { page, workers } = host()
     const port = new FakePort()
     for (const bad of [null, {}, { ...start(), id: 5 }, { ...start(), incarnation: 0 }, { ...start(), code: 'run()' },
@@ -262,6 +263,18 @@ describe('the worker host page', () => {
     page.start(start(), undefined)
     expect(workers).toHaveLength(0)
     expect(port.closed).toBe(true)
+  })
+
+  // The mark goes into the worker's script, so it is hex and nothing else
+  it.each<[string, unknown]>([
+    ['none', undefined], ['one that isn\'t text', 5], ['an empty one', ''], ['one a digit short', mark.slice(1)], ['one a digit long', `${mark}0`],
+    ['one that isn\'t hex', `g${mark.slice(1)}`], ['one that ends its line', `${mark}\n`], ['one with code behind it', `${mark}\nrun()`],
+  ])('refuses a start whose mark is %s and closes main\'s port', (_name, bad) => {
+    const { page, workers } = host()
+    const main = new FakePort()
+    page.start({ ...start(), mark: bad }, main)
+    expect(workers).toHaveLength(0)
+    expect(main.closed).toBe(true)
   })
 })
 
