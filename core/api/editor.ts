@@ -82,7 +82,7 @@ export const mark = z.union([
   rangeOnly('table'),
   // A picture's Markdown, '![](x.png)', whose file is read from the text and never from the mark. It draws only where
   // the drawer's own parse finds an image at exactly the range, and only a file the plugin's luoshu.read reaches. What
-  // can't be shown stays text, which the plugin is not told. A plain click on it or the caret at it shows its Markdown
+  // can't be shown stays text, which no event tells the plugin. A plain click on it or the caret at it shows its Markdown
   // until the caret leaves. It was added without a major bump
   rangeOnly('image'),
 ])

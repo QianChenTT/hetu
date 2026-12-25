@@ -4,7 +4,7 @@ import type { MarkedImage } from './image.ts'
 import { plainClicks } from './plain-clicks.ts'
 
 // The picture hetu draws over a picture's Markdown. It is the Markdown as text until the picture has loaded, so one that
-// is refused, missing or no picture stays text. A plugin says only where, and it learns nothing of what was drawn
+// is refused, missing or no picture stays text. A plugin says only where, and no event tells it what was drawn
 
 // The tallest a picture is drawn, in px. It is never wider than the note
 export const MAX_IMAGE_HEIGHT = 480

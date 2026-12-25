@@ -13,6 +13,9 @@ import { type Span, spanOver, unbroken } from './spans.ts'
 // path is the file's in the notes folder, spelled as an action takes it. alt is the words between the brackets as written,
 // less Markdown's escapes
 export type NoteImage = { from: number, to: number, path: string, alt: string }
+// One the parse finds, its words by their place. They are cut out for a picture drawn alone: pictures nested in each
+// other's words would each copy the same long text
+type FoundImage = Omit<NoteImage, 'alt'> & { words: { from: number, to: number } }
 // owners are the plugins whose marks name it, in the order of their ids. Any one's read of the file shows it and no
 // other plugin's does
 export type MarkedImage = NoteImage & Span & { owners: string[] }
@@ -58,7 +61,7 @@ function addressOf(image: SyntaxNode, doc: Text): string | null {
 }
 
 // The picture the range is exactly, on one line and neither in frontmatter nor in a table, whose cells are drawn as text
-function imageAt(tree: Tree, doc: Text, from: number, to: number, notePath: string): NoteImage | null {
+function imageAt(tree: Tree, doc: Text, from: number, to: number, notePath: string): FoundImage | null {
   if (to > doc.length || from <= frontmatterEnd(doc) || doc.lineAt(from).to < to) return null
   let node: SyntaxNode | null = tree.resolveInner(from, 1)
   while (node !== null && node.name !== 'Image') node = node.parent
@@ -68,13 +71,15 @@ function imageAt(tree: Tree, doc: Text, from: number, to: number, notePath: stri
   const path = address === null ? null : imagePathOf(address, notePath)
   if (path === null) return null
   const [open, close] = node.getChildren('LinkMark')
-  return { from, to, path, alt: unescaped(doc.sliceString(open.to, close.from)) }
+  return { from, to, path, words: { from: open.to, to: close.from } }
 }
+
+export const altOf = ({ words }: FoundImage, doc: Text): string => unescaped(doc.sliceString(words.from, words.to))
 
 // The pictures one plugin's image marks name in the note at notePath, in the order of the text, once each however many mark
 // one. Given the marks of several, whose picture each is would be lost
-export function imagesOf(marks: readonly Mark[], doc: Text, tree: Tree, notePath: string): NoteImage[] {
-  const at = new Map<string, NoteImage | null>()
+export function imagesOf(marks: readonly Mark[], doc: Text, tree: Tree, notePath: string): FoundImage[] {
+  const at = new Map<string, FoundImage | null>()
   for (const mark of marks) {
     if (mark.kind !== 'image') continue
     const key = `${mark.from} ${mark.to}`
@@ -86,7 +91,7 @@ export function imagesOf(marks: readonly Mark[], doc: Text, tree: Tree, notePath
 // The pictures the marks of each plugin draw over the note's text, in its order, once each with every plugin that marks it.
 // One inside another's words is left out, as is one whose edge a mark hides text or puts a widget over
 export function markedImages(owned: ReadonlyMap<string, readonly Mark[]>, doc: Text, tree: Tree, notePath: string): MarkedImage[] {
-  const at = new Map<number, MarkedImage>()
+  const at = new Map<number, FoundImage & Span & { owners: string[] }>()
   for (const [owner, marks] of [...owned].sort(([a], [b]) => (a < b ? -1 : 1))) {
     for (const image of imagesOf(marks, doc, tree, notePath)) {
       // An image of the parse is the only one starting at its place
@@ -102,11 +107,12 @@ export function markedImages(owned: ReadonlyMap<string, readonly Mark[]>, doc: T
     end = to
     return true
   })
-  return unbroken(outer, [...owned.values()].flat())
+  return unbroken(outer, [...owned.values()].flat()).map(({ words, ...image }) => ({ ...image, alt: altOf({ ...image, words }, doc) }))
 }
 
-// Whether a drawn picture is over text the mark hides or over its widget, which is not drawn then. A widget at a point at
-// the picture's edge is
+// Whether a picture is over text the mark hides or over its widget, which is not drawn then, nor while the caret shows the
+// picture's Markdown. Back with the caret there, a hide over the whole picture would send the caret on, which draws the
+// picture again, and so on without end. A widget at a point at the picture's edge is drawn
 export function underImage(images: readonly MarkedImage[], mark: Mark): boolean {
   if (images.length === 0 || (mark.kind !== 'hide' && mark.kind !== 'widget')) return false
   const over = spanOver(images, mark.from)

@@ -180,7 +180,7 @@ export const pluginMarks = StateField.define<Field>({
     const all = [...owned].flatMap(([owner, sets]) => {
       const flat = [...sets.values()].flat()
       const out = buried(flat)
-      return flat.filter(mark => !out.has(mark) && !covered(drawnTables, mark) && !underImage(drawnImages, mark)
+      return flat.filter(mark => !out.has(mark) && !covered(drawnTables, mark) && !underImage(images, mark)
         && ((mark.kind !== 'hide' && mark.kind !== 'widget') || !shown.some(one => 'group' in one && one.owner === owner && one.group === mark.group))
         && (mark.kind !== 'task' || !shown.some(one => 'from' in one && one.from <= mark.from && one.to >= mark.to)))
     })
