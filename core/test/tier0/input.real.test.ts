@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { ElectronApplication, Frame, Locator, Page } from 'playwright'
 import { describe, expect, it } from 'vitest'
 import { click, heard, mark, ROUTES } from './input.ts'
-import { openFromFiles, shownNote } from './journeys/steps.ts'
+import { openFromFiles, shownNote, sizeWindow } from './journeys/steps.ts'
 import { start, until, type Instance } from './instance.ts'
 import { WINDOW_PAINTED } from '../waits.ts'
 
@@ -247,6 +247,12 @@ describe('main\'s input route on the driven build', () => {
       const instance = await start(context, { seeded: true })
       const editor = await instance.editor()
       for (const name of ['Welcome.md', 'README notes.md']) await openFromFiles(instance, editor, name)
+      // In a window of 1024 px, as wide as a Windows runner's screen gives, both sides narrow at zoom 1.5 and two set as
+      // wide as each other have under 30 px over their least width. The right one is set to its least, which leaves the left
+      // one room for the whole drag
+      await sizeWindow(instance, editor, 1024, 700)
+      await instance.drag(editor.locator('#base .hetu-divider[aria-label="Resize right side"]'), { x: 80, y: 0 })
+      await settle()
       await instance.app.evaluate(({ webContents }) => webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!.setZoomFactor(1.5))
       const divider = editor.locator('#base .hetu-divider[aria-label="Resize left side"]')
       await settle()
