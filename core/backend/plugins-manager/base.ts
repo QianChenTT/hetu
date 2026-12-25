@@ -182,9 +182,11 @@ export abstract class PluginsBase {
   // failed at start or the log failed
   protected phase: 'starting' | 'all' | 'stopped' = 'starting'
   protected stoppedMode: StoppedMode | null = null
-  // What the run before restarted for, from the restart marker
+  // What failed in an earlier run, from the restart marker
   protected failedBefore: string | null = null
   protected failing = false
+  // The restart marker's write for a log failure in a quit, which the quit waits for in its flushes
+  protected remembering: Promise<void> = Promise.resolve()
   // Items whose ask the human cancelled this run, by plugin and item, which answer declined until Restart hetu
   protected readonly declinedAsks = new Set<string>()
   // Pairs whose ask the human cancelled, by the root plugin's id and the field on two lines, with the time from which
@@ -231,6 +233,7 @@ export abstract class PluginsBase {
       .map(kind => (kind === 'plugin-entry' ? 'plugins' : kind))
     this.requests = new Requests({
       effect: change => changeEffect(change),
+      refuses: change => this.stoppedRefuses(change),
       // A notice of a class moved up and a connect change nothing when answered, so no state they read can go stale under
       // them. A connect's Confirm looks at the pair again instead. An ask for a pair reads that pair's items alone, held
       // in memory, so only a change to that pair stales it
@@ -532,11 +535,12 @@ ${capabilityKey(change.capability)}`)
     return { folder: this.state.luoshu?.folder ?? null, dataDir: this.dataDir, installDir: this.installDir }
   }
 
-  protected putEntry(id: string, entry: Plugin): void {
+  // A written entry in the state and on its plugin. One whose bytes are replaced keeps the old entry until it runs the new
+  protected putEntry(id: string, entry: Plugin, replaced = false): void {
     this.state.plugins[id] = entry
     this.entryChecks.set(id, 'ok')
     const k = this.known.get(id)
-    if (k !== undefined) k.entry = entry
+    if (k !== undefined && !replaced) k.entry = entry
   }
 
   // ---- helpers

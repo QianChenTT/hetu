@@ -7,8 +7,9 @@ import { commandLine } from './grants.ts'
 // A grant that runs commands, its commands as the lines that run them and what the core says after them
 export type GrantLine = { text: string, commands: string[] }
 
-// The core words a command grant with each command as a JSON array. Read back as the line that is typed
-const RUN = /^Run the commands? (\[.*\]) outside the sandbox(.*)$/
+// The core words a command grant with each command as a JSON array. Read back as the line that is typed.
+// JSON leaves U+2028 and U+2029 as they are, which . matches only with the s flag, here and below
+const RUN = /^Run the commands? (\[.*\]) outside the sandbox(.*)$/s
 
 export function grantLine(line: string): GrantLine {
   const run = RUN.exec(line)
@@ -25,7 +26,7 @@ export function grantLine(line: string): GrantLine {
 
 // The class a line names and whether it is one of higher risk (a network or powerful one, or none known), null for a line
 // that is no class line
-const CLASS_LINE = /^(class (?:\d+, ([A-Za-z]+)|unknown[^:]*))(?::\s*(.*))?$/i
+const CLASS_LINE = /^(class (?:\d+, ([A-Za-z]+)|unknown[^:]*))(?::\s*(.*))?$/is
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 export function classLine(line: string): { class: string, high: boolean, why: string | null } | null {
   const found = CLASS_LINE.exec(line)
@@ -41,19 +42,30 @@ export function classLine(line: string): { class: string, high: boolean, why: st
 // One plugin of a Confirm: its head as the core words it, each grant, its class and why the class is what it is
 export type Plan = { head: string, grants: GrantLine[], class: ReturnType<typeof classLine>, why: string[] }
 
-// The plugins of an install's Confirm. A plugin's head is a line ending in its id in brackets and its version, its other
-// lines each start with its id and a colon. null for a Confirm that holds no such block
-const HEAD = /^(.+) \(([^()\s]+)\)(?:, version \S+)?$/
+// The plugins of an install's Confirm. A plugin's head is its name in quotes, its id in brackets, then its version
+// and whatever the core says of the version it replaces. Its other lines follow it, each starting with its id and a
+// colon, so none reads as a head. A line from the first head on that is neither would be left off the Confirm, so the
+// answer is then null and every line is listed. null too for a Confirm that holds no such block
+const HEAD = /^(".*") \(([^()\s]+)\)(?:, version .+)?$/s
 export function plansOf(lines: readonly string[]): { before: string[], plans: Plan[] } | null {
-  const heads = lines.map((line, at) => ({ at, id: HEAD.exec(line)?.[2] })).filter((head): head is { at: number, id: string } => head.id !== undefined && lines.some(line => line.startsWith(`${head.id}: `)))
-  if (heads.length === 0) return null
-  const plans = heads.map(({ at, id }): Plan => {
-    const own = lines.slice(at + 1).filter(line => line.startsWith(`${id}: `)).map(line => line.slice(id.length + 2))
+  const before: string[] = []
+  const blocks: { head: string, id: string, own: string[] }[] = []
+  for (const [at, line] of lines.entries()) {
+    const id = HEAD.exec(line)?.[2]
+    const block = blocks.at(-1)
+    // A head has a line of its own under it
+    if (id !== undefined && lines[at + 1]?.startsWith(`${id}: `)) blocks.push({ head: line, id, own: [] })
+    else if (block === undefined) before.push(line)
+    else if (line.startsWith(`${block.id}: `)) block.own.push(line.slice(block.id.length + 2))
+    else return null
+  }
+  if (blocks.length === 0) return null
+  const plans = blocks.map(({ head, own }): Plan => {
     const classAt = own.findIndex(line => classLine(line) !== null)
     const found = classAt === -1 ? null : classLine(own[classAt]!)
     const grants = (classAt === -1 ? own : own.slice(0, classAt)).map(grantLine)
     const why = [...(found?.why === null || found?.why === undefined ? [] : [found.why]), ...(classAt === -1 ? [] : own.slice(classAt + 1))]
-    return { head: lines[at]!, grants, class: found, why }
+    return { head, grants, class: found, why }
   })
-  return { before: lines.slice(0, heads[0]!.at), plans }
+  return { before, plans }
 }

@@ -157,11 +157,11 @@ export abstract class PluginsClasses extends PluginsIdentities {
 
   // A plugin's new entry as classing gave it written with the others the change classed, a class that rises settled
   // before the write and one that falls after, then each notice owed raised
-  protected async writeClassed(id: string, change: Classed): Promise<void> {
+  protected async writeClassed(id: string, change: Classed, replaced = false): Promise<void> {
     const entry = change.own!.entry!
     await this.withClassChange(change, async () => {
       await this.store.writePlugin(id, entry)
-      this.putEntry(id, entry)
+      this.putEntry(id, entry, replaced)
     })
   }
 

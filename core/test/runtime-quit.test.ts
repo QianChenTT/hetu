@@ -6,7 +6,7 @@ const never = () => new Promise<void>(() => {})
 const later = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
 // The joined core's quit seams, writing down each call and when it settled
-function parts(over: { leave?: () => Promise<void>, shutdown?: () => Promise<void>, leftovers?: () => Promise<void>, flush?: () => Promise<void>, close?: () => void, release?: () => Promise<void> } = {}) {
+function parts(over: { leave?: () => Promise<void>, shutdown?: () => Promise<void>, leftovers?: () => Promise<void>, flush?: () => Promise<void>, marker?: () => Promise<void>, close?: () => void, release?: () => Promise<void> } = {}) {
   const calls: string[] = []
   let flushes = 0
   return {
@@ -28,6 +28,7 @@ function parts(over: { leave?: () => Promise<void>, shutdown?: () => Promise<voi
           await (over.leftovers ?? (async () => {}))()
           calls.push('leftovers done')
         },
+        markerWritten: over.marker ?? (async () => {}),
       },
       router: {
         close: () => {
@@ -72,6 +73,18 @@ describe('quit', () => {
     expect(calls).toEqual(['leave', 'shutdown', 'leftovers', 'flush 1', 'close', 'flush 2', 'release', 'release done'])
     expect(missed).toEqual(['leave: no answer in 50 ms', 'shutdown: no answer in 50 ms', 'leftovers: no answer in 50 ms', 'flush: no answer in 50 ms', 'flush: no answer in 50 ms'])
     expect(Date.now() - started).toBeLessThan(1000)
+  })
+
+  it('waits in each flush for a restart marker being written, within the flush\'s own deadline, even when the flush threw (EP-13.157)', async () => {
+    let asked = 0
+    const { calls, parts: quit } = parts({ flush: () => Promise.reject(new Error('log gone')), marker: async () => {
+      if (++asked === 2) return never()
+      await settled()
+      calls.push('marker written')
+    } })
+    expect(await quitInOrder(quit, deadlines)).toEqual(['flush: log gone', 'flush: no answer in 50 ms'])
+    expect(asked).toBe(2)
+    expect(calls.slice(-6)).toEqual(['flush 1', 'marker written', 'close', 'flush 2', 'release', 'release done'])
   })
 
   it('goes on past a step that throws and says why', async () => {
@@ -386,7 +399,7 @@ describe('starting again after a failure', () => {
 describe('how a run ends', () => {
   const quitting = () => {
     const cleared: string[] = []
-    return { cleared, pluginsManager: { cleanQuit: async () => { cleared.push('cleared') } } }
+    return { cleared, pluginsManager: { cleanQuit: async (seen: boolean) => { cleared.push(seen ? 'cleared, seen' : 'cleared') } } }
   }
 
   it('clears the restart marker only on a clean Quit, which gives the windows their grace', async () => {
@@ -520,6 +533,20 @@ describe('after a failure', () => {
       detail: 'The security view is off, so hetu can’t start with gate switched off. Try again starts hetu again',
       buttons: ['Quit', 'Try again'],
     })
+  })
+
+  // What the quit then tells the plugins manager, which keeps the restart marker of a failure nobody saw
+  it.each([
+    ['a stop on the screen', { box: false }, false, true],
+    ['a stop in the native box', { box: true }, false, true],
+    ['a stop during a quit', { box: false }, true, false],
+    ['a stop in the native box\'s place during a quit', { box: true }, true, false],
+  ])('counts %s as seen only when hetu showed it (EP-13.157)', async (_name, { box }, quitting, expected) => {
+    const { made } = parts({ quitting: () => quitting })
+    afterFailure({ action: 'stopped', mode: { control: 'log', why: 'failed', reason: 'log-failing', again: true }, box }, made)
+    const told: boolean[] = []
+    await made.ending.leave({ cleanQuit: async seen => { told.push(seen) } })
+    expect(told).toEqual([expected])
   })
 
   it('names the cause in the box\'s words', () => {

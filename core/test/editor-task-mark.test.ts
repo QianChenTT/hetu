@@ -1,7 +1,7 @@
 import { ensureSyntaxTree } from '@codemirror/language'
 import { EditorState, Text } from '@codemirror/state'
 import type { DecorationSet } from '@codemirror/view'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type Mark, mark, MARKS_PER_SECOND, MAX_MARKS, parseBridgeCall } from '../api/editor.ts'
 import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.ts'
 import { hiddenBy, pluginMarks, revealClick, setMarks } from '../frontend/editor/editor.ts'
@@ -14,6 +14,13 @@ import { fakeCore, settle as turns } from './editor-fakes.ts'
 
 // The task mark: a range alone, drawn as a box only where the drawer's own parse finds a task's marker at exactly that
 // range, the box read from the text
+
+// The clock stands still, so a parse never runs out of the 20 ms CodeMirror gives one after a change. On a busy machine it
+// would stop short of a box and a test would read a box missing. The tests of a long text take the real clock and finish
+// the parse themselves
+beforeEach(() => void vi.spyOn(Date, 'now').mockReturnValue(0))
+afterEach(() => void vi.restoreAllMocks())
+const realClock = () => void vi.restoreAllMocks()
 
 const task = (from: number, to: number): Mark => ({ kind: 'task', from, to })
 
@@ -139,6 +146,7 @@ describe('a task mark as the text changes', () => {
   })
 
   it('draws a box past where the first parse reached once the parse gets there', () => {
+    realClock()
     const long = `${'a line of words\n\n'.repeat(60_000)}- [ ] far`
     const at = long.length - 9
     const state = note(long, [task(at, at + 6)])
@@ -149,6 +157,7 @@ describe('a task mark as the text changes', () => {
   })
 
   it('has the marks drawn again for a parse gone further only when one is a task mark', () => {
+    realClock()
     const long = 'a line of words\n\n'.repeat(60_000)
     const others: Mark[] = [{ kind: 'mark', from: 0, to: 3, style: 'strong' }, { kind: 'hide', from: 5, to: 6 }]
     for (const [marks, again] of [[others, false], [[...others, task(40, 46)], true]] as const) {
@@ -172,6 +181,7 @@ describe('a task mark as the text changes', () => {
   })
 
   it('draws 500 boxes, a change taking under 100 ms', () => {
+    realClock()
     const many = Array.from({ length: 500 }, (_, i) => `- [${i % 2 === 0 ? ' ' : 'x'}] item ${i}`).join('\n')
     let state = note(many, marksOf(many))
     ensureSyntaxTree(state, state.doc.length, 5000)
