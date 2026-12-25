@@ -1,14 +1,14 @@
 import { deleteGroupBackward, deleteGroupForward } from '@codemirror/commands'
 import {
-  EditorSelection, type EditorState, type Extension, Facet, findClusterBreak, type Line, Prec, StateEffect, StateField, type Transaction, type TransactionSpec,
+  Annotation, EditorSelection, type EditorState, type Extension, Facet, findClusterBreak, type Line, Prec, StateEffect, StateField, type Transaction, type TransactionSpec,
 } from '@codemirror/state'
 import { type DecorationSet, EditorView, type KeyBinding, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 
 // The drawer's rules for text a plugin hid, the same for every plugin: the caret never rests inside it nor on a line
-// hidden whole, arrows step over it to the next character the human sees, the keys that delete stop at a line hidden
-// whole and else take the characters the human sees, Enter never splits an element from its markers and a selection takes
-// hidden text at its edges only with the whole element it belongs to. A widget is one character the human sees. Nothing
-// here runs from an IME composition's start to its end
+// hidden whole while the marks leave it a place to, arrows step over it to the next character the human sees, the keys
+// that delete stop at a line hidden whole and else take the characters the human sees, Enter never splits an element from
+// its markers and a selection takes hidden text at its edges only with the whole element it belongs to. A widget is one
+// character the human sees. Nothing here runs from an IME composition's start to its end
 
 // The hidden ranges and widgets of each source, as the drawer draws them
 export const hiddenText = Facet.define<(view: EditorView) => DecorationSet>()
@@ -330,22 +330,35 @@ function motionFrom(tr: Transaction, earlier: number | null): number | null {
   return earlier ?? (tr.newSelection.main.empty && !was.empty && tr.newSelection.main.head === was.to ? was.from : was.head)
 }
 
+// The settler's own moves in a row before it leaves the caret where it is. One is the rule, a second when the move changed
+// what is hidden. What is hidden may turn on where the caret is, as in a drawn table, and a plugin's marks can then send
+// it on from each place: with no end the page would never draw or take a key again. Each move draws the marks again, so few,
+// and even, so one sent back and forth ends where it was put
+const MAX_SETTLES = 4
+const settled = Annotation.define<true>()
+
 // The caret and the selection settled after each update, once it is done, so a click, a vertical move or a plugin's new
-// marks never leave the caret inside hidden text
+// marks never leave the caret inside hidden text, but for marks that let it rest nowhere
 const settler = ViewPlugin.define(view => {
   let queued = false
   let gone = false
   let from: number | null = null
+  let moves = 0
   const settleNow = () => {
     const travelled = from
     from = null
-    if (gone || view.compositionStarted) return
+    if (gone || view.compositionStarted || moves === MAX_SETTLES) return
     const selection = settle(view.state, setsOf(view), travelled)
-    if (selection !== null) view.dispatch({ selection, userEvent: 'select' })
+    if (selection === null) return
+    moves++
+    view.dispatch({ selection, userEvent: 'select', annotations: settled.of(true) })
   }
   return {
     update(update: ViewUpdate) {
-      for (const tr of update.transactions) from = motionFrom(tr, from)
+      for (const tr of update.transactions) {
+        from = motionFrom(tr, from)
+        if (tr.annotation(settled) === undefined) moves = 0
+      }
       if (queued) return
       queued = true
       queueMicrotask(() => {

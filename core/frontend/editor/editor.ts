@@ -1,5 +1,5 @@
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
-import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, isolateHistory, redo, undo } from '@codemirror/commands'
 import {
   Annotation, type ChangeSet, EditorState, type Extension, MapMode, Prec, StateEffect, StateField, type Text, Transaction, type TransactionSpec,
 } from '@codemirror/state'
@@ -470,6 +470,14 @@ export class EditorViews implements Editors {
   focus(): void {
     const current = this.current()
     if (current !== null) this.open.get(current)?.view.focus()
+  }
+
+  // Undo or redo of the note focus is in, by its own history as its keys do. False with focus in no note
+  history(which: 'undo' | 'redo'): boolean {
+    const focused = [...this.open.values()].find(open => open.element.contains(document.activeElement))
+    if (focused === undefined) return false
+    ;(which === 'undo' ? undo : redo)(focused.view)
+    return true
   }
 
   instance(id: string): Instance | undefined {

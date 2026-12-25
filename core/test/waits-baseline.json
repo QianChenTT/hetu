@@ -26,7 +26,7 @@
   "core/test/modules/luoshu/luoshu.test.ts": 2,
   "core/test/modules/luoshu/remove-move.test.ts": 1,
   "core/test/modules/luoshu/swap-in-perform.test.ts": 1,
-  "core/test/plugins-manager-classes.test.ts": 5,
+  "core/test/plugins-manager-classes.test.ts": 4,
   "core/test/plugins-manager-failstop.test.ts": 3,
   "core/test/plugins-manager-lifecycle.test.ts": 9,
   "core/test/plugins-manager-requests.test.ts": 3,
