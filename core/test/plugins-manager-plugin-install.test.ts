@@ -218,6 +218,44 @@ describe('an install over another version of the plugin', () => {
   })
 })
 
+// What the page reads back from main's real words, whatever a plugin's own text holds
+describe('the Confirm\'s words read back into one block a plugin', () => {
+  const read = async (made: Awaited<ReturnType<typeof started>>, ids: string[]) => {
+    heldId(await made.pluginsManager.request(install(ids.map(id => ({ id, digest: DIGEST }))), trusted))
+    return plansOf((await made.list()).requests.find(one => one.kind === 'plugin.install')!.notes)!
+  }
+  const sent = 'Send data to and get data from "example.com" over the network'
+
+  // The schema takes both in a name and in a command's argument, and . matches neither without the s flag
+  it.each([['U+2028', '\u2028'], ['U+2029', '\u2029']])('keeps the head, grants and class of a plugin whose name holds %s, after another', async (_name, separator) => {
+    const made = await started([staged('tags', { asks: [{ type: 'ui.view' }] }), staged('zed', { name: `Z${separator}ed`, asks: [fetch] })])
+    const { plans } = await read(made, ['tags', 'zed'])
+    expect(plans.map(plan => plan.head)).toEqual(['"tags" (tags), version 1.0.0', `"Z${separator}ed" (zed), version 1.0.0`])
+    expect(plans[1]).toMatchObject({ grants: [{ text: sent }], class: { class: 'Class 3, Network', high: true } })
+  })
+
+  it('keeps High risk on a class line quoting an argument that holds U+2028 and draws the command as its line', async () => {
+    const made = await started([staged('run', { asks: [{ type: 'exec', commands: [['say', 'a\u2028b']], env: [] }] })])
+    const [plan] = (await read(made, ['run'])).plans
+    expect(plan.class).toMatchObject({ class: 'Class 4, Powerful', high: true })
+    expect(plan.grants).toEqual([{ text: 'Run this command outside the sandbox with your rights on this computer', commands: ['say "a\u2028b"'] }])
+  })
+
+  it('reads two plugins replacing a version in a row, ahead of a new one', async () => {
+    const installed = (id: string) => filesFor(workerManifest(id, { version: '0.9.0' }))
+    const entry = (root: string) => entryFor(root, { version: '0.9.0' })
+    const made = await started([staged('alpha', { asks: [notes] }), staged('beta', { asks: [fetch] }), staged('tags')], {
+      folder: { alpha: installed('alpha'), beta: installed('beta') }, entries: { alpha: entry, beta: entry },
+    })
+    const { plans } = await read(made, ['alpha', 'beta', 'tags'])
+    expect(plans.map(plan => [plan.head, plan.grants.map(grant => grant.text)])).toEqual([
+      ['"alpha" (alpha), version 1.0.0, replacing version 0.9.0', ['Read the notes at "notes/**"']],
+      ['"beta" (beta), version 1.0.0, replacing version 0.9.0', [sent]],
+      ['"tags" (tags), version 1.0.0', ['It asks for nothing']],
+    ])
+  })
+})
+
 describe('an install whose staging moved', () => {
   it('answers stale and installs nothing when the staging went before the Confirm', async () => {
     const made = await started([staged('search')])

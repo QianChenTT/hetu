@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { grantSentence } from '../api/trusted.ts'
 import type { Armed } from '../frontend/trusted/arming.ts'
+import { plansOf } from '../frontend/trusted/confirm-lines.ts'
 import type { InstallBox } from '../frontend/trusted/install.ts'
 import { Answer, Failed, holdingOf, Waiting } from '../frontend/trusted/requests.tsx'
 import { requestKey, type Said, screen, type Screen, TrustedPage } from '../frontend/trusted/view.ts'
@@ -112,10 +113,21 @@ describe('an install’s Confirm', () => {
   })
 
   it('takes no grant’s own words for another plugin’s head', () => {
-    const planted = 'search: Read the notes at "x (tags), version 1"'
+    const planted = `search: ${grantSentence({ type: 'net.fetch', hosts: ['x (tags), version 1'] })}`
     const markup = install(['source', '"Search" (search), version 1.0.0', planted, 'search: Class 1, Reader', '"Tags" (tags), version 1.0.0', ...grant('tags')])
     expect(markup.match(/x \(tags\), version 1/g)).toHaveLength(1)
     expect(markup.match(/Read all your notes/g)).toHaveLength(1)
+  })
+
+  // A block holds only its own plugin's lines, so any other line after a head would go unseen
+  it.each([
+    ['a line of no plugin', 'left over'],
+    ['a line of another plugin', 'search: Read the log'],
+  ])('lists every line as it is, once, for %s under a head', (_name, stray) => {
+    const notes = ['source', '"Search" (search), version 1.0.0', 'search: Class 1, Reader', '"Tags" (tags), version 1.0.0', 'tags: Keep data of its own', stray, 'tags: Class 1, Reader']
+    expect(plansOf(notes)).toBeNull()
+    const drawn = [...install(notes).matchAll(/<li>(.*?)<\/li>/g)].map(match => match[1]!.replaceAll('&quot;', '"'))
+    expect(drawn).toEqual(notes)
   })
 })
 
