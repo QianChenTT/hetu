@@ -23,6 +23,7 @@ import { takeLock } from './lock.ts'
 import { seed } from './seed.ts'
 import { waitForMemory } from './memory.ts'
 import { killTree } from './processes.ts'
+import { askQuit, quitReached } from './quit-reached.ts'
 import { drivenOutDir, filesUnder, pluginsProvenance, readBuildStamp, sha256Of, type BuildStamp, type PluginsProvenance } from './provenance.ts'
 
 export const repo = path.join(import.meta.dirname, '..', '..', '..')
@@ -63,8 +64,8 @@ export const START_QUEUE_WAIT = lockWaits({ APP_STARTED, DRIVEN_TEST }).queue
 // How long a quit may take before it counts as hung and the app is killed. It bounds a quit, which is a few seconds
 // of work, not a start. A slow quit on a loaded machine is a finding for the timing lane and is not loosened for
 export const QUIT_HANG = 20_000
-// What a run whose quit hung fails with, once its app is killed. A public log prints its first words
-export const hungQuit = (last: string) => new Error(`the quit took over ${QUIT_HANG / 1000} s and the app was killed. The log's last records: ${last}`)
+// What a run whose quit hung fails with, once its app is killed. A public log prints it up to how far the quit got
+export const hungQuit = (reached: string, last: string) => new Error(`the quit took over ${QUIT_HANG / 1000} s and the app was killed: ${reached}. The log's last records: ${last}`)
 
 // Playwright's close() asks main for app.quit() and waits for the process to exit with no limit of its own, so a quit
 // that hangs would hold it forever. It gets SETTLED, then the app is killed
@@ -316,6 +317,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
     let exitCode: number | null = null
     let trace: string | null = null
     let hung = false
+    let asked = 0
     try {
       // A run that quit hetu as a person does, with its keys, finds the process gone, which says how it ended. Nothing
       // is left to read focus or a trace from
@@ -338,9 +340,9 @@ export async function start(context: TestContext, options: Options = {}): Promis
         // A main already stuck answers none of these, so the quit is asked for all the same
         if (await Promise.race([readied(), sleep(limit).then(() => 'stuck')]) === 'stuck') console.warn(`tier 0 asked for the quit without the focus or the trace, not read within ${limit / 1000} s`)
         const exited = new Promise<number | null>(resolve => child.once('exit', code => resolve(code)))
-        const asked = Date.now()
-        // The quit takes main down while the call is out, so its answer never comes
-        void app.evaluate(({ app }) => app.quit()).catch(() => {})
+        asked = Date.now()
+        // The quit can take main down before its answer comes, and a stuck main never answers
+        void askQuit(app, data).catch(() => {})
         const ended = await Promise.race([exited, sleep(limit).then(() => 'hung' as const)])
         hung = ended === 'hung'
         if (ended === 'hung') await killTree(child)
@@ -357,7 +359,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
       await writeFile(path.join(folder, 'record.json'), `${JSON.stringify(record, null, 2)}\n`)
     }
     if (hung) {
-      failed = hungQuit((await logged(data)).slice(-6).map(each => each.event).join(', '))
+      failed = hungQuit(await quitReached(data, begun, asked), await logged(data).then(records => records.slice(-6).map(each => each.event).join(', '), () => 'not read'))
       throw failed
     }
     return record

@@ -675,12 +675,19 @@ function start(bridge: WindowBridge): void {
 
   // ---- each plugin's port to the bridge, from main through the preload
 
-  onOwnMessage<{ hetu?: unknown, plugin?: unknown, incarnation?: unknown, key?: unknown, url?: unknown, press?: { down?: unknown, x?: unknown, y?: unknown } }>((data, event) => {
+  onOwnMessage<{ hetu?: unknown, plugin?: unknown, incarnation?: unknown, key?: unknown, url?: unknown, edit?: unknown, press?: { down?: unknown, x?: unknown, y?: unknown } }>((data, event) => {
     // Each key main took or let go on to a frame, which the page never hears as one
     if (data?.hetu === 'key' || data?.hetu === 'view-key' || data?.hetu === 'key-dropped' || data?.hetu === 'frame-key') acts++
     // A core key main took before any frame could, since a frame with focus would hear it first
     if (data?.hetu === 'key' && typeof data.key === 'string' && (CORE_KEY_NAMES as readonly string[]).includes(data.key)) {
       coreKey(data.key as CoreKey)
+      return
+    }
+    // Undo or Redo picked from the Edit menu. Outside a note, a text box's own, which the menu did by itself before
+    if (data?.hetu === 'edit') {
+      if (data.edit !== 'undo' && data.edit !== 'redo') return
+      acts++
+      if (!views.history(data.edit)) document.execCommand(data.edit)
       return
     }
     // Main moving focus into a frame, which counts as the core's own move

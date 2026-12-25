@@ -1,12 +1,12 @@
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
-import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, isolateHistory, redo, undo } from '@codemirror/commands'
 import {
-  Annotation, type ChangeSet, EditorState, type Extension, Prec, StateEffect, StateField, type Text, Transaction, type TransactionSpec,
+  Annotation, type ChangeSet, EditorState, type Extension, MapMode, Prec, StateEffect, StateField, type Text, Transaction, type TransactionSpec,
 } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, type KeyBinding, keymap } from '@codemirror/view'
 import { type LinkHit, linkAt, type Mark, ownsLink } from '../../api/editor.ts'
 import type { Instance } from './bridge.ts'
-import { hiddenRules, hiddenText, placeCaret } from './hidden-rules.ts'
+import { bareLine, hiddenRules, hiddenText, placeCaret } from './hidden-rules.ts'
 import type { Rect } from './drag.ts'
 import { lay } from './layers.ts'
 import { carryFrontmatter, markdownLinkAt, markdownSupport } from './markdown.ts'
@@ -94,9 +94,28 @@ export function revealClick(state: EditorState, pos: number, task: { from: numbe
   return shown.length === 0 ? null : { effects: reveal.of(shown), selection: { anchor: pos } }
 }
 
-// parsed are those the marks draw and the caret shows the Markdown of, drawnTables those of them drawn
-export const pluginMarks = StateField.define<{ owned: Owned, shown: readonly Shown[], parsed: readonly Table[], drawnTables: readonly Table[], drawn: Drawn }>({
-  create: () => ({ owned: new Map(), shown: [], parsed: [], drawnTables: [], drawn: none }),
+// Who made a change: a plugin, a change from outside, else the human, whatever key or act of theirs made it, a draft they
+// restore included
+function madeBy(tr: Transaction): 'human' | 'plugin' | 'outside' {
+  if (tr.annotation(Transaction.remote) === true) return 'outside'
+  return tr.annotation(fromPlugin) === undefined ? 'human' : 'plugin'
+}
+
+// Whether the caret is on a line the human typed on and has not left since. Any change of the human's starts it on the
+// line it leaves the caret on, an undo and a delete of the line above included. No plugin's edit, caret or marks start it,
+// and it goes on through them while the caret's line starts where that line did: text a plugin puts at its start, a line
+// break it puts before the caret, a delete of its first character or a caret it places on another line ends it
+function onTypedLine(before: boolean, tr: Transaction): boolean {
+  if (tr.docChanged && madeBy(tr) === 'human') return true
+  const left = tr.startState.doc.lineAt(tr.startState.selection.main.head)
+  return before && tr.changes.mapPos(left.from, 1, MapMode.TrackAfter) === tr.newDoc.lineAt(tr.newSelection.main.head).from
+}
+
+// typed says the caret is on a line the human typed on. A hidden line has no place for a caret and the browser would put
+// the next key on another line, so its hidden ranges are left undrawn while nothing of it would be seen. parsed are those
+// the marks draw and the caret shows the Markdown of, drawnTables those of them drawn
+export const pluginMarks = StateField.define<{ owned: Owned, typed: boolean, shown: readonly Shown[], parsed: readonly Table[], drawnTables: readonly Table[], drawn: Drawn }>({
+  create: () => ({ owned: new Map(), typed: false, shown: [], parsed: [], drawnTables: [], drawn: none }),
   update(value, tr) {
     let owned = value.owned
     let shown = value.shown
@@ -135,6 +154,8 @@ export const pluginMarks = StateField.define<{ owned: Owned, shown: readonly Sho
       if (kept.length !== shown.length) moved = true
       shown = kept
     }
+    const typed = onTypedLine(value.typed, tr)
+    if (value.typed && !typed) moved = true
     // A task or a table mark draws by the parse, which may reach further with no change
     const tree = syntaxTree(tr.state)
     moved ||= tree !== syntaxTree(tr.startState) && anyParsed(owned)
@@ -149,7 +170,10 @@ export const pluginMarks = StateField.define<{ owned: Owned, shown: readonly Sho
         && ((mark.kind !== 'hide' && mark.kind !== 'widget') || !shown.some(one => 'group' in one && one.owner === owner && one.group === mark.group))
         && (mark.kind !== 'task' || !shown.some(one => 'from' in one && one.from <= mark.from && one.to >= mark.to)))
     })
-    return { owned, shown, parsed, drawnTables, drawn: all.length === 0 ? none : { ...drawMarks(all, tr.state.doc, tree), tables: drawTables(drawnTables) } }
+    if (all.length === 0) return { owned, typed, shown, parsed, drawnTables, drawn: none }
+    const { marks, hidden } = drawMarks(all, tr.newDoc, tree)
+    const left = typed ? bareLine(hidden, tr.newDoc.lineAt(tr.newSelection.main.head)) : hidden
+    return { owned, typed, shown, parsed, drawnTables, drawn: { marks, hidden: left, tables: drawTables(drawnTables) } }
   },
   // The drawer's rules for hidden text read the hidden ranges, so no plugin's are atomic
   provide: field => [
@@ -297,8 +321,7 @@ export class EditorViews implements Editors {
             for (const tr of update.transactions) {
               if (!tr.docChanged) continue
               instance.versions.push(tr.changes)
-              const own = tr.annotation(fromPlugin) === undefined ? 'human' : 'plugin'
-              const by = tr.annotation(Transaction.remote) === true ? 'outside' : own
+              const by = madeBy(tr)
               const hid = by === 'human' ? hiddenBy(tr.startState.field(pluginMarks).owned, tr.changes) : []
               this.hooks.changed(instance, tr.changes, by, hid)
             }
@@ -430,6 +453,14 @@ export class EditorViews implements Editors {
   focus(): void {
     const current = this.current()
     if (current !== null) this.open.get(current)?.view.focus()
+  }
+
+  // Undo or redo of the note focus is in, by its own history as its keys do. False with focus in no note
+  history(which: 'undo' | 'redo'): boolean {
+    const focused = [...this.open.values()].find(open => open.element.contains(document.activeElement))
+    if (focused === undefined) return false
+    ;(which === 'undo' ? undo : redo)(focused.view)
+    return true
   }
 
   instance(id: string): Instance | undefined {
