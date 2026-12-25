@@ -21,7 +21,7 @@ export const stopReasons = frozen([
   // killed or missed its beats and mcp-http-handler's bind on its port, taken by another program or failing otherwise
   'start-timeout', 'start-failed', 'closed', 'flood', 'state-changed', 'malformed', 'exited', 'killed',
   'unresponsive', 'port-taken', 'bind-failed',
-  // held back because the log or the install list failed and hetu stopped
+  // held back because the log or a control at start failed and hetu stopped
   'control-failed',
   // who stopped it: the human's switch, the human, the core's own shutdown, an update or a removal. A core plugin
   // Recover reset waits for Restart hetu

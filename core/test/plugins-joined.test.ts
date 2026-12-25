@@ -6,7 +6,8 @@ import { coreModuleIds, doorId } from '../api/ids.ts'
 import { defaultSwitches, StateStore, type Plugin } from '../backend/boot/state.ts'
 import { joinedCore } from './joined-core.ts'
 import {
-  entryFor, filesFor, hashOf, oldFirstPartyEntry, plant, tempBase, until, workerManifest, writeFolder, writeApproved,
+  entryFor, filesFor, hashOf, listsFreely, oldFirstPartyEntry, plant, tempBase, until, workerManifest, writeFolder,
+  writeApproved,
 } from './plugins-manager-fakes.ts'
 import { CORE_ANSWER } from './waits.ts'
 
@@ -19,6 +20,10 @@ afterEach(async () => {
 })
 
 type Reply = { ok?: boolean, result?: unknown, refusal?: { code: string } }
+
+// A reply holding these fields. Compared with toEqual a red prints the whole reply, its refusal included, where
+// toMatchObject leaves out the fields nobody asked about
+const replied = (fields: Reply): unknown => expect.objectContaining(fields)
 
 const listAll: Capability = { type: 'luoshu.list', paths: ['**'] }
 const readAll: Capability = { type: 'luoshu.read', paths: ['**'] }
@@ -188,7 +193,7 @@ describe('a plugin wanting the luoshu before a folder is picked', () => {
     }, null)
     await until(() => pluginsManager.plugin('reader')?.state === 'ready')
     expect(modules.state('luoshu')).toBe('on')
-    expect((await call('reader', 'luoshu.read', { path: 'a.md' }))?.refusal?.code).toBe('unavailable')
+    expect(await call('reader', 'luoshu.read', { path: 'a.md' })).toEqual(replied({ ok: false, refusal: expect.objectContaining({ code: 'unavailable' }) }))
     const all = await records()
     expect(all.some(record => record.event === 'plugin.waiting')).toBe(false)
     expect(all).toContainEqual(expect.objectContaining({ event: 'plugin.started', plugin: 'reader' }))
@@ -203,14 +208,16 @@ const readsBy = (all: Record<string, unknown>[], id: string) => all
 describe('the reads the audit counts', () => {
   it('counts no read for a listing and one for each read', async () => {
     const { pluginsManager, records, call } = await joined(async (dataDir, store) => {
+      // Written before the approval, which adds the build to these switches
+      await store.writeSwitches(listsFreely(defaultSwitches(), 'lister'))
       const root = path.join(dataDir, 'plugins', 'lister')
       await writeFolder(root, filesFor(workerManifest('lister', { capabilities: [listAll, readAll] })))
       await writeApproved(store, 'lister', root, { granted: [listAll, readAll], class: 1 })
     }, await notesFolder({ 'a.md': 'alpha', 'inbox/b.md': 'beta' }))
     await until(() => pluginsManager.plugin('lister')?.state === 'ready')
-    for (let i = 0; i < 3; i++) expect((await call('lister', 'luoshu.list', {}))?.result).toMatchObject({ paths: ['a.md', 'inbox/b.md'] })
+    for (let i = 0; i < 3; i++) expect(await call('lister', 'luoshu.list', {})).toEqual(replied({ ok: true, result: { paths: ['a.md', 'inbox/b.md'], next: null } }))
     expect(readsBy(await records(), 'lister')).toBe(0)
-    expect((await call('lister', 'luoshu.read', { path: 'inbox/b.md' }))?.ok).toBe(true)
+    expect(await call('lister', 'luoshu.read', { path: 'inbox/b.md' })).toEqual(replied({ ok: true }))
     expect(readsBy(await records(), 'lister')).toBe(1)
   })
 })
