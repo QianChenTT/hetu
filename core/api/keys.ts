@@ -32,6 +32,8 @@ export const RESERVED_KEYS: readonly string[] = Object.freeze([
 // The key a view may declare to be opened with: Mod and one letter, digit or F key, so never Alt, which types characters
 // on macOS, and never a key typing alone makes
 export const SHORTCUT = /^Mod-(?:[a-z0-9]|F(?:[1-9]|1[0-2]))$/
+// How many keys that is
+export const MAX_SHORTCUTS = 48
 
 // The view of a plugin that names a shortcut, with it, null for none. A manifest names at most one
 export type Opens = { key: string, focus: string }

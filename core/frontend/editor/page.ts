@@ -325,6 +325,7 @@ function start(bridge: WindowBridge): void {
     if (!got.ok) return
     declared = (got.result as { plugins: CoreViewsPlugin[] }).plugins
     ui.views.declared(declared)
+    theDrawer.tellShortcuts()
     applyTheme()
     theLayers.changed()
     drawMenuSoon()
@@ -353,6 +354,7 @@ function start(bridge: WindowBridge): void {
   }
 
   settings.onChange = () => {
+    theDrawer.tellShortcuts()
     applyTheme()
     theLayers.favorites = settings.value.favorites
     theLayers.changed()
@@ -431,7 +433,7 @@ function start(bridge: WindowBridge): void {
     moving = null
   }
 
-  const shortcutViews = new ShortcutViews({ ui, layers: theLayers, mac, move: focus => moveFocus('shortcut', focus), toNote: () => toNote(), rest: () => title.current?.focus() })
+  const shortcutViews = new ShortcutViews({ ui, layers: theLayers, mac, move: focus => moveFocus('shortcut', focus), toNote: () => toNote(), drawer: theDrawer, frames: theFrames, rest: () => title.current?.focus() })
 
   // ---- the note on screen
 
@@ -669,7 +671,7 @@ function start(bridge: WindowBridge): void {
 
   // ---- each plugin's port to the bridge, from main through the preload
 
-  onOwnMessage<{ hetu?: unknown, plugin?: unknown, incarnation?: unknown, key?: unknown, url?: unknown, press?: { down?: unknown, x?: unknown, y?: unknown } }>((data, event) => {
+  onOwnMessage<{ hetu?: unknown, plugin?: unknown, incarnation?: unknown, key?: unknown, url?: unknown, moves?: unknown, press?: { down?: unknown, x?: unknown, y?: unknown } }>((data, event) => {
     // Each key main took or let go on to a frame, which the page never hears as one
     if (data?.hetu === 'key' || data?.hetu === 'view-key' || data?.hetu === 'key-dropped' || data?.hetu === 'frame-key') acts++
     // A core key main took before any frame could, since a frame with focus would hear it first
@@ -688,6 +690,11 @@ function start(bridge: WindowBridge): void {
       const instance = typeof data.url === 'string' ? theFrames.instanceAt(data.url) : null
       if (instance !== null && typeof data.key === 'string') ui.viewKey(instance, data.key)
       return
+    }
+    // A view's shortcut main took out of a plugin's frame
+    if (data?.hetu === 'shortcut') {
+      acted('key')
+      return shortcutViews.taken(data.key, data.moves)
     }
     // A key main dropped on its way to a frame focus wasn't let into, so focus leaves that frame now
     if (data?.hetu === 'key-dropped') {
@@ -716,7 +723,7 @@ function start(bridge: WindowBridge): void {
   }
   // Main told the frame focus is let into, through the preload, so it drops keys headed for any other frame, and where
   // the frames sit, so it tests each press itself
-  theFrames.onLetIn = (url, seen) => window.postMessage({ hetu: 'focus-let-in', url, seen }, location.origin)
+  theFrames.onLetIn = (url, seen, moves) => window.postMessage({ hetu: 'focus-let-in', url, seen, moves }, location.origin)
   theFrames.onPlaced = places => window.postMessage({ hetu: 'frames-at', places }, location.origin)
   // Anything drawn outside the layers the layout places may sit over a frame, so main hears of it again
   watchOver(document.body, [element('base'), element('editors')], () => theFrames.overChanged())

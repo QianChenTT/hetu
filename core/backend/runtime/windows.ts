@@ -182,7 +182,7 @@ export function typedInFrame(input: Omit<EditorInput, 'code' | 'isAutoRepeat'>, 
   return frame !== null && input.type === 'keyDown' && keyName({ key: input.key, ctrlKey: input.control, metaKey: input.meta, altKey: input.alt, shiftKey: input.shift }, false) !== null
 }
 
-export type SentToPage = Exclude<EditorKey, { channel: null }> | { channel: 'hetu:press', sent: { key: true, url: string } } | { channel: 'hetu:key-dropped', sent: null }
+export type SentToPage = Exclude<EditorKey, { channel: null }> | { channel: 'hetu:shortcut', sent: { key: string } } | { channel: 'hetu:press', sent: { key: true, url: string } } | { channel: 'hetu:key-dropped', sent: null }
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 
@@ -228,6 +228,9 @@ export function letInAfterPress(letIn: string | null, press: PagePress, places: 
 // heard of numbered, and main takes it only once the page heard every press main pushed, so a word older than a press
 // never undoes what that press ended. Main tests each press itself against where the page last placed its frames
 export class LetIn {
+  // How many shortcuts main took out of a frame, each of which moves focus. Counted beside the presses, whose number
+  // says which press the page heard
+  private moves = 0
   private url: string | null = null
   private places: FramePlaces | null = null
   private presses = 0
@@ -237,11 +240,12 @@ export class LetIn {
     return this.url
   }
 
-  // The page's word: the URL main served the frame from, or none, and the number of the last press it heard
+  // The page's word: the URL main served the frame from, or none, the number of the last press it heard and how many
+  // shortcuts taken out of a frame. One that says nothing of them heard none
   told(told: unknown): void {
-    const { url, seen } = (typeof told === 'object' && told !== null ? told : {}) as Record<string, unknown>
+    const { url, seen, moves = 0 } = (typeof told === 'object' && told !== null ? told : {}) as Record<string, unknown>
     if (typeof url !== 'string') this.url = null
-    else if (seen === this.presses) this.url = url
+    else if (seen === this.presses && moves === this.moves) this.url = url
   }
 
   // The page's word on where its frames sit
@@ -255,13 +259,27 @@ export class LetIn {
     return ++this.presses
   }
 
-  // The page went, and with it every frame and press it heard
+  // What main does with a key of the window's input, as guardedKeyOf says for the frame let in. A shortcut taken out of
+  // that frame moves focus, so its let-in ends here and not once the page acts: with the page held, what is typed next is
+  // dropped and never reaches the frame. A word the page sent before it heard the shortcut lets nothing in again
+  key(input: EditorInput, focus: Focus, keys: { bound: ReadonlyMap<string, ReadonlySet<string>>, shortcuts: ReadonlySet<string> }, mac: boolean): KeyDone {
+    const done = guardedKeyOf(input, focus, this.url, keys.bound, mac, keys.shortcuts)
+    if (done.sent?.channel !== 'hetu:shortcut') return done
+    this.url = null
+    return { prevented: true, sent: { channel: 'hetu:shortcut', sent: { ...done.sent.sent, moves: ++this.moves } } }
+  }
+
+  // The page went, and with it every frame, press and shortcut it heard
   unloaded(): void {
+    this.moves = 0
     this.url = null
     this.places = null
     this.presses = 0
   }
 }
+
+type Focus = { focused: string | null, frame: string | null }
+type KeyDone = { prevented: boolean, sent: SentToPage | { channel: 'hetu:shortcut', sent: { key: string, moves: number } } | null }
 
 // What main does with a key of the editor window's input: prevented keeps it from the page and every frame, sent goes
 // to the page. focus.focused is the URL of the frame holding focus and focus.frame the page's own frame it is in or
@@ -269,13 +287,16 @@ export class LetIn {
 // own move. Frames are matched on their ticket, which a frame moving within its own page keeps. A key headed for any
 // other of the page's frames stops here, so a frame that took focus itself hears none of it and the page takes focus
 // back from it at once. An IME composing in the frame starts with such a key, Process, which main sees and the
-// composition it starts never does, so it follows focus to the note. Only a core key still goes on to the page
+// composition it starts never does, so it follows focus to the note. Only a core key still goes on to the page. From
+// the frame let in, and any frame inside it, a shortcut a view declares goes to the page too, after the frame's own bound
+// keys. Nothing else of what is typed there does, least of all a key a plugin bound for notes
 export function guardedKeyOf(
   input: EditorInput,
-  focus: { focused: string | null, frame: string | null },
+  focus: Focus,
   letIn: string | null,
   bound: ReadonlyMap<string, ReadonlySet<string>>,
   mac: boolean,
+  shortcuts: ReadonlySet<string> = new Set(),
 ): { prevented: boolean, sent: SentToPage | null } {
   const took = editorKeyOfInput(input, focus.focused, bound, mac)
   if (took !== null && took.channel !== 'hetu:view-key') return { prevented: true, sent: took.channel === null ? null : took }
@@ -284,6 +305,8 @@ export function guardedKeyOf(
     if (ticket === null || ticket !== ticketUrlOf(letIn)) return { prevented: true, sent: { channel: 'hetu:key-dropped', sent: null } }
   }
   if (took !== null) return { prevented: true, sent: took }
+  const key = focus.frame === null || input.type !== 'keyDown' ? null : keyName({ key: input.key, ctrlKey: input.control, metaKey: input.meta, altKey: input.alt, shiftKey: input.shift }, mac)
+  if (key !== null && shortcuts.has(key)) return { prevented: true, sent: { channel: 'hetu:shortcut', sent: { key } } }
   const url = frameKeyOfInput(input, focus.focused)
   return { prevented: false, sent: url === null ? null : { channel: 'hetu:press', sent: { key: true, url } } }
 }

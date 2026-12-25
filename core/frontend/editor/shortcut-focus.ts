@@ -1,4 +1,6 @@
 import { keyName } from '../../api/keys.ts'
+import type { Drawer } from './bridge.ts'
+import type { Frames } from './frames.ts'
 import type { Layers } from './layers.ts'
 import { LiftedInput } from './lifted-input.ts'
 import type { UiPort } from './ui-port.ts'
@@ -151,6 +153,8 @@ type PageParts = {
   move(focus: () => void): void
   // Focus in the current note, a key still held kept from it
   toNote(): void
+  drawer: Pick<Drawer, 'shortcutKey'>
+  frames: Pick<Frames, 'shortcutTaken'>
   // Focus on the page's own title
   rest(): void
 }
@@ -195,6 +199,15 @@ export class ShortcutViews {
   opened(instance: string, node: string): void {
     this.parts.layers.place()
     this.focus.open(this.onScreen(instance), node)
+  }
+
+  // A shortcut main took out of a plugin's frame, with how many it took so far. Focus leaves the frame before anything
+  // else, so a shortcut that opens nothing any more leaves it on the title and never in the frame
+  taken(key: unknown, moves: unknown): void {
+    const { drawer, frames, move, rest } = this.parts
+    frames.shortcutTaken(moves)
+    move(rest)
+    if (typeof key === 'string') drawer.shortcutKey(key)
   }
 
   placed(): void {
