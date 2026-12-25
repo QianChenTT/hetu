@@ -1,3 +1,4 @@
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -5,7 +6,8 @@ import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
-import { cleanup, drivenApp, editorPage, launch, logged, pageAt, records, setUp, temp, until, visibleWindows } from './helpers.ts'
+import { isAnyDraft, isKeptDraft } from '../draft-files.ts'
+import { cleanup, drivenApp, editorPage, exited, launch, logged, openByHand, pageAt, records, setUp, slowWrites, temp, until, visibleWindows, writeOpener } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -95,6 +97,58 @@ describe('the start', () => {
     const editors = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(window => window.webContents.getURL() === 'hetu://editor/').length)
     expect(editors).toBe(1)
     expect(await visibleWindows(app)).toEqual(['hetu://editor/'])
+  })
+})
+
+describe('a start that fails once a quit started', () => {
+  // A real box needs a person at the screen to close it, so the hook stands in for it and blocks main as it does
+  it.skipIf(drivenApp !== undefined)('opens no error box, saves the note and ends by itself (EP-23.28)', async () => {
+    const folder = await temp()
+    await writeFile(path.join(folder, 'a.md'), 'alpha')
+    const dataDir = await temp()
+    const store = new StateStore(dataDir)
+    await store.writeSwitches(defaultSwitches())
+    await store.writeLuoshu({ folder })
+    await writeOpener(dataDir)
+    const drafts = async () => (await readdir(path.join(dataDir, 'storage', 'window.editor')).catch(() => [])).filter(isAnyDraft)
+    const type = async (editor: Page, text: string) => {
+      await editor.locator('.editor:not([hidden]) .cm-content').click()
+      await editor.keyboard.press('ControlOrMeta+End')
+      await editor.keyboard.type(text)
+      await until(async () => (await editor.locator('#title').innerText()) === 'a.md (unsaved)', 'the title to say unsaved')
+    }
+
+    // A run ended with a draft kept has the next one open its note with no plugin up yet
+    const before = await launch(dataDir)
+    const first = await editorPage(before)
+    await openByHand(first, 'a.md')
+    await type(first, ' first')
+    await until(async () => (await drafts()).some(isKeptDraft), 'the draft to be kept')
+    const ended = exited(before)
+    process.kill(await before.evaluate(() => process.pid), 'SIGKILL')
+    await ended
+
+    await mkdir(path.join(dataDir, 'plugins', 'fails-late'))
+    const app = await launch(dataDir, {}, ['-r', path.join(import.meta.dirname, 'late-failure.cjs')])
+    let stderr = ''
+    app.process().stderr!.on('data', chunk => { stderr += String(chunk) })
+    const editor = await editorPage(app)
+    await until(async () => (await editor.locator('#title').innerText()).startsWith('a.md'), 'a.md to open')
+    await editor.getByRole('button', { name: 'Restore' }).click()
+    await type(editor, ' last')
+    await until(() => app.evaluate(() => (globalThis as { scanHeld?: boolean }).scanHeld === true), 'the scan to be held')
+    await slowWrites(app, folder, 1_500)
+    // Its close and not its exit, so all of stderr is read
+    const done = new Promise<number | null>(resolve => app.process().once('close', code => resolve(code)))
+    await app.evaluate(({ app }) => { setImmediate(() => app.quit()) })
+    const code = await done
+
+    // The failure landed, or the rest would say nothing
+    expect(stderr).toContain('hetu could not start: the scan failed late')
+    expect(stderr).not.toContain('error box:')
+    expect(await readFile(path.join(folder, 'a.md'), 'utf8')).toBe('alpha first last')
+    expect(await drafts()).toEqual([])
+    expect(code).toBe(1)
   })
 })
 
