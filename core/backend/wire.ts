@@ -46,6 +46,8 @@ export type WireOptions = {
   confirmDelayMs?: number
   // The OS's bin, for the luoshu's remove
   trash?: (absolute: string) => Promise<void>
+  // Another notes folder is picked, for the runtime to end the tokens that name a note of the one before
+  folderLeft?: () => void
   // The Install button's stagings, none where nothing installs
   stagings?: Stagings
   // Core modules in place of the ones the core makes, for tests
@@ -161,6 +163,7 @@ export function wireCore(options: WireOptions): { pluginsManager: PluginsManager
     ...(windows !== undefined ? { firstChanged: windows.dropPresses } : {}),
     ...(options.guardsFor !== undefined ? { guardsFor: options.guardsFor } : {}),
     ...(options.limited !== undefined ? { limited: options.limited } : {}),
+    ...(options.folderLeft !== undefined ? { folderLeft: options.folderLeft } : {}),
     ...(options.stagings !== undefined ? { stagings: options.stagings } : {}),
   })
   parts.pluginsManager = pluginsManager

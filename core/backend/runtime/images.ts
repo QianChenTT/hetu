@@ -9,8 +9,8 @@ import { IMAGE_CSP, type Served } from './lib.ts'
 // plugin, its incarnation and the path and loads once within TOKEN_MS. On that request main asks again whether the
 // plugin runs as that incarnation and whether its luoshu.read reaches the path, reads the note under the luoshu's own
 // path rules and answers its bytes only when they sniff as the type its extension names. Every token ends when the
-// editor page unloads, and one whose plugin stopped, was removed or lost the grant answers nothing. With the gate off
-// by the human every read is let on, so an image is too, wherever in the notes it is
+// editor page unloads and at a pick of another notes folder, and one whose plugin stopped, was removed or lost the grant
+// answers nothing. With the gate off by the human every read is let on, so an image is too, wherever in the notes it is
 
 // How long a token waits for its one request. The drawer sets the URL as soon as it has it
 const TOKEN_MS = 10_000
@@ -55,6 +55,8 @@ export class ViewImages {
   private readonly token: () => string
   private readonly now: () => number
   private reading = 0
+  // How many times every token ended, so a request begun before the last one answers nothing
+  private ends = 0
   private readonly waiting: (() => void)[] = []
 
   constructor(options: ImagesOptions) {
@@ -77,9 +79,11 @@ export class ViewImages {
     return `hetu://images/${token}`
   }
 
-  // The editor page went, and every image with it
-  unloaded(): void {
+  // The editor page went, and every image with it, or another notes folder is picked. A token already asked for ends too,
+  // since its read may still wait its turn
+  endAll(): void {
     this.tokens.clear()
+    this.ends++
   }
 
   async serve(url: string): Promise<Served | null> {
@@ -89,7 +93,8 @@ export class ViewImages {
     const held = token === null ? undefined : this.tokens.get(token)
     if (token === null || held === undefined) return null
     this.tokens.delete(token)
-    const live = () => this.options.running(held.plugin) === held.incarnation
+    const { ends } = this
+    const live = () => this.ends === ends && this.options.running(held.plugin) === held.incarnation
     if (!live()) return null
     const caller = callerOf(held.plugin, held.incarnation)
     const got = await this.turn(() => (live() ? this.options.read(caller, held.path, path => this.options.reads(caller, path)) : Promise.resolve(null)))

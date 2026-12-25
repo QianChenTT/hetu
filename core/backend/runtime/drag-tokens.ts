@@ -8,8 +8,8 @@ import { callerOf, type Held, type PluginReach, reachedBy } from './images.ts'
 // in the drag's text, and the editor page hands it back when it is dropped on the editor. Main answers it once with the
 // plugin and the note, asking again whether the plugin runs as the same incarnation and still reads the note, so the
 // drop opens the note as the human's, named for that plugin. A token is used up by its first drop whatever the answer,
-// ends after DRAG_TOKEN_MS and when the editor page unloads, and a plugin holds at most DRAG_TOKENS_PER_PLUGIN, its
-// oldest going first
+// ends after DRAG_TOKEN_MS, when the editor page unloads and at a pick of another notes folder, and a plugin holds at
+// most DRAG_TOKENS_PER_PLUGIN, its oldest going first
 
 export { DRAG_TOKENS_PER_PLUGIN }
 
@@ -47,8 +47,8 @@ export class DragTokens {
     return { plugin: held.plugin, path: held.path }
   }
 
-  // The editor page went, and every frame with it
-  unloaded(): void {
+  // The editor page went, and every frame with it, or another notes folder is picked
+  endAll(): void {
     this.tokens.clear()
     this.counts.clear()
   }

@@ -13,6 +13,7 @@ import { clear, clearFailedOnce, clearStartMarker, folders, stage, swapIn } from
 import { plan, type Node } from './graph.ts'
 import { MAX_PENDING, Requests, type RequestAnswer } from './requests.ts'
 import type { Staging } from './header.ts'
+import { folderModules } from '../modules/header.ts'
 import { readPlugin, type Read } from './verify.ts'
 import { PluginsInventory } from './inventory.ts'
 import type { Classed } from './classes.ts'
@@ -241,10 +242,13 @@ export abstract class PluginsChanges extends PluginsInventory {
     }
   }
 
-  // Another notes folder, or the one already picked handed over again. The lock, the luoshu and history take the folder
-  // now, exec with the bump. One that is off takes it once switched on. A module that failed or recovered on the folder
-  // moves what requires it. In another folder every note a subscriber of the luoshu knew is of the one before and one that
-  // asked a failed module got no answer, so each is told to read again
+  // Another notes folder, or the one already picked handed over again. Once its write landed, in one step with no await
+  // between:
+  // 1. for another folder, what was begun under the one before ends, while the modules still hold that one
+  // 2. the lock, the luoshu and history take the folder. One that is off takes it once switched on
+  // 3. the luoshu's subscribers are told to read again, for another folder, whose notes none of them knows, or when a
+  //    module failed or recovered on the folder, since one that asked a failed module got no answer
+  // 4. the bump, with which exec takes the folder and what requires a module that failed or recovered moves
   protected async pick(folder: string): Promise<void> {
     const before = this.state.luoshu?.folder
     const another = folder !== before
@@ -253,9 +257,27 @@ export abstract class PluginsChanges extends PluginsInventory {
     await this.store.writeLuoshu({ folder })
     this.runFolders.push(...looks)
     this.state = { ...this.state, luoshu: { folder } }
+    if (another) this.leaveFolder()
     const moved = this.modules.picked()
     if (another || moved) this.readAgain()
     this.bump(moved)
+  }
+
+  // What the human or a plugin began while the folder before was picked: the open calls first, so none can ask or act
+  // after the rest went, then each ask for a pair's items, which the human read with that folder in mind and which no
+  // Cancel of theirs ends, so no pause follows, then the runtime's tokens naming a note. One that fails is a fault and
+  // the pick goes on, since it is written
+  private leaveFolder(): void {
+    const ended = (plugin: string, step: () => void) => {
+      try {
+        step()
+      } catch {
+        this.note('fault', { plugin, step: 'folderLeft' })
+      }
+    }
+    ended('router', () => this.link.folderLeft(folderModules))
+    ended('plugins-manager', () => this.requests.withdraw(change => change.kind === 'identity.ask'))
+    ended('runtime', () => this.folderLeft?.())
   }
 
   // Every subscriber of the luoshu's topics is told to read again, before the bump of the change that needs it, so a
