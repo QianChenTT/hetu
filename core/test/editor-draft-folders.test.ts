@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { draftKey, goneKey, LIST, MAX_LISTED, offerKey } from '../frontend/editor/drafts.ts'
 import { noteBar } from '../frontend/editor/note-bar.ts'
 import { DRAFT_PAUSE_MS } from '../frontend/editor/notes.ts'
-import { flush, made, ok, refuse, spaceOf } from './folder-fakes.ts'
+import { flush, made, ok, refuse, slowed, spaceOf } from './folder-fakes.ts'
 
 // Each draft with the notes folder it was made in: Work and School hold a note at the same path, and neither ever offers,
 // opens, restores, discards or deletes the other's draft. The drafts kept before they named a folder are in
@@ -240,6 +240,121 @@ describe('the cap of the list with two folders', () => {
     await flush()
     expect(offered(back)).toEqual(['typed in Work'])
     expect((back.space.get(LIST) as string[][]).at(-1)).toEqual(['id-work', 'todo.md'])
+  })
+})
+
+// The note's events and the storage's answers in any order
+describe('a note that left its path with a text kept there', () => {
+  const AT = { folder: 'id-work', path: 'todo.md' }
+  // todo.md with its first text kept and a second typed
+  async function typedTwice() {
+    const w = slowed(made({ work: { 'todo.md': 'same', 'b.md': 'note b' } }), 5)
+    await w.pass(60)
+    let todo = ''
+    void w.notes.open('todo.md').then(id => { todo = id })
+    await w.pass(60)
+    w.type(todo, 'first')
+    void w.notes.keepAll()
+    await w.pass(60)
+    expect(w.kept()).toEqual(['first'])
+    w.type(todo, 'second')
+    return w
+  }
+
+  it('and was renamed as a text typed over its draft is being kept has both, and is told nothing of a text not kept', async () => {
+    for (let answers = 0; answers < 16; answers++) {
+      const w = slowed(made({ space: await spaceOf({ ...AT, text: 'offered' }) }), 5)
+      await w.pass(60)
+      const [todo] = [...w.notes.opened.keys()] as [string]
+      w.type(todo, 'typed')
+      void w.notes.keepAll()
+      // At first in the same moment
+      if (answers > 0) await w.pass(answers)
+      void w.move('todo.md', 'new.md')
+      await w.rush()
+      expect([w.kept(), (await w.draft('new.md'))?.text, w.told.filter(notice => notice.kind === 'refused')], `after ${answers}`).toEqual([['offered', 'typed'], 'typed', []])
+    }
+  })
+
+  it('and was read as gone before the move was heard of has its last text alone, under its new path', async () => {
+    for (let answers = 0; answers < 16; answers++) {
+      const w = await typedTwice()
+      await w.move('todo.md', 'new.md', () => w.pass(answers))
+      await w.rush()
+      expect([w.kept(), (await w.draft('new.md'))?.text], `after ${answers}`).toEqual([['second'], 'second'])
+    }
+  })
+
+  it('has its last text once when another note is moved there meanwhile, whose own draft stays', async () => {
+    for (let answers = 0; answers < 16; answers++) {
+      const w = await typedTwice()
+      let theirs = ''
+      void w.notes.open('b.md').then(id => { theirs = id })
+      await w.pass(60)
+      w.type(theirs, 'theirs')
+      w.folders.work.delete('todo.md')
+      w.core.event('luoshu.changed', 'todo.md')
+      await w.pass(answers)
+      void w.move('b.md', 'todo.md')
+      void w.notes.keepAll()
+      await w.rush()
+      expect([w.kept(), w.notes.opened.get(theirs)!.path], `after ${answers}`).toEqual([['second', 'theirs'], 'todo.md'])
+    }
+  })
+
+  it.each(['discard', 'restore'] as const)('and was read as gone before the move was heard of has its offer gone with a %s', async answer => {
+    let answered = 0
+    for (let answers = 0; answers < 16; answers++) {
+      const w = slowed(made({ space: await spaceOf({ ...AT, text: 'offered' }) }), 5)
+      await w.pass(60)
+      const [todo] = [...w.notes.opened.keys()] as [string]
+      w.type(todo, 'typed')
+      await w.move('todo.md', 'new.md', () => w.pass(answers))
+      await w.rush()
+      expect(w.kept(), `after ${answers}`).toEqual(['offered', 'typed'])
+      // Looked for just as the move came it is offered at the next open
+      if (w.notes.opened.get(todo)!.draft === null) continue
+      answered++
+      await w.notes[answer](todo)
+      await flush()
+      expect([w.kept(), (await w.draft('new.md'))?.text], `after ${answers}`).toEqual(answer === 'restore' ? [['offered', 'typed'], 'offered'] : [['typed'], 'typed'])
+    }
+    expect(answered).toBeGreaterThan(3)
+  })
+
+  // c.md is gone with a draft kept
+  it('takes no other note off the list that it is moved to as its text is saved', async () => {
+    for (let answers = 0; answers < 24; answers++) {
+      const w = slowed(made({ space: await spaceOf({ folder: 'id-work', path: 'c.md', text: 'own' }) }), 5)
+      let todo = ''
+      void w.notes.open('todo.md').then(id => { todo = id })
+      await w.pass(80)
+      w.type(todo, 'typed')
+      void w.notes.keepAll()
+      void w.notes.save(todo)
+      await w.pass(answers)
+      void w.move('todo.md', 'c.md')
+      await w.rush()
+      expect([w.kept().includes('own'), w.space.get(LIST)], `after ${answers}`).toEqual([true, expect.arrayContaining([['id-work', 'c.md']])])
+    }
+  })
+
+  it('and was renamed to a path with a draft has no older text of its own left by a Restore', async () => {
+    for (let answers = 0; answers < 24; answers++) {
+      const w = slowed(made({ space: await spaceOf({ ...AT, text: 'offered' }) }), 5)
+      await w.pass(60)
+      const [todo] = [...w.notes.opened.keys()] as [string]
+      w.type(todo, 'first')
+      void w.notes.keepAll()
+      await w.pass(60)
+      w.space.set(await draftKey({ ...AT, path: 'new.md' }), { ...AT, path: 'new.md', base: 'v-same', text: 'there', at: 2, edits: [] })
+      void w.move('todo.md', 'new.md')
+      await w.pass(answers)
+      w.type(todo, 'second')
+      w.notes.restore(todo)
+      await w.rush()
+      expect([w.texts.get(todo), w.kept()], `after ${answers}`).toEqual(['offered', ['offered', 'second', 'there']])
+    }
   })
 })
 

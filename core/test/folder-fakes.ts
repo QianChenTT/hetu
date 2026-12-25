@@ -157,3 +157,50 @@ export const settled = async (turns = 4) => {
     await new Promise(resolve => setImmediate(resolve))
   }
 }
+
+// The page with one call to storage at a time, each answered after its time
+export function slowed(w: ReturnType<typeof made>, ms: number) {
+  let last: Promise<unknown> = Promise.resolve()
+  const pace = { ms }
+  for (const action of ['storage.get', 'storage.set', 'storage.delete']) {
+    const answer = w.core.answers[action]!
+    w.core.answers[action] = (args, sent) => {
+      const reply = last.then(async () => {
+        if (pace.ms > 0) await new Promise(resolve => setTimeout(resolve, pace.ms))
+        return answer(args, sent)
+      })
+      last = reply
+      return reply
+    }
+  }
+  return {
+    ...w,
+    // One reply's time
+    pass: async (n = 1) => {
+      for (let k = 0; k < n; k++) {
+        await settled()
+        await vi.advanceTimersByTimeAsync(ms)
+      }
+      await settled()
+    },
+    // The rest answered at once
+    rush: async () => {
+      pace.ms = 0
+      for (let n = 0; n < 6; n++) {
+        await vi.advanceTimersByTimeAsync(250)
+        await flush()
+      }
+    },
+    // hetu moves the note, which the window hears of at the end it left too when gone waits for that
+    move: async (from: string, to: string, gone?: () => Promise<void>) => {
+      const files = w.folders[w.at.folder]
+      files.set(to, files.get(from)!)
+      files.delete(from)
+      if (gone !== undefined) {
+        w.core.event('luoshu.changed', from)
+        await gone()
+      }
+      w.core.event('luoshu.changed', to, { from })
+    },
+  }
+}
