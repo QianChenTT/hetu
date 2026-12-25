@@ -131,8 +131,10 @@ export class EditorStore {
     this.update({ notices: new Map(this.state.notices).set(notice.instance, notice) })
   }
 
-  dropNotice(instance: string): void {
-    if (!this.state.notices.has(instance)) return
+  // With only, while that one is still up
+  dropNotice(instance: string, only?: NoteNotice): void {
+    const up = this.state.notices.get(instance)
+    if (up === undefined || (only !== undefined && up !== only)) return
     const notices = new Map(this.state.notices)
     notices.delete(instance)
     this.update({ notices })

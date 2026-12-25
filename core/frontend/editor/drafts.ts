@@ -86,6 +86,9 @@ export const refusedRead: Reply = { ok: false, refusal: { code: 'failed' } }
 // What it answers while the notes folder has no id to keep it under
 export const refusedNoFolder: Reply = { ok: false, refusal: { code: 'folder-unknown' } }
 
+// How storage is called: the window's link, or one that takes a reply that never comes for a refusal
+export type Calls = Pick<CoreLink, 'call'>
+
 // An open tab as its drafts see it. stored is the draft that holds its text on disk, which text typed since isn't in
 export type DraftTab = NotePlace & { readonly dirty: boolean, readonly stored: Draft | null }
 
@@ -105,6 +108,10 @@ export abstract class DraftSpace {
 
   // The open tabs by instance
   protected abstract readonly opened: ReadonlyMap<string, DraftTab>
+
+  // The note's drafts still under the keys from before they named a folder, undefined when none was found and one
+  // couldn't be read
+  protected abstract unmoved(place: NotePlace): Promise<Draft[] | undefined>
 
   // A tab on the note has text that isn't saved
   protected unsaved({ folder, path }: NotePlace): boolean {
@@ -135,9 +142,9 @@ export abstract class DraftSpace {
   }
 
   // The list, read once, or null while it can't be, so it is never written over. This and the two below in the turn
-  private async list(): Promise<Listed | null> {
+  private async list(via: Calls = this.link): Promise<Listed | null> {
     if (this.listed !== null) return this.listed
-    const got = await this.link.call('storage.get', { key: LIST })
+    const got = await via.call('storage.get', { key: LIST })
     if (got.ok) this.listed = listOf(got.result)
     return this.listed
   }
@@ -150,12 +157,12 @@ export abstract class DraftSpace {
 
   // Written only with a note it doesn't hold. A refusal keeps no draft from being kept, and the next one asks again. True
   // once each is on it
-  protected async enlist(places: readonly NotePlace[]): Promise<boolean> {
+  protected async enlist(places: readonly NotePlace[], via: Calls = this.link): Promise<boolean> {
     const known = places.filter(place => place.folder !== null)
-    const listed = await this.list()
+    const listed = await this.list(via)
     if (listed === null) return false
     if (known.every(place => listed.places.has(nameOf(place)))) return true
-    return this.writeList([...new Map([...listed.places, ...known.map(({ folder, path }) => [nameOf({ folder, path }), { folder, path }] as const)])].slice(-MAX_LISTED))
+    return this.writeList([...new Map([...listed.places, ...known.map(({ folder, path }) => [nameOf({ folder, path }), { folder, path }] as const)])].slice(-MAX_LISTED), via)
   }
 
   // The notes leave the list in one write, each once no draft is kept for it and no tab on it has text that will be, whose
@@ -182,47 +189,48 @@ export abstract class DraftSpace {
   }
 
   // The draft answered goes from the key it is kept under, aside when it was answered on its way there, and no other
-  // does. One that is the unsaved text of another open tab stays that tab's. From a turn
-  protected async answered(note: DraftTab, draft: Draft, key: string | null): Promise<void> {
+  // does. One that is the unsaved text of another open tab stays that tab's. place is where the note was as the draft was
+  // kept, another than the tab's once it moved. From a turn
+  protected async answered(note: DraftTab, draft: Draft, key: string | null, place: NotePlace = note): Promise<void> {
     if (this.ofAnother(note, draft)) return
-    const kept = key === null ? [] : await this.keptAt(key, note) ?? []
+    const kept = key === null ? [] : await this.keptAt(key, place) ?? []
     const rest = kept.filter(each => !sameDraft(each, draft))
     if (rest.length === kept.length) return
     if (rest.length > 0) await this.link.call('storage.set', { key, value: rest })
     else await this.link.call('storage.delete', { key })
-    await this.unlist([note])
+    await this.unlist([place])
   }
 
-  private async writeList(places: [string, NotePlace][]): Promise<boolean> {
+  private async writeList(places: [string, NotePlace][], via: Calls = this.link): Promise<boolean> {
     const other = this.listed?.other ?? []
-    const set = await this.link.call('storage.set', { key: LIST, value: [...other, ...places.map(([, { folder, path }]) => [folder, path])] })
+    const set = await via.call('storage.set', { key: LIST, value: [...other, ...places.map(([, { folder, path }]) => [folder, path])] })
     if (set.ok) this.listed = { places: new Map(places), other }
     return set.ok
   }
 
-  // The note's drafts, its own key's and the gone key's with the offers kept aside for each, or null when none was found
-  // and one couldn't be read
+  // The note's drafts, its own key's and the gone key's with the offers kept aside for each and those not moved yet, one
+  // in two places once, or null when none was found and one couldn't be read
   protected async keptFor(place: NotePlace): Promise<Draft[] | null> {
-    const found = []
+    const found = [await this.unmoved(place)]
     for (const key of [await draftKey(place), await goneKey(place)]) found.push(await this.keptAt(key, place), await this.keptAt(offerKey(key), place))
-    const drafts = found.flatMap(kept => kept ?? [])
+    const drafts = found.flatMap(kept => kept ?? []).filter((draft, n, all) => all.findIndex(each => sameDraft(each, draft)) === n)
     return drafts.length === 0 && found.includes(undefined) ? null : drafts
   }
 
   // The note's drafts under the key, the newest last, undefined when they couldn't be read or one isn't known to be its
-  protected async keptAt(key: string, { folder, path }: NotePlace): Promise<Draft[] | undefined> {
+  protected async keptAt(key: string, { folder, path }: NotePlace, via: Calls = this.link): Promise<Draft[] | undefined> {
     if (key === '') return undefined
-    const got = await this.link.call('storage.get', { key })
+    const got = await via.call('storage.get', { key })
     const drafts = got.ok ? draftsOf(got.result, folder) : undefined
     return drafts?.every(draft => draft.path === path) === true ? drafts : undefined
   }
 
   // The drafts with those under an offer's key, one there already once, which is never written over when it couldn't be
   // read. From a turn
-  protected async setAside(key: string, drafts: readonly Draft[]): Promise<Reply> {
+  protected async setAside(key: string, drafts: readonly Draft[], via: Calls = this.link): Promise<Reply> {
     if (key === '') return refusedNoFolder
-    const held = await this.keptAt(key, drafts[0]!)
+    const held = await this.keptAt(key, drafts[0]!, via)
     if (held === undefined) return refusedRead
-    return this.link.call('storage.set', { key, value: [...held.filter(each => !drafts.some(draft => sameDraft(each, draft))), ...drafts].sort((a, b) => a.at - b.at) })
+    return via.call('storage.set', { key, value: [...held.filter(each => !drafts.some(draft => sameDraft(each, draft))), ...drafts].sort((a, b) => a.at - b.at) })
   }
 }

@@ -46,6 +46,8 @@ function draftText(unkept: true | undefined): string {
 // Why a tab can't save its note
 const GONE = 'This note was moved or deleted, so this tab can\'t save it'
 const LEFT = 'This tab was open when you picked another notes folder, so it can\'t save its note'
+// What is left to do for a text that is in its tab alone
+const COPY = '. Copy it before you close hetu'
 
 // A locked note names no holder, since the refusal carries none
 export function noteBar(notice: NoteNotice): { text: string, actions: NoteAction[] } {
@@ -71,11 +73,11 @@ export function noteBar(notice: NoteNotice): { text: string, actions: NoteAction
       return { text: `This note is locked, so it wasn't saved. ${draftText(notice.unkept)}. Take over frees it and saves`, actions: ['take-over', 'dismiss'] }
     case 'left':
       return {
-        text: `${LEFT}${notice.clean === true ? '' : `. ${draftText(notice.unkept)}`}${notice.unkept === true ? '. Copy it before you close hetu' : ''}`,
+        text: `${LEFT}${notice.clean === true ? '' : `. ${draftText(notice.unkept)}`}${notice.unkept === true ? COPY : ''}`,
         actions: ['dismiss'],
       }
     case 'gone':
-      return { text: `${GONE}${notice.kept ? '. Your text is kept as a draft' : ''}`, actions: ['dismiss'] }
+      return { text: `${GONE}${notice.kept || notice.unkept === true ? `. ${draftText(notice.unkept)}` : ''}${notice.unkept === true ? COPY : ''}`, actions: ['dismiss'] }
     case 'refused':
       return { text: refusalText(notice.code, notice.reason), actions: ['dismiss'] }
   }

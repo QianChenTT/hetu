@@ -19,15 +19,16 @@ export type Editors = {
 // saves. unkept marks one whose text couldn't be kept as a draft either, clean a tab left behind with nothing unsaved
 export type SaveRefusedNotice = { kind: 'stale' | 'locked' | 'left', instance: string, path: string, unkept?: true, clean?: true }
 
+type RefusedNotice = { kind: 'refused', instance: string, path: string, code: string, reason?: string }
+
 export type NoteNotice =
   // gone marks one offered on a tab whose note is not at its path, left on one left behind as another notes folder was
   // picked, another one offered after an answered one and unkept one storage refused, which the window alone holds
   | { kind: 'draft', instance: string, path: string, at: number, changedSince: boolean, gone?: true, left?: true, another?: true, unkept?: true }
   // clean marks a tab with nothing unsaved until the notice, whose text is kept as unsaved from then on
   | SaveRefusedNotice | { kind: 'outside', instance: string, path: string, clean?: true }
-  // kept says whether the tab's unsaved text is kept as a draft
-  | { kind: 'gone', instance: string, path: string, kept: boolean }
-  | { kind: 'refused', instance: string, path: string, code: string, reason?: string }
+  // kept says whether the tab's unsaved text is kept as a draft, unkept that it couldn't be for want of the folder's id
+  | { kind: 'gone', instance: string, path: string, kept: boolean, unkept?: true } | RefusedNotice
 
 // A tab closed as its notes folder was left. gone as on OpenNote
 export type ClosedTab = { readonly instance: string, readonly path: string, readonly gone: boolean }
@@ -77,7 +78,10 @@ export type OpenNote = {
   // text is unsaved
   stored: Draft | null
   // The notice told last that says the text couldn't be kept, until a draft of it is
-  unkept: SaveRefusedNotice | null
+  unkept: SaveRefusedNotice | RefusedNotice | { kind: 'gone', instance: string, path: string, kept: false, unkept: true } | null
+  // The draft restored into it last and the key it was offered from, until the tab's text is kept or saved and it goes
+  // from there
+  restored: { draft: Draft, from: string | null } | null
   // The drafts answered on the tab, so the next one offered is another. One that is another open tab's text stays kept and
   // isn't offered here again
   readonly answers: Draft[]

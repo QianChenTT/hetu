@@ -1,9 +1,10 @@
 import { FewAtOnce } from '../lib/few-at-once.ts'
-import { later } from '../lib/later.ts'
+import { later, within } from '../lib/later.ts'
 import { HeldReplaces } from './compose-hold.ts'
 import { type Draft, draftKey, goneKey, offerKey, type NotePlace, sameDraft } from './drafts.ts'
 import type { CoreLink, Reply } from './link.ts'
 import { type ClosedTab, type Editors, type NoteNotice, NoteRefused, type OpenNote, type SaveRefusedNotice } from './note-types.ts'
+import { MOVE_WAIT_MS } from './old-drafts.ts'
 import { ReadOrder } from './read-order.ts'
 import { TabDrafts } from './tab-drafts.ts'
 
@@ -61,8 +62,9 @@ export class Notes extends TabDrafts {
   // What the last reopen tries again on the next core.security
   private tryAgain: () => void = () => {}
 
-  constructor(link: CoreLink, editors: Editors, tell: (notice: NoteNotice, over?: NoteNotice) => void, clock: () => number = () => Date.now()) {
-    super(link, editors, tell, clock)
+  // end hears of a notice that no longer holds, with nothing to say in its place
+  constructor(link: CoreLink, editors: Editors, tell: (notice: NoteNotice, over?: NoteNotice) => void, clock: () => number = () => Date.now(), end: (notice: NoteNotice) => void = () => {}) {
+    super(link, editors, tell, clock, end)
   }
 
   // The core refuses the window every note as unavailable while the folder goes, though one is picked
@@ -185,8 +187,10 @@ export class Notes extends TabDrafts {
         const key = note.gone ? goneKey : own
         Object.assign(note, { folder, key, goneKey, apart: true, draftFrom: note.draft === null ? null : offerKey(key) })
       }).then(async () => {
-        if (note.dirty) await this.keep(note)
-        else await this.offerUnread(note)
+        if (note.dirty) return this.keep(note)
+        // Not before the drafts of before are where it looks
+        await this.broughtTo(note.path)
+        await this.offerUnread(note)
       })
     }
   }
@@ -201,11 +205,13 @@ export class Notes extends TabDrafts {
   }
 
   // Waits for the drafts kept before they named a folder to move, the note's own too if it was on no list, so its tab
-  // finds them
+  // finds them. No longer than MOVE_WAIT_MS: those still to move then are offered from where they are
   private async broughtTo(path: string): Promise<void> {
-    await this.broughtIn
-    const place = { folder: this.id, path }
-    if (this.old.mayHold(place)) await this.inTurn(() => this.old.lookFor(place))
+    await within((async () => {
+      await this.broughtIn
+      const place = { folder: this.id, path }
+      if (this.old.mayHold(place)) await this.inTurn(() => this.old.lookFor(place))
+    })(), MOVE_WAIT_MS)
   }
 
   // Whether plugins reach the tab, which they don't once its folder is being left, so none edits a text that is being saved
@@ -253,8 +259,9 @@ export class Notes extends TabDrafts {
       this.stillIn(visit)
       const note = this.add(read, keys)
       this.byPath.set(read.path, note.instance)
-      // In the tab's turn, so a reopen offers the tab nothing until this ended
-      await this.step(note, () => this.offerDraft(note, read.text))
+      // In the tab's turn, so a reopen offers the tab nothing until this ended. It may wait for a turn after the drafts
+      // still moving, and is offered late then
+      await within(this.step(note, () => this.offerDraft(note, read.text)), MOVE_WAIT_MS)
       return note.instance
     })().finally(() => {
       if (this.opening.get(path) === opening) this.opening.delete(path)
@@ -268,7 +275,7 @@ export class Notes extends TabDrafts {
     this.editors.create(instance, read.text, read.path)
     const note: OpenNote = {
       instance, path: read.path, ...keys, version: read.version, told: null, dirty: false, changes: 0, kept: 0, changedAt: 0, edits: new Set(), draft: null, saving: null,
-      draftFrom: null, stored: null, unkept: null, answers: [], unstored: [], apart: true, gone: false, left: false,
+      draftFrom: null, stored: null, unkept: null, restored: null, answers: [], unstored: [], apart: true, gone: false, left: false,
     }
     this.opened.set(instance, note)
     return note
@@ -284,6 +291,8 @@ export class Notes extends TabDrafts {
     const late = (instance: string) => shown(instance, true)
     const refused: string[] = []
     const read = () => this.inTurn(() => this.listedIn(id))
+    // With those that couldn't be moved, which the list may have had no room for
+    const all = (paths: readonly string[] | null) => [...new Set([...paths ?? [], ...this.old.waiting(id)])]
     const brought = await this.broughtIn
     const listed = await read()
     if (visit !== this.visit) return
@@ -295,10 +304,10 @@ export class Notes extends TabDrafts {
       unread = false
       this.broughtIn = this.inTurn(() => this.old.bringIn(id)).catch(() => false)
       void read().then(paths => {
-        if (visit === this.visit) void this.reopenEach([...paths ?? []], refused, late)
+        if (visit === this.visit) void this.reopenEach(all(paths), refused, late)
       })
     }
-    await this.reopenEach([...listed ?? []], refused, instance => shown(instance, false))
+    await this.reopenEach(all(listed), refused, instance => shown(instance, false))
   }
 
   // The draft kept last first, a few at once, so one slow read holds no other back. A path with no draft leaves the list
@@ -484,6 +493,7 @@ export class Notes extends TabDrafts {
   private dropSaved(note: OpenNote, places: readonly NotePlace[]): Promise<void> {
     return this.step(note, () => this.inTurn(async () => {
       if (!note.apart && !note.dirty) await this.link.call('storage.delete', { key: note.key })
+      if (!note.dirty) await this.letRestoredGo(note, true)
       await this.unlist(places)
     }))
   }

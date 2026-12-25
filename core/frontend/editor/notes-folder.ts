@@ -1,6 +1,6 @@
 import type { FolderLeavingState } from '../../api/actions.ts'
 import { defaultLimits } from '../../api/limits.ts'
-import { later } from '../lib/later.ts'
+import { within } from '../lib/later.ts'
 import type { CoreEvent, CoreLink, Reply } from './link.ts'
 import type { ClosedTab } from './note-types.ts'
 import type { Notes } from './notes.ts'
@@ -30,13 +30,6 @@ export type FolderPage = {
   // The tabs closed for a pick that came to nothing open again, then the notes holding drafts of the folder, as at a start,
   // which has no tabs. still answers whether that is still so, for a page that waits on something first
   reopen(tabs: readonly ClosedTab[], current: string | null, still: () => boolean): Promise<void>
-}
-
-// work's answer, or null once ms passed
-async function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
-  const { promise, resolve } = Promise.withResolvers<null>()
-  const cancel = later(() => resolve(null), ms)
-  return Promise.race([work, promise]).finally(cancel)
 }
 
 export class NotesFolder {
