@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  API_VERSION, apiChanges, apiMadeFor, folderManifest, grantTypesDroppedOnRead, installManifest, MAX_LIST, MAX_MANIFEST_BYTES, supportsApi,
+  API_VERSION, apiChanges, apiMadeFor, folderManifest, installManifest, MAX_LIST, MAX_MANIFEST_BYTES, supportsApi,
   typesRemovedAfter,
 } from '../api/manifest.ts'
 
@@ -256,13 +256,6 @@ describe('the types removed since a range', () => {
     const changes = { 2: { added: [], removed: ['a'], reshaped: [], actionsChanged: false }, 3: { added: [], removed: ['b'], reshaped: [], actionsChanged: false } }
     expect(typesRemovedAfter('^1', 3, changes)).toEqual(['a', 'b'])
     expect(typesRemovedAfter('^2', 3, changes)).toEqual(['b'])
-  })
-
-  // A stored grant of a retired type is dropped when the state is read. Each one is a type a major removed with nothing
-  // in its place, unlike ui.keys, which the state reads under its new name
-  it('holds every grant type dropped on read among the removed ones', () => {
-    expect(grantTypesDroppedOnRead).toEqual(['ui.layout'])
-    for (const type of grantTypesDroppedOnRead) expect(typesRemovedAfter('^1')).toContain(type)
   })
 })
 

@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { boot, type Booted } from '../backend/boot/boot.ts'
 import { defaultSwitches, FORMAT, StateStore } from '../backend/boot/state.ts'
 
-// The state files' format 3 and the reader for format 2, which held the items and revoked labels of agents and is read
-// with them dropped, then written back as format 3 once at boot
+// The state files' format 3 and what becomes of a data folder in format 2, which held the items and revoked labels of
+// agents: every file of it reads as invalid, nothing in it is taken and none is written over at boot
 
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex')
 const read = { type: 'luoshu.read' as const, paths: ['**'] }
@@ -100,23 +100,19 @@ describe('the state files in format 3', () => {
   })
 })
 
-describe('the reader for format 2', () => {
-  it('reads each file with agents, revoked and revokedAgents dropped and everything else kept', async () => {
-    await format2()
+describe('the other formats', () => {
+  it('reads formats 1 and 2 as invalid and format 4 as newer', async () => {
+    await plant(entryFile('mcp'), 1, entry())
+    await plant(entryFile('tiles'), 2, entry())
+    await plant(entryFile('search'), 4, entry())
     const loaded = await new StateStore(dir).load()
-    expect(loaded.checks).toEqual([
-      { check: 'switches', result: 'ok' }, { check: 'luoshu', result: 'ok' },
-      { check: 'plugin-entry', id: 'mcp', result: 'ok' }, { check: 'plugin-entry', id: 'search', result: 'ok' },
-    ])
-    expect(loaded.suspect).toBe(false)
-    const { revokedAgents, ...kept } = switches2
-    expect(loaded.state.switches).toEqual(kept)
-    expect(loaded.state.luoshu).toEqual(notes)
-    expect(loaded.state.plugins.mcp).toEqual(entry())
-    expect(loaded.state.plugins.search).toEqual(entry({ signer: 'sigstore:someone', off: [read] }))
+    expect(loaded.checks).toContainEqual({ check: 'plugin-entry', id: 'mcp', result: 'invalid' })
+    expect(loaded.checks).toContainEqual({ check: 'plugin-entry', id: 'tiles', result: 'invalid' })
+    expect(loaded.checks).toContainEqual({ check: 'plugin-entry', id: 'search', result: 'newer' })
+    expect(loaded.state.plugins).toEqual({})
   })
 
-  it('checks the hash of a format 2 file as before, an edited one suspect', async () => {
+  it('checks the hash of a format 2 file first, an edited one a mismatch', async () => {
     await plant(entryFile('mcp'), 2, entry({ agents }))
     const text = await readFile(entryFile('mcp'), 'utf8')
     await writeFile(entryFile('mcp'), text.replace('client#1', 'client#9'))
@@ -124,66 +120,27 @@ describe('the reader for format 2', () => {
     expect(loaded.checks).toContainEqual({ check: 'plugin-entry', id: 'mcp', result: 'hash-mismatch' })
     expect(loaded.suspect).toBe(true)
   })
-
-  it('holds a format 2 file to the fields format 2 had, an unknown one invalid', async () => {
-    await plant(entryFile('mcp'), 2, entry({ extra: 1 }))
-    await plant(entryFile('search'), 2, entry({ agents: 'all of them' }))
-    const loaded = await new StateStore(dir).load()
-    expect(loaded.checks).toContainEqual({ check: 'plugin-entry', id: 'mcp', result: 'invalid' })
-    expect(loaded.checks).toContainEqual({ check: 'plugin-entry', id: 'search', result: 'invalid' })
-  })
-
-  it('reads format 1 as invalid and format 4 as newer', async () => {
-    await plant(entryFile('mcp'), 1, entry())
-    await plant(entryFile('search'), 4, entry())
-    const loaded = await new StateStore(dir).load()
-    expect(loaded.checks).toContainEqual({ check: 'plugin-entry', id: 'mcp', result: 'invalid' })
-    expect(loaded.checks).toContainEqual({ check: 'plugin-entry', id: 'search', result: 'newer' })
-  })
 })
 
 describe('a format 2 state at boot', () => {
-  it('writes each file back once in format 3 with the dropped fields gone and records it, the next boot writing nothing', async () => {
+  it('takes nothing from any file, says so in the log and leaves each file as found, the next boot the same', async () => {
     await format2()
-    const booted = await started()
-    expect(booted.suspect).toBe(false)
-    expect(booted.state.plugins.mcp).toEqual(entry())
-    for (const file of [stateFile('switches.json'), stateFile('luoshu.json'), entryFile('mcp'), entryFile('search')]) {
-      expect((await bodyOf(file)).format).toBe(3)
+    const files = [stateFile('switches.json'), stateFile('luoshu.json'), entryFile('mcp'), entryFile('search')]
+    const bytes = () => Promise.all(files.map(file => readFile(file, 'utf8')))
+    const before = await bytes()
+    const invalid = [
+      { check: 'switches', result: 'invalid' }, { check: 'luoshu', result: 'invalid' },
+      { check: 'plugin-entry', id: 'mcp', result: 'invalid' }, { check: 'plugin-entry', id: 'search', result: 'invalid' },
+    ]
+    const recorded = [...invalid.map(check => ({ event: 'boot.check', ...check })), { event: 'boot.suspect' }]
+    for (const boots of [1, 2]) {
+      const booted = await started()
+      expect(booted.checks).toEqual(invalid)
+      expect(booted.suspect).toBe(true)
+      expect(booted.state).toEqual({ switches: defaultSwitches(), luoshu: null, plugins: {} })
+      expect(await bytes()).toEqual(before)
+      expect(await bootRecords()).toEqual(Array.from({ length: boots }, () => recorded).flat())
+      await stopped(booted)
     }
-    expect(await bodyOf(entryFile('mcp'))).toEqual({ format: 3, ...entry() })
-    expect(Object.keys(await bodyOf(stateFile('switches.json')))).not.toContain('revokedAgents')
-    expect((await bootRecords()).filter(record => record.event === 'boot.upgraded')).toEqual([
-      { event: 'boot.upgraded', file: 'switches' }, { event: 'boot.upgraded', file: 'luoshu' },
-      { event: 'boot.upgraded', file: 'plugin-entry', id: 'mcp' }, { event: 'boot.upgraded', file: 'plugin-entry', id: 'search' },
-    ])
-    await stopped(booted)
-    const before = await readFile(entryFile('mcp'))
-    const again = await started()
-    expect(again.checks.every(check => check.result === 'ok')).toBe(true)
-    expect((await bootRecords()).filter(record => record.event === 'boot.upgraded')).toHaveLength(4)
-    expect(await readFile(entryFile('mcp'))).toEqual(before)
-  })
-
-  it('writes back no format 2 file that failed its check', async () => {
-    await plant(entryFile('mcp'), 2, entry({ agents }))
-    const text = (await readFile(entryFile('mcp'), 'utf8')).replace('client#1', 'client#9')
-    await writeFile(entryFile('mcp'), text)
-    await started()
-    expect(await readFile(entryFile('mcp'), 'utf8')).toBe(text)
-    expect((await bootRecords()).filter(record => record.event === 'boot.upgraded')).toEqual([])
-  })
-
-  it('leaves a file whose write back failed in format 2, recorded, read the same way at the next start', async () => {
-    await plant(entryFile('mcp'), 2, entry({ agents }))
-    vi.spyOn(StateStore.prototype, 'writePlugin').mockRejectedValueOnce(Object.assign(new Error('no'), { code: 'EACCES' }))
-    const booted = await started()
-    expect(booted.state.plugins.mcp).toEqual(entry())
-    expect((await bodyOf(entryFile('mcp'))).format).toBe(2)
-    expect(await bootRecords()).toContainEqual({ event: 'boot.upgrade-failed', file: 'plugin-entry', id: 'mcp', error: 'EACCES' })
-    await stopped(booted)
-    vi.restoreAllMocks()
-    expect((await started()).state.plugins.mcp).toEqual(entry())
-    expect((await bodyOf(entryFile('mcp'))).format).toBe(3)
   })
 })
