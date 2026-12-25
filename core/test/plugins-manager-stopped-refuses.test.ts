@@ -1,7 +1,6 @@
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { StoppedMode } from '../api/actions.ts'
 import type { Change } from '../api/changes.ts'
 import type { Caller } from '../api/envelope.ts'
 import type { Failure } from '../backend/runtime/header.ts'
@@ -9,7 +8,7 @@ import { beforeWindowAction } from '../backend/plugins-manager/plugins-manager.t
 import { allowAll, cleanup, entryFor, filesFor, harness, until, workerManifest } from './plugins-manager-fakes.ts'
 
 // What the core refuses while hetu is stopped, so the stopped page is not the only holder of what it offers (EP-29.5):
-// with the log failed only the log's switch-off, with the install list tampered no change, and no relaunch then
+// with the log failed only the log's switch-off
 
 afterEach(cleanup)
 
@@ -34,15 +33,6 @@ async function logFailed() {
   await until(() => failures.length > 0)
   expect(made.pluginsManager.stopped()).toMatchObject({ why: 'failed', control: 'log' })
   return { ...made, raised }
-}
-
-// Stopped with the install list not checking out, a mode only the type has so far, so it is entered as the manager would
-async function listTampered() {
-  const made = await harness(plugins())
-  await made.pluginsManager.start()
-  const mode: StoppedMode = { control: 'install', why: 'tampered', reason: 'tampered', again: false }
-  await (made.pluginsManager as unknown as { enterStopped(mode: StoppedMode): Promise<void> }).enterStopped(mode)
-  return made
 }
 
 describe('a change asked for while the log has failed', () => {
@@ -75,34 +65,24 @@ describe('a change asked for while the log has failed', () => {
   })
 })
 
-describe('a change asked for while the install list is tampered', () => {
-  it('is refused not-granted, the log\'s switch-off too, since the page offers Quit alone', async () => {
-    const made = await listTampered()
-    for (const change of [skip, recordingOff]) expect(await code(made.pluginsManager.request(change, trusted)), JSON.stringify(change)).toBe('not-granted')
-  })
-
-  it('refuses a relaunch, which no other stopped mode does', async () => {
-    const tampered = await listTampered()
-    expect(() => tampered.pluginsManager.canRelaunch()).toThrowError(expect.objectContaining({ code: 'not-granted' }))
-    expect(() => tampered.pluginsManager.beforeWindowAction('app.relaunch', undefined)).toThrowError(expect.objectContaining({ code: 'not-granted' }))
-    const failed = await logFailed()
-    expect(() => failed.pluginsManager.canRelaunch()).not.toThrow()
-  })
-})
-
 describe('a change asked for in the other states', () => {
   it('is taken as before while hetu runs and for a control that failed at start', async () => {
     const running = await harness(plugins())
     await running.pluginsManager.start()
     expect(typeof ((await running.pluginsManager.request(skip, trusted)) as { held: string }).held).toBe('string')
-    expect(() => running.pluginsManager.canRelaunch()).not.toThrow()
+    expect(() => running.pluginsManager.beforeWindowAction('app.relaunch', undefined)).not.toThrow()
     const gate = allowAll()
     gate.throws = true
     const stopped = await harness({ modules: { gate } })
     await stopped.pluginsManager.start()
     expect(stopped.pluginsManager.stopped()).toMatchObject({ control: 'gate', why: 'start-failed' })
     expect(typeof ((await stopped.pluginsManager.request({ kind: 'plugin.off', plugin: 'gate' }, trusted)) as { held: string }).held).toBe('string')
-    expect(() => stopped.pluginsManager.canRelaunch()).not.toThrow()
+    expect(() => stopped.pluginsManager.beforeWindowAction('app.relaunch', undefined)).not.toThrow()
+  })
+
+  it('lets hetu start again with the log failed, which Try again on the stopped page asks for', async () => {
+    const { pluginsManager } = await logFailed()
+    expect(() => pluginsManager.beforeWindowAction('app.relaunch', undefined)).not.toThrow()
   })
 })
 

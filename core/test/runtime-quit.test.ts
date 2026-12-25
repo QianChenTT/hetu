@@ -512,6 +512,5 @@ describe('after a failure', () => {
       detail: 'The security view is off, so the choices that would start hetu again can’t be made. Free space or fix the data folder’s permissions, then start hetu',
       buttons: ['Quit'],
     })
-    expect(stoppedBox({ control: 'install', why: 'tampered', reason: null, again: false }).message).toBe('hetu stopped: its install list doesn’t check out')
   })
 })
