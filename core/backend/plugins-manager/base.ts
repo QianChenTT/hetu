@@ -254,7 +254,7 @@ export abstract class PluginsBase {
     const failed = new Set(booted.checks.filter(c => !['ok', 'absent', 'newer'].includes(c.result)).map(c => c.check))
     this.suspect = (['switches', 'luoshu', 'plugin-entry'] as const).filter(kind => failed.has(kind))
       .map(kind => (kind === 'plugin-entry' ? 'plugins' : kind))
-    this.folderIds = new FolderId(booted.dataDir)
+    this.folderIds = new FolderId(booted.dataDir, result => this.note('folder-key.replaced', { result }))
     this.leaving = new LeaveFolder({
       leaves: folder => this.state.luoshu !== null && this.state.luoshu.folder !== folder,
       heard: () => this.link.folderHeard(),

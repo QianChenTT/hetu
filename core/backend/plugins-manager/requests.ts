@@ -150,7 +150,7 @@ export class Requests {
     }
     // The record still lands before anything widens
     if (asked !== 'hold') {
-      await this.applyUnasked(change, { ...fields, by: asked === 'land' ? 'confirm-off' : 'view-off' })
+      await this.applyUnasked(change, from, { ...fields, by: asked === 'land' ? 'confirm-off' : 'view-off' })
       return { applied: true }
     }
     const held = this.hold(change, key, fields, null, MAX_PENDING, fields.window as string, picks)
@@ -160,17 +160,26 @@ export class Requests {
     return { held }
   }
 
-  // A change that applies with no Confirm. One that waited first is stale when the state it was asked on moved meanwhile,
-  // Confirms or the security view switched on again among it
-  private applyUnasked(change: Change, fields: Record<string, Field>): Promise<void> {
+  // A change that applies with no Confirm. In its turn it is stale once it would wait for one, Confirms or the security
+  // view switched on again since the window asked, which a pick is looked at for before it closes a note too. One that
+  // waited first is stale as well when the state it was asked on moved meanwhile
+  private applyUnasked(change: Change, from: Caller, fields: Record<string, Field>): Promise<void> {
+    const stale = () => {
+      void this.host.record('security.stale', fields)
+      return { code: 'stale' }
+    }
+    const unasked = () => {
+      if (this.asked(change, from) === 'hold') throw stale()
+    }
     let read: string | null = null
     return this.host.ahead(change, async () => {
-      read = await this.host.exclusive(() => this.host.fingerprint(change))
+      read = await this.host.exclusive(async () => {
+        unasked()
+        return this.host.fingerprint(change)
+      })
     }, () => this.host.exclusive(async () => {
-      if (read !== null && await this.host.fingerprint(change) !== read) {
-        void this.host.record('security.stale', fields)
-        throw { code: 'stale' }
-      }
+      unasked()
+      if (read !== null && await this.host.fingerprint(change) !== read) throw stale()
       await this.landThenApply(change, fields)
     }))
   }
