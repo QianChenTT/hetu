@@ -40,6 +40,13 @@ export type Debug = (entry: { plugin: string | null, caller: Caller, action: str
 // with its result or throws a refusal
 export type Served = (call: Call) => Promise<unknown>
 
+// A pick of another notes folder on its way, told to each editor window that hears core.folderLeaving. closed resolves
+// once each said its notes are closed or is gone, at once with none to wait for, and never rejects. swapped is called in
+// the step that hands the folder on: from then on each load that was told is refused unavailable in these namespaces
+// until it said its notes are closed for this pick or a later one and was answered the id of the folder picked. end
+// tells each how the pick ended, once
+export type FolderLeave = { readonly closed: Promise<void>, swapped(namespaces: readonly string[]): void, end(): void }
+
 // What the router offers the plugins manager, which calls it and is never called back but through what it handed in:
 // its table, the namespaces it serves, the prompt behind an ask and the listeners for what the ways in heard
 export type RouterDoor = {
@@ -63,6 +70,14 @@ export type RouterDoor = {
   // to a plugin ends stale with every call under it, and every read a provider of those namespaces performs for a call
   // of its own answers unavailable, whatever it read
   endForPick(namespaces: readonly string[]): void
+  // Whether an editor window hears core.folderLeaving now
+  folderHeard(): boolean
+  // The notes folder is about to be left: the editor windows that hear it are told. One leave at a time
+  leaveFolder(): FolderLeave
+  // An editor window said its notes are closed for a pick. False for a pick it was never told of
+  notesClosed(caller: Caller, pick: number): boolean
+  // An editor window was answered the id of the notes folder picked now
+  folderRead(caller: Caller): void
   // Shutdown has begun. From this call on a policy job, guard or provider that is down answers stopped
   stopping(): void
   // A limit as the router enforces it for one plugin, so the start and stop deadlines follow the same values
@@ -75,6 +90,8 @@ export type RouterDoor = {
   asks(asks: Asks): void
   onWayClosed(listener: WayClosed): void
   onHeard(listener: Heard): void
+  // hetu is about to quit. Told before the windows hear core.quitting
+  onQuitting(listener: () => void): void
 }
 
 export type RouterOptions = {

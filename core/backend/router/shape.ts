@@ -1,5 +1,5 @@
 import { coreActions, coreTopics, ends, eventActions, providerActions, roleActions, type CoreFrom, type EventAction } from '../../api/actions.ts'
-import { callEnvelope, type Caller, type ReasonCode, type RefusalCode } from '../../api/envelope.ts'
+import { callEnvelope, isEditorWindow, type Caller, type ReasonCode, type RefusalCode } from '../../api/envelope.ts'
 import { qualifiedName, serverOf } from '../../api/ids.ts'
 import { frozen, measurePlain } from '../../api/plain.ts'
 import { isOne, field, namespaceOf, pairOf, type Context, type Way, type Target, type Kind, type No, type Pending, type Shaped } from './context.ts'
@@ -82,7 +82,7 @@ function targetOf(server: ReturnType<typeof serverOf>, action: string, dot: numb
 
 // 3 floor: who may call a core action or a role, security.* included, the trusted window held to core actions and the
 // free actions that skip the gate. Never asks the gate
-export function floorOf(c: Context, way: Way, target: Target, args: unknown, parent: Pending | null): Kind | No {
+export function floorOf(c: Context, way: Way, action: string, target: Target, args: unknown, parent: Pending | null): Kind | No {
   const { caller } = way
   const trusted = caller.kind === 'window' && caller.role === 'trusted'
   if (target.kind === 'action' || target.kind === 'role') {
@@ -104,6 +104,9 @@ export function floorOf(c: Context, way: Way, target: Target, args: unknown, par
   if (trusted) return { code: 'not-granted' }
   if (target.kind === 'served') return { kind: 'served' }
   if (target.kind === 'provider') {
+    // The notes folder went from under this load of the editor window, which may still hold text of the one before: a
+    // late save could land in the folder picked, where a note of the same bytes takes it. Gate on or off
+    if (c.leaving.refuses(way, namespaceOf(action))) return { code: c.down('unavailable') }
     const { capability, scope, access, also } = target.spec
     if (capability === null) return { kind: 'free' }
     const paths = scope === 'path'
@@ -129,6 +132,7 @@ function admits(way: Way, from: CoreFrom, parent: Pending | null): boolean {
   return from === 'any'
     || (from === 'windows' && caller.kind === 'window')
     || (from === 'trusted' && caller.kind === 'window' && caller.role === 'trusted')
+    || (from === 'editor-window' && isEditorWindow(caller))
     || (from === 'door' && isDoor(way))
     || (from === 'pair' && rootCalled(parent))
 }

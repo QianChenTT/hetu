@@ -7,6 +7,7 @@ import { guards as expectedGuards, type GuardableAction, type Part } from '../..
 import { pluginStates, policyJobStates, type LiveCall, type Pair, type PluginInfo, type PluginTable, type Scope, type PolicyJobState } from '../../api/policy-jobs.ts'
 import type { Field } from '../../lib/event-log.ts'
 import { Bus } from './bus.ts'
+import { Leaving } from './leaving.ts'
 import { Limits } from './limits.ts'
 import type { Asks, RouterOptions, Heard, Served, WayClosed } from './header.ts'
 import type { Counted } from '../flood-control/header.ts'
@@ -204,6 +205,9 @@ export class Context {
   asks: Asks | null = null
   readonly wayClosed: WayClosed[] = []
   readonly heard: Heard[] = []
+  readonly quitting: (() => void)[] = []
+  // The notes folder about to be left, and what each load of the editor window owes since the last pick
+  readonly leaving: Leaving<Way>
   // Main's last word on whether each window is maximized, which a page of that window hears once it subscribes
   readonly maximized = new Map<WindowRole, boolean>()
 
@@ -215,6 +219,7 @@ export class Context {
     this.recording = options.recording
     this.guardsFor = options.guardsFor ?? (action => expectedGuards[action])
     this.bus = bus(this)
+    this.leaving = new Leaving((way, topic, message) => this.bus.tell(way, topic, message))
   }
 
   // The answer for something that is down: what it is outside shutdown, stopped once shutdown began

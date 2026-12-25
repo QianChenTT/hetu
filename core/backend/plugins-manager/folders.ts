@@ -14,6 +14,8 @@ export const folders = {
   // The Install button's stagings, none of which outlives a run
   installs: (dataDir: string) => path.join(dataDir, 'staging', 'installs'),
   failedOnce: (dataDir: string) => path.join(dataDir, 'failed-once'),
+  // What the editor's id of a notes folder is keyed with
+  folderKey: (dataDir: string) => path.join(dataDir, 'folder-key'),
   starting: (dataDir: string) => path.join(dataDir, 'starting'),
   cache: (dataDir: string, id: string) => spaceFolder(dataDir, 'cache', id),
   storage: (dataDir: string, id: string) => spaceFolder(dataDir, 'storage', id),

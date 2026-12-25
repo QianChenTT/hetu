@@ -1,11 +1,11 @@
-import { moduleTopics, type Caller, type WindowRole } from '../../api/envelope.ts'
+import { isEditorWindow, moduleTopics, type Caller, type WindowRole } from '../../api/envelope.ts'
 import type { LimitName } from '../../api/limits.ts'
 import { actionPathProblem, coreTopic } from '../../api/actions.ts'
 import type { Part } from '../../api/ids.ts'
 import { Bus } from './bus.ts'
 import type { PluginTable } from '../../api/policy-jobs.ts'
-import type { Asks, RouterDoor, RouterOptions, Heard, Port, Served, WayClosed } from './header.ts'
-import { topicsOf, whoOf, Context } from './context.ts'
+import type { Asks, FolderLeave, RouterDoor, RouterOptions, Heard, Port, Served, WayClosed } from './header.ts'
+import { keyOf, topicsOf, whoOf, Context } from './context.ts'
 import { busState, listable, readable, recheck, rejudge, revokeAll } from './provide.ts'
 import { register, handle, window, end, send, limit, close } from './door.ts'
 import { endForPick, endMovedRoles } from './route.ts'
@@ -53,9 +53,12 @@ export class Router implements RouterDoor {
     if (!this.c.closed && !this.c.shutting) this.c.bus.emit(coreTopic.status)
   }
 
-  // hetu is about to quit, so windows that hear core.quitting can keep a draft within the grace main gives them
+  // hetu is about to quit, so windows that hear core.quitting can keep a draft within the grace main gives them. The
+  // listeners come first, so a pick on its way is dropped before any window saves for the quit
   quitting(): void {
-    if (!this.c.closed) this.c.bus.emit(coreTopic.quitting)
+    if (this.c.closed) return
+    this.c.tell(this.c.quitting)
+    this.c.bus.emit(coreTopic.quitting)
   }
 
   // Main's word that a window was maximized or restored, or loaded a page: core.window to that window's pages alone,
@@ -131,6 +134,27 @@ export class Router implements RouterDoor {
     if (!this.c.closed && !this.c.shutting) endForPick(this.c, namespaces)
   }
 
+  // For the plugins manager: whether a pick of another notes folder has an editor window to wait for
+  folderHeard(): boolean {
+    return !this.c.closed && [...this.c.ways.values()].some(way => isEditorWindow(way.caller) && this.c.bus.hears(way, coreTopic.folderLeaving))
+  }
+
+  // For the plugins manager, before a pick of another notes folder takes its turn, with no change held up meanwhile
+  leaveFolder(): FolderLeave {
+    return this.c.leaving.begin(this.c.closed ? [] : this.c.ways.values())
+  }
+
+  notesClosed(caller: Caller, pick: number): boolean {
+    const way = this.c.ways.get(keyOf(caller))
+    return way !== undefined && this.c.leaving.closed(way, pick)
+  }
+
+  // By the caller itself and not its name, since the answer waits on the disk and the window may be another one by then
+  folderRead(caller: Caller): void {
+    const way = this.c.ways.get(keyOf(caller))
+    if (way?.caller === caller) this.c.leaving.read(way)
+  }
+
   // The door's pipes, each in door.ts
   register(port: Port, caller: Caller, via: 'port' | 'utility' = 'port'): void {
     register(this.c, port, caller, via)
@@ -179,5 +203,9 @@ export class Router implements RouterDoor {
 
   onHeard(listener: Heard): void {
     this.c.heard.push(listener)
+  }
+
+  onQuitting(listener: () => void): void {
+    this.c.quitting.push(listener)
   }
 }

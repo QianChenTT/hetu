@@ -1,6 +1,8 @@
 import { stoppedCause, type StoppedMode } from '../../api/actions.ts'
 import type { Caller } from '../../api/envelope.ts'
-import type { Failure } from './header.ts'
+import { DRAFT_GRACE_CAP_MS, type Failure } from './header.ts'
+
+export { DRAFT_GRACE_CAP_MS }
 
 // What Quit needs from the joined core and from boot
 export type QuitParts = {
@@ -104,11 +106,6 @@ export class Ending {
 
 // How long windows hear core.quitting before a quit after a failure goes on, so the editor can keep a draft
 export const QUIT_GRACE_MS = 2000
-// The most a quit the human asked for waits after core.quitting before its windows close, for the notes to be saved and
-// the drafts kept. It goes on sooner once every open editor said its drafts are kept, so only a slow disk waits. 5 s
-// holds writes of about a second each, as seen on a busy machine, and still ends a quit whose save never does. The
-// windows are off the screen meanwhile
-export const DRAFT_GRACE_CAP_MS = 5000
 // The longest a window a human sees may stay on the screen from the start of a quit the human asked for, whatever a save
 // does. A quarter of a second still reads as at once. The hide comes in the quit's first turn, about 10 ms on a capable
 // machine, so the rest is room for a slow one. No code waits on it, the end-to-end test holds the quit to it

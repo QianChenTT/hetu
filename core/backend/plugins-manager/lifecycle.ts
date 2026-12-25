@@ -165,6 +165,7 @@ export abstract class PluginsLifecycle extends PluginsBase {
   async shutdown(): Promise<void> {
     if (!this.closing) {
       this.closing = true
+      this.leaving.quitting()
       try {
         this.link.stopping()
       } catch {

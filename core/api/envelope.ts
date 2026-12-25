@@ -109,6 +109,7 @@ export const caller = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('content'), plugin: pluginId, token }),
 ])
 export type Caller = z.infer<typeof caller>
+export const isEditorWindow = (caller: Caller): boolean => caller.kind === 'window' && caller.role === 'editor'
 
 // A call as the callee gets it. callId names it in the callee's answer and as the parent of the callee's sub-calls.
 // deadline is in ms since the epoch. args were measured against the caller's cap on the way in. root is the caller at
@@ -181,7 +182,7 @@ export const moduleTopics: Readonly<Record<string, ModuleTopic>> = Object.freeze
 // core.window whether the window it goes to is maximized. seq counts the subscriber's events from 1 and is what an ack
 // names. A topic in the events namespace is a signal and never an event
 const eventHead = { v: z.literal(VERSION), kind: z.literal('event'), seq: z.int().positive() }
-const withFields = new Set(['lock.changed', 'core.window'])
+const withFields = new Set(['lock.changed', 'core.window', 'core.folderLeaving'])
 const pathEvent = z.strictObject({
   ...eventHead,
   topic: qualifiedName.refine(topic => !topic.startsWith('events.'), 'a signal').refine(topic => !withFields.has(topic), 'carries fields'),
@@ -195,6 +196,14 @@ const lockChangedEvent = z.union([
 ])
 export const event = z.union([pathEvent, movedEvent, lockChangedEvent, windowEvent])
 export type BusEvent = z.infer<typeof event>
+
+// core.folderLeaving as the editor window hears it: the pick's number and what became of it. It carries no seq, since it
+// takes no credit and no ack frees it, so a window past its credits hears it all the same. The states are
+// folderLeavingStates in actions.ts
+export const folderLeavingEvent = z.strictObject({
+  v: z.literal(VERSION), kind: z.literal('event'), topic: z.literal('core.folderLeaving'),
+  pick: z.int().positive(), state: z.enum(['leaving', 'swapped', 'stays']),
+})
 
 // A signal carries no seq, since no ack frees it. The topics it names are the subscriber's own
 export const signal = z.strictObject({

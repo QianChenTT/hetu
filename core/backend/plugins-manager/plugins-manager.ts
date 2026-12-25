@@ -32,6 +32,7 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
     this.link.asks(this.asks)
     this.link.onWayClosed((caller, reason) => this.crashed(caller, reason))
     this.link.onHeard((caller, kind) => this.heard(caller, kind))
+    this.link.onQuitting(() => this.leaving.quitting())
   }
 
   // ---- what else the core asks of the plugins manager
@@ -51,6 +52,10 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
       case 'security.cancel':
         await this.cancel(args.requestId as string)
         return null
+      case 'core.notesClosed':
+        return this.notesClosed(call.caller, args.pick as number)
+      case 'core.folderId':
+        return this.folderId(call.caller)
       case 'security.list':
         return this.securityList()
       // The router's floor let only the plugin the root of a chain called through, under that call, so the pair is that

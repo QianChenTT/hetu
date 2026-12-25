@@ -176,6 +176,20 @@ export class Bus {
     }
   }
 
+  // Whether a holder hears a topic now
+  hears(owner: object, topic: string): boolean {
+    const subscriber = this.subscribers.get(owner)
+    return subscriber?.topics.get(topic)?.live === true && subscriber.alive()
+  }
+
+  // A core topic to one holder if it hears it, outside its credits: what it must hear however far behind it is. Answers
+  // whether it does
+  tell(owner: object, topic: string, message: unknown): boolean {
+    if (!this.hears(owner, topic)) return false
+    this.push(this.subscribers.get(owner)!, message)
+    return true
+  }
+
   // What a core module's topics speak of was replaced as a whole, so every live subscription of them reads again: one
   // events.dropped for each subscriber, past its credits the one it gets once it catches up. Marked before the sync, so
   // a sync that has one to send for the gate sends that one alone. One that waits for the gate is told nothing here: a
