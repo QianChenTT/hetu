@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# What a test run writes when asked for a file
+.vitest/
 # A local notes folder to try hetu on
 /playground_vault/
 /.claude/

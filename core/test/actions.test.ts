@@ -40,6 +40,8 @@ describe('the core actions', () => {
       'core.unstage': 'trusted',
       'gate.reach': 'windows',
       'core.views': 'windows',
+      'core.notesClosed': 'editor-window',
+      'core.folderId': 'editor-window',
       'editor.frame': 'windows',
       'editor.frameGone': 'windows',
       'editor.focusTaken': 'windows',
@@ -245,7 +247,7 @@ describe('the core actions', () => {
 describe('the bus\'s actions', () => {
   it('serves subscribe, unsubscribe and publish in events, with the topics the core sends', () => {
     expect(Object.keys(eventActions)).toEqual(['events.subscribe', 'events.unsubscribe', 'events.publish'])
-    expect(coreTopics).toEqual(['core.status', 'core.security', 'core.quitting', 'core.window'])
+    expect(coreTopics).toEqual(['core.status', 'core.security', 'core.quitting', 'core.window', 'core.folderLeaving'])
     expect(Object.isFrozen(eventActions) && Object.isFrozen(coreTopics)).toBe(true)
     expect(Object.getPrototypeOf(eventActions)).toBeNull()
     // Acknowledging is the ack message, never a call

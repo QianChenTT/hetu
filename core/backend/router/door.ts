@@ -87,6 +87,7 @@ export function end(c: Context, caller: Caller, code: 'stopped' | 'crashed' = 's
   c.ways.delete(way.key)
   shut(way)
   c.bus.drop(way)
+  c.leaving.drop(way)
   for (const pending of [...way.delivered.values()]) stop(c, pending, code)
   for (const pending of [...way.made.values()]) stop(c, pending, 'stopped')
 }
@@ -218,6 +219,7 @@ function dead(c: Context, way: Way, reason: 'closed' | 'flood'): void {
   way.open = false
   if (c.ways.get(way.key) === way) c.ways.delete(way.key)
   c.bus.drop(way)
+  c.leaving.drop(way)
   c.tell(c.wayClosed, way.caller, reason)
   for (const pending of [...way.delivered.values()]) stop(c, pending, 'crashed')
   for (const pending of [...way.made.values()]) stop(c, pending, 'crashed')

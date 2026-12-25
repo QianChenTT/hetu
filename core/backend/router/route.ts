@@ -21,7 +21,7 @@ export async function call(c: Context, way: Way, message: unknown, answer: Send)
     const callId = newId()
     const shaped = shape(c, way, message)
     if (!shaped.ok) return early(c, way, answer, callId, shaped, shaped.no, started)
-    const kind = floorOf(c, way, shaped.target, shaped.args, shaped.parent)
+    const kind = floorOf(c, way, shaped.action, shaped.target, shaped.args, shaped.parent)
     if ('code' in kind) return early(c, way, answer, callId, shaped, kind, started)
     const charged = charge(c, way, shaped.parent, shaped.bytes)
     if (!('release' in charged)) return early(c, way, answer, callId, shaped, charged, started)
@@ -90,6 +90,8 @@ function events(c: Context, pending: Pending, spec: EventAction, args: unknown, 
   }
   const standing = c.bus.subscribe(holder, topics, free, down)
   replayMaximized(c, way.caller, topics)
+  // One that subscribes while the notes folder is about to be left is told so too
+  c.leaving.join(way)
   if (standing.length > 0) {
     const live = topics.filter(topic => !standing.includes(topic))
     setScope(pending, live.length > 0 ? frozen({ topics: live }) : undefined)

@@ -17,8 +17,10 @@ import { clear, folders } from './folders.ts'
 import { plan, type Plan, type Status, type Verdict } from './graph.ts'
 import { Connects, type PairOf } from './connects.ts'
 import type { Beating } from '../heartbeat/header.ts'
-import type { Failure, Runtime } from '../runtime/header.ts'
+import { DRAFT_GRACE_CAP_MS, type Failure, type Runtime } from '../runtime/header.ts'
 import type { PluginsRecording, Staging, Stagings } from './header.ts'
+import { FolderId } from './folder-id.ts'
+import { FolderWait } from './folder-wait.ts'
 import { Requests } from './requests.ts'
 import { type Read } from './verify.ts'
 import { infoOf } from './reads.ts'
@@ -49,6 +51,9 @@ export type PluginsManagerOptions = {
   firstChanged?: () => void
   // How long a Confirm waits for its record to land, 10 s unless a test names another
   confirmRecordMs?: number
+  // How long a pick of another notes folder waits for the editor's notes to close, DRAFT_GRACE_CAP_MS unless a test
+  // names another
+  leaveCapMs?: number
   // The human set a limit for this plugin, or for all and so for each, once the value is written, for the runtime to pass
   // the plugin's limits as they are now to its running halves
   limited?: (plugin: string) => void
@@ -199,6 +204,9 @@ export abstract class PluginsBase {
   // Each notes folder of this run, as it was at the start or its pick and again when it was left, which no command exec
   // runs may take code from. Kept here since exec hears nothing while it is off. A restart forgets them
   protected readonly runFolders: RunFolder[] = []
+  // What a pick of another notes folder waits for before its turn
+  protected readonly leaving: FolderWait
+  protected readonly folderIds: FolderId
   // Picks of another notes folder applied in this run
   protected picks = 0
   // The look at each folder that still runs, by the folder as picked
@@ -246,6 +254,8 @@ export abstract class PluginsBase {
     const failed = new Set(booted.checks.filter(c => !['ok', 'absent', 'newer'].includes(c.result)).map(c => c.check))
     this.suspect = (['switches', 'luoshu', 'plugin-entry'] as const).filter(kind => failed.has(kind))
       .map(kind => (kind === 'plugin-entry' ? 'plugins' : kind))
+    this.folderIds = new FolderId(booted.dataDir, result => this.note('folder-key.replaced', { result }))
+    this.leaving = this.folderWait(options.leaveCapMs ?? DRAFT_GRACE_CAP_MS)
     this.requests = new Requests({
       effect: change => changeEffect(change),
       refuses: change => this.stoppedRefuses(change),
@@ -261,6 +271,7 @@ export abstract class PluginsBase {
       // A pick withdraws each ask for a pair itself and the other two read no folder
       picks: change => (isOne(['class.raised', 'consent.ask', 'identity.ask'], change.kind) ? null : this.picks),
       exclusive: work => this.serial(work),
+      ahead: (change, check, turn) => this.leaving.ahead(change, check, turn),
       applyNow: (change, confirmed) => this.applyNow(change, confirmed),
       cancelled: change => {
         if (change.kind === 'class.raised') return this.answered(change.plugin)
@@ -295,6 +306,16 @@ ${capabilityKey(change.capability)}`)
         return typeof id === 'string' && this.requests.changes().some(one => one.id === id && one.change === change)
       },
       inUse: pair => this.pairHeld(pair),
+    })
+  }
+
+  // The wait of a pick for the editor windows, told and heard through the router
+  private folderWait(capMs: number): FolderWait {
+    return new FolderWait({
+      leaves: folder => this.state.luoshu !== null && this.state.luoshu.folder !== folder,
+      heard: () => this.link.folderHeard(),
+      begin: () => this.link.tellFolderLeaving(),
+      capMs,
     })
   }
 

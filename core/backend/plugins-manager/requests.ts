@@ -19,7 +19,7 @@ export const CONFIRM_RECORD_MS = 10_000
 // What the requests need from the plugins manager, which owns the state
 export type RequestHost = {
   effect(change: Change): ChangeEffect
-  // Whether the core would refuse the change's Confirm as hetu stands, so it is never held
+  // Whether the core would refuse the change's Confirm as hetu stands, so it is never held and never applies unasked
   refuses(change: Change): boolean
   // The digest of the state files the change reads, read from disk
   fingerprint(change: Change): Promise<string>
@@ -28,6 +28,9 @@ export type RequestHost = {
   picks(change: Change): number | null
   // Runs work with no other change applying meanwhile
   exclusive<T>(work: () => Promise<T>): Promise<T>
+  // Runs turn, which calls exclusive itself, after what the change waits for outside it, so nothing else waits on that: a
+  // pick of another notes folder waits for the editor's notes to close, once check let it, and any other for nothing
+  ahead<T>(change: Change, check: () => Promise<void>, turn: () => Promise<T>): Promise<T>
   // Applies a change, only from inside exclusive. confirmed is whether the human clicked its Confirm. unchanged says the
   // change found nothing to change, which a narrowing records nothing for
   applyNow(change: Change, confirmed: boolean): Promise<void | 'unchanged'>
@@ -147,7 +150,7 @@ export class Requests {
     }
     // The record still lands before anything widens
     if (asked !== 'hold') {
-      await this.host.exclusive(() => this.landThenApply(change, { ...fields, by: asked === 'land' ? 'confirm-off' : 'view-off' }))
+      await this.applyUnasked(change, from, { ...fields, by: asked === 'land' ? 'confirm-off' : 'view-off' })
       return { applied: true }
     }
     const held = this.hold(change, key, fields, null, MAX_PENDING, fields.window as string, picks)
@@ -155,6 +158,32 @@ export class Requests {
     // Answered once the state it read is fingerprinted, so an edit made after the answer counts as a change
     await this.held.get(held)?.fingerprint
     return { held }
+  }
+
+  // A change that applies with no Confirm. In its turn it is stale once it would wait for one, Confirms or the security
+  // view switched on again since the window asked, which a pick is looked at for before it closes a note too. One that
+  // waited first is stale as well when the state it was asked on moved meanwhile. One hetu refuses since it stopped is
+  // not-granted, as one asked now would be
+  private applyUnasked(change: Change, from: Caller, fields: Record<string, Field>): Promise<void> {
+    const stale = () => {
+      void this.host.record('security.stale', fields)
+      return { code: 'stale' }
+    }
+    const unasked = () => {
+      if (this.host.refuses(change)) throw { code: 'not-granted' }
+      if (this.asked(change, from) === 'hold') throw stale()
+    }
+    let read: string | null = null
+    return this.host.ahead(change, async () => {
+      read = await this.host.exclusive(async () => {
+        unasked()
+        return this.host.fingerprint(change)
+      })
+    }, () => this.host.exclusive(async () => {
+      unasked()
+      if (read !== null && await this.host.fingerprint(change) !== read) throw stale()
+      await this.landThenApply(change, fields)
+    }))
   }
 
   // A request a plugin's call or the core raised: never applied at once, since nobody clicked anything. A plugin may
@@ -248,22 +277,15 @@ export class Requests {
 
   // Only the trusted window's Confirm reaches here, which the router checks first. The security view says whether the
   // click counts, from how long the request has been first in line and what was typed. One whose state moved since the
-  // request is dropped as stale
-  confirm(id: string, options: { typed?: string }): Promise<void> {
-    return this.host.exclusive(async () => {
-      const one = this.heldOne(id)
-      const head = this.head
-      const inLine: InLine = head === null || head.id !== id ? null : { waited: this.host.clock() - head.at, delayMs: this.host.delayMs }
-      const confirmed = this.confirmed(one.change, inLine, options.typed)
-      // A control's off waits for the view to be on again, where its word is asked
-      if (confirmed === 'locked') throw { code: 'not-granted' }
-      if (confirmed !== 'ok') throw { code: confirmed }
-      const fields = { ...fieldsOf(one.change, one.key), window: 'trusted' }
-      if (this.outlived(one) || await this.host.fingerprint(one.change) !== await one.fingerprint) {
-        this.drop(id)
-        void this.host.record('security.stale', fields)
-        throw { code: 'stale' }
-      }
+  // request is dropped as stale. A pick of another notes folder is looked at twice, before its wait and in its turn
+  // after it, so one cancelled or stale meanwhile applies nothing
+  async confirm(id: string, options: { typed?: string }): Promise<void> {
+    const { change } = this.heldOne(id)
+    const check = () => this.host.exclusive(async () => {
+      await this.counted(id, options.typed)
+    })
+    return this.host.ahead(change, check, () => this.host.exclusive(async () => {
+      const { one, fields } = await this.counted(id, options.typed)
       // Looked up again once the record landed: a request withdrawn or lapsed while it landed applies nothing
       const still = () => {
         this.lapse()
@@ -271,7 +293,26 @@ export class Requests {
       }
       await this.landThenApply(one.change, { ...fields, by: 'confirm' }, still)
       this.drop(id)
-    })
+    }))
+  }
+
+  // The held request a Confirm counts for now, with what its records say. Throws for a Confirm that counts nothing and
+  // drops a request gone stale. Only from inside exclusive
+  private async counted(id: string, typed: string | undefined): Promise<{ one: Held, fields: Record<string, Field> }> {
+    const one = this.heldOne(id)
+    const head = this.head
+    const inLine: InLine = head === null || head.id !== id ? null : { waited: this.host.clock() - head.at, delayMs: this.host.delayMs }
+    const confirmed = this.confirmed(one.change, inLine, typed)
+    // A control's off waits for the view to be on again, where its word is asked
+    if (confirmed === 'locked') throw { code: 'not-granted' }
+    if (confirmed !== 'ok') throw { code: confirmed }
+    const fields = { ...fieldsOf(one.change, one.key), window: 'trusted' }
+    if (this.outlived(one) || await this.host.fingerprint(one.change) !== await one.fingerprint) {
+      this.drop(id)
+      void this.host.record('security.stale', fields)
+      throw { code: 'stale' }
+    }
+    return { one, fields }
   }
 
   // The security view's word on a change a window asked for. Off, no security control goes off, a narrowing change

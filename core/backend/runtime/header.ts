@@ -11,6 +11,13 @@ export type Failure =
   | { action: 'relaunch', control: string, reason: string }
   | { action: 'stopped', mode: StoppedMode, box: boolean }
 
+// The most a quit the human asked for waits after core.quitting before its windows close, for the notes to be saved and
+// the drafts kept. It goes on sooner once every open editor said its drafts are kept, so only a slow disk waits. 5 s
+// holds writes of about a second each, as seen on a busy machine, and still ends a quit whose save never does. The
+// windows are off the screen meanwhile. A pick of another notes folder waits as long at most for the same work, on the
+// screen
+export const DRAFT_GRACE_CAP_MS = 5000
+
 // drawer says the plugin holds a ui item, so the runtime gives its worker a port to each editor page as well
 // files and frames come only with drawer: the bytes the plugins manager checked, which serve the plugin's frames and icons
 export type WorkerStart = {

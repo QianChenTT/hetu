@@ -44,6 +44,9 @@ export type WireOptions = {
   onFailure?: (failure: Failure) => void
   // How long a request must be first in line before its Confirm counts, the input delay unless a test names another
   confirmDelayMs?: number
+  // How long a pick of another notes folder waits for the editor's notes to close, the quit's grace unless a test names
+  // another
+  leaveCapMs?: number
   // The OS's bin, for the luoshu's remove
   trash?: (absolute: string) => Promise<void>
   // Another notes folder is picked, for the runtime to end the tokens that name a note of the one before
@@ -160,6 +163,7 @@ export function wireCore(options: WireOptions): { pluginsManager: PluginsManager
     logWrites: () => options.booted.log.healthy,
     ...(options.onFailure !== undefined ? { onFailure: options.onFailure } : {}),
     ...(options.confirmDelayMs !== undefined ? { confirmDelayMs: options.confirmDelayMs } : {}),
+    ...(options.leaveCapMs !== undefined ? { leaveCapMs: options.leaveCapMs } : {}),
     ...(windows !== undefined ? { firstChanged: windows.dropPresses } : {}),
     ...(options.guardsFor !== undefined ? { guardsFor: options.guardsFor } : {}),
     ...(options.limited !== undefined ? { limited: options.limited } : {}),

@@ -45,10 +45,17 @@ export const MAX_CALL_TOPICS = 64
 
 // The topics the core sends, to windows only and never with a path: core.status says to read core.status again,
 // core.security that a security change was applied, core.quitting that hetu ends after a short grace, so a window can
-// keep a draft, and core.window, to one window alone, whether that window is maximized
-export const coreTopic = frozen({ status: 'core.status', security: 'core.security', quitting: 'core.quitting', window: 'core.window' } as const)
+// keep a draft, core.window, to one window alone, whether that window is maximized, and core.folderLeaving, to the
+// editor window alone, that another notes folder is about to be picked and how that ended
+export const coreTopic = frozen({ status: 'core.status', security: 'core.security', quitting: 'core.quitting', window: 'core.window', folderLeaving: 'core.folderLeaving' } as const)
 export const coreTopics = frozen(Object.values(coreTopic))
 export type CoreTopic = typeof coreTopics[number]
+
+// What core.folderLeaving says of a pick, each with the pick's number of this run and never a folder. leaving: the
+// notes are still in the folder before, so the editor saves, closes them and answers core.notesClosed with the number.
+// Then one end for each leaving: swapped once the folder picked is the one, stays when the pick came to nothing
+export const folderLeavingStates = frozen(['leaving', 'swapped', 'stays'] as const)
+export type FolderLeavingState = typeof folderLeavingStates[number]
 
 // A topic a subscriber names: one the core sends or a plugin's <id>.<name>. The core's other namespaces carry no
 // topic. events.dropped and events.ended reach every subscriber unasked
@@ -59,11 +66,11 @@ const topic = qualifiedName.refine(name => {
 }, 'not a topic')
 const topics = z.strictObject({ topics: z.array(topic).min(1).max(MAX_CALL_TOPICS) })
 
-// Who may call a core action: any caller, a hetu window, the trusted window, the door, the utility
+// Who may call a core action: any caller, a hetu window, the trusted window, the editor window, the door, the utility
 // process the core started, or the plugin the root of a chain called, under that call, when the chain carries a pair. The floor decides
 // these and never the gate, so a failed gate can't block the way out. A value the floor has no rule for refuses every
 // caller
-export type CoreFrom = 'any' | 'windows' | 'trusted' | 'door' | 'pair'
+export type CoreFrom = 'any' | 'windows' | 'trusted' | 'editor-window' | 'door' | 'pair'
 
 // Why a utility half refused a request at its door, the only reasons core.refused takes: the Host, an Origin or a
 // Sec-Fetch-Site, the route or method, a size, the rate, the token, bytes or headers that don't parse and a request
@@ -164,6 +171,13 @@ const coreTable = {
   },
   // What a window's banner shows, read again whenever core.status is sent
   'core.status': { from: 'windows', args: nothing },
+  // The editor window closed its notes for the pick core.folderLeaving named, every save ended and what it couldn't save
+  // kept as a draft. invalid for a pick this load was never told of
+  'core.notesClosed': { from: 'editor-window', args: z.strictObject({ pick: z.int().positive() }) },
+  // An id of the notes folder picked now, which the editor keeps its drafts under. A keyed hash of the folder's real
+  // path, so it says nothing of the path. null with no folder picked, a folder with no real path or a key that can't be
+  // kept. stale when another folder was picked meanwhile. No plugin, no frame and no other window is ever answered it
+  'core.folderId': { from: 'editor-window', args: nothing },
   // The event log the core writes: each file's chain as history reads it and whether the open file checks out. A
   // window only, until the first-party shipper, which log.read is kept for
   'log.segments': { from: 'windows', args: nothing },
@@ -491,6 +505,8 @@ export type StateKind = 'switches' | 'luoshu' | 'plugins'
 export type ActionResults = InstallResults & {
   'core.self': Caller
   'core.status': CoreStatus
+  'core.notesClosed': null
+  'core.folderId': { id: string | null }
   'security.list': SecurityList
   'security.request': { applied: true } | { held: string }
   'gate.filterReadable': string[]

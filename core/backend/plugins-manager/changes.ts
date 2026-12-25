@@ -166,10 +166,10 @@ export abstract class PluginsChanges extends PluginsInventory {
   // change raises the grants snapshot by one. Requests reach it through the Confirm, tests and the plugins manager's own reconcile
   // directly. An ask for a pair's items, which only the core raises, applies as its Confirm would
   apply(input: Change): Promise<void> {
-    return this.serial(async () => {
+    return this.leaving.ahead(input, () => Promise.resolve(), () => this.serial(async () => {
       const change = input.kind === 'identity.ask' ? identityAsk.parse(input) : changeSchema.parse(input)
       await this.applyNow(change, true)
-    })
+    }))
   }
 
   // confirm is whether the human clicked the change's Confirm, false for one Confirm-off or its narrowing applied at once
@@ -245,6 +245,27 @@ export abstract class PluginsChanges extends PluginsInventory {
     }
   }
 
+  // An editor window closed its notes for a pick. invalid for one its load was never told of
+  protected notesClosed(from: Caller, pick: number): null {
+    if (!this.link.notesClosed(from, pick)) throw { code: 'invalid' }
+    return null
+  }
+
+  // The id of the notes folder picked now, for the editor window alone, which the floor holds it to. With no key to be
+  // kept there is none. The router hears that the window was answered, whatever the id, so it is never locked out for
+  // want of one
+  protected async folderId(from: Caller): Promise<{ id: string | null }> {
+    const { picks } = this
+    const folder = this.state.luoshu?.folder
+    const id = folder === undefined ? null : await this.folderIds.of(folder).catch(() => {
+      this.note('fault', { plugin: 'plugins-manager', step: 'folderId' })
+      return null
+    })
+    if (picks !== this.picks) throw { code: 'stale' }
+    this.link.folderIdAnswered(from)
+    return { id }
+  }
+
   // Another notes folder, or the one already picked handed over again. Once its write landed, in one step with no await
   // between:
   // 1. for another folder, what was begun under the one before ends, while the modules still hold that one. A request
@@ -253,7 +274,9 @@ export abstract class PluginsChanges extends PluginsInventory {
   // 3. the luoshu's subscribers are told to read again, for another folder, whose notes none of them knows, or when a
   //    module failed or recovered on the folder, since one that asked a failed module got no answer
   // 4. the bump, with which exec takes the folder and what requires a module that failed or recovered moves
+  // An editor window has had its time to close its notes by then. A quit that began since drops the pick
   protected async pick(folder: string): Promise<void> {
+    this.leaving.refuseOnceQuitting()
     const before = this.state.luoshu?.folder
     const another = folder !== before
     // Begun before the write, so a drive that answers has by the time exec takes the folder
@@ -263,7 +286,7 @@ export abstract class PluginsChanges extends PluginsInventory {
     this.state = { ...this.state, luoshu: { folder } }
     if (another) {
       this.picks++
-      this.leaveFolder()
+      this.endForFolder()
     }
     const moved = this.modules.picked()
     if (another || moved) this.readAgain()
@@ -273,8 +296,9 @@ export abstract class PluginsChanges extends PluginsInventory {
   // What the human or a plugin began while the folder before was picked: the open calls first, so none can ask or act
   // after the rest went, then each ask for a pair's items, which the human read with that folder in mind and which no
   // Cancel of theirs ends, so no pause follows, then the items the pairs hold, then the runtime's tokens naming a note.
-  // One that fails is a fault and the pick goes on, since it is written
-  private leaveFolder(): void {
+  // One that fails is a fault and the pick goes on, since it is written. Before them all the router takes the folder from
+  // each editor window that hasn't closed its notes
+  private endForFolder(): void {
     const ended = (plugin: string, step: () => void) => {
       try {
         step()
@@ -282,6 +306,7 @@ export abstract class PluginsChanges extends PluginsInventory {
         this.note('fault', { plugin, step: 'endForPick' })
       }
     }
+    ended('router', () => this.leaving.swapped())
     ended('router', () => this.link.endForPick(folderModules))
     ended('plugins-manager', () => this.requests.withdraw(change => change.kind === 'identity.ask'))
     ended('plugins-manager', () => this.pairsLeaveFolder())
