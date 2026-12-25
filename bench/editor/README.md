@@ -59,7 +59,7 @@ The harness's own tests and two of the bench's (its end marker and its live relo
 node build/main.ts && ../node_modules/.bin/vitest run --config test/look/vitest.config.ts rest reload bench
 ```
 
-The look run over every state at three sizes, checked for movement with no input, blank stretches, cut text and tab picking. It takes over 20 minutes and runs only with `HETU_EDITOR_LOOK` set. **The whole run fails today**, on the page as it is: tab names and one menu name are cut, and things outside the note move as a tab is picked. A failure past those is new:
+The look run over every state at three sizes, checked for movement with no input, blank stretches, cut text and tab picking. It takes over 20 minutes and runs only with `HETU_EDITOR_LOOK` set. **The whole run fails today**, on the page as it is: tab names, the title of a very long name and one menu name are cut, and things outside the note move as a tab is picked. A failure past those is new:
 
 ```
 node build/main.ts && HETU_EDITOR_LOOK=1 ../node_modules/.bin/vitest run --config test/look/vitest.config.ts editor.look

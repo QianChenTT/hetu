@@ -8,8 +8,8 @@ import { atRest, lookWindow, REST_BOUND } from './look.ts'
 // The editor window's bench in the shared look script (look.ts): its three inputs and nothing else. It starts a bench server
 // of its own. It reads every state at three sizes, over 20 minutes, so it runs only where HETU_EDITOR_LOOK is set and never
 // as part of another look run.
-// The whole run fails today, on the page as it is: tab names and one menu name are cut, and things outside the note move as a
-// tab is picked. A failure past those is new
+// The whole run fails today, on the page as it is: tab names, the title of a very long name and one menu name are cut, and
+// things outside the note move as a tab is picked. A failure past those is new
 
 // The longest the bench takes to start the state's plugins, draw their first and do its steps. A healthy state is done in a few
 // seconds (its notes open in under a second, a plugin says ready in about one), so 60 s is far past it and only a start that never
