@@ -144,6 +144,74 @@ describe('a key a view declares as its shortcut', () => {
   })
 })
 
+// Threat 109: main passes on from a plugin's frame only what the page tells it here
+describe('the shortcuts main is told to take out of plugins\' frames', () => {
+  const told = (core: ReturnType<typeof fakeCore>) => core.calls('editor.shortcuts').map(call => (call.args as { keys: string[] }).keys)
+
+  it('are the ones views declare while each opens its view, told once a change', async () => {
+    const verbs = { quick: held, other: held }
+    const { core, drawer, connect } = drawerWith(verbs, [quick('quick'), quick('other', 'Mod-F2')])
+    await connect('quick')
+    drawer.tellShortcuts()
+    await connect('other')
+    expect(told(core)).toEqual([['Mod-p'], ['Mod-F2', 'Mod-p']])
+    verbs.other = ['ui.view']
+    drawer.forget()
+    await settled()
+    drawer.end('quick', 1)
+    expect(told(core).slice(2)).toEqual([['Mod-p'], []])
+  })
+
+  it('are never a key a plugin binds for notes', async () => {
+    const { core, connect } = drawerWith({ quick: held, other: held }, [quick('quick')])
+    await connect('quick')
+    const other = await connect('other')
+    expect(await other.call('editor.bind', { bindings: [{ key: 'Alt-@', command: 'x' }, { key: 'Mod-k', command: 'y' }] })).toMatchObject({ ok: true })
+    expect(told(core)).toEqual([['Mod-p']])
+  })
+
+  it.each(['a second plugin that declares it', 'a plugin that binds it'])('leave out a key with %s, until the human picks the one whose view it opens', async how => {
+    const { core, drawer, settings, connect } = drawerWith({ quick: held, other: held }, how.includes('declares') ? [quick('quick'), quick('other')] : [quick('quick')])
+    await connect('quick')
+    const other = await connect('other')
+    if (how.includes('binds')) await other.call('editor.bind', { bindings: [{ key: 'Mod-p', command: 'x' }] })
+    expect(told(core)).toEqual([['Mod-p'], []])
+    settings.keyOwners = { 'Mod-p': 'quick' }
+    drawer.tellShortcuts()
+    expect(told(core).slice(2)).toEqual([['Mod-p']])
+  })
+
+  it('open the view when main took one, and a key that is only a binding by then fires no command', async () => {
+    const { drawer, focused, connect } = drawerWith({ quick: held, other: held }, [quick('quick')])
+    await connect('quick')
+    const other = await connect('other')
+    await other.call('editor.bind', { bindings: [{ key: 'Mod-k', command: 'y' }] })
+    expect(drawer.shortcutKey('Mod-p')).toBe(true)
+    expect(focused).toEqual([['v1', 'query']])
+    expect(drawer.shortcutKey('Mod-k')).toBe(false)
+    await settled()
+    expect(other.sent.filter(message => message.topic === 'editor.command')).toEqual([])
+  })
+})
+
+describe('a shortcut main took out of a frame', () => {
+  it.each([true, false])('takes the frame\'s let-in and its focus before the view opens, whether one opens (%s) or not', opens => {
+    const done: string[] = []
+    const views = new ShortcutViews({
+      ui: {} as never, layers: {} as never, mac: false, toNote: () => void done.push('note'),
+      move: focus => {
+        done.push('own move')
+        focus()
+      },
+      drawer: { shortcutKey: key => done.push(`key ${key}`) > 0 && opens },
+      frames: { shortcutTaken: moves => void done.push(`ended ${String(moves)}`) },
+      rest: () => void done.push('title'),
+    })
+    views.taken('Mod-p', 3)
+    expect(done).toEqual(['ended 3', 'own move', 'title', 'key Mod-p'])
+  })
+})
+
 const view = (instance: string, name: string, extra: Partial<LayoutView> = {}): LayoutView => ({
   instance, owner: 'p', view: name, kind: 'view', title: name, size: {}, priority: null, favorite: null, down: false, opens: false, ...extra,
 })
@@ -404,6 +472,7 @@ describe('the instance the shortcut leads to', () => {
       ui: { views: { get: find, all: () => all, owner: () => 'quick' } } as never,
       layers: { place() {}, treeOf: (_owner: string, instance: string) => ({ root: find(instance)?.root, node: () => null }) } as never,
       mac: false, move: focus => focus(), toNote: () => {}, rest: () => void focused.push('title'),
+      drawer: { shortcutKey: () => false }, frames: { shortcutTaken: () => {} },
     }).opened('v3', 'query')
     return focused
   }
@@ -447,6 +516,7 @@ describe('Escape in a view with a shortcut', () => {
       ui: { views: { get: () => ({ spec: opens ? { opens: {} } : {} }) }, closeView: (id: string) => void done.push(`close ${id}`) } as never,
       layers: { place: () => void done.push('place'), treeOf: () => { throw new Error('unused') } } as never,
       mac: false, move: focus => focus(), toNote: () => void done.push('note'), rest: () => void done.push('title'),
+      drawer: { shortcutKey: () => false }, frames: { shortcutTaken: () => {} },
     })
     const active = { closest: () => (instance === null ? null : { dataset: { hetuView: instance } }) } as unknown as Element
     const full = { key: 'Escape', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, isTrusted: true, isComposing: false, repeat: false, preventDefault: () => void done.push('prevented'), ...event }
