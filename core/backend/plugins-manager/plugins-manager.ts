@@ -156,8 +156,9 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
       }
     })
     const plugins = [...modules, ...listed].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : a.from < b.from ? -1 : 1))
+    const luoshu = this.state.luoshu?.folder ?? null
     const requests: HeldRequest[] = this.requests.changes().map(({ id, change }) => {
-      const { text, notes } = describeChange(change)
+      const { text, notes } = describeChange(change, luoshu)
       return {
         id, kind: change.kind, plugin: 'plugin' in change ? change.plugin : null, text, notes: [...notes, ...this.what(change)],
         type: this.requests.typed(change),
@@ -175,7 +176,7 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
         all: { ...switches.limits.all },
         plugins: Object.fromEntries(Object.entries(switches.limits.plugins).map(([id, set]) => [id, { ...set }])),
       },
-      luoshu: this.state.luoshu?.folder ?? null,
+      luoshu,
       requests,
       identities: this.listedIdentities(),
       stopped: this.stoppedMode,

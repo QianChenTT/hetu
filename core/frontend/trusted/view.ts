@@ -3,6 +3,7 @@
 // quoted scope
 import { coreTopic, type HeldRequest, type ListedIdentity, type ListedPlugin, type SecurityList, type StoppedMode } from '../../api/actions.ts'
 import { changeEffect, type Change } from '../../api/changes.ts'
+import { folderSwitchLines } from '../../api/folder-switch.ts'
 import { limitNames, defaultLimits, type LimitName } from '../../api/limits.ts'
 import { type Denial, isRead, limitLabels, waitsForApprove } from '../../api/trusted.ts'
 import { grantView } from './grants.ts'
@@ -70,6 +71,8 @@ export type Screen = {
   luoshu: string
   // Whether a folder picked waits for its Confirm
   folderWaits: boolean
+  // What picking another folder does, said under each button that picks one
+  folderSwitch: string[]
   installNote: string
   // Each pair with its Revoke, a revoked one with none, then what the list holds
   identities: { rows: IdentityRow[], about: string, empty: string }
@@ -244,6 +247,7 @@ export function screen(
     limitFor: list.plugins.filter(plugin => plugin.from === 'folder').map(plugin => plugin.id),
     luoshu: list.luoshu ?? 'none picked',
     folderWaits: folderWaits(list),
+    folderSwitch: folderSwitchLines(list.luoshu),
     installNote: INSTALL_LINE,
     identities: { rows: list.identities.map(identityRow), about: IDENTITIES_LINE, empty: NOTHING_CONNECTED },
     installing: installBox(flow),
