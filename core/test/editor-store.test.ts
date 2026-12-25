@@ -1,9 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { NoteNotice } from '../frontend/editor/note-types.ts'
 import { EditorStore, noticeOf, titleText } from '../frontend/editor/store.ts'
-import { encodeName } from '../frontend/editor/tab-name.ts'
 
-const named = (path: string, unsaved = false) => encodeName({ path, unsaved, gone: false })
+const named = (path: string, unsaved = false) => ({ path, unsaved, gone: false })
 
 // The store over notes named by a map the test changes, as the open notes' paths and unsaved marks change
 function made() {
@@ -18,7 +17,7 @@ const notice = (instance: string, kind: 'stale' | 'locked' = 'stale'): NoteNotic
 describe('the editor window\'s store', () => {
   it('starts with no note, no layer, no failure, no notice and an empty banner', () => {
     expect(made().store.snapshot()).toEqual({
-      current: null, names: new Map(), failed: null, layer: null, menu: null, notices: new Map(), banner: { lines: [], notices: [] },
+      current: null, labels: new Map(), failed: null, layer: null, menu: null, notices: new Map(), banner: { lines: [], notices: [] },
       raw: { box: { left: 0, top: 0, width: 0, height: 0 }, title: '', text: '', recent: [], pick: null },
     })
   })
@@ -77,23 +76,36 @@ describe('the editor window\'s store', () => {
     expect(titleText(store.snapshot())).toBe('No note open')
   })
 
-  it('holds the name of each open note, one opened behind and one moved behind told as a change', () => {
+  it('holds the label of each open note, one opened behind and one moved behind told as a change', () => {
     const { names, store } = made()
     const heard: [string, string][][] = []
-    store.watch(state => state.names, now => heard.push([...now]))
+    store.watch(state => state.labels, now => heard.push([...now].map(([id, label]) => [id, label.path])))
     store.setCurrent('n1')
     store.noteChanged('n2')
-    expect(heard).toEqual([[['n1', named('a.md')]], [['n1', named('a.md')], ['n2', named('b.md')]]])
+    expect(heard).toEqual([[['n1', 'a.md']], [['n1', 'a.md'], ['n2', 'b.md']]])
     const before = store.snapshot()
     names.set('n2', named('moved.md'))
     store.noteChanged('n2')
-    expect(heard[2]).toEqual([['n1', named('a.md')], ['n2', named('moved.md')]])
-    expect(before.names.get('n2')).toBe(named('b.md'))
+    expect(heard[2]).toEqual([['n1', 'a.md'], ['n2', 'moved.md']])
+    expect(before.labels.get('n2')!.path).toBe('b.md')
     expect(titleText(store.snapshot())).toBe('a.md')
     // No name of its own, or the same names, changes nothing
     store.noteChanged('n9')
     store.setLayer('raw')
     expect(heard).toHaveLength(3)
+  })
+
+  it('works out no name again at an edit that changes none, with 100 notes open', () => {
+    const names = new Map(Array.from({ length: 100 }, (_, at) => [`n${at}`, named(`a note with a long name ${at}.md`)]))
+    const store = new EditorStore(id => ({ ...names.get(id)! }))
+    for (const id of names.keys()) store.noteChanged(id)
+    const before = store.snapshot().labels
+    const segmented = vi.spyOn(Intl.Segmenter.prototype, 'segment')
+    store.typed('n7')
+    store.noteChanged('n8')
+    expect(segmented).not.toHaveBeenCalled()
+    expect(store.snapshot().labels).toBe(before)
+    segmented.mockRestore()
   })
 
   it('says a failed open over the note\'s name until a note is shown, the same one too, the human types or a note is at its path', () => {

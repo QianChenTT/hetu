@@ -7,7 +7,6 @@ import { OpenLayers } from '../frontend/ui/open-layers.ts'
 import { WindowButtons, WindowControls, WindowState } from '../frontend/lib/window-bar.tsx'
 import type { NoteNotice } from '../frontend/editor/note-types.ts'
 import { EditorStore } from '../frontend/editor/store.ts'
-import { encodeName } from '../frontend/editor/tab-name.ts'
 
 // What the editor window's core layer draws from the store, drawn to markup with no DOM. Focus, a press under a redraw
 // and a draw that throws are end to end
@@ -18,7 +17,7 @@ const TEXT = '&lt;b onload=x&gt;&amp;&quot;'
 function made(nameOf: (instance: string) => string | null = id => `${id}.md`) {
   const store = new EditorStore(id => {
     const path = nameOf(id)
-    return path === null ? null : encodeName({ path, unsaved: false, gone: false })
+    return path === null ? null : { path, unsaved: false, gone: false }
   })
   const did: unknown[] = []
   const title = createRef<HTMLElement>()
