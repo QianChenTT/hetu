@@ -118,6 +118,8 @@ async function started(context: TestContext): Promise<{ instance: Instance, edit
     },
     shortcut: () => instance.press(editor, 'Mod+p'),
     escape: () => instance.press(editor, 'Escape'),
+    typeIn: text => instance.keys(editor, text),
+    enterIn: () => instance.press(editor, 'Enter'),
     focusAt: () => editor.evaluate(() => {
       const active = document.activeElement
       if (active?.closest('.cm-editor') != null) return 'note' as const

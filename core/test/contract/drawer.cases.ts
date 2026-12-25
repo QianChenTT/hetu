@@ -1,5 +1,7 @@
 import { expect, it, type TestContext } from 'vitest'
+import type { Enter } from '../../api/ui.ts'
 import { OPEN_GRACE_MS, OPEN_HOLD_MS } from '../../api/ui-limits.ts'
+import { ENTER_WAIT_MS } from '../../frontend/editor/row-enter.ts'
 import type { Ask, Heard, ProbeLink } from './drawer-probe.ts'
 
 // The drawer as the probe plugin meets it: what its frame asks, what its worker asks and hears, each answer read
@@ -42,6 +44,9 @@ export type DrawerSide = {
   // The human pressed the shortcut the probe's finder declares, or Escape, wherever focus is but in a frame
   shortcut(): Promise<void>
   escape(): Promise<void>
+  // The human typed the text in the finder's input, which has focus, or pressed Enter in it
+  typeIn(text: string): Promise<void>
+  enterIn(): Promise<void>
   // Where focus is: the note, the finder's input, the finder itself or none of them
   focusAt(): Promise<'note' | 'input' | 'view' | null>
   // What the frame's script does through @hetu/sdk/frame
@@ -393,6 +398,58 @@ export function drawerCases(make: MakeDrawer): void {
     expect(await side.focusAt()).toBeNull()
     await side.shortcut()
     await until(() => side.focusAt(), 'view')
+  })
+
+  // a.md in front, the finder open with focus in its input, Enter standing for the row enter names and c typed
+  async function finding(side: DrawerSide, enter: Enter, submit?: Enter): Promise<void> {
+    await side.pressOpening(['a.md'])
+    await until(() => side.front(), 'a.md')
+    await side.shortcut()
+    expect(await side.ask({ op: 'finder', does: 'draw', enter, ...(submit === undefined ? {} : { submit }) })).toBeNull()
+    await until(() => side.focusAt(), 'input')
+    await side.typeIn('c')
+  }
+
+  // D-930, threat 107
+  it('opens the note on the row an input names as the human\'s at Enter, focus in the note and submit told', async context => {
+    const side = await make(context)
+    await finding(side, { node: 'row-c', typed: 'c' })
+    await side.enterIn()
+    await until(() => side.front(), 'c.md')
+    await until(() => side.focusAt(), 'note')
+    await until(() => side.humanPaths(), ['a.md', 'c.md'])
+    await until(async () => (await heardOf(side)).box, ['input c', 'submit c'])
+  })
+
+  it('opens the row of the draw that catches up with the text after Enter', async context => {
+    const side = await make(context)
+    await finding(side, { node: 'row-z', typed: '' }, { node: 'row-c', typed: 'c' })
+    await side.enterIn()
+    await until(() => side.front(), 'c.md')
+    await until(() => side.focusAt(), 'note')
+    await until(() => side.humanPaths(), ['a.md', 'c.md'])
+  })
+
+  it(`opens nothing for rows that catch up past ${ENTER_WAIT_MS} ms after Enter`, async context => {
+    const side = await make(context)
+    await finding(side, { node: 'row-z', typed: '' })
+    await side.enterIn()
+    await until(async () => (await heardOf(side)).box, ['input c', 'submit c'])
+    await side.wait(ENTER_WAIT_MS + 200)
+    expect(await side.ask({ op: 'finder', does: 'draw', enter: { node: 'row-c', typed: 'c' } })).toBeNull()
+    await side.wait(ENTER_WAIT_MS)
+    expect([await side.front(), await side.humanPaths(), await side.focusAt()]).toEqual(['a.md', ['a.md'], 'input'])
+  })
+
+  it('opens a row\'s note the plugin neither lists nor reads in front at Enter and never as the human\'s', async context => {
+    const side = await make(context)
+    await finding(side, { node: 'row-x', typed: 'c' })
+    await side.enterIn()
+    await until(() => side.focusAt(), 'note')
+    await side.wait(OPEN_HOLD_MS + 200)
+    // The fake side names no note the probe can't reach
+    expect(await side.front()).not.toBe('a.md')
+    expect(await side.humanPaths()).toEqual(['a.md'])
   })
 
   it('carries the frame\'s posts to the worker and the worker\'s posts to the frame, in order', async context => {
