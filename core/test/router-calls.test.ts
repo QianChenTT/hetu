@@ -1127,4 +1127,26 @@ describe('the open calls when another notes folder is picked', () => {
     expect(records.filter(({ action }) => action === 'luoshu.read').map(({ count }) => count)).toEqual([2])
     expect(JSON.stringify(log.records)).not.toContain('secret note text')
   })
+
+  // A storage key is no note and no command, so a record of its own would tell nothing a count doesn't, while a plugin
+  // that tries again in a loop would leave a line per try
+  it('joins the writes to storage and the cache refused in perform and records each refused note write and command by itself', async () => {
+    const { scribe, all, performing, recording, log } = picked({ now: () => 1_000_000 })
+    const twice = (action: string, args: unknown) => [scribe.call(action, args), scribe.call(action, args)]
+    const calls = [
+      ...twice('storage.set', { key: 'index', value: 1 }), ...twice('storage.delete', { key: 'index' }), ...twice('cache.set', { key: 'index', value: 1 }),
+      ...twice('luoshu.write', { path: 'notes/a.md', text: 'x' }), ...twice('exec.run', { command: ['C:/tools/make.exe'] }),
+    ]
+    await performing(calls.length)
+    for (const { end } of all.running) end(Promise.reject({ code: 'failed' }))
+    for (const call of calls) expect(code(await scribe.reply(call))).toBe('failed')
+    await recording.flush()
+    const records = log.events('audit.call').map(({ fields }) => [fields.action, fields.paths ?? fields.command, fields.code, fields.count])
+    expect(records.sort()).toEqual([
+      ['cache.set', undefined, 'failed', 2],
+      ['exec.run', '["C:/tools/make.exe"]', 'failed', 1], ['exec.run', '["C:/tools/make.exe"]', 'failed', 1],
+      ['luoshu.write', '["notes/a.md"]', 'failed', 1], ['luoshu.write', '["notes/a.md"]', 'failed', 1],
+      ['storage.delete', undefined, 'failed', 2], ['storage.set', undefined, 'failed', 2],
+    ])
+  })
 })
