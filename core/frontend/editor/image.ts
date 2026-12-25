@@ -4,18 +4,26 @@ import type { Mark } from '../../api/editor.ts'
 import { pathProblem } from '../../api/paths.ts'
 import { imageTypeOf } from '../../api/ui.ts'
 import { frontmatterEnd, linkTarget } from './markdown.ts'
+import { type Span, spanOver, unbroken } from './spans.ts'
 
 // The pictures of the notes folder a note's text names, for the drawer and the SDK's fake alike. A plugin says only
 // where one is and the file comes from the text, so a mark can't show a picture the note doesn't name. Working the file
 // out opens nothing: main judges the plugin's read of it and the luoshu the file it opens
 
-// path is the file's in the notes folder, spelled as an action takes it
-export type Image = { from: number, to: number, path: string }
+// path is the file's in the notes folder, spelled as an action takes it. alt is the words between the brackets as written,
+// less Markdown's escapes
+export type NoteImage = { from: number, to: number, path: string, alt: string }
+// owners are the plugins whose marks name it, in the order of their ids. Any one's read of the file shows it and no
+// other plugin's does
+export type MarkedImage = NoteImage & Span & { owners: string[] }
+
+const unescaped = (text: string) => text.replace(/\\([!-/:-@[-`{-~])/g, '$1')
 
 // The path an address names from the note's folder, or from the top of the notes folder after a slash. Null for one
-// that goes above the top, even to come back by the folder's name, which the page doesn't know, and for one that is no
-// picture's path. Its % is taken off once and first, so what is judged is what is asked for. Each name is judged before
-// a .. takes it away, so no web address, drive, server or backslash passes as the names after it
+// that goes above the top, even to come back by the folder's name, which the page doesn't know, for one ending in . or
+// .., which names a folder however it is called, and for one that is no picture's path. Its % is taken off once and first,
+// so what is judged is what is asked for. Each name is judged before a .. takes it away, so no web address, drive, server
+// or backslash passes as the names after it
 function imagePathOf(address: string, notePath: string): string | null {
   let text: string
   try {
@@ -26,7 +34,9 @@ function imagePathOf(address: string, notePath: string): string | null {
   }
   const top = text.startsWith('/')
   const names = top ? [] : notePath.split('/').slice(0, -1)
-  for (const name of (top ? text.slice(1) : text).split('/')) {
+  const steps = (top ? text.slice(1) : text).split('/')
+  if (['.', '..'].includes(steps.at(-1) as string)) return null
+  for (const name of steps) {
     if (name === '.') continue
     if (name === '..') {
       if (names.pop() === undefined) return null
@@ -44,11 +54,11 @@ function addressOf(image: SyntaxNode, doc: Text): string | null {
   const url = target === null ? undefined : image.getChildren('URL').find(each => each.from >= target)
   if (url === undefined) return null
   const text = doc.sliceString(url.from, url.to)
-  return (text.startsWith('<') ? text.slice(1, -1) : text).replace(/\\([!-/:-@[-`{-~])/g, '$1')
+  return unescaped(text.startsWith('<') ? text.slice(1, -1) : text)
 }
 
 // The picture the range is exactly, on one line and neither in frontmatter nor in a table, whose cells are drawn as text
-function imageAt(tree: Tree, doc: Text, from: number, to: number, notePath: string): Image | null {
+function imageAt(tree: Tree, doc: Text, from: number, to: number, notePath: string): NoteImage | null {
   if (to > doc.length || from <= frontmatterEnd(doc) || doc.lineAt(from).to < to) return null
   let node: SyntaxNode | null = tree.resolveInner(from, 1)
   while (node !== null && node.name !== 'Image') node = node.parent
@@ -56,16 +66,49 @@ function imageAt(tree: Tree, doc: Text, from: number, to: number, notePath: stri
   for (let over = node.parent; over !== null; over = over.parent) if (over.name === 'Table') return null
   const address = addressOf(node, doc)
   const path = address === null ? null : imagePathOf(address, notePath)
-  return path === null ? null : { from, to, path }
+  if (path === null) return null
+  const [open, close] = node.getChildren('LinkMark')
+  return { from, to, path, alt: unescaped(doc.sliceString(open.to, close.from)) }
 }
 
-// The pictures image marks name in the note at notePath, in the order of the text, once each however many mark one
-export function imagesOf(marks: readonly Mark[], doc: Text, tree: Tree, notePath: string): Image[] {
-  const at = new Map<string, Image | null>()
+// The pictures one plugin's image marks name in the note at notePath, in the order of the text, once each however many mark
+// one. Given the marks of several, whose picture each is would be lost
+export function imagesOf(marks: readonly Mark[], doc: Text, tree: Tree, notePath: string): NoteImage[] {
+  const at = new Map<string, NoteImage | null>()
   for (const mark of marks) {
     if (mark.kind !== 'image') continue
     const key = `${mark.from} ${mark.to}`
     if (!at.has(key)) at.set(key, imageAt(tree, doc, mark.from, mark.to, notePath))
   }
   return [...at.values()].filter(image => image !== null).sort((a, b) => a.from - b.from)
+}
+
+// The pictures the marks of each plugin draw over the note's text, in its order, once each with every plugin that marks it.
+// One inside another's words is left out, as is one whose edge a mark hides text or puts a widget over
+export function markedImages(owned: ReadonlyMap<string, readonly Mark[]>, doc: Text, tree: Tree, notePath: string): MarkedImage[] {
+  const at = new Map<number, MarkedImage>()
+  for (const [owner, marks] of [...owned].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    for (const image of imagesOf(marks, doc, tree, notePath)) {
+      // An image of the parse is the only one starting at its place
+      const found = at.get(image.from)
+      if (found === undefined) at.set(image.from, { ...image, drawFrom: image.from, owners: [owner] })
+      else found.owners.push(owner)
+    }
+  }
+  if (at.size === 0) return []
+  let end = -1
+  const outer = [...at.values()].sort((a, b) => a.from - b.from).filter(({ from, to }) => {
+    if (from < end) return false
+    end = to
+    return true
+  })
+  return unbroken(outer, [...owned.values()].flat())
+}
+
+// Whether a drawn picture is over text the mark hides or over its widget, which is not drawn then. A widget at a point at
+// the picture's edge is
+export function underImage(images: readonly MarkedImage[], mark: Mark): boolean {
+  if (images.length === 0 || (mark.kind !== 'hide' && mark.kind !== 'widget')) return false
+  const over = spanOver(images, mark.from)
+  return over !== undefined && mark.to <= over.to && (mark.to > mark.from || (mark.from > over.from && mark.to < over.to))
 }
