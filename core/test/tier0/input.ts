@@ -104,7 +104,11 @@ export const watchInput = (app: ElectronApplication) => app.evaluate(({ app, web
       prevent()
     }
   }
+  // A window listed below may still say it was made, and a second watch on it would count each click and key twice
+  const watched = new WeakSet<Electron.WebContents>()
   const watch = (contents: Electron.WebContents) => {
+    if (watched.has(contents)) return
+    watched.add(contents)
     contents.prependListener('before-input-event', (event, input) => noted(event, { url: contents.getURL(), kind: 'key', type: input.type, key: input.key, meta: input.meta, control: input.control }))
     contents.prependListener('before-mouse-event', (event, mouse) => {
       if (mouse.type === 'mouseDown' || mouse.type === 'mouseUp') noted(event, { url: contents.getURL(), kind: 'mouse', type: mouse.type, x: mouse.globalX, y: mouse.globalY })
