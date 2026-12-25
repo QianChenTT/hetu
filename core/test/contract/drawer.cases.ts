@@ -404,6 +404,9 @@ export function drawerCases(make: MakeDrawer): void {
   async function finding(side: DrawerSide, enter: Enter, submit?: Enter): Promise<void> {
     await side.pressOpening(['a.md'])
     await until(() => side.front(), 'a.md')
+    // Focus out of the frame, where no key for the page goes
+    await side.topClick()
+    await until(() => side.focusAt(), 'note')
     await side.shortcut()
     expect(await side.ask({ op: 'finder', does: 'draw', enter, ...(submit === undefined ? {} : { submit }) })).toBeNull()
     await until(() => side.focusAt(), 'input')

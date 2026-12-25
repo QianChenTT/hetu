@@ -130,6 +130,29 @@ describe('Enter in an input that names a row', () => {
     expect(await editor.locator('#title').innerText()).toMatch(/^a\.md/)
   })
 
+  it('scrolls the row the plugin names into sight, and nothing for the same row drawn again', async () => {
+    const { editor, worker } = await found()
+    const name = (at: number) => worker.evaluate(at => {
+      const scope = globalThis as unknown as Scope & { ctx: { ui: { views: { draw(instance: string, tree: object): Promise<unknown> } } } }
+      return scope.ctx.ui.views.draw(scope.heard.at(-1)!.instance, { kind: 'box', id: 'root', children: [
+        { kind: 'input', id: 'field', value: '', enter: { node: `row-${at}`, typed: 'me' }, style: { width: '150px', height: '24px' } },
+        { kind: 'list', id: 'rows', rowHeight: 20, style: { height: '100px' }, rows: Array.from({ length: 80 }, (_, row) => ({ kind: 'text', id: `row-${row}`, text: `Row ${row}` })) },
+      ] }).then(() => null)
+    }, at)
+    const top = () => editor.locator('.hetu-list').evaluate(list => list.scrollTop)
+    await name(0)
+    await until(async () => (await editor.locator('.hetu-list').count()) === 1)
+    await name(60)
+    await until(async () => await top() === 61 * 20 - 100)
+    await until(async () => (await editor.getByText('Row 60', { exact: true }).count()) === 1)
+    expect(await focus(editor)).toBe('input')
+    await editor.locator('.hetu-list').evaluate(list => void (list.scrollTop = 0))
+    await name(60)
+    // A late scroll would show within this time, so 200 ms is given before the list is read
+    await tick(200)
+    expect(await top()).toBe(0)
+  })
+
   it('waits for the rows of the text typed, and opens none once the human typed on', async () => {
     const { editor, worker } = await found(true)
     const catchUp = (typed: string) => worker.evaluate(typed => {

@@ -99,9 +99,13 @@ const fake: MakeDrawer = async context => {
       pageKey()
       if (drawer.escape()) inNote = true
     },
-    typeIn: async text => void drawer.typeIn(finder(), 'query', text),
+    typeIn: async text => {
+      pageKey()
+      drawer.typeIn(finder(), 'query', text)
+    },
     // Focus goes to the note once it left the finder
     enterIn: async () => {
+      pageKey()
       drawer.enterIn(finder(), 'query')
       inNote = true
     },

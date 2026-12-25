@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { UiNode } from '../api/ui.ts'
+import type { Enter, UiNode } from '../api/ui.ts'
 import { type DrawHooks, TreeView } from '../frontend/editor/draw.ts'
 import { type FakeElement, FakePage } from './page-fakes.ts'
 
-// What a draw does to focus. How it looks is end to end
+// What a draw does to focus and to a list's scroll. How it looks is end to end
 
 let page: FakePage
 beforeEach(() => {
@@ -55,5 +55,50 @@ describe('focus as its node is drawn again', () => {
     // Nor does the input get it back, drawn anew
     tree.render(box('root', [input]))
     expect(page.activeElement).toBe(page.body)
+  })
+})
+
+describe('the row Enter in an input stands for', () => {
+  // Rows of 20 pixels in a list 100 high, each a box with its name in it
+  const rows = (count: number, enter?: Enter): UiNode => box('root', [
+    { kind: 'input', id: 'field', value: '', ...(enter === undefined ? {} : { enter }) },
+    { kind: 'list', id: 'list', rowHeight: 20, rows: Array.from({ length: count }, (_, at) => box(`r${at}`, [{ kind: 'text', id: `n${at}`, text: `${at}` }])) },
+  ])
+  function listed(from: number) {
+    const { tree, at } = drawn()
+    tree.render(rows(50, { node: 'r0', typed: '' }))
+    at('field').focus()
+    Object.assign(at('list'), { clientHeight: 100, scrollTop: from })
+    const to = (node: string, typed = '', count = 50) => {
+      tree.render(rows(count, { node, typed }))
+      return at('list').scrollTop
+    }
+    return { tree, at, to }
+  }
+
+  it('is scrolled into sight as the plugin names another, no further than it takes, focus staying in the input', () => {
+    const { at, to } = listed(0)
+    expect(['r1', 'r4', 'r5', 'r6', 'r3', 'r1', 'r49', 'r0'].map(node => to(node))).toEqual([0, 0, 20, 40, 40, 20, 900, 0])
+    expect(page.activeElement).toBe(at('field'))
+  })
+
+  it('is found by a node inside its row too', () => {
+    expect(listed(0).to('n9')).toBe(100)
+  })
+
+  it('is scrolled back to once other text is typed, though it is the same row', () => {
+    expect(listed(500).to('r0', 'a')).toBe(0)
+  })
+
+  it('leaves the list where the human scrolled it with the same row named, one the tree lacks, none, or a list not laid out', () => {
+    const { tree, at, to } = listed(500)
+    expect(to('r0')).toBe(500)
+    tree.refresh()
+    expect(at('list').scrollTop).toBe(500)
+    expect(to('gone')).toBe(500)
+    tree.render(rows(50))
+    expect(at('list').scrollTop).toBe(500)
+    at('list').clientHeight = 0
+    expect(to('r3')).toBe(500)
   })
 })
