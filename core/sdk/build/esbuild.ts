@@ -362,21 +362,6 @@ export function checkHostReach(code: string): string[] {
   return problems
 }
 
-// The Node built-ins a host half imports that its manifest's node list doesn't name, from its own code or its
-// dependencies'. node names built-ins with or without node:
-export async function checkHostImports(entry: string, node: readonly string[]): Promise<string[]> {
-  const allowed = new Set(node.map(name => name.replace(/^node:/, '').split('/')[0]))
-  const result = await build({ entryPoints: [entry], bundle: true, platform: 'node', format: 'esm', write: false, metafile: true, logLevel: 'silent' })
-  const problems = new Set<string>()
-  for (const input of Object.values(result.metafile.inputs)) {
-    for (const item of input.imports) {
-      if (item.external !== true || !isBuiltin(item.path)) continue
-      if (!allowed.has(item.path.replace(/^node:/, '').split('/')[0])) problems.add(`${item.path} isn't in the manifest's node list`)
-    }
-  }
-  return [...problems].sort()
-}
-
 // The require a CommonJS dependency calls once bundled: esbuild's ESM output turns a require of a built-in into a stub
 // that throws unless a require is in scope, and a module loaded from a data: URL has none. This one is a default import
 // of each built-in the bundle names and a require that answers those names alone, with or without node:, so the bundle
