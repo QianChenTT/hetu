@@ -1,15 +1,14 @@
 import { execFileSync } from 'node:child_process'
-import { mkdir, readdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises'
+import { readdir, readFile, realpath, symlink } from 'node:fs/promises'
 import path from 'node:path'
 import type { ElectronApplication, Page, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
-import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, hashOf, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { rowOf } from '../trusted-rows.ts'
 import { FIRST_IN_LINE_WAIT } from '../waits.ts'
-import { cleanup, editorPage, launch, logged, pageAt, records, temp, tick, until, visibleWindows, workersPage, openByHand, setUp, writeOpener } from './helpers.ts'
+import { cleanup, editorPage, launch, logged, pageAt, records, temp, tick, until, visibleWindows, openByHand, setUp, writeOpener, addPlugin, builtWorker, dataWithNotes, pluginWorker, ready } from './helpers.ts'
 import { ask, type Reply } from '../drive.ts'
 
 afterEach(cleanup)
@@ -33,44 +32,22 @@ export default definePlugin({
 type Setup = { notes: Record<string, string>, plugins?: Record<string, Capability[]> }
 
 async function started(setup: Setup): Promise<{ app: ElectronApplication, editor: Page, dataDir: string, folder: string }> {
-  const folder = await temp()
-  for (const [name, text] of Object.entries(setup.notes)) {
-    await mkdir(path.dirname(path.join(folder, name)), { recursive: true })
-    await writeFile(path.join(folder, name), text)
-  }
-  const dataDir = await temp()
-  const store = new StateStore(dataDir)
-  await store.writeSwitches(defaultSwitches())
-  await store.writeLuoshu({ folder })
+  const { dataDir, folder } = await dataWithNotes(setup.notes)
   await writeOpener(dataDir)
   if (setup.plugins !== undefined) {
-    const source = await temp()
-    await writeFolder(source, { 'src/worker.ts': fixture })
-    const [built] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
+    const built = await builtWorker(fixture)
     for (const [id, granted] of Object.entries(setup.plugins)) {
-      const root = path.join(dataDir, 'plugins', id)
-      await writeFolder(root, filesFor(workerManifest(id, { capabilities: granted }), { 'worker.js': built.text }))
       // Approved with each item's first use confirmed, which the entry records. The start classes it again
-      await writeApproved(store, id, root, { granted, class: 4, confirmed: granted })
+      await addPlugin(dataDir, id, { capabilities: granted }, { 'worker.js': built }, { granted, class: 4, confirmed: granted })
     }
   }
-  const app = await launch(dataDir)
-  const editor = await editorPage(app)
-  await until(() => logged(dataDir, 'core.ready'))
-  for (const id of Object.keys(setup.plugins ?? {})) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
-  return { app, editor, dataDir, folder }
+  return { ...await ready(dataDir, Object.keys(setup.plugins ?? {})), dataDir, folder }
 }
 
 const shown = (editor: Page) => editor.locator('.editor:not([hidden]) .cm-content')
 
 // The human opens a note through quick open
 const open = openByHand
-
-async function pluginWorker(app: ElectronApplication, id: string): Promise<Worker> {
-  const page = await workersPage(app, id)
-  await until(() => page.workers().length === 1)
-  return page.workers()[0]
-}
 
 type Ctx = Record<string, Record<string, (...args: unknown[]) => Promise<unknown>>>
 type Driven = { ctx: Ctx, heard: unknown[] }

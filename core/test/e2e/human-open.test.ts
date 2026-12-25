@@ -1,12 +1,8 @@
-import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { ElectronApplication, Page, Worker } from 'playwright'
+import type { Page, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
-import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
-import { buildPlugin } from '../../sdk/build/esbuild.ts'
-import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
-import { cleanup, editorPage, launch, logged, slowReads, temp, tick, until, workersPage } from './helpers.ts'
+import { cleanup, slowReads, tick, until, addPlugin, builtWorker, dataWithNotes, pluginWorker, ready } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -42,34 +38,13 @@ export default definePlugin({
 type Scope = { ctx: { editor: Record<string, (...args: unknown[]) => Promise<unknown>> }, heard: string[], links: number, follows: string[] }
 const drive = <T>(worker: Worker, work: (scope: Scope) => Promise<T> | T) => worker.evaluate(`(${work.toString()})(globalThis)`) as Promise<T>
 
-async function pluginWorker(app: ElectronApplication, id: string): Promise<Worker> {
-  const page = await workersPage(app, id)
-  await until(() => page.workers().length === 1)
-  return page.workers()[0] as Worker
-}
-
 async function started(plugins: Record<string, { granted: Capability[], views?: object }>, a = 'alpha') {
-  const folder = await temp()
-  await writeFile(path.join(folder, 'a.md'), a)
-  await writeFile(path.join(folder, 'b.md'), 'beta')
-  await writeFile(path.join(folder, 'c.md'), 'gamma')
-  const dataDir = await temp()
-  const store = new StateStore(dataDir)
-  await store.writeSwitches(defaultSwitches())
-  await store.writeLuoshu({ folder })
-  const source = await temp()
-  await writeFolder(source, { 'src/worker.ts': fixture })
-  const [built] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
+  const { dataDir } = await dataWithNotes({ 'a.md': a, 'b.md': 'beta', 'c.md': 'gamma' })
+  const built = await builtWorker(fixture)
   for (const [id, plugin] of Object.entries(plugins)) {
-    const root = path.join(dataDir, 'plugins', id)
-    await writeFolder(root, filesFor(workerManifest(id, { capabilities: plugin.granted, ...(plugin.views === undefined ? {} : { views: plugin.views }) }), { 'worker.js': built.text }))
-    await writeApproved(store, id, root, { granted: plugin.granted })
+    await addPlugin(dataDir, id, { capabilities: plugin.granted, ...(plugin.views === undefined ? {} : { views: plugin.views }) }, { 'worker.js': built }, { granted: plugin.granted })
   }
-  const app = await launch(dataDir)
-  const editor = await editorPage(app)
-  await until(() => logged(dataDir, 'core.ready'))
-  for (const id of Object.keys(plugins)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
-  return { app, editor }
+  return ready(dataDir, Object.keys(plugins))
 }
 
 describe('the human\'s open', () => {

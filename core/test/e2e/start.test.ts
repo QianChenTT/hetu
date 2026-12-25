@@ -4,10 +4,8 @@ import type { Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
-import { buildPlugin } from '../../sdk/build/esbuild.ts'
-import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
 import { isAnyDraft, isKeptDraft } from '../draft-files.ts'
-import { cleanup, drivenApp, editorPage, exited, launch, logged, openByHand, pageAt, records, setUp, slowWrites, temp, until, visibleWindows, writeOpener } from './helpers.ts'
+import { cleanup, drivenApp, editorPage, exited, launch, logged, openByHand, pageAt, records, setUp, slowWrites, temp, until, visibleWindows, writeOpener, addPlugin, builtWorker, dataWithNotes } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -42,13 +40,10 @@ export default definePlugin({
 
 async function dataWith(plugins: Record<string, { code: string, granted?: Capability[], manifest?: object }>): Promise<string> {
   const dataDir = await temp()
-  const store = new StateStore(dataDir)
-  await store.writeSwitches(defaultSwitches())
+  await new StateStore(dataDir).writeSwitches(defaultSwitches())
   for (const [id, plugin] of Object.entries(plugins)) {
-    const root = path.join(dataDir, 'plugins', id)
     const granted = plugin.granted ?? []
-    await writeFolder(root, filesFor(workerManifest(id, { capabilities: granted, ...plugin.manifest }), { 'worker.js': plugin.code }))
-    await writeApproved(store, id, root, { granted })
+    await addPlugin(dataDir, id, { capabilities: granted, ...plugin.manifest }, { 'worker.js': plugin.code }, { granted })
   }
   return dataDir
 }
@@ -69,11 +64,9 @@ describe('the start', () => {
   })
 
   it('brings the editor a view of a plugin that says ready after the editor showed (EP-46.1)', async () => {
-    const source = await temp()
-    await writeFolder(source, { 'src/worker.ts': lateView })
-    const [built] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
+    const built = await builtWorker(lateView)
     const dataDir = await dataWith({
-      late: { code: built!.text, granted: [{ type: 'ui.view' }], manifest: { views: { board: { title: 'Board', kind: 'view' } } } },
+      late: { code: built, granted: [{ type: 'ui.view' }], manifest: { views: { board: { title: 'Board', kind: 'view' } } } },
     })
     const app = await launch(dataDir)
     const editor = await editorPage(app)
@@ -103,12 +96,7 @@ describe('the start', () => {
 describe('a start that fails once a quit started', () => {
   // A real box needs a person at the screen to close it, so the hook stands in for it and blocks main as it does
   it.skipIf(drivenApp !== undefined)('opens no error box, saves the note and ends by itself (EP-23.28)', async () => {
-    const folder = await temp()
-    await writeFile(path.join(folder, 'a.md'), 'alpha')
-    const dataDir = await temp()
-    const store = new StateStore(dataDir)
-    await store.writeSwitches(defaultSwitches())
-    await store.writeLuoshu({ folder })
+    const { dataDir, folder } = await dataWithNotes({ 'a.md': 'alpha' })
     await writeOpener(dataDir)
     const drafts = async () => (await readdir(path.join(dataDir, 'storage', 'window.editor')).catch(() => [])).filter(isAnyDraft)
     const type = async (editor: Page, text: string) => {

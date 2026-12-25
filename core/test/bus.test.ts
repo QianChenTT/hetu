@@ -797,6 +797,18 @@ describe('core.*', () => {
     expect(search.events()).toEqual([])
   })
 
+  it('sends core.showing to the trusted window alone, never to an editor or a plugin that asks for it (EP-88)', async () => {
+    const { router, way, trustedWay, search } = setup()
+    await way.ask('editor-1', 'events.subscribe', { topics: ['core.showing'] })
+    await trustedWay.ask('trusted', 'events.subscribe', { topics: ['core.showing'] })
+    expect(code(await search.ask('events.subscribe', { topics: ['core.showing'] }))).toBe('not-granted')
+    router.showing()
+    await settle()
+    expect(trustedWay.events().map(({ v, kind, seq, topic, ...rest }) => [topic, rest])).toEqual([['core.showing', {}]])
+    expect(eventShape.safeParse(trustedWay.events()[0]).success).toBe(true)
+    expect([way.events(), search.events()]).toEqual([[], []])
+  })
+
   it('tells each load of a window main\'s last word on that window once it subscribes, and nothing before main gave one', async () => {
     const { router, way, trustedWay } = setup()
     await trustedWay.ask('trusted', 'events.subscribe', { topics: ['core.window'] })

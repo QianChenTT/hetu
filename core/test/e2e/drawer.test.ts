@@ -4,11 +4,8 @@ import type { ElectronApplication, Page, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { held, type Run, type Sitting, summary } from '../../../scripts/measure-bridge.ts'
 import type { Capability } from '../../api/capabilities.ts'
-import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
-import { buildPlugin } from '../../sdk/build/esbuild.ts'
-import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { CORE_ANSWER, DRAWN, SETTLED } from '../waits.ts'
-import { cleanup, editorPage, exited, launch, logged, records, temp, tick, until, visibleWindows, workersPage, openByHand, writeOpener } from './helpers.ts'
+import { cleanup, exited, records, tick, until, visibleWindows, openByHand, writeOpener, addPlugin, builtWorker, dataWithNotes, pluginWorker, ready } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -156,59 +153,33 @@ export default definePlugin({
 type Load = { granted: Capability[], manifest?: object }
 type Setup = { notes: Record<string, string>, plugins?: Record<string, Capability[]>, loads?: Record<string, Load> }
 
-async function built(code: string): Promise<string> {
-  const source = await temp()
-  await writeFolder(source, { 'src/worker.ts': code })
-  const [one] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
-  return one.text
-}
-
 async function prepared(setup: Setup): Promise<{ dataDir: string, folder: string }> {
-  const folder = await temp()
-  for (const [name, text] of Object.entries(setup.notes)) await writeFile(path.join(folder, name), text)
-  const dataDir = await temp()
-  const store = new StateStore(dataDir)
-  await store.writeSwitches(defaultSwitches())
-  await store.writeLuoshu({ folder })
+  const { dataDir, folder } = await dataWithNotes(setup.notes)
   await writeOpener(dataDir)
   const plugins: [string, Load, string][] = []
   if (setup.plugins !== undefined) {
-    const code = await built(fixture)
+    const code = await builtWorker(fixture)
     for (const [id, granted] of Object.entries(setup.plugins)) plugins.push([id, { granted }, code])
   }
   if (setup.loads !== undefined) {
-    const code = await built(loads)
+    const code = await builtWorker(loads)
     for (const [id, load] of Object.entries(setup.loads)) plugins.push([id, load, code])
   }
   for (const [id, { granted, manifest }, code] of plugins) {
-    const root = path.join(dataDir, 'plugins', id)
-    await writeFolder(root, filesFor(workerManifest(id, { capabilities: granted, ...manifest }), { 'worker.js': code }))
-    await writeApproved(store, id, root, { granted })
+    await addPlugin(dataDir, id, { capabilities: granted, ...manifest }, { 'worker.js': code }, { granted })
   }
   return { dataDir, folder }
 }
 
 async function started(setup: Setup): Promise<{ app: ElectronApplication, editor: Page, dataDir: string, folder: string }> {
   const { dataDir, folder } = await prepared(setup)
-  const app = await launch(dataDir)
-  const editor = await editorPage(app)
-  await until(() => logged(dataDir, 'core.ready'))
-  for (const id of [...Object.keys(setup.plugins ?? {}), ...Object.keys(setup.loads ?? {})]) {
-    await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
-  }
-  return { app, editor, dataDir, folder }
+  const plugins = [...Object.keys(setup.plugins ?? {}), ...Object.keys(setup.loads ?? {})]
+  return { ...await ready(dataDir, plugins), dataDir, folder }
 }
 
 const shown = (editor: Page) => editor.locator('.editor:not([hidden]) .cm-content')
 
 const open = openByHand
-
-// A plugin's worker, once its ctx.editor has a port to this editor page
-async function pluginWorker(app: ElectronApplication, id: string): Promise<Worker> {
-  const page = await workersPage(app, id)
-  await until(() => page.workers().length === 1)
-  return page.workers()[0]
-}
 
 type Driven = { editor: Record<string, (...args: unknown[]) => Promise<unknown>>, follow: boolean, heard: unknown[], after?: string }
 
@@ -367,9 +338,7 @@ describe('the drawer', () => {
     await quit(editor, app)
     expect(await done).toBe(0)
     expect(await readFile(path.join(folder, 'a.md'), 'utf8')).toBe('base typed last')
-    const again = await launch(dataDir)
-    const next = await editorPage(again)
-    await until(() => logged(dataDir, 'core.ready'))
+    const { editor: next } = await ready(dataDir)
     await open(next, 'a.md')
     await until(async () => (await shown(next).innerText()) === 'base typed last')
     expect(await next.locator('#note-bar').isVisible()).toBe(false)

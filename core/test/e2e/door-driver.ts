@@ -1,10 +1,10 @@
 import path from 'node:path'
 import type { ElectronApplication, Page, Worker } from 'playwright'
 import type { StateStore } from '../../backend/boot/state.ts'
-import { buildHost, buildPlugin } from '../../sdk/build/esbuild.ts'
+import { buildHost } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeApproved, writeDoor, writeFolder } from '../plugins-manager-fakes.ts'
 import { APP_STARTED } from '../waits.ts'
-import { editorPage, launch, logged, temp, until, workersPage } from './helpers.ts'
+import { editorPage, launch, logged, temp, until, builtWorker, pluginWorker } from './helpers.ts'
 
 // A fake door driven through door.handle, its only way to a plugin. The fake door, once door.handle is held, calls it
 // with a body reporting what it did last, and the holder answers with the next command the test queued. Nothing calls
@@ -120,12 +120,10 @@ export async function installDoor(source: string, node: readonly string[] = []):
 
 // Writes the holder into dataDir's plugin folder, approved unsigned by its hash and holding door.handle
 export async function writeHolder(store: StateStore, dataDir: string): Promise<void> {
-  const source = await temp()
-  await writeFolder(source, { 'src/worker.ts': holder })
-  const [built] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
+  const built = await builtWorker(holder)
   const root = path.join(dataDir, 'plugins', HOLDER)
   const granted = [{ type: 'door.handle' as const }]
-  await writeFolder(root, filesFor(workerManifest(HOLDER, { capabilities: granted }), { 'worker.js': built!.text }))
+  await writeFolder(root, filesFor(workerManifest(HOLDER, { capabilities: granted }), { 'worker.js': built }))
   await writeApproved(store, HOLDER, root, { granted })
 }
 
@@ -134,9 +132,7 @@ export async function startedWith(dataDir: string, install: string): Promise<{ a
   const app = await launch(dataDir, { HETU_INSTALL_DIR: install })
   const editor = await editorPage(app)
   await until(() => logged(dataDir, 'plugin.started', { plugin: HOLDER }))
-  const page = await workersPage(app, HOLDER)
-  await until(() => page.workers().length === 1)
-  return { app, editor, dataDir, worker: page.workers()[0] as Worker }
+  return { app, editor, dataDir, worker: await pluginWorker(app, HOLDER) }
 }
 
 export type Report = {

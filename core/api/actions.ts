@@ -46,8 +46,9 @@ export const MAX_CALL_TOPICS = 64
 
 // The topics the core sends, to windows only and never with a path: core.status says to read core.status again,
 // core.security that a security change was applied, core.quitting that hetu ends after a short grace, so a window can
-// keep a draft, and core.window, to one window alone, whether that window is maximized
-export const coreTopic = frozen({ status: 'core.status', security: 'core.security', quitting: 'core.quitting', window: 'core.window' } as const)
+// keep a draft, core.window, to one window alone, whether that window is maximized, and core.showing, to the trusted
+// window alone, that main counts its delays anew until the page says again what is drawn
+export const coreTopic = frozen({ status: 'core.status', security: 'core.security', quitting: 'core.quitting', window: 'core.window', showing: 'core.showing' } as const)
 export const coreTopics = frozen(Object.values(coreTopic))
 export type CoreTopic = typeof coreTopics[number]
 
@@ -78,8 +79,11 @@ export const MAX_FIELDS_ASKED = 64
 // live: args.call names a live call delivered to the caller on the same way in, which the part serving the action gets
 // a view of. press: from the trusted window it approves a change, always for the Confirm and for a request or a folder
 // pick only while one can apply with no Confirm. Then it counts for nothing inside the window's input delay and needs a
-// press of the human's that main heard in that window just before
-export type CoreAction = { readonly from: CoreFrom, readonly args: z.ZodType, readonly live?: true, readonly press?: 'always' | 'while-unasked' }
+// press of the human's that main heard in that window just before. joins: like calls in one second are one audit record
+// with their count, though the namespace keeps each call's own
+export type CoreAction = {
+  readonly from: CoreFrom, readonly args: z.ZodType, readonly live?: true, readonly press?: 'always' | 'while-unasked', readonly joins?: true
+}
 
 // A provider action. capability null is a free action: the caller's own storage and cache and clearing locks, which the
 // provider keys by the caller the router names and a listing. scope names the argument the raw
@@ -189,6 +193,13 @@ const coreTable = {
   'app.maximize': { from: 'windows', args: nothing },
   'app.close': { from: 'windows', args: nothing },
   'app.relaunch': { from: 'trusted', args: nothing },
+  // The trusted page's word on what it shows: main's number of the showing as the page last heard it, its own number of
+  // the draw, the request whose Confirm is in it, null for none, and whether it is painted yet. Main counts both delays
+  // from a painted one and answers its own number with what is left of each
+  'app.drawn': {
+    from: 'trusted', joins: true,
+    args: z.strictObject({ showing: z.int().nonnegative(), draw: z.int().positive(), request: token.nullable(), painted: z.boolean() }),
+  },
   // The OS folder dialog over the trusted window, the folder picked then asked for as luoshu.pick in main, which waits
   // for the Confirm. Answers as security.request does, or null when the human cancelled
   'app.pickFolder': { from: 'trusted', args: nothing, press: 'while-unasked' },
@@ -524,6 +535,7 @@ export type ActionResults = InstallResults & {
   // when its lock ends in milliseconds since the epoch. A path no lock holds is left out
   'lock.held': { locks: { path: string, until: number }[] }
   'app.pickFolder': { applied: true } | { held: string } | null
+  'app.drawn': DelaysLeft
   'app.minimize': null
   'app.maximize': null
   'app.close': null
@@ -545,6 +557,12 @@ export type ActionResults = InstallResults & {
   'history.read': { text: string, version: string }
   'exec.run': ExecResult
 }
+
+// The page's word on what it shows, app.drawn's arguments: main's number of the showing as the page last heard it, the
+// page's own number of the draw, the request whose Confirm is in it and whether it is painted yet
+export type DrawnWord = { showing: number, draw: number, request: string | null, painted: boolean }
+// Main's answer: its number of the showing now, then the ms left of INPUT_DELAY_MS and of the request's FIRST_IN_LINE_MS
+export type DelaysLeft = { showing: number, input: number, confirm: number }
 
 // One commit as history.log lists it. author is who the change was made for, the caller's client when the call named
 // one, and committer the caller that asked for the commit

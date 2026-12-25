@@ -7,7 +7,8 @@ import type { LimitName } from './limits.ts'
 // keys.ts, which has none, so it adds no zod of its own. The page's bundle takes zod through the runtime imports its other files make of api/actions.ts and
 // api/ids.ts (see page-bundles.test.ts)
 
-// How long the trusted window takes no input after it shows or gains focus. A click or a key already on its way lands
+// How long the trusted window takes no input after it shows or gains focus. Main also counts it from the page's word that
+// what it shows is painted, which what approves a change waits for on the page (app.drawn). A click or a key already on its way lands
 // within a human reaction time of a few hundred ms, and two clicks are needed to turn anything, the first in line wait
 // below covering a double click. Main refuses an approving call inside it and the page greys its controls for the same
 // time (D-878)

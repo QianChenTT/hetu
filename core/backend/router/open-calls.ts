@@ -54,7 +54,7 @@ export function admitted(c: Context,
     scope: kind.kind === 'power' && kind.scope.paths === undefined ? kind.scope : undefined,
     refusedScope: undefined,
     coalesce: target.kind === 'action'
-      ? !target.each
+      ? !target.each || target.spec.joins === true
       : target.kind === 'provider' ? !target.spec.write : kind.kind === 'free',
     live: null,
     ended: new AbortController(),

@@ -33,6 +33,7 @@ describe('the core actions', () => {
       'app.maximize': 'windows',
       'app.close': 'windows',
       'app.relaunch': 'trusted',
+      'app.drawn': 'trusted',
       'app.pickFolder': 'trusted',
       'app.stagePicked': 'trusted',
       'core.findRelease': 'trusted',
@@ -124,6 +125,15 @@ describe('the core actions', () => {
     ['app.close', undefined, true],
     ['app.close', { window: 2 }, false],
     ['app.relaunch', undefined, true],
+    ['app.drawn', { showing: 0, draw: 1, request: 'req-1', painted: true }, true],
+    ['app.drawn', { showing: 3, draw: 1, request: null, painted: false }, true],
+    ['app.drawn', { showing: -1, draw: 1, request: null, painted: true }, false],
+    ['app.drawn', { showing: 1.5, draw: 1, request: null, painted: true }, false],
+    ['app.drawn', { showing: 1, draw: 0, request: null, painted: true }, false],
+    ['app.drawn', { showing: 1, draw: 1, painted: true }, false],
+    ['app.drawn', { showing: 1, draw: 1, request: null }, false],
+    ['app.drawn', { showing: 1, draw: 1, request: null, painted: true, seenMs: 1000 }, false],
+    ['app.drawn', undefined, false],
     ['gate.reach', { plugin: 'search', path: 'notes/a.md' }, true],
     ['gate.reach', { plugin: 'search', path: 'notes/../a.md' }, false],
     ['gate.reach', { plugin: 'Search', path: 'a.md' }, false],
@@ -251,7 +261,7 @@ describe('the core actions', () => {
 describe('the bus\'s actions', () => {
   it('serves subscribe, unsubscribe and publish in events, with the topics the core sends', () => {
     expect(Object.keys(eventActions)).toEqual(['events.subscribe', 'events.unsubscribe', 'events.publish'])
-    expect(coreTopics).toEqual(['core.status', 'core.security', 'core.quitting', 'core.window'])
+    expect(coreTopics).toEqual(['core.status', 'core.security', 'core.quitting', 'core.window', 'core.showing'])
     expect(Object.isFrozen(eventActions) && Object.isFrozen(coreTopics)).toBe(true)
     expect(Object.getPrototypeOf(eventActions)).toBeNull()
     // Acknowledging is the ack message, never a call
