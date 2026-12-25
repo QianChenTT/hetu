@@ -664,17 +664,19 @@ const kinds: Kind[] = [
       ['the guard list of format 1', switchesText({ guardsOff: [] })],
       ['dev mode as the boolean of format 1', switchesText({ devMode: true })],
       ['confirmOff that is not a boolean', switchesText({ confirmOff: 1 })],
-      ['the retired recordNothing that is not a boolean', switchesText({ recordNothing: 'no' })],
+      ['the retired recordNothing', switchesText({ recordNothing: true })],
       ['skipVerification that is not a boolean', switchesText({ skipVerification: 1 })],
       ['off as a string', switchesText({ off: 'gate' })],
       ['a first-party id in off', switchesText({ off: ['layout'] })],
+      ...['watchdog', 'leases', 'net', 'hidden-marks'].map((id): [string, string] => [`${id} in off, no core module any more`, switchesText({ off: ['gate', id] })]),
       ['an id outside the grammar in off', switchesText({ off: ['../net'] })],
       ['an id twice in off', switchesText({ off: ['gate', 'mcp-http-handler', 'gate'] })],
       ['a namespace no plugin holds in dev mode', switchesText({ devMode: ['ui'] })],
       ['an id outside the grammar in dev mode', switchesText({ devMode: ['Search'] })],
       ['an id twice in execAnyCommand', switchesText({ execAnyCommand: ['search', 'search'] })],
       ['more ids in execAnyCommand than a list holds', switchesText({ execAnyCommand: many(MAX_LISTED + 1, i => `p${i}`) })],
-      ['tombstones past what a list holds', switchesText({ removed: many(MAX_LISTED + 1, i => `p${i}`) })],
+      ['the tombstones an older build kept', switchesText({ removed: ['git'] })],
+      ['no tombstones in the list an older build kept', switchesText({ removed: [] })],
       ['an allowlist entry that is not a hash', switchesText({ allowUnsigned: ['abc'] })],
       ['an uppercase allowlist hash', switchesText({ allowUnsigned: ['A'.repeat(64)] })],
       ['an unknown constant', switchesText({ limits: { all: { messagesPerMinute: 5 }, plugins: {} } })],
@@ -741,6 +743,11 @@ const kinds: Kind[] = [
       })],
       ['bytes that are not UTF-8', badUtf8('{"format":3,"version":"1.0.', `","contentHash":"${HASH}","signer":null,"granted":[],"class":1,"enabled":true}`)],
       ...capabilityCases(capability => JSON.stringify({ format: 3, ...pluginIn({ granted: [capability] }) })),
+      // Beside a grant that still reads, so an entry is never read with only the old item left out
+      ...['ui.keys', 'ui.layout'].flatMap(type => ['granted', 'off', 'firstUse', 'confirmed'].map((field): [string, string] =>
+        [`${type}, a type of an older build, in ${field}`, JSON.stringify({ format: 3, ...pluginIn({ granted: [{ type: 'storage' }], [field]: [{ type }, { type: 'storage' }] }) })])),
+      ...['copy', 'restore'].map((cause): [string, string] =>
+        [`a notice owed for ${cause}, a cause of an older build`, JSON.stringify({ format: 3, ...pluginIn({ owed: { from: null, cause, by: 'search' } }) })]),
     ],
   },
 ]
@@ -760,6 +767,7 @@ describe.each(kinds)('the $name file', kind => {
     ['__proto__ at the top', validText.replace('{"format":3', '{"__proto__":{"confirmOff":true},"format":3')],
     ['nesting too deep to parse', `${'['.repeat(200000)}${']'.repeat(200000)}`],
     ['format 1, which no reader takes', validText.replace('{"format":3', '{"format":1')],
+    ['format 2, which no reader takes', validText.replace('{"format":3', '{"format":2')],
     ['format 0', validText.replace('{"format":3', '{"format":0')],
     ['a negative format', validText.replace('{"format":3', '{"format":-3')],
     ['a format that is not whole', validText.replace('{"format":3', '{"format":3.5')],
@@ -957,169 +965,11 @@ describe('newer formats', () => {
   })
 })
 
-// recordNothing, from before recording was a core module, reads once as recording switched off and is never written again
-describe('the retired recordNothing', () => {
-  it('reads true as recording in off and false as nothing, then writes the switches back without it', async () => {
-    await store.writeSwitches(noSwitches)
-    await plant(switchesPath(), JSON.stringify({ format: 3, ...noSwitches, off: ['gate'], recordNothing: true }))
-    const loaded = await store.load()
-    expect(loaded.suspect).toBe(false)
-    expect(loaded.state.switches).toEqual({ ...noSwitches, off: ['gate', 'recording'] })
-    await store.writeSwitches(loaded.state.switches)
-    expect(await readFile(switchesPath(), 'utf8')).not.toContain('recordNothing')
-    await plant(switchesPath(), JSON.stringify({ format: 3, ...noSwitches, off: ['recording'], recordNothing: true }))
-    expect((await store.load()).state.switches.off).toEqual(['recording'])
-    await plant(switchesPath(), JSON.stringify({ format: 3, ...noSwitches, recordNothing: false }))
-    expect((await store.load()).state.switches).toEqual(noSwitches)
-  })
-})
-
-// The watchdog and leases, core plugins before they were dropped, and net, a core plugin never built, may still be
-// switched off in a file: read with the id dropped. leases is a community plugin's id now, whose switch lives in its own
-// entry
-describe('the dropped core plugins', () => {
-  it.each(['watchdog', 'leases', 'net'])('reads a file naming %s in off with the id dropped and the rest of off kept, then writes the switches back without it', async id => {
-    await store.writeSwitches(noSwitches)
-    await plant(switchesPath(), JSON.stringify({ format: 3, ...noSwitches, devMode: ['alpha'], off: ['gate', id, 'mcp-http-handler'] }))
-    const loaded = await store.load()
-    expect(loaded.suspect).toBe(false)
-    expect(loaded.state.switches.off).toEqual(['gate', 'mcp-http-handler'])
-    expect(loaded.state.switches.devMode).toEqual(['alpha'])
-    await store.writeSwitches(loaded.state.switches)
-    expect(await readFile(switchesPath(), 'utf8')).not.toContain(id)
-  })
-})
-
-// Hidden marks, a core plugin in the editor page before it became a first-party worker, may still be switched off in a
-// file: read with the id dropped, never a suspect file, so it runs again
-describe('hidden marks off from when it ran in the page', () => {
-  it('reads a file naming it in off with the id dropped and the rest of off kept, then writes the switches back without it', async () => {
-    await store.writeSwitches(noSwitches)
-    await plant(switchesPath(), JSON.stringify({ format: 3, ...noSwitches, off: ['gate', 'hidden-marks', 'mcp-http-handler'] }))
-    const loaded = await store.load()
-    expect(loaded.suspect).toBe(false)
-    expect(loaded.state.switches.off).toEqual(['gate', 'mcp-http-handler'])
-    await store.writeSwitches(loaded.state.switches)
-    expect(await readFile(switchesPath(), 'utf8')).not.toContain('hidden-marks')
-  })
-})
-
-// The tombstones an older build kept for the first-party plugins it removed, the file explorer, search and mcp
-// among them: every id read and dropped with removed itself, never a suspect file, and the switches written back
-// without it
-describe('the retired tombstones', () => {
-  it.each([
-    ['the plugins that left the install', ['layout', 'hidden-marks']],
-    ['the ids first party reserved', ['git', 'artifacts', 'notify']],
-    ['the first-party plugins that became community plugins', ['file-explorer', 'search', 'mcp']],
-    ['an id no first-party plugin held', ['luoshu', 'my-plugin']],
-    ['nothing', []],
-  ])('reads removed naming %s with it dropped and every other switch kept', async (_name, removed) => {
-    await store.writeSwitches(noSwitches)
-    await plant(switchesPath(), JSON.stringify({ format: 3, ...switchesIn, removed }))
-    const loaded = await store.load()
-    expect(loaded.checks).toContainEqual({ check: 'switches', result: 'ok' })
-    expect(loaded.suspect).toBe(false)
-    expect(loaded.state.switches).toEqual(switchesIn)
-    await store.writeSwitches(loaded.state.switches)
-    expect(await readFile(switchesPath(), 'utf8')).not.toContain('removed')
-  })
-
-  it('writes the switches back without removed once, at the upgrade after the read', async () => {
-    await plant(switchesPath(), JSON.stringify({ format: 3, ...switchesIn, removed: ['layout'] }))
-    const loaded = await store.load()
-    expect(await store.upgrade(loaded.state)).toEqual([{ check: 'switches' }])
-    expect(await readFile(switchesPath(), 'utf8')).not.toContain('removed')
-    expect((await store.load()).state.switches).toEqual(switchesIn)
-    expect(await store.upgrade(loaded.state)).toEqual([])
-  })
-
-  it('reads removed in a format 2 file with it dropped', async () => {
-    await plant(switchesPath(), JSON.stringify({ format: 2, ...switchesIn, removed: ['layout'] }))
-    const loaded = await store.load()
-    expect(loaded.suspect).toBe(false)
-    expect(loaded.state.switches).toEqual(switchesIn)
-  })
-
-  it('writes no removed', async () => {
-    await expect(store.writeSwitches({ ...switchesIn, removed: ['layout'] })).rejects.toThrow()
-  })
-})
-
-// ui.keystream was ui.keys until the rename: an entry written then reads with the same items under the new name, the
-// human's switches and confirmations on them included, so the grant is neither lost nor widened
-describe('the key stream under its old name', () => {
-  const old = { type: 'ui.keys' }
-  const fetch = { type: 'net.fetch', hosts: ['example.com'] }
-
-  it('reads ui.keys in each list of an entry as ui.keystream, nothing suspect, then writes the entry back under the new name', async () => {
-    await plant(pluginPath('alpha'), JSON.stringify({ format: 3, ...pluginIn({ granted: [old, fetch], off: [old], firstUse: [old, fetch], confirmed: [old] }) }))
-    const loaded = await store.load()
-    expect(loaded.suspect).toBe(false)
-    expect(result(loaded, 'plugin-entry', 'alpha')).toBe('ok')
-    const keystream = { type: 'ui.keystream' }
-    expect(loaded.state.plugins.alpha).toEqual(pluginIn({ granted: [keystream, fetch], off: [keystream], firstUse: [keystream, fetch], confirmed: [keystream] }))
-    await store.writePlugin('alpha', loaded.state.plugins.alpha)
-    expect(await readFile(pluginPath('alpha'), 'utf8')).not.toContain('ui.keys"')
-    expect((await store.load()).state.plugins.alpha).toEqual(loaded.state.plugins.alpha)
-  })
-
-  it('leaves an item with the old name and a field it never had invalid', async () => {
-    await plant(pluginPath('alpha'), JSON.stringify({ format: 3, ...pluginIn({ granted: [{ type: 'ui.keys', paths: ['**'] }] }) }))
-    const loaded = await store.load()
-    expect(result(loaded, 'plugin-entry', 'alpha')).toBe('invalid')
-    expect(loaded.state.plugins.alpha).toBeUndefined()
-  })
-
-  it('writes no item under the old name', async () => {
-    await expect(store.writePlugin('alpha', pluginIn({ granted: [old] }))).rejects.toThrow()
-    await expect(store.writePlugin('alpha', pluginIn({ off: [old] }))).rejects.toThrow()
-  })
-})
-
-// ui.layout left the fixed list with the layout plugin: an entry holding it reads with the item dropped from each list
-// and the rest kept, nothing suspect, and is written back without it once at the upgrade after the read
-describe('a ui.layout grant an older hetu stored', () => {
-  const layout = { type: 'ui.layout' }
-  const storage = { type: 'storage' }
-  const fetch = { type: 'net.fetch', hosts: ['example.com'] }
-
-  it('reads an entry holding ui.layout in each list with it dropped and the other grants kept, nothing suspect', async () => {
-    await plant(pluginPath('alpha'), JSON.stringify({ format: 3, ...pluginIn({ granted: [layout, storage, fetch], off: [layout, storage], firstUse: [fetch, layout], confirmed: [layout] }) }))
-    const loaded = await store.load()
-    expect(loaded.suspect).toBe(false)
-    expect(result(loaded, 'plugin-entry', 'alpha')).toBe('ok')
-    expect(loaded.state.plugins.alpha).toEqual(pluginIn({ granted: [storage, fetch], off: [storage], firstUse: [fetch], confirmed: [] }))
-  })
-
-  it('writes the entry back without ui.layout once, at the upgrade after the read', async () => {
-    await plant(pluginPath('alpha'), JSON.stringify({ format: 3, ...pluginIn({ granted: [layout, storage] }) }))
-    await plant(pluginPath('beta'), JSON.stringify({ format: 3, ...pluginIn({ granted: [storage] }) }))
-    const loaded = await store.load()
-    expect(await store.upgrade(loaded.state)).toEqual([{ check: 'plugin-entry', id: 'alpha' }])
-    expect(await readFile(pluginPath('alpha'), 'utf8')).not.toContain('ui.layout')
-    const again = await store.load()
-    expect(again.suspect).toBe(false)
-    expect(again.state.plugins.alpha).toEqual(pluginIn({ granted: [storage] }))
-    expect(await store.upgrade(again.state)).toEqual([])
-  })
-
-  it('reads an entry in format 2 holding ui.layout with it dropped too', async () => {
-    await plant(pluginPath('alpha'), JSON.stringify({ format: 2, ...pluginIn({ granted: [layout, storage] }) }))
-    const loaded = await store.load()
-    expect(loaded.suspect).toBe(false)
-    expect(loaded.state.plugins.alpha).toEqual(pluginIn({ granted: [storage] }))
-  })
-
-  it('leaves an item named ui.layout with a field it never had invalid', async () => {
-    await plant(pluginPath('alpha'), JSON.stringify({ format: 3, ...pluginIn({ granted: [{ type: 'ui.layout', paths: ['**'] }, storage] }) }))
-    const loaded = await store.load()
-    expect(result(loaded, 'plugin-entry', 'alpha')).toBe('invalid')
-    expect(loaded.suspect).toBe(true)
-  })
-
-  it('writes no ui.layout item', async () => {
-    await expect(store.writePlugin('alpha', pluginIn({ granted: [layout] }))).rejects.toThrow()
+// ui.keys became ui.keystream and ui.layout left the fixed list
+describe('a grant type of an older build', () => {
+  it.each(['ui.keys', 'ui.layout'])('is not written, here %s', async type => {
+    await expect(store.writePlugin('alpha', pluginIn({ granted: [{ type }] }))).rejects.toThrow()
+    await expect(store.writePlugin('alpha', pluginIn({ off: [{ type }] }))).rejects.toThrow()
   })
 })
 
