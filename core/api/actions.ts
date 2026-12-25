@@ -222,7 +222,8 @@ const coreTable = {
   // A drag token dropped on the editor, answered once with the plugin that asked for it and its note
   'editor.dropToken': { from: 'windows', args: z.strictObject({ token: z.string().regex(/^[0-9a-f]{32}$/) }) },
   // The refusals at the door since mcp-http-handler's last report for one reason, which the core writes as
-  // <plugin id>.refused coalesced by reason
+  // <plugin id>.refused coalesced by reason. The count is the plugin's own claim, which the core can't check, so the
+  // record says countedBy plugin
   'core.refused': {
     from: 'door',
     args: z.strictObject({ reason: z.enum(refusedReasons), count: z.int().positive().max(MAX_REFUSAL_COUNT) }),
