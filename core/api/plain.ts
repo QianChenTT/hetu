@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import * as z from 'zod'
 import { isBadKey, MAX_DEPTH, type Measured, measurePlain, plainProblem } from './measure.ts'
 
 export { isBadKey, MAX_DEPTH, type Measured, measurePlain, plainProblem }

@@ -1,5 +1,5 @@
 import { doorId } from '../../api/ids.ts'
-import { z } from 'zod'
+import * as z from 'zod'
 import {
   API_VERSION, folderManifest, installManifest, MAX_MANIFEST_BYTES, supportsApi, typesRemovedAfter, type FolderManifest, type InstallManifest,
 } from '../../api/manifest.ts'
