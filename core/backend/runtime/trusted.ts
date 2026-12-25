@@ -12,8 +12,7 @@ export type KeyInput = { readonly type: string, readonly code: string, readonly 
 export type MouseInput = { readonly type: string, readonly button?: string }
 
 // How long a press counts for the call it makes, from its release. The call comes from the page a few ms later, or once a
-// slow machine's page gets to it. No longer than a request must have been seen before its Confirm counts while the
-// security view is on
+// slow machine's page gets to it. No longer than a request must have been seen before its Confirm counts
 export const PRESS_MS = FIRST_IN_LINE_MS
 
 // The presses main hears in one trusted window. A press is its down: what main had counted of the window being seen is

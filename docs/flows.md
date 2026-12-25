@@ -299,12 +299,12 @@ sequenceDiagram
         end
     end
     TW->>RQ: security.confirm(requestId, draw) with its press
-    alt press on another request or drawing
+    alt press on another request or drawing, or that saw the request too short
         RQ-->>TW: throttled
     end
-    RQ->>SV: confirms(inLine, typed)
-    alt press that saw the request too short
-        SV-->>TW: throttled
+    RQ->>SV: confirms(change, typed)
+    alt the word typed is wrong
+        SV-->>TW: invalid
     else state files moved since the request
         RQ-->>TW: stale, request dropped
     end
@@ -347,8 +347,8 @@ The Confirm:
 
 9. `core/frontend/trusted/window.tsx` `Drawn` tells main what is drawn through `core/frontend/trusted/drawn.ts` `place`: `app.drawn` at once as not painted and two frames later as painted. `core/backend/runtime/seen-count.ts` `SeenCount` counts `INPUT_DELAY_MS` and `FIRST_IN_LINE_MS` from there and answers what is left, and sends `core.showing` (`showing` in `core/backend/router/router.ts`) whenever it counts anew. Confirm goes live only once nothing is left. Then `core/frontend/trusted/view.ts` `confirm`: `security.confirm` with the request id, the number of the drawing it stood in and any typed word
 10. `core/backend/router/shape.ts` `floorOf`: `from: 'trusted'` only. The Confirm takes the newest press main heard in the window and let go in the last second (`takePress` in `core/backend/runtime/trusted.ts`) and answers `throttled` with none, as it does once a quit started. A press is what `SeenCount` had counted as it went down (`press` in `core/backend/runtime/seen-count.ts`), none inside `INPUT_DELAY_MS` of `core/api/trusted.ts`, and it goes when the window shows anew, draws something else or another request comes first. A request or a folder pick needs one too while it can apply with no Confirm (`appliesUnasked` in `core/backend/plugins-manager/changes.ts`). Every other call goes on. The press goes on with the call (`ServedCall` in `core/backend/router/header.ts`)
-11. `core/backend/plugins-manager/plugins-manager.ts` (the `security.confirm` case) to `core/backend/plugins-manager/changes.ts` `confirm` to `core/backend/plugins-manager/requests.ts` `confirm`, inside `exclusive`, one change at a time. It refuses `throttled` unless the call's own press had this request in view in the drawing the Confirm names
-12. `core/backend/plugins-manager/requests.ts` `confirmed` asks `core/backend/security-view/security-view.ts` `confirms`: the request seen for `FIRST_IN_LINE_MS` of `core/api/trusted.ts` as that press went down, however long the call waited since, and the word typed for a security control's off
+11. `core/backend/plugins-manager/plugins-manager.ts` (the `security.confirm` case) to `core/backend/plugins-manager/changes.ts` `confirm` to `core/backend/plugins-manager/requests.ts` `confirm`, inside `exclusive`, one change at a time. It refuses `throttled` unless the call's own press had this request in view, in the drawing the Confirm names and for `FIRST_IN_LINE_MS` of `core/api/trusted.ts` as it went down, however long the call waited since and whether the security view is on or off
+12. `core/backend/plugins-manager/requests.ts` `confirmed` asks `core/backend/security-view/security-view.ts` `confirms`: the word typed for a security control's off. With the view off no word is asked and that change is refused `not-granted`
 13. `core/backend/plugins-manager/requests.ts` `confirm`: the fingerprint read again, a moved state is `stale`
 14. `core/backend/plugins-manager/requests.ts` `landThenApply`: the `security.confirm` record must land, a lost record applies nothing, then `applyNow`. A change refused `unavailable` because the start has not scanned the plugin folder yet stays held, so its Confirm can come again
 15. `core/backend/plugins-manager/changes.ts` `applyNow`, which refuses a `plugin.` change `unavailable` until the start scanned the plugin folder: `item.on` goes to `switchItem` (no classing, the entry's item leaves `firstUse`), `grant.widen` and `grant.narrow` to `grant`

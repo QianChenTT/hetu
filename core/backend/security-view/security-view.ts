@@ -4,9 +4,9 @@ import type { SecurityView } from './header.ts'
 
 // The security view: a narrowing change applies at once and every other change waits for the trusted window's Confirm,
 // unless the human has confirmOff on and the trusted window itself asked. A change that asks for typing waits for it
-// even then, since confirmOff skips the click and not the proof of attention. A Confirm counts once its request had
-// been seen first in line for FIRST_IN_LINE_MS as its press went down, so a click aimed at the request
-// before can't land on the next one drawn in its place, with the word typed exactly
+// even then, since confirmOff skips the click and not the proof of attention. A Confirm counts only with the word typed
+// exactly. How long its press had the request in view is the plugins manager's to check, since that holds with this view
+// off too
 export function createSecurityView(): SecurityView {
   return {
     asked(change, effect, from, confirmOff) {
@@ -15,8 +15,7 @@ export function createSecurityView(): SecurityView {
       return trusted && confirmOff && mustType(change) === null ? 'land' : 'hold'
     },
 
-    confirms(change, inLine, typed) {
-      if (inLine.seenMs < inLine.delayMs) return 'throttled'
+    confirms(change, typed) {
       const word = mustType(change)
       return word !== null && typed !== word ? 'invalid' : 'ok'
     },

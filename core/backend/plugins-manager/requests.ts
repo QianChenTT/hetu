@@ -5,7 +5,7 @@ import { isSecurityControl } from '../../api/ids.ts'
 import type { Caller } from '../../api/envelope.ts'
 import type { Field } from '../../lib/event-log.ts'
 import type { Press } from '../router/header.ts'
-import type { Asked, Confirmed, InLine, SecurityView } from '../security-view/header.ts'
+import type { Asked, Confirmed, SecurityView } from '../security-view/header.ts'
 import type { Landing, PluginsRecording } from './header.ts'
 
 // Requests that wait for the human at once from one sender: each window role and the core. A plugin's own asks wait
@@ -233,14 +233,16 @@ export class Requests {
   }
 
   // Only the trusted window's Confirm reaches here, which the router checks first. It counts only by its own
-  // press, which had this request in view in the draw the Confirm names, so one that waits here for another change is
-  // judged by what its press saw and not by the time since. The security view says whether that was long enough and what
-  // was typed right. One whose state moved since the request is dropped as stale
+  // press, which had this request in view for host.delayMs in the draw the Confirm names, the security view on or off.
+  // So a click aimed at the request before can't land on the next one drawn in its place, and one that waits here for
+  // another change is judged by what its press saw and not by the time since. The security view says whether what was
+  // typed is right. One whose state moved since the request is dropped as stale
   confirm(id: string, { press, draw, typed }: Confirming): Promise<void> {
     return this.host.exclusive(async () => {
       const one = this.heldOne(id)
       if (press === null || press.request !== id || press.draw !== draw) throw { code: 'throttled' }
-      const confirmed = this.confirmed(one.change, { seenMs: press.seenMs, delayMs: this.host.delayMs }, typed)
+      if (press.seenMs < this.host.delayMs) throw { code: 'throttled' }
+      const confirmed = this.confirmed(one.change, typed)
       // A control's off waits for the view to be on again, where its word is asked
       if (confirmed === 'locked') throw { code: 'not-granted' }
       if (confirmed !== 'ok') throw { code: confirmed }
@@ -283,18 +285,18 @@ export class Requests {
     throw { code: 'failed' }
   }
 
-  // Whether a Confirm counts, at once while the view is off unless it switches a security control off, which nothing
-  // can while no word is asked. A throw, or a word outside the list, counts nothing
-  private confirmed(change: Change, inLine: InLine, typed: string | undefined): Confirmed | 'failed' | 'locked' {
+  // The security view's word on what was typed. While the view is off no word is asked, so any Confirm counts but one
+  // that switches a security control off. A throw, or a word outside the list, counts nothing
+  private confirmed(change: Change, typed: string | undefined): Confirmed | 'failed' | 'locked' {
     const view = this.host.view()
     if (view === null) return controlOff(change) ? 'locked' : 'ok'
     let confirmed: unknown
     try {
-      confirmed = view.confirms(change, inLine, typed)
+      confirmed = view.confirms(change, typed)
     } catch {
       // A view that throws gives no word, so the Confirm counts nothing and a fault is recorded below
     }
-    if (confirmed === 'ok' || confirmed === 'throttled' || confirmed === 'invalid') return confirmed
+    if (confirmed === 'ok' || confirmed === 'invalid') return confirmed
     this.host.fault('confirms')
     return 'failed'
   }
