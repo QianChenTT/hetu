@@ -15,13 +15,13 @@ import { FIRST_IN_LINE_MS, installProblemDenials, installProblemWords } from '..
 import { StateStore } from '../../../backend/boot/state.ts'
 import { noticeText } from '../../../frontend/editor/shell.ts'
 import { Dropped } from '../input.ts'
-import { armed, EMITTED_SHOW, PICKER_FOCUS, profiles, start, tickClass4, until, type Instance } from '../instance.ts'
+import { EMITTED_SHOW, live, PICKER_FOCUS, profiles, start, tickClass4, until, type Instance } from '../instance.ts'
 import { counted } from '../log.ts'
 import { listenerOn, parentOf } from '../processes.ts'
 import { agree } from '../state.ts'
 import { openInstall, rowOf, switchOf } from '../../trusted-rows.ts'
 import { CORE_ANSWER, SETTLED, WINDOW_PAINTED } from '../../waits.ts'
-import { drawn, EMITTED_FOCUS, firstSeen, openRow, pressArmed, pressDrawing, requestConfirm, settled, shown, throughDelay } from './trusted.ts'
+import { drawn, EMITTED_FOCUS, firstSeen, openRow, pressLive, pressDrawing, requestConfirm, settled, shown, throughDelay } from './trusted.ts'
 
 const pair = { name: 'pair', plugins: ['file-explorer', 'links'] }
 // The words each check reads, from where the page takes them, so a pin goes red on behaviour and not on wording
@@ -44,7 +44,7 @@ async function pluginsTab(instance: Instance, trusted: Page): Promise<void> {
   const tab = trusted.getByRole('tab', { name: /^Plugins/ })
   for (let tries = 0; await tab.getAttribute('aria-selected') !== 'true'; tries++) {
     if (tries === 3) throw new Error(`the Plugins tab never showed. The trusted window shows: ${await shown(trusted)}`)
-    await pressArmed(instance, tab).catch((err: unknown) => {
+    await pressLive(instance, tab).catch((err: unknown) => {
       // Replaced by a redraw mid press: pressed again
       if (!/not attached|detached|never held still|hits |left the page under the press/.test(String(err))) throw err
       instance.harnessed(`${PRESSED_AGAIN}${String(err).replace(/^Error: /, '').split('\n')[0]}`)
@@ -58,11 +58,11 @@ async function pluginsTab(instance: Instance, trusted: Page): Promise<void> {
 async function installZip(instance: Instance, trusted: Page, ids: readonly string[]): Promise<void> {
   expect(await installOf(trusted).count(), 'an install box open before the pick').toBe(0)
   await instance.picker(instance.zip, { focusTrusted: true })
-  await pressArmed(instance, fromZip(trusted))
+  await pressLive(instance, fromZip(trusted))
   const install = firstSeen(installOf(trusted))
   await drawn(installOf(trusted), 'the plugins found in the zip')
   await install.seen()
-  await tickClass4(trusted, tick => pressArmed(instance, tick))
+  await tickClass4(trusted, tick => pressLive(instance, tick))
   const before = await pluginFolders(instance)
   const confirm = firstSeen(confirmOf(trusted).first())
   await throughDelay(instance, installOf(trusted), { event: 'security.request', kind: 'plugin.install' }, confirm.seen, 'the install\'s Install', { drawnDisabled: install.disabled() }, false)
@@ -92,7 +92,7 @@ describe('first run and plugins on the driven build', () => {
 
     // The picker's close gives the trusted window focus, which restarts its delay as the Confirm is asked for (W2)
     await instance.picker(instance.notes, { focusTrusted: true })
-    await pressArmed(instance, trusted.getByRole('button', { name: 'Pick a folder' }))
+    await pressLive(instance, trusted.getByRole('button', { name: 'Pick a folder' }))
     const picked = async () => (await new StateStore(instance.data).load()).state.luoshu?.folder === instance.notes
     await throughDelay(instance, confirmOf(trusted), { event: 'security.confirm', kind: 'luoshu.pick' }, picked, 'the folder\'s Confirm')
     await until(async () => await trusted.getByRole('button', { name: 'Pick the notes folder (done)' }).count() === 1, 'the step marked done')
@@ -100,7 +100,7 @@ describe('first run and plugins on the driven build', () => {
     await agree(instance)
 
     expect(await trusted.getByText('Pick a folder and confirm it to go on', { exact: true }).count()).toBe(0)
-    await pressArmed(instance, next)
+    await pressLive(instance, next)
     await installZip(instance, trusted, instance.ids)
     expect(await pluginFolders(instance)).toEqual([...instance.ids].sort())
     const agreed = await agree(instance, { landed: state => state.files?.rows?.map(row => row.path).join() === 'a.md' })
@@ -119,7 +119,7 @@ describe('first run and plugins on the driven build', () => {
     await writeFile(broken, 'not a zip\n')
     await instance.picker(broken, { focusTrusted: true })
     await openInstall(trusted)
-    await pressArmed(instance, fromZip(trusted))
+    await pressLive(instance, fromZip(trusted))
     // The note where the press was made and the status line, each read as its own element. The note is drawn under its
     // REFUSED with a Dismiss but is not live, so the status line, which says the word too, is the one a screen reader reads
     const places = () => trusted.evaluate(([word, words]) => [...document.querySelectorAll('p.note, [role=status]')]
@@ -134,7 +134,7 @@ describe('first run and plugins on the driven build', () => {
     // The same zip over the installed plugins: each is named as left out, Install isn't offered, and both go on running
     await instance.picker(instance.zip, { focusTrusted: true })
     await openInstall(trusted)
-    await pressArmed(instance, fromZip(trusted))
+    await pressLive(instance, fromZip(trusted))
     const box = trusted.locator('section.installing')
     await drawn(box.getByRole('heading', { name: 'Nothing to install' }), 'nothing to install from the same zip')
     const said = await box.innerText()
@@ -142,7 +142,7 @@ describe('first run and plugins on the driven build', () => {
     expect(await installOf(trusted).count()).toBe(0)
     const cancel = box.getByRole('button', { name: 'Cancel', exact: true })
     await until(() => cancel.isEnabled(), 'Cancel let go by the page')
-    await pressArmed(instance, cancel)
+    await pressLive(instance, cancel)
     await until(async () => await box.count() === 0, 'the box gone after Cancel')
     expect(await pluginFolders(instance)).toEqual(['file-explorer', 'links'])
     const editor = await instance.editor()
@@ -159,7 +159,7 @@ describe('first run and plugins on the driven build', () => {
   it('presses a trusted window control only once the window has stopped redrawing', async context => {
     const instance = await start(context, { profile: pair, route: 'install', notes })
     const trusted = await instance.trusted()
-    await armed(instance.app, trusted.url())
+    await live(trusted.getByRole('tab', { name: /^Plugins/ }))
     const ends = await trusted.evaluate(() => {
       const root = document.getElementById('root')!
       // A redraw every 20 ms for 800 ms, the span of a press that lands in a draw. It is the test's input, not a wait
@@ -171,7 +171,7 @@ describe('first run and plugins on the driven build', () => {
       }, 20)
       return until
     })
-    await pressArmed(instance, trusted.getByRole('tab', { name: /^Plugins/ }))
+    await pressLive(instance, trusted.getByRole('tab', { name: /^Plugins/ }))
     expect(Date.now()).toBeGreaterThan(ends)
     await instance.quit()
   })
@@ -229,7 +229,7 @@ describe('first run and plugins on the driven build', () => {
     const trusted = await instance.trusted()
     await pluginsTab(instance, trusted)
     const row = await openRow(instance, trusted, 'folder:links')
-    await pressArmed(instance, row.getByRole('button', { name: 'Remove links', exact: true }))
+    await pressLive(instance, row.getByRole('button', { name: 'Remove links', exact: true }))
     const confirm = trusted.locator('section.request', { hasText: 'Remove links with its code, storage and cache' }).getByRole('button', { name: 'Confirm', exact: true })
     await drawn(confirm, 'the removal’s Confirm')
     await until(async () => await confirm.isEnabled(), 'the removal’s Confirm let go by the page')
@@ -239,8 +239,9 @@ describe('first run and plugins on the driven build', () => {
     expect(await counted(instance.data, records), 'a script’s Confirm logged').toBe(0)
     expect(await pluginFolders(instance)).toContain('links')
 
-    await armed(instance.app, trusted.url())
+    // The refusal greyed it until main counted anew
     await settled(trusted)
+    await live(confirm)
     await confirm.focus()
     await instance.press(trusted, 'Enter')
     await until(async () => !(await pluginFolders(instance)).includes('links'), 'links removed by Enter on its Confirm')
@@ -317,7 +318,7 @@ describe('first run and plugins on the driven build', () => {
 
     const trusted = await instance.trusted()
     await pluginsTab(instance, trusted)
-    await pressArmed(instance, switchOf(rowOf(trusted, 'folder:mcp'), 'mcp'))
+    await pressLive(instance, switchOf(rowOf(trusted, 'folder:mcp'), 'mcp'))
     await until(async () => await door() === 'ECONNREFUSED', 'the door closed with mcp switched off', SETTLED)
     await agree(instance)
     const record = await instance.quit()

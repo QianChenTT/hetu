@@ -220,7 +220,7 @@ describe('a plugin switched on in its row', () => {
     expect(await toggle.count()).toBe(0)
     const asked = ((await ask(editor, 'core.status')).result as { pending: { id: string }[] }).pending
     expect(asked.length).toBe(1)
-    expect((await ask(page, 'security.confirm', { requestId: asked[0]!.id })).refusal?.code).toBe('throttled')
+    expect((await ask(page, 'security.confirm', { requestId: asked[0]!.id, draw: 1 })).refusal?.code).toBe('throttled')
     expect(await requests(editor)).toBe(1)
     await tick(FIRST_IN_LINE_WAIT)
     await send(app, 'keyDown', 'Space')

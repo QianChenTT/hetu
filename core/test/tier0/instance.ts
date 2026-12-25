@@ -6,7 +6,6 @@ import os from 'node:os'
 import path from 'node:path'
 import { _electron as electron, type ElectronApplication, type Locator, type Page } from 'playwright'
 import type { TestContext } from 'vitest'
-import { INPUT_DELAY_MS } from '../../api/trusted.ts'
 import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { classes } from '../../backend/policy/grant-risk-classifier/decide.ts'
@@ -15,9 +14,9 @@ import { unpackZip } from '../../backend/plugins-manager/unpack.ts'
 import { quiet, stubPicker, type Quieted } from '../drive.ts'
 import { writeApproved } from '../plugins-manager-fakes.ts'
 import { pollUntil } from '../poll-until.ts'
-import { APP_STARTED, CORE_ANSWER, DRIVEN_TEST, SETTLED, WINDOW_PAINTED } from '../waits.ts'
+import { APP_STARTED, CORE_ANSWER, DRAWN, DRIVEN_TEST, SETTLED, WINDOW_PAINTED } from '../waits.ts'
 import { makeZip } from '../zip-maker.ts'
-import { click, detachDebuggers, drag, Dropped, keys, press, readFocus, ROUTES, typeThroughMain, watchInput, type Clicked, type ClickOptions, type Dragged, type DragOptions, type Focus } from './input.ts'
+import { click, detachDebuggers, drag, keys, press, readFocus, ROUTES, typeThroughMain, watchInput, type Clicked, type ClickOptions, type Dragged, type DragOptions, type Focus } from './input.ts'
 import { logged, type Logged } from './log.ts'
 import { takeLock } from './lock.ts'
 import { seed } from './seed.ts'
@@ -303,7 +302,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
   const launched = Date.now()
   // The first call into main, before anything can bring a window forward
   const quieted = await quiet(app)
-  await watchDelays(app)
+  await watchShown(app)
   await watchInput(app)
 
   held.quit = async () => {
@@ -446,52 +445,31 @@ async function writeShipped(store: StateStore, data: string, folders: ReadonlyMa
   }
 }
 
-// When main restarts each window's input delay: on show, on focus and on a load, as the trusted window's delay does.
-// A window open before this ran counts from now but is not marked as seen, since its show may never have come
-const watchDelays = (app: ElectronApplication) => app.evaluate(({ app, BrowserWindow }) => {
-  const restarts = new Map<number, number>()
+// Which windows had a show and a focus event of their own, for what stands in for them
+const watchShown = (app: ElectronApplication) => app.evaluate(({ app, BrowserWindow }) => {
   const seen = new Set<number>()
   const focused = new Set<number>()
-  Object.assign(globalThis, { tier0Restarts: restarts, tier0Seen: seen, tier0Focused: focused })
+  Object.assign(globalThis, { tier0Seen: seen, tier0Focused: focused })
   const watch = (window: InstanceType<typeof BrowserWindow>) => {
-    restarts.set(window.id, Date.now())
-    const mark = () => {
-      restarts.set(window.id, Date.now())
-      seen.add(window.id)
-    }
-    window.on('show', mark)
-    window.on('focus', mark)
+    window.on('show', () => seen.add(window.id))
+    window.on('focus', () => seen.add(window.id))
     window.on('focus', () => focused.add(window.id))
-    // The trusted window's own listener for a load comes after the first load started, so that one restarts nothing
-    window.webContents.on('did-start-loading', () => restarts.set(window.id, Date.now()))
   }
   for (const window of BrowserWindow.getAllWindows()) watch(window)
   app.on('browser-window-created', (_event, window) => watch(window))
 })
 
-// Waits until main's input delay on the window showing url has run out, read from main's own restarts
-export async function armed(app: ElectronApplication, url: string): Promise<void> {
-  const left = await app.evaluate(({ BrowserWindow }, [url, delay]) => {
-    const window = BrowserWindow.getAllWindows().find(found => found.webContents.getURL() === url)
-    const at = window === undefined ? undefined : (globalThis as unknown as { tier0Restarts: Map<number, number> }).tier0Restarts.get(window.id)
-    return at === undefined ? delay : Math.max(0, at + delay - Date.now())
-  }, [url, INPUT_DELAY_MS + 100] as const)
-  if (left > 0) await sleep(left)
-}
+// Waits until the page shows a control of the trusted window live. What approves a change is let go only by main's own
+// answer that nothing is left of its count, so what the page shows is what main counts
+export const live = (target: Locator): Promise<void> => until(async () => await target.isEnabled(), `the control pressed let go by the page: ${target}`, DRAWN)
 
-// Presses through main's route once main's delay on the page's window has run out, then waits for what it does. A
-// press main dropped is pressed again at once. A press the button got with nothing shown in SETTLED is pressed again,
-// and any other failure of the click stops the install naming its cause
+// Presses through main's route once the page shows the control live, then waits for what it does. A press the button got
+// with nothing shown in SETTLED is pressed again and any failure of the click stops the install naming its cause
 export async function pressUntil(instance: Instance, page: Page, target: Locator, done: () => Promise<boolean>, what: string): Promise<void> {
   for (let presses = 0; !(await done()); presses++) {
     if (presses === 3) throw new Error(`pressed 3 times and never saw ${what}. The page shows: ${(await page.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 600)}`)
-    await armed(instance.app, page.url())
-    try {
-      await instance.click(target)
-    } catch (err) {
-      if (err instanceof Dropped) continue
-      throw err
-    }
+    await live(target)
+    await instance.click(target)
     await until(done, what, SETTLED).catch(() => {
       // Not shown in SETTLED: the loop presses again
     })
@@ -530,7 +508,7 @@ async function installThroughTrusted(instance: Instance, zip: string, ids: reado
 }
 
 // A hidden trusted window is shown with neither a show nor a focus event, and a press's focus() gives no focus event
-// under the activation policy, so its delay never starts, every press is dropped and main counts no request's second.
+// under the activation policy, so the page says its word and main counts no request's second and no Confirm goes live.
 // What a person's run gets is emitted from main as a test first asks for the window, and the record says so. Answers
 // whether the window had both of its own
 export const EMITTED_SHOW = 'emitted show and focus on the trusted window, which had not had both'

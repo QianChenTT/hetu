@@ -96,7 +96,7 @@ describe('a connect in the trusted window', () => {
     // by the marks below
     const id = ((await ask(editor, 'core.status')).result as { pending: { id: string }[] }).pending[0]!.id
     if (Date.now() - clicked < FIRST_IN_LINE_MS / 2) {
-      expect((await ask(page, 'security.confirm', { requestId: id })).refusal?.code).toBe('throttled')
+      expect((await ask(page, 'security.confirm', { requestId: id, draw: 1 })).refusal?.code).toBe('throttled')
       expect(await collect(worker, handle)).toEqual({ answer: 'waiting' })
     }
 
@@ -137,9 +137,9 @@ describe('a connect in the trusted window', () => {
     await until(async () => ((await ask(editor, 'core.status')).result as { pending: unknown[] }).pending.length === 0)
     await tick(FIRST_IN_LINE_WAIT)
     // Sent by a script the core counts it for nothing. With a real press just before, it finds the request gone
-    expect((await ask(page, 'security.confirm', { requestId: id })).refusal?.code).toBe('throttled')
+    expect((await ask(page, 'security.confirm', { requestId: id, draw: 1 })).refusal?.code).toBe('throttled')
     await page.locator('header').click()
-    expect((await ask(page, 'security.confirm', { requestId: id })).refusal?.code).toBe('not-found')
+    expect((await ask(page, 'security.confirm', { requestId: id, draw: 1 })).refusal?.code).toBe('not-found')
     // The door started again reaches the holder as its second incarnation, which asks about the old handle
     await until(async () => (await reports(worker)).some(report => report.incarnation === 2), APP_STARTED)
     const after = await command(worker, 'collect', { handle: second })

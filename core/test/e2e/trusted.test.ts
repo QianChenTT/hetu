@@ -238,7 +238,7 @@ describe('a prompt a plugin\'s call raises', () => {
     const status = (await ask(editor, 'core.status')).result as { pending: { id: string, kind: string }[] }
     const request = status.pending[0]
     expect(request.kind).toBe('item.on')
-    expect((await ask(editor, 'security.confirm', { requestId: request.id })).refusal?.code).toBe('not-granted')
+    expect((await ask(editor, 'security.confirm', { requestId: request.id, draw: 1 })).refusal?.code).toBe('not-granted')
 
     await tick(FIRST_IN_LINE_WAIT)
     await notice.click()
@@ -263,7 +263,7 @@ describe('a prompt a plugin\'s call raises', () => {
           const one = message as { kind?: string, id?: number }
           if (one.kind === 'reply' && one.id === id) resolve(message as { refusal?: { code: string } })
         })
-        bridge.send({ v: 1, kind: 'call', id, action: 'security.confirm', args: { requestId } })
+        bridge.send({ v: 1, kind: 'call', id, action: 'security.confirm', args: { requestId, draw: 1 } })
       })
       const cancel = [...document.querySelectorAll('button')].find(each => each.textContent === 'Cancel')!
       while (!cancel.hasAttribute('aria-disabled') && performance.now() - gained < within) await new Promise(resolve => setTimeout(resolve, 1))
@@ -349,14 +349,14 @@ describe('the press behind a Confirm', () => {
 
   it('takes no Confirm a script sends, then takes the click on it (D-768)', async () => {
     const { dataDir, page, requestId } = await holding()
-    expect((await ask(page, 'security.confirm', { requestId })).refusal?.code).toBe('throttled')
+    expect((await ask(page, 'security.confirm', { requestId, draw: 1 })).refusal?.code).toBe('throttled')
     // The button's own click made by a script has no press behind it either
     await page.evaluate(() => [...document.querySelectorAll('button')].find(button => button.textContent === 'Confirm')!.click())
     await showing(page, 'no click or key press came with it')
     // A press spent on a tab a while ago counts for nothing
     await tabTo(page, 'Limits')
     await tick(FIRST_IN_LINE_WAIT)
-    expect((await ask(page, 'security.confirm', { requestId })).refusal?.code).toBe('throttled')
+    expect((await ask(page, 'security.confirm', { requestId, draw: 1 })).refusal?.code).toBe('throttled')
     expect(await limitSet(dataDir)).toBe(false)
 
     await page.getByRole('button', { name: 'Confirm' }).click()
@@ -625,7 +625,7 @@ describe('a plugin', () => {
   // editor.draftsKept among them, so no plugin ends a quit's draft grace (EP-46.1)
   it('reaches no security.* or window lifecycle action, each refused not-granted and recorded', async () => {
     const actions = ['security.request', 'security.confirm', 'security.cancel', 'app.openSecurity', 'security.list', 'core.stop', 'core.restart', 'app.quit', 'app.relaunch', 'editor.draftsKept']
-    const calls = actions.map((action, i) => `send({ v: 1, kind: 'call', id: ${i + 1}, action: '${action}', args: ${action === 'security.request' ? "{ change: { kind: 'plugin.off', plugin: 'gate' } }" : action.startsWith('core.') && action !== 'app.quit' && action !== 'app.relaunch' ? "{ plugin: 'reacher' }" : action === 'security.confirm' || action === 'security.cancel' ? "{ requestId: 'r1' }" : '{}'} })`).join('\n')
+    const calls = actions.map((action, i) => `send({ v: 1, kind: 'call', id: ${i + 1}, action: '${action}', args: ${action === 'security.request' ? "{ change: { kind: 'plugin.off', plugin: 'gate' } }" : action.startsWith('core.') && action !== 'app.quit' && action !== 'app.relaunch' ? "{ plugin: 'reacher' }" : action === 'security.confirm' ? "{ requestId: 'r1', draw: 1 }" : action === 'security.cancel' ? "{ requestId: 'r1' }" : '{}'} })`).join('\n')
     const dataDir = await data({ workers: { reacher: { code: lifecycle(calls) } } })
     const app = await start(dataDir, await install())
     await editorPage(app)

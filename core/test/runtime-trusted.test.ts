@@ -167,6 +167,18 @@ describe('the press behind a call', () => {
     expect(released.take()).toBeNull()
   })
 
+  it('stands through the release of a key that went down before the last showing', () => {
+    const { windows, pass, say, sendKey, click, take } = said()
+    pass(5000)
+    sendKey('keyDown', 'Enter')
+    windows[0]!.emit('focus')
+    say()
+    pass(300)
+    click()
+    sendKey('keyUp', 'Enter')
+    expect(take()).toMatchObject({ request: 'a' })
+  })
+
   it('stands through the same word said again and a loss of focus, neither of which starts a count', () => {
     const { windows, pass, say, click, take } = said()
     pass(1500)
