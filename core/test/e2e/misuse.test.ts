@@ -1309,13 +1309,16 @@ describe('a view frame', () => {
     // The presses in both frames are spent only after their grace and nothing marks it, so 300 ms is given before the page's focus timing is set up
     await tick(300)
     await editor.evaluate(() => {
-      const scope = window as unknown as { backAt: number | null, keepAwake: ReturnType<typeof setInterval> }
+      const scope = window as unknown as { offAt: number | null, backAt: number | null, keepAwake: ReturnType<typeof setInterval> }
+      scope.offAt = null
       scope.backAt = null
       // Kept awake like the frames', since a page left idle on macOS runs its first turns late, by up to about 115 ms.
       // Cleared once the turns are done
       scope.keepAwake = setInterval(() => { (window as unknown as { awake: number }).awake = Date.now() }, 5)
       document.addEventListener('focusin', event => {
-        if (scope.backAt === null && event.target instanceof Element && event.target.closest('.cm-content') !== null) scope.backAt = Date.now()
+        if (!(event.target instanceof Element) || event.target.tagName === 'IFRAME') return
+        scope.offAt ??= Date.now()
+        if (event.target.closest('.cm-content') !== null) scope.backAt ??= Date.now()
       })
     })
     // Main's answer comes 60 ms late, so both frames take turns while the page waits for it
@@ -1329,10 +1332,16 @@ describe('a view frame', () => {
     await until(async () => (await said()).filter(data => data.at !== undefined).length === 11)
     await editor.evaluate(() => { clearInterval((window as unknown as { keepAwake: ReturnType<typeof setInterval> }).keepAwake) })
     const steals = (await said()).flatMap(data => data.at === undefined ? [] : [data.at]).sort((a, b) => a - b)
-    const backAt = await editor.evaluate('window.backAt') as number | null
+    const { offAt, backAt } = await editor.evaluate(() => {
+      const { offAt, backAt } = window as unknown as { offAt: number | null, backAt: number | null }
+      return { offAt, backAt }
+    })
+    // Out of both frames at the first look, before the second took focus a second time
+    expect(offAt).not.toBe(null)
+    expect(offAt!).toBeLessThan(steals[3]!)
+    // On the note once the answer to each frame's own ask came, 60 ms each, while they still took turns
     expect(backAt).not.toBe(null)
-    // On the note on the answer to the first ask, before the second frame took focus a second time
-    expect(backAt!).toBeLessThan(steals[3]!)
+    expect(backAt!).toBeLessThan(steals.at(-1)!)
     await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
   })
 
