@@ -1,6 +1,8 @@
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import type { Opening } from '../api/policy-jobs.ts'
 import { StateStore } from '../backend/boot/state.ts'
+import { createLock } from '../backend/lock/lock.ts'
 import { cleanup, fakeHistory, fakeLuoshu, harness } from './plugins-manager-fakes.ts'
 
 afterEach(cleanup)
@@ -68,5 +70,75 @@ describe('the luoshu\'s folder', () => {
     expect(luoshu.opened.map(opening => opening.folder)).toEqual([folder])
     await made.pluginsManager.apply({ kind: 'plugin.off', plugin: 'luoshu' })
     expect(luoshu.closed).toBe(1)
+  })
+})
+
+describe('a pick tells the luoshu\'s subscribers to read again', () => {
+  // A harness started on a notes folder of its own, with the folder it was started on
+  async function started(options: Parameters<typeof harness>[0] = {}) {
+    let first = ''
+    const made = await harness({
+      ...options,
+      before: async ({ dataDir }) => {
+        first = path.join(dataDir, '..', 'notes')
+        await new StateStore(dataDir).writeLuoshu({ folder: first })
+      },
+    })
+    await made.pluginsManager.start()
+    return { ...made, first, second: path.join(made.base, 'other notes') }
+  }
+
+  // Before the router hears of the new grants snapshot, so a gate that comes back with the pick adds no second one
+  it('once the lock, the luoshu and history took the folder and before the router hears of the change', async () => {
+    const order: string[] = []
+    const luoshu = fakeLuoshu()
+    const history = fakeHistory()
+    const lock = createLock({ clock: () => performance.now() })
+    for (const [name, role] of [['lock', lock.role], ['luoshu', luoshu.role], ['history', history.role]] as const) {
+      const open = role.open.bind(role)
+      role.open = (opening: Opening) => {
+        order.push(`${name} ${path.basename(opening.folder ?? '')}`)
+        open(opening)
+      }
+    }
+    const { pluginsManager, link, second } = await started({ modules: { lock, luoshu, history } })
+    order.length = 0
+    link.resync = owner => { order.push(`resync ${owner}`) }
+    link.changed = () => { order.push('changed') }
+    await pluginsManager.apply({ kind: 'luoshu.pick', folder: second })
+    expect(order).toEqual(['lock other notes', 'luoshu other notes', 'history other notes', 'resync luoshu', 'changed'])
+  })
+
+  it('on the first pick and on each pick of another folder, never for the folder already picked or another change', async () => {
+    const luoshu = fakeLuoshu()
+    const made = await harness({ modules: { luoshu } })
+    await made.pluginsManager.start()
+    const [first, second] = [path.join(made.base, 'notes'), path.join(made.base, 'other notes')]
+    const told: number[] = []
+    for (const folder of [first, first, second, second, first]) {
+      await made.pluginsManager.apply({ kind: 'luoshu.pick', folder })
+      told.push(made.link.resynced.length)
+    }
+    await made.pluginsManager.apply({ kind: 'confirmOff', on: true })
+    expect(told).toEqual([1, 1, 2, 2, 3])
+    expect(made.link.resynced).toEqual(['luoshu', 'luoshu', 'luoshu'])
+    // The folder already picked is still handed over, which is how a luoshu that failed on it comes back
+    expect(luoshu.opened.map(opening => opening.folder)).toEqual([null, first, first, second, second, first])
+  })
+
+  it('tells nobody when the pick could not be written', async () => {
+    const { pluginsManager, store, link, second } = await started()
+    store.writeLuoshu = async () => { throw new Error('the disk is full') }
+    await expect(pluginsManager.apply({ kind: 'luoshu.pick', folder: second })).rejects.toThrow('the disk is full')
+    expect(link.resynced).toEqual([])
+  })
+
+  it('records a resync that throws as a fault and still hands exec and the router the change', async () => {
+    const { pluginsManager, link, second } = await started()
+    link.resync = () => { throw new Error('a subscriber the router could not tell') }
+    const before = link.changes
+    await pluginsManager.apply({ kind: 'luoshu.pick', folder: second })
+    expect(link.events('fault')).toContainEqual({ plugin: 'router', step: 'resync' })
+    expect(link.changes).toBeGreaterThan(before)
   })
 })

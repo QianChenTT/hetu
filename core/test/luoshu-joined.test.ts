@@ -433,6 +433,32 @@ describe('the dot rule with the gate off by the human', () => {
   })
 })
 
+describe('another folder picked', () => {
+  // The bus over the real pick: a subscriber lists again on its one events.dropped and finds the other folder's notes
+  it('tells a plugin and the editor window once to read again when another folder is picked, which then list that folder', async () => {
+    const [work, school] = [await notes(), await notes()]
+    await writeFile(path.join(work, 'work.md'), 'of the folder before')
+    await writeFile(path.join(school, 'school.md'), 'of the folder picked')
+    const { pluginsManager, router, runtime } = await joined(work, { plugins: { reader: { granted: [
+      { type: 'events.subscribe', topics: ['luoshu.changed'] }, { type: 'luoshu.read', paths: ['**'] },
+    ] } } })
+    await pollUntil(() => pluginsManager.plugin('reader')?.state === 'ready', { timeout: CORE_ANSWER, interval: 5, what: 'the plugin ready' })
+    const reader = runtime.half('reader')
+    const way = windowWay(router, { editor: { kind: 'window', role: 'editor', n: 2 } }, CORE_ANSWER)
+    const listed = async () => ((await reader.ask('luoshu.list', {})) as Reply).result
+    expect(await reader.ask('events.subscribe', { topics: ['luoshu.changed'] })).toMatchObject({ ok: true, result: { standing: [] } })
+    expect(await way.ask('editor', 'events.subscribe', { topics: ['luoshu.changed'] })).toMatchObject({ ok: true, result: { standing: [] } })
+    expect(await listed()).toEqual({ paths: ['work.md'], next: null })
+    await pluginsManager.apply({ kind: 'luoshu.pick', folder: school })
+    await pollUntil(() => reader.got('event').length > 0, { timeout: CORE_ANSWER, interval: 5, what: 'the plugin told to read again' })
+    expect(await listed()).toEqual({ paths: ['school.md'], next: null })
+    await pluginsManager.apply({ kind: 'luoshu.pick', folder: school })
+    expect(await listed()).toEqual({ paths: ['school.md'], next: null })
+    const dropped = { v: 1, kind: 'event', topic: 'events.dropped', topics: ['luoshu.changed'] }
+    expect([reader.got('event'), way.events()]).toEqual([[dropped], [dropped]])
+  })
+})
+
 // The audit trail near 250 calls a second. The vault is a real one's size, 469 notes
 // and about 4.2 MB, or a copy of a real one where HETU_BUDGET_LUOSHU names it
 describe('indexing a vault through the router with the log on', () => {
