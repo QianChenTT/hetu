@@ -4,6 +4,7 @@ import { FIRST_IN_LINE_MS, INPUT_DELAY_MS } from '../../api/trusted.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { ask, openTrusted, type Reply } from '../drive.ts'
 import { FIRST_IN_LINE_WAIT, WINDOW_PAINTED } from '../waits.ts'
+import { drawNow, hearDraws } from './draw-number.ts'
 import { cleanup, editorPage, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows } from './helpers.ts'
 
 // Main refuses an early press by itself, in the built app, on a slow page and with main stuck, the page's grey working or
@@ -13,8 +14,6 @@ afterEach(cleanup)
 
 // A Confirm's arguments. draw is the page's number of its drawing
 const confirming = (requestId: string, draw: number) => ({ requestId, draw })
-// The page's number of its last drawing, as main heard it
-const drawNow = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as { hetuDraw: number }).hetuDraw)
 
 const button = (page: Page, name: string) => page.locator('section.request').getByRole('button', { name, exact: true })
 const pending = async (editor: Page) => ((await ask(editor, 'core.status')).result as { pending: { id: string }[] }).pending.map(one => one.id)
@@ -31,13 +30,7 @@ async function started(): Promise<{ dataDir: string, app: ElectronApplication, e
   await setUp(dataDir)
   const app = await launch(dataDir, { HETU_INSTALL_DIR: await temp(), HETU_NO_RELAUNCH: '1' })
   const editor = await editorPage(app)
-  await app.evaluate(({ app }) => {
-    app.on('browser-window-created', (_event, window) => {
-      window.webContents.ipc.on('hetu:window', (_event, message: { action?: string, args?: { draw?: number } }) => {
-        if (message.action === 'app.drawn') (globalThis as unknown as { hetuDraw?: number }).hetuDraw = message.args?.draw
-      })
-    })
-  })
+  await hearDraws(app)
   return { dataDir, app, editor }
 }
 

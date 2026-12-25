@@ -6,6 +6,7 @@ import { ask, openTrusted } from '../drive.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
 import { editLimit, openInstall, rowOf, switchOf } from '../trusted-rows.ts'
 import { FIRST_IN_LINE_WAIT } from '../waits.ts'
+import { drawNow, hearDraws } from './draw-number.ts'
 import { cleanup, editorPage, launch, logged, pageAt, setUp, temp, tick, until, visibleWindows, QUIET } from './helpers.ts'
 
 // The trusted window's tabs: what a press, an Enter, a focus and a field half typed live through, the Tab order, the
@@ -26,7 +27,9 @@ async function started(switches: Partial<Switches> = {}, reader: Partial<Plugin>
   await writeFolder(root, filesFor(workerManifest('reader', { capabilities: [{ type: 'luoshu.read', paths: ['**'] }] }), { 'worker.js': QUIET }))
   await writeApproved(store, 'reader', root, { granted: [{ type: 'luoshu.read', paths: ['**'] }], ...reader })
   const app = await launch(dataDir, { HETU_INSTALL_DIR: await temp(), HETU_NO_RELAUNCH: '1' })
-  return { dataDir, app, editor: await editorPage(app) }
+  const editor = await editorPage(app)
+  await hearDraws(app)
+  return { dataDir, app, editor }
 }
 
 async function held(editor: Page, change: object): Promise<string> {
@@ -216,11 +219,12 @@ describe('a plugin switched on in its row', () => {
       await tick(50)
     }
     expect(await same(confirm)).toBe(true)
-    // The Confirm stands where the switch was, nothing is on yet and a Confirm a script sends for the request answers throttled
+    // The Confirm stands where the switch was, nothing is on yet and a Confirm a script sends for the request
+    // answers throttled. It names the drawing the page last said, so only the missing press refuses it
     expect(await toggle.count()).toBe(0)
     const asked = ((await ask(editor, 'core.status')).result as { pending: { id: string }[] }).pending
     expect(asked.length).toBe(1)
-    expect((await ask(page, 'security.confirm', { requestId: asked[0]!.id, draw: 1 })).refusal?.code).toBe('throttled')
+    expect((await ask(page, 'security.confirm', { requestId: asked[0]!.id, draw: await drawNow(app) })).refusal?.code).toBe('throttled')
     expect(await requests(editor)).toBe(1)
     await tick(FIRST_IN_LINE_WAIT)
     await send(app, 'keyDown', 'Space')
