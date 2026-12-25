@@ -89,6 +89,9 @@ const open = openByHand
 const view = (name: string) => ({ [name]: { title: name[0]!.toUpperCase() + name.slice(1), kind: 'view' } })
 const viewer: Capability[] = [{ type: 'ui.view' }]
 const shown = (editor: Page) => editor.locator('.editor:not([hidden]) .cm-content')
+// The lines of the note in front, one empty line for an empty note, whose innerText is a line break. A letter or a line
+// break typed there shows
+const noteLines = (editor: Page) => shown(editor).locator('.cm-line').allTextContents()
 const hitAt = (editor: Page, x: number, y: number) => editor.evaluate(([px, py]) => {
   const at = document.elementFromPoint(px as number, py as number)
   return { inEditor: at?.closest('.cm-content') !== null, inTitle: at?.closest('.hetu-title') !== null }
@@ -515,9 +518,9 @@ describe('a busy view', () => {
 })
 
 // A frame's rows: arrow keys move between them and Enter or a click opens one, as a file list would. It tells its
-// worker each key it hears, each row opened and anything composed or put in its text field. Told to, it takes focus on
-// its own, once after a while to a row or its text field, each time it loses it, at set times or by a route named, or
-// opens a note as a press on a row starts, which it then takes no focus from
+// worker each key it hears, each row opened, how far across it the pointer is and anything composed or put in its text
+// field. Told to, it takes focus on its own, once after a while to a row or its text field, each time it loses it, at set
+// times or by a route named, or opens a note as a press on a row starts, which it then takes no focus from
 const frameScript = `
 var rows = [].slice.call(document.querySelectorAll('button'))
 var current = 0
@@ -536,6 +539,7 @@ document.addEventListener('keydown', function (event) {
   }
   say({ key: event.key })
 })
+document.addEventListener('pointermove', function (event) { say({ over: event.clientX }) })
 window.addEventListener('focus', function () { say({ focused: true }) })
 ;['compositionstart', 'compositionupdate', 'compositionend', 'beforeinput', 'input'].forEach(function (type) {
   document.addEventListener(type, function (event) { say({ composed: type, text: event.data || null }) }, true)
@@ -583,7 +587,7 @@ window.addEventListener('message', function (event) {
 const row = (name: string) => `<button style="display:block;width:200px;height:30px;margin:0">${name}</button>`
 const framePage = `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0">${['row-1', 'row-2', 'row-3'].map(row).join('')}<input id="field" style="display:block;width:200px;height:30px;margin:0"><div id="tab" tabindex="0">Tab</div><dialog id="modal">Modal</dialog><script src="board.js"></script></body></html>`
 
-type Said = { hello?: true, opened?: string, key?: string, at?: number, focused?: true, moved?: string, refused?: string, composed?: string, text?: string | null, tried?: true | string }
+type Said = { hello?: true, over?: number, opened?: string, key?: string, at?: number, focused?: true, moved?: string, refused?: string, composed?: string, text?: string | null, tried?: true | string }
 type Press = { down: boolean, x: number, y: number }
 
 describe('a view frame', () => {
@@ -616,6 +620,19 @@ describe('a view frame', () => {
   const inRow = async (editor: Page, id: string) => {
     const box = (await frameOf(editor, id).boundingBox())!
     return { x: box.x + 20, y: box.y + 12 }
+  }
+  // Ends once a pointer over the frame's first row reaches it there. A side opening moves the frame, and Chromium sends
+  // the pointer by where it last drew the frame until it draws it anew, so a press by its new box would land beside the row
+  const pointerReaches = async (editor: Page, said: () => Promise<Said[]>, id = 'kanban') => {
+    const over = async () => (await said()).flatMap(data => data.over ?? [])
+    const before = (await over()).length
+    let turn = 0
+    await until(async () => {
+      const { x, y } = await inRow(editor, id)
+      // To and fro by a pixel, since a pointer that stays where it is sends nothing
+      await editor.mouse.move(x + ++turn % 2, y)
+      return (await over()).slice(before).some(at => Math.abs(at - 20) <= 1)
+    }, 'the pointer to reach the frame where the page drew it')
   }
 
   it('is found under each press and release main pushes at its point on the page, with two frames side by side', async () => {
@@ -819,7 +836,7 @@ describe('a view frame', () => {
     await until(async () => await boxValue(quick) === 'mee')
     // A lone modifier reaches the frame before the key that follows it
     expect((await said()).flatMap(data => data.key ?? []).filter(key => key.length === 1)).toEqual(['a'])
-    expect(await shown(editor).innerText()).toBe('')
+    expect(await noteLines(editor)).toEqual([''])
   })
 
   // Threats 102 and 109: only main stands between the frame and the letters while the page is held
@@ -839,7 +856,7 @@ describe('a view frame', () => {
     // The shortcut main took and at least the letter after it
     expect(dropped.slice(0, 2)).toEqual([0, 1])
     expect((await said()).flatMap(data => data.key ?? []).filter(key => key.length === 1)).toEqual(['a'])
-    expect(await shown(editor).innerText()).toBe('')
+    expect(await noteLines(editor)).toEqual([''])
   })
 
   // The press before the shortcut lets the frame take focus by itself for 5 s (threat 93)
@@ -855,6 +872,7 @@ describe('a view frame', () => {
     }
     // A press in the frame, which gives it 5 s to take focus by itself, then the shortcut
     const pressThenShortcut = async () => {
+      await pointerReaches(editor, said)
       await pressInFrame(editor, said)
       await until(async () => (await editor.locator('.hetu-shortcut-focus').count()) === 0, 'hetu\'s focus in the view to be over')
       await typeThroughMain(app, [shortcut], 0)
@@ -894,7 +912,7 @@ describe('a view frame', () => {
     await typeThroughMain(app, 'x', 0)
     // A key that reached the note late would show within this time, so 300 ms is given before it is read
     await tick(300)
-    expect(await shown(editor).innerText()).toBe('')
+    expect(await noteLines(editor)).toEqual([''])
     expect((await said()).flatMap(data => data.key ?? []).filter(key => key.length === 1)).toEqual([])
   })
 
