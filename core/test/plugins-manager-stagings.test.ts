@@ -330,12 +330,13 @@ describe('the install actions main serves', () => {
     expect(made.stagings.held(staged.staged)).toBeNull()
   })
 
-  it('stages nothing until every plugin may start and closes the stagings at shutdown', async () => {
+  it('stages nothing until every plugin may start and closes the stagings once hetu shut down', async () => {
     const made = await joined()
     expect(await code(made.serve('core.findRelease', { link: 'https://github.com/o/r' }))).toBe('unavailable')
     await made.pluginsManager.start()
     const handle = handleOf(await made.stagings.stagePicked('folder', await picked(made.base, plugin('search'))))
     await made.pluginsManager.shutdown()
+    await made.pluginsManager.closeStagings()
     expect(made.stagings.held(handle)).toBeNull()
     expect(await readdir(path.join(made.dataDir, 'staging', 'installs')).catch(() => [])).toEqual([])
   })
