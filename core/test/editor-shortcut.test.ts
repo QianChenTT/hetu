@@ -408,7 +408,7 @@ describe('hetu\'s focus in a view its shortcut opened', () => {
     expect([dropped, input.value, page.active === root]).toEqual([[true, true], 'k', true])
     Object.assign(input, { value: 'kab' })
     page.active = input
-    focus.moved()
+    focus.focusMoved()
     expect([focus.typed('input', real(input)), input.value, page.active === root]).toEqual([true, 'k', true])
   })
 
@@ -487,7 +487,7 @@ describe('focus a frame took from a view its shortcut opened', () => {
     change(all)
     for (let time = 0; time < 2; time++) {
       expect([all.focus.back(), all.page.active === all.title, all.input.ring(), all.page.lifted]).toEqual([true, true, false, false])
-      all.focus.moved()
+      all.focus.focusMoved()
       all.page.active = element('iframe')
     }
   })
@@ -523,6 +523,32 @@ describe('focus a frame took from a view its shortcut opened', () => {
     }
   })
 
+  // Tab goes from the input to a row, and an Enter meant for the row would be a new line in the note
+  it('goes to the title from anywhere in the view the human moved on to, and is the note\'s again once they left it', () => {
+    const { page, note, root, input, title, focus } = made()
+    const [row, next] = [element('button'), element('button')]
+    root.contains = at => [root, input, row, next].includes(at as Fake)
+    page.input = input
+    focus.open('v1', 'query')
+    for (const on of [row, next]) {
+      page.active = on
+      focus.focusMoved()
+      expect(input.ring()).toBe(false)
+    }
+    // Nothing brings it back to the input
+    focus.settle()
+    expect(page.active).toBe(next)
+    page.active = element('iframe')
+    expect([focus.back(), page.active === title]).toEqual([true, true])
+    focus.open('v1', 'query')
+    for (const on of [row, note]) {
+      page.active = on
+      focus.focusMoved()
+    }
+    page.active = element('iframe')
+    expect(focus.back()).toBe(false)
+  })
+
   it('is no longer this one\'s to give back once the human moved focus or a frame was let in', () => {
     for (const how of ['moved', 'let in']) {
       const { page, note, input, focus } = made()
@@ -530,7 +556,7 @@ describe('focus a frame took from a view its shortcut opened', () => {
       focus.open('v1', 'query')
       if (how === 'moved') {
         page.active = note
-        focus.moved()
+        focus.focusMoved()
       } else {
         page.active = element('iframe')
         focus.end()
@@ -568,7 +594,7 @@ describe('what the page tells of focus moving', () => {
   it('ends hetu\'s focus in a view as a frame is let in, and looks at it as focus moves in the page', () => {
     const listeners = new Map<string, () => void>()
     const views = new ShortcutViews({ ui: {}, layers: {}, mac: false, move() {}, toNote() {}, rest() {} } as never)
-    const [moved, end] = [vi.spyOn(ShortcutFocus.prototype, 'moved').mockReturnValue(), vi.spyOn(ShortcutFocus.prototype, 'end').mockReturnValue()]
+    const [moved, end] = [vi.spyOn(ShortcutFocus.prototype, 'focusMoved').mockReturnValue(), vi.spyOn(ShortcutFocus.prototype, 'end').mockReturnValue()]
     views.watch({ addEventListener: (type: string, listener: () => void) => listeners.set(type, listener) } as never)
     listeners.get('focusin')?.()
     expect([moved.mock.calls.length, end.mock.calls.length]).toEqual([1, 0])

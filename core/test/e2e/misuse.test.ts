@@ -854,26 +854,53 @@ describe('a view frame', () => {
   })
 
   // The press before the shortcut lets the frame take focus by itself for 5 s (threat 93)
-  it('takes focus from the box only for it to go back there, and to the title once the box is closed, never to the note', async () => {
+  it('takes focus from the box only for it to go back there, and to the title once the human moved on in its view or it is closed, never to the note', async () => {
     const { app, editor, workers, said, dataDir } = await framed(['kanban'], false, { 'a.md': '' }, { quick: finder })
+    // On a side the finder may open in front of it, and a frame not on screen takes no focus
+    await toBottom(editor, 'kanban · Board')
     const quick = await pluginWorker(app, 'quick')
     const steal = async () => {
       const before = (await said()).filter(data => data.focused === true).length
       await tell(workers[0]!, { steal: 0 })
       await until(async () => (await said()).filter(data => data.focused === true).length > before, 'the frame to have taken focus')
     }
+    // A press in the frame, which gives it 5 s to take focus by itself, then the shortcut
+    const pressThenShortcut = async () => {
+      await pressInFrame(editor, said)
+      await until(async () => (await editor.locator('.hetu-shortcut-focus').count()) === 0, 'hetu\'s focus in the view to be over')
+      await typeThroughMain(app, [shortcut], 0)
+      await until(() => focusIsInBox(editor))
+    }
     await open(editor, 'a.md')
-    await pressInFrame(editor, said)
-    await typeThroughMain(app, [shortcut], 0)
-    await until(() => focusIsInBox(editor))
+    await pressThenShortcut()
+    await pressThenShortcut()
     await steal()
     await until(() => focusIsInBox(editor))
     await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
     await typeThroughMain(app, 'mee', 20)
     await until(async () => await boxValue(quick) === 'mee')
+    const inPage = () => editor.evaluate(() => document.activeElement !== document.body && document.activeElement?.tagName !== 'IFRAME')
+    const draw = (kind: string) => run(quick, `await ctx.ui.views.draw(heard.find(event => event.topic === 'view.opened').instance, { kind: 'box', id: 'root', children: [
+      { kind: '${kind}', id: 'field', ${kind === 'input' ? "value: ''" : "text: 'x'"} }, { kind: 'button', id: 'press', text: 'Press finder' } ] })`)
+    await pressThenShortcut()
+    // A button drawn in the box's place gets no focus, and the grab then leaves it with the view
+    await draw('button')
+    await until(() => editor.evaluate(() => document.activeElement?.matches('[data-hetu-view]') === true))
+    await steal()
+    await until(inPage)
+    expect(await focusIsInNote(editor)).toBe(false)
+    await draw('input')
+    await pressThenShortcut()
+    // On to the button after it
+    await editor.keyboard.press('Tab')
+    await until(() => editor.evaluate(() => document.activeElement?.localName === 'button'))
+    await steal()
+    await until(inPage)
+    expect(await focusIsInNote(editor)).toBe(false)
+    await pressThenShortcut()
     await run(quick, "await ctx.ui.views.close(heard.find(event => event.topic === 'view.opened').instance)")
     await steal()
-    await until(() => editor.evaluate(() => document.activeElement !== document.body && document.activeElement?.tagName !== 'IFRAME'))
+    await until(inPage)
     expect(await focusIsInNote(editor)).toBe(false)
     await typeThroughMain(app, 'x', 0)
     // A key that reached the note late would show within this time, so 300 ms is given before it is read
