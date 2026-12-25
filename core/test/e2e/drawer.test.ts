@@ -181,7 +181,6 @@ const shown = (editor: Page) => editor.locator('.editor:not([hidden]) .cm-conten
 
 const open = openByHand
 
-// A plugin's worker, once its ctx.editor has a port to this editor page
 type Driven = { editor: Record<string, (...args: unknown[]) => Promise<unknown>>, follow: boolean, heard: unknown[], after?: string }
 
 // Runs work inside the worker with its global, where the fixture left its ctx.editor
