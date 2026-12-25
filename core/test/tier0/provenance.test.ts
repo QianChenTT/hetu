@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, rm, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { waitForMemory } from './memory.ts'
-import { checkReuse, drivenOutDir, pluginsProvenance, readBuildStamp, stampBuild, treeState } from './provenance.ts'
+import { buildLine, checkReuse, drivenOutDir, pluginsProvenance, readBuildStamp, stampBuild, treeState } from './provenance.ts'
 import { makeZip } from '../zip-maker.ts'
 import { tempDir } from '../temp-dir.ts'
 async function repoWith(files: Record<string, string>): Promise<string> {
@@ -40,6 +40,44 @@ describe('the build a tier 0 run drives', () => {
     execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qam', 'two'])
     expect(() => checkReuse(clean, treeState(repo))).toThrow(/changed since it was packed/)
     expect(drivenOutDir(out)).toBe(path.join(out, 'mac-arm64'))
+  })
+
+  it('reuses a build after an edit, a new file or a commit of tests alone, and says which build it is', async () => {
+    const repo = await repoWith({ 'core/backend/a.ts': 'one', 'core/test/a.test.ts': 'one', '.gitignore': 'node_modules/\n' })
+    const out = await tempDir('hetu-driven-')
+    const stamp = await stampBuild(out, repo)
+    await writeFile(path.join(repo, 'core/test/a.test.ts'), 'two')
+    await writeFile(path.join(repo, 'core/test/b.test.ts'), 'new')
+    expect(() => checkReuse(stamp, treeState(repo))).not.toThrow()
+    execFileSync('git', ['-C', repo, 'add', '-A'])
+    execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'tests'])
+    expect(treeState(repo).commit).not.toBe(stamp.commit)
+    expect(() => checkReuse(stamp, treeState(repo))).not.toThrow()
+    expect(buildLine(stamp, true)).toBe(`tier 0 drives the build packed from ${stamp.commit.slice(0, 7)} at ${stamp.packedAt}, its inputs ${stamp.inputs.slice(0, 12)}, reused`)
+  })
+
+  it.each([
+    ['a shipped file', 'core/backend/a.ts'],
+    ['a new file beside it', 'core/backend/b.ts'],
+    ['a folder named like the tests', 'core/test-kit/a.ts'],
+    ['the plugins pin', '.github/workflows/ci.yml'],
+    ['the lock file', 'package-lock.json'],
+    ['the installed packages', 'node_modules/.package-lock.json'],
+  ])('refuses a reuse after a change to %s, tests changed or not', async (_what, file) => {
+    const repo = await repoWith({ 'core/backend/a.ts': 'one', 'core/test/a.test.ts': 'one', '.github/workflows/ci.yml': 'PLUGINS_COMMIT: one', 'package-lock.json': 'one', '.gitignore': 'node_modules/\n' })
+    const stamp = await stampBuild(await tempDir('hetu-driven-'), repo)
+    await mkdir(path.dirname(path.join(repo, file)), { recursive: true })
+    await writeFile(path.join(repo, file), 'two')
+    expect(() => checkReuse(stamp, treeState(repo))).toThrow(/changed since it was packed/)
+    await writeFile(path.join(repo, 'core/test/a.test.ts'), 'two')
+    expect(() => checkReuse(stamp, treeState(repo))).toThrow(/changed since it was packed/)
+  })
+
+  it('refuses a reuse after a shipped file is removed', async () => {
+    const repo = await repoWith({ 'core/backend/a.ts': 'one', 'core/backend/b.ts': 'one' })
+    const stamp = await stampBuild(await tempDir('hetu-driven-'), repo)
+    await rm(path.join(repo, 'core/backend/b.ts'))
+    expect(() => checkReuse(stamp, treeState(repo))).toThrow(/changed since it was packed/)
   })
 
   it('refuses a build with no stamp', async () => {
