@@ -221,6 +221,8 @@ export function listenToInput(arming: Arming, held: Held, words: DrawnWords): vo
     event.preventDefault()
     event.stopImmediatePropagation()
   }
+  // Before hold, which keeps a greyed control's press from every listener after it
+  for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => words.pressed(document.hasFocus()), { capture: true })
   for (const type of HELD_EVENTS) window.addEventListener(type, hold, { capture: true })
   window.addEventListener('focus', () => {
     arming.focused()
