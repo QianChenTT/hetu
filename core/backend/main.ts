@@ -118,7 +118,6 @@ async function start(): Promise<void> {
   // still hold their workers, then the renderers end and the process exits. Before the core is wired there is only boot's
   // lock to give back. Electron closes no window itself, since the renderer must outlive the core's shutdown
   let parts: QuitParts | null = null
-  let pluginsManagerOf: PluginsManager | null = null
   let routerOf: Router | null = null
   let workers: WorkerRenderers | null = null
   let updater: Updater | null = null
@@ -145,7 +144,6 @@ async function start(): Promise<void> {
     announce: () => routerOf?.quitting(),
     wait: ms => new Promise(resolve => setTimeout(resolve, ms)),
     finish: async () => {
-      await ending.leave(pluginsManagerOf)
       const missed = parts === null ? (await booted.release(), []) : await quitInOrder(parts)
       for (const line of missed) console.error(`quit: ${line}`)
       workers?.close()
@@ -381,9 +379,8 @@ async function start(): Promise<void> {
     pluginsManager = wired.pluginsManager
     modules = wired.modules
     recording = wired.recording
-    pluginsManagerOf = wired.pluginsManager
     routerOf = wired.router
-    parts = { pluginsManager: wired.pluginsManager, router: wired.router, recording: wired.recording, release: booted.release }
+    parts = { leave: () => ending.leave(wired.pluginsManager), pluginsManager: wired.pluginsManager, router: wired.router, recording: wired.recording, release: booted.release }
     // A locked build checks GitHub's latest full release for a signed update once the core is ready. Install quits the
     // way Quit does and starts the installer just before the exit
     updater = createUpdater({

@@ -20,7 +20,7 @@ async function joined(on: readonly string[] = []) {
   const served: string[] = []
   let quit: Promise<string[]> | null = null
   const quitted = ({ pluginsManager, router, recording, booted }: Core) =>
-    (quit ??= quitInOrder({ pluginsManager, router, recording, release: booted.release }))
+    (quit ??= quitInOrder({ leave: () => pluginsManager.cleanQuit(), pluginsManager, router, recording, release: booted.release }))
   const core = await joinedCore({
     switches: { off: everything.filter(id => !on.includes(id)) },
     door: DOOR_CODE,
