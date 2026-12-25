@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import * as z from 'zod'
 import { seenText } from './capabilities.ts'
 import { defaultLimits } from './limits.ts'
 import { localName, MAX_QUALIFIED_LENGTH, pluginId, qualifiedName } from './ids.ts'

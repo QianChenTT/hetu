@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import * as z from 'zod'
 import { envNameProblem } from './exec.ts'
 import { pluginId, qualifiedName } from './ids.ts'
 import { frozen } from './plain.ts'

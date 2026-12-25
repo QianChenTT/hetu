@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import * as z from 'zod'
 import { VERSION } from './envelope.ts'
 import { MAX_ID_LENGTH, pluginId, qualifiedName } from './ids.ts'
 import { pluginVersion } from './plugin-version.ts'
