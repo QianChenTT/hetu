@@ -1,10 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, watch, type BigIntStats, type FSWatcher } from 'node:fs'
-import { link, lstat, open, readdir, realpath, rename, rm, unlink, type FileHandle } from 'node:fs/promises'
+import { link, lstat, open, realpath, rename, rm, unlink, type FileHandle } from 'node:fs/promises'
 import path from 'node:path'
 import { LIST_PAGE } from '../../../api/actions.ts'
 import { defaultLimits } from '../../../api/limits.ts'
-import { isDotName } from '../../../api/scope.ts'
 import type { Call, LuoshuOpening, LuoshuRole, Opening, Prepared, Provider, ProviderRefusal } from '../../../api/policy-jobs.ts'
 import { canonical, folderState, listedState, looked, named, type Canonical, type FolderState, type NotCanonical, type Opened } from '../../../lib/canonical.ts'
 import { retried, syncDir } from '../../../lib/disk.ts'
@@ -12,6 +11,7 @@ import { BYTES_READ } from './bytes.ts'
 import { stoppedAtExisting } from './folders.ts'
 import { absent, claimed, holds, isNote, present, stampFrom, stampOf } from './names.ts'
 import { hashOpen, holdsVersion, NOTE_READ } from './same-file.ts'
+import { filesUnder, fold, list, within } from './walk.ts'
 
 // Whether the gate allows a call to act on the path a look resolved again, which differs from the one it judged
 type Judged = (now: Canonical) => boolean
@@ -43,8 +43,6 @@ export type LuoshuOptions = {
 // A write's temp file sits beside the note, a dot file so Obsidian, ** grants and the listing pass it by
 const TEMP = '.hetu-tmp'
 const isTemp = (name: string) => name.startsWith('.') && name.endsWith(TEMP)
-// A temp file as a write names it, which a crash can leave: the note's name, then six random bytes
-const LEFT = /^\..+\.[0-9a-f]{12}\.hetu-tmp$/
 // How old a temp file has to be before the walk at open takes it for one a crash left and removes it
 const LEFT_MS = 60_000
 // How many times a note is opened when its name holds another file each time it is looked at again
@@ -59,12 +57,6 @@ const refused = (code: ProviderRefusal['code'], reason?: ProviderRefusal['reason
 // refusal, so the caller and the record get the gate's code or a guard's and not a missing grant whatever refused
 const passedOn = (err: unknown, denied: ProviderRefusal | null): unknown =>
   denied !== null && typeof err === 'object' && err !== null && !(err instanceof Error) && (err as ProviderRefusal).code === 'not-granted' ? denied : err
-// Windows and macOS compare names without case, so hetu's own folders are found in any spelling there
-const fold = process.platform === 'win32' || process.platform === 'darwin' ? (name: string) => name.toLowerCase() : (name: string) => name
-const within = (folder: string, target: string) => {
-  const [inside, outer] = [fold(target), fold(folder)]
-  return inside === outer || inside.startsWith(outer.endsWith(path.sep) ? outer : outer + path.sep)
-}
 
 // The hash of a file's bytes read a piece at a time, so a large file never sits whole in main
 function hashFile(file: string): Promise<string> {
@@ -522,60 +514,6 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
     }
   }
 
-  // Every file under start, relative to root, past dot files and dot folders at any depth (.git and the temp files a
-  // write makes among them), links, junctions and hetu's own folders. The dot check is the walk's own, since canList
-  // lets every name through with the gate off by the human. readdir's entries name a link or junction as a link and
-  // never as a folder, so the walk can't follow one even without the check. The temp files a write names that the walk
-  // passes by go into left when it is given
-  async function filesUnder(root: string, start: string, opened: Opening, left?: string[]): Promise<string[]> {
-    // Resolved as the walk is, so a link or another spelling of a folder still matches
-    const skip = await Promise.all([opened.dataDir, opened.installDir].map(folder => realpath(folder).catch(() => folder)))
-    const found: string[] = []
-    async function walk(dir: string): Promise<void> {
-      let entries
-      try {
-        entries = await readdir(dir, { withFileTypes: true })
-      } catch (err) {
-        const code = (err as NodeJS.ErrnoException).code
-        if (code === 'ENOENT' || code === 'ENOTDIR') return
-        throw err
-      }
-      for (const entry of entries) {
-        const full = path.join(dir, entry.name)
-        if (entry.isSymbolicLink()) continue
-        if (isDotName(entry.name)) {
-          if (entry.isFile() && LEFT.test(entry.name)) left?.push(full)
-          continue
-        }
-        if (entry.isDirectory()) {
-          if (skip.some(folder => within(folder, full))) continue
-          await walk(full)
-        } else if (entry.isFile()) {
-          found.push(path.relative(root, full).split(path.sep).join('/'))
-        }
-      }
-    }
-    await walk(start)
-    return found
-  }
-
-  // Every file under start in name order, as filesUnder finds them
-  async function list(root: string, start: string, after: string | undefined, canList: (path: string) => boolean): Promise<unknown> {
-    const found = await filesUnder(root, start, opening!)
-    found.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-    // Only names the caller may list, so the page and next say nothing of the others. One more than a page tells
-    // whether another page follows
-    const kept: string[] = []
-    for (const name of found) {
-      if (after !== undefined && name <= after) continue
-      if (!canList(name)) continue
-      kept.push(name)
-      if (kept.length > pageSize) break
-    }
-    const paths = kept.slice(0, pageSize)
-    return { paths, next: kept.length > pageSize ? paths.at(-1)! : null }
-  }
-
   // What a call acts on. For a name spelled with no dot that leads to a dot name, canonical's same name as if nothing
   // were there: a read, a listing, a remove and the from end of a move meet a missing name. A write or the to end of a
   // move is refused at perform as the dot name is, after the gate judged the name a missing one gives it. So the
@@ -646,7 +584,7 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
           const listed = target === undefined ? undefined : await lookAt(target, listedState, () => true)
           if (listed?.state === 'moved') throw refused('not-granted')
           const root = await realpath(opening.folder)
-          const page = await list(root, listed?.target.absolute ?? root, (call.args as { after?: string }).after, call.canList)
+          const page = await list(root, listed?.target.absolute ?? root, opening, (call.args as { after?: string }).after, call.canList, pageSize)
           // Once more after the walk, so a folder swapped for a junction while it was walked lists nothing
           if (listed !== undefined && (await lookAt(listed.target, listedState, () => true)).state === 'moved') throw refused('not-granted')
           return page

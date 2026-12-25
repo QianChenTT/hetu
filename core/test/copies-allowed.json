@@ -9,7 +9,7 @@
       "hash": "261dd5eea687e427",
       "at": [
         "core/api/actions.ts:30-35",
-        "core/api/ui.ts:243-246"
+        "core/api/ui.ts:245-248"
       ],
       "judged": "not yet"
     },
@@ -21,7 +21,7 @@
       "hash": "444a667a335aafbb",
       "at": [
         "core/api/actions.ts:31-35",
-        "core/api/ui.ts:248-250"
+        "core/api/ui.ts:250-252"
       ],
       "judged": "not yet"
     },
@@ -46,7 +46,7 @@
       "hash": "0e5d8d720ca60aa0",
       "at": [
         "core/api/editor.ts:105-109",
-        "core/api/ui.ts:494-498"
+        "core/api/ui.ts:492-496"
       ],
       "judged": "The editor bridge and the view verbs each declare their own arguments and only the punctuation of a schema repeats"
     },
@@ -58,7 +58,7 @@
       "hash": "71b052d622096ade",
       "at": [
         "core/api/editor.ts:131-142",
-        "core/api/ui.ts:519-534"
+        "core/api/ui.ts:517-532"
       ],
       "judged": "not yet"
     },
@@ -93,8 +93,8 @@
       ],
       "hash": "45618560e67450f5",
       "at": [
-        "core/backend/boot/boot.ts:56-60",
-        "core/backend/boot/state.ts:193-196"
+        "core/backend/boot/boot.ts:54-58",
+        "core/backend/boot/state.ts:153-156"
       ],
       "judged": "An unreadable lock file stops the start with a message naming the file while an unreadable state file is passed to its caller, which marks it unreadable"
     },
@@ -105,7 +105,7 @@
       ],
       "hash": "40393d23592acfa8",
       "at": [
-        "core/backend/boot/boot.ts:90-96",
+        "core/backend/boot/boot.ts:88-94",
         "core/lib/event-log.ts:408-411"
       ],
       "judged": "One cleans up a lock file it failed to write and the other an empty log segment, each under its own condition"
@@ -115,10 +115,10 @@
         "core/backend/boot/state.ts",
         "core/backend/providers/luoshu/luoshu.ts"
       ],
-      "hash": "153d478ed3c86d72",
+      "hash": "09d68e9ea771872d",
       "at": [
-        "core/backend/boot/state.ts:193-198",
-        "core/backend/providers/luoshu/luoshu.ts:259-264"
+        "core/backend/boot/state.ts:154-161",
+        "core/backend/providers/luoshu/luoshu.ts:253-259"
       ],
       "judged": "One reads a state file and the other hashes a note, and each module decides for itself which disk errors mean the file is gone"
     },
@@ -127,10 +127,10 @@
         "core/backend/boot/state.ts",
         "core/backend/providers/luoshu/luoshu.ts"
       ],
-      "hash": "09d68e9ea771872d",
+      "hash": "153d478ed3c86d72",
       "at": [
-        "core/backend/boot/state.ts:194-201",
-        "core/backend/providers/luoshu/luoshu.ts:260-266"
+        "core/backend/boot/state.ts:153-158",
+        "core/backend/providers/luoshu/luoshu.ts:252-257"
       ],
       "judged": "One reads a state file and the other hashes a note, and each module decides for itself which disk errors mean the file is gone"
     },
@@ -141,7 +141,7 @@
       ],
       "hash": "4ee737ee5226fd29",
       "at": [
-        "core/backend/boot/state.ts:193-197",
+        "core/backend/boot/state.ts:153-157",
         "core/backend/providers/storage/store.ts:83-87"
       ],
       "judged": "A missing state file means a first start and a missing storage file means no value, and each module decides for itself which disk errors mean the file is gone"
@@ -153,7 +153,7 @@
       ],
       "hash": "25b580ba531dbd29",
       "at": [
-        "core/backend/boot/state.ts:298-307",
+        "core/backend/boot/state.ts:236-245",
         "core/lib/event-log.ts:254-263"
       ],
       "judged": "not yet"
@@ -165,7 +165,7 @@
       ],
       "hash": "34de6a4af15102f1",
       "at": [
-        "core/backend/boot/state.ts:302-310",
+        "core/backend/boot/state.ts:240-248",
         "core/lib/event-log.ts:258-267"
       ],
       "judged": "not yet"
@@ -202,7 +202,7 @@
       "hash": "31d6d034603fb7d2",
       "at": [
         "core/backend/lock/lock.ts:147-151",
-        "core/backend/providers/history/history.ts:377-381"
+        "core/backend/providers/history/history.ts:456-460"
       ],
       "judged": "Only the signature every provider has repeats, the code around it is each provider's own"
     },
@@ -214,7 +214,7 @@
       "hash": "48916f43da798e6e",
       "at": [
         "core/backend/lock/lock.ts:148-153",
-        "core/backend/providers/luoshu/luoshu.ts:597-602"
+        "core/backend/providers/luoshu/luoshu.ts:536-541"
       ],
       "judged": "Only the signature every provider has and its check that it is open repeat, what each prepares is its own"
     },
@@ -225,8 +225,8 @@
       ],
       "hash": "60ea1dc877190905",
       "at": [
-        "core/backend/main.ts:95-100",
-        "core/backend/main.ts:102-111"
+        "core/backend/main.ts:112-117",
+        "core/backend/main.ts:119-128"
       ],
       "judged": "Two steps of the start that each end hetu with the error shown, written out so the order of the start reads from top to bottom"
     },
@@ -237,7 +237,7 @@
       ],
       "hash": "8292379fbe71c9d0",
       "at": [
-        "core/backend/main.ts:45-50",
+        "core/backend/main.ts:46-51",
         "core/backend/runtime/quit.ts:21-30"
       ],
       "judged": "Each place that reads the text of an error is listed on its own with where that text goes, so the two stay apart"
@@ -274,7 +274,7 @@
       "hash": "53ef9d2c8148efc5",
       "at": [
         "core/backend/providers/exec/exec.ts:224-232",
-        "core/backend/providers/history/history.ts:432-440"
+        "core/backend/providers/history/history.ts:515-523"
       ],
       "judged": "Each provider answers its own parts in the shape every provider has"
     },
@@ -286,7 +286,7 @@
       "hash": "b8ffacd3a37a55e5",
       "at": [
         "core/backend/providers/exec/exec.ts:239-244",
-        "core/backend/providers/history/history.ts:444-449"
+        "core/backend/providers/history/history.ts:527-532"
       ],
       "judged": "Each provider starts and closes its own work and only the stop signal and the home folder repeat"
     },
@@ -297,8 +297,8 @@
       ],
       "hash": "0950428060ffbe31",
       "at": [
-        "core/backend/providers/history/history.ts:253-257",
-        "core/backend/providers/history/history.ts:339-342"
+        "core/backend/providers/history/history.ts:328-332",
+        "core/backend/providers/history/history.ts:418-421"
       ],
       "judged": "Each loop looks at the deadline before its own next step and only that one line repeats"
     },
@@ -307,10 +307,22 @@
         "core/backend/providers/history/history.ts",
         "core/backend/providers/luoshu/luoshu.ts"
       ],
-      "hash": "415b8671d8093b4d",
+      "hash": "3e5eca16e29feecc",
       "at": [
-        "core/backend/providers/history/history.ts:35-41",
-        "core/backend/providers/luoshu/luoshu.ts:57-64"
+        "core/backend/providers/history/history.ts:36-41",
+        "core/backend/providers/luoshu/luoshu.ts:56-63"
+      ],
+      "judged": "not yet"
+    },
+    {
+      "files": [
+        "core/backend/providers/history/history.ts",
+        "core/backend/providers/luoshu/luoshu.ts"
+      ],
+      "hash": "9c50b5879d24b999",
+      "at": [
+        "core/backend/providers/history/history.ts:35-40",
+        "core/backend/providers/luoshu/luoshu.ts:55-60"
       ],
       "judged": "not yet"
     },
@@ -321,10 +333,22 @@
       ],
       "hash": "188cc128a293af6f",
       "at": [
-        "core/backend/providers/luoshu/luoshu.ts:163-167",
-        "core/backend/providers/luoshu/luoshu.ts:354-356"
+        "core/backend/providers/luoshu/luoshu.ts:156-160",
+        "core/backend/providers/luoshu/luoshu.ts:347-349"
       ],
       "judged": "A read goes on when the folder is gone and answers that the note is not found while a write needs the folder held, so the two refuse on different states"
+    },
+    {
+      "files": [
+        "core/backend/providers/luoshu/luoshu.ts",
+        "core/lib/hashed-file.ts"
+      ],
+      "hash": "07403823bec9272d",
+      "at": [
+        "core/backend/providers/luoshu/luoshu.ts:289-295",
+        "core/lib/hashed-file.ts:42-46"
+      ],
+      "judged": "not yet"
     },
     {
       "files": [
@@ -340,25 +364,13 @@
     },
     {
       "files": [
-        "core/backend/providers/luoshu/luoshu.ts",
+        "core/backend/providers/luoshu/walk.ts",
         "core/lib/clean-env.ts"
       ],
-      "hash": "32644c2af2a75255",
+      "hash": "950cfc75599c6111",
       "at": [
-        "core/backend/providers/luoshu/luoshu.ts:67-71",
+        "core/backend/providers/luoshu/walk.ts:10-14",
         "core/lib/clean-env.ts:95-99"
-      ],
-      "judged": "not yet"
-    },
-    {
-      "files": [
-        "core/backend/providers/luoshu/luoshu.ts",
-        "core/lib/hashed-file.ts"
-      ],
-      "hash": "07403823bec9272d",
-      "at": [
-        "core/backend/providers/luoshu/luoshu.ts:296-302",
-        "core/lib/hashed-file.ts:42-46"
       ],
       "judged": "not yet"
     },
@@ -405,8 +417,8 @@
       ],
       "hash": "392261d5b76b35fc",
       "at": [
-        "core/backend/runtime/windows.ts:82-90",
-        "core/backend/runtime/windows.ts:109-117"
+        "core/backend/runtime/windows.ts:92-100",
+        "core/backend/runtime/windows.ts:119-127"
       ],
       "judged": "not yet"
     },
@@ -417,8 +429,8 @@
       ],
       "hash": "68896b4242bd1aa6",
       "at": [
-        "core/backend/runtime/workers.ts:83-89",
-        "core/backend/runtime/workers.ts:262-266"
+        "core/backend/runtime/workers.ts:88-94",
+        "core/backend/runtime/workers.ts:270-274"
       ],
       "judged": "One posts to a renderer and the other finds the renderer to hand the call to, only the shape of short methods repeats"
     },
@@ -429,8 +441,8 @@
       ],
       "hash": "8e4b47b52690d37c",
       "at": [
-        "core/backend/runtime/workers.ts:155-160",
-        "core/frontend/editor/link.ts:55-60"
+        "core/backend/runtime/workers.ts:162-167",
+        "core/frontend/editor/link.ts:52-57"
       ],
       "judged": "Each side reads the messages of its own channel and only the check for an object repeats"
     },
@@ -441,8 +453,8 @@
       ],
       "hash": "c45710cdb2adfb49",
       "at": [
-        "core/backend/runtime/workers.ts:155-160",
-        "core/frontend/trusted/view.ts:765-770"
+        "core/backend/runtime/workers.ts:162-167",
+        "core/frontend/trusted/view.ts:761-766"
       ],
       "judged": "Each side reads the messages of its own channel and only the check for an object repeats"
     },
@@ -453,8 +465,8 @@
       ],
       "hash": "2981d94d33dbe4d6",
       "at": [
-        "core/backend/runtime/workers.ts:155-160",
-        "core/sdk/editor.ts:164-169"
+        "core/backend/runtime/workers.ts:162-167",
+        "core/sdk/editor.ts:171-176"
       ],
       "judged": "Each side reads the messages of its own channel and only the check for an object repeats"
     },
@@ -465,7 +477,7 @@
       ],
       "hash": "0953fee2c67b3e3a",
       "at": [
-        "core/frontend/editor/bridge.ts:41-47",
+        "core/frontend/editor/bridge.ts:42-48",
         "core/frontend/workers/host.ts:10-16"
       ],
       "judged": "Each file declares the part of a port it uses, one with the ports a message carries and one without"
@@ -477,7 +489,7 @@
       ],
       "hash": "2d228039c428f9f7",
       "at": [
-        "core/frontend/editor/bridge.ts:46-51",
+        "core/frontend/editor/bridge.ts:47-52",
         "core/sdk/worker.ts:10-15"
       ],
       "judged": "The page and the plugin SDK each declare the part of a port they use and the SDK sends text only"
@@ -489,8 +501,8 @@
       ],
       "hash": "15e6b9fbc2e1aef1",
       "at": [
-        "core/frontend/editor/draw.ts:248-252",
-        "core/frontend/editor/draw.ts:268-273"
+        "core/frontend/editor/draw.ts:250-254",
+        "core/frontend/editor/draw.ts:270-275"
       ],
       "judged": "Each kind of node writes what it alone shows and compares with its own kind first"
     },
@@ -513,8 +525,8 @@
       ],
       "hash": "3f113f71e5ec0a2f",
       "at": [
-        "core/frontend/editor/link.ts:66-72",
-        "core/sdk/editor.ts:175-179"
+        "core/frontend/editor/link.ts:63-69",
+        "core/sdk/editor.ts:182-186"
       ],
       "judged": "One settles a call of the window with a reply and the other a call of a plugin with an error it throws, each for its own channel"
     },
@@ -525,8 +537,8 @@
       ],
       "hash": "4749791dba1131dd",
       "at": [
-        "core/frontend/editor/ui-port.ts:145-149",
-        "core/frontend/editor/ui-port.ts:153-157"
+        "core/frontend/editor/ui-port.ts:138-142",
+        "core/frontend/editor/ui-port.ts:146-150"
       ],
       "judged": "Two verbs that each end by telling the page a view was drawn, which reads best in each case of the switch"
     },
@@ -537,8 +549,8 @@
       ],
       "hash": "4c616fda96d7997f",
       "at": [
-        "core/frontend/workers/host.ts:107-111",
-        "core/frontend/workers/host.ts:134-136"
+        "core/frontend/workers/host.ts:111-115",
+        "core/frontend/workers/host.ts:138-140"
       ],
       "judged": "The two channels hand messages to different places and only the wiring of a port repeats"
     },
@@ -562,7 +574,7 @@
       "hash": "39ee7ea38f19d785",
       "at": [
         "core/sdk/editor.ts:23-27",
-        "core/sdk/editor.ts:124-124"
+        "core/sdk/editor.ts:131-131"
       ],
       "judged": "The type states the signature the class implements, which is the shape of the language"
     },
