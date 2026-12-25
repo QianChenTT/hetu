@@ -2,7 +2,7 @@ import { createElement, createRef } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import type { CoreViewsPlugin } from '../../api/actions.ts'
-import { DEFAULT_LINK_COLOR, type Payload, tokenNames } from '../../api/ui.ts'
+import { type Payload, tokenNames } from '../../api/ui.ts'
 import { Drawer, type PortLike } from './bridge.ts'
 import { accepts, type Rect, DragGesture, fraction, zoneAt } from './drag.ts'
 import { dividerHold, type DrawHooks, splitChildren, taggedOf } from './draw.ts'
@@ -344,10 +344,10 @@ function start(bridge: WindowBridge): void {
       for (const [name, value] of Object.entries(variables)) target.style.setProperty(name, value)
     }
     themed = Object.keys(variables)
-    // What the page draws with, each token as the theme or shell.css set it and links in hetu's color unless the theme
-    // gives one, offered to the frames and to main, which serves it at the root of each frame's ticket
+    // What the page draws with, each token and the editor's link color as the theme or shell.css set them, offered to the
+    // frames and to main, which serves it at the root of each frame's ticket
     const drawn = getComputedStyle(element('editors'))
-    const offer: Record<string, string> = { '--hetu-color-editor-link': DEFAULT_LINK_COLOR }
+    const offer: Record<string, string> = {}
     for (const name of [...tokenNames, 'color-editor-link']) {
       const value = drawn.getPropertyValue(`--hetu-${name}`).trim()
       if (value !== '') offer[`--hetu-${name}`] = value

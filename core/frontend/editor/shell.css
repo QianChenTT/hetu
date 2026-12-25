@@ -94,8 +94,9 @@ body { display: flex; flex-direction: column; }
    and lifted layers only */
 /* Every token's value with no theme picked, which a theme's own values set on the same layers replace. A token reaches a
    frame as a plain color, so these are the sheet's two colors and its tones of the ink over the ground written out, where
-   the sheet's own are variables: muted is tone 70, border 14, surface 5. The accent and the selection are the ink, the
-   radius none, the space 8px and the text size the sheet's 12px */
+   the sheet's own are variables: muted is tone 70, border 14, surface 5. The accent is the ink, the selection a fifth of
+   the ink over the ground, so the text reads on it, the radius none, the space 8px and the text size the sheet's 12px.
+   Font names stay unquoted: main refuses the whole set of variables for a quote */
 #base,
 #editors {
   --hetu-color-bg: #000000;
@@ -107,11 +108,11 @@ body { display: flex; flex-direction: column; }
   --hetu-color-editor-bg: var(--hetu-color-bg);
   --hetu-color-editor-fg: var(--hetu-color-fg);
   --hetu-color-editor-link: var(--hetu-color-fg);
-  --hetu-color-selection: #ffffff;
-  --hetu-font-ui: "IBM Plex Mono", ui-monospace, Consolas, "Microsoft YaHei", "PingFang SC", monospace;
-  --hetu-font-editor: "IBM Plex Mono", ui-monospace, Consolas, "Microsoft YaHei", "PingFang SC", monospace;
+  --hetu-color-selection: #333333;
+  --hetu-font-ui: IBM Plex Mono, ui-monospace, Consolas, Microsoft YaHei, PingFang SC, monospace;
+  --hetu-font-editor: IBM Plex Mono, ui-monospace, Consolas, Microsoft YaHei, PingFang SC, monospace;
   --hetu-font-title: Newsreader, Georgia, serif;
-  --hetu-font-mono: "IBM Plex Mono", ui-monospace, Consolas, "Microsoft YaHei", "PingFang SC", monospace;
+  --hetu-font-mono: IBM Plex Mono, ui-monospace, Consolas, Microsoft YaHei, PingFang SC, monospace;
   --hetu-font-size: 12px;
   --hetu-space: 8px;
   --hetu-radius: 0;
@@ -131,7 +132,7 @@ body { display: flex; flex-direction: column; }
   --hetu-color-accent: #000000;
   --hetu-color-border: #dbdbdb;
   --hetu-color-surface: #f2f2f2;
-  --hetu-color-selection: #000000;
+  --hetu-color-selection: #cccccc;
 }
 
 #stage {
@@ -221,7 +222,10 @@ body { display: flex; flex-direction: column; }
   border-top: 1px solid var(--t14);
 }
 
+/* The note's tones mix from its own two colors, which a theme is held to 4.5 to 1 on, never from the theme's general two */
 .editor {
+  --g: var(--hetu-color-editor-bg);
+  --i: var(--hetu-color-editor-fg);
   z-index: 3;
   /* Clips a fixed descendant too, which overflow doesn't, so nothing in an editor paints over a neighbour unlisted */
   contain: paint;
@@ -254,9 +258,6 @@ body { display: flex; flex-direction: column; }
 /* Selected text swaps the note's two colors, which a theme is held to 4.5 to 1 on */
 .editor .cm-content ::selection,
 .editor .cm-content::selection { background: var(--hetu-color-editor-fg); color: var(--hetu-color-editor-bg); }
-
-.editor .cm-selectionBackground,
-.editor .cm-focused .cm-selectionBackground { background: var(--hetu-color-selection) !important; }
 
 /* What the drawer draws for plugins, in fixed styles no plugin or theme reaches. A title is a tab: second rank, the
    current one in ink over the sheet's mark, the one under the pointer on tone 5 */
@@ -436,7 +437,7 @@ body { display: flex; flex-direction: column; }
   position-anchor: --views;
   top: min(anchor(--bar bottom), max(13px, 100vh - 173px));
   left: anchor(left);
-  bottom: max(13px, anchor(--bar bottom) - 13px - 80vh);
+  bottom: max(13px, anchor(--bar bottom) - 80vh);
   align-self: start;
   width: max-content;
   min-width: min(48ch, 90vw);

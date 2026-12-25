@@ -66,7 +66,6 @@ export function themeVariables(tokens: Tokens): Record<string, string> {
 
 // The editor's text against its background keeps WCAG's 4.5 to 1, else both fall back to hetu's own
 export const MIN_CONTRAST = 4.5
-export const DEFAULT_EDITOR_COLORS = Object.freeze({ fg: '#1f1f1f', bg: '#ffffff' })
 
 function channels(hex: string): [number, number, number] {
   const digits = hex.slice(1)
@@ -90,7 +89,7 @@ export function contrast(a: string, b: string): number {
 
 // The editor's colors under a theme. The general colors stand in for the editor's own, and own, hetu's colors in the
 // look the window draws, for what the theme leaves out or gets wrong
-export function editorColors(tokens: Tokens, own: Readonly<{ fg: string, bg: string }> = DEFAULT_EDITOR_COLORS): { ok: boolean, fg: string, bg: string } {
+export function editorColors(tokens: Tokens, own: Readonly<{ fg: string, bg: string }>): { ok: boolean, fg: string, bg: string } {
   const fg = tokens['color-editor-fg'] ?? tokens['color-fg']
   const bg = tokens['color-editor-bg'] ?? tokens['color-bg']
   if (fg === undefined && bg === undefined) return { ok: true, ...own }

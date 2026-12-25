@@ -2,9 +2,9 @@ import * as z from 'zod'
 import { localName, pluginId } from '../../api/ids.ts'
 import type { CoreLink } from './link.ts'
 
-// The editor window's own settings, kept under settings in its storage space: the theme, the favorite views and which
-// plugin owns a key two plugins bind, and apart from them the layout's arrangement. Picking a theme is a normal setting
-// with no Confirm, since it gains no reach
+// The editor window's own settings, kept under settings in its storage space: the theme, the pick of dark or light, the
+// views kept on screen (favorites) and which plugin owns a key two plugins bind, and apart from them the layout's
+// arrangement. Picking a theme or a look is a normal setting with no Confirm, since it gains no reach
 
 // look is the human's pick of dark or light for hetu's own look, not there until they pick, which reads as dark. A hetu
 // from before the pick refuses settings that hold one, so none is written for the default
