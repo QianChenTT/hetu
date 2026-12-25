@@ -254,7 +254,10 @@ describe('a Confirm and an Install on the page together', () => {
     await tick(FIRST_IN_LINE_WAIT)
     expect((await ask(page, 'security.cancel', { requestId: first })).ok).toBe(true)
     await until(async () => await confirmOf(page).count() === 0)
-    expect(await installOf(page).isEnabled()).toBe(true)
+    // The request's own delay is over and starts no second one. What is drawn is another drawing, whose 200 ms main counts,
+    // so Install is greyed for that long and not disabled
+    expect(await installOf(page).evaluate((button: HTMLButtonElement) => button.disabled)).toBe(false)
+    await until(async () => await installOf(page).isEnabled())
     await watch(page, 'Install', 'section.request:not(.installing)')
     const second = await held(editor, limit(30000))
     await showing(page, limitLine(30000))

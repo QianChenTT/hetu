@@ -109,6 +109,8 @@ describe('the line that says why Confirm waits', () => {
       while (performance.now() < end);
     }, NO_ANSWER_MS + 1500)
     await until(async () => await button(page, 'Confirm').isEnabled(), APP_STARTED, 'Confirm live again')
+    // Its frame reads after the page drew it live
+    await until(() => page.evaluate(() => (window as unknown as { kept: { confirm: { grey: boolean } }[] }).kept.at(-1)!.confirm.grey === false), 'the live Confirm read')
     type Kept = { line: string, cancel: { grey: boolean, at: string }, confirm: { grey: boolean, at: string } }
     const kept = await page.evaluate(() => (window as unknown as { kept: Kept[] }).kept)
     const silent = kept.filter(one => one.line.startsWith('hetu can’t tell this window is drawn'))
