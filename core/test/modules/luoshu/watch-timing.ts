@@ -12,8 +12,8 @@ export const SETTLE_MS = 100
 const STARTED = 'watch-started.md'
 
 // Waits until the luoshu tells an outside save. A save made before its watch began, or while it still walks the folder
-// for what is there, is never told, and on a loaded machine that takes longer than any fixed wait. So a note of its own is
-// saved again, longer each time, until one is told. Its tellings are taken out of heard and any other stays
+// for what is there, may never be told, and on a loaded machine that takes longer than any fixed wait. So a note of its
+// own is saved again, longer each time, until one is told. Its tellings are taken out of heard and any other stays
 export async function watchStarted(folder: string, heard: string[][]): Promise<void> {
   const told = () => heard.some(([, at]) => at === STARTED)
   const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
