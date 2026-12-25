@@ -1,23 +1,25 @@
-// Replays past faults against tier 0: `node scripts/replay.ts <fault|all> [--ref <ref>] [--baseline <file>] [--no-main]`.
-// Each run is on a throwaway copy: a git worktree of hetu at the ref, packed and run through the copy's own npm run
-// tier0, with plugins built and packed fresh from a clone of the plugins checkout, unplanted for main and every hetu
-// fault, planted for a plugin fault. main runs twice and must be green both times but for a known red, else the replay
-// stops with no recall. A fault's failing tests run again on its copy and only one failing both times caught it. A
-// fault that doesn't plant cleanly, a file that doesn't load and a run of no test refuse the fault. The copies go, the
-// reports, logs and kept traces stay under dist-package/replay with a summary and the recall. --no-main runs each
-// fault once and lists its failures with no recall
-import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { existsSync, openSync, readFileSync } from 'node:fs'
+// Replays past faults against tier 0:
+// `node scripts/replay.ts <fault|fault,fault|all> [--ref <ref>] [--baseline <file>] [--no-main] [--plant-only]`.
+// Each run is on a throwaway copy: a clone of hetu at the ref, packed and run through the copy's own npm run tier0,
+// with plugins built and packed fresh from a copy of the plugins checkout, unplanted for main and every hetu fault,
+// planted and committed there for a plugin fault. main runs twice and must be green both times but for a known red,
+// else the replay stops with no recall. A fault's failing tests run again on its copy and only one failing both times
+// caught it. A fault that doesn't plant cleanly, a file that doesn't load and a run of no test refuse the fault. The
+// copies go, the reports, logs and kept traces stay under dist-package/replay with a summary and the recall. --no-main
+// runs each fault once and lists its failures with no recall. --plant-only makes the copies and plants them with no
+// build or run, ending with 1 when a fault doesn't plant
+import { spawn } from 'node:child_process'
+import { existsSync, openSync } from 'node:fs'
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { faultsNamed, knownReds, patchFile, type Fault, type Plant } from '../core/test/tier0/faults/faults.ts'
+import { faultsNamed, knownReds, type Fault, type Plant } from '../core/test/tier0/faults/faults.ts'
 import { failuresOf, mainVerdict, outcomeOf, refused, rerunArgs, summaryOf, toRerun, type MainReport, type Outcome, type Report, type Run } from '../core/test/tier0/faults/outcome.ts'
+import { cloneAt, cloneTree, commitPlant, copyCheckout, describePlant, git, plant, Refusal } from '../core/test/tier0/faults/plant.ts'
 import { pluginsDir } from '../core/test/tier0/instance.ts'
 import { passReport, PASSES } from '../core/test/tier0/passes.ts'
 
 const repo = path.join(import.meta.dirname, '..')
-const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 
 const args = process.argv.slice(2)
 const option = (name: string) => {
@@ -27,35 +29,11 @@ const option = (name: string) => {
 const ref = option('--ref') ?? 'HEAD'
 const baseline = option('--baseline')
 const withMain = !args.includes('--no-main')
+const plantOnly = args.includes('--plant-only')
 const named = args.find(arg => !arg.startsWith('--'))
 if (named === undefined) throw new Error('name a fault or all')
 const chosen = faultsNamed(named)
 const commit = git(repo, 'rev-parse', '--short', `${ref}^{commit}`).trim()
-
-class Refusal extends Error {}
-
-const describePlant = (plant: Plant) => 'revert' in plant
-  ? `${plant.repo} revert ${plant.revert}${plant.paths === undefined ? '' : ` on ${plant.paths.join(', ')}`}`
-  : `${plant.repo} patch ${plant.patch}`
-
-// A plant goes in through git apply's three-way merge, as git revert would, and anything it can't merge is refused
-function plant(dir: string, what: Plant): void {
-  // A copied checkout's index holds the stat of the files it was copied from
-  spawnSync('git', ['-C', dir, 'update-index', '-q', '--refresh'])
-  const input = 'revert' in what ? git(dir, 'diff', what.revert, `${what.revert}^`, '--', ...(what.paths ?? [])) : readFileSync(patchFile(what.patch))
-  const applied = spawnSync('git', ['-C', dir, 'apply', '--3way', '--whitespace=nowarn'], { input, encoding: 'utf8' })
-  const unmerged = git(dir, 'diff', '--name-only', '--diff-filter=U').trim()
-  if (applied.status !== 0 || unmerged !== '') {
-    const said = `${applied.stderr}`.split('\n').filter(line => /conflict|error|does not/i.test(line)).join(', ')
-    throw new Refusal(`${describePlant(what)} doesn't apply cleanly: ${said || unmerged || 'git apply failed'}`)
-  }
-}
-
-// node_modules cloned in place of installed, as copy-on-write on APFS, so a copy costs seconds
-function cloneTree(from: string, to: string): void {
-  if (process.platform === 'darwin') execFileSync('cp', ['-cR', from, to])
-  else execFileSync('cp', ['-R', from, to])
-}
 
 function quietRun(command: string, argv: string[], cwd: string, log: string, env: NodeJS.ProcessEnv = process.env): Promise<number> {
   const out = openSync(log, 'a')
@@ -77,10 +55,16 @@ async function writeSummary(text: string, json: object): Promise<void> {
   console.log(`${title}\n\n${text}`)
 }
 
-// A clone of the plugins checkout with plants when given, built and packed as the release is
-async function pluginsBuilt(into: string, plants: readonly Plant[], log: string): Promise<string> {
-  cloneTree(pluginsDir(), into)
+// A copy of the plugins checkout, with plants committed when given
+async function pluginsCopied(into: string, plants: readonly Plant[]): Promise<void> {
+  await copyCheckout(pluginsDir(), into)
   for (const each of plants) plant(into, each)
+  if (plants.length > 0) commitPlant(into)
+}
+
+// That copy built and packed as the release is
+async function pluginsBuilt(into: string, plants: readonly Plant[], log: string): Promise<string> {
+  await pluginsCopied(into, plants)
   for (const step of ['build.ts', 'pack.ts']) {
     if (await quietRun(process.execPath, [step], into, log) !== 0) throw new Refusal(`the plugins copy didn't ${step === 'build.ts' ? 'build' : 'pack'}, see ${log}`)
   }
@@ -98,7 +82,7 @@ async function made(fault: Fault | null, folder: string, control: string): Promi
   const copy = path.join(scratch, 'hetu')
   const result = { copy, scratch, plugins: control, log, folder }
   try {
-    git(repo, 'worktree', 'add', '--detach', copy, commit)
+    cloneAt(repo, copy, commit)
     for (const modules of ['node_modules', 'core/node_modules', 'core/sdk/node_modules']) {
       if (existsSync(path.join(repo, modules))) cloneTree(path.join(repo, modules), path.join(copy, modules))
     }
@@ -120,9 +104,36 @@ async function made(fault: Fault | null, folder: string, control: string): Promi
 async function removed({ copy, scratch, folder }: Copy): Promise<void> {
   const runs = path.join(copy, 'dist-package', 'tier0')
   if (existsSync(runs)) await cp(runs, path.join(folder, 'tier0'), { recursive: true }).catch(() => undefined)
-  spawnSync('git', ['-C', repo, 'worktree', 'remove', '--force', copy])
   await rm(scratch, { recursive: true, force: true, maxRetries: 5 })
-  spawnSync('git', ['-C', repo, 'worktree', 'prune'])
+}
+
+// Each fault planted in its copies and nothing built or run, answering the exit code
+async function planting(scratchRoot: string): Promise<number> {
+  const lines = ['| fault | plants | result |', '|---|---|---|']
+  let failed = 0
+  for (const fault of chosen) {
+    const scratch = path.join(scratchRoot, fault.name)
+    const how = fault.plants.map(describePlant).join(' and ')
+    let result = 'planted'
+    try {
+      cloneAt(repo, path.join(scratch, 'hetu'), commit)
+      for (const each of fault.plants.filter(one => one.repo === 'hetu')) plant(path.join(scratch, 'hetu'), each)
+      const pluginPlants = fault.plants.filter(one => one.repo === 'plugins')
+      if (pluginPlants.length > 0) {
+        await pluginsCopied(path.join(scratch, 'plugins'), pluginPlants)
+        if (git(path.join(scratch, 'plugins'), 'status', '--porcelain') !== '') throw new Refusal('the planted plugins copy has changes, which tier 0 refuses')
+      }
+    } catch (err) {
+      if (!(err instanceof Refusal)) throw err
+      result = `refused: ${err.message}`
+      failed += 1
+    } finally {
+      await rm(scratch, { recursive: true, force: true, maxRetries: 5 })
+    }
+    lines.push(`| ${fault.name} | ${how.replaceAll('|', '\\|')} | ${result.replaceAll('|', '\\|')} |`)
+  }
+  await writeSummary(`planted only, nothing run: ${chosen.length - failed} of ${chosen.length} plant\n\n${lines.join('\n')}\n`, { plantOnly: true, lines })
+  return failed === 0 ? 0 : 1
 }
 
 // One run of tier 0 on a copy, packed on the first and reused after, its two passes' reports read as one run. vitest
@@ -206,7 +217,7 @@ async function replayAll(scratchRoot: string): Promise<number> {
 
 const scratchRoot = await realpath(await mkdtemp(path.join(os.tmpdir(), 'hetu-replay-control-')))
 try {
-  process.exitCode = await replayAll(scratchRoot)
+  process.exitCode = plantOnly ? await planting(scratchRoot) : await replayAll(scratchRoot)
 } finally {
   await rm(scratchRoot, { recursive: true, force: true, maxRetries: 5 })
 }
