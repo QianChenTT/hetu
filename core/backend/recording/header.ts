@@ -67,7 +67,7 @@ export type RecordingOptions = {
   // Whether the human has recording off
   off(): boolean
   // The core-wide limits: the audit queue, the core record backlog and logFailMs
-  limit(name: 'auditQueue' | 'floorBacklog' | 'logFailMs'): number
+  limit(name: 'auditQueue' | 'coreRecordBacklog' | 'logFailMs'): number
   // SHA-256 of a text as hex, for an exec command's commandHash, handed so recording reaches no Node built-in
   hash(text: string): string
   // ms since the epoch for a record's second and its recordedAt, with a clock no change of the wall clock moves for the

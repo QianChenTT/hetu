@@ -228,7 +228,7 @@ export abstract class PluginsClasses extends PluginsIdentities {
   // Only an entry that comes out different is written. One that rises and can't be written still asks in the run, one
   // that lowers keeps its entry. The same pass runs once the human switches the grant risk classifier on again in the run.
   // A move up there that alerts gets its notice
-  protected async classAll(cause: 'start' | 'slot-on'): Promise<void> {
+  protected async classAll(cause: 'start' | 'policy-job-on'): Promise<void> {
     let changed = false
     for (const decided of this.classes(cause, null, null, false).others) {
       const { id } = decided

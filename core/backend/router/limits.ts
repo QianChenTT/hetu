@@ -15,7 +15,7 @@ function positive(value: unknown): number | undefined {
 // else core/api's. A window's own way never runs below the fixed value, so a value for all lowered by mistake can't lock
 // the trusted window out. The core-wide constants, the audit queue, the core record backlog and logFailMs, follow the
 // human either way
-const coreWide: ReadonlySet<LimitName> = new Set(['auditQueue', 'floorBacklog', 'logFailMs'])
+const coreWide: ReadonlySet<LimitName> = new Set(['auditQueue', 'coreRecordBacklog', 'logFailMs'])
 
 export class Limits {
   private readonly human: () => HumanLimits

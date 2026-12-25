@@ -141,7 +141,7 @@ function why(change: ClassRaised): string {
       return `the reset of ${by}`
     case 'start':
       return 'the classing at start, which found what changed while hetu was not running'
-    case 'slot-on':
+    case 'policy-job-on':
       return 'the grant risk classifier switched on again'
   }
 }

@@ -8,7 +8,7 @@ export const limitGroups: readonly { title: string, names: readonly LimitName[] 
   { title: 'Messages', names: ['messagesPerSecond', 'bytesPerSecond', 'eventCredits', 'topicsPerHalf'] },
   { title: 'Calls', names: ['callsInFlight', 'bytesInFlight', 'argumentBytes', 'resultBytes', 'callDeadlineMs', 'parentDepth', 'guardAnswerMs', 'filterMsPerSecond'] },
   { title: 'Starting and stopping', names: ['readyMs', 'stopGraceMs', 'heartbeatMs', 'heartbeatMisses'] },
-  { title: 'The log', names: ['auditQueue', 'logFailMs', 'floorBacklog'] },
+  { title: 'The log', names: ['auditQueue', 'logFailMs', 'coreRecordBacklog'] },
   { title: 'Floods', names: ['floodFactor', 'floodMs'] },
   { title: 'First use', names: ['firstUseAsks'] },
 ]

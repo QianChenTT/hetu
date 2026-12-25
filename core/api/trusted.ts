@@ -144,7 +144,7 @@ export const limitLabels: Readonly<Record<LimitName, string>> = Object.freeze({
   filterMsPerSecond: 'Time a second to check what it may read (ms)',
   auditQueue: 'Records waiting for the log',
   logFailMs: 'Time a record may wait before the log counts as failed (ms)',
-  floorBacklog: 'Records waiting once the log is behind',
+  coreRecordBacklog: 'Records waiting once the log is behind',
   floodFactor: 'Times the message limit that counts as a flood',
   floodMs: 'Time a flood may last (ms)',
   firstUseAsks: 'First-use questions open at once',

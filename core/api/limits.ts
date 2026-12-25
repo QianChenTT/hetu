@@ -27,7 +27,7 @@ export const defaultLimits = table({
   // six of the event log's 5 s retries after a failed write, so a disk locked for a moment costs nothing. The human may
   // raise it for all, since it is no plugin's
   logFailMs: 30000,
-  floorBacklog: 1000, // records
+  coreRecordBacklog: 1000, // records
   floodFactor: 10, // the flood cap: this many times the message rate
   floodMs: 5000, // for this long
   firstUseAsks: 1, // open at once per plugin

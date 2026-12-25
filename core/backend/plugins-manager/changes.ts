@@ -409,7 +409,7 @@ export abstract class PluginsChanges extends PluginsInventory {
         else if (!on && k.state === 'unresponsive') k.state = 'ready'
       }
       if (on && id === 'grant-risk-classifier' && this.classedAtStart) {
-        void this.serial(() => this.classAll('slot-on')).catch(() => this.note('fault', { plugin: 'grant-risk-classifier', step: 'reclass' }))
+        void this.serial(() => this.classAll('policy-job-on')).catch(() => this.note('fault', { plugin: 'grant-risk-classifier', step: 'reclass' }))
       }
       this.replan()
       return
