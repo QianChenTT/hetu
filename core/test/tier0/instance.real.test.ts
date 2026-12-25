@@ -119,7 +119,7 @@ describe('a tier 0 instance', () => {
       const hung = await folder('kept-hung')
       expect(hung.files).toEqual(['data', 'notes', 'record.json', 'trace.zip'])
       expect(JSON.parse(await readFile(path.join(run, hung.name, 'record.json'), 'utf8'))).toMatchObject({ quitMs: null, exitCode: null })
-      expect(states.find(test => test.title === 'hangs at its quit')!.failureMessages.join()).toContain('the quit took over 20 s and the app was killed')
+      expect(states.find(test => test.title === 'hangs at its quit')!.failureMessages.join()).toMatch(/the quit took over 20 s and the app was killed: hetu was done and its process did not end, \d+ ms after it was asked\. /)
       // Its main process is gone
       const pid = Number(await readFile(path.join(run, hung.name, 'data', 'main.pid'), 'utf8'))
       expect(pid).toBeGreaterThan(0)

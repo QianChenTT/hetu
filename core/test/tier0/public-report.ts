@@ -2,6 +2,7 @@
 // stands and a message only when its first line is of a kind hetu's own code writes. Anything else in a failure (page
 // text, an element's markup, a page's stack) may come from the plugins and is withheld
 import type { Report } from './faults/outcome.ts'
+import { REACHED_WORDS } from './quit-reached.ts'
 import type { Sample, Summary } from './timing.ts'
 
 const plain = '(?:[+-]?\\d+(?:\\.\\d+)?|true|false|null|undefined|\\[\\]|\'\'|"")'
@@ -43,7 +44,7 @@ const PUBLIC = [
   /^a harness miss: /,
   /^pressed 3 times and never saw [\w ,'-]+(?=\. The page shows)/,
   /^a (?:cold|warm) run timed [\w ,]+/,
-  /^the quit took over 20 s and the app was killed/,
+  new RegExp(`^the quit took over 20 s and the app was killed: ${REACHED_WORDS}(?=\\. The log's last records: )`),
   /^(?:cold|warm)\.\w+: /,
   new RegExp(`^expected ${plain} (?:not )?to (?:be|equal|deeply equal|strictly equal|be (?:greater|less) than(?: or equal to)?|be at (?:least|most)) ${plain}(?: //|$)`),
 ]
