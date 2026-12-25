@@ -34,7 +34,6 @@
   "core/test/plugins-manager-updates.test.ts": 1,
   "core/test/plugins-manager-utility.test.ts": 3,
   "core/test/router-calls.test.ts": 14,
-  "core/test/router-fakes.ts": 2,
   "core/test/router-floor.test.ts": 1,
   "core/test/router-limits.test.ts": 19,
   "core/test/router-link.test.ts": 2,

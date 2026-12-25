@@ -105,7 +105,7 @@ async function guarded(folder: string, check: (call: GuardCall) => 'allow' | 'de
     luoshu.close()
     cleanup()
   })
-  const way = windowWay(parts.router, { editor: { kind: 'window', role: 'editor', n: 1 } })
+  const way = windowWay(parts.router, { editor: { kind: 'window', role: 'editor', n: 1 } }, CORE_ANSWER)
   return { ask: (action: string, args?: unknown) => way.ask('editor', action, args) as Promise<Reply> }
 }
 
