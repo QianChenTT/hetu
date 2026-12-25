@@ -1,6 +1,6 @@
 import type { CoreViewsPlugin } from '../../api/actions.ts'
 import type { RefusalCode } from '../../api/envelope.ts'
-import type { ViewSpec } from '../../api/manifest.ts'
+import { type ViewSpec, viewSizeOf } from '../../api/manifest.ts'
 import { type LayoutView, MAX_SURFACES, type UiEvent } from '../../api/ui.ts'
 
 // The view instances the drawer holds. A view is declared in its plugin's manifest, so the drawer opens each one's
@@ -134,7 +134,7 @@ export class ViewList {
       const at = favorites.indexOf(`${held.owner}/${held.view}`)
       return {
         instance: held.instance, owner: held.owner, view: held.view, kind: held.spec.kind, title: held.spec.title,
-        size: { ...held.spec.size }, priority: held.spec.priority ?? null, favorite: at === -1 ? null : at, down: held.down,
+        size: viewSizeOf(held.spec.size), priority: held.spec.priority ?? null, favorite: at === -1 ? null : at, down: held.down,
       }
     })
   }

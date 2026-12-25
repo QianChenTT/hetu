@@ -111,7 +111,7 @@ export function startLayout(options: LayoutOptions): Layout {
     const strips = (['left', 'right'] as const).filter(side => columnViews(arrangement, now.views, side).length === 0).length * STRIP
     folded = fit({ width: now.width - strips, sides, folded })
     const items = ranked.filter(view => view.kind === 'item' && !arrangement.hidden.includes(keyOf(view)))
-    const sized = items.map(view => ({ key: view.instance, min: view.size.min ?? ITEM_MIN }))
+    const sized = items.map(view => ({ key: view.instance, min: view.size.width?.min ?? ITEM_MIN }))
     const foldedItems = new Set(fitItems(sized, now.width - ROW_PADDING).folded)
     const more = moreRow.page(sized.filter(item => foldedItems.has(item.key)), now.width - ROW_PADDING)
     const tree = skeleton(arrangement, now, folded, foldedItems, more)
