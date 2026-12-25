@@ -36,6 +36,14 @@ async function stage(made: Awaited<ReturnType<typeof harness>>, files: Files): P
 const allowedNow = async (made: Awaited<ReturnType<typeof harness>>) => (await new StateStore(made.dataDir).load()).state.switches.allowUnsigned
 
 describe('a staged update', () => {
+  it('is refused throttled and not kept staged when the core has no place left for its request', async () => {
+    const found = Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`new${i}`, worker(`new${i}`)]))
+    const made = await running({ folder: { alpha: worker('alpha'), beta: worker('beta', { requires: ['alpha'] }), ...found } })
+    expect(made.pluginsManager.pending()).toHaveLength(16)
+    expect(await made.pluginsManager.update('alpha', await stage(made, worker('alpha', { version: '1.1.0' })))).toEqual({ outcome: 'refused', reason: 'throttled' })
+    await expect(made.pluginsManager.apply({ kind: 'plugin.update', plugin: 'alpha' })).rejects.toThrow('no update staged')
+  })
+
   it('applies once confirmed and its record has landed: the folder swapped, the entry written last, the old incarnation stopped and the new one started', async () => {
     const made = await running()
     const next = worker('alpha', { version: '1.1.0' })

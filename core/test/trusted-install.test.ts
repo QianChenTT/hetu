@@ -170,6 +170,19 @@ describe('what the install box draws', () => {
     expect(box.plugins[2]).toMatchObject({ grants: [], line: '', high: false, problem: 'Its manifest doesn’t parse or check out, so what it asks for can’t be read and it can’t be installed' })
   })
 
+  // Han, 2026-12-25: said plainly and still ticked and allowed, in the words the Confirm has
+  it.each([
+    ['older', '2.0.0', '1.0.0', ' · older than the version 2.0.0 it replaces'],
+    ['older by number though later as text', '1.10.0', '1.9.0', ' · older than the version 1.10.0 it replaces'],
+    ['newer', '1.0.0', '2.0.0', ' · replaces version 1.0.0'],
+    ['newer by number though earlier as text', '1.9.0', '1.10.0', ' · replaces version 1.9.0'],
+    ['not installed before', null, '1.0.0', ''],
+  ])('says what a version that is %s replaces', (_name, replaces, version, words) => {
+    const box = installBox(staging([found({ version, replaces })]))
+    if (box?.step !== 'found') throw new Error('no found box')
+    expect(box.plugins).toMatchObject([{ line: `Class 1, Reader${words}`, high: false, picked: true }])
+  })
+
   // D-752: a plugin made for an older hetu needs its author, one made for a newer hetu needs an update of hetu. A
   // removed type it names is shown as one this hetu no longer has, never the rest of its list as what it asks for
   it('says an api refusal was made for an older or a newer hetu and names the removed types it holds', () => {

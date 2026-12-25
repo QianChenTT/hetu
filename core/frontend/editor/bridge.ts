@@ -83,7 +83,8 @@ type Connection = {
   readonly marked: Set<string>
   // How many marks each of its sets holds, by instance
   readonly sets: Map<string, Map<string, number>>
-  // The instances it was told opened, so one the human opens after it connected is told once
+  // The instances it was told opened and not yet closed, so one the human opens after it connected is told once and each
+  // opened gets one closed
   readonly told: Set<string>
   // What it had the drawer do in the second that started at start
   spent: { start: number, marks: number, chars: number, nodes: number }
@@ -195,16 +196,14 @@ export class Drawer {
     for (const conn of this.connections.values()) void this.tell(conn, instance, { topic: 'editor.opened', instance: instance.id })
   }
 
+  // The note closed, told once the instance is no longer among the open ones, so no answer still on its way tells it
+  // opened again
   closed(instance: string): void {
     this.human.delete(instance)
     this.viewports.delete(instance)
     for (const conn of this.connections.values()) {
-      conn.told.delete(instance)
-      conn.ranges.delete(instance)
-    }
-    for (const conn of this.connections.values()) {
-      if (!conn.marked.delete(instance)) continue
-      conn.port.postMessage(JSON.stringify(event({ topic: 'editor.closed', instance })))
+      conn.marked.delete(instance)
+      this.tellClosed(conn, instance)
     }
   }
 
@@ -389,8 +388,8 @@ export class Drawer {
     })
   }
 
-  // A note the plugin no longer reads is forgotten as told, so once it reads the note again it hears editor.opened, reads
-  // the text afresh and hears the range drawn then. A check overtaken by a newer core.security leaves told and what the
+  // A note the plugin no longer reads is told closed, so once it reads the note again it hears editor.opened, reads the
+  // text afresh and hears the range drawn then. A check overtaken by a newer core.security leaves told and what the
   // plugin holds to the newer.
   // A reach about the plugin itself the core did not answer takes nothing back and is asked again after a wait: its
   // views stay, every call is still held to the reach at the call and every key to the reach at the send
@@ -419,13 +418,16 @@ export class Drawer {
       if (!this.live(conn) || this.reaches !== asked) return
       if (reach === unanswered) continue
       if (this.readsWith(reach, instance)) void this.tell(conn, instance, { topic: 'editor.opened', instance: instance.id })
-      else this.untell(conn, instance.id)
+      else this.tellClosed(conn, instance.id)
     }
   }
 
-  private untell(conn: Connection, instance: string): void {
-    conn.told.delete(instance)
+  // The one place editor.closed goes from: the note closed or the plugin stopped reading it. Only a plugin told the note
+  // opened hears it, once, by the instance alone. It asks for no reach, since a plugin that lost its read is told too and
+  // learns no more than that the instance it knew ended for it
+  private tellClosed(conn: Connection, instance: string): void {
     conn.ranges.delete(instance)
+    if (conn.told.delete(instance)) conn.port.postMessage(JSON.stringify(event({ topic: 'editor.closed', instance })))
   }
 
   private drop(conn: Connection): void {
@@ -493,9 +495,9 @@ export class Drawer {
 
   // An event about an instance, to the plugin only when it reads the note. editor.opened goes once and brings the last
   // range the editor drew to a plugin that asked for ranges. Any event to a plugin not yet told the note opened brings
-  // editor.opened first. An event held back for a reach that says no forgets the note as told, so the plugin hears
+  // editor.opened first. An event held back for a reach that says no tells the plugin the note closed, and it hears
   // editor.opened again once it reads the note: at the next check, or now when a newer core.security came while the core
-  // answered. A reach the core did not answer holds the event back and forgets nothing. A newer core.security while the
+  // answered. A reach the core did not answer holds the event back and tells nothing closed. A newer core.security while the
   // core answered asks again before anything goes
   private async tell(conn: Connection, instance: Instance, body: EventBody): Promise<void> {
     const asked = this.reaches
@@ -506,7 +508,7 @@ export class Drawer {
       return
     }
     if (!this.readsWith(reach, instance)) {
-      this.untell(conn, instance.id)
+      this.tellClosed(conn, instance.id)
       if (this.reaches !== asked && this.find(instance.id) === instance) void this.tell(conn, instance, { topic: 'editor.opened', instance: instance.id })
       return
     }

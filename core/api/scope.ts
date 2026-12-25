@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import * as z from 'zod'
 import { isDotName, withoutIgnorable } from './names.ts'
 import { MAX_SCOPE_LENGTH, pathProblem, segmentsProblem } from './paths.ts'
 

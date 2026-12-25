@@ -142,10 +142,11 @@ describe('the probes in a worker', () => {
   it('starts a worker whose script fits a data: URL and fails one past the cap, about 1.5 MiB of code', async () => {
     // The page base64s the prelude and the code into one data: URL, which Chromium caps at 2 MiB
     const padded = (bytes: number) => `${lifecycle}/*${'x'.repeat(bytes)}*/`
-    const dataDir = await dataWith({ fits: padded(1_450_000), past: padded(1_600_000) }, { readyMs: 3000 })
+    const dataDir = await dataWith({ fits: padded(1_450_000), past: padded(1_600_000) }, { readyMs: 60_000 })
     await launch(dataDir)
     await until(() => logged(dataDir, 'plugin.started', { plugin: 'fits' }))
-    await until(() => logged(dataDir, 'plugin.crashed', { plugin: 'past', reason: 'start-timeout' }))
+    // Said long before its start limit (EP-23.24)
+    await until(() => logged(dataDir, 'plugin.crashed', { plugin: 'past', reason: 'start-failed' }))
   })
 
   it('keeps main free of one huge message: the relay cuts off what main can\'t read cheaply and weighs the rest', async () => {
