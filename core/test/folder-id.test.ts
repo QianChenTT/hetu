@@ -1,6 +1,7 @@
 import { chmod, mkdir, readdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { retried } from '../lib/disk.ts'
 import { withHash } from '../lib/hashed-file.ts'
 import { FolderId } from '../backend/plugins-manager/folder-id.ts'
 import { tempBase } from './plugins-manager-fakes.ts'
@@ -42,9 +43,10 @@ describe('the id of a notes folder', () => {
     const { base, work, school, ids } = await made()
     const id = await ids.of(work)
     expect(await ids.of(school)).not.toBe(id)
-    await rename(work, path.join(base, 'Work 2'))
+    // Tried again on Windows, where another program can hold a folder for a moment
+    await retried(() => rename(work, path.join(base, 'Work 2')))
     expect(await ids.of(path.join(base, 'Work 2'))).not.toBe(id)
-    await rename(path.join(base, 'Work 2'), work)
+    await retried(() => rename(path.join(base, 'Work 2'), work))
     expect(await ids.of(work)).toBe(id)
     expect(await new FolderId((await made()).dataDir, () => {}).of(work)).not.toBe(id)
   })
