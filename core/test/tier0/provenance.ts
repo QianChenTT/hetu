@@ -11,19 +11,20 @@ const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, 
 const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex')
 
 const names = (dir: string, ...args: string[]) => git(dir, 'ls-files', '-z', ...args).split('\0').filter(name => name !== '')
-// The one folder the pack reads nothing from: lint:boundaries refuses an import of it by anything that ships
+// The one folder the pack reads nothing from: lint:boundaries refuses an import of it by what ships and what packs it
 const TESTS = 'core/test/'
 
-// A tree's commit, whether it differs from it and a hash of what a pack can read: the name and bytes of every file git
-// tracks or would track, all but the tests, and npm's record of the packages installed. The plugins pin counts, its CI
-// file being one of them
+// A tree's commit, whether it differs from it and a hash of what a pack reads: the name and bytes of every file there
+// that git tracks or would track, all but the tests, and npm's record of the packages installed, not their own bytes.
+// The plugins pin counts, its CI file being one of them
 export type TreeState = { commit: string, dirty: boolean, inputs: string }
 export function treeState(dir: string): TreeState {
   const hash = createHash('sha256')
   const read = new Set([...names(dir, '--cached', '--others', '--exclude-standard'), 'node_modules/.package-lock.json'])
   for (const name of [...read].filter(each => !each.startsWith(TESTS)).sort()) {
     const file = path.join(dir, name)
-    hash.update(`${name}\0${existsSync(file) ? sha256(readFileSync(file)) : 'none'}\0`)
+    // A file removed counts by its name being gone, committed or not
+    if (existsSync(file)) hash.update(`${name}\0${sha256(readFileSync(file))}\0`)
   }
   return { commit: git(dir, 'rev-parse', 'HEAD').trim(), dirty: git(dir, 'status', '--porcelain') !== '', inputs: hash.digest('hex') }
 }
