@@ -47,7 +47,7 @@ describe('the views menu', () => {
   it('draws dark or light, the theme, the views, the items and the keys, each control naming what it stands for', () => {
     const keep = (on: boolean, text: string) => `<button type="button" role="checkbox" class="menu-keep" aria-checked="${on}" aria-label="Keep ${text} on screen"></button>`
     const row = (key: string, text: string, rest = '', on = false, label = text) => `<li data-view="${key}" data-hetu-menu-view="${key}">${keep(on, label)}<span class="menu-name">${text}</span>${rest}</li>`
-    const item = (key: string, text: string) => `<li data-view="${key}" data-hetu-menu-view="${key}"><span class="menu-keep"></span><span class="menu-name">${text}</span></li>`
+    const item = (key: string, text: string) => `<li data-view="${key}" data-hetu-menu-view="${key}" data-hetu-menu-item=""><span class="menu-keep"></span><span class="menu-name">${text}</span></li>`
     const head = (first: string) => `<p class="menu-head muted"><span>${first}</span><span>view</span></p>`
     expect(renderToStaticMarkup(<MenuBody data={data} acts={acted().acts} />)).toBe('<h2 class="group">Look</h2>' + colors(false)
       + `<div role="radiogroup" aria-label="Theme"><p class="menu-row muted">Theme</p>${radio('hetu', false)}${radio('Dusk', true)}</div>`

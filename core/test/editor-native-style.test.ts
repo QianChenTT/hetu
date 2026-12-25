@@ -46,7 +46,9 @@ describe('a note\'s own Markdown', () => {
     const doc = '**bold** and *slant*, [a](b.md), [no], [[Other note]]\n\n- [ ] task'
     expect(of(doc, 'cm-hetu-strong')).toEqual(['**bold**'])
     expect(of(doc, 'cm-hetu-em')).toEqual(['*slant*'])
-    expect(of(doc, 'cm-hetu-link')).toEqual(['[a](b.md)', '[[Other note]]'])
+    expect(of(doc, 'cm-native-link')).toEqual(['[a](b.md)', '[[Other note]]'])
+    // The class of a plugin's link mark says a click with Ctrl or Cmd acts there, which hetu's own drawing never does
+    expect(of(doc, 'cm-hetu-link')).toEqual([])
     expect(of(doc, 'cm-hetu-muted')).toEqual(['-', '[ ]'])
   })
 

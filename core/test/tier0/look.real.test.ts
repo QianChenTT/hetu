@@ -183,6 +183,8 @@ async function alike(instance: Instance, editor: Page, theme: string, fonts: Fon
     expect(view, `${owner} beside the editor under ${theme}`).toEqual(note)
     expect(family, `${owner}'s font under ${theme}`).toBe(fonts.ui)
   }
+  // The title under the pointer takes a fill, and the last one pressed is, so the pointer goes to the note first
+  await instance.click(shownNote(editor))
   const bars = await barsAbove(editor)
   expect(bars.map(bar => bar.column).sort(), 'the columns with a bar').toEqual([...COLUMNS].sort())
   const above = bars.find(bar => bar.column === 'tabs-main')!

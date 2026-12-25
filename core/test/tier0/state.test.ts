@@ -132,10 +132,11 @@ describe('which places disagree', () => {
 
 describe('the Views menu as the state reads it', () => {
   afterEach(() => void vi.unstubAllGlobals())
-  // A row by its view key, with the keep boxes in it. A status row item has the empty cell in a box's place
+  // A row by its view key, with the keep boxes in it. A status row item says it is one. A view drawn without its box has
+  // the empty cell an item has in its place
   const row = (key: string, boxes: string[], item = false) => ({
-    dataset: { hetuMenuView: key },
-    querySelector: (selector: string) => (selector === 'span.menu-keep' && item ? {} : null),
+    dataset: { hetuMenuView: key, ...(item ? { hetuMenuItem: '' } : {}) },
+    querySelector: (selector: string) => (selector === 'span.menu-keep' && boxes.length === 0 ? {} : null),
     querySelectorAll: (selector: string) => (selector === '[role=checkbox]' ? boxes.map(checked => ({ getAttribute: () => checked })) : []),
   })
 

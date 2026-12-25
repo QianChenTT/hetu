@@ -68,7 +68,7 @@ export const readPage = (editor: Pick<Page, 'evaluate'>) => editor.evaluate(() =
       focused: element.contains(document.activeElement), text: textOf(element),
     })),
     tabs: all('[data-hetu-tab]').map(element => ({ instance: element.dataset.hetuTab!, text: element.textContent ?? '', title: element.title })),
-    menu: seen(menu) ? Object.fromEntries(all('[data-hetu-menu-view]').filter(row => row.querySelector('span.menu-keep') === null).map(row => [row.dataset.hetuMenuView!, keptOf(row)])) : null,
+    menu: seen(menu) ? Object.fromEntries(all('[data-hetu-menu-view]').filter(row => row.dataset.hetuMenuItem === undefined).map(row => [row.dataset.hetuMenuView!, keptOf(row)])) : null,
     drawer: all('div[data-hetu-view]').map(root => ({
       owner: root.dataset.hetuOwner!, instance: root.dataset.hetuView!, shown: seen(root),
       // A field draws its value, else its placeholder, which innerText leaves out, so a view of a field alone, as

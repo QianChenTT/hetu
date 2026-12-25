@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
 import type { Mark } from '../../api/editor.ts'
 import { noteParser } from '../../frontend/editor/markdown.ts'
-import { cleanup, records, tabOn, tick, until } from './helpers.ts'
+import { cleanup, records, resize, tabOn, tick, until } from './helpers.ts'
 import { caretAt, commit, compose, doc, edits, read, saved, settle, started as startedWith, state, type View } from './marking.ts'
 
 // The table the drawer draws over a table's Markdown, clicked by the human through the page's own input
@@ -468,8 +468,10 @@ describe('a wide table', () => {
 describe("a note's width", () => {
   it('is the editor\'s with a drawn table in it and what it was with none, whatever wider it holds', async () => {
     const text = `${'w'.repeat(200)}\n\n${GRID}\n\nend`
-    const { editor, plugin } = await started(text)
+    const { app, editor, plugin } = await started(text)
     const worker = await plugin('tables')
+    // Narrower than the 66 cells a note is held to, so what is in the note could widen it past the editor
+    await resize(app, editor, 500)
     await caretAt(editor, 0)
     // An image wider than the editor, measured before CodeMirror takes it out
     const widths = () => editor.evaluate(() => {
@@ -479,7 +481,8 @@ describe("a note's width", () => {
       content.querySelector('.cm-line')!.append(image)
       const held = content.getBoundingClientRect().width
       image.remove()
-      return [held >= 3000, content.getBoundingClientRect().width <= content.parentElement!.clientWidth]
+      const editor = content.parentElement!.clientWidth
+      return [held > editor, content.getBoundingClientRect().width <= editor]
     })
     expect(await widths()).toEqual([true, true])
     await worker.marks(tablesIn(text))

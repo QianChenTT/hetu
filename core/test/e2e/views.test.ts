@@ -808,8 +808,9 @@ describe('the current note', () => {
     for (const [layer, name, key] of [['raw', 'a.md', 'A'], ['menu', 'b.md', 'B'], ['raw', 'b.md', 'C']] as const) {
       await editor.locator(layer === 'raw' ? '#raw-open' : '#views').click()
       expect(await editor.locator(`#${layer}`).isVisible()).toBe(true)
-      // The menu lies over the tabs' right end
-      await tab(editor, name).click({ position: { x: 5, y: 5 } })
+      // The menu lies under its button, over the tabs' left end
+      const { width } = (await tab(editor, name).boundingBox())!
+      await tab(editor, name).click({ position: { x: width - 5, y: 5 } })
       expect(await editor.locator(`#${layer}`).isVisible()).toBe(false)
       expect(await focusedIn(editor)).toBe(true)
       await editor.keyboard.type(key)
@@ -1047,7 +1048,8 @@ describe('the page\'s own layers', () => {
 
   // A press goes to what is under it, and the keys after it to the note, but for a press that closed the menu
   it('close at a press outside of them, once at their own button, but for the real text, which stays', async () => {
-    const { editor } = await started({ notes: { 'a.md': 'alpha' }, plugins: { board: { granted: viewer, manifest: { views: view('cards') } } } })
+    // A plugin named after the opener has its view on the right side, clear of the menu, which lies over the left one
+    const { editor } = await started({ notes: { 'a.md': 'alpha' }, plugins: { pins: { granted: viewer, manifest: { views: view('cards') } } } })
     await open(editor, 'a.md')
     const field = editor.locator('#editors .hetu-surface:not([hidden]) .hetu-input')
     await until(async () => (await field.count()) === 1)
