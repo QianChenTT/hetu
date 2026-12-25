@@ -34,7 +34,7 @@ const longFiles = {}
 // Source: shipped code and tooling. Tests, built output and installed packages are not. fixtures/ holds the inputs the
 // tests feed hetu (sample notes and a starter artifact), not code it runs, and prelude.js is one short script copied
 // into workers as written
-export const source = ['core/**/*.{ts,tsx}', 'scripts/**/*.ts', 'core/frontend/workers/prelude.js']
+export const source = ['core/**/*.{ts,tsx}', 'scripts/**/*.ts', 'bench/**/*.ts', 'core/frontend/workers/prelude.js']
 export const ignores = ['**/node_modules/**', '**/dist/**', '**/*.test.*', 'core/test/**', 'fixtures/**']
 
 export default [

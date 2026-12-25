@@ -209,6 +209,9 @@ export const installProblemDenials: Readonly<Record<InstallProblem, Denial>> = O
 // What an install says of the plugins it takes, which no signature proves yet
 export const UNSIGNED = 'Unsigned: nothing proves who made these plugins. Install only what comes from a source you trust'
 
+// What the found list and the Confirm both say of a plugin older than the version installed, which an install still takes
+export const olderThan = (replaced: string) => `older than the version ${replaced} it replaces`
+
 // The source as the core staged it, a link's with the release it took the zip from and whether its bytes matched the
 // checksum GitHub lists, which says they arrived as GitHub holds them and never who made them
 export function sourceLine(source: StagedSource): string {

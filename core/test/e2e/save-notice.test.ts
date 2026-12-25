@@ -10,7 +10,7 @@ import { caretAt, settle, started } from './marking.ts'
 
 afterEach(cleanup)
 
-type HeldPage = { hold(action: string): void, held(): string[], release(refused: boolean, action?: string): void, answered(): { action: string, text: string | null }[] }
+type HeldPage = { hold(action: string): void, held(): string[], release(refused: boolean, action?: string): void, refuse(action: string, on: boolean): void, answered(): { action: string, text: string | null }[] }
 const on = <T>(editor: Page, run: (page: HeldPage) => T) => editor.evaluate(`(${run.toString()})(window.heldPage)`) as Promise<T>
 
 describe.skipIf(drivenApp !== undefined)('the notice of a note once its save landed', () => {
@@ -90,5 +90,22 @@ describe.skipIf(drivenApp !== undefined)('the notice of a note once its save lan
     await until(async () => (await on(editor, page => page.answered())).some(each => each.action === 'storage.set' && each.text === 'hello typed!'))
     await settle(editor)
     expect(await bar.isVisible()).toBe(false)
+  })
+
+  // EP-19.41
+  it('of a save refused stale stops saying the text couldn\'t be kept once a draft of it is', async () => {
+    const { editor, file, bar } = await typed()
+    await on(editor, page => page.refuse('storage.set', true))
+    await editor.keyboard.type(' typed')
+    await writeFile(file, 'from outside')
+    await until(() => bar.getByRole('button', { name: 'Keep mine' }).isVisible())
+    await editor.keyboard.press('ControlOrMeta+s')
+    const words = editor.locator('#note-text')
+    await until(async () => (await words.innerText()).endsWith('so it wasn\'t saved. Your text couldn\'t be kept as a draft'))
+    await on(editor, page => page.refuse('storage.set', false))
+    await editor.keyboard.type('!')
+    await until(async () => (await words.innerText()).endsWith('so it wasn\'t saved. Your text is kept as a draft'))
+    expect(await on(editor, page => page.answered())).toContainEqual({ action: 'storage.set', text: 'hello typed!' })
+    expect(await readFile(file, 'utf8')).toBe('from outside')
   })
 })

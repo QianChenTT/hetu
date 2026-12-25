@@ -80,6 +80,10 @@ export const mark = z.union([
   // its cells' own. It draws only where the drawer's own parse finds a table at exactly the range. A plain click on it or
   // the caret moving into it shows its Markdown until the caret leaves. It was added without a major bump
   rangeOnly('table'),
+  // A picture's Markdown, '![](x.png)', whose file is read from the text and never from the mark. It counts only where
+  // the drawer's own parse finds an image at exactly the range. The drawer draws nothing for it yet. It was added without
+  // a major bump
+  rangeOnly('image'),
 ])
 export type Mark = z.infer<typeof mark>
 export type MarkStyle = typeof markStyles[number]
@@ -151,7 +155,8 @@ export function refused(id: number, code: RefusalCode): BridgeReply {
   return { v: VERSION, kind: 'reply', id, ok: false, refusal: { code } }
 }
 
-// What the drawer tells a plugin unasked. Each event about an instance goes only to plugins that read its note. A
+// What the drawer tells a plugin unasked. Each event about an instance goes only to plugins that read its note, but for
+// closed: every plugin told a note opened hears it closed once, when the note closes or the plugin stops reading it. A
 // command names its note, the selection at the key and the version it was taken at only to a plugin that reads the
 // note. The viewport is the range of the text the editor draws, told only to a plugin that asked with editor.viewports,
 // once a note is told opened and again each time it moves. The selection, the viewport and its verb came within API

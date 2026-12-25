@@ -623,7 +623,8 @@ describe('the core record lane', () => {
     await tick()
     // The first of each reason at once, with the count it reported
     expect(log.events('mcp-http-handler.refused').map(record => record.fields)).toEqual([
-      { reason: 'host', count: 1 }, { reason: 'origin', count: 2 }, { reason: 'token', count: 3 },
+      { reason: 'host', countedBy: 'plugin', count: 1 }, { reason: 'origin', countedBy: 'plugin', count: 2 },
+      { reason: 'token', countedBy: 'plugin', count: 3 },
     ])
     router.close()
     await tick()
@@ -633,7 +634,7 @@ describe('the core record lane', () => {
       expect(own).toHaveLength(2)
       expect(own.reduce((sum, record) => sum + (record.fields.count as number), 0)).toBe(sent[reason])
     }
-    expect(records.every(record => Object.keys(record.fields).sort().join() === 'count,reason')).toBe(true)
+    expect(records.every(record => Object.keys(record.fields).sort().join() === 'count,countedBy,reason')).toBe(true)
   })
 })
 

@@ -1815,4 +1815,92 @@ describe('the one function a class change goes through', () => {
     expect((await stored(made, 'low')).class).toBe(4)
     expect((await stored(made, 'high')).class).toBe(3)
   })
+
+  // Each way a held plugin's own entry is written beside the ones its change moves
+  describe.each(['grant.widen', 'grant.narrow', 'plugin.update'] as const)('%s', kind => {
+    async function moving(): Promise<{ made: Made, change: () => Promise<unknown> }> {
+      const real = createGrantRiskClassifier()
+      const causes = { 'grant.widen': 'widen', 'grant.narrow': 'narrow', 'plugin.update': 'update' } as const
+      const reordering: GrantRiskClassifier = {
+        classes(table) {
+          const answer = real.classes(table)
+          if (table.cause !== causes[kind]) return answer
+          return { ...answer, plugins: [...answer.plugins, { id: 'high', class: 0, firstUse: [], owed: null }, { id: 'low', class: 4, firstUse: [], owed: null }] }
+        },
+      }
+      const made = await harness({
+        modules: { grantRiskClassifier: reordering },
+        folder: { tool: worker('tool'), high: worker('high'), low: worker('low') },
+        entries: {
+          tool: root => entryFor(root, { granted: [read], class: 1 }),
+          high: root => entryFor(root, { granted: [fetchOne], class: 3 }),
+          low: root => entryFor(root, { granted: [read], class: 1 }),
+        },
+      })
+      await made.pluginsManager.start()
+      if (kind === 'plugin.update') {
+        const next = path.join(made.dataDir, 'staging', 'tool-next')
+        await writeFolder(next, filesFor(workerManifest('tool', { version: '1.1.0' })))
+        await made.pluginsManager.update('tool', next)
+        return { made, change: () => made.pluginsManager.apply({ kind, plugin: 'tool' }) }
+      }
+      return { made, change: () => made.pluginsManager.apply({ kind, plugin: 'tool', capability: kind === 'grant.widen' ? commit : read }) }
+    }
+
+    it('writes the raised entry, then its own, then the lowered one', async () => {
+      const { made, change } = await moving()
+      const write = made.store.writePlugin.bind(made.store)
+      const written: string[] = []
+      made.store.writePlugin = async (id, entry) => {
+        await write(id, entry)
+        written.push(id)
+      }
+      await change()
+      expect(written).toEqual(['low', 'tool', 'high'])
+    })
+
+    it('leaves the raised entry raised and the other as it was when its own write fails', async () => {
+      const { made, change } = await moving()
+      const before = await stored(made, 'tool')
+      const write = made.store.writePlugin.bind(made.store)
+      made.store.writePlugin = async (id, entry) => (id === 'tool' ? Promise.reject(new Error('disk full')) : write(id, entry))
+      await expect(change()).rejects.toThrow('disk full')
+      expect((await stored(made, 'low')).class).toBe(4)
+      expect((await stored(made, 'high')).class).toBe(3)
+      expect(await stored(made, 'tool')).toEqual(before)
+    })
+  })
+
+  it('lists an updated plugin with its old class until it runs the new bytes', async () => {
+    const real = createGrantRiskClassifier()
+    const rising: GrantRiskClassifier = {
+      classes(table) {
+        const answer = real.classes(table)
+        if (table.cause !== 'update') return answer
+        return { ...answer, plugins: [...answer.plugins.map(row => (row.id === 'tool' ? { ...row, class: 4 } : row)), { id: 'high', class: 0, firstUse: [], owed: null }] }
+      },
+    }
+    const made = await harness({
+      modules: { grantRiskClassifier: rising },
+      folder: { tool: worker('tool'), high: worker('high') },
+      entries: { tool: root => entryFor(root, { granted: [read], class: 1 }), high: root => entryFor(root, { granted: [fetchOne], class: 3 }) },
+    })
+    await made.pluginsManager.start()
+    const shown = async () => (await listed(made)).plugins.find(row => row.id === 'tool')!.class
+    const next = path.join(made.dataDir, 'staging', 'tool-next')
+    await writeFolder(next, filesFor(workerManifest('tool', { version: '1.1.0' })))
+    await made.pluginsManager.update('tool', next)
+    const old = await shown()
+    const write = made.store.writePlugin.bind(made.store)
+    let between: number | null = null
+    // The lowered entry is written after the plugin's own, while its old bytes still run
+    made.store.writePlugin = async (id, entry) => {
+      if (id === 'high') between = await shown()
+      await write(id, entry)
+    }
+    await made.pluginsManager.apply({ kind: 'plugin.update', plugin: 'tool' })
+    expect(old).not.toBe(4)
+    expect(between).toBe(old)
+    expect(await shown()).toBe(4)
+  })
 })
