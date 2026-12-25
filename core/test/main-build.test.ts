@@ -136,7 +136,7 @@ describe('the main bundle', () => {
     expect(trusted).toContain('exposeInMainWorld')
     // The editor's channels and its word to main, none of which main sends to or hears from the trusted window
     const editor = await readFile(path.join(out, 'editor-preload.js'), 'utf8')
-    for (const channel of ['hetu:drawer', 'hetu:key', 'hetu:view-key', 'hetu:shortcut', 'hetu:focus-frame', 'hetu:press', 'hetu:key-dropped', 'hetu:frame-key', 'hetu:drawer-end', 'hetu:focus-let-in', 'hetu:frames-at', 'hetu:edited']) {
+    for (const channel of ['hetu:drawer', 'hetu:key', 'hetu:view-key', 'hetu:shortcut', 'hetu:focus-frame', 'hetu:press', 'hetu:key-dropped', 'hetu:frame-key', 'hetu:drawer-end', 'hetu:focus-let-in', 'hetu:frames-at', 'hetu:edited', 'hetu:edit"']) {
       expect(editor, channel).toContain(channel)
       expect(trusted, channel).not.toContain(channel)
     }

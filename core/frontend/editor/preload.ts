@@ -14,6 +14,10 @@ ipcRenderer.on('hetu:drawer', (event, named: { plugin?: unknown, incarnation?: u
 ipcRenderer.on('hetu:key', (_event, key: unknown) => {
   window.postMessage({ hetu: 'key', key }, location.origin)
 })
+// Undo or Redo picked from macOS's Edit menu with focus in the page's own document, only which of the two
+ipcRenderer.on('hetu:edit', (_event, edit: unknown) => {
+  window.postMessage({ hetu: 'edit', edit }, location.origin)
+})
 // A key a plugin's views bound that main took while focus was in one of that plugin's frames, with the frame's URL
 ipcRenderer.on('hetu:view-key', (_event, pressed: { url?: unknown, key?: unknown }) => {
   window.postMessage({ hetu: 'view-key', url: pressed.url, key: pressed.key }, location.origin)
