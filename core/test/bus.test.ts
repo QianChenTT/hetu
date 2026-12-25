@@ -1951,7 +1951,7 @@ describe('a move\'s event at its new end', () => {
   })
 })
 
-// The plugins manager calls resync('luoshu') once a pick to another folder applied, since every note a subscriber knew
+// The plugins manager calls resyncModule('luoshu') once a pick to another folder applied, since every note a subscriber knew
 // is of the folder before
 describe('a core module\'s topics resynced', () => {
   it('gives each live subscriber of the module one events.dropped with the topics it holds and no path, and nobody else any', async () => {
@@ -1962,7 +1962,7 @@ describe('a core module\'s topics resynced', () => {
     await git.ask('events.subscribe', { topics: ['search.indexed', 'lock.changed'] })
     await way.ask('editor-1', 'events.subscribe', { topics: ['luoshu.outside', 'core.status'] })
     await trustedWay.ask('trusted', 'events.subscribe', { topics: ['core.status'] })
-    router.resync('luoshu')
+    router.resyncModule('luoshu')
     await until(() => search.events().length > 0 && scribe.events().length > 0 && way.events().length > 0)
     await settle()
     expect(search.events()).toStrictEqual([{ v: 1, kind: 'event', topic: 'events.dropped', topics: ['luoshu.changed', 'luoshu.outside'] }])
@@ -1980,7 +1980,7 @@ describe('a core module\'s topics resynced', () => {
     await scribe.ask('events.subscribe', { topics: ['luoshu.changed', 'luoshu.outside'] })
     await edited('notes/a.md')
     await edited('notes/b.md')
-    router.resync('luoshu')
+    router.resyncModule('luoshu')
     await until(() => signals(search.events(), 'events.dropped').length === 1)
     await settle()
     expect(signals(scribe.events(), 'events.dropped')).toEqual([])
@@ -1997,7 +1997,7 @@ describe('a core module\'s topics resynced', () => {
     pluginsManager.human.plugins.search = { eventCredits: 1 }
     await search.ask('events.subscribe', { topics: ['luoshu.changed'] })
     await edited('notes/a.md')
-    router.resync('luoshu')
+    router.resyncModule('luoshu')
     await until(() => search.events().length === 2)
     expect(search.events().map(message => message.path ?? message.topics)).toEqual(['notes/a.md', ['luoshu.changed']])
   })
@@ -2009,7 +2009,7 @@ describe('a core module\'s topics resynced', () => {
     pluginsManager.policyJobs.gate = 'failed'
     router.changed()
     expect((await scribe.ask('events.subscribe', { topics: ['luoshu.changed'] })).result).toEqual({ standing: ['luoshu.changed'] })
-    router.resync('luoshu')
+    router.resyncModule('luoshu')
     await settle()
     expect([search.events(), scribe.events()]).toEqual([[], []])
     pluginsManager.policyJobs.gate = 'on'
@@ -2026,13 +2026,13 @@ describe('a core module\'s topics resynced', () => {
     pluginsManager.policyJobs.gate = 'failed'
     router.changed()
     pluginsManager.policyJobs.gate = 'on'
-    router.resync('luoshu')
+    router.resyncModule('luoshu')
     router.changed()
     await until(() => search.events().length > 0)
     await settle()
     expect(signals(search.events(), 'events.dropped')).toEqual([['luoshu.changed']])
     pluginsManager.policyJobs.gate = 'failed'
-    router.resync('luoshu')
+    router.resyncModule('luoshu')
     await settle()
     expect(search.events()).toHaveLength(1)
     pluginsManager.policyJobs.gate = 'on'
@@ -2052,7 +2052,7 @@ describe('a core module\'s topics resynced', () => {
       : gate.granted(access)
     pluginsManager.current = 2
     router.changed()
-    router.resync('luoshu')
+    router.resyncModule('luoshu')
     await until(() => scribe.events().length > 0)
     await settle()
     expect(search.events()).toEqual([])
@@ -2069,10 +2069,10 @@ describe('a core module\'s topics resynced', () => {
     router.changed()
     await git.ask('events.subscribe', { topics: ['luoshu.changed'] })
     await search.ask('events.subscribe', { topics: ['luoshu.changed'] })
-    router.resync('luoshu')
+    router.resyncModule('luoshu')
     await until(() => git.events().length > 0 && search.events().length > 0)
     router.stopping()
-    router.resync('luoshu')
+    router.resyncModule('luoshu')
     await settle()
     expect([git, search].map(side => signals(side.events(), 'events.dropped'))).toEqual([[['luoshu.changed']], [['luoshu.changed']]])
   })

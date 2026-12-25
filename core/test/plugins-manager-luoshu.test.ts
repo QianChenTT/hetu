@@ -103,7 +103,7 @@ describe('a pick tells the luoshu\'s subscribers to read again', () => {
     }
     const { pluginsManager, link, second } = await started({ modules: { lock, luoshu, history } })
     order.length = 0
-    link.resync = owner => { order.push(`resync ${owner}`) }
+    link.resyncModule = module => { order.push(`resync ${module}`) }
     link.changed = () => { order.push('changed') }
     await pluginsManager.apply({ kind: 'luoshu.pick', folder: second })
     expect(order).toEqual(['lock other notes', 'luoshu other notes', 'history other notes', 'resync luoshu', 'changed'])
@@ -126,6 +126,42 @@ describe('a pick tells the luoshu\'s subscribers to read again', () => {
     expect(luoshu.opened.map(opening => opening.folder)).toEqual([null, first, first, second, second, first])
   })
 
+  // A reader that listed while the luoshu couldn't answer holds nothing or the notes of before, and one that requires no
+  // luoshu isn't started again with it
+  it('on the folder already picked too when the luoshu that failed on it comes back', async () => {
+    const luoshu = fakeLuoshu()
+    luoshu.throws = true
+    const { pluginsManager, modules, link, first } = await started({ modules: { luoshu } })
+    expect(modules.state('luoshu')).toBe('failed')
+    await pluginsManager.apply({ kind: 'luoshu.pick', folder: first })
+    expect(link.resynced).toEqual([])
+    luoshu.throws = false
+    await pluginsManager.apply({ kind: 'luoshu.pick', folder: first })
+    expect(modules.state('luoshu')).toBe('on')
+    expect(link.resynced).toEqual(['luoshu'])
+  })
+
+  it('once the luoshu switched on has the folder picked while it was off, before the router hears of the change', async () => {
+    const order: string[] = []
+    const luoshu = fakeLuoshu()
+    const { pluginsManager, link, second } = await started({ modules: { luoshu } })
+    await pluginsManager.apply({ kind: 'plugin.off', plugin: 'luoshu' })
+    await pluginsManager.apply({ kind: 'luoshu.pick', folder: second })
+    const open = luoshu.role.open.bind(luoshu.role)
+    luoshu.role.open = (opening: Opening) => {
+      order.push(`luoshu ${path.basename(opening.folder ?? '')}`)
+      open(opening)
+    }
+    link.resyncModule = module => { order.push(`resync ${module}`) }
+    link.changed = () => { order.push('changed') }
+    await pluginsManager.apply({ kind: 'plugin.on', plugin: 'luoshu' })
+    expect(order.slice(0, 3)).toEqual(['luoshu other notes', 'resync luoshu', 'changed'])
+    order.length = 0
+    await pluginsManager.apply({ kind: 'plugin.off', plugin: 'luoshu' })
+    await pluginsManager.apply({ kind: 'plugin.on', plugin: 'storage' })
+    expect(order).not.toContain('resync luoshu')
+  })
+
   it('tells nobody when the pick could not be written', async () => {
     const { pluginsManager, store, link, second } = await started()
     store.writeLuoshu = async () => { throw new Error('the disk is full') }
@@ -135,7 +171,7 @@ describe('a pick tells the luoshu\'s subscribers to read again', () => {
 
   it('records a resync that throws as a fault and still hands exec and the router the change', async () => {
     const { pluginsManager, link, second } = await started()
-    link.resync = () => { throw new Error('a subscriber the router could not tell') }
+    link.resyncModule = () => { throw new Error('a subscriber the router could not tell') }
     const before = link.changes
     await pluginsManager.apply({ kind: 'luoshu.pick', folder: second })
     expect(link.events('fault')).toContainEqual({ plugin: 'router', step: 'resync' })

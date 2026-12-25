@@ -109,8 +109,8 @@ export class FakeLink implements RouterDoor, PluginsRecording {
   // Each module whose topics' subscribers were told to read again
   readonly resynced: string[] = []
 
-  resync(owner: string): void {
-    this.resynced.push(owner)
+  resyncModule(module: string): void {
+    this.resynced.push(module)
   }
 
   stopping(): void {
