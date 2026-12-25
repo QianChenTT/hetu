@@ -533,11 +533,12 @@ ${capabilityKey(change.capability)}`)
     return { folder: this.state.luoshu?.folder ?? null, dataDir: this.dataDir, installDir: this.installDir }
   }
 
-  protected putEntry(id: string, entry: Plugin): void {
+  // A written entry in the state and on its plugin. One whose bytes are replaced keeps the old entry until it runs the new
+  protected putEntry(id: string, entry: Plugin, replaced = false): void {
     this.state.plugins[id] = entry
     this.entryChecks.set(id, 'ok')
     const k = this.known.get(id)
-    if (k !== undefined) k.entry = entry
+    if (k !== undefined && !replaced) k.entry = entry
   }
 
   // ---- helpers

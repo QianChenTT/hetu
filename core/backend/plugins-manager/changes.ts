@@ -538,12 +538,7 @@ export abstract class PluginsChanges extends PluginsInventory {
         throw err
       })
       const entry = classed.own!.entry!
-      await this.withClassChange(classed, async () => {
-        await this.store.writePlugin(id, entry)
-        // A plugin replaced keeps its old entry in memory until it runs the new bytes, as an update does
-        this.state.plugins[id] = entry
-        this.entryChecks.set(id, 'ok')
-      })
+      await this.writeClassed(id, classed, true)
       builds.push({ old: before?.contentHash ?? null, next: entry.contentHash })
       this.landed(id, read, entry, before)
     }
@@ -659,12 +654,7 @@ export abstract class PluginsChanges extends PluginsInventory {
     if (relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)) await clear(staged.dir).catch(() => {})
     const change = this.classes('update', id, { ...old, version: to, contentHash: read.hash! }, confirm)
     const entry = change.own!.entry!
-    await this.withClassChange(change, async () => {
-      await this.store.writePlugin(id, entry)
-      // The old entry stays in memory until the plugin runs the new bytes
-      this.state.plugins[id] = entry
-      this.entryChecks.set(id, 'ok')
-    })
+    await this.writeClassed(id, change, true)
     if (k.live !== null) {
       await this.stopForChange(k)
     }
