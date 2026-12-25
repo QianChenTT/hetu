@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { BrowserWindow, Session, WebContents } from 'electron'
 import { describe, expect, it } from 'vitest'
 import { MAX_FRAME_PLACES } from '../api/ui-limits.ts'
-import { appMenu, coreKeyOfInput, ownBar, guardedKeyOf, editorKeyOfInput, frameKeyOfInput, childFrameOf, framePlacesOf, guardContents, LetIn, letInAfterPress, openEditor, openTrusted, quietPlacement, TRUSTED_URL, typedInFrame, webPreferences } from '../backend/runtime/windows.ts'
+import { appMenu, menuEdit, coreKeyOfInput, ownBar, guardedKeyOf, editorKeyOfInput, frameKeyOfInput, childFrameOf, framePlacesOf, guardContents, LetIn, letInAfterPress, openEditor, openTrusted, quietPlacement, TRUSTED_URL, typedInFrame, webPreferences } from '../backend/runtime/windows.ts'
 
 // A web contents as the guard sees it: events to answer, the window open handler and the WebRTC policy
 class FakeContents extends EventEmitter {
@@ -260,12 +260,57 @@ describe('the trusted window', () => {
 // Electron's default menu put Reload and Close within a key of the trusted window
 describe('the application menu', () => {
   it('is none on Windows and Linux', () => {
-    expect(appMenu('win32')).toBe(null)
-    expect(appMenu('linux')).toBe(null)
+    expect(appMenu('win32', () => {})).toBe(null)
+    expect(appMenu('linux', () => {})).toBe(null)
   })
 
-  it('is Quit beside the Edit and Window roles on macOS, where the menu bar is the app’s', () => {
-    expect(appMenu('darwin')).toEqual([{ label: 'hetu', submenu: [{ role: 'quit' }] }, { role: 'editMenu' }, { role: 'windowMenu' }])
+  it('is Quit, an Edit menu and the Window role on macOS, where the menu bar is the app’s', () => {
+    expect(appMenu('darwin', () => {})).toEqual([{ label: 'hetu', submenu: [{ role: 'quit' }] }, expect.objectContaining({ label: 'Edit', role: 'editMenu' }), { role: 'windowMenu' }])
+  })
+
+  it('has the items of Electron’s Edit role there, with Undo and Redo of its own on the same keys', () => {
+    const items = appMenu('darwin', () => {})![1]!.submenu!
+    const named = (list: typeof items): unknown[] => list.map(item => item.submenu ? [item.label, named(item.submenu)] : item.role ?? item.type ?? `${item.label} ${item.accelerator}`)
+    expect(named(items)).toEqual([
+      'Undo CommandOrControl+Z', 'Redo Shift+CommandOrControl+Z', 'separator',
+      'cut', 'copy', 'paste', 'pasteAndMatchStyle', 'delete', 'selectAll', 'separator',
+      ['Substitutions', ['showSubstitutions', 'separator', 'toggleSmartQuotes', 'toggleSmartDashes', 'toggleTextReplacement']],
+      ['Speech', ['startSpeaking', 'stopSpeaking']],
+    ])
+  })
+
+  it('says which of Undo and Redo was picked, over which window', () => {
+    const picked: unknown[] = []
+    const items = appMenu('darwin', (which, window) => picked.push([which, window]))![1]!.submenu!
+    const window = {}
+    items[0]!.click!(items[0], window)
+    items[1]!.click!(items[1], undefined)
+    expect(picked).toEqual([['undo', window], ['redo', undefined]])
+  })
+
+  const framed = { url: 'hetu://files.views/1/v.html', parent: { url: 'hetu://editor/', parent: null } }
+  const over = (url: string, focusedFrame: typeof framed | { url: string, parent: null } | null) => {
+    const told: unknown[] = []
+    return { told, window: { webContents: { getURL: () => url, focusedFrame, send: (...sent: unknown[]) => told.push(sent) } } }
+  }
+
+  it.each([['the page’s own document', { url: 'hetu://editor/', parent: null }], ['nothing', null]])('tells the editor page an Undo with focus in %s', (_where, focused) => {
+    const { told, window } = over('hetu://editor/', focused)
+    const system: string[] = []
+    menuEdit('undo', window, action => system.push(action))
+    expect(told).toEqual([['hetu:edit', 'undo']])
+    expect(system).toEqual([])
+  })
+
+  it.each([
+    ['a plugin’s frame', over('hetu://editor/', framed)],
+    ['the trusted window', over(TRUSTED_URL, null)],
+    ['no window', { told: [], window: undefined }],
+  ])('leaves a Redo over %s to the system’s own action', (_where, { told, window }) => {
+    const system: string[] = []
+    menuEdit('redo', window, action => system.push(action))
+    expect(system).toEqual(['redo:'])
+    expect(told).toEqual([])
   })
 
   // The keys of Electron's own items in the two roles on macOS, as its lib/browser/api/menu-item-roles.ts lists

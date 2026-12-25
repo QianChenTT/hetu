@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { app, BrowserWindow, dialog, Menu, MessageChannelMain, type MessagePortMain, powerMonitor, protocol, screen, session, shell, type Session, utilityProcess, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, Menu, type MenuItemConstructorOptions, MessageChannelMain, type MessagePortMain, powerMonitor, protocol, screen, session, shell, type Session, utilityProcess, type WebContents } from 'electron'
 import { boot, type Booted } from './boot/boot.ts'
 import { defaultLimits, type LimitName } from '../api/limits.ts'
 import { RELAY_LIMITS } from '../api/rate.ts'
@@ -31,7 +31,7 @@ import { checkSender, type SenderFrame, WindowWay, type WindowContents } from '.
 import { callerWindow, isWindowButton, pressButton, tellMaximized } from './runtime/window-buttons.ts'
 import { keepsOpen, pickFolder, pickPlugins, TrustedWindow } from './runtime/trusted.ts'
 import { InstallStagings } from './plugins-manager/stagings.ts'
-import { appMenu, guardedKeyOf, guardContents, LetIn, openEditor, openTrusted, childFrameOf, quietPlacement, typedInFrame } from './runtime/windows.ts'
+import { appMenu, guardedKeyOf, guardContents, LetIn, menuEdit, openEditor, openTrusted, childFrameOf, quietPlacement, typedInFrame } from './runtime/windows.ts'
 import { startWindows } from './runtime/start-windows.ts'
 import { openWorkersRenderer, WorkerRenderer, WorkerRenderers } from './runtime/workers.ts'
 import { PRELUDE, WorkerScripts } from './runtime/worker-scripts.ts'
@@ -187,8 +187,8 @@ async function start(): Promise<void> {
     await app.whenReady()
     // Linux and macOS say a shutdown here. Windows says it to each window, which the trusted window hears
     powerMonitor.on('shutdown', () => { sessionEnding = true })
-    const menu = appMenu(process.platform)
-    Menu.setApplicationMenu(menu === null ? null : Menu.buildFromTemplate(menu))
+    const menu = appMenu(process.platform, (which, window) => menuEdit(which, window, action => Menu.sendActionToFirstResponder(action)))
+    Menu.setApplicationMenu(menu === null ? null : Menu.buildFromTemplate(menu as MenuItemConstructorOptions[]))
     app.on('web-contents-created', (_event, contents) => guardContents(contents))
     await lockDown(session.defaultSession, null, pages)
     // Each running plugin's frames and icons, served on the plugin's own host in the editor session from the bytes
