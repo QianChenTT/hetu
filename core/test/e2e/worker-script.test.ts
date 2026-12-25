@@ -123,7 +123,8 @@ describe('two plugins, one\'s worker host page taken over', () => {
     const before = await refused()
     await worker.evaluate(() => (self as unknown as { sayReady(): void }).sayReady())
     await until(async () => await logged(dataDir, 'plugin.started', { plugin: 'other' }) || await logged(dataDir, 'plugin.crashed', { plugin: 'other' }), APP_STARTED)
-    expect((await records(dataDir)).filter(record => record.plugin === 'other').map(record => record.event)).toEqual(['plugin.started'])
+    const ended = (await records(dataDir)).filter(record => record.plugin === 'other' && record.event !== 'plugin.checked')
+    expect(ended.map(record => [record.event, record.reason])).toEqual([['plugin.started', undefined]])
     expect(await refused()).toBeGreaterThan(before)
     // The page asked for the right text: the other plugin's own script is it behind one line of 16 random bytes
     const own = (await workersPage(app, 'other')).workers()[0]!.url()
