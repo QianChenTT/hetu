@@ -61,10 +61,11 @@ export abstract class PluginsLifecycle extends PluginsBase {
   }
 
   // The stopped mode: every plugin stops and none starts, then the core modules close in the reverse of their start, the
-  // gate last, so nothing acts while nothing can be recorded. Only the trusted window opens, with the human's three
-  // choices
+  // gate last, so nothing acts while nothing can be recorded. A request held whose Confirm the mode refuses goes at once,
+  // so none stands before the choice the page offers. Only the trusted window opens, with the human's three choices
   protected async enterStopped(mode: StoppedMode): Promise<void> {
     this.stoppedMode = mode
+    this.requests.withdraw(change => this.stoppedRefuses(change))
     this.phase = 'stopped'
     this.note('core.stopped', { control: mode.control, why: mode.why, reason: mode.reason, again: mode.again })
     this.replan()
