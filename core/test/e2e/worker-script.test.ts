@@ -4,10 +4,8 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { build } from 'esbuild'
 import { afterEach, describe, expect, it } from 'vitest'
-import { StateStore } from '../../backend/boot/state.ts'
-import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
 import { APP_STARTED } from '../waits.ts'
-import { cleanup, dataWith, electronPath, env, launch, logged, QUIET, records, sandboxArgs, temp, until, workersPage } from './helpers.ts'
+import { cleanup, dataWith, electronPath, env, launch, logged, QUIET, records, sandboxArgs, temp, until, workersPage, addPlugin } from './helpers.ts'
 
 // The request filter's one exception (runtime/worker-scripts.ts), asked by Chromium itself: each started worker's own
 // data: script once, and no other data: load. Before Electron 45.4.1 the filter was never asked about these
@@ -97,9 +95,7 @@ describe('two plugins, one\'s worker host page taken over', () => {
   it('starts the other plugin while that page asks for its script all the time', async () => {
     expect(HELD).not.toBe(QUIET)
     const dataDir = await dataWith({ taken: HELD })
-    const root = path.join(dataDir, 'plugins', 'other')
-    await writeFolder(root, filesFor(workerManifest('other', { requires: ['taken'] }), { 'worker.js': QUIET }))
-    await writeApproved(new StateStore(dataDir), 'other', root)
+    await addPlugin(dataDir, 'other', { requires: ['taken'] }, { 'worker.js': QUIET })
     const app = await launch(dataDir)
     const page = await workersPage(app, 'taken')
     await until(() => page.workers().length === 1)

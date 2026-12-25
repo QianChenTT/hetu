@@ -2,6 +2,7 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Boundary } from '../lib/boundary.tsx'
 import type { Armed, Arming } from './arming.ts'
+import type { DrawnWords } from './drawn.ts'
 import { DrawingContext, type Kept, type Placed, useKept } from './drawing.tsx'
 import { EnterOnRelease } from './enter-on-release.ts'
 import { type Held, HELD_EVENTS } from './held.ts'
@@ -11,7 +12,7 @@ import { pointerAt, usePointerTracked } from './stay.ts'
 import { AppActions, Panel, TabList } from './tabs.tsx'
 import { confirmPlace, confirmRefusal, INSTALL_PLACE, newlySaid, placedKey, type Said, saidIn, type Shown, type TrustedPage } from './view.ts'
 
-type WindowProps = { page: TrustedPage, arming: Arming }
+type WindowProps = { page: TrustedPage, arming: Arming, words: DrawnWords }
 
 const CONTROLS = 'button, input, select, summary, label, [tabindex]'
 
@@ -64,8 +65,9 @@ type BodyProps = { shown: Shown | null, armed: Armed, page: TrustedPage, kept: K
 // Restart and Quit come after the content and are placed under the tabs
 export function WindowBody({ shown, armed, page, kept, said }: BodyProps) {
   const screen = shown === null || shown.screen.stopped !== null ? null : shown.screen
+  const waits = shown !== null && shown.screen.unasked && !armed.main.input
   return (
-    <DrawingContext value={{ page, grey: armed.focus, holding: holdingOf(shown, armed), kept, ...placedIn(shown, armed, page) }}>
+    <DrawingContext value={{ page, grey: armed.focus, waits, holding: holdingOf(shown, armed), kept, ...placedIn(shown, armed, page) }}>
       <main id="root" className={screen === null ? 'stopped-mode' : 'tabbed'}>
         {screen !== null && <TabList shown={screen} />}
         <div className="content">
@@ -80,7 +82,7 @@ export function WindowBody({ shown, armed, page, kept, said }: BodyProps) {
   )
 }
 
-function Drawn({ page, arming }: WindowProps) {
+function Drawn({ page, arming, words }: WindowProps) {
   const shown = useSyncExternalStore(page.subscribe, page.snapshot)
   const armed = useSyncExternalStore(arming.subscribe, arming.snapshot)
   const kept = useKept()
@@ -126,6 +128,13 @@ function Drawn({ page, arming }: WindowProps) {
     arming.place('request', request)
     arming.place('staging', staged)
   }, [arming, request, staged])
+  // The one place that says to main what is drawn, whichever part of the window holds a Confirm. Nothing before the first
+  // list, and nothing more once a draw threw, which leaves no Confirm
+  const { key: drawn, request: waiting } = shown === null ? { key: null, request: null } : drawnOf(shown)
+  useLayoutEffect(() => {
+    if (drawn !== null) words.place(drawn, waiting)
+  }, [words, drawn, waiting])
+  useLayoutEffect(() => () => words.stop(), [words])
   return <WindowBody shown={shown} armed={armed} page={page} kept={kept} said={said} />
 }
 
@@ -143,6 +152,15 @@ export class Failsafe extends Boundary<WindowProps> {
   protected override fallback() {
     return <FailedWindow {...this.props} />
   }
+}
+
+// What is drawn that a press may approve: the request with its place, what Install found and whether the stopped mode's
+// choices stand there. Another key is another drawing to main, which counts from the word that it is painted. request is
+// the one whose Confirm is in it, wherever that stands
+export function drawnOf(shown: Shown): { key: string, request: string | null } {
+  const { request, installing, stopped } = shown.screen
+  const key = JSON.stringify([placedKey(shown), installing?.step === 'found' ? installing.staged : null, stopped !== null])
+  return { key, request: request?.id ?? null }
 }
 
 // What the person's own press brought back, the plugins it found, a refusal in its box or the note beside the Install
@@ -193,7 +211,7 @@ function useAnchored(shown: Shown | null, still: string): void {
 
 // The window's own listeners, there before it is first drawn: its input delay, what holds a greyed control back and Enter
 // acting on its release on every button and fold, like Space, since main counts a press at its release
-export function listenToInput(arming: Arming, held: Held): void {
+export function listenToInput(arming: Arming, held: Held, words: DrawnWords): void {
   const enter = new EnterOnRelease<HTMLElement>()
   const buttonOf = ({ target }: Event) => (target instanceof HTMLElement && target.matches('button, summary') ? target : null)
   const hold = (event: Event) => {
@@ -203,9 +221,17 @@ export function listenToInput(arming: Arming, held: Held): void {
     event.preventDefault()
     event.stopImmediatePropagation()
   }
+  // Before hold, which keeps a greyed control's press from every listener after it
+  for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => words.pressed(document.hasFocus()), { capture: true })
   for (const type of HELD_EVENTS) window.addEventListener(type, hold, { capture: true })
-  window.addEventListener('focus', () => arming.focused())
-  window.addEventListener('blur', () => enter.blurred())
+  window.addEventListener('focus', () => {
+    arming.focused()
+    words.gainedFocus()
+  })
+  window.addEventListener('blur', () => {
+    enter.blurred()
+    words.lostFocus()
+  })
   window.addEventListener('keydown', event => {
     if (enter.down(event.key, event.repeat, buttonOf(event))) event.preventDefault()
   })

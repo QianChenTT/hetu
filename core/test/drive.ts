@@ -59,9 +59,10 @@ export const quiet = (app: ElectronApplication): Promise<Quieted> => app.evaluat
   return { activation, mouse: 'ignored' as const }
 })
 
-// The events a person's run gives the trusted window and a quiet run doesn't, which start its input delay. Hidden, the
-// window is shown with showInactive and no show event, and under the activation policy hetu's focus() on it gives no
-// focus event, so its delay never runs out and every press in it is dropped. Each is emitted from main only when the
+// The events a person's run gives the trusted window and a quiet run doesn't, which start its input delay and let main
+// count a request's second, only with the window in focus. Hidden, the window is shown with showInactive and neither a
+// show nor a focus event, where show() gives both, and under the activation policy hetu's focus() on it gives no focus
+// event, so every press in it is dropped and no Confirm goes live. Each is emitted from main only when the
 // real one didn't come during the call, and logged, so a run says where it stood in for the OS. Installed only with
 // the quiet launch, where neither comes. Each is said on main's console as it happens and answered in the log
 export const standIns = (app: ElectronApplication): Promise<string[]> => app.evaluate(({ BrowserWindow }) => {
@@ -76,40 +77,42 @@ export const standIns = (app: ElectronApplication): Promise<string[]> => app.eva
   }
   type Window = InstanceType<typeof BrowserWindow>
   const trusted = (window: Window) => !window.isDestroyed() && window.webContents.getURL() === 'hetu://trusted/'
-  // The real show and focus events each window gave
-  const given = new WeakMap<Window, number>()
+  // How many show and focus events each window gave
+  const given = { show: new WeakMap<Window, number>(), focus: new WeakMap<Window, number>() }
   const counted = new WeakSet<Window>()
   const count = (window: Window) => {
     if (counted.has(window)) return
     counted.add(window)
-    const add = () => given.set(window, (given.get(window) ?? 0) + 1)
-    window.on('show', add)
-    window.on('focus', add)
+    window.on('show', () => given.show.set(window, (given.show.get(window) ?? 0) + 1))
+    window.on('focus', () => given.focus.set(window, (given.focus.get(window) ?? 0) + 1))
   }
-  // Wraps a method on the prototype that holds it, emitting event when the call gave none on a trusted window
-  const standIn = (method: 'showInactive' | 'focus', event: 'show' | 'focus') => {
+  // Wraps a method on the prototype that holds it, emitting each of the events the call gave none of on a trusted window
+  const standIn = (method: 'showInactive' | 'focus', events: ('show' | 'focus')[]) => {
     let owner: object | null = BrowserWindow.prototype
     while (owner !== null && !Object.prototype.hasOwnProperty.call(owner, method)) owner = Object.getPrototypeOf(owner)
     const holder = owner as Record<string, (this: Window) => void>
     const real = holder[method]!
     holder[method] = function (this: Window) {
       count(this)
-      const before = given.get(this) ?? 0
+      const before = events.map(event => given[event].get(this) ?? 0)
       real.call(this)
-      if (trusted(this) && (given.get(this) ?? 0) === before) {
+      if (!trusted(this)) return
+      events.forEach((event, at) => {
+        if ((given[event].get(this) ?? 0) !== before[at]) return
         say(`emitted ${event} on the trusted window, its ${method}() giving none`)
         this.emit(event)
-      }
+      })
     }
   }
-  standIn('showInactive', 'show')
-  standIn('focus', 'focus')
+  standIn('showInactive', ['show', 'focus'])
+  standIn('focus', ['focus'])
   // A trusted window already shown before this ran, as the startup flow's can be
   for (const window of BrowserWindow.getAllWindows()) {
     count(window)
     if (trusted(window) && window.isVisible()) {
-      say('emitted show on the trusted window, shown before the stand-ins were set')
+      say('emitted show and focus on the trusted window, shown before the stand-ins were set')
       window.emit('show')
+      window.emit('focus')
     }
   }
   return log

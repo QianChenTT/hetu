@@ -241,9 +241,9 @@ export class Notes extends DraftSpace {
     // A note that left its path while the save was on its way keeps its draft
     if (written.ok && note.gone) return 'gone'
     if (written.ok) {
-      // An offer not answered stays, its notice again in place of any other
+      // An offer not answered stays, its notice again in place of any but an outside change's, which is answered first
       await this.dropSaved(note, [note.path])
-      this.offer(note)
+      if (note.told === null) this.offer(note)
       return 'saved'
     }
     const code = written.refusal?.code ?? 'failed'
