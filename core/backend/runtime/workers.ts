@@ -7,6 +7,10 @@ import { webPreferences } from './windows.ts'
 
 export const WORKERS_URL = `${SCHEME}://workers/`
 
+// Why the page ended a worker, the only words of the page's main takes on
+const cutoffReasons = ['malformed', 'flood', 'start-failed'] as const
+type CutoffReason = typeof cutoffReasons[number]
+
 // The hidden renderer as the runtime drives it, faked in the tests
 export type Renderer = {
   // To the page's preload, a start with the worker's port or a port to the editor page's drawer
@@ -27,8 +31,8 @@ export type WorkerRendererOptions = {
   // Told of each worker's script before the page is handed its start, and of each worker's end, so the session's filter
   // lets that script's load through and no other
   scripts: Pick<WorkerScripts, 'starting' | 'ended'>
-  // The page cut a worker off: it ended the worker and the plugin crashed for reason
-  cutoff(id: string, incarnation: number, reason: 'malformed' | 'flood'): void
+  // The page cut a worker off or its script never came up: the page ended the worker and the plugin crashed for reason
+  cutoff(id: string, incarnation: number, reason: CutoffReason): void
   // How long an ended worker still counts as held for a renderer that dies. Its ports close a few ms before Electron
   // tells the renderer is gone, and the plugins manager ends the plugin on that close
   endingMs?: number
@@ -172,9 +176,10 @@ export class WorkerRenderer {
     }
     if (typeof id !== 'string' || typeof incarnation !== 'number') return
     // The page already ended the worker, so the plugins manager's end that follows has nothing to send
-    if (kind === 'cutoff' && (reason === 'malformed' || reason === 'flood') && this.running.delete(key(id, incarnation))) {
+    const why = cutoffReasons.find(known => known === reason)
+    if (kind === 'cutoff' && why !== undefined && this.running.delete(key(id, incarnation))) {
       this.options.scripts.ended(id, incarnation)
-      this.options.cutoff(id, incarnation, reason)
+      this.options.cutoff(id, incarnation, why)
     }
   }
 

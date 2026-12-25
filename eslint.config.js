@@ -18,7 +18,7 @@ const longFunctions = {
   'core/backend/policy/gate/actions.ts': 128,
   'core/backend/providers/exec/exec.ts': 122,
   'core/backend/providers/history/history.ts': 313,
-  'core/backend/providers/luoshu/luoshu.ts': 544,
+  'core/backend/providers/luoshu/luoshu.ts': 536,
   'core/backend/providers/storage/store.ts': 93,
   'core/backend/updater/updater.ts': 109,
   'core/frontend/editor/draw.ts': 115,
@@ -34,7 +34,7 @@ const longFiles = {}
 // Source: shipped code and tooling. Tests, built output and installed packages are not. fixtures/ holds the inputs the
 // tests feed hetu (sample notes and a starter artifact), not code it runs, and prelude.js is one short script copied
 // into workers as written
-export const source = ['core/**/*.{ts,tsx}', 'scripts/**/*.ts', 'core/frontend/workers/prelude.js']
+export const source = ['core/**/*.{ts,tsx}', 'scripts/**/*.ts', 'bench/**/*.ts', 'core/frontend/workers/prelude.js']
 export const ignores = ['**/node_modules/**', '**/dist/**', '**/*.test.*', 'core/test/**', 'fixtures/**']
 
 export default [

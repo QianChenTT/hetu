@@ -1,10 +1,10 @@
 diff --git a/core/frontend/editor/page.ts b/core/frontend/editor/page.ts
-index 5764050e..d7de56ed 100644
+index afd43338..1f7d4d19 100644
 --- a/core/frontend/editor/page.ts
 +++ b/core/frontend/editor/page.ts
-@@ -559,7 +559,6 @@ function start(bridge: WindowBridge): void {
-     const note = theNotes.opened.get(id)
-     const holds = notice !== up && (note?.dirty === true || note?.gone === true)
+@@ -561,7 +561,6 @@ function start(bridge: WindowBridge): void {
+     const ofSaveBefore = notice?.kind === 'stale' || notice?.kind === 'locked'
+     const holds = notice !== up && !ofSaveBefore && (note?.dirty === true || note?.gone === true)
      if (saved === 'saved' && notice?.kind !== 'draft' && !holds) store.dropNotice(id)
 -    store.noteChanged(id)
      theLayers.schedule()

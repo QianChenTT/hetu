@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import * as z from 'zod'
 import { localName, pluginId } from '../../api/ids.ts'
 import type { CoreLink } from './link.ts'
 
