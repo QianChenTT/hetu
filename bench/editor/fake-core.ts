@@ -68,12 +68,13 @@ export function toWindow(topic: string, fields: Record<string, unknown> = {}): v
   setTimeout(() => send({ v: 1, kind: 'event', seq: next, topic, ...fields }), 0)
 }
 
-// A line the bench draws for each action it refuses, so a gap shows on screen
+// A line the bench draws for each action it refuses, so a gap shows on screen, and the list a look run fails on
 const lines = new Set<string>()
 function unmodelled(what: string): void {
   console.warn(`bench: not modelled: ${what}`)
   if (lines.has(what)) return
   lines.add(what)
+  Object.assign(window, { benchUnmodelled: [...lines] })
   const draw = () => {
     let box = document.getElementById('bench-unmodelled')
     if (box === null) {
@@ -93,7 +94,6 @@ function unmodelled(what: string): void {
 
 // The calls the window sends wait on the manifests, then are answered one at a time in the order sent
 let queue: Promise<void> = Promise.resolve()
-const ANSWER_MS = Number(params.get('answer') ?? 0)
 
 type Call = { kind?: unknown, id?: unknown, action?: unknown, args?: unknown }
 
@@ -111,9 +111,7 @@ const bridge: WindowBridge = {
       const core = await loaded
       const { events, reply } = await core.call('window', action, args)
       tell(core, events)
-      const answer = () => deliver({ v: 1, kind: 'reply', id, callId: `bench-${id}`, ...reply })
-      if (ANSWER_MS > 0) setTimeout(answer, ANSWER_MS)
-      else answer()
+      deliver({ v: 1, kind: 'reply', id, callId: `bench-${id}`, ...reply })
       if (action === 'events.subscribe') tellWindow((args as { topics: string[] }).topics, toWindow)
     })
   },

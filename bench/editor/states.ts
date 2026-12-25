@@ -189,7 +189,7 @@ export const states: Record<string, State> = {
     status: { crashed: ['links'], allowUnsigned: 1 },
   },
   asks: {
-    title: 'Requests waiting for the human: one, then three',
+    title: 'A request waiting for the human',
     folder: 'full',
     plugins: ['file-explorer'],
     open: ['Home.md'],

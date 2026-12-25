@@ -169,5 +169,3 @@ export function seedNotes(): Map<string, string> {
   put('Projects/Alpha/Notes/Diagram.svg', '')
   return notes
 }
-
-// Paths that are files but not notes: the luoshu lists them, a read of one is refused as not text

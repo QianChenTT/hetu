@@ -2,6 +2,8 @@
 // per caller, the locks a state sets, each plugin's grants read from its manifest and the answers the page asks for. No
 // DOM, so a test runs it. A call it doesn't model is refused `unavailable` with the reason `unmodelled` and told to
 // `onUnmodelled`, never guessed at. README.md lists what each answer is copied from and what is made up
+import { compileScopes } from '../../core/api/scope.ts'
+import { imageTypeOf } from '../../core/api/ui.ts'
 import { draftKey, LIST } from '../../core/frontend/editor/drafts.ts'
 import { seedNotes } from './seed.ts'
 
@@ -35,7 +37,6 @@ export type CoreState = {
   refuse?: Refuses
   // Drafts the window kept in its storage space before this start, as a quit or a crash leaves them
   drafts?: { path: string, text: string }[]
-  luoshuPicked?: boolean
   // What core.status says beyond a healthy start, a banner line each, and the requests waiting
   status?: Record<string, unknown>
   pending?: { id: string, kind: string, plugin: string | null }[]
@@ -50,23 +51,6 @@ export async function sha256(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-// A manifest's path glob as a test: ** crosses folders, * stays in one, nothing else is special
-export function globTest(glob: string): RegExp {
-  let source = ''
-  for (let at = 0; at < glob.length; at++) {
-    const rest = glob.slice(at)
-    if (rest.startsWith('**/')) {
-      source += '(?:.*/)?'
-      at += 2
-    } else if (rest.startsWith('**')) {
-      source += '.*'
-      at += 1
-    } else if (glob[at] === '*') source += '[^/]*'
-    else source += glob[at]!.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
-  }
-  return new RegExp(`^${source}$`)
-}
-
 export class FakeCore {
   readonly notes: Map<string, string>
   readonly plugins: Map<string, PluginInfo>
@@ -77,9 +61,6 @@ export class FakeCore {
   private readonly subscribed = new Map<string, Set<string>>()
   // Called for each action the fake refuses unmodelled
   onUnmodelled: (caller: string, action: string) => void = () => {}
-  // The editor window's calls the bench saw, newest last, for the page's own checks
-  readonly seen: string[] = []
-
   // The window's drafts put in its storage in the key and shape notes.ts keeps them under
   private readonly seeded: Promise<void>
 
@@ -105,7 +86,7 @@ export class FakeCore {
   }
 
   private matches(plugin: string, type: string, path: string): boolean {
-    return this.capabilities(plugin).some(item => item.type === type && (item.paths ?? []).some(glob => globTest(glob).test(path)))
+    return this.capabilities(plugin).some(item => item.type === type && compileScopes(item.paths ?? [])(path))
   }
 
   private reach(plugin: string, path: string | undefined) {
@@ -150,7 +131,7 @@ export class FakeCore {
       skipVerification: false,
       modulesOff: [],
       logWrites: true,
-      luoshuPicked: this.state.luoshuPicked ?? true,
+      luoshuPicked: true,
       pending: this.state.pending ?? [],
       stopped: null,
       suspect: [],
@@ -192,7 +173,6 @@ export class FakeCore {
   }
 
   async call(caller: string, action: string, args: unknown): Promise<Answer> {
-    if (caller === 'window') this.seen.push(action)
     await this.seeded
     const events: CoreEvent[] = []
     const reply = await this.perform(caller, action, args as Record<string, unknown> | undefined, events)
@@ -243,8 +223,9 @@ export class FakeCore {
         const path = text('path')
         const plugin = text('plugin')
         if (path === null || plugin === null) return bad
-        if (!isImage(path) || !this.matches(plugin, 'luoshu.read', path) || !this.notes.has(path)) return refusal('not-found')
-        return ok({ url: imageUrl(path) })
+        if (imageTypeOf(path) === null || !this.matches(plugin, 'luoshu.read', path)) return refusal('not-found')
+        // The core mints without looking for the file, and a missing one fails at the load
+        return ok({ url: this.notes.has(path) ? imageUrl(path) : 'data:,' })
       }
       case 'editor.theme':
       case 'editor.frameGone':
@@ -330,7 +311,8 @@ export class FakeCore {
         const from = text('from')
         const to = text('to')
         if (from === null || to === null) return bad
-        if (!window && !(this.matches(caller, 'luoshu.write', from) && this.matches(caller, 'luoshu.write', to))) return refusal('not-granted')
+        // Write on both ends and read on the one left, or a note could be carried into a folder its mover reads
+        if (!window && !(this.matches(caller, 'luoshu.write', from) && this.matches(caller, 'luoshu.write', to) && this.matches(caller, 'luoshu.read', from))) return refusal('not-granted')
         const held = this.notes.get(from)
         if (held === undefined) return refusal('not-found')
         if (to !== from && this.notes.has(to)) return refusal('stale')
@@ -364,8 +346,6 @@ export class FakeCore {
 
 // An image node's note as a small drawing that names its path, which stands for the bytes main would serve. A data URL
 // here, a single-use URL there
-const isImage = (path: string) => /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i.test(path)
-
 export function imageUrl(path: string): string {
   const name = path.replace(/[<>&"]/g, '')
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180"><rect width="320" height="180" fill="#dde6f0"/><path d="M0 150 L90 70 L150 120 L210 50 L320 150 Z" fill="#8fb0d0"/><circle cx="260" cy="40" r="16" fill="#f3c969"/><text x="10" y="172" font-family="sans-serif" font-size="12" fill="#243">bench image ${name}</text></svg>`

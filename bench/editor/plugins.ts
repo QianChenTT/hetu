@@ -156,7 +156,7 @@ export async function openNotes(paths: string[]): Promise<void> {
 // are drawn, the plugins' start and their first draw, so a run waiting on it reads the page after them and not before
 export async function startPlugins(): Promise<void> {
   const core = await loaded
-  // ?start=ms holds the plugins back that long, a slow start for a test to make, as ?answer=ms slows the core's replies
+  // ?start=ms holds the plugins back that long, a slow start for a test to make
   const delay = Number(params.get('start') ?? 0)
   if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay))
   const drawn: Promise<void>[] = []
