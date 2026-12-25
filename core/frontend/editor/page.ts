@@ -681,10 +681,7 @@ function start(bridge: WindowBridge): void {
     // Each key main took or let go on to a frame, which the page never hears as one
     if (data?.hetu === 'key' || data?.hetu === 'view-key' || data?.hetu === 'key-dropped' || data?.hetu === 'frame-key') acts++
     // A core key main took before any frame could, since a frame with focus would hear it first
-    if (data?.hetu === 'key' && typeof data.key === 'string' && (CORE_KEY_NAMES as readonly string[]).includes(data.key)) {
-      coreKey(data.key as CoreKey)
-      return
-    }
+    if (data?.hetu === 'key' && typeof data.key === 'string' && (CORE_KEY_NAMES as readonly string[]).includes(data.key)) return coreKey(data.key as CoreKey)
     // Undo or Redo picked from the Edit menu. Outside a note, a text box's own, which the menu did by itself before
     if (data?.hetu === 'edit') {
       if (data.edit !== 'undo' && data.edit !== 'redo') return
@@ -710,10 +707,7 @@ function start(bridge: WindowBridge): void {
       return shortcutViews.taken(data.key, data.moves)
     }
     // A key main dropped on its way to a frame focus wasn't let into, so focus leaves that frame now
-    if (data?.hetu === 'key-dropped') {
-      theFrames.keyDropped()
-      return
-    }
+    if (data?.hetu === 'key-dropped') return theFrames.keyDropped()
     // A press main saw, a frame's own included, which the page alone never hears
     if (data?.hetu === 'press') return theFrames.pushed(data.press)
     if (typeof data?.plugin !== 'string' || typeof data.incarnation !== 'number') return
