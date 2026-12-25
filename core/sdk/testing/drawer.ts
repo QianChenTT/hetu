@@ -4,8 +4,9 @@ import { type BridgeEvent, linkAt, type Mark, ownsLink } from '../../api/editor.
 import type { ViewSpec } from '../../api/manifest.ts'
 import { applyOps, parseDrawerCall, type UiEvent, type UiNode } from '../../api/ui.ts'
 import { DRAG_TOKEN_MS, DRAG_TOKENS_PER_PLUGIN, dragTokenOf, FrameInbox, frameAsks, OpenCredit, OpenHold } from '../../api/ui-limits.ts'
-import { type Image, imagesOf } from '../../frontend/editor/image.ts'
+import { markedImages, type NoteImage } from '../../frontend/editor/image.ts'
 import { markdownLinkAt, noteParser, type Task, taskAt } from '../../frontend/editor/markdown.ts'
+import { holdsCaret } from '../../frontend/editor/spans.ts'
 import { rowsOf, showsMarkdown, type Table, tablesOf } from '../../frontend/editor/table.ts'
 import { Editor } from '../editor.ts'
 import type { Theme } from '../frame.ts'
@@ -22,7 +23,8 @@ import { holds } from './gate.ts'
 // command goes only when the plugin bound a key to it, with the note, its version and the selection only when it reads
 // the note. A change the test types goes to a plugin that reads the note as CodeMirror's change list and moves its link,
 // task, table and image marks as hetu's drawer does. A task mark draws a box where the same parse finds a task's, which the test
-// clicks, and a table mark a table where it finds one the human's caret is not in, which the test places, clicks and types.
+// clicks, and a table mark a table where it finds one the human's caret is not in, which the test places, clicks and types, and an
+// image mark a picture the same way.
 // A link click goes as hetu's drawer sends it, to the plugin while it reads the note and
 // holds ui.decoration. A view the manifest draws in a frame takes the worker's posts once the test mounts its frame,
 // which posts to the worker as the frame's script would and keeps what the worker posted. Its open is the human's only
@@ -467,13 +469,23 @@ export class FakeDrawer {
     return true
   }
 
-  // The file of each picture the plugin's image marks are over, read from the note's text as hetu reads it, once each in
-  // the order of the text: only one its luoshu.read reaches, as hetu asks before it loads one. hetu draws none yet. Whether
-  // the file is there or is a picture and where the caret is aren't modelled
-  images(instance: string): Image[] {
+  // The pictures the plugin's image marks draw, as hetu's drawer draws them: each file read from the note's text, once each
+  // in the order of the text, only one its luoshu.read reaches. Those the human's caret is in or at show their Markdown.
+  // Whether the file is there and is a picture isn't modelled, and hetu shows the text of one that isn't
+  images(instance: string): NoteImage[] {
     const { note, marks } = this.drawnFrom(instance)
-    return imagesOf(marks, note.text, noteParser.parse(note.text.toString()), note.path)
-      .filter(({ path }) => holds(this.granted, { capability: 'luoshu.read', scope: { paths: [path] } }))
+    return markedImages(new Map([[SELF, marks]]), note.text, noteParser.parse(note.text.toString()), note.path)
+      .filter(image => holds(this.granted, { capability: 'luoshu.read', scope: { paths: [image.path] } }) && !holdsCaret(image, EditorSelection.single(note.caret)))
+      .map(({ from, to, path, alt }) => ({ from, to, path, alt }))
+  }
+
+  // The human clicked the picture drawn from there, which puts the caret at its words and is a press elsewhere for the
+  // frames and links. False when none is drawn there
+  clickImage(instance: string, from: number): boolean {
+    if (!this.images(instance).some(image => image.from === from)) return false
+    this.pressedElsewhere()
+    this.placeCaret(instance, from + 2)
+    return true
   }
 
   // The human's caret at a place, by a click or a key. Typing puts it after what was typed

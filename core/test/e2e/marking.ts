@@ -28,12 +28,15 @@ type Scope = { ctx: { editor: Record<string, (...args: unknown[]) => Promise<unk
 export const read: Capability[] = [{ type: 'luoshu.read', paths: ['**'] }, { type: 'ui.decoration' }]
 export const edits: Capability[] = [...read, { type: 'ui.edit', paths: ['**'] }]
 
+// One that writes notes is approved with each item's first use confirmed, so its writes ask nothing
+const mayWrite = (granted: Capability[]) => granted.some(each => each.type === 'luoshu.write')
+
 // page is the entry of a test page around the editor page's own, the shipped one without it
 export async function started(text: string, grants: Record<string, Capability[]>, page?: string) {
   const { dataDir, folder } = await dataWithNotes({ 'a.md': text })
   await writeOpener(dataDir)
   const built = await builtWorker(fixture)
-  for (const [id, granted] of Object.entries(grants)) await addPlugin(dataDir, id, { capabilities: granted }, { 'worker.js': built }, { granted })
+  for (const [id, granted] of Object.entries(grants)) await addPlugin(dataDir, id, { capabilities: granted }, { 'worker.js': built }, mayWrite(granted) ? { granted, class: 4, confirmed: granted } : { granted })
   const { app, editor } = await ready(dataDir, Object.keys(grants), page === undefined ? {} : { app: await appWithPage(page) })
   await openByHand(editor, 'a.md')
   const plugin = async (id: string) => {

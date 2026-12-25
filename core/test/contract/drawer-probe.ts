@@ -41,6 +41,8 @@ export type Ask =
   | { op: 'task', path: string, ranges: [number, number][] }
   // The note's table marks
   | { op: 'table', path: string, ranges: [number, number][] }
+  // The note's image marks
+  | { op: 'image', path: string, ranges: [number, number][] }
   | { op: 'read', path: string }
   | { op: 'post', data: unknown }
   | { op: 'heard' }
@@ -89,7 +91,8 @@ export function probe(expose: (ask: (ask: Ask) => Promise<unknown>) => void) {
             return await ctx.editor.decorate((await instanceOf(ask.path))!, version, 'links', ask.links.map(each => ({ kind: 'link', ...each }))) ?? null
           }
           case 'task':
-          case 'table': {
+          case 'table':
+          case 'image': {
             const { version } = await ctx.editor.read((await instanceOf(ask.path))!)
             return await ctx.editor.decorate((await instanceOf(ask.path))!, version, 'drawn', ask.ranges.map(([from, to]) => ({ kind: ask.op, from, to }))) ?? null
           }

@@ -2,6 +2,7 @@ import type { EditorSelection, Text } from '@codemirror/state'
 import { IterMode, type SyntaxNodeRef, type Tree } from '@lezer/common'
 import type { Mark } from '../../api/editor.ts'
 import { frontmatterEnd, linkTarget } from './markdown.ts'
+import { holdsCaret, spanOver, unbroken } from './spans.ts'
 
 // A GFM table as the parse of the note finds it, for the drawer and the SDK's fake alike. A plugin says only where, and
 // every cell drawn is the note's text
@@ -57,41 +58,19 @@ export function tablesOf(marks: readonly Mark[], doc: Text, tree: Tree): Table[]
     if (!at.has(key)) at.set(key, tableAt(tree, doc, mark.from, mark.to))
   }
   const tables = [...at.values()].filter(table => table !== null).sort((a, b) => a.from - b.from)
-  if (tables.length === 0) return tables
-  const over = marks.filter(mark => mark.kind === 'hide' || mark.kind === 'widget').sort((a, b) => a.from - b.from)
-  let next = 0
-  let reach = -1
-  // The furthest end of those starting before pos, asked for places in order
-  const reachBefore = (pos: number) => {
-    for (; next < over.length && over[next].from < pos; next++) reach = Math.max(reach, over[next].to)
-    return reach
-  }
-  return tables.filter(({ drawFrom, to }) => reachBefore(drawFrom) <= drawFrom && reachBefore(to) <= to)
+  return unbroken(tables, marks)
 }
 
 // Whether the caret shows the table's Markdown: a cursor in it or at its edges, or a selection with an end strictly inside.
 // Any does in a note that is the table alone, where no line would hold the selection
-export function showsMarkdown({ drawFrom, to }: Table, selection: EditorSelection, length: number): boolean {
-  if (drawFrom === 0 && to === length) return true
-  return selection.ranges.some(({ anchor, head, empty }) => (empty ? head >= drawFrom && head <= to : [anchor, head].some(end => end > drawFrom && end < to)))
-}
-
-// The table over the place, its edges included. tables are in the order of the text
-export function tableOver(tables: readonly Table[], pos: number): Table | undefined {
-  let low = 0
-  let high = tables.length
-  while (low < high) {
-    const middle = (low + high) >> 1
-    if (tables[middle].drawFrom <= pos) low = middle + 1
-    else high = middle
-  }
-  return low > 0 && pos <= tables[low - 1].to ? tables[low - 1] : undefined
+export function showsMarkdown(table: Table, selection: EditorSelection, length: number): boolean {
+  return (table.drawFrom === 0 && table.to === length) || holdsCaret(table, selection)
 }
 
 // Whether a drawn table covers the mark whole, which is not drawn then. A style of text draws nothing in one anyway
 export function covered(tables: readonly Table[], mark: Mark): boolean {
   if (tables.length === 0 || (mark.kind !== 'hide' && mark.kind !== 'widget' && mark.kind !== 'line')) return false
-  const over = tableOver(tables, mark.from)
+  const over = spanOver(tables, mark.from)
   return over !== undefined && (mark.kind === 'line' || mark.to <= over.to)
 }
 

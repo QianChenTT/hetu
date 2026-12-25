@@ -3,6 +3,7 @@ import { Decoration, type DecorationSet, WidgetType } from '@codemirror/view'
 import type { Tree } from '@lezer/common'
 import type { Mark } from '../../api/editor.ts'
 import { taskAt } from './markdown.ts'
+import { lastBefore } from './spans.ts'
 import { boxOf } from './task-box.ts'
 
 // Plain text in place of a range or at a point, drawn as text and never markup
@@ -68,8 +69,8 @@ function widgetOf(mark: Extract<Mark, { kind: 'widget' }>): Decoration {
 }
 
 // The decoration a mark draws as, its range and whether it goes with the hidden ranges, or null for a mark reaching past
-// the end of doc, a task mark whose range is no task's in the tree, a table mark, drawn apart, or an image mark, not drawn yet. A line style's line start
-// is never past doc, since its mark is held to doc first
+// the end of doc, a task mark whose range is no task's in the tree, or a table or an image mark, drawn apart. A line style's
+// line start is never past doc, since its mark is held to doc first
 function decorationOf(mark: Mark, doc: Text, tree: Tree): { decoration: Decoration, from: number, to: number, hidden: boolean } | null {
   if (mark.kind === 'line') {
     if (mark.from > doc.length) return null
@@ -103,14 +104,8 @@ export function buried(marks: readonly Mark[]): Set<Mark> {
   }
   for (const point of points) {
     // The last span starting before the point, the only one that can hold it
-    let low = 0
-    let high = spans.length
-    while (low < high) {
-      const middle = (low + high) >> 1
-      if (spans[middle].from < point.from) low = middle + 1
-      else high = middle
-    }
-    if (low > 0 && point.from < spans[low - 1].to) out.add(point)
+    const last = lastBefore(spans, span => span.from < point.from)
+    if (last !== undefined && point.from < last.to) out.add(point)
   }
   return out
 }

@@ -8,6 +8,7 @@ import { accepts, type Rect, DragGesture, fraction, zoneAt } from './drag.ts'
 import { dividerHold, type DrawHooks, splitChildren, taggedOf } from './draw.ts'
 import { CoreLayer } from './core-layer.tsx'
 import { EditorViews } from './editor.ts'
+import type { ImageUrl } from './image-widget.ts'
 import { viewHooks } from './view-hooks.ts'
 import { viewsHost } from '../../api/ids.ts'
 import { CORE_KEY_NAMES, type CoreKey, coreKeyOf, keyName } from '../../api/keys.ts'
@@ -86,7 +87,11 @@ function start(bridge: WindowBridge): void {
   let drawer: Drawer | null = null
   let layers: Layers | null = null
   let frames: Frames | null = null
-  const views = new EditorViews(element('editors'), store, viewHooks(store, () => ({ notes, drawer, layers }), drawRawSoon, endNotice, mac), styleNonce, mac)
+  const imageUrl: ImageUrl = async (plugin, path) => {
+    const got = await link.call('editor.image', { plugin, path })
+    return got.ok ? (got.result as { url: string }).url : null
+  }
+  const views = new EditorViews(element('editors'), store, { ...viewHooks(store, () => ({ notes, drawer, layers }), drawRawSoon, endNotice, mac), imageUrl }, styleNonce, mac)
   const theNotes = new Notes(link, views, (notice, over) => store.setNotice(notice, over))
   notes = theNotes
   const theDrawer = new Drawer(link, () => views.instances(), (instance, plugin) => theNotes.edited(instance, plugin), {
@@ -129,10 +134,7 @@ function start(bridge: WindowBridge): void {
     divider: (node, index, event, split) => dividerDrag(owner, surface, node, index, event, split),
     dividerMoved: (node, sizes) => ui.resized(owner, surface, node, sizes),
     iconUrl: src => `hetu://${viewsHost(owner)}/icon/${src}`,
-    imageUrl: async path => {
-      const got = await link.call('editor.image', { plugin: owner, path })
-      return got.ok ? (got.result as { url: string }).url : null
-    },
+    imageUrl: path => imageUrl(owner, path),
     scrolled: () => listScrolled(owner, surface),
   })
   const theFrames = new Frames(link, element('editors'), (owner, instance, data) => ui.frameMessage(owner, instance, data), instance => {

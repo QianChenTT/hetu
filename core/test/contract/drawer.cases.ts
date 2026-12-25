@@ -6,7 +6,8 @@ import type { Ask, Heard, ProbeLink } from './drawer-probe.ts'
 // through the plugin's own port. The probe lists the notes at the top and in own/, reads own/ and reads the others
 // through ui.read, so a.md, c.md and z.md reach it only once the human opened them and hidden/x.md, which it neither
 // lists nor reads, never. A side starts with notes, the probe running and its frame loaded
-export const notes = { 'Welcome.md': 'welcome', 'a.md': 'alpha', 'c.md': 'gamma', 'z.md': 'zeta', 'own/b.md': 'see [beta](d.md) or [[wiki]] text[^1]', 'own/d.md': 'delta', 'own/e.md': 'epsilon', 'own/t.md': '---\n- [ ] meta\n---\n\n- [ ] one\n  1. [X] two\n\n> - [ ] three\n\n```\n- [ ] fenced\n```\ntext - [ ] four\n', 'own/u.md': 'top\n\n| a | *b* |\n|---|--:|\n| [c](d.md) |\n| 1 | 2 | 3 |\n\n> | q |\n> |---|\n\n```\n| f |\n|---|\n```\n\n| no | table |\n', 'hidden/x.md': 'hidden' }
+const picture = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30"/></svg>'
+export const notes = { 'Welcome.md': 'welcome', 'a.md': 'alpha', 'c.md': 'gamma', 'z.md': 'zeta', 'own/b.md': 'see [beta](d.md) or [[wiki]] text[^1]', 'own/d.md': 'delta', 'own/e.md': 'epsilon', 'own/t.md': '---\n- [ ] meta\n---\n\n- [ ] one\n  1. [X] two\n\n> - [ ] three\n\n```\n- [ ] fenced\n```\ntext - [ ] four\n', 'own/u.md': 'top\n\n| a | *b* |\n|---|--:|\n| [c](d.md) |\n| 1 | 2 | 3 |\n\n> | q |\n> |---|\n\n```\n| f |\n|---|\n```\n\n| no | table |\n', 'own/i.md': 'top\n\n![one](p.svg) and ![two](/own/p.svg)\n\n![no](../hidden/p.svg) ![web](https://a.b/p.svg) ![out](../../p.svg) ![note](b.md)\n', 'own/p.svg': picture, 'hidden/p.svg': picture, 'hidden/x.md': 'hidden' }
 
 export type DrawerSide = {
   // The human pressed in the probe's frame, holding the press holdMs before the release, or anywhere else on the page
@@ -21,6 +22,9 @@ export type DrawerSide = {
   tables(): Promise<string[][][]>
   // The human clicked the first cell of the nth of them plainly, or the note's first line, which no table is in
   tableClick(nth: number): Promise<void>
+  // The words of each picture drawn in the note in front, in the order of the text, and a plain click on the nth
+  images(): Promise<string[]>
+  imageClick(nth: number): Promise<void>
   topClick(): Promise<void>
   // The path of the note in front
   front(): Promise<string | null>
@@ -114,6 +118,18 @@ async function tabled(side: DrawerSide, ranges: [number, number][]): Promise<voi
   await until(() => paths(side), ['own/u.md'])
   expect(await side.ask({ op: 'table', path: 'own/u.md', ranges })).toBeNull()
   await until(() => side.front(), 'own/u.md')
+}
+
+// own/i.md's pictures: two the probe reads, then one it can't read, one on the web, one outside the notes folder and a note
+const album = notes['own/i.md']
+const pictures = [...album.matchAll(/!\[\w+\]\([^)]*\)/g)].map((found): [number, number] => [found.index, found.index + found[0].length])
+
+// own/i.md open in front with the probe's image marks
+async function pictured(side: DrawerSide, ranges: [number, number][]): Promise<void> {
+  expect(await side.ask({ op: 'open', path: 'own/i.md' })).toBeNull()
+  await until(() => paths(side), ['own/i.md'])
+  expect(await side.ask({ op: 'image', path: 'own/i.md', ranges })).toBeNull()
+  await until(() => side.front(), 'own/i.md')
 }
 
 // The notes the human opened once the steps before had their turn, a fresh press and an open of z.md its click asked,
@@ -352,6 +368,31 @@ export function drawerCases(make: MakeDrawer): void {
     await side.topClick()
     await until(() => side.tables(), both)
     expect(await side.ask({ op: 'read', path: 'own/u.md' })).toBe(grids)
+    expect(await heardOf(side)).toMatchObject({ changes: [], links: [] })
+  })
+
+  it('draws a picture only for an image mark on exactly an image of the parse whose file the plugin reads, refusing no other', async context => {
+    const side = await make(context)
+    const [[from, to]] = pictures as [[number, number]]
+    await pictured(side, [...pictures, ...pictures, [from, to + 1], [from + 1, to], [0, album.length]])
+    await until(() => side.images(), ['one', 'two'])
+    await pictured(side, [pictures[1]!])
+    await until(() => side.images(), ['two'])
+    await pictured(side, [...pictures.slice(2), [from, to - 1]])
+    await until(() => side.images(), [])
+  })
+
+  it('shows a picture\'s Markdown on a plain click until the caret leaves it, the note unchanged and nothing told to the worker', async context => {
+    const side = await make(context)
+    await pictured(side, pictures)
+    await until(() => side.images(), ['one', 'two'])
+    await side.imageClick(0)
+    await until(() => side.images(), ['two'])
+    await side.imageClick(0)
+    await until(() => side.images(), ['one'])
+    await side.topClick()
+    await until(() => side.images(), ['one', 'two'])
+    expect(await side.ask({ op: 'read', path: 'own/i.md' })).toBe(album)
     expect(await heardOf(side)).toMatchObject({ changes: [], links: [] })
   })
 
