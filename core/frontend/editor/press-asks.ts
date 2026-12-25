@@ -5,45 +5,48 @@ import type { Later } from '../../api/ui-limits.ts'
 // presses take, so once the answer to an ask made after the move is here the page has heard the press behind the move,
 // if there was one. No clock decides it, so a machine that stalls between the two changes nothing
 
-// How often the page looks for an answer still to come, and how many looks it takes for main to count as silent. Looks
-// and not a time, since a page held itself runs none meanwhile and the answer waits in line behind it. At the first look
-// with no answer the frame loses focus, whatever holds the answer back, and the wait goes on without it
+// How often the page looks for an answer still to come, and how many looks after a frame took focus it takes for main to
+// count as silent about it. Looks and not a time, since a page held itself runs none meanwhile and the answer waits in
+// line behind it. At the first look with no answer the frame loses focus, whatever holds the answer back, and the wait
+// goes on without it
 export const ANSWER_LOOK_MS = 50
 export const ANSWER_LOOKS = 10
 
 export class PressAsks {
   // Asks main. At most one ask is on its way at a time, however often a frame moves focus
   private readonly ask: (ask: number) => void
-  // Told once per wait that every press main pushed before the ask was heard, or that main stayed silent
-  private readonly over: () => void
+  // Told the frames no press main pushed can still let in: every press main pushed before an ask made after they took
+  // focus was heard, or main stayed silent. last says no other frame waits
+  private readonly over: (due: string[], last: boolean) => void
   // Told once per wait, at the first look with no answer yet
   private readonly slow: () => void
-  // The frame holding focus now, null for none
-  private readonly holder: () => string | null
   private readonly later: Later
   private asks = 0
   // The ask main hasn't answered yet
   private out: number | null = null
   // The number of the last press heard
   private heard = 0
-  // The wait going on: the ask made for it, null while an older one is still on its way, the frame holding focus as it
-  // was made and main's answer to it
-  private wait: { ask: number | null, holder: string | null, pushed: number | null, looks: number, stop: () => void } | null = null
+  // The wait going on: each frame that took focus with the first ask made since, null while an older one is still on its
+  // way, main's answer to it and the look it came at. Each is judged by its own, never by one made before it took focus,
+  // so a frame that takes focus often gets no other frame judged before its press is heard
+  private wait: { frames: Map<string, { ask: number | null, pushed: number | null, from: number }>, looks: number, stop: () => void } | null = null
 
-  constructor(ask: (ask: number) => void, over: () => void, slow: () => void, holder: () => string | null, later: Later) {
+  constructor(ask: (ask: number) => void, over: (due: string[], last: boolean) => void, slow: () => void, later: Later) {
     this.ask = ask
     this.over = over
     this.slow = slow
-    this.holder = holder
     this.later = later
   }
 
-  // A frame holds focus with no press seen. A wait already going on is kept, so frames taking turns never start it again
-  start(): void {
-    if (this.wait !== null) return
-    this.wait = { ask: null, holder: null, pushed: null, looks: 0, stop: () => {} }
+  // This frame took focus with no press seen. One already waiting waits no longer for it, so frames taking turns gain
+  // no time
+  start(instance: string): void {
+    const going = this.wait
+    this.wait ??= { frames: new Map(), looks: 0, stop: () => {} }
+    if (this.wait.frames.has(instance)) return
+    this.wait.frames.set(instance, { ask: null, pushed: null, from: this.wait.looks })
     this.send()
-    this.look()
+    if (going === null) this.look()
   }
 
   // Whether the wait going on is past its first look, so no frame may hold focus for the rest of it
@@ -57,14 +60,18 @@ export class PressAsks {
     this.wait = null
   }
 
-  // Main's answer. One to an ask made for an earlier wait says nothing of a press behind this one, so main is asked again
+  // This frame was let in, so the next time it takes focus counts afresh
+  letIn(instance: string): void {
+    if (this.wait?.frames.has(instance) === true) this.finish([instance], [])
+  }
+
+  // Main's answer. One to an ask made for an earlier wait says nothing of a press behind this one
   answered(pushed: unknown): void {
     const { ask, n } = (typeof pushed === 'object' && pushed !== null ? pushed : {}) as Record<string, unknown>
     if (typeof ask !== 'number' || ask !== this.out || typeof n !== 'number') return
     this.out = null
-    if (this.wait === null) return
-    if (this.wait.ask === ask) this.wait.pushed = n
-    else this.send()
+    for (const frame of this.wait?.frames.values() ?? []) if (frame.ask === ask) frame.pushed = n
+    this.send()
     this.settle()
   }
 
@@ -74,38 +81,41 @@ export class PressAsks {
     this.settle()
   }
 
+  // Asks for every frame no ask was made for yet, once none is on its way
   private send(): void {
-    if (this.wait === null || this.out !== null) return
-    this.out = this.wait.ask = ++this.asks
-    this.wait.holder = this.holder()
-    this.wait.pushed = null
+    const unasked = [...this.wait?.frames.values() ?? []].filter(frame => frame.ask === null)
+    if (unasked.length === 0 || this.out !== null) return
+    this.out = ++this.asks
+    for (const frame of unasked) frame.ask = this.out
     this.ask(this.out)
   }
 
   private settle(): void {
-    const pushed = this.wait?.pushed ?? null
-    if (this.wait === null || pushed === null || this.heard < pushed) return
-    // Another frame took focus since, whose press main may have pushed after it answered, so main is asked again. The
-    // looks go on as they were, so frames taking turns gain no time by it
-    const holder = this.holder()
-    if (holder !== null && holder !== this.wait.holder) return this.send()
-    this.end()
-    this.over()
+    const due = [...this.wait?.frames ?? []].filter(([, frame]) => frame.pushed !== null && this.heard >= frame.pushed).map(([instance]) => instance)
+    if (due.length > 0) this.finish(due, due)
+  }
+
+  // These frames wait no longer, of them due took focus on their own
+  private finish(done: string[], due: string[]): void {
+    if (this.wait === null) return
+    for (const instance of done) this.wait.frames.delete(instance)
+    const last = this.wait.frames.size === 0
+    if (last) this.end()
+    this.over(due, last)
   }
 
   private look(): void {
     const wait = this.wait
     if (wait === null) return
     wait.stop = this.later(() => {
-      if (++wait.looks < ANSWER_LOOKS) {
-        this.look()
-        if (wait.looks === 1) this.slow()
-        return
-      }
-      // The next wait asks afresh, and a late answer to this ask counts for none
-      this.out = null
-      this.end()
-      this.over()
+      wait.looks++
+      const silent = [...wait.frames].filter(([, frame]) => wait.looks - frame.from >= ANSWER_LOOKS)
+      // The next ask is made afresh, and a late answer to this one counts for none
+      if (silent.some(([, frame]) => frame.ask === this.out)) this.out = null
+      if (silent.length < wait.frames.size) this.look()
+      if (silent.length > 0) this.finish(silent.map(([instance]) => instance), silent.map(([instance]) => instance))
+      this.send()
+      if (wait.looks === 1) this.slow()
     }, ANSWER_LOOK_MS)
   }
 }

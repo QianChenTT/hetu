@@ -173,7 +173,7 @@ export class Frames {
   private checking = false
   private watch: ReturnType<typeof setInterval> | null = null
   // Main asked which press it pushed last, while a frame holds focus with no press seen
-  private readonly asks = new PressAsks(ask => this.onAsk?.(ask), () => this.waitOver(), () => this.check(), () => this.at(document.activeElement)?.[0] ?? null, later)
+  private readonly asks = new PressAsks(ask => this.onAsk?.(ask), (due, last) => this.waitOver(due, last), () => this.check(), later)
   // The frames that lost focus with main's answer still to come
   private readonly parked = new Parked()
   // The element the page moved focus to by itself, as an open hid what held it or back from a frame, the human's own
@@ -301,6 +301,11 @@ export class Frames {
     // page heard every press. With none let in there is nothing to right, as main lets in only on the page's word
     if (this.guard.letIn() !== null) this.lastTold = undefined
     this.reportLetIn()
+    if (found === null) return
+    // It waits for its press no longer, and is let in now if it holds focus. One let in already keeps this press for the
+    // focus it brings
+    this.asks.letIn(found[0])
+    if (!this.guard.holding(found[0]) && this.at(document.activeElement)?.[0] === found[0]) this.check()
   }
 
   // What the human did so far, the keys main dropped aside, since a key headed for a frame comes after its focus did
@@ -318,16 +323,18 @@ export class Frames {
     this.asks.answered(pushed)
   }
 
-  // No press main pushed can still let in the frame holding focus, nor one that lost it meanwhile. One that took it
-  // again is judged as the one holding it
-  private waitOver(): void {
+  // No press main pushed can still let in these frames, the one holding focus among them or not. last says no other
+  // frame that took focus still waits
+  private waitOver(due: string[], last: boolean): void {
     const holding = this.at(document.activeElement)
-    if (holding !== null) this.parked.drop(holding[0])
-    const { urls, to } = this.parked.end()
+    const taken = holding !== null && due.includes(holding[0])
+    if (taken) this.parked.drop(holding[0])
+    const { urls, to } = this.parked.end(due, last)
     if (holding === null && to === 'note') this.onBack?.('note')
     for (const url of urls) this.onTheft?.(url)
     if (holding === null) return
-    this.guard.settled()
+    // One whose own wait isn't over took focus from one of these with the page hearing nothing
+    if (taken) this.guard.settled()
     this.check()
   }
 
@@ -351,7 +358,7 @@ export class Frames {
     // Main is asked as focus lands and not once the move is done, so a frame keeping the page busy doesn't hold off the
     // verdict by one more turn of it
     const into = this.at(active)
-    if (into !== null && !this.guard.holding(into[0]) && this.guard.awaited() !== into[0]) this.asks.start()
+    if (into !== null && !this.guard.holding(into[0]) && this.guard.awaited() !== into[0]) this.asksFor(into[0])
     if (this.checking) return
     this.checking = true
     setTimeout(() => {
@@ -383,6 +390,11 @@ export class Frames {
     this.watching(true)
   }
 
+  // Main is asked for a frame holding focus with no press seen, but one told already while others still wait
+  private asksFor(instance: string): void {
+    if (!this.parked.wasTold(instance)) this.asks.start(instance)
+  }
+
   // atOnce judges a frame holding focus with no press seen at once, with no ask
   private check(atOnce = false): void {
     const found = this.at(document.activeElement)
@@ -397,7 +409,8 @@ export class Frames {
     this.reportLetIn()
     const late = this.pressedIn?.instance === instance && this.pressedIn.done === this.done()
     if (verdict === 'wait') {
-      if (!this.asks.late()) return this.asks.start()
+      this.asksFor(instance)
+      if (!this.asks.late()) return
       this.parked.add(instance, held.url, late)
       this.takeBack(held, 'title')
       return
@@ -405,6 +418,7 @@ export class Frames {
     this.parked.drop(instance)
     if (!this.parked.any()) this.asks.end()
     if (verdict === 'in') {
+      this.asks.letIn(instance)
       this.pressedIn = null
       this.caught = null
       this.watching(true)
