@@ -332,6 +332,59 @@ describe('with no id for the folder', () => {
     expect([w.paths(), offered(w)]).toEqual([['todo.md'], ['typed before']])
   })
 
+  it('says so only until the text is kept, an offer not answered in its place', async () => {
+    for (const texts of [[], ['typed before']]) {
+      const w = await nameless(await spaceOf(...texts.map(text => ({ ...WORK, text }))))
+      const todo = await w.notes.open('todo.md')
+      const up = () => w.store.snapshot().notices.get(todo)
+      w.type(todo, 'typed on')
+      await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+      await flush()
+      expect(up()).toMatchObject({ kind: 'refused', code: 'folder-unknown' })
+      w.ids.work = 'id-work'
+      w.core.event('core.security')
+      await flush()
+      expect(w.kept()).toEqual([...texts, 'typed on'])
+      expect(up()?.kind).toBe(texts.length === 0 ? undefined : 'draft')
+    }
+  })
+
+  it('said once answered or followed by another notice, leaves that one up', async () => {
+    const w = await nameless(new Map())
+    const todo = await w.notes.open('todo.md')
+    w.type(todo, 'typed on')
+    await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+    await flush()
+    w.folders.work.set('todo.md', 'changed outside')
+    w.core.event('luoshu.outside', 'todo.md')
+    await flush()
+    w.ids.work = 'id-work'
+    w.core.event('core.security')
+    await flush()
+    expect([w.kept(), w.store.snapshot().notices.get(todo)?.kind]).toEqual([['typed on'], 'outside'])
+  })
+
+  it('tells a tab whose note was moved or deleted to copy its text, not to save it, until it is kept', async () => {
+    const w = await nameless(new Map())
+    const todo = await w.notes.open('todo.md')
+    const up = () => noteBar(w.store.snapshot().notices.get(todo)!)
+    w.type(todo, 'typed on')
+    w.folders.work.delete('todo.md')
+    w.core.event('luoshu.changed', 'todo.md')
+    await flush()
+    const gone = 'This note was moved or deleted, so this tab can\'t save it'
+    expect(up()).toEqual({ text: `${gone}. Your text couldn't be kept as a draft. Copy it before you close hetu`, actions: ['dismiss'] })
+    // A save there says the same
+    w.store.dropNotice(todo)
+    expect(await w.notes.save(todo)).toBe('gone')
+    expect(up().text).toContain('Copy it before you close hetu')
+    await flush()
+    w.ids.work = 'id-work'
+    w.core.event('core.security')
+    await flush()
+    expect([up().text, w.kept()]).toEqual([`${gone}. Your text is kept as a draft`, ['typed on']])
+  })
+
   it('a text a Restore took the place of meanwhile is kept once, and goes with a Discard', async () => {
     const w = await nameless(new Map())
     const todo = await w.notes.open('todo.md')
@@ -339,10 +392,14 @@ describe('with no id for the folder', () => {
     const note = w.notes.opened.get(todo)!
     note.draft = { folder: null, path: 'todo.md', base: 'v-same', text: 'older', at: 1, edits: [] }
     w.notes.restore(todo)
+    await flush()
+    const up = () => w.store.snapshot().notices.get(todo)?.kind
+    expect(up()).toBe('refused')
     w.ids.work = 'id-work'
     w.core.event('core.security')
     await flush()
-    expect(w.kept()).toEqual(['older', 'typed'])
+    // The offer the notice took the place of is up again
+    expect([w.kept(), up()]).toEqual([['older', 'typed'], 'draft'])
     await w.notes.discard(todo)
     await flush()
     expect(w.kept()).toEqual(['older'])
@@ -360,7 +417,8 @@ describe('with no id for the folder', () => {
   })
 })
 
-// The id is made of the folder's real path, so a folder renamed or moved on disk is another one
+// The id is made of the folder's real path, so a folder renamed or moved on disk is another one, one whose capitals alone
+// changed too (folder-id.test.ts)
 describe('a folder whose id changed', () => {
   it('offers none of its drafts, which stay stored and come back with the id', async () => {
     const space = await spaceOf({ ...WORK, text: 'typed in Work' })
@@ -374,6 +432,28 @@ describe('a folder whose id changed', () => {
     await flush()
     expect(offered(back)).toEqual(['typed in Work'])
   })
+})
+
+it('a draft restored while storage refused the text goes from where it was once kept, though the note moved between', async () => {
+  const space = await spaceOf({ ...WORK, text: 'older' })
+  const key = await draftKey(WORK)
+  space.set(offerKey(key), [space.get(key)])
+  space.delete(key)
+  const w = made({ space })
+  const todo = await w.notes.open('todo.md')
+  await flush()
+  const set = w.core.answers['storage.set']!
+  w.core.answers['storage.set'] = () => refuse('failed')
+  w.notes.restore(todo)
+  await flush()
+  expect(w.kept()).toEqual(['older'])
+  w.core.answers['storage.set'] = set
+  w.type(todo, 'typed on')
+  w.folders.work.set('new.md', 'same')
+  w.folders.work.delete('todo.md')
+  w.core.event('luoshu.changed', 'new.md', { from: 'todo.md' })
+  await flush()
+  expect([w.paths(), w.kept()]).toEqual([['new.md'], ['typed on']])
 })
 
 describe('a stored value of a shape this hetu doesn\'t know', () => {

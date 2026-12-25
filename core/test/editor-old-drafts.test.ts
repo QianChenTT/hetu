@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { draftKey, goneKey, LIST, offerKey } from '../frontend/editor/drafts.ts'
 import { DRAFT_PAUSE_MS } from '../frontend/editor/notes.ts'
-import { OLD_LIST, OLD_OWNER } from '../frontend/editor/old-drafts.ts'
+import { MOVE_WAIT_MS, OLD_LIST, OLD_OWNER } from '../frontend/editor/old-drafts.ts'
 import { flush, made, refuse } from './folder-fakes.ts'
 
 // The drafts kept before they named a notes folder, brought under the folder's id at the first start that knows folders
@@ -136,7 +136,7 @@ describe('the drafts with no folder at the first start', () => {
   })
 
   it('of a note whose keys could not be read then are looked for as it opens, and again at its next open', async () => {
-    for (const refusals of [1, 2]) {
+    for (const refusals of [1, Infinity]) {
       const w = start(before())
       const get = w.core.answers['storage.get']!
       let left = refusals
@@ -144,8 +144,9 @@ describe('the drafts with no folder at the first start', () => {
       await flush()
       expect(w.kept()).toEqual(TEXTS)
       await w.notes.open('b.md')
-      if (refusals === 2) {
+      if (refusals > 1) {
         expect(w.told.filter(notice => notice.path === 'b.md')).toEqual([])
+        left = 0
         for (const state of ['leaving', 'stays']) {
           w.say(1, state)
           await flush()
@@ -235,6 +236,359 @@ describe('a draft with no folder on no list', () => {
     await w.notes.open('todo.md')
     await flush()
     expect([w.told, w.kept()]).toEqual([[], ['same']])
+  })
+})
+
+describe('an open tab once the folder\'s id comes late', () => {
+  it.each([['listed', ['todo.md']], ['on no list', []]])('is offered the draft of before, %s, and typing over it loses none', async (_name, list) => {
+    const w = made({ space: new Map<string, unknown>([[OLD_LIST, list], [oldKey('todo.md'), oldDraft('todo.md', 'typed before')]]), start: false })
+    w.ids.work = null
+    void w.folder.start()
+    await flush()
+    const todo = await w.notes.open('todo.md')
+    expect(w.told).toEqual([])
+    w.ids.work = 'id-work'
+    w.core.event('core.security')
+    await flush()
+    expect([w.paths(), offered(w), unfiled(w.space)]).toEqual([['todo.md'], [['todo.md', 'typed before']], []])
+    w.type(todo, 'typed on')
+    await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+    await flush()
+    expect(w.kept()).toEqual(['typed before', 'typed on'])
+  })
+})
+
+describe('drafts with no folder whose move is refused', () => {
+  // The space has no room for another key, so what is there stays and nothing new comes in. What is written over is let in
+  function full(w: ReturnType<typeof made>, only: (key: string) => boolean = () => true) {
+    const set = w.core.answers['storage.set']!
+    w.core.answers['storage.set'] = (args, sent) => {
+      const { key } = args as { key: string }
+      return w.space.has(key) || !only(key) ? set(args, sent) : { ok: false, refusal: { code: 'failed', reason: 'quota' } }
+    }
+    return () => { w.core.answers['storage.set'] = set }
+  }
+  // With no room for any key, or for a draft's alone
+  const rooms: [string, ((key: string) => boolean) | undefined][] = [['any key', undefined], ['a draft', key => /^(draft|offer)/.test(key)]]
+
+  it.each(rooms)('are offered in their folder at each start with no room for %s, and not in another', async (_name, only) => {
+    const space = before()
+    for (let n = 0; n < 2; n++) {
+      const w = start(space)
+      full(w, only)
+      await flush()
+      expect([offered(w), w.kept()]).toEqual([OFFERED, TEXTS])
+      w.say(1, 'leaving')
+      await flush()
+      w.swap()
+      w.say(1, 'swapped')
+      await flush()
+      const told = w.told.length
+      await w.notes.open('todo.md')
+      expect([offered(w), w.told.length]).toEqual([[['todo.md', undefined]], told])
+    }
+  })
+
+  it('on no list is offered when its note opens', async () => {
+    const w = start(new Map<string, unknown>([[OLD_LIST, []], [OLD_OWNER, { folder: 'id-work', done: true }], [oldKey('todo.md'), oldDraft('todo.md', 'past the cap')]]))
+    full(w)
+    await w.notes.open('todo.md')
+    expect(offered(w)).toEqual([['todo.md', 'past the cap']])
+  })
+
+  it.each(rooms)('are answered one after another there with no room for %s, each gone with its answer', async (_name, only) => {
+    const w = start(before())
+    full(w, only)
+    await flush()
+    const todo = [...w.notes.opened.values()].find(note => note.path === 'todo.md')!
+    const left = [...TEXTS]
+    for (const text of ['own', 'gone offer', 'gone', 'offer 2', 'offer 1']) {
+      expect(todo.draft?.text).toBe(text)
+      await w.notes.discard(todo.instance)
+      left.splice(left.indexOf(text), 1)
+      expect(w.kept()).toEqual(left)
+    }
+    expect(todo.draft).toBeNull()
+  })
+
+  // Answered before the move works or after, each text is in one place at the end
+  it('are in one place each once the move works, whatever was answered before or since', async () => {
+    for (const first of ['own', 'gone offer', 'gone', 'offer 2', 'offer 1']) {
+      for (const answer of ['restore', 'discard', 'restore and save'] as const) {
+        for (const answered of ['before', 'since'] as const) {
+          const name = `${first}, ${answer} ${answered}`
+          // The one named is the newest, so the one offered
+          const space = before()
+          for (const value of space.values()) for (const draft of [value].flat() as { text: string, at: number }[]) if (draft.text === first) draft.at = 50
+          const w = start(space)
+          const room = full(w)
+          await flush()
+          const todo = [...w.notes.opened.values()].find(note => note.path === 'todo.md')!
+          expect(todo.draft?.text, name).toBe(first)
+          const move = async () => {
+            room()
+            w.core.event('core.security')
+            await flush()
+          }
+          if (answered === 'since') await move()
+          if (answer === 'discard') await w.notes.discard(todo.instance)
+          else w.notes.restore(todo.instance)
+          await flush()
+          if (answer === 'restore and save') expect(await w.notes.save(todo.instance), name).toBe('saved')
+          await flush()
+          if (answered === 'before') await move()
+          await w.notes.keepAll()
+          await flush()
+          const left = answer === 'restore' ? TEXTS : TEXTS.filter(text => text !== first)
+          expect([w.kept(), unfiled(w.space)], name).toEqual([left, []])
+          if (answer !== 'discard') expect(w.texts.get(todo.instance), name).toBe(first)
+        }
+      }
+    }
+  })
+
+  it('restored and not kept yet is not offered again in its tab as the next one is', async () => {
+    const w = start(before())
+    full(w)
+    await flush()
+    const todo = [...w.notes.opened.values()].find(note => note.path === 'todo.md')!
+    w.type(todo.instance, 'typed')
+    w.notes.restore(todo.instance)
+    await flush()
+    expect(todo.draft?.text).toBe('typed')
+    await w.notes.discard(todo.instance)
+    expect(todo.draft?.text).toBe('gone offer')
+  })
+
+  // The clock of these windows stands at 1000, so the text restored is a draft of the same time and words as the one it is of
+  it('restored once there is room keeps the tab\'s own draft of it', async () => {
+    const w = start(new Map<string, unknown>([[OLD_LIST, ['todo.md']], [oldKey('todo.md'), oldDraft('todo.md', 'own', 1000)]]))
+    const room = full(w)
+    await flush()
+    room()
+    w.notes.restore([...w.notes.opened.keys()][0]!)
+    await flush()
+    expect([w.kept(), unfiled(w.space), (await w.draft('todo.md'))?.text]).toEqual([['own'], [], 'own'])
+  })
+
+  it('that can\'t be read either stay on the list', async () => {
+    const w = start(before())
+    full(w, key => /^(draft|offer)/.test(key))
+    const get = w.core.answers['storage.get']!
+    w.core.answers['storage.get'] = (args, sent) => ((args as { key: string }).key === oldKey('b.md') ? refuse('failed') : get(args, sent))
+    await flush()
+    expect(w.paths().sort()).toEqual(['c.md', 'todo.md'])
+    expect(w.space.get(LIST)).toContainEqual(['id-work', 'b.md'])
+  })
+
+  it('that are the note\'s own text open no tab, copied already with the old one left', async () => {
+    const w = start(new Map<string, unknown>([[OLD_LIST, ['b.md']], [oldKey('b.md'), oldDraft('b.md', 'note b')]]))
+    const remove = w.core.answers['storage.delete']!
+    w.core.answers['storage.delete'] = (args, sent) => ((args as { key: string }).key === oldKey('b.md') ? refuse('failed') : remove(args, sent))
+    await flush()
+    expect([w.paths(), w.told]).toEqual([[], []])
+  })
+
+  it('restored and neither kept nor saved is offered again at the next start', async () => {
+    const w = start(before())
+    full(w)
+    await flush()
+    const todo = [...w.notes.opened.values()].find(note => note.path === 'todo.md')!
+    w.notes.restore(todo.instance)
+    await flush()
+    expect(w.store.snapshot().notices.get(todo.instance)).toMatchObject({ kind: 'refused', reason: 'quota' })
+    const next = start(w.space)
+    await flush()
+    expect([offered(next), next.kept()]).toEqual([OFFERED, TEXTS])
+  })
+
+  it('answered on a tab whose note moved since goes from under the path it was at', async () => {
+    const w = start(new Map<string, unknown>([[OLD_LIST, ['todo.md']], [oldKey('todo.md'), oldDraft('todo.md', 'own')]]))
+    const room = full(w)
+    await flush()
+    const [todo] = w.notes.opened.keys()
+    w.folders.work.set('new.md', 'same')
+    w.folders.work.delete('todo.md')
+    w.core.event('luoshu.changed', 'new.md', { from: 'todo.md' })
+    await flush()
+    room()
+    w.core.event('core.security')
+    await flush()
+    await w.notes.discard(todo!)
+    await flush()
+    expect(w.kept()).toEqual([])
+  })
+})
+
+describe('a storage reply that doesn\'t come while they move', () => {
+  const storage = ['storage.get', 'storage.set', 'storage.delete']
+  // The nth call to storage is answered only by late, which with landed had it done as it came, else never. in order has
+  // every later one wait behind it, as the core's storage does with a disk that stands still
+  function lose(w: ReturnType<typeof made>, nth: number, how: 'landed' | 'dropped' | 'in order') {
+    let n = 0
+    const late = Promise.withResolvers<void>()
+    const calls: string[] = []
+    for (const action of storage) {
+      const answer = w.core.answers[action]!
+      w.core.answers[action] = async (args, sent) => {
+        const at = n++
+        calls.push(`${action} ${(args as { key: string }).key}`)
+        if (at < nth || (at > nth && how !== 'in order')) return answer(args, sent)
+        if (how === 'dropped') return new Promise(() => {})
+        const landed = how === 'landed' ? answer(args, sent) : null
+        await late.promise
+        return landed ?? answer(args, sent)
+      }
+    }
+    return { calls, late: () => late.resolve() }
+  }
+  // How many calls the move makes
+  async function moving() {
+    const w = start(before())
+    const { calls } = lose(w, Infinity, 'landed')
+    await flush()
+    return calls.lastIndexOf(`storage.set ${OLD_OWNER}`) + 1
+  }
+
+  it('holds no open past a few seconds, whichever reply it is', async () => {
+    const count = await moving()
+    expect(count).toBeGreaterThan(30)
+    for (const how of ['landed', 'dropped'] as const) {
+      for (let nth = 0; nth < count; nth++) {
+        const w = start(before())
+        lose(w, nth, how)
+        let opened = false
+        void w.notes.open('b.md').then(() => { opened = true })
+        await flush()
+        await vi.advanceTimersByTimeAsync(MOVE_WAIT_MS)
+        await flush()
+        expect(opened, `${how} ${nth}`).toBe(true)
+      }
+    }
+  })
+
+  it('loses and doubles nothing, with text typed and kept meanwhile and the reply come after', async () => {
+    const count = await moving()
+    for (const how of ['landed', 'dropped', 'in order'] as const) {
+      for (let nth = 0; nth < count; nth++) {
+        const name = `${how} ${nth}`
+        const w = start(before())
+        const { late } = lose(w, nth, how)
+        const open = w.notes.open('todo.md')
+        await flush()
+        await vi.advanceTimersByTimeAsync(MOVE_WAIT_MS)
+        await flush()
+        // A disk that stands still holds each read of the note's own drafts too, as it always did
+        if (how === 'in order') late()
+        const todo = await open
+        w.type(todo, 'typed since')
+        await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+        await flush()
+        expect(w.kept(), name).toContain('typed since')
+        late()
+        await flush()
+        expect([...new Set(w.kept())], name).toEqual([...TEXTS, 'typed since'].sort())
+        w.core.event('core.security')
+        await flush()
+        const next = start(w.space)
+        await flush()
+        expect([next.kept(), unfiled(w.space), next.paths().sort()], name).toEqual([[...TEXTS, 'typed since'].sort(), [], ['b.md', 'c.md', 'todo.md']])
+      }
+    }
+  })
+
+  it('ends the move at the first one lost, so a text typed is kept as soon as storage answers again', async () => {
+    const w = start(before())
+    const answers = Object.fromEntries(storage.map(action => [action, w.core.answers[action]!]))
+    for (const action of storage) w.core.answers[action] = () => new Promise(() => {})
+    const open = w.notes.open('b.md')
+    await flush()
+    await vi.advanceTimersByTimeAsync(MOVE_WAIT_MS - 1)
+    Object.assign(w.core.answers, answers)
+    await vi.advanceTimersByTimeAsync(1)
+    await flush()
+    w.type(await open, 'typed since')
+    await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+    await flush()
+    expect(w.kept()).toContain('typed since')
+  })
+
+  it('leaves an offer answered meanwhile gone for good', async () => {
+    const count = await moving()
+    for (let nth = 0; nth < count; nth++) {
+      const w = start(before())
+      const { late } = lose(w, nth, 'landed')
+      const open = w.notes.open('todo.md')
+      await flush()
+      await vi.advanceTimersByTimeAsync(MOVE_WAIT_MS)
+      await flush()
+      const todo = await open
+      const text = w.notes.opened.get(todo)?.draft?.text
+      await w.notes.discard(todo)
+      late()
+      await flush()
+      w.core.event('core.security')
+      await flush()
+      const next = start(w.space)
+      await flush()
+      expect(next.kept(), `${nth}`).toEqual(TEXTS.filter(each => each !== text))
+    }
+  })
+
+  // Each within the wait, all of them far past it
+  describe('for long', () => {
+    const SLOW_MS = MOVE_WAIT_MS / 10
+    function slow(space: Map<string, unknown>) {
+      const w = start(space)
+      w.folders.work.set('d.md', 'note d')
+      for (const action of storage) {
+        const answer = w.core.answers[action]!
+        w.core.answers[action] = async (args, sent) => {
+          const landed = answer(args, sent)
+          await new Promise(resolve => setTimeout(resolve, SLOW_MS))
+          return landed
+        }
+      }
+      return w
+    }
+    // work ends before that many answers of the storage took their time
+    async function endsIn(work: Promise<unknown>, answers: number) {
+      let ended = false
+      void work.then(() => { ended = true })
+      for (let n = 0; n < answers && !ended; n++) {
+        await flush()
+        await vi.advanceTimersByTimeAsync(SLOW_MS)
+      }
+      await flush()
+      expect(ended).toBe(true)
+    }
+    // The wait for the move and the one for the offer
+    const WAITS = 2 * MOVE_WAIT_MS / SLOW_MS + 1
+
+    it('leaves an open the drafts where they are, offered and answered while the rest moves', async () => {
+      const w = slow(before())
+      const open = w.notes.open('b.md')
+      await endsIn(open, WAITS)
+      const b = w.notes.opened.get(await open)!
+      // Far more than one offer reads
+      for (let n = 0; n < 20 && b.draft === null; n++) {
+        await vi.advanceTimersByTimeAsync(SLOW_MS)
+        await flush()
+      }
+      expect([b.draft?.text, unfiled(w.space).length > 0]).toEqual(['b', true])
+      await endsIn(w.notes.discard(b.instance), 200)
+      const next = start(w.space)
+      await flush()
+      expect([next.kept(), unfiled(w.space)]).toEqual([TEXTS.filter(text => text !== 'b'), []])
+    })
+
+    it('holds no open whose own draft has to go in a turn after it', async () => {
+      const space = before()
+      space.set(await draftKey(work('d.md')), { ...work('d.md'), base: 'v-old', text: 'note d', at: 1, edits: [] })
+      const w = slow(space)
+      await endsIn(w.notes.open('d.md'), WAITS)
+      expect(unfiled(w.space).length).toBeGreaterThan(0)
+    })
   })
 })
 

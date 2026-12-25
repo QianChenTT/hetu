@@ -4,6 +4,7 @@ import { CoreLink } from '../frontend/editor/link.ts'
 import type { ClosedTab, Editors, NoteNotice } from '../frontend/editor/note-types.ts'
 import { Notes } from '../frontend/editor/notes.ts'
 import { NotesFolder } from '../frontend/editor/notes-folder.ts'
+import { EditorStore } from '../frontend/editor/store.ts'
 import { type Answer, fakeCore, type Sent } from './editor-fakes.ts'
 
 // The editor's notes on two notes folders, over a core that refuses a window what the real one does
@@ -72,7 +73,12 @@ export function made(options: { work?: Folder, school?: Folder, space?: Map<stri
     moved: () => {},
   }
   const told: NoteNotice[] = []
-  const notes = new Notes(link, editors, notice => void told.push(notice), () => 1000)
+  // What the window shows of them
+  const store = new EditorStore(() => null)
+  const notes = new Notes(link, editors, (notice, over) => {
+    told.push(notice)
+    store.setNotice(notice, over)
+  }, () => 1000, notice => store.dropNotice(notice.instance, notice))
   const page = { current: null as string | null, closed: [] as string[][], arrived: [] as boolean[], shown: [] as (string | undefined)[] }
   const folder = new NotesFolder(link, notes, {
     current: () => page.current,
@@ -97,7 +103,7 @@ export function made(options: { work?: Folder, school?: Folder, space?: Map<stri
     at.owes = true
   }
   return {
-    core, link, notes, folder, page, texts, told, folders, space, locked, at, ids, composing, started, say, swap, answers,
+    core, link, notes, folder, store, page, texts, told, folders, space, locked, at, ids, composing, started, say, swap, answers,
     type: (instance: string, text: string) => {
       texts.set(instance, text)
       notes.changed(instance)
