@@ -57,8 +57,8 @@ describe('the limits a window runs on', () => {
   })
 
   it('leave the core-wide ones to the human both ways', () => {
-    const limits = human({ auditQueue: 5, floorBacklog: 7, logFailMs: 60_000 })
-    expect([limits.of(null, 'auditQueue'), limits.of(null, 'floorBacklog'), limits.of(null, 'logFailMs')]).toEqual([5, 7, 60_000])
+    const limits = human({ auditQueue: 5, coreRecordBacklog: 7, logFailMs: 60_000 })
+    expect([limits.of(null, 'auditQueue'), limits.of(null, 'coreRecordBacklog'), limits.of(null, 'logFailMs')]).toEqual([5, 7, 60_000])
   })
 
   it('still give a plugin the lowered value for all', () => {

@@ -89,6 +89,7 @@ describe('the retired names check itself', () => {
   it.each([
     ["const cause = 'slot-on'", "slot: slot-on"],
     ["if (cause === 'slot-off') return", "slot: slot-off"],
+    ["limit('floorBacklog')", 'floorBacklog: floorBacklog'],
     ['const slotOn = true', 'slot: slotOn'],
     ['policySlots.set(id, job)', 'slot: policySlots'],
     ['const jobSlot = jobs[0]', 'slot: jobSlot'],
@@ -159,11 +160,12 @@ describe('the retired names check itself', () => {
     ])
   })
 
-  it('allows a listed exact text only where it is listed and a layout slot near a policy word in a layout file', () => {
-    expect(refused('core/api/changes.ts', "export const classCauses = ['start', 'slot-on']")).toEqual([])
-    expect(refused('core/api/changes.ts', 'const slotOn = true')).toEqual(['core/api/changes.ts:1: slotOn (retired slot, now policy job)'])
-    expect(refused('core/backend/router/router.ts', "if (cause === 'slot-on') return")).toEqual(['core/backend/router/router.ts:1: slot-on (retired slot, now policy job)'])
+  it('refuses the old stored names everywhere and allows a layout slot near a policy word in a layout file', () => {
+    expect(refused('core/api/changes.ts', "export const classCauses = ['start', 'slot-on']")).toEqual(['core/api/changes.ts:1: slot-on (retired slot, now policy job)'])
+    expect(refused('core/backend/plugins-manager/classes.ts', "await this.classAll('slot-on')")).toEqual(['core/backend/plugins-manager/classes.ts:1: slot-on (retired slot, now policy job)'])
+    expect(refused('core/api/limits.ts', 'floorBacklog: 1000,')).toEqual(['core/api/limits.ts:1: floorBacklog (retired floorBacklog, now coreRecordBacklog)'])
     expect(refused('core/frontend/editor/layers.ts', '// a slot the gate never sees')).toEqual([])
     expect(refused('core/frontend/trusted/page.tsx', '// a slot the gate never sees')).toEqual(['core/frontend/trusted/page.tsx:1: slot the gate (retired slot, now policy job)'])
+
   })
 })

@@ -440,7 +440,7 @@ describe('the core record lane', () => {
   it('bounds the backlog, counts what it dropped and writes the count once the backlog has landed', async () => {
     const log = new FakeLog()
     const { recording, router, pluginsManager } = harness({ log })
-    pluginsManager.human.all = { floorBacklog: 3 }
+    pluginsManager.human.all = { coreRecordBacklog: 3 }
     log.failing = true
     for (const plugin of ['a', 'b', 'c', 'd', 'e']) recording.coreRecord('plugin.found', { plugin })
     await tick()

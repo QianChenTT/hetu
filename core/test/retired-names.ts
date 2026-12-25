@@ -63,10 +63,6 @@ export const retiredNames: readonly RetiredName[] = [
     now: 'policy job',
     pattern: slotPattern,
     allowed: [
-      { place: 'core/api/changes.ts', text: 'slot-on', why: 'a class move\'s cause, in classCauses: the class.raised notice and owed.cause in state files store it, so a rename changes the format of stored data' },
-      { place: 'core/api/describe.ts', text: 'slot-on', why: 'describes the stored cause slot-on' },
-      { place: 'core/backend/plugins-manager/classes.ts', text: 'slot-on', why: 'raises and passes the stored cause slot-on' },
-      { place: 'core/backend/plugins-manager/changes.ts', text: 'slot-on', why: 'the pass once the grant risk classifier is switched on again carries the stored cause slot-on' },
       { place: 'core/api/ui.ts', why: layoutSlot },
       { place: 'core/frontend/editor/', why: layoutSlot },
     ],
@@ -87,6 +83,7 @@ export const retiredNames: readonly RetiredName[] = [
     pattern: /\blog\.history\b(?!\s*\()/g,
     allowed: [],
   },
+  { name: 'floorBacklog', now: 'coreRecordBacklog', pattern: /\bfloorBacklog\b/g, allowed: [] },
   { name: 'StateView', now: 'grants snapshot', pattern: /\bStateView\b/g, allowed: [] },
   { name: 'requestEnvelope', now: 'callEnvelope', pattern: /\brequestEnvelope\b/g, allowed: [] },
   { name: 'installIds', now: 'doorId', pattern: /\binstallIds\b/g, allowed: [] },

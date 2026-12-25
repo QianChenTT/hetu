@@ -204,9 +204,9 @@ describe("the core's words for a class moved up with no Confirm", () => {
     ['approve', 'the approval of "reader" without a Confirm'],
     ['update', 'the update of "reader" without a Confirm'],
     ['widen', 'a grant given to "reader" without a Confirm'],
-    ['slot-on', 'the grant risk classifier switched on again'],
+    ['policy-job-on', 'the grant risk classifier switched on again'],
   ] as [ClassRaised['cause'], string][])('says why for %s', (cause, why) => {
-    expect(describeChange(raised(cause, cause === 'slot-on' ? null : 'reader')).notes[0]).toBe(`Why: ${why}`)
+    expect(describeChange(raised(cause, cause === 'policy-job-on' ? null : 'reader')).notes[0]).toBe(`Why: ${why}`)
   })
 
   it('takes a class not known as where the plugin moved from', () => {
