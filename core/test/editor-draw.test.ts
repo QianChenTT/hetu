@@ -90,6 +90,12 @@ describe('the row Enter in an input stands for', () => {
     expect(listed(500).to('r0', 'a')).toBe(0)
   })
 
+  it('is not looked for while focus is outside its input', () => {
+    const { to } = listed(500)
+    page.activeElement = page.body
+    expect(to('r3')).toBe(500)
+  })
+
   it('leaves the list where the human scrolled it with the same row named, one the tree lacks, none, or a list not laid out', () => {
     const { tree, at, to } = listed(500)
     expect(to('r0')).toBe(500)
