@@ -55,7 +55,7 @@ export default definePlugin({
   start(ctx) {
     const scope = globalThis as Record<string, unknown>
     scope.editor = ctx.editor
-    const counts = { draws: 0, refusedDraws: 0, drawn: 0, throttled: 0, refused: 0 }
+    const counts = { draws: 0, refusedDraws: 0, drawn: 0, throttled: 0, refused: 0, hides: 0 }
     scope.counts = counts
     let view: string | null = null
     ctx.ui.on('view.opened', event => {
@@ -92,16 +92,19 @@ export default definePlugin({
         let from = text.lastIndexOf('\\n', Math.max(0, drawn.from - 2000)) + 1
         while (from < until) {
           const end = text.indexOf('\\n', from) === -1 ? text.length : text.indexOf('\\n', from)
-          const found = /^- .*?(\\*\\*)(.+?)(\\*\\*).*?(\\[)(.+?)(\\]\\(.+?\\))$/d.exec(text.slice(from, end))
+          const found = /^- .*?(\\*\\*)(.+?)(\\*\\*).*?(\\[)(.+?)(\\])(\\()(.+?)(\\))$/d.exec(text.slice(from, end))
           if (found !== null) {
             const over = (group: number) => ({ from: from + found.indices![group]![0], to: from + found.indices![group]![1] })
-            marks.push({ kind: 'widget' as const, from, to: from + 1, text: '•' }, { kind: 'mark' as const, ...over(2), style: 'strong' as const }, { kind: 'mark' as const, ...over(5), style: 'link' as const })
-            for (const group of [1, 3, 4, 6]) marks.push({ kind: 'hide' as const, ...over(group) })
+            const [bold, link] = ['b' + from, 'l' + from]
+            marks.push({ kind: 'widget' as const, from, to: from + 1, text: '•' }, { kind: 'mark' as const, ...over(2), style: 'strong' as const, group: bold }, { kind: 'mark' as const, ...over(5), style: 'link' as const, group: link })
+            for (const [part, group, edge] of [[1, bold, 'open'], [3, bold, 'close'], [4, link, 'open'], [6, link, 'close'], [7, link, 'close'], [8, link, 'close'], [9, link, 'close']] as const) marks.push({ kind: 'hide' as const, ...over(part), group, edge })
           }
           from = end + 1
         }
-        // One refused as stale is sent again by the change that made it so
-        void ctx.editor.decorate(open.instance, at, 'hide', marks).catch(() => {})
+        // One refused as stale is sent again by the change that made it so. The runs count those taken
+        ctx.editor.decorate(open.instance, at, 'hide', marks).then(() => {
+          counts.hides++
+        }, () => {})
       }
       ctx.editor.on('changed', event => {
         if (event.topic !== 'editor.changed' || event.version !== at + 1) return
@@ -698,6 +701,7 @@ describe('the drawer', () => {
         }
       }).observe(document.getElementById('editors')!, { subtree: true, childList: true, characterData: true, attributes: true })
     })
+    const counts = (worker: Worker) => drive(worker, async scope => ({ ...(scope as unknown as { counts: Record<string, number> }).counts }))
     let count = 0
     const letters = 'abcdefghij'
     // Ten keys a second, a fast typist's pace, so each run lasts ten seconds of its load
@@ -707,6 +711,7 @@ describe('the drawer', () => {
         (window as unknown as { timings: unknown[] }).timings = []
       })
       const rangesBefore = await ranges()
+      const hidesBefore = (await counts(hider)).hides
       for (let i = 0; i < 100; i++) {
         const letter = letters[i % letters.length]
         const next = Date.now() + PACE_MS
@@ -723,9 +728,10 @@ describe('the drawer', () => {
       // Each key typed on the drawn last line moves the end of the range
       const heard = await ranges() - rangesBefore
       expect(heard).toBeGreaterThan(0)
+      // Its marks came again as the keys were typed, not from before them alone
+      expect((await counts(hider)).hides - hidesBefore).toBeGreaterThan(0)
       return { typed: summary(timings.map(each => each.typed)), marked: summary(timings.map(each => each.marked)), ranges: heard }
     }
-    const counts = (worker: Worker) => drive(worker, async scope => ({ ...(scope as unknown as { counts: Record<string, number> }).counts }))
     const reads = async () => (await records(dataDir)).filter(record => record.event === 'audit.call' && record.action === 'luoshu.read'
       && String(record.caller).includes('indexer')).length
     const sitting: Partial<Sitting> = {}
