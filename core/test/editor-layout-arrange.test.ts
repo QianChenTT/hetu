@@ -66,6 +66,12 @@ describe('the skeleton', () => {
     expect(all.filter(node => node.kind === 'slot').map(node => (node as { instance: string }).instance).sort()).toEqual(['v1', 'v2', 'v3'])
   })
 
+  it("holds a status row item at the least width its view declares, never its height, and at 80 px with none", () => {
+    const items = [view('v1', 'clock', { kind: 'item', size: { width: { min: 200 }, height: { min: 90 } } }), view('v2', 'count', { kind: 'item' })]
+    const all = nodes(skeleton(emptyArrangement(), { ...state, views: items }, new Set(), new Set()))
+    expect(all.flatMap(node => (node.kind === 'slot' ? [node.style?.['min-width']] : []))).toEqual(['200px', '80px'])
+  })
+
   it('marks each column a zone for views and the columns a resizable split', () => {
     const all = nodes(skeleton(arrangement, state, new Set(), new Set()))
     // The bottom holds no view here, so it is a drop strip
