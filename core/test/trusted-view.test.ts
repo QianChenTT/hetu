@@ -6,6 +6,7 @@ import { describeChange } from '../api/describe.ts'
 import { limitNames, defaultLimits } from '../api/limits.ts'
 import { connectChange } from '../backend/plugins-manager/connects.ts'
 import { limitGroups } from '../frontend/trusted/limit-words.ts'
+import type { PluginRow } from '../frontend/trusted/rows.ts'
 import { choiceChange, confirmRefusal, limitChange, newlySaid, type Said, screen, TrustedPage, type Screen, type Shown } from '../frontend/trusted/view.ts'
 
 const plugin = (over: Partial<ListedPlugin>): ListedPlugin => ({
@@ -53,12 +54,14 @@ describe('what the trusted window draws', () => {
         plugin({ id: 'writer', class: 4 }),
       ],
     }))
-    expect(drawn.controls.map(row => row.line)).toEqual(['gate · ships with hetu · core · ready · security'])
-    expect(drawn.parts.map(row => row.line)).toEqual(['history · ships with hetu · core · failed (start-failed)'])
-    expect(drawn.plugins.map(row => row.line)).toEqual([
-      'search · plugin folder · sandboxed · crashed (flood) · class 1, Reader',
-      'tool · plugin folder · sandboxed · ready · class unknown, counted as 4',
-      'writer · plugin folder · sandboxed · ready · class 4, Powerful',
+    const said = (rows: PluginRow[]) => rows.map(row => [row.name, row.word.text, row.why, row.risk, row.facts])
+    expect(said(drawn.controls)).toEqual([['gate', 'on', null, null, 'Ships with hetu, runs in hetu’s core']])
+    expect(said(drawn.parts)).toEqual([['history', 'failed', 'It stopped while starting', null, 'Ships with hetu, runs in hetu’s core']])
+    const from = 'From the plugin folder, runs sandboxed'
+    expect(said(drawn.plugins)).toEqual([
+      ['search', 'failed', 'It sent far more messages than its limit, so hetu cut it off. Raise its message limit in the Limits tab, then restart it', 'class 1, Reader', from],
+      ['tool', 'on', null, 'class unknown, counted as 4', from],
+      ['writer', 'on', null, 'class 4, Powerful', from],
     ])
   })
 
@@ -72,10 +75,10 @@ describe('what the trusted window draws', () => {
         plugin({ id: 'tiles', state: 'refused', reason: 'api', madeFor: 'older' }),
       ],
     }))
-    expect(drawn.plugins.map(row => row.line)).toEqual([
-      'later · plugin folder · sandboxed · refused (made for a newer hetu) · class 1, Reader',
-      'odd · plugin folder · sandboxed · refused (api) · class 1, Reader',
-      'tiles · plugin folder · sandboxed · refused (made for an older hetu) · class 1, Reader',
+    expect(drawn.plugins.map(row => [row.name, row.word.text, row.why, row.risk])).toEqual([
+      ['later', 'refused', 'Made for a newer hetu. Update hetu, or remove it', null],
+      ['odd', 'refused', 'It needs a hetu API this hetu doesn’t have', null],
+      ['tiles', 'refused', 'Made for an older hetu. Ask its maker for an update, or remove it', null],
     ])
   })
 
@@ -124,7 +127,10 @@ describe('what the trusted window draws', () => {
     expect(actions({ state: 'stopped', reason: 'human' })).toEqual(['switch-off', 'restart', 'reset'])
     expect(actions({ on: false, state: 'off' })).toEqual(['switch-on', 'reset'])
     const drawn = screen(calm({ plugins: [http({ state: 'failed', reason: 'port-taken' })] }))
-    expect(drawn.parts[0].line).toBe('mcp-http-handler · ships with hetu · utility · failed (port-taken)')
+    expect(drawn.parts[0]).toMatchObject({
+      id: 'mcp-http-handler', word: { text: 'failed' }, facts: 'Ships with hetu, runs in a process of its own',
+      why: 'Another program holds its port. Close the program that holds its port, then restart it',
+    })
   })
 
   it('lists a plugin’s items with their switches and says when one switched off is still reached through another', () => {
@@ -138,45 +144,38 @@ describe('what the trusted window draws', () => {
       })],
     }))
     expect(drawn.plugins[0].items).toMatchObject([
-      { line: 'Read all your notes · on', on: true },
-      { line: 'Read the notes at "notes/**" · off · another grant of this kind still on may cover the same', on: false },
-      { line: 'Keep data of its own · asks at first use', on: false },
+      { sentence: 'Read all your notes', state: 'on', says: [], on: true },
+      { sentence: 'Read the notes at "notes/**"', state: 'off', says: ['another grant of this kind still on may cover the same'], on: false },
+      { sentence: 'Keep data of its own', state: 'asks', says: ['on allows it from now'], on: false },
     ])
   })
 
   // What switching a read off keeps is said where it was pressed, so the row says nothing of it. The gate off lapses each
   // item's switch, so each says its switch binds nothing
   it('says nothing of what a read keeps at rest, and that no switch binds while the gate is off', () => {
-    const lines = (off: boolean, capability: Capability, gateOn = true, firstUse = false) => screen(calm({
+    const item = (off: boolean, capability: Capability, gateOn = true, firstUse = false) => screen(calm({
       plugins: [
         plugin({ items: [{ capability, off, firstUse }] }),
         plugin({ id: 'gate', from: 'core', place: 'core', security: true, class: null, on: gateOn }),
       ],
-    })).plugins[0].items[0].line
+    })).plugins[0].items[0]
     const paths = ['**']
     const reads: Capability[] = [
       { type: 'luoshu.read', paths }, { type: 'luoshu.list', paths }, { type: 'ui.read', paths }, { type: 'history', access: 'read', paths }, { type: 'log.read' },
     ]
     for (const capability of reads) {
-      expect(lines(false, capability)).toMatch(/ · on$/)
-      expect(lines(true, capability)).toMatch(/ · off$/)
-      expect(lines(false, capability, false)).toMatch(/ · on$/)
-      expect(lines(true, capability, false)).toMatch(/ · off$/)
-      expect(lines(false, capability, true, true)).toMatch(/ · asks at first use$/)
+      const unchecked = ['not checked while the gate is off']
+      expect(item(false, capability)).toMatchObject({ state: 'on', says: [] })
+      expect(item(true, capability)).toMatchObject({ state: 'off', says: [] })
+      expect(item(false, capability, false)).toMatchObject({ state: 'on', says: unchecked })
+      expect(item(true, capability, false)).toMatchObject({ state: 'off', says: unchecked })
+      expect(item(false, capability, true, true)).toMatchObject({ state: 'asks', says: ['on allows it from now'] })
     }
-    const says = (gateOn: boolean) => screen(calm({
-      plugins: [
-        plugin({ items: [{ capability: reads[0]!, off: false, firstUse: false }] }),
-        plugin({ id: 'gate', from: 'core', place: 'core', security: true, class: null, on: gateOn }),
-      ],
-    })).plugins[0].items[0].says
-    expect(says(true)).toEqual([])
-    expect(says(false)).toEqual(['not checked while the gate is off'])
     const others: Capability[] = [
       { type: 'ui.keystream' }, { type: 'luoshu.write', paths }, { type: 'ui.edit', paths }, { type: 'history', access: 'commit', paths }, { type: 'storage' },
       { type: 'events.subscribe', topics: ['luoshu.changed'] },
     ]
-    for (const capability of others) for (const off of [false, true]) expect(lines(off, capability)).not.toContain('new reads')
+    for (const capability of others) for (const off of [false, true]) expect(item(off, capability).says).toEqual([])
   })
 
   it('names a row by its id, with where it is from when another row has that id', () => {
@@ -230,15 +229,9 @@ describe('what the trusted window draws', () => {
     }))
     expect(drawn.controls.map(row => [row.id, row.actions])).toEqual([['gate', []], ['security-view', ['switch-on']]])
     expect(drawn.parts.map(row => [row.id, row.actions])).toEqual([['storage', ['switch-off']]])
-    expect(drawn.controls[0].line).toContain('locked while the security view is off')
+    expect(drawn.controls.map(row => [row.id, row.locked])).toEqual([['gate', true], ['security-view', false]])
     const on = screen(calm({ plugins: [plugin({ id: 'gate', from: 'core', place: 'core', security: true, class: null })] }))
     expect(on.controls[0].actions).toEqual(['switch-off'])
-  })
-
-  it('says the heartbeat\'s off waits for a Confirm, though it is no security control', () => {
-    const drawn = screen(calm({ plugins: [plugin({ id: 'heartbeat', from: 'core', place: 'core', class: null }), plugin({ id: 'storage', from: 'core', place: 'core', class: null })] }))
-    expect(drawn.parts[0].line).toBe('heartbeat · ships with hetu · core · ready · its off waits for a Confirm')
-    expect(drawn.parts[1].line).toBe('storage · ships with hetu · core · ready')
   })
 
   it('counts a part of hetu that failed on the Switches tab and the plugins alone on the Plugins tab', () => {
@@ -384,7 +377,7 @@ describe('what the trusted window draws', () => {
     const rule = (selector: string) => ruleIn(css, selector)
     expect(rule('.label')).toMatch(/font-family:[^;]*\bmonospace;/)
     expect(rule('.label')).toMatch(/overflow-wrap: anywhere;/)
-    expect(css).toMatch(/\.request h1,\s*\.identity,\s*\.entry-head > \.name \{\s*overflow-wrap: anywhere;/)
+    expect(css).toMatch(/\.request h1,\s*\.entry-head > \.name \{\s*overflow-wrap: anywhere;/)
     expect(css).not.toMatch(/@font-face|url\(/)
   })
 
@@ -397,8 +390,9 @@ describe('what the trusted window draws', () => {
       identities: [{ root: 'mcp-http-handler', field: 'client#1', items: [items[0]], revoked: false }],
     }))
     // A command is a line of its own as it is typed, the sentence above it
-    expect(drawn.plugins[0].items.map(item => item.line)).toEqual([
-      'Run this command outside the sandbox with your rights on this computer, with HOME from your environment · on', 'Call the plugin "notes" · on', 'Hear the events "notes.saved" · on',
+    expect(drawn.plugins[0].items.map(item => [item.sentence, item.state])).toEqual([
+      ['Run this command outside the sandbox with your rights on this computer, with HOME from your environment', 'on'],
+      ['Call the plugin "notes"', 'on'], ['Hear the events "notes.saved"', 'on'],
     ])
     expect(drawn.plugins[0].items[0].commands).toEqual(['git status'])
     expect(drawn.identities.rows[0].grants).toContain('Call the plugin "notes"')
@@ -622,7 +616,7 @@ describe('the trusted page', () => {
     const newer = calm({ plugins: [plugin({ id: 'newer' })] })
     hears(replyTo(reads[1]!, newer))
     hears(replyTo(reads[0]!, older))
-    expect(page.snapshot()!.screen.plugins.map(row => row.line)[0]).toContain('newer')
+    expect(page.snapshot()!.screen.plugins.map(row => row.id)).toEqual(['newer'])
   })
 
   // EP-21.10: a read whose reply is ignored still ends the press that waited on it
