@@ -3,6 +3,7 @@ import { type Arrangement, leavesOf, type Node } from '../frontend/editor/layout
 import { readArrangement } from '../frontend/editor/layout/grid-page/arranged.ts'
 import type { ViewInfo } from '../frontend/editor/layout/grid-page/shapes.ts'
 import { column, FILES, FOOT, HISTORY, leaf, LINKS, NOTE, pageOf, row, SEARCH, stored, view } from './grid-page-fixture.ts'
+import { LONG_TEST_BODY } from './waits.ts'
 
 // Whatever is done to the grid's page in whatever order, each view stands once and what it writes reads back whole
 
@@ -76,5 +77,5 @@ function walk(seed: number, steps: number): void {
 describe('any order of acts, arrivals, closes and resizes', () => {
   it('leaves each view standing once and writes what reads back whole', () => {
     for (let seed = 1; seed <= 2000; seed++) walk(seed, 40)
-  }, 60_000)
+  }, LONG_TEST_BODY)
 })
