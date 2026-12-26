@@ -42,7 +42,8 @@ type Subscription = {
   free: boolean
   // false while it stands, made with the gate down or held back since, waiting for the gate to allow it
   live: boolean
-  // A path event may have been held back from it since the gate went down, so it reads again once the gate is up
+  // It reads again once the gate is up: a path event may have been held back from it since the gate went down, or what
+  // its topic speaks of was replaced
   resync: boolean
   // The grants snapshot the gate last allowed it on, null when no gate has judged it: free, or taken with the gate off by the
   // human. A gated subscription hears anything only while this is the current grants snapshot or the gate is off
@@ -172,6 +173,28 @@ export class Bus {
     for (const subscriber of [...this.byTopic.get(topic) ?? []]) {
       if (subscriber.caller.kind !== 'window' || subscriber.topics.get(topic)?.live !== true || !subscriber.alive()) continue
       if (to(subscriber.caller)) this.deliver(subscriber, topic, undefined, fields)
+    }
+  }
+
+  // What a core module's topics speak of was replaced as a whole, so every live subscription of them reads again: one
+  // events.dropped for each subscriber, past its credits the one it gets once it catches up. Marked before the sync, so
+  // a sync that has one to send for the gate sends that one alone. One that waits for the gate is told nothing here: a
+  // live one keeps its mark until the gate is up and one held back gets its events.dropped as it starts
+  resyncModule(module: string): void {
+    const owned = (topic: string) => topic.startsWith(`${module}.`)
+    for (const subscriber of this.subscribers.values()) {
+      for (const [topic, held] of subscriber.topics) if (held.live && owned(topic)) held.resync = true
+    }
+    this.sync()
+    if (this.paths === 'none') return
+    for (const subscriber of [...this.subscribers.values()]) {
+      const again: string[] = []
+      for (const [topic, held] of subscriber.topics) {
+        if (!held.live || !held.resync || !owned(topic)) continue
+        held.resync = false
+        again.push(topic)
+      }
+      if (again.length > 0) this.resync(subscriber, again)
     }
   }
 

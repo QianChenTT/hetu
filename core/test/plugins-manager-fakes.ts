@@ -106,6 +106,13 @@ export class FakeLink implements RouterDoor, PluginsRecording {
   // A test that needs the router's answer sets its own
   revokeAll(): void {}
 
+  // Each module whose topics' subscribers were told to read again
+  readonly resynced: string[] = []
+
+  resyncModule(module: string): void {
+    this.resynced.push(module)
+  }
+
   stopping(): void {
     this.stopped++
     this.timeline.push('stopping')
