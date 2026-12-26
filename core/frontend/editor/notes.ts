@@ -241,9 +241,9 @@ export class Notes extends DraftSpace {
     // A note that left its path while the save was on its way keeps its draft
     if (written.ok && note.gone) return 'gone'
     if (written.ok) {
-      // An offer not answered stays, its notice again in place of any but an outside change's, which is answered first
+      // An offer not answered stays, its notice again
       await this.dropSaved(note, [note.path])
-      if (note.told === null) this.offer(note)
+      this.offer(note)
       return 'saved'
     }
     const code = written.refusal?.code ?? 'failed'
@@ -764,14 +764,16 @@ export class Notes extends DraftSpace {
     this.offer(note)
   }
 
-  // The offer not answered, once a notice that took the place of its own went
+  // The offer not answered, once the notice up went. offer() leaves up an outside change's, which is answered first
   offerAgain(instance: string): void {
     const note = this.opened.get(instance)
-    if (note !== undefined) this.offer(note)
+    if (note === undefined) return
+    note.told = null
+    this.offer(note)
   }
 
   private offer(note: OpenNote): void {
-    if (note.draft === null) return
+    if (note.draft === null || note.told !== null) return
     this.tell({
       kind: 'draft', instance: note.instance, path: note.path, at: note.draft.at, changedSince: note.draft.base !== note.version,
       ...note.gone ? { gone: true as const } : {}, ...note.answers.length > 0 ? { another: true as const } : {},
@@ -793,8 +795,6 @@ export class Notes extends DraftSpace {
   }
 
   private refused(note: OpenNote, code: string, reason: string | undefined): void {
-    this.tell(reason === undefined
-      ? { kind: 'refused', instance: note.instance, path: note.path, code }
-      : { kind: 'refused', instance: note.instance, path: note.path, code, reason })
+    this.tell({ kind: 'refused', instance: note.instance, path: note.path, code, ...reason === undefined ? {} : { reason } })
   }
 }
