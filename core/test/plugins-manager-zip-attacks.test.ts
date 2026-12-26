@@ -37,7 +37,7 @@ describe('a release zip of built plugins', () => {
     const zip = makeZip([...pluginEntries('alpha', 'alpha', '1.2.0'), ...pluginEntries('beta', 'beta')])
     expect((await unpackZip(zip, into)).problem).toBeNull()
     const found = (await findPlugins(into)).plugins
-    expect(found.map(each => [each.id, each.version, each.read.problem])).toEqual([['alpha', '1.2.0', null], ['beta', '1.0.0', null]])
+    expect(found.map(each => [each.id, each.read.manifest?.version, each.read.problem])).toEqual([['alpha', '1.2.0', null], ['beta', '1.0.0', null]])
     expect(found[0].read.hash).toBe(await hashOf(path.join(into, 'alpha')))
   })
 })

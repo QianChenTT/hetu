@@ -97,6 +97,9 @@ describe('a staging from a picked folder or zip', () => {
       'd/hetu-plugin.json': '{ not json',
     }, 'clash'))
     expect(clash).toEqual({ problem: 'same-id' })
+    // Two folders whose manifests both read and name one id, neither folder called by it
+    expect(await stagings.stagePicked('folder', await picked(base, Object.fromEntries(['old', 'new'].flatMap(folder =>
+      Object.entries(plugin('e')).map(([name, data]) => [`${folder}/${name}`, data]))), 'twice'))).toEqual({ problem: 'same-id' })
   })
 
   it('clears the staging on every refusal, leaving nothing on disk', async () => {

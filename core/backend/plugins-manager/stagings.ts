@@ -7,7 +7,7 @@ import { MAX_STAGED_PLUGINS } from '../../api/changes.ts'
 import { isReservedId } from '../../api/ids.ts'
 import type { FolderManifest } from '../../api/manifest.ts'
 import { clear, folders } from './folders.ts'
-import { findPlugins, type Found } from './find.ts'
+import { findPlugins, type Finding } from './find.ts'
 import type { Made, StagedRead, Staging, Stagings } from './header.ts'
 import { downloadZip, releaseZips, zipLimits, type FetchOptions, type ReleaseZip } from './release.ts'
 import { stageFolder, unpackLimits, unpackZip, type UnpackLimits, type UnpackProblem } from './unpack.ts'
@@ -204,7 +204,7 @@ export class InstallStagings implements Stagings {
   // What was found as the window is answered. An unread manifest's plugin goes by its folder's name, or by the source's
   // when the folder is the staging itself. A name that meets another plugin's id is refused as same-id so no tick could
   // name two plugins
-  #found(dir: string, source: StagedSource, finding: { problem: InstallProblem | null, plugins: Found[] }): Kept | { problem: InstallProblem } {
+  #found(dir: string, source: StagedSource, finding: Finding): Kept | { problem: InstallProblem } {
     if (finding.problem !== null) return { problem: finding.problem }
     if (finding.plugins.length === 0) return { problem: 'none' }
     if (finding.plugins.length > MAX_STAGED_PLUGINS) return { problem: 'too-many' }

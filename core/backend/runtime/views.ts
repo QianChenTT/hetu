@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { frameOwner, viewsHost } from '../../api/ids.ts'
 import type { PluginFile } from '../../lib/hash-files.ts'
+import { hostOnly, parsedUrl } from '../lib/url.ts'
 import { IMAGE_CSP, CONTENT_TYPES, type Served } from './lib.ts'
 
 // Each running plugin's frames and icons, on a host of the plugin's own, hetu://<id>.views with each _ in the id
@@ -133,14 +134,10 @@ export class ViewFiles {
 // The plugin whose frames a host serves, the first segment and the rest of a hetu://<id>.views URL with no user, port, query
 // or fragment
 function parts(url: string): { plugin: string, first: string, rest: string[] } | null {
-  let at: URL
-  try {
-    at = new URL(url)
-  } catch {
-    return null
-  }
+  const at = parsedUrl(url)
+  if (at === null) return null
   const plugin = at.protocol === 'hetu:' ? frameOwner(at.hostname) : null
-  if (plugin === null || at.username !== '' || at.password !== '' || at.port !== '') return null
+  if (plugin === null || !hostOnly(at)) return null
   if (at.search !== '' || at.hash !== '' || url.includes('?') || url.includes('#')) return null
   const [first, ...rest] = at.pathname.slice(1).split('/')
   return first === undefined || first === '' ? null : { plugin, first, rest }

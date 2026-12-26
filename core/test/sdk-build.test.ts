@@ -6,7 +6,7 @@ import path from 'node:path'
 import vm from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
 import { checkManifest } from '../sdk/build/check-manifest.ts'
-import { buildHost, buildPlugin, checkBundle, checkHostImports, inputsInHetuScope } from '../sdk/build/esbuild.ts'
+import { buildHost, buildPlugin, checkBundle, inputsInHetuScope } from '../sdk/build/esbuild.ts'
 import { tempDir } from './temp-dir.ts'
 
 // A plugin folder in a temp directory, from file name to text. `under` puts it in another folder
@@ -335,9 +335,7 @@ describe('a host half\'s imports', () => {
     const dir = await folder({
       'host.ts': "import { readFile } from 'node:fs/promises'\nimport { spawn } from 'node:child_process'\nexport { readFile, spawn }\n",
     })
-    const problems = await checkHostImports(path.join(dir, 'host.ts'), ['fs'])
-    expect(problems).toHaveLength(1)
-    expect(problems[0]).toMatch(/child_process/)
+    await expect(buildHost(dir, 'host.ts', ['fs'])).rejects.toThrow(/^the host half can't ship as built:\nnode:child_process isn't in the manifest's node list$/)
   })
 })
 

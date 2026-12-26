@@ -15,13 +15,10 @@ export const doorLimits = Object.freeze({
   keepAliveMs: 5000,
   requestsPerSocket: 100,
   connections: 64,
-  // Bodies on /mcp and on the routes a token is traded on
+  // Bodies on /mcp
   mcpBodyBytes: 512 * 1024,
-  tokenBodyBytes: 8 * 1024,
-  // Requests a second in all and on the routes that need no token. Every client is 127.0.0.1, so a limit by address
-  // would mean nothing
+  // Requests a second in all. Every client is 127.0.0.1, so a limit by address would mean nothing
   perSecond: 50,
-  openPerSecond: 10,
   // Calls in flight to MCP, for one client and in all, under the router's limit for http as one caller
   callsPerClient: 8,
   callsInAll: 32,
@@ -38,7 +35,7 @@ export const doorLimits = Object.freeze({
 // a header, a body or a target
 export const refusalReasons = Object.freeze(['host', 'origin', 'method', 'size', 'rate', 'token', 'malformed', 'timeout'] as const)
 export type RefusalReason = typeof refusalReasons[number]
-export type Refusal = { status: number, reason: RefusalReason, allow?: 'POST' }
+export type Refusal = { status: number, reason: RefusalReason }
 
 // A request as Node's parser hands it over: the method, the target exactly as sent, the version and the raw header
 // list, each name as sent followed by its value. Node keeps only the first of some repeated headers, Host among them,
@@ -81,7 +78,7 @@ export function routeOf(seen: Seen): Route | Refusal {
   if (seen.version !== '1.1') return { status: 505, reason: 'method' }
   if (seen.target !== '/mcp') return { status: 404, reason: 'method' }
   if (seen.method === 'POST') return { route: 'mcp' }
-  if (seen.method === 'GET' || seen.method === 'DELETE') return { status: 405, reason: 'method', allow: 'POST' }
+  if (seen.method === 'GET' || seen.method === 'DELETE') return { status: 405, reason: 'method' }
   return { status: 404, reason: 'method' }
 }
 

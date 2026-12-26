@@ -227,7 +227,7 @@ export function openDoor(options: DoorOptions): Promise<Door> {
     socket.on('error', () => {})
     const seen: Seen = { method: req.method ?? '', target: req.url ?? '', version: req.httpVersion, headers: req.rawHeaders }
     const checked = checkDoor(seen, bound)
-    const refusal: Refusal = 'status' in checked ? checked : { status: 405, reason: 'method', allow: 'POST' }
+    const refusal: Refusal = 'status' in checked ? checked : { status: 405, reason: 'method' }
     options.refused(refusal.reason)
     endRaw(socket, rawAnswer(refusal.status, added[refusal.status] ?? {}))
   })
