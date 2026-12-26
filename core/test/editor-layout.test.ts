@@ -212,6 +212,19 @@ describe("the drawer's layout", () => {
     expect(held.kept?.places['p/board']?.column).toBe('main')
   })
 
+  it('keeps the view in front when the note behind it closed, and has the editor back when another one is picked', () => {
+    const { layout } = started()
+    layout.state(state({ editors: ['n1', 'n2'] }))
+    layout.drop('v1', 'main', 0.5, 0.5)
+    expect(layout.viewInMain()).toBe(true)
+    layout.state(state({ editors: ['n2'], current: 'n2' }))
+    expect(layout.viewInMain()).toBe(true)
+    layout.state(state({ editors: [], current: null }))
+    expect(layout.viewInMain()).toBe(true)
+    layout.state(state({ editors: ['n3'], current: 'n3' }))
+    expect(layout.viewInMain()).toBe(false)
+  })
+
   // The window's current note is the one main shows and the layout keeps none of its own
   it('asks for a note whose tab the human clicked and shows it once it is the current one', () => {
     const { layout, held } = started()

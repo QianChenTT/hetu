@@ -800,19 +800,91 @@ describe('note tabs past the room of their strip', () => {
     await drive(worker, async scope => {
       const on = (scope.ctx.editor.on as unknown as (topic: string, listener: (event: { topic: string }) => void) => void).bind(scope.ctx.editor)
       on('command', event => scope.heard.push(event))
-      await scope.ctx.editor.bind!([{ key: 'Mod-p', command: 'show' }])
+      await scope.ctx.editor.bind!([{ key: 'Mod-p', command: 'inside' }, { key: 'Mod-j', command: 'outside' }])
     })
-    const commands = async () => (await heard(worker)).filter(event => event.topic === 'editor.command').length
+    const commands = async () => (await heard(worker)).flatMap(event => event.topic === 'editor.command' ? [(event as unknown as { command: string }).command] : [])
     await more.click()
     await until(async () => (await focusedRow(editor)) !== null)
     await editor.keyboard.press('ControlOrMeta+p')
-    // The same key on the button outside the list reaches the plugin. Only that press does
+    // Another key on a button outside the list reaches the plugin, which hears its keys in their order
     await editor.keyboard.press('Escape')
     await until(async () => (await list.count()) === 0)
     await editor.locator('#views').focus()
-    await editor.keyboard.press('ControlOrMeta+p')
-    await until(async () => (await commands()) > 0)
-    expect(await commands()).toBe(1)
+    await editor.keyboard.press('ControlOrMeta+j')
+    await until(async () => (await commands()).includes('outside'))
+    expect(await commands()).toEqual(['outside'])
+  })
+
+  it('types nothing into a note picked by an Enter still held, from the list or on its tab', async () => {
+    const { editor, more, list } = await crowded(7)
+    const focused = () => editor.evaluate(() => document.activeElement?.closest('.editor:not([hidden])') != null)
+    await more.focus()
+    await editor.keyboard.press('ArrowDown')
+    await until(async () => (await focusedRow(editor)) !== null)
+    const picks = [
+      async () => editor.keyboard.down('Enter'),
+      async () => {
+        await editor.locator('#editors [data-hetu-tab^="n"][aria-selected="false"]:not([hidden])').first().focus()
+        await editor.keyboard.down('Enter')
+      },
+    ]
+    for (const pick of picks) {
+      const before = await editor.locator('#title').innerText()
+      await pick()
+      await until(async () => (await editor.locator('#title').innerText()) !== before)
+      await until(focused, 'focus in the note picked')
+      // Each down while the key is down repeats
+      for (let repeat = 0; repeat < 3; repeat++) await editor.keyboard.down('Enter')
+      await editor.keyboard.up('Enter')
+      expect(await list.count()).toBe(0)
+      const note = await editor.locator('#title').innerText()
+      // The next key is the note's again
+      await editor.keyboard.type('x')
+      await until(async () => (await shown(editor).innerText()) === `x${note}`, 'the letter alone typed into the note')
+    }
+  })
+
+  it('leave a note dropped on the editor its focus, though a tab lost its own to +n while the note was read', async () => {
+    const names = eight.slice(0, 4)
+    const { app, editor } = await started({ notes: Object.fromEntries([...names, 'slow.md'].map(name => [name, name])) })
+    await resize(app, editor, 1600)
+    for (const name of names) await open(editor, name)
+    const from = (await editor.locator('#editors').getByRole('button', { name: 'slow.md', exact: true }).boundingBox())!
+    const over = (await shown(editor).boundingBox())!
+    await slowReads(app, 2000)
+    await editor.mouse.move(from.x + 10, from.y + from.height / 2)
+    await editor.mouse.down()
+    await editor.mouse.move(over.x + over.width / 2, over.y + 60, { steps: 8 })
+    await until(async () => editor.locator('#drop-mark').isVisible())
+    await noteTab(editor, names[0]!).focus()
+    await editor.mouse.up()
+    await resize(app, editor, 800)
+    await until(async () => (await inBody(editor)) === names[3], 'focus on the current tab, its own tab behind +n')
+    await until(async () => (await editor.locator('#title').innerText()) === 'slow.md')
+    await until(async () => editor.evaluate(() => document.activeElement?.closest('.editor:not([hidden])') != null), 'focus in the note dropped')
+  })
+
+  it('ends a view\'s long row in the list with …, its owner\'s id whole', async () => {
+    // The longest title a view may have
+    const views = { long: { title: 'about the board '.repeat(4).trim().padEnd(64, '.'), kind: 'view' } }
+    const { editor } = await crowded(7, { plugins: { board: { granted: viewer, manifest: { views } } } })
+    await until(async () => (await editor.locator('#editors .hetu-title', { hasText: 'board ·' }).count()) > 0)
+    // Into main among the notes, where a view may go behind +n
+    await toMain(editor, 'board ·')
+    await noteTab(editor, eight[7]!).click()
+    const row = rows(editor).filter({ hasText: 'board ·' })
+    await editor.locator('#editors .tab-more').click()
+    await until(async () => (await row.count()) > 0)
+    const drawn = await row.first().evaluate(element => {
+      const name = element.querySelector<HTMLElement>('.tab-viewname')!
+      const range = document.createRange()
+      range.setStart(name.firstChild!, 0)
+      range.setEnd(name.firstChild!, 'board'.length)
+      const [at, id] = [name.getBoundingClientRect(), range.getBoundingClientRect()]
+      const list = document.getElementById('tab-more-list')!
+      return { cut: name.scrollWidth > name.clientWidth, ends: getComputedStyle(name).textOverflow, whole: id.left >= at.left && id.right <= at.right, sideways: list.scrollWidth > list.clientWidth }
+    })
+    expect(drawn).toEqual({ cut: true, ends: 'ellipsis', whole: true, sideways: false })
   })
 
   it('closes the list as a slow open shows its note, so no key is typed under the list', async () => {

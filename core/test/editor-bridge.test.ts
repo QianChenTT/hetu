@@ -859,6 +859,17 @@ describe("the bridge's drawer end", () => {
     expect(await beta.call('editor.decorate', { instance: 'n1', version: 0, set: 'b', marks: one })).toMatchObject({ ok: true })
   })
 
+  it('counts no marks of a closed note, so an instance opened under its id starts with none', async () => {
+    const { drawer } = started({ alpha: reader })
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    const mark = (set: string) => alpha.call('editor.decorate', { instance: 'n1', version: 0, set, marks: [{ kind: 'hide', from: 0, to: 1 }] })
+    for (let i = 0; i < MAX_MARK_SETS; i++) expect(await mark(`s${i}`)).toMatchObject({ ok: true })
+    expect(await mark('more')).toMatchObject({ ok: false })
+    drawer.closed('n1')
+    expect(await mark('more')).toMatchObject({ ok: true })
+  })
+
   it(`throttles a plugin past ${MARKS_PER_SECOND} marks a second and lets it on in the next second`, async () => {
     const time = { now: 0 }
     const { drawer } = started({ alpha: reader }, undefined, () => time.now)

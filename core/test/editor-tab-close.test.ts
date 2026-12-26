@@ -7,7 +7,9 @@ import { CLOSED_SAYS_MS, closesTab, TabClose } from '../frontend/editor/tab-clos
 
 type Close = (instance: string, go: (note: OpenNote) => void) => Promise<boolean>
 
-function made(paths: Record<string, { path: string, dirty?: boolean }>, current: string | null, how: { focused?: string, close?: Close } = {}) {
+function made(paths: Record<string, { path: string, dirty?: boolean }>, current: string | null, how: { focused?: 'note' | 'tab' | 'elsewhere', close?: Close, openClosed?: (note: OpenNote) => Promise<string> } = {}) {
+  // Where focus is, whether a view is in front in main and how often the human acted
+  const at = { focus: how.focused ?? 'note', view: false, acts: 0 }
   const did: string[] = []
   const open = new Map(Object.entries(paths).map(([instance, note]) => [instance, { instance, gone: false, dirty: false, draft: null, stored: null, ...note } as unknown as OpenNote]))
   const views = new Set(open.keys())
@@ -29,7 +31,10 @@ function made(paths: Record<string, { path: string, dirty?: boolean }>, current:
   const close: Close = how.close ?? now
   const tabs = new TabClose({
     mac: false,
-    notes: { opened: open, close, openClosed: async note => `again ${note.path}` },
+    notes: {
+      opened: open, close, openClosed: how.openClosed ?? (async note => `again ${note.path}`),
+      wanted: (id, stays) => did.push(`wanted ${id} ${stays}`),
+    },
     views: {
       ids: () => [...views], current: () => store.snapshot().current,
       destroy: id => {
@@ -44,12 +49,13 @@ function made(paths: Record<string, { path: string, dirty?: boolean }>, current:
       did.push(`show ${id}${focus ? '' : ' without focus'}`)
       store.setCurrent(id)
     },
-    tabHasFocus: id => how.focused === id,
+    focusAt: () => at.focus, viewInMain: () => at.view, acts: () => at.acts,
+    uncover: () => did.push('main to the note'), heldKey: () => did.push('held key'),
     toNote: () => did.push('to note'),
     restore: id => did.push(`restore ${id}`),
     failed: path => did.push(`failed ${path}`),
   })
-  return { tabs, did, store, open, views, now }
+  return { tabs, did, store, open, views, now, at }
 }
 const three = { n1: { path: 'a.md' }, n2: { path: 'b.md' }, n3: { path: 'c.md' } }
 
@@ -79,12 +85,12 @@ describe('closing a note\'s tab', () => {
   it('leaves no note current once the last one closed, focus off what went', async () => {
     const { tabs, did, store } = made({ n1: { path: 'a.md' } }, 'n1')
     await tabs.close('n1')
-    expect(did).toEqual(['destroy n1', 'current null', 'closed n1, open ', 'forget n1', 'to note'])
+    expect(did).toEqual(['main to the note', 'destroy n1', 'current null', 'closed n1, open ', 'forget n1', 'to note'])
     expect(store.snapshot().current).toBeNull()
   })
 
   it('gives the next note no focus when its own tab had it, which goes to the tab beside it', async () => {
-    const { tabs, did } = made(three, 'n2', { focused: 'n2' })
+    const { tabs, did } = made(three, 'n2', { focused: 'tab' })
     await tabs.close('n2')
     expect(did[0]).toBe('show n3 without focus')
   })
@@ -93,10 +99,10 @@ describe('closing a note\'s tab', () => {
     const { did, open, views, now, store } = made(three, 'n1')
     const closed: string[] = []
     const tabs = new TabClose({
-      mac: false, notes: { opened: open, close: now, openClosed: async () => '' }, store,
+      mac: false, notes: { opened: open, close: now, openClosed: async () => '', wanted: () => {} }, store,
       views: { ids: () => [...views], current: () => 'n1', destroy: id => void views.delete(id) },
       drawer: { closed: id => closed.push(id) }, show: () => { throw new Error('the layout failed') },
-      tabHasFocus: () => false, toNote: () => {}, restore: () => {}, failed: () => {},
+      focusAt: () => 'note', viewInMain: () => false, acts: () => 0, uncover: () => {}, heldKey: () => {}, toNote: () => {}, restore: () => {}, failed: () => {},
     })
     await expect(tabs.close('n1')).rejects.toThrow('the layout failed')
     expect([closed, views.has('n1'), did]).toEqual([['n1'], false, []])
@@ -118,6 +124,60 @@ describe('closing a note\'s tab', () => {
     expect(did.filter(each => each.startsWith('closed'))).toHaveLength(1)
   })
 
+  // The close waits for a save or a draft, and the human goes on meanwhile
+  const waiting = (paths: Record<string, { path: string, dirty?: boolean }>, current: string) => {
+    let end: () => void = () => {}
+    const held: { close: Close } = { close: async () => false }
+    const all = made(paths, current, { close: (instance, go) => new Promise(resolve => { end = () => void held.close(instance, go).then(resolve) }) })
+    held.close = all.now
+    const closing = all.tabs.close(current)
+    return { ...all, end: async () => {
+      end()
+      await closing
+    } }
+  }
+
+  it('leaves a view the human opened while it waited in front with focus, another note current behind it', async () => {
+    const { at, did, end, store } = waiting(three, 'n2')
+    Object.assign(at, { view: true, focus: 'elsewhere', acts: 2 })
+    await end()
+    expect(did).toEqual(['current n3', 'destroy n2', 'closed n2, open n1,n3', 'forget n2'])
+    expect(store.snapshot().current).toBe('n3')
+    const last = waiting({ n1: { path: 'a.md' } }, 'n1')
+    Object.assign(last.at, { view: true, focus: 'elsewhere', acts: 2 })
+    await last.end()
+    expect(last.did).toEqual(['destroy n1', 'current null', 'closed n1, open ', 'forget n1'])
+  })
+
+  it('takes no focus from where the human went on while it waited, and does when they only typed on in the note', async () => {
+    const went = waiting(three, 'n2')
+    Object.assign(went.at, { focus: 'elsewhere', acts: 1 })
+    await went.end()
+    expect(went.did[0]).toBe('show n3 without focus')
+    const typed = waiting(three, 'n2')
+    typed.at.acts = 9
+    await typed.end()
+    expect(typed.did[0]).toBe('show n3')
+    const last = waiting({ n1: { path: 'a.md' } }, 'n1')
+    Object.assign(last.at, { focus: 'elsewhere', acts: 1 })
+    await last.end()
+    expect(last.did).not.toContain('to note')
+  })
+
+  it('shows the next note in place of a view that was in front as it was closed', async () => {
+    const { tabs, did, at } = made(three, 'n2', { focused: 'elsewhere' })
+    at.view = true
+    await tabs.close('n2')
+    expect(did[0]).toBe('show n3')
+  })
+
+  it('tells the notes of a second close while the first waits, which takes back an ask for the note', async () => {
+    const { tabs, did, end } = waiting(three, 'n1')
+    void tabs.close('n1')
+    expect(did).toEqual(['wanted n1 false'])
+    await end()
+  })
+
   it('shows a tab that stays, whose row says why, unless the human went to another note meanwhile', async () => {
     const stays = made(three, 'n1', { close: async () => false })
     await stays.tabs.close('n2')
@@ -130,6 +190,19 @@ describe('closing a note\'s tab', () => {
     end(false)
     await closing
     expect(slow.did).toEqual(['current n3'])
+  })
+
+  it('ends a closed tab\'s word when it stays for a refused draft, whose notice the word would hide', async () => {
+    const { tabs, store } = made(three, 'n1', { close: async () => false })
+    const word = { path: 'x.md', name: 'x' }
+    store.setNotice({ kind: 'refused', instance: 'n2', path: 'b.md', code: 'failed' })
+    store.setClosed(word)
+    await tabs.close('n2')
+    expect(store.snapshot().closed).toBeNull()
+    // One that stays as its note was asked for hides nothing
+    store.setClosed(word)
+    await tabs.close('n3')
+    expect(store.snapshot().closed).toEqual(word)
   })
 })
 
@@ -176,6 +249,38 @@ describe('what the row says of a tab that closed', () => {
     expect(did).toHaveLength(3)
   })
 
+  it('opens one note for two presses, and leaves the word of another tab closed meanwhile', async () => {
+    let end: () => void = () => {}
+    const asked: string[] = []
+    const { tabs, store, did } = made({ n1: { path: 'a.md', dirty: true }, n2: { path: 'b.md', dirty: true }, n3: { path: 'c.md' } }, 'n3', {
+      openClosed: ({ path }) => new Promise(resolve => {
+        asked.push(path)
+        end = () => resolve(`again ${path}`)
+      }),
+    })
+    await tabs.close('n1')
+    const both = [tabs.reopen(), tabs.reopen()]
+    expect(asked).toEqual(['a.md'])
+    await tabs.close('n2')
+    end()
+    await Promise.all(both)
+    expect(did.filter(each => each.startsWith('show'))).toEqual(['show again a.md'])
+    expect(store.snapshot().closed).toEqual({ path: 'b.md', name: 'b' })
+  })
+
+  it('keeps its word when the note couldn\'t be opened, so it can be pressed again', async () => {
+    const fails = { on: true }
+    const { tabs, store, did } = made(dirty, 'n1', { openClosed: async () => fails.on ? Promise.reject(new Error('no')) : 'again' })
+    await tabs.close('n1')
+    did.length = 0
+    await tabs.reopen()
+    expect(did).toEqual(['failed x/a.md'])
+    expect(store.snapshot().closed).not.toBeNull()
+    fails.on = false
+    await tabs.reopen()
+    expect(did).toContain('show again')
+  })
+
   it('leaves another draft an offer', async () => {
     const { tabs, did, open } = made(dirty, 'n1')
     await tabs.close('n1')
@@ -194,6 +299,8 @@ describe('the key that closes the current tab', () => {
     expect(closesTab(key({ ctrlKey: true, key: 'W' }), false)).toBe(true)
     for (const other of [{}, { metaKey: true }, { ctrlKey: true, shiftKey: true }, { ctrlKey: true, altKey: true }]) expect(closesTab(key(other), false)).toBe(false)
     expect(closesTab(key({ ctrlKey: true }), true)).toBe(false)
+    // The other one held too is another key, which a plugin may bind
+    for (const mac of [false, true]) expect(closesTab(key({ ctrlKey: true, metaKey: true }), mac)).toBe(false)
   })
 
   it('is the letter typed where the layout types Latin letters, so Undo on a French layout never closes a tab', () => {
@@ -213,11 +320,13 @@ describe('the key that closes the current tab', () => {
     expect(press({ repeat: true })).toBe(1)
     expect(did).toEqual([])
     expect(press()).toBe(1)
+    // Its repeats, Ctrl let go of or not, go nowhere
+    expect(did.filter(each => each === 'held key')).toHaveLength(1)
     await Promise.resolve()
     expect(did.filter(each => each.startsWith('closed'))).toEqual(['closed n1, open n2,n3'])
     store.setCurrent(null)
     did.length = 0
     expect(press()).toBe(1)
-    expect(did).toEqual([])
+    expect(did).toEqual(['held key'])
   })
 })

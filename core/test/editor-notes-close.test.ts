@@ -87,7 +87,7 @@ function started(files: Record<string, string> = { 'a.md': 'a' }, space = new Ma
     })
     return () => let_go()
   }
-  return { core, notes, disk, space, texts, told, type, close, went, held }
+  return { core, notes, editors, disk, space, texts, told, type, close, went, held }
 }
 
 const draft = (space: Map<string, unknown>, key: string) => (space.get(key) as { text: string } | undefined)?.text
@@ -384,7 +384,7 @@ describe('a tab that closes as hetu quits', () => {
     await close(a)
     const next = started({ 'a.md': 'a' }, space)
     const shown: string[] = []
-    await next.notes.reopen(instance => void shown.push(instance))
+    await next.notes.openDrafts(instance => void shown.push(instance))
     expect(shown).toHaveLength(1)
     expect(next.told.at(-1)).toMatchObject({ kind: 'draft', path: 'a.md' })
   })
@@ -438,6 +438,100 @@ describe('a closed tab\'s note opened again', () => {
     expect(takesBack(notes.opened.get(again), was)).toBe(true)
   })
 
+  // A tab whose note went, with text typed in it
+  const gone = async (made: ReturnType<typeof started>, text: string) => {
+    const instance = await made.notes.open('a.md')
+    made.type(instance, text)
+    made.disk.delete('a.md')
+    made.core.event('luoshu.changed', 'a.md')
+    await until(() => made.notes.opened.get(instance)!.gone && draft(made.space, goneKeyOf('a.md')) === text)
+    return instance
+  }
+
+  it('opens gone beside a new note\'s tab at the path, whose text and draft stay as they are', async () => {
+    const made = started()
+    const { notes, disk, type, texts, space } = made
+    const a = await gone(made, 'a typed')
+    disk.set('a.md', 'new')
+    const b = await notes.open('a.md')
+    type(b, 'new typed')
+    await notes.keepAll()
+    const was = await closed(made, a)
+    const again = await notes.openClosed(was)
+    expect(again).not.toBe(b)
+    expect(notes.opened.get(again)).toMatchObject({ gone: true, draft: { text: 'a typed' } })
+    expect(takesBack(notes.opened.get(again), was)).toBe(true)
+    notes.restore(again)
+    await turns()
+    expect([texts.get(again), texts.get(b)]).toEqual(['a typed', 'new typed'])
+    expect(draft(space, keyOf('a.md'))).toBe('new typed')
+    expect(draft(space, goneKeyOf('a.md'))).toBe('a typed')
+  })
+
+  it('is offered on a new note opened at the path after it, before a newer draft of that note\'s own', async () => {
+    const made = started()
+    const { notes, disk, type, told, space } = made
+    const a = await gone(made, 'a typed')
+    const was = await closed(made, a)
+    disk.set('a.md', 'new')
+    const b = await notes.open('a.md')
+    type(b, 'new typed')
+    await made.close(b)
+    const again = await notes.openClosed(was)
+    expect(notes.opened.get(again)).toMatchObject({ gone: false, draft: { text: 'a typed' } })
+    expect(told.at(-1)).toMatchObject({ kind: 'draft', instance: again, at: was.stored!.at })
+    // The other is offered once this one is answered
+    await notes.discard(again)
+    expect(notes.opened.get(again)!.draft?.text).toBe('new typed')
+    expect(JSON.stringify([...space.values()])).not.toContain('a typed')
+  })
+
+  it.each([['a link to another note', 'b.md'], ['a rename of its case only', 'A.md']])('opens gone with its draft offered when the path is %s by now', async (_name, now) => {
+    for (const open of [false, true]) {
+      const made = started({ 'a.md': 'a', [now]: 'other' })
+      const { notes, core, type, told, texts } = made
+      const other = open ? await notes.open(now) : null
+      const a = await notes.open('a.md')
+      type(a, 'a typed')
+      const was = await closed(made, a)
+      core.answers['luoshu.read'] = () => ({ ok: true, result: { text: 'other', version: 'v-other', path: now } })
+      const again = await notes.openClosed(was)
+      expect(notes.opened.get(again), String(open)).toMatchObject({ path: 'a.md', gone: true, draft: { text: 'a typed' } })
+      expect(told.at(-1)).toMatchObject({ kind: 'draft', instance: again })
+      expect(notes.opened.size).toBe(open ? 2 : 1)
+      if (other !== null) expect(texts.get(other)).toBe('other')
+    }
+  })
+
+  it('says so when the closed draft can\'t be read, and is offered it at the next press', async () => {
+    const made = started()
+    const { notes, core, type } = made
+    const a = await notes.open('a.md')
+    type(a, 'a typed')
+    const was = await closed(made, a)
+    const get = core.answers['storage.get']!
+    core.answers['storage.get'] = () => refusal('failed')
+    await expect(notes.openClosed(was)).rejects.toMatchObject({ code: 'failed' })
+    core.answers['storage.get'] = get
+    const again = await notes.openClosed(was)
+    expect(takesBack(notes.opened.get(again), was)).toBe(true)
+  })
+
+  it('has the text of its newest draft back and the older one offered after it', async () => {
+    const kept = { path: 'a.md', base: 'v-a', text: 'from before', at: 5, edits: [] }
+    const made = started({ 'a.md': 'a' }, new Map<string, unknown>([[LIST, ['a.md']], [keyOf('a.md'), kept]]))
+    const { notes, type, texts } = made
+    const a = await notes.open('a.md')
+    type(a, 'a typed')
+    const was = await closed(made, a)
+    const again = await notes.openClosed(was)
+    expect(takesBack(notes.opened.get(again), was)).toBe(true)
+    notes.restore(again)
+    await turns()
+    expect(texts.get(again)).toBe('a typed')
+    expect(notes.opened.get(again)!.draft?.text).toBe('from before')
+  })
+
   it('leaves its draft an offer on a new note made at the path of one that went', async () => {
     const made = started()
     const a = await made.notes.open('a.md')
@@ -448,5 +542,230 @@ describe('a closed tab\'s note opened again', () => {
     const was = await closed(made, a)
     made.disk.set('a.md', 'a')
     expect(takesBack(made.notes.opened.get(await made.notes.openClosed(was)), was)).toBe(false)
+  })
+})
+
+describe('a note asked for while its tab closes', () => {
+  it('stays in its tab with its text when the human opens it, and closes when it is closed once more', async () => {
+    const { notes, close, type, held, texts, went } = started()
+    const a = await notes.open('a.md')
+    type(a, 'a typed')
+    const land = held('storage.set')
+    const closing = close(a)
+    await turns()
+    const asked = notes.open('a.md')
+    land()
+    expect([await closing, await asked]).toEqual([false, a])
+    expect([went, texts.get(a), notes.opened.has(a)]).toEqual([[], 'a typed', true])
+    expect(await close(a)).toBe(true)
+  })
+
+  it('stays when its tab is picked, unless that tab is closed again after', async () => {
+    for (const again of [false, true]) {
+      const { notes, close, type, held } = started()
+      const a = await notes.open('a.md')
+      type(a, 'a typed')
+      const land = held('storage.set')
+      const closing = close(a)
+      await turns()
+      notes.wanted(a, true)
+      if (again) notes.wanted(a, false)
+      land()
+      expect(await closing).toBe(again)
+      expect(notes.opened.has(a)).toBe(!again)
+    }
+  })
+
+  // A plugin never keeps a tab open the human closed
+  it('opens in a tab of its own after the close when a plugin asked', async () => {
+    const { notes, close, type, held, told } = started()
+    const a = await notes.open('a.md')
+    type(a, 'a typed')
+    const land = held('storage.set')
+    const closing = close(a)
+    await turns()
+    const asked = notes.open('a.md', async () => true)
+    land()
+    expect(await closing).toBe(true)
+    const again = await asked
+    expect(again).not.toBe(a)
+    expect(notes.opened.has(again)).toBe(true)
+    expect(told.at(-1)).toMatchObject({ kind: 'draft', instance: again })
+  })
+})
+
+describe('what else can come while a tab closes', () => {
+  it('is a move by hetu, after which the text is a draft of the new path alone', async () => {
+    const { notes, close, type, disk, core, space, held, went } = started()
+    const a = await notes.open('a.md')
+    type(a, 'a typed')
+    const land = held('storage.set')
+    const closing = close(a)
+    await turns()
+    disk.delete('a.md')
+    disk.set('b.md', 'a')
+    core.event('luoshu.changed', 'b.md', { from: 'a.md' })
+    land()
+    expect(await closing).toBe(true)
+    expect(went).toEqual([{ instance: a, dirty: true, onDisk: 'a typed' }])
+    expect([draft(space, keyOf('a.md')), draft(space, keyOf('b.md'))]).toEqual([undefined, 'a typed'])
+    expect(space.get(LIST)).toEqual(['b.md'])
+  })
+
+  it.each(['locked', 'failed', 'timeout'])('is a save answered %s, whose text is a draft before the tab goes', async code => {
+    const { notes, close, type, core, disk, went } = started()
+    const a = await notes.open('a.md')
+    type(a, 'a typed')
+    let answer = () => {}
+    core.answers['luoshu.write'] = () => new Promise(resolve => { answer = () => resolve(refusal(code)) })
+    const saving = notes.save(a)
+    const closing = close(a)
+    await turns()
+    expect(went).toEqual([])
+    answer()
+    expect(await saving).toBe(code === 'locked' ? 'locked' : 'refused')
+    expect(await closing).toBe(true)
+    expect(went).toEqual([{ instance: a, dirty: true, onDisk: 'a typed' }])
+    expect(disk.get('a.md')).toBe('a')
+  })
+
+  it('is another tab closing, each text a draft of its own note', async () => {
+    const { notes, close, type, space } = started({ 'a.md': 'a', 'b.md': 'b' })
+    const [a, b] = [await notes.open('a.md'), await notes.open('b.md')]
+    type(a, 'a typed')
+    type(b, 'b typed')
+    expect(await Promise.all([close(a), close(b)])).toEqual([true, true])
+    expect([draft(space, keyOf('a.md')), draft(space, keyOf('b.md'))]).toEqual(['a typed', 'b typed'])
+    expect(space.get(LIST)).toEqual(['a.md', 'b.md'])
+  })
+
+  it('is a plugin\'s edit, kept with the text under the plugin\'s name', async () => {
+    const { notes, close, type, space, held, went } = started()
+    const a = await notes.open('a.md')
+    type(a, 'a typed')
+    const land = held('storage.set')
+    const closing = close(a)
+    await turns()
+    notes.edited(a, 'marks')
+    type(a, 'a typed and edited')
+    land()
+    expect(await closing).toBe(true)
+    expect(went).toEqual([{ instance: a, dirty: true, onDisk: 'a typed and edited' }])
+    expect(space.get(keyOf('a.md'))).toMatchObject({ edits: ['marks'] })
+  })
+
+  // The letters of an open composition are in the text as they stand
+  it('is a composition, whose letters so far are in the draft', async () => {
+    const { notes, close, type, editors, space, texts, held } = started()
+    const a = await notes.open('a.md')
+    editors.composing = () => true
+    type(a, 'a ni')
+    const land = held('storage.set')
+    const closing = close(a)
+    await turns()
+    type(a, 'a nih')
+    land()
+    expect(await closing).toBe(true)
+    expect(texts.has(a)).toBe(false)
+    expect(draft(space, keyOf('a.md'))).toBe('a nih')
+  })
+
+  it('is hetu ending right after, which the next start finds as a listed draft', async () => {
+    const { notes, type, space } = started()
+    const a = await notes.open('a.md')
+    type(a, 'a typed')
+    let ended = new Map<string, unknown>()
+    await notes.close(a, () => { ended = structuredClone(space) })
+    expect(ended.get(LIST)).toEqual(['a.md'])
+    expect(draft(ended, keyOf('a.md'))).toBe('a typed')
+  })
+
+  it('is two moves of its gone note, the late one leaving no closed tab at a path', async () => {
+    const { notes, close, disk, core, held, told, texts } = started()
+    const a = await notes.open('a.md')
+    disk.delete('a.md')
+    core.event('luoshu.changed', 'a.md')
+    await until(() => told.some(notice => notice.kind === 'gone'))
+    disk.set('b.md', 'a')
+    disk.set('c.md', 'gone again')
+    const landB = held('luoshu.read')
+    core.event('luoshu.changed', 'b.md', { from: 'a.md' })
+    const landC = held('luoshu.read')
+    core.event('luoshu.changed', 'c.md', { from: 'a.md' })
+    const closing = close(a)
+    await turns()
+    landC()
+    expect(await closing).toBe(true)
+    landB()
+    await turns()
+    const b = await notes.open('b.md')
+    expect([notes.opened.has(b), texts.get(b)]).toEqual([true, 'a'])
+  })
+})
+
+describe('a quit beside a closed tab', () => {
+  it('deletes no draft a newer tab of the note wrote', async () => {
+    const { notes, close, type, core, space, disk, texts } = started({ 'a.md': 'a', 'b.md': 'b' })
+    const a = await notes.open('a.md')
+    type(a, 'a typed')
+    // b is read still for a draft of its own, so the quit waits to keep its text once a is saved
+    const get = core.answers['storage.get']!
+    let land = () => {}
+    core.answers['storage.get'] = (args, sent) => (args as { key: string }).key !== keyOf('b.md') ? get(args, sent) : new Promise(resolve => { land = () => resolve(get(args, sent)) })
+    const opening = notes.open('b.md')
+    await until(() => texts.has('n2'))
+    type('n2', 'b typed')
+    core.event('core.quitting')
+    await until(() => disk.get('a.md') === 'a typed')
+    await turns()
+    expect(await close(a)).toBe(true)
+    const again = await notes.open('a.md')
+    type(again, 'a typed anew')
+    await notes['keep'](notes.opened.get(again)!)
+    expect(draft(space, keyOf('a.md'))).toBe('a typed anew')
+    core.answers['storage.get'] = get
+    land()
+    await opening
+    await until(() => core.calls('editor.draftsKept').length > 0)
+    expect(draft(space, keyOf('a.md'))).toBe('a typed anew')
+  })
+})
+
+describe('text only an offer holds in memory', () => {
+  it('is a draft on disk once its note goes', async () => {
+    const kept = { path: 'a.md', base: 'v-a', text: 'from before', at: 5, edits: [] }
+    const { notes, disk, space, type, core, told } = started({ 'a.md': 'a' }, new Map<string, unknown>([[LIST, ['a.md']], [keyOf('a.md'), kept]]))
+    const a = await notes.open('a.md')
+    type(a, 'typed over')
+    const set = core.answers['storage.set']!
+    core.answers['storage.set'] = () => refusal('failed')
+    notes.restore(a)
+    await turns()
+    expect(notes.opened.get(a)).toMatchObject({ loose: true, draft: { text: 'typed over' } })
+    core.answers['storage.set'] = set
+    disk.delete('a.md')
+    core.event('luoshu.changed', 'a.md')
+    await until(() => notes.opened.get(a)!.gone)
+    await turns()
+    expect(JSON.stringify([...space.values()])).toContain('typed over')
+    expect(notes.opened.get(a)).toMatchObject({ loose: false, draft: { text: 'typed over' } })
+    expect(told.at(-1)).toMatchObject({ kind: 'draft', gone: true })
+  })
+
+  it('stays offered when it still can\'t be kept', async () => {
+    const kept = { path: 'a.md', base: 'v-a', text: 'from before', at: 5, edits: [] }
+    const { notes, disk, type, core } = started({ 'a.md': 'a' }, new Map<string, unknown>([[LIST, ['a.md']], [keyOf('a.md'), kept]]))
+    const a = await notes.open('a.md')
+    type(a, 'typed over')
+    const set = core.answers['storage.set']!
+    const aside = `offer${digest('a.md\u0000gone')}`
+    core.answers['storage.set'] = (args, sent) => [aside, `offer${digest('a.md')}`].includes((args as { key: string }).key) ? refusal('failed') : set(args, sent)
+    notes.restore(a)
+    await turns()
+    disk.delete('a.md')
+    core.event('luoshu.changed', 'a.md')
+    await until(() => notes.opened.get(a)!.gone)
+    await turns()
+    expect(notes.opened.get(a)).toMatchObject({ loose: true, draft: { text: 'typed over' } })
   })
 })

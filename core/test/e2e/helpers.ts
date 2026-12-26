@@ -299,6 +299,22 @@ export const slowWrites = (app: ElectronApplication, folder: string, ms: number)
   process.getBuiltinModule('node:module').syncBuiltinESMExports()
 }, [folder, ms] as const)
 
+// The next writes of a note held where slowWrites holds them, until the answer is called
+export async function heldWrites(app: ElectronApplication, folder: string): Promise<() => Promise<void>> {
+  await app.evaluate((_electron, folder) => {
+    const files = process.getBuiltinModule('node:fs/promises') as unknown as { open: (...args: unknown[]) => Promise<unknown> }
+    const { basename, dirname } = process.getBuiltinModule('node:path')
+    const open = files.open
+    const held = new Promise<void>(resolve => Object.assign(globalThis, { letWrites: resolve }))
+    files.open = async (...args) => {
+      if (args[1] === 'wx' && basename(dirname(String(args[0]))) === basename(folder)) await held
+      return open(...args)
+    }
+    process.getBuiltinModule('node:module').syncBuiltinESMExports()
+  }, folder)
+  return () => app.evaluate(() => (globalThis as unknown as { letWrites(): void }).letWrites())
+}
+
 // Tab in a note indents it, so the keyboard leaves one by Escape and then Tab. A Tab that stayed in the note fails here,
 // else a check that Tab reaches nothing it shouldn't would pass on a caret that never moved
 export async function tabOn(editor: Page): Promise<void> {

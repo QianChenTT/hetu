@@ -96,6 +96,11 @@ describe('a manifest', () => {
       expect(RESERVED_KEYS).toContain('Mod-1')
     })
 
+    it('keeps the tabs\' own keys for hetu', () => {
+      expect(taken(quick({ key: 'Mod-w', focus: 'query' }))).toEqual([false, false])
+      for (const key of ['Mod-w', 'Mod-Shift-t', 'Ctrl-Tab', 'Ctrl-Shift-Tab']) expect(RESERVED_KEYS).toContain(key)
+    })
+
     it('refuses one with no input named, a name no node has or a field more', () => {
       for (const bad of [{ key: 'Mod-p' }, { ...opens, focus: '' }, { ...opens, focus: 'a b' }, { ...opens, more: 1 }]) expect(taken(quick(bad))).toEqual([false, false])
     })

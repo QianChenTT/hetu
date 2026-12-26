@@ -104,7 +104,7 @@ async function restarted(from: ReturnType<typeof started>) {
   const window = started({})
   for (const [path, note] of from.files) window.files.set(path, note)
   for (const [key, value] of from.space) window.space.set(key, value)
-  await window.notes.reopen(() => {})
+  await window.notes.openDrafts(() => {})
   return window
 }
 
@@ -1953,7 +1953,7 @@ describe('the notes holding drafts at a start', () => {
     for (const { path, text, at, gone } of drafts) window.space.set(gone === true ? goneKeyOf(path) : keyOf(path), stored(path, text, at))
     window.space.set(LIST, [...new Set(drafts.map(draft => draft.path))])
     const shown: string[] = []
-    return { ...window, shown, reopen: () => window.notes.reopen(instance => shown.push(instance)) }
+    return { ...window, shown, reopen: () => window.notes.openDrafts(instance => shown.push(instance)) }
   }
   const at = (notes: Notes, path: string) => [...notes.opened.values()].filter(note => note.path === path)
 
@@ -2084,7 +2084,7 @@ describe('the notes holding drafts at a start', () => {
   it('are capped so every key of their paths fits a space beside the other keys of the window, the ones listed last kept', async () => {
     const { notes, core, space } = started()
     space.set(LIST, Array.from({ length: 2000 }, (_, n) => `${n}.md`))
-    await notes.reopen(() => {})
+    await notes.openDrafts(() => {})
     const asked = new Set(core.calls('storage.get').map(call => (call.args as { key: string }).key))
     expect(asked.has(keyOf('1999.md'))).toBe(true)
     expect(asked.has(keyOf('0.md'))).toBe(false)
@@ -2237,7 +2237,7 @@ describe('the notes holding drafts at a start', () => {
     const { notes, core } = startedWith({ 'a.md': 'note a' }, [{ path: 'a.md', text: 'draft a' }])
     const allow = unlistable(core)
     const heard: unknown[][] = []
-    await notes.reopen((...said: unknown[]) => { heard.push(said) })
+    await notes.openDrafts((...said: unknown[]) => { heard.push(said) })
     allow()
     core.event('core.security')
     await until(() => expect(heard).toEqual([[at(notes, 'a.md')[0]!.instance, true]]))
@@ -2246,7 +2246,7 @@ describe('the notes holding drafts at a start', () => {
   it('say of a note opened at the start that it did not come late (EP-95.2)', async () => {
     const { notes } = startedWith({ 'a.md': 'note a' }, [{ path: 'a.md', text: 'draft a' }])
     const heard: unknown[][] = []
-    await notes.reopen((...said) => { heard.push(said) })
+    await notes.openDrafts((...said) => { heard.push(said) })
     await until(() => expect(heard).toEqual([[at(notes, 'a.md')[0]!.instance, false]]))
   })
 
@@ -2633,7 +2633,7 @@ describe('a draft offered and not answered', () => {
     const window = started({})
     window.space.set(LIST, ['a.md'])
     window.space.set(keyOf('a.md'), stored('a.md', 'offered'))
-    await window.notes.reopen(() => {})
+    await window.notes.openDrafts(() => {})
     const { instance } = only(window)
     window.views.type(instance, 'typed in the gone tab')
     window.notes.changed(instance)
@@ -3084,7 +3084,7 @@ describe('a quit', () => {
     again.space.set(LIST, ['a.md'])
     again.space.set(keyOf('a.md'), window.space.get(keyOf('a.md')))
     if (aside) again.space.set(offerKeyOf('a.md'), [stored('a.md', 'offered')])
-    if (aside) await again.notes.reopen(() => {})
+    if (aside) await again.notes.openDrafts(() => {})
     else await again.notes.open('a.md')
     await over()
     expect(again.told).toMatchObject(aside ? [{ kind: 'draft', path: 'a.md', at: 500 }] : [])
@@ -3098,7 +3098,7 @@ describe('a quit', () => {
     expect((await restarted(window)).told).toMatchObject([{ kind: 'draft' }])
     window.space.set(keyOf('a.md'), stored('a.md', 'note a'))
     window.core.answers['storage.delete'] = () => ({ ok: false, refusal: { code: 'failed' } })
-    await window.notes.reopen(() => {})
+    await window.notes.openDrafts(() => {})
     expect(window.told).toMatchObject([{ kind: 'draft' }])
     expect(window.space.has(keyOf('a.md'))).toBe(true)
   })
@@ -3108,7 +3108,7 @@ describe('a quit', () => {
     window.space.set(LIST, ['a.md'])
     window.space.set(keyOf('a.md'), stored('a.md', 'note a'))
     const read = holding(window, 'luoshu.read')
-    const reopened = window.notes.reopen(() => {})
+    const reopened = window.notes.openDrafts(() => {})
     await until(() => expect(read.gates).toHaveLength(1))
     window.space.set(keyOf('a.md'), stored('a.md', 'other text'))
     read.letGo()
@@ -3131,7 +3131,7 @@ describe('a quit', () => {
     window.space.set(LIST, ['a.md'])
     window.space.set(keyOf('a.md'), stored('a.md', 'note a'))
     const { gates, letGo } = holding(window, 'luoshu.read')
-    const reopened = window.notes.reopen(() => {})
+    const reopened = window.notes.openDrafts(() => {})
     await until(() => expect(gates).toHaveLength(1))
     const opened = window.notes.open('a.md')
     letGo()
