@@ -79,4 +79,20 @@ describe("the drawer's layout failing", () => {
       expect(ui.drawing()).toBe('hetu')
     })
   }
+
+  it('draws the plain layout once the layers refuse the layout\'s places, logs it, and its own again only once the window, its views or its notes change', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { ui, told, state } = drawn()
+    const before = told.changed
+    ui.placesRefused(new Error('a box it holds nowhere'))
+    expect(ui.drawing()).toBe(null)
+    expect(ui.viewInMain()).toBe(false)
+    expect(told.changed).toBe(before + 1)
+    expect(String(logged.mock.calls[0]?.join(' '))).toContain('a box it holds nowhere')
+    // The plain layout's own sizes ask for nothing new, or the two would draw in turn for good
+    ui.state({ ...state(1400), slots: { plain: { width: 900, height: 900 } } })
+    expect(ui.drawing()).toBe(null)
+    ui.state(state(1200))
+    expect(ui.drawing()).toBe('hetu')
+  })
 })

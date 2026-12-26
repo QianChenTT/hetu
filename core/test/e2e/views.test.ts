@@ -1520,4 +1520,46 @@ describe("the drawer's layout failing", () => {
     await until(async () => (await editor.locator('#base .hetu-plain').count()) === 0)
     await until(async () => (await shown(editor).innerText()) === 'beta')
   })
+
+  // The layout's answer spoiled in the page: each slot it draws is taken out of its skeleton, so it names boxes it
+  // doesn't hold
+  it('leaves the plain layout while the layout names a box it doesn\'t hold, logs it and draws again once it holds them', async () => {
+    const { app, editor } = await started({ notes: { 'a.md': 'alpha' }, plugins: { board: { granted: viewer, manifest: { views: view('cards') } } } })
+    const logged: string[] = []
+    editor.on('console', message => {
+      if (message.type() === 'error') logged.push(message.text())
+    })
+    await open(editor, 'a.md')
+    await until(async () => (await shown(editor).innerText()) === 'alpha')
+    await until(async () => (await editor.locator('#base .hetu-slot').count()) > 0)
+    await editor.evaluate(() => {
+      const scope = window as unknown as { spoilLayout: boolean }
+      scope.spoilLayout = true
+      const spoil = () => {
+        if (scope.spoilLayout) for (const slot of document.querySelectorAll('#base .hetu-slot')) slot.remove()
+      }
+      new MutationObserver(spoil).observe(document.getElementById('base')!, { childList: true, subtree: true })
+      spoil()
+      window.dispatchEvent(new Event('resize'))
+    })
+    const plain = async () => (await editor.locator('#base .hetu-plain').count()) === 1
+    await until(plain, 'the plain layout to be drawn')
+    await until(() => logged.some(text => text.includes('the layout failed')))
+    // A page drawing the two in turn would log on and on, so 500 ms is given before the lines are counted
+    await tick(500)
+    expect(logged.filter(text => text.includes('the layout failed')).length).toBeLessThanOrEqual(2)
+    expect(await plain()).toBe(true)
+    expect(await shown(editor).innerText()).toBe('alpha')
+    await until(async () => (await editor.locator('#editors .hetu-surface:not([hidden])').count()) > 0)
+    await editor.evaluate(() => {
+      (window as unknown as { spoilLayout: boolean }).spoilLayout = false
+    })
+    await app.evaluate(({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows().find(each => each.webContents.getURL() === 'hetu://editor/')!
+      const [width, height] = window.getContentSize()
+      window.setContentSize(width! + 120, height!)
+    })
+    await until(async () => !(await plain()) && (await editor.locator('#base .hetu-slot').count()) > 0)
+    expect(await shown(editor).innerText()).toBe('alpha')
+  })
 })
