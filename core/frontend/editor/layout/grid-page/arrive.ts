@@ -21,11 +21,15 @@ export function arrival(stand: Stand, view: Key, stamp = false): Dropped {
 // How many windows more the page holds, which bounds what bringing views back costs too
 export const spareWindows = ({ root }: Arrangement): number => Math.max(0, MAX_WINDOWS - windowsOf(root).length)
 
+// Whether a view comes back with nobody asking: it runs, and no shortcut of its own brings it
+export const comesByItself = (views: Stand['views'], view: Key): boolean => views.get(view)?.opens === false
+
 // The arrangement with every running view in it: first those that wait for room, then those it never held, each waiting for
-// room when it has none or `back` says it goes on waiting. A view with a shortcut of its own waits for that and comes in nowhere
+// room when it has none or `back` says it goes on waiting. A view with a shortcut of its own waits for that and comes in nowhere,
+// from the shelf too
 export function arrived(stand: Stand, back: (view: Key) => boolean): Arrangement {
   const { views, room, sizeOf, options } = stand
-  let next = regrow(stand.arrangement, sizeOf, room, options(), key => views.has(key) && back(key), spareWindows(stand.arrangement)).arrangement
+  let next = regrow(stand.arrangement, sizeOf, room, options(), key => comesByItself(views, key) && back(key), spareWindows(stand.arrangement)).arrangement
   for (const { key, opens } of inOrder(views.values())) {
     if (opens || placed(next, key)) continue
     const stays = !back(key) || spareWindows(next) === 0

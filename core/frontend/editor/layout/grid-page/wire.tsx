@@ -127,7 +127,7 @@ export const startGrid: StartGrid = parts => {
   return {
     windows: {
       ...drawn,
-      strict: true,
+      namesAll: true,
       strip: id => (id === 'tabs-main' ? root.querySelector<HTMLElement>('.grid-tabs') : null),
       placed: () => focus.placed(),
     },

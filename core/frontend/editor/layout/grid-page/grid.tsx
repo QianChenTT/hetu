@@ -6,7 +6,7 @@ import { type Box, DIVIDER, type Divider, EDITOR, type Key } from '../grid/index
 import type { Placeholder } from '../window-source.ts'
 import type { GridPage } from './controller.ts'
 import type { GridSnapshot, ViewInfo } from './shapes.ts'
-import { fullName, ownerSaid, titleOf } from './words.ts'
+import { alikeAmong, fullName, ownerSaid, titleOf } from './words.ts'
 
 // The grid drawn in React, in the base layer: each window at the box the fit gave, its head and the empty body its view or the
 // note is laid over, and the line between two windows. The layers lay the views, the frames, the editors and the notes' tabs over
@@ -87,7 +87,7 @@ const tabOf = (view: Key) => document.querySelector<HTMLElement>(`[data-grid-tab
 function Tab({ tabs, width, reach, ...props }: Shown & Named & { tabs: readonly Key[], width: number, reach: boolean }) {
   const { state, view, title, owner, grid } = props
   const shown = state.fitted.windows.has(view)
-  const alike = tabs.filter(each => titleOf(state.arrangement, state.views, each).toLowerCase() === title.toLowerCase()).length > 1
+  const alike = alikeAmong(tabs.map(each => titleOf(state.arrangement, state.views, each)), title)
   const key = (event: KeyboardEvent) => {
     if (!event.nativeEvent.isTrusted || event.altKey || event.ctrlKey || event.metaKey) return
     const to = tabTarget(event.key, tabs.indexOf(view), tabs.length)

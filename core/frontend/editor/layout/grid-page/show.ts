@@ -1,4 +1,4 @@
-import { type Arrangement, type Dropped, EDITOR, joinIn, type Key, markUsed, pick, placed, shelve, showView, windowsOf } from '../grid/index.ts'
+import { type Arrangement, type Dropped, EDITOR, joinIn, type Key, markUsed, pick, placed, shelve, shelveForRoom, showView, windowsOf } from '../grid/index.ts'
 import { arrival } from './arrive.ts'
 import { standing } from './held.ts'
 import { drawnNow } from './outcome.ts'
@@ -12,9 +12,11 @@ export function show(found: Stand, view: Key): Act | null {
   if (!stand.views.has(view)) return null
   let done: Dropped = placed(arrangement, view) ? showView(arrangement, view, fitted, sizeOf, stand.options(view)) : arrival(stand, view, true)
   if (!done.ok && done.why === 'same-place') return null
+  // One that waits in its window leaves it before it joins another, so it stands once
+  const out = shelveForRoom(arrangement, [view])
   for (const { key } of windowsOf(arrangement.root)) {
     if (done.ok) break
-    if (key !== EDITOR && !fitted.queued.includes(key)) done = joinIn(arrangement, view, key, fitted, sizeOf, stand.options(view))
+    if (key !== EDITOR && !fitted.queued.includes(key)) done = joinIn(out, view, key, fitted, sizeOf, stand.options(view))
   }
   return done.ok ? { arrangement: markUsed(pick(done.arrangement, view), view), named: [view] } : null
 }

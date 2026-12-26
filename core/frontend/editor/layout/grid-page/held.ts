@@ -1,6 +1,6 @@
-import { type Arrangement, editorWith, fit, type Key, keepWaiting, markUsed, pick, placed, regrow, type Room, shelveForRoom, startLayout, tabsOf, unheld, windowOf, windowsOf } from '../grid/index.ts'
+import { type Arrangement, editorWith, fit, type Key, keepWaiting, leavesOf, markUsed, pick, placed, regrow, type Room, shelveForRoom, startLayout, tabsOf, unheld, windowOf, windowsOf } from '../grid/index.ts'
 import { openArrangement } from './arranged.ts'
-import { absentFrom, arrived, spareWindows } from './arrive.ts'
+import { absentFrom, arrived, comesByItself, spareWindows } from './arrive.ts'
 import type { Act, Stand } from './shapes.ts'
 
 // The arrangement the page holds and when it is kept. A view whose plugin isn't running stands in no window: it waits on the
@@ -22,10 +22,13 @@ export class Held {
   now: Arrangement = editorWith()
   // The arrangement with every view where it stood, those not running too, and how `now` stood as it was worked out from it.
   // It holds for as long as nothing else moves
-  private whole: Arrangement = this.now
-  private after = standing(this.now)
+  private withAbsent: Arrangement = this.now
+  private settledAs = standing(this.now)
   // The views running then
   private ran: ReadonlySet<Key> = new Set()
+  // The views that waited on the shelf while running. They go on waiting until the window grows, closed and opened again or
+  // not
+  private waited: ReadonlySet<Key> = new Set()
   // The windows stored folded, which the page draws open and keeps as folded
   private folded: readonly Key[] = []
   // Whether nothing was stored that reads and the person arranged nothing since, so the start layout stands
@@ -45,12 +48,13 @@ export class Held {
     this.fresh = from === 'none'
     this.ours = from === 'grid'
     this.ran = new Set()
+    this.waited = new Set()
     this.stand({ ...arrangement, folded: [] })
   }
 
   private stand(arrangement: Arrangement): void {
-    this.now = this.whole = arrangement
-    this.after = standing(arrangement)
+    this.now = this.withAbsent = arrangement
+    this.settledAs = standing(arrangement)
   }
 
   // Views came or went, or the room is known: the arrangement worked out anew from the one with every view in its place
@@ -62,14 +66,15 @@ export class Held {
       this.now = { ...startLayout(coming, sizeOf, room, seen.options()), recent }
       return
     }
-    if (standing(this.now) !== this.after) this.whole = this.now
+    if (standing(this.now) !== this.settledAs) this.withAbsent = this.now
     const { recent, held } = this.now
-    const from: Arrangement = { ...this.whole, recent, ...(held === undefined ? {} : { held }) }
+    const from: Arrangement = { ...this.withAbsent, recent, ...(held === undefined ? {} : { held }) }
     const arrangement = shelveForRoom(from, absentFrom(from, views))
-    // One that waited while its plugin ran goes on waiting until the window grows
-    const waited = new Set(this.now.shelf.map(each => each.key).filter(key => this.ran.has(key)))
-    this.now = arrived({ ...seen, arrangement, fitted: fit(arrangement, sizeOf, room, seen.options()) }, key => !waited.has(key))
-    this.after = standing(this.now)
+    const stands = new Set(leavesOf(this.now.root))
+    const shelved = this.now.shelf.map(each => each.key).filter(key => this.ran.has(key))
+    this.waited = new Set([...[...this.waited].filter(key => !stands.has(key)), ...shelved])
+    this.now = arrived({ ...seen, arrangement, fitted: fit(arrangement, sizeOf, room, seen.options()) }, key => !this.waited.has(key))
+    this.settledAs = standing(this.now)
     this.ran = new Set(views.keys())
   }
 
@@ -82,9 +87,10 @@ export class Held {
     if (room.width !== was.width) this.now = unheld(this.now, all, 'row')
     if (room.height !== was.height) this.now = unheld(this.now, all, 'column')
     if (room.width <= was.width && room.height <= was.height) return
+    this.waited = new Set()
     const options = seen.options()
     const waiting = keepWaiting(this.now, queued, sizeOf, room, options)
-    this.now = regrow(waiting, sizeOf, room, options, key => views.has(key), spareWindows(waiting)).arrangement
+    this.now = regrow(waiting, sizeOf, room, options, key => comesByItself(views, key), spareWindows(waiting)).arrangement
   }
 
   // The person's act, written. The window of a view they named stands open for good
@@ -98,11 +104,11 @@ export class Held {
 
   // A tab the person picked, picked where every view stands too, so the others still come back to their places
   pick(key: Key): void {
-    const kept = standing(this.now) === this.after && !this.fresh && placed(this.whole, key) ? pick(this.whole, key) : null
+    const kept = standing(this.now) === this.settledAs && !this.fresh && placed(this.withAbsent, key) ? pick(this.withAbsent, key) : null
     this.fresh = false
     this.now = markUsed(pick(this.now, key), key)
-    this.whole = kept ?? this.now
-    this.after = standing(this.now)
+    this.withAbsent = kept ?? this.now
+    this.settledAs = standing(this.now)
     this.write()
   }
 
@@ -125,7 +131,7 @@ export class Held {
     this.ours = true
     this.used = false
     const { recent } = this.now
-    const kept = standing(this.now) === this.after ? { ...this.whole, recent } : this.now
+    const kept = standing(this.now) === this.settledAs ? { ...this.withAbsent, recent } : this.now
     const folded = windowsOf(kept.root).filter(leaf => tabsOf(leaf).some(key => this.folded.includes(key))).map(leaf => leaf.key)
     this.save({ ...kept, folded })
   }

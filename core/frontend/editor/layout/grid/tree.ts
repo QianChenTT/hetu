@@ -290,8 +290,8 @@ export function besideUp(node: Node, target: Key, up: number, what: Key | Leaf, 
 }
 
 // Put `what` along a run of windows that stand side by side: the one at `near` and those next to it that `joins` takes, only the
-// ones after it with `onward`. Where the
-// run is only some of a split's children they become a part of their own, so nothing beside them is spanned
+// ones after it with `onward`. Where the run is only some of a split's children they become a part of their own, so nothing
+// beside them is spanned
 export function besideRun(node: Node, near: Key, joins: (part: Node) => boolean, what: Key | Leaf, axis: Axis, first: boolean, onward = false): Node {
   const path = pathTo(node, near)
   if (path === null) return node
