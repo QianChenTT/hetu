@@ -84,8 +84,8 @@ export function placesOf(lifted: Element, urlOf: (element: Element) => string | 
     const edges = within(edgesOf(element), clip)
     const url = urlOf(element)
     const seen = url === null || open === null || !takesPress(styled) ? null : cutBy(within(edges, open), element, styled)
-    // A frame that takes no press, or of which that can't be read, has no box of its own, so any press ends its let-in, and stands over what is
-    // under it as anything else does
+    // A frame that takes no press, or of which that can't be read, has no box of its own, so any press ends its let-in, and
+    // stands over what is under it as anything else does
     if (url !== null && seen !== null) {
       if (!empty(seen)) boxes.push(placeOf(url, seen))
     } else if (!empty(edges)) boxes.push(placeOf(null, edges))
