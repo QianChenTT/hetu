@@ -52,6 +52,24 @@ describe('the core keys', () => {
     expect(coreKeyOf(at('й', 'KeyQ', { ctrlKey: true }), false)).toBe('quit')
   })
 
+  it('keeps Quit on the physical Q of a Greek and a Bulgarian layout, which type punctuation there, and only there', () => {
+    expect(coreKeyOf(at(';', 'KeyQ', { ctrlKey: true }), false)).toBe('quit')
+    expect(coreKeyOf(at(',', 'KeyQ', { ctrlKey: true }), false)).toBe('quit')
+    expect(coreKeyOf(at(';', 'Semicolon', { ctrlKey: true }), false)).toBeNull()
+    expect(coreKeyOf(at(',', 'KeyW', { ctrlKey: true }), false)).toBeNull()
+    expect(coreKeyOf(at(';', 'KeyS', { ctrlKey: true }), false)).toBeNull()
+  })
+
+  it('takes the raw view by the physical Slash where a layout types punctuation there, as Russian and German do', () => {
+    expect(coreKeyOf(at('.', 'Slash', { ctrlKey: true }), false)).toBe('raw')
+    expect(coreKeyOf(at('-', 'Slash', { ctrlKey: true }), false)).toBe('raw')
+  })
+
+  it('takes Save and Quit with Caps Lock on', () => {
+    expect(coreKeyOf(at('S', 'KeyS', { ctrlKey: true }), false)).toBe('save')
+    expect(coreKeyOf(at('Q', 'KeyQ', { ctrlKey: true }), false)).toBe('quit')
+  })
+
   it('takes Quit and Save by the character an AZERTY layout types, on both platforms', () => {
     expect(coreKeyOf(at('a', 'KeyQ', { ctrlKey: true }), false)).toBeNull()
     expect(coreKeyOf(at('a', 'KeyQ', { metaKey: true }), true)).toBeNull()

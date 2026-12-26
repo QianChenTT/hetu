@@ -12,11 +12,16 @@ const latinLetter = /^\p{Script=Latin}$/u
 
 // Whether a press is a letter, given in lower case along with the code of its physical key. The character typed counts.
 // The physical key counts only where the key typed is no single printable ASCII character and no single Latin letter,
-// as on a Cyrillic layout or while an input method holds the key
-export function pressedLetter(event: { key: string, code: string }, letter: string, code: string): boolean {
-  if (event.key.toLowerCase() === letter) return true
+// as on a Russian layout or while an input method holds the key, or is one of others, punctuation a layout with no
+// Latin letters types there
+export function pressedLetter(event: { key: string, code: string }, letter: string, code: string, others: readonly string[] = []): boolean {
+  if (event.key.toLowerCase() === letter || (event.code === code && others.includes(event.key))) return true
   return event.code === code && !printableAscii.test(event.key) && !latinLetter.test(event.key)
 }
+
+// What a Greek and a Bulgarian layout type on the physical Q, neither typing q anywhere. Two rare Dvorak layouts type ;
+// there too and quit on it, as one press can't tell them from a Greek one
+const quitTypes: readonly string[] = Object.freeze([';', ','])
 
 // The core keys as the page takes them, before CodeMirror and any binding: Mod with /, S or Q and no Alt. S and Q are
 // read as pressedLetter reads a letter, so an AZERTY or Dvorak layout saves and quits by the letters it types. The raw
@@ -27,7 +32,7 @@ export function coreKeyOf(event: Pressed & { code: string }, mac: boolean): Core
   if (event.key === '/' || (event.code === 'Slash' && !latinLetter.test(event.key))) return 'raw'
   if (event.shiftKey) return null
   if (pressedLetter(event, 's', 'KeyS')) return 'save'
-  if (pressedLetter(event, 'q', 'KeyQ')) return 'quit'
+  if (pressedLetter(event, 'q', 'KeyQ', quitTypes)) return 'quit'
   return null
 }
 
