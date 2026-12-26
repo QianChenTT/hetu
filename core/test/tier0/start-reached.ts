@@ -2,14 +2,15 @@
 // Playwright saw of its worker, which it holds paused until this process answers. The words name steps and hetu's own
 // codes only, so a public log may print them
 import type { ElectronApplication, Page } from 'playwright'
-import type { Logged } from './log.ts'
+import { type Logged, type Stamp, stampOf } from './log.ts'
 
 const WORKERS = 'hetu://workers/?for='
 // How often this process checks that it still runs, short beside the 10 s a plugin has to start
 const BEAT_MS = 100
 
 export type Starts = {
-  // What Playwright saw of a plugin's worker since the launch, kept once its window closed
+  // What Playwright saw of a plugin's worker since the launch, kept once its window closed. A worker seen may still be
+  // held paused, since Playwright tells of it before it lets it run
   worker(id: string): string
   // The longest gap between two beats since the launch, in ms, so this process stood still no longer than that. An
   // idle one reads about a beat
@@ -63,6 +64,28 @@ export function lastLogged(records: readonly (Logged & { result?: string })[], i
   return last === undefined ? 'nothing logged' : `last logged${code(last.event.slice('plugin.'.length))}${code(last.reason ?? last.result)}`
 }
 
+export type StartTime = { plugin: string, ms: number }
+
+// How long each plugin that started took from hetu's check of its files to its ready, among records, in log order. hetu
+// ends one that takes over its 10 s, so times near that say the machine was slow and times far below it that a plugin
+// that never started was stuck
+export function startTimes(records: readonly (Logged & Stamp)[]): StartTime[] {
+  const checked = new Map<string, number>()
+  const times: StartTime[] = []
+  for (const record of records) {
+    if (record.plugin === undefined) continue
+    if (record.event === 'plugin.checked') checked.set(record.plugin, Date.parse(stampOf(record)))
+    const from = checked.get(record.plugin)
+    if (record.event === 'plugin.started' && from !== undefined) times.push({ plugin: record.plugin, ms: Date.parse(stampOf(record)) - from })
+  }
+  return times
+}
+
+const slowestWords = (records: readonly (Logged & Stamp)[]) => {
+  const times = startTimes(records).map(time => time.ms)
+  return times.length === 0 ? 'no start timed' : `the slowest of ${times.length} starts took ${Math.max(...times)} ms`
+}
+
 // How far each of ids got among the records of this launch, the words a wait for a start or for a worker fails with
-export const reachedWords = (records: readonly Logged[], ids: readonly string[], starts: Pick<Starts, 'worker' | 'stoodStill'>) =>
-  `${ids.map(id => `${id} - ${lastLogged(records, id)} - ${starts.worker(id)}`).join(', ')}, this process stood still ${starts.stoodStill()} ms at most`
+export const reachedWords = (records: readonly (Logged & Stamp)[], ids: readonly string[], starts: Pick<Starts, 'worker' | 'stoodStill'>) =>
+  `${ids.map(id => `${id} - ${lastLogged(records, id)} - ${starts.worker(id)}`).join(', ')}, ${slowestWords(records)}, this process stood still ${starts.stoodStill()} ms at most`
