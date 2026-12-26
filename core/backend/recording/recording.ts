@@ -35,7 +35,7 @@ class Recorder implements Recording {
     this.now = now
     this.clock = clock
     this.lane = new CoreRecordLane(log, {
-      bound: () => options.limit('floorBacklog'),
+      bound: () => options.limit('coreRecordBacklog'),
       muted: () => options.off(),
       retryMs: options.retryMs ?? 5000,
       now,

@@ -1598,11 +1598,11 @@ describe('a notice owed across an entry stored strict', () => {
     await until(() => off.pluginsManager.policyJob('grant-risk-classifier') === 'on')
     await off.pluginsManager.settled()
     // Waited for, since a fixed 30 ms raced the store on a busy Windows runner
-    await vi.waitFor(async () => expect(await stored(off, 'p')).toMatchObject({ class: null, owed: { from: 0, cause: 'slot-on', by: null } }), { timeout: 5000 })
+    await vi.waitFor(async () => expect(await stored(off, 'p')).toMatchObject({ class: null, owed: { from: 0, cause: 'policy-job-on', by: null } }), { timeout: 5000 })
     expect(await notices(off)).toEqual([])
     await closed(off)
     const known = await started(base, fetches)
-    expect(await stored(known, 'p')).toMatchObject({ class: 3, owed: { from: 0, cause: 'slot-on', by: null } })
+    expect(await stored(known, 'p')).toMatchObject({ class: 3, owed: { from: 0, cause: 'policy-job-on', by: null } })
     expect(await notices(known)).toEqual([notice('p', 'class 0, Contained', 'class 3, Network')])
   })
 
