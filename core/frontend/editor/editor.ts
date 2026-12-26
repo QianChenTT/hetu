@@ -11,6 +11,7 @@ import { drawnOf } from './hidden-text.ts'
 import type { Rect } from './drag.ts'
 import { lay } from './layers.ts'
 import { carryFrontmatter, markdownLinkAt, markdownSupport } from './markdown.ts'
+import { type MarkSet, MarkTurns, type NextFrame } from './mark-turns.ts'
 import { buried, drawMarks } from './marks.ts'
 import type { Editors } from './note-types.ts'
 import type { EditorStore } from './store.ts'
@@ -58,7 +59,7 @@ const none: Drawn = { marks: Decoration.none, hidden: Decoration.none, shown: De
 // The plugins' marks by owner and then by set, mapped through each change
 type Owned = ReadonlyMap<string, ReadonlyMap<string, readonly Mark[]>>
 const anyParsed = (owned: Owned) => [...owned.values()].some(sets => [...sets.values()].some(marks => marks.some(mark => mark.kind === 'task' || mark.kind === 'table')))
-export const setMarks = StateEffect.define<{ owner: string, set: string, marks: Mark[] }>()
+export const setMarks = StateEffect.define<MarkSet>()
 const clearMarks = StateEffect.define<string>()
 
 // An element shown on an Alt+click: one plugin's group, so no plugin's name reaches another's hidden text, or the range
@@ -132,7 +133,9 @@ export const pluginMarks = StateField.define<{ owned: Owned, typed: boolean, sho
       if (effect.is(setMarks)) {
         const next = new Map(owned)
         const sets = new Map(next.get(effect.value.owner) ?? [])
-        sets.set(effect.value.set, effect.value.marks)
+        // An empty set isn't held, or a new name each time would grow what every key goes through
+        if (effect.value.marks.length === 0) sets.delete(effect.value.set)
+        else sets.set(effect.value.set, effect.value.marks)
         next.set(effect.value.owner, sets)
         owned = next
         moved = true
@@ -252,15 +255,21 @@ export class EditorViews implements Editors {
   private readonly store: EditorStore
   private readonly nonce: string
   private readonly mac: boolean
+  private readonly turns: MarkTurns<EditorView>
 
   // nonce is the one the page's policy names for its style elements, so CodeMirror's own style sheet applies. mac says
-  // Mod is Cmd, as the page names keys
-  constructor(host: HTMLElement, store: EditorStore, hooks: ViewHooks, nonce: string, mac: boolean) {
+  // Mod is Cmd, as the page names keys. nextFrame runs the draw of marks that wait for a frame, the page's own without it
+  constructor(host: HTMLElement, store: EditorStore, hooks: ViewHooks, nonce: string, mac: boolean, nextFrame?: NextFrame) {
     this.host = host
     this.store = store
     this.hooks = hooks
     this.nonce = nonce
     this.mac = mac
+    this.turns = new MarkTurns(
+      (view, sets) => view.dispatch({ effects: sets.map(one => setMarks.of(one)) }),
+      (view, owner, set) => view.state.field(pluginMarks).owned.get(owner)?.has(set) === true,
+      nextFrame,
+    )
     // The current note marked on its element for readers outside the page
     store.watch(state => state.current, current => {
       for (const [id, { element }] of this.open) element.toggleAttribute('data-hetu-current', id === current)
@@ -323,6 +332,7 @@ export class EditorViews implements Editors {
             for (const tr of update.transactions) {
               if (!tr.docChanged) continue
               instance.versions.push(tr.changes)
+              this.turns.changed(update.view, tr.changes)
               const by = madeBy(tr)
               const hid = by === 'human' ? hiddenBy(tr.startState.field(pluginMarks).owned, tr.changes) : []
               this.hooks.changed(instance, tr.changes, by, hid)
@@ -333,25 +343,37 @@ export class EditorViews implements Editors {
         ],
       }),
     })
-    instance = {
+    instance = this.instanceOf(id, path, view)
+    this.open.set(id, { view, element, instance })
+    this.hooks.created(instance)
+    this.hooks.viewport(instance, view.viewport.from, view.viewport.to)
+  }
+
+  // The note as the drawer serves it
+  private instanceOf(id: string, path: string, view: EditorView): Instance {
+    return {
       id, path,
       versions: new Versions(view.state.doc.length),
       // Line breaks as one character, as positions count them
       text: () => view.state.doc.toString(),
       selection: () => view.state.selection.ranges.map(range => ({ anchor: range.anchor, head: range.head })),
       composing: () => view.compositionStarted,
-      apply: (changes, plugin, selection) => view.dispatch({
-        changes,
-        annotations: [fromPlugin.of(plugin), isolateHistory.of('full')],
-        userEvent: 'input.plugin',
-        ...selection === undefined ? {} : { selection, effects: placeCaret.of(selection.head) },
-      }),
-      setMarks: (owner, set, marks) => view.dispatch({ effects: setMarks.of({ owner, set, marks }) }),
-      clearMarks: owner => view.dispatch({ effects: clearMarks.of(owner) }),
+      // Marks sent before the edit are drawn before it, so the caret it places settles by them
+      apply: (changes, plugin, selection) => {
+        this.turns.draw(view)
+        view.dispatch({
+          changes,
+          annotations: [fromPlugin.of(plugin), isolateHistory.of('full')],
+          userEvent: 'input.plugin',
+          ...selection === undefined ? {} : { selection, effects: placeCaret.of(selection.head) },
+        })
+      },
+      setMarks: (owner, set, marks) => this.turns.put(view, { owner, set, marks }),
+      clearMarks: owner => {
+        this.turns.drop(view, owner)
+        view.dispatch({ effects: clearMarks.of(owner) })
+      },
     }
-    this.open.set(id, { view, element, instance })
-    this.hooks.created(instance)
-    this.hooks.viewport(instance, view.viewport.from, view.viewport.to)
   }
 
   private linkClick(id: string, view: EditorView, event: MouseEvent): boolean {
@@ -410,6 +432,7 @@ export class EditorViews implements Editors {
   destroy(id: string): void {
     const open = this.open.get(id)
     if (open === undefined) return
+    this.turns.drop(open.view)
     open.view.destroy()
     open.element.remove()
     this.open.delete(id)
