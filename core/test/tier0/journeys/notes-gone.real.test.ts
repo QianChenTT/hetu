@@ -288,7 +288,7 @@ describe('an open note leaving its path on the driven build', () => {
     const second = current(await typeInNote(instance, editor, 'SECOND1 '))!.text!
     await deleteInFiles(instance, editor, note(4))
     await until(async () => (await drafts(instance)).some(kept => kept.text === second), 'the second draft')
-    await instance.click(editor.getByRole('tab', { name: note(4) }).first())
+    await instance.click(editor.locator(`[data-hetu-tab][title="${note(4)}"]`).first())
     await step(instance, state => current(state)?.text?.includes('FIRST1 ') === true)
     const first = current(await typeInNote(instance, editor, 'FIRST2 '))!.text!
     await until(async () => (await drafts(instance)).some(kept => kept.text === first), 'the first draft again')

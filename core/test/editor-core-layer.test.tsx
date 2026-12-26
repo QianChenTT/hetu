@@ -15,7 +15,10 @@ const HTML = '<b onload=x>&"'
 const TEXT = '&lt;b onload=x&gt;&amp;&quot;'
 
 function made(nameOf: (instance: string) => string | null = id => `${id}.md`) {
-  const store = new EditorStore(nameOf)
+  const store = new EditorStore(id => {
+    const path = nameOf(id)
+    return path === null ? null : { path, unsaved: false, gone: false }
+  })
   const did: unknown[] = []
   const title = createRef<HTMLElement>()
   const views = createRef<HTMLButtonElement>()

@@ -5,13 +5,13 @@ import type { CoreViewsPlugin } from '../../api/actions.ts'
 import { type Payload, tokenNames } from '../../api/ui.ts'
 import { keepHeldKey, keyActs, placeSince, textActs } from './acts.ts'
 import { Drawer, type PortLike } from './bridge.ts'
-import { accepts, type Rect, DragGesture, fraction, zoneAt } from './drag.ts'
+import { accepts, type Rect, fraction, zoneAt, track } from './drag.ts'
 import { dividerHold, type DrawHooks, splitChildren, taggedOf } from './draw.ts'
 import { CoreLayer } from './core-layer.tsx'
 import { EditorViews } from './editor.ts'
 import { viewHooks } from './view-hooks.ts'
 import { viewsHost } from '../../api/ids.ts'
-import { CORE_KEY_NAMES, type CoreKey, coreKeyOf, keyName } from '../../api/keys.ts'
+import { CORE_KEY_NAMES, type CoreKey, coreKeyOf } from '../../api/keys.ts'
 import { bindingKey } from './keys.ts'
 import { Layers } from './layers.ts'
 import { CoreLink } from './link.ts'
@@ -31,6 +31,7 @@ import { Settings } from './settings.ts'
 import { Shell } from './shell.ts'
 import { ShortcutViews } from './shortcut-focus.ts'
 import { type EditorState, EditorStore, type Layer } from './store.ts'
+import { fileOf } from './tab-name.ts'
 import { themeStyle } from './theme.ts'
 import { type Clicked, LAYOUT_OWNER, SKELETON } from './ui-port.ts'
 
@@ -54,23 +55,6 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
 
 const pass = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
-// A press followed on the window until it is released, as a click or a drag
-function track(start: PointerEvent, moved: (event: PointerEvent, dragging: boolean) => void, ended: (event: PointerEvent, how: 'drop' | 'click' | 'cancel') => void): void {
-  const gesture = new DragGesture(start.clientX, start.clientY)
-  const move = (event: PointerEvent) => {
-    if (event.isTrusted) moved(event, gesture.move(event.clientX, event.clientY) === 'dragging')
-  }
-  const up = (event: PointerEvent) => {
-    window.removeEventListener('pointermove', move, true)
-    window.removeEventListener('pointerup', up, true)
-    window.removeEventListener('pointercancel', up, true)
-    ended(event, event.type === 'pointercancel' || !event.isTrusted ? 'cancel' : gesture.end())
-  }
-  window.addEventListener('pointermove', move, true)
-  window.addEventListener('pointerup', up, true)
-  window.addEventListener('pointercancel', up, true)
-}
-
 function start(bridge: WindowBridge): void {
   const link = new CoreLink(bridge)
   link.start()
@@ -78,7 +62,7 @@ function start(bridge: WindowBridge): void {
   // the note itself
   const noteName = (id: string) => {
     const note = notes?.opened.get(id)
-    return note === undefined ? null : `${note.path}${note.dirty ? ' (unsaved)' : ''}`
+    return note === undefined ? null : { path: note.path, unsaved: note.dirty, gone: note.gone }
   }
   const store = new EditorStore(noteName)
   const shell = new Shell(link, (lines, notices) => store.setBanner(lines, notices))
@@ -154,16 +138,16 @@ function start(bridge: WindowBridge): void {
     { stage, base: element('base'), lifted: element('editors'), empty: element('empty') },
     {
       ui,
-      editors: views,
-      frames: theFrames,
+      editors: views, frames: theFrames,
       titles: {
         view: id => {
           const held = ui.views.get(id)
           // The plugin by its id, which the core checks and no plugin can make read as hetu
-          return held === null ? null : { text: `${held.owner} · ${held.runtimeTitle ?? held.spec.title}`, down: held.down }
+          return held === null ? null : { owner: held.owner, name: held.runtimeTitle ?? held.spec.title, down: held.down }
         },
-        note: id => store.snapshot().names.get(id) ?? null,
+        note: id => store.snapshot().labels.get(id) ?? null,
       },
+      openLayers,
       hooks: {
         drawHooks,
         titlePressed: (instance, event) => viewDrag(instance, event),
@@ -173,7 +157,7 @@ function start(bridge: WindowBridge): void {
           ui.state({ ...geometry, views: ui.views.list(settings.value.favorites), editors: views.ids(), current: views.current() })
           shortcutViews.placed()
         },
-        viewsShownChanged: () => drawMenuSoon(),
+        viewsShownChanged: () => drawMenuSoon(), tabFocusLost: focusNote,
       },
     },
   )
@@ -425,6 +409,8 @@ function start(bridge: WindowBridge): void {
 
   // What the layer that opened shows, read before it is drawn
   function layerOpened(layer: Layer | null): void {
+    // Opened from the keyboard, neither leaves the list of tabs up under it
+    if (layer !== null) layers?.closeTabList()
     if (layer === 'menu') drawMenu()
     else if (layer === 'raw') openRaw()
   }
@@ -456,6 +442,7 @@ function start(bridge: WindowBridge): void {
     ui.noteOpened()
     views.show(id)
     store.setLayer(null)
+    layers?.closeTabList() // A slow open can end with the list of tabs open over the note
   }
 
   // A draft offered before the notice and not answered is offered again in its place
@@ -661,7 +648,7 @@ function start(bridge: WindowBridge): void {
   window.addEventListener('keydown', event => {
     if (event.defaultPrevented || !event.isTrusted) return
     const active = document.activeElement
-    if (active === null || active.closest('.cm-editor, #page-layers') !== null || shortcutViews.takeEscape(event, active)) return
+    if (active === null || active.closest('.cm-editor, #page-layers, #tab-more-list') !== null || shortcutViews.takeEscape(event, active)) return
     const name = bindingKey(event, mac)
     if (name === null) return
     // On the bar's own buttons only the global bindings, a plugin's quick open among them
@@ -756,7 +743,7 @@ function start(bridge: WindowBridge): void {
   })))
   openLayers.start()
   // The tabs are drawn by placing
-  store.watch(state => state.names, () => theLayers.schedule())
+  store.watch(state => state.labels, () => theLayers.schedule())
   store.watch(state => state.layer, layerOpened)
   store.watch(state => state.current, () => {
     store.setRaw({ pick: null })
@@ -764,12 +751,10 @@ function start(bridge: WindowBridge): void {
   })
   // Any name a note has changes with its path and its unsaved state, so the store tells of each
   const shownNote = ({ current }: EditorState) => (current === null ? undefined : theNotes.opened.get(current))
-  // The window's title. Control characters and the marks that set the direction of text could reorder or hide what the
-  // system draws around a name, so each is U+FFFD
+  // The window's title, its name drawn as a tab draws one, so nothing in it reorders or hides what the system draws around it
   store.watch(state => {
     const path = shownNote(state)?.path
-    const name = path?.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, '').replace(/[\p{Cc}\p{Bidi_Control}]/gu, '\ufffd')
-    return name === undefined ? 'hetu' : `${name} - hetu`
+    return path === undefined ? 'hetu' : `${fileOf(path)} - hetu`
   }, title => {
     document.title = title
   })
