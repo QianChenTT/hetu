@@ -10,7 +10,7 @@ import type { FramePlace } from '../../api/ui-limits.ts'
 
 // The computed style a box is read from
 export type Styled = Pick<CSSStyleDeclaration, 'display' | 'position' | 'pointerEvents' | 'visibility' | 'overflowX' | 'overflowY' | 'contain' | 'zIndex'>
-  & Partial<Pick<CSSStyleDeclaration, 'clipPath' | keyof typeof uncut>>
+  & Partial<Pick<CSSStyleDeclaration, 'clipPath' | 'opacity' | keyof typeof uncut>>
 type Edges = { left: number, top: number, right: number, bottom: number }
 
 const everywhere: Edges = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity }
@@ -42,8 +42,11 @@ const uncut = { clip: 'auto', borderRadius: '0px', transform: 'none', rotate: 'n
 const insetPx = /^inset\((-?[\d.]+px(?: -?[\d.]+px){0,3})\)$/
 
 // The part of seen that element's own cuts leave, null where they can't be read: any clip-path but an inset in pixels,
-// which is what the page itself cuts with, or a style that cuts, turns or scales otherwise
+// which is what the page itself cuts with, or a style that cuts, turns or scales otherwise. The same goes for an element
+// that is inert, which takes no press, and one faded to nothing: Chromium still gives a frame nobody sees the press, so its
+// let-in would hold for keys nobody sees land. Neither is said by the frame's own style where what holds it is so
 function cutBy(seen: Edges, element: Element, styled: Styled): Edges | null {
+  if ((element as HTMLElement).inert === true || Number(styled.opacity ?? 1) === 0) return null
   if (Object.entries(uncut).some(([name, value]) => (styled[name as keyof typeof uncut] ?? value) !== value)) return null
   const box = edgesOf(element)
   const shown = clipsAll(styled) || styled.overflowX !== 'visible' || styled.overflowY !== 'visible' ? within(seen, box) : seen
@@ -55,6 +58,9 @@ function cutBy(seen: Edges, element: Element, styled: Styled): Edges | null {
   const [top = 0, side = top, bottom = top, other = side] = insets
   return within(shown, { left: box.left + other, top: box.top + top, right: box.right - side, bottom: box.bottom - bottom })
 }
+
+// Whether a press inside a frame's box goes to it. Both are inherited, so the frame's own style says what holds it too
+const takesPress = (styled: Styled) => styled.pointerEvents !== 'none' && styled.visibility === 'visible'
 
 // Every box from the frames' layer up, the lowest first. lifted is the layer holding the frames, laid over the whole
 // stage that clips it, urlOf names the frame an element is, null for anything else
@@ -77,8 +83,8 @@ export function placesOf(lifted: Element, urlOf: (element: Element) => string | 
   for (const { element, styled } of drawn) {
     const edges = within(edgesOf(element), clip)
     const url = urlOf(element)
-    const seen = url === null || open === null ? null : cutBy(within(edges, open), element, styled)
-    // A frame of which that can't be read has no box of its own, so any press ends its let-in, and stands over what is
+    const seen = url === null || open === null || !takesPress(styled) ? null : cutBy(within(edges, open), element, styled)
+    // A frame that takes no press, or of which that can't be read, has no box of its own, so any press ends its let-in, and stands over what is
     // under it as anything else does
     if (url !== null && seen !== null) {
       if (!empty(seen)) boxes.push(placeOf(url, seen))
@@ -120,11 +126,14 @@ function walk(element: Element, clip: Edges, fixedClip: Edges, style: (element: 
   for (const child of [...element.children]) walk(child, childClip, childFixedClip, style, out, skip, topLayer, page)
 }
 
-// Calls changed whenever anything in body changes outside the layers the layout places, which tells main itself
+// Calls changed whenever anything in body changes outside the layers the layout places, which tells main itself, and at a
+// mark set on the page's root or on one of those layers, by which a style can change what every frame takes
 export function watchOver(body: HTMLElement, placedByLayout: readonly Element[], changed: () => void): void {
   // Called from the observer's own callback, a microtask that runs before the next input task, so main hears of a box
   // before a press can land on it. The observer hands a batch of records at once, which merges them into one call
-  new MutationObserver(records => {
-    if (records.some(record => !placedByLayout.some(layer => layer.contains(record.target)))) changed()
-  }).observe(body, { subtree: true, childList: true, attributes: true, characterData: true })
+  const observer = new MutationObserver(records => {
+    if (records.some(({ type, target }) => !placedByLayout.some(layer => (target === layer ? type !== 'attributes' : layer.contains(target))))) changed()
+  })
+  observer.observe(body, { subtree: true, childList: true, attributes: true, characterData: true })
+  if (body.parentElement != null) observer.observe(body.parentElement, { attributes: true })
 }
