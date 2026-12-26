@@ -27,7 +27,7 @@ function marksOf(text: string): Mark[] {
 
 const STYLES: Record<string, 'strong' | 'em' | 'code' | 'strike' | 'link'> = { StrongEmphasis: 'strong', Emphasis: 'em', InlineCode: 'code', Strikethrough: 'strike', Link: 'link' }
 const MARKERS = new Set(['EmphasisMark', 'StrikethroughMark', 'CodeMark', 'CodeInfo', 'LinkMark', 'URL', 'HeaderMark', 'QuoteMark', 'HorizontalRule'])
-const LINES: Record<string, 'h2' | 'quote' | 'codeblock' | 'rule'> = { ATXHeading2: 'h2', Blockquote: 'quote', FencedCode: 'codeblock', HorizontalRule: 'rule' }
+const LINES: Record<string, 'h1' | 'h2' | 'quote' | 'codeblock' | 'rule'> = { ATXHeading2: 'h2', SetextHeading1: 'h1', SetextHeading2: 'h2', Blockquote: 'quote', FencedCode: 'codeblock', HorizontalRule: 'rule' }
 const markdown = parser.configure(GFM)
 const groupOf = ({ name, from }: { name: string, from: number }) => `${name.toLowerCase()}${from}`
 
