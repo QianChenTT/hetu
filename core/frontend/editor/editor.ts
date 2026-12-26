@@ -18,6 +18,7 @@ import type { EditorStore } from './store.ts'
 import { covered, showsMarkdown, type Table, tablesOf } from './table.ts'
 import { drawTables, tableRules, tableUnder } from './table-widget.ts'
 import { taskClicks, taskUnder } from './task-box.ts'
+import { unfinishedDraw } from './unfinished-draw.ts'
 import { mapThrough, Versions } from './versions.ts'
 
 // The drawer's editor slots: a CodeMirror view per open note, each laid over the box of the editor slot the layout
@@ -327,6 +328,7 @@ export class EditorViews implements Editors {
             },
           }),
           pluginMarks,
+          unfinishedDraw,
           EditorView.updateListener.of(update => {
             if (instance === null) return
             for (const tr of update.transactions) {
