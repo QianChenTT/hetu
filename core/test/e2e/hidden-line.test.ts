@@ -386,3 +386,80 @@ describe('a table whose marks send the caret on from each place beside it', () =
     await until(async () => await onDisk(folder) === `${text}!`)
   })
 })
+
+// EP-19.59: CodeMirror takes an undrawn line for a full one, so past a few hundred lines hidden one by one it gave up drawing
+// and the text after them never came on screen. With 5,000 a drag over that place threw
+describe('text after many lines hidden one by one', () => {
+  it.each([1000, 5000])('is on screen right under them with %i, with no other update of the note, and a drag down to it selects to it', async count => {
+    const top = 'first line\nsecond line\n'
+    const text = `${top}${'secret\n'.repeat(count)}the tail`
+    const { editor, plugin } = await started(text, { marks: read })
+    const thrown: string[] = []
+    editor.on('pageerror', error => void thrown.push(error.message))
+    const marks = await plugin('marks')
+    await caretAt(editor, 0)
+    expect(await marks.marks(Array.from({ length: count }, (_, i) => hide(top.length + i * 7, top.length + i * 7 + 6)))).toBe(null)
+    const line = (text: string) => editor.locator('.editor:not([hidden]) .cm-line').getByText(text, { exact: true })
+    const tail = (await line('the tail').boundingBox())!
+    const second = (await line('second line').boundingBox())!
+    // A hidden line takes no height
+    expect(tail.y - second.y).toBeLessThan(second.height * 2)
+    await editor.mouse.move(second.x + 2, second.y + second.height / 2)
+    await editor.mouse.down()
+    await editor.mouse.move(second.x + 40, tail.y + tail.height * 8, { steps: 6 })
+    await editor.mouse.up()
+    await settle(editor)
+    expect((await state(editor)).head).toBe(text.length)
+    expect(thrown).toEqual([])
+  })
+
+  // Such a key's command measures, which may draw, and then moves the caret from the state it read before
+  it('takes each key that moves the caret while the lines are still being drawn', async () => {
+    const top = 'first line\nsecond\n'
+    const { editor, plugin } = await started(`${top}${'secret\n'.repeat(5000)}the tail`, { marks: read })
+    const thrown: string[] = []
+    editor.on('pageerror', error => void thrown.push(error.message))
+    const marks = await plugin('marks')
+    await caretAt(editor, 3)
+    expect(await marks.marks(Array.from({ length: 5000 }, (_, i) => hide(top.length + i * 7, top.length + i * 7 + 6)))).toBe(null)
+    const heads: number[] = []
+    for (const key of ['End', 'ArrowDown', 'Home', 'ArrowUp']) {
+      await editor.keyboard.press(key)
+      heads.push((await state(editor)).head)
+    }
+    expect(heads).toEqual([10, 17, 11, 0])
+    expect(thrown).toEqual([])
+  })
+
+  // Its command reads the caret's place and then the line's edge there. Lines drawn between the two moved another one there
+  it.each([['Home', 0], ['End', 8]])('takes %s on the line under them to its own edge', async (key, column) => {
+    const top = 'first line\nsecond\n'
+    const above = `${top}${'secret\n'.repeat(5000)}`
+    const { editor, plugin } = await started(`${above}the tail\nlast line`, { marks: read })
+    const marks = await plugin('marks')
+    await caretAt(editor, above.length + 4)
+    await editor.locator('.editor:not([hidden]) .cm-scroller').evaluate(scroller => {
+      scroller.scrollTop = scroller.scrollHeight
+    })
+    await settle(editor)
+    expect(await marks.marks(Array.from({ length: 5000 }, (_, i) => hide(top.length + i * 7, top.length + i * 7 + 6)))).toBe(null)
+    await editor.keyboard.press(key)
+    expect((await state(editor)).head).toBe(above.length + column)
+  })
+
+  // The place is read from the lines drawn, and those still to come move other text under the mouse
+  it('takes a click made while the lines above are still being drawn to the text there once they are', async () => {
+    const top = 'first line\nsecond\n'
+    const { editor, plugin } = await started(`${top}${'secret\n'.repeat(5000)}the tail\nlast line`, { marks: read })
+    const marks = await plugin('marks')
+    const second = (await editor.locator('.editor:not([hidden]) .cm-line').nth(1).boundingBox())!
+    await caretAt(editor, top.length + 5000 * 7 + 4)
+    await editor.locator('.editor:not([hidden]) .cm-scroller').evaluate(scroller => {
+      scroller.scrollTop = scroller.scrollHeight
+    })
+    await settle(editor)
+    expect(await marks.marks(Array.from({ length: 5000 }, (_, i) => hide(top.length + i * 7, top.length + i * 7 + 6)))).toBe(null)
+    await editor.mouse.click(second.x + 1, second.y + second.height / 2)
+    expect((await state(editor)).head).toBe('first line\n'.length)
+  })
+})
