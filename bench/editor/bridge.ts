@@ -92,16 +92,21 @@ function unmodelled(what: string): void {
   else draw()
 }
 
+// Each call the window made, by its action and its key, which a test counts
+const calls: string[] = []
+Object.assign(window, { benchCalls: calls })
+
 // The calls the window sends wait on the manifests, then are answered one at a time in the order sent
 let queue: Promise<void> = Promise.resolve()
 
 type Call = { kind?: unknown, id?: unknown, action?: unknown, args?: unknown }
 
-const bridge: WindowBridge = {
+export const bridge: WindowBridge = {
   send(message) {
     const call = message as Call
     if (call.kind !== 'call' || typeof call.id !== 'number' || typeof call.action !== 'string') return
     const { id, action, args } = call as { id: number, action: string, args: unknown }
+    calls.push(`${action} ${(args as { key?: unknown } | undefined)?.key ?? ''}`.trim())
     queue = queue.then(async () => {
       // Main's own, taken before the router as the window way's actions are (window.ts)
       if (windowAction(action, toWindow)) {
@@ -125,4 +130,6 @@ const deliver = (message: unknown) => setTimeout(() => listeners.forEach(listene
 sink('window', message => deliver(message))
 if (state.maximized === true) startMaximized()
 
-;(window as unknown as { hetu: WindowBridge }).hetu = bridge
+// The page starts itself on the bridge it finds, with the columns. A state in the grid leaves it none and starts it by hand
+// (frame.ts)
+if (state.grid !== true) (window as unknown as { hetu: WindowBridge }).hetu = bridge
