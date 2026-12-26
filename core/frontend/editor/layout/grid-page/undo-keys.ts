@@ -1,4 +1,3 @@
-import { keepHeldKey } from '../../acts.ts'
 import type { GridPage } from './controller.ts'
 
 // The keys that take back what the person did to the windows. Cmd+Z, Ctrl+Z elsewhere than on macOS, takes the last act back
@@ -23,9 +22,7 @@ export function watchKeys(grid: GridPage, mac: boolean, drawn: (act: () => void)
     if (dragging !== null ? !undoes && event.key !== 'Escape' : !undoes || !undo || typesIn(event.target)) return
     event.preventDefault()
     event.stopPropagation()
-    if (event.repeat) return
-    drawn(() => { grid.undo() })
-    // Held on, it takes nothing older back, in the note either
-    keepHeldKey()
+    // Held on, it takes nothing older back. Where the act takes away what holds focus, focus.ts keeps the held key from the note
+    if (!event.repeat) drawn(() => { grid.undo() })
   }, true)
 }
