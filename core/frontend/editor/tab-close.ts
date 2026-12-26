@@ -30,6 +30,8 @@ export type TabCloseParts = {
   acts(): number
   // Whether a press in a frame may still bring focus into it
   pressing(): boolean
+  // Focus to the note in front once no press in a frame can still bring it elsewhere, when nothing holds it by then
+  restLater(): void
   // Runs a move of focus as the page's own, which counts as nothing the human did
   own(move: () => void): void
   // Keeps a key still held from what gets focus next
@@ -91,9 +93,11 @@ export class TabClose {
 
   // A close can wait for a save or a draft. Where the human went on meanwhile, their focus stays, and so does a view they
   // brought in front since, such as one a shortcut opened, with what they type in it. A close gives no focus while a press
-  // in a frame is on its way, which the frame takes
+  // in a frame is on its way, which the frame takes. A press that brought none leaves the note in front focus after
   private async closeOnce(id: string): Promise<void> {
-    const { notes, views, store, show, toNote, viewInMain, focusAt, acts, pressing, own } = this.parts
+    const { notes, views, store, show, toNote, viewInMain, focusAt, acts, own } = this.parts
+    let waits = false
+    const pressing = () => (waits = this.parts.pressing() || waits)
     const before = { current: views.current(), acts: acts(), view: viewInMain() }
     const covered = () => {
       const view = viewInMain()
@@ -111,12 +115,14 @@ export class TabClose {
       if (!notes.opened.has(id)) return
       if (store.snapshot().notices.get(id)?.kind === 'refused') store.setClosed(null)
       if (views.current() === before.current && before.current !== id) own(() => show(id, !left() && !pressing()))
+      if (waits) this.parts.restLater()
       return
     }
     store.dropNotice(id)
     // Its name goes with it
     store.noteChanged(id)
     if (views.current() === null && !wentOn && !pressing()) own(toNote)
+    if (waits) this.parts.restLater()
   }
 
   // The note to its right shows first, else the one to its left, so what is in front changes once and never to none in

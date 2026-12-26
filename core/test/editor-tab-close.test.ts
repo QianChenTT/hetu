@@ -65,6 +65,7 @@ function made(paths: Record<string, { path: string, dirty?: boolean }>, current:
       did.push('to note')
     },
     pressing: () => at.press,
+    restLater: () => did.push('rest later'),
     own: move => {
       ours = true
       move()
@@ -120,7 +121,7 @@ describe('closing a note\'s tab', () => {
       mac: false, notes: { opened: open, close: now, openClosed: async () => '', wanted: () => {} }, store,
       views: { ids: () => [...views], current: () => 'n1', destroy: id => void views.delete(id) },
       drawer: { closed: id => closed.push(id) }, show: () => { throw new Error('the layout failed') },
-      focusAt: () => 'note', viewInMain: () => null, acts: () => 0, pressing: () => false, own: move => move(), uncover: () => {}, heldKey: () => {}, toNote: () => {}, restore: () => {}, failed: () => {},
+      focusAt: () => 'note', viewInMain: () => null, acts: () => 0, pressing: () => false, restLater: () => {}, own: move => move(), uncover: () => {}, heldKey: () => {}, toNote: () => {}, restore: () => {}, failed: () => {},
     })
     await expect(tabs.close('n1')).rejects.toThrow('the layout failed')
     expect([closed, views.has('n1'), did]).toEqual([['n1'], false, []])
@@ -249,7 +250,7 @@ describe('the focus a close moves', () => {
     expect(last.did).toContain('to note')
   })
 
-  it('is none while a press in a frame is on its way', async () => {
+  it('is none while a press in a frame is on its way, and looked at again after', async () => {
     const next = made(three, 'n2')
     next.at.press = true
     await next.tabs.close('n2')
@@ -262,6 +263,10 @@ describe('the focus a close moves', () => {
     stays.at.press = true
     await stays.tabs.close('n2')
     expect(stays.did[0]).toBe('show n2 without focus')
+    for (const { did } of [next, last, stays]) expect(did.at(-1)).toBe('rest later')
+    const none = made(three, 'n2')
+    await none.tabs.close('n2')
+    expect(none.did).not.toContain('rest later')
   })
 })
 
