@@ -298,18 +298,19 @@ describe('a line hidden whole, which has no place on screen for the caret (D-300
     for (const command of [wordBack, lineBack]) expect(press(note(footnotes, definitions, 4), command).doc.toString()).toBe('\n\n[^1]: a\n[^2]: b')
   })
 
-  // A selection's edges are trim's, so a step of Shift with an arrow takes the hidden line in and stops there, the line
-  // break past it left for the next step
-  it('is taken into a selection a step of Shift with an arrow at a time and deleted with it', () => {
+  // A step of Shift with an arrow takes the line break before the hidden line, which goes with no key while the line is
+  // left out, and the next takes the line in with the break past it (EP-19.25)
+  it('is taken into a selection by Shift with an arrow only with the line break on its other side, and deleted with both', () => {
     const once = press(note(setext, underline, 5), shiftRight)
-    expect(selected(once)).toBe('\n==')
-    expect(press(once, del).doc.toString()).toBe('Title\nbody')
+    expect(selected(once)).toBe('\n')
+    expect(press(once, del).doc.toString()).toBe(setext)
     const twice = press(once, shiftRight)
     expect(selected(twice)).toBe('\n==\n')
     expect(press(twice, del).doc.toString()).toBe('Titlebody')
     const up = press(note(setext, underline, 9), shiftLeft)
-    expect(selected(up)).toBe('==\n')
-    expect(press(up, backspace).doc.toString()).toBe('Title\nbody')
+    expect(selected(up)).toBe('\n')
+    expect(press(up, backspace).doc.toString()).toBe(setext)
+    expect(selected(press(up, shiftLeft))).toBe('\n==\n')
   })
 })
 

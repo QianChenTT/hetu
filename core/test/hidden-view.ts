@@ -98,6 +98,7 @@ export async function editorOn(platform: Platform) {
       return settled()
     }
     const made = {
+      view,
       text: now,
       head: () => view.state.selection.main.head,
       // Who the drawer was told made each change
@@ -114,6 +115,16 @@ export async function editorOn(platform: Platform) {
       put: (at: number, userEvent?: string) => act(() => view.dispatch({ selection: { anchor: at }, ...userEvent === undefined ? {} : { userEvent } })),
       press: (key: KeyboardEventInit) => act(() => void view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true }))),
       cut: (span: { from: number, to: number }) => act(() => view.dispatch({ changes: span, selection: { anchor: span.from }, userEvent: 'delete.cut' })),
+      // An event of the page's own, such as a paste, with what it carries. Answers whether nothing took it
+      async tell(type: string, carries: object = {}) {
+        const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), carries)
+        await act(() => void view.contentDOM.dispatchEvent(event))
+        return !event.defaultPrevented
+      },
+      // A key's text as the browser gives it, which puts it in place of the selection when nothing took it
+      async input(text: string) {
+        if (await made.tell('beforeinput', { inputType: 'insertText', data: text })) await made.type(text)
+      },
       type: (char: string) => act(() => view.dispatch({ ...view.state.replaceSelection(char), userEvent: 'input.type' })),
       // Keys typed one at a time, the plugin's marks in after each
       async keys(text: string) {

@@ -11,7 +11,7 @@ import { bareLine, drawnOf } from './hidden-text.ts'
 import type { Rect } from './drag.ts'
 import { lay } from './layers.ts'
 import { carryFrontmatter, markdownLinkAt, markdownSupport } from './markdown.ts'
-import { buried, drawMarks } from './marks.ts'
+import { buried, drawMarks, hullsOf } from './marks.ts'
 import type { Editors } from './note-types.ts'
 import type { EditorStore } from './store.ts'
 import { covered, showsMarkdown, type Table, tablesOf } from './table.ts'
@@ -67,27 +67,13 @@ type Shown = { owner: string, group: string } | { from: number, to: number }
 const sameShown = (a: Shown, b: Shown) => ('group' in a ? 'group' in b && a.owner === b.owner && a.group === b.group : 'from' in b && a.from === b.from && a.to === b.to)
 const reveal = StateEffect.define<Shown[]>()
 
-// The span of each of a plugin's groups, from its first mark to its last, a line style taking its whole line
-function hullsOf(sets: ReadonlyMap<string, readonly Mark[]> | undefined, doc: Text): Map<string, { from: number, to: number }> {
-  const hulls = new Map<string, { from: number, to: number }>()
-  for (const marks of sets?.values() ?? []) {
-    for (const mark of marks) {
-      if (mark.kind === 'task' || mark.kind === 'table' || mark.kind === 'image' || mark.group === undefined || mark.from > doc.length) continue
-      const span = mark.kind === 'line' ? doc.lineAt(mark.from) : mark
-      const hull = hulls.get(mark.group)
-      hulls.set(mark.group, hull === undefined ? { from: span.from, to: span.to } : { from: Math.min(hull.from, span.from), to: Math.max(hull.to, span.to) })
-    }
-  }
-  return hulls
-}
-
 // What an Alt+click at pos shows: the task whose box it is on, each plugin's innermost group whose span holds pos and the
 // cursor put there. Null when it is on no box and pos in no group, so the click goes on as a plain one
 export function revealClick(state: EditorState, pos: number, task: { from: number, to: number } | null = null): TransactionSpec | null {
   const shown: Shown[] = task === null ? [] : [{ from: task.from, to: task.to }]
   for (const [owner, sets] of state.field(pluginMarks).owned) {
     let best: { group: string, size: number } | null = null
-    for (const [group, hull] of hullsOf(sets, state.doc)) {
+    for (const [group, hull] of hullsOf([...sets.values()].flat(), state.doc)) {
       if (pos < hull.from || pos > hull.to) continue
       if (best === null || hull.to - hull.from < best.size) best = { group, size: hull.to - hull.from }
     }
@@ -150,7 +136,7 @@ export const pluginMarks = StateField.define<{ owned: Owned, typed: boolean, sho
     if (shown.length > 0 && (moved || tr.selection !== undefined)) {
       const heads = tr.newSelection.ranges.map(range => range.head)
       const kept = shown.filter(one => {
-        const hull = 'from' in one ? one : hullsOf(owned.get(one.owner), tr.state.doc).get(one.group)
+        const hull = 'from' in one ? one : hullsOf([...owned.get(one.owner)?.values() ?? []].flat(), tr.state.doc).get(one.group)
         return hull !== undefined && heads.some(head => head >= hull.from && head <= hull.to)
       })
       if (kept.length !== shown.length) moved = true
@@ -171,6 +157,8 @@ export const pluginMarks = StateField.define<{ owned: Owned, typed: boolean, sho
       return flat.filter(mark => !out.has(mark) && !covered(drawnTables, mark)
         && ((mark.kind !== 'hide' && mark.kind !== 'widget') || !shown.some(one => 'group' in one && one.owner === owner && one.group === mark.group))
         && (mark.kind !== 'task' || !shown.some(one => 'from' in one && one.from <= mark.from && one.to >= mark.to)))
+        // Two plugins' groups of one name are two elements, and a plugin's rule shows nothing of another's hidden text
+        .map(mark => ({ ...mark, owner, ...'group' in mark && mark.group !== undefined ? { group: `${owner} ${mark.group}` } : {} }))
     })
     if (all.length === 0) return { owned, typed, shown, parsed, drawnTables, drawn: none }
     const { marks, hidden } = drawMarks(all, tr.newDoc, tree)
