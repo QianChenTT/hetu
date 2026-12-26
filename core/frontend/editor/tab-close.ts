@@ -14,13 +14,22 @@ export const CLOSED_SAYS_MS = 8000
 
 export type TabCloseParts = {
   mac: boolean
-  notes: Pick<Notes, 'opened' | 'close' | 'openClosed'>
+  notes: Pick<Notes, 'opened' | 'close' | 'openClosed' | 'wanted'>
   views: Pick<EditorViews, 'ids' | 'current' | 'destroy'>
   drawer: Pick<Drawer, 'closed'>
   store: EditorStore
   // The note as its tab's click shows it, focus left where it is with false
   show(id: string, focus: boolean): void
-  tabHasFocus(id: string): boolean
+  // Where focus is: on the note's tab, in the note or on nothing of the human's, or somewhere they put it
+  focusAt(id: string): 'tab' | 'note' | 'elsewhere'
+  // Whether a view is in front in main, over the current note
+  viewInMain(): boolean
+  // Main shows the current note, or that there is none, in place of any view
+  uncover(): void
+  // How many times the human acted
+  acts(): number
+  // Keeps a key still held from what gets focus next
+  heldKey(): void
   // Focus to the page's own place
   toNote(): void
   // Restore pressed on the note
@@ -29,10 +38,11 @@ export type TabCloseParts = {
   failed(path: string, err: unknown): void
 }
 
-// Mod+W with no Shift and no Alt. The letter typed counts, and the physical key only on a layout that types no Latin
+// Mod+W with no other modifier. The letter typed counts, and the physical key only on a layout that types no Latin
 // letter there: on a French one that key types Z, which is Undo
 export function closesTab(event: Pressed & { code: string }, mac: boolean): boolean {
-  if (!(mac ? event.metaKey : event.ctrlKey) || event.altKey || event.shiftKey) return false
+  const { ctrlKey, metaKey, altKey, shiftKey } = event
+  if (!(mac ? metaKey : ctrlKey) || (mac ? ctrlKey : metaKey) || altKey || shiftKey) return false
   return /^[a-z]$/i.test(event.key) ? event.key.toLowerCase() === 'w' : event.code === 'KeyW'
 }
 
@@ -41,6 +51,8 @@ export class TabClose {
   private readonly closing = new Map<string, Promise<void>>()
   // The tab the row speaks of
   private last: OpenNote | null = null
+  // The ones opening again
+  private readonly reopening = new Set<OpenNote>()
   private timer: ReturnType<typeof setTimeout> | undefined
 
   constructor(parts: TabCloseParts) {
@@ -48,52 +60,71 @@ export class TabClose {
   }
 
   // The page's own key for the current note's tab, taken with no note open too, so it never means the window. A held key
-  // closes one tab and not the next. With focus in a frame it stays the frame's
+  // closes one tab, not the next, and types nothing into the note shown after, its Mod let go of or not. With focus in a frame it stays the frame's
   key(event: Pressed & Pick<KeyboardEvent, 'code' | 'isTrusted' | 'repeat' | 'preventDefault' | 'stopPropagation'>): void {
     if (!event.isTrusted || !closesTab(event, this.parts.mac)) return
     event.preventDefault()
     event.stopPropagation()
+    if (event.repeat) return
+    this.parts.heldKey()
     const current = this.parts.views.current()
-    if (!event.repeat && current !== null) void this.close(current)
+    if (current !== null) void this.close(current)
   }
 
-  // One close at a time of a tab, a second one while it waits is the same
+  // One close at a time of a tab, a second one while it waits is the same, asked again
   close(id: string): Promise<void> {
     const under = this.closing.get(id)
-    if (under !== undefined) return under
+    if (under !== undefined) {
+      this.parts.notes.wanted(id, false)
+      return under
+    }
     const closing = this.closeOnce(id).finally(() => this.closing.delete(id))
     this.closing.set(id, closing)
     return closing
   }
 
+  // A close can wait for a save or a draft. Where the human went on meanwhile, their focus stays, and so does a view they
+  // brought in front since, such as one a shortcut opened, with what they type in it
   private async closeOnce(id: string): Promise<void> {
-    const { notes, views, store, show, toNote } = this.parts
-    const before = views.current()
+    const { notes, views, store, show, toNote, viewInMain, focusAt, acts } = this.parts
+    const before = { current: views.current(), acts: acts(), view: viewInMain() }
+    const covered = () => !before.view && viewInMain()
+    const left = () => covered() || (focusAt(id) === 'elsewhere' && acts() !== before.acts)
+    let wentOn = false
     const went = await notes.close(id, note => {
-      this.go(id)
+      wentOn = left()
+      this.go(id, covered(), !wentOn && focusAt(id) !== 'tab')
       if (note.dirty) this.say(note)
     })
     if (!went) {
-      // Its notice says why, which only the note on screen shows
-      if (notes.opened.has(id) && views.current() === before && before !== id) show(id, true)
+      // Its notice says why, which only the note on screen shows and a closed tab's word would hide
+      if (!notes.opened.has(id)) return
+      if (store.snapshot().notices.get(id)?.kind === 'refused') store.setClosed(null)
+      if (views.current() === before.current && before.current !== id) show(id, !left())
       return
     }
     store.dropNotice(id)
     // Its name goes with it
     store.noteChanged(id)
-    if (views.current() === null) toNote()
+    if (views.current() === null && !wentOn) toNote()
   }
 
   // The note to its right shows first, else the one to its left, so what is in front changes once and never to none in
-  // between. The view goes next and the drawer is told last, once the instance is no longer among the open ones. Each is
-  // done whatever the one before threw, so no tab is left half closed
-  private go(id: string): void {
-    const { views, drawer, show, tabHasFocus } = this.parts
+  // between. Behind a view that covers it, it only becomes the current one. The view goes next and the drawer is told
+  // last, once the instance is no longer among the open ones. Each is done whatever the one before threw, so no tab is
+  // left half closed
+  private go(id: string, covered: boolean, focus: boolean): void {
+    const { views, drawer, store, show, uncover } = this.parts
     const ids = views.ids()
     const at = ids.indexOf(id)
     const next = ids[at + 1] ?? ids[at - 1]
     try {
-      if (views.current() === id && next !== undefined) show(next, !tabHasFocus(id))
+      if (views.current() === id) {
+        if (next === undefined) {
+          if (!covered) uncover()
+        } else if (covered) store.setCurrent(next)
+        else show(next, focus)
+      }
     } finally {
       try {
         views.destroy(id)
@@ -110,18 +141,22 @@ export class TabClose {
     this.timer = setTimeout(() => this.parts.store.setClosed(null), CLOSED_SAYS_MS)
   }
 
-  // The note the row speaks of, with the text its tab closed with back in it when nothing changed since, else offered
+  // The note the row speaks of, with the text its tab closed with back in it when nothing changed since, else offered.
+  // Pressed again while it opens, nothing more. The row may speak of another tab once it opened
   async reopen(): Promise<void> {
-    const { last } = this
+    const { last, reopening } = this
     const { notes, store, show, restore, failed } = this.parts
-    if (last === null || store.snapshot().closed === null) return
+    if (last === null || store.snapshot().closed === null || reopening.has(last)) return
+    reopening.add(last)
     try {
       const id = await notes.openClosed(last)
-      store.setClosed(null)
+      if (this.last === last) store.setClosed(null)
       show(id, true)
       if (takesBack(notes.opened.get(id), last)) restore(id)
     } catch (err) {
       failed(last.path, err)
+    } finally {
+      reopening.delete(last)
     }
   }
 }

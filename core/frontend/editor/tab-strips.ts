@@ -1,3 +1,4 @@
+import { keepHeldKey } from './acts.ts'
 import { Layer, type OpenLayers } from '../ui/open-layers.ts'
 import type { Rect } from './drag.ts'
 import { lay } from './lay.ts'
@@ -236,7 +237,7 @@ export class TabStrips {
         row.setAttribute('role', 'menuitem')
         row.tabIndex = -1
         row.dataset.of = each.of
-        if (each.title.kind === 'view') row.textContent = `${each.title.owner} · ${each.title.name}`
+        if (each.title.kind === 'view') row.append(part('tab-viewname', `${each.title.owner} · ${each.title.name}`))
         else if (each.title.note !== null) {
           const { folder, file } = each.title.note
           const name = part('tab-name', `${folder}${file}`)
@@ -256,7 +257,9 @@ export class TabStrips {
         row.addEventListener('keydown', event => {
           if (!event.isTrusted || (event.key !== 'Enter' && event.key !== ' ')) return
           event.preventDefault()
-          if (!event.repeat) pick()
+          if (event.repeat) return
+          keepHeldKey()
+          pick()
         })
         return row
       }))

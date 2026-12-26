@@ -36,7 +36,7 @@ export class StartNotes {
   // shown hears of the one kept last of those opened and whether a later core.security pass opened it. A path refused
   // with no word on where its note is keeps its entry and is tried once more on the next core.security, as is a list
   // refused here
-  async reopen(shown: (instance: string, late: boolean) => void): Promise<void> {
+  async openDrafts(shown: (instance: string, late: boolean) => void): Promise<void> {
     const late = (instance: string) => shown(instance, true)
     const refused: string[] = []
     const listed = await this.parts.list()

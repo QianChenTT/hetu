@@ -42,6 +42,11 @@ export class NoteRefused extends Error {
   }
 }
 
+// Whether an open may go on once the luoshu resolved its path. reads judges it for a plugin, none for the human
+export async function allowed(resolved: string, reads: ((resolved: string) => Promise<boolean>) | undefined): Promise<void> {
+  if (reads !== undefined && !(await reads(resolved))) throw new NoteRefused('not-granted')
+}
+
 export type OpenNote = {
   readonly instance: string
   // The path the luoshu resolved, never the spelling it was opened under, the new one once hetu moved the note

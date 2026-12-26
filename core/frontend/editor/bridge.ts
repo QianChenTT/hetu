@@ -205,6 +205,7 @@ export class Drawer {
     this.viewports.delete(instance)
     for (const conn of this.connections.values()) {
       conn.marked.delete(instance)
+      conn.sets.delete(instance)
       this.tellClosed(conn, instance)
     }
   }

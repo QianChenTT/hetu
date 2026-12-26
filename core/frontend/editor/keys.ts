@@ -28,5 +28,8 @@ export function tabTarget(key: string, at: number, count: number): number | null
   return null
 }
 
+// Whether a key closes the focused tab. The key a Mac's keyboard labels delete sends Backspace
+export const closesFocusedTab = (key: string, mac: boolean): boolean => key === 'Delete' || (mac && key === 'Backspace')
+
 // Whether a key picks the focused tab
 export const picksTab = (key: string): boolean => key === 'Enter' || key === ' '

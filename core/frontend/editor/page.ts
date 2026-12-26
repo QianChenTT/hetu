@@ -89,7 +89,11 @@ function start(bridge: WindowBridge): void {
           drawMenuSoon()
         },
         arranged: arrangement => settings.keepArrangement(arrangement),
-        showNote,
+        // A tab picked while it closes stays
+        showNote: id => {
+          theNotes.wanted(id, true)
+          showNote(id)
+        },
         focusOpened: (instance, node) => shortcutViews.opened(instance, node),
         // A post that lands answers null, so a missing Frames has to be told apart from it
         post: (owner, instance, data) => (frames === null ? 'unavailable' : frames.post(owner, instance, data)),
@@ -137,6 +141,7 @@ function start(bridge: WindowBridge): void {
     {
       ui,
       editors: views, frames: theFrames,
+      mac,
       titles: {
         view: id => {
           const held = ui.views.get(id)
@@ -156,7 +161,8 @@ function start(bridge: WindowBridge): void {
           ui.state({ ...geometry, views: ui.views.list(settings.value.favorites), editors: views.ids(), current: views.current() })
           shortcutViews.placed()
         },
-        viewsShownChanged: () => drawMenuSoon(), tabFocusLost: focusNote,
+        viewsShownChanged: () => drawMenuSoon(),
+        restFocus: tab => moveFocus('rest', () => (tab === null ? focusNote() : tab.focus())),
       },
     },
   )
@@ -323,7 +329,12 @@ function start(bridge: WindowBridge): void {
 
   const tabs = new TabClose({
     mac, notes: theNotes, views, drawer: theDrawer, store, show: showNote, toNote: focusNote, failed: openFailed,
-    tabHasFocus: id => document.activeElement?.closest<HTMLElement>('.hetu-title')?.dataset.of === id,
+    viewInMain: () => ui.viewInMain(), uncover: () => ui.noteOpened(), acts: () => acts, heldKey: keepHeldKey,
+    focusAt: id => {
+      const active = document.activeElement
+      if (active === null || active === document.body || active === title.current || active.closest('.editor') !== null) return 'note'
+      return active.closest<HTMLElement>('.hetu-title')?.dataset.of === id ? 'tab' : 'elsewhere'
+    },
     restore: id => noteActions.restore(id),
   })
 
@@ -508,8 +519,6 @@ function start(bridge: WindowBridge): void {
     coreKey(core)
   }, true)
 
-  window.addEventListener('keydown', event => tabs.key(event), true)
-
   ownEditsOnly(window)
   // What the human does after a click on a link mark, which ends the open it gave or the note's focus, or after a drop
   function acted(how: 'press' | 'key'): void {
@@ -521,6 +530,7 @@ function start(bridge: WindowBridge): void {
   }, true)
   window.addEventListener('keydown', event => {
     if (keyActs(event, mac)) acted('key')
+    tabs.key(event)
   }, true)
   for (const type of ['beforeinput', 'compositionstart']) window.addEventListener(type, event => void (textActs(event) && acts++), true)
   theFrames.onPress = () => acted('press')
@@ -656,7 +666,7 @@ function start(bridge: WindowBridge): void {
     ui.arrangementLoaded(settings.arrangement)
     // The notes holding drafts open beside whatever the human works in, with no focus. The one kept last becomes current
     // only with none current, and one that came late never takes the place of a view in front in main
-    void theNotes.reopen((id, late) => {
+    void theNotes.openDrafts((id, late) => {
       if (late && ui.viewInMain()) theLayers.schedule()
       else if (views.current() === null) views.show(id, false)
     })

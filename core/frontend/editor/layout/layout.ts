@@ -112,8 +112,8 @@ export function startLayout(options: LayoutOptions): Layout {
     state(next) {
       const before = state?.current
       state = next
-      // A note the human opened shows in main
-      if (before !== undefined && before !== state.current) arrangement.active.main = null
+      // A note the human opened shows in main. Another one current only as the one before it closed takes no view's place
+      if (before !== undefined && before !== state.current && (before === null || state.editors.includes(before))) arrangement.active.main = null
       draw()
     },
 

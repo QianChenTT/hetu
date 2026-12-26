@@ -5,6 +5,8 @@ import type { OpenNote } from './note-types.ts'
 
 export type CloseParts = {
   isOpen(note: OpenNote): boolean
+  // The human asked for the note since
+  stays(): boolean
   // What is under way on the tab: a save, a move's read or its draft work. Undefined with none
   underWay(note: OpenNote): Promise<unknown> | undefined
   // Puts on disk what only the tab holds. False when it couldn't be, which the human was told
@@ -17,7 +19,7 @@ export type CloseParts = {
 // with nothing awaited between, so no key and no save comes in the middle. False when the tab stays
 export async function closeKept(note: OpenNote, parts: CloseParts, go: (note: OpenNote) => void): Promise<boolean> {
   let kept: number | null = null
-  while (parts.isOpen(note)) {
+  while (parts.isOpen(note) && !parts.stays()) {
     const work = parts.underWay(note)
     if (work !== undefined) {
       // One that failed told whoever asked for it, and what it left unsaved is kept below
