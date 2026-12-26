@@ -335,7 +335,7 @@ function start(bridge: WindowBridge): void {
   const tabs = new TabClose({
     mac, notes: theNotes, views, drawer: theDrawer, store, show: showNote, toNote: focusNote, failed: openFailed,
     viewInMain: () => ui.viewInMain(), uncover: () => ui.noteOpened(), acts: () => acts, heldKey: keepHeldKey,
-    pressing: () => theFrames.pressOnItsWay(), own: move => moveFocus('rest', move),
+    pressing: () => theFrames.pressOnItsWay(), restLater: () => void restFocus(focusNote), own: move => moveFocus('rest', move),
     focusAt: id => {
       const active = document.activeElement
       if (active === null || active === document.body || active === title.current || active.closest('.editor') !== null) return 'note'
@@ -418,15 +418,15 @@ function start(bridge: WindowBridge): void {
   }
 
   // The open can come before the page sees focus reach the frame the press was in. The body holds it until then, as it
-  // does when that frame went, so focus is read a task later and rests on the title only once no press in a frame on
-  // screen can still bring it there. The note gone from main hears no key meanwhile
-  async function restFocus(): Promise<void> {
+  // does when that frame went, so focus is read a task later and rests on the title, or where rest puts it, only once no
+  // press in a frame on screen can still bring it there. The note gone from main hears no key meanwhile
+  async function restFocus(rest = () => title.current?.focus()): Promise<void> {
     for (let wait = 0; ; wait = FOCUS_WATCH_MS) {
       await pass(wait)
       // Placed by now, so the frame the press was in is hidden if main showed it
       const held = document.activeElement
       if (held === null || (held !== document.body && held.checkVisibility())) return
-      if (!theFrames.pressOnItsWay()) return moveFocus('rest', () => title.current?.focus())
+      if (!theFrames.pressOnItsWay()) return moveFocus('rest', rest)
       if (held instanceof HTMLElement && held.localName !== 'iframe') held.blur()
     }
   }
