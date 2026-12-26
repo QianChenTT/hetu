@@ -22,12 +22,16 @@ export type TabCloseParts = {
   show(id: string, focus: boolean): void
   // Where focus is: on the note's tab, in the note or on nothing of the human's, or somewhere they put it
   focusAt(id: string): 'tab' | 'note' | 'elsewhere'
-  // Whether a view is in front in main, over the current note
-  viewInMain(): boolean
+  // The view in front in main, over the current note, null with none
+  viewInMain(): string | null
   // Main shows the current note, or that there is none, in place of any view
   uncover(): void
   // How many times the human acted
   acts(): number
+  // Whether a press in a frame may still bring focus into it
+  pressing(): boolean
+  // Runs a move of focus as the page's own, which counts as nothing the human did
+  own(move: () => void): void
   // Keeps a key still held from what gets focus next
   heldKey(): void
   // Focus to the page's own place
@@ -86,29 +90,33 @@ export class TabClose {
   }
 
   // A close can wait for a save or a draft. Where the human went on meanwhile, their focus stays, and so does a view they
-  // brought in front since, such as one a shortcut opened, with what they type in it
+  // brought in front since, such as one a shortcut opened, with what they type in it. A close gives no focus while a press
+  // in a frame is on its way, which the frame takes
   private async closeOnce(id: string): Promise<void> {
-    const { notes, views, store, show, toNote, viewInMain, focusAt, acts } = this.parts
+    const { notes, views, store, show, toNote, viewInMain, focusAt, acts, pressing, own } = this.parts
     const before = { current: views.current(), acts: acts(), view: viewInMain() }
-    const covered = () => !before.view && viewInMain()
+    const covered = () => {
+      const view = viewInMain()
+      return view !== null && view !== before.view
+    }
     const left = () => covered() || (focusAt(id) === 'elsewhere' && acts() !== before.acts)
     let wentOn = false
     const went = await notes.close(id, note => {
       wentOn = left()
-      this.go(id, covered(), !wentOn && focusAt(id) !== 'tab')
+      this.go(id, covered(), !wentOn && !pressing() && focusAt(id) !== 'tab')
       if (note.dirty) this.say(note)
     })
     if (!went) {
       // Its notice says why, which only the note on screen shows and a closed tab's word would hide
       if (!notes.opened.has(id)) return
       if (store.snapshot().notices.get(id)?.kind === 'refused') store.setClosed(null)
-      if (views.current() === before.current && before.current !== id) show(id, !left())
+      if (views.current() === before.current && before.current !== id) own(() => show(id, !left() && !pressing()))
       return
     }
     store.dropNotice(id)
     // Its name goes with it
     store.noteChanged(id)
-    if (views.current() === null && !wentOn) toNote()
+    if (views.current() === null && !wentOn && !pressing()) own(toNote)
   }
 
   // The note to its right shows first, else the one to its left, so what is in front changes once and never to none in
@@ -116,16 +124,16 @@ export class TabClose {
   // last, once the instance is no longer among the open ones. Each is done whatever the one before threw, so no tab is
   // left half closed
   private go(id: string, covered: boolean, focus: boolean): void {
-    const { views, drawer, store, show, uncover } = this.parts
+    const { views, drawer, store, show, uncover, own } = this.parts
     const ids = views.ids()
     const at = ids.indexOf(id)
     const next = ids[at + 1] ?? ids[at - 1]
     try {
       if (views.current() === id) {
         if (next === undefined) {
-          if (!covered) uncover()
+          if (!covered) own(uncover)
         } else if (covered) store.setCurrent(next)
-        else show(next, focus)
+        else own(() => show(next, focus))
       }
     } finally {
       try {
@@ -156,6 +164,8 @@ export class TabClose {
       show(id, true)
       if (takesBack(notes.opened.get(id), last)) restore(id)
     } catch (err) {
+      // The tab made for it, when one was, ended the row
+      if (this.last === last) this.say(last)
       failed(last.path, err)
     } finally {
       reopening.delete(last)

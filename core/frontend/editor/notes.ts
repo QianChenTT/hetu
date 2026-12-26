@@ -5,6 +5,7 @@ import type { CoreLink, Reply } from './link.ts'
 import { closeKept } from './note-close.ts'
 import { saveAll } from './note-quit.ts'
 import { allowed, type Editors, type NoteNotice, NoteRefused, type OpenNote, type Read, type SaveRefusedNotice } from './note-types.ts'
+import { openClosed } from './note-reopen.ts'
 import { landedDraft, StartNotes } from './note-start.ts'
 import { ReadOrder } from './read-order.ts'
 
@@ -169,35 +170,13 @@ export class Notes extends DraftSpace {
     return note.instance
   }
 
-  // The note of a tab that closed, with the draft it closed with offered. Where another tab or another note is at the path
-  // by now, as after a move, a link or a rename of its case only, a gone tab beside it offers the draft
-  async openClosed({ path, gone, stored }: OpenNote): Promise<string> {
-    let elsewhere = false
-    const here = async (resolved: string) => !(elsewhere = resolved !== path)
-    const at = gone && this.byPath.has(path) ? null : await this.open(path, here).catch((err: unknown) => {
-      return elsewhere || (err as NoteRefused).code === 'not-found' ? null : Promise.reject(err)
-    })
-    const instance = at ?? await this.openGone(path, true) as string
-    const note = this.opened.get(instance)
-    if (note !== undefined && stored !== null) await this.step(note, () => this.offerThat(note, stored))
-    return instance
-  }
-
-  // That very draft offered on the tab, in place of another the path holds, which is offered once it is answered
-  private async offerThat(note: OpenNote, draft: Draft): Promise<void> {
-    if ([note.draft, note.dirty ? note.stored : null].some(held => held !== null && sameDraft(held, draft))) return
-    let unread = false
-    for (const key of [note.key, offerKey(note.key), note.goneKey, offerKey(note.goneKey)]) {
-      const kept = await this.keptAt(key, note.path)
-      unread ||= kept === undefined
-      if (kept?.some(each => sameDraft(each, draft)) !== true) continue
-      if (note.draft !== null && note.loose && !await this.offerOver(note, note.draft)) break
-      if (key === note.key) note.apart = true
-      note.draft = draft
-      note.draftFrom = key
-      return this.offer(note)
-    }
-    if (unread || note.loose) throw new NoteRefused('failed')
+  // The note of a tab that closed, with the draft it closed with offered
+  openClosed(closed: OpenNote): Promise<string> {
+    return openClosed({
+      named: path => this.byPath.has(path), open: (path, here) => this.open(path, here), openBeside: path => this.openGone(path, true),
+      note: instance => this.opened.get(instance), step: (note, work) => this.step(note, work), keptAt: (key, path) => this.keptAt(key, path),
+      offerOver: (note, over) => this.offerOver(note, over), offer: note => this.offer(note),
+    }, closed)
   }
 
   // The tab closed once nothing typed in it can be lost. go takes it from the page in the moment the notes forget it.
@@ -470,11 +449,13 @@ export class Notes extends DraftSpace {
     this.editors.replace(instance, read.text, true)
     note.dirty = false
     note.edits.clear()
-    await this.step(note, () => {
+    await this.step(note, async () => {
       // Its key holds the text the reload took over, the tab's no more
       note.stored = null
       note.apart = true
-      return this.offerDraft(note)
+      // The text only the offer holds goes to disk before another takes its place, else the offer stays
+      if (note.draft !== null && note.loose && !await this.offerOver(note, note.draft)) return
+      await this.offerDraft(note)
     })
   }
 

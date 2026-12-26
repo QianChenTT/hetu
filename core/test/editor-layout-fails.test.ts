@@ -50,10 +50,10 @@ describe("the drawer's layout failing", () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const { ui, state } = drawn()
     ui.viewDropped('v1', 'main', 0, 0)
-    expect(ui.viewInMain()).toBe(true)
+    expect(ui.viewInMain()).toBe('kanban/board')
     failing.add('state')
     ui.state(state(1300))
-    expect(ui.viewInMain()).toBe(false)
+    expect(ui.viewInMain()).toBeNull()
   })
 
   const calls: [string, (ui: UiPort) => void][] = [
@@ -86,7 +86,7 @@ describe("the drawer's layout failing", () => {
     const before = told.changed
     ui.placesRefused(new Error('a box it holds nowhere'))
     expect(ui.drawing()).toBe(null)
-    expect(ui.viewInMain()).toBe(false)
+    expect(ui.viewInMain()).toBeNull()
     expect(told.changed).toBe(before + 1)
     expect(String(logged.mock.calls[0]?.join(' '))).toContain('a box it holds nowhere')
     // The plain layout's own sizes ask for nothing new, or the two would draw in turn for good
