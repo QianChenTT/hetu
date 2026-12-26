@@ -95,4 +95,34 @@ describe("the drawer's layout failing", () => {
     ui.state(state(1200))
     expect(ui.drawing()).toBe('hetu')
   })
+
+  it('hears new sizes again once its places were laid, though nothing else changed since they were refused', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { ui, state } = drawn()
+    ui.placesRefused(new Error('a box it holds nowhere'))
+    ui.state(state(1400))
+    // The human's own act draws it again, and its places are laid
+    ui.viewDropped('v1', 'right', 1, 0)
+    expect(ui.drawing()).toBe('hetu')
+    failing.add('state')
+    ui.state({ ...state(1400), slots: { s: { width: 300, height: 900 } } })
+    expect(ui.drawing()).toBe(null)
+  })
+})
+
+describe('a layout given in the columns\' place', () => {
+  it('is told who asked for a view: the human by a menu, or the plugin itself', async () => {
+    const asked: unknown[][] = []
+    const quiet = () => {}
+    const ui = new UiPort({
+      send: quiet, reach: async () => ({ read: false, list: false, verbs: [] }), normal: key => key, reserved: () => false,
+      hooks: { drawn: quiet, changed: quiet, arranged: quiet, showNote: quiet, focusOpened: quiet, post: () => null, open: async () => {} },
+      layout: () => ({ loaded: quiet, state: quiet, drop: quiet, noteOpened: quiet, viewInMain: () => null, open: (...args) => void asked.push(args), close: quiet, resized: quiet, event: quiet }),
+    })
+    ui.views.declared([board])
+    ui.held('kanban', ['ui.view'])
+    ui.openView('v1')
+    await ui.answer('kanban', { v: 1, kind: 'call', id: 1, verb: 'view.open', args: { view: 'board' } }, quiet)
+    expect(asked).toEqual([['v1', undefined], ['v2', 'plugin']])
+  })
 })
