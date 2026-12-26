@@ -136,6 +136,40 @@ describe.skipIf(drivenApp !== undefined)('the notice of a note once its save lan
     expect(await readFile(file, 'utf8')).toBe('theirs again')
   })
 
+  // EP-19.47
+  it('of an outside change stays before the next draft offered by a Discard still under way, which comes back with Keep mine', async () => {
+    const { editor, file, bar } = await typed()
+    const press = (name: string) => bar.getByRole('button', { name })
+    // Two texts a Reload took over, the later one offered
+    for (const [typedOn, theirs] of [[' typed', 'theirs'], [' one', 'theirs again']] as const) {
+      await editor.keyboard.type(typedOn)
+      await writeFile(file, theirs)
+      await until(() => press('Reload').isVisible())
+      await press('Reload').click()
+      await until(() => press('Restore').isVisible())
+      await caretAt(editor, theirs.length)
+    }
+    await on(editor, page => page.hold('storage.get'))
+    await press('Discard').click()
+    await until(async () => (await on(editor, page => page.held())).length > 0)
+    await caretAt(editor, 'theirs again'.length)
+    await editor.keyboard.type('!')
+    await writeFile(file, 'theirs last')
+    await until(() => press('Keep mine').isVisible())
+    await on(editor, page => page.release(false))
+    // The new text's draft goes after the Discard's work on the drafts, so the Discard ended by then
+    await until(async () => (await on(editor, page => page.answered())).some(each => each.action === 'storage.set' && each.text === 'theirs again!'))
+    await settle(editor)
+    expect(await press('Keep mine').isVisible()).toBe(true)
+    await press('Keep mine').click()
+    await until(() => press('Restore').isVisible())
+    expect(await readFile(file, 'utf8')).toBe('theirs last')
+    await editor.keyboard.press('ControlOrMeta+s')
+    await until(async () => (await readFile(file, 'utf8')) === 'theirs again!')
+    await press('Restore').click()
+    await until(async () => (await editor.locator('.cm-content').innerText()).includes('hello typed'))
+  })
+
   // EP-19.61
   it('answered with Reload keeps what is typed until the note is read, which Restore brings back', async () => {
     const { editor, file, bar } = await typed()

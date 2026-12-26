@@ -3742,6 +3742,145 @@ describe('a draft offer not answered as a save lands', () => {
   })
 })
 
+// EP-19.47: an outside change is answered first, so an offer that comes up outside a save waits for its answer too
+describe('a draft offer that comes while a change from outside is not answered', () => {
+  const draft = (text: string, at: number) => ({ path: 'a.md', base: 'v-note a', text, at, edits: [] })
+
+  // A note open with what is in kept offered, text typed on it. held keeps the storage's answers to one verb back
+  async function typed(kept: Record<string, unknown>) {
+    const window = started()
+    const { notes, views, core, space, store } = window
+    for (const [key, value] of Object.entries(kept)) space.set(key, value)
+    const instance = await notes.open('a.md')
+    const up = () => store.snapshot().notices.get(instance)
+    const type = (text: string) => {
+      views.type(instance, text)
+      notes.changed(instance)
+    }
+    const held = (verb: 'storage.set' | 'storage.delete') => {
+      const answer = core.answers[verb]!
+      const gate = Promise.withResolvers<void>()
+      core.answers[verb] = async (args, sent) => {
+        await gate.promise
+        return answer(args, sent)
+      }
+      return () => gate.resolve()
+    }
+    const outside = async () => {
+      window.saveOutside('a.md', 'theirs')
+      core.event('luoshu.outside', 'a.md')
+      await flush()
+      expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md' })
+    }
+    // As the page does at the press
+    const keepMine = () => {
+      notes.keepMine(instance)
+      store.dropNotice(instance)
+      notes.offerAgain(instance)
+    }
+    return { ...window, instance, up, type, held, outside, keepMine }
+  }
+
+  it('waits behind it when a Discard still under way finds another, and comes once Keep mine answered it', async () => {
+    const { notes, store, space, files, type, held, outside, keepMine, up, instance } = await typed({
+      [keyOf('a.md')]: draft('newer', 500), [offerKeyOf('a.md')]: [draft('older', 400)],
+    })
+    expect(up()).toMatchObject({ kind: 'draft', at: 500 })
+    type('mine')
+    const release = held('storage.delete')
+    store.dropNotice(instance)
+    const discarded = notes.discard(instance)
+    await flush()
+    await outside()
+    release()
+    await discarded
+    expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md' })
+    expect(JSON.stringify(space.get(offerKeyOf('a.md')))).toContain('older')
+    keepMine()
+    expect(up()).toMatchObject({ kind: 'draft', at: 400 })
+    expect(await notes.save(instance)).toBe('saved')
+    expect(files.get('a.md')?.text).toBe('mine')
+    expect(JSON.stringify([...space.values()])).toContain('older')
+  })
+
+  it('waits behind it when a Restore still under way finds another, and comes once Keep mine answered it', async () => {
+    const { notes, store, space, files, held, outside, keepMine, up, instance } = await typed({
+      [keyOf('a.md')]: draft('newer', 500), [offerKeyOf('a.md')]: [draft('older', 400)],
+    })
+    const release = held('storage.set')
+    notes.restore(instance)
+    store.dropNotice(instance)
+    await flush()
+    await outside()
+    release()
+    await flush()
+    expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md' })
+    expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'newer' })
+    expect(JSON.stringify(space.get(offerKeyOf('a.md')))).toContain('older')
+    keepMine()
+    expect(up()).toMatchObject({ kind: 'draft', at: 400 })
+    expect(await notes.save(instance)).toBe('saved')
+    expect(files.get('a.md')?.text).toBe('newer')
+    expect(JSON.stringify([...space.values()])).toContain('older')
+  })
+
+  // A note whose draft couldn't be read as it opened, so the first draft kept of what is typed finds it
+  async function unread() {
+    const window = started()
+    const { core, space } = window
+    space.set(keyOf('a.md'), draft('older', 400))
+    const get = core.answers['storage.get']!
+    core.answers['storage.get'] = () => ({ ok: false, refusal: { code: 'failed' } })
+    const instance = await window.notes.open('a.md')
+    core.answers['storage.get'] = get
+    const up = () => window.store.snapshot().notices.get(instance)
+    expect(up()).toBeUndefined()
+    window.views.type(instance, 'mine')
+    window.notes.changed(instance)
+    window.saveOutside('a.md', 'theirs')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md' })
+    await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+    return { ...window, instance, up }
+  }
+
+  it('waits behind it when keeping the typed text finds one, and comes after the text a Reload took over', async () => {
+    const { notes, store, views, space, files, up, instance } = await unread()
+    expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md' })
+    expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'mine' })
+    expect(JSON.stringify(space.get(offerKeyOf('a.md')))).toContain('older')
+    store.dropNotice(instance)
+    await notes.reload(instance)
+    expect(views.texts.get(instance)).toBe('theirs')
+    expect(up()).toMatchObject({ kind: 'draft', at: 1000 })
+    store.dropNotice(instance)
+    await notes.discard(instance)
+    expect(up()).toMatchObject({ kind: 'draft', at: 400, another: true })
+    expect(files.get('a.md')?.text).toBe('theirs')
+  })
+
+  it('comes once a notice that took the outside one\'s place is dismissed, and a later one waits for nothing', async () => {
+    const { notes, store, core, up, instance, type, held, outside } = await typed({
+      [keyOf('a.md')]: draft('newer', 500), [offerKeyOf('a.md')]: [draft('older', 400)],
+    })
+    type('mine')
+    await outside()
+    core.answers['storage.set'] = () => ({ ok: false, refusal: { code: 'failed', reason: 'quota' } })
+    await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+    expect(up()).toMatchObject({ kind: 'refused' })
+    store.dropNotice(instance)
+    notes.offerAgain(instance)
+    expect(up()).toMatchObject({ kind: 'draft', at: 500 })
+    const release = held('storage.delete')
+    store.dropNotice(instance)
+    const discarded = notes.discard(instance)
+    release()
+    await discarded
+    expect(up()).toMatchObject({ kind: 'draft', at: 400 })
+  })
+})
+
 // EP-19.61: a Reload puts the file's text over the buffer only once all that is in it is kept
 describe('text that comes into the tab while a Reload reads the note', () => {
   const texts = (space: Map<string, unknown>) => JSON.stringify([...space.values()])
