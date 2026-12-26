@@ -75,9 +75,9 @@ const placement = (mayShow: () => boolean) => ({
   mayShow,
 })
 
-// What the editor page says of its frames, its views' keys and its theme, which main keeps. false for any other action
-function pageWord(call: Call, parts: { views: ViewFiles, viewKeys: Map<string, ReadonlySet<string>>, recording: () => Recording | null }): boolean {
-  const { views, viewKeys } = parts
+// What the editor page says of its frames, its views' keys and shortcuts and its theme, which main keeps. false for any other action
+function pageWord(call: Call, parts: { views: ViewFiles, viewKeys: Map<string, ReadonlySet<string>>, shortcuts: Set<string>, recording: () => Recording | null }): boolean {
+  const { views, viewKeys, shortcuts } = parts
   if (call.action === 'editor.frameGone') {
     const { url, navigated } = call.args as { url: string, navigated: boolean }
     const gone = views.gone(url)
@@ -89,6 +89,9 @@ function pageWord(call: Call, parts: { views: ViewFiles, viewKeys: Map<string, R
     const { plugin, keys } = call.args as { plugin: string, keys: string[] }
     if (keys.length === 0) viewKeys.delete(plugin)
     else viewKeys.set(plugin, new Set(keys))
+  } else if (call.action === 'editor.shortcuts') {
+    shortcuts.clear()
+    for (const key of (call.args as { keys: string[] }).keys) shortcuts.add(key)
   } else if (call.action === 'editor.theme') {
     // Served at the root of each frame's ticket. Only the editor window draws frames
     if (call.caller.kind === 'window' && call.caller.role === 'editor') views.theme((call.args as { variables: Record<string, string> }).variables)
@@ -196,6 +199,8 @@ async function start(): Promise<void> {
     const views = new ViewFiles()
     // The keys each plugin's views bound, as the editor page last sent them, for keys pressed in that plugin's frames
     const viewKeys = new Map<string, ReadonlySet<string>>()
+    // The shortcuts views declare, as the page last sent them, for keys pressed in any plugin's frame
+    const shortcuts = new Set<string>()
     // The router and the plugins manager exist once the core is wired, before any worker starts
     let router: Router | null = null
     let pluginsManager: PluginsManager | null = null
@@ -366,7 +371,7 @@ async function start(): Promise<void> {
             return dropped
           }
           if (call.action === 'app.drawn') return trusted.drew(call.caller, call.args as DrawnWord)
-          if (pageWord(call, { views, viewKeys, recording: () => recording })) return null
+          if (pageWord(call, { views, viewKeys, shortcuts, recording: () => recording })) return null
           // On the calling window alone
           if (isWindowButton(call.action)) return pressButton(call.action, callerWindow(call.caller, { editor: editor ?? null, trusted: trusted.window as BrowserWindow | null }), quitting.started())
           beforeWindowAction(pluginsManager, call.action, call.args)
@@ -422,8 +427,7 @@ async function start(): Promise<void> {
       contents.ipc.on('hetu:own-edit', (event, told: unknown) => fromPage(event) && pageEdit(told, contents))
       // macOS's edited dot, which follows the note in front as the page told it until a quit starts. Nothing elsewhere
       contents.ipc.on('hetu:edited', (event, told: { edited?: unknown } | null) => {
-        if (!checkSender(event.senderFrame as SenderFrame | null, contents.mainFrame, 'editor')) return
-        if (!window.isDestroyed()) window.setDocumentEdited(told?.edited === true && !quitting.started())
+        if (fromPage(event) && !window.isDestroyed()) window.setDocumentEdited(told?.edited === true && !quitting.started())
       })
       // A frame's drag token ends with the page that framed it
       const unloaded = () => {
@@ -434,6 +438,7 @@ async function start(): Promise<void> {
         drawers.unloaded(contents)
         views.unloaded()
         viewKeys.clear()
+        shortcuts.clear()
         images.unloaded()
         dragTokens.unloaded()
       }
@@ -443,12 +448,12 @@ async function start(): Promise<void> {
       contents.on('dom-ready', () => hearing.add(window))
       contents.on('dom-ready', () => drawers.loaded(contents))
       // The core keys reach the page whatever has focus, a frame included. So do the keys a plugin's views bound
-      // while focus is in one of its frames. Enter going on to a plugin's frame is pushed as a press there. A key headed
+      // while focus is in one of its frames and a view's shortcut while it is in any plugin's. Enter going on to a plugin's frame is pushed as a press there. A key headed
       // for a frame the page didn't let focus into stops here, before the frame hears it and the page takes focus back
       contents.on('before-input-event', (event, input) => {
         const focused = contents.focusedFrame
         const focus = { focused: focused?.url ?? null, frame: childFrameOf(focused) }
-        const { prevented, sent } = guardedKeyOf(input, focus, letIn.current(), viewKeys, process.platform === 'darwin')
+        const { prevented, sent } = letIn.key(input, focus, { bound: viewKeys, shortcuts }, process.platform === 'darwin')
         if (prevented) event.preventDefault()
         if (contents.isDestroyed()) return
         if (sent !== null) contents.send(sent.channel, sent.sent)

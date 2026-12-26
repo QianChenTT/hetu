@@ -330,6 +330,7 @@ function start(bridge: WindowBridge): void {
     if (!got.ok) return
     declared = (got.result as { plugins: CoreViewsPlugin[] }).plugins
     ui.views.declared(declared)
+    theDrawer.tellShortcuts()
     applyTheme()
     theLayers.changed()
     drawMenuSoon()
@@ -358,6 +359,7 @@ function start(bridge: WindowBridge): void {
   }
 
   settings.onChange = () => {
+    theDrawer.tellShortcuts()
     applyTheme()
     theLayers.favorites = settings.value.favorites
     theLayers.changed()
@@ -436,7 +438,7 @@ function start(bridge: WindowBridge): void {
     moving = null
   }
 
-  const shortcutViews = new ShortcutViews({ ui, layers: theLayers, mac, move: focus => moveFocus('shortcut', focus), toNote: () => toNote(), rest: () => title.current?.focus() })
+  const shortcutViews = new ShortcutViews({ ui, layers: theLayers, mac, move: focus => moveFocus('shortcut', focus), toNote: () => toNote(), drawer: theDrawer, frames: theFrames, rest: () => title.current?.focus() })
 
   // ---- the note on screen
 
@@ -640,7 +642,6 @@ function start(bridge: WindowBridge): void {
   }, true)
 
   ownEditsOnly(window)
-
   // What the human does after a click on a link mark, which ends the open it gave or the note's focus, or after a drop
   function acted(how: 'press' | 'key'): void {
     acts++
@@ -678,14 +679,11 @@ function start(bridge: WindowBridge): void {
 
   // ---- each plugin's port to the bridge, from main through the preload
 
-  onOwnMessage<{ hetu?: unknown, plugin?: unknown, incarnation?: unknown, key?: unknown, url?: unknown, edit?: unknown, press?: { down?: unknown, x?: unknown, y?: unknown } }>((data, event) => {
+  onOwnMessage<{ hetu?: unknown, plugin?: unknown, incarnation?: unknown, key?: unknown, url?: unknown, edit?: unknown, moves?: unknown, press?: { down?: unknown, x?: unknown, y?: unknown } }>((data, event) => {
     // Each key main took or let go on to a frame, which the page never hears as one
     if (data?.hetu === 'key' || data?.hetu === 'view-key' || data?.hetu === 'key-dropped' || data?.hetu === 'frame-key') acts++
     // A core key main took before any frame could, since a frame with focus would hear it first
-    if (data?.hetu === 'key' && typeof data.key === 'string' && (CORE_KEY_NAMES as readonly string[]).includes(data.key)) {
-      coreKey(data.key as CoreKey)
-      return
-    }
+    if (data?.hetu === 'key' && typeof data.key === 'string' && (CORE_KEY_NAMES as readonly string[]).includes(data.key)) return coreKey(data.key as CoreKey)
     // Undo or Redo picked from the Edit menu. Outside a note main does the browser's own, which ownEditsOnly hears first
     if (data?.hetu === 'edit') {
       if (data.edit !== 'undo' && data.edit !== 'redo') return
@@ -705,16 +703,15 @@ function start(bridge: WindowBridge): void {
       if (instance !== null && typeof data.key === 'string') ui.viewKey(instance, data.key)
       return
     }
+    // A view's shortcut main took out of a plugin's frame
+    if (data?.hetu === 'shortcut') {
+      acted('key')
+      return shortcutViews.taken(data.key, data.moves)
+    }
     // A key main dropped on its way to a frame focus wasn't let into, so focus leaves that frame now
-    if (data?.hetu === 'key-dropped') {
-      theFrames.keyDropped()
-      return
-    }
+    if (data?.hetu === 'key-dropped') return theFrames.keyDropped()
     // A press main saw, a frame's own included, which the page alone never hears
-    if (data?.hetu === 'press') {
-      theFrames.pushed(data.press)
-      return
-    }
+    if (data?.hetu === 'press') return theFrames.pushed(data.press)
     if (typeof data?.plugin !== 'string' || typeof data.incarnation !== 'number') return
     const port = event.ports[0]
     if (data.hetu === 'drawer' && port !== undefined) theDrawer.connect(data.plugin, data.incarnation, port as unknown as PortLike)
@@ -724,15 +721,18 @@ function start(bridge: WindowBridge): void {
   link.on('core.status', () => void readViews())
   link.on('core.security', () => void readViews())
 
-  // A frame that took focus on its own gives it back to the note and the core records it. The page sees focus leave its
-  // own document for a frame as a blur
+  // A frame that took focus on its own gives it back, to the view a shortcut opened when it was there and else to the
+  // note, and the core records it. The page sees focus leave its own document for a frame as a blur
   theFrames.onTheft = (url, again) => {
-    moveFocus('back', () => views.focus())
+    if (!shortcutViews.back()) moveFocus('back', () => views.focus())
     if (!again) void link.call('editor.focusTaken', { url })
   }
   // Main told the frame focus is let into, through the preload, so it drops keys headed for any other frame, and where
   // the frames sit, so it tests each press itself
-  theFrames.onLetIn = (url, seen) => window.postMessage({ hetu: 'focus-let-in', url, seen }, location.origin)
+  theFrames.onLetIn = (url, seen, moves) => {
+    if (url !== null) shortcutViews.frameLetIn()
+    window.postMessage({ hetu: 'focus-let-in', url, seen, moves }, location.origin)
+  }
   theFrames.onPlaced = places => window.postMessage({ hetu: 'frames-at', places }, location.origin)
   // Anything drawn outside the layers the layout places may sit over a frame, so main hears of it again
   watchOver(document.body, [element('base'), element('editors')], () => theFrames.overChanged())

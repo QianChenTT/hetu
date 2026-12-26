@@ -15,9 +15,9 @@ import type { Rect } from './drag.ts'
 // over their slots and are never moved in the DOM, which would load them again. Focus goes into a frame when the human
 // presses in it, as main tells the page of every press. A frame's own focus does nothing without the human's activation
 // in it, by the focus-without-user-activation policy. A frame that takes focus any other way, within the 5 s an
-// activation lasts, is pulled back to the note once the move ends. Main drops each key headed for a frame other than
-// the one the page told it it let in, so the frame hears none of what the human types meanwhile. hetu's theme is
-// offered to every frame as the page sets it, never checked or forced on one. A frame may ask hetu to open a note,
+// activation lasts, is pulled back once the move ends, to the note or the view a shortcut opened. Main drops each key
+// headed for a frame other than the one the page told it it let in, so the frame hears none of what the human types
+// meanwhile. hetu's theme is offered to every frame as the page sets it, never checked or forced on one. A frame may ask hetu to open a note,
 // which is the human's only right after the human pressed in one of its plugin's frames, one open each press, and else
 // the plugin's own. One that reaches the page before main's push of its press waits a little for it. A note dragged out
 // of a frame carries a token main minted for its plugin and note, and dropped on the editor it opens as the human's once
@@ -178,17 +178,21 @@ export class Frames {
   private caught: string | null = null
   // Told the URL main served the frame from that focus was let into, null once focus is in no frame let in, so main
   // drops a key headed for any other frame before the page sees that frame take focus. seen is the number of the last
-  // press main pushed that the page heard, so main takes no word older than a press it tested itself
-  onLetIn: ((url: string | null, seen: number) => void) | null = null
+  // press main pushed that the page heard, so main takes no word older than a press it tested itself, and moves that of
+  // the shortcuts main took out of a frame
+  onLetIn: ((url: string | null, seen: number, moves: number) => void) | null = null
   // The URL main was told last, undefined to tell it again whatever it is
   private lastTold: string | null | undefined = null
   // The number of the last press main pushed
   private seen = 0
+  // How many shortcuts main took out of a frame, as the last it sent said
+  private moves = 0
   // Told where the frames on screen sit whenever that changed, so main tests each press against them itself
   onPlaced: ((places: FramePlaces) => void) | null = null
   // What main was told last of where the frames sit, as JSON
   private lastPlaced: string | null = null
-  // Told the URL main served the frame from when it took focus on its own, so the page gives it back to the note.
+  // Told the URL main served the frame from when it took focus on its own, so the page gives it back to the note
+  // or to the view a shortcut opened.
   // again says the same frame still holds it from a theft already told
   onTheft: ((url: string, again: boolean) => void) | null = null
   // Told a note to open for owner: human for one a frame of owner's asked right after the human's press in one of them,
@@ -373,13 +377,21 @@ export class Frames {
     element.focus()
   }
 
+  // Main took a shortcut out of the frame holding focus and ended its let-in, so it ends here too, with any press still to
+  // bring focus into a frame, before the page moves focus. The frame gets it back only by a new press or the core's move
+  shortcutTaken(moves: unknown): void {
+    if (typeof moves === 'number') this.moves = moves
+    this.guard.left()
+    this.reportLetIn()
+  }
+
   // Main told the frame focus is let into whenever it changed
   private reportLetIn(): void {
     const instance = this.guard.letIn()
     const url = instance === null ? null : this.mounted.get(instance)?.url ?? null
     if (url === this.lastTold) return
     this.lastTold = url
-    this.onLetIn?.(url, this.seen)
+    this.onLetIn?.(url, this.seen, this.moves)
   }
 
   // Main told where each frame on screen sits whenever that changed, and what a press could land on over it, in the
