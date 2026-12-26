@@ -12,6 +12,7 @@ import { viewHooks } from './view-hooks.ts'
 import { viewsHost } from '../../api/ids.ts'
 import { CORE_KEY_NAMES, type CoreKey, coreKeyOf } from '../../api/keys.ts'
 import { bindingKey } from './keys.ts'
+import type { StartGrid } from './layout/grid-page/wire.tsx'
 import { Layers } from './layers.ts'
 import { CoreLink } from './link.ts'
 import type { MenuActs, MenuData } from './menu.tsx'
@@ -56,7 +57,9 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
 
 const pass = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
-function start(bridge: WindowBridge): void {
+// The columns lay out the windows unless the caller hands it the grid. hetu's own page, at the end of this file, hands it none
+// and holds none of the grid's code, so nothing it reads or is sent can bring it
+export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
   const link = new CoreLink(bridge)
   link.start()
   // An open note's name, which its tab and the bar's title read from the store. The window's title and the edited dot read
@@ -78,10 +81,15 @@ function start(bridge: WindowBridge): void {
   const views = new EditorViews(element('editors'), store, viewHooks(store, () => ({ notes, drawer, layers }), drawRawSoon, endNotice, mac), styleNonce, mac)
   const theNotes = new Notes(link, views, (notice, over) => store.setNotice(notice, over))
   notes = theNotes
+  const grid = startGrid?.({
+    stage: element('stage'), views: () => drawer?.ui.views.all() ?? [], notes: () => views.ids(), kept: () => settings.value.favorites,
+    save: arrangement => settings.keepArrangement(arrangement), place: () => layers?.place(), schedule: () => layers?.schedule(), rest: restOn,
+  })
   const theDrawer = new Drawer(link, () => views.instances(), (instance, plugin) => theNotes.edited(instance, plugin), {
     mac,
     ui: {
       settings: () => settings.value,
+      layout: grid?.layout,
       hooks: {
         drawn: (owner, surface) => layers?.drawn(owner, surface),
         changed: () => {
@@ -151,6 +159,7 @@ function start(bridge: WindowBridge): void {
         note: id => store.snapshot().labels.get(id) ?? null,
       },
       openLayers,
+      windows: grid?.windows,
       hooks: {
         drawHooks,
         titlePressed: (instance, event) => drags.view(instance, event),
@@ -163,7 +172,7 @@ function start(bridge: WindowBridge): void {
         },
         placesRefused: err => ui.placesRefused(err),
         viewsShownChanged: () => drawMenuSoon(),
-        restFocus: tab => moveFocus('rest', () => (tab === null ? focusNote() : tab.focus())),
+        restFocus: restOn,
       },
     },
   )
@@ -251,8 +260,8 @@ function start(bridge: WindowBridge): void {
         return {
           key, name: plugin.plugin, title: spec.title, item: spec.kind === 'item',
           running: first !== null && !first.down, favorite: settings.value.favorites.includes(key),
-          // Hide and Show ask the layout, so with none drawing there is no button
-          instance: ui.drawing() === null ? null : first?.instance ?? null, shown: first !== null && shown.has(first.instance),
+          // Hide and Show ask the layout, so with none drawing there is no button. The grid's windows each have their own
+          instance: ui.drawing() === null || grid !== undefined ? null : first?.instance ?? null, shown: first !== null && shown.has(first.instance),
         }
       })),
       conflicts: theDrawer.conflicts().map(conflict => ({
@@ -313,6 +322,11 @@ function start(bridge: WindowBridge): void {
     } finally {
       moving = outer
     }
+  }
+
+  // On what stands in the place of what held focus, or the note with null
+  function restOn(to: HTMLElement | null): void {
+    moveFocus('rest', () => (to === null ? focusNote() : to.focus()))
   }
 
   const shortcutViews = new ShortcutViews({ ui, layers: theLayers, mac, move: focus => moveFocus('shortcut', focus), toNote: () => toNote(), drawer: theDrawer, frames: theFrames, rest: () => title.current?.focus() })

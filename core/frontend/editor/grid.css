@@ -1,0 +1,137 @@
+/* The windows in a grid, linked after shell.css by the page that draws them: each at the box the fit gave, its head rows R high and the body
+   the view or the note is laid over. A line between two windows is 1px of tone 14 in the middle of a 9px gap */
+.grid-room { position: relative; overflow: hidden; }
+
+.grid-window { position: absolute; display: flex; flex-direction: column; box-sizing: border-box; overflow: hidden; }
+
+/* The head, its line included, runs on to the lines on both sides (--gl and --gr, what the window reaches into each gap), what
+   stands in it keeping its place */
+.grid-head {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0 1ch;
+  box-sizing: border-box;
+  height: var(--R);
+  margin: 0 calc(-1 * var(--gr, 0px)) 0 calc(-1 * var(--gl, 0px));
+  padding: 0 var(--gr, 0px) 0 calc(1ch + var(--gl, 0px));
+  border-bottom: 1px solid var(--t14);
+  white-space: nowrap;
+  user-select: none;
+}
+
+.grid-editor .grid-head { padding-left: var(--gl, 0px); }
+
+/* The strip the notes' tabs are laid over, which draws nothing itself */
+#base .grid-tabs { display: flex; flex: 1; min-width: 0; height: 100%; border: 0; }
+
+/* The current mark of a window's first tab runs on to the line at its left */
+#editors > .hetu-title[data-reach] { overflow-clip-margin: 4px; }
+
+#editors > .hetu-title[data-reach][aria-selected="true"]::after { left: -4px; }
+
+.grid-tab { flex: 1; min-width: 0; height: 100%; }
+
+.grid-body { flex: 1; min-height: 0; }
+
+/* A view's name: its title in ink, which gives way, then its owner's id in tone 70, which is never cut for a title or a tab.
+   Only one longer than the whole row is */
+.grid-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--i); text-align: left; }
+
+.grid-owner { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--t70); }
+
+.grid-ownerline > .grid-owner { flex: 0 1 auto; min-width: 0; }
+
+/* Two rows, or a window of several views: the first carries the line, the row under it is hetu's own words on tone 5 */
+.grid-head.grid-rows { flex-direction: column; align-items: stretch; gap: 0; height: auto; padding: 0; border-bottom: 0; }
+
+.grid-line {
+  display: flex;
+  flex: none;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--R);
+  padding: 0 var(--gr, 0px) 0 var(--gl, 0px);
+  border-bottom: 1px solid var(--t14);
+}
+
+.grid-line > .grid-name { padding-left: 1ch; }
+
+.grid-line > .grid-owner { padding-left: 2ch; }
+
+.grid-ownerline { display: flex; flex: none; align-items: center; gap: 0 1ch; height: var(--R); padding: 0 var(--gr, 0px) 0 calc(1ch + var(--gl, 0px)); background: var(--t5); }
+
+/* A window's tabs: the sheet's tablist and tab, at the widths head.ts gives. The current mark is drawn as a note's tab draws
+   it, over the words and the line, and the first tab's runs on to the line at its left */
+#base .grid-line > .grid-views[role="tablist"] { display: flex; flex: none; gap: 0; height: 100%; border: 0; overflow: clip; overflow-clip-margin: 4px; }
+
+.grid-views > .grid-view {
+  position: relative;
+  display: flex;
+  flex: none;
+  gap: 0 1ch;
+  align-items: center;
+  justify-content: flex-start;
+  box-sizing: border-box;
+  height: 100%;
+  max-width: none;
+  padding: 0 1ch;
+  border: 0;
+  background: none;
+  color: var(--t70);
+  overflow: clip;
+  overflow-clip-margin: 4px;
+}
+
+.grid-view > .grid-name { color: inherit; }
+
+.grid-view > .grid-owner { flex: none; }
+
+.grid-views > .grid-view:is(:hover, [aria-selected="true"]) { color: var(--i); }
+
+.grid-views > .grid-view[aria-selected="true"] { box-shadow: none; }
+
+#base .grid-views > .grid-view[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--i); pointer-events: none; }
+
+#base .grid-views > .grid-view[data-reach][aria-selected="true"]::after { left: -4px; }
+
+/* A tab pressed becomes the current one, with no swap */
+.grid-views > button.grid-view:active:not(:disabled, [aria-disabled=true]) { --g: var(--ground); --i: var(--ink); background-color: var(--t5) !important; color: var(--i); }
+
+.grid-more { flex: none; color: var(--t70); text-align: center; }
+
+/* A view that isn't running keeps its place, its name in tone 40 */
+.grid-head[data-down] .grid-name, .grid-view[data-down] { color: var(--t40); }
+
+/* The head's one control. It shows under the pointer, on focus and on the window used last, and holds its room at rest too, so
+   nothing moves as it shows */
+.grid-head .grid-away {
+  flex: none;
+  align-self: stretch;
+  height: auto;
+  margin-left: auto;
+  padding: 0 1ch;
+  border: 0;
+  background: none;
+  color: var(--t70);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.grid-head button.grid-away:is(:hover, :focus-visible, :active) { --g: var(--ground); --i: var(--ink); background: none !important; color: var(--i); }
+
+.grid-window:is(:hover, :focus-within, [data-current]) .grid-away { opacity: 1; pointer-events: auto; }
+
+.grid-window:focus-visible { outline: 1px solid var(--i); outline-offset: -2px; }
+
+.grid-head :is(.grid-away, .grid-view):focus-visible { outline-offset: -2px; }
+
+/* The line runs on past its ends to the one it meets (--from and --to) */
+.grid-divider { position: absolute; pointer-events: none; }
+
+.grid-divider::before { content: ""; position: absolute; background: var(--t14); }
+
+.grid-divider-row::before { top: calc(-1 * var(--from)); bottom: calc(-1 * var(--to)); left: 4px; width: 1px; }
+
+.grid-divider-column::before { left: calc(-1 * var(--from)); right: calc(-1 * var(--to)); top: 4px; height: 1px; }
