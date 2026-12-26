@@ -1,0 +1,26 @@
+import { drawnName } from '../../tab-name.ts'
+import { type Arrangement, EDITOR, type Key, windowOf } from '../grid/index.ts'
+import type { ViewInfo } from './shapes.ts'
+
+// What the grid says of a view. Its title is a plugin's own text, so it is drawn by the rule a note's name is, and its owner's
+// id, which the core checks, stands beside it
+
+// Words of hetu's own. A title that is one of them, by a plugin of that very id, still gets its owner said, so no head reads
+// as hetu's control twice
+const HETU_WORDS: ReadonlySet<string> = new Set(['away', 'put-away', 'keep', 'close', 'editor', 'note', 'notes', 'hetu', 'queue', 'arrange', 'undo'])
+
+// The owner a head says after a title, '' when the title says that id already
+export function ownerSaid(title: string, owner: string): string {
+  return title.toLowerCase() === owner.toLowerCase() && !HETU_WORDS.has(owner.toLowerCase()) ? '' : owner
+}
+
+// A view named in one run of words, the owner's id first as in the views menu
+export const fullName = (owner: string, title: string) => `${owner} · ${title}`
+
+// A window of several names its tabs by their manifests, so no plugin moves them under the pointer
+export function titleOf(arrangement: Arrangement, views: ReadonlyMap<Key, ViewInfo>, view: Key): string {
+  if (view === EDITOR) return 'Editor'
+  const info = views.get(view)
+  const tabbed = windowOf(arrangement.root, view)?.tabs !== undefined
+  return drawnName((tabbed ? info?.name : info?.title) ?? '')
+}
