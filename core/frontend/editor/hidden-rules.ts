@@ -1,46 +1,29 @@
 import { deleteGroupBackward, deleteGroupForward } from '@codemirror/commands'
 import {
-  Annotation, EditorSelection, type EditorState, type Extension, Facet, findClusterBreak, type Line, Prec, StateEffect, StateField, type Transaction, type TransactionSpec,
+  Annotation, EditorSelection, type EditorState, type Extension, Facet, findClusterBreak, Prec, StateEffect, StateField, type Transaction, type TransactionSpec,
 } from '@codemirror/state'
 import { type DecorationSet, EditorView, type KeyBinding, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view'
-import { hullOf, insideOf, near, type Piece, type Spot, spotAt, without } from './hidden-text.ts'
+import { blankedOut, hullOf, near, type Piece, seenOn, type Spot, spotAt } from './hidden-text.ts'
 
 // The drawer's rules for text a plugin hid, the same for every plugin: the caret never rests inside it nor on a line
 // hidden whole while the marks leave it a place to, arrows step over it to the next character the human sees, the keys
 // that delete stop at a line hidden whole and else take the characters the human sees, Enter never splits an element from
 // its markers and a selection takes hidden text at its edges only with the whole element it belongs to. A widget is one
-// character the human sees. Nothing here runs from an IME composition's start to its end
+// character the human sees, and hidden-text.ts says which the human does. Nothing here runs from an IME composition's start to its end
 
 // Each source's hidden ranges and widgets, those that overlap kept apart, where the drawer draws them as one
 export const hiddenText = Facet.define<(view: EditorView) => DecorationSet>()
 
 type Sets = readonly DecorationSet[]
 
-const widgetIn = (sets: Sets, { from, to }: Spot) => near(sets, from, to).some(piece => piece.widget)
+const widgetIn = (sets: Sets, spot: Spot) => near(sets, spot.from, spot.to).some(seenOn(spot.from))
 
-// Whether a spot hides whole lines, from a line's start to a line's end with nothing drawn at it, so the lines take no
+// Whether a spot hides whole lines, from a line's start to a line's end with nothing seen at it, so the lines take no
 // place on screen and a caret there would be drawn nowhere. One that starts at an empty line keeps that line's place
 function hiddenWhole(state: EditorState, sets: Sets, spot: Spot): boolean {
   const first = state.doc.lineAt(spot.from)
   if (first.length === 0 || first.from !== spot.from || state.doc.lineAt(spot.to).to !== spot.to) return false
   return !widgetIn(sets, spot)
-}
-
-// The hidden ranges and widgets drawn, without the hidden ranges within the line when only whitespace of the line would
-// be seen. A widget strictly inside a hidden range is not seen, any other is
-export function bareLine(drawn: DecorationSet, line: Line): DecorationSet {
-  const pieces = near([drawn], line.from, line.to).sort((a, b) => a.from - b.from)
-  const hides = pieces.filter(piece => !piece.widget)
-  const inside = insideOf(hides)
-  if (pieces.some(piece => piece.widget && !inside(piece))) return drawn
-  let seen = ''
-  let at = 0
-  for (const { from, to } of hides) {
-    seen += line.text.slice(at, Math.max(at, from - line.from))
-    at = Math.max(at, to - line.from)
-  }
-  if ((seen + line.text.slice(at)).trim() !== '') return drawn
-  return without(drawn, piece => !piece.widget && piece.from >= line.from && piece.to <= line.to)
 }
 
 // The first spot above or below the one given, itself included, that is not lines hidden whole. Null when they reach
@@ -56,15 +39,16 @@ function spotOffHiddenLines(state: EditorState, sets: Sets, spot: Spot, up: bool
 
 // Where the caret rests in a spot: before the hidden text, so typing joins the visible text to its left, or after it
 // and a widget opening the line when the spot starts its line, so typing at a heading's or an item's start stays in it.
-// Chromium puts typed text there too. Always after a task's box, nested or quoted too, since text typed before it would
-// end the task. On an empty line before the hidden text that starts at it, so typing there stays out of the lines below
+// Chromium puts typed text there too. Before a widget that takes in the line break above a line hidden whole, where after it
+// is that line. Always after a task's box, nested or quoted too, since text typed before it would end the task. On an empty
+// line before the hidden text that starts at it, so typing there stays out of the lines below
 function restIn(state: EditorState, sets: Sets, spot: Spot): number {
   const task = near(sets, spot.to, spot.to).find(piece => piece.task && piece.from === spot.to)
   if (task !== undefined) return task.to
   const first = state.doc.lineAt(spot.from)
   if (first.from !== spot.from || (first.length === 0 && first.to < spot.to)) return spot.from
   const widget = near(sets, spot.to, spot.to).find(piece => piece.widget && piece.from === spot.to && piece.to > piece.from)
-  return widget === undefined ? spot.to : widget.to
+  return widget === undefined || hiddenWhole(state, sets, spotAt(sets, widget.to)) ? spot.to : widget.to
 }
 
 // Where a caret put at pos rests: in its spot, or off lines hidden whole, at the end of the line above them or, for one
@@ -176,12 +160,14 @@ export function move(state: EditorState, sets: Sets, forward: boolean, extend: b
   return { selection: extend ? EditorSelection.range(range.anchor, head) : EditorSelection.cursor(head), scrollIntoView: true, userEvent: 'select' }
 }
 
-// Whether nothing of the line at pos is drawn. An empty line is hidden only inside a hidden range, not at its edge
+// Whether nothing of the line at pos is seen. An empty line is hidden only inside a hidden range, not at its edge. Spaces of
+// the note's own beside hidden text keep the line seen, but not beside a blank widget: a line break taken there puts text
+// the human sees on the line, and the widget would count as a gap in it that the next key takes with the text under it
 function lineHidden(state: EditorState, sets: Sets, pos: number): boolean {
   const line = state.doc.lineAt(pos)
   const spot = spotAt(sets, pos)
   const covered = line.length > 0 ? spot.from <= line.from && spot.to >= line.to : spot.from < line.from && spot.to > line.to
-  return covered && !widgetIn(sets, line)
+  return (covered && !widgetIn(sets, line)) || sets.some(set => blankedOut(set, line))
 }
 
 // Whether a delete from at to other would take a line break beside a line hidden whole, which joins that line's hidden
