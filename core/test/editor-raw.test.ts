@@ -23,7 +23,7 @@ function started(files: Record<string, string>) {
     replace: (instance, text) => void texts.set(instance, text),
     destroy: instance => void texts.delete(instance),
     moved: () => {},
-  }, () => {})
+  }, () => true)
   notes.start()
   const raw = new RawSource(link, notes, instance => texts.get(instance) ?? '')
   raw.start()

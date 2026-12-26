@@ -83,7 +83,7 @@ function started(files: Record<string, string> = { 'a.md': 'note a' }, links: Re
   const store = new EditorStore(() => null)
   const made = new Notes(link, views.editors, (notice, over) => {
     told.push(notice)
-    store.setNotice(notice, over)
+    return store.setNotice(notice, over)
   }, () => clock.at)
   made.start()
   // Someone else saves a note, as an outside program or another plugin would
@@ -312,19 +312,57 @@ describe('saving', () => {
       expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md' })
     })
 
-    it('never says the text is kept once a later draft is refused, and says so of the next save', async () => {
-      const { type, full, room, up, notes, instance } = await unkept()
+    // EP-19.46
+    it('keeps its button and never says the text is kept once a later draft is refused, and says so of the next save', async () => {
+      const { type, full, room, up, notes, instance, space, files } = await unkept()
+      const before = files.get('a.md')?.text
       room()
       await type('mine too')
       full()
       await type('mine three')
-      expect(up()).toEqual({ kind: 'refused', instance, path: 'a.md', code: 'failed', reason: 'quota' })
+      expect(up()).toEqual({ kind: code, instance, path: 'a.md', unkept: true })
+      expect(noteBar(up()!).actions).toContain(code === 'locked' ? 'take-over' : 'reload')
+      await type('mine three and more')
+      expect(up()).toEqual({ kind: code, instance, path: 'a.md', unkept: true })
+      expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'mine too' })
+      expect(files.get('a.md')?.text).toBe(before)
+      room()
+      await type('mine again')
+      expect(up()).toEqual({ kind: code, instance, path: 'a.md' })
+      expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'mine again' })
+      full()
       expect(await notes.save(instance)).toBe(code)
       expect(up()).toEqual({ kind: code, instance, path: 'a.md', unkept: true })
       room()
       await type('mine four')
       expect(up()).toEqual({ kind: code, instance, path: 'a.md' })
     })
+  })
+
+  it.each([
+    ['dismissed', (window: ReturnType<typeof started>, instance: string) => {
+      window.store.dropNotice(instance)
+      window.notes.offerAgain(instance)
+    }],
+    ['followed by an outside change', (window: ReturnType<typeof started>) => {
+      window.saveOutside('a.md', 'theirs again')
+      window.core.event('luoshu.outside', 'a.md')
+    }],
+  ])('tells a refused draft on its own once the notice of a refused save was %s', async (_, end) => {
+    const window = started()
+    const { notes, views, core, store, saveOutside } = window
+    const instance = await notes.open('a.md')
+    saveOutside('a.md', 'theirs')
+    views.type(instance, 'mine')
+    notes.changed(instance)
+    expect(await notes.save(instance)).toBe('stale')
+    end(window, instance)
+    await flush()
+    core.answers['storage.set'] = () => ({ ok: false, refusal: { code: 'failed', reason: 'quota' } })
+    views.type(instance, 'mine too')
+    notes.changed(instance)
+    await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+    expect(store.snapshot().notices.get(instance)).toEqual({ kind: 'refused', instance, path: 'a.md', code: 'failed', reason: 'quota' })
   })
 
   it('deletes the draft once a save lands', async () => {
