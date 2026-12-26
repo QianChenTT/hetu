@@ -66,7 +66,7 @@ export class Slide {
         return { fitted, drawers: drawersOf({ shown: fitted, from: motion.from, to: target, pulled: new Set(), last }) }
       }
     }
-    if (held === null || held.pulled.size === 0) return { fitted: target, drawers: new Map() }
+    if (held === null) return { fitted: target, drawers: new Map() }
     return { fitted: target, drawers: drawersOf({ shown: target, from: held.from, to: null, pulled: held.pulled, last }) }
   }
 }

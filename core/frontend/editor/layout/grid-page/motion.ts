@@ -89,7 +89,12 @@ export type Asked = {
   last: ReadonlyMap<Key, Drawer>
 }
 
-// The drawers of what is drawn now: each window a drag holds under its least and each one a motion takes past its least
+// A window that stands within this of its least closes as a drawer as soon as a drag narrows it, px. What it holds is then cut
+// from the first and never resized on the way to its strip or back
+const NEAR_LEAST = 20
+
+// The drawers of what is drawn now: each window a drag holds under its least or narrows from about there, and each one a motion
+// takes past its least
 export function drawersOf({ shown, from, to, pulled, last }: Asked): Map<Key, Drawer> {
   const drawers = new Map<Key, Drawer>()
   for (const [key, box] of shown.windows) {
@@ -100,9 +105,11 @@ export function drawersOf({ shown, from, to, pulled, last }: Asked): Map<Key, Dr
     const after = to === null ? undefined : boxOf(to, key)
     const size = along(box, edge)
     const passes = [before, after].some(each => to !== null && each !== undefined && along(each, edge) < least)
-    if (!pulled.has(key) && !passes) continue
+    const stood = from.windows.has(key) ? along(before!, edge) : 0
+    const narrowed = to === null && size < stood && stood <= least + NEAR_LEAST
+    if (!pulled.has(key) && !passes && !narrowed) continue
     const held = last.get(key)
-    const content = to === null ? Math.max(least, size) : Math.max(least, held?.content ?? 0, before ? along(before, edge) : 0, after ? along(after, edge) : 0)
+    const content = narrowed ? stood : to === null ? Math.max(least, size) : Math.max(least, held?.content ?? 0, before ? along(before, edge) : 0, after ? along(after, edge) : 0)
     const side = held?.side ?? moved(before ?? box, after ?? box, edge)
     drawers.set(key, { p: Math.min(1, Math.max(0, (least - size) / (least - STRIP))), side, fold: edge, content })
   }

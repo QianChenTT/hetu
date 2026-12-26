@@ -1,6 +1,6 @@
 import { EDITOR, type Key, shelve, windowOf } from '../grid/index.ts'
-import { drawnNow } from './outcome.ts'
 import type { Act, Stand } from './shapes.ts'
+import { drawnNow } from './outcome.ts'
 import { titleOf } from './words.ts'
 
 // The person puts a view away: it waits on the queue until they bring it back, and the tab beside it shows. null for the note,
