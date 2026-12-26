@@ -203,6 +203,9 @@ describe('the log failing while hetu runs', () => {
     const { made, failures } = await failing()
     await made.pluginsManager.shutdown()
     made.pluginsManager.controlFailed('log', 'log-failing')
+    // It only leaves the restart marker, whose write shutdown doesn't wait for and cleanup would meet
+    await made.pluginsManager.markerWritten()
+    expect(await readFile(path.join(made.dataDir, 'failed-once'), 'utf8')).toBe('log')
     await new Promise(resolve => setTimeout(resolve, 50))
     expect(failures).toEqual([])
   })
@@ -258,12 +261,14 @@ describe('the restart marker, after the review', () => {
     expect(await readFile(path.join(made.dataDir, 'failed-once'), 'utf8')).toBe('log')
   })
 
-  it('is cleared by a clean Quit only once a write under way has landed', async () => {
-    const made = await harness({ pluginsManager: { onFailure: () => {} } })
-    await made.pluginsManager.start()
-    made.pluginsManager.controlFailed('log', 'log-failing')
-    await made.pluginsManager.cleanQuit()
-    expect(await exists(path.join(made.dataDir, 'failed-once'))).toBe(false)
+  it('is cleared by a clean Quit after a failure somebody saw only once a write under way has landed, and kept after one nobody saw (EP-13.157)', async () => {
+    for (const seen of [true, false]) {
+      const made = await harness({ pluginsManager: { onFailure: () => {} } })
+      await made.pluginsManager.start()
+      made.pluginsManager.controlFailed('log', 'log-failing')
+      await made.pluginsManager.cleanQuit(seen)
+      expect(await exists(path.join(made.dataDir, 'failed-once'))).toBe(!seen)
+    }
   })
 
   it('ignores a failure told before the start finished, so the router can tell it again later', async () => {
@@ -282,7 +287,7 @@ describe('the restart marker', () => {
     await mkdir(made.dataDir, { recursive: true })
     await writeFile(path.join(made.dataDir, 'failed-once'), 'gate')
     await made.pluginsManager.start()
-    await made.pluginsManager.cleanQuit()
+    await made.pluginsManager.cleanQuit(false)
     expect(await exists(path.join(made.dataDir, 'failed-once'))).toBe(false)
   })
 })

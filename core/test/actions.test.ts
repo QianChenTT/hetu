@@ -33,6 +33,7 @@ describe('the core actions', () => {
       'app.maximize': 'windows',
       'app.close': 'windows',
       'app.relaunch': 'trusted',
+      'app.drawn': 'trusted',
       'app.pickFolder': 'trusted',
       'app.stagePicked': 'trusted',
       'core.findRelease': 'trusted',
@@ -44,6 +45,7 @@ describe('the core actions', () => {
       'editor.frameGone': 'windows',
       'editor.focusTaken': 'windows',
       'editor.viewKeys': 'windows',
+      'editor.shortcuts': 'windows',
       'editor.image': 'windows',
       'editor.theme': 'windows',
       'editor.draftsKept': 'windows',
@@ -123,6 +125,15 @@ describe('the core actions', () => {
     ['app.close', undefined, true],
     ['app.close', { window: 2 }, false],
     ['app.relaunch', undefined, true],
+    ['app.drawn', { showing: 0, draw: 1, request: 'req-1', painted: true }, true],
+    ['app.drawn', { showing: 3, draw: 1, request: null, painted: false }, true],
+    ['app.drawn', { showing: -1, draw: 1, request: null, painted: true }, false],
+    ['app.drawn', { showing: 1.5, draw: 1, request: null, painted: true }, false],
+    ['app.drawn', { showing: 1, draw: 0, request: null, painted: true }, false],
+    ['app.drawn', { showing: 1, draw: 1, painted: true }, false],
+    ['app.drawn', { showing: 1, draw: 1, request: null }, false],
+    ['app.drawn', { showing: 1, draw: 1, request: null, painted: true, seenMs: 1000 }, false],
+    ['app.drawn', undefined, false],
     ['gate.reach', { plugin: 'search', path: 'notes/a.md' }, true],
     ['gate.reach', { plugin: 'search', path: 'notes/../a.md' }, false],
     ['gate.reach', { plugin: 'Search', path: 'a.md' }, false],
@@ -158,6 +169,11 @@ describe('the core actions', () => {
     ['editor.viewKeys', { plugin: 'kanban', keys: [''] }, false],
     ['editor.viewKeys', { plugin: 'Kanban', keys: ['j'] }, false],
     ['editor.viewKeys', { plugin: 'kanban' }, false],
+    ['editor.shortcuts', { keys: ['Mod-p', 'Mod-7', 'Mod-F12'] }, true],
+    ['editor.shortcuts', { keys: [] }, true],
+    // Threat 109: keys that type or edit text are never taken from a frame
+    ...['p', 'Mod-Alt-p', 'Alt-@', 'Alt-Backspace', 'Mod-ArrowLeft', 'Mod-Shift-p', 'Shift-p', 'Mod-F13', 'Mod-c', 'Mod-s', 'Mod-1'].map(key => ['editor.shortcuts', { keys: ['Mod-p', key] }, false] as [string, object, boolean]),
+    ['editor.shortcuts', {}, false],
     ['editor.image', { plugin: 'kanban', path: 'pics/a.png' }, true],
     ['editor.image', { plugin: 'kanban', path: '.obsidian/a.png' }, false],
     ['editor.image', { plugin: 'kanban', path: 'a.md' }, false],
@@ -199,6 +215,8 @@ describe('the core actions', () => {
     ['core.refused', { reason: 'refused at the door', count: 1 }, false],
     ['core.refused', { reason: 'token', count: 1, host: 'evil.example' }, false],
     ['core.refused', { reason: 'token', count: 1, plugin: 'search' }, false],
+    // The core says who counted, so a plugin can't name it
+    ['core.refused', { reason: 'token', count: 1, countedBy: 'core' }, false],
     ['core.bindFailed', { reason: 'port-taken' }, true],
     ['core.bindFailed', { reason: 'bind-failed' }, true],
     ['core.bindFailed', { reason: 'crashed' }, false],
@@ -243,7 +261,7 @@ describe('the core actions', () => {
 describe('the bus\'s actions', () => {
   it('serves subscribe, unsubscribe and publish in events, with the topics the core sends', () => {
     expect(Object.keys(eventActions)).toEqual(['events.subscribe', 'events.unsubscribe', 'events.publish'])
-    expect(coreTopics).toEqual(['core.status', 'core.security', 'core.quitting', 'core.window'])
+    expect(coreTopics).toEqual(['core.status', 'core.security', 'core.quitting', 'core.window', 'core.showing'])
     expect(Object.isFrozen(eventActions) && Object.isFrozen(coreTopics)).toBe(true)
     expect(Object.getPrototypeOf(eventActions)).toBeNull()
     // Acknowledging is the ack message, never a call

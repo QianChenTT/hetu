@@ -1,7 +1,8 @@
 import { START_HUNG, type CoreStatus, type HeldRequest, type ListedPlugin, type SecurityList, type Staged, type StagedPlugin } from '../../api/actions.ts'
 import type { Change } from '../../api/changes.ts'
 import { describeChange } from '../../api/describe.ts'
-import { grantClause, grantSentence, sourceLine, UNSIGNED } from '../../api/trusted.ts'
+import { isNewer } from '../../api/plugin-version.ts'
+import { grantClause, grantSentence, olderThan, shortcutLines, sourceLine, UNSIGNED } from '../../api/trusted.ts'
 import { VERSION } from '../../api/envelope.ts'
 import { coreModuleIds, failSafeControls, isSecurityControl } from '../../api/ids.ts'
 import { type BindFailure } from '../../api/lifecycle.ts'
@@ -18,6 +19,9 @@ import { PluginsChanges } from './changes.ts'
 import { type PluginsManagerOptions, type Listing, isModule, isOne } from './base.ts'
 
 export { type Listing, type PluginsManagerOptions, type UpdateOutcome } from './base.ts'
+
+// Whether Mod is Cmd, for the shortcut an approval names
+const MAC = process.platform === 'darwin'
 
 // The plugins manager: what may run, where, when and as whom. It checks every plugin's bytes once before they run, places each
 // by where its code came from, resolves the requires graph, mints every port and owns every lifecycle state. It starts
@@ -68,11 +72,12 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
       case 'core.consentAnswer':
         if (call.caller.kind !== 'plugin') throw { code: 'not-granted' }
         return { answer: this.connects.answer(args.handle as string, call.caller.id) }
-      // Under the calling plugin's id, coalesced by reason with the counts added up. A throw in recording is that record
-      // lost
+      // Under the calling plugin's id, coalesced by reason with the counts added up. The counts are the plugin's own and
+      // a lying one can report too many or too few, so the record says who counted, set here and never from the
+      // arguments. A throw in recording is that record lost
       case 'core.refused':
         try {
-          if (call.caller.kind === 'plugin') this.recording.coalesced(`${call.caller.id}.refused`, { reason: args.reason as string }, undefined, args.count as number)
+          if (call.caller.kind === 'plugin') this.recording.coalesced(`${call.caller.id}.refused`, { reason: args.reason as string, countedBy: 'plugin' }, undefined, args.count as number)
         } catch {
           // The refusals the plugin reports go unrecorded, they happened in the plugin and this only counts them
         }
@@ -192,7 +197,7 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
       const asks = manifest.capabilities ?? []
       return [
         `Version ${manifest.version}`, ...(asks.length === 0 ? ['It asks for nothing'] : asks.map(granted => `It asks to ${grantClause(granted)}`)),
-        ...this.classes('approve', change.plugin, this.approval(k), true).lines,
+        ...shortcutLines(manifest.views, MAC), ...this.classes('approve', change.plugin, this.approval(k), true).lines,
       ]
     }
     if (change.kind === 'plugin.install') {
@@ -207,7 +212,8 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
       const entry = this.known.get(change.plugin)?.entry
       if (read === undefined || to === undefined || entry === undefined || entry === null) return []
       const after: Plugin = { ...entry, version: to, contentHash: read.hash! }
-      return [`From ${entry.version} to ${to}`, ...this.classes('update', change.plugin, after, true).lines]
+      // An update keeps the grants held but its shortcut is the new manifest's, so it is said here too
+      return [`From ${entry.version} to ${to}`, ...shortcutLines(read.manifest?.views, MAC), ...this.classes('update', change.plugin, after, true).lines]
     }
     if (change.kind === 'grant.widen') {
       const entry = this.known.get(change.plugin)?.entry
@@ -223,9 +229,9 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
   }
 
   // One plugin an install takes: its name as its author wrote it in quotes with its id and version and the version it
-  // replaces, then each grant as a plain sentence and the grant risk classifier's lines, each under the plugin's id so
-  // no line reads as another plugin's. Classed as the install stores it, so links between the plugins it takes show on
-  // the one Confirm
+  // replaces, said plainly when it is older than that one, then each grant as a plain sentence and the grant risk
+  // classifier's lines, each under the plugin's id so no line reads as another plugin's. Classed as the install stores
+  // it, so links between the plugins it takes show on the one Confirm
   protected installWords(id: string, staging: Staging, asks: ReadonlyMap<string, readonly Capability[]>): string[] {
     const staged = staging.plugins.find(plugin => plugin.id === id)
     const manifest = staged?.manifest
@@ -233,9 +239,10 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
     const own = manifest.capabilities ?? []
     const before = this.installedEntry(id)
     const { lines } = this.installClassed(id, manifest, staged.digest, asks, true)
+    const replaces = before === undefined ? [] : [isNewer(before.version, manifest.version) ? olderThan(before.version) : `replacing version ${before.version}`]
     return [
-      `${JSON.stringify(manifest.name)} (${id}), version ${manifest.version}${before === undefined ? '' : `, replacing version ${before.version}`}`,
-      ...[...(own.length === 0 ? ['It asks for nothing'] : own.map(grantSentence)), ...lines].map(line => `${id}: ${line}`),
+      [`${JSON.stringify(manifest.name)} (${id})`, `version ${manifest.version}`, ...replaces].join(', '),
+      ...[...(own.length === 0 ? ['It asks for nothing'] : own.map(grantSentence)), ...shortcutLines(manifest.views, MAC), ...lines].map(line => `${id}: ${line}`),
     ]
   }
 
@@ -277,6 +284,7 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
     return {
       id, name: manifest?.name ?? null, version: manifest?.version ?? null,
       capabilities: removedTypes.length > 0 ? [] : [...(manifest?.capabilities ?? [])],
+      shortcut: shortcutLines(manifest?.views, MAC)[0] ?? null,
       class: classed?.own?.entry?.class ?? null, lines: [...(classed?.lines ?? [])], replaces: this.installedEntry(id)?.version ?? null,
       digest, problem, madeFor: problem === 'api' && manifest !== null ? apiMadeFor(manifest.api) : null, removedTypes: [...removedTypes],
     }

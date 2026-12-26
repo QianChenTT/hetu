@@ -203,7 +203,7 @@ jobs:
     timeout-minutes: 40
     env:
       # The plugins' commit, pinned here alone
-      PLUGINS_COMMIT: 294bd516f1bc47dd324ee49ec998120c5855228f
+      PLUGINS_COMMIT: 460eae3fee42652a10441f7b62ce25eef648fa24
     defaults:
       run:
         shell: bash

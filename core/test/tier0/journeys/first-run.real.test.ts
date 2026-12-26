@@ -14,9 +14,10 @@ import { pipeName } from '../../../api/pipe.ts'
 import { FIRST_IN_LINE_MS, installProblemDenials, installProblemWords } from '../../../api/trusted.ts'
 import { StateStore } from '../../../backend/boot/state.ts'
 import { noticeText } from '../../../frontend/editor/shell.ts'
+import { REQUEST_REFUSED, TOO_SOON } from '../../../frontend/trusted/words.ts'
 import { Dropped } from '../input.ts'
-import { armed, EMITTED_SHOW, PICKER_FOCUS, profiles, showUnseen, start, tickClass4, until, type Instance } from '../instance.ts'
-import { counted } from '../log.ts'
+import { armed, EMITTED_SHOW, PICKER_FOCUS, profiles, start, tickClass4, until, type Instance } from '../instance.ts'
+import { counted, logged, type Logged } from '../log.ts'
 import { listenerOn, parentOf } from '../processes.ts'
 import { agree } from '../state.ts'
 import { openInstall, rowOf, switchOf } from '../../trusted-rows.ts'
@@ -82,7 +83,6 @@ describe('first run and plugins on the driven build', () => {
     const editor = await instance.editor()
     const trusted = await instance.trusted()
     await until(async () => await trusted.getByRole('region', { name: 'Get started with hetu' }).count() === 1, 'the startup flow', WINDOW_PAINTED)
-    if (!await showUnseen(instance.app)) instance.harnessed(EMITTED_SHOW)
     expect(await editor.getByText(NO_FOLDER).count(), 'the editor saying no folder is picked').toBe(1)
     await agree(instance)
 
@@ -109,6 +109,48 @@ describe('first run and plugins on the driven build', () => {
     const record = await instance.quit()
     expect(record.harness.filter(step => step !== EMITTED_SHOW)).toEqual([PICKER_FOCUS, EMITTED_FOCUS, PICKER_FOCUS, EMITTED_FOCUS])
     expect(record.plugins.folders).toEqual(record.plugins.ids)
+  })
+
+  // With Confirms off the pick applies at once, so it has no Confirm to wait out the delay the picker's close restarts
+  // and a second ask from the page would be refused inside it (W2)
+  it('picks the notes folder with Confirms turned off in the startup flow, the pick applying at once', async context => {
+    const instance = await start(context, { profile: profiles.shipped, route: 'install', firstRun: true, notes })
+    const editor = await instance.editor()
+    const trusted = await instance.trusted()
+    await until(async () => await trusted.getByRole('region', { name: 'Get started with hetu' }).count() === 1, 'the startup flow', WINDOW_PAINTED)
+    const stored = async () => (await new StateStore(instance.data).load()).state
+
+    // Turned off as a person does, on the Switches tab, which takes its own Confirm
+    await pressArmed(instance, trusted.getByRole('tab', { name: /^Switches/ }))
+    await pressArmed(instance, trusted.locator('summary', { hasText: 'Advanced' }))
+    await pressArmed(instance, switchOf(trusted, 'Ask for a Confirm in this window'))
+    const off = async () => (await stored()).switches.confirmOff
+    await throughDelay(instance, confirmOf(trusted), { event: 'security.confirm', kind: 'confirmOff' }, off, 'the Confirm of turning Confirms off')
+
+    await pressArmed(instance, trusted.getByRole('tab', { name: /^Get started/ }))
+    await instance.picker(instance.notes, { focusTrusted: true })
+    await pressArmed(instance, trusted.getByRole('button', { name: 'Pick a folder' }))
+    const picked = async () => (await stored()).luoshu?.folder === instance.notes
+    const refusal = async () => {
+      const text = await trusted.locator('body').innerText()
+      return [TOO_SOON, REQUEST_REFUSED].find(words => text.includes(words)) ?? null
+    }
+    await until(async () => await picked() || await refusal() !== null, 'the folder picked or a refusal in the trusted window')
+    expect(await refusal(), 'the refusal of the pick that followed the folder dialog').toBeNull()
+    // Recorded as applied by Confirm-off, so no Confirm was pressed for it
+    const confirms = async () => (await logged(instance.data) as (Logged & { by?: string })[])
+      .filter(record => record.event === 'security.confirm' && record.kind === 'luoshu.pick').map(record => record.by)
+    await until(async () => (await confirms()).length > 0, 'the pick recorded', CORE_ANSWER)
+    expect(await confirms()).toEqual(['confirm-off'])
+    await until(async () => await trusted.getByRole('button', { name: 'Pick the notes folder (done)' }).count() === 1, 'the step marked done')
+    await until(async () => await editor.getByText(NO_FOLDER).count() === 0, 'the editor no longer saying no folder is picked')
+
+    const next = trusted.getByRole('button', { name: 'Next' })
+    await until(async () => await next.getAttribute('aria-disabled') !== 'true', 'Next let go')
+    await pressArmed(instance, next)
+    await drawn(fromZip(trusted), 'the install step')
+    await agree(instance)
+    await instance.quit()
   })
 
   // The note where the press was made is not read aloud, so the status line a screen reader reads holds its words once

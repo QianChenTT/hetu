@@ -23,6 +23,7 @@ import { takeLock } from './lock.ts'
 import { seed } from './seed.ts'
 import { waitForMemory } from './memory.ts'
 import { killTree } from './processes.ts'
+import { askQuit, quitReached } from './quit-reached.ts'
 import { drivenOutDir, filesUnder, pluginsProvenance, readBuildStamp, sha256Of, type BuildStamp, type PluginsProvenance } from './provenance.ts'
 
 export const repo = path.join(import.meta.dirname, '..', '..', '..')
@@ -63,8 +64,8 @@ export const START_QUEUE_WAIT = lockWaits({ APP_STARTED, DRIVEN_TEST }).queue
 // How long a quit may take before it counts as hung and the app is killed. It bounds a quit, which is a few seconds
 // of work, not a start. A slow quit on a loaded machine is a finding for the timing lane and is not loosened for
 export const QUIT_HANG = 20_000
-// What a run whose quit hung fails with, once its app is killed. A public log prints its first words
-export const hungQuit = (last: string) => new Error(`the quit took over ${QUIT_HANG / 1000} s and the app was killed. The log's last records: ${last}`)
+// What a run whose quit hung fails with, once its app is killed. A public log prints it up to how far the quit got
+export const hungQuit = (reached: string, last: string) => new Error(`the quit took over ${QUIT_HANG / 1000} s and the app was killed: ${reached}. The log's last records: ${last}`)
 
 // Playwright's close() asks main for app.quit() and waits for the process to exit with no limit of its own, so a quit
 // that hangs would hold it forever. It gets SETTLED, then the app is killed
@@ -316,6 +317,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
     let exitCode: number | null = null
     let trace: string | null = null
     let hung = false
+    let asked = 0
     try {
       // A run that quit hetu as a person does, with its keys, finds the process gone, which says how it ended. Nothing
       // is left to read focus or a trace from
@@ -338,9 +340,9 @@ export async function start(context: TestContext, options: Options = {}): Promis
         // A main already stuck answers none of these, so the quit is asked for all the same
         if (await Promise.race([readied(), sleep(limit).then(() => 'stuck')]) === 'stuck') console.warn(`tier 0 asked for the quit without the focus or the trace, not read within ${limit / 1000} s`)
         const exited = new Promise<number | null>(resolve => child.once('exit', code => resolve(code)))
-        const asked = Date.now()
-        // The quit takes main down while the call is out, so its answer never comes
-        void app.evaluate(({ app }) => app.quit()).catch(() => {})
+        asked = Date.now()
+        // The quit can take main down before its answer comes, and a stuck main never answers
+        void askQuit(app, data).catch(() => {})
         const ended = await Promise.race([exited, sleep(limit).then(() => 'hung' as const)])
         hung = ended === 'hung'
         if (ended === 'hung') await killTree(child)
@@ -357,7 +359,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
       await writeFile(path.join(folder, 'record.json'), `${JSON.stringify(record, null, 2)}\n`)
     }
     if (hung) {
-      failed = hungQuit((await logged(data)).slice(-6).map(each => each.event).join(', '))
+      failed = hungQuit(await quitReached(data, begun, asked), await logged(data).then(records => records.slice(-6).map(each => each.event).join(', '), () => 'not read'))
       throw failed
     }
     return record
@@ -372,7 +374,11 @@ export async function start(context: TestContext, options: Options = {}): Promis
       await until(async () => (await visibleUrls(app)).includes('hetu://editor/'), 'the editor window to show', WINDOW_PAINTED)
       return page
     },
-    trusted: () => pageAt(app, 'hetu://trusted/'),
+    trusted: async () => {
+      const page = await pageAt(app, 'hetu://trusted/')
+      if (!await showUnseen(app)) harness.push(EMITTED_SHOW)
+      return page
+    },
     click: async (target, options) => {
       const url = target.page().url()
       const clicked = await click(app, target, undefined, options)
@@ -416,7 +422,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
   await releaseStart()
   // A first run on the install route leaves the install to the test
   const leftToTest = route === 'install' && options.firstRun === true
-  if (route === 'install' && !leftToTest) await installThroughTrusted(instance, installed.zip, ids, harness)
+  if (route === 'install' && !leftToTest) await installThroughTrusted(instance, installed.zip, ids)
   if (!leftToTest) await pluginsStarted(data, [...ids, ...Object.keys(tests)], before)
   return instance
 }
@@ -447,7 +453,8 @@ async function writeShipped(store: StateStore, data: string, folders: ReadonlyMa
 const watchDelays = (app: ElectronApplication) => app.evaluate(({ app, BrowserWindow }) => {
   const restarts = new Map<number, number>()
   const seen = new Set<number>()
-  Object.assign(globalThis, { tier0Restarts: restarts, tier0Seen: seen })
+  const focused = new Set<number>()
+  Object.assign(globalThis, { tier0Restarts: restarts, tier0Seen: seen, tier0Focused: focused })
   const watch = (window: InstanceType<typeof BrowserWindow>) => {
     restarts.set(window.id, Date.now())
     const mark = () => {
@@ -456,6 +463,7 @@ const watchDelays = (app: ElectronApplication) => app.evaluate(({ app, BrowserWi
     }
     window.on('show', mark)
     window.on('focus', mark)
+    window.on('focus', () => focused.add(window.id))
     // The trusted window's own listener for a load comes after the first load started, so that one restarts nothing
     window.webContents.on('did-start-loading', () => restarts.set(window.id, Date.now()))
   }
@@ -508,13 +516,11 @@ export async function tickClass4(trusted: Page, press: (tick: Locator) => Promis
 
 // The trusted window's install: Plugins and security, Install from a zip through the picker, class 4 ticked, Install,
 // then the Confirm
-async function installThroughTrusted(instance: Instance, zip: string, ids: readonly string[], harness: string[]): Promise<void> {
+async function installThroughTrusted(instance: Instance, zip: string, ids: readonly string[]): Promise<void> {
   const { app } = instance
   const editor = await instance.editor()
   await instance.picker(zip)
   await instance.click(editor.getByRole('button', { name: 'Plugins and security' }))
-  await instance.trusted()
-  if (!await showUnseen(app)) harness.push(EMITTED_SHOW)
   const trusted = await instance.trusted()
   const install = trusted.locator('section.installing').getByRole('button', { name: 'Install', exact: true })
   await pressUntil(instance, trusted, trusted.getByRole('button', { name: 'Install from a zip' }).first(), async () => await install.count() === 1, 'the plugins found in the zip')
@@ -525,16 +531,19 @@ async function installThroughTrusted(instance: Instance, zip: string, ids: reado
   await pressUntil(instance, trusted, confirm, installed, 'the plugins installed')
 }
 
-// The startup flow's trusted window, hidden, was shown with no show event, and a press's focus() gives no focus event
-// under the activation policy, so its delay never starts and every press is dropped. The show a person's run gets is
-// emitted from main then, and the record says so. Answers whether the window had a show or focus of its own
-export const EMITTED_SHOW = 'emitted show on the trusted window, which had none'
+// A hidden trusted window is shown with neither a show nor a focus event, and a press's focus() gives no focus event
+// under the activation policy, so its delay never starts, every press is dropped and main counts no request's second.
+// What a person's run gets is emitted from main as a test first asks for the window, and the record says so. Answers
+// whether the window had both of its own
+export const EMITTED_SHOW = 'emitted show and focus on the trusted window, which had not had both'
 // What the picker stub with focusTrusted does on each answer, recorded each time it is set so
 export const PICKER_FOCUS = 'the picker stub emits focus on the trusted window before it answers, as a real picker\'s close does'
-export const showUnseen = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => {
+const showUnseen = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => {
   const window = BrowserWindow.getAllWindows().find(found => found.webContents.getURL() === 'hetu://trusted/')!
-  if ((globalThis as unknown as { tier0Seen: Set<number> }).tier0Seen.has(window.id)) return true
-  window.emit('show')
+  const { tier0Seen, tier0Focused } = globalThis as unknown as { tier0Seen: Set<number>, tier0Focused: Set<number> }
+  if (tier0Focused.has(window.id)) return true
+  if (!tier0Seen.has(window.id)) window.emit('show')
+  window.emit('focus')
   return false
 })
 

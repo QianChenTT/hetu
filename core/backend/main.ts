@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { app, BrowserWindow, dialog, Menu, MessageChannelMain, type MessagePortMain, powerMonitor, protocol, screen, session, shell, type Session, utilityProcess, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, Menu, type MenuItemConstructorOptions, MessageChannelMain, type MessagePortMain, powerMonitor, protocol, screen, session, shell, type Session, utilityProcess, type WebContents } from 'electron'
 import { boot, type Booted } from './boot/boot.ts'
 import { defaultLimits, type LimitName } from '../api/limits.ts'
 import { RELAY_LIMITS } from '../api/rate.ts'
@@ -21,6 +21,7 @@ import { lockDown, partition, ROLES, type Role } from './runtime/sessions.ts'
 import { runShim, shimArgv, shimError } from './runtime/shim.ts'
 import { frameOwner } from '../api/ids.ts'
 import type { WindowRole } from '../api/envelope.ts'
+import type { DrawnWord } from '../api/actions.ts'
 import type { Call } from '../api/policy-jobs.ts'
 import { ViewFiles } from './runtime/views.ts'
 import { DragTokens } from './runtime/drag-tokens.ts'
@@ -30,7 +31,7 @@ import { checkSender, type SenderFrame, WindowWay, type WindowContents } from '.
 import { callerWindow, isWindowButton, pressButton, tellMaximized } from './runtime/window-buttons.ts'
 import { keepsOpen, pickFolder, pickPlugins, TrustedWindow } from './runtime/trusted.ts'
 import { InstallStagings } from './plugins-manager/stagings.ts'
-import { appMenu, guardedKeyOf, guardContents, LetIn, openEditor, openTrusted, childFrameOf, quietPlacement, typedInFrame } from './runtime/windows.ts'
+import { appMenu, guardedKeyOf, guardContents, LetIn, menuEdit, openEditor, pageEdit, openTrusted, childFrameOf, quietPlacement, typedInFrame } from './runtime/windows.ts'
 import { startWindows } from './runtime/start-windows.ts'
 import { openWorkersRenderer, WorkerRenderer, WorkerRenderers } from './runtime/workers.ts'
 import { PRELUDE, WorkerScripts } from './runtime/worker-scripts.ts'
@@ -74,9 +75,9 @@ const placement = (mayShow: () => boolean) => ({
   mayShow,
 })
 
-// What the editor page says of its frames, its views' keys and its theme, which main keeps. false for any other action
-function pageWord(call: Call, parts: { views: ViewFiles, viewKeys: Map<string, ReadonlySet<string>>, recording: () => Recording | null }): boolean {
-  const { views, viewKeys } = parts
+// What the editor page says of its frames, its views' keys and shortcuts and its theme, which main keeps. false for any other action
+function pageWord(call: Call, parts: { views: ViewFiles, viewKeys: Map<string, ReadonlySet<string>>, shortcuts: Set<string>, recording: () => Recording | null }): boolean {
+  const { views, viewKeys, shortcuts } = parts
   if (call.action === 'editor.frameGone') {
     const { url, navigated } = call.args as { url: string, navigated: boolean }
     const gone = views.gone(url)
@@ -88,6 +89,9 @@ function pageWord(call: Call, parts: { views: ViewFiles, viewKeys: Map<string, R
     const { plugin, keys } = call.args as { plugin: string, keys: string[] }
     if (keys.length === 0) viewKeys.delete(plugin)
     else viewKeys.set(plugin, new Set(keys))
+  } else if (call.action === 'editor.shortcuts') {
+    shortcuts.clear()
+    for (const key of (call.args as { keys: string[] }).keys) shortcuts.add(key)
   } else if (call.action === 'editor.theme') {
     // Served at the root of each frame's ticket. Only the editor window draws frames
     if (call.caller.kind === 'window' && call.caller.role === 'editor') views.theme((call.args as { variables: Record<string, string> }).variables)
@@ -186,8 +190,8 @@ async function start(): Promise<void> {
     await app.whenReady()
     // Linux and macOS say a shutdown here. Windows says it to each window, which the trusted window hears
     powerMonitor.on('shutdown', () => { sessionEnding = true })
-    const menu = appMenu(process.platform)
-    Menu.setApplicationMenu(menu === null ? null : Menu.buildFromTemplate(menu))
+    const menu = appMenu(process.platform, (which, window) => menuEdit(which, window, action => Menu.sendActionToFirstResponder(action)))
+    Menu.setApplicationMenu(menu === null ? null : Menu.buildFromTemplate(menu as MenuItemConstructorOptions[]))
     app.on('web-contents-created', (_event, contents) => guardContents(contents))
     await lockDown(session.defaultSession, null, pages)
     // Each running plugin's frames and icons, served on the plugin's own host in the editor session from the bytes
@@ -195,6 +199,8 @@ async function start(): Promise<void> {
     const views = new ViewFiles()
     // The keys each plugin's views bound, as the editor page last sent them, for keys pressed in that plugin's frames
     const viewKeys = new Map<string, ReadonlySet<string>>()
+    // The shortcuts views declare, as the page last sent them, for keys pressed in any plugin's frame
+    const shortcuts = new Set<string>()
     // The router and the plugins manager exist once the core is wired, before any worker starts
     let router: Router | null = null
     let pluginsManager: PluginsManager | null = null
@@ -256,7 +262,7 @@ async function start(): Promise<void> {
     // The one trusted window with its way into the router, made before its page loads. Its input delay lives here in
     // main, so a Confirm counts only once it armed
     const trusted = new TrustedWindow({
-      quitting: () => quitting.started(), open: () => {
+      quitting: () => quitting.started(), showing: () => router?.showing(), open: () => {
         const window = show(openTrusted(BrowserWindow, sessions.trusted, LOCKED, placement(() => !quitting.started()), path.join(here, 'trusted-preload.js')))
         if (router !== null) wayIn(window, 'trusted', router)
         // The startup flow has no way out until a plugin is installed, so the window stays. Quit still ends hetu, which
@@ -277,7 +283,8 @@ async function start(): Promise<void> {
       editor = null
     }
     // The log failing while running: windows hear core.quitting and get their grace, then hetu quits with an error and
-    // starts once more. Or the plugins manager stopped in the stopped mode, which leaves only the trusted window
+    // starts once more. Or the plugins manager stopped in the stopped mode, which leaves only the trusted window,
+    // or the editors to a quit under way
     const onFailure = (failure: Failure) => afterFailure(failure, {
       quitting: () => quitting.started(),
       announce: () => router?.quitting(),
@@ -363,7 +370,8 @@ async function start(): Promise<void> {
             if (dropped === null) throw { code: 'not-found' }
             return dropped
           }
-          if (pageWord(call, { views, viewKeys, recording: () => recording })) return null
+          if (call.action === 'app.drawn') return trusted.drew(call.caller, call.args as DrawnWord)
+          if (pageWord(call, { views, viewKeys, shortcuts, recording: () => recording })) return null
           // On the calling window alone
           if (isWindowButton(call.action)) return pressButton(call.action, callerWindow(call.caller, { editor: editor ?? null, trusted: trusted.window as BrowserWindow | null }), quitting.started())
           beforeWindowAction(pluginsManager, call.action, call.args)
@@ -380,7 +388,7 @@ async function start(): Promise<void> {
         },
         armed: caller => trusted.armed(caller),
         takePress: caller => trusted.takePress(caller),
-        dropPresses: () => trusted.dropPresses(),
+        first: request => trusted.first(request),
       },
     })
     router = wired.router
@@ -416,10 +424,10 @@ async function start(): Promise<void> {
       const fromPage = (event: { senderFrame: unknown }) => checkSender(event.senderFrame as SenderFrame | null, contents.mainFrame, 'editor')
       contents.ipc.on('hetu:focus-let-in', (event, told: unknown) => fromPage(event) && letIn.told(told))
       contents.ipc.on('hetu:frames-at', (event, told: unknown) => fromPage(event) && letIn.placed(told))
+      contents.ipc.on('hetu:own-edit', (event, told: unknown) => fromPage(event) && pageEdit(told, contents))
       // macOS's edited dot, which follows the note in front as the page told it until a quit starts. Nothing elsewhere
       contents.ipc.on('hetu:edited', (event, told: { edited?: unknown } | null) => {
-        if (!checkSender(event.senderFrame as SenderFrame | null, contents.mainFrame, 'editor')) return
-        if (!window.isDestroyed()) window.setDocumentEdited(told?.edited === true && !quitting.started())
+        if (fromPage(event) && !window.isDestroyed()) window.setDocumentEdited(told?.edited === true && !quitting.started())
       })
       // A frame's drag token ends with the page that framed it
       const unloaded = () => {
@@ -430,6 +438,7 @@ async function start(): Promise<void> {
         drawers.unloaded(contents)
         views.unloaded()
         viewKeys.clear()
+        shortcuts.clear()
         images.unloaded()
         dragTokens.unloaded()
       }
@@ -439,12 +448,12 @@ async function start(): Promise<void> {
       contents.on('dom-ready', () => hearing.add(window))
       contents.on('dom-ready', () => drawers.loaded(contents))
       // The core keys reach the page whatever has focus, a frame included. So do the keys a plugin's views bound
-      // while focus is in one of its frames. Enter going on to a plugin's frame is pushed as a press there. A key headed
+      // while focus is in one of its frames and a view's shortcut while it is in any plugin's. Enter going on to a plugin's frame is pushed as a press there. A key headed
       // for a frame the page didn't let focus into stops here, before the frame hears it and the page takes focus back
       contents.on('before-input-event', (event, input) => {
         const focused = contents.focusedFrame
         const focus = { focused: focused?.url ?? null, frame: childFrameOf(focused) }
-        const { prevented, sent } = guardedKeyOf(input, focus, letIn.current(), viewKeys, process.platform === 'darwin')
+        const { prevented, sent } = letIn.key(input, focus, { bound: viewKeys, shortcuts }, process.platform === 'darwin')
         if (prevented) event.preventDefault()
         if (contents.isDestroyed()) return
         if (sent !== null) contents.send(sent.channel, sent.sent)

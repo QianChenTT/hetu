@@ -1,13 +1,9 @@
-import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
-import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
-import { buildPlugin } from '../../sdk/build/esbuild.ts'
-import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { DRAWN } from '../waits.ts'
-import { cleanup, editorPage, launch, logged, temp, tick, until, workersPage, openByHand, writeOpener } from './helpers.ts'
+import { cleanup, editorPage, launch, logged, tick, until, openByHand, writeOpener, addPlugin, builtWorker, dataWithNotes, pluginWorker, pluginsStarted } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -24,22 +20,13 @@ export default definePlugin({ start(ctx) { (globalThis as Record<string, unknown
 type Fixture = { granted: Capability[], theme?: object }
 
 async function started(notes: Record<string, string>, plugins: Record<string, Fixture> = {}): Promise<{ app: ElectronApplication, editor: Page, refused: string[] }> {
-  const folder = await temp()
-  for (const [name, text] of Object.entries(notes)) await writeFile(path.join(folder, name), text)
-  const dataDir = await temp()
-  const store = new StateStore(dataDir)
-  await store.writeSwitches({ ...defaultSwitches(), off: [] })
-  await store.writeLuoshu({ folder })
+  const { dataDir } = await dataWithNotes(notes, { off: [] })
   await writeOpener(dataDir)
   if (Object.keys(plugins).length > 0) {
-    const source = await temp()
-    await writeFolder(source, { 'src/worker.ts': fixture })
-    const [built] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
+    const built = await builtWorker(fixture)
     for (const [id, plugin] of Object.entries(plugins)) {
-      const root = path.join(dataDir, 'plugins', id)
-      const manifest = workerManifest(id, { capabilities: plugin.granted, ...(plugin.theme === undefined ? {} : { theme: plugin.theme }) })
-      await writeFolder(root, filesFor(manifest, { 'worker.js': built!.text }))
-      await writeApproved(store, id, root, { granted: plugin.granted })
+      const manifest = { capabilities: plugin.granted, ...(plugin.theme === undefined ? {} : { theme: plugin.theme }) }
+      await addPlugin(dataDir, id, manifest, { 'worker.js': built }, { granted: plugin.granted })
     }
   }
   const app = await launch(dataDir)
@@ -54,7 +41,7 @@ async function started(notes: Record<string, string>, plugins: Record<string, Fi
     })
   })
   await until(() => logged(dataDir, 'core.ready'))
-  for (const id of Object.keys(plugins)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
+  await pluginsStarted(dataDir, Object.keys(plugins))
   return { app, editor, refused }
 }
 
@@ -187,9 +174,7 @@ describe('the editor\'s own styles', () => {
     const granted: Capability[] = [{ type: 'luoshu.read', paths: ['**'] }, { type: 'ui.decoration' }]
     const { app, editor } = await started({ 'a.md': 'a first line\na quoted line\na last line' }, { quoter: { granted } })
     await open(editor, 'a.md')
-    const host = await workersPage(app, 'quoter')
-    await until(() => host.workers().length === 1)
-    const plugin = host.workers()[0]!
+    const plugin = await pluginWorker(app, 'quoter')
     type Ctx = { editor: { instances(): Promise<{ instance: string, version: number }[]>, decorate(instance: string, version: number, set: string, marks: unknown[]): Promise<void> } }
     await until(async () => (await plugin.evaluate(() => (globalThis as unknown as { ctx: Ctx }).ctx.editor.instances())).length === 1)
     const answer = await plugin.evaluate(async () => {
@@ -211,9 +196,7 @@ describe('the editor\'s own styles', () => {
     const granted: Capability[] = [{ type: 'luoshu.read', paths: ['**'] }, { type: 'ui.decoration' }]
     const { app, editor } = await started({ 'a.md': 'a first line\na quoted line\na last line' }, { pointer: { granted } })
     await open(editor, 'a.md')
-    const host = await workersPage(app, 'pointer')
-    await until(() => host.workers().length === 1)
-    const plugin = host.workers()[0]!
+    const plugin = await pluginWorker(app, 'pointer')
     type Ctx = { editor: { instances(): Promise<{ instance: string, version: number }[]>, decorate(instance: string, version: number, set: string, marks: unknown[]): Promise<void> } }
     await until(async () => (await plugin.evaluate(() => (globalThis as unknown as { ctx: Ctx }).ctx.editor.instances())).length === 1)
     const answer = await plugin.evaluate(async () => {
@@ -242,9 +225,7 @@ describe('a link mark', () => {
     await open(editor, 'a.md')
     type Ctx = { editor: { instances(): Promise<{ instance: string, version: number }[]>, decorate(instance: string, version: number, set: string, marks: unknown[]): Promise<void>, on(topic: string, handler: (event: unknown) => void): void } }
     const listening = async (id: string) => {
-      const host = await workersPage(app, id)
-      await until(() => host.workers().length === 1)
-      const plugin = host.workers()[0]!
+      const plugin = await pluginWorker(app, id)
       await until(async () => (await plugin.evaluate(() => (globalThis as unknown as { ctx: Ctx }).ctx.editor.instances())).length === 1)
       await plugin.evaluate(() => {
         const held = globalThis as unknown as { ctx: Ctx, heard: unknown[] }

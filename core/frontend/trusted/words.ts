@@ -3,6 +3,12 @@
 import { type Change } from '../../api/changes.ts'
 import { describeChange } from '../../api/describe.ts'
 
+// What stands under a Confirm while main keeps it grey for longer than its count takes: a plugin or the machine keeps main
+// busy, or main never answered that this window is drawn. The startup flow can't be closed, so it names Restart
+export const BUSY = 'hetu is busy, so Confirm waits'
+export const cannotTell = (due: boolean): string =>
+  `hetu can’t tell this window is drawn. ${due ? 'Restart hetu' : 'Close it and open it again'}`
+
 // What a refused Confirm or change tells the human
 export const notes: Readonly<Record<string, string>> = Object.freeze({
   throttled: 'Too soon after the window showed or this request came first in line, or no click or key press came with it. Read the change, then confirm',

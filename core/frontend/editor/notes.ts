@@ -3,7 +3,7 @@ import { later } from '../lib/later.ts'
 import { HeldReplaces } from './compose-hold.ts'
 import { type Draft, draftKey, draftsOf, DraftSpace, goneKey, offerKey, refusedRead, sameDraft } from './drafts.ts'
 import type { CoreLink, Reply } from './link.ts'
-import type { Editors, NoteNotice, OpenNote } from './note-types.ts'
+import { type Editors, type NoteNotice, NoteRefused, type OpenNote, type SaveRefusedNotice } from './note-types.ts'
 import { ReadOrder } from './read-order.ts'
 
 // The editor's open notes: each read through luoshu.read into an instance with an opaque id, saved through luoshu.write
@@ -11,17 +11,6 @@ import { ReadOrder } from './read-order.ts'
 // saves each whose unsaved text holds no plugin's edits. A note is named by the path the luoshu answered the read with,
 // where the note is, so a note opened under two spellings is one note and a plugin's reach to it is judged on where it
 // is. The views themselves are the page's, reached through Editors so this runs in the tests
-
-export class NoteRefused extends Error {
-  readonly code: string
-  readonly reason: string | undefined
-
-  constructor(code: string, reason?: string) {
-    super(`refused: ${code}${reason === undefined ? '' : ` ${reason}`}`)
-    this.code = code
-    this.reason = reason
-  }
-}
 
 // A draft is kept this long after the last change
 export const DRAFT_PAUSE_MS = 1000
@@ -37,14 +26,15 @@ type Read = { text: string, version: string, path: string }
 export class Notes extends DraftSpace {
   readonly opened = new Map<string, OpenNote>()
   private readonly editors: Editors
-  private readonly tell: (notice: NoteNotice) => void
+  // With over, told only in place of that one, while it is still up
+  private readonly tell: (notice: NoteNotice, over?: NoteNotice) => void
   private readonly clock: () => number
   private readonly byPath = new Map<string, string>()
   private readonly opening = new Map<string, Promise<string>>()
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
   // The notes whose last save answered locked and that no take over has started on since
   private readonly locked = new Set<string>()
-  // The save last sent of each tab, which a quit's own waits for so it names the version that one made
+  // The save last sent of each tab, which the next one waits for so it names the version that one made
   private readonly sent = new Map<string, Promise<unknown>>()
   // Each tab's draft work in turn: a write, a delete or its keys following a move, so none lands under a key the tab
   // left. A step never waits on another step of its own tab
@@ -60,7 +50,7 @@ export class Notes extends DraftSpace {
   private readonly opens = new FewAtOnce(OPENS)
   private n = 0
 
-  constructor(link: CoreLink, editors: Editors, tell: (notice: NoteNotice) => void, clock: () => number = () => Date.now()) {
+  constructor(link: CoreLink, editors: Editors, tell: (notice: NoteNotice, over?: NoteNotice) => void, clock: () => number = () => Date.now()) {
     super(link)
     this.editors = editors
     this.tell = tell
@@ -121,16 +111,15 @@ export class Notes extends DraftSpace {
     this.editors.create(instance, read.text, read.path)
     const note: OpenNote = {
       instance, path: read.path, key, goneKey, version: read.version, told: null, dirty: false, changes: 0, kept: 0, changedAt: 0, edits: new Set(), draft: null, saving: null,
-      draftFrom: null, stored: null, answers: [], apart: true, gone: false,
+      draftFrom: null, stored: null, unkept: null, answers: [], apart: true, gone: false,
     }
     this.opened.set(instance, note)
     return note
   }
 
   // Each note holding a draft opened with it offered, as a page that loads does. shown hears of the one kept last of
-  // those opened and
-  // whether a later core.security pass opened it. A path refused with no word on where its note is keeps its entry and is tried once more on the next
-  // core.security, as is a list refused here
+  // those opened and whether a later core.security pass opened it. A path refused with no word on where its note is
+  // keeps its entry and is tried once more on the next core.security, as is a list refused here
   async reopen(shown: (instance: string, late: boolean) => void): Promise<void> {
     const late = (instance: string) => shown(instance, true)
     const refused: string[] = []
@@ -239,6 +228,9 @@ export class Notes extends DraftSpace {
   async save(instance: string): Promise<'saved' | 'stale' | 'locked' | 'refused' | 'gone'> {
     const note = this.opened.get(instance)
     if (note === undefined) return 'refused'
+    // Sent beside another it would name the version that one replaces and be refused as stale over hetu's own save. What
+    // is typed while it waits goes with it
+    while (note.saving !== null) await this.sent.get(instance)
     clearTimeout(this.timers.get(instance))
     this.timers.delete(instance)
     if (note.gone) {
@@ -249,9 +241,9 @@ export class Notes extends DraftSpace {
     // A note that left its path while the save was on its way keeps its draft
     if (written.ok && note.gone) return 'gone'
     if (written.ok) {
-      // An offer not answered stays, its notice again in place of any other
+      // An offer not answered stays, its notice again in place of any but an outside change's, which is answered first
       await this.dropSaved(note, [note.path])
-      this.offer(note)
+      if (note.told === null) this.offer(note)
       return 'saved'
     }
     const code = written.refusal?.code ?? 'failed'
@@ -263,7 +255,9 @@ export class Notes extends DraftSpace {
       this.replaceAfterComposing.release(instance)
       if (!note.dirty) this.changed(instance)
       const kept = await this.keep(note)
-      this.tell({ kind: code, instance, path: note.path, ...kept ? {} : { unkept: true } })
+      const notice: SaveRefusedNotice = { kind: code, instance, path: note.path, ...kept ? {} : { unkept: true } }
+      note.unkept = kept ? null : notice
+      this.tell(notice)
       return code
     }
     this.refused(note, code, written.refusal?.reason)
@@ -288,6 +282,7 @@ export class Notes extends DraftSpace {
     this.sent.set(note.instance, sent)
     const written = await sent
     if (!written.ok || note.gone) return written
+    this.reads.landed(note.instance)
     const newest = this.reads.handled(note.instance, number)
     // Landed over the version the tab holds, so the outside save a replace was held for is gone
     this.replaceAfterComposing.release(note.instance)
@@ -303,8 +298,7 @@ export class Notes extends DraftSpace {
     return written
   }
 
-  // The text saved is no draft any more, while the draft of one changed since may hold what isn't saved. The paths leave
-  // the list after it
+  // The draft of a saved text goes, that of one changed since stays. The paths leave the list after it
   private dropSaved(note: OpenNote, paths: readonly string[]): Promise<void> {
     return this.step(note, () => this.inTurn(async () => {
       if (!note.apart && !note.dirty) await this.link.call('storage.delete', { key: note.key })
@@ -514,6 +508,8 @@ export class Notes extends DraftSpace {
       return this.replaceAfterComposing.release(note.instance)
     }
     if (read.text === note.saving) return
+    // It may be the text a save landed since replaced, hetu's own, so what the file holds now is asked
+    if (this.reads.crossed(note.instance, sent)) return this.outside(path)
     if (note.dirty || note.saving !== null) {
       // A clean text whose save is on its way is told unsaved too, so it is
       if (!note.dirty) this.changed(note.instance)
@@ -730,8 +726,12 @@ export class Notes extends DraftSpace {
     // The keys of a note at its path are its one tab's, so it keeps a draft aside beside the others. Tabs whose note left
     // one path share theirs
     const kept = await (note.gone ? this.inTurn(send) : this.beside(send))
-    if (kept.ok) note.kept = changes
-    else this.refused(note, kept.refusal?.code ?? 'failed', kept.refusal?.reason)
+    if (!kept.ok) this.refused(note, kept.refusal?.code ?? 'failed', kept.refusal?.reason)
+    else {
+      note.kept = changes
+      if (note.unkept !== null) this.tell({ kind: note.unkept.kind, instance: note.instance, path: note.path }, note.unkept)
+      note.unkept = null
+    }
     return kept.ok
   }
 

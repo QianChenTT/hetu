@@ -36,6 +36,14 @@ async function stage(made: Awaited<ReturnType<typeof harness>>, files: Files): P
 const allowedNow = async (made: Awaited<ReturnType<typeof harness>>) => (await new StateStore(made.dataDir).load()).state.switches.allowUnsigned
 
 describe('a staged update', () => {
+  it('is refused throttled and not kept staged when the core has no place left for its request', async () => {
+    const found = Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`new${i}`, worker(`new${i}`)]))
+    const made = await running({ folder: { alpha: worker('alpha'), beta: worker('beta', { requires: ['alpha'] }), ...found } })
+    expect(made.pluginsManager.pending()).toHaveLength(16)
+    expect(await made.pluginsManager.update('alpha', await stage(made, worker('alpha', { version: '1.1.0' })))).toEqual({ outcome: 'refused', reason: 'throttled' })
+    await expect(made.pluginsManager.apply({ kind: 'plugin.update', plugin: 'alpha' })).rejects.toThrow('no update staged')
+  })
+
   it('applies once confirmed and its record has landed: the folder swapped, the entry written last, the old incarnation stopped and the new one started', async () => {
     const made = await running()
     const next = worker('alpha', { version: '1.1.0' })
@@ -244,6 +252,17 @@ describe('the request for an update', () => {
     await made.pluginsManager.update('alpha', dir)
     const list = await made.pluginsManager.serve(call('security.list')) as { requests: { kind: string, notes: string[] }[] }
     expect(list.requests[0].notes).toContain('From 1.0.0 to 1.1.0')
+  })
+
+  // Threat 106: an update brings its manifest's shortcut with no new grant, so its Confirm names it
+  it('names the shortcut the new version opens a view with', async () => {
+    const made = await running()
+    const dir = await stage(made, worker('alpha', {
+      version: '1.1.0', capabilities: [{ type: 'ui.view' }, { type: 'ui.command' }], views: { list: { title: 'List', kind: 'view', opens: { key: 'Mod-p', focus: 'query' } } },
+    }))
+    await made.pluginsManager.update('alpha', dir)
+    const list = await made.pluginsManager.serve(call('security.list')) as { requests: { kind: string, notes: string[] }[] }
+    expect(list.requests[0].notes).toContain(`${process.platform === 'darwin' ? 'Cmd' : 'Ctrl'}+P opens its view and puts the cursor in it`)
   })
 
   it('is withdrawn when a newer update is staged, which raises a request of its own', async () => {

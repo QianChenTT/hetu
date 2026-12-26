@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { BrowserWindow, Session, WebContents } from 'electron'
 import { describe, expect, it } from 'vitest'
 import { MAX_FRAME_PLACES } from '../api/ui-limits.ts'
-import { appMenu, coreKeyOfInput, ownBar, guardedKeyOf, editorKeyOfInput, frameKeyOfInput, childFrameOf, framePlacesOf, guardContents, LetIn, letInAfterPress, openEditor, openTrusted, quietPlacement, TRUSTED_URL, typedInFrame, webPreferences } from '../backend/runtime/windows.ts'
+import { appMenu, menuEdit, pageEdit, coreKeyOfInput, ownBar, guardedKeyOf, editorKeyOfInput, frameKeyOfInput, childFrameOf, framePlacesOf, guardContents, LetIn, letInAfterPress, openEditor, openTrusted, quietPlacement, TRUSTED_URL, typedInFrame, webPreferences } from '../backend/runtime/windows.ts'
 
 // A web contents as the guard sees it: events to answer, the window open handler and the WebRTC policy
 class FakeContents extends EventEmitter {
@@ -260,12 +260,69 @@ describe('the trusted window', () => {
 // Electron's default menu put Reload and Close within a key of the trusted window
 describe('the application menu', () => {
   it('is none on Windows and Linux', () => {
-    expect(appMenu('win32')).toBe(null)
-    expect(appMenu('linux')).toBe(null)
+    expect(appMenu('win32', () => {})).toBe(null)
+    expect(appMenu('linux', () => {})).toBe(null)
   })
 
-  it('is Quit beside the Edit and Window roles on macOS, where the menu bar is the app’s', () => {
-    expect(appMenu('darwin')).toEqual([{ label: 'hetu', submenu: [{ role: 'quit' }] }, { role: 'editMenu' }, { role: 'windowMenu' }])
+  it('is Quit, an Edit menu and the Window role on macOS, where the menu bar is the app’s', () => {
+    expect(appMenu('darwin', () => {})).toEqual([{ label: 'hetu', submenu: [{ role: 'quit' }] }, expect.objectContaining({ label: 'Edit', role: 'editMenu' }), { role: 'windowMenu' }])
+  })
+
+  it('has the items of Electron’s Edit role there, with Undo and Redo of its own on the same keys', () => {
+    const items = appMenu('darwin', () => {})![1]!.submenu!
+    const named = (list: typeof items): unknown[] => list.map(item => item.submenu ? [item.label, named(item.submenu)] : item.role ?? item.type ?? `${item.label} ${item.accelerator}`)
+    expect(named(items)).toEqual([
+      'Undo CommandOrControl+Z', 'Redo Shift+CommandOrControl+Z', 'separator',
+      'cut', 'copy', 'paste', 'pasteAndMatchStyle', 'delete', 'selectAll', 'separator',
+      ['Substitutions', ['showSubstitutions', 'separator', 'toggleSmartQuotes', 'toggleSmartDashes', 'toggleTextReplacement']],
+      ['Speech', ['startSpeaking', 'stopSpeaking']],
+    ])
+  })
+
+  it('says which of Undo and Redo was picked, over which window', () => {
+    const picked: unknown[] = []
+    const items = appMenu('darwin', (which, window) => picked.push([which, window]))![1]!.submenu!
+    const window = {}
+    items[0]!.click!(items[0], window)
+    items[1]!.click!(items[1], undefined)
+    expect(picked).toEqual([['undo', window], ['redo', undefined]])
+  })
+
+  const framed = { url: 'hetu://files.views/1/v.html', parent: { url: 'hetu://editor/', parent: null } }
+  const over = (url: string, focusedFrame: typeof framed | { url: string, parent: null } | null) => {
+    const told: unknown[] = []
+    return { told, window: { webContents: { getURL: () => url, focusedFrame, send: (...sent: unknown[]) => told.push(sent) } } }
+  }
+
+  it.each([['the page’s own document', { url: 'hetu://editor/', parent: null }], ['nothing', null]])('tells the editor page an Undo with focus in %s', (_where, focused) => {
+    const { told, window } = over('hetu://editor/', focused)
+    const system: string[] = []
+    menuEdit('undo', window, action => system.push(action))
+    expect(told).toEqual([['hetu:edit', 'undo']])
+    expect(system).toEqual([])
+  })
+
+  it.each([
+    ['a plugin’s frame', over('hetu://editor/', framed)],
+    ['the trusted window', over(TRUSTED_URL, null)],
+    ['no window', { told: [], window: undefined }],
+  ])('leaves a Redo over %s to the system’s own action', (_where, { told, window }) => {
+    const system: string[] = []
+    menuEdit('redo', window, action => system.push(action))
+    expect(system).toEqual(['redo:'])
+    expect(told).toEqual([])
+  })
+
+  it.each([
+    ['an undo', 'undo', { url: 'hetu://editor/', parent: null }, ['undo']],
+    ['a redo with focus nowhere', 'redo', null, ['redo']],
+    ['nothing once focus is in a plugin’s frame', 'undo', framed, []],
+    ['nothing for another word', 'selectAll', null, []],
+    ['nothing for no word', undefined, null, []],
+  ])('does %s of the window’s own at the page’s answer', (_what, told, focusedFrame, done) => {
+    const did: string[] = []
+    pageEdit(told, { focusedFrame, undo: () => did.push('undo'), redo: () => did.push('redo') })
+    expect(did).toEqual(done)
   })
 
   // The keys of Electron's own items in the two roles on macOS, as its lib/browser/api/menu-item-roles.ts lists
@@ -473,6 +530,77 @@ const side = { width: 1000, height: 600, boxes: [{ url: kanbanAt, left: 0, top: 
 // Something of the page's own, such as a menu, over the top of kanban's frame
 const menu = { url: null, left: 100, top: 0, width: 400, height: 200 }
 const at = (x: number, y: number) => ({ x, y, width: 1000, height: 600 })
+
+// D-930, threat 109
+describe('a view\'s shortcut main takes out of a plugin\'s frame', () => {
+  const press = (key: string, extra: Partial<{ control: boolean, meta: boolean, alt: boolean, shift: boolean, type: string }> = {}) =>
+    ({ type: 'keyDown', key, code: '', control: true, meta: false, alt: false, shift: false, isAutoRepeat: false, ...extra })
+  const typed = (key: string) => press(key, { control: false })
+  const inKanban = { focused: kanbanAt, frame: kanbanAt }
+  const dropped = { prevented: true, sent: { channel: 'hetu:key-dropped', sent: null } }
+  const goesOn = { prevented: false, sent: null }
+  const keys = { bound: new Map([['kanban', new Set(['Mod-j'])], ['quick', new Set(['Mod-u'])]]), shortcuts: new Set(['Mod-p', 'Mod-j']) }
+  const taken = (moves: number) => ({ prevented: true, sent: { channel: 'hetu:shortcut', sent: { key: 'Mod-p', moves } } })
+  const letInto = (url: string) => {
+    const letIn = new LetIn()
+    letIn.placed(side)
+    letIn.told({ url, seen: 0, moves: 0 })
+    return letIn
+  }
+
+  it('goes to the page from the frame let in and from one inside it, never saying which frame', () => {
+    expect(letInto(kanbanAt).key(press('p'), inKanban, keys, false)).toEqual(taken(1))
+    expect(letInto(kanbanAt).key(press('p'), { focused: 'about:srcdoc', frame: kanbanAt }, keys, false)).toEqual(taken(1))
+    expect(letInto(kanbanAt).key(press('p', { control: false, meta: true }), inKanban, keys, true)).toEqual(taken(1))
+  })
+
+  it('is let go on in the page itself, which hears it, and is none with a modifier more, on a key up or as plain typing', () => {
+    expect(letInto(kanbanAt).key(press('p'), { focused: 'hetu://editor/', frame: null }, keys, false)).toEqual(goesOn)
+    for (const input of [press('p', { alt: true }), press('p', { shift: true }), press('p', { type: 'keyUp' }), typed('p')]) {
+      expect(letInto(kanbanAt).key(input, inKanban, keys, false)).toEqual(goesOn)
+    }
+  })
+
+  it('is the only key of another plugin\'s that leaves the frame: one bound in a view elsewhere, and any not declared, goes on to it', () => {
+    for (const key of ['u', 'k', 'ArrowLeft', 'Backspace']) expect(letInto(kanbanAt).key(press(key), inKanban, keys, false)).toEqual(goesOn)
+    expect(letInto(kanbanAt).key(press('@', { control: false, alt: true }), inKanban, keys, true)).toEqual(goesOn)
+  })
+
+  it('gives way to the frame\'s own binding of the same key, which keeps the frame let in', () => {
+    const letIn = letInto(kanbanAt)
+    expect(letIn.key(press('j'), inKanban, keys, false)).toEqual({ prevented: true, sent: { channel: 'hetu:view-key', sent: { url: kanbanAt, key: 'Mod-j' } } })
+    expect(letIn.current()).toBe(kanbanAt)
+  })
+
+  it('is dropped as any key is with focus in a frame not let in', () => {
+    expect(new LetIn().key(press('p'), inKanban, keys, false)).toEqual(dropped)
+    expect(letInto(boardAt).key(press('p'), inKanban, keys, false)).toEqual(dropped)
+  })
+
+  // Threat 102: the page held, focus is still in the frame as the next letters come
+  it('ends the let-in as main takes it, so no letter after it reaches the frame', () => {
+    const letIn = letInto(kanbanAt)
+    expect(letIn.key(typed('a'), inKanban, keys, false)).toEqual(goesOn)
+    expect(letIn.key(press('p'), inKanban, keys, false)).toEqual(taken(1))
+    expect(letIn.current()).toBe(null)
+    for (const key of ['m', 'e', 'Enter']) expect(letIn.key(typed(key), inKanban, keys, false)).toEqual(dropped)
+    expect(letIn.key(press('p'), inKanban, keys, false)).toEqual(dropped)
+  })
+
+  it('leaves a word the page sent before it heard the shortcut without effect, and takes one from after it', () => {
+    const letIn = letInto(kanbanAt)
+    letIn.key(press('p'), inKanban, keys, false)
+    for (const old of [{ url: kanbanAt, seen: 0, moves: 0 }, { url: kanbanAt, seen: 0 }]) {
+      letIn.told(old)
+      expect(letIn.current()).toBe(null)
+    }
+    letIn.told({ url: boardAt, seen: 0, moves: 1 })
+    expect(letIn.current()).toBe(boardAt)
+    letIn.unloaded()
+    letIn.told({ url: kanbanAt, seen: 0, moves: 0 })
+    expect(letIn.current()).toBe(kanbanAt)
+  })
+})
 
 describe('the frame let in after a press main pushes, by where the page placed its frames (D-909)', () => {
   it('keeps it on a press inside it, the frame moved within its own page included', () => {

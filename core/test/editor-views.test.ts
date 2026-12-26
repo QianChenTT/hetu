@@ -72,7 +72,7 @@ describe('view instances', () => {
     expect(list.title('kanban', 'v1', 'Board: secret plans')).toBe(null)
     expect(list.title('tree', 'v1', 'x')).toBe('not-granted')
     expect(list.list(['tree/files', 'kanban/board'])[0]).toEqual({
-      instance: 'v1', owner: 'kanban', view: 'board', kind: 'view', title: 'Board', size: { width: { min: 200 } }, priority: 60, favorite: 1, down: false,
+      instance: 'v1', owner: 'kanban', view: 'board', kind: 'view', title: 'Board', size: { width: { min: 200 } }, priority: 60, favorite: 1, down: false, opens: false,
     })
     expect(list.get('v1')?.runtimeTitle).toBe('Board: secret plans')
   })

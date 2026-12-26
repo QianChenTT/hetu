@@ -1,13 +1,9 @@
-import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
-import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
-import { buildPlugin } from '../../sdk/build/esbuild.ts'
-import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { DRAWN } from '../waits.ts'
-import { cleanup, drivenApp, editorPage, launch, logged, temp, tick, until } from './helpers.ts'
+import { cleanup, drivenApp, editorPage, launch, logged, tick, until, addPlugin, builtWorker, dataWithNotes } from './helpers.ts'
 import { appWithPage } from './test-page.ts'
 
 // The widgets in the built app, under the editor page's policy, beside a plugin's frame and pressed through main. The
@@ -28,20 +24,11 @@ document.addEventListener('pointerdown', function (event) { field.focus(); event
 const frameHtml = '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="board.css"></head><body><input><script src="board.js"></script></body></html>'
 
 async function started() {
-  const folder = await temp()
-  await writeFile(path.join(folder, 'a.md'), 'alpha')
-  const dataDir = await temp()
-  const store = new StateStore(dataDir)
-  await store.writeSwitches({ ...defaultSwitches(), off: [] })
-  await store.writeLuoshu({ folder })
-  const source = await temp()
-  await writeFolder(source, { 'src/worker.ts': worker })
-  const [built] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
+  const { dataDir } = await dataWithNotes({ 'a.md': 'alpha' }, { off: [] })
+  const built = await builtWorker(worker)
   const granted: Capability[] = [{ type: 'ui.view' }]
-  const manifest = workerManifest('kanban', { capabilities: granted, entries: { worker: 'worker.js', frames: { board: 'board.html' } }, views: { board: { title: 'Board', kind: 'view', frame: 'board' } } })
-  const root = path.join(dataDir, 'plugins', 'kanban')
-  await writeFolder(root, filesFor(manifest, { 'worker.js': built!.text, 'board.html': frameHtml, 'board.js': frameScript, 'board.css': 'body { margin: 0; height: 100vh }' }))
-  await writeApproved(store, 'kanban', root, { granted })
+  const manifest = { capabilities: granted, entries: { worker: 'worker.js', frames: { board: 'board.html' } }, views: { board: { title: 'Board', kind: 'view', frame: 'board' } } }
+  await addPlugin(dataDir, 'kanban', manifest, { 'worker.js': built, 'board.html': frameHtml, 'board.js': frameScript, 'board.css': 'body { margin: 0; height: 100vh }' }, { granted })
   const app = await launch(dataDir, {}, [], { app: await appWithPage(path.join(import.meta.dirname, 'ui-page.tsx')) })
   const editor = await editorPage(app)
   const frame = editor.locator('#editors iframe.hetu-frame')

@@ -2,7 +2,8 @@
 // but core/test changed since, says which build it drives, then runs tier 0's real tests on it with the shipped plugin
 // zip, each instance's record under one run folder. Arguments after the options go to vitest, a test file's name among
 // them. With --public-log vitest's own output stays in the run folder and only what public-report.ts lets out is
-// printed, for a log anyone can read, and a skipped test fails the run
+// printed, for a log anyone can read, and a skipped test fails the run. A GitHub runner far slower than usual ends the
+// run before anything is tested, with one failure saying so
 import { spawnSync } from 'node:child_process'
 import { closeSync, openSync } from 'node:fs'
 import { mkdir, readdir, readFile } from 'node:fs/promises'
@@ -11,6 +12,7 @@ import { packageHetu } from '../core/build/package.ts'
 import { passArgs, type Pass } from '../core/test/tier0/passes.ts'
 import { publicReport, timingLines } from '../core/test/tier0/public-report.ts'
 import { buildLine, checkReuse, readBuildStamp, stampBuild, treeState } from '../core/test/tier0/provenance.ts'
+import { slowRunnerReason } from '../core/test/tier0/speed.ts'
 
 const repo = path.join(import.meta.dirname, '..')
 const args = process.argv.slice(2)
@@ -25,7 +27,15 @@ if (reuse) {
 } else {
   // Read before the pack, which reads the tree as it is then
   const tree = treeState(repo)
-  await packageHetu({ target: 'dir', locked: false, out })
+  let stagedSeconds = 0
+  await packageHetu({ target: 'dir', locked: false, out }, () => { stagedSeconds = process.uptime() })
+  if (stagedSeconds === 0) throw new Error('the pack never said its first stage was done, so the runner was not timed')
+  console.log(`tier 0: built up to electron-builder in ${stagedSeconds.toFixed(1)} s`)
+  const slow = slowRunnerReason(stagedSeconds, process.platform, process.env)
+  if (slow !== null) {
+    console.log(`::error::${slow}`)
+    process.exit(1)
+  }
   const stamp = await stampBuild(out, repo, false)
   if (stamp.inputs !== tree.inputs) throw new Error('the tree changed while it was packed: pack again')
   console.log(buildLine(stamp, false))

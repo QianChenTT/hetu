@@ -4,12 +4,11 @@ import type { ElectronApplication, Page, Worker as PageWorker } from 'playwright
 import { afterEach, describe, expect, it } from 'vitest'
 import { FIRST_IN_LINE_MS, INPUT_DELAY_MS } from '../../api/trusted.ts'
 import { defaultSwitches, StateStore, type Plugin, type Switches } from '../../backend/boot/state.ts'
-import { buildPlugin } from '../../sdk/build/esbuild.ts'
-import { filesFor, hashOf, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
+import { filesFor, hashOf, workerManifest, writeFolder } from '../plugins-manager-fakes.ts'
 import { makeZip } from '../zip-maker.ts'
 import { editLimit, openInstall, rowOf, switchOf } from '../trusted-rows.ts'
 import { FIRST_IN_LINE_WAIT } from '../waits.ts'
-import { cleanup, editorPage, exited, launch, logged, pageAt, records, temp, tick, until, visibleWindows, workersPage } from './helpers.ts'
+import { cleanup, editorPage, exited, launch, logged, pageAt, records, temp, tick, until, visibleWindows, addPlugin, builtWorker, pluginWorker } from './helpers.ts'
 import { ask, openTrusted, stubPicker } from '../drive.ts'
 
 afterEach(cleanup)
@@ -44,13 +43,10 @@ const quiet: Worker = { code: lifecycle(), manifest: { capabilities: [] }, entry
 
 async function data(options: { switches?: Partial<Switches>, workers?: Record<string, Worker>, before?: (dataDir: string) => Promise<void>, startup?: boolean } = {}): Promise<string> {
   const dataDir = await temp()
-  const store = new StateStore(dataDir)
-  await store.writeSwitches({ ...defaultSwitches(), ...options.switches })
+  await new StateStore(dataDir).writeSwitches({ ...defaultSwitches(), ...options.switches })
   const workers = { ...(options.startup === true ? {} : { quiet }), ...options.workers }
   for (const [id, worker] of Object.entries(workers)) {
-    const root = path.join(dataDir, 'plugins', id)
-    await writeFolder(root, filesFor(workerManifest(id, worker.manifest ?? {}), { 'worker.js': worker.code }))
-    await writeApproved(store, id, root, worker.entry ?? {})
+    await addPlugin(dataDir, id, worker.manifest ?? {}, { 'worker.js': worker.code }, worker.entry ?? {})
   }
   await options.before?.(dataDir)
   return dataDir
@@ -118,7 +114,7 @@ describe('the core\'s log failing while hetu runs', () => {
     await breakLog(dataDir)
     await ask(second, 'security.request', { change: { kind: 'confirmOff', on: false } })
     const page = await trustedPage(again)
-    await showing(page, 'hetu already started again once after a failure')
+    await showing(page, 'The event log also failed before')
     await until(async () => (await visibleWindows(again)).length === 1)
   })
 
@@ -478,12 +474,6 @@ export default definePlugin({
   },
 })
 `
-  const built = async (code: string) => {
-    const source = await temp()
-    await writeFolder(source, { 'src/worker.ts': code })
-    const [one] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
-    return one!.text
-  }
   const askFor = (worker: PageWorker, field: string) => worker.evaluate(field => (globalThis as unknown as {
     ctx: { call(target: string, action: string, args: unknown, options: object): Promise<unknown> }
   }).ctx.call('callee', 'ask', {}, { onBehalf: field }), field)
@@ -492,16 +482,14 @@ export default definePlugin({
     const calls = [{ type: 'plugin.call' as const, targets: ['callee'] }]
     const dataDir = await data({
       workers: {
-        asker: { code: await built(asker), manifest: { requires: ['callee'], capabilities: calls }, entry: { granted: calls } },
-        callee: { code: await built(callee), manifest: { provides: { actions: { ask: {} } } } },
+        asker: { code: await builtWorker(asker), manifest: { requires: ['callee'], capabilities: calls }, entry: { granted: calls } },
+        callee: { code: await builtWorker(callee), manifest: { provides: { actions: { ask: {} } } } },
       },
     })
     const app = await start(dataDir, await install())
     const editor = await editorPage(app)
     await until(() => logged(dataDir, 'plugin.started', { plugin: 'asker' }))
-    const workers = await workersPage(app, 'asker')
-    await until(() => workers.workers().length === 1)
-    const worker = workers.workers()[0] as PageWorker
+    const worker = await pluginWorker(app, 'asker')
     const prefix = 'https://claude.ai/oauth/'
     const long = `${prefix}${'x'.repeat(255 - prefix.length)}-7`
     const fields = [long, 'client-1', 'cIient-1']

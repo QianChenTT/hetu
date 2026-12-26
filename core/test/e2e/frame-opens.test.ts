@@ -1,14 +1,11 @@
-import { mkdir, symlink, writeFile } from 'node:fs/promises'
+import { symlink } from 'node:fs/promises'
 import path from 'node:path'
 import type { CDPSession, ElectronApplication, Page, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
-import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
-import { buildPlugin } from '../../sdk/build/esbuild.ts'
-import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { busyClick, typeThroughMain } from '../tier0/input.ts'
 import { DRAWN } from '../waits.ts'
-import { cleanup, editorPage, launch, logged, slowReads, temp, tick, until, workersPage } from './helpers.ts'
+import { cleanup, logged, slowReads, tick, until, addPlugin, builtWorker, dataWithNotes, pluginWorker, ready } from './helpers.ts'
 
 // A note opened from a plugin's frame: the human's only right after a press or Enter in that plugin's frames, and a
 // note dragged out of a frame by the token main minted for it
@@ -102,32 +99,16 @@ const heard = (worker: Worker) => worker.evaluate('globalThis.heard') as Promise
 const opened = (worker: Worker) => worker.evaluate('globalThis.opened') as Promise<string[]>
 const run = <T>(worker: Worker, code: string) => worker.evaluate(`(async () => { const ctx = globalThis.ctx; const heard = globalThis.heard; ${code} })()`) as Promise<T>
 
-async function pluginWorker(app: ElectronApplication, id: string): Promise<Worker> {
-  const page = await workersPage(app, id)
-  await until(() => page.workers().length === 1)
-  return page.workers()[0] as Worker
-}
-
 const viewer = (reads: string[]): Capability[] => [{ type: 'ui.view' }, { type: 'luoshu.read', paths: reads }]
 const notes = { 'a.md': 'alpha', 'b.md': 'beta', 'c.md': 'gamma', 'd.md': 'delta', 'e.md': 'epsilon', 'secret.md': 'hidden', 'public/p.md': 'open text', 'private/x.md': 'SECRET' }
 
 // kanban and board each draw the rows in a frame and read every note but secret.md. marks reads notes through ui.read
 // alone, so it hears only of the human's opens. The drawer's layout puts the two frames on the two sides of the note
 async function started() {
-  const folder = await temp()
-  for (const [name, text] of Object.entries(notes)) {
-    await mkdir(path.dirname(path.join(folder, name)), { recursive: true })
-    await writeFile(path.join(folder, name), text)
-  }
+  const { dataDir, folder } = await dataWithNotes(notes, { off: [] })
   // public/link is a junction to private, which kanban can't read, inside the notes folder
   await symlink(path.join(folder, 'private'), path.join(folder, 'public', 'link'), 'junction')
-  const dataDir = await temp()
-  const store = new StateStore(dataDir)
-  await store.writeSwitches({ ...defaultSwitches(), off: [] })
-  await store.writeLuoshu({ folder })
-  const source = await temp()
-  await writeFolder(source, { 'src/worker.ts': fixture })
-  const [built] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
+  const built = await builtWorker(fixture)
   const framed = { entries: { worker: 'worker.js', frames: { board: 'board.html' } }, views: { board: { title: 'Board', kind: 'view', frame: 'board' } } }
   const plugins: Record<string, { granted: Capability[], manifest?: object, files?: Record<string, string> }> = {
     kanban: { granted: viewer(['a.md', 'b.md', 'c.md', 'd.md', 'e.md', 'public/**']), manifest: framed, files: { 'board.html': framePage, 'board.js': frameScript, 'board.css': frameStyle } },
@@ -135,14 +116,9 @@ async function started() {
     marks: { granted: [{ type: 'ui.read', paths: ['**'] }] },
   }
   for (const [id, plugin] of Object.entries(plugins)) {
-    const root = path.join(dataDir, 'plugins', id)
-    await writeFolder(root, filesFor(workerManifest(id, { capabilities: plugin.granted, ...plugin.manifest }), { 'worker.js': built!.text, ...plugin.files }))
-    await writeApproved(store, id, root, { granted: plugin.granted })
+    await addPlugin(dataDir, id, { capabilities: plugin.granted, ...plugin.manifest }, { 'worker.js': built, ...plugin.files }, { granted: plugin.granted })
   }
-  const app = await launch(dataDir)
-  const editor = await editorPage(app)
-  await until(() => logged(dataDir, 'core.ready'))
-  for (const id of Object.keys(plugins)) await until(() => logged(dataDir, 'plugin.started', { plugin: id }), `plugin ${id} to start`)
+  const { app, editor } = await ready(dataDir, Object.keys(plugins))
   const kanban = await pluginWorker(app, 'kanban')
   const board = await pluginWorker(app, 'board')
   const marks = await pluginWorker(app, 'marks')

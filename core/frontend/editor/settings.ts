@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import * as z from 'zod'
 import { localName, pluginId } from '../../api/ids.ts'
 import type { CoreLink } from './link.ts'
 
@@ -16,6 +16,8 @@ const ARRANGEMENT = 'arrangement'
 export const ARRANGEMENT_WRITE_MS = 500
 export const MAX_FAVORITES = 64
 export const MAX_KEY_OWNERS = 64
+// Views each list or map of a stored arrangement holds at most, the four columns' and the grid's
+export const MAX_ARRANGED = 512
 
 // A view as owner/view, the way favorites and the layout's arrangement name it
 export const viewKey = z.string().max(130).refine(value => {

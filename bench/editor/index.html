@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>hetu bench: editor window</title>
+<style>
+body { margin: 0; display: flex; align-items: flex-start; gap: 16px; padding: 16px; font: 14px system-ui, sans-serif; background: #ddd; color: #111; }
+nav { width: 300px; flex: none; }
+nav ul { padding-left: 18px; }
+nav li { margin: 6px 0; }
+nav a[aria-current] { font-weight: 600; }
+.bar { font: 12px ui-monospace, monospace; margin: 0 0 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bar button { font: inherit; }
+.bar button[aria-pressed="true"] { background: #111; color: #fff; }
+/* The frame and the corner that drags it. While dragging the frame takes no pointer, so the drag never ends inside it */
+.window { position: relative; flex: none; }
+.window iframe { display: block; width: 100%; height: 100%; border: 1px solid #888; box-sizing: border-box; background: #fff; }
+.window.dragging iframe { pointer-events: none; }
+.grip { position: absolute; right: -14px; bottom: -14px; width: 28px; height: 28px; cursor: nwse-resize; touch-action: none;
+  background: linear-gradient(135deg, transparent 45%, #555 45% 55%, transparent 55% 65%, #555 65% 75%, transparent 75%); }
+.grip:hover { background-color: #bbb; }
+</style>
+</head>
+<body>
+<nav>
+<h1>Editor window states</h1>
+<p>The real editor page with a fake core. Every plugin pane is a labelled stand-in and only hidden-marks runs its own code. It redraws on a source change and a reload starts the state again. Drag the frame's bottom right corner or pick a size</p>
+<ul>
+<!-- states -->
+</ul>
+</nav>
+<div>
+<p class="bar">
+<span id="size">1280 × 800</span>
+<button type="button" data-size="900x700">900 × 700</button>
+<button type="button" data-size="1280x800">1280 × 800</button>
+<button type="button" data-size="1440x900">1440 × 900</button>
+<button type="button" id="reset">reset</button>
+<a id="alone" href="#" target="_blank">open alone</a>
+</p>
+<div class="window" id="window"><iframe name="window" title="editor window"></iframe><div class="grip" id="grip" title="Drag to resize"></div></div>
+</div>
+<script>
+// The state and the size live in the address, so a reload or a link keeps them
+const box = document.getElementById('window')
+const frame = box.querySelector('iframe')
+const size = document.getElementById('size')
+const params = new URLSearchParams(location.search)
+const state = () => params.get('state') ?? 'fresh'
+const keep = () => history.replaceState(null, '', `?${params}`)
+// The size picked before the window was maximized
+let picked = null
+function load() {
+  // A state starts restored, so a frame the last one filled gets its size back
+  if (picked !== null) {
+    resize(...picked, false)
+    picked = null
+  }
+  const src = `editor.html?state=${encodeURIComponent(state())}`
+  frame.src = src
+  document.getElementById('alone').href = src
+  for (const link of document.querySelectorAll('nav a')) link.toggleAttribute('aria-current', new URL(link.href).searchParams.get('state') === state())
+}
+function resize(width, height, kept = true) {
+  box.style.width = `${Math.max(480, Math.round(width))}px`
+  box.style.height = `${Math.max(360, Math.round(height))}px`
+  params.set('size', `${box.offsetWidth}x${box.offsetHeight}`)
+  if (kept) keep()
+}
+new ResizeObserver(() => {
+  size.textContent = `${frame.offsetWidth} × ${frame.offsetHeight}`
+  for (const button of document.querySelectorAll('[data-size]')) button.setAttribute('aria-pressed', String(button.dataset.size === `${box.offsetWidth}x${box.offsetHeight}`))
+}).observe(box)
+const [w, h] = (params.get('size') ?? '1280x800').split('x').map(Number)
+resize(w, h)
+for (const link of document.querySelectorAll('nav a')) {
+  link.addEventListener('click', event => {
+    event.preventDefault()
+    params.set('state', new URL(link.href).searchParams.get('state'))
+    keep()
+    load()
+  })
+}
+for (const button of document.querySelectorAll('[data-size]')) button.addEventListener('click', () => resize(...button.dataset.size.split('x').map(Number)))
+document.getElementById('reset').addEventListener('click', load)
+// The pointer is captured, so the drag goes on over the frame and outside the window
+const grip = document.getElementById('grip')
+grip.addEventListener('pointerdown', event => {
+  event.preventDefault()
+  grip.setPointerCapture(event.pointerId)
+  box.classList.add('dragging')
+  const start = { x: event.clientX, y: event.clientY, width: box.offsetWidth, height: box.offsetHeight }
+  const drag = ({ clientX, clientY }) => resize(start.width + clientX - start.x, start.height + clientY - start.y, false)
+  const end = () => {
+    box.classList.remove('dragging')
+    keep()
+    grip.removeEventListener('pointermove', drag)
+  }
+  grip.addEventListener('pointermove', drag)
+  grip.addEventListener('lostpointercapture', end, { once: true })
+})
+// The window maximized fills the room beside the list, as the screen, and restored goes back to the size picked
+window.addEventListener('message', ({ data, origin }) => {
+  if (origin !== location.origin || data?.bench !== 'maximized') return
+  if (data.filled) {
+    picked ??= [box.offsetWidth, box.offsetHeight]
+    const { left, top } = box.getBoundingClientRect()
+    resize(innerWidth - left - 16, innerHeight - top - 16, false)
+  } else if (picked !== null) {
+    resize(...picked, false)
+    picked = null
+  }
+})
+load()
+</script>
+</body>
+</html>

@@ -2,10 +2,12 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { grantSentence } from '../api/trusted.ts'
 import type { Armed } from '../frontend/trusted/arming.ts'
+import { plansOf } from '../frontend/trusted/confirm-lines.ts'
+import { UNHEARD } from '../frontend/trusted/drawn.ts'
 import type { InstallBox } from '../frontend/trusted/install.ts'
 import { Answer, Failed, holdingOf, Waiting } from '../frontend/trusted/requests.tsx'
 import { requestKey, type Said, screen, type Screen, TrustedPage } from '../frontend/trusted/view.ts'
-import { Failsafe, pressedBack } from '../frontend/trusted/window.tsx'
+import { drawnOf, Failsafe, pressedBack } from '../frontend/trusted/window.tsx'
 
 // What the trusted window draws of what waits for the human, drawn to markup with no DOM. Focus, the swap of a request
 // and what a press does are end to end
@@ -25,7 +27,7 @@ const found = (over: object = {}): InstallBox => ({
 } as InstallBox)
 
 // A request named by its id alone stands for the one drawn, unchanged since it was armed
-const past: Armed = { focus: false, request: 'r1', staging: 's1', confirms: true }
+const past: Armed = { focus: false, request: 'r1', staging: 's1', confirms: true, main: { input: true, confirm: true, says: null } }
 const armedOf = (armed: Armed, drawn: Screen['request'] | undefined): Armed =>
   (armed.request !== null && armed.request === drawn?.id ? { ...armed, request: requestKey(drawn) } : armed)
 const draw = (over: Partial<Screen>, armed: Armed = past, note: string | null = null, refused = false) =>
@@ -51,6 +53,7 @@ describe('a request waiting for its Confirm', () => {
     const first = request()
     const changes: Partial<typeof first>[] = [
       { notes: ['n', 'more'] }, { heading: [{ text: 'Switch it off', label: false }] }, { type: 'gate' }, { revoke: { kind: 'identity.revoke', root: 'a', field: 'b' } },
+      { asker: 'Asked by you, in this window' },
     ]
     for (const change of changes) {
       const drawn = controls(draw({ request: request(change) }, { ...past, request: requestKey(first) }))
@@ -59,6 +62,37 @@ describe('a request waiting for its Confirm', () => {
     }
     expect(requestKey(request())).toBe(requestKey(first))
     expect(requestKey(request({ id: 'r2' }))).not.toBe(requestKey(first))
+  })
+
+  // A plugin that keeps asking would else keep Confirm grey (EP-88)
+  it('is the same one with another request behind it', () => {
+    const shown = (over: Partial<Screen>) => drawnOf({ screen: { ...empty, request: request(), ...over }, note: null, refused: false, asked: null }).key
+    expect(shown({ behind: 1, next: 'Switch lock off' })).toBe(shown({}))
+    expect(controls(draw({ request: request(), behind: 3, next: 'Switch lock off' }))).toEqual(['Cancel', 'Confirm'])
+  })
+
+  // Main answers from the page's word that it is drawn. A main kept busy or one that never answers leaves the way out (EP-88)
+  it('keeps Confirm and Install grey until main says nothing is left, and never Cancel, the choices of the stopped mode, Restart or Quit', () => {
+    const all = { stopped: { control: 'gate', lines: ['l'], choices: ['retry' as const, 'switch-off' as const, 'quit' as const] }, request: request(), installing: found() }
+    const free = ['Try again', 'Start without the gate', 'Quit', 'Cancel']
+    expect(controls(draw(all, { ...past, main: UNHEARD }))).toEqual([...free, 'Confirm grey', 'input', 'Cancel', 'Install grey'])
+    // Past the input delay alone, which is all an Install waits for
+    expect(controls(draw(all, { ...past, main: { ...UNHEARD, input: true } }))).toEqual([...free, 'Confirm grey', 'input', 'Cancel', 'Install'])
+    expect(controls(draw(all))).toEqual([...free, 'Confirm', 'input', 'Cancel', 'Install'])
+    expect(controls(renderToStaticMarkup(<Failed page={page} grey={false} />))).toEqual(['Restart hetu', 'Quit'])
+  })
+
+  it('says why Confirm waits under it, in room that is there before and after', () => {
+    const line = (says: Armed['main']['says'], over: Partial<Screen> = {}) =>
+      /<p class="why-grey" data-room="([^"]*)" aria-live="polite"><span>(.*?)<\/span><\/p><\/div><\/section>/.exec(draw({ request: request(), ...over }, { ...past, main: { ...UNHEARD, says } }))!.slice(1)
+    const silent = 'hetu can’t tell this window is drawn. Close it and open it again'
+    expect(line(null)).toEqual([silent, ''])
+    expect(line('busy')).toEqual([silent, 'hetu is busy, so Confirm waits'])
+    expect(line('silent')).toEqual([silent, silent])
+    // The startup flow's window can't be closed
+    const due = silent.replace('Close it and open it again', 'Restart hetu')
+    expect(line('silent', { startup: { steps: [], at: 0, suggested: '', due: true, held: null, left: null } })).toEqual([due, due])
+    expect(draw({ installing: found() }, { ...past, main: { ...UNHEARD, says: 'silent' } })).not.toContain('why-grey')
   })
 
   it('greys its own controls and disables Install with its Confirm in the draw that shows it, as a new staging does, and as one just gone still does', () => {
@@ -97,6 +131,36 @@ describe('a request waiting for its Confirm', () => {
     expect(markup).toContain('<section class="request"><h1 tabindex="-1">Give <span class="label">&quot;&lt;b&gt;x&lt;/b&gt;&quot;</span></h1><p class="muted asker">Not asked in this window. hetu doesn’t say who asked</p><ul><li>&lt;img src=x&gt;</li></ul>')
     expect(markup).toContain('<p class="muted next">Next: Switch lock off, and 1 more waiting</p>')
     expect(markup).not.toContain('autofocus')
+  })
+})
+
+describe('an install’s Confirm', () => {
+  const grant = (id: string) => [`${id}: Read all your notes`, `${id}: Class 1, Reader`]
+  const install = (notes: string[]) => draw({ request: request({ kind: 'plugin.install', notes }) })
+
+  // Each plugin is drawn as its own block, so one whose head wasn't read would go unseen after a new one
+  it.each(['replacing version 0.9.0', 'older than the version 2.0.0 it replaces'])('draws a plugin %s after a new one, with what it asks for', words => {
+    const markup = install(['source', '"Tags" (tags), version 1.0.0', ...grant('tags'), `"Alpha" (alpha), version 1.0.0, ${words}`, ...grant('alpha')])
+    expect(markup).toContain(`version 1.0.0, ${words}`)
+    expect(markup.match(/Read all your notes/g)).toHaveLength(2)
+  })
+
+  it('takes no grant’s own words for another plugin’s head', () => {
+    const planted = `search: ${grantSentence({ type: 'net.fetch', hosts: ['x (tags), version 1'] })}`
+    const markup = install(['source', '"Search" (search), version 1.0.0', planted, 'search: Class 1, Reader', '"Tags" (tags), version 1.0.0', ...grant('tags')])
+    expect(markup.match(/x \(tags\), version 1/g)).toHaveLength(1)
+    expect(markup.match(/Read all your notes/g)).toHaveLength(1)
+  })
+
+  // A block holds only its own plugin's lines, so any other line after a head would go unseen
+  it.each([
+    ['a line of no plugin', 'left over'],
+    ['a line of another plugin', 'search: Read the log'],
+  ])('lists every line as it is, once, for %s under a head', (_name, stray) => {
+    const notes = ['source', '"Search" (search), version 1.0.0', 'search: Class 1, Reader', '"Tags" (tags), version 1.0.0', 'tags: Keep data of its own', stray, 'tags: Class 1, Reader']
+    expect(plansOf(notes)).toBeNull()
+    const drawn = [...install(notes).matchAll(/<li>(.*?)<\/li>/g)].map(match => match[1]!.replaceAll('&quot;', '"'))
+    expect(drawn).toEqual(notes)
   })
 })
 

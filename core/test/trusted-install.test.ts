@@ -109,7 +109,7 @@ describe('a grant as a plain sentence', () => {
 
 const found = (over: Partial<StagedPlugin>): StagedPlugin => ({
   id: 'search', name: 'Search', version: '1.2.0', capabilities: [{ type: 'luoshu.read', paths: ['**'] }], class: 1, lines: [], replaces: null,
-  digest: (over.id ?? 'search').padEnd(64, '0').replace(/[^0-9a-f]/g, '0').slice(0, 64), problem: null, madeFor: null, removedTypes: [],
+  digest: (over.id ?? 'search').padEnd(64, '0').replace(/[^0-9a-f]/g, '0').slice(0, 64), problem: null, madeFor: null, removedTypes: [], shortcut: null,
   ...over,
 })
 
@@ -120,6 +120,13 @@ const installNote = (shown: { said?: readonly { place: string, note: string | nu
 const installSaid = (shown: Shown) => shown.said?.findLast(one => one.place === 'install')
 
 describe('what the install box draws', () => {
+  // Threat 106: the human knows the one shortcut that moves the cursor into a plugin's box
+  it('names the shortcut a view is opened with after the grants', () => {
+    const box = installBox({ step: 'found', staged: 's1', busy: false, picked: new Set(), source: { kind: 'zip', path: 'C:\\plugins.zip' }, plugins: [found({ capabilities: [{ type: 'ui.view' }], shortcut: 'Ctrl+P opens its view and puts the cursor in it' })] })
+    if (box?.step !== 'found') throw new Error('no found box')
+    expect(box.plugins[0]!.grants.at(-1)).toEqual(plain('Ctrl+P opens its view and puts the cursor in it'))
+  })
+
   const staging = (plugins: StagedPlugin[]) => ({ step: 'found' as const, staged: 's1', busy: false, picked: new Set(['search']), plugins, source: { kind: 'zip' as const, path: 'C:\\plugins.zip' } })
 
   it('draws nothing while nothing is being installed', () => {
@@ -161,6 +168,19 @@ describe('what the install box draws', () => {
     expect(box.plugins[1]).toMatchObject({ label: 'odd', grants: [plain('Keep data of its own')], problem: 'It needs a hetu API this hetu doesn’t have, so it can’t be installed', picked: false })
     // A manifest that doesn't check out says nothing of what it asks for
     expect(box.plugins[2]).toMatchObject({ grants: [], line: '', high: false, problem: 'Its manifest doesn’t parse or check out, so what it asks for can’t be read and it can’t be installed' })
+  })
+
+  // Han, 2026-12-25: said plainly and still ticked and allowed, in the words the Confirm has
+  it.each([
+    ['older', '2.0.0', '1.0.0', ' · older than the version 2.0.0 it replaces'],
+    ['older by number though later as text', '1.10.0', '1.9.0', ' · older than the version 1.10.0 it replaces'],
+    ['newer', '1.0.0', '2.0.0', ' · replaces version 1.0.0'],
+    ['newer by number though earlier as text', '1.9.0', '1.10.0', ' · replaces version 1.9.0'],
+    ['not installed before', null, '1.0.0', ''],
+  ])('says what a version that is %s replaces', (_name, replaces, version, words) => {
+    const box = installBox(staging([found({ version, replaces })]))
+    if (box?.step !== 'found') throw new Error('no found box')
+    expect(box.plugins).toMatchObject([{ line: `Class 1, Reader${words}`, high: false, picked: true }])
   })
 
   // D-752: a plugin made for an older hetu needs its author, one made for a newer hetu needs an update of hetu. A

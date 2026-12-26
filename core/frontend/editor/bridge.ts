@@ -5,7 +5,7 @@ import {
 } from '../../api/editor.ts'
 import type { RefusalCode } from '../../api/envelope.ts'
 import { type DrawerCall, parseDrawerCall, type UiCall, uiNeeds } from '../../api/ui.ts'
-import { normalKey } from '../../api/keys.ts'
+import { normalKey, RESERVED_KEYS } from '../../api/keys.ts'
 import { type Later, OpenCredit } from '../../api/ui-limits.ts'
 import { later } from '../lib/later.ts'
 import { ComposeHold } from './compose-hold.ts'
@@ -48,14 +48,6 @@ export type PortLike = {
   onmessage: ((event: { data: unknown }) => void) | null
 }
 
-// The keys the drawer takes for itself before CodeMirror or any binding: the raw view, save and Quit
-export const CORE_KEYS: readonly string[] = Object.freeze(['Mod-/', 'Mod-s', 'Mod-q'])
-// No binding takes these: the core keys, the raw view's key where / needs Shift, and the editor's own copy, cut, paste,
-// undo, redo and select all
-export const RESERVED_KEYS: readonly string[] = Object.freeze([
-  ...CORE_KEYS, 'Mod-Shift-/', 'Mod-c', 'Mod-x', 'Mod-v', 'Mod-z', 'Mod-y', 'Mod-Shift-z', 'Mod-a',
-])
-
 // read is the plugin's luoshu.read and uiRead its ui.read, which counts only for a note the human opened
 type Reach = { read: boolean, edit: boolean, uiRead: boolean, list: boolean, verbs: readonly string[] }
 const none: Reach = Object.freeze({ read: false, edit: false, uiRead: false, list: false, verbs: Object.freeze([]) })
@@ -75,7 +67,7 @@ export const ANSWER_MS = 1000
 export const RETRY_MS = 250
 export const RETRY_CAP_MS = 4000
 
-const noHooks: UiHooks = { drawn() {}, changed() {}, arranged() {}, showNote() {}, post: () => 'unavailable', open: async () => {} }
+const noHooks: UiHooks = { drawn() {}, changed() {}, arranged() {}, showNote() {}, focusOpened() {}, post: () => 'unavailable', open: async () => {} }
 const noSettings = (): SettingsValue => ({ theme: null, favorites: [], keyOwners: {} })
 
 type Connection = {
@@ -91,7 +83,8 @@ type Connection = {
   readonly marked: Set<string>
   // How many marks each of its sets holds, by instance
   readonly sets: Map<string, Map<string, number>>
-  // The instances it was told opened, so one the human opens after it connected is told once
+  // The instances it was told opened and not yet closed, so one the human opens after it connected is told once and each
+  // opened gets one closed
   readonly told: Set<string>
   // What it had the drawer do in the second that started at start
   spent: { start: number, marks: number, chars: number, nodes: number }
@@ -124,6 +117,8 @@ export class Drawer {
   private readonly settings: () => SettingsValue
   // The plugins' edits held while the human composes in a note
   private readonly composeHold: ComposeHold
+  // The shortcuts main was told last, as JSON
+  private toldShortcuts = '[]'
   readonly ui: UiPort
 
   // mac says Mod is Cmd, as the page names keys. timer runs a function after a wait. later runs the timers a held edit is refused by, on the clock's time
@@ -203,16 +198,14 @@ export class Drawer {
     for (const conn of this.connections.values()) void this.tell(conn, instance, { topic: 'editor.opened', instance: instance.id })
   }
 
+  // The note closed, told once the instance is no longer among the open ones, so no answer still on its way tells it
+  // opened again
   closed(instance: string): void {
     this.human.delete(instance)
     this.viewports.delete(instance)
     for (const conn of this.connections.values()) {
-      conn.told.delete(instance)
-      conn.ranges.delete(instance)
-    }
-    for (const conn of this.connections.values()) {
-      if (!conn.marked.delete(instance)) continue
-      conn.port.postMessage(JSON.stringify(event({ topic: 'editor.closed', instance })))
+      conn.marked.delete(instance)
+      this.tellClosed(conn, instance)
     }
   }
 
@@ -263,7 +256,8 @@ export class Drawer {
   // A key in the editor, named as keys.ts names it, after the core keys. The plugin bound to it hears its command while
   // the reach at the send holds ui.command, with the note's instance, the selection at the key and its version only
   // when it reads the note. True says the key was taken. A key two plugins bind goes to the one the human picked in the
-  // views menu, else to neither.
+  // views menu, else to neither. A shortcut a view declares counts as its plugin's binding, and hetu opens that view
+  // itself, telling the plugin no command (D-930).
   // Otherwise each plugin holding the key stream that reads the note hears the key. Either one naming the note is an
   // event about it, so a plugin never told the note opened hears that first. Each is judged on an answer no newer
   // core.security came during
@@ -271,9 +265,8 @@ export class Drawer {
     if (RESERVED_KEYS.includes(key)) return false
     const open = instance === null ? undefined : this.find(instance)
     this.closeAnswering()
-    const bound = [...this.connections.values()].filter(conn => conn.bindings.has(key))
-    const picked = this.settings().keyOwners[key]
-    const owner = bound.length === 1 ? bound[0] : bound.find(conn => conn.plugin === picked)
+    const owner = this.ownerOf(key)
+    if (owner !== undefined && this.ui.shortcut(owner.plugin) === key) return this.ui.openByShortcut(owner.plugin)
     if (owner !== undefined) {
       const conn = owner
       const command = conn.bindings.get(key) as string
@@ -359,13 +352,45 @@ export class Drawer {
     return this.ui.viewKey(instance, key) || this.key(null, key)
   }
 
-  // The keys two plugins bind, which fire for neither until the human picks an owner
+  // The plugins a key belongs to, by a binding or the shortcut a view of theirs declares
+  private boundTo(key: string): Connection[] {
+    return [...this.connections.values()].filter(conn => conn.bindings.has(key) || this.ui.shortcut(conn.plugin) === key)
+  }
+
+  // The one a key goes to: the only one it belongs to or, among more, the one the human picked
+  private ownerOf(key: string): Connection | undefined {
+    const bound = this.boundTo(key)
+    const picked = this.settings().keyOwners[key]
+    return bound.length === 1 ? bound[0] : bound.find(conn => conn.plugin === picked)
+  }
+
+  // The shortcuts that open a view now, each its owner's
+  private shortcutKeys(): string[] {
+    return [...this.connections.values()].flatMap(conn => {
+      const key = this.ui.shortcut(conn.plugin)
+      return key !== null && this.ownerOf(key) === conn ? [key] : []
+    }).sort()
+  }
+
+  // Main told the shortcuts it takes out of plugins' frames, whose keys the page never hears, whenever they changed
+  tellShortcuts(): void {
+    const keys = this.shortcutKeys()
+    const text = JSON.stringify(keys)
+    if (text === this.toldShortcuts) return
+    this.toldShortcuts = text
+    void this.link.call('editor.shortcuts', { keys })
+  }
+
+  // A shortcut main took out of a plugin's frame. It opens its view or nothing: a key that is only a binding by now fires
+  // no command, since none is passed on from another plugin's frame
+  shortcutKey(key: string): boolean {
+    return this.shortcutKeys().includes(key) && this.key(null, key)
+  }
+
+  // The keys two plugins bind or declare, which fire for neither until the human picks an owner
   conflicts(): { key: string, plugins: string[] }[] {
-    const byKey = new Map<string, string[]>()
-    for (const conn of this.connections.values()) {
-      for (const key of conn.bindings.keys()) byKey.set(key, [...byKey.get(key) ?? [], conn.plugin])
-    }
-    return [...byKey].filter(([, plugins]) => plugins.length > 1).map(([key, plugins]) => ({ key, plugins: plugins.sort() }))
+    const keys = new Set([...this.connections.values()].flatMap(conn => [...conn.bindings.keys(), this.ui.shortcut(conn.plugin) ?? []].flat()))
+    return [...keys].map(key => ({ key, plugins: this.boundTo(key).map(conn => conn.plugin).sort() })).filter(({ plugins }) => plugins.length > 1)
   }
 
   // Something changed what plugins may reach: ask again, and take back what a plugin no longer reaches
@@ -380,7 +405,10 @@ export class Drawer {
     void this.reachOf(conn.plugin).then(reach => {
       if (!this.live(conn)) return
       if (reach === unanswered) this.retry(conn, asked, wait, next => this.hold(conn, asked, next))
-      else if (this.reaches === asked) this.ui.held(conn.plugin, reach.verbs)
+      else if (this.reaches === asked) {
+        this.ui.held(conn.plugin, reach.verbs)
+        this.tellShortcuts()
+      }
     })
   }
 
@@ -393,8 +421,8 @@ export class Drawer {
     })
   }
 
-  // A note the plugin no longer reads is forgotten as told, so once it reads the note again it hears editor.opened, reads
-  // the text afresh and hears the range drawn then. A check overtaken by a newer core.security leaves told and what the
+  // A note the plugin no longer reads is told closed, so once it reads the note again it hears editor.opened, reads the
+  // text afresh and hears the range drawn then. A check overtaken by a newer core.security leaves told and what the
   // plugin holds to the newer.
   // A reach about the plugin itself the core did not answer takes nothing back and is asked again after a wait: its
   // views stay, every call is still held to the reach at the call and every key to the reach at the send
@@ -409,6 +437,7 @@ export class Drawer {
       if (!held.verbs.includes('ui.decoration')) this.endClick(conn.plugin)
       if (!held.verbs.includes('ui.command')) [conn.bindings, conn.answering] = [new Map(), null]
       if (!held.verbs.includes('ui.keystream')) conn.keystream = false
+      this.tellShortcuts()
     }
     for (const id of [...conn.marked]) {
       const instance = this.find(id)
@@ -423,13 +452,16 @@ export class Drawer {
       if (!this.live(conn) || this.reaches !== asked) return
       if (reach === unanswered) continue
       if (this.readsWith(reach, instance)) void this.tell(conn, instance, { topic: 'editor.opened', instance: instance.id })
-      else this.untell(conn, instance.id)
+      else this.tellClosed(conn, instance.id)
     }
   }
 
-  private untell(conn: Connection, instance: string): void {
-    conn.told.delete(instance)
+  // The one place editor.closed goes from: the note closed or the plugin stopped reading it. Only a plugin told the note
+  // opened hears it, once, by the instance alone. It asks for no reach, since a plugin that lost its read is told too and
+  // learns no more than that the instance it knew ended for it
+  private tellClosed(conn: Connection, instance: string): void {
     conn.ranges.delete(instance)
+    if (conn.told.delete(instance)) conn.port.postMessage(JSON.stringify(event({ topic: 'editor.closed', instance })))
   }
 
   private drop(conn: Connection): void {
@@ -444,6 +476,7 @@ export class Drawer {
     conn.keystream = false
     conn.viewports = false
     conn.ranges.clear()
+    this.tellShortcuts()
   }
 
   private live(conn: Connection): boolean {
@@ -497,9 +530,9 @@ export class Drawer {
 
   // An event about an instance, to the plugin only when it reads the note. editor.opened goes once and brings the last
   // range the editor drew to a plugin that asked for ranges. Any event to a plugin not yet told the note opened brings
-  // editor.opened first. An event held back for a reach that says no forgets the note as told, so the plugin hears
+  // editor.opened first. An event held back for a reach that says no tells the plugin the note closed, and it hears
   // editor.opened again once it reads the note: at the next check, or now when a newer core.security came while the core
-  // answered. A reach the core did not answer holds the event back and forgets nothing. A newer core.security while the
+  // answered. A reach the core did not answer holds the event back and tells nothing closed. A newer core.security while the
   // core answered asks again before anything goes
   private async tell(conn: Connection, instance: Instance, body: EventBody): Promise<void> {
     const asked = this.reaches
@@ -510,7 +543,7 @@ export class Drawer {
       return
     }
     if (!this.readsWith(reach, instance)) {
-      this.untell(conn, instance.id)
+      this.tellClosed(conn, instance.id)
       if (this.reaches !== asked && this.find(instance.id) === instance) void this.tell(conn, instance, { topic: 'editor.opened', instance: instance.id })
       return
     }
@@ -674,6 +707,7 @@ export class Drawer {
         if (bindings.some(([key]) => RESERVED_KEYS.includes(key))) throw new Refusal('invalid')
         this.closeAnswering()
         conn.bindings = new Map(bindings)
+        this.tellShortcuts()
         return null
       }
       case 'editor.keystream':

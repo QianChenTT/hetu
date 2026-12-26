@@ -47,6 +47,7 @@ function press(state: EditorState, command: Command): EditorState {
 const right: Command = (state, given) => move(state, given, true, false)
 const left: Command = (state, given) => move(state, given, false, false)
 const shiftRight: Command = (state, given) => move(state, given, true, true)
+const shiftLeft: Command = (state, given) => move(state, given, false, true)
 const backspace: Command = (state, given) => remove(state, given, false)
 const del: Command = (state, given) => remove(state, given, true)
 
@@ -172,6 +173,225 @@ describe('the caret beside a widget at a point', () => {
   })
 })
 
+// A setext heading's underline at 6-8 hidden whole, then two lines hidden whole by one range at 6-21
+const setext = 'Title\n==\nbody'
+const underline: Mark[] = [{ kind: 'line', from: 0, style: 'h1' }, { kind: 'hide', from: 6, to: 8 }]
+const twoLines = 'text\n\n[^1]: a\n[^2]: b\nend'
+const block: Mark[] = [{ kind: 'hide', from: 6, to: 21 }]
+// What the footnotes plugin sends: one range from the end of the last line above the definitions to the note's end
+const footnotes = 'text\n\n[^1]: a\n[^2]: b'
+const definitions: Mark[] = [{ kind: 'hide', from: 4, to: 21, group: 'definitions', edge: 'close' }]
+
+describe('a line hidden whole, which has no place on screen for the caret (D-300)', () => {
+  it('rests the caret at the end of the line above, so a key typed lands where the caret is drawn', () => {
+    for (const at of [6, 7, 8]) expect(head(settled(note(setext, underline, at)))).toBe(5)
+    for (let at = 6; at <= 21; at++) expect(head(settled(note(twoLines, block, at)))).toBe(5)
+  })
+
+  it("rests the caret at the start of the line below at the note's start, and at the end of the line above at its end", () => {
+    for (const at of [0, 1, 2]) expect(head(settled(note('==\nbody', [{ kind: 'hide', from: 0, to: 2 }], at)))).toBe(3)
+    for (const at of [6, 7, 8, 9]) expect(head(settled(note('Title\n---', [{ kind: 'hide', from: 6, to: 9 }], at)))).toBe(5)
+  })
+
+  it('rests the caret past lines hidden whole one after another, and where it is when the whole note is hidden', () => {
+    const stacked: Mark[] = [{ kind: 'hide', from: 2, to: 5 }, { kind: 'hide', from: 6, to: 9 }]
+    for (let at = 2; at <= 9; at++) expect(head(settled(note('a\n---\n***\nb', stacked, at)))).toBe(1)
+    const first: Mark[] = [{ kind: 'hide', from: 0, to: 3 }, { kind: 'hide', from: 4, to: 7 }]
+    for (let at = 0; at <= 7; at++) expect(head(settled(note('---\n***\nb', first, at)))).toBe(8)
+    for (let at = 0; at <= 3; at++) expect(head(settled(note('---', [{ kind: 'hide', from: 0, to: 3 }], at)))).toBe(3)
+    for (let at = 0; at <= 7; at++) {
+      const once = settled(note('---\n***', first, at))
+      expect(settle(once, sets(once))).toBe(null)
+    }
+  })
+
+  it('leaves the caret on a hidden line a widget draws on, such as an untitled callout with its icon', () => {
+    const state = note('> [!note]\nab', [{ kind: 'hide', from: 0, to: 9 }, { kind: 'widget', from: 9, to: 9, text: 'i' }], 9)
+    expect(settle(state, sets(state))).toBe(null)
+  })
+
+  it('settles each place in a note with lines hidden whole once', () => {
+    for (let at = 0; at <= setext.length; at++) {
+      const once = settled(note(setext, underline, at))
+      expect(settle(once, sets(once))).toBe(null)
+    }
+    for (let at = 0; at <= twoLines.length; at++) {
+      const once = settled(note(twoLines, block, at))
+      expect(settle(once, sets(once))).toBe(null)
+    }
+  })
+
+  it('steps the arrows over it between the end of the line above and the start of the line below', () => {
+    let state = note(setext, underline, 3)
+    const heads: number[] = []
+    for (let i = 0; i < 4; i++) heads.push(head(state = press(state, right)))
+    expect(heads).toEqual([4, 5, 9, 10])
+    const back: number[] = []
+    for (let i = 0; i < 4; i++) back.push(head(state = press(state, left)))
+    expect(back).toEqual([9, 5, 4, 3])
+    expect(head(press(note(twoLines, block, 5), right))).toBe(22)
+    expect(head(press(note(twoLines, block, 22), left))).toBe(5)
+  })
+
+  it("stops the arrows at the note's edge when it is hidden whole beyond the caret", () => {
+    expect(head(press(note('Title\n---', [{ kind: 'hide', from: 6, to: 9 }], 5), right))).toBe(5)
+    expect(head(press(note('==\nbody', [{ kind: 'hide', from: 0, to: 2 }], 3), left))).toBe(3)
+  })
+
+  const wordBack: Command = (state, given) => removeTo(state, given, false, 'word')
+  const wordOn: Command = (state, given) => removeTo(state, given, true, 'word')
+  const lineBack: Command = (state, given) => removeTo(state, given, false, 'line')
+  const lineOn: Command = (state, given) => removeTo(state, given, true, 'line')
+  // The keys that delete backward and forward, none of which takes the hidden text or the line break beside it, since the
+  // break alone leaves the text beside it joined to text the human can't see
+  const stops = (text: string, marks: Mark[], at: number, forward: boolean) => {
+    for (const command of forward ? [del, wordOn, lineOn] : [backspace, wordBack, lineBack]) {
+      const state = note(text, marks, at)
+      expect(command(state, sets(state))).toBe(null)
+    }
+  }
+
+  it('stops every key that deletes at it, from the line below and from the line above', () => {
+    stops(setext, underline, 9, false)
+    stops(setext, underline, 5, true)
+    stops('==\nbody', [{ kind: 'hide', from: 0, to: 2 }], 3, false)
+    stops('Title\n---', [{ kind: 'hide', from: 6, to: 9 }], 5, true)
+  })
+
+  it('stops them at several lines hidden by one range and at lines hidden one after another', () => {
+    stops(twoLines, block, 22, false)
+    stops(twoLines, block, 5, true)
+    const stacked: Mark[] = [{ kind: 'hide', from: 2, to: 5 }, { kind: 'hide', from: 6, to: 9 }]
+    stops('a\n---\n***\nb', stacked, 10, false)
+    stops('a\n---\n***\nb', stacked, 1, true)
+  })
+
+  it('stops them at lines hidden by a range that starts at the end of the line above, on both sides', () => {
+    const text = `${footnotes}\nend`
+    stops(text, definitions, 22, false)
+    stops(text, definitions, 4, true)
+  })
+
+  it("stops Backspace on a callout's own hidden line with its icon when the line above is hidden whole", () => {
+    const text = 'a\n---\n> [!note]\nb'
+    const marks: Mark[] = [{ kind: 'hide', from: 2, to: 5 }, { kind: 'hide', from: 6, to: 15 }, { kind: 'widget', from: 15, to: 15, text: 'i' }]
+    stops(text, marks, 15, false)
+  })
+
+  it('deletes within the lines beside it as anywhere', () => {
+    expect(press(note(setext, underline, 5), backspace).doc.toString()).toBe('Titl\n==\nbody')
+    expect(press(note(setext, underline, 9), del).doc.toString()).toBe('Title\n==\nody')
+    expect(press(note(setext, underline, 5), wordBack).doc.toString()).toBe('\n==\nbody')
+    expect(press(note(setext, underline, 9), lineOn).doc.toString()).toBe('Title\n==\n')
+  })
+
+  it('takes the text of a note hidden whole on Backspace or Delete', () => {
+    for (const command of [backspace, del]) expect(press(note('---', [{ kind: 'hide', from: 0, to: 3 }], 3), command).doc.toString()).toBe('')
+  })
+
+  it("takes the footnotes' definitions as one place after the last line, which no key deletes into", () => {
+    for (let at = 4; at <= footnotes.length; at++) expect(head(settled(note(footnotes, definitions, at)))).toBe(4)
+    expect(head(press(note(footnotes, definitions, 4), right))).toBe(4)
+    expect(head(press(note(footnotes, definitions, 4), left))).toBe(3)
+    stops(footnotes, definitions, 4, true)
+    expect(press(note(footnotes, definitions, 4), backspace).doc.toString()).toBe('tex\n\n[^1]: a\n[^2]: b')
+    for (const command of [wordBack, lineBack]) expect(press(note(footnotes, definitions, 4), command).doc.toString()).toBe('\n\n[^1]: a\n[^2]: b')
+  })
+
+  // A selection's edges are trim's, so a step of Shift with an arrow takes the hidden line in and stops there, the line
+  // break past it left for the next step
+  it('is taken into a selection a step of Shift with an arrow at a time and deleted with it', () => {
+    const once = press(note(setext, underline, 5), shiftRight)
+    expect(selected(once)).toBe('\n==')
+    expect(press(once, del).doc.toString()).toBe('Title\nbody')
+    const twice = press(once, shiftRight)
+    expect(selected(twice)).toBe('\n==\n')
+    expect(press(twice, del).doc.toString()).toBe('Titlebody')
+    const up = press(note(setext, underline, 9), shiftLeft)
+    expect(selected(up)).toBe('==\n')
+    expect(press(up, backspace).doc.toString()).toBe('Title\nbody')
+  })
+})
+
+describe('a line typed on whose text its plugin hides whole', () => {
+  // The drawer's state with its rules, as the editor makes it, marked for its text
+  const drawer = (text: string, marks: Mark[], at: number) => settled(EditorState.create({ doc: text, extensions: [pluginMarks, hiddenRules], selection: { anchor: at } })
+    .update({ effects: setMarks.of({ owner: 'marks', set: 's', marks }) }).state)
+  const answer = (state: EditorState, marks: Mark[], owner = 'marks') =>
+    settled(state.update({ effects: setMarks.of({ owner, set: 's', marks }) }).state)
+  const type = (state: EditorState, text: string) => settled(state.update({ changes: { from: head(state), insert: text }, selection: { anchor: head(state) + text.length }, userEvent: 'input.type' }).state)
+  const hide = (from: number, to: number): Mark => ({ kind: 'hide', from, to })
+  const HEADING = 'abc\n## x'
+  const emptied = () => press(drawer(HEADING, [hide(4, 7)], 8), backspace)
+
+  it.each([
+    ['a heading by Backspace', HEADING, [hide(4, 7)], backspace, 'abc\n## ', 7],
+    ['a quote by Backspace', 'abc\n> x', [hide(4, 6)], backspace, 'abc\n> ', 6],
+    ['a bold word by Backspace', 'abc\n**a**', [hide(4, 6), hide(7, 9)], backspace, 'abc\n****', 6],
+    ['a heading by a word delete', 'abc\n## xyz', [hide(4, 7)], ((state, given) => removeTo(state, given, false, 'word')) as Command, 'abc\n## ', 7],
+    ['a heading by a line delete', 'abc\n## xyz', [hide(4, 7)], ((state, given) => removeTo(state, given, false, 'line')) as Command, 'abc\n## ', 7],
+  ] as [string, string, Mark[], Command, string, number][])('keeps the caret when it empties %s, so the next key lands on it', (_case, text, marks, command, left, at) => {
+    const state = press(drawer(text, marks, text.length - (text.endsWith('**') ? 2 : 0)), command)
+    expect([state.doc.toString(), head(state)]).toEqual([left, at])
+    expect(type(state, 'y').doc.toString()).toBe(`${left.slice(0, at)}y${left.slice(at)}`)
+  })
+
+  it('keeps it where the last line above the footnotes is emptied, until their plugin answers', () => {
+    const state = press(drawer('abc\nx\n\n[^1]: a', [hide(5, 14)], 5), backspace)
+    expect([state.doc.toString(), head(state)]).toEqual(['abc\n\n\n[^1]: a', 4])
+  })
+
+  it('keeps it when text composed after the marker is cancelled', () => {
+    const typed = type(emptied(), 'ni')
+    const cancelled = settled(typed.update({ changes: { from: 7, to: 9 }, selection: { anchor: 7 } }).state)
+    expect([cancelled.doc.toString(), head(cancelled)]).toEqual(['abc\n## ', 7])
+  })
+
+  it('keeps it through the marks its plugin and another send for the text as it is', () => {
+    let state = answer(emptied(), [hide(4, 7)])
+    expect(head(state)).toBe(7)
+    state = answer(state, [], 'links')
+    expect(head(state)).toBe(7)
+    state = answer(state, [])
+    expect(head(state)).toBe(7)
+    expect(head(answer(state, [hide(4, 7)]))).toBe(7)
+  })
+
+  it('keeps it on a line its plugin hides whole once it is typed, and rests it off that line once it left', () => {
+    const state = answer(type(drawer('abc\n--', [], 6), '-'), [hide(4, 7)])
+    expect(head(state)).toBe(7)
+    expect(head(settled(press(state, left).update({ selection: { anchor: 3 } }).state.update({ selection: { anchor: 7 } }).state))).toBe(3)
+  })
+
+  it('lets the arrows step through it, and rests the caret off it once it left', () => {
+    let above = emptied()
+    const heads: number[] = []
+    for (let i = 0; i < 4; i++) heads.push(head(above = press(above, left)))
+    expect(heads).toEqual([6, 5, 4, 3])
+    expect(head(settled(above.update({ selection: { anchor: 7 } }).state))).toBe(3)
+  })
+
+  it('shows its text while the caret is on it, so the caret has a place on screen, and hides it once it left', () => {
+    const hidden = (state: EditorState) => {
+      const out: number[][] = []
+      sets(state)[0].between(0, state.doc.length, (from, to) => void out.push([from, to]))
+      return out
+    }
+    const state = press(drawer(`${HEADING}\n## z`, [hide(4, 7), hide(9, 12)], 8), backspace)
+    expect(hidden(state)).toEqual([[8, 11]])
+    expect(hidden(settled(state.update({ selection: { anchor: 3 } }).state))).toEqual([[4, 7], [8, 11]])
+    expect(hidden(type(state, 'y'))).toEqual([[4, 7], [9, 12]])
+    expect(hidden(drawer(HEADING, [hide(4, 7)], 8))).toEqual([[4, 7]])
+  })
+
+  it('takes the characters shown on a second Backspace, before the plugin answered and after', () => {
+    expect(press(emptied(), backspace).doc.toString()).toBe('abc\n##')
+    expect(press(answer(emptied(), [hide(4, 7)]), backspace).doc.toString()).toBe('abc\n##')
+    const under = press(drawer('a\n---\n## x', [hide(2, 5), hide(6, 9)], 10), backspace)
+    expect(press(under, backspace).doc.toString()).toBe('a\n---\n##')
+  })
+})
+
 describe('a selection over hidden text', () => {
   it('takes the markers of an element it holds whole, so a copy gives the markdown', () => {
     expect(selected(settled(note(bold, boldMarks, 0, 10)))).toBe('x **bold**')
@@ -290,14 +510,36 @@ describe('Enter', () => {
     expect(enter(note('x **bold**', plain, 8))).toBe('x **bold**\n')
     expect(enter(note('x **bold**', plain, 2))).toBe('x \n**bold**')
   })
+
+  // The footnotes' definitions are one hidden piece to the note's end that says it closes. Past it, the break would be made
+  // after them, where the human sees nothing change
+  it('breaks the line where it ends when what is hidden there goes on over the lines below', () => {
+    const below = '\n\n[^1]: one\n[^2]: two'
+    const block = (from: number, text: string): Mark => ({ kind: 'hide', from, to: text.length, group: 'definitions', edge: 'close' })
+    const plain = `Body${below}`
+    expect(enter(note(plain, [block(4, plain)], 4))).toBe(`Body\n${below}`)
+    const none = 'Body\n[^1]: one'
+    expect(enter(note(none, [block(4, none)], 4))).toBe('Body\n\n[^1]: one')
+    // After the bold's own marker, from any place of the hidden stretch
+    const styled = `x **bold**${below}`
+    for (const at of [8, 10]) expect(enter(note(styled, [...boldMarks.slice(0, 3), block(10, styled)], at)), `caret at ${at}`).toBe(`x **bold**\n${below}`)
+  })
+
+  it('still breaks after a closing marker that starts within the line and ends on the next, as a link\'s title does', () => {
+    const text = 'see [a](u "one\ntwo") end'
+    const link: Mark[] = [{ kind: 'hide', from: 4, to: 5, group: 'l', edge: 'open' }, { kind: 'hide', from: 6, to: 20, group: 'l', edge: 'close' }]
+    expect(enter(note(text, link, 6))).toBe('see [a](u "one\ntwo")\nend')
+  })
 })
 
 describe('the keys', () => {
-  // A view as far as the keys use one
-  function keyView(state: EditorState, composing = false) {
+  // A view as far as the keys use one. composing stays false until a composition's first change, so the keys ask
+  // whether one started
+  function keyView(state: EditorState, compositionStarted = false) {
     const view = {
       state,
-      composing,
+      composing: false,
+      compositionStarted,
       dispatch(spec: TransactionSpec) {
         view.state = view.state.update(spec).state
       },
@@ -337,7 +579,7 @@ describe('the keys', () => {
     expect(pressKey(note(bold, boldMarks, 6), 'Ctrl-t', true)).toBe(null)
   })
 
-  it('do nothing during an IME composition', () => {
+  it('do nothing from the start of an IME composition, before its first change too', () => {
     expect(pressKey(note(bold, boldMarks, 10), 'Backspace', false, true)).toBe(null)
     expect(pressKey(note(bold, boldMarks, 10), 'ArrowRight', false, true)).toBe(null)
   })

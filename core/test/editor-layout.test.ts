@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { LayoutState, LayoutView, UiNode } from '../api/ui.ts'
 import type { Arrangement } from '../frontend/editor/layout/arrange.ts'
-import { MAX_ARRANGED, startLayout } from '../frontend/editor/layout/layout.ts'
+import { startLayout } from '../frontend/editor/layout/layout.ts'
+import { MAX_ARRANGED } from '../frontend/editor/settings.ts'
 
 const view = (instance: string, name: string, extra: Partial<LayoutView> = {}): LayoutView => ({
-  instance, owner: 'p', view: name, kind: 'view', title: name, size: {}, priority: null, favorite: null, down: false, ...extra,
+  instance, owner: 'p', view: name, kind: 'view', title: name, size: {}, priority: null, favorite: null, down: false, opens: false, ...extra,
 })
 
 const state = (over: Partial<LayoutState> = {}): LayoutState => ({

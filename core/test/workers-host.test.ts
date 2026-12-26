@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ENVELOPE_ROOM } from '../api/rate.ts'
 import { type Limits, type PortLike, type Report, WorkerHost } from '../frontend/workers/host.ts'
 
@@ -27,8 +27,12 @@ class FakeWorker {
     this.listeners.push(listener)
   }
 
-  fail(): void {
-    for (const listener of this.listeners) listener({ preventDefault() {} })
+  // An error event as Chromium sends it, with the plugin's own words on it. Returns whether the page kept it to itself
+  fail(words: object = {}): boolean {
+    let prevented = false
+    const event = { ...words, preventDefault: () => { prevented = true } }
+    for (const listener of this.listeners) listener(event)
+    return prevented
   }
 }
 
@@ -52,6 +56,13 @@ class FakePort implements PortLike {
     this.onmessage?.({ data, ports })
   }
 }
+
+// How long the page gives a worker that only raised an error to send its first message
+const WAIT = 250
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 const limits: Limits = { messagesPerSecond: 3, floodFactor: 2, floodMs: 2000, bytesPerSecond: 100, resultBytes: 50 }
 const cap = limits.resultBytes + ENVELOPE_ROOM
@@ -163,6 +174,124 @@ describe('the worker host page', () => {
     expect(reports).toEqual([])
     page.terminate('search', 1)
     expect(main.posted).toEqual([])
+  })
+
+  // A script Chromium refused or couldn't fetch gives a bare event, one that doesn't parse or throws at its top level an
+  // event with the plugin's own words
+  it.each([
+    ['couldn\'t load', {}],
+    ['threw at its top level', Object.fromEntries(['message', 'filename', 'lineno', 'colno', 'error'].map(name => [name, 'the plugin\'s words']))],
+  ])('ends a worker whose script %s and stays silent through the wait, telling main fixed words alone (EP-23.24)', (_name, words) => {
+    vi.useFakeTimers()
+    const { worker, own, main, reports } = running()
+    expect(worker.fail(words)).toBe(true)
+    vi.advanceTimersByTime(WAIT - 1)
+    expect(worker.ended).toBe(false)
+    expect(reports).toEqual([])
+    vi.advanceTimersByTime(1)
+    expect(worker.ended).toBe(true)
+    expect(own.closed).toBe(true)
+    expect(reports).toEqual([{ kind: 'cutoff', id: 'search', incarnation: 1, reason: 'start-failed' }])
+    expect(main.posted).toEqual([])
+    // main's port is the router's to close, so the reason reaches main first
+    expect(main.closed).toBe(false)
+  })
+
+  it.each([
+    ['to main', (parts: ReturnType<typeof running>) => parts.own.gets('{"v":1,"kind":"pong"}')],
+    ['to the drawer', (parts: ReturnType<typeof running>) => {
+      parts.page.drawer('search', 1, new FakePort())
+      parts.inner[1].port1.gets('{"v":1,"kind":"call"}')
+    }],
+  ])('runs a worker on that sends a message %s within the wait after an error, later errors ending nothing (EP-23.24)', (_name, speak) => {
+    vi.useFakeTimers()
+    const parts = running()
+    parts.worker.fail()
+    vi.advanceTimersByTime(WAIT - 1)
+    speak(parts)
+    vi.advanceTimersByTime(WAIT)
+    parts.worker.fail()
+    vi.advanceTimersByTime(WAIT)
+    expect(parts.worker.ended).toBe(false)
+    expect(parts.reports).toEqual([])
+  })
+
+  it('gives a worker one wait, which a second error neither restarts nor shortens (EP-23.24)', () => {
+    vi.useFakeTimers()
+    const { worker, reports } = running()
+    worker.fail()
+    vi.advanceTimersByTime(WAIT - 50)
+    worker.fail()
+    expect(vi.getTimerCount()).toBe(1)
+    vi.advanceTimersByTime(49)
+    expect(worker.ended).toBe(false)
+    vi.advanceTimersByTime(1)
+    expect(worker.ended).toBe(true)
+    expect(reports).toHaveLength(1)
+  })
+
+  it.each([
+    ['main ends it, as for a stop or a start limit that ran out', (parts: ReturnType<typeof running>) => parts.page.terminate('search', 1)],
+    ['the worker closes itself', (parts: ReturnType<typeof running>) => parts.own.onclose?.()],
+  ])('drops the wait when %s, so it never fires at the next start (EP-23.24)', (_name, end) => {
+    vi.useFakeTimers()
+    const parts = running()
+    parts.worker.fail()
+    vi.advanceTimersByTime(WAIT - 50)
+    end(parts)
+    expect(vi.getTimerCount()).toBe(0)
+    parts.page.start(start('search', 2), new FakePort())
+    vi.advanceTimersByTime(WAIT)
+    expect(parts.workers[1].ended).toBe(false)
+    expect(parts.reports).toEqual([])
+  })
+
+  it('tells main once of a script that failed, however many errors come, and nothing for a worker main ended (EP-23.24)', () => {
+    vi.useFakeTimers()
+    const { worker, reports } = running()
+    for (let i = 0; i < 100; i++) worker.fail()
+    vi.advanceTimersByTime(WAIT)
+    worker.fail()
+    vi.advanceTimersByTime(WAIT)
+    expect(reports).toHaveLength(1)
+    const ended = running()
+    ended.page.terminate('search', 1)
+    ended.worker.fail()
+    vi.advanceTimersByTime(WAIT)
+    expect(ended.reports).toEqual([])
+  })
+
+  it('fails one start alone: another worker runs on and the next start of the same plugin runs (EP-23.24)', () => {
+    vi.useFakeTimers()
+    const { page, workers, reports } = running()
+    page.start(start('git'), new FakePort())
+    workers[0].fail()
+    vi.advanceTimersByTime(WAIT)
+    expect(workers[0].ended).toBe(true)
+    expect(workers[1].ended).toBe(false)
+    page.start(start('search', 2), new FakePort())
+    expect(workers).toHaveLength(3)
+    // An error of the first start that comes late says nothing about the second
+    workers[0].fail()
+    vi.advanceTimersByTime(WAIT)
+    expect(workers[2].ended).toBe(false)
+    expect(reports).toHaveLength(1)
+  })
+
+  it.each([
+    ['to main', (parts: ReturnType<typeof running>) => parts.own.gets('{"v":1,"kind":"pong"}')],
+    ['to the drawer', (parts: ReturnType<typeof running>) => {
+      parts.page.drawer('search', 1, new FakePort())
+      parts.inner[1].port1.gets('{"v":1,"kind":"call"}')
+    }],
+  ])('only keeps an error to itself once the worker sent a message %s (EP-23.24)', (_name, speak) => {
+    const parts = running()
+    speak(parts)
+    expect(parts.worker.fail({ message: 'the plugin\'s words' })).toBe(true)
+    expect(parts.worker.ended).toBe(false)
+    expect(parts.reports).toEqual([])
+    parts.own.gets('{"v":1,"kind":"ready"}')
+    expect(parts.main.posted.at(-1)).toBe('{"v":1,"kind":"ready"}')
   })
 
   it('drops a message over the rate, as the router does', () => {

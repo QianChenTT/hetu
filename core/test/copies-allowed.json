@@ -496,6 +496,18 @@
     },
     {
       "files": [
+        "core/frontend/editor/layout/grid/drop.ts",
+        "core/frontend/editor/layout/grid/drop.ts"
+      ],
+      "hash": "2bf69ce8433d753b",
+      "at": [
+        "core/frontend/editor/layout/grid/drop.ts:116-120",
+        "core/frontend/editor/layout/grid/drop.ts:131-132"
+      ],
+      "judged": "two meanings alike only in shape: a drop ending its same-place check and building the next arrangement, and a joining view doing its own check and next arrangement"
+    },
+    {
+      "files": [
         "core/frontend/editor/link.ts",
         "core/sdk/editor.ts"
       ],

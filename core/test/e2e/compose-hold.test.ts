@@ -1,10 +1,10 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { Page, Worker } from 'playwright'
+import type { Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { HELD_MS } from '../../frontend/editor/compose-hold.ts'
 import { DRAWN } from '../waits.ts'
-import { cleanup, drivenApp, editorPage, launch, records, setUp, temp, tick, until, workersPage } from './helpers.ts'
+import { cleanup, drivenApp, editorPage, launch, records, setUp, temp, tick, until, pluginWorker } from './helpers.ts'
 import { caretAt, commit, compose, doc, edits, saved, settle, started, type View } from './marking.ts'
 import { appWithPage } from './test-page.ts'
 
@@ -27,9 +27,7 @@ type Editing = {
 describe('an edit while the human composes', () => {
   it('lands after the composition, the composed text whole', async () => {
     const { app, editor } = await started('hello world', { footnotes: edits })
-    const host = await workersPage(app, 'footnotes')
-    await until(() => host.workers().length === 1)
-    const worker = host.workers()[0] as Worker
+    const worker = await pluginWorker(app, 'footnotes')
     await until(async () => (await worker.evaluate(() => (globalThis as unknown as Editing).ctx.editor.instances!() as Promise<unknown[]>)).length === 1)
     await caretAt(editor, 5)
     await compose(app, 'ni')

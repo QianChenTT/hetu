@@ -3,11 +3,8 @@ import path from 'node:path'
 import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { FIRST_IN_LINE_MS } from '../../api/trusted.ts'
-import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
-import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { ask } from '../drive.ts'
-import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
-import { cleanup, editorPage, launch, logged, openByHand, setUp, temp, until, visibleWindows, writeOpener } from './helpers.ts'
+import { cleanup, editorPage, launch, logged, openByHand, setUp, until, visibleWindows, writeOpener, addPlugin, builtWorker, dataWithNotes, pluginsStarted } from './helpers.ts'
 
 // The editor window's core layer, drawn by React: a press under way and focus through a redraw, a draw that throws and
 // the page's policy. What each part draws is in its unit tests
@@ -38,18 +35,13 @@ const kill = (app: ElectronApplication, id: string) => app.evaluate(({ BrowserWi
 
 // quiet runs and its build is trusted unsigned, as the opener's is with notes
 async function started(notes: Record<string, string> = {}, prepare: (dataDir: string) => Promise<void> = async () => {}) {
-  const folder = await temp()
-  for (const [name, text] of Object.entries(notes)) await writeFile(path.join(folder, name), text)
-  const dataDir = await temp()
-  const store = new StateStore(dataDir)
-  await store.writeSwitches({ ...defaultSwitches(), off: [] })
-  await store.writeLuoshu({ folder })
+  const { dataDir, folder } = await dataWithNotes(notes, { off: [] })
   if (Object.keys(notes).length > 0) await writeOpener(dataDir)
   await setUp(dataDir)
   await prepare(dataDir)
   const app = await launch(dataDir)
   const editor = await editorPage(app)
-  await until(() => logged(dataDir, 'plugin.started', { plugin: 'quiet' }))
+  await pluginsStarted(dataDir, ['quiet'])
   return { app, editor, dataDir, folder }
 }
 
@@ -102,26 +94,20 @@ describe('a status redraw of the core layer', () => {
 // A frame in a plugin's view, whose document a test marks to see it is the same one
 async function writeFramed(dataDir: string): Promise<void> {
   const granted = [{ type: 'ui.view' as const }]
-  const root = path.join(dataDir, 'plugins', 'framed')
-  const manifest = workerManifest('framed', {
+  const manifest = {
     capabilities: granted, entries: { worker: 'worker.js', frames: { board: 'board.html' } }, views: { board: { title: 'Board', kind: 'view', frame: 'board' } },
-  })
+  }
   const quiet = await readFile(path.join(dataDir, 'plugins', 'quiet', 'worker.js'), 'utf8')
-  await writeFolder(root, filesFor(manifest, { 'worker.js': quiet, 'board.html': '<!doctype html><title>board</title><p>board</p>' }))
-  await writeApproved(new StateStore(dataDir), 'framed', root, { granted })
+  await addPlugin(dataDir, 'framed', manifest, { 'worker.js': quiet, 'board.html': '<!doctype html><title>board</title><p>board</p>' }, { granted })
 }
 
 // A plugin that locks a.md as it starts
 async function writeLocker(dataDir: string): Promise<void> {
   const sdk = path.join(import.meta.dirname, '..', '..', 'sdk', 'index.ts').split(path.sep).join('/')
-  const source = await temp()
-  await writeFolder(source, { 'src/worker.ts': `import { definePlugin } from '${sdk}'
-export default definePlugin({ async start(ctx) { await ctx.lock.set({ paths: ['a.md'], ms: 600000 }) } })` })
-  const [built] = await buildPlugin(source, { entries: { 'worker.js': 'src/worker.ts' }, workers: ['worker.js'], write: false })
+  const built = await builtWorker(`import { definePlugin } from '${sdk}'
+export default definePlugin({ async start(ctx) { await ctx.lock.set({ paths: ['a.md'], ms: 600000 }) } })`)
   const granted = [{ type: 'luoshu.read' as const, paths: ['**'] }, { type: 'lock.set' as const, paths: ['**'] }]
-  const root = path.join(dataDir, 'plugins', 'locker')
-  await writeFolder(root, filesFor(workerManifest('locker', { capabilities: granted }), { 'worker.js': built!.text }))
-  await writeApproved(new StateStore(dataDir), 'locker', root, { granted, class: 4, confirmed: granted })
+  await addPlugin(dataDir, 'locker', { capabilities: granted }, { 'worker.js': built }, { granted, class: 4, confirmed: granted })
 }
 
 // The next line of the banner throws as it is made
@@ -178,6 +164,7 @@ describe('a draw of the core layer that throws', () => {
     expect(await editor.locator('#banner').getByRole('alert').count()).toBe(1)
     await asked(editor, limit)
     await until(async () => (await notice(editor, 'A limit change for every plugin').count()) === 1)
+    expect(await readFile(path.join(folder, 'a.md'), 'utf8')).toBe('alpha')
     await takeOver.click()
     await until(async () => (await readFile(path.join(folder, 'a.md'), 'utf8')) === '1alpha')
     await until(async () => !(await editor.locator('#note-bar').isVisible()))

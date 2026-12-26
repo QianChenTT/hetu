@@ -1,9 +1,10 @@
-import { z } from 'zod'
+import * as z from 'zod'
 import { MAX_SCOPES_PER_TYPE, screenText, text, type Capability, type CapabilityType } from './capabilities.ts'
 import {
   askedCapability, change, clientName, MAX_ASK_ITEMS, MAX_CLIENT_ID_LENGTH, MAX_REDIRECT_LENGTH, type ChangeKind,
 } from './changes.ts'
 import { label, token, type Caller } from './envelope.ts'
+import { MAX_SHORTCUTS, RESERVED_KEYS, SHORTCUT } from './keys.ts'
 import { MAX_COMMIT_MESSAGE, MAX_COMMIT_PATHS, MAX_LOG_PAGE } from './exec.ts'
 import type { LimitName } from './limits.ts'
 import { coreNamespaces, localName, MAX_ID_LENGTH, pluginId, qualifiedName, frameOwner } from './ids.ts'
@@ -45,8 +46,9 @@ export const MAX_CALL_TOPICS = 64
 
 // The topics the core sends, to windows only and never with a path: core.status says to read core.status again,
 // core.security that a security change was applied, core.quitting that hetu ends after a short grace, so a window can
-// keep a draft, and core.window, to one window alone, whether that window is maximized
-export const coreTopic = frozen({ status: 'core.status', security: 'core.security', quitting: 'core.quitting', window: 'core.window' } as const)
+// keep a draft, core.window, to one window alone, whether that window is maximized, and core.showing, to the trusted
+// window alone, that main counts its delays anew until the page says again what is drawn
+export const coreTopic = frozen({ status: 'core.status', security: 'core.security', quitting: 'core.quitting', window: 'core.window', showing: 'core.showing' } as const)
 export const coreTopics = frozen(Object.values(coreTopic))
 export type CoreTopic = typeof coreTopics[number]
 
@@ -77,8 +79,11 @@ export const MAX_FIELDS_ASKED = 64
 // live: args.call names a live call delivered to the caller on the same way in, which the part serving the action gets
 // a view of. press: from the trusted window it approves a change, always for the Confirm and for a request or a folder
 // pick only while one can apply with no Confirm. Then it counts for nothing inside the window's input delay and needs a
-// press of the human's that main heard in that window just before
-export type CoreAction = { readonly from: CoreFrom, readonly args: z.ZodType, readonly live?: true, readonly press?: 'always' | 'while-unasked' }
+// press of the human's that main heard in that window just before. joins: like calls in one second are one audit record
+// with their count, though the namespace keeps each call's own
+export type CoreAction = {
+  readonly from: CoreFrom, readonly args: z.ZodType, readonly live?: true, readonly press?: 'always' | 'while-unasked', readonly joins?: true
+}
 
 // A provider action. capability null is a free action: the caller's own storage and cache and clearing locks, which the
 // provider keys by the caller the router names and a listing. scope names the argument the raw
@@ -188,6 +193,13 @@ const coreTable = {
   'app.maximize': { from: 'windows', args: nothing },
   'app.close': { from: 'windows', args: nothing },
   'app.relaunch': { from: 'trusted', args: nothing },
+  // The trusted page's word on what it shows: main's number of the showing as the page last heard it, its own number of
+  // the draw, the request whose Confirm is in it, null for none, and whether it is painted yet. Main counts both delays
+  // from a painted one and answers its own number with what is left of each
+  'app.drawn': {
+    from: 'trusted', joins: true,
+    args: z.strictObject({ showing: z.int().nonnegative(), draw: z.int().positive(), request: token.nullable(), painted: z.boolean() }),
+  },
   // The OS folder dialog over the trusted window, the folder picked then asked for as luoshu.pick in main, which waits
   // for the Confirm. Answers as security.request does, or null when the human cancelled
   'app.pickFolder': { from: 'trusted', args: nothing, press: 'while-unasked' },
@@ -207,6 +219,11 @@ const coreTable = {
   // The keys a plugin's views bound, named the page's way, in place of the ones sent before. A key pressed in a frame
   // never reaches the page, so main matches these itself while focus is in one of the plugin's frames
   'editor.viewKeys': { from: 'windows', args: z.strictObject({ plugin: pluginId, keys: z.array(z.string().min(1).max(64)).max(MAX_VIEW_BINDINGS) }) },
+  // The shortcuts views declare that open one now, in place of the ones sent before, a key two plugins hold left out until
+  // the human picks. Main takes these while focus is in any plugin's frame, so nothing but a key a manifest may declare
+  'editor.shortcuts': {
+    from: 'windows', args: z.strictObject({ keys: z.array(z.string().regex(SHORTCUT).refine(key => !RESERVED_KEYS.includes(key), 'a reserved key')).max(MAX_SHORTCUTS) }),
+  },
   // A single-use URL main serves one image of the notes folder from for a plugin's image node, inside that plugin's
   // luoshu.read scope. Only the editor window's drawer gets one
   'editor.image': { from: 'windows', args: z.strictObject({ plugin: pluginId, path: imagePath }) },
@@ -222,7 +239,8 @@ const coreTable = {
   // A drag token dropped on the editor, answered once with the plugin that asked for it and its note
   'editor.dropToken': { from: 'windows', args: z.strictObject({ token: z.string().regex(/^[0-9a-f]{32}$/) }) },
   // The refusals at the door since mcp-http-handler's last report for one reason, which the core writes as
-  // <plugin id>.refused coalesced by reason
+  // <plugin id>.refused coalesced by reason. The count is the plugin's own claim, which the core can't check, so the
+  // record says countedBy plugin
   'core.refused': {
     from: 'door',
     args: z.strictObject({ reason: z.enum(refusedReasons), count: z.int().positive().max(MAX_REFUSAL_COUNT) }),
@@ -398,7 +416,7 @@ export type ActionArgs = ArgsOf<typeof coreTable> & ArgsOf<typeof eventTable> & 
 export type PendingRequest = { id: string, kind: ChangeKind, plugin: string | null }
 
 // Why hetu stopped: a control that judges yes or no failed at start or the event log failed while hetu ran, with the
-// lifecycle reason. again says the run before already restarted hetu after a failure, so it didn't restart a second time
+// lifecycle reason. again says the restart marker held a log failure from an earlier run, so hetu didn't restart
 export type StoppedMode = { control: string, why: 'failed' | 'start-failed', reason: string | null, again: boolean }
 
 // The reason of a control whose start marker the run before left: its start hung main and the run was ended
@@ -517,6 +535,7 @@ export type ActionResults = InstallResults & {
   // when its lock ends in milliseconds since the epoch. A path no lock holds is left out
   'lock.held': { locks: { path: string, until: number }[] }
   'app.pickFolder': { applied: true } | { held: string } | null
+  'app.drawn': DelaysLeft
   'app.minimize': null
   'app.maximize': null
   'app.close': null
@@ -526,6 +545,7 @@ export type ActionResults = InstallResults & {
   'editor.frameGone': null
   'editor.focusTaken': null
   'editor.viewKeys': null
+  'editor.shortcuts': null
   'editor.image': { url: string }
   'editor.theme': null
   'editor.draftsKept': null
@@ -537,6 +557,12 @@ export type ActionResults = InstallResults & {
   'history.read': { text: string, version: string }
   'exec.run': ExecResult
 }
+
+// The page's word on what it shows, app.drawn's arguments: main's number of the showing as the page last heard it, the
+// page's own number of the draw, the request whose Confirm is in it and whether it is painted yet
+export type DrawnWord = { showing: number, draw: number, request: string | null, painted: boolean }
+// Main's answer: its number of the showing now, then the ms left of INPUT_DELAY_MS and of the request's FIRST_IN_LINE_MS
+export type DelaysLeft = { showing: number, input: number, confirm: number }
 
 // One commit as history.log lists it. author is who the change was made for, the caller's client when the call named
 // one, and committer the caller that asked for the commit
@@ -592,6 +618,8 @@ export type StagedPlugin = {
   name: string | null
   version: string | null
   capabilities: Capability[]
+  // What the approval says of the shortcut one of its views is opened with, null for none
+  shortcut: string | null
   class: number | null
   lines: string[]
   replaces: string | null

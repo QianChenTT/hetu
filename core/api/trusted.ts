@@ -1,12 +1,14 @@
 import type { InstallProblem, ListedPlugin, SecurityList, StagedSource } from './actions.ts'
 import type { Capability } from './capabilities.ts'
+import { type Opens, shortcutOf, shortcutText } from './keys.ts'
 import type { LimitName } from './limits.ts'
 
-// What the trusted window's page shares with the core. This file takes only types from the contract, so it adds no zod
-// of its own. The page's bundle takes zod through the runtime imports its other files make of api/actions.ts and
+// What the trusted window's page shares with the core. This file takes only types from the contract and
+// keys.ts, which has none, so it adds no zod of its own. The page's bundle takes zod through the runtime imports its other files make of api/actions.ts and
 // api/ids.ts (see page-bundles.test.ts)
 
-// How long the trusted window takes no input after it shows or gains focus. A click or a key already on its way lands
+// How long the trusted window takes no input after it shows or gains focus. Main also counts it from the page's word that
+// what it shows is painted, which what approves a change waits for on the page (app.drawn). A click or a key already on its way lands
 // within a human reaction time of a few hundred ms, and two clicks are needed to turn anything, the first in line wait
 // below covering a double click. Main refuses an approving call inside it and the page greys its controls for the same
 // time (D-878)
@@ -109,6 +111,12 @@ export function grantClause(granted: Capability): string {
   return sentence.charAt(0).toLowerCase() + sentence.slice(1)
 }
 
+// What an approval says of a view's shortcut (D-930), the key as this computer's keyboard names it, none with no shortcut
+export function shortcutLines(views: Readonly<Record<string, { opens?: Opens | undefined }>> | undefined, mac: boolean): string[] {
+  const opens = shortcutOf(views)
+  return opens === null ? [] : [`${shortcutText(opens.key, mac)} opens its view and puts the cursor in it`]
+}
+
 // What reads notes or the log, so switching it off can't take back what was read
 export function isRead(granted: Capability): boolean {
   switch (granted.type) {
@@ -208,6 +216,9 @@ export const installProblemDenials: Readonly<Record<InstallProblem, Denial>> = O
 
 // What an install says of the plugins it takes, which no signature proves yet
 export const UNSIGNED = 'Unsigned: nothing proves who made these plugins. Install only what comes from a source you trust'
+
+// What the found list and the Confirm both say of a plugin older than the version installed, which an install still takes
+export const olderThan = (replaced: string) => `older than the version ${replaced} it replaces`
 
 // The source as the core staged it, a link's with the release it took the zip from and whether its bytes matched the
 // checksum GitHub lists, which says they arrived as GitHub holds them and never who made them

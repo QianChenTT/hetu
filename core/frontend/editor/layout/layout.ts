@@ -1,10 +1,9 @@
-import { z } from 'zod'
-import { MAX_VIEW_SIZE } from '../../../api/manifest.ts'
 import type { LayoutState, LayoutView, NodeEventType, UiNode } from '../../../api/ui.ts'
-import { viewKey } from '../settings.ts'
 import { type Arrangement, type Column, columnViews, dropView, emptyArrangement, keyOf, place, rank, skeleton, splitColumns, STRIP } from './arrange.ts'
-import { BOTTOM_DEFAULT, BOTTOM_MIN, fit, fitItems, ITEM_MIN, RAIL, ROW_PADDING, type Side, SIDE_DEFAULT, sideMin } from './fit.ts'
+import { Covered } from './covered.ts'
+import { BOTTOM_MIN, fit, fitItems, ITEM_MIN, RAIL, ROW_PADDING, type Side, sideMin } from './fit.ts'
 import { MoreRow } from './more-row.ts'
+import { COLUMNS, readColumns } from './stored-columns.ts'
 
 // hetu's layout, a part of the drawer. It hears the window's state, places every view, folds what doesn't fit and
 // draws the skeleton. The drawer runs drags and resizes and tells it only the result, which it keeps in the window's
@@ -39,37 +38,8 @@ export type Layout = {
   event(node: string, type: NodeEventType): void
 }
 
-const COLUMNS = ['left', 'main', 'right', 'bottom'] as const satisfies readonly Column[]
-
 function isColumn(value: string): value is Column {
   return (COLUMNS as readonly string[]).includes(value)
-}
-
-// Views each of places, recent and hidden holds at most
-export const MAX_ARRANGED = 512
-
-// Places, recent views and hidden views keyed by view as owner/view, so a key such as __proto__ or constructor names no
-// view and refuses the map it is in
-const keyed = <T extends z.ZodType>(value: T) =>
-  z.record(viewKey, value).refine(held => Object.keys(held).length <= MAX_ARRANGED).catch(() => ({}))
-// A column shows the view it showed, main the current note when it showed none
-const shown = viewKey.nullable().catch(null)
-const size = (fallback: number, least = 0) => z.int().min(least).max(MAX_VIEW_SIZE).catch(fallback)
-
-// What the settings hold, parsed once as it is read. A field of another shape or past its bounds is read as it starts,
-// each a new value, since the layout changes what it holds in place
-const stored = z.object({
-  places: keyed(z.object({ column: z.enum(COLUMNS), order: z.int().min(0).max(MAX_ARRANGED), byHand: z.boolean().catch(false) })),
-  widths: z.object({ left: size(SIDE_DEFAULT), right: size(SIDE_DEFAULT) }).catch(() => ({ left: SIDE_DEFAULT, right: SIDE_DEFAULT })),
-  bottom: z.object({ height: size(BOTTOM_DEFAULT, BOTTOM_MIN), open: z.boolean().catch(true) }).catch(() => ({ height: BOTTOM_DEFAULT, open: true })),
-  active: z.object({ left: shown, right: shown, main: shown, bottom: shown }).catch(() => ({ left: null, right: null, main: null, bottom: null })),
-  hidden: z.array(viewKey).max(MAX_ARRANGED).catch(() => []),
-  recent: keyed(z.int().min(0)),
-})
-
-function arrangementOf(value: unknown): Arrangement {
-  const parsed = stored.safeParse(typeof value === 'object' && value !== null ? value : {})
-  return parsed.success ? parsed.data : emptyArrangement()
 }
 
 export function startLayout(options: LayoutOptions): Layout {
@@ -80,6 +50,7 @@ export function startLayout(options: LayoutOptions): Layout {
   const moreRow = new MoreRow()
   // A side the human opened from its rail, which folds last
   let opened: Side | null = null
+  const covered = new Covered()
   let counter = 0
   // The columns the last skeleton split, in order, for a resize's sizes
   let split: string[] = []
@@ -132,7 +103,7 @@ export function startLayout(options: LayoutOptions): Layout {
     viewInMain: () => loaded && state !== null && columnViews(arrangement, state.views, 'main').some(view => keyOf(view) === arrangement.active.main),
 
     loaded(saved) {
-      arrangement = arrangementOf(saved)
+      arrangement = readColumns(saved)
       counter = Math.max(0, ...Object.values(arrangement.recent))
       loaded = true
       draw()
@@ -213,13 +184,12 @@ export function startLayout(options: LayoutOptions): Layout {
     open(instance) {
       const key = loadedKey(instance)
       if (key === null) return
-      arrangement.hidden = arrangement.hidden.filter(each => each !== key)
-      arrangement = place(arrangement, state?.views ?? [])
+      arrangement = place({ ...arrangement, hidden: arrangement.hidden.filter(each => each !== key) }, state?.views ?? [])
       const column = arrangement.places[key]?.column
       if (column !== undefined) {
-        arrangement.active[column] = key
-        if ((column === 'left' || column === 'right') && folded.has(column)) opened = column
-        if (column === 'bottom') arrangement.bottom = { ...arrangement.bottom, open: true }
+        arrangement = covered.show(arrangement, key, column)
+        // Its side folds last, one that held nothing before too
+        if (column === 'left' || column === 'right') opened = column
       }
       shown(key)
       save()
@@ -230,6 +200,7 @@ export function startLayout(options: LayoutOptions): Layout {
       const key = loadedKey(instance)
       if (key === null) return
       if (!arrangement.hidden.includes(key)) arrangement.hidden = [...arrangement.hidden, key]
+      arrangement = covered.putBack(arrangement, key)
       save()
       draw()
     },

@@ -129,6 +129,7 @@ describe('the floor', () => {
     ['core.restart', { plugin: 'search' }],
     ['app.quit', undefined],
     ['app.relaunch', undefined],
+    ['app.drawn', { showing: 1, draw: 1, request: null, painted: true }],
   ] as const
 
   it.each(securityActions)('refuses %s for every plugin, MCP and host halves included, in every gate state, without asking the gate', async (action, args) => {
@@ -156,7 +157,7 @@ describe('the floor', () => {
     expect(seen).toEqual([
       'editor security.request', 'trusted security.request', 'trusted security.confirm', 'trusted security.cancel',
       'editor app.openSecurity', 'trusted app.openSecurity', 'trusted security.list', 'trusted core.stop',
-      'editor core.restart', 'trusted core.restart', 'editor app.quit', 'trusted app.quit', 'trusted app.relaunch',
+      'editor core.restart', 'trusted core.restart', 'editor app.quit', 'trusted app.quit', 'trusted app.relaunch', 'trusted app.drawn',
     ])
   })
 
@@ -326,7 +327,7 @@ describe('the floor', () => {
     expect(gate.asked).toEqual([])
     router.close()
     await tick()
-    expect(log.events('mcp-http-handler.refused').map(record => record.fields)).toEqual([{ reason: 'host', count: 3 }])
+    expect(log.events('mcp-http-handler.refused').map(record => record.fields)).toEqual([{ reason: 'host', countedBy: 'plugin', count: 3 }])
   })
 
   it.each(['on', 'off', 'failed'] as const)('hands core.bindFailed from http\'s host half on its utility port to the plugins manager with the gate %s, asking no gate', async state => {
