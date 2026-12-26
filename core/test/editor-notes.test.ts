@@ -380,6 +380,30 @@ describe('saving', () => {
     expect(JSON.stringify([...space.values()])).not.toContain('mine and more')
   })
 
+  it('leaves an outside change told after such a draft up as the save lands, its Keep mine with it', async () => {
+    const { notes, core, files, saveOutside, instance, type, up } = await refusedThenFull()
+    files.set('a.md', { text: 'note a', version: 'v-note a' })
+    const write = core.answers['luoshu.write']!
+    const gate = Promise.withResolvers<void>()
+    core.answers['luoshu.write'] = async (args, sent) => {
+      const answer = await write(args, sent)
+      await gate.promise
+      return answer
+    }
+    const saved = notes.save(instance)
+    await flush()
+    type('mine and more')
+    await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+    saveOutside('a.md', 'theirs last')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md' })
+    gate.resolve()
+    expect(await saved).toBe('saved')
+    expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md' })
+    expect(files.get('a.md')?.text).toBe('theirs last')
+  })
+
   it('says nothing of a draft refused before a save that landed with nothing typed since', async () => {
     const { notes, files, instance, type, up } = await refusedThenFull()
     files.set('a.md', { text: 'note a', version: 'v-note a' })

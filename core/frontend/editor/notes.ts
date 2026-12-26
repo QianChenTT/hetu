@@ -247,7 +247,7 @@ export class Notes extends DraftSpace {
       await this.dropSaved(note, [note.path])
       this.offer(note)
       // The refused save's notice goes, so a draft of text typed since that was refused is told on its own
-      if (note.dirty && note.unsaid !== null) this.tell(note.unsaid)
+      if (note.dirty && note.told === null && note.unsaid !== null) this.tell(note.unsaid)
       note.unsaid = null
       return 'saved'
     }
