@@ -86,20 +86,20 @@ describe('the sheets', () => {
 
   it('give the editor bar\'s Close the bar\'s own end and top, its end padding one property the button\'s padding and the controls\' margin both read', () => {
     const css = readFileSync(new URL('../frontend/editor/shell.css', import.meta.url), 'utf8')
-    expect(css).toMatch(/#bar \{[^}]*--bar-end: 12px;/)
-    expect(css).toMatch(/#bar \{[^}]*padding: 6px var\(--bar-end\) 6px 12px;/)
+    expect(css).toMatch(/#bar \{[^}]*--bar-end: 2ch;/)
+    // No room above or below a row in the bar, so Close is at the window's top with nothing to reach over
+    expect(css).toMatch(/#bar \{[^}]*padding: 0 var\(--bar-end\);/)
     expect(css).toMatch(/\.window-controls \{[^}]*margin: 0 calc\(-1 \* var\(--bar-end\)\) 0 auto;/)
     expect(css).toMatch(/\.window-controls \{[^}]*align-items: center;/)
-    expect(css).not.toMatch(/\.window-controls \{[^}]*(align-self|-6px)/)
+    expect(css).not.toMatch(/\.window-controls \{[^}]*align-self/)
     expect(css).toMatch(/\.window-controls \{[^}]*justify-content: flex-end;/)
-    // Only Close reaches over the bar's top and bottom padding, so Minimize and Maximize keep their size and the rows' gaps stay as they were
-    expect(css).toMatch(/\.window-controls button:last-child \{ align-self: stretch; margin: -6px 0; padding-right: var\(--bar-end\); \}/)
+    expect(css).toMatch(/\.window-controls button:last-child \{ padding-right: var\(--bar-end\); \}/)
   })
 
   it('keep the views menu off the bar, however many rows the bar wraps to, while 160px fit under it, and out of its drag', () => {
     const css = readFileSync(new URL('../frontend/editor/shell.css', import.meta.url), 'utf8')
     const menu = /#menu \{([^}]*)\}/.exec(css)![1]!
-    expect(menu).toMatch(/top: max\(min\(anchor\(bottom\), max\(13px, 100vh - 173px\)\), /)
+    expect(menu).toMatch(/top: min\(anchor\(--bar bottom\), max\(13px, 100vh - 173px\)\);/)
     expect(menu).toMatch(/-webkit-app-region: no-drag;/)
   })
 

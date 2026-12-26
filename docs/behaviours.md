@@ -141,7 +141,7 @@ Tier 0's other tests, by file
 - main's input route on the driven build > clicks into a shadow root and at zoom 1.5, and refuses a disabled target, one clipped by its frame's box and one a redraw replaced under the press
 - main's input route on the driven build > a divider drag over a plugin frame > moves the left divider by exactly the drag over the Files frame and leaves it there after a click on the note
 - main's input route on the driven build > a divider drag over a plugin frame > refuses a drag from a target inside a plugin frame
-- main's input route on the driven build > a divider drag over a plugin frame > hears a drag at zoom 1.5 where the page took it, the pointer events and the divider a drag of exactly 30 page pixels
+- main's input route on the driven build > a divider drag over a plugin frame > hears a drag at zoom 1.5 where the page took it, the pointer events and the divider a drag of exactly 20 page pixels
 - main's input route on the driven build > a divider drag over a plugin frame > is lost by the CDP route over the frame, the editor page never hearing the release, which a Chromium update may change
 
 ### core/test/tier0/instance.real.test.ts

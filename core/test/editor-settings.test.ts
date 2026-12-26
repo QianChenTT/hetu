@@ -77,6 +77,40 @@ describe('the window\'s settings', () => {
     }
   })
 
+  // Dark is what the look is with nothing stored, and nothing is written for it until the human picks, so a hetu from
+  // before the pick still reads the settings it wrote
+  it('keeps the pick of dark or light beside the theme, stored only once picked', async () => {
+    const { settings, space } = made({ theme: 'dusk', favorites: [], keyOwners: {} })
+    await settings.load()
+    expect(settings.value.look).toBeUndefined()
+    await settings.favorite('tree/files', true)
+    expect(space.get('settings')).toEqual({ theme: 'dusk', favorites: ['tree/files'], keyOwners: {} })
+    await settings.pickLook('light')
+    expect(space.get('settings')).toEqual({ theme: 'dusk', look: 'light', favorites: ['tree/files'], keyOwners: {} })
+    await settings.load()
+    expect(settings.value.look).toBe('light')
+  })
+
+  it('writes nothing for a pick of the look already shown, dark with none stored', async () => {
+    const { settings, space } = made({ theme: 'dusk', favorites: [], keyOwners: {} })
+    await settings.load()
+    let told = 0
+    settings.onChange = () => void told++
+    await settings.pickLook('dark')
+    expect(space.get('settings')).toEqual({ theme: 'dusk', favorites: [], keyOwners: {} })
+    await settings.pickLook('light')
+    await settings.pickLook('light')
+    expect(told).toBe(1)
+    await settings.pickLook('dark')
+    expect(space.get('settings')).toEqual({ theme: 'dusk', look: 'dark', favorites: [], keyOwners: {} })
+  })
+
+  it('reads a look that is neither dark nor light as the defaults', async () => {
+    const { settings } = made({ theme: 'dusk', look: 'sepia', favorites: [], keyOwners: {} })
+    await settings.load()
+    expect(settings.value).toEqual({ theme: null, favorites: [], keyOwners: {} })
+  })
+
   it('tells its listener after each change', async () => {
     const { settings } = made()
     let told = 0

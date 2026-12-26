@@ -274,15 +274,15 @@ describe("hetu's layout", () => {
       await editor.mouse.up()
     }
     await resize(app, editor, 1100)
-    await drawn(240, 612, 240)
+    await drawn(240, 602, 240)
     // 733 px of page: both narrow together
     await resize(app, editor, 733)
-    await drawn(202.5, 320, 202.5)
+    await drawn(197.5, 320, 197.5)
     await resize(app, editor, 1100)
-    await drawn(240, 612, 240)
+    await drawn(240, 602, 240)
     // A drag while both are narrowed keeps the divider under the pointer, and letting go moves nothing
     await resize(app, editor, 733)
-    await drawn(202.5, 320, 202.5)
+    await drawn(197.5, 320, 197.5)
     const centre = async () => {
       const box = (await left!.boundingBox())!
       return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
@@ -309,43 +309,43 @@ describe("hetu's layout", () => {
       await editor.mouse.up()
     }
     await resize(app, editor, 1100)
-    await drawn(240, 612, 240)
+    await drawn(240, 602, 240)
     await resize(app, editor, 733)
-    await drawn(202.5, 320, 202.5)
+    await drawn(197.5, 320, 197.5)
     // A cancelled pointer, as an untrusted end of the press is read, puts the widths back and keeps nothing
     const from = await centre()
     await editor.mouse.move(from.x, from.y)
     await editor.mouse.down()
     await editor.mouse.move(from.x + 30, from.y, { steps: 3 })
-    await drawn(232, 320, 172)
+    await drawn(227, 320, 167)
     await editor.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel')))
-    await drawn(202.5, 320, 202.5)
+    await drawn(197.5, 320, 197.5)
     await editor.mouse.up()
     await resize(app, editor, 1100)
-    await drawn(240, 612, 240)
+    await drawn(240, 602, 240)
     await resize(app, editor, 733)
-    await drawn(202.5, 320, 202.5)
+    await drawn(197.5, 320, 197.5)
     // Back where it was pressed, the pushed side has its set width again
     await press(-30, 30, 0)
     await resize(app, editor, 1100)
-    await drawn(240, 612, 240)
+    await drawn(240, 602, 240)
     // A narrowing drag sets the dragged side alone
     await resize(app, editor, 733)
     await press(-30)
     await resize(app, editor, 1100)
-    await drawn(178, 674, 240)
-    await drag('left', 62)
-    await drawn(240, 612, 240)
+    await drawn(177, 665, 240)
+    await drag('left', 63)
+    await drawn(240, 602, 240)
     // A widening drag past the room sets both sides to what they are drawn at
     await resize(app, editor, 733)
     await press(30)
     await resize(app, editor, 1100)
-    await drawn(232, 688, 172)
-    await drag('right', -68)
-    await drag('left', 8)
-    await drawn(240, 612, 240)
+    await drawn(227, 688, 167)
+    await drag('right', -73)
+    await drag('left', 13)
+    await drawn(240, 602, 240)
     await resize(app, editor, 733)
-    await drawn(202.5, 320, 202.5)
+    await drawn(197.5, 320, 197.5)
     // A press that jitters 1 px and comes back keeps both set widths
     const still = await centre()
     await editor.mouse.move(still.x, still.y)
@@ -354,50 +354,50 @@ describe("hetu's layout", () => {
     await editor.mouse.move(still.x, still.y)
     await editor.mouse.up()
     await resize(app, editor, 1100)
-    await drawn(240, 612, 240)
+    await drawn(240, 602, 240)
     // The arrow keys move the divider by their step while narrowed, and it announces a whole number
     await resize(app, editor, 733)
-    await drawn(202.5, 320, 202.5)
+    await drawn(197.5, 320, 197.5)
     await left!.focus()
     await editor.keyboard.press('ArrowLeft')
-    await drawn(182.5, 320, 222.5)
+    await drawn(177.5, 320, 217.5)
     // The sides are drawn as the key is heard and the number is written with the next frame
-    await until(async () => /^18[23]$/.test((await left!.getAttribute('aria-valuenow'))!), 'the left divider to announce 182 or 183')
+    await until(async () => /^17[78]$/.test((await left!.getAttribute('aria-valuenow'))!), 'the left divider to announce 177 or 178')
     await editor.keyboard.press('ArrowRight')
-    await drawn(202.5, 320, 202.5)
+    await drawn(197.5, 320, 197.5)
     await resize(app, editor, 1100)
-    await drawn(240, 612, 240)
+    await drawn(240, 602, 240)
     // The opposite arrow gives the pushed side its set width back
     await resize(app, editor, 733)
-    await drawn(202.5, 320, 202.5)
+    await drawn(197.5, 320, 197.5)
     await editor.keyboard.press('ArrowRight')
-    await until(async () => Math.abs((await widths())[0]! - 222) <= 1.5 && Math.abs((await widths())[2]! - 182) <= 1.5, 'the right side pushed')
+    await until(async () => Math.abs((await widths())[0]! - 217) <= 1.5 && Math.abs((await widths())[2]! - 177) <= 1.5, 'the right side pushed')
     await editor.keyboard.press('ArrowLeft')
-    await drawn(202.5, 320, 202.5)
+    await drawn(197.5, 320, 197.5)
     await resize(app, editor, 1100)
-    await drawn(240, 612, 240)
+    await drawn(240, 602, 240)
     // The same page at zoom 1.5
     await zoom(1.5)
-    await drawn(202.5, 320, 202.5)
+    await drawn(197.5, 320, 197.5)
     await zoom(1)
-    await drawn(240, 612, 240)
+    await drawn(240, 602, 240)
     // One side reaches its least width while the other goes on
     await drag('left', 60)
     await drag('right', 70)
-    await drawn(300, 622, 170)
+    await drawn(300, 612, 170)
     await resize(app, editor, 733)
-    await drawn(245, 320, 160)
+    await drawn(235, 320, 160)
     // A press on a divider keeps both set widths
     await drag('left', 0)
     await resize(app, editor, 1100)
-    await drawn(300, 622, 170)
+    await drawn(300, 612, 170)
     // A drag while narrowed sets the side it moved and leaves the other's set width
     await resize(app, editor, 733)
-    await drawn(245, 320, 160)
+    await drawn(235, 320, 160)
     await drag('left', -45)
-    await drawn(200, 355, 170)
+    await drawn(190, 355, 170)
     await resize(app, editor, 1100)
-    await drawn(200, 722, 170)
+    await drawn(190, 722, 170)
   })
 
   // The bottom panel drew its border outside the size the split set, so a step taken from the drawn size was 19 px one
@@ -503,7 +503,7 @@ describe("hetu's layout", () => {
     // alpha ranks above beta by name, so beta's side folds to a rail and its view goes
     await until(async () => (await pressed(editor).allInnerTexts()).join() === 'Press alpha')
     await editor.locator('#views').click()
-    await editor.locator('#menu li[data-view="board/beta"] .menu-star').click()
+    await editor.locator('#menu li[data-view="board/beta"] .menu-keep').click()
     await editor.locator('#menu-close').click()
     await until(async () => (await pressed(editor).allInnerTexts()).join() === 'Press beta')
   })
@@ -537,7 +537,7 @@ describe('dragging a view', () => {
     await editor.mouse.down()
     await editor.mouse.move(from.x + 400, from.y + 200, { steps: 8 })
     await until(async () => editor.locator('#drop-zones').isVisible())
-    expect((await editor.locator('#drop-zones .drop-zone span').allInnerTexts()).sort()).toEqual(['bottom', 'left', 'main', 'right'])
+    expect((await editor.locator('#drop-zones .drop-zone span').allInnerTexts()).sort()).toEqual(['BOTTOM', 'LEFT', 'MAIN', 'RIGHT'])
     // A name at the stage's right edge shows to the left of it, whole and inside the window
     const name = (await editor.locator('#drop-zones .drop-zone span', { hasText: 'right' }).boundingBox())!
     const inner = await editor.evaluate(() => window.innerWidth)
@@ -589,13 +589,14 @@ describe('a theme whose editor colors are too close to read', () => {
     const { editor } = await started({ notes: { 'a.md': 'readable' }, plugins: { dusk: { granted: [], manifest: { theme } } } })
     await open(editor, 'a.md')
     await editor.locator('#views').click()
-    await editor.locator('#menu select').first().selectOption('dusk')
+    // The first radio of the themes is hetu's own
+    await editor.locator('#menu [role="radiogroup"][aria-label="Theme"] [role="radio"]').nth(1).click()
     await until(async () => (await editor.locator('#menu .menu-note').allInnerTexts()).some(text => text.includes('too close to read')))
     const colors = await shown(editor).evaluate(element => {
       const style = getComputedStyle(element.closest('.cm-editor') as Element)
       return { fg: style.color, bg: style.backgroundColor }
     })
-    expect(colors).toEqual({ fg: 'rgb(31, 31, 31)', bg: 'rgb(255, 255, 255)' })
+    expect(colors).toEqual({ fg: 'rgb(255, 255, 255)', bg: 'rgb(0, 0, 0)' })
     // The rest of the theme applies to the base layer
     expect(await editor.locator('#base').evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(32, 32, 32)')
   })
@@ -612,7 +613,7 @@ describe('the real text', () => {
     await editor.keyboard.press('ControlOrMeta+/')
     await until(async () => editor.locator('#raw').isVisible())
     expect(await editor.locator('#raw-text').innerText()).toBe('**hidden** markers')
-    expect(await editor.locator('#raw-label').innerText()).toBe('Real text')
+    expect(await editor.locator('#raw-label').innerText()).toBe('REAL TEXT')
     const rawBox = (await editor.locator('#raw').boundingBox())!
     for (const side of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(rawBox[side] - editorBox[side])).toBeLessThan(2)
     const top = (selector: string) => editor.locator(selector).evaluate(element => {
@@ -807,8 +808,9 @@ describe('the current note', () => {
     for (const [layer, name, key] of [['raw', 'a.md', 'A'], ['menu', 'b.md', 'B'], ['raw', 'b.md', 'C']] as const) {
       await editor.locator(layer === 'raw' ? '#raw-open' : '#views').click()
       expect(await editor.locator(`#${layer}`).isVisible()).toBe(true)
-      // The menu lies over the tabs' right end
-      await tab(editor, name).click({ position: { x: 5, y: 5 } })
+      // The menu lies under its button, over the tabs' left end
+      const { width } = (await tab(editor, name).boundingBox())!
+      await tab(editor, name).click({ position: { x: width - 5, y: 5 } })
       expect(await editor.locator(`#${layer}`).isVisible()).toBe(false)
       expect(await focusedIn(editor)).toBe(true)
       await editor.keyboard.type(key)
@@ -1046,7 +1048,8 @@ describe('the page\'s own layers', () => {
 
   // A press goes to what is under it, and the keys after it to the note, but for a press that closed the menu
   it('close at a press outside of them, once at their own button, but for the real text, which stays', async () => {
-    const { editor } = await started({ notes: { 'a.md': 'alpha' }, plugins: { board: { granted: viewer, manifest: { views: view('cards') } } } })
+    // A plugin named after the opener has its view on the right side, clear of the menu, which lies over the left one
+    const { editor } = await started({ notes: { 'a.md': 'alpha' }, plugins: { pins: { granted: viewer, manifest: { views: view('cards') } } } })
     await open(editor, 'a.md')
     const field = editor.locator('#editors .hetu-surface:not([hidden]) .hetu-input')
     await until(async () => (await field.count()) === 1)
@@ -1113,7 +1116,7 @@ describe('the page\'s own layers', () => {
     await editor.locator('#views').click()
     await until(async () => (await inLayer(editor)) === 'menu', DRAWN)
     await editor.keyboard.press('ControlOrMeta+k')
-    for (const control of ['#menu-close', '#menu select']) {
+    for (const control of ['#menu-close', '#menu [role="radio"][aria-checked="true"]']) {
       await editor.locator(control).first().focus()
       await editor.keyboard.press('ControlOrMeta+k')
     }
@@ -1172,7 +1175,7 @@ describe('the page\'s own layers', () => {
     expect(await alert.innerText()).toBe('hetu couldn’t draw the Views menu. Your notes still work below. Save them, then quit and start hetu again')
     expect(await alert.isVisible()).toBe(true)
     expect(await menu(editor).count()).toBe(0)
-    expect(await editor.locator('#bar').getByRole('button').allInnerTexts()).toEqual(['Real text', 'Views', 'Plugins and security', ...(process.platform === 'darwin' ? [] : ['Minimize', 'Maximize', 'Close'])])
+    expect(await editor.locator('#bar').getByRole('button').allInnerTexts()).toEqual(['Real text', 'Views and look', 'Plugins and security…', ...(process.platform === 'darwin' ? [] : ['Minimize', 'Maximize', 'Close'])])
     await editor.locator('#raw-open').click()
     await until(async () => (await editor.locator('#raw-text').innerText()) === '1alpha', DRAWN)
     await editor.keyboard.press('Escape')

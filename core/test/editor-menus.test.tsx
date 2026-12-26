@@ -20,8 +20,11 @@ function under(node: ReactNode): Drawn[] {
   return [node, ...under(node.props.children as ReactNode)]
 }
 
-const cards: MenuData['views'][number] = { key: 'board/cards', name: 'Boards (board)', title: 'Cards', item: false, running: true, favorite: false, instance: 'v1', shown: true }
+const cards: MenuData['views'][number] = { key: 'board/cards', name: 'board', title: 'Cards', item: false, running: true, favorite: false, instance: 'v1', shown: true }
+const radio = (text: string, on: boolean) => `<p><button type="button" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}">${text}</button></p>`
+const colors = (light: boolean) => `<div role="radiogroup" aria-label="Colors">${radio('Dark', !light)}${radio('Light', light)}</div>`
 const data: MenuData = {
+  look: 'dark',
   themes: [{ id: 'dusk', name: 'Dusk' }], theme: 'dusk', themeFallback: true,
   views: [
     cards, { ...cards, key: 'board/side', title: 'Side', favorite: true, instance: 'v2', shown: false },
@@ -33,7 +36,7 @@ const data: MenuData = {
 function acted() {
   const did: unknown[] = []
   const acts = {
-    pickTheme: (id: string | null) => void did.push(['theme', id]), favorite: (key: string, on: boolean) => void did.push(['favorite', key, on]),
+    pickLook: (look: 'dark' | 'light') => void did.push(['look', look]), pickTheme: (id: string | null) => void did.push(['theme', id]), favorite: (key: string, on: boolean) => void did.push(['favorite', key, on]),
     show: (id: string) => void did.push(['show', id]), hide: (id: string) => void did.push(['hide', id]),
     ownKey: (key: string, id: string | null) => void did.push(['key', key, id]),
   }
@@ -41,43 +44,61 @@ function acted() {
 }
 
 describe('the views menu', () => {
-  it('draws the theme, the views, the items and the keys with the labels, classes and marks it had', () => {
-    const star = (favorite: boolean) => `<button type="button" class="menu-star" title="${favorite ? 'A favorite, which gets room first' : 'Make it a favorite, which gets room first'}">${favorite ? '★' : '☆'}</button>`
-    const row = (key: string, text: string, rest = '', favorite = false) => `<li data-view="${key}" data-hetu-menu-view="${key}">${star(favorite)}<span class="menu-name">${text}</span>${rest}</li>`
-    expect(renderToStaticMarkup(<MenuBody data={data} acts={acted().acts} />)).toBe('<h2>Look</h2>'
-      + '<label class="menu-row"><span>Theme</span><select><option value="">hetu</option><option value="dusk" selected="">Dusk</option></select></label>'
-      + '<p class="menu-note">This theme&#x27;s editor colors are too close to read, so the editor keeps hetu&#x27;s</p><h2>Views</h2><ul class="menu-views">'
-      + row('board/cards', 'Boards (board) · Cards', '<button type="button">Hide</button>')
-      + row('board/side', 'Boards (board) · Side', '<button type="button">Show</button>', true)
-      + row('board/down', 'Boards (board) · Down (not running)')
-      + `</ul><h2>Status row</h2><ul class="menu-views">${row('board/count', 'Boards (board) · Count')}</ul><h2>Keys two plugins want</h2>`
-      + '<label class="menu-row"><span>Mod-k</span><select><option value="">Neither</option><option value="a">A (a)</option><option value="b" selected="">B (b)</option></select></label>')
+  it('draws dark or light, the theme, the views, the items and the keys, each control naming what it stands for', () => {
+    const keep = (on: boolean, text: string) => `<button type="button" role="checkbox" class="menu-keep" aria-checked="${on}" aria-label="Keep ${text} on screen"></button>`
+    const row = (key: string, text: string, rest = '', on = false, label = text) => `<li data-view="${key}" data-hetu-menu-view="${key}">${keep(on, label)}<span class="menu-name">${text}</span>${rest}</li>`
+    const item = (key: string, text: string) => `<li data-view="${key}" data-hetu-menu-view="${key}" data-hetu-menu-item=""><span class="menu-keep"></span><span class="menu-name">${text}</span></li>`
+    const head = (first: string) => `<p class="menu-head muted"><span>${first}</span><span>view</span></p>`
+    expect(renderToStaticMarkup(<MenuBody data={data} acts={acted().acts} />)).toBe('<h2 class="group">Look</h2>' + colors(false)
+      + `<div role="radiogroup" aria-label="Theme"><p class="menu-row muted">Theme</p>${radio('hetu', false)}${radio('Dusk', true)}</div>`
+      + '<p class="menu-note pad">This theme&#x27;s editor colors are too close to read, so the editor keeps hetu&#x27;s</p><h2 class="group">Views</h2>' + head('keep') + '<ul class="menu-views">'
+      + row('board/cards', 'board · Cards', '<button type="button">Hide</button>')
+      + row('board/side', 'board · Side', '<button type="button">Show</button>', true)
+      + row('board/down', 'board · Down (not running)', '', false, 'board · Down')
+      + `</ul><h2 class="group">Status row</h2>${head('')}<ul class="menu-views">${item('board/count', 'board · Count')}</ul><h2 class="group">Keys two plugins want</h2>`
+      + `<div role="radiogroup" aria-label="Mod-k"><p class="menu-row muted">Mod-k</p>${radio('Neither', false)}${radio('A (a)', false)}${radio('B (b)', true)}</div>`)
   })
 
-  it('draws no more than it has to say', () => {
-    const none: MenuData = { themes: [], theme: null, themeFallback: false, views: [], conflicts: [] }
-    expect(renderToStaticMarkup(<MenuBody data={none} acts={acted().acts} />)).toBe('<h2>Look</h2><label class="menu-row"><span>Theme</span><select><option value="" selected="">hetu</option></select></label>'
-      + '<h2>Views</h2><p class="menu-note">No plugin declares a view</p><ul class="menu-views"></ul>')
+  it('draws no more than it has to say, no theme to pick with none offered', () => {
+    const none: MenuData = { look: 'light', themes: [], theme: null, themeFallback: false, views: [], conflicts: [] }
+    expect(renderToStaticMarkup(<MenuBody data={none} acts={acted().acts} />)).toBe('<h2 class="group">Look</h2>' + colors(true)
+      + '<h2 class="group">Views</h2><p class="menu-note pad">No plugin declares a view</p>')
   })
 
   it('tells each control what it stands for', () => {
     const { did, acts } = acted()
     const drawn = under(<MenuBody data={data} acts={acts} />)
     for (const button of drawn.filter(each => each.type === 'button')) (button.props.onClick as () => void)()
-    for (const select of drawn.filter(each => each.type === 'select')) for (const value of ['', 'a']) (select.props.onChange as (event: object) => void)({ target: { value } })
     expect(did).toEqual([
-      ['favorite', 'board/cards', true], ['hide', 'v1'], ['favorite', 'board/side', false], ['show', 'v2'], ['favorite', 'board/down', true], ['favorite', 'board/count', true],
-      ['theme', null], ['theme', 'a'], ['key', 'Mod-k', null], ['key', 'Mod-k', 'a'],
+      ['look', 'dark'], ['look', 'light'], ['theme', null], ['theme', 'dusk'],
+      ['favorite', 'board/cards', true], ['hide', 'v1'], ['favorite', 'board/side', false], ['show', 'v2'], ['favorite', 'board/down', true],
+      ['key', 'Mod-k', null], ['key', 'Mod-k', 'a'], ['key', 'Mod-k', 'b'],
     ])
+  })
+
+  it('moves a radio group\'s pick with the arrow keys, round its ends, and leaves other keys alone', () => {
+    const { did, acts } = acted()
+    const radios = under(<MenuBody data={data} acts={acts} />).filter(each => each.props.role === 'radio')
+    const press = (at: number, key: string) => {
+      let stopped = false
+      const currentTarget = { closest: () => null }
+      ;(radios[at]!.props.onKeyDown as (event: object) => void)({ key, currentTarget, preventDefault: () => { stopped = true } })
+      return stopped
+    }
+    // The last three are the key's own group, Neither first. A group of three tells up from down
+    expect([press(4, 'ArrowDown'), press(4, 'ArrowUp'), press(6, 'ArrowRight'), press(5, 'ArrowLeft'), press(4, 'Enter')]).toEqual([true, true, true, true, false])
+    expect(did).toEqual([['key', 'Mod-k', 'a'], ['key', 'Mod-k', 'b'], ['key', 'Mod-k', null], ['key', 'Mod-k', null]])
   })
 
   it('draws every string as text', () => {
     const drawn = renderToStaticMarkup(<MenuBody acts={acted().acts} data={{
-      themes: [{ id: HTML, name: HTML }], theme: HTML, themeFallback: false, views: [{ ...cards, key: HTML, name: HTML, title: HTML }],
+      look: 'dark', themes: [{ id: HTML, name: HTML }], theme: HTML, themeFallback: false, views: [{ ...cards, key: HTML, name: HTML, title: HTML }],
       conflicts: [{ key: HTML, plugins: [{ id: 'a', name: HTML }], owner: null }],
     }} />)
     expect(drawn).not.toContain('<b ')
-    expect(drawn.split(TEXT)).toHaveLength(1 + 2 + 2 + 2 + 2)
+    // The theme's name, the view's key twice, its owner and title in its keep's name and again in its row, the key two
+    // plugins want twice and its plugin
+    expect(drawn.split(TEXT)).toHaveLength(1 + 1 + 2 + 2 + 2 + 2 + 1)
   })
 })
 
@@ -85,7 +106,7 @@ describe('the real text', () => {
   const view = { box: { left: 1, top: 2, width: 3, height: 4 }, title: 'a.md', text: 'alpha\n  beta', recent: ['b.md', 'a.md'], pick: 'b.md' }
 
   it('draws the note\'s path and text and the ones written last, with the labels and ids it had', () => {
-    expect(renderToStaticMarkup(<RealTextBody view={view} pick={() => {}} onClose={() => {}} />)).toBe('<header><span id="raw-label">Real text</span><span id="raw-title">a.md</span>'
+    expect(renderToStaticMarkup(<RealTextBody view={view} pick={() => {}} onClose={() => {}} />)).toBe('<header><span id="raw-label" class="badge">Real text</span><span id="raw-title">a.md</span>'
       + '<label>Written last <select id="raw-recent"><option value="">(the note in the editor)</option><option value="b.md" selected="">b.md</option><option value="a.md">a.md</option></select></label>'
       + '<button id="raw-close" type="button">Close</button></header><pre id="raw-text">alpha\n  beta</pre>')
   })

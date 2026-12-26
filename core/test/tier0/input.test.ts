@@ -1,5 +1,7 @@
+import { EventEmitter } from 'node:events'
+import type { ElectronApplication } from 'playwright'
 import { describe, expect, it } from 'vitest'
-import { chordOf, keyOf } from './input.ts'
+import { chordOf, heard, keyOf, watchInput } from './input.ts'
 
 describe('the keys main\'s input route types', () => {
   it('names a letter, a capital, a digit and a named key the way a US layout sends them', () => {
@@ -33,5 +35,21 @@ describe('the keys main\'s input route types', () => {
     expect(chordOf('Mod++', true)).toMatchObject({ key: { key: '+', code: 'Equal' }, meta: true, shift: true })
     expect(chordOf('+')).toMatchObject({ key: { key: '+' }, meta: false, shift: true })
     expect(chordOf('X')).toMatchObject({ key: { key: 'X' }, shift: true })
+  })
+})
+
+describe('what main heard', () => {
+  it('counts a click once in a window that says it was made after the watch already listed it', async () => {
+    const contents = Object.assign(new EventEmitter(), { getURL: () => 'hetu://editor/' })
+    const electron = { app: new EventEmitter(), webContents: { getAllWebContents: () => [contents] } }
+    const app = { evaluate: async (run: (electron: unknown, arg?: unknown) => unknown, arg?: unknown) => run(electron, arg) } as unknown as ElectronApplication
+    try {
+      await watchInput(app)
+      electron.app.emit('web-contents-created', {}, contents)
+      for (const type of ['mouseDown', 'mouseUp']) contents.emit('before-mouse-event', { preventDefault: () => {} }, { type, globalX: 1, globalY: 2 })
+      expect((await heard(app)).map(input => input.type)).toEqual(['mouseDown', 'mouseUp'])
+    } finally {
+      delete (globalThis as { tier0Heard?: unknown }).tier0Heard
+    }
   })
 })

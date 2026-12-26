@@ -2,7 +2,7 @@ import { createElement, createRef } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import type { CoreViewsPlugin } from '../../api/actions.ts'
-import { DEFAULT_LINK_COLOR, type Payload, tokenNames } from '../../api/ui.ts'
+import { type Payload, tokenNames } from '../../api/ui.ts'
 import { keepHeldKey, keyActs, placeSince, textActs } from './acts.ts'
 import { Drawer, type PortLike } from './bridge.ts'
 import { accepts, type Rect, DragGesture, fraction, zoneAt } from './drag.ts'
@@ -343,18 +343,21 @@ function start(bridge: WindowBridge): void {
   // The picked theme's variables on the base and lifted layers only, never the core layer
   let themed: string[] = []
   function applyTheme(): void {
+    // The sheet draws dark, and light under this mark, which the tokens read below follow
+    const look = settings.value.look ?? 'dark'
+    document.documentElement.dataset.theme = look
     const spec = declared.find(plugin => plugin.plugin === settings.value.theme)?.theme ?? null
-    const { variables, editorFallback } = themeStyle(spec)
+    const { variables, editorFallback } = themeStyle(spec, look)
     themeFallback = editorFallback
     for (const target of [element('base'), element('editors')]) {
       for (const name of themed) target.style.removeProperty(name)
       for (const [name, value] of Object.entries(variables)) target.style.setProperty(name, value)
     }
     themed = Object.keys(variables)
-    // What the page draws with, each token as the theme or shell.css set it and links in hetu's color unless the theme
-    // gives one, offered to the frames and to main, which serves it at the root of each frame's ticket
+    // What the page draws with, each token and the editor's link color as the theme or shell.css set them, offered to the
+    // frames and to main, which serves it at the root of each frame's ticket
     const drawn = getComputedStyle(element('editors'))
-    const offer: Record<string, string> = { '--hetu-color-editor-link': DEFAULT_LINK_COLOR }
+    const offer: Record<string, string> = {}
     for (const name of [...tokenNames, 'color-editor-link']) {
       const value = drawn.getPropertyValue(`--hetu-${name}`).trim()
       if (value !== '') offer[`--hetu-${name}`] = value
@@ -377,6 +380,7 @@ function start(bridge: WindowBridge): void {
     const name = (id: string) => declared.find(plugin => plugin.plugin === id)?.name ?? id
     const shown = theLayers.shownViews()
     return {
+      look: settings.value.look ?? 'dark',
       themes: declared.filter(plugin => plugin.theme !== null).map(plugin => ({ id: plugin.plugin, name: plugin.name })),
       theme: settings.value.theme,
       themeFallback,
@@ -384,7 +388,7 @@ function start(bridge: WindowBridge): void {
         const key = `${plugin.plugin}/${view}`
         const first = ui.views.all().find(held => held.owner === plugin.plugin && held.view === view && held.first) ?? null
         return {
-          key, name: `${plugin.name} (${plugin.plugin})`, title: spec.title, item: spec.kind === 'item',
+          key, name: plugin.plugin, title: spec.title, item: spec.kind === 'item',
           running: first !== null && !first.down, favorite: settings.value.favorites.includes(key),
           // Hide and Show ask the layout, so with none drawing there is no button
           instance: ui.drawing() === null ? null : first?.instance ?? null, shown: first !== null && shown.has(first.instance),
@@ -411,6 +415,7 @@ function start(bridge: WindowBridge): void {
   }
 
   const menuActs: MenuActs = {
+    pickLook: look => void settings.pickLook(look),
     pickTheme: id => void settings.pickTheme(id),
     favorite: (key, on) => void settings.favorite(key, on),
     show: instance => ui.openView(instance),

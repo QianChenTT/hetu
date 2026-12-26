@@ -100,6 +100,14 @@ describe('a caret on a line hidden whole, a setext underline', () => {
   })
 })
 
+describe('a line hidden whole', () => {
+  it('takes no place on screen, a setext underline under its heading', async () => {
+    const editor = await drawn(SETEXT, UNDERLINE.from, UNDERLINE.to)
+    const height = await editor.locator('.editor:not([hidden]) .cm-line').nth(1).evaluate(line => line.getBoundingClientRect().height)
+    expect(height).toBe(0)
+  })
+})
+
 describe('a click near a line hidden whole', () => {
   // A hidden line has no height, so the human's mouse never hits it: a click lands on the line above or below, and the
   // caret reaches the hidden line only by a key or a plugin's edit, which the tests above hold

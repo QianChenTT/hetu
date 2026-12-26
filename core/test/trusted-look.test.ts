@@ -13,6 +13,14 @@ const own = async () => (await read('frontend', 'trusted', 'trusted.css')).repla
 // Each color a stylesheet's root gives outright by its name, the first one written
 const colors = (css: string) => Object.fromEntries([...css.matchAll(/--((?:ground|ink|ok|warn|deny)(?:-x)?):\s*(?:var\([\w-]+,\s*)?(#[0-9a-f]{3,6})/g)].reverse().map(([, name, color]) => [name, color]))
 
+// The build names docs/ for the faces' folder alone: its one definition, and the one copy of that folder whole
+function reachesDocs(build: string): boolean {
+  const rest = build
+    .replace("const FONTS = path.join(core, '..', 'docs', 'fonts')", '')
+    .replace("await cp(FONTS, path.join(to, 'fonts'), { recursive: true })", '')
+  return /\bFONTS\b|['"`/]docs['"`/]/.test(rest)
+}
+
 describe('the look’s sheet', () => {
   it('is copied beside the trusted page, which links it before its own', async () => {
     const out = await tempDir('hetu-look-')
@@ -23,8 +31,13 @@ describe('the look’s sheet', () => {
     expect(linked).toEqual(['hetu.css', 'trusted.css'])
   })
 
-  it('is read from docs/ by nothing in the build', async () => {
-    expect(await read('build', 'main.ts')).not.toMatch(/['"/]docs['"/]/)
+  // The faces the sheet names are the one thing the build takes from docs/
+  it('is read from docs/ by nothing in the build but the faces\' folder', async () => {
+    const build = await read('build', 'main.ts')
+    expect(reachesDocs(build)).toBe(false)
+    // A second path under docs/, by name or out of the faces' folder
+    expect(reachesDocs(`${build}\nawait copyFile(path.join(FONTS, '..', 'hetu.css'), to)`)).toBe(true)
+    expect(reachesDocs(`${build}\nawait copyFile(path.join(core, '..', 'docs', 'hetu.css'), to)`)).toBe(true)
   })
 })
 

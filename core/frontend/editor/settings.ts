@@ -2,11 +2,14 @@ import * as z from 'zod'
 import { localName, pluginId } from '../../api/ids.ts'
 import type { CoreLink } from './link.ts'
 
-// The editor window's own settings, kept under settings in its storage space: the theme, the favorite views and which
-// plugin owns a key two plugins bind, and apart from them the layout's arrangement. Picking a theme is a normal setting
-// with no Confirm, since it gains no reach
+// The editor window's own settings, kept under settings in its storage space: the theme, the pick of dark or light, the
+// views kept on screen (favorites) and which plugin owns a key two plugins bind, and apart from them the layout's
+// arrangement. Picking a theme or a look is a normal setting with no Confirm, since it gains no reach
 
-export type SettingsValue = { theme: string | null, favorites: string[], keyOwners: Record<string, string> }
+// look is the human's pick of dark or light for hetu's own look, not there until they pick, which reads as dark. A hetu
+// from before the pick refuses settings that hold one, so none is written for the default
+export type Look = 'dark' | 'light'
+export type SettingsValue = { theme: string | null, look?: Look, favorites: string[], keyOwners: Record<string, string> }
 
 const KEY = 'settings'
 // The layout's arrangement, under a key of its own, so a drag or a resize draws no settings again
@@ -27,6 +30,7 @@ export const viewKey = z.string().max(130).refine(value => {
 
 const shape = z.strictObject({
   theme: pluginId.nullable(),
+  look: z.enum(['dark', 'light']).optional(),
   favorites: z.array(viewKey).max(MAX_FAVORITES),
   keyOwners: z.record(z.string().max(40), pluginId).refine(owners => Object.keys(owners).length <= MAX_KEY_OWNERS),
 })
@@ -80,6 +84,12 @@ export class Settings {
 
   async pickTheme(id: string | null): Promise<void> {
     await this.set({ ...this.held, theme: id })
+  }
+
+  // Picking the look already shown writes nothing, dark being the one shown with none stored
+  async pickLook(look: Look): Promise<void> {
+    if (look === (this.held.look ?? 'dark')) return
+    await this.set({ ...this.held, look })
   }
 
   // The plugin that owns a key two plugins bind, or null to leave it to neither
