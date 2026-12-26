@@ -98,7 +98,7 @@ export function report(at: Conditions, result: Verdict): string {
     '',
     `Commit ${at.commit}, ${at.when}. ${at.cpus} logical CPUs (${at.model}). ${at.conditions}`,
     '',
-    'Each run types 100 keys at the end of a note of 2,000 list items each with a link and bold text, then a plain last line, while a plugin marks each key typed. Key to text is from the key event to its character on screen, key to mark to the plugin\'s mark on it. Three repeats, each one app with the quiet run and the three loads in turn, the median of the repeats kept',
+    'Each run types 100 keys at the end of a note of 2,000 list items each with a link and bold text, then a plain last line. One plugin hides the Markdown of the lines drawn and sends its marks again after each key, another marks each key typed. Key to text is from the key event to its character on screen, key to mark to the plugin\'s mark on it. Three repeats, each one app with the quiet run and the three loads in turn, the median of the repeats kept',
     '',
     'The bar: under each load the 95th percentile from a key to its text stays within twice the quiet run\'s of the same repeat. The last column says whether each repeat held it. The ratio is the median of the three 95th percentiles of a load over the quiet run\'s',
     '',
