@@ -67,7 +67,7 @@ async function publicPass(name: Pass): Promise<number> {
   const { lines, problems } = publicReport(JSON.parse(text), name === 'timing')
   console.log(lines.join('\n'))
   if (name === 'main') {
-    const records = await Promise.all((await readdir(run)).map(folder => readFile(path.join(run, folder, 'record.json'), 'utf8').then(text => JSON.parse(text) as Pick<RunRecord, 'starts'>, () => null)))
+    const records = await Promise.all((await readdir(run)).map(folder => readFile(path.join(run, folder, 'record.json'), 'utf8').then(text => JSON.parse(text) as Pick<RunRecord, 'starts'>).catch(() => null)))
     console.log(startLine(records.flatMap(record => record?.starts ?? [])))
   }
   if (name === 'timing') {

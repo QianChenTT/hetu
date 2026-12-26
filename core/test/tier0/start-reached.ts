@@ -76,7 +76,10 @@ export function startTimes(records: readonly (Logged & Stamp)[]): StartTime[] {
     if (record.plugin === undefined) continue
     if (record.event === 'plugin.checked') checked.set(record.plugin, Date.parse(stampOf(record)))
     const from = checked.get(record.plugin)
-    if (record.event === 'plugin.started' && from !== undefined) times.push({ plugin: record.plugin, ms: Date.parse(stampOf(record)) - from })
+    if (record.event !== 'plugin.started' || from === undefined) continue
+    times.push({ plugin: record.plugin, ms: Date.parse(stampOf(record)) - from })
+    // A start again with no check of its own has nothing to be timed from
+    checked.delete(record.plugin)
   }
   return times
 }
