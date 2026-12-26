@@ -19,8 +19,8 @@ export function pressedLetter(event: { key: string, code: string }, letter: stri
   return event.code === code && !printableAscii.test(event.key) && !latinLetter.test(event.key)
 }
 
-// What a Greek and a Bulgarian layout type on the physical Q, neither typing q anywhere. Two rare Dvorak layouts type ;
-// there too and quit on it, as one press can't tell them from a Greek one
+// What a Greek and a Bulgarian layout type on the physical Q, neither typing q anywhere. Left-hand Dvorak and Programmer
+// Dvorak with its national versions type ; there too and quit on it, as one press can't tell them from a Greek one
 const quitTypes: readonly string[] = Object.freeze([';', ','])
 
 // The core keys as the page takes them, before CodeMirror and any binding: Mod with /, S or Q and no Alt. S and Q are
