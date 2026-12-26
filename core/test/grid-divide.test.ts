@@ -231,6 +231,15 @@ describe('the keys on a divider', () => {
     expect(page.windows()).toContain(LINKS)
   })
 
+  it('keep the run’s step as one more meets the limit, which then puts back what stood before the run', () => {
+    const page = pageOf(THREE, all)
+    const before = boxes(page)
+    for (let i = 0; i < 10; i++) page.grid.divideStep(page.divider(), -20)
+    expect([page.box(FILES)!.width, ...said(page)]).toEqual([160, 'That divider can’t move further that way', true])
+    expect(page.grid.undo()).toBe(true)
+    expect([boxes(page), page.writes.at(-1)]).toEqual([before, THREE])
+  })
+
   it('stop at a window’s least and say so, and Enter folds and opens on the px it had', () => {
     const page = pageOf(THREE, all)
     for (let i = 0; i < 5; i++) page.grid.divideStep(page.divider(), -20)
@@ -313,8 +322,10 @@ describe('a line about no act that can be taken back', () => {
       page.grid.divideFrom(page.divider())
       page.grid.callOff()
     }],
-    'a divider that can’t move': ['That divider can’t move further that way', page => {
-      for (let i = 0; i < 8; i++) page.grid.divideStep(page.divider(), -20)
+    // Dragged to its least, so the press into it goes on with no run of presses
+    'a divider that can’t move, after another act': ['That divider can’t move further that way', page => {
+      drag(page, page.divider(), -100)
+      page.grid.divideStep(page.divider(), -20)
     }],
   }
   it.each(Object.entries(lines))('drops the older step: %s', (_, [line, say]) => {
