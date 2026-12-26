@@ -18,6 +18,8 @@ type ShellActs = Pick<Shell, 'open' | 'hideUnsigned'>
 type Act = (instance: string, action: NoteAction) => void
 // toNote moves focus to the note the bar is about
 type NoteBarActs = { act: Act, toNote: () => void }
+// What the row says of a tab that closed, and its way back
+type ClosedTab = { closed?: EditorState['closed'], reopen?: () => void }
 // The title's element, the bar's words once it failed
 type Title = RefObject<HTMLElement | null>
 // openLayers is the window's one, which holds what is open to its rules. pickRaw is the human's pick of what Real text
@@ -25,7 +27,7 @@ type Title = RefObject<HTMLElement | null>
 type LayerActs = { openLayers: OpenLayers, menu: MenuActs, pickRaw: (path: string | null) => void }
 // The Views button
 type ViewsButton = RefObject<HTMLButtonElement | null>
-type CoreLayerProps = NoteBarActs & { store: EditorStore, shell: ShellActs, title: Title, views: ViewsButton, layers: LayerActs, windowState: WindowState }
+type CoreLayerProps = NoteBarActs & Pick<ClosedTab, 'reopen'> & { store: EditorStore, shell: ShellActs, title: Title, views: ViewsButton, layers: LayerActs, windowState: WindowState }
 
 // A press of the mouse leaves focus where it is
 function keepFocus(event: MouseEvent): void {
@@ -80,14 +82,23 @@ export function Notices({ shell, notices }: { shell: ShellActs, notices: readonl
   )
 }
 
-// Focus on a button that went, with the bar or alone, goes to the note
-export class NoteBar extends FocusHeld<NoteBarActs & { notice: NoteNotice | null }, HTMLDivElement> {
+// Focus on a button that went, with the bar or alone, goes to the note. A tab that closed has the row before the notice of
+// the note now in front, whose own comes back after
+export class NoteBar extends FocusHeld<NoteBarActs & ClosedTab & { notice: NoteNotice | null }, HTMLDivElement> {
   override componentDidUpdate(_props: unknown, _state: unknown, held: Element | null): void {
     if (held !== null && this.box.current?.contains(held) === false) this.props.toNote()
   }
 
   override render() {
-    const { notice, act } = this.props
+    const { notice, act, closed = null, reopen } = this.props
+    if (closed !== null) {
+      return (
+        <div ref={this.box} id="note-bar" className="line" data-hetu="note-bar">
+          <span key="closed" id="note-actions" className="actions"><button key={`reopen ${closed.path}`} type="button" onClick={({ nativeEvent }) => nativeEvent.isTrusted && reopen?.()}>Reopen</button></span>
+          <span id="note-text"><bdi>{closed.name}</bdi> closed, its text is a draft</span>
+        </div>
+      )
+    }
     const { text, actions } = notice === null ? { text: '', actions: [] } : noteBar(notice)
     return (
       <div ref={this.box} id="note-bar" className="line" data-hetu="note-bar" hidden={notice === null}>
@@ -181,7 +192,7 @@ export function PageLayers({ state, store, shell, views, layers }: Pick<CoreLaye
   )
 }
 
-export function CoreLayerBody({ state, store, shell, title, views, act, toNote, layers, windowState }: CoreLayerProps & { state: EditorState }) {
+export function CoreLayerBody({ state, store, shell, title, views, act, toNote, layers, windowState, reopen }: CoreLayerProps & { state: EditorState }) {
   const pageLayers = <Part name="pageLayers" shell={shell} draw={() => <PageLayers state={state} store={store} shell={shell} views={views} layers={layers} />} />
   return (
     <Layers layers={layers.openLayers} id="page-layers" within={pageLayers}>
@@ -189,7 +200,7 @@ export function CoreLayerBody({ state, store, shell, title, views, act, toNote, 
       <Part name="bar" shell={shell} words={title} windowState={windowState} draw={() => <Bar state={state} store={store} shell={shell} title={title} views={views} windowState={windowState} />} />
       <Part name="banner" shell={shell} draw={() => <Banner shell={shell} lines={state.banner.lines} title={title} />} />
       <Part name="notices" shell={shell} draw={() => <Notices shell={shell} notices={state.banner.notices} />} />
-      <Part name="noteBar" shell={shell} draw={() => <NoteBar notice={noticeOf(state)} act={act} toNote={toNote} />} />
+      <Part name="noteBar" shell={shell} draw={() => <NoteBar notice={noticeOf(state)} closed={state.closed} reopen={reopen} act={act} toNote={toNote} />} />
     </Layers>
   )
 }

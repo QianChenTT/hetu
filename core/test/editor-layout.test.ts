@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { LayoutState, LayoutView, UiNode } from '../api/ui.ts'
 import type { Arrangement } from '../frontend/editor/layout/arrange.ts'
-import { startLayout } from '../frontend/editor/layout/layout.ts'
+import { type Layout, startLayout } from '../frontend/editor/layout/layout.ts'
 import { MAX_ARRANGED } from '../frontend/editor/settings.ts'
 
 const view = (instance: string, name: string, extra: Partial<LayoutView> = {}): LayoutView => ({
@@ -64,23 +64,23 @@ describe("the drawer's layout", () => {
 
   it('says a view is in front in main only while it draws one there (EP-95.2)', () => {
     const { layout, held } = started({ places: { 'p/board': { column: 'main', order: 0, byHand: true } } })
-    expect(layout.viewInMain()).toBe(false)
+    expect(layout.viewInMain()).toBeNull()
     layout.state(state())
     // A view in main waits behind the note until the human picks it
-    expect(layout.viewInMain()).toBe(false)
+    expect(layout.viewInMain()).toBeNull()
     layout.event('t-v2', 'click')
-    expect(layout.viewInMain()).toBe(true)
+    expect(layout.viewInMain()).toBe('p/board')
     expect(nodes(held.tree).filter(node => node.kind === 'editor')).toEqual([])
     // Gone, it leaves the note in main though the arrangement still names it
     layout.state(state({ views: [view('v1', 'tree')] }))
-    expect(layout.viewInMain()).toBe(false)
+    expect(layout.viewInMain()).toBeNull()
     layout.state(state())
-    expect(layout.viewInMain()).toBe(true)
+    expect(layout.viewInMain()).toBe('p/board')
     layout.close('v2')
-    expect(layout.viewInMain()).toBe(false)
+    expect(layout.viewInMain()).toBeNull()
     layout.open('v2')
     layout.noteOpened()
-    expect(layout.viewInMain()).toBe(false)
+    expect(layout.viewInMain()).toBeNull()
   })
 
   it('moves a dropped view and keeps where the human put it', () => {
@@ -212,6 +212,37 @@ describe("the drawer's layout", () => {
     expect(held.kept?.places['p/board']?.column).toBe('main')
   })
 
+  it('keeps the view in front when the note behind it closed, and has the editor back when another one is picked', () => {
+    const { layout } = started()
+    layout.state(state({ editors: ['n1', 'n2'] }))
+    layout.drop('v1', 'main', 0.5, 0.5)
+    expect(layout.viewInMain()).toBe('p/tree')
+    layout.state(state({ editors: ['n2'], current: 'n2' }))
+    expect(layout.viewInMain()).toBe('p/tree')
+    layout.state(state({ editors: [], current: null }))
+    expect(layout.viewInMain()).toBe('p/tree')
+    layout.state(state({ editors: ['n3'], current: 'n3' }))
+    expect(layout.viewInMain()).toBeNull()
+  })
+
+  it('keeps a view the human opened when a note becomes current where none was, as a plugin\'s open makes one', () => {
+    const places = { 'p/tree': { column: 'main', order: 0, byHand: true }, 'p/board': { column: 'main', order: 1, byHand: true } }
+    for (const open of [(layout: Layout) => layout.open('v1'), (layout: Layout) => layout.event('t-v1', 'click')]) {
+      const { layout } = started({ places })
+      layout.state(state({ editors: [], current: null }))
+      open(layout)
+      layout.state(state({ editors: ['n3'], current: 'n3' }))
+      expect(layout.viewInMain()).toBe('p/tree')
+      layout.noteOpened()
+      expect(layout.viewInMain()).toBeNull()
+    }
+    // The one the saved arrangement held gives way, as the note opened at a start shows
+    const saved = started({ places, active: { main: 'p/tree' } })
+    saved.layout.state(state({ editors: [], current: null }))
+    saved.layout.state(state({ editors: ['n3'], current: 'n3' }))
+    expect(saved.layout.viewInMain()).toBeNull()
+  })
+
   // The window's current note is the one main shows and the layout keeps none of its own
   it('asks for a note whose tab the human clicked and shows it once it is the current one', () => {
     const { layout, held } = started()
@@ -280,7 +311,7 @@ describe("the drawer's layout", () => {
   })
 
   describe('the row +n opens', () => {
-    const item = (at: number, min?: number) => view(`v${at}`, `item${String(at).padStart(2, '0')}`, { kind: 'item', size: min === undefined ? {} : { min } })
+    const item = (at: number, min?: number) => view(`v${at}`, `item${String(at).padStart(2, '0')}`, { kind: 'item', size: min === undefined ? {} : { width: { min } } })
     const row = (tree: UiNode | null) => nodes(tree).find(node => node.id === 'more-items') as Extract<UiNode, { kind: 'box' }> | undefined
     const paged = (tree: UiNode | null) => (row(tree)?.children ?? []).flatMap(child => (child.kind === 'slot' ? [child.instance!] : []))
     const slots = (tree: UiNode | null) => nodes(tree).flatMap(node => (node.kind === 'slot' && node.instance !== undefined ? [node.instance] : []))

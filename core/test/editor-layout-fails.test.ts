@@ -50,10 +50,10 @@ describe("the drawer's layout failing", () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const { ui, state } = drawn()
     ui.viewDropped('v1', 'main', 0, 0)
-    expect(ui.viewInMain()).toBe(true)
+    expect(ui.viewInMain()).toBe('kanban/board')
     failing.add('state')
     ui.state(state(1300))
-    expect(ui.viewInMain()).toBe(false)
+    expect(ui.viewInMain()).toBeNull()
   })
 
   const calls: [string, (ui: UiPort) => void][] = [

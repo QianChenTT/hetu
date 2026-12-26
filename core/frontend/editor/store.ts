@@ -24,6 +24,8 @@ export type EditorState = {
   // What each shows, as of when it was last open
   readonly menu: MenuData | null
   readonly raw: RawView
+  // A tab that closed a moment ago with its text kept as a draft, which the row says and offers to open again
+  readonly closed: { readonly path: string, readonly name: string } | null
   // The newest notice about each open note
   readonly notices: ReadonlyMap<string, NoteNotice>
   readonly banner: { readonly lines: readonly BannerLine[], readonly notices: readonly Notice[] }
@@ -46,7 +48,7 @@ export class EditorStore {
   private state: EditorState = {
     current: null, labels: new Map(), failed: null, layer: null, menu: null,
     raw: { box: { left: 0, top: 0, width: 0, height: 0 }, title: '', text: '', recent: [], pick: null },
-    notices: new Map(), banner: { lines: [], notices: [] },
+    closed: null, notices: new Map(), banner: { lines: [], notices: [] },
   }
   private readonly nameOf: (instance: string) => TabName | null
   // One listener that throws is reported by the page and keeps no other from hearing
@@ -91,13 +93,17 @@ export class EditorStore {
     this.update(instance === this.state.current ? { failed: null } : {}, instance)
   }
 
-  // A note opened at this path or moved to it, which ends a failed open's word of the path
+  // A note opened at this path or moved to it, which ends a failed open's word of the path and a closed tab's
   noteAt(instance: string, path: string): void {
-    this.update(path === this.state.failed?.path ? { failed: null } : {}, instance)
+    this.update({ ...path === this.state.failed?.path ? { failed: null } : {}, ...path === this.state.closed?.path ? { closed: null } : {} }, instance)
   }
 
   setFailed(path: string, text: string): void {
     this.update({ failed: { path, text } })
+  }
+
+  setClosed(closed: EditorState['closed']): void {
+    this.update({ closed })
   }
 
   setLayer(layer: Layer | null): void {
@@ -124,10 +130,11 @@ export class EditorStore {
     if ((Object.keys(change) as (keyof RawView)[]).some(key => change[key] !== held[key])) this.update({ raw: { ...held, ...change } })
   }
 
-  // With over, only in place of that one, so one answered or followed by a newer one never comes back
+  // With over, only in place of that one, so one answered or followed by a newer one never comes back. One about the
+  // current note takes the row from a closed tab's word
   setNotice(notice: NoteNotice, over?: NoteNotice): void {
     if (over !== undefined && this.state.notices.get(notice.instance) !== over) return
-    this.update({ notices: new Map(this.state.notices).set(notice.instance, notice) })
+    this.update({ notices: new Map(this.state.notices).set(notice.instance, notice), ...notice.instance === this.state.current ? { closed: null } : {} })
   }
 
   dropNotice(instance: string): void {

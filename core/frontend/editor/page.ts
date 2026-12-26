@@ -2,11 +2,10 @@ import { createElement, createRef } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import type { CoreViewsPlugin } from '../../api/actions.ts'
-import { type Payload, tokenNames } from '../../api/ui.ts'
+import { tokenNames } from '../../api/ui.ts'
 import { keepHeldKey, keyActs, placeSince, textActs } from './acts.ts'
 import { Drawer, type PortLike } from './bridge.ts'
-import { accepts, type Rect, fraction, zoneAt, track } from './drag.ts'
-import { dividerHold, type DrawHooks, splitChildren, taggedOf } from './draw.ts'
+import { type DrawHooks, taggedOf } from './draw.ts'
 import { CoreLayer } from './core-layer.tsx'
 import { EditorViews } from './editor.ts'
 import { viewHooks } from './view-hooks.ts'
@@ -23,6 +22,7 @@ import { FOCUS_WATCH_MS, Frames } from './frames.ts'
 import { watchOver } from './press-boxes.ts'
 import { onOwnMessage } from '../lib/own-messages.ts'
 import { ownEditsOnly } from './own-edits.ts'
+import { PageDrags } from './page-drags.ts'
 import { systemDrawsButtons, WindowState } from '../lib/window-bar.tsx'
 import type { WindowBridge } from '../preload/window-bridge.ts'
 import { OpenLayers } from '../ui/open-layers.ts'
@@ -31,6 +31,7 @@ import { Settings } from './settings.ts'
 import { Shell } from './shell.ts'
 import { ShortcutViews } from './shortcut-focus.ts'
 import { type EditorState, EditorStore, type Layer } from './store.ts'
+import { TabClose } from './tab-close.ts'
 import { fileOf } from './tab-name.ts'
 import { themeStyle } from './theme.ts'
 import { type Clicked, LAYOUT_OWNER, SKELETON } from './ui-port.ts'
@@ -88,7 +89,11 @@ function start(bridge: WindowBridge): void {
           drawMenuSoon()
         },
         arranged: arrangement => settings.keepArrangement(arrangement),
-        showNote,
+        // A tab picked while it closes stays
+        showNote: id => {
+          theNotes.wanted(id, true)
+          showNote(id)
+        },
         focusOpened: (instance, node) => shortcutViews.opened(instance, node),
         // A post that lands answers null, so a missing Frames has to be told apart from it
         post: (owner, instance, data) => (frames === null ? 'unavailable' : frames.post(owner, instance, data)),
@@ -105,12 +110,9 @@ function start(bridge: WindowBridge): void {
   // ---- the layers plugins draw in
 
   const stage = element('stage')
-  const ghost = element('drag-ghost')
-  const mark = element('drop-mark')
-  const zoneOutlines = element('drop-zones')
   const drawHooks = (owner: string, surface: string): DrawHooks => ({
     event: (node, type, value) => ui.nodeEvent(owner, surface, node, type, value),
-    dragStart: (_node, payload, event) => payloadDrag(owner, payload, event),
+    dragStart: (_node, payload, event) => drags.payload(owner, payload, event),
     // The human's own gesture, as a click on it is
     payloadActivated: (_node, payload) => {
       if (payload.type === 'note') void openNote(payload.value, owner)
@@ -118,7 +120,7 @@ function start(bridge: WindowBridge): void {
     // As the human's own, as Enter on that row is (D-930)
     rowEntered: (note, since) => void openSince(note, owner, since),
     acts: () => acts,
-    divider: (node, index, event, split) => dividerDrag(owner, surface, node, index, event, split),
+    divider: (node, index, event, split) => drags.divider(owner, surface, node, index, event, split),
     dividerMoved: (node, sizes) => ui.resized(owner, surface, node, sizes),
     iconUrl: src => `hetu://${viewsHost(owner)}/icon/${src}`,
     imageUrl: async path => {
@@ -139,6 +141,7 @@ function start(bridge: WindowBridge): void {
     {
       ui,
       editors: views, frames: theFrames,
+      mac,
       titles: {
         view: id => {
           const held = ui.views.get(id)
@@ -150,154 +153,27 @@ function start(bridge: WindowBridge): void {
       openLayers,
       hooks: {
         drawHooks,
-        titlePressed: (instance, event) => viewDrag(instance, event),
+        titlePressed: (instance, event) => drags.view(instance, event),
         titleClicked: (owner, node) => ui.nodeEvent(owner, SKELETON, node, 'click'),
+        closeNote: id => void tabs.close(id),
         state: geometry => {
           if (store.snapshot().layer === 'raw') layRaw()
           ui.state({ ...geometry, views: ui.views.list(settings.value.favorites), editors: views.ids(), current: views.current() })
           shortcutViews.placed()
         },
-        viewsShownChanged: () => drawMenuSoon(), tabFocusLost: focusNote,
+        viewsShownChanged: () => drawMenuSoon(),
+        restFocus: tab => moveFocus('rest', () => (tab === null ? focusNote() : tab.focus())),
       },
     },
   )
   layers = theLayers
   views.onShow = () => theLayers.place()
 
-  // Where the pointer is on the stage
-  const onStage = (event: PointerEvent) => {
-    const box = stage.getBoundingClientRect()
-    return { x: event.clientX - box.left, y: event.clientY - box.top }
-  }
-
-  function showAt(target: HTMLElement, box: { left: number, top: number, width: number, height: number } | null): void {
-    target.hidden = box === null
-    if (box === null) return
-    const at = stage.getBoundingClientRect()
-    target.style.left = `${at.left + box.left}px`
-    target.style.top = `${at.top + box.top}px`
-    target.style.width = `${box.width}px`
-    target.style.height = `${box.height}px`
-  }
-
-  function moveGhost(event: PointerEvent, text: string): void {
-    ghost.textContent = text
-    ghost.hidden = false
-    ghost.style.left = `${event.clientX + 12}px`
-    ghost.style.top = `${event.clientY + 12}px`
-  }
-
-  // A view's title dragged onto one of the layout's zones. The zones light up as the pointer moves with no worker asked,
-  // and only the drop goes to the layout
-  function viewDrag(instance: string, start: PointerEvent): void {
-    const held = ui.views.get(instance)
-    if (held === null || ui.drawing() === null) return
-    const text = `${ui.views.name(held.owner)} · ${held.spec.title}`
-    let zones = theLayers.zones()
-    let outlined = ''
-    track(start, (event, dragging) => {
-      if (!dragging) return
-      moveGhost(event, text)
-      const at = onStage(event)
-      // Read again on each move, so a layout drawn again mid-drag is outlined and hit where it is now
-      zones = theLayers.zones()
-      const drawn = JSON.stringify(zones.map(zone => [zone.zone, zone.rect]))
-      if (drawn !== outlined) {
-        outlined = drawn
-        outlineZones(zones)
-      }
-      showAt(mark, zoneAt(zones, at.x, at.y)?.rect ?? null)
-    }, (event, how) => {
-      ghost.hidden = true
-      mark.hidden = true
-      zoneOutlines.hidden = true
-      zoneOutlines.replaceChildren()
-      if (how !== 'drop') return
-      const at = onStage(event)
-      const zone = zoneAt(zones, at.x, at.y)
-      if (zone === null) return
-      const where = fraction(zone.rect, at.x, at.y)
-      ui.viewDropped(instance, zone.zone, where.x, where.y)
-    })
-  }
-
-  // Every zone outlined and named, so the human sees where a view can go. A name sits outside a zone too thin to hold it:
-  // above a short one, to the left of one at the stage's right edge
-  function outlineZones(zones: readonly { zone: string, rect: Rect }[]): void {
-    const width = stage.clientWidth
-    zoneOutlines.replaceChildren(...zones.map(zone => {
-      const box = document.createElement('div')
-      box.className = 'drop-zone'
-      if (zone.rect.height < 24) box.classList.add('short')
-      if (zone.rect.left + 96 > width) box.classList.add('at-right')
-      const name = document.createElement('span')
-      name.textContent = zone.zone
-      box.append(name)
-      showAt(box, zone.rect)
-      return box
-    }))
-    zoneOutlines.hidden = zones.length === 0
-  }
-
-  // What a payload would land on under the pointer: an editor for a note's path, or a node that accepts it
-  function dropTarget(event: PointerEvent, payload: Payload): { editor: true } | { owner: string, surface: string, node: string, element: HTMLElement } | null {
-    const under = document.elementFromPoint(event.clientX, event.clientY)
-    if (under === null) return null
-    if (payload.type === 'note' && (under.closest('.editor') !== null || under.closest('#empty') !== null)) return { editor: true }
-    const tag = taggedOf(under)
-    if (tag === null || !accepts(tag.tree.accepts(tag.id), payload)) return null
-    return { owner: tag.tree.owner, surface: tag.tree.surface, node: tag.id, element: tag.tree.element(tag.id) as HTMLElement }
-  }
-
-  // A node's payload dragged onto a node that accepts its type, or a note's path onto an editor, which opens it. A
-  // click on a node carrying a note's path opens the note too. The gesture is the human's, so the window's own read
-  // opens it and the target still needs its own grant to read the note
-  function payloadDrag(owner: string, payload: Payload, start: PointerEvent): void {
-    track(start, (event, dragging) => {
-      if (!dragging) return
-      moveGhost(event, payload.value)
-      const target = dropTarget(event, payload)
-      if (target === null) showAt(mark, null)
-      else if ('editor' in target) showAt(mark, { left: 0, top: 0, width: stage.clientWidth, height: stage.clientHeight })
-      else {
-        const box = target.element.getBoundingClientRect()
-        const at = stage.getBoundingClientRect()
-        showAt(mark, { left: box.left - at.left, top: box.top - at.top, width: box.width, height: box.height })
-      }
-    }, (event, how) => {
-      ghost.hidden = true
-      mark.hidden = true
-      if (how === 'click') {
-        if (payload.type === 'note') void openNote(payload.value, owner)
-        return
-      }
-      if (how !== 'drop') return
-      const target = dropTarget(event, payload)
-      if (target === null) return
-      if ('editor' in target) void openSince(payload.value, owner, acts)
-      else ui.nodeEvent(target.owner, target.surface, target.node, 'drop', undefined, payload)
-    })
-  }
-
-  // A split's divider moved by the drawer while the pointer moves. The owner hears the sizes once it is released
-  function dividerDrag(owner: string, surface: string, node: string, index: number, start: PointerEvent, split: HTMLElement): void {
-    const spec = theLayers.treeOf(owner, surface).node(node)
-    if (spec?.kind !== 'split') return
-    const children = splitChildren(split)
-    const own = owner === LAYOUT_OWNER
-    const held = dividerHold(children, spec, index, own)
-    // The layout draws again on every move, as what it holds changes size, so it is told to leave the drag's sizes
-    if (own) split.dataset.dragged = ''
-    track(start, (event, dragging) => {
-      held.move(spec.direction === 'row' ? event.clientX - start.clientX : event.clientY - start.clientY, dragging)
-      theLayers.schedule()
-    }, (_event, how) => {
-      delete split.dataset.dragged
-      const sizes = held.end(how)
-      if (sizes !== null) ui.resized(owner, surface, node, sizes)
-      else theLayers.schedule()
-    })
-  }
+  const drags = new PageDrags({
+    ui, layers: theLayers, stage, ghost: element('drag-ghost'), mark: element('drop-mark'), zoneOutlines: element('drop-zones'),
+    picked: (path, owner) => void openNote(path, owner),
+    dropped: (path, owner) => void openSince(path, owner, acts),
+  })
 
   const listsQueued = new Set<string>()
   function listScrolled(owner: string, surface: string): void {
@@ -427,20 +303,25 @@ function start(bridge: WindowBridge): void {
   // Focus the page is moving by itself: to rest on the title as an open hid what held it, back from a frame, or into a
   // view its shortcut opened and out of it at Escape
   let moving: 'rest' | 'back' | 'shortcut' | null = null
+  // One move may run inside another, as a placing that rests focus does inside a close's own
   function moveFocus(why: 'rest' | 'back' | 'shortcut', move: () => void): void {
+    const outer = moving
     moving = why
-    move()
-    moving = null
+    try {
+      move()
+    } finally {
+      moving = outer
+    }
   }
 
   const shortcutViews = new ShortcutViews({ ui, layers: theLayers, mac, move: focus => moveFocus('shortcut', focus), toNote: () => toNote(), drawer: theDrawer, frames: theFrames, rest: () => title.current?.focus() })
 
   // ---- the note on screen
 
-  // The note the human picked, by its tab or an open, in main with focus and no layer over it
-  function showNote(id: string): void {
+  // The note the human picked, by its tab or an open, in main with no layer over it and with focus unless told not to
+  function showNote(id: string, focus = true): void {
     ui.noteOpened()
-    views.show(id)
+    views.show(id, focus)
     store.setLayer(null)
     layers?.closeTabList() // A slow open can end with the list of tabs open over the note
   }
@@ -450,6 +331,18 @@ function start(bridge: WindowBridge): void {
     store.dropNotice(id)
     notes?.offerAgain(id)
   }
+
+  const tabs = new TabClose({
+    mac, notes: theNotes, views, drawer: theDrawer, store, show: showNote, toNote: focusNote, failed: openFailed,
+    viewInMain: () => ui.viewInMain(), uncover: () => ui.noteOpened(), acts: () => acts, heldKey: keepHeldKey,
+    pressing: () => theFrames.pressOnItsWay(), restLater: () => void restFocus(focusNote), own: move => moveFocus('rest', move),
+    focusAt: id => {
+      const active = document.activeElement
+      if (active === null || active === document.body || active === title.current || active.closest('.editor') !== null) return 'note'
+      return active.closest<HTMLElement>('.hetu-title')?.dataset.of === id ? 'tab' : 'elsewhere'
+    },
+    restore: id => noteActions.restore(id),
+  })
 
   // What a press in the note bar does, about the note it named
   const noteActions: Record<NoteAction, (id: string) => void> = {
@@ -480,7 +373,7 @@ function start(bridge: WindowBridge): void {
   }
 
   // Focus from a note bar button that went: to the layer over the note when one is open, else the note's editor or, with
-  // it not on screen, the title. A key still held from the press isn't typed into what now has focus
+  // it not on screen, the title
   const title = createRef<HTMLElement>()
   function toNote(): void {
     const { layer } = store.snapshot()
@@ -501,6 +394,8 @@ function start(bridge: WindowBridge): void {
       const opened = views.instance(id)
       if (via !== null && opened !== undefined) void drawer?.humanOpened(opened, via)
       const at = await place()
+      // Its tab closed meanwhile
+      if (views.instance(id) === undefined) return
       if (at === 'behind') {
         // With no note current nothing the human types can go astray, so it becomes current, still without focus
         if (views.current() === null) views.show(id, false)
@@ -513,21 +408,25 @@ function start(bridge: WindowBridge): void {
       await restFocus()
     } catch (err) {
       if (await place() === 'behind') return
-      const { code, reason } = err as Partial<NoteRefused>
-      store.setFailed(path, openFailedText(path, code ?? 'failed', reason))
+      openFailed(path, err)
     }
   }
 
+  function openFailed(path: string, err: unknown): void {
+    const { code, reason } = err as Partial<NoteRefused>
+    store.setFailed(path, openFailedText(path, code ?? 'failed', reason))
+  }
+
   // The open can come before the page sees focus reach the frame the press was in. The body holds it until then, as it
-  // does when that frame went, so focus is read a task later and rests on the title only once no press in a frame on
-  // screen can still bring it there. The note gone from main hears no key meanwhile
-  async function restFocus(): Promise<void> {
+  // does when that frame went, so focus is read a task later and rests on the title, or where rest puts it, only once no
+  // press in a frame on screen can still bring it there. The note gone from main hears no key meanwhile
+  async function restFocus(rest = () => title.current?.focus()): Promise<void> {
     for (let wait = 0; ; wait = FOCUS_WATCH_MS) {
       await pass(wait)
       // Placed by now, so the frame the press was in is hidden if main showed it
       const held = document.activeElement
       if (held === null || (held !== document.body && held.checkVisibility())) return
-      if (!theFrames.pressOnItsWay()) return moveFocus('rest', () => title.current?.focus())
+      if (!theFrames.pressOnItsWay()) return moveFocus('rest', rest)
       if (held instanceof HTMLElement && held.localName !== 'iframe') held.blur()
     }
   }
@@ -637,6 +536,7 @@ function start(bridge: WindowBridge): void {
   }, true)
   window.addEventListener('keydown', event => {
     if (keyActs(event, mac)) acted('key')
+    tabs.key(event)
   }, true)
   for (const type of ['beforeinput', 'compositionstart']) window.addEventListener(type, event => void (textActs(event) && acts++), true)
   theFrames.onPress = () => acted('press')
@@ -739,7 +639,7 @@ function start(bridge: WindowBridge): void {
   // Drawn at once, so the stage is first placed under it
   const coreLayer = createRoot(element('core-layer'))
   flushSync(() => coreLayer.render(createElement(CoreLayer, {
-    store, shell, title, views: createRef<HTMLButtonElement>(), act: (id, action) => noteActions[action](id), toNote, layers: { openLayers, menu: menuActs, pickRaw }, windowState: new WindowState(link),
+    store, shell, title, views: createRef<HTMLButtonElement>(), act: (id, action) => noteActions[action](id), reopen: () => void tabs.reopen(), toNote, layers: { openLayers, menu: menuActs, pickRaw }, windowState: new WindowState(link),
   })))
   openLayers.start()
   // The tabs are drawn by placing
@@ -772,8 +672,8 @@ function start(bridge: WindowBridge): void {
     ui.arrangementLoaded(settings.arrangement)
     // The notes holding drafts open beside whatever the human works in, with no focus. The one kept last becomes current
     // only with none current, and one that came late never takes the place of a view in front in main
-    void theNotes.reopen((id, late) => {
-      if (late && ui.viewInMain()) theLayers.schedule()
+    void theNotes.openDrafts((id, late) => {
+      if (late && ui.viewInMain() !== null) theLayers.schedule()
       else if (views.current() === null) views.show(id, false)
     })
     return readViews()

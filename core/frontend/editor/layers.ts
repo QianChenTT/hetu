@@ -1,8 +1,9 @@
 import type { LayoutState, UiNode } from '../../api/ui.ts'
 import type { OpenLayers } from '../ui/open-layers.ts'
+import { keepHeldKey } from './acts.ts'
 import { type DrawHooks, TreeView } from './draw.ts'
 import type { Rect } from './drag.ts'
-import { picksTab, tabTarget } from './keys.ts'
+import { closesFocusedTab, picksTab, tabTarget } from './keys.ts'
 import { lay } from './lay.ts'
 import { STRIP_IDS } from './layout/arrange.ts'
 import type { TabLabel } from './tab-name.ts'
@@ -54,12 +55,14 @@ type Hooks = {
   titlePressed(instance: string, event: PointerEvent): void
   // A title the layout placed was clicked
   titleClicked(owner: string, node: string): void
+  // The close of a note's tab was clicked, or Delete pressed on the tab
+  closeNote(instance: string): void
   // Placing changed what the layout plans from
   state(state: Omit<LayoutState, 'views' | 'editors' | 'current'>): void
   // Placing showed a view or took one away, which the views menu says
   viewsShownChanged(): void
-  // The tab or +n that held focus went and no tab is left to take it
-  tabFocusLost(): void
+  // The tab or +n that held focus went: focus to the tab given, else, with none left, to the note, as the page's own move
+  restFocus(tab: HTMLElement | null): void
 }
 
 export class Layers {
@@ -69,6 +72,7 @@ export class Layers {
   private readonly frames: FramesLike | null
   private readonly titles: TitleSource
   private readonly hooks: Hooks
+  private readonly mac: boolean
   private skeleton: TreeView | null = null
   private readonly views = new Map<string, TreeView>()
   private readonly lifted = new Map<string, HTMLElement>()
@@ -85,13 +89,14 @@ export class Layers {
   private readonly strips = new Map<string, HTMLElement[]>()
   private readonly tabStrips: TabStrips
 
-  constructor(parts: LayersParts, deps: { ui: UiPort, editors: EditorsLike, frames: FramesLike | null, titles: TitleSource, openLayers: OpenLayers, hooks: Hooks }) {
+  constructor(parts: LayersParts, deps: { ui: UiPort, editors: EditorsLike, frames: FramesLike | null, titles: TitleSource, openLayers: OpenLayers, hooks: Hooks, mac: boolean }) {
     this.parts = parts
     this.ui = deps.ui
     this.editors = deps.editors
     this.frames = deps.frames
     this.titles = deps.titles
     this.hooks = deps.hooks
+    this.mac = deps.mac
     this.plain = document.createElement('div')
     this.plain.className = 'hetu-plain'
     this.tabStrips = new TabStrips(deps.openLayers, () => this.schedule())
@@ -299,9 +304,7 @@ export class Layers {
   private keepTabFocus(held: HTMLElement | null): void {
     if (held?.matches('.hetu-title, .tab-more') !== true || (held.isConnected && !held.hidden)) return
     if (document.activeElement !== held && document.activeElement !== document.body) return
-    const current = this.strips.get(held.dataset.strip ?? 'tabs-main')?.find(tab => tab.tabIndex === 0)
-    if (current === undefined) this.hooks.tabFocusLost()
-    else current.focus()
+    this.hooks.restFocus(this.strips.get(held.dataset.strip ?? 'tabs-main')?.find(tab => tab.tabIndex === 0) ?? null)
   }
 
   // With no layout drawing, the drawer's own plain arrangement: every view in one column, each under its title, the
@@ -394,7 +397,13 @@ export class Layers {
         if (event.isTrusted && event.button === 0 && instance?.startsWith('v') === true) this.hooks.titlePressed(instance, event)
       })
       element.addEventListener('click', event => {
-        if (event.isTrusted) this.hooks.titleClicked(element?.dataset.layout ?? '', id)
+        if (!event.isTrusted) return
+        const instance = element?.dataset.of ?? ''
+        if (instance.startsWith('n') && event.target instanceof Element && event.target.closest('.tab-close') !== null) {
+          this.tabStrips.hold(id)
+          return this.hooks.closeNote(instance)
+        }
+        this.hooks.titleClicked(element?.dataset.layout ?? '', id)
       })
       this.parts.lifted.append(element)
       this.lifted.set(id, element)
@@ -493,13 +502,18 @@ export class Layers {
     }
   }
 
-  // Arrows, Home and End move focus along the strip a title is in, Enter and Space pick it as a click does. No other key
-  // does anything, and none goes to a frame
+  // Arrows, Home and End move focus along the strip a title is in, Enter and Space pick it as a click does and Delete,
+  // on macOS Backspace too, closes a note's. Either held goes on into nothing the pick or the close gives focus to. No other key does anything, and none goes to a frame
   private titleKey(element: HTMLElement, id: string, event: KeyboardEvent): void {
     if (!event.isTrusted || event.altKey || event.ctrlKey || event.metaKey) return
-    if (picksTab(event.key)) {
+    const note = element.dataset.of?.startsWith('n') === true ? element.dataset.of : null
+    const closes = note !== null && closesFocusedTab(event.key, this.mac)
+    if (closes || picksTab(event.key)) {
       event.preventDefault()
-      if (!event.repeat) this.hooks.titleClicked(element.dataset.layout ?? '', id)
+      if (event.repeat) return
+      keepHeldKey()
+      if (closes) this.hooks.closeNote(note)
+      else this.hooks.titleClicked(element.dataset.layout ?? '', id)
       return
     }
     const strip = this.strips.get(element.dataset.strip ?? '')

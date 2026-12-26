@@ -111,11 +111,12 @@ export abstract class DraftSpace {
     return this.listed
   }
 
-  // Written only with a path it doesn't hold. A refusal keeps no draft from being kept, and the next one asks again
-  protected async enlist(paths: readonly string[]): Promise<void> {
+  // Written only with a path it doesn't hold. A refusal keeps no draft from being kept, and the next one asks again. False
+  // when the list couldn't be read or written
+  protected async enlist(paths: readonly string[]): Promise<boolean> {
     const listed = await this.list()
-    if (listed === null || paths.every(path => listed.has(path))) return
-    await this.writeList([...new Set([...listed, ...paths])].slice(-MAX_LISTED))
+    if (listed === null) return false
+    return paths.every(path => listed.has(path)) || this.writeList([...new Set([...listed, ...paths])].slice(-MAX_LISTED))
   }
 
   // The paths leave the list in one write, each once no draft is kept for it and no tab on it has text that will be, whose
@@ -153,9 +154,24 @@ export abstract class DraftSpace {
     await this.unlist([note.path])
   }
 
-  private async writeList(paths: string[]): Promise<void> {
+  private async writeList(paths: string[]): Promise<boolean> {
     const set = await this.link.call('storage.set', { key: LIST, value: paths })
     if (set.ok) this.listed = new Set(paths)
+    return set.ok
+  }
+
+  // The drafts kept while a note was at the path go aside for its gone key, with no note at the path since, so the gone
+  // tab and a note opened at the path later never share a key
+  protected async takeOwn(path: string, gone: string, noteThere: () => boolean): Promise<void> {
+    const own = await draftKey(path)
+    await this.inTurn(async () => {
+      for (const key of [offerKey(own), own]) {
+        const drafts = await this.keptAt(key, path) ?? []
+        if (drafts.length === 0 || noteThere()) continue
+        const set = await this.setAside(offerKey(gone), drafts)
+        if (set.ok) await this.link.call('storage.delete', { key })
+      }
+    })
   }
 
   // The path's drafts, its own key's and the gone key's with the offers kept aside for each, or null when none was found

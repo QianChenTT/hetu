@@ -72,6 +72,9 @@ export async function writeOpener(dataDir: string): Promise<void> {
 export const noteTab = (editor: Page, notePath: string) =>
   editor.locator(`#editors [data-hetu-tab^="n"][title="${notePath}"]`).filter({ has: editor.locator('.tab-name', { hasText: namePattern(notePath) }) })
 
+// Picks a note's tab by a click on its name, as the word close at a tab's end closes it and is the middle of a short tab
+export const pickTab = (editor: Page, notePath: string) => noteTab(editor, notePath).locator('.tab-name').click()
+
 // Each note tab as its note's path, with (unsaved) where the tab says it. What the tab draws is added where that is no name of the path
 export async function noteTabTexts(editor: Page): Promise<string[]> {
   const tabs = await editor.locator('[data-hetu-tab^="n"]').evaluateAll(found => found.map(tab => ({
@@ -272,15 +275,15 @@ export async function dataWith(workers: Record<string, string>, limits: Record<s
 }
 
 // Each read of a note takes ms longer from now on
-export const slowReads = (app: ElectronApplication, ms: number) => app.evaluate((_electron, wait) => {
+export const slowReads = (app: ElectronApplication, ms: number, ending = '.md') => app.evaluate((_electron, [wait, ending]) => {
   const files = process.getBuiltinModule('node:fs/promises') as unknown as { open: (...args: unknown[]) => Promise<unknown> }
   const open = files.open
   files.open = async (...args) => {
-    if (String(args[0]).endsWith('.md')) await new Promise(resolve => setTimeout(resolve, wait))
+    if (String(args[0]).endsWith(ending)) await new Promise(resolve => setTimeout(resolve, wait))
     return open(...args)
   }
   process.getBuiltinModule('node:module').syncBuiltinESMExports()
-}, ms)
+}, [ms, ending] as const)
 
 // Each write of a note takes ms longer from now on, held where main opens the file it writes the text into before the
 // rename. Only files in folder, so the drafts and the log are written as fast as ever
@@ -295,6 +298,22 @@ export const slowWrites = (app: ElectronApplication, folder: string, ms: number)
   }
   process.getBuiltinModule('node:module').syncBuiltinESMExports()
 }, [folder, ms] as const)
+
+// The next writes of a note held where slowWrites holds them, until the answer is called
+export async function heldWrites(app: ElectronApplication, folder: string): Promise<() => Promise<void>> {
+  await app.evaluate((_electron, folder) => {
+    const files = process.getBuiltinModule('node:fs/promises') as unknown as { open: (...args: unknown[]) => Promise<unknown> }
+    const { basename, dirname } = process.getBuiltinModule('node:path')
+    const open = files.open
+    const held = new Promise<void>(resolve => Object.assign(globalThis, { letWrites: resolve }))
+    files.open = async (...args) => {
+      if (args[1] === 'wx' && basename(dirname(String(args[0]))) === basename(folder)) await held
+      return open(...args)
+    }
+    process.getBuiltinModule('node:module').syncBuiltinESMExports()
+  }, folder)
+  return () => app.evaluate(() => (globalThis as unknown as { letWrites(): void }).letWrites())
+}
 
 // Tab in a note indents it, so the keyboard leaves one by Escape and then Tab. A Tab that stayed in the note fails here,
 // else a check that Tab reaches nothing it shouldn't would pass on a caret that never moved

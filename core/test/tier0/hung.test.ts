@@ -55,13 +55,13 @@ beforeEach(async () => {
     return true
   })
   const answer = async () => (main === 'silent' ? never : main === 'fails' ? Promise.reject(new Error('main is stuck')) : ['hetu://editor/'])
-  const page = { url: () => 'hetu://editor/', waitForLoadState: async () => {} }
+  const page = { url: () => 'hetu://editor/', waitForLoadState: async () => {}, on: () => {}, workers: () => [] }
   vi.mocked(electron.launch).mockImplementation(async options => {
     const events = path.join(options!.env!.HETU_DATA_DIR!, 'events')
     await mkdir(events, { recursive: true })
     await writeFile(path.join(events, 'events-1.jsonl'), '{"event":"core.ready"}\n')
     return {
-      process: () => child, windows: () => [page], evaluate: answer, close: () => never,
+      process: () => child, on: () => {}, windows: () => [page], evaluate: answer, close: () => never,
       context: () => ({ setDefaultTimeout: () => {}, setDefaultNavigationTimeout: () => {}, tracing: { start: async () => {}, stop: async () => (main === 'silent' ? never : undefined) } }),
     } as never
   })

@@ -81,7 +81,7 @@ function port() {
 // The gate's answers for each plugin, which gate.reach gives back. explorer lists every note, the plugin whose node a
 // test's human opens a note from
 // later runs the drawer's timers, on clock's time
-function started(reach: Record<string, Reach>, notes = [note('n1', 'a.md', 'hello world')], clock?: () => number, later?: Later) {
+function started(reach: Record<string, Reach>, notes = [note('n1', 'a.md', 'hello world')], clock?: () => number, later?: Later, mac = false) {
   // Added to the object a test holds, which some tests change as the grants move
   reach.explorer ??= { list: notes.map(made => made.instance.path) }
   const core = fakeCore({
@@ -107,7 +107,7 @@ function started(reach: Record<string, Reach>, notes = [note('n1', 'a.md', 'hell
   link.start()
   const edited: { instance: string, plugin: string }[] = []
   const ticks = timers()
-  const drawer = new Drawer(link, () => notes.map(made => made.instance), (instance, plugin) => edited.push({ instance, plugin }), { clock, later, timer: ticks.timer })
+  const drawer = new Drawer(link, () => notes.map(made => made.instance), (instance, plugin) => edited.push({ instance, plugin }), { mac, clock, later, timer: ticks.timer })
   drawer.start()
   return { core, drawer, notes, edited, timers: ticks }
 }
@@ -771,8 +771,9 @@ describe("the bridge's drawer end", () => {
     expect(await alpha.call('editor.bind', { bindings: [{ key, command: 'grab' }] })).toMatchObject({ ok: false, refusal: { code: 'invalid' } })
   })
 
-  it.each(['Mod-/', 'Mod-Shift-/', 'Ctrl-/', 'Mod-s', 'Mod-q', 'Mod-c', 'Mod-x', 'Mod-v', 'Mod-z', 'Mod-y', 'Mod-Shift-z', 'Mod-a', 'Mod-1'])(
-    'refuses a binding on %s, a core key, one the editor keeps for itself or one kept for hetu, and never fires one',
+  it.each(['Mod-/', 'Mod-Shift-/', 'Ctrl-/', 'Mod-s', 'Mod-q', 'Mod-c', 'Mod-x', 'Mod-v', 'Mod-z', 'Mod-y', 'Mod-Shift-z', 'Mod-a', 'Mod-1',
+    'Mod-w', 'Ctrl-w', 'Ctrl-Tab', 'Ctrl-Shift-Tab', 'Mod-Shift-t'])(
+    'refuses a binding on %s, a core key, one the editor or the tabs keep or one kept for hetu, and never fires one',
     async key => {
       const { drawer } = started({ alpha: { verbs: ['ui.command'] } })
       const alpha = port()
@@ -780,9 +781,16 @@ describe("the bridge's drawer end", () => {
       expect(await alpha.call('editor.bind', { bindings: [{ key: 'Mod-k', command: 'ok' }, { key, command: 'grab' }] }))
         .toMatchObject({ ok: false, refusal: { code: 'invalid' } })
       expect(drawer.key('n1', key)).toBe(false)
-      expect(RESERVED_KEYS).toContain(key === 'Ctrl-/' ? 'Mod-/' : key)
+      expect(RESERVED_KEYS).toContain(key.replace('Ctrl', 'Mod'))
     },
   )
+
+  it.each(['Mod-w', 'Cmd-w', 'Ctrl-Tab', 'Ctrl-Shift-Tab', 'Mod-Shift-t'])('refuses a binding on %s on macOS too, where Ctrl is its own key', async key => {
+    const { drawer } = started({ alpha: { verbs: ['ui.command'] } }, [], undefined, undefined, true)
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    expect(await alpha.call('editor.bind', { bindings: [{ key, command: 'grab' }] })).toMatchObject({ ok: false, refusal: { code: 'invalid' } })
+  })
 
   it('takes back marks from a plugin that keeps ui.decoration but loses read of the note', async () => {
     const made = note('n1', 'a.md', 'hello')
@@ -849,6 +857,17 @@ describe("the bridge's drawer end", () => {
     expect(await alpha.call('editor.decorate', { instance: 'n1', version: 0, set: 's1', marks: [] })).toMatchObject({ ok: true })
     expect(await alpha.call('editor.decorate', { instance: 'n1', version: 0, set: 'more', marks: one })).toMatchObject({ ok: true })
     expect(await beta.call('editor.decorate', { instance: 'n1', version: 0, set: 'b', marks: one })).toMatchObject({ ok: true })
+  })
+
+  it('counts no marks of a closed note, so an instance opened under its id starts with none', async () => {
+    const { drawer } = started({ alpha: reader })
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    const mark = (set: string) => alpha.call('editor.decorate', { instance: 'n1', version: 0, set, marks: [{ kind: 'hide', from: 0, to: 1 }] })
+    for (let i = 0; i < MAX_MARK_SETS; i++) expect(await mark(`s${i}`)).toMatchObject({ ok: true })
+    expect(await mark('more')).toMatchObject({ ok: false })
+    drawer.closed('n1')
+    expect(await mark('more')).toMatchObject({ ok: true })
   })
 
   it(`throttles a plugin past ${MARKS_PER_SECOND} marks a second and lets it on in the next second`, async () => {

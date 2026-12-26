@@ -7,7 +7,7 @@ import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
-import { cleanup, editorPage, launch, logged, openByHand, temp, until, workersPage, writeOpener } from './helpers.ts'
+import { cleanup, editorPage, heldWrites, launch, logged, openByHand, temp, until, workersPage, writeOpener } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -36,7 +36,7 @@ const shown = (editor: Page) => editor.locator('.editor:not([hidden]) .cm-conten
 const note = 'alpha'
 
 // The plugin running with a.md in front and focus in it
-async function withNote(more: Record<string, object> = {}): Promise<{ app: ElectronApplication, editor: Page, worker: Worker }> {
+async function withNote(more: Record<string, object> = {}): Promise<{ app: ElectronApplication, editor: Page, worker: Worker, folder: string }> {
   const [folder, dataDir, source] = [await temp(), await temp(), await temp()]
   await writeFile(path.join(folder, 'a.md'), note)
   await writeFile(path.join(folder, 'b.md'), 'beta')
@@ -60,7 +60,7 @@ async function withNote(more: Record<string, object> = {}): Promise<{ app: Elect
   await until(async () => (await heard(worker)).some(event => event.view === 'finder'))
   await openByHand(editor, 'a.md')
   await shown(editor).click()
-  return { app, editor, worker }
+  return { app, editor, worker, folder }
 }
 
 // D-930: hetu opens a view by the shortcut its manifest declares and moves the focus itself
@@ -86,6 +86,32 @@ describe('a view\'s shortcut', () => {
     // The menu lists it, to be shown by hand too
     await editor.locator('#views').click()
     await until(async () => (await editor.locator('#menu li[data-view="quick/finder"] button', { hasText: 'Show' }).count()) === 1)
+  })
+
+  // The tab it covers may be the one closing, whose close waits for a save
+  it.each([['the note beside it', true], ['no note', false]])('keeps its view in front and its focus when the tab under it closes, with %s behind it', async (_name, beside) => {
+    const { app, editor, worker, folder } = await withNote()
+    if (beside) await openByHand(editor, 'b.md')
+    if (beside) await openByHand(editor, 'a.md')
+    await shown(editor).click()
+    const land = await heldWrites(app, folder)
+    await editor.keyboard.type('typed')
+    await editor.keyboard.press('ControlOrMeta+s')
+    await editor.keyboard.press('ControlOrMeta+w')
+    await editor.keyboard.press('ControlOrMeta+p')
+    await until(async () => await focus(editor) === 'input')
+    await editor.keyboard.type('m')
+    await land()
+    await until(async () => (await editor.locator('#title').innerText()) === (beside ? 'b.md' : 'No note open'))
+    await editor.keyboard.type('ee')
+    await until(async () => (await heard(worker)).some(event => event.value === 'mee'))
+    // A late move of focus would show within this time, so 300 ms is given
+    await sleep(300)
+    expect(await focus(editor)).toBe('input')
+    await editor.keyboard.press('Escape')
+    if (!beside) return until(() => editor.locator('#empty').isVisible())
+    await until(async () => await focus(editor) === 'note')
+    expect(await shown(editor).innerText()).toBe('beta')
   })
 
   // Threat 108: the browser's Undo takes back what was typed last on the page, the note's text here, and goes there
