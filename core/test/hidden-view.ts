@@ -85,7 +85,8 @@ export async function editorOn(platform: Platform) {
     const by: string[] = []
     const views = new EditorViews(host, new EditorStore(() => null), {
       created() {}, changed: (_instance, _changes, who) => void by.push(who), key: () => false, link() {}, viewport() {}, releaseHeld() {},
-    }, '', platform === 'mac')
+    // Marks are drawn as they come, with no frame waited for
+    }, '', platform === 'mac', run => run())
     views.create('n', text)
     const view = EditorView.findFromDOM(host) as EditorView
     const instance = views.instance('n')!
