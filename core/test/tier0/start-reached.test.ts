@@ -52,11 +52,11 @@ describe('how far a plugin\'s start got', () => {
     ])
   })
 
-  it('times each start from its own check, by when hetu made the record, leaving out one that never ended', () => {
+  it('times each start from its own check, by when hetu made the record, leaving out one that never ended or had no check', () => {
     const made = (event: string, plugin: string, ms: number) => ({ event, plugin, at: new Date(60_000).toISOString(), recordedAt: new Date(ms).toISOString() })
     expect(startTimes([
       made('plugin.checked', 'links', 1000), made('plugin.checked', 'search', 1100), made('plugin.started', 'links', 1300), made('plugin.crashed', 'search', 11_100),
-      made('plugin.checked', 'links', 20_000), made('plugin.started', 'links', 29_500), made('plugin.started', 'tags', 30_000),
+      made('plugin.checked', 'links', 20_000), made('plugin.started', 'links', 29_500), made('plugin.started', 'links', 50_000), made('plugin.started', 'tags', 30_000),
     ])).toEqual([{ plugin: 'links', ms: 300 }, { plugin: 'links', ms: 9500 }])
   })
 })
