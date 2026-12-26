@@ -3,6 +3,7 @@ import {
   Annotation, EditorSelection, type EditorState, type Extension, Facet, findClusterBreak, type Line, Prec, StateEffect, StateField, type Transaction, type TransactionSpec,
 } from '@codemirror/state'
 import { type DecorationSet, EditorView, type KeyBinding, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view'
+import { hullOf, insideOf, near, type Piece, type Spot, spotAt, without } from './hidden-text.ts'
 
 // The drawer's rules for text a plugin hid, the same for every plugin: the caret never rests inside it nor on a line
 // hidden whole while the marks leave it a place to, arrows step over it to the next character the human sees, the keys
@@ -10,37 +11,10 @@ import { type DecorationSet, EditorView, type KeyBinding, keymap, ViewPlugin, ty
 // its markers and a selection takes hidden text at its edges only with the whole element it belongs to. A widget is one
 // character the human sees. Nothing here runs from an IME composition's start to its end
 
-// The hidden ranges and widgets of each source, as the drawer draws them
+// Each source's hidden ranges and widgets, those that overlap kept apart, where the drawer draws them as one
 export const hiddenText = Facet.define<(view: EditorView) => DecorationSet>()
 
 type Sets = readonly DecorationSet[]
-type Spot = { from: number, to: number }
-type Piece = { from: number, to: number, widget: boolean, task: boolean, group: string | undefined, edge: string | undefined }
-
-function near(sets: Sets, from: number, to: number): Piece[] {
-  const out: Piece[] = []
-  for (const set of sets) {
-    set.between(from, to, (start, end, value) => {
-      out.push({ from: start, to: end, widget: value.spec.widget !== undefined, task: value.spec.task === true, group: value.spec.group as string | undefined, edge: value.spec.edge as string | undefined })
-    })
-  }
-  return out
-}
-
-// The stretch of hidden text pos touches, or pos alone. Every place in it draws at one spot on screen
-function spotAt(sets: Sets, pos: number): Spot {
-  let from = pos
-  let to = pos
-  for (let moved = true; moved;) {
-    moved = false
-    for (const piece of near(sets, from, to)) {
-      if (piece.widget) continue
-      if (piece.from < from) [from, moved] = [piece.from, true]
-      if (piece.to > to) [to, moved] = [piece.to, true]
-    }
-  }
-  return { from, to }
-}
 
 const widgetIn = (sets: Sets, { from, to }: Spot) => near(sets, from, to).some(piece => piece.widget)
 
@@ -56,16 +30,17 @@ function hiddenWhole(state: EditorState, sets: Sets, spot: Spot): boolean {
 // be seen. A widget strictly inside a hidden range is not seen, any other is
 export function bareLine(drawn: DecorationSet, line: Line): DecorationSet {
   const pieces = near([drawn], line.from, line.to).sort((a, b) => a.from - b.from)
-  const under = ({ from, to }: Piece) => near([drawn], from, to).some(piece => !piece.widget && piece.from < from && piece.to > to)
-  if (pieces.some(piece => piece.widget && !under(piece))) return drawn
+  const hides = pieces.filter(piece => !piece.widget)
+  const inside = insideOf(hides)
+  if (pieces.some(piece => piece.widget && !inside(piece))) return drawn
   let seen = ''
   let at = 0
-  for (const { from, to } of pieces.filter(piece => !piece.widget)) {
+  for (const { from, to } of hides) {
     seen += line.text.slice(at, Math.max(at, from - line.from))
     at = Math.max(at, to - line.from)
   }
   if ((seen + line.text.slice(at)).trim() !== '') return drawn
-  return drawn.update({ filterFrom: line.from, filterTo: line.to, filter: (from, to, { spec }) => spec.widget !== undefined || from < line.from || to > line.to })
+  return without(drawn, piece => !piece.widget && piece.from >= line.from && piece.to <= line.to)
 }
 
 // The first spot above or below the one given, itself included, that is not lines hidden whole. Null when they reach
@@ -109,15 +84,6 @@ function charFrom(state: EditorState, sets: Sets, pos: number, forward: boolean)
   return findClusterBreak(line.text, pos - line.from, forward) + line.from
 }
 
-// The span of a group's hidden ranges, over every source
-function hullOf(state: EditorState, sets: Sets, group: string): { from: number, to: number } {
-  let hull = { from: Infinity, to: -Infinity }
-  for (const piece of near(sets, 0, state.doc.length)) {
-    if (piece.group === group) hull = { from: Math.min(hull.from, piece.from), to: Math.max(hull.to, piece.to) }
-  }
-  return hull
-}
-
 // A selection's ends moved in past the hidden text at its edges, but for hidden ranges whose whole element lies within
 // the spots the selection reaches to. A hidden range with no group belongs to its whole line
 function trim(state: EditorState, sets: Sets, from: number, to: number): { from: number, to: number } {
@@ -125,7 +91,7 @@ function trim(state: EditorState, sets: Sets, from: number, to: number): { from:
   const end = spotAt(sets, to)
   const held = (piece: Piece) => {
     if (piece.widget) return false
-    const hull = piece.group === undefined ? { from: state.doc.lineAt(piece.from).from, to: state.doc.lineAt(piece.to).to } : hullOf(state, sets, piece.group)
+    const hull = piece.group === undefined ? { from: state.doc.lineAt(piece.from).from, to: state.doc.lineAt(piece.to).to } : hullOf(sets, piece.group)
     return hull.from >= start.from && hull.to <= end.to
   }
   let inFrom = start.to
