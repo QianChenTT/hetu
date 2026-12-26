@@ -173,6 +173,24 @@ const humanOpened = async (marks: Worker) => {
 }
 
 describe('a press in a frame', () => {
+  it('that takes no focus leaves the next note the keys typed after Ctrl+W, once it can bring none', async () => {
+    const { editor, kanban } = await started()
+    await run(kanban, "await ctx.editor.open('b.md')")
+    await run(kanban, "await ctx.editor.open('a.md')")
+    await until(async () => (await notesOpen(editor)) === 2)
+    await pickTab(editor, 'a.md')
+    await shown(editor).click()
+    await tell(kanban, { eager: { busy: 0, quiet: true, refuse: true } })
+    const point = await reach(editor, kanban, 'kanban', 1)
+    await editor.mouse.click(point.x, point.y)
+    await editor.keyboard.press('ControlOrMeta+w')
+    await until(async () => (await noteTab(editor, 'a.md').count()) === 0)
+    await until(async () => editor.evaluate(() => document.activeElement?.closest('.editor:not([hidden])') != null), 'focus in the next note')
+    await editor.keyboard.type('typed')
+    await until(async () => (await shown(editor).innerText()).includes('typed'))
+    expect(await editor.locator('#title').innerText()).toBe('b.md (unsaved)')
+  })
+
   // The tab goes once its save landed, while the frame's thread still holds the press that brings focus into it
   it.each(['Delete on its tab', 'Ctrl+W in the note'])('brings focus into the frame though the tab that had it closed meanwhile by %s, and nothing is recorded', async how => {
     const { app, editor, kanban, dataDir, folder } = await started()

@@ -830,7 +830,7 @@ describe('a Reopen that can\'t read the closed tab\'s draft, on the page\'s own 
         editors.destroy(id)
         if (store.snapshot().current === id) store.setCurrent(null)
       } },
-      show: id => store.setCurrent(id), focusAt: () => 'note', viewInMain: () => null, uncover: () => {}, acts: () => 0, pressing: () => false,
+      show: id => store.setCurrent(id), focusAt: () => 'note', viewInMain: () => null, uncover: () => {}, acts: () => 0, pressing: () => false, restLater: () => {},
       own: move => move(), heldKey: () => {}, toNote: () => {}, restore: id => notes.restore(id), failed: path => void failed.push(path),
     })
     const closedTab = async () => {
