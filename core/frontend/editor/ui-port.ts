@@ -68,6 +68,10 @@ export class UiPort {
   private readonly pending = new Map<string, Promise<void>>()
   private readonly ends = new Map<string, number>()
   private lastState = ''
+  // The window, its views and its notes as the last state said, without the sizes of what the layout drew. refusedFor is
+  // what they were as the layers refused the layout's places
+  private lastAsked = ''
+  private refusedFor: string | null = null
   // Told the keys an owner's views bound, named the page's way, each time they change
   onBindings: ((owner: string, keys: string[]) => void) | null = null
 
@@ -115,8 +119,12 @@ export class UiPort {
     this.surfaces.drop(owner)
   }
 
-  // What the layout plans from. Handed on only when it changed since the last
+  // What the layout plans from. Handed on only when it changed since the last, and after its places were refused only once
+  // more than the plain layout's own sizes did, or the two would draw in turn for good
   state(state: LayoutState): void {
+    this.lastAsked = JSON.stringify({ ...state, slots: null })
+    if (this.lastAsked === this.refusedFor) return
+    this.refusedFor = null
     const text = JSON.stringify(state)
     if (text === this.lastState) return
     this.lastState = text
@@ -295,10 +303,20 @@ export class UiPort {
     try {
       act(this.layout)
     } catch (err) {
-      console.error('the layout failed, the plain layout draws until it draws again', err)
-      this.surfaces.dropSurface(LAYOUT_OWNER, SKELETON)
-      this.options.hooks.changed()
+      this.layoutFailed(err)
     }
+  }
+
+  // The layout answered places the layers can't lay anything over
+  placesRefused(err: unknown): void {
+    this.refusedFor = this.lastAsked
+    this.layoutFailed(err)
+  }
+
+  private layoutFailed(err: unknown): void {
+    console.error('the layout failed, the plain layout draws until it draws again', err)
+    this.surfaces.dropSurface(LAYOUT_OWNER, SKELETON)
+    this.options.hooks.changed()
   }
 
   // The skeleton under the drawer's own owner, checked as a layout's tree is
