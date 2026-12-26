@@ -4,6 +4,7 @@ import {
   askedCapability, change, clientName, MAX_ASK_ITEMS, MAX_CLIENT_ID_LENGTH, MAX_REDIRECT_LENGTH, type ChangeKind,
 } from './changes.ts'
 import { label, token, type Caller } from './envelope.ts'
+import { MAX_SHORTCUTS, RESERVED_KEYS, SHORTCUT } from './keys.ts'
 import { MAX_COMMIT_MESSAGE, MAX_COMMIT_PATHS, MAX_LOG_PAGE } from './exec.ts'
 import type { LimitName } from './limits.ts'
 import { coreNamespaces, localName, MAX_ID_LENGTH, pluginId, qualifiedName, frameOwner } from './ids.ts'
@@ -218,6 +219,11 @@ const coreTable = {
   // The keys a plugin's views bound, named the page's way, in place of the ones sent before. A key pressed in a frame
   // never reaches the page, so main matches these itself while focus is in one of the plugin's frames
   'editor.viewKeys': { from: 'windows', args: z.strictObject({ plugin: pluginId, keys: z.array(z.string().min(1).max(64)).max(MAX_VIEW_BINDINGS) }) },
+  // The shortcuts views declare that open one now, in place of the ones sent before, a key two plugins hold left out until
+  // the human picks. Main takes these while focus is in any plugin's frame, so nothing but a key a manifest may declare
+  'editor.shortcuts': {
+    from: 'windows', args: z.strictObject({ keys: z.array(z.string().regex(SHORTCUT).refine(key => !RESERVED_KEYS.includes(key), 'a reserved key')).max(MAX_SHORTCUTS) }),
+  },
   // A single-use URL main serves one image of the notes folder from for a plugin's image node, inside that plugin's
   // luoshu.read scope. Only the editor window's drawer gets one
   'editor.image': { from: 'windows', args: z.strictObject({ plugin: pluginId, path: imagePath }) },
@@ -539,6 +545,7 @@ export type ActionResults = InstallResults & {
   'editor.frameGone': null
   'editor.focusTaken': null
   'editor.viewKeys': null
+  'editor.shortcuts': null
   'editor.image': { url: string }
   'editor.theme': null
   'editor.draftsKept': null
@@ -611,6 +618,8 @@ export type StagedPlugin = {
   name: string | null
   version: string | null
   capabilities: Capability[]
+  // What the approval says of the shortcut one of its views is opened with, null for none
+  shortcut: string | null
   class: number | null
   lines: string[]
   replaces: string | null

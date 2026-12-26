@@ -316,6 +316,29 @@ describe('a line that becomes hidden whole under the caret', () => {
     expect(await doc(editor)).toBe('abc\ny\n\n[^1]: a')
   })
 
+  // EP-19.26: the new line was made after the definitions, at the note's end, and hidden with them
+  it('goes to a new line of its own on Enter at the end of the last line above the footnotes, before their plugin answers and after', async () => {
+    const text = 'abc\n\n[^1]: a'
+    const block = (from: number, length: number) => ({ ...hide(from, length), group: 'definitions', edge: 'close' as const })
+    for (const answered of [false, true]) {
+      const { editor, plugin } = await started(text, { marks: read })
+      const marks = await plugin('marks')
+      expect(await marks.marks([block(3, text.length)])).toBe(null)
+      await caretAt(editor, 3)
+      await editor.keyboard.press('Enter')
+      await settle(editor)
+      if (answered) {
+        expect(await marks.marks([block(4, text.length + 1)])).toBe(null)
+        await settle(editor)
+      }
+      expect(await state(editor), `answered ${answered}`).toEqual({ doc: 'abc\n\n\n[^1]: a', anchor: 4, head: 4 })
+      await editor.keyboard.type('yz')
+      await settle(editor)
+      expect(await doc(editor), `answered ${answered}`).toBe('abc\nyz\n\n[^1]: a')
+      await cleanup()
+    }
+  })
+
   // The browser's own events stand in for an input method that opened and typed nothing yet, which CodeMirror calls
   // started and not yet composing
   it('keeps the caret from the start of a composition, before its first change, to its end', async () => {

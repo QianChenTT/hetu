@@ -193,6 +193,12 @@ export type PayloadType = 'note' | 'text'
 // What a drag carries: a note's path or plain text. A path is only a name, so the target still needs its own grant
 export type Payload = { type: PayloadType, value: string }
 
+// The row Enter in an input opens: node carries the note in its drag, in the same tree, and typed is the text its rows
+// were drawn for, exactly as the input's event told it. Only Enter with the input still holding typed opens the row.
+// While they differ hetu waits a moment for the draw that catches up. A node that isn't there stands for no row. A draw
+// that changes either scrolls the list holding the row, so the row is in sight
+export type Enter = { node: string, typed: string }
+
 type Common = {
   id: string
   style?: Style
@@ -220,7 +226,8 @@ export type UiNode = Common & (
   // holds as bytes. It came within the current major as an addition
   | { kind: 'image', path: string, alt?: string }
   | { kind: 'button', text: string, disabled?: boolean }
-  | { kind: 'input', value: string, placeholder?: string, disabled?: boolean }
+  // enter came within the current major as an addition. The input's submit event is sent with it or without
+  | { kind: 'input', value: string, placeholder?: string, disabled?: boolean, enter?: Enter }
   | { kind: 'checkbox', checked: boolean, label?: string, disabled?: boolean }
   | { kind: 'select', value: string, options: { value: string, text: string }[], disabled?: boolean }
   | { kind: 'list', rowHeight: number, rows: UiNode[] }
@@ -237,7 +244,7 @@ export type NodeKind = UiNode['kind']
 // The kinds and properties only the layout may place
 export const layoutKinds: ReadonlySet<string> = new Set(['slot', 'editor', 'title'])
 
-const nodeId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
+export const nodeId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
 export const viewInstance = z.string().regex(/^v[0-9]{1,12}$/)
 export const editorInstance = z.string().regex(/^n[0-9]{1,12}$/)
 
@@ -310,6 +317,7 @@ export const node: z.ZodType<UiNode> = z.lazy(() => {
     z.strictObject({ ...common, kind: z.literal('button'), text: label, disabled: z.boolean().optional() }),
     z.strictObject({
       ...common, kind: z.literal('input'), value: label, placeholder: z.string().max(200).optional(), disabled: z.boolean().optional(),
+      enter: z.strictObject({ node: nodeId, typed: label }).optional(),
     }),
     z.strictObject({ ...common, kind: z.literal('checkbox'), checked: z.boolean(), label: label.optional(), disabled: z.boolean().optional() }),
     z.strictObject({
@@ -356,7 +364,7 @@ export const op: z.ZodType<Op> = z.discriminatedUnion('op', [
 ]) as unknown as z.ZodType<Op>
 
 type Step = { field: 'children' | 'rows', index: number }
-type Found = { path: Step[], visited: number }
+type Found = { node: UiNode, path: Step[], visited: number }
 
 function kids(value: UiNode, field: Step['field']): UiNode[] | undefined {
   return (value as { children?: UiNode[], rows?: UiNode[] })[field]
@@ -369,7 +377,7 @@ function find(root: UiNode, id: string): Found | null {
   while (stack.length > 0) {
     const { at, path } = stack.pop() as { at: UiNode, path: Step[] }
     visited++
-    if (at.id === id) return { path, visited }
+    if (at.id === id) return { node: at, path, visited }
     for (const field of ['rows', 'children'] as const) {
       const list = kids(at, field)
       if (list === undefined) continue
@@ -379,6 +387,16 @@ function find(root: UiNode, id: string): Found | null {
   return null
 }
 
+// The node of that id in a tree, on screen or not, null for none
+export function nodeIn(tree: UiNode | null, id: string): UiNode | null {
+  return tree === null ? null : find(tree, id)?.node ?? null
+}
+
+// The note a node of the tree carries in its drag, null for no such node or one carrying none
+export function noteOn(tree: UiNode | null, id: string): string | null {
+  const drag = nodeIn(tree, id)?.drag
+  return drag?.type === 'note' ? drag.value : null
+}
 
 // A copy of the tree with the node at path replaced, or removed for null. Only the nodes on the way are copied
 function replaced(root: UiNode, path: Step[], change: (found: UiNode) => UiNode | null): UiNode | null {
@@ -539,6 +557,8 @@ export type LayoutView = {
   priority: number | null
   favorite: number | null
   down: boolean
+  // Its manifest names a shortcut that opens it, so it is on screen only once asked for
+  opens: boolean
 }
 
 // What the layout plans from. slots are the sizes Chromium gave its slot and editor nodes. editors are the open notes
