@@ -22,6 +22,12 @@ function standsOnce({ root, shelf }: Arrangement, when: string): void {
   expect(all, when).toEqual([...new Set(all)])
 }
 
+// A view its shortcut brings may be nowhere until it is asked for
+function holdsAll({ root, shelf }: Arrangement, running: readonly ViewInfo[], when: string): void {
+  const all = new Set([...leavesOf(root), ...shelf.map(each => each.key)])
+  expect(running.filter(({ key, opens }) => !opens && !all.has(key)).map(({ key }) => key), when).toEqual([])
+}
+
 function readsBack(arrangement: Arrangement, when: string): void {
   const read = readArrangement(JSON.parse(JSON.stringify(arrangement)))
   expect(read, when).not.toBeNull()
@@ -66,6 +72,7 @@ function walk(seed: number, steps: number): void {
     }
     const when = `seed ${seed}: ${done.join(', ')}`
     standsOnce(page.grid.snapshot().arrangement, when)
+    holdsAll(page.grid.snapshot().arrangement, running, when)
     const written = page.writes.at(-1)
     if (written !== undefined) {
       standsOnce(written, when)
@@ -75,7 +82,7 @@ function walk(seed: number, steps: number): void {
 }
 
 describe('any order of acts, arrivals, closes and resizes', () => {
-  it('leaves each view standing once and writes what reads back whole', () => {
+  it('leaves each view standing once, none that runs lost, and writes what reads back whole', () => {
     for (let seed = 1; seed <= 2000; seed++) walk(seed, 40)
   }, LONG_TEST_BODY)
 })

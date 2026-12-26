@@ -106,6 +106,22 @@ describe('a view that comes by itself', () => {
     expect([page.windows(), page.waits().sort()]).toEqual([[EDITOR], [[FILES, 'room'], [LINKS, 'hand']]])
   })
 
+  it('nor as another plugin starts or stops after a start with nothing stored, but as the window grows', () => {
+    const wide = view('p/wide', { side: 'left', size: { width: { min: 400 } } })
+    const slim = view('p/slim', { size: { width: { min: 160, preferred: 160 } } })
+    const page = pageOf(null, [slim, wide], { width: 800, height: 900 })
+    expect([page.windows(), page.waits().sort()]).toEqual([[EDITOR], [[slim.key, 'room'], [wide.key, 'room']]])
+    // The slim one has room on its own from now on
+    page.grid.putAway(wide.key)
+    expect(page.waits().sort()).toEqual([[slim.key, 'room'], [wide.key, 'hand']])
+    for (const running of [[slim, wide, foot], [slim, wide], [slim, wide, foot]]) {
+      page.run(running)
+      expect(page.waits().sort()).toEqual([[slim.key, 'room'], [wide.key, 'hand']])
+    }
+    page.resize(1000)
+    expect(page.waits()).toEqual([[wide.key, 'hand']])
+  })
+
   it('takes no window past the most the page holds', () => {
     const page = pageOf(stored(row(...Array.from({ length: MAX_WINDOWS - 1 }, (_, i) => leaf(`p/v${i}`)), NOTE)), [...Array.from({ length: MAX_WINDOWS - 1 }, (_, i) => view(`p/v${i}`)), view(FOOT)], { width: 20_000, height: 900 })
     expect(page.windows()).toHaveLength(MAX_WINDOWS)

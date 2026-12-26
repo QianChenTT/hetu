@@ -28,7 +28,7 @@ describe('a head’s rows and tabs', () => {
   })
 
   it('take two spaces for one and a letter with its mark for the one letter, as both are drawn', () => {
-    for (const [one, other] of [['My  notes', 'My notes'], ['Caf\u00e9', 'Cafe\u0301']]) {
+    for (const [one, other] of [['My  notes', 'My notes'], ['Caf\u00e9', 'Cafe\u0301'], ['Caf\u00e9', 'Cafe\u034f\u0301']]) {
       expect(headViews({ kind: 'leaf', key: FILES, tabs: [FILES, SEARCH] }, key => (key === FILES ? one! : other!), () => 'x').map(each => each.alike)).toEqual([true, true])
     }
   })
