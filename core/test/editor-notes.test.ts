@@ -3742,6 +3742,80 @@ describe('a draft offer not answered as a save lands', () => {
   })
 })
 
+// EP-19.61: a Reload puts the file's text over the buffer only once all that is in it is kept
+describe('text that comes into the tab while a Reload reads the note', () => {
+  const texts = (space: Map<string, unknown>) => JSON.stringify([...space.values()])
+
+  // The note changed outside under unsaved text, Reload pressed and its read not answered yet
+  async function reloading(kept: Record<string, unknown> = {}) {
+    const window = started()
+    const { notes, views, core, space, store } = window
+    for (const [key, value] of Object.entries(kept)) space.set(key, value)
+    const instance = await notes.open('a.md')
+    const type = (text: string) => {
+      views.type(instance, text)
+      notes.changed(instance)
+    }
+    type('mine')
+    window.saveOutside('a.md', 'theirs')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    const read = core.answers['luoshu.read']!
+    const gate = Promise.withResolvers<void>()
+    core.answers['luoshu.read'] = async (args, sent) => {
+      const answer = await read(args, sent)
+      await gate.promise
+      return answer
+    }
+    store.dropNotice(instance)
+    const reloaded = notes.reload(instance)
+    await flush()
+    expect(views.texts.get(instance)).toBe('mine')
+    const answered = async () => {
+      gate.resolve()
+      await reloaded
+    }
+    return { ...window, instance, type, answered, up: () => store.snapshot().notices.get(instance) }
+  }
+
+  it('is kept as a draft when typed, which is offered and brought back by Restore', async () => {
+    const { notes, views, space, files, type, answered, up, instance } = await reloading()
+    type('mine and more')
+    await answered()
+    expect(views.texts.get(instance)).toBe('theirs')
+    expect(notes.opened.get(instance)).toMatchObject({ dirty: false, version: 'v-theirs' })
+    expect(texts(space)).toContain('mine and more')
+    expect(files.get('a.md')?.text).toBe('theirs')
+    expect(up()).toMatchObject({ kind: 'draft', at: 1000 })
+    notes.restore(instance)
+    expect(views.texts.get(instance)).toBe('mine and more')
+  })
+
+  it('stays in the tab when typed and it can\'t be kept', async () => {
+    const { views, core, type, answered, up, notes, instance } = await reloading()
+    type('mine and more')
+    core.answers['storage.set'] = () => ({ ok: false, refusal: { code: 'failed', reason: 'quota' } })
+    await answered()
+    expect(views.texts.get(instance)).toBe('mine and more')
+    expect(notes.opened.get(instance)).toMatchObject({ dirty: true, version: 'v-note a' })
+    expect(up()).toMatchObject({ kind: 'refused', reason: 'quota' })
+  })
+
+  it('is kept when a Restore brought it, and so is the text it took the place of', async () => {
+    const { notes, views, space, files, answered, instance } = await reloading({
+      [keyOf('a.md')]: { path: 'a.md', base: 'v-note a', text: 'older', at: 500, edits: [] },
+    })
+    notes.restore(instance)
+    expect(views.texts.get(instance)).toBe('older')
+    await answered()
+    await flush()
+    expect(views.texts.get(instance)).toBe('theirs')
+    expect(files.get('a.md')?.text).toBe('theirs')
+    expect(texts(space)).toContain('older')
+    expect(texts(space)).toContain('mine')
+  })
+})
+
 // EP-19.42: hetu's own save is no outside change, so a save beside another of the note goes after it, over the version
 // that one made. Only a change hetu didn't make is refused stale
 describe('two saves of one note at once', () => {
