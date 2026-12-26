@@ -449,11 +449,13 @@ export class Notes extends DraftSpace {
     this.editors.replace(instance, read.text, true)
     note.dirty = false
     note.edits.clear()
-    await this.step(note, () => {
+    await this.step(note, async () => {
       // Its key holds the text the reload took over, the tab's no more
       note.stored = null
       note.apart = true
-      return this.offerDraft(note)
+      // The text only the offer holds goes to disk before another takes its place, else the offer stays
+      if (note.draft !== null && note.loose && !await this.offerOver(note, note.draft)) return
+      await this.offerDraft(note)
     })
   }
 

@@ -27,8 +27,8 @@ export type Layout = {
   // The human opened a note or picked its tab, so main shows the current note, the editor in its place by the time this
   // is over
   noteOpened(): void
-  // Whether main shows a view in place of the current note
-  viewInMain(): boolean
+  // The view main shows in place of the current note, null with none
+  viewInMain(): string | null
   // The human asked from the views menu for a view to show, or to go
   open(instance: string): void
   close(instance: string): void
@@ -100,7 +100,7 @@ export function startLayout(options: LayoutOptions): Layout {
     noteOpened,
 
     // As the skeleton picks it, so a view gone or hidden since the human picked it is none
-    viewInMain: () => loaded && state !== null && columnViews(arrangement, state.views, 'main').some(view => keyOf(view) === arrangement.active.main),
+    viewInMain: () => (!loaded || state === null ? undefined : columnViews(arrangement, state.views, 'main').map(keyOf).find(key => key === arrangement.active.main)) ?? null,
 
     loaded(saved) {
       arrangement = readColumns(saved)
@@ -112,8 +112,9 @@ export function startLayout(options: LayoutOptions): Layout {
     state(next) {
       const before = state?.current
       state = next
-      // A note the human opened shows in main. Another one current only as the one before it closed takes no view's place
-      if (before !== undefined && before !== state.current && (before === null || state.editors.includes(before))) arrangement.active.main = null
+      // A note the human opened shows in main. Another one current only as the one before it closed takes no view's place,
+      // nor one current where none was, as after a plugin's open, the place of a view the human brought there
+      if (before !== undefined && before !== state.current && (before === null ? arrangement.active.main !== covered.picked : state.editors.includes(before))) arrangement.active.main = null
       draw()
     },
 
@@ -172,7 +173,7 @@ export function startLayout(options: LayoutOptions): Layout {
       const view = viewOf(instance)
       const column = view === undefined ? undefined : arrangement.places[keyOf(view)]?.column
       if (view === undefined || column === undefined) return
-      arrangement.active[column] = keyOf(view)
+      covered.pick(arrangement, keyOf(view), column)
       if (match[1] === 'rt' && (column === 'left' || column === 'right')) opened = column
       // A tab of the folded panel opens it
       if (column === 'bottom') arrangement.bottom = { ...arrangement.bottom, open: true }

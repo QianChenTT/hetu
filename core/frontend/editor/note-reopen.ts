@@ -1,4 +1,4 @@
-import { type Draft, offerKey, sameDraft } from './drafts.ts'
+import { type Draft, draftKey, goneKey, offerKey, sameDraft } from './drafts.ts'
 import { NoteRefused, type OpenNote } from './note-types.ts'
 
 // How the note of a closed tab is opened again with the text it closed with offered, kept apart from the notes' own
@@ -21,6 +21,8 @@ export type ReopenParts = {
 // The note of a tab that closed, with the draft it closed with offered. Where another tab or another note is at the path
 // by now, as after a move, a link or a rename of its case only, a gone tab beside it offers the draft
 export async function openClosed(parts: ReopenParts, { path, gone, stored }: OpenNote): Promise<string> {
+  // Read before any tab is made, so a draft that can't be read leaves no tab behind
+  if (stored !== null && !await readable(parts, path, stored)) throw new NoteRefused('failed')
   let elsewhere = false
   const here = async (resolved: string) => !(elsewhere = resolved !== path)
   const at = gone && parts.named(path) ? null : await parts.open(path, here).catch((err: unknown) => {
@@ -30,6 +32,19 @@ export async function openClosed(parts: ReopenParts, { path, gone, stored }: Ope
   const note = parts.note(instance)
   if (note !== undefined && stored !== null) await parts.step(note, () => offerThat(parts, note, stored))
   return instance
+}
+
+// Whether the draft was found under a key of the path, or every one of them was read without it
+async function readable(parts: ReopenParts, path: string, draft: Draft): Promise<boolean> {
+  let unread = false
+  for (const key of [await draftKey(path), await goneKey(path)]) {
+    for (const each of [key, offerKey(key)]) {
+      const kept = await parts.keptAt(each, path)
+      if (kept?.some(one => sameDraft(one, draft)) === true) return true
+      unread ||= kept === undefined
+    }
+  }
+  return !unread
 }
 
 // That very draft offered on the tab, in place of another the path holds, which is offered once it is answered

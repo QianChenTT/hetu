@@ -252,8 +252,8 @@ export class UiPort {
   }
 
   // Whether a view is in front in main as the window is drawn. The plain layout shows none there
-  viewInMain(): boolean {
-    return this.drawing() !== null && this.layout.viewInMain()
+  viewInMain(): string | null {
+    return this.drawing() === null ? null : this.layout.viewInMain()
   }
 
   // The shortcut a view of the owner's declares, named the page's way, null for none or while the owner may not use one

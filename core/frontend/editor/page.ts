@@ -303,10 +303,15 @@ function start(bridge: WindowBridge): void {
   // Focus the page is moving by itself: to rest on the title as an open hid what held it, back from a frame, or into a
   // view its shortcut opened and out of it at Escape
   let moving: 'rest' | 'back' | 'shortcut' | null = null
+  // One move may run inside another, as a placing that rests focus does inside a close's own
   function moveFocus(why: 'rest' | 'back' | 'shortcut', move: () => void): void {
+    const outer = moving
     moving = why
-    move()
-    moving = null
+    try {
+      move()
+    } finally {
+      moving = outer
+    }
   }
 
   const shortcutViews = new ShortcutViews({ ui, layers: theLayers, mac, move: focus => moveFocus('shortcut', focus), toNote: () => toNote(), drawer: theDrawer, frames: theFrames, rest: () => title.current?.focus() })
@@ -330,6 +335,7 @@ function start(bridge: WindowBridge): void {
   const tabs = new TabClose({
     mac, notes: theNotes, views, drawer: theDrawer, store, show: showNote, toNote: focusNote, failed: openFailed,
     viewInMain: () => ui.viewInMain(), uncover: () => ui.noteOpened(), acts: () => acts, heldKey: keepHeldKey,
+    pressing: () => theFrames.pressOnItsWay(), own: move => moveFocus('rest', move),
     focusAt: id => {
       const active = document.activeElement
       if (active === null || active === document.body || active === title.current || active.closest('.editor') !== null) return 'note'
@@ -667,7 +673,7 @@ function start(bridge: WindowBridge): void {
     // The notes holding drafts open beside whatever the human works in, with no focus. The one kept last becomes current
     // only with none current, and one that came late never takes the place of a view in front in main
     void theNotes.openDrafts((id, late) => {
-      if (late && ui.viewInMain()) theLayers.schedule()
+      if (late && ui.viewInMain() !== null) theLayers.schedule()
       else if (views.current() === null) views.show(id, false)
     })
     return readViews()
