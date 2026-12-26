@@ -125,11 +125,14 @@ describe('the last act taken back', () => {
   })
 
   it('leaves the start layout following the views that start, as it did before the act', () => {
-    const page = pageOf(null, all)
+    // Links has a window of its own on the right only once Files, which the start layout stood it beside, is gone
+    const room = { width: 1000, height: 776 }
+    const page = pageOf(null, [files, links], room)
     page.grid.fold(page.divider())
     page.grid.undo()
-    page.run([...all, search])
-    expect(boxes(page)).toBe(boxes(pageOf(null, [...all, search])))
+    page.run([links])
+    expect(boxes(page)).toBe(boxes(pageOf(null, [links], room)))
+    expect(page.box(LINKS)!.x).toBeGreaterThan(page.box(EDITOR)!.x)
   })
 
   it('keeps what came and what went since, and the tab picked since', () => {
@@ -192,6 +195,19 @@ describe('the undo key', () => {
     for (const [more, mac] of [[{ ctrlKey: true }, true], [{ metaKey: true }, false], [{ metaKey: true, shiftKey: true }, true], [{ metaKey: true, ctrlKey: true }, true], [{ ctrlKey: true, altKey: true }, false], [{}, true], [{ metaKey: true, key: 'y' }, true]] as const) {
       expect(isUndo(key(more), mac)).toBe(false)
     }
+  })
+})
+
+describe('a fold while a shortcut’s view is open', () => {
+  it('stands once that view goes, which gives back no more than its own room', () => {
+    const open = view('quick-open/open', { opens: true })
+    const page = pageOf(THREE, [...all, open])
+    page.grid.show(open.key)
+    page.grid.fold(page.divider(1))
+    const folded = [...page.grid.snapshot().fitted.strips.keys()]
+    expect(folded).toHaveLength(1)
+    page.grid.putAway(open.key)
+    expect([...page.grid.snapshot().fitted.strips.keys()]).toEqual(folded)
   })
 })
 
