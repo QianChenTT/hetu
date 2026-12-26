@@ -3,13 +3,15 @@ import { createRoot } from 'react-dom/client'
 import { viewSizeOf } from '../../../../api/manifest.ts'
 import { onOwnMessage } from '../../../lib/own-messages.ts'
 import type { ViewInstance } from '../../views.ts'
-import { type Arrangement, sideOr } from '../grid/index.ts'
+import { sideOr } from '../grid/index.ts'
 import type { Layout, LayoutOptions } from '../layout.ts'
 import type { WindowSource } from '../window-source.ts'
 import { GridPage } from './controller.ts'
 import { WindowFocus } from './focus.ts'
-import { GridView, placesIn } from './grid.tsx'
+import { GridView, type Outside, placesIn } from './grid.tsx'
 import type { ViewInfo } from './shapes.ts'
+import type { Clock } from './slide.ts'
+import { watchKeys } from './undo-keys.ts'
 
 // The grid put in the page in the columns' place: the layout the ui port calls and the windows the layers read. The page takes
 // it as a value its start is given, and hetu's own start gives none
@@ -17,11 +19,12 @@ import type { ViewInfo } from './shapes.ts'
 // What the page hands the grid. The views and notes are read as they are now
 export type GridParts = {
   stage: HTMLElement
+  mac: boolean
   views(): readonly ViewInstance[]
   notes(): readonly string[]
   // The views the person keeps on screen
   kept(): readonly string[]
-  save(arrangement: Arrangement): void
+  save(value: unknown): void
   // The layers laid out again, now or before the next frame
   place(): void
   schedule(): void
@@ -62,7 +65,7 @@ function wordWidth(root: HTMLElement): (words: string) => number {
 
 // The windows as the layers read them, told the views, the notes and the room of now each time they ask. A draw that throws
 // takes everything drawn with it, so it is told to the layers as they ask and drawn anew the next time they do
-function drawnWindows(grid: GridPage, root: HTMLElement, { stage, views, notes, place, schedule }: GridParts): Pick<WindowSource, 'root' | 'placeholders'> {
+function drawnWindows(grid: GridPage, root: HTMLElement, outside: Outside, { stage, views, notes, place, schedule }: GridParts): Pick<WindowSource, 'root' | 'placeholders'> {
   let failed: { err: unknown } | null = null
   const react = createRoot(root, {
     onUncaughtError: err => {
@@ -70,7 +73,7 @@ function drawnWindows(grid: GridPage, root: HTMLElement, { stage, views, notes, 
       schedule()
     },
   })
-  const draw = () => react.render(<GridView grid={grid} place={place} schedule={schedule} />)
+  const draw = () => react.render(<GridView grid={grid} place={place} schedule={schedule} outside={outside} />)
   draw()
   return {
     root,
@@ -87,6 +90,32 @@ function drawnWindows(grid: GridPage, root: HTMLElement, { stage, views, notes, 
     },
   }
 }
+
+// Where the grid draws outside the base layer. The lights stand in the stage over every layer a plugin draws in, and the line in
+// the bar, which the page draws after the grid starts and anew if it failed, so it is put there at each placing
+function outsideOf(stage: HTMLElement): Outside & { keep(): void } {
+  const made = (localName: string, className: string) => Object.assign(document.createElement(localName), { className })
+  const [said, lights] = [made('span', 'grid-saying'), made('div', 'grid-lights')]
+  stage.append(lights)
+  return {
+    said, lights,
+    keep: () => {
+      const bar = document.getElementById('bar')
+      if (bar !== null && said.parentElement !== bar) bar.append(said)
+    },
+  }
+}
+
+// The page's own clock, each step of a motion laid over its windows as it is drawn
+const clockOf = (place: () => void): Clock => ({
+  now: () => performance.now(),
+  frame: run => void requestAnimationFrame(run),
+  step: draw => {
+    flushSync(draw)
+    place()
+  },
+  reduced: () => matchMedia('(prefers-reduced-motion: reduce)').matches,
+})
 
 // What ranks a view when room runs out is the person's use of it: a press in its window, one in a frame too, which main tells the
 // page of, and a key typed where the last press was. A plugin can make neither, so none ranks itself
@@ -110,26 +139,35 @@ function watchUse(grid: GridPage, stage: HTMLElement): void {
 }
 
 export const startGrid: StartGrid = parts => {
-  const { stage, views, notes, kept, save, schedule, rest } = parts
+  const { stage, mac, views, notes, kept, save, place, schedule, rest } = parts
   const root = document.createElement('div')
   root.className = 'grid-root'
-  const grid = new GridPage({ save, kept, measure: wordWidth(root) })
+  const grid = new GridPage({ save, kept, measure: wordWidth(root), clock: clockOf(place) })
+  const outside = outsideOf(stage)
   // The heads' words are measured in their face, so again once one arrives
   document.fonts.addEventListener('loadingdone', () => grid.redraw())
   const viewOf = (instance: string) => {
     const held = views().find(each => each.instance === instance)
     return held === undefined ? null : keyOf(held)
   }
-  const drawn = drawnWindows(grid, root, parts)
-  const focus = new WindowFocus({ grid, root, viewOf, rest })
+  const drawn = drawnWindows(grid, root, outside, parts)
+  const focus = new WindowFocus({ grid, root, said: outside.said, viewOf, rest })
   focus.watch(window)
   watchUse(grid, stage)
+  watchKeys(grid, mac, act => {
+    flushSync(act)
+    place()
+  })
   return {
     windows: {
       ...drawn,
       namesAll: true,
       strip: id => (id === 'tabs-main' ? root.querySelector<HTMLElement>('.grid-tabs') : null),
-      placed: () => focus.placed(),
+      moving: () => grid.snapshot().moving,
+      placed: () => {
+        outside.keep()
+        focus.placed()
+      },
     },
     layout: ({ draw, showNote }) => {
       let loaded = false

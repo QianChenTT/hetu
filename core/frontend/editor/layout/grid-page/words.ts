@@ -24,6 +24,9 @@ export const alikeAmong = (titles: readonly string[], title: string): boolean =>
 // A view named in one run of words, the owner's id first as in the views menu
 export const fullName = (owner: string, title: string) => `${owner} · ${title}`
 
+// Titles in one run of words
+export const list = (titles: readonly string[]): string => (titles.length <= 1 ? titles.join('') : `${titles.slice(0, -1).join(', ')} and ${titles.at(-1)}`)
+
 // A window of several names its tabs by their manifests, so no plugin moves them under the pointer
 export function titleOf(arrangement: Arrangement, views: ReadonlyMap<Key, ViewInfo>, view: Key): string {
   if (view === EDITOR) return 'Editor'
