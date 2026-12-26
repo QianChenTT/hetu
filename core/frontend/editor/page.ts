@@ -82,7 +82,7 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
   const theNotes = new Notes(link, views, (notice, over) => store.setNotice(notice, over))
   notes = theNotes
   const grid = startGrid?.({
-    stage: element('stage'), views: () => drawer?.ui.views.all() ?? [], notes: () => views.ids(), kept: () => settings.value.favorites,
+    stage: element('stage'), mac, views: () => drawer?.ui.views.all() ?? [], notes: () => views.ids(), kept: () => settings.value.favorites,
     save: arrangement => settings.keepArrangement(arrangement), place: () => layers?.place(), schedule: () => layers?.schedule(), rest: restOn,
   })
   const theDrawer = new Drawer(link, () => views.instances(), (instance, plugin) => theNotes.edited(instance, plugin), {

@@ -2,13 +2,17 @@ import { keepHeldKey } from '../../acts.ts'
 import type { Key } from '../grid/index.ts'
 import type { GridPage } from './controller.ts'
 
-// Focus when the window or the tab that held it goes, by the person's put away, its plugin or a room too small for it: to the
-// tab that shows in its place, else to the note, never to nothing. A head drawn anew takes the element focus was on, which
-// goes to that view's own tab or window. A key still held isn't typed there
+// Focus when the window, the tab, the strip or the divider that held it goes, by the person's act, its plugin or a room too
+// small for it: to what shows in its place, a strip where the window folded, else to the note, never to nothing. A head drawn
+// anew takes the element focus was on, which goes to that view's own tab or window. A key still held isn't typed there.
+// From the line in the bar it goes to the divider or the title the last act was made on, never to the note, so the next key
+// types nothing
 
 type Parts = {
-  grid: Pick<GridPage, 'snapshot' | 'tabsWith'>
+  grid: Pick<GridPage, 'snapshot' | 'tabsWith' | 'focusWanted' | 'actedOn'>
   root: HTMLElement
+  // The line in the bar, whose Undo goes with it
+  said: HTMLElement
   // The view an instance draws, null for none
   viewOf(instance: string): Key | null
   // Focus on an element, or on the note with null, as the page's own move
@@ -20,7 +24,8 @@ const seen = (element: Element | null): element is Element => element !== null &
 export class WindowFocus {
   private readonly parts: Parts
   // The view focus is in, or its head, the views of its window and the element of a head that has it
-  private held: { view: Key, tabs: Key[], inHead: Element | null } | null = null
+  // view is '' for what stands by no view, as the line in the bar
+  private held: { view: Key, tabs: Key[], inHead: Element | null, line: boolean } | null = null
   // What focus left last with nothing taking it. Where that still stands focus was moved off it, as by a press on nothing
   private left: Element | null = null
 
@@ -43,13 +48,17 @@ export class WindowFocus {
   private on(target: Element): void {
     this.left = null
     const drawn = target.closest<HTMLElement>('[data-hetu-view]')?.dataset.hetuView
-    const head = target.closest<HTMLElement>('[data-grid-window]')
-    const view = drawn !== undefined ? this.parts.viewOf(drawn) : target.closest<HTMLElement>('[data-grid-tab]')?.dataset.gridTab ?? head?.dataset.gridWindow ?? null
-    this.held = view === null ? null : { view, tabs: this.parts.grid.tabsWith(view), inHead: head === null ? null : target }
+    const own = target.closest<HTMLElement>('[data-grid-window], [data-grid-strip], [data-grid-divider]')
+    const { gridWindow, gridStrip, beside } = own?.dataset ?? {}
+    const view = drawn !== undefined ? this.parts.viewOf(drawn) : target.closest<HTMLElement>('[data-grid-tab]')?.dataset.gridTab ?? gridWindow ?? gridStrip ?? beside ?? null
+    const line = this.parts.said.contains(target)
+    const anywhere = own !== null || line
+    this.held = view === null && !anywhere ? null : { view: view ?? '', tabs: view === null ? [] : this.parts.grid.tabsWith(view), inHead: anywhere ? target : null, line }
   }
 
   // Everything was laid out anew
   placed(): void {
+    this.wanted()
     const { held } = this
     const { grid, root, rest } = this.parts
     if (held === null) return
@@ -57,22 +66,55 @@ export class WindowFocus {
       this.held = null
       return
     }
-    const { windows } = grid.snapshot().fitted
+    const { windows, strips } = grid.snapshot().fitted
     const drawnAnew = !seen(document.activeElement) && held.inHead?.isConnected === false
-    if (seen(document.activeElement) || (!drawnAnew && root.isConnected && windows.has(held.view))) {
+    if (seen(document.activeElement) || (!drawnAnew && root.isConnected && (windows.has(held.view) || strips.has(held.view)))) {
       const tabs = grid.tabsWith(held.view)
       if (tabs.length > 0) held.tabs = tabs
       return
     }
     this.held = null
-    const next = root.isConnected ? [held.view, ...held.tabs].flatMap(each => grid.tabsWith(each)).find(each => windows.has(each)) : undefined
-    const find = (view: Key) => {
-      const name = CSS.escape(view)
-      return root.querySelector<HTMLElement>(`[data-grid-tab="${name}"]`) ?? root.querySelector<HTMLElement>(`[data-grid-window="${name}"]`)
+    if (held.line && root.isConnected) {
+      rest(this.acted())
+      keepHeldKey()
+      return
     }
+    const next = root.isConnected ? [held.view, ...held.tabs].flatMap(each => grid.tabsWith(each)).find(each => windows.has(each) || strips.has(each)) : undefined
     // The view's own tab, which may stand behind the shown one, while it is still a tab of that window
-    const own = next !== undefined && grid.tabsWith(held.view).includes(next) ? find(held.view) : null
-    rest(next === undefined ? null : own ?? find(next))
+    const own = next !== undefined && grid.tabsWith(held.view).includes(next) ? this.find(held.view) : null
+    rest(next === undefined ? null : own ?? this.find(next))
     keepHeldKey()
+  }
+
+  // Where an act leaves focus, for one made from what the grid draws itself: the strip a window folded to or the window that
+  // opened. A window still closing holds it only where what held it went, as its strip stands once it is closed. Focus in the
+  // note or a view is left where it is
+  private wanted(): void {
+    const { grid, root, said, rest } = this.parts
+    const view = grid.focusWanted()
+    if (view === null) return
+    const active = document.activeElement
+    const lost = !seen(active)
+    const closing = grid.snapshot().moving && grid.snapshot().arrangement.folded.includes(view)
+    if (closing && !lost) return
+    if (!closing) grid.focusWanted(true)
+    const to = this.find(view)
+    if (to === null || to === active || (!lost && !root.contains(active) && !said.contains(active))) return
+    rest(to)
+    keepHeldKey()
+  }
+
+  // The divider or the title the last act was made on, else the first of either there is
+  private acted(): HTMLElement | null {
+    const on = this.parts.grid.actedOn()
+    const { root } = this.parts
+    const there = on === null ? null : 'view' in on ? this.find(on.view) : root.querySelector<HTMLElement>(`[data-grid-divider="${on.divider}"]`)
+    return there ?? root.querySelector<HTMLElement>('[data-grid-divider][tabindex="0"]') ?? root.querySelector<HTMLElement>('[data-grid-window][tabindex]')
+  }
+
+  private find(view: Key): HTMLElement | null {
+    const name = CSS.escape(view)
+    const { root } = this.parts
+    return root.querySelector<HTMLElement>(`[data-grid-tab="${name}"], [data-grid-strip="${name}"] > button`) ?? root.querySelector<HTMLElement>(`[data-grid-window="${name}"]`)
   }
 }

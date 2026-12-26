@@ -45,9 +45,9 @@ const row = (...children: Tree[]): Tree => ({ kind: 'split', axis: 'row', childr
 const column = (...children: Tree[]): Tree => ({ kind: 'split', axis: 'column', children })
 const EDITOR = leaf('editor')
 // A state in the grid. used lists the views from the one used last, an invented order, as with none every view ranks as unused
-const inGrid = (title: string, plugins: string[], open: string[], root: Tree, used: string[] = []): State => ({
+const inGrid = (title: string, plugins: string[], open: string[], root: Tree, used: string[] = [], folded: string[] = []): State => ({
   title, folder: 'full', plugins, open, grid: true, declares: SHAPES,
-  arrangement: { version: 2, root, shelf: [], folded: [], recent: Object.fromEntries(used.map((key, at) => [key, used.length - at])), byHand: [] },
+  arrangement: { version: 2, root, shelf: [], folded, recent: Object.fromEntries(used.map((key, at) => [key, used.length - at])), byHand: [] },
 })
 
 export const states: Record<string, State> = {
@@ -249,6 +249,10 @@ export const states: Record<string, State> = {
   'grid-crowded': inGrid(
     'Grid: the editor and six views, some of which wait for room at 900 × 700', ['file-explorer', 'search', 'links', 'footnotes', 'images', 'hidden-marks', 'note-history'], ['Home.md'],
     row(leaf(FILES), leaf(SEARCH), column(EDITOR, row(leaf(FOOTNOTES), leaf(IMAGES))), leaf(LINKS), leaf(HISTORY)), [FILES, FOOTNOTES, HISTORY, IMAGES, LINKS, SEARCH],
+  ),
+  'grid-folded': inGrid(
+    'Grid: Files over Search folded whole at the left, Footnotes folded under the editor, Links open', ['file-explorer', 'search', 'links', 'footnotes'], ['Home.md', 'Projects/Alpha/Plan.md'],
+    row(column(leaf(FILES), leaf(SEARCH)), column(EDITOR, leaf(FOOTNOTES)), leaf(LINKS)), [], [FILES, SEARCH, FOOTNOTES],
   ),
   'grid-shortcut': {
     ...inGrid('Grid: Files and the editor, Search by its shortcut Mod+P', ['file-explorer', 'search'], ['Home.md'], row(leaf(FILES), EDITOR)),

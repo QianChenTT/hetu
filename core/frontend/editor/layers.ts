@@ -4,7 +4,7 @@ import { keepHeldKey } from './acts.ts'
 import { type DrawHooks, TreeView } from './draw.ts'
 import type { Rect } from './drag.ts'
 import { closesFocusedTab, picksTab, tabTarget } from './keys.ts'
-import { lay } from './lay.ts'
+import { type Laid, lay } from './lay.ts'
 import { STRIP_IDS } from './layout/arrange.ts'
 import { columnsSource, type Placeholder, placeholdersOf, type WindowSource } from './layout/window-source.ts'
 import type { TabLabel } from './tab-name.ts'
@@ -29,7 +29,7 @@ export type EditorsLike = {
 
 export type FramesLike = {
   // The frame drawing a view instance, laid over its slot or hidden for null
-  place(owner: string, instance: string, frame: string, box: Rect | null): void
+  place(owner: string, instance: string, frame: string, box: Laid | null): void
   forget(keep: ReadonlySet<string>): void
   // Everything placed, so main hears where the frames sit and what is drawn over them
   placed(): void
@@ -219,9 +219,9 @@ export class Layers {
     const laid = new Set<HTMLElement>()
     const items = this.ui.views.all().filter(held => held.spec.kind === 'item' && !held.down)
       .sort((a, b) => this.rankOf(a.owner, a.view) - this.rankOf(b.owner, b.view))
-    for (const { node, element } of placeholders) {
+    for (const { node, element, closing } of placeholders) {
       if (node.kind !== 'slot') continue
-      const at = box(element)
+      const at = closing === undefined ? box(element) : cutTo(box(element), box(closing.through), closing.fade)
       if (node.items === true) {
         const holder = this.itemBox(node.id)
         const roots: HTMLElement[] = []
@@ -271,7 +271,8 @@ export class Layers {
     }
     for (const element of [...this.downs.values(), ...this.itemBoxes.values()]) if (!laid.has(element)) lay(element, null)
     const before = this.shownViews()
-    for (const held of this.ui.views.all()) this.ui.views.shown(held.instance, held.down ? null : sizeOf(shown.get(held.instance)))
+    const moving = windows?.moving?.() === true
+    if (!moving) for (const held of this.ui.views.all()) this.ui.views.shown(held.instance, held.down ? null : sizeOf(shown.get(held.instance)))
     const after = this.shownViews()
     const shownSetChanged = before.size !== after.size || [...after].some(instance => !before.has(instance))
     this.frames?.forget(framed)
@@ -309,7 +310,7 @@ export class Layers {
     // A layout that throws on this state draws the plain layout and tells changed(), which places again inside this
     // call. Those passes hand the port the plain layout's state, new once at most and then skipped as the last state
     // seen, so they end within two
-    this.hooks.state({ width: Math.round(stageBox.width), height: Math.round(stageBox.height), slots })
+    if (!moving) this.hooks.state({ width: Math.round(stageBox.width), height: Math.round(stageBox.height), slots })
     if (shownSetChanged) this.hooks.viewsShownChanged()
     this.keepTabFocus(focused)
     this.windows?.placed?.()
@@ -560,6 +561,18 @@ export class Layers {
 function boxIn(stageBox: DOMRect, element: HTMLElement): Rect {
   const at = element.getBoundingClientRect()
   return { left: at.left - stageBox.left, top: at.top - stageBox.top, width: at.width, height: at.height }
+}
+
+// What of a box is seen through another
+function cutTo(at: Rect, through: Rect, fade: number): Laid {
+  const past = (px: number) => Math.max(0, px)
+  return {
+    ...at, fade,
+    cut: {
+      top: past(through.top - at.top), left: past(through.left - at.left),
+      right: past(at.left + at.width - through.left - through.width), bottom: past(at.top + at.height - through.top - through.height),
+    },
+  }
 }
 
 function sizeOf(rect: Rect | undefined): { width: number, height: number } | null {

@@ -1,6 +1,7 @@
 import { type Arrangement, EDITOR, type Key, type Node, sideOr, type Size } from '../frontend/editor/layout/grid/index.ts'
 import { GridPage } from '../frontend/editor/layout/grid-page/controller.ts'
 import type { ViewInfo } from '../frontend/editor/layout/grid-page/shapes.ts'
+import type { Clock } from '../frontend/editor/layout/grid-page/slide.ts'
 
 // The grid's page with no DOM: a word measured as 7.2 px a character, and every arrangement it writes kept
 
@@ -33,21 +34,40 @@ export function view(key: Key, more: Partial<ViewInfo> = {}): ViewInfo {
 }
 
 export const WIDE = { width: 1280, height: 776 }
-export function pageOf(saved: unknown, views: readonly ViewInfo[], room = WIDE) {
+// A clock that stands until it is told to go on
+export function clockOf(reduced = false) {
+  let now = 0
+  const due: (() => void)[] = []
+  const clock: Clock = { now: () => now, frame: run => void due.push(run), step: draw => draw(), reduced: () => reduced }
+  return {
+    clock,
+    after: (ms: number) => {
+      now += ms
+      for (const run of due.splice(0)) run()
+    },
+  }
+}
+
+export function pageOf(saved: unknown, views: readonly ViewInfo[], room = WIDE, clock?: Clock) {
   const writes: Arrangement[] = []
   const kept: Key[] = []
-  const grid = new GridPage({ save: each => writes.push(JSON.parse(JSON.stringify(each)) as Arrangement), kept: () => kept, measure: words => words.length * 7.2 })
+  // Whether focus stands on the Undo button
+  const focus = { undo: false }
+  const grid = new GridPage({ save: each => writes.push(JSON.parse(JSON.stringify(each)) as Arrangement), kept: () => kept, measure: words => words.length * 7.2, undoHeld: () => focus.undo, ...(clock === undefined ? {} : { clock }) })
   let now = room
   let shown = views
   const tell = () => grid.sync(shown, ['n1'], now)
   tell()
   grid.load(saved)
   return {
-    grid, writes, kept,
+    grid, writes, kept, focus,
     run: (next: readonly ViewInfo[]) => { shown = next; tell() },
     resize: (width: number, height = now.height) => { now = { width, height }; tell() },
     root: () => grid.snapshot().arrangement.root,
     windows: () => [...grid.snapshot().fitted.windows.keys()].sort(),
+    // The divider by the split it is in and the child before it
+    divider: (index = 0, path: number[] = []) => grid.snapshot().fitted.dividers.find(each => each.index === index && each.path.join() === path.join())!,
+    size: (key: Key) => grid.snapshot().fitted.windows.get(key) ?? grid.snapshot().fitted.strips.get(key),
     box: (key: Key) => grid.snapshot().fitted.windows.get(key),
     waits: () => grid.snapshot().waiting.map(each => [each.key, each.by]),
   }

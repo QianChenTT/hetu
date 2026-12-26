@@ -41,7 +41,7 @@ Needs `hetu-plugins` beside this repo, or `HETU_PLUGINS`, with `npm run build` r
 
 ## The grid
 
-hetu's own page draws the columns, so only a state marked `grid` draws the windows in a grid. `?door=` with one of the names in `grid.ts` makes the grid answer the page badly in one way, and the plain layout stands in. `core/test/look/grid.look.ts` presses and types in these states
+hetu's own page draws the columns, so only a state marked `grid` draws the windows in a grid. `?door=` with one of the names in `grid.ts` makes the grid answer the page badly in one way, and the plain layout stands in. `core/test/look/grid.look.ts` and `grid-moves.look.ts` press, drag and type in these states
 
 ## Not here
 

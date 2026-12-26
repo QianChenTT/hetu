@@ -127,11 +127,127 @@
 
 .grid-head :is(.grid-away, .grid-view):focus-visible { outline-offset: -2px; }
 
-/* The line runs on past its ends to the one it meets (--from and --to) */
-.grid-divider { position: absolute; pointer-events: none; }
+/* What a closing window holds as one piece: its head and body at the size they keep, held to the edge that moves and cut by the
+   window. .grid-mouth is the window's own box, which what is laid over the body is cut to */
+.grid-sheet { display: contents; }
 
-.grid-divider::before { content: ""; position: absolute; background: var(--t14); }
+.grid-window[data-grid-fade] > .grid-sheet { display: flex; flex-direction: column; }
 
-.grid-divider-row::before { top: calc(-1 * var(--from)); bottom: calc(-1 * var(--to)); left: 4px; width: 1px; }
+.grid-mouth { position: absolute; visibility: hidden; pointer-events: none; }
 
-.grid-divider-column::before { left: calc(-1 * var(--from)); right: calc(-1 * var(--to)); top: 4px; height: 1px; }
+/* A divider is 9px to grab with one line in its middle, 1px of tone 14 at rest and 2px of ink under the pointer, on focus by a
+   key and for a drag. The line runs on past its ends to the one it meets (--from and --to). The sheet's separator has a margin
+   and a line of its own, both off here */
+#base .grid-divider { position: absolute; z-index: 1; margin: 0; background: none; outline: none; touch-action: none; }
+
+.grid-divider-row { cursor: col-resize; }
+
+.grid-divider-column { cursor: row-resize; }
+
+/* Between the strips of a part folded whole the line takes nothing */
+#base .grid-divider[data-still] { pointer-events: none; cursor: default; }
+
+#base .grid-divider::before { content: ""; position: absolute; pointer-events: none; background: var(--t14); }
+
+#base .grid-divider-row::before { top: calc(-1 * var(--from)); bottom: calc(-1 * var(--to)); left: 4px; width: 1px; height: auto; }
+
+#base .grid-divider-column::before { left: calc(-1 * var(--from)); right: calc(-1 * var(--to)); top: 4px; height: 1px; width: auto; }
+
+#base .grid-divider:is(:hover, :focus-visible:not([data-pressed]))::before,
+[data-grid-drag] #base .grid-divider[data-pressed]::before { background: var(--i); }
+
+#base .grid-divider-row:is(:hover, :focus-visible:not([data-pressed]))::before,
+[data-grid-drag] #base .grid-divider-row[data-pressed]::before { left: 3px; width: 2px; }
+
+#base .grid-divider-column:is(:hover, :focus-visible:not([data-pressed]))::before,
+[data-grid-drag] #base .grid-divider-column[data-pressed]::before { top: 3px; height: 2px; }
+
+/* A drag has one cursor for the whole of it, by the mark on the page's root. Every frame keeps its place and takes no press
+   meanwhile, so the pointer is never lost to one, and nothing is selected as it passes */
+html[data-grid-drag] * { user-select: none; }
+
+html[data-grid-drag] #editors > *,
+html[data-grid-drag] iframe { pointer-events: none; }
+
+html[data-grid-drag="row"] * { cursor: col-resize !important; }
+
+html[data-grid-drag="column"] * { cursor: row-resize !important; }
+
+/* A folded window: `[+]`, the view's name and `+n`, down a side or along an end, on tone 5. The words keep their place in the box
+   the fit gave */
+.grid-strip { position: absolute; display: flex; box-sizing: border-box; overflow: hidden; background: var(--t5); }
+
+.grid-strip-side { flex-direction: column; }
+
+.grid-strip > button.grid-cap {
+  display: flex;
+  flex: 1 1 0;
+  gap: 1ch;
+  align-items: center;
+  justify-content: flex-start;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  max-width: none;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: none;
+  color: var(--t70);
+}
+
+.grid-strip-side > button.grid-cap { flex-direction: column; }
+
+.grid-strip-end > button.grid-cap { padding: 0 1ch; }
+
+.grid-strip > button.grid-cap::before,
+.grid-strip > button.grid-cap::after { content: none; }
+
+.grid-strip > button.grid-cap:hover { color: var(--i); }
+
+.grid-strip > button.grid-cap:active:not(:disabled) { --g: var(--ground); --i: var(--ink); background: var(--t10) !important; color: var(--i); }
+
+.grid-strip > button.grid-cap:focus-visible { outline-offset: -2px; }
+
+.grid-open, .grid-behind { flex: none; height: var(--R); line-height: var(--R); }
+
+.grid-behind { margin-block-start: auto; }
+
+.grid-strip-end .grid-behind { margin: 0 0 0 auto; }
+
+.grid-who { display: flex; flex: 0 1 auto; gap: 1ch; min-width: 0; min-height: 0; white-space: nowrap; }
+
+.grid-strip-side .grid-who { writing-mode: vertical-rl; }
+
+/* The title gives way before the owner, and neither is cut to nothing */
+.grid-who > .grid-name { flex: 0 10000 auto; min-inline-size: 2ch; }
+
+.grid-who > .grid-owner { flex: 0 1 auto; min-inline-size: 2ch; }
+
+.grid-cap[data-down] .grid-name { color: var(--t40); }
+
+/* The strip of a window that still closes, a picture in the width the strip will have */
+.grid-strip[data-grid-ghost] { pointer-events: none; }
+
+.grid-strip-side[data-grid-ghost] > button.grid-cap { width: calc(28px - var(--gl, 0px)); }
+
+/* The light on a closing window's moving edge, over every layer a plugin draws in */
+.grid-lights { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
+
+.grid-light { position: absolute; }
+
+/* What the last act did, in the bar past the title, which stays where it is. It takes a share of the room and never asks for
+   more, so it moves no row */
+.grid-saying { display: flex; flex: 2 1 0; order: 1; gap: 0 1ch; align-items: center; min-width: 0; overflow: hidden; }
+
+.grid-saying:has(> .grid-said:empty) { display: none; }
+
+#bar > .window-controls { order: 2; }
+
+.grid-said { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--t70); }
+
+.grid-undo { flex: none; color: var(--i); }
+
+/* The note's text keeps its place on the page while its window gains or loses room on a side */
+.editor .cm-content { margin-left: var(--grid-text-left, auto); }

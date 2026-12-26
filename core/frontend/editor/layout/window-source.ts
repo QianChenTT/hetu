@@ -6,7 +6,8 @@ import type { TreeView } from '../draw.ts'
 // where the frames sit and draw the plain layout themselves, so what stands behind this only draws boxes
 
 // A place in what is drawn: the slot, editor or title it is for and the element whose box that takes
-export type Placeholder = { node: UiNode, element: HTMLElement }
+// closing is there while its window closes or opens: the box it is seen through and how far it is faded, 1 for not at all
+export type Placeholder = { node: UiNode, element: HTMLElement, closing?: { through: HTMLElement, fade: number } }
 
 export type WindowSource = {
   readonly root: HTMLElement
@@ -17,6 +18,8 @@ export type WindowSource = {
   readonly namesAll?: true
   // The box of a strip of tabs by the id the columns' skeleton gives it, absent for the columns
   strip?(id: string): HTMLElement | null
+  // Whether the windows move, by a pointer or by themselves. Plugins hear of the sizes it ends at alone
+  moving?(): boolean
   // Everything was laid over its places, or the plain layout drew in its stead
   placed?(): void
 }
