@@ -178,9 +178,15 @@ export class Moves {
     this.slide.stop()
     const stand = this.grid.stand()
     const arrangement = stepAct(stand, divider, by)
-    if (arrangement === null) return this.say('That divider can’t move further that way')
-    this.grid.recentre()
     const id = dividerId(divider)
+    if (arrangement === null) {
+      // Met at the end of a run of presses it speaks of that run, which is still there to take back
+      const line = 'That divider can’t move further that way'
+      if (this.undoing.runOf(id) === null) return this.say(line)
+      this.undoing.also(line)
+      return this.grid.redraw()
+    }
+    this.grid.recentre()
     const run = this.undoing.runOf(id) ?? { divider: id, began: stand.fitted, root: stand.arrangement.root }
     const after = this.grid.fit(arrangement)
     if (run.began !== stand.fitted && drawnAlike(run.began, after)) {

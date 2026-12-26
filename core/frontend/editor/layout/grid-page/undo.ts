@@ -76,7 +76,12 @@ export class Undo {
     this.step = null
   }
 
-  // A line about no act that can be taken back, which offers none
+  // A line about the run that stands, whose step stays on offer
+  also(said: string): void {
+    this.say(said)
+  }
+
+  // A line about no act that can be taken back, or about another one, which offers none
   tell(said: string): void {
     this.step = null
     this.say(said)
