@@ -24,7 +24,7 @@ const marksOf = (text: string): Mark[] => {
 }
 
 // A note written with | where the caret goes
-const caretIn = (written: string) => ({ text: written.replace('|', ''), at: written.indexOf('|') })
+const caretIn = (written: string) => ({ text: written.split('|').join(''), at: written.indexOf('|') })
 async function at(written: string, marks = marksOf) {
   const { text, at } = caretIn(written)
   const it = await note(text, false)
@@ -71,7 +71,7 @@ describe('Backspace at the start of a quoted line', () => {
     expect(it.quoted()).toEqual(quoted)
     // Text typed next is on the line that left
     await it.type('Z')
-    expect(it.text()).toBe(after.replace('|', 'Z'))
+    expect(it.text()).toBe(after.split('|').join('Z'))
     await it.press(UNDO)
     await it.press(UNDO)
     await it.answer(marksOf(it.text()))
