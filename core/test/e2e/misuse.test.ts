@@ -1642,6 +1642,75 @@ describe('a view frame', () => {
     expect(at).toBeLessThan(over(told))
   })
 
+  // The frame of id seen only in its left 100 px, as a window closing over it would show it, and the page placing
+  // everything again. The test cuts it itself, with no change to the page's code
+  const cutFrame = async (editor: Page, id: string, clipPath: (width: number) => string) => {
+    const frame = (await frameOf(editor, id).boundingBox())!
+    await frameOf(editor, id).evaluate(async (element, cut) => {
+      element.style.clipPath = cut
+      window.dispatchEvent(new Event('resize'))
+      // Placed in the next frame drawn, over by the one after it
+      for (let turn = 0; turn < 2; turn++) await new Promise(resolve => requestAnimationFrame(resolve))
+    }, clipPath(frame.width))
+    return frame
+  }
+  const leftOnly = (width: number) => `inset(0px ${width - 100}px 0px 0px)`
+
+  it('is told to main by what is seen of it once it is cut, and by no box once cut to a shape that can\'t be read (D-909)', async () => {
+    const { app, editor } = await framed()
+    await app.evaluate(({ webContents }) => {
+      const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
+      const scope = globalThis as unknown as { placesTold: unknown[] }
+      scope.placesTold = []
+      contents.ipc.on('hetu:frames-at', (_event, told: unknown) => void scope.placesTold.push(told))
+    })
+    type Told = { boxes: { url: string | null, left: number, top: number, width: number, height: number }[] }
+    const last = () => app.evaluate(() => (globalThis as unknown as { placesTold: unknown[] }).placesTold.at(-1) as Told | undefined)
+    const frame = await cutFrame(editor, 'kanban', leftOnly)
+    expect(frame.width).toBeGreaterThan(140)
+    await until(async () => (await last()) !== undefined, 'main to be told where the cut frame is')
+    const seen = (await last())!.boxes.filter(box => box.url?.startsWith('hetu://kanban.views/') === true)
+    expect(seen).toHaveLength(1)
+    expect(seen[0]!.left).toBeCloseTo(frame.x, 1)
+    expect(seen[0]!.width).toBeCloseTo(100, 1)
+    expect(seen[0]!.height).toBeCloseTo(frame.height, 1)
+    await cutFrame(editor, 'kanban', () => 'circle(60px at 60px 60px)')
+    await until(async () => (await last())!.boxes.every(box => box.url === null), 'main to be told of no box for the frame')
+  })
+
+  // The page holds its thread as main's push of the press reaches it, before its own code hears it, so main alone judges
+  // the press beside what is seen of the frame
+  it.each(heldPaces)('hears none of the typing at a key each $gap ms after a press on the part of it cut away, let in by a press before and taking focus back by itself (D-909)', async ({ gap, text, hold }) => {
+    const { app, editor, workers, said } = await framed()
+    await open(editor, 'a.md')
+    await tell(workers[0]!, { sticky: true })
+    const frame = await cutFrame(editor, 'kanban', leftOnly)
+    const at = await inRow(editor, 'kanban')
+    const beside = { x: frame.x + 120, y: at.y }
+    expect(await editor.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, beside)).not.toBe('IFRAME')
+    await editor.mouse.click(at.x, at.y)
+    await until(async () => (await said()).some(data => data.opened === 'row-1'))
+    // The press is spent only after its grace and the frame's word to main has no event to end it, so 400 ms is given before the next press
+    await tick(400)
+    await editor.evaluate(ms => {
+      window.addEventListener('message', event => {
+        const data = event.data as { hetu?: unknown } | null
+        const scope = window as unknown as { heldUntil?: number }
+        if (event.source !== window || data?.hetu !== 'press' || scope.heldUntil !== undefined) return
+        scope.heldUntil = Date.now() + ms
+        while (Date.now() < scope.heldUntil) { /* the page's thread held */ }
+      }, { capture: true })
+    }, hold)
+    await pressHeld(app, editor, beside, 'kanban')
+    const dropped = await typeThroughMain(app, text, gap)
+    const typed = Date.now()
+    expect(await editor.evaluate(() => (window as unknown as { heldUntil?: number }).heldUntil ?? 0)).toBeGreaterThan(typed)
+    // A key that reached the frame late would show within this time, so 1500 ms is given before the frame's keys are read as none
+    await tick(1500)
+    expect(keysOf(await said())).toBe(0)
+    expect(dropped.length).toBe(text.length)
+  })
+
   it.each(heldPaces)('hears none of the typing at a key each $gap ms after a press in it once the window was resized while the page is held (D-909)', async ({ gap, text, hold }) => {
     const { app, editor, said } = await framed()
     await open(editor, 'a.md')
