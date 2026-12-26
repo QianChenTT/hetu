@@ -241,9 +241,9 @@ export class Notes extends DraftSpace {
     // A note that left its path while the save was on its way keeps its draft
     if (written.ok && note.gone) return 'gone'
     if (written.ok) {
-      // An offer not answered stays, its notice again in place of any but an outside change's, which is answered first
+      // An offer not answered stays, its notice again
       await this.dropSaved(note, [note.path])
-      if (note.told === null) this.offer(note)
+      this.offer(note)
       return 'saved'
     }
     const code = written.refusal?.code ?? 'failed'
@@ -447,18 +447,15 @@ export class Notes extends DraftSpace {
     this.refused(note, set.refusal?.code ?? 'failed', set.refusal?.reason)
   }
 
-  // Reads the note again over the buffer, after a stale save or an outside change, and offers a draft still kept. A
-  // dirty buffer is kept as a draft first, and stays as it is when that fails, so nothing typed is lost
+  // Reads the note again over the buffer, after a stale save or an outside change, and offers a draft still kept
   async reload(instance: string): Promise<void> {
     const note = this.opened.get(instance)
     if (note === undefined || note.gone) return
-    if (!await this.keep(note)) return
-    let read: Read
-    try {
-      read = await this.readNewest(note)
-    } catch (err) {
-      return this.refused(note, (err as NoteRefused).code, (err as NoteRefused).reason)
-    }
+    const read = await this.readNewest(note).catch((err: NoteRefused) => {
+      this.refused(note, err.code, err.reason)
+      return null
+    })
+    if (read === null) return
     note.version = read.version
     note.told = null
     this.editors.replace(instance, read.text, true)
@@ -472,12 +469,14 @@ export class Notes extends DraftSpace {
     })
   }
 
-  // The note read for a reload, read again while a read or save the tab handled meanwhile is newer
-  private async readNewest(note: OpenNote): Promise<Read> {
+  // The note read for a reload, its unsaved text kept as a draft before, null when it can't be. Both again while a read or
+  // save the tab handled meanwhile is newer or text typed or restored meanwhile is in no draft, so none is lost
+  private async readNewest(note: OpenNote): Promise<Read | null> {
     for (;;) {
+      if (!await this.keep(note)) return null
       const sent = this.reads.next()
       const read = await this.read(note.path)
-      if (this.reads.handled(note.instance, sent)) return read
+      if (this.reads.handled(note.instance, sent) && (!note.dirty || note.kept === note.changes)) return read
     }
   }
 
@@ -764,14 +763,16 @@ export class Notes extends DraftSpace {
     this.offer(note)
   }
 
-  // The offer not answered, once a notice that took the place of its own went
+  // The offer not answered, once the notice up went. offer() leaves up an outside change's, which is answered first
   offerAgain(instance: string): void {
     const note = this.opened.get(instance)
-    if (note !== undefined) this.offer(note)
+    if (note === undefined) return
+    note.told = null
+    this.offer(note)
   }
 
   private offer(note: OpenNote): void {
-    if (note.draft === null) return
+    if (note.draft === null || note.told !== null) return
     this.tell({
       kind: 'draft', instance: note.instance, path: note.path, at: note.draft.at, changedSince: note.draft.base !== note.version,
       ...note.gone ? { gone: true as const } : {}, ...note.answers.length > 0 ? { another: true as const } : {},
@@ -793,8 +794,6 @@ export class Notes extends DraftSpace {
   }
 
   private refused(note: OpenNote, code: string, reason: string | undefined): void {
-    this.tell(reason === undefined
-      ? { kind: 'refused', instance: note.instance, path: note.path, code }
-      : { kind: 'refused', instance: note.instance, path: note.path, code, reason })
+    this.tell({ kind: 'refused', instance: note.instance, path: note.path, code, ...reason === undefined ? {} : { reason } })
   }
 }
