@@ -2,7 +2,7 @@ import type { Range, Text } from '@codemirror/state'
 import { Decoration, type DecorationSet, WidgetType } from '@codemirror/view'
 import type { Tree } from '@lezer/common'
 import type { Mark } from '../../api/editor.ts'
-import { hiddenSet, hiddenStyle, insideOf } from './hidden-text.ts'
+import { drawsNothing, hiddenSet, hiddenStyle, insideOf } from './hidden-text.ts'
 import { taskAt } from './markdown.ts'
 import { boxOf } from './task-box.ts'
 
@@ -61,10 +61,11 @@ function lineOf(style: string): Decoration {
 
 // A widget over a range replaces it. One at a point is drawn before a caret at its place, since typed text lands after
 // it: the versions keep it before text typed there and the hidden rules rest the caret after a widget opening its line.
-// CodeMirror refuses an empty range to a replacement
+// CodeMirror refuses an empty range to a replacement. One whose text draws nothing says so, for the rules on hidden text
 function widgetOf(mark: Extract<Mark, { kind: 'widget' }>): Decoration {
   const widget = new TextWidget(mark.text)
-  return mark.from === mark.to ? Decoration.widget({ widget, side: -1 }) : Decoration.replace({ widget })
+  const spec = { widget, ...drawsNothing(mark.text) ? { blank: true } : {} }
+  return mark.from === mark.to ? Decoration.widget({ ...spec, side: -1 }) : Decoration.replace(spec)
 }
 
 // The decoration a mark draws as, its range and whether it goes with the hidden ranges, or null for a mark reaching past
@@ -137,5 +138,5 @@ export function drawMarks(given: readonly Mark[], doc: Text, tree: Tree): { mark
     }
     (drawn.hidden ? hidden : marks).push(range)
   }
-  return { marks: Decoration.set(joinedStyles(marks), true), hidden: hiddenSet(hidden) }
+  return { marks: Decoration.set(joinedStyles(marks), true), hidden: hiddenSet(hidden, doc) }
 }
