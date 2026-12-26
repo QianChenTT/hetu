@@ -3792,17 +3792,20 @@ describe('text that comes into the tab while a Reload reads the note', () => {
   })
 
   it('stays in the tab when typed and it can\'t be kept', async () => {
-    const { views, core, type, answered, up, notes, instance } = await reloading()
+    const { views, core, type, answered, up, notes, instance, space, files } = await reloading()
     type('mine and more')
     core.answers['storage.set'] = () => ({ ok: false, refusal: { code: 'failed', reason: 'quota' } })
     await answered()
     expect(views.texts.get(instance)).toBe('mine and more')
     expect(notes.opened.get(instance)).toMatchObject({ dirty: true, version: 'v-note a' })
     expect(up()).toMatchObject({ kind: 'refused', reason: 'quota' })
+    // The draft from before the first read, and the file, as they were
+    expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'mine' })
+    expect(files.get('a.md')?.text).toBe('theirs')
   })
 
   it('is kept when a Restore brought it, and so is the text it took the place of', async () => {
-    const { notes, views, space, files, answered, instance } = await reloading({
+    const { notes, views, space, files, answered, up, store, instance } = await reloading({
       [keyOf('a.md')]: { path: 'a.md', base: 'v-note a', text: 'older', at: 500, edits: [] },
     })
     notes.restore(instance)
@@ -3813,6 +3816,14 @@ describe('text that comes into the tab while a Reload reads the note', () => {
     expect(files.get('a.md')?.text).toBe('theirs')
     expect(texts(space)).toContain('older')
     expect(texts(space)).toContain('mine')
+    // One after the other is offered
+    const offered: string[] = []
+    while (up()?.kind === 'draft') {
+      offered.push(notes.opened.get(instance)!.draft!.text)
+      store.dropNotice(instance)
+      await notes.discard(instance)
+    }
+    expect(offered.sort()).toEqual(['mine', 'older'])
   })
 })
 
