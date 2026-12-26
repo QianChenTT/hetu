@@ -76,6 +76,36 @@ describe('the grid moving on the page', () => {
     expect([grid.snapshot().moving, width()]).toEqual([false, wide])
   })
 
+  it('keeps what a window at about its least holds at its size through a drag that folds it, and as it opens again', () => {
+    const { page, grid, after, width } = made()
+    grid.divideFrom(page.divider())
+    grid.divideTo(164 - 260)
+    grid.divideEnd()
+    after(FOLD_MS)
+    expect(width()).toBe(164)
+    // What is laid over the window's body, by its drawer or its box
+    const held = () => grid.snapshot().drawers.get(FILES)?.content ?? page.box(FILES)?.width
+    const sizes = new Set([held()])
+    grid.divideFrom(page.divider())
+    for (let delta = 0; delta >= -100; delta -= 4) {
+      grid.divideTo(delta)
+      sizes.add(held())
+    }
+    expect(grid.snapshot().drawers.get(FILES)!.p).toBeGreaterThan(0.5)
+    grid.divideEnd()
+    for (let ms = 0; ms < FOLD_MS - 20; ms += 20) {
+      after(20)
+      sizes.add(held())
+    }
+    after(20)
+    grid.open(FILES)
+    for (let ms = 0; ms < OPEN_MS; ms += 20) {
+      sizes.add(held())
+      after(20)
+    }
+    expect([...sizes, width()]).toEqual([164, 164])
+  })
+
   it('turns back from where it stands, and a press on the divider takes it there', () => {
     const { page, grid, after, width } = made()
     grid.fold(page.divider())

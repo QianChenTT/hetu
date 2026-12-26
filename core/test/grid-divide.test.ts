@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type Arrangement, EDITOR, type Key, STRIP } from '../frontend/editor/layout/grid/index.ts'
 import { sidesOf } from '../frontend/editor/layout/grid-page/divide.ts'
+import { behindStrip } from '../frontend/editor/layout/grid-page/strip.ts'
+import { isUndo } from '../frontend/editor/layout/grid-page/undo-keys.ts'
 import { SAID_MS } from '../frontend/editor/layout/grid-page/undo.ts'
 import { column, FILES, FOOT, leaf, LINKS, NOTE, pageOf, row, SEARCH, stored, tabbed, view, WIDE } from './grid-page-fixture.ts'
 
@@ -157,6 +159,39 @@ describe('the last act taken back', () => {
     drag(page, page.divider(), 40)
     page.grid.show(open.key)
     expect([...said(page), page.grid.undo()]).toEqual(['', false, false])
+  })
+})
+
+describe('what an act says of others', () => {
+  it('names a view that lost its room to it, which nobody named', () => {
+    const wide = [view(FILES, { size: { width: { min: 300 } } }), view(LINKS, { side: 'right', size: { width: { min: 300 } } })]
+    const page = pageOf(stored(row(leaf(FILES), NOTE), { shelf: [{ key: LINKS, by: 'hand' }], recent: { [FILES]: 1 } }), wide, { width: 900, height: 700 })
+    page.grid.show(LINKS)
+    expect(page.windows()).toEqual([EDITOR, LINKS].sort())
+    expect(said(page)).toEqual(['links is back. files goes to the queue: no room', true])
+  })
+})
+
+describe('a strip\'s words', () => {
+  const measure = (words: string) => words.length * 7
+  const side = (height: number) => ({ x: 0, y: 0, width: STRIP, height, edge: 'left' as const })
+  const end = (width: number) => ({ x: 0, y: 0, width, height: STRIP, edge: 'bottom' as const })
+
+  it('count the views behind the shown one, but for a window of one and a strip too short to say it beside a name', () => {
+    expect([behindStrip(side(400), 2, measure), behindStrip(side(400), 0, measure)]).toEqual([2, 0])
+    expect([behindStrip(side(90), 2, measure), behindStrip(side(89), 2, measure)]).toEqual([2, 0])
+    expect([behindStrip(end(98), 2, measure), behindStrip(end(97), 2, measure)]).toEqual([2, 0])
+  })
+})
+
+describe('the undo key', () => {
+  const key = (more: object) => ({ key: 'z', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...more })
+
+  it('is Cmd+Z on macOS and Ctrl+Z elsewhere, in capitals too, and neither with another key', () => {
+    expect([isUndo(key({ metaKey: true }), true), isUndo(key({ ctrlKey: true, key: 'Z' }), false)]).toEqual([true, true])
+    for (const [more, mac] of [[{ ctrlKey: true }, true], [{ metaKey: true }, false], [{ metaKey: true, shiftKey: true }, true], [{ metaKey: true, ctrlKey: true }, true], [{ ctrlKey: true, altKey: true }, false], [{}, true], [{ metaKey: true, key: 'y' }, true]] as const) {
+      expect(isUndo(key(more), mac)).toBe(false)
+    }
   })
 })
 
