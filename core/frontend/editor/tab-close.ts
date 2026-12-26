@@ -5,7 +5,7 @@ import { takesBack } from './note-close.ts'
 import type { OpenNote } from './note-types.ts'
 import type { Notes } from './notes.ts'
 import type { EditorStore } from './store.ts'
-import { shownName } from './tab-name.ts'
+import { fileOf } from './tab-name.ts'
 
 // Closing a note's tab: what the page does as the notes let it go, what the row says after and the way back
 
@@ -106,7 +106,7 @@ export class TabClose {
   private say(note: OpenNote): void {
     clearTimeout(this.timer)
     this.last = note
-    this.parts.store.setClosed({ path: note.path, name: shownName(note.path) })
+    this.parts.store.setClosed({ path: note.path, name: fileOf(note.path) })
     this.timer = setTimeout(() => this.parts.store.setClosed(null), CLOSED_SAYS_MS)
   }
 

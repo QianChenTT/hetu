@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { StateStore } from '../../backend/boot/state.ts'
@@ -295,6 +296,69 @@ describe.skipIf(process.platform !== 'darwin')('the Edit menu\'s Undo and Redo o
     await until(async () => (await box.inputValue()) === 'x', 'the box typed again')
     expect(await note(editor).innerText()).toBe(typed)
   })
+})
+
+// Chromium keeps one undo list for the whole page, so an Undo takes back what was typed last anywhere, a note or another
+// box, even with typing left to undo where focus is, and moves focus there. The two ways a human undoes: the key,
+// and on macOS the Edit menu, which the driven key doesn't pass
+describe('Undo and Redo with nothing to undo where focus is', () => {
+  type Press = (app: ElectronApplication, editor: Page, which: 'Undo' | 'Redo') => Promise<void>
+  const ways: [string, Press][] = [
+    ['the key', (_app, editor, which) => editor.keyboard.press(which === 'Undo' ? 'ControlOrMeta+z' : 'ControlOrMeta+Shift+z')],
+    ...(process.platform === 'darwin' ? [['the Edit menu', (app: ElectronApplication, _editor: Page, which: 'Undo' | 'Redo') => pick(app, which)] as [string, Press]] : []),
+  ]
+  // What stands on the page beside the note: a box typed in, an empty one and a view that holds focus itself
+  const beside = (editor: Page) => editor.evaluate(() => {
+    for (const [name, label] of [['input', 'typed'], ['input', 'empty'], ['div', 'view']] as const) {
+      const element = document.body.appendChild(document.createElement(name))
+      element.setAttribute('aria-label', label)
+      element.tabIndex = 0
+    }
+  })
+  const places: [string, string][] = [['an empty text box', '[aria-label="empty"]'], ['a view', '[aria-label="view"]'], ['the title', '#title']]
+  const holds = (editor: Page, place: string) => editor.locator(place).evaluate(element => element === document.activeElement)
+  const typed = (editor: Page) => editor.locator('[aria-label="typed"]').inputValue()
+
+  it.each(ways.flatMap(([way, press]) => places.map(([where, place]) => [way, where, press, place] as const)))('by %s in %s leaves the note, another box and focus as they are', async (_way, _where, press, place) => {
+    const { app, editor } = await noted()
+    await openByHand(editor, 'Plans/One.md')
+    await beside(editor)
+    await editor.locator('[aria-label="typed"]').focus()
+    await editor.keyboard.type('box')
+    await note(editor).click()
+    await editor.keyboard.type('kept')
+    const text = await note(editor).innerText()
+    await editor.locator(place).focus()
+    // More than once, since the first may only move focus and the next then acts where it went
+    for (const which of ['Undo', 'Undo', 'Undo', 'Redo'] as const) {
+      await press(app, editor, which)
+      // Nothing says that nothing came of it, and the pick goes by way of main, so a moment for it to land
+      await sleep(300)
+      expect([await note(editor).innerText(), await typed(editor), await holds(editor, place)]).toEqual([text, 'box', true])
+    }
+    // The note's own Undo still knows what was typed in it
+    await note(editor).focus()
+    await press(app, editor, 'Undo')
+    await until(async () => !(await note(editor).innerText()).includes('kept'), 'the note without what was typed')
+    expect(await typed(editor)).toBe('box')
+  })
+})
+
+// The page's word to main for the window's own Undo or Redo, which it says for the Edit menu with focus in no note
+it('the window\'s own Undo and Redo are asked for by its own page alone', async () => {
+  const { app } = await noted()
+  const did = await app.evaluate(({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://editor/')!.webContents
+    const did: string[] = []
+    contents.undo = () => did.push('undo')
+    contents.redo = () => did.push('redo')
+    const frame = { url: 'hetu://editor/', parent: contents.mainFrame, detached: false, isDestroyed: () => false }
+    for (const senderFrame of [null, frame]) contents.ipc.emit('hetu:own-edit', { senderFrame }, 'undo')
+    did.push('own page')
+    for (const told of ['undo', 'redo', 'cut', null]) contents.ipc.emit('hetu:own-edit', { senderFrame: contents.mainFrame }, told)
+    return did
+  })
+  expect(did).toEqual(['own page', 'undo', 'redo'])
 })
 
 describe('macOS\'s edited dot', () => {

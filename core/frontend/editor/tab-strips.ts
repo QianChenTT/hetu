@@ -2,7 +2,7 @@ import { Layer, type OpenLayers } from '../ui/open-layers.ts'
 import type { Rect } from './drag.ts'
 import { lay } from './lay.ts'
 import type { TabLabel } from './tab-name.ts'
-import { arrange, disambiguated, middleCut, noteWidths, viewWidths, type Measure, type TabIn } from './tab-strip.ts'
+import { arrange, middleCut, noteWidths, viewWidths, type Measure, type TabIn } from './tab-strip.ts'
 
 // A strip of tabs as the window draws it, over the box its caller gives: its tabs hug their names and give way together and
 // the ones past the room go behind +n and a list the core draws. The layout places the strip and learns nothing of the
@@ -102,17 +102,16 @@ export class TabStrips {
   lay(strip: HTMLElement, tabs: readonly Tab[], box: Rect): void {
     const { measure } = this
     const ch = measure('0')
-    const names = disambiguated(tabs.flatMap(tab => (tab.title.kind === 'note' && tab.title.note !== null ? [tab.title.note.file] : [])))
-    let next = 0
     const sized = tabs.map(tab => {
-      if (tab.title.kind === 'view') return { tab, note: null, shown: '', ...viewWidths(tab.title.owner, tab.title.name, measure), fixed: 0, name: 0 }
+      if (tab.title.kind === 'view') return { tab, note: null, shown: '', ...viewWidths(tab.title.owner, tab.title.name, measure), fixed: 0, name: 0, folder: 0 }
       const note = tab.title.note
-      const shown = note === null ? '' : names[next++] as string
+      const shown = note?.short ?? ''
       return { tab, note, shown, ...noteWidths({ name: shown, folder: note?.folder ?? '', mark: note === null ? null : markOf(note) }, measure) }
     })
     // The room of the +n button and a cell before it
     const more = Math.ceil(measure(`[ +${tabs.length}… ]`)) + 1
-    // Only notes go behind +n. A view's tab is also what a person drags it by, so a strip of views keeps every one
+    // A view's tab is also what a person drags it by, so a strip of views only keeps every one. In a strip with notes in it
+    // a view may go behind +n as a note does
     const views = tabs.every(tab => tab.title.kind === 'view')
     const arranged = arrange(
       sized.map((each): TabIn => ({ id: each.tab.id, natural: each.natural, least: each.least, current: each.tab.current })),
@@ -122,7 +121,7 @@ export class TabStrips {
     this.laid.set(strip, widths)
     let left = box.left
     const hidden: Hidden[] = []
-    for (const { tab, note, shown, fixed, name } of sized) {
+    for (const { tab, note, shown, fixed, name, folder } of sized) {
       const width = widths.get(tab.id)
       if (width === undefined) {
         lay(tab.element, null)
@@ -131,8 +130,8 @@ export class TabStrips {
       }
       const span = note === null ? null : tab.element.querySelector<HTMLElement>('.tab-name')
       if (note !== null && span !== null) {
-        const folder = note.folder === '' ? 0 : measure(note.folder)
-        const cut = middleCut(shown, Math.max(name, width - fixed - folder), measure)
+        // The folder gives way first. In a tab held under its least the folder goes whole before the name is cut further
+        const cut = middleCut(shown, Math.max(width - fixed - folder, Math.min(name, width - fixed)), measure)
         if (span.textContent !== cut) span.textContent = cut
       }
       lay(tab.element, { left, top: tab.at.top, width, height: tab.at.height })
@@ -158,7 +157,10 @@ export class TabStrips {
         else open()
       })
       button.addEventListener('keydown', event => {
-        if (!event.isTrusted || event.key !== 'ArrowDown') return
+        if (!event.isTrusted) return
+        // An Enter still held from a pick would press the button again and open the list once more
+        if (event.repeat && event.key === 'Enter') return event.preventDefault()
+        if (event.key !== 'ArrowDown') return
         event.preventDefault()
         open()
       })
@@ -226,8 +228,9 @@ export class TabStrips {
     const key = JSON.stringify(held.hidden.map(each => [each.of, each.title]))
     if (list.element.dataset.drawn !== key) {
       list.element.dataset.drawn = key
-      // Rows drawn again keep the keys where they were
+      // Rows drawn again keep the keys on the same note's row, else at the same place
       const focused = [...list.element.children].indexOf(document.activeElement as Element)
+      const of = (list.element.children[focused] as HTMLElement | undefined)?.dataset.of
       list.element.replaceChildren(...held.hidden.map((each, at) => {
         const row = document.createElement('div')
         row.setAttribute('role', 'menuitem')
@@ -257,7 +260,10 @@ export class TabStrips {
         })
         return row
       }))
-      if (focused >= 0) (list.element.children[Math.min(focused, held.hidden.length - 1)] as HTMLElement).focus()
+      if (focused >= 0) {
+        const drawn = [...list.element.children] as HTMLElement[]
+        ;(drawn.find(row => row.dataset.of === of) ?? drawn[Math.min(focused, drawn.length - 1)])?.focus()
+      }
     }
     const at = held.button.getBoundingClientRect()
     list.element.style.left = `${Math.max(0, at.right - list.element.offsetWidth)}px`

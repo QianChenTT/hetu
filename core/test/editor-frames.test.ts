@@ -412,9 +412,12 @@ async function letIn(box: Rect | null = null) {
   const told: (string | null)[] = []
   // Each word to main with the number of the last press the page heard
   const seen: number[] = []
-  frames.onLetIn = (at, heard) => {
+  // And how many shortcuts main took out of a frame
+  const moved: number[] = []
+  frames.onLetIn = (at, heard, moves) => {
     told.push(at)
     seen.push(heard)
+    moved.push(moves)
   }
   const placed: FramePlaces[] = []
   frames.onPlaced = places => void placed.push(places)
@@ -433,13 +436,33 @@ async function letIn(box: Rect | null = null) {
   move(element)
   vi.advanceTimersByTime(0)
   expect(told).toEqual([url])
-  return { frames, told, seen, placed, view, move, press, element, body, note }
+  return { frames, told, seen, moved, placed, view, move, press, element, body, note }
 }
 
 describe('what main is told as focus moves', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
+  })
+
+  it('is that no frame is let in once main took a shortcut out of it, and nothing but a new press lets it in again', async () => {
+    const { frames, told, moved, move, press, element, note } = await letIn()
+    // A press of before, whose focus is still on its way, goes with it
+    press()
+    told.length = moved.length = 0
+    frames.shortcutTaken(1)
+    expect([told, moved]).toEqual([[null], [1]])
+    // The frame still holding focus isn't let in, nor one that takes it again
+    vi.advanceTimersByTime(100)
+    move(note)
+    move(element)
+    vi.advanceTimersByTime(100)
+    expect(told).toEqual([null])
+    move(note)
+    press()
+    move(element)
+    vi.advanceTimersByTime(0)
+    expect([told, moved]).toEqual([[null, url], [1, 1]])
   })
 
   it('tells main before any timer runs that focus landed on an element of the page, with a look at it already waiting or not', async () => {

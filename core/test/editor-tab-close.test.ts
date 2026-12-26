@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OpenNote } from '../frontend/editor/note-types.ts'
 import { EditorStore } from '../frontend/editor/store.ts'
 import { CLOSED_SAYS_MS, closesTab, TabClose } from '../frontend/editor/tab-close.ts'
-import { encodeName } from '../frontend/editor/tab-name.ts'
 
 // What closing a note's tab does to the page, in its order, over notes that close at once, stay or wait
 
@@ -14,7 +13,7 @@ function made(paths: Record<string, { path: string, dirty?: boolean }>, current:
   const views = new Set(open.keys())
   const store = new EditorStore(id => {
     const note = open.get(id)
-    return note === undefined ? null : encodeName({ path: note.path, unsaved: note.dirty, gone: note.gone })
+    return note === undefined ? null : { path: note.path, unsaved: note.dirty, gone: note.gone }
   })
   for (const id of open.keys()) store.noteChanged(id)
   store.setCurrent(current)
@@ -74,7 +73,7 @@ describe('closing a note\'s tab', () => {
     const { tabs, did, store } = made(three, 'n1')
     await tabs.close('n3')
     expect(did).toEqual(['destroy n3', 'closed n3, open n1,n2', 'forget n3'])
-    expect(store.snapshot().names.has('n3')).toBe(false)
+    expect(store.snapshot().labels.has('n3')).toBe(false)
   })
 
   it('leaves no note current once the last one closed, focus off what went', async () => {
@@ -168,7 +167,7 @@ describe('what the row says of a tab that closed', () => {
     Object.assign(open.get('n1')!, { stored: draft })
     await tabs.close('n1')
     did.length = 0
-    open.set('again x/a.md', { gone: false, dirty: false, version: 'v', draft } as unknown as OpenNote)
+    open.set('again x/a.md', { path: 'x/a.md', gone: false, dirty: false, version: 'v', draft } as unknown as OpenNote)
     await tabs.reopen()
     expect(did).toEqual(['show again x/a.md', 'current again x/a.md', 'restore again x/a.md'])
     expect(store.snapshot().closed).toBeNull()
@@ -180,7 +179,7 @@ describe('what the row says of a tab that closed', () => {
   it('leaves another draft an offer', async () => {
     const { tabs, did, open } = made(dirty, 'n1')
     await tabs.close('n1')
-    open.set('again x/a.md', { gone: false, dirty: false, version: 'v', draft: { path: 'x/a.md', base: 'v', text: 'other', at: 9, edits: [] } } as unknown as OpenNote)
+    open.set('again x/a.md', { path: 'x/a.md', gone: false, dirty: false, version: 'v', draft: { path: 'x/a.md', base: 'v', text: 'other', at: 9, edits: [] } } as unknown as OpenNote)
     await tabs.reopen()
     expect(did.some(each => each.startsWith('restore'))).toBe(false)
   })

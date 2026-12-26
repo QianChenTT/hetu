@@ -300,8 +300,8 @@ body { display: flex; flex-direction: column; }
 /* The layout's own boxes under the tabs, which draw nothing: its fold button beside them still does */
 #base [role="tablist"] > div { visibility: hidden; }
 
-/* A note's tab keeps its name and its status word and gives the folder way first. A name is cut in the middle by the
-   strip, to its tab's width */
+/* A note's tab keeps its name and its status word and gives the folder way first: the folder alone shrinks here. A name
+   is cut in the middle by the strip, to its tab's width */
 .hetu-title .tab-folder { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .hetu-title .tab-folder + .tab-name { margin-left: -1ch; }
@@ -309,7 +309,7 @@ body { display: flex; flex-direction: column; }
 .hetu-title .tab-name,
 #tab-more-list .tab-name { unicode-bidi: isolate; }
 
-.hetu-title .tab-name { flex: 0 1 auto; min-width: 0; margin-right: 1ch; overflow: hidden; }
+.hetu-title .tab-name { flex: none; margin-right: 1ch; }
 
 .hetu-title .tab-mark { flex: none; }
 
@@ -329,7 +329,12 @@ body { display: flex; flex-direction: column; }
    in */
 .tab-more { z-index: 2; }
 
-#tab-more-list { position: fixed; z-index: 4; overflow-y: auto; }
+#tab-more-list { position: fixed; z-index: 4; max-width: min(64ch, 100%); overflow-y: auto; }
+
+/* A row keeps its status word in sight, so the name gives way */
+#tab-more-list .tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+#tab-more-list .tab-mark { flex: none; }
 
 #tab-more-list [role="menuitem"] { gap: 1ch; }
 
@@ -337,6 +342,35 @@ body { display: flex; flex-direction: column; }
 
 /* A view that isn't running keeps its place and says so */
 .hetu-down { padding: 8px 2ch; color: var(--t70); background: var(--g); }
+
+/* What hetu gave focus to as it opened a view by its shortcut: hetu's own ring over any style of the plugin's, in fixed
+   colors no theme reaches, light inside dark so one of them shows on any background */
+.hetu-shortcut-focus:focus {
+  outline: 2px solid #1a5fb4 !important;
+  outline-offset: -2px !important;
+  box-shadow: inset 0 0 0 3px #ffffff !important;
+}
+
+/* The input hetu's focus is in, over everything its view draws, whose z-index ends at 9, and solid. The boxes around it
+   don't stack by themselves, so none holds it under another (lifted-input.ts) */
+.hetu-shortcut-view * {
+  transition: none !important;
+}
+
+.hetu-shortcut-around {
+  opacity: 1 !important;
+  z-index: auto !important;
+}
+
+.hetu-shortcut-input {
+  opacity: 1 !important;
+  z-index: 10 !important;
+  pointer-events: auto !important;
+}
+
+.hetu-shortcut-unplaced {
+  position: relative !important;
+}
 
 /* Plugin nodes: text stays inside its own box when it reorders, slots clip what they hold */
 .hetu-text { unicode-bidi: isolate; }

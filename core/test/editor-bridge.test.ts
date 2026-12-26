@@ -1,7 +1,8 @@
 import { ChangeSet, Text } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
 import type { Mark } from '../api/editor.ts'
-import { CORE_KEYS, Drawer, type Instance, type PortLike, RESERVED_KEYS } from '../frontend/editor/bridge.ts'
+import { CORE_KEYS, RESERVED_KEYS } from '../api/keys.ts'
+import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.ts'
 import { MARKS_PER_SECOND, MAX_MARK_SETS, MAX_MARKS, READ_CHARS_PER_SECOND } from '../api/editor.ts'
 import { HELD_MS, MAX_HELD_EDITS } from '../frontend/editor/compose-hold.ts'
 import type { Later } from '../api/ui-limits.ts'
@@ -770,9 +771,9 @@ describe("the bridge's drawer end", () => {
     expect(await alpha.call('editor.bind', { bindings: [{ key, command: 'grab' }] })).toMatchObject({ ok: false, refusal: { code: 'invalid' } })
   })
 
-  it.each(['Mod-/', 'Mod-Shift-/', 'Ctrl-/', 'Mod-s', 'Mod-q', 'Mod-c', 'Mod-x', 'Mod-v', 'Mod-z', 'Mod-y', 'Mod-Shift-z', 'Mod-a',
+  it.each(['Mod-/', 'Mod-Shift-/', 'Ctrl-/', 'Mod-s', 'Mod-q', 'Mod-c', 'Mod-x', 'Mod-v', 'Mod-z', 'Mod-y', 'Mod-Shift-z', 'Mod-a', 'Mod-1',
     'Mod-w', 'Ctrl-w', 'Ctrl-Tab', 'Ctrl-Shift-Tab', 'Mod-Shift-t'])(
-    'refuses a binding on %s, a core key or one the editor or the tabs keep, and never fires one',
+    'refuses a binding on %s, a core key, one the editor or the tabs keep or one kept for hetu, and never fires one',
     async key => {
       const { drawer } = started({ alpha: { verbs: ['ui.command'] } })
       const alpha = port()

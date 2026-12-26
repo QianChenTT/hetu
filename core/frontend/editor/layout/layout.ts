@@ -1,5 +1,6 @@
 import type { LayoutState, LayoutView, NodeEventType, UiNode } from '../../../api/ui.ts'
 import { type Arrangement, type Column, columnViews, dropView, emptyArrangement, keyOf, place, rank, skeleton, splitColumns, STRIP } from './arrange.ts'
+import { Covered } from './covered.ts'
 import { BOTTOM_MIN, fit, fitItems, ITEM_MIN, RAIL, ROW_PADDING, type Side, sideMin } from './fit.ts'
 import { MoreRow } from './more-row.ts'
 import { COLUMNS, readColumns } from './stored-columns.ts'
@@ -49,6 +50,7 @@ export function startLayout(options: LayoutOptions): Layout {
   const moreRow = new MoreRow()
   // A side the human opened from its rail, which folds last
   let opened: Side | null = null
+  const covered = new Covered()
   let counter = 0
   // The columns the last skeleton split, in order, for a resize's sizes
   let split: string[] = []
@@ -182,13 +184,12 @@ export function startLayout(options: LayoutOptions): Layout {
     open(instance) {
       const key = loadedKey(instance)
       if (key === null) return
-      arrangement.hidden = arrangement.hidden.filter(each => each !== key)
-      arrangement = place(arrangement, state?.views ?? [])
+      arrangement = place({ ...arrangement, hidden: arrangement.hidden.filter(each => each !== key) }, state?.views ?? [])
       const column = arrangement.places[key]?.column
       if (column !== undefined) {
-        arrangement.active[column] = key
-        if ((column === 'left' || column === 'right') && folded.has(column)) opened = column
-        if (column === 'bottom') arrangement.bottom = { ...arrangement.bottom, open: true }
+        arrangement = covered.show(arrangement, key, column)
+        // Its side folds last, one that held nothing before too
+        if (column === 'left' || column === 'right') opened = column
       }
       shown(key)
       save()
@@ -199,6 +200,7 @@ export function startLayout(options: LayoutOptions): Layout {
       const key = loadedKey(instance)
       if (key === null) return
       if (!arrangement.hidden.includes(key)) arrangement.hidden = [...arrangement.hidden, key]
+      arrangement = covered.putBack(arrangement, key)
       save()
       draw()
     },

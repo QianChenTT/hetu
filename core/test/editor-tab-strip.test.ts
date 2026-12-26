@@ -61,6 +61,7 @@ describe('the widths a tab takes and gives way to', () => {
     expect(short.least).toBe(short.natural)
     expect(short.name).toBe(4 * 7)
     const foldered = noteWidths({ name: 'Plan', folder: 'a long folder name/', mark: null }, measure)
+    expect(foldered.folder).toBe(4 * 7)
     expect(foldered.natural - short.natural).toBe(19 * 7)
     expect(foldered.least - short.least).toBe(4 * 7)
   })
@@ -128,5 +129,15 @@ describe('arrange', () => {
     const got = arrange([tab('a', 300, true, 260), tab('b', 300, false, 260)], 200, 40)
     expect(got.shown).toEqual([{ id: 'a', width: 160 }])
     expect(got.hidden).toEqual(['b'])
+  })
+
+  it('reads each tab a number of times that does not grow with the tabs, however many go behind +n', () => {
+    let reads = 0
+    const tabs = Array.from({ length: 400 }, (_, at) => ({
+      id: `n${at}`, natural: 150, current: at === 399, get least() { reads++; return 84 },
+    }))
+    const got = arrange(tabs, 400, 50)
+    expect(got.hidden.length).toBeGreaterThan(390)
+    expect(reads).toBeLessThan(400 * 20)
   })
 })

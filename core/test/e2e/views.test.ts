@@ -7,7 +7,7 @@ import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { DRAWN } from '../waits.ts'
-import { cleanup, editorPage, launch, logged, temp, tick, until, workersPage, openByHand, writeOpener, resize, noteTab, pickTab } from './helpers.ts'
+import { cleanup, editorPage, launch, logged, temp, tick, until, workersPage, openByHand, writeOpener, resize, noteTab, pickTab, slowReads } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -775,6 +775,172 @@ describe('note tabs past the room of their strip', () => {
     await until(async () => (await list.count()) === 1)
     await editor.locator('.editor:not([hidden]) .cm-content').click()
     await until(async () => (await list.count()) === 0)
+  })
+
+  const eight = Array.from({ length: 8 }, (_, at) => `a note with a long name ${at}.md`)
+  const inBody = (editor: Page) => editor.evaluate(() => (document.activeElement as HTMLElement).title || document.activeElement!.className || document.activeElement!.tagName)
+  const rows = (editor: Page) => editor.locator('#tab-more-list [role="menuitem"]')
+  const focusedRow = (editor: Page) => editor.evaluate(() => (document.activeElement as HTMLElement).dataset.of ?? null)
+
+  // Eight notes open in a window too narrow for their tabs, the one named current
+  async function crowded(current: number, setup: Setup = {}) {
+    const made = await started({ ...setup, notes: { ...Object.fromEntries(eight.map(name => [name, name])), ...setup.notes } })
+    await resize(made.app, made.editor, 1100)
+    for (const name of eight) await open(made.editor, name)
+    await open(made.editor, eight[current]!)
+    const more = made.editor.locator('#editors .tab-more')
+    await until(async () => (await more.count()) === 1)
+    return { ...made, more, list: made.editor.locator('#tab-more-list') }
+  }
+
+  it('hands no key pressed in the list to a plugin\'s binding', async () => {
+    const granted: Capability[] = [{ type: 'ui.view' }, { type: 'ui.command' }]
+    const { app, editor, more, list } = await crowded(7, { plugins: { quick: { granted, manifest: { views: view('list') } } } })
+    const worker = await pluginWorker(app, 'quick')
+    await drive(worker, async scope => {
+      const on = (scope.ctx.editor.on as unknown as (topic: string, listener: (event: { topic: string }) => void) => void).bind(scope.ctx.editor)
+      on('command', event => scope.heard.push(event))
+      await scope.ctx.editor.bind!([{ key: 'Mod-p', command: 'show' }])
+    })
+    const commands = async () => (await heard(worker)).filter(event => event.topic === 'editor.command').length
+    await more.click()
+    await until(async () => (await focusedRow(editor)) !== null)
+    await editor.keyboard.press('ControlOrMeta+p')
+    // The same key on the button outside the list reaches the plugin. Only that press does
+    await editor.keyboard.press('Escape')
+    await until(async () => (await list.count()) === 0)
+    await editor.locator('#views').focus()
+    await editor.keyboard.press('ControlOrMeta+p')
+    await until(async () => (await commands()) > 0)
+    expect(await commands()).toBe(1)
+  })
+
+  it('closes the list as a slow open shows its note, so no key is typed under the list', async () => {
+    const { app, editor, more, list } = await crowded(7, { notes: { 'slow.md': 'slow' } })
+    await slowReads(app, 2000)
+    await editor.locator('#editors').getByRole('button', { name: 'slow.md', exact: true }).click()
+    await more.click()
+    await until(async () => (await list.count()) === 1)
+    await until(async () => (await editor.locator('#title').innerText()) === 'slow.md')
+    expect(await list.count()).toBe(0)
+  })
+
+  it('doesn\'t open the list again for an Enter still held on the button', async () => {
+    const { editor, more, list } = await crowded(7)
+    await more.focus()
+    await editor.keyboard.down('Enter')
+    await until(async () => (await list.count()) === 1)
+    await editor.keyboard.press('Escape')
+    await until(async () => more.evaluate(element => element === document.activeElement))
+    // The key is still down, so this one repeats
+    await editor.keyboard.down('Enter')
+    // A press opens the list at once, so 100 ms with no list is one that was never opened
+    await tick(100)
+    expect(await list.count()).toBe(0)
+    await editor.keyboard.up('Enter')
+  })
+
+  it('moves focus to the current tab from a tab or a +n button that goes away, never to the page', async () => {
+    const names = eight.slice(0, 4)
+    const { app, editor } = await started({ notes: Object.fromEntries(names.map(name => [name, name])) })
+    await resize(app, editor, 1600)
+    for (const name of names) await open(editor, name)
+    const more = editor.locator('#editors .tab-more')
+    await until(async () => (await more.count()) === 0)
+    await noteTab(editor, names[0]!).focus()
+    await resize(app, editor, 800)
+    await until(async () => (await more.count()) === 1)
+    await until(async () => !(await noteTab(editor, names[0]!).isVisible()))
+    await until(async () => (await inBody(editor)) === names[3], 'focus on the current tab, its own tab behind +n')
+    await more.focus()
+    await resize(app, editor, 1600)
+    await until(async () => (await more.count()) === 0)
+    await until(async () => (await inBody(editor)) === names[3], 'focus on the current tab, the button gone')
+  })
+
+  it('keeps focus on the same note\'s row as the window narrows and notes change under the open list', async () => {
+    const granted: Capability[] = [...viewer, { type: 'luoshu.read', paths: ['**'] }, { type: 'ui.edit', paths: ['**'] }]
+    const { app, editor, more, list } = await crowded(0, { notes: { 'later.md': 'later' }, plugins: { rows: { granted, manifest: { views: view('rows') } } } })
+    const worker = await pluginWorker(app, 'rows')
+    await more.click()
+    await until(async () => (await focusedRow(editor)) !== null)
+    const at = await focusedRow(editor)
+    const count = await rows(editor).count()
+    await resize(app, editor, 800)
+    await until(async () => (await rows(editor).count()) > count)
+    expect(await focusedRow(editor)).toBe(at)
+    // A note behind +n is edited and another opens behind the current one
+    await drive(worker, async scope => {
+      const open = await scope.ctx.editor.instances!() as { instance: string, version: number, path: string }[]
+      const last = open.find(each => each.path.endsWith('7.md'))!
+      // The note's text is its file name, 28 long
+      await scope.ctx.editor.edit!(last.instance, last.version, [[0, 'x'], 28])
+      await scope.ctx.editor.open!('later.md')
+    })
+    await until(async () => (await rows(editor).filter({ hasText: 'later' }).count()) === 1)
+    await until(async () => (await rows(editor).filter({ hasText: 'name 7' }).locator('.tab-unsaved').count()) === 1)
+    expect(await focusedRow(editor)).toBe(at)
+    expect(await list.count()).toBe(1)
+  })
+
+  it('closes the list at a press in a plugin\'s frame', async () => {
+    const plugins = {
+      board: {
+        granted: viewer, files: { 'board.html': '<!doctype html><p>frame</p>' },
+        manifest: { entries: { worker: 'worker.js', frames: { board: 'board.html' } }, views: { board: { title: 'Board', kind: 'view', frame: 'board' } } },
+      },
+    }
+    const { editor, more, list } = await crowded(7, { plugins })
+    const frame = editor.locator('#editors iframe')
+    await until(async () => frame.isVisible())
+    await more.click()
+    await until(async () => (await list.count()) === 1)
+    await frame.click()
+    await until(async () => (await list.count()) === 0)
+  })
+
+  it('keeps a long name\'s status word in sight in the list', async () => {
+    const long = `${'a very long name '.repeat(12)}.md`
+    const { app, editor } = await started({ notes: { [long]: 'long', ...Object.fromEntries(eight.map(name => [name, name])) } })
+    await resize(app, editor, 1100)
+    await open(editor, long)
+    await editor.keyboard.type('x')
+    for (const name of eight) await open(editor, name)
+    await editor.locator('#editors .tab-more').click()
+    const row = rows(editor).filter({ hasText: 'a very long name' })
+    const mark = (await row.locator('.tab-mark').boundingBox())!
+    const box = (await editor.locator('#tab-more-list').boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(1100)
+    expect(mark.x + mark.width).toBeLessThanOrEqual(box.x + box.width)
+  })
+
+  it('keeps a name whole and lets its folder give way, two notes sharing a file name', async () => {
+    const paths = ['Meeting notes for the client/Plan of the quarter.md', 'Weekly review of everything/Plan of the quarter.md']
+    const { app, editor, folder } = await started({})
+    for (const each of paths) {
+      await mkdir(path.join(folder, path.dirname(each)))
+      await writeFile(path.join(folder, each), each)
+    }
+    await resize(app, editor, 900)
+    for (const each of paths) await open(editor, each)
+    const measured = () => editor.locator('[data-hetu-tab^="n"]:not([hidden])').evaluateAll(tabs => tabs.map(tab => {
+      const cut = (part: string) => tab.querySelector(part)!.scrollWidth > tab.querySelector(part)!.clientWidth
+      return { name: tab.querySelector('.tab-name')!.textContent, nameClipped: cut('.tab-name'), folderClipped: cut('.tab-folder') }
+    }))
+    await until(async () => (await measured()).some(each => each.folderClipped), 'a folder giving way')
+    const picture = process.env.HETU_TAB_PICTURE
+    if (picture !== undefined) await editor.screenshot({ path: picture })
+    for (const each of await measured()) expect(each).toMatchObject({ name: 'Plan of the quarter', nameClipped: false })
+  })
+
+  it('draws a mark that sets the direction of text as U+FFFD in the tab, as the window\'s title does', async () => {
+    const odd = 'a\u202eb.md'
+    const { editor } = await started({ notes: { [odd]: 'odd' } })
+    await open(editor, odd)
+    await until(async () => (await noteTab(editor, odd).count()) === 1)
+    expect(await noteTab(editor, odd).locator('.tab-name').textContent()).toBe('a\ufffdb')
+    await until(async () => (await editor.title()) === 'a\ufffdb - hetu')
   })
 })
 

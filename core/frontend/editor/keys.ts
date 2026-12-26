@@ -1,5 +1,11 @@
+import { keyName, type Pressed } from '../../api/keys.ts'
+
 // What the keys mean in the editor window's tab strips and on its dividers, with no DOM, which the drawer and the layers
 // drive. Plain keys only: no Ctrl or Alt shortcut is bound here
+
+// The key as plugins' bindings name it, null for one they never hear: while an input method composes a key is its own, as
+// an arrow picking a candidate is
+export const bindingKey = (event: Pressed & { isComposing: boolean }, mac: boolean): string | null => event.isComposing ? null : keyName(event, mac)
 
 // How far one press of an arrow key moves a divider, in pixels
 export const DIVIDER_STEP = 20
