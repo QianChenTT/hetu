@@ -309,6 +309,17 @@ describe('the key that closes the current tab', () => {
     expect(closesTab(key({ ctrlKey: true, key: 'ц', code: 'KeyW' }), false)).toBe(true)
   })
 
+  it.each([
+    ['Dvorak, whose key there types a comma', ',', false, false],
+    ['Dvorak on macOS', ',', true, false],
+    ['Bépo, whose key there types é', 'é', false, false],
+    ['Hebrew on Windows, whose key there types an apostrophe', "'", false, true],
+    ['Hebrew on macOS, which types w under Cmd', 'w', true, true],
+    ['an apostrophe on macOS', "'", true, false],
+  ])('on the physical W of %s: %s, macOS %s, closes %s', (_layout, typed, mac, closes) => {
+    expect(closesTab(key({ ...mac ? { metaKey: true } : { ctrlKey: true }, key: typed }), mac)).toBe(closes)
+  })
+
   it('closes the current tab once however long it is held, is taken with none open and does nothing for a script\'s event', async () => {
     const { tabs, did, store } = made(three, 'n1')
     const press = (event: object = {}) => {
