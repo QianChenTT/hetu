@@ -6,6 +6,7 @@ import type { Rect } from './drag.ts'
 import { closesFocusedTab, picksTab, tabTarget } from './keys.ts'
 import { lay } from './lay.ts'
 import { STRIP_IDS } from './layout/arrange.ts'
+import { columnsSource, type Placeholder, placeholdersOf } from './layout/window-source.ts'
 import type { TabLabel } from './tab-name.ts'
 import { drawTitle, type Tab, TabStrips, type TitleText } from './tab-strips.ts'
 import { LAYOUT_OWNER, SKELETON, type UiPort } from './ui-port.ts'
@@ -59,6 +60,8 @@ type Hooks = {
   closeNote(instance: string): void
   // Placing changed what the layout plans from
   state(state: Omit<LayoutState, 'views' | 'editors' | 'current'>): void
+  // The layout answered places nothing can be laid over, so the plain layout draws, placed by the time this is over
+  placesRefused(err: unknown): void
   // Placing showed a view or took one away, which the views menu says
   viewsShownChanged(): void
   // The tab or +n that held focus went: focus to the tab given, else, with none left, to the note, as the page's own move
@@ -82,7 +85,7 @@ export class Layers {
   private readonly waiting = new Set<string>()
   private readonly plain: HTMLElement
   // The plain arrangement's placeholders and the views they were made for
-  private plainHeld: { node: UiNode, element: HTMLElement }[] = []
+  private plainHeld: Placeholder[] = []
   private plainKey = ''
   private queued = false
   // Each strip's title elements in the order drawn, which the arrow keys move along
@@ -181,20 +184,28 @@ export class Layers {
     return shown
   }
 
-  // Everything laid out again: what the base layer holds, each view in its slot, each lifted element over its box
+  // Everything laid out again by what lays out the windows: the columns, or the plain layout while they can't
   place(): void {
+    const skeleton = this.ui.drawing() !== null ? this.skeleton : null
+    if (skeleton === null) return this.placeIn(null, this.plain, this.ensurePlain())
+    const windows = columnsSource(skeleton)
+    let placeholders: Placeholder[]
+    try {
+      placeholders = placeholdersOf(windows)
+    } catch (err) {
+      return this.hooks.placesRefused(err)
+    }
+    this.placeIn(skeleton, windows.root, placeholders)
+  }
+
+  // What the base layer holds, each view in its slot, each lifted element over its box
+  private placeIn(skeleton: TreeView | null, top: HTMLElement, placeholders: Placeholder[]): void {
     const { base, stage } = this.parts
     // A tab or +n that holds focus, which this placing may hide or take away
     const focused = document.activeElement as HTMLElement | null
-    const skeleton = this.ui.drawing() !== null ? this.skeleton : null
-    const top = skeleton === null ? this.plain : skeleton.root
     if (base.firstElementChild !== top || base.childElementCount !== 1) base.replaceChildren(top)
     const stageBox = stage.getBoundingClientRect()
-    const box = (element: HTMLElement): Rect => {
-      const at = element.getBoundingClientRect()
-      return { left: at.left - stageBox.left, top: at.top - stageBox.top, width: at.width, height: at.height }
-    }
-    const placeholders = skeleton === null ? this.ensurePlain() : [...skeleton.placeholders.values()]
+    const box = (element: HTMLElement): Rect => boxIn(stageBox, element)
 
     // Views over their slots in the lifted layer, frames among them. Items share a box of the drawer's over theirs
     const shown = new Map<string, Rect>()
@@ -310,14 +321,14 @@ export class Layers {
   // With no layout drawing, the drawer's own plain arrangement: every view in one column, each under its title, the
   // items under them and the editor beside them. A view, a file list or a quick open, works before the layout drew and
   // after it fails. Made again only when the views change
-  private ensurePlain(): { node: UiNode, element: HTMLElement }[] {
+  private ensurePlain(): Placeholder[] {
     const all = this.ui.views.all()
     const views = all.filter(held => held.spec.kind !== 'item').sort((a, b) => this.rankOf(a.owner, a.view) - this.rankOf(b.owner, b.view))
     const items = all.some(held => held.spec.kind === 'item')
     const key = JSON.stringify([views.map(held => held.instance), items])
     if (key === this.plainKey) return this.plainHeld
     this.plainKey = key
-    const made: { node: UiNode, element: HTMLElement }[] = []
+    const made: Placeholder[] = []
     // A placeholder's element, kept with its node among the ones made
     const placeholder = (className: string, node: UiNode) => {
       const element = document.createElement('div')
@@ -423,7 +434,7 @@ export class Layers {
 
   // Each title the layout placed, drawn over its place and set up as a tab, the ids of those drawn. The titles of a strip
   // are laid by the strip over its box, any other over its own
-  private layTitles(placeholders: { node: UiNode, element: HTMLElement }[], skeleton: TreeView | null, box: (element: HTMLElement) => Rect, selected: (of: string) => boolean): Set<string> {
+  private layTitles(placeholders: Placeholder[], skeleton: TreeView | null, box: (element: HTMLElement) => Rect, selected: (of: string) => boolean): Set<string> {
     const titled = new Set<string>()
     const tabs: { element: HTMLElement, place: HTMLElement, selected: boolean }[] = []
     const rows = new Map<HTMLElement, { tabs: Tab[], places: HTMLElement[] }>()
@@ -529,11 +540,14 @@ export class Layers {
   zones(): { zone: string, rect: Rect, element: HTMLElement }[] {
     if (this.skeleton === null || this.ui.drawing() === null) return []
     const stageBox = this.parts.stage.getBoundingClientRect()
-    return [...this.skeleton.zones].map(([zone, element]) => {
-      const at = element.getBoundingClientRect()
-      return { zone, element, rect: { left: at.left - stageBox.left, top: at.top - stageBox.top, width: at.width, height: at.height } }
-    })
+    return [...this.skeleton.zones].map(([zone, element]) => ({ zone, element, rect: boxIn(stageBox, element) }))
   }
+}
+
+// An element's box as the stage measures it
+function boxIn(stageBox: DOMRect, element: HTMLElement): Rect {
+  const at = element.getBoundingClientRect()
+  return { left: at.left - stageBox.left, top: at.top - stageBox.top, width: at.width, height: at.height }
 }
 
 function sizeOf(rect: Rect | undefined): { width: number, height: number } | null {

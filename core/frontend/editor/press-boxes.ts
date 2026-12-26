@@ -4,11 +4,13 @@ import type { FramePlace } from '../../api/ui-limits.ts'
 // runs in tests. The frames sit in the lifted layer with the views, the titles and the editors. A box drawn later in
 // that layer, or anything drawn over the layer, takes a press inside it before a frame under it does. Nothing here
 // lists the page's widgets: the boxes are read from the page as it is drawn, so a menu, a popover or a dialog added
-// later counts without a word here. Where reading the page leaves a doubt the box is taken as wider, never narrower,
-// since a box too wide only ends a frame's let-in early
+// later counts without a word here. Where reading the page leaves a doubt the box of anything but a frame is taken as
+// wider, never narrower, since a box too wide only ends a frame's let-in early. A frame's own is no wider than what is
+// seen of it, or a press beside that would keep it let in
 
 // The computed style a box is read from
 export type Styled = Pick<CSSStyleDeclaration, 'display' | 'position' | 'pointerEvents' | 'visibility' | 'overflowX' | 'overflowY' | 'contain' | 'zIndex'>
+  & Partial<Pick<CSSStyleDeclaration, 'clipPath' | keyof typeof uncut>>
 type Edges = { left: number, top: number, right: number, bottom: number }
 
 const everywhere: Edges = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity }
@@ -34,6 +36,25 @@ export const inTopLayer = (element: Element): boolean => topLayerSelectors.some(
   }
 })
 const clipsAll = (styled: Styled) => /\b(paint|strict|content)\b/.test(styled.contain ?? '')
+// What a frame, or an element holding one, has as its computed style while nothing but clip-path and overflow cuts it
+// and its box is measured in the page's own pixels, unturned
+const uncut = { clip: 'auto', borderRadius: '0px', transform: 'none', rotate: 'none', scale: 'none', zoom: '1' } as const
+const insetPx = /^inset\((-?[\d.]+px(?: -?[\d.]+px){0,3})\)$/
+
+// The part of seen that element's own cuts leave, null where they can't be read: any clip-path but an inset in pixels,
+// which is what the page itself cuts with, or a style that cuts, turns or scales otherwise
+function cutBy(seen: Edges, element: Element, styled: Styled): Edges | null {
+  if (Object.entries(uncut).some(([name, value]) => (styled[name as keyof typeof uncut] ?? value) !== value)) return null
+  const box = edgesOf(element)
+  const shown = clipsAll(styled) || styled.overflowX !== 'visible' || styled.overflowY !== 'visible' ? within(seen, box) : seen
+  const clipPath = styled.clipPath ?? 'none'
+  if (clipPath === 'none') return shown
+  const insets = insetPx.exec(clipPath)?.[1]?.split(' ').map(Number.parseFloat)
+  if (insets === undefined) return null
+  // Sides left out are as CSS fills them in
+  const [top = 0, side = top, bottom = top, other = side] = insets
+  return within(shown, { left: box.left + other, top: box.top + top, right: box.right - side, bottom: box.bottom - bottom })
+}
 
 // Every box from the frames' layer up, the lowest first. lifted is the layer holding the frames, laid over the whole
 // stage that clips it, urlOf names the frame an element is, null for anything else
@@ -48,9 +69,20 @@ export function placesOf(lifted: Element, urlOf: (element: Element) => string | 
   const drawn = [...lifted.children].map((element, at) => ({ element, at, styled: style(element) }))
     .filter(({ styled }) => styled.display !== 'none')
     .sort((a, b) => zOf(a.styled) - zOf(b.styled) || a.at - b.at)
-  for (const { element } of drawn) {
+  // What the layer and all that holds it leave to see of a frame, null where that can't be read
+  let open: Edges | null = clip
+  if (drawn.some(({ element }) => urlOf(element) !== null)) {
+    for (let holder: Element | null = lifted; holder !== null && open !== null; holder = holder.parentElement) open = cutBy(open, holder, style(holder))
+  }
+  for (const { element, styled } of drawn) {
     const edges = within(edgesOf(element), clip)
-    if (!empty(edges)) boxes.push(placeOf(urlOf(element), edges))
+    const url = urlOf(element)
+    const seen = url === null || open === null ? null : cutBy(within(edges, open), element, styled)
+    // A frame of which that can't be read has no box of its own, so any press ends its let-in, and stands over what is
+    // under it as anything else does
+    if (url !== null && seen !== null) {
+      if (!empty(seen)) boxes.push(placeOf(url, seen))
+    } else if (!empty(edges)) boxes.push(placeOf(null, edges))
   }
   // Over the layer: what the stage holds drawn above it, then the rest of the page outside the stage, which the stage
   // doesn't clip. Anything outside it is taken as drawn over the frames, which the frames' own clip makes so where they

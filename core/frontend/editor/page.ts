@@ -161,6 +161,7 @@ function start(bridge: WindowBridge): void {
           ui.state({ ...geometry, views: ui.views.list(settings.value.favorites), editors: views.ids(), current: views.current() })
           shortcutViews.placed()
         },
+        placesRefused: err => ui.placesRefused(err),
         viewsShownChanged: () => drawMenuSoon(),
         restFocus: tab => moveFocus('rest', () => (tab === null ? focusNote() : tab.focus())),
       },
