@@ -98,6 +98,28 @@ describe('the open notes as another notes folder is picked', () => {
     expect(await text(school)).toBe(SAME)
   })
 
+  // The note changed outside hetu, so the save as the folder goes is refused and the text stays a draft
+  it('leave a text that couldn\'t be saved as a draft of their own folder, offered on the way back and not in the one picked', async () => {
+    const { app, editor, work, school, text, drafts } = await started()
+    await until(async () => (await drafts()).includes(`${SAME}${TYPED}`))
+    await writeFile(path.join(work, 'todo.md'), 'changed outside')
+    await picked(await pick(app, editor, school), school)
+    await until(async () => (await tabs(editor)) === 0 && (await title(editor)) === 'No note open')
+    expect(await drafts()).toEqual([`${SAME}${TYPED}`])
+    await openByHand(editor, 'todo.md')
+    expect([await shown(editor), await editor.locator('#note-bar').isVisible()]).toEqual([SAME, false])
+    await picked(await pick(app, editor, work), work)
+    await until(async () => (await title(editor)) === 'todo.md')
+    const bar = editor.locator('#note-bar')
+    await until(async () => (await bar.innerText()).includes('A draft of this note from'))
+    await bar.getByRole('button', { name: 'Restore' }).click()
+    await until(async () => (await shown(editor)) === `${SAME}${TYPED}`)
+    await editor.keyboard.press('ControlOrMeta+s')
+    await until(async () => (await text(work)) === `${SAME}${TYPED}`)
+    expect(await text(school)).toBe(SAME)
+    await until(async () => (await drafts()).length === 0)
+  })
+
   it('stay closed when the page loads again in the middle of the wait', async () => {
     const { app, editor, work, school, text, drafts } = await started()
     await until(async () => (await drafts()).includes(`${SAME}${TYPED}`))

@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DRAFT_GRACE_CAP_MS } from '../backend/runtime/quit.ts'
-import { draftKey } from '../frontend/editor/drafts.ts'
+import { draftKey, LIST } from '../frontend/editor/drafts.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
 import { HELD_MS } from '../frontend/editor/compose-hold.ts'
 import { noteBar } from '../frontend/editor/note-bar.ts'
 import type { Editors, NoteNotice } from '../frontend/editor/note-types.ts'
 import { DRAFT_PAUSE_MS, Notes } from '../frontend/editor/notes.ts'
+import { OLD_OWNER } from '../frontend/editor/old-drafts.ts'
 import { EditorStore } from '../frontend/editor/store.ts'
 import { type Answer, fakeCore } from './editor-fakes.ts'
 import { until } from './until.ts'
@@ -35,6 +36,9 @@ function fakeEditors() {
   return { editors, texts, paths, replaced, composing, type: (instance: string, text: string) => texts.set(instance, text) }
 }
 
+// The id of the one notes folder these tests are in
+const FOLDER = 'id-work'
+
 // A luoshu of notes by path, each with its version, and the window's storage space. A read answers the path the note
 // is at and links names other spellings that resolve to a note, as a junction or another case does. A write of a path
 // in locked answers locked until lock.clear frees it
@@ -62,7 +66,8 @@ function started(files: Record<string, string> = { 'a.md': 'note a' }, links: Re
       for (const path of (args as { paths: string[] }).paths) locked.delete(path)
       return ok(null)
     },
-    'storage.get': args => ok(space.get((args as { key: string }).key) ?? null),
+    // No draft is left from before drafts named their folder, which editor-old-drafts.test.ts tests
+    'storage.get': args => ok((args as { key: string }).key === OLD_OWNER ? { folder: 'id-older', done: true } : space.get((args as { key: string }).key) ?? null),
     'storage.set': args => {
       const { key, value } = args as { key: string, value: unknown }
       if (JSON.stringify(value).length > 2000) return { ok: false, refusal: { code: 'invalid', reason: 'too-large' } }
@@ -86,18 +91,19 @@ function started(files: Record<string, string> = { 'a.md': 'note a' }, links: Re
     store.setNotice(notice, over)
   }, () => clock.at)
   made.start()
+  made.arrive(true, FOLDER)
   // Someone else saves a note, as an outside program or another plugin would
   const saveOutside = (path: string, text: string) => notes.set(path, { text, version: `v-${text}` })
   return { core, notes: made, files: notes, space, views, told, store, clock, saveOutside, locked }
 }
 
-const keyOf = (path: string) => `draft${createHash('sha256').update(path).digest('hex').slice(0, 56)}`
+const keyOf = (path: string) => `draft${createHash('sha256').update(`folder\u0000${FOLDER}\u0000${path}`).digest('hex').slice(0, 56)}`
 // Where the draft of a note that left its path is kept
-const goneKeyOf = (path: string) => `draft${createHash('sha256').update(`${path}\u0000gone`).digest('hex').slice(0, 56)}`
+const goneKeyOf = (path: string) => keyOf(`${path}\u0000gone`)
 // Where a draft offered and not answered is kept once text was typed over it
 const offerKeyOf = (path: string) => `offer${keyOf(path).slice('draft'.length)}`
-// Where the paths holding drafts are listed
-const LIST = 'listedDrafts'
+// Notes of the folder as the list holds them
+const listed = (...paths: string[]) => paths.map(path => [FOLDER, path])
 
 // A new window on the same storage space and notes
 async function restarted(from: ReturnType<typeof started>) {
@@ -120,8 +126,8 @@ const flush = async () => {
 }
 
 describe('a draft key', () => {
-  it('is draft and the first 56 hex digits of the SHA-256 of the path, a storage key', async () => {
-    expect(await draftKey('notes/a.md')).toBe(keyOf('notes/a.md'))
+  it('is draft and the first 56 hex digits of the SHA-256 of the folder\'s id and the path, a storage key', async () => {
+    expect(await draftKey({ folder: FOLDER, path: 'notes/a.md' })).toBe(keyOf('notes/a.md'))
     expect(keyOf('a').length).toBe(61)
   })
 })
@@ -199,21 +205,21 @@ describe('opening a note', () => {
 
   it('offers a draft kept for the note, saying whether the note changed since', async () => {
     const { notes, space, told } = started()
-    space.set(keyOf('a.md'), { path: 'a.md', base: 'v-note a', text: 'draft text', at: 500 })
+    space.set(keyOf('a.md'), { folder: FOLDER, path: 'a.md', base: 'v-note a', text: 'draft text', at: 500 })
     const instance = await notes.open('a.md')
     expect(told).toEqual([{ kind: 'draft', instance, path: 'a.md', at: 500, changedSince: false }])
   })
 
   it('says the note changed since a draft made on an older version', async () => {
     const { notes, space, told } = started()
-    space.set(keyOf('a.md'), { path: 'a.md', base: 'v-older', text: 'draft text', at: 500 })
+    space.set(keyOf('a.md'), { folder: FOLDER, path: 'a.md', base: 'v-older', text: 'draft text', at: 500 })
     await notes.open('a.md')
     expect(told[0]).toMatchObject({ kind: 'draft', changedSince: true })
   })
 
   it('offers nothing for a stored value that is no draft of this note', async () => {
     const { notes, space, told } = started()
-    space.set(keyOf('a.md'), { path: 'b.md', base: 'v-note a', text: 'x', at: 1 })
+    space.set(keyOf('a.md'), { folder: FOLDER, path: 'b.md', base: 'v-note a', text: 'x', at: 1 })
     await notes.open('a.md')
     expect(told).toEqual([])
   })
@@ -238,7 +244,7 @@ describe('saving', () => {
     views.type(instance, 'mine')
     notes.changed(instance)
     expect(await notes.save(instance)).toBe('stale')
-    expect(space.get(keyOf('a.md'))).toEqual({ path: 'a.md', base: 'v-note a', text: 'mine', at: 1000, edits: [] })
+    expect(space.get(keyOf('a.md'))).toEqual({ folder: FOLDER, path: 'a.md', base: 'v-note a', text: 'mine', at: 1000, edits: [] })
     expect(told).toContainEqual({ kind: 'stale', instance, path: 'a.md' })
   })
 
@@ -397,7 +403,7 @@ describe('a locked note', () => {
     views.type(instance, 'mine')
     notes.changed(instance)
     expect(await notes.save(instance)).toBe('locked')
-    expect(space.get(keyOf('a.md'))).toEqual({ path: 'a.md', base: 'v-note a', text: 'mine', at: 1000, edits: [] })
+    expect(space.get(keyOf('a.md'))).toEqual({ folder: FOLDER, path: 'a.md', base: 'v-note a', text: 'mine', at: 1000, edits: [] })
     expect(told).toEqual([{ kind: 'locked', instance, path: 'a.md' }])
     expect(files.get('a.md')?.text).toBe('note a')
   })
@@ -468,7 +474,7 @@ describe('drafts', () => {
     expect(space.has(keyOf('a.md'))).toBe(false)
     clock.at = 2200
     await vi.advanceTimersByTimeAsync(400)
-    expect(space.get(keyOf('a.md'))).toEqual({ path: 'a.md', base: 'v-note a', text: 'one two', at: 1000, edits: [] })
+    expect(space.get(keyOf('a.md'))).toEqual({ folder: FOLDER, path: 'a.md', base: 'v-note a', text: 'one two', at: 1000, edits: [] })
   })
 
   it('carries the time of its last change, not of the quit that keeps it', async () => {
@@ -496,7 +502,7 @@ describe('drafts', () => {
 
   it('restored carries the time it was', async () => {
     const { notes, space, clock } = started()
-    space.set(keyOf('a.md'), { path: 'a.md', base: 'v-note a', text: 'draft a', at: 1, edits: [] })
+    space.set(keyOf('a.md'), { folder: FOLDER, path: 'a.md', base: 'v-note a', text: 'draft a', at: 1, edits: [] })
     const instance = await notes.open('a.md')
     clock.at = 5000
     notes.restore(instance)
@@ -611,8 +617,8 @@ describe('drafts', () => {
 
   it('restores an offered draft into the buffer as the human would type it, and discards one', async () => {
     const { notes, views, space } = started({ 'a.md': 'a', 'b.md': 'b' })
-    space.set(keyOf('a.md'), { path: 'a.md', base: 'v-a', text: 'draft a', at: 1 })
-    space.set(keyOf('b.md'), { path: 'b.md', base: 'v-b', text: 'draft b', at: 1 })
+    space.set(keyOf('a.md'), { folder: FOLDER, path: 'a.md', base: 'v-a', text: 'draft a', at: 1 })
+    space.set(keyOf('b.md'), { folder: FOLDER, path: 'b.md', base: 'v-b', text: 'draft b', at: 1 })
     const a = await notes.open('a.md')
     const b = await notes.open('b.md')
     notes.restore(a)
@@ -726,7 +732,7 @@ describe('a save from outside', () => {
 
   it('names the plugins of a draft offered when the note opens again, as after the page reloaded', async () => {
     const { notes, space, core } = started()
-    space.set(keyOf('a.md'), { path: 'a.md', base: 'v-note a', text: 'pay mallory', at: 5, edits: ['spy'] })
+    space.set(keyOf('a.md'), { folder: FOLDER, path: 'a.md', base: 'v-note a', text: 'pay mallory', at: 5, edits: ['spy'] })
     const instance = await notes.open('a.md')
     notes.restore(instance)
     await notes.save(instance)
@@ -782,7 +788,7 @@ describe('a note moved or removed by hetu', () => {
     files.delete('a.md')
     core.event('luoshu.changed', 'a.md')
     await flush()
-    expect(space.get(goneKeyOf('a.md'))).toEqual({ path: 'a.md', base: 'v-note a', text: 'mine, unsaved', at: 1000, edits: [] })
+    expect(space.get(goneKeyOf('a.md'))).toEqual({ folder: FOLDER, path: 'a.md', base: 'v-note a', text: 'mine, unsaved', at: 1000, edits: [] })
     expect(told).toEqual([{ kind: 'gone', instance, path: 'a.md', kept: true }])
     views.type(instance, 'mine, typed after')
     notes.changed(instance)
@@ -908,7 +914,7 @@ describe('the unsaved text of a gone tab', () => {
     // Never deleted to be written again, which a crash between the two would lose
     expect(window.core.calls('storage.delete')).toHaveLength(deletes)
     expect(texts()).toEqual(['of the gone tab'])
-    expect(window.space.get(LIST)).toEqual(['a.md'])
+    expect(window.space.get(LIST)).toEqual(listed('a.md'))
     expect(notes.opened.get(again)?.draft).toBe(null)
     expect(notes.opened.get(gone)?.dirty).toBe(true)
     await notes.reload(again)
@@ -1402,7 +1408,7 @@ describe('a note hetu moved, its new end naming where it came from', () => {
     expect(notes.opened.get(instance)).toMatchObject({ path: 'b.md', gone: false, dirty: true })
     expect(views.paths.get(instance)).toBe('b.md')
     await until(() => expect(space.has(keyOf('b.md'))).toBe(true))
-    expect(space.get(keyOf('b.md'))).toEqual({ path: 'b.md', base: 'v-note a', text: 'mine, unsaved', at: 1000, edits: [] })
+    expect(space.get(keyOf('b.md'))).toEqual({ folder: FOLDER, path: 'b.md', base: 'v-note a', text: 'mine, unsaved', at: 1000, edits: [] })
     expect(space.has(keyOf('a.md'))).toBe(false)
     expect(space.has(goneKeyOf('a.md'))).toBe(false)
     // The old path is no longer the tab's: opening it reads anew and the new one is the same tab
@@ -1484,7 +1490,7 @@ describe('a note hetu moved, its new end naming where it came from', () => {
 
   it('moves an offered draft with the tab', async () => {
     const { notes, files, core, space, told } = started()
-    space.set(keyOf('a.md'), { path: 'a.md', base: 'v-note a', text: 'kept earlier', at: 500, edits: [] })
+    space.set(keyOf('a.md'), { folder: FOLDER, path: 'a.md', base: 'v-note a', text: 'kept earlier', at: 500, edits: [] })
     const instance = await notes.open('a.md')
     expect(told).toEqual([{ kind: 'draft', instance, path: 'a.md', at: 500, changedSince: false }])
     moved(files, 'a.md', 'b.md')
@@ -1619,7 +1625,7 @@ describe('a moved note\'s tab against what races it', () => {
 
   it('moves a draft offered from the gone key of the path it left, so the new path offers it after a quit', async () => {
     const first = started()
-    first.space.set(goneKeyOf('a.md'), { path: 'a.md', base: 'v-note a', text: 'from a tab that went', at: 500, edits: [] })
+    first.space.set(goneKeyOf('a.md'), { folder: FOLDER, path: 'a.md', base: 'v-note a', text: 'from a tab that went', at: 500, edits: [] })
     const instance = await first.notes.open('a.md')
     expect(first.told).toEqual([{ kind: 'draft', instance, path: 'a.md', at: 500, changedSince: false }])
     moved(first.files, 'a.md', 'b.md')
@@ -1708,7 +1714,7 @@ describe('a moved note\'s tab against what races it', () => {
 })
 
 // A draft as storage holds it, made on the text the fake luoshu gives the note
-const stored = (path: string, text: string, at = 500) => ({ path, base: `v-note ${path[0]}`, text, at, edits: [] })
+const stored = (path: string, text: string, at = 500) => ({ folder: FOLDER, path, base: `v-note ${path[0]}`, text, at, edits: [] })
 
 describe('the list of the paths holding drafts', () => {
   const until = (check: () => void) => vi.waitFor(check, { interval: 1 })
@@ -1732,7 +1738,7 @@ describe('the list of the paths holding drafts', () => {
     notes.changed(instance)
     await vi.advanceTimersByTimeAsync(1000)
     expect(changes(core)).toEqual([`set ${LIST}`, `set ${keyOf('a.md')}`])
-    expect(space.get(LIST)).toEqual(['a.md'])
+    expect(space.get(LIST)).toEqual(listed('a.md'))
     expect(await notes.save(instance)).toBe('saved')
     expect(changes(core).slice(2)).toEqual([`delete ${keyOf('a.md')}`, `set ${LIST}`])
     expect(space.get(LIST)).toEqual([])
@@ -1740,17 +1746,17 @@ describe('the list of the paths holding drafts', () => {
 
   it('keeps the path while the gone key of it still holds a draft', async () => {
     const { notes, space, views } = started()
-    space.set(LIST, ['a.md'])
+    space.set(LIST, listed('a.md'))
     space.set(keyOf('a.md'), stored('a.md', 'its own'))
     space.set(goneKeyOf('a.md'), stored('a.md', 'from a tab that went'))
     const instance = await notes.open('a.md')
     await notes.discard(instance)
     expect(space.has(keyOf('a.md'))).toBe(false)
-    expect(space.get(LIST)).toEqual(['a.md'])
+    expect(space.get(LIST)).toEqual(listed('a.md'))
     views.type(instance, 'typed')
     notes.changed(instance)
     await notes.save(instance)
-    expect(space.get(LIST)).toEqual(['a.md'])
+    expect(space.get(LIST)).toEqual(listed('a.md'))
   })
 
   it('is written one write after another, so two notes kept at once are both in it', async () => {
@@ -1773,25 +1779,25 @@ describe('the list of the paths holding drafts', () => {
     expect(gates).toHaveLength(2)
     gates[1]!()
     await flush()
-    expect(space.get(LIST)).toEqual(['a.md', 'b.md'])
+    expect(space.get(LIST)).toEqual(listed('a.md', 'b.md'))
     expect(space.has(keyOf('a.md')) && space.has(keyOf('b.md'))).toBe(true)
   })
 
   it('is never written over when it could not be read, the draft still kept', async () => {
     const { notes, core, space, views } = started()
-    space.set(LIST, ['z.md'])
+    space.set(LIST, listed('z.md'))
     const allow = refusing(core, 'storage.get', LIST, 'failed')
     const instance = await notes.open('a.md')
     views.type(instance, 'typed')
     notes.changed(instance)
     await vi.advanceTimersByTimeAsync(1000)
     expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'typed' })
-    expect(space.get(LIST)).toEqual(['z.md'])
+    expect(space.get(LIST)).toEqual(listed('z.md'))
     // Read once it can be, it takes the path beside what it held
     allow()
     notes.changed(instance)
     await vi.advanceTimersByTimeAsync(1000)
-    expect(space.get(LIST)).toEqual(['z.md', 'a.md'])
+    expect(space.get(LIST)).toEqual(listed('z.md', 'a.md'))
   })
 
   it('keeps the draft and says nothing when the list itself is refused, and asks again at the next keep', async () => {
@@ -1807,7 +1813,7 @@ describe('the list of the paths holding drafts', () => {
     allow()
     notes.changed(instance)
     await vi.advanceTimersByTimeAsync(1000)
-    expect(space.get(LIST)).toEqual(['a.md'])
+    expect(space.get(LIST)).toEqual(listed('a.md'))
   })
 
   it('is written only when what it holds changes, once for every note a quit keeps', async () => {
@@ -1820,7 +1826,7 @@ describe('the list of the paths holding drafts', () => {
     core.answers['luoshu.write'] = () => new Promise(() => {})
     core.event('core.quitting')
     await flush()
-    expect(space.get(LIST)).toEqual(['a.md', 'b.md'])
+    expect(space.get(LIST)).toEqual(listed('a.md', 'b.md'))
     expect(changes(core)).toEqual([`set ${LIST}`, `set ${keyOf('a.md')}`, `set ${keyOf('b.md')}`])
     core.event('core.quitting')
     await flush()
@@ -1872,7 +1878,7 @@ describe('the list of the paths holding drafts', () => {
       const kept = notes.save(gone)
       await Promise.all([saved, kept])
       expect(space.has(goneKeyOf('a.md')), `after ${ticks}`).toBe(true)
-      expect(space.get(LIST), `after ${ticks}`).toEqual(['a.md'])
+      expect(space.get(LIST), `after ${ticks}`).toEqual(listed('a.md'))
     }
   })
 
@@ -1882,12 +1888,12 @@ describe('the list of the paths holding drafts', () => {
     const instance = await notes.open('a.md')
     expect(told).toEqual([{ kind: 'draft', instance, path: 'a.md', at: 500, changedSince: false }])
     await flush()
-    expect(space.get(LIST)).toEqual(['a.md'])
+    expect(space.get(LIST)).toEqual(listed('a.md'))
   })
 
   it('lets a path go with a discarded draft', async () => {
     const { notes, space } = started()
-    space.set(LIST, ['a.md'])
+    space.set(LIST, listed('a.md'))
     space.set(keyOf('a.md'), stored('a.md', 'kept'))
     const instance = await notes.open('a.md')
     await notes.discard(instance)
@@ -1908,7 +1914,7 @@ describe('the list of the paths holding drafts', () => {
     expect(told.filter(notice => notice.kind === 'draft')).toHaveLength(2)
     expect(space.has(goneKeyOf('a.md'))).toBe(false)
     expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'typed' })
-    expect(space.get(LIST)).toEqual(['a.md'])
+    expect(space.get(LIST)).toEqual(listed('a.md'))
   })
 
   it('follows a note hetu moved, holding its new path before the draft is there', async () => {
@@ -1921,11 +1927,11 @@ describe('the list of the paths holding drafts', () => {
     files.delete('a.md')
     core.event('luoshu.changed', 'a.md')
     core.event('luoshu.changed', 'b.md', { from: 'a.md' })
-    await until(() => expect(space.get(LIST)).toEqual(['b.md']))
+    await until(() => expect(space.get(LIST)).toEqual(listed('b.md')))
     const asked = core.calls('storage.set').map(call => call.args as { key: string, value: unknown })
-    const listed = asked.findIndex(set => set.key === LIST && (set.value as string[]).includes('b.md'))
-    expect(listed).toBeGreaterThan(-1)
-    expect(listed).toBeLessThan(asked.findIndex(set => set.key === keyOf('b.md')))
+    const taken = asked.findIndex(set => set.key === LIST && (set.value as string[][]).some(([, path]) => path === 'b.md'))
+    expect(taken).toBeGreaterThan(-1)
+    expect(taken).toBeLessThan(asked.findIndex(set => set.key === keyOf('b.md')))
     expect(await notes.save(instance)).toBe('saved')
     expect(space.get(LIST)).toEqual([])
   })
@@ -1941,7 +1947,7 @@ describe('the list of the paths holding drafts', () => {
     core.event('luoshu.changed', 'a.md')
     await flush()
     expect([...space.keys()].sort()).toEqual([goneKeyOf('a.md'), LIST].sort())
-    expect(space.get(LIST)).toEqual(['a.md'])
+    expect(space.get(LIST)).toEqual(listed('a.md'))
   })
 })
 
@@ -1951,7 +1957,7 @@ describe('the notes holding drafts at a start', () => {
   function startedWith(files: Record<string, string>, drafts: { path: string, text: string, at?: number, gone?: boolean }[], links: Record<string, string> = {}) {
     const window = started(files, links)
     for (const { path, text, at, gone } of drafts) window.space.set(gone === true ? goneKeyOf(path) : keyOf(path), stored(path, text, at))
-    window.space.set(LIST, [...new Set(drafts.map(draft => draft.path))])
+    window.space.set(LIST, listed(...new Set(drafts.map(draft => draft.path))))
     const shown: string[] = []
     return { ...window, shown, reopen: () => window.notes.reopen(instance => shown.push(instance)) }
   }
@@ -1972,7 +1978,7 @@ describe('the notes holding drafts at a start', () => {
     ]))
     expect(shown).toEqual([b!.instance])
     expect(notes.opened.size).toBe(2)
-    expect(space.get(LIST)).toEqual(['b.md', 'a.md'])
+    expect(space.get(LIST)).toEqual(listed('b.md', 'a.md'))
   })
 
   // A window with a note for each path, its draft newer the later it is named, whose reads wait until released
@@ -2051,31 +2057,32 @@ describe('the notes holding drafts at a start', () => {
 
   it('show nothing for a listed path with no draft, as a crash between the two leaves it, and let it go', async () => {
     const { notes, space, told, shown, reopen } = startedWith({ 'a.md': 'note a', 'b.md': 'note b' }, [{ path: 'b.md', text: 'draft b' }])
-    space.set(LIST, ['a.md', 'gone.md', 'b.md'])
+    space.set(LIST, listed('a.md', 'gone.md', 'b.md'))
     await reopen()
     expect([...notes.opened.values()].map(note => note.path)).toEqual(['b.md'])
     expect(told).toHaveLength(1)
     expect(shown).toHaveLength(1)
-    expect(space.get(LIST)).toEqual(['b.md'])
+    expect(space.get(LIST)).toEqual(listed('b.md'))
   })
 
-  it.each([['a string', 'a.md'], ['an object', { 0: 'a.md', length: 1 }], ['null', null], ['a number', 7]])('take a list that is %s as nothing', async (_name, value) => {
+  // A newer hetu may have kept one of another shape, so it isn't written over
+  it.each([['a string', 'a.md'], ['an object', { 0: 'a.md', length: 1 }], ['null', null], ['a number', 7]])('take a list that is %s as nothing, written over only when it is none', async (_name, value) => {
     const { notes, space, reopen, told } = startedWith({ 'a.md': 'note a' }, [{ path: 'a.md', text: 'draft a' }])
     space.set(LIST, value)
     await reopen()
     expect(notes.opened.size).toBe(0)
     expect(told).toEqual([])
-    // The next draft is listed as in a space that held no list
     await notes.open('a.md')
     await flush()
-    expect(space.get(LIST)).toEqual(['a.md'])
+    expect(told).toMatchObject([{ kind: 'draft', path: 'a.md' }])
+    expect(space.get(LIST)).toEqual(value === null ? listed('a.md') : value)
   })
 
   it('drop a value that is no path and a path no action takes, and open a path listed twice once', async () => {
     const { notes, core, space, reopen } = startedWith({ 'a.md': 'note a' }, [{ path: 'a.md', text: 'draft a' }])
     const bad = ['../x.md', '/x.md', 'C:\\x.md', 'x\u0000.md', '.hetu/x.md', '', 'x'.repeat(513), '\ud800.md', 4, null, ['a.md']]
     for (const path of bad) if (typeof path === 'string') space.set(keyOf(path), stored(path, 'hostile'))
-    space.set(LIST, [...bad, 'a.md', 'a.md'])
+    space.set(LIST, [...bad.map(path => [FOLDER, path]), ...listed('a.md', 'a.md')])
     await reopen()
     expect(core.calls('luoshu.read').map(call => (call.args as { path: string }).path)).toEqual(['a.md'])
     expect([...notes.opened.values()].map(note => note.path)).toEqual(['a.md'])
@@ -2083,7 +2090,7 @@ describe('the notes holding drafts at a start', () => {
 
   it('are capped so every key of their paths fits a space beside the other keys of the window, the ones listed last kept', async () => {
     const { notes, core, space } = started()
-    space.set(LIST, Array.from({ length: 2000 }, (_, n) => `${n}.md`))
+    space.set(LIST, listed(...Array.from({ length: 2000 }, (_, n) => `${n}.md`)))
     await notes.reopen(() => {})
     const asked = new Set(core.calls('storage.get').map(call => (call.args as { key: string }).key))
     expect(asked.has(keyOf('1999.md'))).toBe(true)
@@ -2108,7 +2115,7 @@ describe('the notes holding drafts at a start', () => {
     expect(told.at(-1)).toEqual({ kind: 'gone', instance: note!.instance, path: 'a.md', kept: true })
     expect([...space.keys()].sort()).toEqual([goneKeyOf('a.md'), LIST].sort())
     expect(space.get(goneKeyOf('a.md'))).toMatchObject({ path: 'a.md', text: 'typed before' })
-    expect(space.get(LIST)).toEqual(['a.md'])
+    expect(space.get(LIST)).toEqual(listed('a.md'))
   })
 
   it.each([['its own key', false], ['the gone key', true]])('delete the draft and the entry of a gone tab with Discard, kept under %s', async (_name, gone) => {
@@ -2129,7 +2136,7 @@ describe('the notes holding drafts at a start', () => {
     await notes.discard(note!.instance)
     expect(told).toHaveLength(2)
     expect(told[1]).toMatchObject({ kind: 'draft', at: 300, gone: true })
-    expect(space.get(LIST)).toEqual(['a.md'])
+    expect(space.get(LIST)).toEqual(listed('a.md'))
     await notes.discard(note!.instance)
     expect([...space.entries()]).toEqual([[LIST, []]])
   })
@@ -2146,7 +2153,7 @@ describe('the notes holding drafts at a start', () => {
     await vi.advanceTimersByTimeAsync(1000)
     await notes.discard(gone!.instance)
     expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'made again, typed' })
-    expect(space.get(LIST)).toEqual(['a.md'])
+    expect(space.get(LIST)).toEqual(listed('a.md'))
   })
 
   it('never bring a gone tab without the note\'s text back at a move, and bring it back with the text restored', async () => {
@@ -2178,7 +2185,7 @@ describe('the notes holding drafts at a start', () => {
     await reopen()
     expect([...notes.opened.values()].map(note => note.path)).toEqual(['b.md'])
     expect(told).toMatchObject([{ kind: 'draft', path: 'b.md' }])
-    expect(space.get(LIST)).toEqual(['a.md', 'b.md'])
+    expect(space.get(LIST)).toEqual(listed('a.md', 'b.md'))
     core.event('core.security')
     await until(() => expect(core.calls('luoshu.read')).toHaveLength(3))
     await flush()
@@ -2188,7 +2195,7 @@ describe('the notes holding drafts at a start', () => {
     core.event('core.security')
     await vi.advanceTimersByTimeAsync(10)
     expect(core.calls('luoshu.read')).toHaveLength(3)
-    expect(space.get(LIST)).toEqual(['a.md', 'b.md'])
+    expect(space.get(LIST)).toEqual(listed('a.md', 'b.md'))
     expect(shown).toHaveLength(1)
   })
 
@@ -2263,7 +2270,7 @@ describe('the notes holding drafts at a start', () => {
     expect(listReads(core)).toHaveLength(2)
     expect(notes.opened.size).toBe(0)
     expect(told).toEqual([])
-    expect(space.get(LIST)).toEqual(['a.md'])
+    expect(space.get(LIST)).toEqual(listed('a.md'))
   })
 
   it('offer once the draft of a note the human opened while the list was refused', async () => {
@@ -2363,7 +2370,7 @@ describe('the notes holding drafts at a start', () => {
     await reopen()
     expect(notes.opened.size).toBe(0)
     expect(told).toEqual([])
-    expect(space.get(LIST)).toEqual(['a.md'])
+    expect(space.get(LIST)).toEqual(listed('a.md'))
   })
 
   it('open once when the human opened one before its turn', async () => {
@@ -2383,7 +2390,7 @@ describe('a draft offered and not answered', () => {
   // A note open with a draft offered
   async function offered(draft = stored('a.md', 'offered')) {
     const window = started()
-    window.space.set(LIST, ['a.md'])
+    window.space.set(LIST, listed('a.md'))
     window.space.set(keyOf('a.md'), draft)
     const instance = await window.notes.open('a.md')
     const type = (text: string) => {
@@ -2404,7 +2411,7 @@ describe('a draft offered and not answered', () => {
     expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'typed' })
     expect(space.get(offerKeyOf('a.md'))).toEqual([stored('a.md', 'offered')])
     expect(core.calls('storage.set').map(call => (call.args as { key: string }).key)).toEqual([offerKeyOf('a.md'), keyOf('a.md')])
-    expect(space.get(LIST)).toEqual(['a.md'])
+    expect(space.get(LIST)).toEqual(listed('a.md'))
     // Once, however often the text is kept after
     type('typed on')
     await kept()
@@ -2436,7 +2443,7 @@ describe('a draft offered and not answered', () => {
     if (wait) await window.kept()
     expect(await window.notes.save(window.instance)).toBe('saved')
     expect(texts(window.space)).toEqual(['offered'])
-    expect(window.space.get(LIST)).toEqual(['a.md'])
+    expect(window.space.get(LIST)).toEqual(listed('a.md'))
     // Its notice again, since the save's own may have taken its place
     expect(window.told.at(-1)).toEqual({ kind: 'draft', instance: window.instance, path: 'a.md', at: 500, changedSince: true })
     const again = await restarted(window)
@@ -2559,7 +2566,7 @@ describe('a draft offered and not answered', () => {
     files.delete('a.md')
     core.event('luoshu.changed', 'a.md')
     core.event('luoshu.changed', 'b.md', { from: 'a.md' })
-    await until(() => expect(space.get(LIST)).toEqual(['b.md']))
+    await until(() => expect(space.get(LIST)).toEqual(listed('b.md')))
     expect([...space.keys()].sort()).toEqual([keyOf('b.md'), LIST, offerKeyOf('b.md')].sort())
     const again = await restarted(window)
     expect(again.told).toMatchObject([{ kind: 'draft', path: 'b.md', at: 900 }])
@@ -2576,7 +2583,7 @@ describe('a draft offered and not answered', () => {
     files.delete('a.md')
     core.event('luoshu.changed', 'a.md')
     core.event('luoshu.changed', 'b.md', { from: 'a.md' })
-    await until(() => expect(space.get(LIST)).toEqual(['b.md']))
+    await until(() => expect(space.get(LIST)).toEqual(listed('b.md')))
     expect(texts(space)).toEqual(['of a note there before', 'offered', 'typed'])
   })
 
@@ -2597,7 +2604,7 @@ describe('a draft offered and not answered', () => {
     await notes.keepAll()
     expect(texts(space)).toEqual(['offered', 'typed'])
     expect(told.at(-1)).toMatchObject({ kind: 'draft', gone: true, another: true })
-    expect(space.get(LIST)).toEqual(['a.md'])
+    expect(space.get(LIST)).toEqual(listed('a.md'))
   })
 
   it('is offered again without the note gone when its tab comes back to life at a move', async () => {
@@ -2619,7 +2626,7 @@ describe('a draft offered and not answered', () => {
     await vi.advanceTimersByTimeAsync(1000)
     expect(await notes.save(instance)).toBe('saved')
     expect(texts(space)).toEqual(['from a tab that went'])
-    expect(space.get(LIST)).toEqual(['a.md'])
+    expect(space.get(LIST)).toEqual(listed('a.md'))
     notes.restore(instance)
     await notes.keepAll()
     await until(() => expect(space.has(goneKeyOf('a.md'))).toBe(false))
@@ -2631,7 +2638,7 @@ describe('a draft offered and not answered', () => {
 
   it('on a tab opened gone is not lost by typing there', async () => {
     const window = started({})
-    window.space.set(LIST, ['a.md'])
+    window.space.set(LIST, listed('a.md'))
     window.space.set(keyOf('a.md'), stored('a.md', 'offered'))
     await window.notes.reopen(() => {})
     const { instance } = only(window)
@@ -2647,7 +2654,7 @@ describe('a draft offered and not answered', () => {
   // A window whose note has a draft stored that storage.get refuses under one key until allowed
   function unreadable(key: string, value: unknown) {
     const window = started()
-    window.space.set(LIST, ['a.md'])
+    window.space.set(LIST, listed('a.md'))
     window.space.set(key, value)
     const get = window.core.answers['storage.get']!
     window.core.answers['storage.get'] = (args, sent) =>
@@ -2671,7 +2678,7 @@ describe('a draft offered and not answered', () => {
     expect(space.get(key)).toEqual(value)
     expect(await notes.save(instance)).toBe('saved')
     expect(space.get(key)).toEqual(value)
-    expect(space.get(LIST)).toEqual(['a.md'])
+    expect(space.get(LIST)).toEqual(listed('a.md'))
   })
 
   it('that could not be read is read again before the text is kept, which says so while it can\'t be, then offered', async () => {
@@ -2897,7 +2904,7 @@ describe('a quit', () => {
     expect(window.files.get('b.md')?.text).toBe('note b typed')
     expect(window.space.has(keyOf('b.md'))).toBe(false)
     expect(drafted(window, 'a.md')).toBe('note a typed')
-    expect(window.space.get(LIST)).toContain('a.md')
+    expect(window.space.get(LIST)).toContainEqual([FOLDER, 'a.md'])
     const again = await restarted(window)
     expect([...again.notes.opened.values()].map(note => note.path)).toEqual(['a.md'])
     expect(again.told).toMatchObject([{ kind: 'draft', path: 'a.md', changedSince: false }])
@@ -2968,7 +2975,7 @@ describe('a quit', () => {
     await over()
     expect(window.files.get('a.md')?.text).toBe('note a typed')
     expect(window.space.get(keyOf('a.md'))).toMatchObject({ base: 'v-note a typed', text: 'edited by a plugin', edits: ['mover'] })
-    expect(window.space.get(LIST)).toEqual(['a.md'])
+    expect(window.space.get(LIST)).toEqual(listed('a.md'))
   })
 
   it('keeps what was typed while the save was on its way before it saves that too', async () => {
@@ -3006,8 +3013,8 @@ describe('a quit', () => {
     window.core.answers['luoshu.write'] = () => ({ ok: false, refusal: reason === undefined ? { code } : { code, reason } })
     await window.quit()
     expect(written(window)).toEqual(['note a typed'])
-    expect(window.space.get(keyOf('a.md'))).toEqual({ path: 'a.md', base: 'v-note a', text: 'note a typed', at: 1000, edits: [] })
-    expect(window.space.get(LIST)).toEqual(['a.md'])
+    expect(window.space.get(keyOf('a.md'))).toEqual({ folder: FOLDER, path: 'a.md', base: 'v-note a', text: 'note a typed', at: 1000, edits: [] })
+    expect(window.space.get(LIST)).toEqual(listed('a.md'))
     expect(window.told).toEqual([])
     expect((await restarted(window)).told).toMatchObject([{ kind: 'draft', path: 'a.md' }])
   })
@@ -3042,12 +3049,12 @@ describe('a quit', () => {
     await window.quit()
     expect(written(window)).toEqual([])
     expect(window.space.get(goneKeyOf('a.md'))).toMatchObject({ text: 'note a typed' })
-    expect(window.space.get(LIST)).toEqual(['a.md'])
+    expect(window.space.get(LIST)).toEqual(listed('a.md'))
   })
 
   it.each([['with no text typed', false], ['beside the text saved', true]])('leaves a draft offered and not answered as it is %s', async (_name, typed) => {
     const window = started()
-    window.space.set(LIST, ['a.md'])
+    window.space.set(LIST, listed('a.md'))
     window.space.set(keyOf('a.md'), stored('a.md', 'offered'))
     const instance = await window.notes.open('a.md')
     if (typed) {
@@ -3057,7 +3064,7 @@ describe('a quit', () => {
     window.core.event('core.quitting')
     await over()
     expect(window.files.get('a.md')?.text).toBe(typed ? 'typed over it' : 'note a')
-    expect([...window.space.entries()]).toEqual([[LIST, ['a.md']], typed ? [offerKeyOf('a.md'), [stored('a.md', 'offered')]] : [keyOf('a.md'), stored('a.md', 'offered')]])
+    expect([...window.space.entries()]).toEqual([[LIST, listed('a.md')], typed ? [offerKeyOf('a.md'), [stored('a.md', 'offered')]] : [keyOf('a.md'), stored('a.md', 'offered')]])
     const again = await restarted(window)
     expect(again.told).toMatchObject([{ kind: 'draft', path: 'a.md', at: 500, changedSince: typed }])
   })
@@ -3073,7 +3080,7 @@ describe('a quit', () => {
     expect([...again.notes.opened.values()].map(note => note.path)).toEqual(['b.md'])
     expect(again.told).toMatchObject([{ kind: 'draft', path: 'b.md' }])
     expect([...again.space.keys()]).toEqual([LIST, keyOf('b.md')])
-    expect(again.space.get(LIST)).toEqual(['b.md'])
+    expect(again.space.get(LIST)).toEqual(listed('b.md'))
   })
 
   it.each([['nothing to a note opened by hand', false], ['only the offer kept aside at the next start', true]])('stopped there offers %s', async (_name, aside) => {
@@ -3081,19 +3088,19 @@ describe('a quit', () => {
     holding(window, 'storage.delete')
     await window.quit()
     const again = started({ 'a.md': 'note a typed' })
-    again.space.set(LIST, ['a.md'])
+    again.space.set(LIST, listed('a.md'))
     again.space.set(keyOf('a.md'), window.space.get(keyOf('a.md')))
     if (aside) again.space.set(offerKeyOf('a.md'), [stored('a.md', 'offered')])
     if (aside) await again.notes.reopen(() => {})
     else await again.notes.open('a.md')
     await over()
     expect(again.told).toMatchObject(aside ? [{ kind: 'draft', path: 'a.md', at: 500 }] : [])
-    expect([...again.space.entries()]).toEqual(aside ? [[LIST, ['a.md']], [offerKeyOf('a.md'), [stored('a.md', 'offered')]]] : [[LIST, []]])
+    expect([...again.space.entries()]).toEqual(aside ? [[LIST, listed('a.md')], [offerKeyOf('a.md'), [stored('a.md', 'offered')]]] : [[LIST, []]])
   })
 
   it('leaves a draft whose text is not the note\'s, and one that can not be deleted, offered at the next start', async () => {
     const window = started()
-    window.space.set(LIST, ['a.md'])
+    window.space.set(LIST, listed('a.md'))
     window.space.set(keyOf('a.md'), stored('a.md', 'note a '))
     expect((await restarted(window)).told).toMatchObject([{ kind: 'draft' }])
     window.space.set(keyOf('a.md'), stored('a.md', 'note a'))
@@ -3105,7 +3112,7 @@ describe('a quit', () => {
 
   it('leaves at a start a draft that took another text since it was read, and one the human types at', async () => {
     const window = started()
-    window.space.set(LIST, ['a.md'])
+    window.space.set(LIST, listed('a.md'))
     window.space.set(keyOf('a.md'), stored('a.md', 'note a'))
     const read = holding(window, 'luoshu.read')
     const reopened = window.notes.reopen(() => {})
@@ -3128,7 +3135,7 @@ describe('a quit', () => {
 
   it('opens the note by hand when the start leaves its landed draft unopened meanwhile', async () => {
     const window = started()
-    window.space.set(LIST, ['a.md'])
+    window.space.set(LIST, listed('a.md'))
     window.space.set(keyOf('a.md'), stored('a.md', 'note a'))
     const { gates, letGo } = holding(window, 'luoshu.read')
     const reopened = window.notes.reopen(() => {})
@@ -3199,7 +3206,7 @@ describe('a quit', () => {
     expect(window.files.get('b.md')?.text).toBe(first ? 'note a typed' : 'note a')
     expect(window.files.has('a.md')).toBe(false)
     expect(drafted(window, 'b.md')).toBe('note a typed')
-    expect(window.space.get(LIST)).toEqual(['b.md'])
+    expect(window.space.get(LIST)).toEqual(listed('b.md'))
     // Only text the note doesn't hold is offered
     expect((await restarted(window)).told).toMatchObject(first ? [] : [{ kind: 'draft', path: 'b.md' }])
   })
@@ -3240,7 +3247,7 @@ describe('a save that lands', () => {
     release()
     expect(await saving).toBe('saved')
     expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'one two' })
-    expect(space.get(LIST)).toEqual(['a.md'])
+    expect(space.get(LIST)).toEqual(listed('a.md'))
   })
 })
 
@@ -3672,7 +3679,7 @@ describe('a draft offer not answered as a save lands', () => {
   async function saving() {
     const window = started()
     const { notes, views, core, space, store } = window
-    space.set(keyOf('a.md'), { path: 'a.md', base: 'v-note a', text: 'draft text', at: 500, edits: [] })
+    space.set(keyOf('a.md'), { folder: FOLDER, path: 'a.md', base: 'v-note a', text: 'draft text', at: 500, edits: [] })
     const instance = await notes.open('a.md')
     const up = () => store.snapshot().notices.get(instance)
     expect(up()).toMatchObject({ kind: 'draft', at: 500 })

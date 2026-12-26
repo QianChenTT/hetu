@@ -1,6 +1,6 @@
 import type { FolderLeavingState } from '../../api/actions.ts'
 import { defaultLimits } from '../../api/limits.ts'
-import { later } from '../lib/later.ts'
+import { within } from '../lib/later.ts'
 import type { CoreEvent, CoreLink, Reply } from './link.ts'
 import type { ClosedTab } from './note-types.ts'
 import type { Notes } from './notes.ts'
@@ -27,34 +27,24 @@ export type FolderPage = {
   closed(tabs: readonly ClosedTab[]): void
   // Notes open again. same is false once another folder is the one
   arrived(same: boolean): void
-  // The tabs closed for a pick that came to nothing open again, then the notes holding drafts, as at a start, which has
-  // no tabs. still answers whether that is still so, for a page that waits on something first
+  // The tabs closed for a pick that came to nothing open again, then the notes holding drafts of the folder, as at a start,
+  // which has no tabs. still answers whether that is still so, for a page that waits on something first
   reopen(tabs: readonly ClosedTab[], current: string | null, still: () => boolean): Promise<void>
-  // The id remembered last in this window, by a load before this one too, or null. It outlives a reload, not the window
-  remembered(): string | null
-  remember(id: string): void
-}
-
-// work's answer, or null once ms passed
-async function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
-  const { promise, resolve } = Promise.withResolvers<null>()
-  const cancel = later(() => resolve(null), ms)
-  return Promise.race([work, promise]).finally(cancel)
 }
 
 export class NotesFolder {
   // The id of the folder the open notes are in, null for none. While a folder is left it is that one's until the id of
-  // the one picked was read, so what is kept meanwhile belongs to it. At a load it is the one the load before was in
-  id: string | null
+  // the one picked was read
+  id: string | null = null
   private readonly link: CoreLink
   private readonly notes: Notes
   private readonly page: FolderPage
   // The pick heard of last, the one the core was told the notes are closed for, how the last ended and whether any did
-  // with another folder since notes were open, or may have before this load
+  // with another folder since notes were open
   private pick = 0
   private answered = 0
   private ended = true
-  private swapped: boolean
+  private swapped = false
   // Whether notes may open, whether the way there is under way and how often it came to its end
   private here = false
   private going = false
@@ -63,6 +53,8 @@ export class NotesFolder {
   private tabs: ClosedTab[] = []
   private current: string | null = null
   private quitting = false
+  // Whether an ask for the id of a folder that had none is on its way
+  private asking = false
   // Settled at the next word on a pick
   private heard = Promise.withResolvers<void>()
 
@@ -70,22 +62,19 @@ export class NotesFolder {
     this.link = link
     this.notes = notes
     this.page = page
-    // A load that hears nothing of a pick made just before it, as the load before went, knows it by the id alone
-    this.id = page.remembered()
-    this.swapped = this.id !== null
   }
 
   // Before any note is read: a load that reads one and subscribes after a swap would be neither told nor refused. The
   // topic is asked for alone, so nothing said of another keeps this one out
   async start(): Promise<void> {
-    this.notes.awaitFolder()
+    this.notes.awaitFolder(() => void this.idOfFirst())
     this.link.on(TOPIC, event => this.hear(event))
     this.link.on('core.quitting', () => {
       this.quitting = true
     })
     // The first pick leaves no folder and says nothing here
     this.link.on('core.security', () => {
-      if (this.here && this.id === null) void this.idOfFirst()
+      void this.idOfFirst()
     })
     await this.until(() => this.link.subscribe([TOPIC]), ANSWER_LOST_MS, () => false)
     void this.go()
@@ -145,20 +134,25 @@ export class NotesFolder {
   }
 
   // The tabs open again only in the folder they were in: the pick came to nothing, or the folder now has the same id, as
-  // another spelling of it has. In another folder nothing opens by itself. Another pick meanwhile finds those still closed
-  // held
-  private arrive(id: string | null): void {
-    const same = !this.swapped || (id !== null && id === this.id)
+  // another spelling of it has. In another folder its own drafts alone open. A folder still picked whose id can't be read
+  // this time keeps the one it had. Another pick meanwhile finds the tabs still closed held
+  private arrive(read: string | null): void {
+    const id = read ?? (this.swapped ? null : this.id)
+    const same = id !== null && this.id !== null ? id === this.id : !this.swapped
     this.id = id
-    if (id !== null) this.page.remember(id)
     this.swapped = false
     if (!same) this.letGo()
     this.here = true
-    const arrival = ++this.arrivals
-    this.notes.arrive(same)
+    this.arrivals++
+    this.notes.arrive(same, id)
     this.page.arrived(same)
-    const still = () => this.here && arrival === this.arrivals
-    if (same && !this.quitting) void this.page.reopen(this.tabs, this.current, still).then(() => still() && this.letGo())
+    this.reopen()
+  }
+
+  private reopen(): void {
+    const { arrivals } = this
+    const still = () => this.here && arrivals === this.arrivals
+    if (!this.quitting) void this.page.reopen(this.tabs, this.current, still).then(() => still() && this.letGo())
   }
 
   private letGo(): void {
@@ -166,12 +160,18 @@ export class NotesFolder {
     this.current = null
   }
 
+  // A folder that had no id is asked for it again, one ask at a time, and its drafts open once it has one
   private async idOfFirst(): Promise<void> {
+    if (!this.here || this.id !== null || this.asking) return
     const { arrivals } = this
-    const reply = await this.link.call('core.folderId')
-    if (!reply.ok || !this.here || arrivals !== this.arrivals) return
-    this.id = (reply.result as { id: string | null }).id
-    if (this.id !== null) this.page.remember(this.id)
+    this.asking = true
+    const reply = await within(this.link.call('core.folderId'), ID_LOST_MS)
+    this.asking = false
+    const id = reply?.ok === true ? (reply.result as { id: string | null }).id : null
+    if (id === null || !this.here || arrivals !== this.arrivals) return
+    this.id = id
+    this.notes.named(id)
+    this.reopen()
   }
 
   // The call made until it is answered ok or invalid, or over says it is asked for nothing any more, which is looked at

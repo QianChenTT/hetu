@@ -1,131 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { type Draft, draftKey, goneKey, LIST } from '../frontend/editor/drafts.ts'
-import { CoreLink } from '../frontend/editor/link.ts'
+import { draftKey, goneKey } from '../frontend/editor/drafts.ts'
 import { noteBar } from '../frontend/editor/note-bar.ts'
-import type { ClosedTab, Editors, NoteNotice } from '../frontend/editor/note-types.ts'
-import { DRAFT_PAUSE_MS, Notes } from '../frontend/editor/notes.ts'
-import { NotesFolder } from '../frontend/editor/notes-folder.ts'
-import { type Answer, fakeCore, type Sent } from './editor-fakes.ts'
+import { DRAFT_PAUSE_MS } from '../frontend/editor/notes.ts'
+import type { Answer } from './editor-fakes.ts'
+import { flush, made, ok, refuse, spaceOf } from './folder-fakes.ts'
 import { until } from './until.ts'
 
 // The editor's notes as their folder is left for another one, over a core that refuses a window what the real one does.
 // editor-folder-joined.test.ts runs the same page over the real one
 
-const refuse = (code: string): Answer => ({ ok: false, refusal: { code } })
 const LEFT = 'This tab was open when you picked another notes folder, so it can\'t save its note'
-const ok = (result: unknown = null): Answer => ({ ok: true, result })
-type Folder = Record<string, string>
-
-// The window's page on two folders, Work picked. A call of a held action waits until its release
-function made(options: { work?: Folder, school?: Folder, space?: Map<string, unknown>, start?: boolean, at?: 'work' | 'school', memory?: { id: string | null } } = {}) {
-  const folders: Record<'work' | 'school', Map<string, string>> = {
-    work: new Map(Object.entries(options.work ?? { 'todo.md': 'same' })), school: new Map(Object.entries(options.school ?? { 'todo.md': 'same' })),
-  }
-  const at = { folder: options.at ?? 'work', owes: false }
-  // What the window's name holds, which the next load reads
-  const memory = options.memory ?? { id: null }
-  const ids = { work: 'id-work', school: 'id-school' } as Record<string, string | null>
-  const space = options.space ?? new Map<string, unknown>()
-  const locked = new Set<string>()
-  const held = new Map<string, (() => void)[]>()
-  const files = () => folders[at.folder]
-  // The floor's refusal, then what the core answers, both as the call comes, which a held one does at its release
-  const asked = (action: string, answer: (args: Record<string, string>, sent: Sent) => Answer) => async (args: unknown, sent: Sent): Promise<Answer> => {
-    const waiting = held.get(action)
-    if (waiting !== undefined) await new Promise<void>(resolve => waiting.push(resolve))
-    return at.owes && /^(luoshu|lock)\./.test(action) ? refuse('unavailable') : answer(args as Record<string, string>, sent)
-  }
-  const answers: Record<string, (args: Record<string, string>, sent: Sent) => Answer> = {
-    'events.subscribe': () => ok({ standing: [] }),
-    'luoshu.read': ({ path }) => (files().has(path!) ? ok({ text: files().get(path!), version: `v-${files().get(path!)}`, path }) : refuse('not-found')),
-    'luoshu.write': ({ path, text, baseVersion }) => {
-      if (locked.has(path!)) return refuse('locked')
-      if (`v-${files().get(path!)}` !== baseVersion) return refuse('stale')
-      files().set(path!, text!)
-      return ok({ version: `v-${text}` })
-    },
-    'lock.clear': () => {
-      locked.clear()
-      return ok()
-    },
-    'storage.get': ({ key }) => ok(space.get(key!) ?? null),
-    'storage.set': ({ key, value }) => {
-      space.set(key!, value)
-      return ok()
-    },
-    'storage.delete': ({ key }) => {
-      space.delete(key!)
-      return ok()
-    },
-    'core.notesClosed': () => ok(),
-    'core.folderId': () => {
-      at.owes = false
-      return ok({ id: ids[at.folder] })
-    },
-    'editor.draftsKept': () => ok(),
-  }
-  const core = fakeCore(Object.fromEntries(Object.entries(answers).map(([action, answer]) => [action, asked(action, answer)])))
-  const link = new CoreLink(core.bridge)
-  link.start()
-  const texts = new Map<string, string>()
-  const composing = new Set<string>()
-  const editors: Editors = {
-    create: (instance, text) => void texts.set(instance, text),
-    text: instance => texts.get(instance) ?? '',
-    composing: instance => (texts.has(instance) ? composing.has(instance) : null),
-    replace: (instance, text) => void (texts.has(instance) && texts.set(instance, text)),
-    destroy: instance => void texts.delete(instance),
-    moved: () => {},
-  }
-  const told: NoteNotice[] = []
-  const notes = new Notes(link, editors, notice => void told.push(notice), () => 1000)
-  const page = { current: null as string | null, closed: [] as string[][], arrived: [] as boolean[], shown: [] as (string | undefined)[] }
-  const folder = new NotesFolder(link, notes, {
-    current: () => page.current,
-    closed: tabs => {
-      page.closed.push(tabs.map(tab => tab.path))
-      if (tabs.some(tab => tab.instance === page.current)) page.current = null
-    },
-    remembered: () => memory.id,
-    remember: id => { memory.id = id },
-    arrived: same => void page.arrived.push(same),
-    reopen: async (tabs: readonly ClosedTab[], current, still) => {
-      if (!still()) return
-      const again = await notes.openAgain(tabs)
-      page.shown.push(current === null ? undefined : notes.opened.get(again.get(current) ?? '')?.path)
-      await notes.reopen(() => {})
-    },
-  })
-  const started = options.start === false ? null : folder.start()
-  notes.start()
-  const say = (pick: number, state: string) => core.hears({ v: 1, kind: 'event', topic: 'core.folderLeaving', pick, state })
-  // The folder is another one from here on, which the core says only after
-  const swap = (to: 'work' | 'school' = 'school') => {
-    at.folder = to
-    at.owes = true
-  }
-  return {
-    core, link, notes, folder, page, texts, told, folders, space, locked, at, ids, memory, composing, started, say, swap, answers,
-    type: (instance: string, text: string) => {
-      texts.set(instance, text)
-      notes.changed(instance)
-    },
-    hold: (action: string) => void held.set(action, []),
-    waiting: (action: string) => held.get(action)?.length ?? 0,
-    release: (action: string) => {
-      const going = held.get(action) ?? []
-      held.delete(action)
-      for (const go of going) go()
-    },
-    paths: () => [...notes.opened.values()].map(note => note.path),
-    // Every text a draft holds, wherever it is kept
-    kept: () => [...space].filter(([key]) => key !== LIST).flatMap(([, value]) => value as Draft | Draft[]).map(draft => draft.text).sort(),
-    draft: async (path: string) => space.get(await draftKey(path)) as { text: string, edits: string[] } | undefined,
-    // The actions called, in their order, those that say something of a note or of the folder
-    order: (from = 0) => core.sent.slice(from).filter(sent => sent.kind === 'call' && /^(luoshu\.(read|write)|lock\.|core\.)/.test(sent.action!)).map(sent => sent.action),
-    closedSent: (pick: number) => core.calls('core.notesClosed').some(sent => (sent.args as { pick: number }).pick === pick),
-  }
-}
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
@@ -133,25 +17,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
 })
-
-// The hashes under way. They settle outside the faked timers, on threads that a busy machine runs late and in any order
-const hashing = new Set<Promise<unknown>>()
-const digest = crypto.subtle.digest.bind(crypto.subtle)
-crypto.subtle.digest = (algorithm, data) => {
-  const hash = digest(algorithm, data)
-  hashing.add(hash)
-  void hash.finally(() => hashing.delete(hash))
-  return hash
-}
-
-// Everything under way that waits on no timer and no held call ends, each turn once no hash is left
-const flush = async () => {
-  for (let turn = 0; turn < 40; turn++) {
-    await Promise.all(hashing)
-    await new Promise(resolve => setImmediate(resolve))
-    await vi.advanceTimersByTimeAsync(0)
-  }
-}
 
 describe('a page that loads', () => {
   it('subscribes and reads the folder\'s id before any note is read, an open waiting for both', async () => {
@@ -183,7 +48,7 @@ describe('a page that loads', () => {
 
   // A reload in the middle of a pick: the core tells it at once and the folder is another one by the time it reads the id
   it.each([['swapped', []], ['stays', ['todo.md']]])('told of a pick under way opens no note until it ended, with %s the drafts %j', async (state, paths) => {
-    const w = made({ space: new Map<string, unknown>([[LIST, ['todo.md']], [await draftKey('todo.md'), { path: 'todo.md', base: 'v-same', text: 'typed', at: 1, edits: [] }]]) })
+    const w = made({ space: await spaceOf({ folder: 'id-work', path: 'todo.md', text: 'typed' }) })
     w.say(1, 'leaving')
     const refused = expect(w.notes.open('todo.md')).rejects.toMatchObject({ code: 'folder-leaving' })
     await flush()
@@ -214,46 +79,50 @@ describe('a page that loads', () => {
 
 // The core told the load before of the pick, or nobody, and says nothing of it to this one
 describe('a page that loads just after another folder took the place of the one before', () => {
-  const kept = async () => new Map<string, unknown>([[LIST, ['todo.md']], [await draftKey('todo.md'), { path: 'todo.md', base: 'v-same', text: 'typed in Work', at: 1, edits: [] }]])
+  const kept = () => spaceOf({ folder: 'id-work', path: 'todo.md', text: 'typed in Work' })
 
-  it('opens no draft of the folder before, by the id the load before left in the window', async () => {
+  it('opens no draft of the folder before, which the load before had open', async () => {
     const space = await kept()
     const first = made({ space })
     await flush()
-    expect([first.memory.id, first.paths()]).toEqual(['id-work', ['todo.md']])
-    const next = made({ space, memory: first.memory, at: 'school' })
+    expect(first.paths()).toEqual(['todo.md'])
+    const next = made({ space, at: 'school' })
     await flush()
-    expect([next.paths(), next.page.arrived, next.memory.id]).toEqual([[], [false], 'id-school'])
-    expect(next.kept()).toEqual(['typed in Work'])
+    expect([next.paths(), next.folder.id, next.kept()]).toEqual([[], 'id-school', ['typed in Work']])
     expect(await next.notes.open('todo.md')).toBe('n1')
+    expect(next.told).toEqual([])
   })
 
   it('opens them when it is still the same folder, told of a pick that came to nothing or not', async () => {
     for (const told of [false, true]) {
-      const w = made({ space: await kept(), memory: { id: 'id-work' } })
+      const w = made({ space: await kept() })
       if (told) for (const state of ['leaving', 'stays']) w.say(1, state)
       await flush()
       expect(w.paths()).toEqual(['todo.md'])
     }
   })
 
-  it('opens none while the folder has no id, and still knows the one before at the load after', async () => {
-    const memory = { id: 'id-work' as string | null }
-    const w = made({ space: await kept(), memory, start: false })
+  it('opens none while the folder has no id, nor does the load after that one in the folder picked', async () => {
+    const space = await kept()
+    const w = made({ space, start: false })
     w.ids.work = null
     await w.folder.start()
     await flush()
-    expect([w.paths(), memory.id]).toEqual([[], 'id-work'])
+    expect(w.paths()).toEqual([])
+    const next = made({ space, at: 'school' })
+    await flush()
+    expect([next.paths(), next.kept()]).toEqual([[], ['typed in Work']])
   })
 
-  it('knows the first folder picked in the load before', async () => {
-    const w = made()
+  it('opens those of a folder whose id is read only later, as a start does', async () => {
+    const w = made({ space: await kept() })
     w.ids.work = null
     await flush()
+    expect(w.paths()).toEqual([])
     w.ids.work = 'id-work'
     w.core.event('core.security')
     await flush()
-    expect(w.memory.id).toBe('id-work')
+    expect([w.paths(), w.told]).toMatchObject([['todo.md'], [{ kind: 'draft', path: 'todo.md' }]])
   })
 })
 
@@ -283,7 +152,7 @@ describe('the notes as their folder is left', () => {
     expect(w.order(from)).toEqual(['luoshu.write', 'core.notesClosed', 'core.folderId'])
     expect([w.folder.id, w.paths(), w.page.arrived]).toEqual(['id-school', [], [true, false]])
     expect(w.folders.school.get('a.md')).toBe('a')
-    expect(w.space.has(await draftKey('a.md'))).toBe(false)
+    expect(w.space.has(await draftKey({ folder: 'id-work', path: 'a.md' }))).toBe(false)
     expect(await w.notes.open('a.md')).toBe('n3')
     expect(w.texts.get('n3')).toBe('a')
   })
@@ -355,7 +224,7 @@ describe('the notes as their folder is left', () => {
   })
 
   it('wait for a draft being deleted, as each is by its key alone', async () => {
-    const w = made({ space: new Map<string, unknown>([[await draftKey('todo.md'), { path: 'todo.md', base: 'v-old', text: 'older', at: 1, edits: [] }]]) })
+    const w = made({ space: await spaceOf({ folder: 'id-work', path: 'todo.md', base: 'v-old', text: 'older' }) })
     const todo = await w.notes.open('todo.md')
     w.hold('storage.delete')
     void w.notes.discard(todo)
@@ -368,8 +237,8 @@ describe('the notes as their folder is left', () => {
   })
 
   it('wait for a draft whose key follows a move of its note', async () => {
-    const draft = { path: 'a.md', base: 'v-old', text: 'older', at: 1, edits: [] }
-    const w = made({ work: { 'a.md': 'a' }, space: new Map<string, unknown>([[LIST, ['a.md']], [await draftKey('a.md'), draft]]) })
+    const draft = { folder: 'id-work', path: 'a.md', base: 'v-old', text: 'older', at: 1, edits: [] }
+    const w = made({ work: { 'a.md': 'a' }, space: await spaceOf(draft) })
     await w.notes.open('a.md')
     await flush()
     w.hold('storage.set')
@@ -384,8 +253,8 @@ describe('the notes as their folder is left', () => {
   })
 
   it('let go of a draft being restored only once its text is under a key again', async () => {
-    const draft = { path: 'todo.md', base: 'v-old', text: 'restored', at: 1, edits: ['mover'] }
-    const w = made({ space: new Map<string, unknown>([[await goneKey('todo.md'), draft]]) })
+    const draft = { folder: 'id-work', path: 'todo.md', base: 'v-old', text: 'restored', at: 1, edits: ['mover'] }
+    const w = made({ space: new Map<string, unknown>([[await goneKey(draft), draft]]) })
     const todo = await w.notes.open('todo.md')
     w.hold('storage.set')
     w.notes.restore(todo)
@@ -538,7 +407,7 @@ describe('an open as the folder is left', () => {
   })
 
   it('that a start\'s drafts wait for is not tried again by a core.security after the answer', async () => {
-    const w = made({ work: { 'a.md': 'a' }, space: new Map<string, unknown>([[LIST, ['a.md']], [await draftKey('a.md'), { path: 'a.md', base: 'v-a', text: 'typed', at: 1, edits: [] }]]) })
+    const w = made({ work: { 'a.md': 'a' }, space: await spaceOf({ folder: 'id-work', path: 'a.md', base: 'v-a', text: 'typed' }) })
     const read = w.core.answers['luoshu.read']!
     w.core.answers['luoshu.read'] = () => refuse('throttled')
     await flush()
@@ -867,7 +736,7 @@ describe('a text that can be neither saved nor kept', () => {
 
   // Its version is one the note in the folder picked can have, from the Restore on
   it('with a draft restored after the swap is not taken for a note moved in the folder picked', async () => {
-    const w = made({ work: { 'a.md': 'a' }, school: { 'a.md': 'a' }, space: new Map<string, unknown>([[await draftKey('a.md'), { path: 'a.md', base: 'v-a', text: 'older', at: 1, edits: [] }]]) })
+    const w = made({ work: { 'a.md': 'a' }, school: { 'a.md': 'a' }, space: await spaceOf({ folder: 'id-work', path: 'a.md', base: 'v-a', text: 'older' }) })
     const a = await w.notes.open('a.md')
     w.type(a, 'a typed')
     const { 'storage.set': set, 'luoshu.write': write } = w.core.answers
@@ -932,7 +801,7 @@ describe('a text that can be neither saved nor kept', () => {
 // The text typed goes from the editor at the Restore, so where storage refuses it the offer alone holds it
 describe('a text a Restore took the place of that storage refused', () => {
   async function restored(stored = false) {
-    const space = new Map<string, unknown>([[LIST, ['todo.md']], [await draftKey('todo.md'), { path: 'todo.md', base: 'v-same', text: 'older', at: 1, edits: [] }]])
+    const space = await spaceOf({ folder: 'id-work', path: 'todo.md', text: 'older' })
     const w = made({ space })
     const todo = await w.notes.open('todo.md')
     await flush()

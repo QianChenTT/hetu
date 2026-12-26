@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { ChangeSet, Text } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
@@ -41,8 +41,6 @@ async function made(options: { capMs?: number, off?: string[] } = {}) {
   }
   const { router, pluginsManager } = core
   const loads = new Map<string, Caller>()
-  // The window's name, which its loads share
-  let remembered: string | null = null
   const receive = router.window<string>(sender => loads.get(sender) ?? null)
 
   // A load of the editor's page. hold keeps its calls of an action in the page's own process until the release
@@ -93,8 +91,6 @@ async function made(options: { capMs?: number, off?: string[] } = {}) {
       current: () => null,
       closed: tabs => { for (const { instance } of tabs) drawer.closed(instance) },
       arrived: () => { arrived++ },
-      remembered: () => remembered,
-      remember: id => { remembered = id },
       reopen: async tabs => {
         await notes.openAgain(tabs)
         await notes.reopen(() => {})
@@ -126,7 +122,7 @@ async function made(options: { capMs?: number, off?: string[] } = {}) {
         for (const go of going) go()
       },
       paths: () => [...notes.opened.values()].map(note => note.path),
-      draft: async (at: string) => (await link.call('storage.get', { key: await draftKey(at) })).result as { text: string, edits: string[] } | null,
+      draft: async (at: string, id: string | null) => (await link.call('storage.get', { key: await draftKey({ folder: id, path: at }) })).result as { text: string, edits: string[] } | null,
     }
   }
   const pick = async (folder: string) => {
@@ -147,7 +143,7 @@ describe('the editor as another notes folder is picked', () => {
     page.open.get(await page.notes.open('todo.md'))!.type('typed in Work')
     expect(await confirm(await pick(school))).toBeNull()
     await until(() => page.folder.id !== before)
-    expect([await texts(), page.paths(), await page.draft('todo.md')]).toEqual([['typed in Work', SAME], [], null])
+    expect([await texts(), page.paths(), await page.draft('todo.md', before)]).toEqual([['typed in Work', SAME], [], null])
     const again = await page.notes.open('todo.md')
     expect(page.open.get(again)!.text()).toBe(SAME)
     page.open.get(again)!.type('typed in School')
@@ -171,7 +167,7 @@ describe('the editor as another notes folder is picked', () => {
     page.release()
     await until(() => page.folder.id !== before)
     expect(await texts()).toEqual([SAME, SAME])
-    expect([page.paths(), await page.draft('todo.md')]).toMatchObject([[], { text: 'typed in Work' }])
+    expect([page.paths(), await page.draft('todo.md', before)]).toMatchObject([[], { text: 'typed in Work' }])
     expect(await page.notes.open('todo.md')).toBe('n2')
   })
 
@@ -194,7 +190,7 @@ describe('the editor as another notes folder is picked', () => {
     await until(() => page.folder.id !== before)
     await page.plugin('editor.instances', undefined)
     expect([page.paths(), await texts()]).toEqual([[], [SAME, SAME]])
-    expect(await page.draft('todo.md')).toMatchObject({ text: `edit 1 ${SAME}`, edits: ['mover'] })
+    expect(await page.draft('todo.md', before)).toMatchObject({ text: `edit 1 ${SAME}`, edits: ['mover'] })
     expect(page.heard.filter(message => message.topic === 'editor.closed')).toHaveLength(1)
     for (const id of [before, page.folder.id!]) expect(JSON.stringify(page.heard)).not.toContain(id)
     expect((await page.plugin('editor.open', { path: 'todo.md' })).ok).toBe(true)
@@ -217,6 +213,39 @@ describe('the editor as another notes folder is picked', () => {
     expect([page.paths(), await texts()]).toEqual([['todo.md'], ['typed in Work', SAME]])
   })
 
+  it('Work to School and back offers each its own draft of the path, and the id is in no file but the drafts\' own', async () => {
+    const { base, work, school, load, pick, confirm, texts } = await made()
+    const page = await load(1)
+    const id = page.folder.id!
+    // A plugin's edit is never saved by a leave, so the text is a draft
+    const draftOf = async (text: string) => {
+      const instance = await page.notes.open('todo.md')
+      page.notes.edited(instance, 'mover')
+      page.open.get(instance)!.type(text)
+    }
+    const offered = () => [...page.notes.opened.values()].map(note => note.draft?.text)
+    await draftOf('typed in Work')
+    expect(await confirm(await pick(school))).toBeNull()
+    await until(() => page.folder.id !== id)
+    const other = page.folder.id!
+    await page.notes.open('todo.md')
+    expect(offered()).toEqual([undefined])
+    await draftOf('typed in School')
+    expect(await confirm(await pick(work))).toBeNull()
+    await until(() => page.folder.id === id && page.paths().length === 1)
+    await until(() => offered()[0] !== undefined)
+    expect(offered()).toEqual(['typed in Work'])
+    expect(await texts()).toEqual([SAME, SAME])
+    expect([await page.draft('todo.md', id), await page.draft('todo.md', other)]).toMatchObject([{ text: 'typed in Work' }, { text: 'typed in School' }])
+    const files = (await readdir(base, { recursive: true, withFileTypes: true })).filter(file => file.isFile())
+    const holding: string[] = []
+    for (const file of files) {
+      const text = await readFile(path.join(file.parentPath, file.name), 'utf8')
+      if (text.includes(id) || text.includes(other)) holding.push(path.basename(file.parentPath))
+    }
+    expect([...new Set(holding)]).toEqual(['window.editor'])
+  })
+
   it('closes its tabs with notes access switched off, and is let in once it is on again', async () => {
     const { pluginsManager, school, load, pick, confirm, texts } = await made()
     const page = await load(1)
@@ -226,7 +255,7 @@ describe('the editor as another notes folder is picked', () => {
     expect(await confirm(await pick(school))).toBeNull()
     await until(() => page.folder.id !== before)
     expect([page.paths(), await texts()]).toEqual([[], [SAME, SAME]])
-    expect(await page.draft('todo.md')).toMatchObject({ text: 'typed in Work' })
+    expect(await page.draft('todo.md', before)).toMatchObject({ text: 'typed in Work' })
     await pluginsManager.apply({ kind: 'plugin.on', plugin: 'luoshu' })
     const again = await page.notes.open('todo.md')
     expect(page.open.get(again)!.text()).toBe(SAME)
@@ -247,7 +276,7 @@ describe('the editor as another notes folder is picked', () => {
     expect(await done).toBeNull()
     await until(() => second.folder.id !== before)
     expect([second.paths(), await texts()]).toEqual([[], [SAME, SAME]])
-    expect(await second.draft('todo.md')).toMatchObject({ text: 'typed in Work' })
+    expect(await second.draft('todo.md', before)).toMatchObject({ text: 'typed in Work' })
     await second.notes.open('todo.md')
     expect(second.paths()).toEqual(['todo.md'])
   })
@@ -269,6 +298,6 @@ describe('the editor as another notes folder is picked', () => {
     // Ten notes read one after another, by when one opened with its draft would have been read too
     for (let read = 0; read < 10; read++) await second.link.call('luoshu.read', { path: 'todo.md' })
     expect([second.paths(), await texts()]).toEqual([[], [SAME, SAME]])
-    expect(await second.draft('todo.md')).toMatchObject({ text: 'typed in Work' })
+    expect(await second.draft('todo.md', before)).toMatchObject({ text: 'typed in Work' })
   })
 })

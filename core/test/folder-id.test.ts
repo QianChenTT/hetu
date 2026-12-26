@@ -39,6 +39,20 @@ describe('the id of a notes folder', () => {
     expect(await ids.of(other)).toBe(await ids.of(work))
   })
 
+  // What happens today, not what is wanted: the id is made of the real path, which holds the name as the disk stores it, so
+  // drafts kept before such a rename are offered no more though the folder picked still opens under its old spelling
+  it('is another one once the folder was renamed in its capitals alone, though the old spelling still opens it', async context => {
+    const { base, work, ids } = await made()
+    if (await realpath(path.join(base, 'WORK')).catch(() => null) === null) return context.skip()
+    const id = await ids.of(work)
+    await retried(() => rename(work, path.join(base, 'work')))
+    const after = await ids.of(work)
+    expect(after).toMatch(/^[0-9a-f]{64}$/)
+    expect(after).not.toBe(id)
+    await retried(() => rename(path.join(base, 'work'), work))
+    expect(await ids.of(work)).toBe(id)
+  })
+
   it('is another one for another folder, for a renamed one and under another data folder', async () => {
     const { base, work, school, ids } = await made()
     const id = await ids.of(work)

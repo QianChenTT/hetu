@@ -19,15 +19,16 @@ export type Editors = {
 // saves. unkept marks one whose text couldn't be kept as a draft either, clean a tab left behind with nothing unsaved
 export type SaveRefusedNotice = { kind: 'stale' | 'locked' | 'left', instance: string, path: string, unkept?: true, clean?: true }
 
+type RefusedNotice = { kind: 'refused', instance: string, path: string, code: string, reason?: string }
+
 export type NoteNotice =
   // gone marks one offered on a tab whose note is not at its path, left on one left behind as another notes folder was
   // picked, another one offered after an answered one and unkept one storage refused, which the window alone holds
   | { kind: 'draft', instance: string, path: string, at: number, changedSince: boolean, gone?: true, left?: true, another?: true, unkept?: true }
   // clean marks a tab with nothing unsaved until the notice, whose text is kept as unsaved from then on
   | SaveRefusedNotice | { kind: 'outside', instance: string, path: string, clean?: true }
-  // kept says whether the tab's unsaved text is kept as a draft
-  | { kind: 'gone', instance: string, path: string, kept: boolean }
-  | { kind: 'refused', instance: string, path: string, code: string, reason?: string }
+  // kept says whether the tab's unsaved text is kept as a draft, unkept that it couldn't be for want of the folder's id
+  | { kind: 'gone', instance: string, path: string, kept: boolean, unkept?: true } | RefusedNotice
 
 // A tab closed as its notes folder was left. gone as on OpenNote
 export type ClosedTab = { readonly instance: string, readonly path: string, readonly gone: boolean }
@@ -46,12 +47,16 @@ export class NoteRefused extends Error {
 
 export type OpenNote = {
   readonly instance: string
+  // The id of the notes folder it was opened in, which its drafts are kept with, null until it could be read
+  folder: string | null
   // The path the luoshu resolved, never the spelling it was opened under, the new one once hetu moved the note
   path: string
-  // Where its draft is kept, worked out once and again when the note leaves its path
+  // Where its draft is kept, worked out once and again when the note leaves its path, empty with no folder
   key: string
   // Where its draft goes once the note leaves its path
   goneKey: string
+  // The path both keys were worked out for, which every draft under them names. The one it left until they follow a move
+  keyPath: string
   // The luoshu's version of the text the buffer started from or last saved, empty for a tab opened gone until a draft is
   // restored into it
   version: string
@@ -75,13 +80,18 @@ export type OpenNote = {
   // text is unsaved
   stored: Draft | null
   // The notice told last that says the text couldn't be kept, until a draft of it is
-  unkept: SaveRefusedNotice | null
+  unkept: SaveRefusedNotice | RefusedNotice | { kind: 'gone', instance: string, path: string, kept: false, unkept: true } | null
+  // The draft restored into it last and the key it was offered from, until the tab's text is kept or saved and it goes
+  // from there
+  restored: { draft: Draft, from: string | null } | null
   // The drafts answered on the tab, so the next one offered is another. One that is another open tab's text stays kept and
   // isn't offered here again
   readonly answers: Draft[]
   // The texts a Restore took the place of that storage refused, so nothing but this holds them. Each stays until it is
   // stored, restored or discarded, whatever is offered meanwhile
   unstored: readonly Draft[]
+  // The offers told of them that say so, one of which may still be up once they are stored
+  offersUnkept: readonly NoteNotice[]
   // Its key may hold a draft that isn't the text in its tab: one not answered or one that couldn't be read. It is read
   // and kept aside before the text is kept there and never deleted by a save
   apart: boolean

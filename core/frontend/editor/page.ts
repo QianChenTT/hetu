@@ -90,7 +90,7 @@ function start(bridge: WindowBridge): void {
   let layers: Layers | null = null
   let frames: Frames | null = null
   const views = new EditorViews(element('editors'), store, viewHooks(store, () => ({ notes, drawer, layers }), drawRawSoon, endNotice, mac), styleNonce, mac)
-  const theNotes = new Notes(link, views, (notice, over) => store.setNotice(notice, over))
+  const theNotes = new Notes(link, views, (notice, over) => store.setNotice(notice, over), undefined, notice => store.dropNotice(notice.instance, notice))
   notes = theNotes
   const theDrawer = new Drawer(link, () => servedInstances(views, theNotes), (instance, plugin) => theNotes.edited(instance, plugin), {
     mac,
@@ -743,7 +743,7 @@ function start(bridge: WindowBridge): void {
   const loaded = settings.load().then(() => ui.arrangementLoaded(settings.arrangement))
   shell.start()
   // First of what reads a note
-  const parts = { views, store, notes: theNotes, drawer: theDrawer, layers: theLayers, raw, named: window }
+  const parts = { views, store, notes: theNotes, drawer: theDrawer, layers: theLayers, raw }
   void new NotesFolder(link, theNotes, folderPage(parts, loaded, () => pickRaw(null))).start()
   theNotes.start()
   theDrawer.start()

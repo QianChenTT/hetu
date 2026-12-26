@@ -7,6 +7,9 @@ import { imageTypeOf } from '../../core/api/ui.ts'
 import { draftKey, LIST } from '../../core/frontend/editor/drafts.ts'
 import { seedNotes } from './seed.ts'
 
+// The id of the one notes folder the bench has
+const FOLDER_ID = 'bench'
+
 export type Refusal = { code: string, reason?: string }
 export type Reply = { ok: true, result: unknown } | { ok: false, refusal: Refusal }
 export type CoreEvent = { topic: string, path?: string, from?: string, locked?: boolean, until?: number | null }
@@ -75,8 +78,8 @@ export class FakeCore {
   private async seedDrafts(drafts: { path: string, text: string }[]): Promise<void> {
     if (drafts.length === 0) return
     const space = this.space(this.storage, 'window')
-    space.set(LIST, drafts.map(draft => draft.path))
-    for (const { path, text } of drafts) space.set(await draftKey(path), { path, base: '', text, at: Date.now(), edits: [] })
+    space.set(LIST, drafts.map(draft => [FOLDER_ID, draft.path]))
+    for (const { path, text } of drafts) space.set(await draftKey({ folder: FOLDER_ID, path }), { folder: FOLDER_ID, path, base: '', text, at: Date.now(), edits: [] })
   }
 
   // ---- what each caller holds
@@ -235,7 +238,7 @@ export class FakeCore {
         return window ? ok() : refusal('not-granted')
       // The bench picks no other folder, so its one id never changes and no close is ever waited for
       case 'core.folderId':
-        return window ? ok({ id: 'bench' }) : refusal('not-granted')
+        return window ? ok({ id: FOLDER_ID }) : refusal('not-granted')
       case 'core.notesClosed':
         return window ? ok() : refusal('not-granted')
       case 'app.openSecurity':

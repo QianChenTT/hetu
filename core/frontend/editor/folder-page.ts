@@ -6,9 +6,6 @@ import type { FolderPage } from './notes-folder.ts'
 import type { RawSource } from './raw.ts'
 import type { EditorStore } from './store.ts'
 
-// What the window's name begins with once it holds the notes folder's id
-const FOLDER_NAME = 'notes-folder '
-
 // The open notes as the drawer and its plugins see them, none once its folder is being left
 export function servedInstances(views: Pick<EditorViews, 'instances'>, notes: Pick<Notes, 'served'>): Instance[] {
   return views.instances().filter(({ id }) => notes.served(id))
@@ -18,9 +15,9 @@ export function servedInstances(views: Pick<EditorViews, 'instances'>, notes: Pi
 // tabs, their names and their notices go, and after a pick that came to nothing they come back. ready is waited on
 // before a tab opens by itself, for the arrangement it is placed in
 export function folderPage(
-  parts: { views: EditorViews, store: EditorStore, notes: Notes, drawer: Drawer, layers: Layers, raw: RawSource, named: { name: string } }, ready: Promise<unknown>, drawRaw: () => void,
+  parts: { views: EditorViews, store: EditorStore, notes: Notes, drawer: Drawer, layers: Layers, raw: RawSource }, ready: Promise<unknown>, drawRaw: () => void,
 ): FolderPage {
-  const { views, store, notes, drawer, layers, raw, named } = parts
+  const { views, store, notes, drawer, layers, raw } = parts
   const reopened = (instance: string, late: boolean) => {
     if (late && drawer.ui.viewInMain()) layers.schedule()
     else if (views.current() === null) views.show(instance, false)
@@ -56,9 +53,5 @@ export function folderPage(
       if (now !== undefined) reopened(now, false)
       await notes.reopen(reopened)
     },
-    // In the window's own name, which a reload keeps, one after a crash too, where the state of its history entry is lost.
-    // No plugin's frame reads it, as its origin is another
-    remembered: () => (named.name.startsWith(FOLDER_NAME) ? named.name.slice(FOLDER_NAME.length) : null),
-    remember: id => { named.name = `${FOLDER_NAME}${id}` },
   }
 }

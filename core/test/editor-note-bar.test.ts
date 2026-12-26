@@ -41,6 +41,9 @@ describe('the note bar', () => {
     expect(noteBar({ kind: 'gone', ...at, kept: false })).toEqual({
       text: 'This note was moved or deleted, so this tab can\'t save it', actions: ['dismiss'],
     })
+    expect(noteBar({ kind: 'gone', ...at, kept: false, unkept: true })).toEqual({
+      text: 'This note was moved or deleted, so this tab can\'t save it. Your text couldn\'t be kept as a draft. Copy it before you close hetu', actions: ['dismiss'],
+    })
   })
 
   it('says a draft offered on a tab whose note went with the note moved or deleted', () => {
