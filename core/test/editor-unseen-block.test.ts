@@ -375,6 +375,117 @@ describe('what a selection takes as before', () => {
   })
 })
 
+// The text is selected on one side of the hidden line alone, with no more than a line break past it (EP-19.71)
+describe('a selection that goes past a hidden line by its line break alone', () => {
+  const FENCED = 'text\n```js\ncode\n```\nend'
+  // What it reaches from and to, and what is left with put in its place, null for nothing
+  type Kept = [string, text: string, from: number, to: number, left: (put: string | null) => string]
+  const line = (put: string | null) => (put === null ? '' : `${put}\n`)
+  const KEPT: Kept[] = [
+    ['the line above a code block, down to the code', FENCED, 0, 11, put => `${line(put)}\`\`\`js\ncode\n\`\`\`\nend`],
+    ['a part of it', FENCED, 2, 11, put => `te${put ?? ''}\n\`\`\`js\ncode\n\`\`\`\nend`],
+    ['the last code line, down to the line below the block', FENCED, 11, 20, put => `text\n\`\`\`js\n${line(put)}\`\`\`\nend`],
+    ['the first code line, up to the line above the block', FENCED, 4, 15, put => `text\n\`\`\`js\n${line(put)}\`\`\`\nend`],
+    ['a part of it, upwards', FENCED, 4, 13, put => `text\n\`\`\`js\n${put ?? ''}de\n\`\`\`\nend`],
+    ['the line below a code block, up to the code', FENCED, 15, 23, put => `text\n\`\`\`js\ncode\n\`\`\`${put === null ? '' : `\n${put}`}`],
+    ['down past an empty code block', 'text\n```\n```\nend', 0, 13, put => `${line(put)}\`\`\`\n\`\`\`\nend`],
+    ['up past an empty code block', 'top\n```\n```\ntext', 3, 16, put => `top\n\`\`\`\n\`\`\`${put === null ? '' : `\n${put}`}`],
+    ['an empty line above the block', 'top\n\n```js\ncode\n```', 4, 11, put => `top\n${line(put)}\`\`\`js\ncode\n\`\`\``],
+    ['the line above it, down to an empty code line', 'text\n```js\n\ncode\n```', 0, 11, put => `${line(put)}\`\`\`js\n\ncode\n\`\`\``],
+    ['an empty line below the block, from the end of the code', 'code\n```\n\nend', 4, 9, put => `code\n\`\`\`\n${line(put)}end`],
+    ['down to a heading, past its marker', 'text\n```\n```\n## Title', 0, 16, put => `${line(put)}\`\`\`\n\`\`\`\n## Title`],
+    ['bold text, with its markers', '**text**\n```js\ncode\n```', 2, 15, put => `${line(put)}\`\`\`js\ncode\n\`\`\``],
+    ['a title with its underline, above a code block', 'Title\n===\n```js\ncode\n```', 0, 16, put => `${line(put)}\`\`\`js\ncode\n\`\`\``],
+    ['frontmatter, which hides nothing', '---\na: b\n---\n```js\ncode\n```', 0, 19, put => `${line(put)}\`\`\`js\ncode\n\`\`\``],
+  ]
+  const shaped = (text: string) => (text.startsWith('---') ? pluginShaped(text).filter(mark => mark.from > 12) : pluginShaped(text))
+
+  it.each(KEPT.flatMap(kept => acts.map(([name, act]) => [kept[0], name, kept, act] as const)))('leaves the hidden line on a line of its own: %s, by %s', async (_name, _act, [, text, from, to, left], [act, put]) => {
+    for (const [anchor, head] of [[from, to], [to, from]] as const) {
+      const made = await marked(text, shaped(text))
+      await dragged(anchor, head)(made)
+      await act(made)
+      expect(made.text()).toBe(left(put === '' ? null : put))
+    }
+  })
+
+  it('takes a hidden line as before when it is part of what is seen, or both of the lines beside it are joined', async () => {
+    const took = async (text: string, from: number, to: number, own = pluginShaped(text)) => {
+      const made = await marked(text, own)
+      await dragged(from, to)(made)
+      await made.press({ key: 'Delete' })
+      return made.text()
+    }
+    const title = 'Title\n===\nbody'
+    expect(await took(title, 0, 10)).toBe('body')
+    expect(await took('ab\n***\ncd', 0, 7)).toBe('cd')
+    expect(await took('ab\n***\ncd', 2, 9)).toBe('ab')
+    // Its marker belongs to the whole quote, which goes on below
+    expect(await took('ab\n> ---\n> cd', 0, 9)).toBe('> cd')
+    expect(await took('> Title\n> ===\n> body', 0, 14)).toBe('> > body')
+    expect(await took(FENCED, 0, 20)).toBe('end')
+    expect(await took(FENCED, 4, 20)).toBe('textend')
+    expect(await took(FENCED, 0, 12)).toBe('ode\n```\nend')
+    expect(await took(FENCED, 4, 11)).toBe('textcode\n```\nend')
+  })
+
+  it("leaves another plugin's hidden line, whatever is drawn on it", async () => {
+    const made = await marked('ab\nsecret\ncd', [{ kind: 'hide', from: 3, to: 9 }])
+    await made.answer(sent([{ kind: 'line', from: 3, style: 'rule' }]), 'other')
+    await dragged(0, 10)(made)
+    await made.press({ key: 'Delete' })
+    expect(made.text()).toBe('secret\ncd')
+  })
+
+  it("leaves the footnotes' definitions in the middle of a note", async () => {
+    const text = `${FOOTNOTES}\nend`
+    for (const from of [0, 6]) {
+      const made = await marked(text, [block(7, FOOTNOTES.length)])
+      await dragged(from, FOOTNOTES.length + 1)(made)
+      await made.press({ key: 'Delete' })
+      expect(made.text()).toBe(`${LINE.slice(0, from)}${DEFINITIONS}\nend`)
+    }
+  })
+
+  // Marks no shipped plugin sends, but for the first two
+  const hide = (from: number, to: number, group?: string): Mark => ({ kind: 'hide', from, to, ...group === undefined ? {} : { group } })
+  const em = (from: number, to: number, group: string): Mark => ({ kind: 'mark', from, to, style: 'em', group })
+  it.each([
+    ['an empty line above goes alone when one below is there too', '```\n\n```\n', pluginShaped('```\n\n```\n'), 4, 9, '```\n```\n', 8],
+    ['an empty line goes from a selection that starts on a hidden line', '~~~\n~~~\n\n---', pluginShaped('~~~\n~~~\n\n---'), 3, 9, '~~~\n~~~\n---', null],
+    ['a hidden line under a blank widget goes with the element it belongs to', 'ab\n  \ncd', [em(0, 2, 'g'), { kind: 'widget', from: 3, to: 5, text: ' ', group: 'g' }], 0, 6, 'cd', null],
+    ['a rule whose hidden text takes in its line break is no line above', '\na\n', [{ kind: 'line', from: 0, style: 'rule', group: 'g' }, hide(0, 2, 'g')], 0, 3, '', null],
+    ['the caret goes to no hidden line', ' \n\n \nb\n a', [hide(7, 9), hide(3, 6, 'g')], 2, 7, ' \n \nb\n a', 1],
+  ] as [string, string, Mark[], number, number, string, number | null][])('%s', async (_name, text, marks, from, to, left, head) => {
+    const made = await marked(text, marks)
+    await dragged(from, to)(made)
+    await made.press({ key: 'Delete' })
+    expect(made.text()).toBe(left)
+    if (head !== null) expect(made.head()).toBe(head)
+  })
+
+  // On the hidden line the caret would show its text and the next letter would go into it
+  it.each([
+    [FENCED, 0, 11, '```js\nZcode\n```\nend'],
+    [`top\n${FENCED}`, 4, 15, 'top\n```js\nZcode\n```\nend'],
+    [FENCED, 11, 20, 'text\n```js\n```\nZend'],
+    [FENCED, 4, 15, 'textZ\n```js\n```\nend'],
+    [FENCED, 15, 23, 'text\n```js\ncodeZ\n```'],
+    [FENCED, 2, 11, 'teZ\n```js\ncode\n```\nend'],
+    ['text\n```\n```\nend', 0, 13, '```\n```\nZend'],
+    ['top\n\n```js\ncode\n```', 4, 15, 'top\nZ\n```js\n```'],
+  ] as const)('leaves the caret on a line the human sees after a delete: %j from %i to %i', async (text, from, to, then) => {
+    for (const act of [REMOVES.Delete, REMOVES.Backspace, null]) {
+      const made = await marked(text, pluginShaped(text))
+      await dragged(from, to)(made)
+      await (act === null ? menuDelete('deleteContentBackward')(made) : made.press(act))
+      await made.answer(sent(pluginShaped(made.text())))
+      await made.input('Z')
+      expect(made.text()).toBe(then)
+    }
+  })
+})
+
 describe('hidden lines one after another with nothing on screen between them', () => {
   it.each([
     ['an empty code block below the text', 'ab cd\n```\n```', 3, 13, 'ab \n```\n```'],
@@ -722,10 +833,11 @@ describe('as many hidden ranges as a plugin may hold', () => {
     ['with as many markers whose elements reach down to them, the first the furthest', BELOW, [below, [...markers, ...each(N, i => reaching(i, N - 1 - i))]], 0, `${text}\nx\n${rows(N)}\nend`],
     ['with as many markers whose elements reach down to them, the last the furthest', BELOW, [below, [...markers, ...each(N, i => reaching(i, i))]], 0, `${text}\nx\n${rows(N)}\nend`],
   ] as [string, string, Mark[][], number, string][])('leave out as many hidden lines at once, %s', async (_name, whole, sets, from, left) => {
-    for (const act of [REMOVES.Delete, null]) {
+    // Down to the last hidden line, then past its line break too
+    for (const [act, past] of [[REMOVES.Delete, 0], [null, 0], [REMOVES.Delete, 1], [null, 1]] as const) {
       const made = await note(whole, false)
       for (const [i, marks] of sets.entries()) await made.answer(sent(marks), `plugin${i}`)
-      await dragged(from, whole.length - 4)(made)
+      await dragged(from, whole.length - 4 + past)(made)
       const before = process.cpuUsage()
       await (act === null ? made.input('x') : made.press(act))
       const { user } = process.cpuUsage(before)
