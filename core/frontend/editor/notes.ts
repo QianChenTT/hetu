@@ -110,7 +110,7 @@ export class Notes extends DraftSpace {
     const instance = `n${++this.n}`
     this.editors.create(instance, read.text, read.path)
     const note: OpenNote = {
-      instance, path: read.path, key, goneKey, version: read.version, told: null, dirty: false, changes: 0, kept: 0, changedAt: 0, edits: new Set(), draft: null, saving: null,
+      instance, path: read.path, key, goneKey, version: read.version, told: null, dirty: false, changes: 0, kept: 0, reloads: 0, changedAt: 0, edits: new Set(), draft: null, saving: null,
       draftFrom: null, stored: null, unkept: null, answers: [], apart: true, gone: false,
     }
     this.opened.set(instance, note)
@@ -237,6 +237,7 @@ export class Notes extends DraftSpace {
       if (!note.dirty || await this.keep(note)) this.tellGone(note)
       return 'gone'
     }
+    const { reloads } = note
     const written = await this.send(note)
     // A note that left its path while the save was on its way keeps its draft
     if (written.ok && note.gone) return 'gone'
@@ -247,8 +248,9 @@ export class Notes extends DraftSpace {
       return 'saved'
     }
     const code = written.refusal?.code ?? 'failed'
-    // A lock answers with no holder, so the notice names none
+    // A lock names no holder. A Reload since took the file's text, so the answer says nothing of what is in the tab
     if (code === 'stale' || code === 'locked') {
+      if (note.reloads !== reloads) return code
       if (code === 'locked') this.locked.add(instance)
       // The notice says whether the text is kept as a draft, so a clean one is unsaved from now, and an outside save's
       // replace held for the composition's end is dropped
@@ -451,14 +453,12 @@ export class Notes extends DraftSpace {
   async reload(instance: string): Promise<void> {
     const note = this.opened.get(instance)
     if (note === undefined || note.gone) return
-    const read = await this.readNewest(note).catch((err: NoteRefused) => {
-      this.refused(note, err.code, err.reason)
-      return null
-    })
+    const read = await this.readNewest(note).catch((err: NoteRefused) => this.refused(note, err.code, err.reason))
     if (read === null) return
     note.version = read.version
     note.told = null
     this.editors.replace(instance, read.text, true)
+    note.reloads++
     note.dirty = false
     note.edits.clear()
     await this.step(note, () => {
@@ -793,7 +793,8 @@ export class Notes extends DraftSpace {
     })
   }
 
-  private refused(note: OpenNote, code: string, reason: string | undefined): void {
+  private refused(note: OpenNote, code: string, reason: string | undefined): null {
     this.tell({ kind: 'refused', instance: note.instance, path: note.path, code, ...reason === undefined ? {} : { reason } })
+    return null
   }
 }
