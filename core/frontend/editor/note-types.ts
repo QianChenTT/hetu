@@ -18,6 +18,9 @@ export type Editors = {
 // A save refused as the note changed or is locked. unkept marks one whose text couldn't be kept as a draft either
 export type SaveRefusedNotice = { kind: 'stale' | 'locked', instance: string, path: string, unkept?: true }
 
+// A save, a draft or a read refused for any other reason
+export type RefusedNotice = { kind: 'refused', instance: string, path: string, code: string, reason?: string }
+
 export type NoteNotice =
   // gone marks one offered on a tab whose note is not at its path, another one offered after an answered one
   | { kind: 'draft', instance: string, path: string, at: number, changedSince: boolean, gone?: true, another?: true }
@@ -25,7 +28,7 @@ export type NoteNotice =
   | SaveRefusedNotice | { kind: 'outside', instance: string, path: string, clean?: true }
   // kept says whether the tab's unsaved text is kept as a draft
   | { kind: 'gone', instance: string, path: string, kept: boolean }
-  | { kind: 'refused', instance: string, path: string, code: string, reason?: string }
+  | RefusedNotice
 
 // A note that can't be read, which an open rejects with
 export class NoteRefused extends Error {
@@ -69,8 +72,8 @@ export type OpenNote = {
   // The draft that holds the tab's text on disk, its own or one just restored into it. No other tab deletes it while the
   // text is unsaved
   stored: Draft | null
-  // The notice told last that says the text couldn't be kept, until a draft of it is
-  unkept: SaveRefusedNotice | null
+  // The notice of the last save that was refused, as last told. A save that lands after ends it
+  notSaved: SaveRefusedNotice | RefusedNotice | null
   // The drafts answered on the tab, so the next one offered is another. One that is another open tab's text stays kept and
   // isn't offered here again
   readonly answers: Draft[]

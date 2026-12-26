@@ -561,11 +561,11 @@ function start(bridge: WindowBridge): void {
 
   // A save that landed clears the note's notice, a draft's offer aside. up is the one that was up as the save began: one
   // told since stays while the note has unsaved text or is gone, but for a draft's offer, which save() tells over any but an
-  // outside change's, and for a stale or locked one, told of a save before this one since each waits for the last
+  // outside change's, and for a refused save's, told of a save before this one since each waits for the last
   function settled(id: string, saved: Awaited<ReturnType<Notes['save']>>, up: NoteNotice | undefined): void {
     const notice = store.snapshot().notices.get(id)
     const note = theNotes.opened.get(id)
-    const ofSaveBefore = notice?.kind === 'stale' || notice?.kind === 'locked'
+    const ofSaveBefore = notice !== undefined && notice === note?.notSaved
     const holds = notice !== up && !ofSaveBefore && (note?.dirty === true || note?.gone === true)
     if (saved === 'saved' && notice?.kind !== 'draft' && !holds) endNotice(id)
     store.noteChanged(id)
