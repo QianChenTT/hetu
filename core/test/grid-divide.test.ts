@@ -1,0 +1,215 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { type Arrangement, EDITOR, type Key, STRIP } from '../frontend/editor/layout/grid/index.ts'
+import { sidesOf } from '../frontend/editor/layout/grid-page/divide.ts'
+import { SAID_MS } from '../frontend/editor/layout/grid-page/undo.ts'
+import { column, FILES, FOOT, leaf, LINKS, NOTE, pageOf, row, SEARCH, stored, tabbed, view, WIDE } from './grid-page-fixture.ts'
+
+// A divider moved, windows folded and opened by it, and the last act taken back, with no DOM
+
+const [files, search, links, foot] = [view(FILES), view(SEARCH), view(LINKS), view(FOOT)]
+const all = [files, links, foot]
+const THREE = stored(row(leaf(FILES), column(NOTE, leaf(FOOT)), leaf(LINKS)))
+const said = (page: ReturnType<typeof pageOf>) => [page.grid.snapshot().said, page.grid.snapshot().undo]
+const boxes = (page: ReturnType<typeof pageOf>) => JSON.stringify([[...page.grid.snapshot().fitted.windows].sort(), [...page.grid.snapshot().fitted.strips].sort()])
+// Pressed, moved along these and let go
+function drag(page: ReturnType<typeof pageOf>, divider: ReturnType<typeof page.divider>, ...to: number[]): void {
+  page.grid.divideFrom(divider)
+  for (const delta of to) page.grid.divideTo(delta)
+  page.grid.divideEnd()
+}
+
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(() => { vi.useRealTimers() })
+
+describe('a divider dragged', () => {
+  it('sizes its window and the note, and is written once, as it ends', () => {
+    const page = pageOf(THREE, all)
+    page.grid.divideFrom(page.divider())
+    for (const delta of [10, 25, 40]) page.grid.divideTo(delta)
+    expect([page.box(FILES)!.width, page.box(LINKS)!.width, page.writes.length]).toEqual([300, 280, 0])
+    page.grid.divideEnd()
+    expect([page.box(FILES)!.width, page.writes.length]).toEqual([300, 1])
+    expect(said(page)).toEqual(['files resized', true])
+    expect(boxes(pageOf(page.writes[0], all))).toBe(boxes(page))
+  })
+
+  it('holds a window under its least closing under the pointer, folds it past halfway and else gives its least back', () => {
+    const page = pageOf(THREE, all)
+    const half = (160 + STRIP) / 2
+    page.grid.divideFrom(page.divider())
+    page.grid.divideTo(half + 1 - 260)
+    expect(page.box(FILES)!.width).toBe(half + 1)
+    expect(page.grid.snapshot().drawers.get(FILES)).toMatchObject({ content: 160 })
+    page.grid.divideEnd()
+    expect([page.box(FILES)!.width, page.grid.snapshot().drawers.size]).toEqual([160, 0])
+    drag(page, page.divider(), half - 1 - 160)
+    expect(page.grid.snapshot().fitted.strips.get(FILES)).toMatchObject({ width: STRIP })
+    expect(said(page)).toEqual(['files folded, a press opens it', true])
+  })
+
+  it('is nothing done when it ends where it began', () => {
+    const page = pageOf(THREE, all)
+    drag(page, page.divider(), 40, 0)
+    expect([page.writes, ...said(page)]).toEqual([[], '', false])
+  })
+
+  it('keeps each head at its rows till it ends', () => {
+    const page = pageOf(THREE, all)
+    const rows = () => page.grid.snapshot().heads.get(FILES)!.rows
+    expect(rows()).toBe(1)
+    page.grid.divideFrom(page.divider())
+    page.grid.divideTo(-85)
+    expect([rows(), page.grid.snapshot().heads.get(FILES)!.tight]).toEqual([1, true])
+    page.grid.divideEnd()
+    expect(rows()).toBe(2)
+  })
+})
+
+// Each leaves everything as it was, storage too, and says so
+describe('a drag called off', () => {
+  const page = () => pageOf(THREE, all)
+  const ways: Record<string, (each: ReturnType<typeof page>) => void> = {
+    'by its undo': each => void each.grid.undo(),
+    'as the pointer is lost': each => void each.grid.callOff(),
+    'as the app window is resized': each => each.resize(1270),
+    'as a plugin closes a view': each => each.run([files, foot]),
+    'as another plugin starts': each => each.run([...all, search]),
+  }
+  it.each(Object.entries(ways))('%s', (_, ends) => {
+    const [dragged, plain] = [page(), page()]
+    dragged.grid.divideFrom(dragged.divider())
+    dragged.grid.divideTo(-150)
+    ends(dragged)
+    if (ends !== ways['by its undo'] && ends !== ways['as the pointer is lost']) ends(plain)
+    expect(dragged.grid.snapshot().dragging).toBeNull()
+    expect(boxes(dragged)).toBe(boxes(plain))
+    expect([dragged.writes, ...said(dragged)]).toEqual([[], 'Drag called off, nothing changed', false])
+    // What the pointer still does is of no drag
+    dragged.grid.divideTo(90)
+    dragged.grid.divideEnd()
+    expect([boxes(dragged), dragged.writes]).toEqual([boxes(plain), []])
+  })
+
+  it('by another act, which is taken from where the drag began', () => {
+    const [dragged, plain] = [page(), page()]
+    dragged.grid.divideFrom(dragged.divider())
+    dragged.grid.divideTo(60)
+    for (const each of [dragged, plain]) each.grid.putAway(LINKS)
+    expect(boxes(dragged)).toBe(boxes(plain))
+  })
+})
+
+describe('the last act taken back', () => {
+  const acts: Record<string, (page: ReturnType<typeof pageOf>) => void> = {
+    'a drag': page => drag(page, page.divider(), 40),
+    'a drag that folds': page => drag(page, page.divider(), -240),
+    'a fold': page => page.grid.fold(page.divider()),
+    'a put away': page => page.grid.putAway(LINKS),
+  }
+  // The value itself, a newer hetu's or the columns' among them, and nothing where nothing was
+  const COLUMNS = { places: { [FILES]: { column: 'left', order: 0 } }, shown: {}, widths: {}, heights: {} }
+  it.each(Object.entries(acts))('leaves storage with what it held before it: %s', (_, act) => {
+    for (const saved of [{ ...THREE, recent: { [FILES]: 3 } }, null, { version: 9, root: 'of a newer hetu' }, COLUMNS]) {
+      const page = pageOf(saved, all)
+      const before = boxes(page)
+      act(page)
+      expect(page.writes).toHaveLength(1)
+      expect(page.grid.undo()).toBe(true)
+      expect([page.writes.length, page.writes.at(-1)]).toEqual([2, saved])
+      expect(boxes(page)).toBe(before)
+      expect(said(page)).toEqual(['Undone', false])
+      expect(page.grid.undo()).toBe(false)
+    }
+  })
+
+  it('leaves the start layout following the views that start, as it did before the act', () => {
+    const page = pageOf(null, all)
+    page.grid.fold(page.divider())
+    page.grid.undo()
+    page.run([...all, search])
+    expect(boxes(page)).toBe(boxes(pageOf(null, [...all, search])))
+  })
+
+  it('keeps what came and what went since, and the tab picked since', () => {
+    const page = pageOf(stored(row(tabbed(FILES, FILES, SEARCH), NOTE, leaf(LINKS))), [files, search, links])
+    drag(page, page.divider(), 40)
+    page.grid.pick(SEARCH)
+    page.run([files, search, foot])
+    page.grid.undo()
+    expect(page.windows()).toEqual([EDITOR, FOOT, SEARCH].sort())
+    expect(page.box(SEARCH)!.width).toBe(280)
+    expect(page.writes.at(-1)!.root).toEqual(row(tabbed(SEARCH, FILES, SEARCH), NOTE, leaf(LINKS)))
+    page.run([files, search, foot, links])
+    expect(page.windows()).toContain(LINKS)
+  })
+
+  it('is offered for as long as its line stands', () => {
+    const page = pageOf(THREE, all)
+    page.grid.putAway(LINKS)
+    expect(said(page)).toEqual(['links: to the queue', true])
+    vi.advanceTimersByTime(SAID_MS)
+    expect([...said(page), page.grid.undo(), page.windows().includes(LINKS)]).toEqual(['', false, false, false])
+  })
+
+  it('takes nothing older back over a view its shortcut brought', () => {
+    const open = view('quick-open/open', { opens: true })
+    const page = pageOf(THREE, [...all, open])
+    drag(page, page.divider(), 40)
+    page.grid.show(open.key)
+    expect([...said(page), page.grid.undo()]).toEqual(['', false, false])
+  })
+})
+
+describe('the keys on a divider', () => {
+  it('move it, a run of presses being one step', () => {
+    const page = pageOf(THREE, all)
+    for (let i = 0; i < 3; i++) page.grid.divideStep(page.divider(), 20)
+    expect([page.box(FILES)!.width, ...said(page)]).toEqual([320, 'files resized', true])
+    page.grid.undo()
+    expect([page.box(FILES)!.width, page.writes.at(-1)]).toEqual([260, THREE])
+  })
+
+  it('leave no step once back where they began, the one before standing again', () => {
+    const page = pageOf(THREE, all)
+    page.grid.putAway(LINKS)
+    const [before, stands] = [page.writes.at(-1), boxes(page)]
+    page.grid.divideStep(page.divider(), 20)
+    page.grid.divideStep(page.divider(), -20)
+    expect([page.writes.at(-1), boxes(page), ...said(page)]).toEqual([before, stands, 'links: to the queue', true])
+    page.grid.undo()
+    expect(page.windows()).toContain(LINKS)
+  })
+
+  it('stop at a window’s least and say so, and Enter folds and opens on the px it had', () => {
+    const page = pageOf(THREE, all)
+    for (let i = 0; i < 5; i++) page.grid.divideStep(page.divider(), -20)
+    page.grid.divideStep(page.divider(), -20)
+    expect([page.box(FILES)!.width, said(page)[0]]).toEqual([160, 'That divider can’t move further that way'])
+    page.grid.fold(page.divider())
+    expect(page.size(FILES)!.width).toBe(STRIP)
+    page.grid.fold(page.divider())
+    expect(page.size(FILES)!.width).toBe(160)
+  })
+})
+
+describe('what stands beside a divider, which names it', () => {
+  const beside = (saved: Arrangement, views = [files, search, links, foot], index = 0, path: number[] = []) => {
+    const page = pageOf(saved, views, WIDE)
+    return sidesOf(page.divider(index, path), page.grid.snapshot().fitted)
+  }
+  const both = (before: Key, after: Key) => ({ before, after })
+
+  it('is the window or the strip that shares most of it', () => {
+    expect(beside(THREE)).toEqual(both(FILES, EDITOR))
+    expect(beside({ ...THREE, folded: [FILES] })).toEqual(both(FILES, EDITOR))
+  })
+
+  it('is there for a part folded whole too, at any side of the note', () => {
+    const left = stored(row(column(leaf(FILES), leaf(SEARCH)), NOTE), { folded: [FILES, SEARCH] })
+    expect(beside(left, [files, search])).toEqual(both(FILES, EDITOR))
+    const right = stored(row(NOTE, column(leaf(FILES), leaf(SEARCH))), { folded: [FILES, SEARCH] })
+    expect(beside(right, [files, search])).toEqual(both(EDITOR, FILES))
+    const under = stored(column(NOTE, row(leaf(FOOT), leaf(FILES))), { folded: [FOOT, FILES] })
+    expect(beside(under, [files, foot])).toEqual(both(EDITOR, FOOT))
+  })
+})
