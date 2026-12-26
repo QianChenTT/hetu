@@ -64,6 +64,7 @@ export class Held {
       const recent = this.now.recent
       const coming = [...views.values()].filter(view => !view.opens)
       this.now = { ...startLayout(coming, sizeOf, room, seen.options()), recent }
+      this.ran = new Set(views.keys())
       return
     }
     if (standing(this.now) !== this.settledAs) this.withAbsent = this.now

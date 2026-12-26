@@ -14,9 +14,9 @@ export function ownerSaid(title: string, owner: string): string {
   return title.toLowerCase() === owner.toLowerCase() && !HETU_WORDS.has(owner.toLowerCase()) ? '' : owner
 }
 
-// A title as the eye reads it: what nobody sees left out, a run of spaces one, a letter with its mark one letter and capitals
+// A title as the eye reads it: what nobody sees left out first, so none keeps a letter from its mark, a run of spaces one, a letter with its mark one letter and capitals
 // as small ones
-const asDrawn = (title: string) => title.normalize('NFC').replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu, '').replace(/\s+/g, ' ').trim().toLowerCase()
+const asDrawn = (title: string) => title.replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu, '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase()
 
 // Whether more than one of a window's titles reads as this one
 export const alikeAmong = (titles: readonly string[], title: string): boolean => titles.filter(each => asDrawn(each) === asDrawn(title)).length > 1
