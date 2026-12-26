@@ -88,8 +88,8 @@ export class TreeView {
     return this.held.get(id)?.element ?? null
   }
 
-  // Draws the tree, answering how many writes to the page it took. Focus a node held before the draw stays on that
-  // node when the draw moved it, which takes focus away
+  // Draws the tree, answering how many writes to the page it took. Focus an element held before the draw stays on
+  // it when the draw moved it, which takes focus away
   render(tree: UiNode | null): number {
     const focused = this.focused()
     this.tree = tree
@@ -120,15 +120,14 @@ export class TreeView {
     return active !== null && tag?.tree === this ? { id: tag.id, active } : null
   }
 
-  // Focus back on the node that held it, when the draw took it away and the node is still drawn. Focus the human or the
-  // page moved elsewhere stays there
+  // Focus back on the element that held it, when the draw took it away and the element is still drawn. Focus the human or
+  // the page moved elsewhere stays there. An element of another kind drawn under the same id never gets it: the plugin
+  // would put a button where the human types, whose keys are bindings and whose Space opens a note (D-930)
   private refocus(was: { id: string, active: Element } | null): void {
     if (was === null || document.activeElement === was.active) return
     if (document.activeElement !== null && document.activeElement !== document.body) return
-    const held = this.held.get(was.id)
-    if (held === undefined || !held.element.isConnected) return
-    const target = held.element.contains(was.active) ? was.active as HTMLElement : held.element
-    target.focus({ preventScroll: true })
+    const element = this.held.get(was.id)?.element
+    if (element?.isConnected === true && element.contains(was.active)) (was.active as HTMLElement).focus({ preventScroll: true })
   }
 
   // What the parent sets on an element to place it, written only where it changed, or null for an element no parent

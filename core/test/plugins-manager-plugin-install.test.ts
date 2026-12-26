@@ -114,6 +114,14 @@ describe('the Install button\'s Confirm', () => {
     ])
   })
 
+  // Threat 106: the human knows the one shortcut that moves the cursor into a plugin's box, before the plugin is in
+  it('names the shortcut one of its views is opened with, after the grants', async () => {
+    const quick = workerManifest('quick', { capabilities: [{ type: 'ui.view' }, { type: 'ui.command' }], views: { list: { title: 'List', kind: 'view', opens: { key: 'Mod-p', focus: 'query' } } } })
+    const made = await started([staged('quick', { manifest: folderManifest.parse(quick) })])
+    heldId(await made.pluginsManager.request(install([{ id: 'quick', digest: DIGEST }]), trusted))
+    expect((await made.list()).requests[0].notes[5]).toBe(`quick: ${process.platform === 'darwin' ? 'Cmd' : 'Ctrl'}+P opens its view and puts the cursor in it`)
+  })
+
   it('names the release a link\'s zip came from', async () => {
     const fake = fakeStagings([staged('search')], { kind: 'link', link: 'https://github.com/someone/plugins', asset: 'plugins.zip', tag: 'v2', verified: true })
     const made = await harness({ pluginsManager: { stagings: fake.stagings } })

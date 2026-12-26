@@ -611,6 +611,8 @@ export type StagedPlugin = {
   name: string | null
   version: string | null
   capabilities: Capability[]
+  // What the approval says of the shortcut one of its views is opened with, null for none
+  shortcut: string | null
   class: number | null
   lines: string[]
   replaces: string | null

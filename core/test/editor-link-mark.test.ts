@@ -134,7 +134,7 @@ function started(reach: Record<string, Reach>) {
     ui: {
       settings: () => ({ theme: null, favorites: [], keyOwners: {} }),
       hooks: {
-        drawn() {}, changed() {}, arranged() {}, showNote() {}, post: () => 'unavailable',
+        drawn() {}, changed() {}, arranged() {}, showNote() {}, focusOpened() {}, post: () => 'unavailable',
         open: async (path, reads, clicked) => {
           await readings.hold
           if (await reads(path.replace('link/', 'private/'))) opens.push({ path, place: clicked?.place ?? 'behind' })

@@ -2,6 +2,7 @@ import { ChangeSet, type ChangeSpec, EditorSelection, Text } from '@codemirror/s
 import type { Capability } from '../../api/capabilities.ts'
 import { type BridgeEvent, linkAt, type Mark, ownsLink } from '../../api/editor.ts'
 import type { ViewSpec } from '../../api/manifest.ts'
+import { shortcutOf } from '../../api/keys.ts'
 import { applyOps, parseDrawerCall, type UiEvent, type UiNode } from '../../api/ui.ts'
 import { DRAG_TOKEN_MS, DRAG_TOKENS_PER_PLUGIN, dragTokenOf, FrameInbox, frameAsks, OpenCredit, OpenHold } from '../../api/ui-limits.ts'
 import { type Image, imagesOf } from '../../frontend/editor/image.ts'
@@ -28,7 +29,9 @@ import { holds } from './gate.ts'
 // which posts to the worker as the frame's script would and keeps what the worker posted. Its open is the human's only
 // right after the test says the human pressed in the frame, one open each press, as hetu's drawer counts the presses
 // main pushes, one asked with no press waiting OPEN_HOLD_MS for it. A note dragged out of it opens as the human's on a
-// drop of the token it was given, once
+// drop of the token it was given, once. The shortcut a view declares opens it as hetu does, focus in its input or on the
+// view until that is drawn, and Escape in it closes it back to the note. Whether the input can really be seen isn't
+// modelled: hetu's drawer gives one too small, see-through or covered no focus
 
 type Body = UiEvent extends infer E ? E extends UiEvent ? Omit<E, 'v' | 'kind'> : never : never
 type EditorBody = BridgeEvent extends infer E ? E extends BridgeEvent ? Omit<E, 'v' | 'kind'> : never : never
@@ -111,6 +114,9 @@ export class FakeDrawer {
   private linkCredit = new OpenCredit(() => Date.now())
   // The mounted frame holding focus from the human's press in it, null for none
   private focused: string | null = null
+  // The view hetu gave focus to by its shortcut, null for none
+  private inView: string | null = null
+  private readonly shownByShortcut = new Set<string>()
   private readonly dragTokens = new Map<string, { path: string, until: number }>()
   private readonly notes = new Map<string, Note>()
   // The note in front, undefined once it closed
@@ -141,6 +147,8 @@ export class FakeDrawer {
     this.credit = openHold()
     this.linkCredit = new OpenCredit(() => Date.now())
     this.focused = null
+    this.inView = null
+    this.shownByShortcut.clear()
     this.dragTokens.clear()
     return this.editor
   }
@@ -206,6 +214,7 @@ export class FakeDrawer {
         this.credit.pressed(SELF)
         this.linkCredit.pressed(null)
         this.focused = instance
+        this.inView = null
       },
       keyed: () => {
         if (this.focused !== instance || this.frames.get(instance) !== received) return false
@@ -235,12 +244,51 @@ export class FakeDrawer {
     }
   }
 
+  // The human pressed the shortcut a view of the plugin's declares, Mod-p say, with focus anywhere but in a frame. hetu
+  // opens the view and tells the plugin view.shown, never a command. False when no view declares the key or the plugin
+  // lacks ui.view or ui.command. The size told is made up
+  shortcut(key: string): boolean {
+    const opens = shortcutOf(this.views)
+    if (opens?.key !== key || !this.has('ui.view') || !this.has('ui.command')) return false
+    let instance = [...this.instancesOf].find(([, view]) => view === opens.view)?.[0]
+    if (instance === undefined) {
+      instance = `v${++this.n}`
+      this.instancesOf.set(instance, opens.view)
+      this.emit({ topic: 'view.opened', instance, view: opens.view })
+    }
+    if (!this.shownByShortcut.has(instance)) this.emit({ topic: 'view.shown', instance, width: 320, height: 480 })
+    this.shownByShortcut.add(instance)
+    this.inView = instance
+    this.focused = null
+    return true
+  }
+
+  // Where focus is after a shortcut: in the input the view declares, on the view while its tree draws none that takes
+  // text, or null once it left the view
+  focusInView(): 'input' | 'view' | null {
+    const opens = shortcutOf(this.views)
+    if (this.inView === null || opens === null || !this.instancesOf.has(this.inView)) return null
+    const node = nodeIn(this.tree(this.inView), opens.focus)
+    return node?.kind === 'input' && node.disabled !== true ? 'input' : 'view'
+  }
+
+  // The human pressed Escape in the view a shortcut opened, cancelling no input method's candidate: hetu hides it, its
+  // tree kept, tells the plugin view.hidden and gives the note its focus. False with focus elsewhere
+  escape(): boolean {
+    if (this.focusInView() === null) return false
+    this.emit({ topic: 'view.hidden', instance: this.inView as string })
+    this.shownByShortcut.delete(this.inView as string)
+    this.inView = null
+    return true
+  }
+
   // The human pressed outside the plugin's frames, on the note or in another plugin's frame. An open the plugin's frames
   // ask after it is the plugin's own, as hetu's drawer counts the presses main pushes
   pressedElsewhere(): void {
     this.credit.pressed(null)
     this.linkCredit.pressed(null)
     this.focused = null
+    this.inView = null
   }
 
   // The human picked another theme: every frame is told the page's variables as hetu's drawer tells them

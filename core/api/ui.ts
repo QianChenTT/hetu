@@ -237,7 +237,7 @@ export type NodeKind = UiNode['kind']
 // The kinds and properties only the layout may place
 export const layoutKinds: ReadonlySet<string> = new Set(['slot', 'editor', 'title'])
 
-const nodeId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
+export const nodeId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
 export const viewInstance = z.string().regex(/^v[0-9]{1,12}$/)
 export const editorInstance = z.string().regex(/^n[0-9]{1,12}$/)
 
@@ -539,6 +539,8 @@ export type LayoutView = {
   priority: number | null
   favorite: number | null
   down: boolean
+  // Its manifest names a shortcut that opens it, so it is on screen only once asked for
+  opens: boolean
 }
 
 // What the layout plans from. slots are the sizes Chromium gave its slot and editor nodes. editors are the open notes

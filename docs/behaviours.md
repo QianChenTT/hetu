@@ -108,6 +108,8 @@ No tier 0 test sets, reads or clears a lock, none is planned
 | turns a box on a plain click, told to the worker as a change of one character, and on no click with Ctrl or Cmd | case | — | case |
 | draws a table only for a table mark on exactly a table of the parse, its cells from the text, refusing no other | case | — | case |
 | shows a table's Markdown on a plain click until the caret leaves it, the note unchanged and nothing told to the worker | case | — | case |
+| opens a view by its shortcut with focus in its input, on the view until that is drawn, and closes it at Escape back to the note with its tree kept | case | — | case |
+| moves no focus to the note when the plugin closes the view itself, and opens it anew at the shortcut | case | — | case |
 | carries the frame's posts to the worker and the worker's posts to the frame, in order | case | — | case |
 | gives the frame a drag token for a note its luoshu.read reaches and none for one it only lists | case | — | case |
 | counts a click on the shipped explorer's row as the human's open, reached through another plugin's ui.read | — | — | case |
@@ -227,6 +229,8 @@ A fake is found by its name (`fake` or `memory`, as a function or a class) or by
 - `fakeEditors` in `core/test/editor-notes.test.ts`
 - `fakes` in `core/test/modules/core-modules.test.ts`
 - `fakeGate` in `core/test/modules/gate/actions.test.ts`
+- `FakeElement` in `core/test/page-fakes.ts`
+- `FakePage` in `core/test/page-fakes.ts`
 - `FakeLink` in `core/test/plugins-manager-fakes.ts`
 - `FakeRuntime` in `core/test/plugins-manager-fakes.ts`
 - `allowAll` in `core/test/plugins-manager-fakes.ts`

@@ -39,6 +39,11 @@ export type DrawerSide = {
   // The human pressed Enter wherever focus is, a keydown reaching the probe's frame asking to open each path from the
   // frame's own handler
   enterOpening(paths: string[]): Promise<void>
+  // The human pressed the shortcut the probe's finder declares, or Escape, wherever focus is but in a frame
+  shortcut(): Promise<void>
+  escape(): Promise<void>
+  // Where focus is: the note, the finder's input, the finder itself or none of them
+  focusAt(): Promise<'note' | 'input' | 'view' | null>
   // What the frame's script does through @hetu/sdk/frame
   frameOpen(path: string): Promise<void>
   framePost(data: unknown): Promise<void>
@@ -353,6 +358,41 @@ export function drawerCases(make: MakeDrawer): void {
     await until(() => side.tables(), both)
     expect(await side.ask({ op: 'read', path: 'own/u.md' })).toBe(grids)
     expect(await heardOf(side)).toMatchObject({ changes: [], links: [] })
+  })
+
+  // D-930, threat 106: what is typed before the input is drawn goes to the view and never the note
+  it('opens a view by its shortcut with focus in its input, on the view until that is drawn, and closes it at Escape back to the note with its tree kept', async context => {
+    const side = await make(context)
+    await side.pressOpening(['a.md'])
+    await until(() => side.front(), 'a.md')
+    await side.topClick()
+    await until(() => side.focusAt(), 'note')
+    await side.shortcut()
+    await until(() => side.focusAt(), 'view')
+    expect(await side.ask({ op: 'finder', does: 'draw' })).toBeNull()
+    await until(() => side.focusAt(), 'input')
+    await side.escape()
+    await until(() => side.focusAt(), 'note')
+    await side.shortcut()
+    await until(() => side.focusAt(), 'input')
+    await until(async () => (await heardOf(side)).finder, ['view.shown', 'view.hidden', 'view.shown'])
+  })
+
+  // Threat 108: only hetu's own close at Escape gives the note its focus
+  it('moves no focus to the note when the plugin closes the view itself, and opens it anew at the shortcut', async context => {
+    const side = await make(context)
+    await side.pressOpening(['a.md'])
+    await until(() => side.front(), 'a.md')
+    await side.topClick()
+    await side.shortcut()
+    expect(await side.ask({ op: 'finder', does: 'draw' })).toBeNull()
+    await until(() => side.focusAt(), 'input')
+    expect(await side.ask({ op: 'finder', does: 'close' })).toBeNull()
+    await until(() => side.focusAt(), null)
+    await side.wait(OPEN_HOLD_MS + 200)
+    expect(await side.focusAt()).toBeNull()
+    await side.shortcut()
+    await until(() => side.focusAt(), 'view')
   })
 
   it('carries the frame\'s posts to the worker and the worker\'s posts to the frame, in order', async context => {

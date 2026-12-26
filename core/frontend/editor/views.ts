@@ -54,17 +54,44 @@ export class ViewList {
   // The first instance of each view the owner declares, told to it. A port that came again hears of those it had too
   private openFirst(owner: string, onlyNew: boolean): void {
     for (const view of Object.keys(this.declaredBy.get(owner)?.views ?? {})) {
-      const spec = this.specOf(owner, view) as ViewSpec
-      let held = [...this.instances.values()].find(each => each.owner === owner && each.view === view && each.first)
-      if (held !== undefined && onlyNew) continue
-      if (held === undefined) {
-        held = { instance: `v${++this.n}`, owner, view, first: true, spec, runtimeTitle: null, down: false, size: null }
-        this.instances.set(held.instance, held)
-      }
-      held.down = false
-      held.size = null
-      this.tell(owner, { topic: 'view.opened', instance: held.instance, view })
+      if (onlyNew && this.firstOf(owner, view) !== undefined) continue
+      this.startFirst(owner, view)
     }
+  }
+
+  private firstOf(owner: string, view: string): ViewInstance | undefined {
+    return [...this.instances.values()].find(each => each.owner === owner && each.view === view && each.first)
+  }
+
+  private startFirst(owner: string, view: string): string {
+    return this.opened(this.firstOf(owner, view) ?? this.add(owner, view, true, this.specOf(owner, view) as ViewSpec))
+  }
+
+  // The instance of a view to show: its first, else another its owner opened, else one opened anew. Null while the owner
+  // is down, for a view it no longer declares and past the instances it may hold
+  toOpen(owner: string, view: string): string | null {
+    if (!this.up.has(owner) || this.specOf(owner, view) === null) return null
+    const held = this.firstOf(owner, view) ?? [...this.instances.values()].find(each => each.owner === owner && each.view === view)
+    if (held !== undefined) return held.instance
+    return this.full(owner) ? null : this.startFirst(owner, view)
+  }
+
+  private add(owner: string, view: string, first: boolean, spec: ViewSpec): ViewInstance {
+    const held: ViewInstance = { instance: `v${++this.n}`, owner, view, first, spec, runtimeTitle: null, down: false, size: null }
+    this.instances.set(held.instance, held)
+    return held
+  }
+
+  // The instance up and not on screen yet, told to its owner
+  private opened(held: ViewInstance): string {
+    held.down = false
+    held.size = null
+    this.tell(held.owner, { topic: 'view.opened', instance: held.instance, view: held.view })
+    return held.instance
+  }
+
+  private full(owner: string): boolean {
+    return [...this.instances.values()].filter(each => each.owner === owner).length >= MAX_SURFACES - 1
   }
 
   // The owner's port ended: its first instances stay down, the rest close
@@ -85,11 +112,8 @@ export class ViewList {
     if (!this.up.has(owner)) return 'not-granted'
     const spec = this.specOf(owner, view)
     if (spec === null) return 'not-found'
-    if ([...this.instances.values()].filter(each => each.owner === owner).length >= MAX_SURFACES - 1) return 'invalid'
-    const held: ViewInstance = { instance: `v${++this.n}`, owner, view, first: false, spec, runtimeTitle: null, down: false, size: null }
-    this.instances.set(held.instance, held)
-    this.tell(owner, { topic: 'view.opened', instance: held.instance, view })
-    return held.instance
+    if (this.full(owner)) return 'invalid'
+    return this.opened(this.add(owner, view, false, spec))
   }
 
   close(owner: string, instance: string): RefusalCode | null {
@@ -123,6 +147,10 @@ export class ViewList {
     return this.declaredBy.get(owner)?.name ?? owner
   }
 
+  declaredViews(owner: string): Readonly<Record<string, ViewSpec>> {
+    return this.declaredBy.get(owner)?.views ?? {}
+  }
+
   // Every declared view, running or not, for the views menu
   declarations(): CoreViewsPlugin[] {
     return [...this.declaredBy.values()]
@@ -134,7 +162,7 @@ export class ViewList {
       const at = favorites.indexOf(`${held.owner}/${held.view}`)
       return {
         instance: held.instance, owner: held.owner, view: held.view, kind: held.spec.kind, title: held.spec.title,
-        size: { ...held.spec.size }, priority: held.spec.priority ?? null, favorite: at === -1 ? null : at, down: held.down,
+        size: { ...held.spec.size }, priority: held.spec.priority ?? null, favorite: at === -1 ? null : at, down: held.down, opens: held.spec.opens !== undefined,
       }
     })
   }

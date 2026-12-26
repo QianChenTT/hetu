@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { DIVIDER_STEP, dividerDelta, picksTab, tabTarget } from '../frontend/editor/keys.ts'
+import { bindingKey, DIVIDER_STEP, dividerDelta, picksTab, tabTarget } from '../frontend/editor/keys.ts'
+
+describe('the key a plugin\'s bindings hear', () => {
+  const down = { key: 'ArrowDown', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false }
+
+  it('is none while an input method composes, whose candidate an arrow picks', () => {
+    expect(bindingKey({ ...down, isComposing: false }, false)).toBe('ArrowDown')
+    expect(bindingKey({ ...down, isComposing: true }, false)).toBe(null)
+    expect(bindingKey({ ...down, key: 'p', ctrlKey: true, isComposing: true }, false)).toBe(null)
+  })
+})
 
 describe('the keys of a divider', () => {
   it('moves 20 pixels with Left and Right across a row, Up and Down along a column, and leaves other keys alone', () => {
