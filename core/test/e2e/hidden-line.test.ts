@@ -283,6 +283,48 @@ describe('a selection beside a hidden block', () => {
   })
 })
 
+// EP-19.71: Shift and an arrow down or up a line ends past the hidden line there, which went with the line selected
+describe('a line selected with Shift and an arrow past a hidden line', () => {
+  const code = 'text\n```js\ncode\n```\nends'
+  const at = (seen: string) => code.indexOf(seen)
+  it.each([
+    ['the line above a code block', at('text'), 'Shift+ArrowDown', at('code'), (put: string) => `${put}\`\`\`js\ncode\n\`\`\`\nends`, '```js\nZcode\n```\nends'],
+    ['the last code line', at('code'), 'Shift+ArrowDown', at('ends'), (put: string) => `text\n\`\`\`js\n${put}\`\`\`\nends`, 'text\n```js\n```\nZends'],
+    ['the first code line, upwards', at('code') + 4, 'Shift+ArrowUp', 4, (put: string) => `text\n\`\`\`js\n${put}\`\`\`\nends`, 'textZ\n```js\n```\nends'],
+  ] as const)('goes with one line break and leaves the hidden line: %s', async (_what, from, key, head, left, then) => {
+    for (const act of ['Delete', 'the menu', 'type', 'compose']) {
+      const { app, editor, folder, plugin } = await started(code, { marks: read })
+      const marks = await plugin('marks')
+      expect(await marks.marks(pluginShaped(code))).toBe(null)
+      await caretAt(editor, from)
+      await editor.keyboard.press(key)
+      await settle(editor)
+      expect(await state(editor)).toEqual({ doc: code, anchor: from, head })
+      if (act === 'compose') {
+        await compose(app, 'n')
+        await compose(app, 'ni')
+        await commit(app, 'ni')
+      } else if (act === 'the menu') await menu(app, 'delete')
+      else if (act === 'type') await editor.keyboard.type('ni')
+      else await editor.keyboard.press(act)
+      await settle(editor)
+      const typed = act === 'type' || act === 'compose'
+      expect(await doc(editor), act).toBe(left(typed ? 'ni\n' : ''))
+      if (!typed) {
+        expect(await marks.marks(pluginShaped(await doc(editor)))).toBe(null)
+        await settle(editor)
+        await editor.keyboard.type('Z')
+        await settle(editor)
+        expect(await doc(editor), act).toBe(then)
+      }
+      await editor.keyboard.press('ControlOrMeta+s')
+      const now = await doc(editor)
+      await until(async () => await onDisk(folder) === now, 'the note on disk')
+      await cleanup()
+    }
+  })
+})
+
 describe('a letter over a line break beside text hidden within its line', () => {
   it("keeps a heading's marker", async () => {
     const text = 'abc\n## Title'
