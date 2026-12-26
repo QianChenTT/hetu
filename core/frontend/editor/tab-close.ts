@@ -1,4 +1,4 @@
-import type { Pressed } from '../../api/keys.ts'
+import { type Pressed, pressedLetter } from '../../api/keys.ts'
 import type { Drawer } from './bridge.ts'
 import type { EditorViews } from './editor.ts'
 import { takesBack } from './note-close.ts'
@@ -38,12 +38,13 @@ export type TabCloseParts = {
   failed(path: string, err: unknown): void
 }
 
-// Mod+W with no other modifier. The letter typed counts, and the physical key only on a layout that types no Latin
-// letter there: on a French one that key types Z, which is Undo
+// Mod+W with no other modifier, the letter read as the core keys read theirs. Off macOS a Hebrew layout types an
+// apostrophe on that key, so it closes too. The cost is Ctrl+' on a layout with Latin letters that types it there, as
+// French Dvorak on Linux, where a close loses nothing typed
 export function closesTab(event: Pressed & { code: string }, mac: boolean): boolean {
   const { ctrlKey, metaKey, altKey, shiftKey } = event
   if (!(mac ? metaKey : ctrlKey) || (mac ? ctrlKey : metaKey) || altKey || shiftKey) return false
-  return /^[a-z]$/i.test(event.key) ? event.key.toLowerCase() === 'w' : event.code === 'KeyW'
+  return pressedLetter(event, 'w', 'KeyW', mac ? [] : ["'"])
 }
 
 export class TabClose {
@@ -60,7 +61,8 @@ export class TabClose {
   }
 
   // The page's own key for the current note's tab, taken with no note open too, so it never means the window. A held key
-  // closes one tab, not the next, and types nothing into the note shown after, its Mod let go of or not. With focus in a frame it stays the frame's
+  // closes one tab, not the next, and types nothing into the note shown after, its Mod let go of or not. With focus in a
+  // frame it stays the frame's
   key(event: Pressed & Pick<KeyboardEvent, 'code' | 'isTrusted' | 'repeat' | 'preventDefault' | 'stopPropagation'>): void {
     if (!event.isTrusted || !closesTab(event, this.parts.mac)) return
     event.preventDefault()
