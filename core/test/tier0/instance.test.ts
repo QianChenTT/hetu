@@ -9,6 +9,8 @@ import { publicMessage } from './public-report.ts'
 
 const up = (plugin: string): Logged => ({ event: 'plugin.started', plugin })
 
+const starts = { worker: (id: string) => (id === 'mcp' ? 'no window seen' : 'its worker seen'), stoodStill: () => 12 }
+
 describe('the wait for every plugin to have started', () => {
   let data = ''
   const write = async (records: readonly Logged[]) => writeFile(path.join(data, 'events', 'events-1.jsonl'), records.map(record => `${JSON.stringify(record)}\n`).join(''))
@@ -20,17 +22,25 @@ describe('the wait for every plugin to have started', () => {
 
   // core.ready is logged over a plugin whose start failed, so it says nothing of which plugins run
   it('fails naming each plugin that never started, in words a public log prints', async () => {
-    await write([up('links'), { event: 'plugin.failed', plugin: 'file-explorer' }, { event: 'core.ready' }])
-    const failed: Error = await pluginsStarted(data, ['file-explorer', 'links', 'mcp'], [], 100).then(() => new Error('passed'), (err: Error) => err)
-    expect(failed.message).toBe('waited 0.1 s for every plugin to start, not started file-explorer, mcp')
+    await write([up('links'), { event: 'plugin.crashed', plugin: 'file-explorer', reason: 'start-timeout' }, { event: 'core.ready' }])
+    const failed: Error = await pluginsStarted(data, ['file-explorer', 'links', 'mcp'], [], starts, 100).then(() => new Error('passed'), (err: Error) => err)
+    expect(failed.message).toBe('waited 0.1 s for every plugin to start, not started file-explorer - last logged crashed start-timeout - its worker seen, mcp - nothing logged - no window seen, this process stood still 12 ms at most')
+    expect(publicMessage(`Error: ${failed.message}`)).toBe(failed.message)
+  })
+
+  it('says what was seen of each worker and how long this process stood still, of this launch alone', async () => {
+    const before = [{ event: 'plugin.crashed', plugin: 'mcp', reason: 'start-timeout' }]
+    await write([...before, { event: 'plugin.waiting', plugin: 'links', reason: 'dependency:luoshu:failed' }])
+    const failed: Error = await pluginsStarted(data, ['links', 'mcp'], before, starts, 100).then(() => new Error('passed'), (err: Error) => err)
+    expect(failed.message).toBe('waited 0.1 s for every plugin to start, not started links - last logged waiting dependency luoshu failed - its worker seen, mcp - nothing logged - no window seen, this process stood still 12 ms at most')
     expect(publicMessage(`Error: ${failed.message}`)).toBe(failed.message)
   })
 
   it('counts only a start logged since the launch, so a restart waits for its own', async () => {
     const before = [up('links')]
     await write(before)
-    await expect(pluginsStarted(data, ['links'], before, 100)).rejects.toThrow('not started links')
+    await expect(pluginsStarted(data, ['links'], before, starts, 100)).rejects.toThrow('not started links')
     await write([...before, up('links')])
-    await pluginsStarted(data, ['links'], before, 100)
+    await pluginsStarted(data, ['links'], before, starts, 100)
   })
 })
