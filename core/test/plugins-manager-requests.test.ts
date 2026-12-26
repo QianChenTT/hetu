@@ -666,6 +666,15 @@ describe('the request to approve a plugin', () => {
     expect(list.requests[0].notes).toEqual(['Version 1.0.0', 'It asks to read the notes at "notes/**"', 'It asks to send data to and get data from "example.com" over the network', 'Class 4, Powerful: it can read notes and reach the network, so it could send notes out'])
   })
 
+  // Threat 106: the human knows the one shortcut that moves the cursor into a plugin's box
+  it('names the shortcut one of its views is opened with', async () => {
+    const quick = { capabilities: [{ type: 'ui.view' }, { type: 'ui.command' }], views: { list: { title: 'List', kind: 'view', opens: { key: 'Mod-p', focus: 'query' } } } }
+    const made = await harness({ folder: { alpha: worker('alpha', quick) } })
+    await made.pluginsManager.start()
+    const list = await made.pluginsManager.serve({ callId: 'c1', caller: trusted, root: trusted, action: 'security.list', args: undefined, deadline: Date.now() + TEST_BODY }) as SecurityList
+    expect(list.requests[0].notes[3]).toBe(`${process.platform === 'darwin' ? 'Cmd' : 'Ctrl'}+P opens its view and puts the cursor in it`)
+  })
+
   it('quotes each target, topic and variable its manifest names', async () => {
     const asks: Capability[] = [
       { type: 'plugin.call', targets: ['notes'] }, { type: 'events.subscribe', topics: ['notes.saved'] },

@@ -1,7 +1,8 @@
-import type { NodeEventType, Payload, PayloadType, UiNode } from '../../api/ui.ts'
+import { type NodeEventType, noteOn, type Payload, type PayloadType, type UiNode } from '../../api/ui.ts'
 import { dividerRange, type ColumnDivider, columnMove, columnRange, stepSizes } from './drag.ts'
 import { dividerDelta } from './keys.ts'
 import { dividerName } from './layout/arrange.ts'
+import { type EnterInput, intoSight, namesAnew, RowEnter } from './row-enter.ts'
 import { LAYOUT_OWNER, SKELETON } from './ui-port.ts'
 
 // One plugin's tree drawn with the drawer's own elements. Nodes are kept by id, so a redraw changes elements in place
@@ -18,6 +19,10 @@ export type DrawHooks = {
   // A node carrying a payload was clicked from the keyboard, Enter or Space on it with focus, which counts as a click.
   // payload is the one it carried when the key went down
   payloadActivated(node: string, payload: Payload): void
+  // Enter in an input opens the note on the row its plugin named for it. acts is what acts answered at that Enter
+  rowEntered(note: string, acts: number): void
+  // How many times the human has acted, the key being handled counted
+  acts(): number
   // A split's divider was pressed
   divider(node: string, index: number, event: PointerEvent, split: HTMLElement): void
   // An arrow key moved a split's divider, to these sizes, which the owner hears as it hears a drag's end
@@ -68,6 +73,9 @@ export class TreeView {
   // Each list's height its rows were last counted for. A list whose box changes size draws its rows again
   private readonly listHeights = new Map<HTMLElement, number>()
   private sized: ResizeObserver | null = null
+  private readonly rowEnter = new RowEnter(() => performance.now())
+  // The row each input names for Enter anew in the draw going on, by the input
+  private named = new Map<string, string>()
   // Filled each draw: the layout's placeholders, zones and drop targets by node id
   placeholders = new Map<string, { node: UiNode, element: HTMLElement }>()
   zones = new Map<string, HTMLElement>()
@@ -88,8 +96,8 @@ export class TreeView {
     return this.held.get(id)?.element ?? null
   }
 
-  // Draws the tree, answering how many writes to the page it took. Focus a node held before the draw stays on that
-  // node when the draw moved it, which takes focus away
+  // Draws the tree, answering how many writes to the page it took. Focus an element held before the draw stays on
+  // it when the draw moved it, which takes focus away
   render(tree: UiNode | null): number {
     const focused = this.focused()
     this.tree = tree
@@ -98,6 +106,7 @@ export class TreeView {
     this.placedThisDraw = new Set()
     this.placeholders = new Map()
     this.zones = new Map()
+    this.named = new Map()
     const top = tree === null ? [] : [this.build(tree, seen)]
     this.writes += this.sync(this.root, top)
     for (const [id, held] of this.held) {
@@ -109,8 +118,21 @@ export class TreeView {
       this.held.delete(id)
       this.writes++
     }
+    // For the input holding focus alone, so a draw naming rows for many inputs looks through its lists once
+    const named = focused === null ? undefined : this.named.get(focused.id)
+    if (named !== undefined) this.writes += intoSight(named, this.held.values())
+    // Read before focus is put back, which would count as an act of the human's
+    const entered = this.rowEnter.drawn(id => this.inputNow(id))
     this.refocus(focused)
+    if (entered !== null) this.hooks.rowEntered(entered.note, entered.acts)
     return this.writes
+  }
+
+  // An input as Enter in it reads it, null when the tree draws none of that id that takes text
+  private inputNow(id: string): EnterInput | null {
+    const held = this.held.get(id)
+    if (held?.node.kind !== 'input' || held.node.disabled === true) return null
+    return { text: (held.element as HTMLInputElement).value, enter: held.node.enter, note: node => noteOn(this.tree, node), acts: this.hooks.acts() }
   }
 
   // The node of this tree holding focus, with the element in it that does
@@ -120,15 +142,14 @@ export class TreeView {
     return active !== null && tag?.tree === this ? { id: tag.id, active } : null
   }
 
-  // Focus back on the node that held it, when the draw took it away and the node is still drawn. Focus the human or the
-  // page moved elsewhere stays there
+  // Focus back on the element that held it, when the draw took it away and the element is still drawn. Focus the human or
+  // the page moved elsewhere stays there. An element of another kind drawn under the same id never gets it: the plugin
+  // would put a button where the human types, whose keys are bindings and whose Space opens a note (D-930)
   private refocus(was: { id: string, active: Element } | null): void {
     if (was === null || document.activeElement === was.active) return
     if (document.activeElement !== null && document.activeElement !== document.body) return
-    const held = this.held.get(was.id)
-    if (held === undefined || !held.element.isConnected) return
-    const target = held.element.contains(was.active) ? was.active as HTMLElement : held.element
-    target.focus({ preventScroll: true })
+    const element = this.held.get(was.id)?.element
+    if (element?.isConnected === true && element.contains(was.active)) (was.active as HTMLElement).focus({ preventScroll: true })
   }
 
   // What the parent sets on an element to place it, written only where it changed, or null for an element no parent
@@ -282,6 +303,7 @@ export class TreeView {
         held.value = node.value
         input.placeholder = node.placeholder ?? ''
         input.disabled = node.disabled === true
+        if (was?.kind === 'input' && node.enter !== undefined && namesAnew(was.enter, node.enter)) this.named.set(node.id, node.enter.node)
         break
       }
       case 'checkbox': {
@@ -590,6 +612,9 @@ export class TreeView {
       })
       input.addEventListener('keydown', event => {
         if (event.isTrusted && event.key === 'Enter') this.hooks.event(id, 'submit', input.value)
+        const at = this.inputNow(id)
+        const note = at === null ? null : this.rowEnter.pressed(id, event, at)
+        if (at !== null && note !== null) this.hooks.rowEntered(note, at.acts)
       })
     }
     if (held.node.kind === 'checkbox') {

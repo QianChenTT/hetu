@@ -1,4 +1,5 @@
 import type { RefusalCode } from '../../api/envelope.ts'
+import { shortcutOf } from '../../api/keys.ts'
 import type { LayoutState, NodeEventType, Payload, UiCall, UiNode } from '../../api/ui.ts'
 import type { Arrangement } from './layout/arrange.ts'
 import { type Layout, startLayout } from './layout/layout.ts'
@@ -21,6 +22,9 @@ export type UiHooks = {
   arranged(arrangement: Arrangement): void
   // The human clicked the tab of an open note
   showNote(instance: string): void
+  // hetu opened a view by its shortcut: focus goes to the input its manifest names, or to the view or the page's title
+  // without it, never staying in the note
+  focusOpened(instance: string, node: string): void
   // A frame view's message from its owner's worker
   post(owner: string, instance: string, data: unknown): RefusalCode | null
   // Opens a note in the editor with the window's own read, once the plugin's reach was checked on the path it named.
@@ -57,6 +61,8 @@ export class UiPort {
   private readonly layout: Layout
   // Owners connected holding ui.view
   private readonly viewers = new Set<string>()
+  // Owners among them holding ui.command too, whose view hetu opens by its shortcut
+  private readonly shortcuts = new Set<string>()
   private readonly bindings = new Map<string, Map<string, string>>()
   // What the human did in each owner's views, still waiting on its reach, and how many times each owner's port ended
   private readonly pending = new Map<string, Promise<void>>()
@@ -97,11 +103,14 @@ export class UiPort {
       this.viewers.delete(owner)
       this.dropViews(owner)
     }
+    if (view && verbs.includes('ui.command')) this.shortcuts.add(owner)
+    else this.shortcuts.delete(owner)
   }
 
   ended(owner: string): void {
     this.ends.set(owner, (this.ends.get(owner) ?? 0) + 1)
     this.viewers.delete(owner)
+    this.shortcuts.delete(owner)
     this.dropViews(owner)
     this.surfaces.drop(owner)
   }
@@ -245,6 +254,30 @@ export class UiPort {
   // Whether a view is in front in main as the window is drawn. The plain layout shows none there
   viewInMain(): boolean {
     return this.drawing() !== null && this.layout.viewInMain()
+  }
+
+  // The shortcut a view of the owner's declares, named the page's way, null for none or while the owner may not use one
+  shortcut(owner: string): string | null {
+    const opens = this.opens(owner)
+    return opens === null ? null : this.options.normal(opens.key)
+  }
+
+  // The view the owner's shortcut opens, null for none or while the owner may not use one
+  private opens(owner: string): ReturnType<typeof shortcutOf> {
+    return this.shortcuts.has(owner) ? shortcutOf(this.views.declaredViews(owner)) : null
+  }
+
+  // The human pressed the owner's shortcut: hetu shows its view and moves focus there itself, so no plugin ever asks for
+  // focus. False when there is no view to open. The reach is the last one the core gave, since a key typed while the core
+  // answers would land in the note. What is typed in the view still goes to its owner only on the reach at the send
+  openByShortcut(owner: string): boolean {
+    const opens = this.opens(owner)
+    const instance = opens === null ? null : this.views.toOpen(owner, opens.view)
+    if (opens === null || instance === null) return false
+    this.options.hooks.changed()
+    this.openView(instance)
+    this.options.hooks.focusOpened(instance, opens.focus)
+    return true
   }
 
   // The human asked from the views menu for a view to show, or to go

@@ -40,17 +40,22 @@ export function rank(views: readonly LayoutView[], arrangement: Arrangement): La
 export const UNDER_THE_NOTE: ReadonlySet<string> = new Set(['footnotes/footnotes', 'images/images', 'links/links'])
 
 // Each new view goes to the bottom when it reads with the note, else to the side holding fewer, left on a tie. A view
-// the human placed never moves. Items stay in the status row
+// the human placed never moves. Items stay in the status row. A new view with a shortcut of its own starts hidden, until
+// its key or the views menu shows it, and while hidden it counts for no side, so it takes no other view's place
 export function place(arrangement: Arrangement, views: readonly LayoutView[]): Arrangement {
   const places = { ...arrangement.places }
-  const keys = new Set(views.filter(view => view.kind === 'view').map(keyOf))
-  const count = (column: Column) => Object.entries(places).filter(([key, at]) => keys.has(key) && at.column === column).length
+  const placed = views.filter(view => view.kind === 'view')
+  const keys = new Set(placed.map(keyOf))
+  const byShortcut = new Set(placed.filter(view => view.opens).map(keyOf))
+  const hidden = [...arrangement.hidden, ...[...byShortcut].filter(key => places[key] === undefined && !arrangement.hidden.includes(key))]
+  const counts = (key: string) => keys.has(key) && !(byShortcut.has(key) && hidden.includes(key))
+  const count = (column: Column) => Object.entries(places).filter(([key, at]) => counts(key) && at.column === column).length
   for (const key of keys) {
     if (places[key] !== undefined) continue
     const column: Column = UNDER_THE_NOTE.has(key) ? 'bottom' : count('left') <= count('right') ? 'left' : 'right'
     places[key] = { column, order: count(column), byHand: false }
   }
-  return { ...arrangement, places }
+  return { ...arrangement, places, hidden }
 }
 
 // A view dropped onto a column's zone, x from 0 to 1 across it: put among the column's views at that point and marked

@@ -116,6 +116,16 @@ async function started(context: TestContext): Promise<{ instance: Instance, edit
       if (focused.startsWith('hetu://probe.views/')) await until(async () => (await keyPushes(instance.app)) === pushed + 1, 'main\'s push of Enter')
       await sleep(100) // the landing isn't seen from outside the page, so a fixed beat of 100 ms
     },
+    shortcut: () => instance.press(editor, 'Mod+p'),
+    escape: () => instance.press(editor, 'Escape'),
+    typeIn: text => instance.keys(editor, text),
+    enterIn: () => instance.press(editor, 'Enter'),
+    focusAt: () => editor.evaluate(() => {
+      const active = document.activeElement
+      if (active?.closest('.cm-editor') != null) return 'note' as const
+      if (active?.closest<HTMLElement>('[data-hetu-view]')?.dataset.hetuOwner !== 'probe') return null
+      return active.localName === 'input' ? 'input' as const : 'view' as const
+    }),
     frameOpen: path => inFrame(`view.open(${JSON.stringify(path)})`) as Promise<void>,
     framePost: data => inFrame(`view.post(${JSON.stringify(data)})`) as Promise<void>,
     frameReceived: () => inFrame('received') as Promise<unknown[]>,

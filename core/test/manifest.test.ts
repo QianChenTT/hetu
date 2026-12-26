@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { RESERVED_KEYS } from '../api/keys.ts'
 import {
   API_VERSION, apiChanges, apiMadeFor, folderManifest, installManifest, MAX_LIST, MAX_MANIFEST_BYTES, supportsApi,
   typesRemovedAfter,
@@ -68,6 +69,47 @@ describe('a manifest', () => {
     expect(supportsApi('^12')).toBe(false)
     expect(folderManifest.safeParse({ ...minimal, api: '^1' }).success).toBe(true)
     expect(folderManifest.safeParse({ ...minimal, api: '^999999' }).success).toBe(true)
+  })
+
+  // D-930, threat rows 106 and 109: the one key hetu opens a plugin's view with takes no key of hetu's, the editor's or
+  // typing, and is asked for with the grants it needs
+  describe('a view\'s shortcut', () => {
+    const quick = (opens: unknown, over: object = {}, view: object = {}) => ({
+      ...minimal, api: '^6', capabilities: [{ type: 'ui.view' }, { type: 'ui.command' }],
+      views: { list: { title: 'Quick open', kind: 'view', opens, ...view } }, ...over,
+    })
+    const opens = { key: 'Mod-p', focus: 'query' }
+    const taken = (manifest: unknown) => both.map(([, schema]) => schema.safeParse(manifest).success)
+
+    it.each(['Mod-p', 'Mod-2', 'Mod-F1', 'Mod-F12'])('takes %s and the input it focuses', key => {
+      expect(taken(quick({ key, focus: 'query' }))).toEqual([true, true])
+    })
+
+    it.each([
+      'p', 'F1', 'Mod', 'Mod-P', 'Mod-pp', 'Mod-F0', 'Mod-F13', 'Mod-Enter', 'Mod-.', 'Alt-p', 'Mod-Alt-p', 'Mod-Shift-p', 'Shift-p', 'Ctrl-p', 'Cmd-p', 'Meta-p',
+      ...RESERVED_KEYS,
+    ])('refuses %s', key => {
+      expect(taken(quick({ key, focus: 'query' }))).toEqual([false, false])
+    })
+
+    it('keeps Mod-1 for hetu', () => {
+      expect(RESERVED_KEYS).toContain('Mod-1')
+    })
+
+    it('refuses one with no input named, a name no node has or a field more', () => {
+      for (const bad of [{ key: 'Mod-p' }, { ...opens, focus: '' }, { ...opens, focus: 'a b' }, { ...opens, more: 1 }]) expect(taken(quick(bad))).toEqual([false, false])
+    })
+
+    it('refuses a second one, one on a status row item and one on a frame', () => {
+      const second = { title: 'Other', kind: 'view', opens: { key: 'Mod-j', focus: 'query' } }
+      expect(taken(quick(opens, { views: { list: { title: 'List', kind: 'view', opens }, other: second } }))).toEqual([false, false])
+      expect(taken(quick(opens, {}, { kind: 'item' }))).toEqual([false, false])
+      expect(taken(quick(opens, { entries: { worker: 'worker.js', frames: { panel: 'p.html' } } }, { frame: 'panel' }))).toEqual([false, false])
+    })
+
+    it.each(['ui.view', 'ui.command'])('refuses one with no %s asked for', type => {
+      expect(taken(quick(opens, { capabilities: [{ type: 'ui.view' }, { type: 'ui.command' }].filter(asked => asked.type !== type) }))).toEqual([false, false])
+    })
   })
 
   describe('an older major', () => {

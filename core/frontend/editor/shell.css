@@ -343,6 +343,35 @@ body { display: flex; flex-direction: column; }
 /* A view that isn't running keeps its place and says so */
 .hetu-down { padding: 8px 2ch; color: var(--t70); background: var(--g); }
 
+/* What hetu gave focus to as it opened a view by its shortcut: hetu's own ring over any style of the plugin's, in fixed
+   colors no theme reaches, light inside dark so one of them shows on any background */
+.hetu-shortcut-focus:focus {
+  outline: 2px solid #1a5fb4 !important;
+  outline-offset: -2px !important;
+  box-shadow: inset 0 0 0 3px #ffffff !important;
+}
+
+/* The input hetu's focus is in, over everything its view draws, whose z-index ends at 9, and solid. The boxes around it
+   don't stack by themselves, so none holds it under another (lifted-input.ts) */
+.hetu-shortcut-view * {
+  transition: none !important;
+}
+
+.hetu-shortcut-around {
+  opacity: 1 !important;
+  z-index: auto !important;
+}
+
+.hetu-shortcut-input {
+  opacity: 1 !important;
+  z-index: 10 !important;
+  pointer-events: auto !important;
+}
+
+.hetu-shortcut-unplaced {
+  position: relative !important;
+}
+
 /* Plugin nodes: text stays inside its own box when it reorders, slots clip what they hold */
 .hetu-text { unicode-bidi: isolate; }
 

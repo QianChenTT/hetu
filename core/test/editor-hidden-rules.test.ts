@@ -510,6 +510,26 @@ describe('Enter', () => {
     expect(enter(note('x **bold**', plain, 8))).toBe('x **bold**\n')
     expect(enter(note('x **bold**', plain, 2))).toBe('x \n**bold**')
   })
+
+  // The footnotes' definitions are one hidden piece to the note's end that says it closes. Past it, the break would be made
+  // after them, where the human sees nothing change
+  it('breaks the line where it ends when what is hidden there goes on over the lines below', () => {
+    const below = '\n\n[^1]: one\n[^2]: two'
+    const block = (from: number, text: string): Mark => ({ kind: 'hide', from, to: text.length, group: 'definitions', edge: 'close' })
+    const plain = `Body${below}`
+    expect(enter(note(plain, [block(4, plain)], 4))).toBe(`Body\n${below}`)
+    const none = 'Body\n[^1]: one'
+    expect(enter(note(none, [block(4, none)], 4))).toBe('Body\n\n[^1]: one')
+    // After the bold's own marker, from any place of the hidden stretch
+    const styled = `x **bold**${below}`
+    for (const at of [8, 10]) expect(enter(note(styled, [...boldMarks.slice(0, 3), block(10, styled)], at)), `caret at ${at}`).toBe(`x **bold**\n${below}`)
+  })
+
+  it('still breaks after a closing marker that starts within the line and ends on the next, as a link\'s title does', () => {
+    const text = 'see [a](u "one\ntwo") end'
+    const link: Mark[] = [{ kind: 'hide', from: 4, to: 5, group: 'l', edge: 'open' }, { kind: 'hide', from: 6, to: 20, group: 'l', edge: 'close' }]
+    expect(enter(note(text, link, 6))).toBe('see [a](u "one\ntwo")\nend')
+  })
 })
 
 describe('the keys', () => {

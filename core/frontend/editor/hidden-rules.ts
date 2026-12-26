@@ -253,7 +253,8 @@ export function remove(state: EditorState, sets: Sets, forward: boolean): Transa
 
 // Enter: the caret moved to where the line breaks without splitting an element from its hidden markers, after those
 // that close and before those that open, before them all when they start the line. A marker with no edge opens when it
-// follows a space. CodeMirror's own Enter then breaks the line there
+// follows a space. Never past the line's end into text hidden from there on. CodeMirror's own Enter then breaks the line
+// there
 export function beforeBreak(state: EditorState, sets: Sets): TransactionSpec | null {
   const range = state.selection.main
   const spot = spotAt(sets, range.head)
@@ -264,7 +265,8 @@ export function beforeBreak(state: EditorState, sets: Sets): TransactionSpec | n
     const opens = (piece: Piece) => piece.edge === 'open' || (piece.edge === undefined && piece.from === spot.from && /\s/.test(state.sliceDoc(at - 1, at)))
     for (;;) {
       const piece = near(sets, at, at).find(one => !one.widget && one.from === at && one.to > at)
-      if (piece === undefined || opens(piece)) break
+      // One that starts at a line's end is of the lines below, as the footnotes' definitions, and no marker of this one's
+      if (piece === undefined || opens(piece) || at === state.doc.lineAt(at).to) break
       at = piece.to
     }
   }
