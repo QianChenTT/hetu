@@ -275,15 +275,15 @@ export async function dataWith(workers: Record<string, string>, limits: Record<s
 }
 
 // Each read of a note takes ms longer from now on
-export const slowReads = (app: ElectronApplication, ms: number) => app.evaluate((_electron, wait) => {
+export const slowReads = (app: ElectronApplication, ms: number, ending = '.md') => app.evaluate((_electron, [wait, ending]) => {
   const files = process.getBuiltinModule('node:fs/promises') as unknown as { open: (...args: unknown[]) => Promise<unknown> }
   const open = files.open
   files.open = async (...args) => {
-    if (String(args[0]).endsWith('.md')) await new Promise(resolve => setTimeout(resolve, wait))
+    if (String(args[0]).endsWith(ending)) await new Promise(resolve => setTimeout(resolve, wait))
     return open(...args)
   }
   process.getBuiltinModule('node:module').syncBuiltinESMExports()
-}, ms)
+}, [ms, ending] as const)
 
 // Each write of a note takes ms longer from now on, held where main opens the file it writes the text into before the
 // rename. Only files in folder, so the drafts and the log are written as fast as ever

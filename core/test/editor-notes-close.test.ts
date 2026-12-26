@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CoreLink } from '../frontend/editor/link.ts'
 import type { Editors, NoteNotice } from '../frontend/editor/note-types.ts'
 import { takesBack } from '../frontend/editor/note-close.ts'
+import { EditorStore } from '../frontend/editor/store.ts'
+import { TabClose } from '../frontend/editor/tab-close.ts'
+import { viewHooks } from '../frontend/editor/view-hooks.ts'
 import { DRAFT_PAUSE_MS, Notes } from '../frontend/editor/notes.ts'
 import { type Answer, fakeCore } from './editor-fakes.ts'
 import { until } from './until.ts'
@@ -752,6 +755,41 @@ describe('text only an offer holds in memory', () => {
     expect(told.at(-1)).toMatchObject({ kind: 'draft', gone: true })
   })
 
+  // A Restore whose replaced text couldn't be kept aside, which leaves that text in the offer alone
+  const loose = async () => {
+    const kept = { path: 'a.md', base: 'v-a', text: 'from before', at: 5, edits: [] }
+    const made = started({ 'a.md': 'a' }, new Map<string, unknown>([[LIST, ['a.md']], [keyOf('a.md'), kept]]))
+    const a = await made.notes.open('a.md')
+    made.type(a, 'typed over')
+    const set = made.core.answers['storage.set']!
+    made.core.answers['storage.set'] = () => refusal('failed')
+    made.notes.restore(a)
+    await turns()
+    expect(made.notes.opened.get(a)).toMatchObject({ loose: true, draft: { text: 'typed over' } })
+    made.core.answers['storage.set'] = set
+    return { ...made, a, set }
+  }
+
+  it('is a draft on disk once the note is reloaded', async () => {
+    const { notes, a, space } = await loose()
+    await notes.reload(a)
+    await turns()
+    expect(JSON.stringify([...space.values()])).toContain('typed over')
+    // Offered once the newer one, the text the reload kept, is answered
+    expect(notes.opened.get(a)).toMatchObject({ loose: false, draft: { text: 'from before' } })
+    await notes.discard(a)
+    await turns()
+    expect(notes.opened.get(a)).toMatchObject({ draft: { text: 'typed over' } })
+  })
+
+  it('stays offered after a reload when it still can\'t be kept', async () => {
+    const { notes, a, core, set } = await loose()
+    core.answers['storage.set'] = (args, sent) => JSON.stringify(args).includes('typed over') ? refusal('failed') : set(args, sent)
+    await notes.reload(a)
+    await turns()
+    expect(notes.opened.get(a)).toMatchObject({ loose: true, draft: { text: 'typed over' } })
+  })
+
   it('stays offered when it still can\'t be kept', async () => {
     const kept = { path: 'a.md', base: 'v-a', text: 'from before', at: 5, edits: [] }
     const { notes, disk, type, core } = started({ 'a.md': 'a' }, new Map<string, unknown>([[LIST, ['a.md']], [keyOf('a.md'), kept]]))
@@ -767,5 +805,73 @@ describe('text only an offer holds in memory', () => {
     await until(() => notes.opened.get(a)!.gone)
     await turns()
     expect(notes.opened.get(a)).toMatchObject({ loose: true, draft: { text: 'typed over' } })
+  })
+})
+
+describe('a Reopen that can\'t read the closed tab\'s draft, on the page\'s own store and view hooks', () => {
+  // The notes, the close and the store are the page's, and a view made is heard by the hook the page hears it by
+  const page = () => {
+    const made = started()
+    const { notes, editors, texts } = made
+    const store: EditorStore = new EditorStore(id => {
+      const note = notes.opened.get(id)
+      return note === undefined ? null : { path: note.path, unsaved: note.dirty, gone: note.gone }
+    })
+    const hooks = viewHooks(store, () => ({ notes, drawer: null, layers: null }), () => {}, () => {}, false)
+    const create = editors.create
+    editors.create = (instance, text, path) => {
+      create(instance, text, path)
+      hooks.created({ id: instance, path } as Parameters<typeof hooks.created>[0])
+    }
+    const failed: string[] = []
+    const tabs = new TabClose({
+      mac: false, notes, store, drawer: { closed: () => {} },
+      views: { ids: () => [...texts.keys()], current: () => store.snapshot().current, destroy: id => {
+        editors.destroy(id)
+        if (store.snapshot().current === id) store.setCurrent(null)
+      } },
+      show: id => store.setCurrent(id), focusAt: () => 'note', viewInMain: () => null, uncover: () => {}, acts: () => 0, pressing: () => false,
+      own: move => move(), heldKey: () => {}, toNote: () => {}, restore: id => notes.restore(id), failed: path => void failed.push(path),
+    })
+    const closedTab = async () => {
+      const a = await notes.open('a.md')
+      store.setCurrent(a)
+      made.type(a, 'a typed')
+      await tabs.close(a)
+      expect(store.snapshot().closed).toEqual({ path: 'a.md', name: 'a' })
+    }
+    return { ...made, store, tabs, failed, closedTab }
+  }
+  const word = { path: 'a.md', name: 'a' }
+
+  it.each([['at its path', false], ['gone', true]])('keeps the row and leaves no tab, a note %s, and opens at the next press', async (_name, gone) => {
+    const { tabs, store, texts, notes, disk, core, failed, closedTab } = page()
+    await closedTab()
+    if (gone) disk.delete('a.md')
+    const get = core.answers['storage.get']!
+    core.answers['storage.get'] = () => refusal('failed')
+    await tabs.reopen()
+    await turns()
+    expect([store.snapshot().closed, texts.size, notes.opened.size, failed]).toEqual([word, 0, 0, ['a.md']])
+    core.answers['storage.get'] = get
+    await tabs.reopen()
+    await turns()
+    expect([...texts.values()]).toEqual([gone ? '' : 'a typed'])
+    expect(store.snapshot().closed).toBeNull()
+  })
+
+  it('has the row again when the read fails only once the tab is made', async () => {
+    const { tabs, store, core, closedTab, editors } = page()
+    await closedTab()
+    const get = core.answers['storage.get']!
+    const create = editors.create
+    editors.create = (instance, text, path) => {
+      create(instance, text, path)
+      core.answers['storage.get'] = () => refusal('failed')
+    }
+    await tabs.reopen()
+    await turns()
+    expect(store.snapshot().closed).toEqual(word)
+    core.answers['storage.get'] = get
   })
 })

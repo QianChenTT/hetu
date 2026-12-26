@@ -7,7 +7,7 @@ import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { DRAWN } from '../waits.ts'
-import { cleanup, editorPage, launch, logged, temp, tick, until, workersPage, openByHand, writeOpener, resize, noteTab, pickTab, slowReads } from './helpers.ts'
+import { cleanup, editorPage, launch, logged, temp, tick, until, workersPage, openByHand, writeOpener, resize, noteTab, pickTab, slowReads, heldWrites } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -860,6 +860,33 @@ describe('note tabs past the room of their strip', () => {
     await editor.mouse.up()
     await resize(app, editor, 800)
     await until(async () => (await inBody(editor)) === names[3], 'focus on the current tab, its own tab behind +n')
+    await until(async () => (await editor.locator('#title').innerText()) === 'slow.md')
+    await until(async () => editor.evaluate(() => document.activeElement?.closest('.editor:not([hidden])') != null), 'focus in the note dropped')
+  })
+
+  it('leave a note dropped on the editor its focus, though a note closed by Ctrl+W once its save landed, while the note was read', async () => {
+    const names = eight.slice(0, 4)
+    const { app, editor, folder } = await started({ notes: Object.fromEntries([...names, 'slow.md'].map(name => [name, name])) })
+    await resize(app, editor, 1600)
+    for (const name of names) await open(editor, name)
+    const from = (await editor.locator('#editors').getByRole('button', { name: 'slow.md', exact: true }).boundingBox())!
+    const over = (await shown(editor).boundingBox())!
+    // The dropped note's read alone, so the save lands while it is under way
+    await slowReads(app, 2000, 'slow.md')
+    const land = await heldWrites(app, folder)
+    await editor.mouse.move(from.x + 10, from.y + from.height / 2)
+    await editor.mouse.down()
+    await editor.mouse.move(over.x + over.width / 2, over.y + 60, { steps: 8 })
+    await until(async () => editor.locator('#drop-mark').isVisible())
+    await shown(editor).focus()
+    await editor.keyboard.type('typed ')
+    await editor.keyboard.press('ControlOrMeta+s')
+    await editor.keyboard.press('ControlOrMeta+w')
+    await editor.mouse.up()
+    expect(await noteTab(editor, names[3]!).count(), 'the close waits on its save').toBe(1)
+    await land()
+    await until(async () => (await noteTab(editor, names[3]!).count()) === 0, 'the note closed')
+    expect(await editor.locator('#title').innerText(), 'the dropped note still on its way').not.toBe('slow.md')
     await until(async () => (await editor.locator('#title').innerText()) === 'slow.md')
     await until(async () => editor.evaluate(() => document.activeElement?.closest('.editor:not([hidden])') != null), 'focus in the note dropped')
   })
