@@ -18,6 +18,9 @@ export type Editors = {
 // A save refused as the note changed or is locked. unkept marks one whose text couldn't be kept as a draft either
 export type SaveRefusedNotice = { kind: 'stale' | 'locked', instance: string, path: string, unkept?: true }
 
+// A save, a draft or a read refused for any other reason
+export type RefusedNotice = { kind: 'refused', instance: string, path: string, code: string, reason?: string }
+
 export type NoteNotice =
   // gone marks one offered on a tab whose note is not at its path, another one offered after an answered one
   | { kind: 'draft', instance: string, path: string, at: number, changedSince: boolean, gone?: true, another?: true }
@@ -25,7 +28,7 @@ export type NoteNotice =
   | SaveRefusedNotice | { kind: 'outside', instance: string, path: string, clean?: true }
   // kept says whether the tab's unsaved text is kept as a draft
   | { kind: 'gone', instance: string, path: string, kept: boolean }
-  | { kind: 'refused', instance: string, path: string, code: string, reason?: string }
+  | RefusedNotice
 
 // A note that can't be read, which an open rejects with
 export class NoteRefused extends Error {
@@ -51,14 +54,16 @@ export type OpenNote = {
   // restored into it
   version: string
   // The version an outside notice told last, which Keep mine takes as the one the text is saved over. Null once a newer
-  // read or save says what the file holds
+  // read or save says what the file holds or the notice up went. No draft is offered until then
   told: string | null
   dirty: boolean
   // Counts the human's and the plugins' changes, so a save knows whether the text moved while it was on its way
   changes: number
   // How many of them the draft stored holds, so a quit's save is sent only for text that is on disk
   kept: number
-  // When the last of them was, which is its draft's time
+  // Counts the Reloads that took the file's text, so a save knows whether one did while it was on its way
+  reloads: number
+  // When the last of the changes was, which is its draft's time
   changedAt: number
   // The plugins whose edits the text holds since it was last saved
   readonly edits: Set<string>
@@ -69,8 +74,10 @@ export type OpenNote = {
   // The draft that holds the tab's text on disk, its own or one just restored into it. No other tab deletes it while the
   // text is unsaved
   stored: Draft | null
-  // The notice told last that says the text couldn't be kept, until a draft of it is
-  unkept: SaveRefusedNotice | null
+  // The notice of the last save that was refused, as last told. A save that lands after ends it
+  notSaved: SaveRefusedNotice | RefusedNotice | null
+  // The refusal of the tab's last draft while only that notice says the text isn't kept
+  unsaid: RefusedNotice | null
   // The drafts answered on the tab, so the next one offered is another. One that is another open tab's text stays kept and
   // isn't offered here again
   readonly answers: Draft[]
