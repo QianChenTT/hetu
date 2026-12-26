@@ -9,8 +9,9 @@ import { closeSync, openSync } from 'node:fs'
 import { mkdir, readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { packageHetu } from '../core/build/package.ts'
+import type { RunRecord } from '../core/test/tier0/instance.ts'
 import { passArgs, type Pass } from '../core/test/tier0/passes.ts'
-import { publicReport, timingLines } from '../core/test/tier0/public-report.ts'
+import { publicReport, startLine, timingLines } from '../core/test/tier0/public-report.ts'
 import { buildLine, checkReuse, readBuildStamp, stampBuild, treeState } from '../core/test/tier0/provenance.ts'
 import { slowRunnerReason } from '../core/test/tier0/speed.ts'
 
@@ -65,6 +66,10 @@ async function publicPass(name: Pass): Promise<number> {
   }
   const { lines, problems } = publicReport(JSON.parse(text), name === 'timing')
   console.log(lines.join('\n'))
+  if (name === 'main') {
+    const records = await Promise.all((await readdir(run)).map(folder => readFile(path.join(run, folder, 'record.json'), 'utf8').then(text => JSON.parse(text) as Pick<RunRecord, 'starts'>).catch(() => null)))
+    console.log(startLine(records.flatMap(record => record?.starts ?? [])))
+  }
   if (name === 'timing') {
     const records = (await readdir(run)).filter(file => /^timing-\d+\.json$/.test(file))
     if (records.length === 0) problems.push('no timing record was written')

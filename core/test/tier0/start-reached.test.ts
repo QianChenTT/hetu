@@ -2,7 +2,7 @@
 import { EventEmitter } from 'node:events'
 import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { lastLogged, watchStarts } from './start-reached.ts'
+import { lastLogged, startTimes, watchStarts } from './start-reached.ts'
 
 const page = (id: string) => Object.assign(new EventEmitter(), { url: () => `hetu://workers/?for=${id}`, workers: () => [] as unknown[] })
 const appWith = (open: unknown[]) => Object.assign(new EventEmitter(), { windows: () => open })
@@ -50,5 +50,13 @@ describe('how far a plugin\'s start got', () => {
     expect(['links', 'mcp', 'search', 'tags', 'files'].map(id => lastLogged(records, id))).toEqual([
       'last logged checked ok', 'last logged refused tampered', 'last logged crashed', 'last logged waiting dependency file-explorer failed', 'nothing logged',
     ])
+  })
+
+  it('times each start from its own check, by when hetu made the record, leaving out one that never ended or had no check', () => {
+    const made = (event: string, plugin: string, ms: number) => ({ event, plugin, at: new Date(60_000).toISOString(), recordedAt: new Date(ms).toISOString() })
+    expect(startTimes([
+      made('plugin.checked', 'links', 1000), made('plugin.checked', 'search', 1100), made('plugin.started', 'links', 1300), made('plugin.crashed', 'search', 11_100),
+      made('plugin.checked', 'links', 20_000), made('plugin.started', 'links', 29_500), made('plugin.started', 'links', 50_000), made('plugin.started', 'tags', 30_000),
+    ])).toEqual([{ plugin: 'links', ms: 300 }, { plugin: 'links', ms: 9500 }])
   })
 })
