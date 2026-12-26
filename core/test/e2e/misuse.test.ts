@@ -1678,20 +1678,56 @@ describe('a view frame', () => {
     await until(async () => (await last())!.boxes.every(box => box.url === null), 'main to be told of no box for the frame')
   })
 
+  // Every frame takes no press while the page's root carries the mark, as a drag in the page sets it. The rule goes in the
+  // page's own sheet, as its policy refuses a sheet of the test's
+  const MARK = 'data-no-press'
+  const noPressUnderMark = (editor: Page) => editor.evaluate(mark => void document.styleSheets[0]!.insertRule(`html[${mark}] iframe { pointer-events: none !important; }`), MARK)
+  const markRoot = (editor: Page, on: boolean) => editor.evaluate(([mark, on]) => void document.documentElement.toggleAttribute(mark, on), [MARK, on] as const)
+
+  it('is told to main by no box while it takes no press, by its own style or by a mark on the page\'s root alone, and by its box again after (D-909)', async () => {
+    const { app, editor } = await framed()
+    await app.evaluate(({ webContents }) => {
+      const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
+      const scope = globalThis as unknown as { placesTold: unknown[] }
+      scope.placesTold = []
+      contents.ipc.on('hetu:frames-at', (_event, told: unknown) => void scope.placesTold.push(told))
+    })
+    type Told = { boxes: { url: string | null }[] }
+    const boxed = () => app.evaluate(() => ((globalThis as unknown as { placesTold: unknown[] }).placesTold.at(-1) as Told | undefined)?.boxes.some(box => box.url?.startsWith('hetu://kanban.views/') === true))
+    await noPressUnderMark(editor)
+    await markRoot(editor, true)
+    await until(async () => (await boxed()) === false, 'main to be told of no box under the mark')
+    await markRoot(editor, false)
+    await until(async () => (await boxed()) === true, 'main to be told of the box once the mark is gone')
+    for (const style of ['visibility: hidden', 'pointer-events: none', 'opacity: 0', 'inert']) {
+      const set = (on: boolean) => frameOf(editor, 'kanban').evaluate((element, [style, on]) => {
+        if (style === 'inert') element.toggleAttribute('inert', on)
+        else element.style.setProperty(style.split(': ')[0]!, on ? style.split(': ')[1]! : '')
+        window.dispatchEvent(new Event('resize'))
+      }, [style, on] as const)
+      await set(true)
+      await until(async () => (await boxed()) === false, `main to be told of no box under ${style}`)
+      await set(false)
+      await until(async () => (await boxed()) === true, `main to be told of the box after ${style}`)
+    }
+  })
+
   // The page holds its thread as main's push of the press reaches it, before its own code hears it, so main alone judges
   // the press beside what is seen of the frame
-  it.each(heldPaces)('hears none of the typing at a key each $gap ms after a press on the part of it cut away, let in by a press before and taking focus back by itself (D-909)', async ({ gap, text, hold }) => {
+  const pressBeside = async ({ gap, text, hold }: typeof heldPaces[number], miss: 'cut' | 'mark') => {
     const { app, editor, workers, said } = await framed()
     await open(editor, 'a.md')
     await tell(workers[0]!, { sticky: true })
-    const frame = await cutFrame(editor, 'kanban', leftOnly)
+    if (miss === 'mark') await noPressUnderMark(editor)
+    const frame = miss === 'cut' ? await cutFrame(editor, 'kanban', leftOnly) : (await frameOf(editor, 'kanban').boundingBox())!
     const at = await inRow(editor, 'kanban')
     const beside = { x: frame.x + 120, y: at.y }
-    expect(await editor.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, beside)).not.toBe('IFRAME')
     await editor.mouse.click(at.x, at.y)
     await until(async () => (await said()).some(data => data.opened === 'row-1'))
     // The press is spent only after its grace and the frame's word to main has no event to end it, so 400 ms is given before the next press
     await tick(400)
+    if (miss === 'mark') await markRoot(editor, true)
+    expect(await editor.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, beside)).not.toBe('IFRAME')
     await editor.evaluate(ms => {
       window.addEventListener('message', event => {
         const data = event.data as { hetu?: unknown } | null
@@ -1709,7 +1745,11 @@ describe('a view frame', () => {
     await tick(1500)
     expect(keysOf(await said())).toBe(0)
     expect(dropped.length).toBe(text.length)
-  })
+  }
+
+  it.each(heldPaces)('hears none of the typing at a key each $gap ms after a press on the part of it cut away, let in by a press before and taking focus back by itself (D-909)', pace => pressBeside(pace, 'cut'))
+
+  it.each(heldPaces)('hears none of the typing at a key each $gap ms after a press where it stands but takes none, by a mark on the page\'s root, let in by a press before and taking focus back by itself (D-909)', pace => pressBeside(pace, 'mark'))
 
   it.each(heldPaces)('hears none of the typing at a key each $gap ms after a press in it once the window was resized while the page is held (D-909)', async ({ gap, text, hold }) => {
     const { app, editor, said } = await framed()

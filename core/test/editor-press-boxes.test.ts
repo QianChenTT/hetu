@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { placesOf, watchOver, type Styled } from '../frontend/editor/press-boxes.ts'
 
 // A page drawn as the editor's is, with no DOM: each element its box, its style and its children
-type Fake = { box: [number, number, number, number], styled: Partial<Styled>, children: Fake[], parentElement: Fake | null, ownerDocument: unknown, url?: string }
+type Fake = { box: [number, number, number, number], styled: Partial<Styled>, children: Fake[], parentElement: Fake | null, ownerDocument: unknown, url?: string, inert?: boolean }
 const drawn: Styled = { display: 'block', position: 'static', pointerEvents: 'auto', visibility: 'visible', overflowX: 'visible', overflowY: 'visible', contain: 'none', zIndex: 'auto' }
 const el = (box: Fake['box'], styled: Partial<Styled> = {}, children: Fake[] = [], url?: string): Fake => {
   const made: Fake = { box, styled, children, parentElement: null, ownerDocument: null, url }
@@ -144,6 +144,32 @@ describe('a frame seen only in part, whose box main is told is no wider than wha
     expect(framesIn(boxes)).toHaveLength(1)
   })
 
+  // Chromium gives a press there to what is under it, or to a frame nobody sees once it is faded to nothing
+  it.each<[string, Partial<Styled>, boolean?]>([
+    ['no pointer events', { pointerEvents: 'none' }], ['hidden', { visibility: 'hidden' }], ['collapsed', { visibility: 'collapse' }], ['inert', {}, true], ['faded to nothing', { opacity: '0' }],
+  ])('gives a frame that takes no press no box, its place counting as drawn over what is under it: %s', (_, styled, inert = false) => {
+    const boxes = places(page([frame({}, board), Object.assign(frame(styled), { inert })]))
+    expect(boxes.slice(0, 2)).toEqual([{ url: board, left: 100, top: 40, width: 300, height: 400 }, { url: null, left: 100, top: 40, width: 300, height: 400 }])
+    expect(framesIn(boxes)).toHaveLength(1)
+  })
+
+  it('keeps the box of a frame part faded, which is seen and takes the press, and of one on a layer that takes none itself', () => {
+    expect(framesIn(places(page([frame({ opacity: '0.05' })])))).toHaveLength(1)
+  })
+
+  it('gives no frame a box while what holds them is inert or faded to nothing', () => {
+    const held = (change: (holders: Fake[]) => void) => {
+      const layer = page([frame({})])
+      const stage = layer.parentElement!
+      change([layer, stage, stage.parentElement!])
+      return framesIn(places(layer))
+    }
+    for (const at of [0, 1, 2]) {
+      expect(held(holders => { holders[at]!.inert = true })).toEqual([])
+      expect(held(holders => { holders[at]!.styled.opacity = '0' })).toEqual([])
+    }
+  })
+
   it('cuts it by what holds it too: a clip on the layer, the stage or the page, and gives it no box where one can\'t be read', () => {
     const held = (holder: 'layer' | 'stage' | 'body', styled: Partial<Styled>) => {
       const layer = page([frame({})])
@@ -191,6 +217,25 @@ describe('how main hears of a box drawn without a press', () => {
     deliver([{ target: 'inside' }, { target: 'menu' }])
     expect(changed).toHaveBeenCalledTimes(1)
     expect(raf).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
+  it('calls changed for a mark on the page\'s root or on a layer itself, which can change what frames take, and not for what a layer holds', () => {
+    let deliver: (records: { type: string, target: unknown }[]) => void = () => undefined
+    const watched: unknown[] = []
+    vi.stubGlobal('MutationObserver', class { constructor(callback: typeof deliver) { deliver = callback } observe(target: unknown, options: { attributes?: boolean }) { if (options.attributes) watched.push(target) } })
+    const layer: { contains(target: unknown): boolean } = { contains: target => target === layer || target === 'inside' }
+    const changed = vi.fn()
+    const root = 'html'
+    const body = { parentElement: root } as unknown as HTMLElement
+    watchOver(body, [layer as unknown as Element], changed)
+    expect(watched).toEqual([body, root])
+    deliver([{ type: 'attributes', target: root }])
+    expect(changed).toHaveBeenCalledTimes(1)
+    deliver([{ type: 'attributes', target: layer }])
+    expect(changed).toHaveBeenCalledTimes(2)
+    deliver([{ type: 'childList', target: layer }, { type: 'attributes', target: 'inside' }])
+    expect(changed).toHaveBeenCalledTimes(2)
     vi.unstubAllGlobals()
   })
 })
