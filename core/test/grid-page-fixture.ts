@@ -51,14 +51,16 @@ export function clockOf(reduced = false) {
 export function pageOf(saved: unknown, views: readonly ViewInfo[], room = WIDE, clock?: Clock) {
   const writes: Arrangement[] = []
   const kept: Key[] = []
-  const grid = new GridPage({ save: each => writes.push(JSON.parse(JSON.stringify(each)) as Arrangement), kept: () => kept, measure: words => words.length * 7.2, ...(clock === undefined ? {} : { clock }) })
+  // Whether focus stands on the Undo button
+  const focus = { undo: false }
+  const grid = new GridPage({ save: each => writes.push(JSON.parse(JSON.stringify(each)) as Arrangement), kept: () => kept, measure: words => words.length * 7.2, undoHeld: () => focus.undo, ...(clock === undefined ? {} : { clock }) })
   let now = room
   let shown = views
   const tell = () => grid.sync(shown, ['n1'], now)
   tell()
   grid.load(saved)
   return {
-    grid, writes, kept,
+    grid, writes, kept, focus,
     run: (next: readonly ViewInfo[]) => { shown = next; tell() },
     resize: (width: number, height = now.height) => { now = { width, height }; tell() },
     root: () => grid.snapshot().arrangement.root,

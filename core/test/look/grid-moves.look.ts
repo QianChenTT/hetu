@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { SAID_MS } from '../../frontend/editor/layout/grid-page/undo.ts'
 import { benchSuite, hasPlugins } from './bench-page.ts'
 import { type Bench, gridBench } from './grid-bench.ts'
 
 // The dividers, the strips and the undo of the bench's grid, by a real mouse and real keys
 
-const { page, open, settled, windows, focus, noteText } = gridBench()
+const { page, open, settled, windows, focus, noteText, touch, released } = gridBench()
 
 const FILES = 'file-explorer/files'
 const LINKS = 'links/links'
@@ -13,6 +14,22 @@ const LEFT = ':0'
 const UNDO = 'ControlOrMeta+z'
 
 const divider = (id: string) => page().locator(`[data-grid-divider="${id}"]`)
+const between = (name: string) => page().locator(`[role="separator"][aria-label="Between ${name}"]`)
+const middle = async (of: ReturnType<typeof between>) => {
+  const { x, y, width, height } = (await of.boundingBox())!
+  return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) }
+}
+const heightOf = async (view: string) => (await page().locator(`[data-grid-window="${view}"]`).boundingBox())!.height
+const closeLinks = async () => {
+  const instance = await page().evaluate(view => document.querySelector<HTMLElement>(`[data-grid-window="${view}"] .grid-body`)?.dataset.of, LINKS)
+  await page().evaluate(instance => (window as unknown as Bench).benchCall('links', 'view.close', { instance }), instance)
+}
+// Text typed in the note, so an undo or an Enter that reaches it shows
+async function typed(): Promise<string> {
+  await page().locator('.editor:not([hidden]) .cm-content').click()
+  await page().keyboard.type('typed')
+  return noteText()
+}
 const strip = (view: string) => page().locator(`[data-grid-strip="${view}"]`)
 const widthOf = async (view: string) => (await page().locator(`[data-grid-window="${view}"]`).boundingBox())?.width ?? null
 const said = () => page().evaluate(() => [document.querySelector('.grid-said')?.textContent, document.querySelector('.grid-undo') !== null])
@@ -200,10 +217,8 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, its windows move
     }),
     'the page out of sight': () => page().evaluate(() => document.dispatchEvent(new Event('visibilitychange'))),
     'the window resized': () => page().setViewportSize({ width: 1270, height: 800 }),
-    'a plugin closing its view': async () => {
-      const instance = await page().evaluate(view => document.querySelector<HTMLElement>(`[data-grid-window="${view}"] .grid-body`)?.dataset.of, LINKS)
-      await page().evaluate(instance => (window as unknown as Bench).benchCall('links', 'view.close', { instance }), instance)
-    },
+    'a plugin closing its view': closeLinks,
+    'a release that was missed': from => released({ x: from.x + 90, y: from.y }),
   }
   it.each(Object.entries(ends))('ends a drag with everything as it was, and says so: %s', async (_, ends) => {
     await open('grid-split')
@@ -222,6 +237,112 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, its windows move
     await page().mouse.up()
     await settled()
     expect(await widthOf(FILES)).toBe(width! + 30)
+  })
+
+  it('calls a drag off as the system cancels its pointer', async () => {
+    await open('grid-split')
+    const width = (await widthOf(FILES))!
+    const from = await middle(divider(LEFT))
+    await touch('touchStart', from)
+    await touch('touchMove', { x: from.x + 80, y: from.y })
+    await expect.poll(() => widthOf(FILES)).toBe(width + 80)
+    await touch('touchCancel')
+    await expect.poll(dragging).toBeNull()
+    await still()
+    expect([await widthOf(FILES), (await said())[0]]).toEqual([width, 'Drag called off, nothing changed'])
+  })
+
+  it('moves nothing of a second pointer’s drag with the first, whose own was called off', async () => {
+    await open('grid-split')
+    await pull(LEFT, 40)
+    await closeLinks()
+    await expect.poll(dragging).toBeNull()
+    await still()
+    const under = between('Editor and Footnotes')
+    const height = await heightOf(FOOTNOTES)
+    const from = await middle(under)
+    await touch('touchStart', from)
+    await expect.poll(dragging).toBe('column')
+    // The first pointer, its button still down
+    await page().mouse.move(from.x, from.y - 150, { steps: 4 })
+    await settled()
+    expect([await dragging(), await heightOf(FOOTNOTES)]).toEqual(['column', height])
+    await touch('touchMove', { x: from.x, y: from.y - 30 })
+    await expect.poll(() => heightOf(FOOTNOTES)).toBe(height + 30)
+    await page().mouse.up()
+    expect(await dragging()).toBe('column')
+    await touch('touchEnd')
+    await expect.poll(dragging).toBeNull()
+    await settled()
+    expect(await heightOf(FOOTNOTES)).toBe(height + 30)
+  })
+
+  // Each leaves the button by a key, so whatever is typed next is the person's next key
+  const taken: Record<string, string> = { 'its button': 'Enter', 'the undo key on its button': UNDO }
+  it.each(Object.entries(taken))('keeps the step while focus is on Undo and rests on the divider, never in the note: %s', async (_, key) => {
+    await open('grid-split')
+    const text = await typed()
+    const before = await layout()
+    await pull(LEFT, 60)
+    await page().mouse.up()
+    await settled()
+    await page().locator('.grid-undo').focus()
+    await page().waitForTimeout(SAID_MS + 500) // Past the time the line stays with focus elsewhere
+    expect(await said()).toEqual(['Files resized', true])
+    await page().keyboard.press(key)
+    await still()
+    await settled()
+    expect([await layout(), await said(), await focus()]).toEqual([before, ['Undone', false], `divider ${LEFT}`])
+    await page().keyboard.press(UNDO)
+    await settled()
+    expect(await noteText()).toBe(text)
+  })
+
+  it('rests on the title of a view an undo brought back, and on the divider where the step goes under focus', async () => {
+    await open('grid-split')
+    const text = await typed()
+    await page().locator(`[data-grid-window="${LINKS}"] .grid-away`).focus()
+    await page().keyboard.press('Enter')
+    await still()
+    await page().locator('.grid-undo').focus()
+    await page().keyboard.press('Enter')
+    await still()
+    await expect.poll(focus).toBe(`window ${LINKS}`)
+    await pull(LEFT, 60)
+    await page().mouse.up()
+    await settled()
+    await page().locator('.grid-undo').focus()
+    // A window that grew drops the step, and the button with it
+    await page().setViewportSize({ width: 1320, height: 800 })
+    await expect.poll(async () => (await said())[1]).toBe(false)
+    await settled()
+    expect(await focus()).toBe(`divider ${LEFT}`)
+    await page().keyboard.press(UNDO)
+    await settled()
+    expect(await noteText()).toBe(text)
+  })
+
+  it('takes the undo key on what is hetu’s own only, so a view drawn for a plugin moves no window', async () => {
+    await open('grid-split')
+    await pull(LEFT, 60)
+    await page().mouse.up()
+    await settled()
+    const moved = await layout()
+    // The stand-in's pane, given focus as a row of a drawn view takes it
+    await page().evaluate(() => {
+      const view = document.querySelector<HTMLElement>('.hetu-surface[data-hetu-owner="file-explorer"]:not([hidden])')!
+      view.tabIndex = -1
+      view.focus()
+    })
+    expect(await page().evaluate(() => document.activeElement?.closest('.hetu-surface') !== null)).toBe(true)
+    await page().keyboard.press(UNDO)
+    await still()
+    await settled()
+    expect([await layout(), (await said())[1]]).toEqual([moved, true])
+    await page().locator(`[data-grid-window="${FILES}"]`).focus()
+    await page().keyboard.press(UNDO)
+    await still()
+    expect(await said()).toEqual(['Undone', false])
   })
 
   it('keeps a drag let go outside the window', async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { type Arrangement, leavesOf, type Node } from '../frontend/editor/layout/grid/index.ts'
+import { dividerId } from '../frontend/editor/layout/grid-page/divide.ts'
 import { readArrangement } from '../frontend/editor/layout/grid-page/arranged.ts'
 import type { ViewInfo } from '../frontend/editor/layout/grid-page/shapes.ts'
 import { column, FILES, FOOT, HISTORY, leaf, LINKS, NOTE, pageOf, row, SEARCH, stored, view } from './grid-page-fixture.ts'
@@ -58,9 +59,30 @@ function walk(seed: number, steps: number): void {
   const done: string[] = []
   for (let step = 0; step < steps; step++) {
     const { key } = one(views)
-    const act = one(['show', 'show', 'putAway', 'pick', 'keep', 'keep', 'arrive', 'close', 'resize', 'resize'])
-    done.push(act === 'resize' ? act : `${act} ${key}`)
-    if (act === 'show') page.grid.show(key)
+    const act = one(['show', 'show', 'putAway', 'pick', 'keep', 'keep', 'arrive', 'close', 'resize', 'resize', 'fold', 'fold', 'drag', 'drag', 'step', 'step', 'undo', 'undo'])
+    const { fitted } = page.grid.snapshot()
+    const sized = fitted.dividers.filter(each => !each.still)
+    const divider = sized.length === 0 ? null : one(sized)
+    const by = Math.round((next() - 0.5) * 900)
+    done.push(['resize', 'undo'].includes(act) ? act : ['fold', 'drag', 'step'].includes(act) ? `${act} ${divider === null ? 'none' : dividerId(divider)} ${by}` : `${act} ${key}`)
+    if (act === 'undo') page.grid.undo()
+    else if (act === 'fold') {
+      // A press on a strip or Enter on a divider
+      const strips = [...fitted.strips.keys()]
+      if (strips.length > 0 && next() < 0.5) page.grid.open(one(strips))
+      else if (divider !== null) page.grid.fold(divider)
+    } else if (act === 'step') {
+      if (divider !== null) page.grid.divideStep(divider, by < 0 ? -20 : 20)
+    } else if (act === 'drag') {
+      if (divider !== null) {
+        page.grid.divideFrom(divider)
+        page.grid.divideTo(by)
+        // Sometimes left in the hand, for whatever comes next to end
+        const ends = next()
+        if (ends < 0.6) page.grid.divideEnd()
+        else if (ends < 0.8) page.grid.callOff()
+      }
+    } else if (act === 'show') page.grid.show(key)
     else if (act === 'putAway') page.grid.putAway(key)
     else if (act === 'pick') page.grid.pick(key)
     else if (act === 'resize') page.resize(one(WIDTHS), one(HEIGHTS))
@@ -73,8 +95,8 @@ function walk(seed: number, steps: number): void {
     const when = `seed ${seed}: ${done.join(', ')}`
     standsOnce(page.grid.snapshot().arrangement, when)
     holdsAll(page.grid.snapshot().arrangement, running, when)
-    const written = page.writes.at(-1)
-    if (written !== undefined) {
+    const written = page.writes.at(-1) ?? null
+    if (written !== null) {
       standsOnce(written, when)
       readsBack(written, when)
     }

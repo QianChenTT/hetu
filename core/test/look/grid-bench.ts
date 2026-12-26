@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process'
-import type { Page } from 'playwright'
+import type { CDPSession, Page } from 'playwright'
 import { afterAll, afterEach, beforeAll } from 'vitest'
 import { DRIVEN_SHORT } from '../waits.ts'
 import { assertModelled, benchPage, closeBenchPages, hasPlugins, startBench } from './bench-page.ts'
@@ -14,6 +14,8 @@ export function gridBench() {
   let server: ChildProcess | null = null
   let base = ''
   let page: Page
+  // The browser's own input, for what the mouse of a driver can't do: a touch and a release the page never heard
+  let input: CDPSession | null = null
 
   beforeAll(async () => {
     if (!hasPlugins) return
@@ -29,9 +31,18 @@ export function gridBench() {
   })
 
   const settled = () => page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+  const cdp = async () => (input ??= await page.context().newCDPSession(page))
   return {
     page: () => page,
     settled,
+    // One finger, down, moved or lifted at this point
+    touch: async (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', at?: { x: number, y: number }) => {
+      await (await cdp()).send('Input.dispatchTouchEvent', { type, touchPoints: at === undefined ? [] : [at] })
+    },
+    // The mouse at this point with no button down, its release never heard
+    released: async ({ x, y }: { x: number, y: number }) => {
+      await (await cdp()).send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none', buttons: 0 })
+    },
     open: async (state: string, more = '', size = { width: 1280, height: 800 }) => {
       await page.setViewportSize(size)
       await page.goto(`${base}?state=${state}${more}`)

@@ -4,7 +4,7 @@ import { sidesOf } from '../frontend/editor/layout/grid-page/divide.ts'
 import { behindStrip } from '../frontend/editor/layout/grid-page/strip.ts'
 import { isUndo } from '../frontend/editor/layout/grid-page/undo-keys.ts'
 import { SAID_MS } from '../frontend/editor/layout/grid-page/undo.ts'
-import { column, FILES, FOOT, leaf, LINKS, NOTE, pageOf, row, SEARCH, stored, tabbed, view, WIDE } from './grid-page-fixture.ts'
+import { clockOf, column, FILES, FOOT, leaf, LINKS, NOTE, pageOf, row, SEARCH, stored, tabbed, view, WIDE } from './grid-page-fixture.ts'
 
 // A divider moved, windows folded and opened by it, and the last act taken back, with no DOM
 
@@ -262,5 +262,87 @@ describe('what stands beside a divider, which names it', () => {
     expect(beside(right, [files, search])).toEqual(both(EDITOR, FILES))
     const under = stored(column(NOTE, row(leaf(FOOT), leaf(FILES))), { folded: [FOOT, FILES] })
     expect(beside(under, [files, foot])).toEqual(both(EDITOR, FOOT))
+  })
+})
+
+describe('an app window that grew', () => {
+  // Too narrow for Links, which an act sends to wait on the shelf
+  const narrow = () => {
+    const page = pageOf(THREE, all, { width: 700, height: 776 })
+    drag(page, page.divider(), -40)
+    drag(page, page.divider(), 30)
+    expect([page.windows().includes(LINKS), said(page)[1]]).toEqual([false, true])
+    return page
+  }
+  const grown: Record<string, (page: ReturnType<typeof pageOf>) => void> = {
+    'wider': page => page.resize(1280),
+    'wider and then as it was': page => { page.resize(1280); page.resize(700) },
+  }
+  it.each(Object.entries(grown))('has no step left to take back, so no undo sends a view to the queue: %s', (_, grow) => {
+    const page = narrow()
+    grow(page)
+    const stands = boxes(page)
+    expect([page.grid.undo(), boxes(page), said(page)[1]]).toEqual([false, stands, false])
+  })
+
+  it('keeps the step through a window that only shrank', () => {
+    const page = pageOf(THREE, all)
+    drag(page, page.divider(), 40)
+    page.resize(1270)
+    expect([said(page)[1], page.grid.undo()]).toEqual([true, true])
+  })
+})
+
+describe('focus on the Undo button', () => {
+  it('keeps the step past its time, which runs out once focus is gone', () => {
+    const page = pageOf(THREE, all)
+    drag(page, page.divider(), 40)
+    page.focus.undo = true
+    vi.advanceTimersByTime(SAID_MS * 4)
+    expect(said(page)).toEqual(['files resized', true])
+    page.focus.undo = false
+    vi.advanceTimersByTime(SAID_MS)
+    expect(said(page)).toEqual(['', false])
+  })
+})
+
+// The line that says one offers no Undo, and the step before it is gone with it
+describe('a line about no act that can be taken back', () => {
+  const lines: Record<string, [string, (page: ReturnType<typeof pageOf>) => void]> = {
+    'a drag called off': ['Drag called off, nothing changed', page => {
+      page.grid.divideFrom(page.divider())
+      page.grid.callOff()
+    }],
+    'a divider that can’t move': ['That divider can’t move further that way', page => {
+      for (let i = 0; i < 8; i++) page.grid.divideStep(page.divider(), -20)
+    }],
+  }
+  it.each(Object.entries(lines))('drops the older step: %s', (_, [line, say]) => {
+    const page = pageOf(THREE, all)
+    page.grid.putAway(LINKS)
+    say(page)
+    expect([...said(page), page.grid.undo(), page.windows().includes(LINKS)]).toEqual([line, false, false, false])
+  })
+})
+
+// With no motion no later frame is drawn, so the end of a drag has to centre the text itself
+describe('the note’s text at the end of a drag', () => {
+  const ends: Record<string, (page: ReturnType<typeof pageOf>) => void> = {
+    'called off': page => void page.grid.callOff(),
+    'sprung back': page => {
+      page.grid.divideTo(-30)
+      page.grid.divideTo(0)
+      page.grid.divideEnd()
+    },
+  }
+  it.each(Object.entries(ends))('is centred as it was before: %s', (_, end) => {
+    const page = pageOf(THREE, all, WIDE, clockOf(true).clock)
+    page.grid.reads('n1', 528, 20)
+    const was = page.grid.snapshot().textLeft
+    page.grid.divideFrom(page.divider())
+    page.grid.divideTo(90)
+    expect(page.grid.snapshot().textLeft).not.toBe(was)
+    end(page)
+    expect(page.grid.snapshot().textLeft).toBe(was)
   })
 })
