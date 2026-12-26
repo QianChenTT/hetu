@@ -3,9 +3,9 @@ import { later } from '../lib/later.ts'
 import { HeldReplaces } from './compose-hold.ts'
 import { type Draft, draftKey, draftsOf, DraftSpace, goneKey, offerKey, refusedRead, sameDraft } from './drafts.ts'
 import type { CoreLink, Reply } from './link.ts'
-import { type Editors, type NoteNotice, NoteRefused, type OpenNote, type RefusedNotice } from './note-types.ts'
+import { type Editors, type NoteNotice, NoteRefused, type OpenNote } from './note-types.ts'
 import { ReadOrder } from './read-order.ts'
-import { retold } from './retold.ts'
+import { refusedNotice, tellDraft } from './save-notices.ts'
 
 // The editor's open notes: each read through luoshu.read into an instance with an opaque id, saved through luoshu.write
 // with the version it was read at, and kept as a draft in the window's own storage space until a save lands. A quit
@@ -111,8 +111,8 @@ export class Notes extends DraftSpace {
     const instance = `n${++this.n}`
     this.editors.create(instance, read.text, read.path)
     const note: OpenNote = {
-      instance, path: read.path, key, goneKey, version: read.version, told: null, dirty: false, changes: 0, kept: 0, changedAt: 0, edits: new Set(), draft: null, saving: null,
-      draftFrom: null, stored: null, notSaved: null, answers: [], apart: true, gone: false,
+      instance, path: read.path, key, goneKey, version: read.version, told: null, dirty: false, changes: 0, kept: 0, reloads: 0, changedAt: 0, edits: new Set(), draft: null, saving: null,
+      draftFrom: null, stored: null, notSaved: null, unsaid: null, answers: [], apart: true, gone: false,
     }
     this.opened.set(instance, note)
     return note
@@ -238,6 +238,7 @@ export class Notes extends DraftSpace {
       if (!note.dirty || await this.keep(note)) this.tellGone(note)
       return 'gone'
     }
+    const { reloads } = note
     const written = await this.send(note)
     // A note that left its path while the save was on its way keeps its draft
     if (written.ok && note.gone) return 'gone'
@@ -245,11 +246,15 @@ export class Notes extends DraftSpace {
       // An offer not answered stays, its notice again
       await this.dropSaved(note, [note.path])
       this.offer(note)
+      // The refused save's notice goes, so a draft of text typed since that was refused is told on its own
+      if (note.dirty && note.unsaid !== null) this.tell(note.unsaid)
+      note.unsaid = null
       return 'saved'
     }
     const code = written.refusal?.code ?? 'failed'
-    // A lock answers with no holder, so the notice names none
+    // A lock names no holder. A Reload since took the file's text, so the answer says nothing of what is in the tab
     if (code === 'stale' || code === 'locked') {
+      if (note.reloads !== reloads) return code
       if (code === 'locked') this.locked.add(instance)
       // The notice says whether the text is kept as a draft, so a clean one is unsaved from now, and an outside save's
       // replace held for the composition's end is dropped
@@ -260,7 +265,8 @@ export class Notes extends DraftSpace {
       this.tell(note.notSaved)
       return code
     }
-    note.notSaved = this.refused(note, code, written.refusal?.reason)
+    note.notSaved = refusedNotice(note, written.refusal)
+    this.tell(note.notSaved)
     return 'refused'
   }
 
@@ -451,14 +457,12 @@ export class Notes extends DraftSpace {
   async reload(instance: string): Promise<void> {
     const note = this.opened.get(instance)
     if (note === undefined || note.gone) return
-    const read = await this.readNewest(note).catch((err: NoteRefused) => {
-      this.refused(note, err.code, err.reason)
-      return null
-    })
+    const read = await this.readNewest(note).catch((err: NoteRefused) => this.refused(note, err.code, err.reason))
     if (read === null) return
     note.version = read.version
     note.told = null
     this.editors.replace(instance, read.text, true)
+    note.reloads++
     note.dirty = false
     note.edits.clear()
     await this.step(note, () => {
@@ -726,7 +730,7 @@ export class Notes extends DraftSpace {
     // one path share theirs
     const kept = await (note.gone ? this.inTurn(send) : this.beside(send))
     if (kept.ok) note.kept = changes
-    if (!retold(note, kept.ok, this.tell) && !kept.ok) this.refused(note, kept.refusal?.code ?? 'failed', kept.refusal?.reason)
+    tellDraft(note, kept, this.tell)
     return kept.ok
   }
 
@@ -789,9 +793,8 @@ export class Notes extends DraftSpace {
     })
   }
 
-  private refused(note: OpenNote, code: string, reason: string | undefined): RefusedNotice {
-    const notice: RefusedNotice = { kind: 'refused', instance: note.instance, path: note.path, code, ...reason === undefined ? {} : { reason } }
-    this.tell(notice)
-    return notice
+  private refused(note: OpenNote, code: string, reason: string | undefined): null {
+    this.tell(refusedNotice(note, { code, ...reason === undefined ? {} : { reason } }))
+    return null
   }
 }

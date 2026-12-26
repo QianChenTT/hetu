@@ -61,7 +61,9 @@ export type OpenNote = {
   changes: number
   // How many of them the draft stored holds, so a quit's save is sent only for text that is on disk
   kept: number
-  // When the last of them was, which is its draft's time
+  // Counts the Reloads that took the file's text, so a save knows whether one did while it was on its way
+  reloads: number
+  // When the last of the changes was, which is its draft's time
   changedAt: number
   // The plugins whose edits the text holds since it was last saved
   readonly edits: Set<string>
@@ -74,6 +76,8 @@ export type OpenNote = {
   stored: Draft | null
   // The notice of the last save that was refused, as last told. A save that lands after ends it
   notSaved: SaveRefusedNotice | RefusedNotice | null
+  // The refusal of the tab's last draft while only that notice says the text isn't kept
+  unsaid: RefusedNotice | null
   // The drafts answered on the tab, so the next one offered is another. One that is another open tab's text stays kept and
   // isn't offered here again
   readonly answers: Draft[]
