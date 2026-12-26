@@ -28,6 +28,7 @@ const fake: MakeDrawer = async context => {
     ask = given
   }))
   const frame = drawer.mountFrame(drawer.instances().find(each => each.view === 'pad')!.instance)
+  const finder = () => drawer.instances().find(each => each.view === 'finder')!.instance
   const instances = async () => await ask!({ op: 'instances' }) as { instance: string, path: string }[]
   const wait = async (ms: number) => void vi.setSystemTime(Date.now() + ms)
   const press = async (where: 'frame' | 'elsewhere', holdMs = 0) => {
@@ -97,6 +98,16 @@ const fake: MakeDrawer = async context => {
     escape: async () => {
       pageKey()
       if (drawer.escape()) inNote = true
+    },
+    typeIn: async text => {
+      pageKey()
+      drawer.typeIn(finder(), 'query', text)
+    },
+    // Focus goes to the note once it left the finder
+    enterIn: async () => {
+      pageKey()
+      drawer.enterIn(finder(), 'query')
+      inNote = true
     },
     focusAt: async () => drawer.focusInView() ?? (inNote ? 'note' : null),
     front: async () => (await instances()).find(each => each.instance === drawer.front())?.path ?? null,

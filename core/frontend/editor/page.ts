@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import type { CoreViewsPlugin } from '../../api/actions.ts'
 import { DEFAULT_LINK_COLOR, type Payload, tokenNames } from '../../api/ui.ts'
+import { keepHeldKey, keyActs, placeSince, textActs } from './acts.ts'
 import { Drawer, type PortLike } from './bridge.ts'
 import { accepts, type Rect, DragGesture, fraction, zoneAt } from './drag.ts'
 import { dividerHold, type DrawHooks, splitChildren, taggedOf } from './draw.ts'
@@ -18,7 +19,7 @@ import type { MenuActs, MenuData } from './menu.tsx'
 import type { NoteNotice, NoteRefused } from './note-types.ts'
 import { Notes } from './notes.ts'
 import { openFailedText, type NoteAction } from './note-bar.ts'
-import { FOCUS_HOLD_MS, FOCUS_WATCH_MS, Frames } from './frames.ts'
+import { FOCUS_WATCH_MS, Frames } from './frames.ts'
 import { watchOver } from './press-boxes.ts'
 import { onOwnMessage } from '../lib/own-messages.ts'
 import { ownEditsOnly } from './own-edits.ts'
@@ -130,6 +131,9 @@ function start(bridge: WindowBridge): void {
     payloadActivated: (_node, payload) => {
       if (payload.type === 'note') void openNote(payload.value, owner)
     },
+    // As the human's own, as Enter on that row is (D-930)
+    rowEntered: (note, since) => void openSince(note, owner, since),
+    acts: () => acts,
     divider: (node, index, event, split) => dividerDrag(owner, surface, node, index, event, split),
     dividerMoved: (node, sizes) => ui.resized(owner, surface, node, sizes),
     iconUrl: src => `hetu://${viewsHost(owner)}/icon/${src}`,
@@ -286,7 +290,7 @@ function start(bridge: WindowBridge): void {
       if (how !== 'drop') return
       const target = dropTarget(event, payload)
       if (target === null) return
-      if ('editor' in target) void openDropped(payload.value, owner, acts)
+      if ('editor' in target) void openSince(payload.value, owner, acts)
       else ui.nodeEvent(target.owner, target.surface, target.node, 'drop', undefined, payload)
     })
   }
@@ -491,15 +495,7 @@ function start(bridge: WindowBridge): void {
     const open = layer === null ? null : document.getElementById(layer)
     if (open === null) focusNote()
     else open.focus()
-    const held = (event: KeyboardEvent) => {
-      if (!event.repeat) {
-        window.removeEventListener('keydown', held, true)
-        return
-      }
-      event.preventDefault()
-      event.stopImmediatePropagation()
-    }
-    window.addEventListener('keydown', held, true)
+    keepHeldKey()
   }
 
   // via names the plugin whose node or frame the human opened the note from, null for a plugin's own open, which isn't the
@@ -544,13 +540,10 @@ function start(bridge: WindowBridge): void {
     }
   }
 
-  // A note dropped on the editor, which takes focus only if the human did nothing since the drop, when since was how many
-  // times they had acted. Read once main's push of a press made by now has had its time to come
-  function openDropped(path: string, via: string, since: number, reads?: (resolved: string) => Promise<boolean>): Promise<void> {
-    return openNote(path, via, reads, async () => {
-      await pass(FOCUS_HOLD_MS)
-      return acts === since ? 'focus' : 'stay'
-    })
+  // A note dropped on the editor or opened by Enter in an input, which takes focus only if the human did nothing since,
+  // when since was how many times they had acted
+  function openSince(path: string, via: string, since: number, reads?: (resolved: string) => Promise<boolean>): Promise<void> {
+    return openNote(path, via, reads, () => placeSince(() => acts, since))
   }
 
   // Every dirty note kept as a draft before hetu quits, so nothing typed in the last second is lost
@@ -651,8 +644,9 @@ function start(bridge: WindowBridge): void {
     if (event.isTrusted) acted('press')
   }, true)
   window.addEventListener('keydown', event => {
-    if (event.isTrusted && keyName(event, mac) !== null) acted('key')
+    if (keyActs(event, mac)) acted('key')
   }, true)
+  for (const type of ['beforeinput', 'compositionstart']) window.addEventListener(type, event => void (textActs(event) && acts++), true)
   theFrames.onPress = () => acted('press')
   theFrames.acts = () => acts
   shortcutViews.watch(window)
@@ -739,7 +733,7 @@ function start(bridge: WindowBridge): void {
   theFrames.onOpen = (owner, path, human, dropped) => {
     if (!human) void theDrawer.frameOpen(owner, path).catch(() => { /* refused: nothing opens, as for editor.open */ })
     else if (dropped === null) void openNote(path, owner, undefined, () => 'stay')
-    else void openDropped(path, owner, dropped, ui.resolvedReads(owner))
+    else void openSince(path, owner, dropped, ui.resolvedReads(owner))
   }
   theFrames.reaches = (owner, path) => theDrawer.frameReaches(owner, path)
   window.addEventListener('blur', () => theFrames.focusMoved())

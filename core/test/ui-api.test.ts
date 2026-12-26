@@ -16,6 +16,7 @@ describe('the building blocks', () => {
     { kind: 'image', id: 'im', path: 'pics/Cat photo.JPG', alt: 'A cat' },
     { kind: 'button', id: 'b', text: 'Save', disabled: false },
     { kind: 'input', id: 'in', value: '', placeholder: 'Filter' },
+    { kind: 'input', id: 'q', value: '', enter: { node: 'r1', typed: 'mee' } },
     { kind: 'checkbox', id: 'c', checked: true, label: 'Done' },
     { kind: 'select', id: 's', value: 'a', options: [{ value: 'a', text: 'A' }, { value: 'b', text: 'B' }] },
     { kind: 'list', id: 'l', rowHeight: 24, rows: [text('r1', 'one'), text('r2', 'two')] },
@@ -57,6 +58,10 @@ describe('the building blocks', () => {
     ['an editor slot naming a view', { kind: 'editor', id: 'x', instance: 'v1' }],
     ['a split of one child', { kind: 'split', id: 'x', direction: 'row', children: [box('a')] }],
     ['a split whose sizes miss a child', { kind: 'split', id: 'x', direction: 'row', children: [box('a'), box('b')], sizes: [100] }],
+    ['an enter with no text', { kind: 'input', id: 'x', value: '', enter: { node: 'r1' } }],
+    ['an enter naming a note itself', { kind: 'input', id: 'x', value: '', enter: { node: 'r1', typed: '', note: 'a.md' } }],
+    ['an enter naming no id', { kind: 'input', id: 'x', value: '', enter: { node: 'a b', typed: '' } }],
+    ['an enter on a button', { kind: 'button', id: 'x', text: 'a', enter: { node: 'r1', typed: '' } }],
     ['a list row height of 2', { kind: 'list', id: 'x', rowHeight: 2, rows: [] }],
     ['a select with 201 options', { kind: 'select', id: 'x', value: 'a', options: Array.from({ length: 201 }, (_, i) => ({ value: `${i}`, text: `${i}` })) }],
   ])('refuses %s', (_name, value) => {
