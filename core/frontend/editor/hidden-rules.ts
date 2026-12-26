@@ -160,31 +160,46 @@ function endAt(sets: Sets, spot: Spot, base: number, up: boolean): End {
   return { spot, base, read }
 }
 
+// A selection as an element is read against it: its ends, the spots they are in and the first and last place between those
+// spots with something the human sees, looked for once
+type Reach = Spot & { start: Spot, end: Spot, seen: () => Spot }
+function reachOf(state: EditorState, sets: Sets, { from, to }: Spot): Reach {
+  const start = spotAt(sets, from)
+  const end = spotAt(sets, to)
+  let seen: Spot | null = null
+  return { from, to, start, end, seen: () => seen ??= { from: seenFrom(state, sets, start.to, end.from, true), to: seenFrom(state, sets, end.from, start.to, false) } }
+}
+
+// The element of a hidden range when a selection takes it: whole within the spots the selection reaches to, with something
+// the human sees of it selected
+function heldOf(state: EditorState, sets: Sets, piece: Piece, { from, to, start, end, seen }: Reach): Spot | null {
+  const element = elementOf(state, sets, piece)
+  if (element.from < start.from || element.to > end.to) return null
+  // The element reaches one edge of the selection, so it holds something seen when it reaches the first or the last of it
+  if (seen().from < Math.min(element.to, end.from) && seen().to > Math.max(element.from, start.to)) return element
+  if (ruleOn(sets, piece, element, from, to)) return element
+  return from <= element.from && to >= element.to && widgetOn(sets, element, isOwn(piece, element)) ? element : null
+}
+
 // Reads a selection's ends moved in past the hidden text at its edges, but for hidden ranges whose whole element lies within
 // the spots the selection reaches to, with something the human sees of it selected: text between those spots, a widget
 // when the selection reaches over the whole element, or a rule of the same plugin's it goes over. So a block hidden whole beside
 // a selection is never in it (EP-19.25). One reader is for one selection and then for it with its ends moved in past what is
 // hidden, where an element left out stays out, one held at an end stays held when that end moves in and what is seen stays
 // the same. So it reads each hidden range about once, however many lines are hidden. With within, both ends may be in one
-// stretch of hidden text, as a rule's with a hidden block right below it, and each is read from the other end and no further
-function trimmer(state: EditorState, sets: Sets): (from: number, to: number, within?: boolean) => Spot {
-  let seen: Spot | null = null
+// stretch of hidden text, as a rule's with a hidden block right below it, and each is read from the other end and no further.
+// out holds the hidden ranges a wider selection already left out
+function trimmer(state: EditorState, sets: Sets, out: ReadonlySet<Piece> = new Set()): (from: number, to: number, within?: boolean) => Spot {
+  let seen: Reach['seen'] | null = null
   let first: End | null = null
   let last: End | null = null
   // An end that stayed goes on from what was read there. No two spots start at one place
   const endOn = (end: End | null, spot: Spot, base: number, up: boolean) => (end?.spot.from === spot.from && end.base === base ? end : endAt(sets, spot, base, up))
   return (from, to, within = false) => {
-    const start = spotAt(sets, from)
-    const end = spotAt(sets, to)
-    const held = (piece: Piece): Spot | null => {
-      const element = elementOf(state, sets, piece)
-      if (element.from < start.from || element.to > end.to) return null
-      // The element reaches one edge of the selection, so it holds something seen when it reaches the first or the last of it
-      seen ??= { from: seenFrom(state, sets, start.to, end.from, true), to: seenFrom(state, sets, end.from, start.to, false) }
-      if (seen.from < Math.min(element.to, end.from) && seen.to > Math.max(element.from, start.to)) return element
-      if (ruleOn(sets, piece, element, from, to)) return element
-      return from <= element.from && to >= element.to && widgetOn(sets, element, isOwn(piece, element)) ? element : null
-    }
+    const reach = reachOf(state, sets, { from, to })
+    const { start, end } = reach
+    reach.seen = seen ??= reach.seen
+    const held = (piece: Piece) => (out.has(piece) ? null : heldOf(state, sets, piece, reach))
     first = endOn(first, start, within ? Math.min(start.to, to) : start.to, true)
     last = endOn(last, end, within ? Math.max(end.from, from) : end.from, false)
     return { from: first.read(held, to), to: last.read(held, from) }
@@ -276,6 +291,35 @@ function joinsHiddenLine(state: EditorState, sets: Sets, at: number, other: numb
   return lineHidden(state, sets, at) || lineHidden(state, sets, other)
 }
 
+// The selection less a line break at its edge that lies past a line hidden whole, when nothing else of the selection is
+// there, so nothing says the human meant to cross that line. Shift and ArrowDown at a line's start leave such a selection
+// above a code block. The break stays when the hidden line belongs to an element the selection takes, as a title's underline
+// or a rule, and when only the breaks between two lines with text are selected, which join them. An empty line there goes
+// with one break of its own. out holds the hidden ranges of the lines left out this way (EP-19.71)
+function uncrossed(state: EditorState, sets: Sets, { from, to }: Spot): Spot & { out: ReadonlySet<Piece> } {
+  const start = spotAt(sets, from).to
+  const end = spotAt(sets, to).from
+  if (start >= end) return { from, to, out: new Set() }
+  // The hidden ranges of the line beside the one at a place, when that line is hidden whole and none of them is in a
+  // selection that ends on it
+  const past = (at: number, beside: number, selected: Spot): Piece[] | null => {
+    if (lineHidden(state, sets, at) || !lineHidden(state, sets, beside)) return null
+    const line = state.doc.lineAt(beside)
+    const reach = reachOf(state, sets, selected)
+    const pieces = near(sets, line.from, line.to)
+    return pieces.some(piece => heldOf(state, sets, piece, reach) !== null) ? null : pieces
+  }
+  const above = state.doc.lineAt(start)
+  const below = state.doc.lineAt(end)
+  let up = start === above.to ? past(start, start + 1, { from: start + 1, to }) : null
+  let down = end === below.from ? past(end, end - 1, { from, to: end - 1 }) : null
+  if (start === above.to && seenFrom(state, sets, start + 1, end, true) === end) {
+    if (above.length > 0) down = null
+    if (below.length > 0 || down !== null) up = null
+  }
+  return { from: up === null ? from : start + 1, to: down === null ? to : end - 1, out: new Set([...up ?? [], ...down ?? []]) }
+}
+
 // How many line breaks may be left out one after another with both ends in one stretch of hidden text, where each has the
 // hidden ranges read again. Past it nothing goes. Marks as hetu's own plugins send them leave none out there, so it changes
 // nothing for them. More takes a range of its own over the break of each empty line, all in elements of one rule or
@@ -288,9 +332,10 @@ const MAX_INSIDE = 64
 // without the break, as another hidden line may be at the edge then, and never back out over it, as an element held may
 // hide the break itself. Whole lines with nothing in their place go with the break left out last, which joins nothing
 function taken(state: EditorState, sets: Sets, replaced: boolean): Spot {
-  let { from, to }: Spot = state.selection.main
-  if (holdsAll(state)) return { from, to }
-  const trim = trimmer(state, sets)
+  const range = state.selection.main
+  if (holdsAll(state)) return { from: range.from, to: range.to }
+  let { from, to, out } = uncrossed(state, sets, range)
+  const trim = trimmer(state, sets, out)
   // Where each end came to when it last left a break out of whole lines
   let start: number | null = null
   let end: number | null = null
@@ -316,6 +361,16 @@ function taken(state: EditorState, sets: Sets, replaced: boolean): Spot {
   return from === start ? { from: from - 1, to } : { from, to }
 }
 
+// Where the caret goes once a span of the selection is deleted: where the span was, or when that is now on a hidden line,
+// the end of the selection on a line the human sees. On the hidden line the caret would show its text and the next letter
+// would go into it
+function caretAfter(state: EditorState, sets: Sets, { from, to }: Spot): number {
+  const range = state.selection.main
+  if (!lineHidden(state, sets, from) && !lineHidden(state, sets, to)) return from
+  if (range.to > to && !lineHidden(state, sets, range.to)) return range.to - (to - from)
+  return range.from < from && !lineHidden(state, sets, range.from) ? range.from : from
+}
+
 // Backspace or Delete: the character the human sees next to the caret, a widget whole, or what taken says
 // goes of the selection. Null at a line hidden whole
 export function remove(state: EditorState, sets: Sets, forward: boolean): TransactionSpec | null {
@@ -339,7 +394,7 @@ export function remove(state: EditorState, sets: Sets, forward: boolean): Transa
     }
   }
   if (span.from >= span.to) return null
-  return { changes: span, selection: { anchor: span.from }, scrollIntoView: true, userEvent: forward ? 'delete.forward' : 'delete.backward' }
+  return { changes: span, selection: { anchor: caretAfter(state, sets, span) }, scrollIntoView: true, userEvent: forward ? 'delete.forward' : 'delete.backward' }
 }
 
 // Enter: the caret moved to where the line breaks without splitting an element from its hidden markers, after those
