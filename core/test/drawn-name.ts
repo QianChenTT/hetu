@@ -3,7 +3,7 @@
 
 import { fileOf } from '../frontend/editor/tab-name.ts'
 
-const escaped = (char: string) => char.replace(/[$()*+.?[\\\]^{|}]/, '\\$&')
+const escaped = (char: string) => char.replace(/[$()*+.?[\\\]^{|}]/g, '\\$&')
 
 export function namePattern(notePath: string): RegExp {
   const chars = [...fileOf(notePath)].map(escaped)
