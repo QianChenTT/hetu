@@ -3966,6 +3966,110 @@ describe('text that comes into the tab while a Reload reads the note', () => {
   })
 })
 
+// EP-19.48: a Reload puts the file's text in the tab, so the answer of a save sent before says nothing of that text
+describe('a save refused after a Reload took the file\'s text', () => {
+  // Two saves with no gap, the note changed outside after the first landed and Reload pressed before the second was
+  // answered. code is what the second one answers
+  async function between(code: 'stale' | 'locked') {
+    const window = started()
+    const { notes, views, core, files, space, store, locked, saveOutside } = window
+    const instance = await notes.open('a.md')
+    const type = (text: string) => {
+      views.type(instance, text)
+      notes.changed(instance)
+    }
+    type('one')
+    const write = core.answers['luoshu.write']!
+    const answers: PromiseWithResolvers<void>[] = []
+    core.answers['luoshu.write'] = async (args, sent) => {
+      const answer = await write(args, sent)
+      if (answers.length === 0) {
+        saveOutside('a.md', 'theirs')
+        if (code === 'locked') locked.add('a.md')
+      }
+      const gate = Promise.withResolvers<void>()
+      answers.push(gate)
+      await gate.promise
+      return answer
+    }
+    const saves = [notes.save(instance), notes.save(instance)]
+    await flush()
+    type('one two')
+    answers[0]!.resolve()
+    await flush()
+    expect(answers).toHaveLength(2)
+    const up = () => store.snapshot().notices.get(instance)
+    core.answers['luoshu.write'] = write
+    return { ...window, instance, type, up, saves, second: answers[1]! }
+  }
+
+  it.each(['stale', 'locked'] as const)('leaves the draft offer up and the tab saved when it answers %s', async code => {
+    const { notes, views, files, space, instance, up, saves, second } = await between(code)
+    await notes.reload(instance)
+    expect(up()).toMatchObject({ kind: 'draft' })
+    second.resolve()
+    expect(await saves[1]).toBe(code)
+    expect(views.texts.get(instance)).toBe('theirs')
+    expect(notes.opened.get(instance)).toMatchObject({ dirty: false, version: 'v-theirs' })
+    expect(up()).toMatchObject({ kind: 'draft' })
+    expect(files.get('a.md')?.text).toBe('theirs')
+    expect(JSON.stringify([...space.values()])).toContain('one two')
+    notes.restore(instance)
+    expect(views.texts.get(instance)).toBe('one two')
+  })
+
+  it('leaves what is typed after the Reload to its next save, which lands', async () => {
+    const { notes, files, instance, type, up, saves, second } = await between('stale')
+    await notes.reload(instance)
+    type('theirs and mine')
+    second.resolve()
+    await saves[1]
+    expect(up()).toMatchObject({ kind: 'draft' })
+    expect(await notes.save(instance)).toBe('saved')
+    expect(files.get('a.md')?.text).toBe('theirs and mine')
+  })
+
+  it('says nothing either when the Reload took it as the refused save kept its text', async () => {
+    const { notes, core, views, space, instance, up, saves, second } = await between('stale')
+    const read = core.answers['luoshu.read']!
+    const reading = Promise.withResolvers<void>()
+    core.answers['luoshu.read'] = async (args, sent) => {
+      const answer = await read(args, sent)
+      await reading.promise
+      return answer
+    }
+    const reloaded = notes.reload(instance)
+    await flush()
+    const set = core.answers['storage.set']!
+    const keeping = Promise.withResolvers<void>()
+    core.answers['storage.set'] = async (args, sent) => {
+      await keeping.promise
+      return set(args, sent)
+    }
+    second.resolve()
+    await flush()
+    reading.resolve()
+    await flush()
+    keeping.resolve()
+    await reloaded
+    await saves[1]
+    expect(views.texts.get(instance)).toBe('theirs')
+    expect(notes.opened.get(instance)).toMatchObject({ dirty: false })
+    expect(up()).toMatchObject({ kind: 'draft' })
+    expect(JSON.stringify([...space.values()])).toContain('one two')
+  })
+
+  it('is told stale as before with no Reload', async () => {
+    const { notes, files, space, instance, up, saves, second } = await between('stale')
+    second.resolve()
+    expect(await saves[1]).toBe('stale')
+    expect(up()).toEqual({ kind: 'stale', instance, path: 'a.md' })
+    expect(notes.opened.get(instance)).toMatchObject({ dirty: true })
+    expect(files.get('a.md')?.text).toBe('theirs')
+    expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'one two' })
+  })
+})
+
 // EP-19.42: hetu's own save is no outside change, so a save beside another of the note goes after it, over the version
 // that one made. Only a change hetu didn't make is refused stale
 describe('two saves of one note at once', () => {
