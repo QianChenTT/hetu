@@ -3,12 +3,14 @@ import {
   Annotation, EditorSelection, type EditorState, type Extension, Facet, findClusterBreak, type Line, Prec, StateEffect, StateField, type Transaction, type TransactionSpec,
 } from '@codemirror/state'
 import { type DecorationSet, EditorView, type KeyBinding, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view'
+import { leaveQuote, likelyMarkers, quoteMarkers } from './quote.ts'
 
 // The drawer's rules for text a plugin hid, the same for every plugin: the caret never rests inside it nor on a line
 // hidden whole while the marks leave it a place to, arrows step over it to the next character the human sees, the keys
 // that delete stop at a line hidden whole and else take the characters the human sees, Enter never splits an element from
 // its markers and a selection takes hidden text at its edges only with the whole element it belongs to. A widget is one
-// character the human sees. Nothing here runs from an IME composition's start to its end
+// character the human sees. One key takes hidden text on its own, outOfQuote. Nothing here runs from an IME composition's
+// start to its end
 
 // The hidden ranges and widgets of each source, as the drawer draws them
 export const hiddenText = Facet.define<(view: EditorView) => DecorationSet>()
@@ -398,6 +400,42 @@ function swapHere(view: EditorView): boolean {
   return !view.compositionStarted && near(setsOf(view), Math.max(head - 1, 0), head + 1).some(piece => piece.from < head + 1 && piece.to > head - 1)
 }
 
+// The one exception by design to keys taking only what the human sees: Backspace at the start of a quoted line takes
+// the line's hidden >s, which the human sees as the line leaving the quote. The >s are those hetu's own parse finds, and
+// any other text hidden beside them stays. Right after a hidden > the key is taken, doing nothing, where the line can't leave, where
+// something is seen between two of the >s or after this one and where the parse is late and the line's text may start with
+// a quote's >. After white space seen past a hidden > it takes one character of that. Markdown's own Backspace, which
+// every other place is left to, would take the > unseen in all of these
+function outOfQuote(view: EditorView): boolean {
+  const { state } = view
+  const { head, empty } = state.selection.main
+  if (view.compositionStarted || !empty) return false
+  const sets = setsOf(view)
+  const line = state.doc.lineAt(head)
+  if (!near(sets, line.from, head).some(piece => !piece.widget)) return false
+  const found = quoteMarkers(state, line)
+  const markers = found ?? likelyMarkers(line)
+  const last = markers.at(-1)
+  if (last === undefined) return false
+  const hidden = ({ from }: { from: number }) => near(sets, from, from + 1).some(piece => !piece.widget && piece.from <= from && piece.to > from)
+  // The caret is drawn right after the last >, hidden with its space or without, and nothing is seen between the >s
+  const after = spotAt(sets, last.to)
+  const opening = spotAt(sets, last.from)
+  if (hidden(last) && head >= after.from && head <= after.to && markers.every(marker => marker.from >= opening.from)) {
+    const spec = found === null ? null : leaveQuote(state, line, found)
+    if (spec !== null) view.dispatch(spec)
+    return true
+  }
+  const before = markers.findLast(marker => marker.from < head)
+  if (before === undefined || !hidden(before)) return false
+  const { to } = spotAt(sets, before.to)
+  if (head <= to) return true
+  if (/\S/.test(state.sliceDoc(to, head))) return false
+  const spec = remove(state, sets, false)
+  if (spec !== null) view.dispatch(spec)
+  return true
+}
+
 const char = (forward: boolean) => bound((state, sets) => remove(state, sets, forward))
 const word = (forward: boolean) => bound((state, sets) => removeTo(state, sets, forward, 'word'))
 const line = (forward: boolean) => bound((state, sets) => removeTo(state, sets, forward, 'line'))
@@ -430,7 +468,7 @@ const typedHere = EditorView.inputHandler.of((view, from, to, text) => {
 export const hiddenRules: Extension = [
   placed,
   typedHere,
-  Prec.highest(keymap.of([{ key: 'Enter', run: breakHere, shift: breakHere }, { mac: 'Ctrl-o', run: breakHere }])),
+  Prec.highest(keymap.of([{ key: 'Enter', run: breakHere, shift: breakHere }, { mac: 'Ctrl-o', run: breakHere }, { key: 'Backspace', run: outOfQuote }])),
   Prec.high(keymap.of(hiddenKeys)),
   settler,
 ]

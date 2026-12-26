@@ -9,7 +9,7 @@ import type { Instance } from './bridge.ts'
 import { bareLine, hiddenRules, hiddenText, placeCaret } from './hidden-rules.ts'
 import type { Rect } from './drag.ts'
 import { lay } from './layers.ts'
-import { carryFrontmatter, markdownLinkAt, markdownSupport } from './markdown.ts'
+import { carryFrontmatter, markdownLinkAt, markdownSupport, PARSE_MS } from './markdown.ts'
 import { buried, drawMarks } from './marks.ts'
 import type { Editors } from './note-types.ts'
 import type { EditorStore } from './store.ts'
@@ -102,7 +102,7 @@ function madeBy(tr: Transaction): 'human' | 'plugin' | 'outside' {
 }
 
 // Whether the caret is on a line the human typed on and has not left since. Any change of the human's starts it on the
-// line it leaves the caret on, an undo and a delete of the line above included. No plugin's edit, caret or marks start it,
+// line it leaves the caret on, an undo and a redo included. No plugin's edit, caret or marks start it,
 // and it goes on through them while the caret's line starts where that line did: text a plugin puts at its start, a line
 // break it puts before the caret, a delete of its first character or a caret it places on another line ends it
 function onTypedLine(before: boolean, tr: Transaction): boolean {
@@ -223,11 +223,9 @@ function charIndexUnder(view: EditorView, x: number, y: number): number | null {
   return null
 }
 
-// How long a click may wait for the parse to reach the line clicked, past which it counts in no Markdown link
-const PARSE_MS = 100
-
 // The link mark a click on the character at pos lands on, null for none, with whether it counts: it is inside a Markdown
-// link the parse every editor makes finds there, with no other plugin's link mark in that link
+// link the parse every editor makes finds there, with no other plugin's link mark in that link. In none when the parse
+// doesn't reach the line in PARSE_MS
 export function linkClickAt(state: EditorState, pos: number): { hit: LinkHit | 'tied', counts: boolean } | null {
   const { owned } = state.field(pluginMarks)
   const hit = linkAt(owned, pos)
