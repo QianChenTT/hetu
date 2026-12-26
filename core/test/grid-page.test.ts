@@ -81,6 +81,31 @@ describe('a view that comes by itself', () => {
     expect(page.windows()).toEqual([EDITOR, FILES])
   })
 
+  it('gets no room by its plugin closing and opening it, only by the window growing', () => {
+    const page = pageOf(stored(row(NOTE, leaf(LINKS))), [links, files], { width: 1000, height: 700 })
+    page.grid.putAway(LINKS)
+    // Closed and opened again twice, with the room free all along
+    for (let times = 0; times < 2; times++) {
+      page.run([links])
+      page.run([links, files])
+      expect([page.windows(), page.waits().sort()]).toEqual([[EDITOR], [[FILES, 'room'], [LINKS, 'hand']]])
+    }
+    page.resize(1100)
+    expect(page.windows()).toEqual([EDITOR, FILES])
+    // Once it stands, a close and an open bring it straight back
+    page.run([links])
+    page.run([links, files])
+    expect(page.windows()).toEqual([EDITOR, FILES])
+  })
+
+  it('nor after closing while it waited for room that was freed meanwhile', () => {
+    const page = pageOf(stored(row(NOTE, leaf(LINKS))), [links, files], { width: 1000, height: 700 })
+    page.run([links])
+    page.grid.putAway(LINKS)
+    page.run([links, files])
+    expect([page.windows(), page.waits().sort()]).toEqual([[EDITOR], [[FILES, 'room'], [LINKS, 'hand']]])
+  })
+
   it('takes no window past the most the page holds', () => {
     const page = pageOf(stored(row(...Array.from({ length: MAX_WINDOWS - 1 }, (_, i) => leaf(`p/v${i}`)), NOTE)), [...Array.from({ length: MAX_WINDOWS - 1 }, (_, i) => view(`p/v${i}`)), view(FOOT)], { width: 20_000, height: 900 })
     expect(page.windows()).toHaveLength(MAX_WINDOWS)
@@ -150,6 +175,17 @@ describe('a view put away', () => {
     page.resize(900, 480)
     page.grid.show(FOOT)
     expect(page.root()).toEqual(row(tabbed(FOOT, FILES, FOOT), NOTE))
+  })
+
+  it('that waits in its window is a tab of another when it is asked for and has no room, standing once', () => {
+    const page = pageOf(stored(row(leaf(FILES), column(NOTE, leaf(FOOT)), leaf(LINKS))), [files, links, foot], { width: 820, height: 676 })
+    page.kept.push(LINKS, FOOT)
+    page.run([files, links, foot])
+    expect(page.waits()).toEqual([[FILES, 'room']])
+    page.grid.show(FILES)
+    expect(leavesOf(page.root()).sort()).toEqual([EDITOR, FILES, FOOT, LINKS])
+    expect(page.root()).toEqual(row(column(NOTE, tabbed(FILES, FOOT, FILES)), leaf(LINKS)))
+    expect(leavesOf(pageOf(page.writes.at(-1), [files, links, foot]).root()).sort()).toEqual([EDITOR, FILES, FOOT, LINKS])
   })
 
   it('gives no view that waits for room its own', () => {
@@ -244,6 +280,17 @@ describe('a view with a shortcut of its own', () => {
       expect(leavesOf(page.root())).not.toContain(open.key)
       expect(page.waits()).toEqual([])
     }
+  })
+
+  it('never comes back by itself once it waits for room, as the page starts or its window grows', () => {
+    const saved = stored(row(leaf(FILES), NOTE), { shelf: [{ key: open.key, by: 'room', place: { near: FILES, edge: 'tab' } }] })
+    const page = pageOf(saved, [files, open], { width: 900, height: 700 })
+    expect(leavesOf(page.root())).not.toContain(open.key)
+    page.resize(1600)
+    expect(leavesOf(page.root())).not.toContain(open.key)
+    expect(page.waits()).toEqual([[open.key, 'room']])
+    page.grid.show(open.key)
+    expect(page.windows()).toContain(open.key)
   })
 
   it('comes in front of the tabs of its side and gives them back exactly as it closes', () => {

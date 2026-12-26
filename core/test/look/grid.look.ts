@@ -96,6 +96,50 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench'), () => {
     expect(await focus()).toBe('note')
   })
 
+  // A head drawn anew takes its old elements with it, and focus on one of them with it
+  const closes = async (plugin: string, instance: string) => page.evaluate(([plugin, instance]) => (window as unknown as Bench).benchCall(plugin!, 'view.close', { instance }), [plugin, instance])
+  const MARKS = 'hidden-marks/settings'
+
+  const tabs = () => page.locator('[data-grid-tab]').count()
+  // Picked, the other view of the Files window stands where Files stands, so it has that window alone once Files is closed.
+  // Answers the instance Files had
+  const pickMarks = async () => {
+    await open('grid-crowded')
+    const files = await instanceOf(FILES)
+    await page.locator(`[data-grid-tab="${FILES}"]`).focus()
+    await page.keyboard.press('ArrowRight')
+    expect(await focus()).toBe(`tab ${MARKS}`)
+    return files!
+  }
+
+  it('keeps focus on a tab’s view when the head beside it goes, as the plugin of the other tab closes its view', async () => {
+    await closes('file-explorer', await pickMarks())
+    await expect.poll(tabs).toBe(0)
+    expect(await focus()).toBe(`window ${MARKS}`)
+  })
+
+  it('keeps focus on a view when another joins its window while its control holds it', async () => {
+    await closes('file-explorer', await pickMarks())
+    await expect.poll(tabs).toBe(0)
+    await away(MARKS).focus()
+    await page.evaluate(() => (window as unknown as Bench).benchCall('file-explorer', 'view.open', { view: 'files' }))
+    await expect.poll(tabs).toBe(2)
+    expect(await focus()).toBe(`tab ${MARKS}`)
+    // And the keys go on from there
+    await page.keyboard.press('Home')
+    expect(await focus()).toBe(`tab ${FILES}`)
+  })
+
+  it('keeps focus on a view whose head takes two rows as the app window narrows', async () => {
+    await open('grid-split', '', { width: 940, height: 800 })
+    await away(FILES).focus()
+    await page.setViewportSize({ width: 900, height: 800 })
+    await expect.poll(() => page.locator(`[data-grid-window="${FILES}"] .grid-rows`).count()).toBe(1)
+    await expect.poll(focus).toBe(`window ${FILES}`)
+    await page.keyboard.press('Tab')
+    expect(await page.evaluate(() => document.activeElement?.className)).toBe('grid-away')
+  })
+
   it('opens a view by its shortcut with focus in its input, lifted, and gives back what it covered at Escape', async () => {
     await open('grid-shortcut')
     expect(await windows()).toEqual([FILES, 'editor'])
@@ -160,6 +204,11 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench'), () => {
     await page.setViewportSize({ width: 1270, height: 800 })
     await expect.poll(plain).toBe(false)
     expect(await windows()).toEqual([FILES, 'editor', FOOTNOTES, LINKS])
+  })
+
+  it('draws the grid for a door the bench doesn’t name, one every object has too', async () => {
+    await open('grid-split', '&door=toString')
+    expect(await plain()).toBe(false)
   })
 
   it('goes to the plain layout as an answer turns bad, focus in a head going to the note', async () => {

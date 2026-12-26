@@ -80,7 +80,7 @@ describe('what the page holds an answer to', () => {
   const root = Object.assign(box(body, head, more, text as unknown as Box), { parentElement: null as unknown })
   const note = { node: { kind: 'editor', id: 'e', instance: 'current' }, element: body }
   const view = { node: slot, element: head }
-  const answered = (places: unknown[], strict = true, at: unknown = root) => placeholdersOf({ ...sourceOf(at, () => places), ...(strict ? { strict: true as const } : {}) }, page)
+  const answered = (places: unknown[], namesAll = true, at: unknown = root) => placeholdersOf({ ...sourceOf(at, () => places), ...(namesAll ? { namesAll: true as const } : {}) }, page)
 
   it('takes a view that is there and the note, before the root is in the page and after', () => {
     expect(answered([note, view])).toHaveLength(2)

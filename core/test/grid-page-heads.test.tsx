@@ -22,6 +22,17 @@ describe('a head’s rows and tabs', () => {
     expect(names({ [FILES]: 'Files', [SEARCH]: 'Search' })).toEqual([['file-explorer', false], ['', false]])
   })
 
+  it.each([['a zero width space', 'Search\u200b'], ['a soft hyphen', 'Sea\u00adrch'], ['a filler', 'Search\u3164'], ['a space at its end', 'Search ']])('take titles that differ by %s for one title', (_what, other) => {
+    const titles: Record<string, string> = { [FILES]: other, [SEARCH]: 'Search' }
+    expect(headViews({ kind: 'leaf', key: FILES, tabs: [FILES, SEARCH] }, key => titles[key]!, key => key.split('/')[0]!).map(each => [each.owner, each.alike])).toEqual([['file-explorer', true], ['search', true]])
+  })
+
+  it('take two spaces for one and a letter with its mark for the one letter, as both are drawn', () => {
+    for (const [one, other] of [['My  notes', 'My notes'], ['Caf\u00e9', 'Cafe\u0301']]) {
+      expect(headViews({ kind: 'leaf', key: FILES, tabs: [FILES, SEARCH] }, key => (key === FILES ? one! : other!), () => 'x').map(each => each.alike)).toEqual([true, true])
+    }
+  })
+
   it('take one row or two by the width and the views alone, never by the one shown', () => {
     for (const width of [160, 260, 320, 480, 640]) expect(new Set(four.map(each => headOf(width, four, each.key, measure).rows)).size, `${width}`).toBe(1)
     expect(headOf(640, four, FILES, measure).rows).toBe(1)
@@ -89,5 +100,10 @@ describe('what a head says', () => {
   it('puts the owner in each of two tabs of one title', () => {
     const two = [view(FILES, { name: 'Same' }), view(SEARCH, { name: 'same' })]
     expect(words(drawnHead(stored(row(tabbed(FILES, FILES, SEARCH), NOTE)), two, FILES))).toEqual(['Same', 'file-explorer', 'same', 'search', 'file-explorer', 'away'])
+  })
+
+  it('puts the owner in each of two tabs that differ only by what nobody sees', () => {
+    const two = [view(FILES, { name: 'Same\u200b' }), view(SEARCH, { name: 'Same' })]
+    expect(words(drawnHead(stored(row(tabbed(FILES, FILES, SEARCH), NOTE)), two, FILES))).toEqual(['Same\u200b', 'file-explorer', 'Same', 'search', 'file-explorer', 'away'])
   })
 })
