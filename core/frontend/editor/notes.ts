@@ -447,18 +447,15 @@ export class Notes extends DraftSpace {
     this.refused(note, set.refusal?.code ?? 'failed', set.refusal?.reason)
   }
 
-  // Reads the note again over the buffer, after a stale save or an outside change, and offers a draft still kept. A
-  // dirty buffer is kept as a draft first, and stays as it is when that fails, so nothing typed is lost
+  // Reads the note again over the buffer, after a stale save or an outside change, and offers a draft still kept
   async reload(instance: string): Promise<void> {
     const note = this.opened.get(instance)
     if (note === undefined || note.gone) return
-    if (!await this.keep(note)) return
-    let read: Read
-    try {
-      read = await this.readNewest(note)
-    } catch (err) {
-      return this.refused(note, (err as NoteRefused).code, (err as NoteRefused).reason)
-    }
+    const read = await this.readNewest(note).catch((err: NoteRefused) => {
+      this.refused(note, err.code, err.reason)
+      return null
+    })
+    if (read === null) return
     note.version = read.version
     note.told = null
     this.editors.replace(instance, read.text, true)
@@ -472,12 +469,14 @@ export class Notes extends DraftSpace {
     })
   }
 
-  // The note read for a reload, read again while a read or save the tab handled meanwhile is newer
-  private async readNewest(note: OpenNote): Promise<Read> {
+  // The note read for a reload, its unsaved text kept as a draft before, null when it can't be. Both again while a read or
+  // save the tab handled meanwhile is newer or text typed or restored meanwhile is in no draft, so none is lost
+  private async readNewest(note: OpenNote): Promise<Read | null> {
     for (;;) {
+      if (!await this.keep(note)) return null
       const sent = this.reads.next()
       const read = await this.read(note.path)
-      if (this.reads.handled(note.instance, sent)) return read
+      if (this.reads.handled(note.instance, sent) && (!note.dirty || note.kept === note.changes)) return read
     }
   }
 
