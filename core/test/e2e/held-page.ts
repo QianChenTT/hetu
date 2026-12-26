@@ -1,7 +1,7 @@
 import '../../frontend/editor/page.ts'
 import { CoreLink, type Reply } from '../../frontend/editor/link.ts'
 
-// The editor window's own page with its saves and its calls about a draft's key held on demand, so a test puts what it
+// The editor window's own page with its reads, its saves and its calls about a draft's key held on demand, so a test puts what it
 // wants between a save's start, its landing and its end. For the tests alone
 
 type Held = { action: string, let: (refused: boolean) => void }
@@ -17,7 +17,7 @@ const call = CoreLink.prototype.call
 CoreLink.prototype.call = async function (this: CoreLink, action, args, options) {
   const { key, value, text } = (args ?? {}) as { key?: unknown, value?: { text?: string }, text?: string }
   const ofDraft = typeof key === 'string' && /^draft[0-9a-f]/.test(key)
-  if (!ofDraft && action !== 'luoshu.write') return call.call(this, action, args, options)
+  if (!ofDraft && action !== 'luoshu.write' && action !== 'luoshu.read') return call.call(this, action, args, options)
   const refused = refusing.has(action) || holding.has(action) && await new Promise<boolean>(resolve => held.push({ action, let: resolve }))
   const reply: Reply = refused ? { ok: false, refusal: { code: 'failed', reason: 'quota' } } : await call.call(this, action, args, options)
   answered.push({ action, text: value?.text ?? text ?? null })
