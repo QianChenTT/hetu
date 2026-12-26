@@ -2,7 +2,7 @@ import type { RefusalCode } from '../../api/envelope.ts'
 import { shortcutOf } from '../../api/keys.ts'
 import type { LayoutState, NodeEventType, Payload, UiCall, UiNode } from '../../api/ui.ts'
 import type { Arrangement } from './layout/arrange.ts'
-import { type Layout, startLayout } from './layout/layout.ts'
+import { type Layout, type LayoutOptions, startLayout } from './layout/layout.ts'
 import { Refusal } from './refusal.ts'
 import { Surfaces } from './surfaces.ts'
 import { type ViewBody, ViewList } from './views.ts'
@@ -49,6 +49,8 @@ type Options = {
   // The owner's reach on a path, or with none its own as the latest change of grants has it
   reach(owner: string, path?: string): Promise<UiReach>
   hooks: UiHooks
+  // What lays out the windows in place of hetu's columns
+  layout?: ((options: LayoutOptions) => Layout) | undefined
   // A binding's key as the page names keys, and whether the drawer keeps it for itself
   normal(key: string): string
   reserved(key: string): boolean
@@ -78,7 +80,7 @@ export class UiPort {
   constructor(options: Options) {
     this.options = options
     this.views = new ViewList((owner, body) => options.send(owner, body))
-    this.layout = startLayout({
+    this.layout = (options.layout ?? startLayout)({
       draw: tree => this.drawSkeleton(tree),
       save: arrangement => options.hooks.arranged(arrangement),
       showNote: instance => options.hooks.showNote(instance),
@@ -120,10 +122,10 @@ export class UiPort {
   }
 
   // What the layout plans from. Handed on only when it changed since the last, and after its places were refused only once
-  // more than the plain layout's own sizes did, or the two would draw in turn for good
+  // more than the plain layout's own sizes did, or the two would draw in turn for good. Places that were laid since end that
   state(state: LayoutState): void {
     this.lastAsked = JSON.stringify({ ...state, slots: null })
-    if (this.lastAsked === this.refusedFor) return
+    if (this.lastAsked === this.refusedFor && this.drawing() === null) return
     this.refusedFor = null
     const text = JSON.stringify(state)
     if (text === this.lastState) return
@@ -140,7 +142,7 @@ export class UiPort {
         if (!opened.startsWith('v')) throw new Refusal(opened as RefusalCode)
         this.options.hooks.changed()
         // An owner asking for a view is the layout's to place
-        this.openView(opened)
+        this.openView(opened, 'plugin')
         return { instance: opened }
       }
       case 'view.close': {
@@ -289,8 +291,8 @@ export class UiPort {
   }
 
   // The human asked from the views menu for a view to show, or to go
-  openView(instance: string): void {
-    if (this.views.get(instance) !== null) this.arrange(layout => layout.open(instance))
+  openView(instance: string, asked?: 'plugin'): void {
+    if (this.views.get(instance) !== null) this.arrange(layout => layout.open(instance, asked))
   }
 
   closeView(instance: string): void {

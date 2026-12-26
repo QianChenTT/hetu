@@ -1,3 +1,5 @@
+import type { ViewRange, ViewSize } from '../../../../api/view-size.ts'
+
 // The grid's shapes: the screen is a split tree whose leaves are windows, one view each, the editor one
 // window of its own. Pure data, no DOM. The page draws what fit() returns and never decides a size itself
 
@@ -5,9 +7,16 @@
 export type Key = string
 export const EDITOR: Key = 'editor'
 
-// One axis of a view's size as its manifest declares it, in px, every part optional
-export type Range = { min?: number, preferred?: number, max?: number }
-export type Size = { width?: Range, height?: Range }
+// A view's size as its manifest declares it, in px, every part optional, and one axis of it
+export type Range = ViewRange
+export type Size = ViewSize
+
+// Where a view first stands: beside the note or under it
+export type Side = 'left' | 'right' | 'under'
+
+// The side its manifest names, else under the note for a view that says how high it is and the left for any other
+export const sideOr = (side: Side | undefined, { height }: ViewSize): Side =>
+  side ?? (height !== undefined && Object.values(height).some(px => px !== undefined) ? 'under' : 'left')
 
 // row: children side by side, left to right. column: children stacked, top to bottom
 export type Axis = 'row' | 'column'
@@ -85,10 +94,10 @@ export type Dropped =
 export type Verdict = 'fits' | 'tight' | 'wide'
 
 // What fit and drop are told besides the arrangement: the views the person keeps on screen (they wait for room last), the side
-// a view with no remembered place arrives on when it declares no height, with stamp false that bringing a view in is no
+// a view with no remembered place arrives on, which its size says when absent, with stamp false that bringing a view in is no
 // use of it, so a view that starts running ranks as unused until the person uses it, and with keepNote that a view coming in
 // by itself is refused when it would take the note under its reading size
-export type Options = { kept?: readonly Key[], side?: 'left' | 'right', stamp?: boolean, keepNote?: boolean, pulled?: Pulled }
+export type Options = { kept?: readonly Key[], side?: Side, stamp?: boolean, keepNote?: boolean, pulled?: Pulled }
 
 // The windows a drag holds under their least, drawn at these px and stored nowhere
 export type Pulled = ReadonlyMap<Key, number>

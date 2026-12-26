@@ -12,6 +12,7 @@ import { ComposeHold } from './compose-hold.ts'
 import type { CoreLink } from './link.ts'
 import { Refusal } from './refusal.ts'
 import type { SettingsValue } from './settings.ts'
+import type { Layout, LayoutOptions } from './layout/layout.ts'
 import { type Clicked, type UiHooks, UiPort } from './ui-port.ts'
 import type { ViewBody } from './views.ts'
 import type { Versions } from './versions.ts'
@@ -127,7 +128,7 @@ export class Drawer {
     instances: () => Iterable<Instance>,
     edited: (instance: string, plugin: string) => void,
     options: {
-      mac?: boolean, clock?: (() => number) | undefined, later?: Later | undefined, timer?: (ms: number, run: () => void) => void, ui?: { settings: () => SettingsValue, hooks: UiHooks },
+      mac?: boolean, clock?: (() => number) | undefined, later?: Later | undefined, timer?: (ms: number, run: () => void) => void, ui?: { settings: () => SettingsValue, hooks: UiHooks, layout?: ((options: LayoutOptions) => Layout) | undefined },
     } = {},
   ) {
     this.link = link
@@ -143,6 +144,7 @@ export class Drawer {
       send: (owner, body) => this.tellOwner(owner, body),
       reach: (owner, path) => path === undefined ? new Promise(resolve => this.withCurrentReach(owner, undefined, resolve)) : this.reachOf(owner, path),
       hooks: options.ui?.hooks ?? noHooks,
+      layout: options.ui?.layout,
       normal: key => normalKey(key, this.mac),
       reserved: key => RESERVED_KEYS.includes(key),
     })

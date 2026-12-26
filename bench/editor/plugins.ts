@@ -108,7 +108,7 @@ const PANES: Record<string, string[]> = {
 }
 
 // A stand-in's pane: that it is one, then lines like what the plugin would put there
-function drawnPane(instance: string, id: string, lines: string[]): Wire {
+function drawnPane(instance: string, id: string, lines: string[], input?: string): Wire {
   const text = (nodeId: string, content: string, style: Record<string, string> = {}) => ({ id: nodeId, kind: 'text', text: content, style })
   return {
     instance,
@@ -120,6 +120,8 @@ function drawnPane(instance: string, id: string, lines: string[]): Wire {
         style: { padding: '12px 2ch', color: 'var(--hetu-color-fg)' },
         children: [
           { id: 'l', kind: 'box', style: { padding: '0 0 8px 0' }, children: [text('label', `bench stand-in: ${id} frame`, { color: 'var(--hetu-color-muted)' })] },
+          // What a view with a shortcut is typed in
+          ...(input === undefined ? [] : [{ id: input, kind: 'input', value: '', style: { width: '100%', height: '24px' } }]),
           ...lines.map((line, at) => ({ id: `line${at}`, kind: 'box', children: [text(`t${at}`, line)] })),
         ],
       },
@@ -129,16 +131,24 @@ function drawnPane(instance: string, id: string, lines: string[]): Wire {
 
 // The page opens each view a plugin declares once its port is there (views.ts openFirst) and the stand-in draws each. `drawn`
 // settles once the page has answered every one of those draws
+const ports = new Map<string, Port>()
+// A call a stand-in makes of its own, for a test
+Object.assign(window, { benchCall: (id: string, verb: string, args: Wire) => ports.get(id)?.call(verb, args) })
+
 function standIn(core: FakeCore, id: string, title: string): Promise<void> {
   const manifest = core.plugins.get(id)?.manifest
   let waiting = manifest?.capabilities?.some(each => each.type === 'ui.view') === true ? Object.keys(manifest.views ?? {}).length : 0
   let answered: () => void = () => {}
   const drawn = new Promise<void>(resolve => { answered = resolve })
   if (waiting === 0) answered()
-  new Port(id, (message, port) => {
+  const port = new Port(id, (message, port) => {
     if (message.kind === 'reply' && --waiting === 0) answered()
-    if (message.topic === 'view.opened' && typeof message.instance === 'string') port.call('view.draw', drawnPane(message.instance, id, PANES[id] ?? [title]))
+    if (message.topic === 'view.opened' && typeof message.instance === 'string') {
+      const opens = state.declares?.[`${id}/${String(message.view)}`]?.opens as { focus: string } | undefined
+      port.call('view.draw', drawnPane(message.instance, id, PANES[id] ?? [title], opens?.focus))
+    }
   })
+  ports.set(id, port)
   return drawn
 }
 

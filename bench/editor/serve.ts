@@ -72,7 +72,7 @@ watch(sdk, (_, name) => {
 })
 
 const ctx = await context({
-  entryPoints: { page: path.join(here, 'frame.ts'), shell: path.join(editor, 'shell.css') },
+  entryPoints: { page: path.join(here, 'frame.ts'), shell: path.join(editor, 'shell.css'), grid: path.join(editor, 'grid.css') },
   outdir: out,
   inject: [stamp],
   bundle: true,
