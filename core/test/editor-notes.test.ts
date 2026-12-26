@@ -4130,7 +4130,7 @@ describe('a save refused after a Reload took the file\'s text', () => {
     expect(files.get('a.md')?.text).toBe('theirs and mine')
   })
 
-  it('says nothing either when the Reload took it as the refused save kept its text', async () => {
+  it('leaves the draft offer up too when the Reload took it as the refused save kept its text', async () => {
     const { notes, core, views, space, instance, up, saves, second } = await between('stale')
     const read = core.answers['luoshu.read']!
     const reading = Promise.withResolvers<void>()
