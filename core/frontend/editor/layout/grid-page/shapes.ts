@@ -78,4 +78,6 @@ export type GridOptions = {
   measure: Measure
   // The clock windows move by themselves on, absent where they never do
   clock?: Clock
+  // Whether focus is on the line's Undo, whose step then stays
+  undoHeld?(): boolean
 }

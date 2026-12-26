@@ -1,6 +1,6 @@
 import { type Divider, EDITOR, fold, type Key, unfold } from '../grid/index.ts'
 import type { Act, Stand } from './shapes.ts'
-import { type Drawn, sidesOf } from './divide.ts'
+import { type Boxes, sidesOf } from './divide.ts'
 import { drawnNow } from './outcome.ts'
 import { titleOf } from './words.ts'
 
@@ -17,7 +17,7 @@ export function openAct(stand: Stand, view: Key): Act | null {
 
 // The window a divider's Enter folds or opens: the one the divider belongs to, else the one beside it that isn't the note. null
 // for the note alone
-export function besideDivider(divider: Divider, drawn: Drawn): Key | null {
+export function besideDivider(divider: Divider, drawn: Boxes): Key | null {
   const { before, after } = sidesOf(divider, drawn)
   const near = divider.owner === 'after' ? [after, before] : [before, after]
   return near.find(key => key !== null && key !== EDITOR) ?? null

@@ -7,10 +7,10 @@ import { alike, between, type Drawer, drawersOf, eased, FOLD_MS, OPEN_MS, opens,
 // step draws one frame and lays everything over it at once, so no frame of a plugin's trails its window
 export type Clock = { now(): number, frame(run: () => void): void, step(draw: () => void): void, reduced(): boolean }
 
-export type Drawn = { fitted: Fitted, drawers: ReadonlyMap<Key, Drawer> }
+export type Frame = { fitted: Fitted, drawers: ReadonlyMap<Key, Drawer> }
 
 // The layout a pointer holds under some window's least: where its drag began and those windows
-export type Held = { from: Fitted, pulled: ReadonlySet<Key> } | null
+export type Pulling = { from: Fitted, pulled: ReadonlySet<Key> } | null
 
 export class Slide {
   private motion: { from: Fitted, began: number, ms: number, centred: boolean } | null = null
@@ -55,7 +55,7 @@ export class Slide {
 
   // What is drawn now: the fit, or part way to it while a motion runs, and the drawers of the windows closing or opening. A
   // layout with other windows than the motion began with, as once a plugin closed a view, is drawn at once
-  draw(target: Fitted, held: Held, last: ReadonlyMap<Key, Drawer>): Drawn {
+  draw(target: Fitted, held: Pulling, last: ReadonlyMap<Key, Drawer>): Frame {
     const motion = this.motion
     if (motion !== null) {
       if (motion.ms === 0) motion.ms = opens(motion.from, target) ? OPEN_MS : FOLD_MS

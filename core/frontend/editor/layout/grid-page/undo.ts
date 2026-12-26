@@ -1,8 +1,8 @@
 import type { Fitted, Key, Node } from '../grid/index.ts'
 import { type Before, pickedIn } from './held.ts'
 
-// The person's last act as one step that can be taken back, and the line that says it, both for a few seconds. It is kept by
-// the page alone, never stored
+// The person's last act as one step that can be taken back, and the line that says it, both for a few seconds and longer while
+// focus is on Undo. It is kept by the page alone, never stored
 
 // How long the line stays, and the step with it
 export const SAID_MS = 5000
@@ -17,9 +17,12 @@ export class Undo {
   private step: Step | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
   private readonly redraw: () => void
+  // Whether focus is on Undo
+  private readonly held: () => boolean
 
-  constructor(redraw: () => void) {
+  constructor(redraw: () => void, held: () => boolean) {
     this.redraw = redraw
+    this.held = held
   }
 
   get offered(): boolean {
@@ -68,11 +71,28 @@ export class Undo {
     if (this.said !== '') this.say('')
   }
 
+  // The step goes and the line stands, as what it says still holds
+  forget(): void {
+    this.step = null
+  }
+
+  // A line about no act that can be taken back, which offers none
+  tell(said: string): void {
+    this.step = null
+    this.say(said)
+  }
+
   // The line says one thing for a few seconds and then nothing
-  say(said: string): void {
+  private say(said: string): void {
     this.said = said
     if (this.timer !== null) clearTimeout(this.timer)
-    this.timer = said === '' ? null : setTimeout(() => {
+    this.timer = null
+    if (said !== '') this.expire()
+  }
+
+  private expire(): void {
+    this.timer = setTimeout(() => {
+      if (this.step !== null && this.held()) return this.expire()
       this.timer = null
       this.said = ''
       this.step = null

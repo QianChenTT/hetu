@@ -6,7 +6,7 @@ import { type Box, EDITOR, type Key } from '../grid/index.ts'
 import type { Placeholder } from '../window-source.ts'
 import { dividerId } from './divide.ts'
 import { DividerBar } from './dividers.tsx'
-import { act, type Drawn, keepFocus, reaching, reachOf, sheetOf, type Shown } from './drawing.ts'
+import { act, type Drawing, keepFocus, reaching, reachOf, sheetOf, type Shown } from './drawing.ts'
 import { contentFade } from './motion.ts'
 import { Lights, Said } from './said.tsx'
 import type { GridSnapshot, ViewInfo } from './shapes.ts'
@@ -14,8 +14,8 @@ import { Strip } from './strips.tsx'
 import { alikeAmong, fullName, ownerSaid, titleOf } from './words.ts'
 
 // The grid drawn in React, in the base layer: each window at the box the fit gave, its head and the empty body its view or the
-// note is laid over, the strips and the dividers (strips.tsx, dividers.tsx). The layers lay the views, the frames, the editors and the notes' tabs over
-// these boxes, so none of them is drawn here. Every word of a plugin's is text
+// note is laid over, the strips and the dividers (strips.tsx, dividers.tsx). The layers lay the views, the frames, the editors
+// and the notes' tabs over these boxes, so none of them is drawn here. Every word of a plugin's is text
 
 // A second press on `away` that soon after the last is the same press, as another view's control stands under the pointer by
 // then
@@ -164,7 +164,7 @@ export function GridBody(shown: Shown) {
 // Where the grid draws outside its own element: the line in the bar and the lights over what is laid over the windows
 export type Outside = { said: HTMLElement, lights: HTMLElement }
 
-export function GridView({ outside, ...drawn }: Drawn & { outside: Outside }) {
+export function GridView({ outside, ...drawn }: Drawing & { outside: Outside }) {
   const { grid, schedule } = drawn
   const state = useSyncExternalStore(grid.subscribe, grid.snapshot)
   // What is laid over the boxes follows each draw. While windows move, each step lays it itself
@@ -195,7 +195,7 @@ export function GridView({ outside, ...drawn }: Drawn & { outside: Outside }) {
 }
 
 // The note on screen and how its text reads, told to the grid, which keeps the text in its place
-function readNote(grid: Drawn['grid']): void {
+function readNote(grid: Drawing['grid']): void {
   const text = document.querySelector<HTMLElement>('.editor:not([hidden]) .cm-content')
   if (text?.parentElement == null) return
   grid.reads(text.closest<HTMLElement>('.editor')?.dataset.hetuEditor ?? '', parseFloat(getComputedStyle(text).maxWidth), parseFloat(getComputedStyle(text.parentElement).paddingLeft) || 0)

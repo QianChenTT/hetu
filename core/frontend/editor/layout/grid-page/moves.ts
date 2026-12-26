@@ -15,6 +15,7 @@ import { titleOf } from './words.ts'
 type Grid = {
   held: Held
   clock: Clock | undefined
+  undoHeld: () => boolean
   seen(): Seen
   stand(): Stand
   fit(arrangement: Arrangement): Fitted
@@ -25,6 +26,8 @@ type Grid = {
 
 const NONE: ReadonlyMap<Key, number> = new Map()
 
+export type ActedOn = { divider: string } | { view: Key }
+
 export class Moves {
   private readonly grid: Grid
   private readonly undoing: Undo
@@ -33,10 +36,12 @@ export class Moves {
   private divide: Divide | null = null
   // Where focus goes once it is drawn, as an act took away what held it
   private wanted: Key | null = null
+  // What the last act was made on, where focus rests as the line in the bar gives it up
+  private on: ActedOn | null = null
 
   constructor(grid: Grid) {
     this.grid = grid
-    this.undoing = new Undo(() => grid.redraw())
+    this.undoing = new Undo(() => grid.redraw(), grid.undoHeld)
     this.slide = new Slide(grid.clock, () => grid.redraw())
   }
 
@@ -68,6 +73,20 @@ export class Moves {
     this.slide.stop()
   }
 
+  get actedOn(): ActedOn | null {
+    return this.on
+  }
+
+  // The drag that runs, which what follows a pointer knows its own by
+  get inHand(): object | null {
+    return this.divide
+  }
+
+  // Nothing done so far is taken back from here on
+  forget(): void {
+    this.undoing.forget()
+  }
+
   picked(view: Key): void {
     this.undoing.picked(view)
   }
@@ -87,6 +106,8 @@ export class Moves {
     if (act.said === '') this.undoing.drop()
     else this.undoing.took(before, saidOf(stand, act, this.grid.fit(this.grid.held.now)), how === 'as it stood' ? null : how)
     this.wanted = act.focus ?? null
+    const view = act.focus ?? act.named[0]
+    this.on = view === undefined ? null : { view }
     this.grid.redraw()
     return true
   }
@@ -101,7 +122,7 @@ export class Moves {
     this.putBack(before)
     const { folded } = this.grid.held.now
     this.wanted = folded.find(key => !was.includes(key)) ?? was.find(key => !folded.includes(key)) ?? null
-    this.undoing.say('Undone')
+    this.undoing.tell('Undone')
     this.grid.redraw()
     return true
   }
@@ -126,20 +147,27 @@ export class Moves {
     this.grid.redraw()
   }
 
+  // The divider leaves the person's hand, and the windows move on from where they are drawn
+  private handBack(): void {
+    this.slide.start(this.grid.shown().fitted, true)
+    this.divide = null
+    // With no motion no later frame would centre the note's text
+    this.grid.recentre()
+  }
+
   // Let go there: one act, or none where everything is back as it was drawn. What is under its least settles by itself
   divideEnd(): void {
     const { divide } = this
     if (divide === null) return
-    this.slide.start(this.grid.shown().fitted, true)
-    this.divide = null
-    if (!this.take(divide.from, divide.end(arrangement => this.grid.fit(arrangement)))) this.grid.redraw()
+    this.handBack()
+    if (this.take(divide.from, divide.end(arrangement => this.grid.fit(arrangement)))) this.on = { divider: dividerId(divide.divider) }
+    else this.grid.redraw()
   }
 
   // A drag that ended in no let go: everything goes back to where it began, which the line says. False with none
   callOff(): boolean {
     if (this.divide === null) return false
-    this.slide.start(this.grid.shown().fitted, true)
-    this.divide = null
+    this.handBack()
     this.say('Drag called off, nothing changed')
     return true
   }
@@ -160,6 +188,7 @@ export class Moves {
       return this.grid.redraw()
     }
     this.take(stand, { arrangement, named: [], said: resizedSaid(run.root, divider, run.began, after, view => titleOf(stand.arrangement, stand.views, view)) }, run)
+    this.on = { divider: id }
   }
 
   // Enter on a divider: the window it belongs to folds, or opens when it is folded
@@ -181,7 +210,7 @@ export class Moves {
   }
 
   private say(said: string): void {
-    this.undoing.say(said)
+    this.undoing.tell(said)
     this.grid.redraw()
   }
 }

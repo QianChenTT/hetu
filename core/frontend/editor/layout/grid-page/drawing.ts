@@ -8,8 +8,8 @@ import type { GridSnapshot } from './shapes.ts'
 // What every part of the grid's drawing uses: where a box goes, how it meets the lines round it and how an act is drawn
 
 // place lays everything over the boxes at once, as an act that moves them ends, and schedule before the next frame
-export type Drawn = { grid: GridPage, place(): void, schedule(): void }
-export type Shown = Drawn & { state: GridSnapshot }
+export type Drawing = { grid: GridPage, place(): void, schedule(): void }
+export type Shown = Drawing & { state: GridSnapshot }
 
 export const at = (box: Box): CSSProperties => ({ left: box.x, top: box.y, width: box.width, height: box.height })
 
@@ -48,7 +48,7 @@ export function sheetOf({ side, fold, content }: Drawer, reach: Reach, fade: num
 export const farFrom = (side: Edge): Edge => FAR[side]
 
 // The person's act, with everything laid over its new box before the next key or press can come
-export function act({ place }: Drawn, change: () => void): void {
+export function act({ place }: Drawing, change: () => void): void {
   flushSync(change)
   place()
 }

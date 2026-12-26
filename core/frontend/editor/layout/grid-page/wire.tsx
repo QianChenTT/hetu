@@ -142,8 +142,9 @@ export const startGrid: StartGrid = parts => {
   const { stage, mac, views, notes, kept, save, place, schedule, rest } = parts
   const root = document.createElement('div')
   root.className = 'grid-root'
-  const grid = new GridPage({ save, kept, measure: wordWidth(root), clock: clockOf(place) })
   const outside = outsideOf(stage)
+  const undoHeld = () => outside.said.contains(document.activeElement)
+  const grid = new GridPage({ save, kept, measure: wordWidth(root), clock: clockOf(place), undoHeld })
   // The heads' words are measured in their face, so again once one arrives
   document.fonts.addEventListener('loadingdone', () => grid.redraw())
   const viewOf = (instance: string) => {

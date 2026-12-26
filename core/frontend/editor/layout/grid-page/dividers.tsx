@@ -26,19 +26,18 @@ const besideStrip = (divider: Divider, fitted: Fitted): boolean => {
 
 // A press on the divider followed until it ends. A let go is the one end that keeps the drag, wherever the pointer is by then,
 // as the page's root holds it. Any other calls it off: the pointer lost, a move with no button down, as the release was missed,
-// and the app or the page out of sight. A plugin's view that goes and a window resized end it in the grid itself. However many
-// moves come, the windows are drawn once a frame
+// and the app or the page out of sight. A plugin's view that goes and a window resized end it in the grid itself, after which
+// this pointer moves nothing, a drag another pointer began neither. Chromium hands a pointer's moves over once a frame
 function follow(shown: Shown, divider: Divider, press: PointerEvent): void {
   const { grid } = shown
   const root = document.documentElement
   const along = (event: PointerEvent) => Math.round(divider.axis === 'row' ? event.clientX - press.clientX : event.clientY - press.clientY)
-  let to = 0
-  let frame: number | null = null
+  const own = grid.inHand()
+  const holds = () => own !== null && grid.inHand() === own
   const ends = new AbortController()
   const end = (how: () => void) => {
     ends.abort()
-    if (frame !== null) cancelAnimationFrame(frame)
-    if (grid.snapshot().dragging !== null) act(shown, how)
+    if (holds()) act(shown, how)
   }
   const off = () => end(() => grid.callOff())
   const on = (type: string, target: EventTarget, does: (event: PointerEvent) => void) => {
@@ -48,12 +47,8 @@ function follow(shown: Shown, divider: Divider, press: PointerEvent): void {
   }
   on('pointermove', window, event => {
     if (!event.isTrusted) return
-    if (grid.snapshot().dragging === null || (event.buttons & 1) === 0) return off()
-    to = along(event)
-    frame ??= requestAnimationFrame(() => {
-      frame = null
-      if (grid.snapshot().dragging !== null) act(shown, () => grid.divideTo(to))
-    })
+    if (!holds() || (event.buttons & 1) === 0) return off()
+    act(shown, () => grid.divideTo(along(event)))
   })
   on('pointerup', window, event => {
     if (event.isTrusted) end(() => {

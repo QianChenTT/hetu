@@ -8,10 +8,10 @@ import { list, titleOf } from './words.ts'
 // A divider in the person's hand and the step an arrow key gives it. While it is held nothing is kept: every move is worked out
 // from where the drag began, so one called off leaves what stood, and one let go is a single act
 
-export type Drawn = Pick<Fitted, 'windows' | 'strips'>
+export type Boxes = Pick<Fitted, 'windows' | 'strips'>
 
 // The window or strip on each side of a divider, the one that shares most of its length where several do
-export function sidesOf({ axis, box }: Divider, { windows, strips }: Drawn): { before: Key | null, after: Key | null } {
+export function sidesOf({ axis, box }: Divider, { windows, strips }: Boxes): { before: Key | null, after: Key | null } {
   const row = axis === 'row'
   const beside = (edge: (each: Box) => number, line: number): Key | null => {
     let best: { key: Key, shared: number } | null = null

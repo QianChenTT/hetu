@@ -1,7 +1,7 @@
 import { type Arrangement, type Divider, EDITOR, EDITOR_SIZE, fit, type Fitted, type Key, type Options, type Room, tabsOf, windowOf } from '../grid/index.ts'
 import { drawn, windowAt } from './drawn.ts'
 import { Held } from './held.ts'
-import { Moves } from './moves.ts'
+import { type ActedOn, Moves } from './moves.ts'
 import { putAway } from './put-away.ts'
 import { Reading } from './reading.ts'
 import type { Act, GridOptions, GridSnapshot, Stand, ViewInfo } from './shapes.ts'
@@ -9,8 +9,8 @@ import { Covered, show } from './show.ts'
 
 // The grid on the editor window's page, apart from its drawing: it is told the views, the notes and the room, hands each act of
 // the person's to the file that does it and draws a new snapshot. held.ts is what is held and written, drawn.ts what is
-// drawn, and each kind of act is a file of its own, which moves.ts
-// takes, draws moving and takes back. Every box is one the grid's math returned
+// drawn, and each kind of act is a file of its own, which moves.ts takes, draws moving and takes back. Every box is one the
+// grid's math returned
 
 export class GridPage {
   private readonly options: GridOptions
@@ -32,7 +32,7 @@ export class GridPage {
     this.options = options
     this.held = new Held(value => options.save(value))
     this.moves = new Moves({
-      held: this.held, clock: options.clock, seen: () => this.seen(), stand: () => this.stand(), fit: arrangement => this.fit(arrangement),
+      held: this.held, clock: options.clock, undoHeld: () => options.undoHeld?.() === true, seen: () => this.seen(), stand: () => this.stand(), fit: arrangement => this.fit(arrangement),
       shown: () => this.shown, recentre: () => this.reading.recentre(), redraw: () => this.redraw(),
     })
     this.shown = this.make()
@@ -69,6 +69,8 @@ export class GridPage {
     this.notes = [...notes]
     // The windows a drag began with are gone, so it is called off before they move
     if (resized || moved) this.moves.callOff()
+    // A window that grew brings back what waited for room, which a step from before it would send to wait again
+    if (resized && (room.width > was.width || room.height > was.height)) this.moves.forget()
     if (resized) {
       this.room = { width: room.width, height: room.height }
       this.moves.stop()
@@ -147,6 +149,10 @@ export class GridPage {
 
   callOff(): boolean {
     return this.moves.callOff()
+  }
+
+  inHand(): object | null {
+    return this.moves.inHand
   }
 
   // An arrow key on a divider, by so many px
@@ -234,6 +240,10 @@ export class GridPage {
   // Where focus goes once it is drawn, null for nowhere. Answered once with take
   focusWanted(take = false): Key | null {
     return this.moves.focusWanted(take)
+  }
+
+  actedOn(): ActedOn | null {
+    return this.moves.actedOn
   }
 
   // The views of the window a view stands in, in tab order
