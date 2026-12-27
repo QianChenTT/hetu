@@ -130,11 +130,12 @@ export class EditorStore {
     if ((Object.keys(change) as (keyof RawView)[]).some(key => change[key] !== held[key])) this.update({ raw: { ...held, ...change } })
   }
 
-  // With over, only in place of that one, so one answered or followed by a newer one never comes back. One about the
-  // current note takes the row from a closed tab's word
-  setNotice(notice: NoteNotice, over?: NoteNotice): void {
-    if (over !== undefined && this.state.notices.get(notice.instance) !== over) return
+  // With over, only in place of that one, so one answered or followed by a newer one never comes back. False when it wasn't.
+  // One about the current note takes the row from a closed tab's word
+  setNotice(notice: NoteNotice, over?: NoteNotice): boolean {
+    if (over !== undefined && this.state.notices.get(notice.instance) !== over) return false
     this.update({ notices: new Map(this.state.notices).set(notice.instance, notice), ...notice.instance === this.state.current ? { closed: null } : {} })
+    return true
   }
 
   dropNotice(instance: string): void {

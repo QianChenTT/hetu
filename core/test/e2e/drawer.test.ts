@@ -46,14 +46,16 @@ export default definePlugin({
 // view of 100 rows ten times a second, each row's text new each time. flood sends decorations of 2,500 marks over the
 // note's lines of more than 20 characters, which leaves out the plain last one, eight at a time and again as each
 // answers, which passes the marks a second the drawer takes. index reads each note a change names again, as search
-// does to index it
+// does to index it.
+// hide is what every run types against, no load of its own: it hides the Markdown of the note's list lines over the range
+// the editor draws and a margin round it, and sends those marks again after each change, as a plugin hiding marks does
 const loads = `
 import { definePlugin } from '${sdk}'
 export default definePlugin({
   start(ctx) {
     const scope = globalThis as Record<string, unknown>
     scope.editor = ctx.editor
-    const counts = { draws: 0, refusedDraws: 0, drawn: 0, throttled: 0, refused: 0 }
+    const counts = { draws: 0, refusedDraws: 0, drawn: 0, throttled: 0, refused: 0, hides: 0 }
     scope.counts = counts
     let view: string | null = null
     ctx.ui.on('view.opened', event => {
@@ -78,6 +80,54 @@ export default definePlugin({
           counts.refusedDraws++
         })
       }, 100)
+    }
+    scope.hide = async () => {
+      const [open] = await ctx.editor.instances()
+      let text = ''
+      let at = 0
+      let drawn = { from: 0, to: 0 }
+      const send = () => {
+        const marks = []
+        const until = Math.min(text.length, drawn.to + 2000)
+        let from = text.lastIndexOf('\\n', Math.max(0, drawn.from - 2000)) + 1
+        while (from < until) {
+          const end = text.indexOf('\\n', from) === -1 ? text.length : text.indexOf('\\n', from)
+          const found = /^- .*?(\\*\\*)(.+?)(\\*\\*).*?(\\[)(.+?)(\\])(\\()(.+?)(\\))$/d.exec(text.slice(from, end))
+          if (found !== null) {
+            const over = (group: number) => ({ from: from + found.indices![group]![0], to: from + found.indices![group]![1] })
+            const [bold, link] = ['b' + from, 'l' + from]
+            marks.push({ kind: 'widget' as const, from, to: from + 1, text: '•' }, { kind: 'mark' as const, ...over(2), style: 'strong' as const, group: bold }, { kind: 'mark' as const, ...over(5), style: 'link' as const, group: link })
+            for (const [part, group, edge] of [[1, bold, 'open'], [3, bold, 'close'], [4, link, 'open'], [6, link, 'close'], [7, link, 'close'], [8, link, 'close'], [9, link, 'close']] as const) marks.push({ kind: 'hide' as const, ...over(part), group, edge })
+          }
+          from = end + 1
+        }
+        // One refused as stale is sent again by the change that made it so. The runs count those taken
+        ctx.editor.decorate(open.instance, at, 'hide', marks).then(() => {
+          counts.hides++
+        }, () => {})
+      }
+      ctx.editor.on('changed', event => {
+        if (event.topic !== 'editor.changed' || event.version !== at + 1) return
+        let kept = 0
+        let next = ''
+        for (const part of event.changes) {
+          if (typeof part === 'number') next += text.slice(kept, kept + part)
+          else next += part.slice(1).join('\\n')
+          kept += typeof part === 'number' ? part : part[0]
+        }
+        text = next
+        at = event.version
+        send()
+      })
+      ctx.editor.on('viewport', event => {
+        if (event.topic !== 'editor.viewport') return
+        drawn = { from: event.from, to: event.to }
+        send()
+      })
+      const read = await ctx.editor.read(open.instance)
+      text = read.text
+      at = read.version
+      await ctx.editor.viewports(true)
     }
     let version = 0
     ctx.editor.on('changed', event => {
@@ -581,9 +631,8 @@ describe('the drawer', () => {
   // #73, #154: how long a keystroke takes to reach the screen and to come back from a worker as a decoration, on a large
   // note, with nothing else running and under three loads in turn, in one app. HETU_MEASURE names a file for the numbers,
   // which npm run measure:bridge takes three times and writes under docs/measurements
-  // Skipped: the big note is marked by the real hidden-marks plugin, which no longer ships with hetu. The measure moves to
-  // hetu-plugins with the plugin
-  it.skip('measures the bridge from a key to the text and to a decoration, quiet and under three loads', async () => {
+  // It runs there alone: its bar compares times on one machine, which a shared one that is busy can't hold
+  it.skipIf(process.env.HETU_MEASURE === undefined)('measures the bridge from a key to the text and to a decoration, quiet and under three loads', async () => {
     const reader: Capability[] = [{ type: 'luoshu.read', paths: ['**'] }, { type: 'ui.decoration' }]
     // The last line is plain, so its text on screen is the text typed. Each line above it is an item of a list, as a long
     // note's lines sit in blocks of their own: one paragraph of 2,000 lines would have every key parse all its links again
@@ -599,6 +648,7 @@ describe('the drawer', () => {
       loads: {
         painter: { granted: [{ type: 'ui.view' }], manifest: { views: { rows: { title: 'Rows', kind: 'view' } } } },
         flooder: { granted: reader },
+        hider: { granted: reader },
         indexer: { granted: [{ type: 'luoshu.read', paths: ['**'] }, { type: 'events.subscribe', topics: ['luoshu.changed', 'luoshu.outside'] }] },
       },
     })
@@ -607,8 +657,11 @@ describe('the drawer', () => {
     const painter = await pluginWorker(app, 'painter')
     const flooder = await pluginWorker(app, 'flooder')
     const indexer = await pluginWorker(app, 'indexer')
+    const hider = await pluginWorker(app, 'hider')
     await until(async () => (await drive(marker, async scope => scope.editor.instances().then(list => (list as unknown[]).length, () => -1))) === 1)
     await until(async () => (await drive(flooder, async scope => scope.editor.instances().then(list => (list as unknown[]).length, () => -1))) === 1)
+    await until(async () => (await drive(hider, async scope => scope.editor.instances().then(list => (list as unknown[]).length, () => -1))) === 1)
+    await drive(hider, async scope => (scope as unknown as { hide: () => Promise<void> }).hide())
     // The marking plugin also hears the range the editor draws, as a plugin marking only what is drawn would
     await drive(marker, async scope => {
       scope.follow = true
@@ -618,7 +671,7 @@ describe('the drawer', () => {
     await until(async () => (await ranges()) > 0)
     await shown(editor).click()
     await editor.keyboard.press('ControlOrMeta+End')
-    // The real hidden-marks plugin marked the big note: each list line drawn shows a dot, its bold text and its link's
+    // The hiding plugin marked the big note: each list line drawn shows a dot, its bold text and its link's
     // text, none of their markers or the link's target
     const marked = async () => {
       const drawn = (await editor.locator('.editor:not([hidden]) .cm-line').allInnerTexts()).filter(line => line.includes('line '))
@@ -648,6 +701,7 @@ describe('the drawer', () => {
         }
       }).observe(document.getElementById('editors')!, { subtree: true, childList: true, characterData: true, attributes: true })
     })
+    const counts = (worker: Worker) => drive(worker, async scope => ({ ...(scope as unknown as { counts: Record<string, number> }).counts }))
     let count = 0
     const letters = 'abcdefghij'
     // Ten keys a second, a fast typist's pace, so each run lasts ten seconds of its load
@@ -657,6 +711,7 @@ describe('the drawer', () => {
         (window as unknown as { timings: unknown[] }).timings = []
       })
       const rangesBefore = await ranges()
+      const hidesBefore = (await counts(hider)).hides
       for (let i = 0; i < 100; i++) {
         const letter = letters[i % letters.length]
         const next = Date.now() + PACE_MS
@@ -673,9 +728,10 @@ describe('the drawer', () => {
       // Each key typed on the drawn last line moves the end of the range
       const heard = await ranges() - rangesBefore
       expect(heard).toBeGreaterThan(0)
+      // Its marks came again as the keys were typed, not from before them alone
+      expect((await counts(hider)).hides - hidesBefore).toBeGreaterThan(0)
       return { typed: summary(timings.map(each => each.typed)), marked: summary(timings.map(each => each.marked)), ranges: heard }
     }
-    const counts = (worker: Worker) => drive(worker, async scope => ({ ...(scope as unknown as { counts: Record<string, number> }).counts }))
     const reads = async () => (await records(dataDir)).filter(record => record.event === 'audit.call' && record.action === 'luoshu.read'
       && String(record.caller).includes('indexer')).length
     const sitting: Partial<Sitting> = {}

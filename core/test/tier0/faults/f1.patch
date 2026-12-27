@@ -3,7 +3,7 @@ index da466726..0d860b07 100644
 --- a/core/frontend/editor/page.ts
 +++ b/core/frontend/editor/page.ts
 @@ -561,7 +561,6 @@ function start(bridge: WindowBridge): void {
-     const ofSaveBefore = notice?.kind === 'stale' || notice?.kind === 'locked'
+     const ofSaveBefore = notice !== undefined && notice === note?.notSaved
      const holds = notice !== up && !ofSaveBefore && (note?.dirty === true || note?.gone === true)
      if (saved === 'saved' && notice?.kind !== 'draft' && !holds) endNotice(id)
 -    store.noteChanged(id)
