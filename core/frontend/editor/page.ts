@@ -214,7 +214,7 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
   let themed: string[] = []
   function applyTheme(): void {
     // The sheet draws dark, and light under this mark, which the tokens read below follow
-    const look = settings.value.look ?? 'dark'
+    const look = settings.look
     document.documentElement.dataset.theme = look
     const spec = declared.find(plugin => plugin.plugin === settings.value.theme)?.theme ?? null
     const { variables, editorFallback } = themeStyle(spec, look)
@@ -250,7 +250,7 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
     const name = (id: string) => declared.find(plugin => plugin.plugin === id)?.name ?? id
     const shown = theLayers.shownViews()
     return {
-      look: settings.value.look ?? 'dark',
+      look: settings.look,
       themes: declared.filter(plugin => plugin.theme !== null).map(plugin => ({ id: plugin.plugin, name: plugin.name })),
       theme: settings.value.theme,
       themeFallback,
@@ -467,11 +467,11 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
 
   // A save that landed clears the note's notice, a draft's offer aside. up is the one that was up as the save began: one
   // told since stays while the note has unsaved text or is gone, but for a draft's offer, which save() tells over any but an
-  // outside change's, and for a stale or locked one, told of a save before this one since each waits for the last
+  // outside change's, and for a refused save's, told of a save before this one since each waits for the last
   function settled(id: string, saved: Awaited<ReturnType<Notes['save']>>, up: NoteNotice | undefined): void {
     const notice = store.snapshot().notices.get(id)
     const note = theNotes.opened.get(id)
-    const ofSaveBefore = notice?.kind === 'stale' || notice?.kind === 'locked'
+    const ofSaveBefore = notice !== undefined && notice === note?.notSaved
     const holds = notice !== up && !ofSaveBefore && (note?.dirty === true || note?.gone === true)
     if (saved === 'saved' && notice?.kind !== 'draft' && !holds) endNotice(id)
     store.noteChanged(id)

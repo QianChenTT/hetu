@@ -113,7 +113,8 @@ export class TabClose {
     if (!went) {
       // Its notice says why, which only the note on screen shows and a closed tab's word would hide
       if (!notes.opened.has(id)) return
-      if (store.snapshot().notices.get(id)?.kind === 'refused') store.setClosed(null)
+      const notice = store.snapshot().notices.get(id)
+      if (notice?.kind === 'refused' || (notice !== undefined && 'unkept' in notice)) store.setClosed(null)
       if (views.current() === before.current && before.current !== id) own(() => show(id, !left() && !pressing()))
       if (waits) this.parts.restLater()
       return

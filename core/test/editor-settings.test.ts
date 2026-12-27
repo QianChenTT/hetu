@@ -7,8 +7,9 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function made(stored: unknown = null, arrangement: unknown = null) {
-  const space = new Map<string, unknown>([...(stored === null ? [] : [['settings', stored] as const]), ...(arrangement === null ? [] : [['arrangement', arrangement] as const])])
+function made(stored: unknown = null, arrangement: unknown = null, look: unknown = null) {
+  const kept = Object.entries({ settings: stored, arrangement, look }).filter(([, value]) => value !== null)
+  const space = new Map<string, unknown>(kept)
   const core = fakeCore({
     'storage.get': args => ({ ok: true, result: space.get((args as { key: string }).key) ?? null }),
     'storage.set': args => {
@@ -77,37 +78,55 @@ describe('the window\'s settings', () => {
     }
   })
 
-  // Dark is what the look is with nothing stored, and nothing is written for it until the human picks, so a hetu from
-  // before the pick still reads the settings it wrote
-  it('keeps the pick of dark or light beside the theme, stored only once picked', async () => {
-    const { settings, space } = made({ theme: 'dusk', favorites: [], keyOwners: {} })
+  // Settings of a shape a hetu doesn't know read as the defaults whole, so the pick stays out of them: a hetu from before
+  // the pick then keeps its theme, favorites and key owners
+  it('keeps the pick of dark or light under look, a key of its own, and never among the settings', async () => {
+    const { settings, space, core } = made({ theme: 'dusk', favorites: [], keyOwners: {} })
     await settings.load()
-    expect(settings.value.look).toBeUndefined()
+    expect(settings.look).toBe('dark')
+    await settings.pickLook('light')
+    expect(settings.look).toBe('light')
+    expect(space.get('look')).toBe('light')
     await settings.favorite('tree/files', true)
     expect(space.get('settings')).toEqual({ theme: 'dusk', favorites: ['tree/files'], keyOwners: {} })
-    await settings.pickLook('light')
-    expect(space.get('settings')).toEqual({ theme: 'dusk', look: 'light', favorites: ['tree/files'], keyOwners: {} })
-    await settings.load()
-    expect(settings.value.look).toBe('light')
+    // A page loaded again reads what the last one kept
+    const link = new CoreLink(core.bridge)
+    link.start()
+    const again = new Settings(link)
+    await again.load()
+    expect(again.look).toBe('light')
+    expect(again.value).toEqual({ theme: 'dusk', favorites: ['tree/files'], keyOwners: {} })
   })
 
   it('writes nothing for a pick of the look already shown, dark with none stored', async () => {
-    const { settings, space } = made({ theme: 'dusk', favorites: [], keyOwners: {} })
+    const { settings, space, core } = made({ theme: 'dusk', favorites: [], keyOwners: {} })
     await settings.load()
     let told = 0
     settings.onChange = () => void told++
     await settings.pickLook('dark')
-    expect(space.get('settings')).toEqual({ theme: 'dusk', favorites: [], keyOwners: {} })
+    expect(space.has('look')).toBe(false)
     await settings.pickLook('light')
     await settings.pickLook('light')
     expect(told).toBe(1)
     await settings.pickLook('dark')
-    expect(space.get('settings')).toEqual({ theme: 'dusk', look: 'dark', favorites: [], keyOwners: {} })
+    expect(told).toBe(2)
+    expect(space.get('look')).toBe('dark')
+    expect(core.calls('storage.set')).toHaveLength(2)
   })
 
-  it('reads a look that is neither dark nor light as the defaults', async () => {
-    const { settings } = made({ theme: 'dusk', look: 'sepia', favorites: [], keyOwners: {} })
+  it('reads a stored look that is neither dark nor light as dark, the settings kept', async () => {
+    for (const look of ['sepia', 7, { look: 'light' }]) {
+      const { settings } = made({ theme: 'dusk', favorites: ['tree/files'], keyOwners: {} }, null, look)
+      await settings.load()
+      expect(settings.look, JSON.stringify(look)).toBe('dark')
+      expect(settings.value, JSON.stringify(look)).toEqual({ theme: 'dusk', favorites: ['tree/files'], keyOwners: {} })
+    }
+  })
+
+  it('keeps the look when the settings read as the defaults', async () => {
+    const { settings } = made({ theme: 7 }, null, 'light')
     await settings.load()
+    expect(settings.look).toBe('light')
     expect(settings.value).toEqual({ theme: null, favorites: [], keyOwners: {} })
   })
 

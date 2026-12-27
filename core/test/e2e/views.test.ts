@@ -754,7 +754,8 @@ describe('note tabs past the room of their strip', () => {
     const more = editor.locator('#editors .tab-more')
     const list = editor.locator('#tab-more-list')
     await until(async () => (await more.count()) === 1)
-    expect(await noteTab(editor, names[7]!).isVisible()).toBe(true)
+    // +n stands before the last note's tab is laid
+    await until(async () => noteTab(editor, names[7]!).isVisible(), 'the last note\'s tab')
     expect(await noteTab(editor, names[0]!).isVisible()).toBe(false)
     await noteTab(editor, names[7]!).focus()
     await editor.keyboard.press('Tab')
