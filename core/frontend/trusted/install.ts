@@ -25,8 +25,6 @@ export type InstallBox =
 
 const quoted = (value: string) => JSON.stringify(value)
 
-const problems = installProblemWords
-
 const refused: Readonly<Record<StagedProblem, string>> = {
   invalid: 'Its manifest doesn’t parse or check out, so what it asks for can’t be read and it can’t be installed',
   'install-only': 'It asks for what only hetu’s own parts hold, so it can’t be installed',
@@ -258,7 +256,7 @@ export class Installer {
   // core's refusal as the page says it
   private settleBeside(reply: Reply, problem: InstallProblem | undefined): void {
     if (problem === undefined) return this.host.settle(reply, undefined, true)
-    this.host.settle(reply, problems[problem], true, installProblemDenials[problem])
+    this.host.settle(reply, installProblemWords[problem], true, installProblemDenials[problem])
   }
 
   // A staging's answer, for the latest start only. An older one's staging is dropped
