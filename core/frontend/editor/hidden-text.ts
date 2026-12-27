@@ -219,7 +219,8 @@ export function drawnOf(set: DecorationSet): DecorationSet {
     }
     if (at < to) hide(at, to)
   }
-  if (doc !== null) for (const spot of stretches) if (opensBlock(doc, spot)) out.push(placeAfter.range(spot.to))
+  const markerEnd = doc === null ? () => null : markerEnds(doc)
+  for (const spot of stretches) if (markerEnd(spot) !== null) out.push(placeAfter.range(spot.to))
   return Decoration.set(out, true)
 }
 
@@ -284,20 +285,33 @@ export const blankedOut = (set: DecorationSet, line: Line): boolean => blankHide
 // alone. A caret there rests after it, so what is typed goes into the block and not before its marker, which would end it.
 // Code in backticks closed on its line is no fence, a fence alone with no list marker may be one that closes and a
 // heading's marker counts with the space after it
-const BEFORE_BLOCK = /^(?:[ \t>]|(?:[-+*]|\d{1,9}[.)])(?=[ \t]))*$/
-const BLOCK_MARKER = /(?:#{1,6}(?:[ \t]|$)|>|`{3,}(?=[^`]*$)|~{3,})/y
+const BEFORE_BLOCK = /^(?:[ \t>]|(?:[-+*]|\d{1,9}[.)])(?=[ \t]))*/
+const LAST_MARKER = /#{1,6}(?:[ \t]|$)|`{3,}(?=[^`]*$)|~{3,}/y
 const CLOSING_FENCE = /^[ \t>]*(?:`{3,}|~{3,})[ \t]*$/
+// How far into its line such a marker may start, which leaves a line about a hundred places. Chromium takes half a second to
+// take 5,000 off one line, which a plugin may hide in a long run of >s
+const MAX_BEFORE = 200
 
-// Where such a marker ends, for a stretch of hidden text that doesn't start its line and starts with one, whole. Null for any
-// other
-export function markerEnd(doc: Text, { from, to }: Spot): number | null {
-  const line = doc.lineAt(from)
-  if (from === line.from || from === to || to > line.to || CLOSING_FENCE.test(line.text)) return null
-  BLOCK_MARKER.lastIndex = from - line.from
-  const end = from + (BLOCK_MARKER.exec(line.text)?.[0].length ?? 0)
-  return from < end && end <= to && BEFORE_BLOCK.test(line.text.slice(0, from - line.from)) ? end : null
+// Says where such a marker ends, for a stretch of hidden text that doesn't start its line and starts with one, whole. Null for
+// any other. A plugin may hide thousands of stretches on one long line, so a line's start is read once for all of them
+export function markerEnds(doc: Text): (spot: Spot) => number | null {
+  let line: Line | null = null
+  let reach = 0
+  return ({ from, to }) => {
+    if (line === null || from < line.from || from > line.to) {
+      line = doc.lineAt(from)
+      reach = CLOSING_FENCE.test(line.text) ? 0 : Math.min(BEFORE_BLOCK.exec(line.text)![0].length, MAX_BEFORE)
+    }
+    const at = from - line.from
+    if (at === 0 || at > reach || from === to || to > line.to) return null
+    // Within what may stand before a marker only a > is one itself
+    if (at < reach) return line.text[at] === '>' ? from + 1 : null
+    LAST_MARKER.lastIndex = at
+    const end = from + (LAST_MARKER.exec(line.text)?.[0].length ?? 0)
+    return from < end && end <= to ? end : null
+  }
 }
-export const opensBlock = (doc: Text, spot: Spot): boolean => markerEnd(doc, spot) !== null
+export const opensBlock = (doc: Text, spot: Spot): boolean => markerEnds(doc)(spot) !== null
 
 // A place in the page after such a marker, of no width. Hidden text takes none there, so Chromium holds the places before
 // and after it for one and types before it, an input method's text too. CodeMirror gives a widget the place a caret needs

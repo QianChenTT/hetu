@@ -54,7 +54,8 @@ export function spotOffHiddenLines(state: EditorState, sets: Sets, spot: Spot, u
 // Chromium puts typed text there too. Before a widget that takes in the line break above a line hidden whole, where after it
 // is that line. Always after a task's box, nested or quoted too, since text typed before it would end the task. On an empty
 // line before the hidden text that starts at it, so typing there stays out of the lines below. After the marker of a block
-// that opens an item's text or stands after spaces, where drawnOf makes a place for it
+// that opens an item's text or stands after spaces and all that is hidden right after it, as the ** of a bold word, where
+// drawnOf makes a place for it
 export function restIn(state: EditorState, sets: Sets, spot: Spot): number {
   const task = near(sets, spot.to, spot.to).find(piece => piece.task && piece.from === spot.to)
   if (task !== undefined) return task.to

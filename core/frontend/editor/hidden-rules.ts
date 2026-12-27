@@ -4,7 +4,7 @@ import {
 } from '@codemirror/state'
 import { type DecorationSet, EditorView, type KeyBinding, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 import { markdownTakesHidden } from './list-marker.ts'
-import { blankedOut, blankHides, hullOf, near, type Piece, ruleOn, seenOn, type Spot, spotAt, widgetOn, markerEnd, opensBlock } from './hidden-text.ts'
+import { blankedOut, blankHides, hullOf, near, type Piece, ruleOn, seenOn, type Spot, spotAt, widgetOn, opensBlock, markerEnds } from './hidden-text.ts'
 import { besidePictures, withPictures } from './picture-deletes.ts'
 import { leaveQuote, likelyMarkers, quoteMarkers } from './quote.ts'
 import { isSeenEmpty, restAt, restIn, type Sets, spotOffHiddenLines, unseenLines, widgetIn } from './resting.ts'
@@ -535,7 +535,7 @@ function besideMarker(view: EditorView): Spot | null {
   const sets = setsOf(view)
   const start = spotAt(sets, from)
   const end = spotAt(sets, to)
-  const marker = from < start.to && start.to < end.from ? markerEnd(view.state.doc, start) : null
+  const marker = from < start.to && start.to < end.from ? markerEnds(view.state.doc)(start) : null
   if (marker === null) return null
   const single = end.from < to && !near(sets, start.to, end.from).some(piece => !piece.widget && piece.from > start.to && piece.to < end.from)
   return single ? { from: start.to, to: end.from } : { from: Math.max(from, marker), to }
