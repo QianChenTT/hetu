@@ -18,13 +18,13 @@ import { pollUntil } from '../poll-until.ts'
 import { APP_STARTED, CORE_ANSWER, DRIVEN_TEST, SETTLED, WINDOW_PAINTED } from '../waits.ts'
 import { makeZip } from '../zip-maker.ts'
 import { click, detachDebuggers, drag, Dropped, keys, press, readFocus, ROUTES, typeThroughMain, watchInput, type Clicked, type ClickOptions, type Dragged, type DragOptions, type Focus } from './input.ts'
-import { logged, type Logged } from './log.ts'
+import { logged, type Logged, type Stamp } from './log.ts'
 import { takeLock } from './lock.ts'
 import { seed } from './seed.ts'
 import { waitForMemory } from './memory.ts'
 import { killTree } from './processes.ts'
 import { askQuit, quitReached } from './quit-reached.ts'
-import { reachedWords, watchStarts, type Starts } from './start-reached.ts'
+import { reachedWords, startTimes, watchStarts, type Starts, type StartTime } from './start-reached.ts'
 import { drivenOutDir, filesUnder, pluginsProvenance, readBuildStamp, sha256Of, type BuildStamp, type PluginsProvenance } from './provenance.ts'
 
 export const repo = path.join(import.meta.dirname, '..', '..', '..')
@@ -157,6 +157,8 @@ export type RunRecord = {
   quiet: Quieted
   plugins: PluginsProvenance & { ids: string[], tests: string[], folders: string[], installed: { route: Route, zip: string, sha256: string } }
   launchMs: number
+  // How long each plugin took to start, for the run's report
+  starts: StartTime[]
   quitMs: number | null
   exitCode: number | null
   trace: string | null
@@ -359,7 +361,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
       record = {
         instance: path.basename(folder), profile: profile.name, serial: isSerial(ids), build: facts.build, os: facts.os,
         input: [...input].sort(), presses, harness, focus, quiet: quieted, plugins: { ...facts.plugins, ids, tests: Object.keys(tests).sort(), folders, installed },
-        launchMs: launched - begun, quitMs, exitCode, trace,
+        launchMs: launched - begun, starts: startTimes((await logged(data).catch(() => [])).slice(before.length)), quitMs, exitCode, trace,
       }
       await writeFile(path.join(folder, 'record.json'), `${JSON.stringify(record, null, 2)}\n`)
     }
@@ -607,7 +609,7 @@ const startsOf = (records: readonly Logged[], id: string) => records.filter(reco
 // holds ids, hetu's own codes and plain words only
 export async function pluginsStarted(data: string, ids: readonly string[], before: readonly Logged[], starts: Pick<Starts, 'worker' | 'stoodStill'>, ms = SETTLED): Promise<void> {
   let missing = ids
-  let records: readonly Logged[] = []
+  let records: readonly (Logged & Stamp)[] = []
   await until(async () => {
     const now = await logged(data)
     records = now.slice(before.length)

@@ -231,6 +231,13 @@ describe('closing a note\'s tab', () => {
     store.setClosed(word)
     await tabs.close('n2')
     expect(store.snapshot().closed).toBeNull()
+    // The notice of a refused save says it too, and one whose text is kept says nothing the word would hide
+    for (const [notice, closed] of [[{ kind: 'stale', unkept: true }, null], [{ kind: 'locked', unkept: true }, null], [{ kind: 'stale' }, word]] as const) {
+      store.setNotice({ ...notice, instance: 'n2', path: 'b.md' })
+      store.setClosed(word)
+      await tabs.close('n2')
+      expect(store.snapshot().closed, JSON.stringify(notice)).toEqual(closed)
+    }
     // One that stays as its note was asked for hides nothing
     store.setClosed(word)
     await tabs.close('n3')

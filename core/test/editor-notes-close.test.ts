@@ -68,7 +68,7 @@ function started(files: Record<string, string> = { 'a.md': 'a' }, space = new Ma
   const { editors, texts } = fakeEditors()
   const told: NoteNotice[] = []
   const clock = { at: 1000 }
-  const notes = new Notes(link, editors, notice => void told.push(notice), () => ++clock.at)
+  const notes = new Notes(link, editors, notice => told.push(notice) > 0, () => ++clock.at)
   notes.start()
   const type = (instance: string, text: string) => {
     texts.set(instance, text)
