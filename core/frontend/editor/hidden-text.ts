@@ -11,8 +11,12 @@ import { Decoration, type DecorationSet } from '@codemirror/view'
 export const hiddenStyle = Decoration.mark({ class: 'cm-hetu-hidden' })
 
 export type Spot = { from: number, to: number }
-// blank is a widget's whose text draws nothing
-export type Piece = Spot & { widget: boolean, blank: boolean, task: boolean, group: string | undefined, edge: string | undefined }
+// What the rules read of the marks beside the hidden ranges: the span of each group and by the plugin that sent them the
+// lines with a rule drawn on them, in order
+export type Around = { groups: ReadonlyMap<string, Spot>, rules: ReadonlyMap<string | undefined, readonly Spot[]> }
+const nothing: Around = { groups: new Map(), rules: new Map() }
+// blank is a widget's whose text draws nothing, owner the plugin that sent it
+export type Piece = Spot & { widget: boolean, blank: boolean, task: boolean, group: string | undefined, owner: string | undefined, edge: string | undefined }
 // order is the piece's place in the list CodeMirror's own set would answer with, which the rules' first match goes by
 type Placed = Piece & { order: number, range: Range<Decoration> }
 
@@ -26,11 +30,11 @@ export const drawsNothing = (text: string): boolean => !SEEN.test(text)
 
 // The ranges in CodeMirror's layers, all of them by where they start, those replaced or at a point that are drawn, whether
 // the human sees nothing on a line, and as the rules read them the pieces by where they start with the furthest end of each
-// and those before it, the hidden ranges joined where they touch and the span of each group. doc is the text they were made
-// for, null for a set made elsewhere
+// and those before it, the hidden ranges joined where they touch and the span of each group, its styles included, and the rules
+// drawn. doc is the text they were made for, null for a set made elsewhere
 type Layers = readonly (readonly Range<Decoration>[])[]
 type Drawn = { placed: Placed, start: number }
-type Index = { layers: Layers, doc: Text | null, all: readonly Placed[], drawn: readonly Drawn[], showsNothing: (line: Line) => boolean, pieces: readonly Placed[], reach: readonly number[], stretches: readonly Spot[], groups: ReadonlyMap<string, Spot> }
+type Index = { layers: Layers, doc: Text | null, all: readonly Placed[], drawn: readonly Drawn[], widgetAt: WidgetTest, showsNothing: (line: Line) => boolean, pieces: readonly Placed[], reach: readonly number[], stretches: readonly Spot[], around: Around }
 const indexes = new WeakMap<DecorationSet, Index>()
 
 const byStart = (a: Range<Decoration>, b: Range<Decoration>) => a.from - b.from || a.value.startSide - b.value.startSide
@@ -74,7 +78,7 @@ export function insideOf(ranges: readonly Spot[]): (spot: Spot) => boolean {
 
 function pieceOf(range: Range<Decoration>, order: number): Placed {
   const { from, to, value: { spec } } = range
-  return { from, to, widget: spec.widget !== undefined, task: spec.task === true, group: spec.group as string | undefined, edge: spec.edge as string | undefined, order, blank: spec.blank === true, range }
+  return { from, to, widget: spec.widget !== undefined, task: spec.task === true, group: spec.group as string | undefined, owner: spec.owner as string | undefined, edge: spec.edge as string | undefined, order, blank: spec.blank === true, range }
 }
 
 // The layers CodeMirror would keep the ranges in: each goes to the first whose last range it doesn't overlap
@@ -116,16 +120,24 @@ function placesOf(all: readonly Placed[]): Drawn[] {
 export const seenOn = (from: number) => (piece: Piece): boolean =>
   piece.widget && !piece.blank && (piece.to > from || piece.from >= from)
 
-// Whether the human sees nothing on a line: no widget on it, and nothing drawn by its text outside the hidden ranges
-function showsNothingOf(pieces: readonly Placed[]): (line: Line) => boolean {
+// Whether one of the widgets that touch a spot and draw something holds the test
+type WidgetTest = (spot: Spot, test: (widget: Piece) => boolean) => boolean
+function widgetsOf(pieces: readonly Placed[]): WidgetTest {
   const widgets = pieces.filter(piece => piece.widget && !piece.blank)
   const reach = reachOf(widgets)
+  return ({ from, to }, test) => {
+    for (let at = countOf(widgets.length, at => widgets[at].from <= to) - 1; at >= 0 && reach[at] >= from; at--) {
+      if (widgets[at].to >= from && test(widgets[at])) return true
+    }
+    return false
+  }
+}
+
+// Whether the human sees nothing on a line: no widget on it, and nothing drawn by its text outside the hidden ranges
+function showsNothingOf(pieces: readonly Placed[], widgetAt: WidgetTest): (line: Line) => boolean {
   const hidden = joined(pieces.filter(piece => !piece.widget || piece.blank), true)
   return line => {
-    const seen = seenOn(line.from)
-    for (let at = countOf(widgets.length, at => widgets[at].from <= line.to) - 1; at >= 0 && reach[at] >= line.from; at--) {
-      if (seen(widgets[at])) return false
-    }
+    if (widgetAt(line, seenOn(line.from))) return false
     let left = ''
     let at = line.from
     for (let i = countOf(hidden.length, i => hidden[i].to <= line.from); i < hidden.length && hidden[i].from < line.to; i++) {
@@ -147,7 +159,7 @@ function piecesOf(all: readonly Placed[], drawn: readonly Drawn[], doc: Text | n
   const byFrom = (some: Placed[]) => some.sort((a, b) => a.from - b.from)
   const moved = byFrom(pieces.map(asDrawn))
   if (!pieces.some(piece => piece.blank)) return moved
-  const showsNothing = showsNothingOf(moved)
+  const showsNothing = showsNothingOf(moved, widgetsOf(moved))
   const lines = new Map<number, boolean>()
   const hides = (piece: Placed) => {
     if (doc === null) return true
@@ -162,17 +174,23 @@ function piecesOf(all: readonly Placed[], drawn: readonly Drawn[], doc: Text | n
   return byFrom(pieces.map(piece => (piece.blank && hides(piece) ? { ...piece, widget: false } : asDrawn(piece))))
 }
 
-function indexed(layers: Layers, doc: Text | null): Index {
+// The rules drawn: one whose line break above is hidden is no line of its own on screen, and CodeMirror leaves it out
+function rulesOf(all: readonly Placed[], rules: Around['rules']): Around['rules'] {
+  if (rules.size === 0) return rules
+  const over = joined(all, true)
+  const isDrawn = ({ from }: Spot) => {
+    const before = over[countOf(over.length, at => over[at].from < from) - 1]
+    return before === undefined || before.to < from
+  }
+  return new Map([...rules].map(([owner, lines]) => [owner, lines.filter(isDrawn)]))
+}
+
+function indexed(layers: Layers, doc: Text | null, around: Around): Index {
   const all = layers.flat().map(pieceOf).sort((a, b) => a.from - b.from)
   const drawn = placesOf(all)
   const sorted = piecesOf(all, drawn, doc)
-  const groups = new Map<string, Spot>()
-  for (const { group, from, to } of sorted) {
-    if (group === undefined) continue
-    const span = groups.get(group)
-    groups.set(group, span === undefined ? { from, to } : { from: span.from, to: Math.max(span.to, to) })
-  }
-  return { layers, doc, all, drawn, showsNothing: showsNothingOf(sorted), pieces: sorted, reach: reachOf(sorted), stretches: joined(sorted.filter(piece => !piece.widget), true), groups }
+  const widgetAt = widgetsOf(sorted)
+  return { layers, doc, all, drawn, widgetAt, showsNothing: showsNothingOf(sorted, widgetAt), pieces: sorted, reach: reachOf(sorted), stretches: joined(sorted.filter(piece => !piece.widget), true), around: { ...around, rules: rulesOf(all, around.rules) } }
 }
 
 // The flat set that shows what a set of hidden ranges and widgets does
@@ -199,14 +217,14 @@ export function drawnOf(set: DecorationSet): DecorationSet {
 }
 
 // Joined layer by layer, since CodeMirror's own way to make a set of them all goes a call deeper for each
-function setOf(layers: Layers, doc: Text | null): DecorationSet {
+function setOf(layers: Layers, doc: Text | null, around: Around): DecorationSet {
   const set = RangeSet.join(layers.map(layer => Decoration.set(layer)))
-  indexes.set(set, indexed(layers, doc))
+  indexes.set(set, indexed(layers, doc, around))
   return set
 }
 
-// The set of hidden ranges and widgets in doc the rules read
-export const hiddenSet = (ranges: readonly Range<Decoration>[], doc: Text): DecorationSet => setOf(layersOf(ranges), doc)
+// The set of hidden ranges and widgets in doc the rules read, with what they read of the marks around them
+export const hiddenSet = (ranges: readonly Range<Decoration>[], doc: Text, around = nothing): DecorationSet => setOf(layersOf(ranges), doc, around)
 
 // Whether a widget that draws nothing stands over text of a line on which the human sees nothing else
 export const blankedOut = (set: DecorationSet, line: Line): boolean =>
@@ -214,13 +232,13 @@ export const blankedOut = (set: DecorationSet, line: Line): boolean =>
 
 // The set without what hides text within the line when the human sees nothing on it, so the line's own text shows
 export function bareLine(set: DecorationSet, line: Line): DecorationSet {
-  const { layers, doc, pieces, showsNothing } = indexOf(set)
+  const { layers, doc, pieces, around, showsNothing } = indexOf(set)
   if (!showsNothing(line)) return set
   const out = new Set(pieces.filter(piece => !piece.widget && piece.from >= line.from && piece.to <= line.to).map(({ range }) => range))
-  return setOf(layers.map(layer => layer.filter(range => !out.has(range))).filter(layer => layer.length > 0), doc)
+  return setOf(layers.map(layer => layer.filter(range => !out.has(range))).filter(layer => layer.length > 0), doc, around)
 }
 
-// A set made elsewhere is read once as CodeMirror answers it
+// A set made elsewhere is read once as CodeMirror answers it, its groups having no span
 function indexOf(set: DecorationSet): Index {
   let index = indexes.get(set)
   if (index === undefined) {
@@ -228,7 +246,7 @@ function indexOf(set: DecorationSet): Index {
     set.between(0, Infinity, (from, to, value) => {
       ranges.push(value.range(from, to))
     })
-    indexes.set(set, index = indexed(layersOf(ranges), null))
+    indexes.set(set, index = indexed(layersOf(ranges), null, nothing))
   }
   return index
 }
@@ -244,6 +262,9 @@ export function near(sets: readonly DecorationSet[], from: number, to: number): 
     return out.sort((a, b) => a.order - b.order)
   })
 }
+
+// Whether a widget that touches a spot and draws something holds the test
+export const widgetOn = (sets: readonly DecorationSet[], spot: Spot, test: (widget: Piece) => boolean): boolean => sets.some(set => indexOf(set).widgetAt(spot, test))
 
 // The stretch of hidden text pos touches, or pos alone. Every place in it draws at one spot on screen
 export function spotAt(sets: readonly DecorationSet[], pos: number): Spot {
@@ -265,8 +286,17 @@ export function spotAt(sets: readonly DecorationSet[], pos: number): Spot {
   return { from, to }
 }
 
-// The span of a group's hidden ranges and widgets, over every source
-export function hullOf(sets: readonly DecorationSet[], group: string): Spot {
-  const spans = sets.flatMap(set => indexOf(set).groups.get(group) ?? [])
-  return { from: Math.min(...spans.map(span => span.from)), to: Math.max(...spans.map(span => span.to)) }
+// The span of a group's marks, over every source, null when none tells it
+export function hullOf(sets: readonly DecorationSet[], group: string): Spot | null {
+  const spans = sets.flatMap(set => indexOf(set).around.groups.get(group) ?? [])
+  return spans.length === 0 ? null : { from: Math.min(...spans.map(span => span.from)), to: Math.max(...spans.map(span => span.to)) }
 }
+
+// Whether a rule of a hidden range's own plugin is drawn on a line of its element that from..to goes over. Another plugin's
+// there shows nothing of the element. Every place on that line is one on screen, where a caret rests after its text, so one
+// that starts there goes over it and one that ends as the line starts does not
+export const ruleOn = (sets: readonly DecorationSet[], piece: Piece, element: Spot, from: number, to: number): boolean => sets.some(set => {
+  const rules = indexOf(set).around.rules.get(piece.owner) ?? []
+  const rule = rules[countOf(rules.length, at => rules[at].from < element.from || rules[at].to < from)]
+  return rule !== undefined && rule.to <= element.to && rule.from < to
+})
