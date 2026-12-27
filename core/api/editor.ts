@@ -36,10 +36,14 @@ export const lineStyles = frozen(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'quote', '
 // Marks one plugin holds on one note, across its sets, and the sets they're in
 export const MAX_MARKS = 5000
 export const MAX_MARK_SETS = 16
-// What one plugin may have the drawer do in a second: marks drawn and note text read. Past either a call answers
-// throttled, so no plugin keeps the editor page busy
+// What one plugin may have the drawer do in a second: marks drawn, note text read and the page's time its edits take.
+// Past the first two such a call answers throttled and past the third an edit does, so no plugin keeps the editor page busy
 export const MARKS_PER_SECOND = 20_000
 export const READ_CHARS_PER_SECOND = 4 * 1024 * 1024
+// Time and not a count, since one letter costs half a millisecond in most notes and 60 in a line of a million characters.
+// The edit that passes it is done whole and the next is refused. An edit that answers the human never is: the first made
+// for the version a key's command named or a change of theirs left, within a second of it
+export const EDIT_MS_PER_SECOND = 100
 export const MAX_WIDGET_TEXT = 200
 export const MAX_BINDINGS = 64
 // Change sets the drawer keeps per instance to map late data. Data made for an older version is dropped or refused

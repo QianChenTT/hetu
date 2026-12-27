@@ -11,7 +11,7 @@ import { ComposeHold } from './compose-hold.ts'
 import { type CoreLink, OPEN_CALLS } from './link.ts'
 import { Refusal } from './refusal.ts'
 import type { SettingsValue } from './settings.ts'
-import { Spent } from './spent.ts'
+import { Answers, Spent } from './spent.ts'
 import type { Layout, LayoutOptions } from './layout/layout.ts'
 import { type Clicked, type UiHooks, UiPort } from './ui-port.ts'
 import type { ViewBody } from './views.ts'
@@ -36,8 +36,8 @@ export type Instance = {
   // Whether the human composes with an input method in the note's view, from the composition's start
   composing(): boolean
   // A plugin's edit as one transaction, kept apart in undo, with the cursor it places. The page's update then pushes it
-  // to versions. text() has it at once. With no cursor placed, the marks may be drawn on it and the caret settled only by
-  // the next frame, as setMarks draws
+  // to versions. text() has it at once. With no cursor placed, the marks are drawn on it and the caret settled by
+  // the next frame
   apply(changes: ChangeSet, plugin: string, selection?: { anchor: number, head: number }): void
   // Replaces the owner's set of that name, drawn by the next frame, or by a timer when none comes. Until then text() and
   // selection() go by those drawn
@@ -61,7 +61,7 @@ const unanswered: Reach = Object.freeze({ read: false, edit: false, uiRead: fals
 // A range of a note's text its editor draws, in the version it was drawn at, stamped in the order the page told them
 type Drawn = { version: number, from: number, to: number, stamp: number }
 
-// How long after the human's key a plugin's edit may still place the cursor in answer to it
+// How long after what the human did a plugin's edit may still answer it, by placing the cursor or past its budget
 export const ANSWER_MS = 1000
 // How long the drawer waits to ask again about a plugin's own reach the core did not answer, doubled at each busy
 // answer up to the cap, as a client backs off from HTTP 429 or gRPC RESOURCE_EXHAUSTED
@@ -88,6 +88,8 @@ type Connection = {
   // opened gets one closed
   readonly told: Set<string>
   readonly spent: Spent
+  // What the human did that an edit of its may answer past its budget
+  readonly answers: Answers
   // The last command the human invoked through its binding, which one edit may place the cursor in answer to: its note,
   // version and selection and when the key came. Any other key, a binding changed, a refused edit with a cursor and
   // ANSWER_MS gone close it, as a move of the caret or a change does at the edit. sent says the command went naming the
@@ -167,7 +169,7 @@ export class Drawer {
     if (held !== undefined) this.drop(held)
     const conn: Connection = {
       plugin, incarnation, port, bindings: new Map(), answering: null, keystream: false, viewports: false, ranges: new Map(), marked: new Set(), sets: new Map(), told: new Set(),
-      spent: new Spent(this.clock),
+      spent: new Spent(this.clock), answers: new Answers(this.clock, ANSWER_MS),
     }
     this.connections.set(plugin, conn)
     port.onmessage = event => {
@@ -238,11 +240,12 @@ export class Drawer {
     this.composeHold.release(instance)
   }
 
-  // A change the instance applied, already pushed to its versions
-  changed(instance: Instance, changes: ChangeSet): void {
+  // A change the instance applied, already pushed to its versions, by the human or not
+  changed(instance: Instance, changes: ChangeSet, human = false): void {
     const version = instance.versions.version
     const json = changes.toJSON()
     for (const conn of this.connections.values()) {
+      if (human) conn.answers.acted(instance.id, version)
       void this.tell(conn, instance, { topic: 'editor.changed', instance: instance.id, version, changes: json })
     }
   }
@@ -290,7 +293,9 @@ export class Drawer {
           ? { topic: 'editor.command', command, instance: open.id, ...at }
           : { topic: 'editor.command', command, instance: null }
         conn.port.postMessage(JSON.stringify(event(body)))
-        if (answering !== null && body.instance !== null) answering.sent = true
+        if (answering === null || body.instance === null) return
+        answering.sent = true
+        conn.answers.acted(answering.instance, answering.version)
       }
       this.withCurrentReach(conn.plugin, open?.path, send)
       return true
@@ -687,6 +692,9 @@ export class Drawer {
         const { selection } = call.args
         const asked = selection === undefined ? null : conn.answering
         if (selection !== undefined) conn.answering = null
+        // Told as the edit comes, since the human may act again while it waits. One that places the cursor always answers a
+        // key, or it is refused below
+        const answers = conn.answers.take(call.args.instance, call.args.version) || selection !== undefined
         const instance = await this.reached(plugin, call.args.instance, needs.edit)
         const changes = changesOf(call.args.changes)
         await this.waitOutComposition(plugin, instance, needs)
@@ -696,7 +704,7 @@ export class Drawer {
           if (instance.versions.version !== call.args.version) throw new Refusal('stale')
           if (JSON.stringify(instance.selection()) !== asked.selection) throw new Refusal('not-granted')
         }
-        return conn.spent.edit(selection !== undefined, () => {
+        return conn.spent.edit(answers, () => {
           const rebased = instance.versions.rebase(changes, call.args.version)
           if (rebased === 'stale') throw new Refusal('stale')
           if (selection !== undefined && !within(rebased, selection)) throw new Refusal('invalid')
