@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { benchSuite, hasPlugins } from './bench-page.ts'
-import { gridBench } from './grid-bench.ts'
+import { type Bench, gridBench } from './grid-bench.ts'
 
 // A window dragged by its head and a tab by itself in the bench's grid, by a real mouse, over real frames of another site
 
@@ -209,6 +209,22 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, a window dragged
     expect([(await said())[0], await focus()]).toEqual([CALLED_OFF, closed === LINKS ? 'note' : `window ${LINKS}`])
     await drop()
     expect((await windows()).sort()).toEqual([EDITOR, FILES, FOOTNOTES, LINKS].filter(each => each !== closed).sort())
+  })
+
+  it('calls the drag off as a view comes, which then stands in its place, and the let go after it moves nothing', async () => {
+    await open('grid-split')
+    await closeView(LINKS)
+    await expect.poll(windows).not.toContain(LINKS)
+    await still()
+    await take(await headOf(FILES), await part(FOOTNOTES, 0.5, 0.95))
+    expect(await dragging()).toBe('window')
+    await page().evaluate(() => (window as unknown as Bench).benchCall('links', 'view.open', { view: 'links' }))
+    await expect.poll(dragging).toBeNull()
+    await still()
+    const stands = await layout()
+    expect([(await said())[0], await focus(), (await windows()).sort()]).toEqual([CALLED_OFF, `window ${FILES}`, [EDITOR, FILES, FOOTNOTES, LINKS].sort()])
+    await drop()
+    expect(await layout()).toEqual(stands)
   })
 
   it('changes nothing by a let go outside the app’s window', async () => {
