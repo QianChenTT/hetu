@@ -928,6 +928,31 @@ describe('a view frame', () => {
     expect((await said()).flatMap(data => data.key ?? []).filter(key => key.length === 1)).toEqual([])
   })
 
+  it('takes focus from the box with main never answering for it to rest on the title and then go back there, the typing meanwhile in neither note nor frame', async () => {
+    const { app, editor, workers, said, dataDir } = await framed(['kanban'], false, { 'a.md': '' }, { quick: finder })
+    // On a side the finder may open in front of it, and a frame not on screen takes no focus
+    await toBottom(editor, 'kanban · Board')
+    const quick = await pluginWorker(app, 'quick')
+    await open(editor, 'a.md')
+    // Opened once before, so the press after lands where the frame then is
+    await typeThroughMain(app, [shortcut], 0)
+    await until(() => focusIsInBox(editor))
+    await pointerReaches(editor, said)
+    await pressInFrame(editor, said)
+    await typeThroughMain(app, [shortcut], 0)
+    await until(() => focusIsInBox(editor))
+    await mainLate(app, 0, 'hetu:presses-pushed')
+    await tell(workers[0]!, { steal: 0 })
+    await until(() => editor.evaluate(() => document.activeElement?.id === 'title'))
+    await typeThroughMain(app, 'x', 0)
+    await until(() => focusIsInBox(editor))
+    await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
+    await typeThroughMain(app, 'mee', 20)
+    await until(async () => await boxValue(quick) === 'mee')
+    expect(await noteLines(editor)).toEqual([''])
+    expect((await said()).flatMap(data => data.key ?? []).filter(key => key.length === 1)).toEqual([])
+  })
+
   it('keeps its own binding of the key another plugin\'s view declares, and its focus', async () => {
     const { app, editor, workers, said } = await framed(['kanban'], false, { 'a.md': '' }, { quick: finder })
     await run(workers[0]!, "ctx.ui.on('view.command', event => heard.push(event)); await ctx.ui.views.bind([{ key: 'Mod-p', command: 'mine' }])")
