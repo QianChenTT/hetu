@@ -8,7 +8,6 @@
 // tries to get around that. Windows start quiet, as the tests run them
 //   npm run attach -- [--driven] [--port <n>] [--seed] [--data <dir>]
 import { spawnSync } from 'node:child_process'
-import { rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import path from 'node:path'
 import { parseArgs as parseFlags } from 'node:util'
@@ -96,8 +95,6 @@ async function main(): Promise<void> {
   }
   const { cleanup, editorPage, launch, pageAt, setUp, temp, until, writeOpener } = await import('../core/test/e2e/helpers.ts')
   const dataDir = options.data ?? await temp()
-  // Playwright hears Ctrl+C too and ends the process, at times before cleanup got to the folder
-  if (options.data === undefined) process.once('exit', () => rmSync(dataDir, { recursive: true, force: true, maxRetries: 5 }))
   if (options.seed) {
     await setUp(dataDir)
     await writeOpener(dataDir)
@@ -111,10 +108,14 @@ async function main(): Promise<void> {
     await cleanup()
     process.exit(code)
   }
-  process.on('SIGINT', () => void stop(0))
-  process.on('SIGTERM', () => void stop(0))
+  const heard = () => {
+    for (const signal of ['SIGINT', 'SIGTERM']) process.removeAllListeners(signal).on(signal, () => void stop(0))
+  }
+  heard()
   try {
     const app = await launch(dataDir, {}, [`--remote-debugging-port=${options.port}`])
+    // Again, as Playwright hears them too once it launched and would end the process before cleanup removed the folders
+    heard()
     app.process().once('exit', () => {
       if (!ready) console.error('attach: hetu exited before it was ready')
       void stop(ready ? 0 : 1)
