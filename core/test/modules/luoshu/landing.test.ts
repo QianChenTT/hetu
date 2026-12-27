@@ -29,6 +29,8 @@ const disk = {
   // What another program does once the first rename of a temp file is refused, as Windows refuses one over a file held
   // open on exFAT and FAT32. Each later one goes through
   onRefused: null as null | (() => Promise<void>),
+  // What another program does once hetu has closed its claim on a new note's name
+  onClosed: null as null | (() => Promise<void>),
   // What another program does while a folder is opened to be synced
   onSync: null as null | (() => Promise<void>),
   // A volume that answers an open handle by its path
@@ -36,7 +38,7 @@ const disk = {
 }
 
 // Runs what another program does once
-async function once(hook: 'onTemp' | 'beforeRename' | 'onClaim' | 'beforeLanding' | 'afterLanding' | 'onRefused' | 'onSync'): Promise<void> {
+async function once(hook: 'onTemp' | 'beforeRename' | 'onClaim' | 'beforeLanding' | 'afterLanding' | 'onRefused' | 'onSync' | 'onClosed'): Promise<void> {
   const act = disk[hook]
   disk[hook] = null
   await act?.()
@@ -52,6 +54,13 @@ vi.mock('node:fs/promises', async original => {
       if (args[1] === 'wx' && temp(args[0])) await once('onTemp')
       if (String(args[1]).startsWith('wx') && !temp(args[0])) await once('onClaim')
       if (args[1] === 'r' && (await handle.stat()).isDirectory()) await once('onSync')
+      if (args[1] === 'wx+' && !temp(args[0])) {
+        const close = handle.close.bind(handle)
+        handle.close = async () => {
+          await close()
+          await once('onClosed')
+        }
+      }
       if (disk.handlesByPath && args[1] === 'wx+') {
         const name = String(args[0])
         handle.stat = ((options: { bigint: true }) => real.stat(name, options)) as unknown as typeof handle.stat
@@ -101,7 +110,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  Object.assign(disk, { onTemp: null, noLinks: false, keepTemp: false, renameFails: false, beforeRename: null, onClaim: null, beforeLanding: null, afterLanding: null, onRefused: null, onSync: null, handlesByPath: false })
+  Object.assign(disk, { onTemp: null, noLinks: false, keepTemp: false, renameFails: false, beforeRename: null, onClaim: null, beforeLanding: null, afterLanding: null, onRefused: null, onSync: null, onClosed: null, handlesByPath: false })
   for (const made of live.splice(0)) made.close()
   await rm(base, { recursive: true, force: true })
 })
@@ -347,12 +356,33 @@ describe('on a volume with no hard links', () => {
     await rename(path.join(base, 'theirs'), at(...name))
   }
 
-  it.each([['in place', inPlace], ['by a file of its own', swapped]])('refuses stale and leaves what another program writes %s at the name once it is claimed', async (_how, other) => {
+  // As a program does that first renames the file it replaces away, which Windows allows while hetu holds it open
+  const swappedAway = (...name: string[]) => async () => {
+    await rename(at(...name), path.join(base, 'away'))
+    await swapped(...name)()
+  }
+
+  it.each([['in place', inPlace], ['by a file of its own, the claim renamed away first', swappedAway]])('refuses stale and leaves what another program writes %s at the name once it is claimed', async (_how, other) => {
     disk.noLinks = true
     disk.onClaim = other('box', 'n.md')
     expect(await write(opened(), 'box/n.md', 'MINE')).toEqual(stale)
     expect(await names('box')).toEqual(['n.md'])
     expect(await readFile(at('box', 'n.md'), 'utf8')).toBe('OTHER')
+  })
+
+  // Windows refuses the other program's rename over the claim while hetu holds it open, so that program is told and
+  // keeps its file. Elsewhere the rename goes through and its text stays at the name
+  it('loses no file another program renames straight over the claim', async () => {
+    disk.noLinks = true
+    let other = ''
+    disk.onClaim = async () => {
+      other = await swapped('box', 'n.md')().then(() => 'saved', err => (err as NodeJS.ErrnoException).code ?? '')
+    }
+    const answer = await write(opened(), 'box/n.md', 'MINE')
+    expect({ other, answer }).toEqual(onWindows ? { other: 'EPERM', answer: { version: sha('MINE') } } : { other: 'saved', answer: stale })
+    expect(await names('box')).toEqual(['n.md'])
+    expect(await readFile(at('box', 'n.md'), 'utf8')).toBe(onWindows ? 'MINE' : 'OTHER')
+    if (onWindows) expect(await readFile(path.join(base, 'theirs'), 'utf8')).toBe('OTHER')
   })
 
   it('refuses a move stale, both notes left, when another program writes into the to end once it is claimed', async () => {
@@ -397,10 +427,14 @@ describe('on a volume with no hard links', () => {
     expect(await readFile(at('box', 'n.md'), 'utf8')).toBe('MINE')
   })
 
-  it.each([['in place', inPlace], ['by a file of its own', swapped]])('refuses stale and leaves what another program writes %s between a refused rename and the next', async (_how, other) => {
+  it.each([['in place', inPlace], ['by a file of its own', swapped]])('refuses stale and leaves what another program writes %s once the claim is closed after a refused rename', async (_how, other) => {
     disk.noLinks = true
-    disk.onRefused = other('box', 'n.md')
+    disk.onRefused = async () => {
+      disk.onClosed = other('box', 'n.md')
+    }
     expect(await write(opened(), 'box/n.md', 'MINE')).toEqual(stale)
+    expect(disk.onRefused).toBeNull()
+    expect(disk.onClosed).toBeNull()
     expect(await names('box')).toEqual(['n.md'])
     expect(await readFile(at('box', 'n.md'), 'utf8')).toBe('OTHER')
   })
