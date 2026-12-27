@@ -6,7 +6,9 @@ import type { Mark } from '../api/editor.ts'
 // never without its marker. A note's lines are told by their text, so each has its own
 
 // Without what indenting and commenting put on a line
-const bare = (line: string) => line.replace(/<!-- ?| ?-->/g, '').trim()
+const opened = (line: string) => line.split('<!--').map((part, i) => (i > 0 && part.startsWith(' ') ? part.slice(1) : part))
+const closed = (part: string) => part.split('-->').map((piece, i, all) => (i < all.length - 1 && piece.endsWith(' ') ? piece.slice(0, -1) : piece)).join('')
+const bare = (line: string) => opened(line).map(closed).join('').trim()
 // The letters of a line, which stay the same when only a marker of it goes
 const letters = (line: string) => line.replace(/[^\p{L}\p{N}]/gu, '')
 type Element = { lines: number[], hidden: number[], shows: boolean, gaps: boolean }
