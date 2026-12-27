@@ -396,7 +396,7 @@ async function letIn(box: Rect | null = null) {
   const title = {}
   // What a press lands on, the frame unless a test points elsewhere
   const under = { at: element as object }
-  const page = { body, activeElement: body as object | null, createElement: () => made.shift(), elementFromPoint: () => under.at }
+  const page = { body, activeElement: body as object | null, createElement: (): object | undefined => made.shift(), elementFromPoint: () => under.at }
   vi.stubGlobal('document', page)
   vi.stubGlobal('getComputedStyle', (of: { hidden?: boolean }) => ({ display: of.hidden === true ? 'none' : 'block', position: 'absolute', pointerEvents: 'auto', visibility: 'visible', overflowX: 'hidden', overflowY: 'hidden', contain: 'paint', zIndex: '1' }))
   const link = { call: async () => ({ ok: true, result: { url } }) } as unknown as CoreLink
@@ -457,7 +457,7 @@ async function letIn(box: Rect | null = null) {
   // Main's answer to the page's last ask, the last press it pushed the one named, by default the last of all
   const answer = (n = presses) => frames.answered({ ask: asked.at(-1), n })
   const settle = () => vi.advanceTimersByTime(0)
-  return { frames, page, told, seen, moved, placed, view, move, press, element, second, body, note, title, shows, at, asked, thefts, human, answer, settle, used }
+  return { frames, page, under, told, seen, moved, placed, view, move, press, element, second, body, note, title, shows, at, asked, thefts, human, answer, settle, used }
 }
 
 describe('what main is told as focus moves', () => {
@@ -848,12 +848,12 @@ describe('a frame holding focus with no press seen', () => {
     made.move(made.element)
     made.press(made.second)
     made.answer()
-    expect(made.thefts).toEqual(['note'])
+    expect(made.thefts).toEqual(['title'])
     vi.advanceTimersByTime(10)
     made.move(made.second)
     vi.advanceTimersByTime(1000)
     expect(made.at()).toBe('second')
-    expect(made.thefts).toEqual(['note'])
+    expect(made.thefts).toEqual(['title'])
   })
 
   it('has main asked again for another frame that took focus since, whose press comes after the answer', async () => {
@@ -915,8 +915,10 @@ describe('a frame holding focus with no press seen', () => {
     made.answer()
     expect(made.asked).toEqual([1, 2])
     made.answer()
-    expect(made.thefts).toEqual(['note'])
-    expect(made.at()).toBe('note')
+    // With the press the last thing the human did, focus rests on the title and the note gets no key meant for that frame
+    const end = heard === 'a press in the first' ? 'title' : 'note'
+    expect(made.thefts).toEqual([end])
+    expect(made.at()).toBe(end)
   })
 
   it('is not asked for as the human presses in another frame, whose press the page hears before focus leaves this one', async () => {
@@ -1294,12 +1296,12 @@ describe('focus that comes too late for the press in its frame', () => {
     expect(made.thefts).toEqual(['note'])
   })
 
-  it('is no late one in a frame beside the one pressed', async () => {
+  it('rests on the title in a frame beside the one pressed, whose press brought it no focus', async () => {
     const made = await pressedLong()
     made.frames.place('board', 'w1', 'board', null)
     await vi.advanceTimersByTimeAsync(0)
     lands({ ...made, element: made.second })
-    expect(made.thefts).toEqual(['note'])
+    expect(made.thefts).toEqual(['title'])
   })
 
   it('is no late one once the press brought focus in, which the frame gave up and took again', async () => {
@@ -1308,6 +1310,305 @@ describe('focus that comes too late for the press in its frame', () => {
     made.move(made.body)
     made.settle()
     lands(made)
+    expect(made.thefts).toEqual(['note'])
+  })
+})
+
+describe('focus taken from the frame the human pressed last (EP-23.58)', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+  type Made = Awaited<ReturnType<typeof letIn>>
+  // The first frame was pressed, then the note, long enough ago for both to be spent
+  const twoFrames = async (): Promise<Made> => {
+    const made = await letIn({ left: 0, top: 0, width: 300, height: 400 })
+    made.frames.place('board', 'w1', 'board', { left: 300, top: 0, width: 300, height: 400 })
+    await vi.advanceTimersByTimeAsync(0)
+    made.press(made.note)
+    made.move(made.note)
+    vi.advanceTimersByTime(FOCUS_GRACE_MS + 1)
+    return made
+  }
+  // Then the second frame, which got focus by that press and was let in
+  const inSecond = async (): Promise<Made> => {
+    const made = await twoFrames()
+    made.press(made.second)
+    made.move(made.second, null)
+    made.settle()
+    expect(made.told.at(-1)).toBe(url)
+    return made
+  }
+  // The first frame takes focus with the page hearing nothing, and main answers as the page looks
+  const steals = (made: Made) => {
+    made.page.activeElement = made.element
+    vi.advanceTimersByTime(FOCUS_WATCH_MS)
+    made.answer()
+  }
+  // The same from the page's own document, which the page hears
+  const takes = (made: Made) => {
+    made.move(made.element, null)
+    made.settle()
+    made.answer()
+  }
+  const ends = (made: Made, at: 'title' | 'note', thefts: string[] = [at]) => {
+    vi.advanceTimersByTime(1000)
+    expect(made.at()).toBe(at)
+    expect(made.thefts).toEqual(thefts)
+    expect(made.told.at(-1)).toBe(null)
+  }
+
+  it.each([0, 20, 150, 4000, 600_000])('goes to the title %i ms after its press and stays there, no frame let in, the frame that took it told once', async after => {
+    const made = await inSecond()
+    vi.advanceTimersByTime(after)
+    steals(made)
+    expect(made.at()).toBe('title')
+    ends(made, 'title')
+  })
+
+  // hetu's window made smaller leaves the view pressed no room, so it waits with nothing done by the human
+  it('goes to the title too once the view pressed waits for room, whose own frame gets nothing either', async () => {
+    // The frames here are plain objects, which lack what a frame that waits is drawn with
+    const waits = async () => {
+      vi.stubGlobal('HTMLElement', class {})
+      const made = await inSecond()
+      Object.assign(made.second, { classList: { add() {}, remove() {} } })
+      made.frames.showWaiting('w1', { left: 0, top: 0, width: 60, height: 80 }, 1)
+      expect(made.told.at(-1)).toBe(null)
+      return made
+    }
+    const made = await waits()
+    steals(made)
+    ends(made, 'title')
+    // Focus still in the frame that waits, as one that asks for it has it
+    const own = await waits()
+    vi.advanceTimersByTime(FOCUS_WATCH_MS)
+    own.answer()
+    vi.advanceTimersByTime(1000)
+    expect([own.at(), own.told.at(-1)]).toEqual(['title', null])
+  })
+
+  it('goes to the title each time it is taken, whatever was typed there meanwhile, the second using the activation up', async () => {
+    const made = await inSecond()
+    steals(made)
+    expect(made.used).toHaveLength(0)
+    made.human.acts += 3
+    steals(made)
+    expect(made.used).toHaveLength(1)
+    ends(made, 'title', ['title', 'title'])
+  })
+
+  it.each([60, 300, 450, 900])('goes to the title with main %i ms late, whatever is typed there meanwhile', async late => {
+    const made = await inSecond()
+    made.page.activeElement = made.element
+    vi.advanceTimersByTime(2 * FOCUS_WATCH_MS)
+    expect(made.at()).toBe('title')
+    made.human.acts++
+    vi.advanceTimersByTime(late)
+    made.answer()
+    ends(made, 'title')
+  })
+
+  it('goes to the title with the frame that took it holding it again as the answer comes, a key typed on the title before', async () => {
+    const made = await inSecond()
+    made.page.activeElement = made.element
+    vi.advanceTimersByTime(2 * FOCUS_WATCH_MS)
+    made.human.acts++
+    made.page.activeElement = made.element
+    made.answer()
+    ends(made, 'title')
+  })
+
+  it('goes to the title once main dropped a key headed for the frame that took it', async () => {
+    const made = await inSecond()
+    made.page.activeElement = made.element
+    // As the page counts each key main dropped
+    made.human.acts++
+    made.frames.keyDropped()
+    expect(made.at()).toBe('title')
+    ends(made, 'title')
+  })
+
+  it('goes to the title when the frame pressed takes it back by itself, from the frame that took it or from the title', async () => {
+    const made = await inSecond()
+    made.page.activeElement = made.element
+    vi.advanceTimersByTime(FOCUS_WATCH_MS)
+    made.page.activeElement = made.second
+    made.answer()
+    made.answer()
+    ends(made, 'title', made.thefts)
+    const again = await inSecond()
+    steals(again)
+    again.move(again.second, null)
+    again.settle()
+    again.answer()
+    ends(again, 'title', ['title', 'title'])
+  })
+
+  it('goes to the title after a second press in the frame as it held focus', async () => {
+    const made = await inSecond()
+    vi.advanceTimersByTime(1000)
+    made.press(made.second)
+    steals(made)
+    ends(made, 'title')
+  })
+
+  it.each([
+    ['its view closed', ({ frames }: Made) => frames.remove('w1', false)],
+    ['its view hidden', ({ frames }: Made) => frames.place('board', 'w1', 'board', null)],
+    ['focus on nothing, as when the frame that took it closed at once', ({ move, body, settle }: Made) => {
+      move(body, null)
+      settle()
+    }],
+  ])('goes to the title with %s, the human having done nothing', async (_what, does) => {
+    const made = await inSecond()
+    does(made)
+    takes(made)
+    ends(made, 'title')
+  })
+
+  // The page counts the key as an act, by main's word of it
+  const since: [string, (made: Made) => void][] = [
+    ['typed a key in it', ({ human }) => void human.acts++],
+    ['pressed in the page, which main has yet to push', ({ frames }) => frames.pagePressed()],
+    ['pressed in the page', ({ press, note }) => press(note)],
+    ['moved focus to the note', ({ move, note }) => move(note)],
+  ]
+  it.each(since)('goes to the note as before once the human %s', async (_what, does) => {
+    const made = await inSecond()
+    does(made)
+    steals(made)
+    ends(made, 'note')
+  })
+
+  it('goes to the note as before once the page itself moved focus there from the frame', async () => {
+    const made = await inSecond()
+    made.move(made.note, 'rest')
+    steals(made)
+    ends(made, 'note')
+  })
+
+  it.each([['moved focus to the note', 'human'], ['had the page move it there', 'rest']] as const)('goes to the note as before once the human %s from the title', async (_what, by) => {
+    const made = await inSecond()
+    steals(made)
+    made.move(made.note, by)
+    steals(made)
+    ends(made, 'note', ['title', 'note'])
+  })
+
+  it('goes to the note as before once the human pressed on the title it rested on', async () => {
+    const made = await inSecond()
+    steals(made)
+    made.frames.pagePressed()
+    steals(made)
+    ends(made, 'note', ['title', 'note'])
+  })
+
+  it('goes to the note as before when a third frame takes it once the core moved focus into another frame than the one pressed', async () => {
+    const made = await inSecond()
+    const third = { ...made.second }
+    made.page.createElement = () => third
+    made.frames.place('graph', 'v2', 'graph', { left: 600, top: 0, width: 300, height: 400 })
+    await vi.advanceTimersByTimeAsync(0)
+    made.frames.focusFrame('v1')
+    made.settle()
+    made.page.activeElement = third
+    vi.advanceTimersByTime(FOCUS_WATCH_MS)
+    made.answer()
+    ends(made, 'note')
+  })
+
+  it('goes to the note as before after a key typed in the frame its press gave focus back to from the title', async () => {
+    const made = await twoFrames()
+    made.move(made.element, null)
+    vi.advanceTimersByTime(FOCUS_WATCH_MS)
+    made.press(made.second)
+    made.move(made.second, null)
+    vi.advanceTimersByTime(1)
+    expect(made.told.at(-1)).toBe(url)
+    made.human.acts++
+    made.answer()
+    vi.advanceTimersByTime(0)
+    steals(made)
+    ends(made, 'note', ['second', 'note'])
+  })
+
+  // The page stands still as the press brings focus in, so it never sees it there
+  it.each([0, 60, 300])('goes to the title when the page never saw it in the frame pressed, that press and the answer %i ms late', async late => {
+    const made = await twoFrames()
+    made.move(made.element, null)
+    vi.advanceTimersByTime(2 * FOCUS_WATCH_MS)
+    expect(made.at()).toBe('title')
+    made.move(made.element, null)
+    vi.advanceTimersByTime(late)
+    made.press(made.second)
+    made.human.acts++
+    made.answer()
+    ends(made, 'title')
+  })
+
+  it('goes on from the note to the title when the press is heard after the page gave the focus back, even with a key typed between', async () => {
+    const made = await twoFrames()
+    // Answered on the ask made before the press, whose push comes after
+    takes(made)
+    expect(made.at()).toBe('note')
+    vi.advanceTimersByTime(80)
+    made.human.acts++
+    // The window's own blur comes late and says of no move
+    made.frames.focusMoved()
+    made.press(made.second)
+    expect(made.at()).toBe('title')
+    ends(made, 'title', ['note'])
+  })
+
+  it('goes on to the title when main was silent and the press is heard only after', async () => {
+    const made = await twoFrames()
+    made.move(made.element, null)
+    vi.advanceTimersByTime(600)
+    expect(made.at()).toBe('note')
+    vi.advanceTimersByTime(300)
+    made.press(made.second)
+    ends(made, 'title', ['note'])
+  })
+
+  it('goes to the title and is recorded again when the frame took it from the note once more before the press in the other is heard', async () => {
+    const made = await twoFrames()
+    takes(made)
+    made.settle()
+    made.move(made.element, null)
+    made.press(made.second)
+    expect(made.at()).toBe('frame')
+    made.settle()
+    made.answer()
+    ends(made, 'title', ['note', 'title'])
+  })
+
+  it('stays in the note on a press heard once the human pressed there since, or 5 s after the page gave it back', async () => {
+    const back = async () => {
+      const made = await twoFrames()
+      takes(made)
+      expect(made.at()).toBe('note')
+      return made
+    }
+    const pressed = await back()
+    pressed.frames.pagePressed()
+    pressed.press(pressed.second)
+    expect(pressed.at()).toBe('note')
+    const later = await back()
+    vi.advanceTimersByTime(THEFTS_WITHIN_MS + 1)
+    later.press(later.second)
+    expect(later.at()).toBe('note')
+  })
+
+  it('stays with the frame a press in time brought it into just after the page gave it back to the note', async () => {
+    const made = await twoFrames()
+    takes(made)
+    made.press(made.second)
+    vi.advanceTimersByTime(10)
+    made.move(made.second, null)
+    vi.advanceTimersByTime(1000)
+    expect(made.at()).toBe('second')
+    expect(made.told.at(-1)).toBe(url)
     expect(made.thefts).toEqual(['note'])
   })
 })
