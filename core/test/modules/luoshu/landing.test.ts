@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { link, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises'
+import { link, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -16,10 +16,21 @@ const disk = {
   noLinks: false,
   // An unlink of a temp file that fails, as a crash right after the link leaves it
   keepTemp: false,
-  // A rename of a temp file that fails
+  // A rename of a write's own temp file that fails
   renameFails: false,
   // What another program does right before a rename of any other file
   beforeRename: null as null | (() => Promise<void>),
+  // What another program does right after a create of a name that is no temp file's, the claim on a new note's name
+  onClaim: null as null | (() => Promise<void>),
+  // What another program does right before the rename of a temp file, after every look at the claim
+  beforeLanding: null as null | (() => Promise<void>),
+}
+
+// Runs what another program does once
+async function once(hook: 'onTemp' | 'beforeRename' | 'onClaim' | 'beforeLanding'): Promise<void> {
+  const act = disk[hook]
+  disk[hook] = null
+  await act?.()
 }
 
 vi.mock('node:fs/promises', async original => {
@@ -29,11 +40,8 @@ vi.mock('node:fs/promises', async original => {
     ...real,
     open: (async (...args: Parameters<typeof real.open>) => {
       const handle = await real.open(...args)
-      if (args[1] === 'wx' && temp(args[0]) && disk.onTemp !== null) {
-        const run = disk.onTemp
-        disk.onTemp = null
-        await run()
-      }
+      if (args[1] === 'wx' && temp(args[0])) await once('onTemp')
+      if (String(args[1]).startsWith('wx') && !temp(args[0])) await once('onClaim')
       return handle
     }) as typeof real.open,
     link: (async (from: string, to: string) => {
@@ -45,12 +53,8 @@ vi.mock('node:fs/promises', async original => {
       return real.unlink(file)
     }) as typeof real.unlink,
     rename: (async (from: string, to: string) => {
-      if (disk.renameFails && temp(from)) throw Object.assign(new Error('refused'), { code: 'EIO' })
-      if (!temp(from) && disk.beforeRename !== null) {
-        const act = disk.beforeRename
-        disk.beforeRename = null
-        await act()
-      }
+      if (disk.renameFails && temp(from) && !from.endsWith('.kept.hetu-tmp')) throw Object.assign(new Error('refused'), { code: 'EIO' })
+      await once(temp(from) ? 'beforeLanding' : 'beforeRename')
       return real.rename(from, to)
     }) as typeof real.rename,
   }
@@ -74,7 +78,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  Object.assign(disk, { onTemp: null, noLinks: false, keepTemp: false, renameFails: false, beforeRename: null })
+  Object.assign(disk, { onTemp: null, noLinks: false, keepTemp: false, renameFails: false, beforeRename: null, onClaim: null, beforeLanding: null })
   for (const made of live.splice(0)) made.close()
   await rm(base, { recursive: true, force: true })
 })
@@ -103,8 +107,23 @@ async function write(luoshu: Luoshu, file: string, text: string, baseVersion?: s
   }
 }
 
+// A move through prepare and perform, a refusal back as { refused }
+async function move(luoshu: Luoshu, from: string, to: string): Promise<unknown> {
+  const call: Call = {
+    callId: `c${++n}`, caller: { kind: 'plugin', id: 'beta', half: 'worker', incarnation: 1 }, root: { kind: 'plugin', id: 'beta', half: 'worker', incarnation: 1 }, action: 'luoshu.move',
+    args: { from, to }, deadline: Date.now() + TEST_BODY, judge: () => ({ code: 'not-granted' }),
+  }
+  const prepared = await luoshu.provider.prepare(call) as Prepared
+  try {
+    return await luoshu.provider.perform(call, prepared)
+  } catch (err) {
+    return { refused: err }
+  }
+}
+
 const at = (...names: string[]) => path.join(folder, ...names)
-const names = async (...dir: string[]) => (await readdir(at(...dir))).sort()
+// Past the ._ files macOS keeps attributes in on a volume that has no place for them, so this file runs on exFAT too
+const names = async (...dir: string[]) => (await readdir(at(...dir))).filter(name => !name.startsWith('._')).sort()
 const until = async (check: () => Promise<boolean>) => {
   for (const begun = Date.now(); !(await check()); await new Promise(resolve => setTimeout(resolve, 20))) {
     if (Date.now() - begun > 5000) throw new Error('timed out')
@@ -284,16 +303,10 @@ describe('on a volume with no hard links', () => {
     disk.beforeRename = async () => {
       other = await writeFile(at('TAKEN.md'), 'OTHER', { flag: 'wx' }).then(() => 'made', err => (err as NodeJS.ErrnoException).code ?? '')
     }
-    const luoshu = opened()
-    const call: Call = {
-      callId: `c${++n}`, caller: { kind: 'plugin', id: 'beta', half: 'worker', incarnation: 1 }, root: { kind: 'plugin', id: 'beta', half: 'worker', incarnation: 1 }, action: 'luoshu.move',
-      args: { from: 'box/m.md', to: 'taken.md' }, deadline: Date.now() + TEST_BODY, judge: () => ({ code: 'not-granted' }),
-    }
-    const prepared = await luoshu.provider.prepare(call) as Prepared
-    expect(await luoshu.provider.perform(call, prepared)).toBeNull()
+    expect(await move(opened(), 'box/m.md', 'taken.md')).toBeNull()
     // The other program's create found the name taken, so no note of its was there to replace
     expect(other).toBe('EEXIST')
-    expect((await readdir(folder)).sort()).toEqual(['box', 'taken.md'])
+    expect(await names()).toEqual(['box', 'taken.md'])
     expect(await readFile(at('taken.md'), 'utf8')).toBe('OWN')
   })
 
@@ -302,5 +315,90 @@ describe('on a volume with no hard links', () => {
     disk.renameFails = true
     expect(await write(opened(), 'box/n.md', 'MINE')).toMatchObject({ refused: { code: 'EIO' } })
     expect(await names('box')).toEqual([])
+  })
+
+  // Another program opens the empty file at the claimed name and writes into it, or saves a file of its own over it
+  const inPlace = (...name: string[]) => () => writeFile(at(...name), 'OTHER')
+  const swapped = (...name: string[]) => async () => {
+    await writeFile(path.join(base, 'theirs'), 'OTHER')
+    await rename(path.join(base, 'theirs'), at(...name))
+  }
+
+  it.each([['in place', inPlace], ['by a file of its own', swapped]])('refuses stale and leaves what another program writes %s at the name once it is claimed', async (_how, other) => {
+    disk.noLinks = true
+    disk.onClaim = other('box', 'n.md')
+    expect(await write(opened(), 'box/n.md', 'MINE')).toEqual(stale)
+    expect(await names('box')).toEqual(['n.md'])
+    expect(await readFile(at('box', 'n.md'), 'utf8')).toBe('OTHER')
+  })
+
+  it('refuses a move stale, both notes left, when another program writes into the to end once it is claimed', async () => {
+    disk.noLinks = true
+    await writeFile(at('box', 'm.md'), 'OWN')
+    disk.onClaim = inPlace('taken.md')
+    expect(await move(opened(), 'box/m.md', 'taken.md')).toEqual(stale)
+    expect(await names('box')).toEqual(['m.md'])
+    expect(await readFile(at('box', 'm.md'), 'utf8')).toBe('OWN')
+    expect(await readFile(at('taken.md'), 'utf8')).toBe('OTHER')
+  })
+
+  it('leaves what another program writes into the claimed name when the rename onto it fails', async () => {
+    disk.noLinks = true
+    disk.renameFails = true
+    disk.onClaim = inPlace('box', 'n.md')
+    expect(await write(opened(), 'box/n.md', 'MINE')).toHaveProperty('refused')
+    expect(await names('box')).toEqual(['n.md'])
+    expect(await readFile(at('box', 'n.md'), 'utf8')).toBe('OTHER')
+  })
+
+  it.each([['in place', inPlace], ['by a file of its own', swapped]])('gives back what another program writes %s right before the claim is taken back', async (_how, other) => {
+    disk.noLinks = true
+    disk.renameFails = true
+    let ran = false
+    disk.beforeRename = async () => {
+      ran = true
+      await other('box', 'n.md')()
+    }
+    expect(await write(opened(), 'box/n.md', 'MINE')).toMatchObject({ refused: { code: 'EIO' } })
+    expect(ran).toBe(true)
+    expect(await names('box')).toEqual(['n.md'])
+    expect(await readFile(at('box', 'n.md'), 'utf8')).toBe('OTHER')
+  })
+
+  // Windows without POSIX renames refuses a rename over a file held open, so there the look before it is the last one
+  describe.runIf(!onWindows)('when another program writes into the claimed name after the last look at it', () => {
+    it.each(['MINE', ''])('puts its text back and refuses a new note of %j stale', async text => {
+      disk.noLinks = true
+      disk.beforeLanding = inPlace('box', 'n.md')
+      expect(await write(opened(), 'box/n.md', text)).toEqual(stale)
+      expect(await names('box')).toEqual(['n.md'])
+      expect(await readFile(at('box', 'n.md'), 'utf8')).toBe('OTHER')
+    })
+
+    it('puts its text back and the moved note back at its from end', async () => {
+      disk.noLinks = true
+      await writeFile(at('box', 'm.md'), 'OWN')
+      disk.beforeRename = inPlace('taken.md')
+      expect(await move(opened(), 'box/m.md', 'taken.md')).toEqual(stale)
+      expect(await names('box')).toEqual(['m.md'])
+      expect(await readFile(at('box', 'm.md'), 'utf8')).toBe('OWN')
+      expect(await names()).toEqual(['box', 'taken.md'])
+      expect(await readFile(at('taken.md'), 'utf8')).toBe('OTHER')
+    })
+
+    it('fails a move with no refusal and removes no text when a third note took the from end meanwhile', async () => {
+      disk.noLinks = true
+      await writeFile(at('box', 'm.md'), 'OWN')
+      disk.beforeRename = async () => {
+        await writeFile(at('taken.md'), 'OTHER')
+        disk.onClaim = () => writeFile(at('box', 'm.md'), 'THIRD')
+      }
+      expect(await move(opened(), 'box/m.md', 'taken.md')).toEqual({ refused: expect.any(Error) })
+      expect(await readFile(at('box', 'm.md'), 'utf8')).toBe('THIRD')
+      expect(await readFile(at('taken.md'), 'utf8')).toBe('OWN')
+      const kept = (await names()).filter(name => name.endsWith('.kept.hetu-tmp'))
+      expect(kept).toHaveLength(1)
+      expect(await readFile(at(kept[0]), 'utf8')).toBe('OTHER')
+    })
   })
 })
