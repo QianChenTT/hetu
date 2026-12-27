@@ -60,7 +60,7 @@ describe('the core key Arrange in the editor page', () => {
     const before = drawn()
     expect(press('\\').defaultPrevented).toBe(true)
     fromMain('arrange')
-    await new Promise(resolve => setTimeout(resolve, 20))
+    await new Promise(resolve => setTimeout(resolve, 20)) // Nothing says that no call came, and one the key made would be sent within a turn or two
     expect(calls).toEqual([])
     expect(drawn()).toBe(before)
   })
