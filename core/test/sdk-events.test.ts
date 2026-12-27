@@ -110,14 +110,91 @@ describe('events through the SDK', () => {
   it('subscribes again once when the bus ends a subscription and reports the refusal', async () => {
     const { router, ctx, gate, pluginsManager, subscribes } = await listening()
     const ended: { refused: Refused, topics: string[] }[] = []
-    await ctx.events.on('luoshu.changed', () => {}, { onEnded: (refused, topics) => { ended.push({ refused, topics }) } })
+    const resyncs: string[][] = []
+    await ctx.events.on('luoshu.changed', () => {}, {
+      onEnded: (refused, topics) => { ended.push({ refused, topics }) },
+      onResync: topics => { resyncs.push(topics) },
+    })
     gate.grants.search = [{ type: 'luoshu.read', paths: ['**'] }]
     pluginsManager.current = 2
     router.changed()
     await until(() => ended.length === 1)
     expect(ended[0].refused.code).toBe('not-granted')
     expect(ended[0].topics).toEqual(['luoshu.changed'])
+    expect(resyncs).toEqual([])
     expect(subscribes()).toEqual([['luoshu.changed'], ['luoshu.changed']])
+  })
+
+  it('calls onResync once per gap, after the subscription taken again hears events, and never for a first subscribe', async () => {
+    const { router, ctx, publish, subscribes } = await listening()
+    const seen: string[] = []
+    const resyncs: string[][] = []
+    const other: string[][] = []
+    await ctx.events.on('luoshu.changed', event => { seen.push(event.path!) }, {
+      onResync: topics => {
+        resyncs.push(topics)
+        // Heard only if the bus already holds the new subscription
+        void publish(`notes/gap-${resyncs.length}.md`)
+      },
+    })
+    await ctx.events.on(['luoshu.changed', 'luoshu.outside'], () => {}, { onResync: topics => { other.push(topics) } })
+    await tick(30) // a call that must not come would be here by now, in-process it takes a few ms
+    expect(resyncs).toEqual([])
+    expect(other).toEqual([])
+    router.revokeAll()
+    await until(() => seen.length === 1)
+    router.revokeAll()
+    await until(() => seen.length === 2)
+    await tick(30) // a call that must not come would be here by now, in-process it takes a few ms
+    expect(seen).toEqual(['notes/gap-1.md', 'notes/gap-2.md'])
+    expect(resyncs).toEqual([['luoshu.changed'], ['luoshu.changed']])
+    expect(other).toEqual([['luoshu.changed', 'luoshu.outside'], ['luoshu.changed', 'luoshu.outside']])
+    expect(subscribes()).toHaveLength(4)
+  })
+
+  it('leaves onResync to the events.dropped that follows when the subscription taken again stands', async () => {
+    const { router, ctx, pluginsManager, subscribes } = await listening()
+    const resyncs: string[][] = []
+    await ctx.events.on('luoshu.changed', () => {}, { onResync: topics => { resyncs.push(topics) } })
+    const up = pluginsManager.policyJobs.gate
+    pluginsManager.policyJobs.gate = 'failed'
+    router.revokeAll()
+    await tick(30) // a call that must not come would be here by now, in-process it takes a few ms
+    expect(subscribes()).toHaveLength(2)
+    expect(resyncs).toEqual([])
+    pluginsManager.policyJobs.gate = up
+    router.changed()
+    await until(() => resyncs.length === 1)
+    await tick(30) // a call that must not come would be here by now, in-process it takes a few ms
+    expect(resyncs).toEqual([['luoshu.changed']])
+  })
+
+  it('keeps onResync from a handler added during the gap and from one taken off in it', async () => {
+    // Runs as the half posts its second subscribe, so the gap has begun and no answer to it is in yet
+    let during: (() => void) | null = null
+    let posted = 0
+    const { router, ctx } = await listening({
+      drop: message => {
+        if (message.action === 'events.subscribe' && ++posted === 2) during?.()
+        return false
+      },
+    })
+    const kept: string[][] = []
+    const gone: string[][] = []
+    const late: string[][] = []
+    await ctx.events.on('luoshu.changed', () => {}, { onResync: topics => { kept.push(topics) } })
+    const leaving = await ctx.events.on('luoshu.changed', () => {}, { onResync: topics => { gone.push(topics) } })
+    const changes: Promise<unknown>[] = []
+    during = () => {
+      changes.push(leaving.off(), ctx.events.on('luoshu.changed', () => {}, { onResync: topics => { late.push(topics) } }))
+    }
+    router.revokeAll()
+    await until(() => kept.length === 1)
+    await Promise.all(changes)
+    await tick(30) // a call that must not come would be here by now, in-process it takes a few ms
+    expect(changes).toHaveLength(2)
+    expect(gone).toEqual([])
+    expect(late).toEqual([])
   })
 
   it('publishes its own topic with a path', async () => {
