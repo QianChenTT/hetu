@@ -4333,6 +4333,8 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
     await flush()
     await next('reads')
     expect(made.views.texts.get(instance)).toBe('one')
+    // It asks for nothing more until the save is answered
+    expect(made.queue.reads).toHaveLength(0)
     await rest()
     await reloaded
     expect(await Promise.all(saves)).toEqual(['saved', 'saved'])
@@ -4435,6 +4437,22 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
     await reloaded
     expect(notes.opened.get(instance)).toMatchObject({ path: 'b.md', dirty: false, version: 'v-note a' })
     expect(views.texts.get(instance)).toBe('note a')
+  })
+
+  it('leaves the notice that the note is gone up when its own read finds none either', async () => {
+    const made = await crossing()
+    const { notes, core, files, store, instance, rest } = made
+    files.delete('a.md')
+    const reloaded = notes.reload(instance)
+    await flush()
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    made.queue.reads.pop()!()
+    await flush()
+    expect(store.snapshot().notices.get(instance)).toMatchObject({ kind: 'gone', kept: true })
+    await rest()
+    await reloaded
+    expect(store.snapshot().notices.get(instance)).toMatchObject({ kind: 'gone', kept: true })
   })
 
   it('takes nothing from a file made at the path of a note that was removed while it read', async () => {
