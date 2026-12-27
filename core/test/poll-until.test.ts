@@ -1,3 +1,6 @@
+import { execFileSync } from 'node:child_process'
+import { pathToFileURL } from 'node:url'
+import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PollTimeout, pollUntil } from './poll-until.ts'
 
@@ -85,6 +88,21 @@ describe('pollUntil', () => {
     const failure = await pollUntil(() => new Promise<boolean>(() => {}), { ...quick, what: 'a reply that never comes' }).catch((err: unknown) => err)
     expect(failure).toBeInstanceOf(PollTimeout)
     expect((failure as Error).message).toBe('waited 0.2 s for a reply that never comes')
+  })
+
+  // npm run attach waits by it with no test run around it, where vitest's own wait throws at once
+  it('waits, times out and hands on a throw the same in plain Node, outside a test run', () => {
+    const script = `
+      const { PollTimeout, pollUntil } = await import(${JSON.stringify(pathToFileURL(path.join(import.meta.dirname, 'poll-until.ts')).href)})
+      const quick = ${JSON.stringify(quick)}
+      const failed = (check, what) => pollUntil(check, { ...quick, what }).catch(err => [err instanceof PollTimeout, err.message])
+      let calls = 0
+      await pollUntil(async () => ++calls === 3, ${JSON.stringify(long)})
+      console.log(JSON.stringify([calls, await failed(() => false, 'the row'), await failed(() => new Promise(() => {}), 'a reply'), await failed(() => { throw new Error('gone') }, 'the title')]))
+    `
+    const { VITEST: _, ...env } = process.env
+    const printed = execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', env })
+    expect(JSON.parse(printed)).toEqual([3, [true, 'waited 0.2 s for the row'], [true, 'waited 0.2 s for a reply'], [false, 'the check for the title threw: gone']])
   })
 
   describe('the interval, on vitest\'s fake timers', () => {
