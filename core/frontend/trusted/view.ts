@@ -15,7 +15,7 @@ import type { BarLink } from '../lib/window-bar.tsx'
 import type { WindowBridge } from '../preload/window-bridge.ts'
 import { Flag, Store } from './store.ts'
 import { WordLink } from './word-link.ts'
-import { CANCELLED, CONFIRMED, done, inList, notes, READ_OFF, REQUEST_REFUSED, sizeOf, TOO_SOON } from './words.ts'
+import { CANCELLED, CONFIRMED, done, HETU_STOPPED, inList, notes, READ_OFF, REQUEST_REFUSED, sizeOf, TOO_SOON } from './words.ts'
 
 export type { Choice } from './stopped.ts'
 
@@ -429,7 +429,7 @@ export const ANSWER_MS = 2000
 const CARD_MS = 300
 
 type Reply = {
-  kind?: unknown, id?: unknown, ok?: unknown, result?: unknown, refusal?: { code?: unknown }, topic?: unknown, seq?: unknown, maximized?: unknown,
+  kind?: unknown, id?: unknown, ok?: unknown, result?: unknown, refusal?: { code?: unknown, reason?: unknown }, topic?: unknown, seq?: unknown, maximized?: unknown,
   topics?: unknown
 }
 
@@ -661,6 +661,7 @@ export class TrustedPage extends Store<Shown | null> {
     // the input delay as well as when its sender's places are full or no press came with it, the delay told apart by the
     // one this page keeps beside main's
     const note = said !== undefined ? said
+      : code === 'not-granted' && reply.refusal?.reason === 'hetu-stopped' ? HETU_STOPPED
       : code === 'throttled' && sent === 'request' ? (this.inFocusDelay() ? TOO_SOON : REQUEST_REFUSED)
         : typeof code === 'string' ? (from !== null ? code === 'unavailable' ? this.cannotStart(from) : inList[code] : undefined) ?? notes[code] ?? `Refused: ${code}` : null
     const denied = word ?? (typeof code === 'string' ? 'REFUSED' : null)

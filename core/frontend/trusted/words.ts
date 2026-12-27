@@ -18,6 +18,9 @@ export const notes: Readonly<Record<string, string>> = Object.freeze({
   'not-found': 'That request is gone',
 })
 
+// What a change refused because hetu stopped tells the human, wherever it was pressed
+export const HETU_STOPPED = 'hetu stopped before this change was made, so nothing changed'
+
 // What a press in the list that hetu turned down tells the human there, beside the row's own state: what refused and one
 // way on. The rest are said as anywhere else
 export const inList: Readonly<Record<string, string>> = Object.freeze({

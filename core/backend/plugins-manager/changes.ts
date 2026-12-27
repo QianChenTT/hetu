@@ -11,7 +11,7 @@ import type { ExecGrant, ExecView, GrantedItem, GrantsSnapshot } from '../../api
 import type { Plugin, StateStore } from '../boot/header.ts'
 import { clear, clearFailedOnce, clearStartMarker, folders, stage, swapIn } from './folders.ts'
 import { plan, type Node } from './graph.ts'
-import { type Asking, MAX_PENDING, Requests, type RequestAnswer } from './requests.ts'
+import { type Asking, HETU_STOPPED, MAX_PENDING, Requests, type RequestAnswer } from './requests.ts'
 import type { Staging } from './header.ts'
 import { readPlugin, type Read } from './verify.ts'
 import { PluginsInventory } from './inventory.ts'
@@ -43,7 +43,7 @@ export abstract class PluginsChanges extends PluginsInventory {
       return Promise.reject({ code: 'invalid', reason: 'role-taken' })
     }
     const change = parsed.data.kind === 'identity.revoke' ? { ...parsed.data, field: grantKeyOf(parsed.data.field) } : parsed.data
-    if (this.stoppedRefuses(change)) return Promise.reject({ code: 'not-granted' })
+    if (this.stoppedRefuses(change)) return Promise.reject({ ...HETU_STOPPED })
     if (change.kind === 'plugin.install') return this.installRequest(change, from)
     return this.requests.request(change, from)
   }
@@ -133,7 +133,7 @@ export abstract class PluginsChanges extends PluginsInventory {
   // The trusted window's Confirm of a held request, with what the human typed where the change asks for it
   confirm(...args: Parameters<Requests['confirm']>): Promise<void> {
     const held = this.requests.changes().find(one => one.id === args[0])
-    if (held !== undefined && this.stoppedRefuses(held.change)) return Promise.reject({ code: 'not-granted' })
+    if (held !== undefined && this.stoppedRefuses(held.change)) return Promise.reject({ ...HETU_STOPPED })
     return this.requests.confirm(...args)
   }
 
@@ -297,7 +297,7 @@ export abstract class PluginsChanges extends PluginsInventory {
       await this.stopForChange(k)
     }
     try {
-      if (this.stoppedRefuses(change)) throw { code: 'not-granted' }
+      if (this.stoppedRefuses(change)) throw { ...HETU_STOPPED }
       return await work()
     } finally {
       if (running && k.held?.reason === 'update') k.held = null
@@ -543,7 +543,7 @@ export abstract class PluginsChanges extends PluginsInventory {
     try {
       for (const { id, read } of taken) dirs.push(await stage(this.dataDir, id, read.files))
       // hetu may have stopped while the files were read and copied. From the first swap on the install goes through
-      if (this.stoppedRefuses(change)) throw { code: 'not-granted' }
+      if (this.stoppedRefuses(change)) throw { ...HETU_STOPPED }
     } catch (err) {
       // A copy left in staging is never read or run, the write's own error goes up
       for (const dir of dirs) await clear(dir).catch(() => {})
@@ -692,7 +692,7 @@ export abstract class PluginsChanges extends PluginsInventory {
       await clear(copy).catch(() => {})
       // The log says the update by now, so it says as well that nothing came of it
       this.note('fault', { plugin: id, step: 'update' })
-      throw { code: 'not-granted' }
+      throw { ...HETU_STOPPED }
     }
     await swapIn(this.dataDir, id, copy)
     const relative = path.relative(folders.staging(this.dataDir), staged.dir)

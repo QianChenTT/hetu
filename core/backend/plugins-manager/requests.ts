@@ -68,6 +68,10 @@ export type RequestAnswer = { applied: true } | { held: string }
 // Why a request isn't held: not-granted for one the core would refuse to confirm, throttled with no place left for it
 export type HoldRefusal = { code: 'throttled' | 'not-granted' }
 
+// What a window's change the stopped mode refuses is answered, so the trusted window can say why. A plugin's call never
+// gets the reason, since hetu's own state is none of its business
+export const HETU_STOPPED = { code: 'not-granted', reason: 'hetu-stopped' } as const
+
 // raisedBy is the plugin whose call raised the request, null for one a window or the core raised. at is the clock time
 // it was raised and until the clock time it lapses at, null for one that waits until answered
 type Held = {
@@ -169,6 +173,7 @@ export class Requests {
       await this.host.exclusive(() => this.landThenApply(change, { ...fields, by: asked === 'land' ? 'confirm-off' : 'view-off' }))
       return { applied: true }
     }
+    this.stillLet(change)
     const held = this.hold(change, key, fields, null, MAX_PENDING, fields.window as string)
     if (typeof held !== 'string') throw held
     // Answered once the state it read is fingerprinted, so an edit made after the answer counts as a change
@@ -362,7 +367,7 @@ export class Requests {
 
   // Refuses a change let on before hetu stopped. Nothing may be awaited between this and what it guards
   private stillLet(change: Change): void {
-    if (this.host.refuses(change)) throw { code: 'not-granted' }
+    if (this.host.refuses(change)) throw { ...HETU_STOPPED }
   }
 
   // The Confirm record on disk, or muted with recording off, then the change. A record that doesn't land in time
