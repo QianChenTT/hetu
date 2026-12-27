@@ -48,6 +48,8 @@ type Options = {
   send(owner: string, body: ViewBody): void
   // The owner's reach on a path, or with none its own as the latest change of grants has it
   reach(owner: string, path?: string): Promise<UiReach>
+  // Room for the calls an open makes, waited for. False when too much of the owner's waits already
+  turn(owner: string): Promise<boolean>
   hooks: UiHooks
   // A binding's key as the page names keys, and whether the drawer keeps it for itself
   normal(key: string): string
@@ -182,6 +184,8 @@ export class UiPort {
     const reach = await this.options.reach(owner, path)
     // A real read only, so a note a plugin opens is never one ui.read reaches through a list grant or its own
     if (!reach.read) throw new Refusal('not-granted')
+    // One behind the human's click goes as the human's own do
+    if (clicked === null && !(await this.options.turn(owner))) throw new Refusal('throttled')
     // And on where the note is, so a spelling through a link into a folder the plugin can't read opens nothing. It
     // answers as an open whose read failed does, so the plugin can't tell whether a note is there
     await this.options.hooks.open(path, this.resolvedReads(owner), clicked)

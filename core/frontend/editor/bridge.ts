@@ -67,6 +67,8 @@ export const ANSWER_MS = 1000
 // answer up to the cap, as a client backs off from HTTP 429 or gRPC RESOURCE_EXHAUSTED
 export const RETRY_MS = 250
 export const RETRY_CAP_MS = 4000
+// What opening a note asks the core: its read, its drafts under each of their keys and their list
+const OPEN_CALLS = 8
 
 const noHooks: UiHooks = { drawn() {}, changed() {}, arranged() {}, showNote() {}, focusOpened() {}, post: () => 'unavailable', open: async () => {} }
 const noSettings = (): SettingsValue => ({ theme: null, favorites: [], keyOwners: {} })
@@ -143,6 +145,7 @@ export class Drawer {
     this.ui = new UiPort({
       send: (owner, body) => this.tellOwner(owner, body),
       reach: (owner, path) => path === undefined ? new Promise(resolve => this.withCurrentReach(owner, undefined, resolve)) : this.reachOf(owner, path),
+      turn: owner => link.turn(owner, OPEN_CALLS),
       hooks: options.ui?.hooks ?? noHooks,
       normal: key => normalKey(key, this.mac),
       reserved: key => RESERVED_KEYS.includes(key),
