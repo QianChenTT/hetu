@@ -95,20 +95,36 @@ class Recorder implements Recording {
     return oldest !== null && this.clock() - oldest >= this.options.limit('logFailMs')
   }
 
+  // What still waits then gets one more look at the log's file, since a folder mended a moment ago is refused until the
+  // log's own wait ends and close drops what waits. None after close, so a disk that stays broken costs a quit one more
+  // look, and none with recording off, whose switch wrote the last record
   async flush(): Promise<void> {
-    await this.writer.flush()
-    await this.lane.flush()
+    await this.writeTogether()
+    if (this.closed || this.options.off() || this.waiting === 0) return
+    this.options.log.lookAgain?.()
+    await this.writeTogether()
   }
 
+  // The writer first, so its append takes the look, and the lane without waiting for it. A close that comes while a slow
+  // look runs lets a lane under way finish and drops what an idle one holds
+  private async writeTogether(): Promise<void> {
+    await Promise.all([this.writer.flush(), this.lane.flush()])
+  }
+
+  private get waiting(): number {
+    return this.queue.size + this.lane.waiting
+  }
+
+  // Without the look a flush takes, which is the quit's alone. One kind after the other, since no close cuts this short
   async drain(ms: number): Promise<number> {
     let timer: ReturnType<typeof setTimeout> | undefined
     const deadline = new Promise<void>(resolve => {
       timer = setTimeout(resolve, ms)
     })
-    await Promise.race([this.flush(), deadline])
+    await Promise.race([this.writer.flush().then(() => this.lane.flush()), deadline])
     clearTimeout(timer)
     this.paused = true
-    return this.queue.size + this.lane.waiting
+    return this.waiting
   }
 
   // Recording didn't go off after a drain, so the writer goes on

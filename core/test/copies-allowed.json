@@ -388,18 +388,6 @@
     },
     {
       "files": [
-        "core/backend/runtime/trusted.ts",
-        "core/frontend/editor/frames.ts"
-      ],
-      "hash": "527132e7298837da",
-      "at": [
-        "core/backend/runtime/trusted.ts:28-32",
-        "core/frontend/editor/frames.ts:45-51"
-      ],
-      "judged": "Two classes that each take a clock, which is the shape of a constructor"
-    },
-    {
-      "files": [
         "core/backend/runtime/windows.ts",
         "core/backend/runtime/windows.ts"
       ],

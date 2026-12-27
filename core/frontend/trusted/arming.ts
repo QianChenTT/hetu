@@ -1,8 +1,8 @@
 // When the page's controls may be pressed. None for INPUT_DELAY_MS after the window shows or gains focus. A new
 // request's and a new staging's own only once FIRST_IN_LINE_MS passed since it was on the page, and neither a Confirm
 // nor an Install once anything new came, which moves the other, so a click aimed at what was there before can't land.
-// Main refuses an approving call inside INPUT_DELAY_MS and a Confirm until its request was first in line
-// FIRST_IN_LINE_MS, and the page greys with the same two constants so no control looks live while main refuses it. What
+// Main counts no press for an approving call that went down inside INPUT_DELAY_MS, nor for a Confirm before its request
+// was seen for FIRST_IN_LINE_MS, and the page greys with the same two constants so no control looks live while main refuses it. What
 // approves a change also waits for main's own count of the window being seen (drawn.ts)
 import type { Later } from '../../api/ui-limits.ts'
 import { type Heard, UNHEARD } from './drawn.ts'
