@@ -812,9 +812,9 @@ describe('as many hidden ranges as a plugin may hold', () => {
       const made = await note(whole, false)
       for (const [i, marks] of sets.entries()) await made.answer(sent(marks), `plugin${i}`)
       await dragged(from, whole.length - 4 + past)(made)
-      const before = process.cpuUsage()
+      const before = process.threadCpuUsage()
       await (act === null ? made.input('x') : made.press(act))
-      const { user } = process.cpuUsage(before)
+      const { user } = process.threadCpuUsage(before)
       // It takes 10 to 170 ms, drawing included, and took 2 to 9 s when each line left out had the selection read again
       expect(user / 1000).toBeLessThan(1000)
       // A whole line goes with its line break
@@ -831,9 +831,9 @@ describe('as many hidden ranges as a plugin may hold', () => {
       await made.answer(sent([...each(N, i => ({ kind: 'hide', from: 0, to: 1, group: `s${i}` })), ...each(N, i => ({ kind: 'line', from: top.length + (2 * MAX_MARKS - 1 - k * N - i) * 4, style: 'quote', group: `s${i}` }))]), `markers${k}`)
     }
     await dragged(0, made.text().length - 4)(made)
-    const before = process.cpuUsage()
+    const before = process.threadCpuUsage()
     await made.input('x')
-    const ms = process.cpuUsage(before).user / 1000
+    const ms = process.threadCpuUsage(before).user / 1000
     expect(ms).toBeLessThan(1000)
     expect(made.text()).toBe(`s\nx\n${rows(2 * MAX_MARKS)}\nend`)
   })
@@ -845,9 +845,9 @@ describe('as many hidden ranges as a plugin may hold', () => {
     await made.answer(sent(each(N, i => line(i * 4, `l${i}`))), 'lines')
     await made.answer(sent([...each(N, i => ({ kind: 'hide', from: lines + i, to: lines + i + 1, group: `s${i}` })), ...each(N, i => ({ kind: 'line', from: at(i) * 4, style: 'quote', group: `s${i}` }))]), 'markers')
     await dragged(0, lines + N)(made)
-    const before = process.cpuUsage()
+    const before = process.threadCpuUsage()
     await made.input('x')
-    expect(process.cpuUsage(before).user / 1000).toBeLessThan(1000)
+    expect(process.threadCpuUsage(before).user / 1000).toBeLessThan(1000)
     expect(made.text()).toBe(`${rows(N)}\nx\n${text}`)
   })
 
@@ -865,9 +865,9 @@ describe('as many hidden ranges as a plugin may hold', () => {
     for (const act of [REMOVES.Delete, null]) {
       const made = await marked(whole, marks)
       await dragged(from, to)(made)
-      const before = process.cpuUsage()
+      const before = process.threadCpuUsage()
       await (act === null ? made.input('x') : made.press(act))
-      expect(process.cpuUsage(before).user / 1000).toBeLessThan(1000)
+      expect(process.threadCpuUsage(before).user / 1000).toBeLessThan(1000)
       // Nothing goes, and the letter stands on an empty line of its own
       const left = made.text()
       if (act === null) expect(left).toMatch(/\n\nx\n\n/)
