@@ -7,7 +7,7 @@ import { markdownTakesHidden } from './list-marker.ts'
 import { blankedOut, blankHides, hullOf, near, type Piece, ruleOn, seenOn, type Spot, spotAt, widgetOn, opensBlock, markerEnds } from './hidden-text.ts'
 import { besidePictures, withPictures } from './picture-deletes.ts'
 import { leaveQuote, likelyMarkers, quoteMarkers } from './quote.ts'
-import { isSeenEmpty, restAt, restIn, type Sets, spotOffHiddenLines, unseenLines, widgetIn } from './resting.ts'
+import { isSeenEmpty, restAt, restIn, type Sets, spotOffHiddenLines, unseenLines, widgetIn, leftByTyping } from './resting.ts'
 import { afterRowDelete, bracketFrom, byCharacter, byElement, byWord, extendedTo, isForward, rowEnd, turnedTo, type KeyStep, type Step } from './steps.ts'
 import { aimsItself, type Delete, deleteOf, linesOf, replacedOn } from './unbound-deletes.ts'
 
@@ -755,6 +755,7 @@ const typedHere = EditorView.inputHandler.of((view, from, to, text) => {
 export const hiddenRules: Extension = [
   placed,
   selectedAll,
+  leftByTyping,
   typedHere,
   takes,
   composes,

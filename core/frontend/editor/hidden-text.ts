@@ -328,6 +328,9 @@ const placeAfter = Decoration.widget({ widget: new Place(), side: -1 })
 
 // The list markers a line opens with, in quotes or not, by its text alone
 const LIST_MARKERS = /^(?:[ \t>]*(?:[-+*]|\d{1,9}[.)])(?=[ \t]))+/
+// Whether from..to of a line's text is one of them, whole
+export const opensList = (text: string, from: number, to: number): boolean =>
+  /^(?:[-+*]|\d{1,9}[.)])$/.test(text.slice(from, to)) && (LIST_MARKERS.exec(text)?.[0].length ?? 0) >= to
 
 // The set without what hides text within the line when the human sees nothing on it, so the line's own text shows. When they
 // see nothing after the list markers it opens with, what hides text after those is left out (EP-19.35)

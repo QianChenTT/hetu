@@ -1,6 +1,6 @@
-import type { EditorState } from '@codemirror/state'
+import { type EditorState, StateField } from '@codemirror/state'
 import type { DecorationSet } from '@codemirror/view'
-import { near, opensBlock, seenOn, type Spot, spotAt, widgetOn } from './hidden-text.ts'
+import { near, opensBlock, opensList, seenOn, type Spot, spotAt, widgetOn } from './hidden-text.ts'
 
 // Where a caret beside or in text plugins hid rests. hidden-rules.ts moves it there
 
@@ -70,13 +70,39 @@ export function restIn(state: EditorState, sets: Sets, spot: Spot): number {
 export const isSeenEmpty = (state: EditorState, sets: Sets, pos: number): boolean =>
   state.doc.lineAt(pos).length === 0 && !near(sets, pos, pos).some(piece => piece.from < pos && piece.to > pos)
 
+// Where a change of the human's own left the caret, until neither end of the selection is there. A change of a plugin's or
+// from outside keeps it
+const OTHERS = ['input.plugin', 'input.remote', 'input.restore']
+export const leftByTyping = StateField.define<number | null>({
+  create: () => null,
+  update(value, tr) {
+    const { anchor, head } = tr.newSelection.main
+    if (tr.docChanged && !OTHERS.some(event => tr.isUserEvent(event))) return head
+    const at = value === null ? null : tr.changes.mapPos(value)
+    return at === anchor || at === head ? at : null
+  },
+})
+
+// A place between a list marker a widget is drawn over and its space goes on past that space, to where the item's text
+// starts. A letter there would end the item, and nobody sees that the drawn bullet has a place of its own before the space.
+// The caret stays when the human's own change left it there, as after the - of a list, or of a -5, typed before a space
+function pastBullet(state: EditorState, sets: Sets, at: number): number {
+  const { from, text } = state.doc.lineAt(at)
+  if (!/[ \t]/.test(text.charAt(at - from)) || state.field(leftByTyping, false) === at) return at
+  const bullet = near(sets, at, at).find(piece => piece.widget && piece.to === at && piece.from < at)
+  if (bullet === undefined || !opensList(text, bullet.from - from, at - from)) return at
+  const next = spotAt(sets, at + 1)
+  return next.from > at ? restIn(state, sets, next) : at
+}
+
 // Where a caret put at pos rests: in its spot, or off lines hidden whole, at the end of the line above them or, for one
 // that travelled down, the start of the line below. On the other side when the note ends first, in its spot when the
 // whole note is hidden. Hidden lines with an empty line between them show as its row, so the caret rests on that line from
-// any place in them, a widget on it or not, and a letter typed there goes neither into the hidden text nor on another line
+// any place in them, a widget on it or not, and a letter typed there goes neither into the hidden text nor on another line.
+// Never between a drawn bullet and its space
 export function restAt(state: EditorState, sets: Sets, pos: number, up = true): number {
   const spot = spotAt(sets, pos)
   if (overLines(state, spot) && isSeenEmpty(state, sets, pos)) return pos
   const seen = spotOffHiddenLines(state, sets, spot, up) ?? spotOffHiddenLines(state, sets, spot, !up) ?? spot
-  return (overLines(state, seen) ? rowIn(state, sets, seen) : null) ?? restIn(state, sets, seen)
+  return pastBullet(state, sets, (overLines(state, seen) ? rowIn(state, sets, seen) : null) ?? restIn(state, sets, seen))
 }
