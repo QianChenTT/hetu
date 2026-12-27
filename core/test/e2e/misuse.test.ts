@@ -1344,19 +1344,28 @@ describe('a view frame', () => {
     }
     const frame = editor.frames().find(each => each.url().startsWith('hetu://kanban.views/'))!
     const button = (await editor.locator('#views').boundingBox())!
+    // The frame too busy to take focus is its thread held from the press itself, before focus moves to it, so no round
+    // trip of the test's eats into the hold. The page notes, as focus goes into the frame, whether the menu was gone by then
+    if (frameBusy > 0) {
+      await frame.evaluate(ms => document.addEventListener('mousedown', () => {
+        const end = Date.now() + ms
+        while (Date.now() < end) { /* the frame's thread held */ }
+      }, true), frameBusy)
+      await editor.evaluate(() => window.addEventListener('blur', () => {
+        const scope = window as unknown as { goneFirst: boolean | null }
+        scope.goneFirst ??= document.querySelector('#menu') === null
+      }))
+    }
+    const goneFirst: (boolean | null)[] = []
     for (let round = 1; round <= 10; round++) {
       await editor.mouse.click(button.x + button.width / 2, button.y + button.height / 2)
       await until(() => editor.evaluate(() => document.activeElement?.closest('#menu') != null))
       // Past the push of the press on the button, so the press in the frame comes to a settled menu
       await tick(100)
       if (busy > 0) await holdPage(editor, 0, busy)
-      if (frameBusy > 0) await holdPage(frame, 0, frameBusy)
-      const pressed = pressInFrame(editor, said)
-      if (frameBusy > 0) {
-        await until(async () => (await editor.locator('#menu').count()) === 0)
-        expect(await editor.evaluate(() => document.activeElement?.tagName), `round ${round}`).not.toBe('IFRAME')
-      }
-      await pressed
+      if (frameBusy > 0) await editor.evaluate(() => { (window as unknown as { goneFirst: boolean | null }).goneFirst = null })
+      await pressInFrame(editor, said)
+      if (frameBusy > 0) goneFirst.push(await editor.evaluate(() => (window as unknown as { goneFirst: boolean | null }).goneFirst))
       await tick(busy + 300)
       expect(await editor.locator('#menu').count(), `round ${round}`).toBe(0)
       expect(await editor.evaluate(() => document.activeElement?.tagName), `round ${round}`).toBe('IFRAME')
@@ -1365,6 +1374,9 @@ describe('a view frame', () => {
     }
     expect((await said()).flatMap(data => data.key ?? [])).toEqual([...'abc'.repeat(10)])
     expect(await logged(dataDir, 'frame.focus-taken')).toBe(false)
+    // A page held past the frame's hold by a slow machine hears the press after focus moved, which one round can't tell
+    // from a late push, so one round with the menu gone first is asked for. With none, the rounds proved no early push
+    if (frameBusy > 0) expect(goneFirst, 'the menu gone before the frame took focus, by round').toContain(true)
   })
 
   it('is pulled back with no key typed once main answers that no press is on its way after the human pressed in it and then in the note, which the core records', async () => {
