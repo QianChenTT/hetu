@@ -21,7 +21,8 @@ export type LockChangedEvent = { readonly topic: 'lock.changed', readonly path: 
 export type BusEvent<T extends string = string> = T extends 'lock.changed' ? LockChangedEvent : PathEvent<T>
 export type EventHandler<T extends string = string> = (event: BusEvent<T>) => void | Promise<void>
 
-// onResync hears the topics the plugin may have missed events on, so it reads again. onEnded hears the topics whose
+// onResync hears the topics the plugin may have missed events on, so it reads again, also once a subscription the gate
+// ended is taken again. onEnded hears the topics whose
 // subscription the gate ended and the refusal the SDK got subscribing again, needs-confirm when it asked the human
 export type EventOptions = {
   onResync?(topics: string[]): void
@@ -226,8 +227,9 @@ export class Events {
     }, RESEND_FIRST_MS * 2 ** this.resends)
   }
 
-  private resync(topics: readonly string[]): void {
-    for (const entry of [...this.entries]) {
+  private resync(topics: readonly string[], among: ReadonlySet<Entry> = this.entries): void {
+    for (const entry of [...among]) {
+      if (!this.entries.has(entry)) continue
       const mine = topics.filter(topic => entry.topics.has(topic))
       if (mine.length === 0 || entry.options.onResync === undefined) continue
       try {
@@ -239,12 +241,16 @@ export class Events {
   }
 
   // The gate ended these subscriptions. Subscribing again once raises its ask, if it has one. Its refusal goes to
-  // onEnded
+  // onEnded. A subscription taken again heard nothing in between, so the handlers there before it get onResync. One that
+  // stands hears nothing yet and gets the events.dropped the bus sends when it starts
   private async ended(topics: readonly string[]): Promise<void> {
     const gone = topics.filter(topic => this.subscribed.delete(topic))
+    // A handler added from here on subscribes for the first time, so it missed nothing
+    const before = new Set(this.entries)
     for (const group of groups(gone)) {
       try {
         await this.subscribe(group)
+        this.resync(group.filter(topic => this.subscribed.get(topic)?.standing === false), before)
       } catch (err) {
         if (!(err instanceof Refused)) {
           console.error('hetu: subscribing again failed', err)
