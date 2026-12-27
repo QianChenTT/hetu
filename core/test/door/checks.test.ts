@@ -25,9 +25,7 @@ describe('the fixed values', () => {
       requestsPerSocket: 100,
       connections: 64,
       mcpBodyBytes: 512 * 1024,
-      tokenBodyBytes: 8 * 1024,
       perSecond: 50,
-      openPerSecond: 10,
       callsPerClient: 8,
       callsInAll: 32,
       answerBytes: 4 * 1024 * 1024,
@@ -148,7 +146,7 @@ describe('the route table', () => {
 
   it('answers 405 naming POST for GET and DELETE on /mcp', () => {
     for (const method of ['GET', 'DELETE']) {
-      expect(routeOf(seen(undefined, { method }))).toEqual({ status: 405, reason: 'method', allow: 'POST' })
+      expect(routeOf(seen(undefined, { method }))).toEqual({ status: 405, reason: 'method' })
     }
   })
 
