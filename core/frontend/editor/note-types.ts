@@ -18,14 +18,17 @@ export type Editors = {
 // A save refused as the note changed or is locked. unkept marks one whose text couldn't be kept as a draft either
 export type SaveRefusedNotice = { kind: 'stale' | 'locked', instance: string, path: string, unkept?: true }
 
+// The file changed outside hetu under text that isn't saved. clean marks a tab with nothing unsaved until the notice, whose
+// text is kept as unsaved from then on, and unkept one whose text couldn't be kept as a draft
+export type OutsideNotice = { kind: 'outside', instance: string, path: string, clean?: true, unkept?: true }
+
 // A save, a draft or a read refused for any other reason
 export type RefusedNotice = { kind: 'refused', instance: string, path: string, code: string, reason?: string }
 
 export type NoteNotice =
   // gone marks one offered on a tab whose note is not at its path, another one offered after an answered one
   | { kind: 'draft', instance: string, path: string, at: number, changedSince: boolean, gone?: true, another?: true }
-  // clean marks a tab with nothing unsaved until the notice, whose text is kept as unsaved from then on
-  | SaveRefusedNotice | { kind: 'outside', instance: string, path: string, clean?: true }
+  | SaveRefusedNotice | OutsideNotice
   // kept says whether the tab's unsaved text is kept as a draft
   | { kind: 'gone', instance: string, path: string, kept: boolean }
   | RefusedNotice
@@ -76,7 +79,11 @@ export type OpenNote = {
   stored: Draft | null
   // The notice of the last save that was refused, as last told. A save that lands after ends it
   notSaved: SaveRefusedNotice | RefusedNotice | null
-  // The refusal of the tab's last draft while only that notice says the text isn't kept
+  // The notice of the last outside change, as last told
+  changedOutside: OutsideNotice | null
+  // The changes its last draft was refused at, null once one is kept
+  unkept: number | null
+  // The refusal of the tab's last draft while only one of those two says the text isn't kept
   unsaid: RefusedNotice | null
   // The drafts answered on the tab, so the next one offered is another. One that is another open tab's text stays kept and
   // isn't offered here again

@@ -5,7 +5,7 @@ import { type Draft, draftKey, draftsOf, DraftSpace, goneKey, offerKey, refusedR
 import type { CoreLink, Reply } from './link.ts'
 import { type Editors, type NoteNotice, NoteRefused, type OpenNote } from './note-types.ts'
 import { ReadOrder } from './read-order.ts'
-import { refusedNotice, tellDraft } from './save-notices.ts'
+import { refusedNotice, tellDraft, tellOutside } from './save-notices.ts'
 
 // The editor's open notes: each read through luoshu.read into an instance with an opaque id, saved through luoshu.write
 // with the version it was read at, and kept as a draft in the window's own storage space until a save lands. A quit
@@ -112,7 +112,7 @@ export class Notes extends DraftSpace {
     this.editors.create(instance, read.text, read.path)
     const note: OpenNote = {
       instance, path: read.path, key, goneKey, version: read.version, told: null, dirty: false, changes: 0, kept: 0, reloads: 0, changedAt: 0, edits: new Set(), draft: null, saving: null,
-      draftFrom: null, stored: null, notSaved: null, unsaid: null, answers: [], apart: true, gone: false,
+      draftFrom: null, stored: null, notSaved: null, changedOutside: null, unkept: null, unsaid: null, answers: [], apart: true, gone: false,
     }
     this.opened.set(instance, note)
     return note
@@ -519,7 +519,7 @@ export class Notes extends DraftSpace {
       // Told now, so a replace held for an older version isn't told after it
       this.replaceAfterComposing.release(note.instance)
       note.told = read.version
-      return void this.tell({ kind: 'outside', instance: note.instance, path })
+      return tellOutside(note, false, this.tell)
     }
     const composing = this.editors.composing(note.instance)
     if (composing === null) return
@@ -539,7 +539,7 @@ export class Notes extends DraftSpace {
       const clean = !note.dirty
       if (clean) this.changed(note.instance)
       note.told = last
-      this.tell({ kind: 'outside', instance: note.instance, path: note.path, ...clean ? { clean: true } : {} })
+      tellOutside(note, clean, this.tell)
     })
   }
 
