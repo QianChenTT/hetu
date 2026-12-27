@@ -459,7 +459,7 @@ describe('the drawing main hears of', () => {
   const asks = (over: Partial<HeldRequest> = {}): HeldRequest => ({ id: 'r1', kind: 'plugin.off', plugin: 'search', text: 'Switch search off', notes: ['n'], type: null, root: null, field: null, ...over })
   const list = (over: Partial<SecurityList> = {}): SecurityList => ({
     plugins: [plugin({})], switches: { devMode: [], execAnyCommand: [], skipVerification: false, allowUnsigned: [], confirmOff: false },
-    limits: { all: {}, plugins: {} }, luoshu: null, requests: [asks()], identities: [], stopped: null, startupDue: false, ...over,
+    limits: { all: {}, plugins: {} }, luoshu: null, requests: [asks()], identities: [], stopped: null, scanned: true, startupDue: false, ...over,
   })
   const shown = (tab: Tab, from: string | null, over: Partial<SecurityList> = {}): Shown =>
     ({ screen: screen(list(over), null, tab), note: null, refused: false, asked: from === null ? null : 'r1', from })

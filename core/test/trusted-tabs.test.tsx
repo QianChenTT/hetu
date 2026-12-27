@@ -19,7 +19,7 @@ const gate = (over: Partial<ListedPlugin> = {}) => plugin({ id: 'gate', from: 'c
 const list = (over: Partial<SecurityList> = {}): SecurityList => ({
   plugins: [plugin({}), gate()],
   switches: { devMode: [], execAnyCommand: [], skipVerification: false, allowUnsigned: [], confirmOff: false },
-  limits: { all: {}, plugins: {} }, luoshu: null, requests: [], identities: [], stopped: null, startupDue: false, ...over,
+  limits: { all: {}, plugins: {} }, luoshu: null, requests: [], identities: [], stopped: null, scanned: true, startupDue: false, ...over,
 })
 
 const past: Armed = { focus: false, request: null, staging: null, confirms: true, main: { input: true, confirm: true, says: null } }
@@ -64,6 +64,12 @@ describe('the window around what waits', () => {
     const markup = draw('plugins', { stopped: { control: 'log', why: 'failed', reason: 'log-failing', again: false } })
     expect(markup).toContain('<main id="root" class="stopped-mode"')
     for (const gone of ['role="tab', 'id="panel"', 'app-actions', 'Restart hetu']) expect(markup).not.toContain(gone)
+  })
+
+  it('says in dev mode\'s list that hetu is still looking at the plugins until the plugin folder is scanned', () => {
+    const open = (scanned: boolean) => draw('switches', { plugins: [gate()], scanned }, past, { advanced: true, drafts: { devpick: '1' } })
+    expect([open(false).includes('hetu is still looking at the plugins'), open(false).includes('No other plugin loads')]).toEqual([true, false])
+    expect([open(true).includes('hetu is still looking at the plugins'), open(true).includes('No other plugin loads')]).toEqual([false, true])
   })
 
   it('greys every control of every tab in the delay since the window showed or gained focus', () => {

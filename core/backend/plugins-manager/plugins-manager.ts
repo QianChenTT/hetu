@@ -182,6 +182,7 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
       requests,
       identities: this.listedIdentities(),
       stopped: this.stoppedMode,
+      scanned: this.scanned,
       startupDue: this.startupDue(),
     }
   }

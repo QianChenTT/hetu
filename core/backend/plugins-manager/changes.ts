@@ -11,7 +11,7 @@ import type { ExecGrant, ExecView, GrantedItem, GrantsSnapshot } from '../../api
 import type { Plugin, StateStore } from '../boot/header.ts'
 import { clear, clearFailedOnce, clearStartMarker, folders, stage, swapIn } from './folders.ts'
 import { plan, type Node } from './graph.ts'
-import { type Asking, MAX_PENDING, Requests, type RequestAnswer } from './requests.ts'
+import { type Asking, HETU_STOPPED, MAX_PENDING, Requests, type RequestAnswer } from './requests.ts'
 import type { Staging } from './header.ts'
 import { readPlugin, type Read } from './verify.ts'
 import { PluginsInventory } from './inventory.ts'
@@ -43,7 +43,7 @@ export abstract class PluginsChanges extends PluginsInventory {
       return Promise.reject({ code: 'invalid', reason: 'role-taken' })
     }
     const change = parsed.data.kind === 'identity.revoke' ? { ...parsed.data, field: grantKeyOf(parsed.data.field) } : parsed.data
-    if (this.stoppedRefuses(change)) return Promise.reject({ code: 'not-granted' })
+    if (this.stoppedRefuses(change)) return Promise.reject({ ...HETU_STOPPED })
     if (change.kind === 'plugin.install') return this.installRequest(change, from)
     return this.requests.request(change, from)
   }
@@ -133,7 +133,7 @@ export abstract class PluginsChanges extends PluginsInventory {
   // The trusted window's Confirm of a held request, with what the human typed where the change asks for it
   confirm(...args: Parameters<Requests['confirm']>): Promise<void> {
     const held = this.requests.changes().find(one => one.id === args[0])
-    if (held !== undefined && this.stoppedRefuses(held.change)) return Promise.reject({ code: 'not-granted' })
+    if (held !== undefined && this.stoppedRefuses(held.change)) return Promise.reject({ ...HETU_STOPPED })
     return this.requests.confirm(...args)
   }
 
@@ -289,13 +289,15 @@ export abstract class PluginsChanges extends PluginsInventory {
     }
   }
 
-  // A running plugin stops while what it keeps is cleared, then starts again as a new incarnation
-  protected async stoppedWhile<T>(k: Known, work: () => Promise<T>): Promise<T> {
+  // A running plugin stops while what it keeps is cleared, then starts again as a new incarnation. When hetu stopped
+  // while the plugin was stopping nothing is cleared, and the plugin stays stopped as every other one does
+  protected async stoppedWhile<T>(k: Known, change: Change, work: () => Promise<T>): Promise<T> {
     const running = k.live !== null
     if (running) {
       await this.stopForChange(k)
     }
     try {
+      if (this.stoppedRefuses(change)) throw { ...HETU_STOPPED }
       return await work()
     } finally {
       if (running && k.held?.reason === 'update') k.held = null
@@ -306,7 +308,7 @@ export abstract class PluginsChanges extends PluginsInventory {
   protected async clearStorage(id: string): Promise<void> {
     const k = this.known.get(id)
     if (k === undefined) throw new Error(`no plugin ${id}`)
-    await this.stoppedWhile(k, () => this.clearSpace('storage', id))
+    await this.stoppedWhile(k, { kind: 'plugin.clearStorage', plugin: id }, () => this.clearSpace('storage', id))
   }
 
   // Recover's reset: storage and cache cleared. A folder plugin's entry goes, so it waits for approval again with the
@@ -315,7 +317,7 @@ export abstract class PluginsChanges extends PluginsInventory {
     if (isModule(id)) throw new Error(`${id} is a core module`)
     const k = this.known.get(id)
     if (k === undefined) throw new Error(`no plugin ${id}`)
-    await this.stoppedWhile(k, async () => {
+    await this.stoppedWhile(k, { kind: 'plugin.reset', plugin: id }, async () => {
       for (const kind of ['storage', 'cache'] as const) await this.clearSpace(kind, id)
       this.pairsGone(id)
       // A limit the human set for the plugin goes too, since one too low makes it fail again at every start
@@ -540,6 +542,8 @@ export abstract class PluginsChanges extends PluginsInventory {
     const dirs: string[] = []
     try {
       for (const { id, read } of taken) dirs.push(await stage(this.dataDir, id, read.files))
+      // hetu may have stopped while the files were read and copied. From the first swap on the install goes through
+      if (this.stoppedRefuses(change)) throw { ...HETU_STOPPED }
     } catch (err) {
       // A copy left in staging is never read or run, the write's own error goes up
       for (const dir of dirs) await clear(dir).catch(() => {})
@@ -646,8 +650,8 @@ export abstract class PluginsChanges extends PluginsInventory {
     this.staged.set(id, { dir, read })
     // An update loads on its own only when the grant risk classifier answers that it does, so never while it is off or
     // down, and only for a build allowUnsigned names, since no Confirm allows it. Its record lands first as any update's
-    // does
-    const allowed = isOne(this.state.switches.allowUnsigned, read.hash!)
+    // does. Once hetu stopped it goes on to its request, which is refused
+    const allowed = isOne(this.state.switches.allowUnsigned, read.hash!) && !this.stoppedRefuses({ kind: 'plugin.update', plugin: id })
     if (allowed && this.classes('update', id, k.entry, false, { requested: read.manifest!.capabilities ?? [] }).unasked) {
       await this.applyStaged(id, false)
       return { outcome: 'applied' }
@@ -681,7 +685,16 @@ export abstract class PluginsChanges extends PluginsInventory {
     if (landing === 'lost') throw new Error('the update record did not land')
     // The bytes that were hashed go in, staged again from memory, never the folder they were read from, which may have
     // changed while the Confirm waited. That folder goes once applied, when it sits in hetu's own staging
-    await swapIn(this.dataDir, id, await stage(this.dataDir, id, read.files))
+    const copy = await stage(this.dataDir, id, read.files)
+    // hetu may have stopped while the record landed or the copy was written
+    if (this.stoppedRefuses({ kind: 'plugin.update', plugin: id })) {
+      // A copy that can't be cleared stays in staging, which nothing reads or runs
+      await clear(copy).catch(() => {})
+      // The log says the update by now, so it says as well that nothing came of it
+      this.note('fault', { plugin: id, step: 'update' })
+      throw { ...HETU_STOPPED }
+    }
+    await swapIn(this.dataDir, id, copy)
     const relative = path.relative(folders.staging(this.dataDir), staged.dir)
     // A staged folder that can't be cleared stays in staging, which nothing reads or runs
     if (relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)) await clear(staged.dir).catch(() => {})
