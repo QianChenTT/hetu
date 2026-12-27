@@ -1,10 +1,15 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Mark } from '../api/editor.ts'
 import { editorOn, pluginShaped } from './hidden-view.ts'
 
 // Enter after a marker with nothing after it, as > or ##, puts the text that follows on the new line, whether the plugin's
 // marks came before it, after it or only once that text was typed (EP-19.38)
+
+// CodeMirror parses for 20 ms after a change and its Enter goes on with a quote only where that reached the line, so a pause of
+// the machine there gives another note. The clock stands still
+beforeEach(() => void vi.spyOn(Date, 'now').mockReturnValue(0))
+afterEach(() => void vi.restoreAllMocks())
 
 const PLACES: [string, string][] = [
   ['at the top of a note', ''],
