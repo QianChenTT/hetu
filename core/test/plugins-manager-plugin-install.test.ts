@@ -6,11 +6,12 @@ import type { Capability } from '../api/capabilities.ts'
 import type { Change } from '../api/changes.ts'
 import type { Caller } from '../api/envelope.ts'
 import { folderManifest } from '../api/manifest.ts'
+import { createGate } from '../backend/policy/gate/gate.ts'
 import type { StagedRead, Staging, Stagings } from '../backend/plugins-manager/header.ts'
 import { hashFiles } from '../lib/hash-files.ts'
 import type { Read } from '../backend/plugins-manager/verify.ts'
 import { plansOf } from '../frontend/trusted/confirm-lines.ts'
-import { cleanup, entryFor, filesFor, harness, until, workerManifest } from './plugins-manager-fakes.ts'
+import { cleanup, entryFor, filesFor, type Half, harness, tempBase, tick, until, workerManifest } from './plugins-manager-fakes.ts'
 import { TEST_BODY } from './waits.ts'
 
 afterEach(cleanup)
@@ -512,6 +513,93 @@ describe('an install confirmed', () => {
     expect(state.plugins.alpha).toMatchObject({ version: '2.0.0', granted: [{ type: 'ui.view' }] })
     expect(state.switches.allowUnsigned).not.toContain(old)
     expect(state.switches.allowUnsigned).toContain(state.plugins.alpha.contentHash)
+  })
+
+  // Version 1 is slow to stop, so it still calls after the Confirm. A real gate and a real notes folder answer it
+  const everyNote: Capability = { type: 'luoshu.read', paths: ['**'] }
+  const reads = (half: Half) => half.ask('luoshu.read', { path: 'secret.md' })
+  async function slowToStop(granted: Capability[], plugins: StagedRead[], more: string[] = []) {
+    const base = await tempBase()
+    const folder = path.join(base, 'notes')
+    await mkdir(folder, { recursive: true })
+    await writeFile(path.join(folder, 'secret.md'), 'a note')
+    const made = await started(plugins, {
+      base, modules: { gate: createGate() }, limits: { stopGraceMs: 1500 }, behave: { alpha: { stopped: false } },
+      folder: { alpha: filesFor(workerManifest('alpha', { capabilities: granted })), ...Object.fromEntries(more.map(id => [id, filesFor(workerManifest(id))])) },
+      entries: { alpha: root => entryFor(root, { class: granted.length === 0 ? 0 : 2, granted }), ...Object.fromEntries(more.map(id => [id, (root: string) => entryFor(root, { class: 0 })])) },
+    })
+    // A stored class the start raises would put its notice first in line, before the install's Confirm
+    expect(made.pluginsManager.pending()).toEqual([])
+    await made.pluginsManager.apply({ kind: 'luoshu.pick', folder })
+    await until(() => ['alpha', ...more].every(id => made.runtime.order().includes(id)))
+    return { ...made, old: made.runtime.half('alpha', 1) }
+  }
+
+  it('judges the old version by its own grants until it stopped, the new one by the grants confirmed (EP-13.172)', async () => {
+    const made = await slowToStop([], [staged('alpha', { version: '2.0.0', asks: [everyNote] })])
+    expect(await reads(made.old)).toMatchObject({ ok: false, refusal: { code: 'not-granted' } })
+    const id = heldId(await made.pluginsManager.request(install([{ id: 'alpha', digest: DIGEST }]), trusted))
+    const confirmed = made.pluginsManager.confirm(id, {})
+    await until(() => made.old.got('stop').length > 0)
+    expect(await reads(made.old)).toMatchObject({ ok: false, refusal: { code: 'not-granted' } })
+    expect(made.runtime.order()).toEqual(['alpha'])
+    await confirmed
+    await until(() => made.runtime.order().length === 2)
+    expect(await reads(made.runtime.half('alpha', 2))).toMatchObject({ ok: true, result: { text: 'a note' } })
+  })
+
+  it('leaves the old version a grant the new one drops until it stopped, then the new one is refused it (EP-13.172)', async () => {
+    const made = await slowToStop([everyNote], [staged('alpha', { version: '2.0.0' })])
+    const id = heldId(await made.pluginsManager.request(install([{ id: 'alpha', digest: DIGEST }]), trusted))
+    const confirmed = made.pluginsManager.confirm(id, {})
+    await until(() => made.old.got('stop').length > 0)
+    expect(await reads(made.old)).toMatchObject({ ok: true })
+    await confirmed
+    await until(() => made.runtime.order().length === 2)
+    expect(await reads(made.runtime.half('alpha', 2))).toMatchObject({ ok: false, refusal: { code: 'not-granted' } })
+  })
+
+  it('stops the old version when a later plugin of the install can\'t be written, its new one refused unsigned (EP-13.172)', async () => {
+    const made = await slowToStop([], [staged('alpha', { version: '2.0.0', asks: [everyNote] }), staged('tags')])
+    const write = made.store.writePlugin.bind(made.store)
+    made.store.writePlugin = async (id, entry) => {
+      if (id === 'tags') throw new Error('disk full')
+      return write(id, entry)
+    }
+    const id = heldId(await made.pluginsManager.request(install([{ id: 'alpha', digest: DIGEST }, { id: 'tags', digest: DIGEST }]), trusted))
+    const confirmed = code(made.pluginsManager.confirm(id, {}))
+    await until(() => made.old.got('stop').length > 0)
+    expect(await reads(made.old)).toMatchObject({ ok: false, refusal: { code: 'not-granted' } })
+    expect(await confirmed).toBe('failed')
+    expect(made.pluginsManager.list().find(row => row.id === 'alpha')).toMatchObject({ state: 'refused', reason: 'unsigned' })
+    expect(made.runtime.order()).toEqual(['alpha'])
+  })
+
+  // tags stops at once and alpha takes its grace, so tags can be restarted on its old bytes before the install is over
+  it('stops an old version restarted while another plugin of the install still stops, before the new grants (EP-13.172)', async () => {
+    const asks = { version: '2.0.0', asks: [everyNote] }
+    const made = await slowToStop([], [staged('alpha', asks), staged('tags', asks)], ['tags'])
+    const id = heldId(await made.pluginsManager.request(install([{ id: 'alpha', digest: DIGEST }, { id: 'tags', digest: DIGEST }]), trusted))
+    const confirmed = made.pluginsManager.confirm(id, {})
+    await until(() => made.old.got('stop').length > 0 && made.pluginsManager.list().find(row => row.id === 'tags')?.state === 'stopped')
+    // The restarted one takes its grace too, so it is still there to call
+    made.runtime.behave.tags = { stopped: false }
+    const restarted = code(made.pluginsManager.restart('tags', 'human'))
+    await until(() => made.runtime.order().length === 3 && made.runtime.half('tags', 2).got('stop').length > 0)
+    // Through its grace, since the new grants would come only with the install's last write
+    const answers: Awaited<ReturnType<typeof reads>>[] = []
+    while (!made.runtime.half('tags', 2).closed && answers.length < 20) {
+      answers.push(await reads(made.runtime.half('tags', 2)))
+      await tick(25) // so the 20 reads span the install's last write, which takes a few ms
+    }
+    expect(answers[0]).toMatchObject({ ok: false, refusal: { code: 'not-granted' } })
+    expect(answers.filter(answer => answer?.ok === true)).toEqual([])
+    await confirmed
+    await restarted
+    const tags = () => made.runtime.order().filter(one => one === 'tags').length
+    await until(() => tags() === 3 && made.pluginsManager.plugin('tags')?.state === 'ready')
+    expect(made.runtime.half('tags', 3).got('init')[0].previousVersion).toBe('1.0.0')
+    expect(await reads(made.runtime.half('tags', 3))).toMatchObject({ ok: true })
   })
 
   it('refuses at once two plugins that would hold one role, or one taking a role another plugin holds', async () => {
