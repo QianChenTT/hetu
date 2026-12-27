@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Caller } from '../api/envelope.ts'
+import { defaultLimits } from '../api/limits.ts'
 import { createHeartbeat } from '../backend/heartbeat/heartbeat.ts'
 import {
   cleanup, entryFor, fakeExec, fakeHistory, fakeLuoshu, filesFor, harness, reasonOf, stateOf, tick, until, workerManifest, type Files,
@@ -170,6 +171,43 @@ describe('a crash', () => {
     made.pluginsManager.crashed(wkr('mapper'), 'malformed')
     expect(stateOf(made.pluginsManager, 'mapper')).toBe('crashed')
     expect(reasonOf(made.pluginsManager, 'mapper')).toBe('malformed')
+  })
+})
+
+describe('a plugin slow to start', () => {
+  // A wait that leaves the fake clock where it is, which vitest's own waits move
+  const turns = async (holds: () => boolean) => {
+    while (!holds()) await new Promise(resolve => setImmediate(resolve))
+  }
+  // Only the timers are fake, so 30 s of waiting costs a test nothing
+  const slow = async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const made = await harness({
+      folder: { mapper: worker('mapper') }, entries: { mapper: signed() }, behave: { mapper: { ready: false } },
+      limits: { readyMs: defaultLimits.readyMs },
+    })
+    const started = made.pluginsManager.start()
+    await turns(() => stateOf(made.pluginsManager, 'mapper') === 'starting')
+    return { made, started }
+  }
+  afterEach(() => { vi.useRealTimers() })
+
+  it('comes up when it is ready after 12 s', async () => {
+    const { made, started } = await slow()
+    vi.advanceTimersByTime(12_000)
+    expect(stateOf(made.pluginsManager, 'mapper')).toBe('starting')
+    made.runtime.half('mapper').ready()
+    await turns(() => stateOf(made.pluginsManager, 'mapper') === 'ready')
+    await started
+  })
+
+  it('counts as crashed once 30 s passed with no ready', async () => {
+    const { made, started } = await slow()
+    vi.advanceTimersByTime(29_999)
+    expect(stateOf(made.pluginsManager, 'mapper')).toBe('starting')
+    vi.advanceTimersByTime(1)
+    expect([stateOf(made.pluginsManager, 'mapper'), reasonOf(made.pluginsManager, 'mapper')]).toEqual(['crashed', 'start-timeout'])
+    await started
   })
 })
 
