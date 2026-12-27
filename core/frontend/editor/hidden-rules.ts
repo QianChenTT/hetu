@@ -1,4 +1,5 @@
 import { deleteGroupBackward, deleteGroupForward } from '@codemirror/commands'
+import { deleteMarkupBackward } from '@codemirror/lang-markdown'
 import {
   Annotation, EditorSelection, type EditorState, type Extension, Facet, findClusterBreak, Prec, StateEffect, StateField, type Transaction, type TransactionSpec,
 } from '@codemirror/state'
@@ -649,6 +650,41 @@ function outOfQuote(view: EditorView): boolean {
   return true
 }
 
+// Whether a delete of from..to, a list marker or white space beside one, takes text a plugin hid. A marker under a widget
+// the human sees is not hidden, nor one its own plugin drew at a point beside it, and white space hidden beside a marker
+// that is seen goes with it
+function takesHidden(state: EditorState, sets: Sets, from: number, to: number): boolean {
+  const line = state.doc.lineAt(from)
+  const pieces = near(sets, line.from, to)
+  const drawn = pieces.filter(seenOn(line.from))
+  const hides = pieces.filter(piece => !piece.widget && piece.from < to)
+  if (!hides.some(piece => piece.to > from)) return false
+  const unseen = (at: number) => !drawn.some(widget => widget.from <= at && widget.to > at) && hides.some(piece => piece.from <= at && piece.to > at
+    && !drawn.some(widget => widget.from === widget.to && widget.owner === piece.owner && widget.from >= piece.from && widget.from <= piece.to))
+  const last = line.from + state.sliceDoc(line.from, to).trimEnd().length - 1
+  if (last < line.from) return true
+  for (let at = Math.min(from, last); at <= last; at++) if (/\S/.test(state.sliceDoc(at, at + 1)) && unseen(at)) return true
+  return false
+}
+
+// Whether markdown's own Backspace, which takes a list marker or the white space after it in one press, would take hidden
+// text
+function markdownTakesHidden(state: EditorState, sets: Sets): boolean {
+  let found = false
+  deleteMarkupBackward({
+    state,
+    dispatch: tr => tr.changes.iterChangedRanges((from, to) => {
+      found ||= takesHidden(state, sets, from, to)
+    }),
+  })
+  return found
+}
+
+// Markdown's Backspace runs before the rules' keys. Where it would take hidden text the key goes by the rules instead, so
+// a hidden list marker stays and what is seen before it goes (EP-19.56)
+const sparesMarkup = (view: EditorView): boolean =>
+  !view.compositionStarted && markdownTakesHidden(view.state, setsOf(view)) && char(false)(view)
+
 const char = (forward: boolean) => bound((state, sets) => remove(state, sets, forward))
 const word = (forward: boolean) => bound((state, sets) => removeTo(state, sets, forward, 'word'))
 const line = (forward: boolean) => bound((state, sets) => removeTo(state, sets, forward, 'line'))
@@ -685,7 +721,7 @@ export const hiddenRules: Extension = [
   typedHere,
   takes,
   composes,
-  Prec.highest(keymap.of([{ key: 'Enter', run: breakHere, shift: breakHere }, { mac: 'Ctrl-o', run: breakHere }, { key: 'Backspace', run: outOfQuote }])),
+  Prec.highest(keymap.of([{ key: 'Enter', run: breakHere, shift: breakHere }, { mac: 'Ctrl-o', run: breakHere }, { key: 'Backspace', run: view => outOfQuote(view) || sparesMarkup(view) }])),
   Prec.high(keymap.of(hiddenKeys)),
   settler,
 ]
