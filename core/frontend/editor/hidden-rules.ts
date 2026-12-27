@@ -156,10 +156,18 @@ export function remove(state: EditorState, sets: Sets, forward: boolean): Transa
   return { changes: [span, ...others], selection: { anchor }, scrollIntoView: true, userEvent: forward ? 'delete.forward' : 'delete.backward' }
 }
 
+// The last start of a line in a spot that no hidden range goes over, for a spot that starts a line: that of the text after
+// it, below a block hidden with its last line break
+function lineStartIn(state: EditorState, sets: Sets, spot: Spot): number {
+  let at = state.doc.lineAt(spot.to).from
+  for (const { from, to } of near(sets, spot.from, spot.to).sort((a, b) => b.to - a.to)) if (from < at && to > at) at = state.doc.lineAt(from).from
+  return at
+}
+
 // Enter: the caret moved to where the line breaks without splitting an element from its hidden markers, after those
-// that close and before those that open, before them all when they start the line. A marker with no edge opens when it
-// follows a space. Never past the line's end into text hidden from there on, nor from an empty line back over the lines
-// hidden above it. CodeMirror's own Enter then breaks the line there
+// that close and before those that open, before them all when they start the line. Lines hidden above with their line breaks
+// stay above. A marker with no edge opens when it follows a space. Never past the line's end into text hidden from there
+// on, nor from an empty line back over the lines hidden above it. CodeMirror's own Enter then breaks the line there
 export function beforeBreak(state: EditorState, sets: Sets): TransactionSpec | null {
   const range = state.selection.main
   const spot = spotAt(sets, range.head)
@@ -174,7 +182,8 @@ export function beforeBreak(state: EditorState, sets: Sets): TransactionSpec | n
       if (piece === undefined || opens(piece) || at === state.doc.lineAt(at).to) break
       at = piece.to
     }
-  }
+    // Lines hidden to their end are one place, which the line goes above
+  } else if (spot.to < state.doc.lineAt(spot.to).to) at = lineStartIn(state, sets, spot)
   return at === range.head ? null : { selection: { anchor: at } }
 }
 
