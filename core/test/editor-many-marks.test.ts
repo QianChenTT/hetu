@@ -3,13 +3,14 @@ import { EditorState } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
 import { bridgeCall, type Mark, MAX_MARKS } from '../api/editor.ts'
 import { VERSION } from '../api/version.ts'
-import { pluginMarks, setMarks } from '../frontend/editor/editor.ts'
 import { editorOn } from './hidden-view.ts'
 
 // As many marks as one plugin may hold, overlapping in every way, never stop the human typing (EP-19.37). CodeMirror goes a
 // call deeper and an element deeper for each mark over a place, so what it draws from may not grow with them
 
 const { note } = await editorOn('mac')
+// After the platform is set, which CodeMirror reads as it loads
+const { pluginMarks, setMarks } = await import('../frontend/editor/editor.ts')
 
 const LONG = 11_000
 const START = 5
