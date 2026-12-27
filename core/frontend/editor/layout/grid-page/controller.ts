@@ -6,6 +6,7 @@ import { putAway } from './put-away.ts'
 import { Reading } from './reading.ts'
 import type { Act, GridOptions, GridSnapshot, Stand, ViewInfo } from './shapes.ts'
 import { Covered, show } from './show.ts'
+import type { Direction, Point } from './zones.ts'
 
 // The grid on the editor window's page, apart from its drawing: it is told the views, the notes and the room, hands each act of
 // the person's to the file that does it and draws a new snapshot. held.ts is what is held and written, drawn.ts what is
@@ -177,6 +178,30 @@ export class GridPage {
   // A press on a strip
   open(view: Key): void {
     if (this.loaded) this.moves.open(view)
+  }
+
+  // A window or one of its tabs picked up at a point of the room, whole with every tab, or by a key where there is no point
+  carryFrom(view: Key, whole: boolean, start: Point | null): void {
+    if (this.loaded) this.moves.carryFrom({ view, whole, by: start === null ? 'keys' : 'pointer' }, start)
+  }
+
+  carryTo(point: Point): void {
+    const { arrangement, fitted, room, notes, heads, arranging } = this.shown
+    this.moves.carryTo(point, { arrangement, fitted, room, notes: arranging ? [] : notes, heads: arranging ? new Map() : heads, cell: this.options.measure('0') })
+  }
+
+  // An arrow with it picked up, with tabs along those of the window it is aimed at
+  steer(direction: Direction, tabs: boolean): void {
+    this.moves.steer(direction, tabs)
+  }
+
+  carryEnd(): void {
+    this.moves.carryEnd()
+  }
+
+  // The map of the windows opened or closed
+  arrange(open: boolean): void {
+    if (this.loaded && this.room.width > 0) this.moves.arrange(open)
   }
 
   // ---- what the person does with a view

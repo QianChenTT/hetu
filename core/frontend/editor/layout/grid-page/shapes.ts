@@ -1,4 +1,4 @@
-import type { Arrangement, Axis, Fitted, Key, Options, Room, Side, Size, SizeOf } from '../grid/index.ts'
+import type { Arrangement, Axis, Box, Fitted, Key, Options, Room, Side, Size, SizeOf, Zone } from '../grid/index.ts'
 import type { Drawer } from './motion.ts'
 import type { Clock } from './slide.ts'
 
@@ -25,6 +25,14 @@ export type Stand = {
 // What an act makes of the arrangement and the views the person named by it, in the words it is said by, '' for one that isn't
 // said and can't be taken back. focus is the window or strip it leaves focus on where the act takes away what holds it
 export type Act = { arrangement: Arrangement, named: Key[], said: string, focus?: Key | undefined }
+
+// Where what is carried would be dropped and what that does. box is where it would stand, or the part of a window that refuses it,
+// line the place among a window's tabs, both null or absent where neither is drawn. words says what it costs or why it is
+// refused, act is null for a drop that does nothing, and home that it stands there already
+export type Over = { target: Key | 'shelf', zone: Zone, at?: number, line?: Box, box: Box | null, words: string, act: Act | null, home: boolean }
+// A window or a tab in the person's hand, by the pointer or picked up by a key. name says it, fitting the windows it would fit
+// as they are
+export type InHand = { view: Key, by: 'pointer' | 'keys', name: string, owner: string, over: Over | null, fitting: readonly Key[] }
 
 // A running view that waits and why: put away by hand, or no room
 export type Waits = { key: Key, by: 'hand' | 'room' }
@@ -58,8 +66,11 @@ export type GridSnapshot = {
   drawers: ReadonlyMap<Key, Drawer>
   // How many views stand behind each strip's own, a closing window's among them, 0 where the strip leaves them unsaid
   behind: ReadonlyMap<Key, number>
-  // The way the divider in the person's hand moves, null for none
-  dragging: Axis | null
+  // The way the divider in the pointer's hand moves, or that a window is, null for none
+  dragging: Axis | 'window' | null
+  carried: InHand | null
+  // Whether the map of the windows stands over them
+  arranging: boolean
   // Whether the windows move, by a pointer or by themselves
   moving: boolean
   // Where the note's text stands in its window, px from its left edge, null with no note drawn
