@@ -3,10 +3,10 @@ import { EDITOR, type Key } from '../grid/index.ts'
 import type { GridPage } from './controller.ts'
 
 // Focus when the window, the tab, the strip or the divider that held it goes, by the person's act, its plugin or a room too
-// small for it: to what shows in its place, a strip where the window folded, else to the note, never to nothing. A head drawn
-// anew takes the element focus was on, which goes to that view's own tab or window. A key still held isn't typed there.
-// From the line in the bar it goes to the divider or the title the last act was made on, never to the note, so the next key
-// types nothing
+// small for it: to what shows in its place, a strip where the window folded, else to the queue's control or the title in the
+// bar, never to nothing and never to the note, where the person's next letters would be typed and the undo key would take
+// text back. A head drawn anew takes the element focus was on, which goes to that view's own tab or window. A key still held
+// isn't typed there. From the line in the bar it goes to the divider or the title the last act was made on
 
 type Parts = {
   grid: Pick<GridPage, 'snapshot' | 'tabsWith' | 'focusWanted' | 'actedOn'>
@@ -15,8 +15,8 @@ type Parts = {
   said: HTMLElement
   // The view an instance draws, null for none
   viewOf(instance: string): Key | null
-  // Focus on an element, or on the note with null, as the page's own move
-  rest(to: HTMLElement | null): void
+  // Focus on an element, as the page's own move
+  rest(to: HTMLElement): void
 }
 
 const seen = (element: Element | null): element is Element => element !== null && element !== document.body && element.isConnected && element.checkVisibility()
@@ -38,7 +38,12 @@ export class WindowFocus {
   watch(page: Window): void {
     page.document.addEventListener('focusin', ({ target }) => this.on(target as Element))
     page.document.addEventListener('focusout', ({ target }) => {
-      this.left = target as Element
+      const left = this.left = target as Element
+      // Where nothing takes it and what it left still stands, the person pressed on nothing, which later changes give no focus
+      // back for. Read once a draw that takes the element away is done with it
+      queueMicrotask(() => {
+        if (this.left === left && !seen(page.document.activeElement) && seen(left)) this.held = null
+      })
     })
     // A frame takes focus with no more than this said
     page.addEventListener('blur', () => {
@@ -77,14 +82,14 @@ export class WindowFocus {
     }
     this.held = null
     if (held.line && root.isConnected) {
-      rest(this.acted())
+      this.toOwn(this.acted())
       keepHeldKey()
       return
     }
     const next = root.isConnected ? [held.view, ...held.tabs].flatMap(each => grid.tabsWith(each)).find(each => windows.has(each) || strips.has(each)) : undefined
     // The view's own tab, which may stand behind the shown one, while it is still a tab of that window
     const own = next !== undefined && grid.tabsWith(held.view).includes(next) ? this.find(held.view) : null
-    rest(next === undefined ? null : own ?? this.find(next))
+    this.toOwn(next === undefined ? null : own ?? this.find(next))
     keepHeldKey()
   }
 
@@ -130,7 +135,14 @@ export class WindowFocus {
     if (seen(element) && element.localName !== 'iframe') return rest(element as HTMLElement)
     const view = aside?.view ?? null
     const next = view === null ? null : this.standing(view)
-    rest(next === null ? null : this.find(view!) ?? this.find(next))
+    this.toOwn(next === null ? null : this.find(view!) ?? this.find(next))
+  }
+
+  // To this, else to what is hetu's own and there whatever window went
+  private toOwn(element: HTMLElement | null): void {
+    const queue = document.querySelector<HTMLElement>('[data-grid-queue]')
+    const own = element ?? (seen(queue) ? queue : document.getElementById('title'))
+    if (own !== null) this.parts.rest(own)
   }
 
   // The view whose window or strip a view stands in now

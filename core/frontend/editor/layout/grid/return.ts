@@ -175,8 +175,9 @@ function places(root: Node, coming: Coming, want: Box, fitted: Fitted): Node[] {
 // The box round two, either of which may draw nothing
 function round(a: Box | null, b: Box | null): Box | null {
   if (a === null || b === null) return a ?? b
-  const [x, y] = [Math.min(a.x, b.x), Math.min(a.y, b.y)]
-  return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y }
+  const [left, top] = [Math.min(a.x, b.x), Math.min(a.y, b.y)]
+  const [right, bottom] = [Math.max(a.x + a.width, b.x + b.width), Math.max(a.y + a.height, b.y + b.height)]
+  return { x: left, y: top, width: right - left, height: bottom - top }
 }
 
 // The room the other windows lose, the note's aside

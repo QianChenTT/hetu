@@ -30,8 +30,8 @@ export type GridParts = {
   // The layers laid out again, now or before the next frame
   place(): void
   schedule(): void
-  // Focus on an element, or on the note with null, as the page's own move
-  rest(to: HTMLElement | null): void
+  // Focus on an element, as the page's own move
+  rest(to: HTMLElement): void
 }
 
 // arrange opens the map of the windows and closes it again, which the core key Mod+\ asks for
