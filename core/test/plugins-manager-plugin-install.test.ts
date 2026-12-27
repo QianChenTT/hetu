@@ -5,6 +5,7 @@ import type { SecurityList, StagedSource } from '../api/actions.ts'
 import type { Capability } from '../api/capabilities.ts'
 import type { Change } from '../api/changes.ts'
 import type { Caller } from '../api/envelope.ts'
+import type { Switches } from '../backend/boot/header.ts'
 import { folderManifest } from '../api/manifest.ts'
 import { createGate } from '../backend/policy/gate/gate.ts'
 import type { StagedRead, Staging, Stagings } from '../backend/plugins-manager/header.ts'
@@ -100,6 +101,22 @@ describe('the Install button\'s Confirm', () => {
       'search: Class 4, Powerful: it can read notes and reach the network, so it could send notes out',
     ])
     expect(await entries(made)).toEqual([])
+  })
+
+  // The router's floor lets a request with no press on only while one would wait. The install then looks for the plugin's
+  // folder, and the Confirms can go off in that time
+  it.each([
+    ['the Confirms', (made: Awaited<ReturnType<typeof started>>) => { (made.pluginsManager as unknown as { state: { switches: Switches } }).state.switches.confirmOff = true }],
+    ['the security view', (made: Awaited<ReturnType<typeof started>>) => { made.modules.securityView = () => null }],
+  ])('waits where it came with no press and %s went off while it looked for the folder', async (_name, off) => {
+    const made = await started([staged('search', { asks: [notes, fetch] })])
+    const asking = made.pluginsManager.request(install([{ id: 'search', digest: DIGEST }]), { caller: trusted })
+    off(made)
+    const id = heldId(await asking)
+    expect(made.pluginsManager.pending()).toMatchObject([{ id }])
+    expect(await entries(made)).toEqual([])
+    expect(await made.pluginsManager.request(install([{ id: 'search', digest: DIGEST }]), trusted)).toEqual({ applied: true })
+    expect(await entries(made)).toEqual(['search'])
   })
 
   it('names each plugin it installs in the order ticked, what one replaces and one that asks for nothing', async () => {
