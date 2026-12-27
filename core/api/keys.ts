@@ -39,9 +39,11 @@ export function coreKeyOf(event: Pressed & { code: string }, mac: boolean): Core
 // The core keys by name, taken before CodeMirror or any binding: the raw view, save and Quit
 export const CORE_KEYS: readonly string[] = Object.freeze(['Mod-/', 'Mod-s', 'Mod-q'])
 // No binding and no view's shortcut takes these: the core keys, the raw view's key where / needs Shift, the editor's own
-// copy, cut, paste, undo, redo and select all, and Mod-1, kept for a key of hetu's own that moves focus to the note
+// copy, cut, paste, undo, redo and select all, the tabs' close, reopen, next and previous, and Mod-1, kept for a key of
+// hetu's own that moves focus to the note. Ctrl+Tab is named Mod-Tab off macOS
 export const RESERVED_KEYS: readonly string[] = Object.freeze([
   ...CORE_KEYS, 'Mod-Shift-/', 'Mod-c', 'Mod-x', 'Mod-v', 'Mod-z', 'Mod-y', 'Mod-Shift-z', 'Mod-a', 'Mod-1',
+  'Mod-w', 'Mod-Shift-t', 'Ctrl-Tab', 'Ctrl-Shift-Tab', 'Mod-Tab', 'Mod-Shift-Tab',
 ])
 
 // The key a view may declare to be opened with: Mod and one letter, digit or F key, so never Alt, which types characters

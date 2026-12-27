@@ -1,9 +1,8 @@
-// The trusted window's steps the first-run journeys share: a press once main's delay ran out and the delay check every
+// The trusted window's steps the first-run journeys share: a press once the page shows its control live and the delay check every
 // Confirm goes through
 import type { Locator, Page } from 'playwright'
 import { expect } from 'vitest'
-import { Dropped } from '../input.ts'
-import { armed, until, type Instance } from '../instance.ts'
+import { live, until, type Instance } from '../instance.ts'
 import { counted, type Logged } from '../log.ts'
 import { rowOf } from '../../trusted-rows.ts'
 import { FIRST_IN_LINE_MS } from '../../../api/trusted.ts'
@@ -37,18 +36,14 @@ export async function settled(page: Page): Promise<void> {
   if (!quiet) throw new Error(`${page.url()} kept drawing for ${QUIET_WAIT_MS} ms, never ${QUIET_MS} ms without a draw to press in`)
 }
 
-// A press on a trusted window control once main's delay on the window ran out and the page stopped drawing. armed
-// reads the harness's own record of main's restarts, since main's delay is held where no test reaches it, so a press
-// main still drops says the delay never armed or restarted on something the record missed
-export async function pressArmed(instance: Instance, target: Locator): Promise<void> {
-  await armed(instance.app, target.page().url())
-  // A Confirm or Install waits for main's own count too, which the page asks main for
-  await until(async () => await target.isEnabled(), `the control pressed let go by the page: ${target}`, DRAWN)
+// A press on a trusted window control once the page shows it live and stopped drawing. A Confirm or Install is live only
+// once main answered that nothing is left of its own count, so no time is guessed here
+export async function pressLive(instance: Instance, target: Locator): Promise<void> {
+  await live(target)
   await settled(target.page())
-  await instance.click(target).catch((err: unknown) => {
-    if (err instanceof Dropped) throw new Error(`the delay never armed: main still dropped the press after the harness read its delay as run out on ${target.page().url()}`)
-    throw err
-  })
+  // Again, since what it drew meanwhile may have started main's count anew
+  await live(target)
+  await instance.click(target)
 }
 
 // A plugin's row on the Plugins tab, opened by its fold so the actions it keeps apart are drawn, pressed through main's
@@ -58,7 +53,7 @@ export async function openRow(instance: Instance, trusted: Page, key: string): P
   // The row's own head, found by the row and not by a name, which two plugins may share
   const fold = row.locator('[data-head]')
   await drawn(fold, `the row of ${key}`)
-  if (await fold.getAttribute('aria-expanded') !== 'true') await pressArmed(instance, fold)
+  if (await fold.getAttribute('aria-expanded') !== 'true') await pressLive(instance, fold)
   await until(async () => await fold.getAttribute('aria-expanded') === 'true', `the row of ${key} open`)
   return row
 }
@@ -125,7 +120,7 @@ export async function pressDrawing(instance: Instance, pressed: Locator, asking:
     observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['disabled'] })
   }, [GREY_RECORD, asking] as const)
   const read = () => page.evaluate(key => (window as unknown as Record<string, GreyRecord>)[key], GREY_RECORD)
-  await pressArmed(instance, pressed)
+  await pressLive(instance, pressed)
   await until(async () => (await read()).inserted !== null, what, DRAWN).catch(async () => {
     throw new Error(`never saw ${what}. The trusted window shows: ${await shown(page)}`)
   })
@@ -140,7 +135,7 @@ export async function pressDrawing(instance: Instance, pressed: Locator, asking:
 // the delay, read as soon as it is seen. drawnNow false skips that for one drawn while the window was behind,
 // drawnDisabled hands in a read taken earlier and greyMs how long the page held it disabled from its draw, which must
 // be FIRST_IN_LINE_MS. Once the page lets it go, a press with focus emitted on the window in
-// its own task, as the window gaining focus restarts main's delay, counts for nothing: main hears it and the router
+// its own task, as the window gaining focus starts main's count again, counts for nothing: main hears it and the router
 // refuses what it sends, with nothing logged. approves false skips that for a control whose press waits for a Confirm of
 // its own, which the delay doesn't hold. A press after the delay is logged once and lands. Only the focus restart is pressed inside here: the show and load restarts
 // need the window really shown, so they are on Han's screen list
@@ -165,7 +160,7 @@ export async function throughDelay(instance: Instance, target: Locator, records:
     expect(await landed(), `${what} landed from a press inside the delay`).toBe(false)
   }
 
-  await pressArmed(instance, target)
+  await pressLive(instance, target)
   await until(landed, `what ${what} does`)
   // The log is written beside what the press does, so it is read until it holds the record, then once more after
   await until(async () => await counted(instance.data, records) > before, `${records.event} logged`, CORE_ANSWER)

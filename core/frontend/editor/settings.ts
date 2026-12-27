@@ -2,13 +2,18 @@ import * as z from 'zod'
 import { localName, pluginId } from '../../api/ids.ts'
 import type { CoreLink } from './link.ts'
 
-// The editor window's own settings, kept under settings in its storage space: the theme, the favorite views and which
-// plugin owns a key two plugins bind, and apart from them the layout's arrangement. Picking a theme is a normal setting
-// with no Confirm, since it gains no reach
+// The editor window's own settings, kept under settings in its storage space: the theme, the views kept on screen
+// (favorites) and which plugin owns a key two plugins bind, and apart from them the pick of dark or light and the layout's
+// arrangement. Picking a theme or a look is a normal setting with no Confirm, since it gains no reach
 
 export type SettingsValue = { theme: string | null, favorites: string[], keyOwners: Record<string, string> }
 
 const KEY = 'settings'
+// The human's pick of dark or light for hetu's own look, under a key of its own: a hetu from before the pick reads settings
+// that hold one as the defaults, and the theme, the favorites and the key owners would be gone
+const LOOK = 'look'
+const lookShape = z.enum(['dark', 'light'])
+export type Look = z.infer<typeof lookShape>
 // The layout's arrangement, under a key of its own, so a drag or a resize draws no settings again
 const ARRANGEMENT = 'arrangement'
 // The arrangement is written at most once in this many ms, the latest, so a plugin opening and closing a view in a loop
@@ -46,6 +51,7 @@ const defaults = (): SettingsValue => ({ theme: null, favorites: [], keyOwners: 
 export class Settings {
   private readonly link: CoreLink
   private held: SettingsValue = defaults()
+  private picked: Look = 'dark'
   private kept: unknown = null
   // Whether the arrangement changed since it was last written, and the write waiting for its time
   private unwritten = false
@@ -60,16 +66,22 @@ export class Settings {
     return this.held
   }
 
+  // Dark until the human picks
+  get look(): Look {
+    return this.picked
+  }
+
   // The layout's arrangement as storage held it, read by the layout in its own shape
   get arrangement(): unknown {
     return this.kept
   }
 
   async load(): Promise<void> {
-    const [got, arranged] = await Promise.all([this.link.call('storage.get', { key: KEY }), this.link.call('storage.get', { key: ARRANGEMENT })])
+    const [got, arranged, look] = await Promise.all([KEY, ARRANGEMENT, LOOK].map(key => this.link.call('storage.get', { key })))
     this.kept = arranged.ok ? arranged.result : null
     const parsed = got.ok ? shape.safeParse(renamed(got.result)) : null
     this.held = parsed?.success === true ? { ...parsed.data, keyOwners: { ...parsed.data.keyOwners } } : defaults()
+    this.picked = (look.ok ? lookShape.safeParse(look.result).data : undefined) ?? 'dark'
     this.onChange?.()
   }
 
@@ -80,6 +92,14 @@ export class Settings {
 
   async pickTheme(id: string | null): Promise<void> {
     await this.set({ ...this.held, theme: id })
+  }
+
+  // Picking the look already shown writes nothing. Kept for the run even when storage refuses, as the settings are
+  async pickLook(look: Look): Promise<void> {
+    if (look === this.picked) return
+    this.picked = look
+    this.onChange?.()
+    await this.link.call('storage.set', { key: LOOK, value: look })
   }
 
   // The plugin that owns a key two plugins bind, or null to leave it to neither

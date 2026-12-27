@@ -14,6 +14,7 @@ describe('a message in a public log', () => {
       'locator.click: Timeout 30000ms exceeded',
       'Test timed out in 120000ms',
       'expected +0 to be 1',
+      'the reads were too slow: 2 finished, the slowest in 9120 ms',
     ]) expect(publicMessage(`Error: ${line}${line.endsWith('lock') ? ', held by {"pid":1}' : ''}\n    at x`), line).toBe(line)
   })
 
@@ -84,6 +85,17 @@ describe('a message in a public log', () => {
       "a note said EBUSY: resource busy or locked, unlink 'x'",
     ]) expect(publicMessage(`Error: ${line}`), line).toBe(`${WITHHELD} (EBUSY)`)
     expect(publicMessage("Error: resource busy or locked, unlink 'x'")).toBe(WITHHELD)
+  })
+
+  it('prints a code of its own lists and no other word shaped like one', () => {
+    for (const code of ['ESECRETWORD', 'ERR_MY_NOTE', 'EDITOR', 'ERR_BLOCKED_BY_CLIENT_SECRET']) {
+      expect(publicMessage(`Error: ${code}: a note said this`), code).toBe(WITHHELD)
+      expect(publicMessage(`Error: a note said ${code}, then more`), code).toBe(WITHHELD)
+    }
+    for (const code of ['ENOENT', 'E2BIG', 'ENOTFOUND', 'ERR_CONNECTION_REFUSED', 'ERR_BLOCKED_BY_CLIENT', 'ERR_NAME_NOT_RESOLVED', 'ERR_HTTP_REQUEST_TIMEOUT']) {
+      expect(publicMessage(`Error: page.goto: net::${code} at hetu-plugin://x.views/page.html`), code).toBe(`${WITHHELD} (${code})`)
+    }
+    expect(publicMessage('Error: ESECRETWORD, then EPERM: no')).toBe(`${WITHHELD} (EPERM)`)
   })
 
   it('names places in hetu\'s own code alone, with / between names', () => {

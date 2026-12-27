@@ -37,6 +37,15 @@ function draftOf(value: unknown): Draft | null {
   return { path, base, text, at, edits: named }
 }
 
+// The keys of a tab whose note moved, each by the one that takes its place: its own, for a dirty text or an offer, and the
+// gone key of the path it left for a draft offered from there, each with the one its offers are kept aside under
+export function keysMoved(note: { key: string, goneKey: string, draftFrom: string | null }, key: string, gone: string): Map<string, string> {
+  const moves = new Map([[note.key, key]])
+  if (!moves.has(note.goneKey) && [note.goneKey, offerKey(note.goneKey)].includes(note.draftFrom ?? '')) moves.set(note.goneKey, gone)
+  for (const [old, now] of [...moves]) moves.set(offerKey(old), offerKey(now))
+  return moves
+}
+
 // Whether two are one draft, wherever each is kept
 export const sameDraft = (a: Draft, b: Draft) => a.at === b.at && a.text === b.text
 
@@ -111,11 +120,12 @@ export abstract class DraftSpace {
     return this.listed
   }
 
-  // Written only with a path it doesn't hold. A refusal keeps no draft from being kept, and the next one asks again
-  protected async enlist(paths: readonly string[]): Promise<void> {
+  // Written only with a path it doesn't hold. A refusal keeps no draft from being kept, and the next one asks again. False
+  // when the list couldn't be read or written
+  protected async enlist(paths: readonly string[]): Promise<boolean> {
     const listed = await this.list()
-    if (listed === null || paths.every(path => listed.has(path))) return
-    await this.writeList([...new Set([...listed, ...paths])].slice(-MAX_LISTED))
+    if (listed === null) return false
+    return paths.every(path => listed.has(path)) || this.writeList([...new Set([...listed, ...paths])].slice(-MAX_LISTED))
   }
 
   // The paths leave the list in one write, each once no draft is kept for it and no tab on it has text that will be, whose
@@ -153,9 +163,24 @@ export abstract class DraftSpace {
     await this.unlist([note.path])
   }
 
-  private async writeList(paths: string[]): Promise<void> {
+  private async writeList(paths: string[]): Promise<boolean> {
     const set = await this.link.call('storage.set', { key: LIST, value: paths })
     if (set.ok) this.listed = new Set(paths)
+    return set.ok
+  }
+
+  // The drafts kept while a note was at the path go aside for its gone key, with no note at the path since, so the gone
+  // tab and a note opened at the path later never share a key
+  protected async takeOwn(path: string, gone: string, noteThere: () => boolean): Promise<void> {
+    const own = await draftKey(path)
+    await this.inTurn(async () => {
+      for (const key of [offerKey(own), own]) {
+        const drafts = await this.keptAt(key, path) ?? []
+        if (drafts.length === 0 || noteThere()) continue
+        const set = await this.setAside(offerKey(gone), drafts)
+        if (set.ok) await this.link.call('storage.delete', { key })
+      }
+    })
   }
 
   // The path's drafts, its own key's and the gone key's with the offers kept aside for each, or null when none was found

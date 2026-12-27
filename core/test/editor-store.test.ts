@@ -1,10 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { NoteNotice } from '../frontend/editor/note-types.ts'
 import { EditorStore, noticeOf, titleText } from '../frontend/editor/store.ts'
 
+const named = (path: string, unsaved = false) => ({ path, unsaved, gone: false })
+
 // The store over notes named by a map the test changes, as the open notes' paths and unsaved marks change
 function made() {
-  const names = new Map([['n1', 'a.md'], ['n2', 'b.md']])
+  const names = new Map([['n1', named('a.md')], ['n2', named('b.md')]])
   const store = new EditorStore(id => names.get(id) ?? null)
   const told: ReturnType<EditorStore['snapshot']>[] = []
   store.subscribe(() => told.push(store.snapshot()))
@@ -15,7 +17,7 @@ const notice = (instance: string, kind: 'stale' | 'locked' = 'stale'): NoteNotic
 describe('the editor window\'s store', () => {
   it('starts with no note, no layer, no failure, no notice and an empty banner', () => {
     expect(made().store.snapshot()).toEqual({
-      current: null, names: new Map(), failed: null, layer: null, menu: null, notices: new Map(), banner: { lines: [], notices: [] },
+      current: null, labels: new Map(), failed: null, layer: null, menu: null, closed: null, notices: new Map(), banner: { lines: [], notices: [] },
       raw: { box: { left: 0, top: 0, width: 0, height: 0 }, title: '', text: '', recent: [], pick: null },
     })
   })
@@ -43,6 +45,21 @@ describe('the editor window\'s store', () => {
     expect(told).toHaveLength(2)
   })
 
+  it('says a tab closed until its note is open again or the current note has a notice of its own', () => {
+    const { store } = made()
+    store.setCurrent('n1')
+    const closed = { path: 'c.md', name: 'c' }
+    store.setClosed(closed)
+    store.setNotice(notice('n2'))
+    store.noteAt('n2', 'b.md')
+    expect(store.snapshot().closed).toBe(closed)
+    store.setNotice(notice('n1'))
+    expect(store.snapshot().closed).toBeNull()
+    store.setClosed(closed)
+    store.noteAt('n3', 'c.md')
+    expect(store.snapshot().closed).toBeNull()
+  })
+
   it('takes a notice in place of another only while that one is up', () => {
     const { store } = made()
     const first = notice('n1')
@@ -62,35 +79,48 @@ describe('the editor window\'s store', () => {
     store.setCurrent('n1')
     store.setCurrent('n2')
     expect(told.map(state => [state.current, titleText(state)])).toEqual([['n1', 'a.md'], ['n2', 'b.md']])
-    names.set('n2', 'moved.md (unsaved)')
+    names.set('n2', named('moved.md', true))
     expect(titleText(store.snapshot())).toBe('b.md')
     store.noteChanged('n2')
     expect(titleText(store.snapshot())).toBe('moved.md (unsaved)')
     // A note that isn't current has no part in the title
-    names.set('n1', 'a.md (unsaved)')
+    names.set('n1', named('a.md', true))
     store.noteChanged('n1')
     expect(titleText(store.snapshot())).toBe('moved.md (unsaved)')
     store.setCurrent(null)
     expect(titleText(store.snapshot())).toBe('No note open')
   })
 
-  it('holds the name of each open note, one opened behind and one moved behind told as a change', () => {
+  it('holds the label of each open note, one opened behind and one moved behind told as a change', () => {
     const { names, store } = made()
     const heard: [string, string][][] = []
-    store.watch(state => state.names, now => heard.push([...now]))
+    store.watch(state => state.labels, now => heard.push([...now].map(([id, label]) => [id, label.path])))
     store.setCurrent('n1')
     store.noteChanged('n2')
     expect(heard).toEqual([[['n1', 'a.md']], [['n1', 'a.md'], ['n2', 'b.md']]])
     const before = store.snapshot()
-    names.set('n2', 'moved.md')
+    names.set('n2', named('moved.md'))
     store.noteChanged('n2')
     expect(heard[2]).toEqual([['n1', 'a.md'], ['n2', 'moved.md']])
-    expect(before.names.get('n2')).toBe('b.md')
+    expect(before.labels.get('n2')!.path).toBe('b.md')
     expect(titleText(store.snapshot())).toBe('a.md')
     // No name of its own, or the same names, changes nothing
     store.noteChanged('n9')
     store.setLayer('raw')
     expect(heard).toHaveLength(3)
+  })
+
+  it('works out no name again at an edit that changes none, with 100 notes open', () => {
+    const names = new Map(Array.from({ length: 100 }, (_, at) => [`n${at}`, named(`a note with a long name ${at}.md`)]))
+    const store = new EditorStore(id => ({ ...names.get(id)! }))
+    for (const id of names.keys()) store.noteChanged(id)
+    const before = store.snapshot().labels
+    const segmented = vi.spyOn(Intl.Segmenter.prototype, 'segment')
+    store.typed('n7')
+    store.noteChanged('n8')
+    expect(segmented).not.toHaveBeenCalled()
+    expect(store.snapshot().labels).toBe(before)
+    segmented.mockRestore()
   })
 
   it('says a failed open over the note\'s name until a note is shown, the same one too, the human types or a note is at its path', () => {
@@ -103,7 +133,7 @@ describe('the editor window\'s store', () => {
       store.setLayer('raw')
       store.setLayer(null)
       // A change to the note in front that isn't the human's typing, a plugin's edit, a save or a reload, ends nothing
-      names.set('n1', names.get('n1') === 'a.md' ? 'a.md (unsaved)' : 'a.md')
+      names.set('n1', names.get('n1') === named('a.md') ? named('a.md', true) : named('a.md'))
       store.noteChanged('n1')
       store.noteChanged('n2')
       // Nor does a note behind it or one opened or moved elsewhere
@@ -135,7 +165,7 @@ describe('the editor window\'s store', () => {
 
   it('holds what the menu and the real text show, the real text told as a change only when a part of it is another', () => {
     const { store, told } = made()
-    const menu = { themes: [], theme: null, themeFallback: false, views: [], conflicts: [] }
+    const menu = { look: 'dark' as const, themes: [], theme: null, themeFallback: false, views: [], conflicts: [] }
     store.setMenu(menu)
     expect(store.snapshot().menu).toBe(menu)
     store.setRaw({ title: 'a.md', text: 'alpha' })

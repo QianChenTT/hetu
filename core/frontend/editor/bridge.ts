@@ -12,6 +12,7 @@ import { ComposeHold } from './compose-hold.ts'
 import type { CoreLink } from './link.ts'
 import { Refusal } from './refusal.ts'
 import type { SettingsValue } from './settings.ts'
+import type { Layout, LayoutOptions } from './layout/layout.ts'
 import { type Clicked, type UiHooks, UiPort } from './ui-port.ts'
 import type { ViewBody } from './views.ts'
 import type { Versions } from './versions.ts'
@@ -20,8 +21,8 @@ import type { Versions } from './versions.ts'
 // port per running plugin holding a ui item, named with the plugin and its incarnation, so no plugin sets the owner of
 // what arrives. Every message is text the relay in the worker host page already held to the plugin's cap and rate.
 // Before serving anything about a note the drawer asks the core what the plugin reaches there, through gate.reach,
-// and keeps the answers until core.security or core.status says something changed. The drawer holds no power of its
-// own: a plugin reaches through it only what the gate gives that plugin. Views and the layout's skeleton come on the
+// and keeps the answers for the plugin itself and for open notes until core.security or core.status says something
+// changed. The drawer holds no power of its own: a plugin reaches through it only what the gate gives that plugin. Views and the layout's skeleton come on the
 // same port, served by UiPort
 
 // An open note as the drawer serves it. The page's editor implements it
@@ -128,7 +129,7 @@ export class Drawer {
     instances: () => Iterable<Instance>,
     edited: (instance: string, plugin: string) => void,
     options: {
-      mac?: boolean, clock?: (() => number) | undefined, later?: Later | undefined, timer?: (ms: number, run: () => void) => void, ui?: { settings: () => SettingsValue, hooks: UiHooks },
+      mac?: boolean, clock?: (() => number) | undefined, later?: Later | undefined, timer?: (ms: number, run: () => void) => void, ui?: { settings: () => SettingsValue, hooks: UiHooks, layout?: ((options: LayoutOptions) => Layout) | undefined },
     } = {},
   ) {
     this.link = link
@@ -144,6 +145,7 @@ export class Drawer {
       send: (owner, body) => this.tellOwner(owner, body),
       reach: (owner, path) => path === undefined ? new Promise(resolve => this.withCurrentReach(owner, undefined, resolve)) : this.reachOf(owner, path),
       hooks: options.ui?.hooks ?? noHooks,
+      layout: options.ui?.layout,
       normal: key => normalKey(key, this.mac),
       reserved: key => RESERVED_KEYS.includes(key),
     })
@@ -508,7 +510,9 @@ export class Drawer {
           read: read === true, edit: edit === true, uiRead: uiRead === true, list: list === true, verbs: Array.isArray(verbs) ? verbs : [],
         }
       }).catch(dropUnanswered)
-      this.reaches.set(key, asked)
+      // Kept for the plugin's own reach and for an open note's, which events ask for over and over. One for a path a plugin
+      // only named would stay until the next core.security, however many it names
+      if (path === undefined || [...this.instances()].some(instance => instance.path === path)) this.reaches.set(key, asked)
     }
     return asked
   }

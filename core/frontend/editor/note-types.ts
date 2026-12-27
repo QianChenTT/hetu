@@ -18,17 +18,23 @@ export type Editors = {
 // A save refused as the note changed or is locked. unkept marks one whose text couldn't be kept as a draft either
 export type SaveRefusedNotice = { kind: 'stale' | 'locked', instance: string, path: string, unkept?: true }
 
+// The file changed outside hetu under text that isn't saved. clean marks a tab with nothing unsaved until the notice, whose
+// text is kept as unsaved from then on, and unkept one whose text couldn't be kept as a draft
+export type OutsideNotice = { kind: 'outside', instance: string, path: string, clean?: true, unkept?: true }
+
 // A save, a draft or a read refused for any other reason
 export type RefusedNotice = { kind: 'refused', instance: string, path: string, code: string, reason?: string }
 
 export type NoteNotice =
   // gone marks one offered on a tab whose note is not at its path, another one offered after an answered one
   | { kind: 'draft', instance: string, path: string, at: number, changedSince: boolean, gone?: true, another?: true }
-  // clean marks a tab with nothing unsaved until the notice, whose text is kept as unsaved from then on
-  | SaveRefusedNotice | { kind: 'outside', instance: string, path: string, clean?: true }
+  | SaveRefusedNotice | OutsideNotice
   // kept says whether the tab's unsaved text is kept as a draft
   | { kind: 'gone', instance: string, path: string, kept: boolean }
   | RefusedNotice
+
+// A note as luoshu.read answered it, path where it is
+export type Read = { text: string, version: string, path: string }
 
 // A note that can't be read, which an open rejects with
 export class NoteRefused extends Error {
@@ -40,6 +46,11 @@ export class NoteRefused extends Error {
     this.code = code
     this.reason = reason
   }
+}
+
+// Whether an open may go on once the luoshu resolved its path. reads judges it for a plugin, none for the human
+export async function allowed(resolved: string, reads: ((resolved: string) => Promise<boolean>) | undefined): Promise<void> {
+  if (reads !== undefined && !(await reads(resolved))) throw new NoteRefused('not-granted')
 }
 
 export type OpenNote = {
@@ -71,12 +82,20 @@ export type OpenNote = {
   // out of there
   draft: Draft | null
   draftFrom: string | null
+  // The draft offered is on no disk, as when a Restore took its place and it couldn't be kept aside
+  loose: boolean
   // The draft that holds the tab's text on disk, its own or one just restored into it. No other tab deletes it while the
   // text is unsaved
   stored: Draft | null
+  // The paths it was moved from whose drafts are still under their keys, which the tab's next step moves on first
+  readonly left: string[]
   // The notice of the last save that was refused, as last told. A save that lands after ends it
   notSaved: SaveRefusedNotice | RefusedNotice | null
-  // The refusal of the tab's last draft while only that notice says the text isn't kept
+  // The notice of the last outside change, as last told
+  changedOutside: OutsideNotice | null
+  // The changes its last draft was refused at, null once one is kept
+  unkept: number | null
+  // The refusal of the tab's last draft while only one of those two says the text isn't kept
   unsaid: RefusedNotice | null
   // The drafts answered on the tab, so the next one offered is another. One that is another open tab's text stays kept and
   // isn't offered here again
@@ -84,8 +103,9 @@ export type OpenNote = {
   // Its key may hold a draft that isn't the text in its tab: one not answered or one that couldn't be read. It is read
   // and kept aside before the text is kept there and never deleted by a save
   apart: boolean
-  // The text of a save on its way, so the change event it makes isn't taken for someone else's
-  saving: string | null
+  // The text of a save on its way, so the change event it makes isn't taken for someone else's, and the version it is made
+  // over, which a read answered meanwhile may still hold
+  saving: { text: string, base: string } | null
   // The note left its path, moved or removed. The tab keeps its text, with its draft under a key of its own, and never
   // saves to the path again. The path opens anew in a tab of its own
   gone: boolean

@@ -1,11 +1,17 @@
 // The editor window's real page with the fake core under it, then what the bench does as a person would once the page is
 // up: the notes opened, the tab picked, the steps of the state. esbuild's reload event redraws it
 import './bridge.ts'
-import { state } from './bridge.ts'
+import { bridge, state } from './bridge.ts'
+import { startBenchGrid } from './grid.ts'
 import { openNotes, startPlugins } from './plugins.ts'
 import { drive } from './drive.ts'
 
-const page = import('../../core/frontend/editor/page.ts')
+// The stylesheet the grid adds, which the app's page doesn't link
+if (state.grid === true) document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'grid.css' }))
+
+const page = import('../../core/frontend/editor/page.ts').then(({ start }) => {
+  if (state.grid === true) start(bridge, startBenchGrid)
+})
 
 // The plugins start while the notes open and the steps run, and the bench is done when both are
 const steps = page.then(() => openNotes(state.open)).then(() => drive(state.steps ?? []))
