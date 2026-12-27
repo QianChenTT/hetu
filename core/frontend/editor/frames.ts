@@ -2,6 +2,7 @@ import { ticketUrlOf } from '../../api/ids.ts'
 import { dragTokenOf, type FrameAsks, FrameInbox, frameAsks, type FramePlaces, OpenHold } from '../../api/ui-limits.ts'
 import { later } from '../lib/later.ts'
 import { useUpActivation } from '../lib/user-activation.ts'
+import { LastPress } from './last-press.ts'
 import { type Laid, lay } from './lay.ts'
 import { Parked } from './parked.ts'
 import { PressAsks } from './press-asks.ts'
@@ -19,13 +20,15 @@ import type { CoreLink } from './link.ts'
 // in it, by the focus-without-user-activation policy. A frame that takes focus any other way, within the 5 s an
 // activation lasts, is pulled back to the note or the view a shortcut opened once main answered that it pushed no press
 // the page didn't hear, and loses focus to the note's title after 50 ms with no answer, until main's word says whose it
-// is. Caught twice in 5 s, it loses that activation too once it ends the turn it is in and takes no focus until the
-// human's next input in it. Main drops each key headed for a frame other than the one the page told it it let in, so the
-// frame hears none of what the human types meanwhile. hetu's theme is offered to every frame as the page sets it, never
-// checked or forced on one. A frame may ask hetu to open a note, which is the human's only right after the human pressed
-// in one of its plugin's frames, one open each press, and else the plugin's own. One that reaches the page before main's
-// push of its press waits a little for it. A note dragged out of a frame carries a token main minted for its plugin and
-// note, and dropped on the editor it opens as the human's once main answers the token
+// is. With the human's press in another frame the last thing they did, it is pulled back to the title and stays there,
+// so what they type for that frame changes no note. Caught twice in 5 s, it loses that activation too once it ends the
+// turn it is in and takes no focus until the human's next input in it. Main drops each key headed for a frame other
+// than the one the page told it it let in, so the frame hears none of what the human types meanwhile. hetu's theme is
+// offered to every frame as the page sets it, never checked or forced on one. A frame may ask hetu to open a note,
+// which is the human's only right after the human pressed in one of its plugin's frames, one open each press, and else
+// the plugin's own. One that reaches the page before main's push of its press waits a little for it. A note dragged out
+// of a frame carries a token main minted for its plugin and note, and dropped on the editor it opens as the human's
+// once main answers the token
 
 // How long after a press, or the core's own move, focus may still go into that frame
 export const FOCUS_GRACE_MS = 500
@@ -184,10 +187,10 @@ export class Frames {
   // The element the page moved focus to by itself, as an open hid what held it or back from a frame, the human's own
   // move to it aside
   private restedOn: Element | null = null
-  // The frame the human pressed last, while focus hasn't reached it, with what they had done by then
-  private pressedIn: { instance: string, done: number } | null = null
-  // The keys main dropped on their way to a frame
-  private keysDropped = 0
+  // Where focus went as the page last took it back from a frame and when, null once it or the human moved it since
+  private gaveBack: { to: Element, at: number } | null = null
+  // The human's press in a frame while it is the last thing they did
+  private readonly lastPress = new LastPress(() => this.acts())
   // The frame caught taking focus and not yet out of it, told once
   private caught: string | null = null
   // Told the URL main served the frame from that focus was let into, null once focus is in no frame let in, so main
@@ -208,9 +211,9 @@ export class Frames {
   // Told the URL main served the frame from once for each time it took focus on its own
   onTheft: ((url: string) => void) | null = null
   // Told to take focus from the frame holding it, or from the title where it rested. note gives it back to the note or
-  // to the view a shortcut opened, wait rests it on the title while main's answer is late, and title leaves it there: for
-  // the frame the human pressed last, whose focus came too late for that press with nothing done since, so no key after
-  // it is meant for the note
+  // to the view a shortcut opened, wait rests it on the title while main's answer is late, and title leaves it there: with
+  // a press in a frame the last thing the human did, whether that frame's focus came too late for it or another frame
+  // took focus, so no key after it is meant for the note
   onBack: ((to: 'note' | 'title' | 'wait') => void) | null = null
   // Asks main for the number of the last press it pushed, which answered takes
   onAsk: ((ask: number) => void) | null = null
@@ -298,13 +301,14 @@ export class Frames {
   // focus from it, and its plugin's frames may open a note as the human's
   private pressed(x: number, y: number): void {
     const found = this.at(document.elementFromPoint(x, y))
+    const onTitle = found !== null && this.leftForTitle()
     this.guard.allow(found?.[0] ?? null)
     this.credit.pressed(found?.[1].owner ?? null)
     if (found !== null) this.onPress?.()
-    this.pressedIn = found === null ? null : { instance: found[0], done: this.done() }
     // The press behind focus the page took from this frame. It is given back unless the human moved it in the page since
     const resting = this.parked.resting()
     if (found !== null && this.parked.drop(found[0]) && resting) this.focusFrame(found[0])
+    this.lastPress.pressed(found?.[0] ?? null, onTitle)
     // Main is told the frame still let in again after each press, with its number, so a word main set aside as older
     // than a press it pushed since, or a frame main judged outside by places it hadn't heard yet, comes right once the
     // page heard every press. With none let in there is nothing to right, as main lets in only on the page's word
@@ -317,13 +321,20 @@ export class Frames {
     if (!this.guard.holding(found[0]) && this.at(document.activeElement)?.[0] === found[0]) this.check()
   }
 
-  // What the human did so far, the keys main dropped aside, since a key headed for a frame comes after its focus did
-  private done(): number {
-    return this.acts() - this.keysDropped
+  // The page took focus back from a frame just before it heard this press in one. Main's word can be late, and the focus
+  // taken back that of the frame pressed, taken from it unseen, so focus goes on to the title or stays there. Whether it
+  // is there now. The focus a press in time brings comes after and is let in all the same
+  private leftForTitle(): boolean {
+    const { gaveBack } = this
+    if (gaveBack === null || document.activeElement !== gaveBack.to || performance.now() - gaveBack.at > THEFTS_WITHIN_MS) return false
+    this.onBack?.('title')
+    return true
   }
 
   // The human pressed in the page itself, which main's push says only later. Focus stays where that press leaves it
   pagePressed(): void {
+    this.lastPress.end()
+    this.gaveBack = null
     this.parked.humanMoved()
   }
 
@@ -342,7 +353,7 @@ export class Frames {
       this.asks.told(holding[0])
     }
     const parked = this.parked.end(due, last)
-    if (holding === null && parked.to === 'note') this.onBack?.('note')
+    if (holding === null && parked.to === 'note') this.giveBack(due.some(instance => this.lastPress.takenBy(instance)))
     for (const [instance, url] of parked.taken) {
       this.asks.told(instance)
       if (url !== null) this.onTheft?.(url)
@@ -378,7 +389,9 @@ export class Frames {
     const active = document.activeElement
     if (active !== null && active !== document.body && this.at(active) === null) {
       if (by === 'human') this.parked.humanMoved()
+      this.lastPress.inPage(by)
       this.restedOn = by === 'rest' || by === 'back' ? active : null
+      if (by !== null) this.gaveBack = by === 'back' ? { to: active, at: performance.now() } : null
       this.left()
     }
     // Main is asked as focus lands and not once the move is done, so a frame keeping the page busy doesn't hold off the
@@ -415,10 +428,17 @@ export class Frames {
     return awaited !== null && (this.mounted.get(awaited)?.box ?? null) !== null
   }
 
+  // Focus no frame may keep goes to the title when it is meant for the frame the human pressed last, else to the note, or
+  // to the title for now while main's answer is late
+  private giveBack(toTitle: boolean, late = false): void {
+    this.onBack?.(toTitle ? 'title' : late ? 'wait' : 'note')
+    if (toTitle) this.lastPress.onTitle()
+  }
+
   // Focus taken from this frame. With nothing shown to take it, the frame lets go of it to the page itself, and one that
   // keeps it all the same is looked at again
-  private takeBack(held: Mounted, to: 'note' | 'title' | 'wait'): void {
-    this.onBack?.(to)
+  private takeBack(held: Mounted, toTitle: boolean, late = false): void {
+    this.giveBack(toTitle, late)
     if (held.element !== null && document.activeElement === held.element) held.element.blur()
     this.watching(true)
   }
@@ -441,19 +461,19 @@ export class Frames {
     const [instance, held] = found
     const verdict = this.guard.judge(instance, atOnce)
     this.reportLetIn()
-    const late = this.pressedIn?.instance === instance && this.pressedIn.done === this.done()
+    const toTitle = verdict !== 'in' && this.lastPress.takenBy(instance)
     if (verdict === 'wait') {
       this.asks.start(instance)
       if (!this.asks.late()) return
-      this.parked.add(instance, held.url, late)
-      this.takeBack(held, late ? 'title' : 'wait')
+      this.parked.add(instance, held.url, toTitle)
+      this.takeBack(held, toTitle, true)
       return
     }
     this.parked.drop(instance)
     if (!this.parked.any()) this.asks.end()
     if (verdict === 'in') {
       this.asks.letIn(instance)
-      this.pressedIn = null
+      this.lastPress.letIn(instance)
       this.caught = null
       this.watching(true)
       return
@@ -461,14 +481,14 @@ export class Frames {
     const again = this.caught === instance
     this.caught = instance
     this.countTheft(held)
-    this.takeBack(held, late ? 'title' : 'note')
+    this.takeBack(held, toTitle)
     if (!again && held.url !== null) this.onTheft?.(held.url)
   }
 
   // Main dropped a key headed for the frame holding focus, which the page didn't let in. Focus is taken back at once,
-  // not once the page sees the move, so a composition that key started follows focus to the note
+  // not once the page sees the move, so a composition that key started follows focus to the note or the title
   keyDropped(): void {
-    this.keysDropped++
+    this.lastPress.keyDropped()
     if (this.at(document.activeElement) !== null) this.check(true)
   }
 
