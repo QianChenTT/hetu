@@ -5,7 +5,8 @@ import { bytesOf, mingw, says, ucrt } from '../../git-launcher.ts'
 import { ask, cleanup, place, started, type Place } from './helpers.ts'
 
 // Which program history starts, on any system: git is looked up as on Windows over an install the test lays out, and each
-// start is kept and none made. A stand-in answers for git: the repo is made and holds no commit
+// start is kept and none made. A stand-in answers for git: the repo is made and holds no commit, so rev-parse exits 1 and
+// rev-list ends well with nothing
 const { asked, ran, during } = vi.hoisted(() => ({
   asked: [] as { found: string, outside: readonly string[] }[],
   ran: [] as { program: string, path: string | undefined, init: boolean }[],
@@ -25,7 +26,7 @@ vi.mock('../../../lib/clean-env.ts', async original => {
     runClean: async (program: string, args: readonly string[], { env }: Parameters<typeof real.runClean>[2]) => {
       const init = args.includes('init')
       ran.push({ program, path: env.PATH?.split(path.delimiter)[0], init })
-      return { code: init ? 0 : 1, signal: null, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), truncated: false, timedOut: false }
+      return { code: init || args.includes('rev-list') ? 0 : 1, signal: null, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), truncated: false, timedOut: false }
     },
   }
 })
@@ -61,7 +62,7 @@ it('runs the git behind a launcher, with that git\'s folder first on its PATH an
   expect(await ask(history, 'history.log', log)).toEqual(none)
   expect(asked).toEqual([{ found: launcher, outside: [where.dataDir, where.notes] }])
   const [real, own] = [gitIn('mingw64'), path.dirname(gitIn('mingw64'))]
-  expect(startsSince()).toEqual([[real, own, true], [real, own, false]])
+  expect(startsSince()).toEqual([[real, own, true], [real, own, false], [real, own, false]])
 })
 
 // An update of Git for Windows from 2.55 to 2.56 while hetu has the notes folder open
@@ -73,7 +74,8 @@ it('runs the git of an install updated between two calls, and never one put wher
   await put(launcher, bytesOf([says, ucrt]))
   await put(gitIn('ucrt64'))
   // The repo stays as it was made, so only the call's own git runs
-  const updated = [[gitIn('ucrt64'), path.dirname(gitIn('ucrt64')), false]]
+  const each = [gitIn('ucrt64'), path.dirname(gitIn('ucrt64')), false]
+  const updated = [each, each]
   expect(await ask(history, 'history.log', log)).toEqual(none)
   expect(startsSince()).toEqual(updated)
   await put(gitIn('mingw64'))
@@ -90,7 +92,7 @@ it('answers unavailable while the git is gone from the PATH and serves again onc
   expect(startsSince()).toEqual([])
   await put(launcher, bytesOf([says, mingw]))
   expect(await ask(history, 'history.log', log)).toEqual(none)
-  expect(startsSince()).toHaveLength(1)
+  expect(startsSince()).toHaveLength(2)
 })
 
 it('runs no git for a call whose history closed, or whose notes folder changed, while it looked one up', async () => {

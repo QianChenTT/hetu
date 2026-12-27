@@ -249,10 +249,15 @@ export function createHistory(options: HistoryOptions = {}): History {
     return known
   }
 
+  // The branch's last commit, null for a repo with none, and a throw when git can't say. rev-parse --quiet exits 1 for a
+  // missing branch and for some it can't read, so rev-list is asked too: with no commit yet it ends well and lists
+  // nothing, and on a broken branch it fails or lists what the branch holds
   const head = async (repo: Repo): Promise<string | null> => {
     const ran = await run(repo, ['rev-parse', '--verify', '--quiet', `${BRANCH}^{commit}`])
     const id = ran.stdout.toString('utf8').trim()
-    return ran.code === 0 && commitId.test(id) ? id : null
+    if (ran.code === 0 && commitId.test(id)) return id
+    if (ran.code === 1 && await git(repo, ['rev-list', '--max-count=1', '--objects', '--all']) === '') return null
+    throw new Error(`git rev-parse ended with ${ran.code ?? ran.signal}: ${ran.stderr.toString('utf8').slice(0, 400)}`)
   }
 
   // One note's bytes as they are now, null for none, with the path to record them under. A folder under that name is no

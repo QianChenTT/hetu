@@ -5,9 +5,9 @@ import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, callOf, commitOf, logOf, place, started, type Place } from './helpers.ts'
 
-// The page size of each rev-list history runs. heldMs holds each one back once it ran
+// The page size of each rev-list history runs. Each one moves a faked clock on by pageMs once it ran
 const pages: string[] = []
-let heldMs = 0
+let pageMs = 0
 
 vi.mock('../../../lib/clean-env.ts', async original => {
   const real = await original<typeof import('../../../lib/clean-env.ts')>()
@@ -17,7 +17,7 @@ vi.mock('../../../lib/clean-env.ts', async original => {
       const ran = await real.runClean(...args)
       if (args[1].includes('rev-list')) {
         pages.push(args[1].find(arg => arg.startsWith('--max-count='))!)
-        if (heldMs > 0) await new Promise(resolve => setTimeout(resolve, heldMs))
+        if (pageMs > 0) vi.setSystemTime(Date.now() + pageMs)
       }
       return ran
     },
@@ -33,7 +33,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   pages.length = 0
-  heldMs = 0
+  pageMs = 0
+  vi.useRealTimers()
   await cleanup()
 })
 
@@ -86,17 +87,18 @@ describe('a log over commits that changed only dot paths', () => {
     expect(pages).toEqual(['--max-count=1'])
   })
 
-  // history runs one call at a time, so a log that pages on past its deadline would hold every call behind it. A commit,
-  // two commits planted with six plain git runs each and a log held 600 ms took up to 3.5 s on a shared Windows runner
-  // and only the test's own limit follows that, the 300 ms deadline it asserts stays
+  // history runs one call at a time, so a log that pages on past its deadline would hold every call behind it. The clock
+  // stands still but for what a page takes, so the deadline passes inside the first page however slow the machine is. A
+  // commit, two commits planted with six plain git runs each and a log are slow on a shared Windows runner, seconds in all,
+  // hence the test's own limit
   it('stops paging once the call\'s deadline has passed and answers timeout', async () => {
     const history = await started(where)
     await commitOf(history, ['journal/b.md'], 'plain')
     await planted(2, 'journal/.hidden.md')
     pages.length = 0
-    heldMs = 600
-    // The deadline falls inside the first page, wherever git's other calls of the log end on a busy machine
-    const call = { ...callOf('history.log', { path: 'journal', limit: 1 }), deadline: Date.now() + 300 /* passes while the first page is held back for 600 ms */ }
+    vi.useFakeTimers({ toFake: ['Date'] })
+    pageMs = 600
+    const call = { ...callOf('history.log', { path: 'journal', limit: 1 }), deadline: Date.now() + 300 /* passes inside the first page, which takes 600 ms */ }
     const prepared = await history.provider.prepare(call)
     await expect(history.provider.perform(call, prepared as never)).rejects.toEqual({ code: 'timeout' })
     expect(pages).toEqual(['--max-count=1'])
@@ -105,9 +107,11 @@ describe('a log over commits that changed only dot paths', () => {
   it('answers a log of one page past its deadline, since nothing waits on another page', async () => {
     const history = await started(where)
     const plain = await commitOf(history, ['journal/b.md'], 'plain')
-    heldMs = 600
-    const call = { ...callOf('history.log', { path: 'journal', limit: 1 }), deadline: Date.now() + 300 /* passes while the first page is held back for 600 ms */ }
+    vi.useFakeTimers({ toFake: ['Date'] })
+    pageMs = 600
+    const call = { ...callOf('history.log', { path: 'journal', limit: 1 }), deadline: Date.now() + 300 /* passes inside the first page, which takes 600 ms */ }
     const prepared = await history.provider.prepare(call)
     expect(((await history.provider.perform(call, prepared as never)) as { commits: { commit: string }[] }).commits.map(listed => listed.commit)).toEqual([plain])
+    expect(Date.now()).toBeGreaterThan(call.deadline)
   })
 })
