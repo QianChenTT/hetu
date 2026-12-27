@@ -287,12 +287,12 @@ export class Notes extends DraftSpace {
     return this.saveRefused(note, written.refusal)
   }
 
-  // Told once the text is kept or can't be. A note gone or changed outside meanwhile has its own notice up by then
+  // Told once the text is kept or can't be, unless the note went or changed outside meanwhile, whose own notice is up
   private async saveRefused(note: OpenNote, refusal: Reply['refusal']): Promise<'refused'> {
     const { told, dirty } = note
     const kept = !dirty || note.kept === note.changes || await this.keepNow(note)
     note.notSaved = saveRefusedNotice(note, refusal, !dirty, kept)
-    if (!note.gone && note.told === told) this.tell(note.notSaved)
+    if (!note.gone && (note.told === null || note.told === told)) this.tell(note.notSaved)
     return 'refused'
   }
 
