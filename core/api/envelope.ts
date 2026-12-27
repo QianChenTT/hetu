@@ -203,9 +203,7 @@ export const signal = z.strictObject({
   topic: z.enum(busSignals),
   topics: z.array(qualifiedName).min(1),
 })
-export type Signal = z.infer<typeof signal>
 
 // A subscriber done with its events up to seq, which gives the bus room to send it more. The SDK sends one per batch and
 // one when it goes idle. A seq past the last event sent counts as the last
 export const ack = z.strictObject({ v: z.literal(VERSION), kind: z.literal('ack'), seq: z.int().nonnegative() })
-export type Ack = z.infer<typeof ack>

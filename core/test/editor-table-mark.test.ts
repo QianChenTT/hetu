@@ -2,7 +2,8 @@ import { ensureSyntaxTree } from '@codemirror/language'
 import { EditorSelection, EditorState, Text } from '@codemirror/state'
 import { keymap } from '@codemirror/view'
 import { describe, expect, it } from 'vitest'
-import { type Mark, mark, MARKS_PER_SECOND, MAX_MARKS, parseBridgeCall } from '../api/editor.ts'
+import { type Mark, mark, MARKS_PER_SECOND, MAX_MARKS } from '../api/editor.ts'
+import { parseDrawerCall } from '../api/ui.ts'
 import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.ts'
 import { hiddenBy, pluginMarks, revealClick, setMarks } from '../frontend/editor/editor.ts'
 import { move, remove, removeTo } from '../frontend/editor/hidden-rules.ts'
@@ -63,7 +64,7 @@ describe("a table mark's shape", () => {
 
   it('comes in a decorate call the drawer reads', () => {
     const text = JSON.stringify({ v: 1, kind: 'call', id: 1, verb: 'editor.decorate', args: { instance: 'n1', version: 0, set: 's', marks: [table(0, 6)] } })
-    expect(parseBridgeCall(text)).toMatchObject({ args: { marks: [{ kind: 'table', from: 0, to: 6 }] } })
+    expect(parseDrawerCall(text)).toMatchObject({ args: { marks: [{ kind: 'table', from: 0, to: 6 }] } })
   })
 })
 

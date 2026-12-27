@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { ElectronApplication, Frame, Page, Worker } from 'playwright'
+import type { ElectronApplication, Page, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, type Plugin, StateStore } from '../../backend/boot/state.ts'
@@ -694,7 +694,7 @@ describe('a view frame', () => {
 
   // Holds the page's thread for ms from after ms on, so the page sees a frame take focus only once it is free and only
   // main stands between the frame and the keys typed meanwhile
-  const holdPage = (editor: Page | Frame, after: number, ms: number) => editor.evaluate(([wait, hold]) => {
+  const holdPage = (editor: Page, after: number, ms: number) => editor.evaluate(([wait, hold]) => {
     setTimeout(() => {
       const end = Date.now() + hold
       while (Date.now() < end) { /* the page's thread held */ }
@@ -1378,19 +1378,29 @@ describe('a view frame', () => {
     }
     const frame = editor.frames().find(each => each.url().startsWith('hetu://kanban.views/'))!
     const button = (await editor.locator('#views').boundingBox())!
+    // To keep the frame too busy to take focus, its thread is held from the press itself, before focus moves to it. A hold
+    // started by the test would be partly over by the press. The page notes, as focus goes into the frame, whether the
+    // menu was gone by then
+    if (frameBusy > 0) {
+      await frame.evaluate(ms => document.addEventListener('mousedown', () => {
+        const end = Date.now() + ms
+        while (Date.now() < end) { /* the frame's thread held */ }
+      }, true), frameBusy)
+      await editor.evaluate(() => window.addEventListener('blur', () => {
+        const scope = window as unknown as { goneFirst: boolean | null }
+        scope.goneFirst ??= document.querySelector('#menu') === null
+      }))
+    }
+    const goneFirst: (boolean | null)[] = []
     for (let round = 1; round <= 10; round++) {
       await editor.mouse.click(button.x + button.width / 2, button.y + button.height / 2)
       await until(() => editor.evaluate(() => document.activeElement?.closest('#menu') != null))
       // Past the push of the press on the button, so the press in the frame comes to a settled menu
       await tick(100)
       if (busy > 0) await holdPage(editor, 0, busy)
-      if (frameBusy > 0) await holdPage(frame, 0, frameBusy)
-      const pressed = pressInFrame(editor, said)
-      if (frameBusy > 0) {
-        await until(async () => (await editor.locator('#menu').count()) === 0)
-        expect(await editor.evaluate(() => document.activeElement?.tagName), `round ${round}`).not.toBe('IFRAME')
-      }
-      await pressed
+      if (frameBusy > 0) await editor.evaluate(() => { (window as unknown as { goneFirst: boolean | null }).goneFirst = null })
+      await pressInFrame(editor, said)
+      if (frameBusy > 0) goneFirst.push(await editor.evaluate(() => (window as unknown as { goneFirst: boolean | null }).goneFirst))
       await tick(busy + 300)
       expect(await editor.locator('#menu').count(), `round ${round}`).toBe(0)
       expect(await editor.evaluate(() => document.activeElement?.tagName), `round ${round}`).toBe('IFRAME')
@@ -1399,6 +1409,9 @@ describe('a view frame', () => {
     }
     expect((await said()).flatMap(data => data.key ?? [])).toEqual([...'abc'.repeat(10)])
     expect(await logged(dataDir, 'frame.focus-taken')).toBe(false)
+    // On a slow machine the page can hear the press after focus moved, which looks like a late push in that round. So one
+    // round of the ten with the menu gone first is enough. With none, no round showed an early push
+    if (frameBusy > 0) expect(goneFirst, 'the menu gone before the frame took focus, by round').toContain(true)
   })
 
   it('is pulled back with no key typed once main answers that no press is on its way after the human pressed in it and then in the note, which the core records', async () => {

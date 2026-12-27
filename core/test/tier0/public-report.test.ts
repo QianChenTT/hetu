@@ -1,101 +1,40 @@
+import { spawnSync } from 'node:child_process'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { publicMessage, publicPlaces, publicReport, startLine, timingLines } from './public-report.ts'
+import { DRIVEN_SHORT } from '../waits.ts'
+import { publicReporters } from './cause-reporter.ts'
+import { publicPlaces, publicReport, publicText, startLine, timingLines } from './public-report.ts'
 import { readBaseline, summarize } from './timing.ts'
 
-const WITHHELD = 'message withheld, it may hold plugin text'
+// The lines the runner would take as a command, read as its ActionCommand.TryParseV2 and TryParse read its output: a
+// line ends at a carriage return or a newline, \`::\` counts at its start past any spaces and \`##[\` anywhere in it
+const commands = (printed: readonly string[]) => printed.join('\n').split(/\r\n|\r|\n/).filter(line => line.trimStart().startsWith('::') || line.includes('##['))
 
 describe('a message in a public log', () => {
-  it('keeps what the harness wrote', () => {
-    for (const line of [
-      'waited 30 s for the Welcome row',
-      'waited 30 s for hetu://trusted/',
-      'waited 60 s for start.lock',
-      'main dropped the click on hetu://trusted/',
-      'locator.click: Timeout 30000ms exceeded',
-      'Test timed out in 120000ms',
-      'expected +0 to be 1',
-      'the reads were too slow: 2 finished, the slowest in 9120 ms',
-    ]) expect(publicMessage(`Error: ${line}${line.endsWith('lock') ? ', held by {"pid":1}' : ''}\n    at x`), line).toBe(line)
+  it('is printed whole, colour codes out and the stack\'s frames off its end', () => {
+    const message = 'AssertionError: expected \u001b[31m\'a note said this\'\u001b[39m to be \'b\'\n    at hetu-plugin://x.views/page.js:1:1\nCall log:\n  - <div class="row">x</div>\n    at f (/x/a.ts:1:1)\n    at /x/b.ts:2:2'
+    expect(publicText(message)).toEqual(['| AssertionError: expected \'a note said this\' to be \'b\'', '|     at hetu-plugin://x.views/page.js:1:1', '| Call log:', '|   - <div class="row">x</div>'])
   })
 
-  it('withholds page text, markup, frame paths and anything it doesn\'t know', () => {
-    for (const line of [
-      'expected \'a worker said this\' to be \'b\'',
-      'expected [ \'row\' ] to deeply equal []',
-      'the middle of the target hits div, outside the box of the frame hetu-plugin://x.views/page.html',
-      'strict mode violation: locator resolved to 2 elements:\n 1) <div class="row">x</div>',
-      'never saw the Confirm. The trusted window shows: Reads notes to list them',
-      'waited 30 s for <b>the row</b>',
-      'const secret = 1',
-    ]) expect(publicMessage(`Error: ${line}`), line).toBe(WITHHELD)
+  it.each([
+    '::error::x', '   ::add-mask::x', '\t\u00a0::stop-commands::x', 'a\r::error::x', 'a\r\n::warning::y', 'a\n::set-output name=x::y',
+    '##[error]x', 'a page said ##[group]y', '###[error]x', '##[##[error]x', '#\u001b[31m#[error]x', '\u001b[0m::error::x', '| ::error::x',
+  ])('holds no command the runner reads in %j', hostile => {
+    const printed = publicText(`first\n${hostile}`)
+    expect(printed.length).toBeGreaterThan(1)
+    expect(commands(printed)).toEqual([])
+    expect(printed.every(line => line.startsWith('| ') && !/[\r\n]/.test(line))).toBe(true)
   })
 
-  it('withholds every line shaped like the words for focus that holds any other word', () => {
-    const page = 'in the editor page on nothing in it'
-    const said = ({ where = page, window = 'no window of hetu', log = 'hetu logged no frame.focus-taken', before = '', after = '' }) =>
-      `${before}D-746: focus is ${where}, the system has it in ${window}, ${log}${after}: expected 'x' to be 'y'`
-    expect(publicMessage(`AssertionError: ${said({})}`)).toBe(said({}).split(': expected')[0])
-    const hostile = [
-      'D-746: focus is my private words, hetu logged no frame.focus-taken: expected 1 to be 2',
-      said({ where: 'my private words' }),
-      said({ where: 'in the editor page on my private words' }),
-      said({ where: 'in a frame of my private words' }),
-      said({ where: 'in a frame of ../private' }),
-      said({ where: 'in a frame of Private' }),
-      said({ where: 'in /home/private/a.md' }),
-      said({ where: `${page}, my private words` }),
-      said({ window: 'a window of private words' }),
-      said({ log: 'hetu logged private words' }),
-      said({ log: 'hetu logged frame.focus-taken for my private words' }),
-      said({ log: 'hetu logged frame.focus-taken for links, my private words' }),
-      said({ log: 'hetu logged frame.focus-taken for C:\\private\\a.md' }),
-      said({ log: 'hetu\'s log could not be read, private words' }),
-      said({ before: 'private words ' }),
-      said({ after: ' private words' }),
-      said({ after: ', private-words' }),
-      said({ where: `${page}\nprivate words` }),
-      said({ after: '\nprivate words' }),
-      said({}).split(': expected')[0]!,
-    ]
-    expect(hostile.filter(line => publicMessage(`AssertionError: ${line}`) !== WITHHELD)).toEqual([])
-  })
-
-  it('cuts a page\'s text and a call log off a message it knows and keeps a system error\'s code alone', () => {
-    expect(publicMessage('Error: pressed 3 times and never saw the install Confirm. The page shows: Reads notes')).toBe('pressed 3 times and never saw the install Confirm')
-    expect(publicMessage('TimeoutError: locator.click: Timeout 10000ms exceeded.\nCall log:\n  - <div class="row">x</div> intercepts')).toBe('locator.click: Timeout 10000ms exceeded')
-    expect(publicMessage('Error: EPERM: operation not permitted, unlink plugin.js')).toBe(`${WITHHELD} (EPERM)`)
-  })
-
-  it('names the system call of a file error, one of its own list and nothing of the path', () => {
-    for (const [line, said] of [
-      ["EBUSY: resource busy or locked, unlink 'C:\\Users\\x\\plugin.js'", 'EBUSY, unlink'],
-      ["ENOTEMPTY: directory not empty, rmdir '/tmp/x'", 'ENOTEMPTY, rmdir'],
-      ["EXDEV: cross-device link not permitted, rename '/a' -> '/b'", 'EXDEV, rename'],
-      ['EISDIR: illegal operation on a directory, read', 'EISDIR, read'],
-    ]) expect(publicMessage(`Error: ${line}`), line).toBe(`${WITHHELD} (${said})`)
-  })
-
-  it('keeps a word that is no known call, or one a plugin\'s text could put elsewhere, out', () => {
-    for (const line of [
-      "EBUSY: resource busy or locked, secret 'x'",
-      "EBUSY: resource busy or locked, constructor 'x'",
-      'EBUSY: resource busy or locked, unlink my secret note',
-      "EBUSY: my Secret: text, unlink 'x'",
-      "EBUSY: resource busy or locked, unlinksecret 'x'",
-      "a note said EBUSY: resource busy or locked, unlink 'x'",
-    ]) expect(publicMessage(`Error: ${line}`), line).toBe(`${WITHHELD} (EBUSY)`)
-    expect(publicMessage("Error: resource busy or locked, unlink 'x'")).toBe(WITHHELD)
-  })
-
-  it('prints a code of its own lists and no other word shaped like one', () => {
-    for (const code of ['ESECRETWORD', 'ERR_MY_NOTE', 'EDITOR', 'ERR_BLOCKED_BY_CLIENT_SECRET']) {
-      expect(publicMessage(`Error: ${code}: a note said this`), code).toBe(WITHHELD)
-      expect(publicMessage(`Error: a note said ${code}, then more`), code).toBe(WITHHELD)
-    }
-    for (const code of ['ENOENT', 'E2BIG', 'ENOTFOUND', 'ERR_CONNECTION_REFUSED', 'ERR_BLOCKED_BY_CLIENT', 'ERR_NAME_NOT_RESOLVED', 'ERR_HTTP_REQUEST_TIMEOUT']) {
-      expect(publicMessage(`Error: page.goto: net::${code} at hetu-plugin://x.views/page.html`), code).toBe(`${WITHHELD} (${code})`)
-    }
-    expect(publicMessage('Error: ESECRETWORD, then EPERM: no')).toBe(`${WITHHELD} (EPERM)`)
+  it('cuts a long one by lines and by characters and says what it cut in one line', () => {
+    const many = publicText(Array.from({ length: 100 }, (_, at) => `line ${at}`).join('\n'))
+    expect(many).toHaveLength(61)
+    expect(many.slice(-2)).toEqual(['| line 59', '| cut here, 40 more lines and 280 more characters'])
+    expect(publicText('x'.repeat(10_000))).toEqual([`| ${'x'.repeat(6000)}`, '| cut here, 0 more lines and 4000 more characters'])
+    expect(publicText(`${'x'.repeat(6000)}\nmore`)).toEqual([`| ${'x'.repeat(6000)}`, '| cut here, 1 more lines and 4 more characters'])
+    expect(publicText(Array<string>(60).fill('x'.repeat(100)).join('\n'))).toHaveLength(60)
   })
 
   it('names places in hetu\'s own code alone, with / between names', () => {
@@ -104,27 +43,54 @@ describe('a message in a public log', () => {
   })
 })
 
-const file = (assertionResults: { fullName: string, status: string, failureMessages?: string[], duration?: number }[], status = 'passed', message = '') =>
+const file = (assertionResults: { fullName: string, status: string, failureMessages?: string[], duration?: number, meta?: { causes?: (string | null)[] } }[], status = 'passed', message = '') =>
   ({ testResults: [{ name: 'D:\\a\\hetu\\core\\test\\tier0\\journeys\\notes.real.test.ts', status, message, assertionResults }] })
 
 describe('a pass in a public log', () => {
-  it('prints each test and its failure with nothing but public text', () => {
+  it('prints each test and, for a failure, its message and where it stands', () => {
     const { lines, problems } = publicReport(file([
       { fullName: 'opens', status: 'passed', duration: 1500 },
       { fullName: 'saves', status: 'failed', failureMessages: ['AssertionError: expected \'plugin words\' to be 1\n at /x/hetu/core/test/tier0/state.ts:7:1'] },
     ], 'failed'), false)
-    expect(lines).toEqual(['journeys/notes.real.test.ts: 2 tests', '  passed: opens (1.5 s)', '  failed: saves (0.0 s)', `    ${WITHHELD}`, '      core/test/tier0/state.ts:7', '1 passed, 1 failed, 0 skipped'])
+    expect(lines).toEqual(['journeys/notes.real.test.ts: 2 tests', '  passed: opens (1.5 s)', '  failed: saves (0.0 s)', '    | AssertionError: expected \'plugin words\' to be 1', '      core/test/tier0/state.ts:7', '1 passed, 1 failed, 0 skipped'])
     expect(problems).toEqual(['1 failed'])
+  })
+
+  it('prints each error\'s cause after it, and no line of a message, a cause or a file is a command or a line of its own', () => {
+    const forged = '12 passed, 0 failed, 0 skipped\r::error::x\nproblem: ##[error]y'
+    const failed = publicReport(file([{ fullName: 'a', status: 'failed', failureMessages: ['Error: first', `Error: ${forged}`], meta: { causes: [null, forged] } }], 'failed'), false)
+    const printed = ['| 12 passed, 0 failed, 0 skipped', '| ::error::x', '| problem: ## [error]y']
+    expect(failed.lines.slice(2, -1)).toEqual([
+      '    | Error: first', `    | Error: ${printed[0]!.slice(2)}`, ...printed.slice(1).map(line => `    ${line}`), '    caused by:', ...printed.map(line => `    ${line}`),
+    ])
+    const unloaded = publicReport(file([], 'failed', forged), false)
+    expect(commands([...failed.lines, ...unloaded.lines])).toEqual([])
+    expect(unloaded.lines.slice(2, -1)).toEqual(printed.map(line => `    ${line}`))
   })
 
   it('fails on a skipped test unless skips are allowed, on a file that failed to load and on no test at all', () => {
     const skipped = file([{ fullName: 'a', status: 'passed' }, { fullName: 'b', status: 'skipped' }, { fullName: 'c', status: 'pending' }])
     expect(publicReport(skipped, false).problems).toEqual(['2 skipped, so they checked nothing'])
     expect(publicReport(skipped, true).problems).toEqual([])
-    expect(publicReport(file([], 'failed', 'plugin source here'), false)).toMatchObject({ lines: [expect.anything(), `  failed: the file, ${WITHHELD}`, expect.anything()], problems: ['journeys/notes.real.test.ts failed outside its tests', 'no test ran'] })
+    expect(publicReport(file([], 'failed', 'plugin source here'), false)).toMatchObject({ lines: [expect.anything(), '  failed: the file', '    | plugin source here', expect.anything()], problems: ['journeys/notes.real.test.ts failed outside its tests', 'no test ran'] })
     expect(publicReport({ testResults: [] }, false).problems).toEqual(['no test ran'])
   })
 })
+
+// vitest's own run, so an update that stops keeping what the reporter adds shows here
+it('gets an error\'s cause out of vitest\'s report of a real run', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'hetu-report-'))
+  try {
+    await writeFile(path.join(root, 'a.test.js'), 'test(\'a\', () => { throw new Error(\'the outer words\', { cause: new Error(\'the inner words\') }) })\n')
+    const report = path.join(root, 'report.json')
+    const vitest = path.join(import.meta.dirname, '..', '..', '..', 'node_modules', 'vitest', 'vitest.mjs')
+    spawnSync(process.execPath, [vitest, 'run', '--root', root, '--globals', ...publicReporters(report)], { cwd: root, encoding: 'utf8', timeout: DRIVEN_SHORT })
+    const { lines } = publicReport(JSON.parse(await readFile(report, 'utf8')) as Parameters<typeof publicReport>[0], false)
+    expect(lines).toEqual(expect.arrayContaining(['    | Error: the outer words', '    caused by:', '    | the inner words']))
+  } finally {
+    await rm(root, { recursive: true, force: true, maxRetries: 5 })
+  }
+}, DRIVEN_SHORT)
 
 it('says a timing with no baseline judged nothing', async () => {
   const machine = { freeGb: 6, load: 4, others: 2 }

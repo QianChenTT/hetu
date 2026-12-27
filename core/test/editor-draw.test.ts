@@ -82,6 +82,16 @@ describe('the row Enter in an input stands for', () => {
     expect(page.activeElement).toBe(at('field'))
   })
 
+  it('counts as one write of the draw that scrolls it', () => {
+    const { tree, at } = listed(0)
+    const writes = (node: string) => tree.render(rows(50, { node, typed: '' }))
+    // The list's size is known from the second draw on, which draws its rows for it
+    writes('r1')
+    const [still, scrolled] = [writes('r2'), writes('r6')]
+    expect(at('list').scrollTop).toBe(40)
+    expect(scrolled - still).toBe(1)
+  })
+
   it('is found by a node inside its row too', () => {
     expect(listed(0).to('n9')).toBe(100)
   })

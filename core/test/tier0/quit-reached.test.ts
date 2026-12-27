@@ -1,4 +1,4 @@
-// How far a hung quit is said to have got, from the marks main wrote and hetu's log, and the public line it makes
+// How far a hung quit is said to have got, from the marks main wrote and hetu's log, and the failure it makes
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -7,7 +7,6 @@ import path from 'node:path'
 import type { ElectronApplication } from 'playwright'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hungQuit } from './instance.ts'
-import { publicMessage } from './public-report.ts'
 import { askQuit, quitReached } from './quit-reached.ts'
 
 let data = ''
@@ -40,11 +39,11 @@ function fakeMain(does: { quit: () => void }) {
   const evaluate = async (run: (main: unknown, arg: unknown) => unknown, arg: unknown) => run({ app }, arg)
   return { app, exits, end: () => ends.forEach(run => run()), driven: { evaluate } as unknown as ElectronApplication }
 }
-// The public line a quit asked for at asked and hung now would leave
-const line = async (asked: number, launched = asked) => publicMessage(String(hungQuit(await quitReached(data, launched, asked), 'plugin.stopped, words of a plugin')))
+// What the failure of a quit asked for at asked and hung now says before the log's records
+const line = async (asked: number, launched = asked) => hungQuit(await quitReached(data, launched, asked), 'plugin.stopped').message.split('. The log\'s last records: ')[0]
 const said = 'the quit took over 20 s and the app was killed: '
 
-describe('a hung quit\'s public line', () => {
+describe('a hung quit\'s failure', () => {
   it('names the last step main marked, with its time from the ask', async () => {
     expect(await line(1000)).toBe(`${said}main left no mark of the quit`)
     await marks('1010 asked\n')
@@ -80,11 +79,6 @@ describe('a hung quit\'s public line', () => {
     expect(await line(5000)).toBe(`${said}how far is not known, its marks could not be read`)
   })
 
-  it('keeps no word but the steps', () => {
-    for (const reached of ['words of a plugin', 'main left no mark of the quit of words', 'its process said it ends and stayed, words ms after it was asked']) {
-      expect(publicMessage(String(hungQuit(reached, 'core.ready'))), reached).toBe('message withheld, it may hold plugin text')
-    }
-  })
 })
 
 describe('asking for the quit', () => {
