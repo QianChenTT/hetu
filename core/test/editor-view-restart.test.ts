@@ -9,18 +9,6 @@ import type { OpenLayers } from '../frontend/ui/open-layers.ts'
 import { fakeCore, settle } from './editor-fakes.ts'
 import { FakeElement, FakePage } from './page-fakes.ts'
 
-// Tabs are laid by the measure of their text, which needs a real page and says nothing of a view's elements
-vi.mock('../frontend/editor/tab-strips.ts', async original => ({
-  ...await original<typeof import('../frontend/editor/tab-strips.ts')>(),
-  TabStrips: class {
-    close() {}
-    forgetBut() {}
-    hold() {}
-    lay() {}
-    measuring() {}
-  },
-}))
-
 // What the page keeps of a view's elements once its plugin stops and runs again
 
 // What the layers need of an element beyond what a draw does
@@ -56,6 +44,7 @@ beforeEach(() => {
   // Focus is on the body, which is no tab
   Object.assign(page.body, { matches: () => false })
   vi.stubGlobal('document', page)
+  vi.stubGlobal('window', { addEventListener: () => {} })
   vi.stubGlobal('ResizeObserver', class {
     observe() {}
     unobserve() {}
