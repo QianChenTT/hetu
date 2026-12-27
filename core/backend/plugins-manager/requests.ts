@@ -20,7 +20,8 @@ export const CONFIRM_RECORD_MS = 10_000
 // What the requests need from the plugins manager, which owns the state
 export type RequestHost = {
   effect(change: Change): ChangeEffect
-  // Whether the core would refuse the change's Confirm as hetu stands, so it is never held
+  // Whether the core would refuse the change's Confirm as hetu stands, so it is never held. Asked again right before a
+  // change lands its record or applies, since hetu may have stopped while it waited
   refuses(change: Change): boolean
   // The digest of the state files the change reads, read from disk
   fingerprint(change: Change): Promise<string>
@@ -66,6 +67,10 @@ export type RequestAnswer = { applied: true } | { held: string }
 
 // Why a request isn't held: not-granted for one the core would refuse to confirm, throttled with no place left for it
 export type HoldRefusal = { code: 'throttled' | 'not-granted' }
+
+// What a window's change the stopped mode refuses is answered, so the trusted window can say why. A plugin's call never
+// gets the reason, since hetu's own state is none of its business
+export const HETU_STOPPED = { code: 'not-granted', reason: 'hetu-stopped' } as const
 
 // raisedBy is the plugin whose call raised the request, null for one a window or the core raised. at is the clock time
 // it was raised and until the clock time it lapses at, null for one that waits until answered
@@ -156,7 +161,10 @@ export class Requests {
     const waits = press === undefined && from.kind === 'window' && from.role === 'trusted' && word !== 'apply'
     const asked = waits ? 'hold' : word
     if (asked === 'apply') {
-      const applied = await this.host.exclusive(() => this.host.applyNow(change, false))
+      const applied = await this.host.exclusive(async () => {
+        this.stillLet(change)
+        return this.host.applyNow(change, false)
+      })
       if (applied !== 'unchanged') void this.host.record('security.applied', { ...fields, by: 'narrows' })
       return { applied: true }
     }
@@ -165,6 +173,7 @@ export class Requests {
       await this.host.exclusive(() => this.landThenApply(change, { ...fields, by: asked === 'land' ? 'confirm-off' : 'view-off' }))
       return { applied: true }
     }
+    this.stillLet(change)
     const held = this.hold(change, key, fields, null, MAX_PENDING, fields.window as string)
     if (typeof held !== 'string') throw held
     // Answered once the state it read is fingerprinted, so an edit made after the answer counts as a change
@@ -356,12 +365,18 @@ export class Requests {
     })
   }
 
+  // Refuses a change let on before hetu stopped. Nothing may be awaited between this and what it guards
+  private stillLet(change: Change): void {
+    if (this.host.refuses(change)) throw { ...HETU_STOPPED }
+  }
+
   // The Confirm record on disk, or muted with recording off, then the change. A record that doesn't land in time
   // applies nothing, and a write that fails applies nothing either. Turning recording off is the one exception: it
   // writes what waits first and counts what still does in its own record, which is then the last one written,
   // and it applies even when that record is lost, since the log it switches off is what can't write. The drain and the
   // record share the one wait. takeUp says whether a Confirm's request is still held once its record landed, and marks it
   private async landThenApply(change: Change, fields: Record<string, Field>, takeUp: () => boolean = () => true): Promise<void> {
+    this.stillLet(change)
     const stopping = change.kind === 'plugin.off' && change.plugin === 'recording'
     const whole = this.host.recordMs ?? CONFIRM_RECORD_MS
     const wait = stopping ? whole / 2 : whole
@@ -381,6 +396,8 @@ export class Requests {
       throw { code: 'not-found' }
     }
     try {
+      // hetu may have stopped while the record landed
+      this.stillLet(change)
       await this.host.applyNow(change, fields.by === 'confirm')
     } catch (err) {
       if (stopping) this.host.recording.resume()

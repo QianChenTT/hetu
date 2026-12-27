@@ -1,16 +1,17 @@
 // @vitest-environment happy-dom
-import { Text } from '@codemirror/state'
-import { Decoration, WidgetType } from '@codemirror/view'
 import { describe, expect, it } from 'vitest'
 import { bridgeCall, type Mark, MAX_MARKS } from '../api/editor.ts'
 import { VERSION } from '../api/version.ts'
-import { hiddenSet, near } from '../frontend/editor/hidden-text.ts'
 import { editorOn } from './hidden-view.ts'
 
 // A widget nobody can see doesn't make a line hidden whole a line the human sees, so no key deletes that line unseen
 // (EP-19.36). The marks go through the check of a plugin's call, on a real view
 
 const { note } = await editorOn('mac')
+// After the platform is set, which CodeMirror reads as it loads
+const { Text } = await import('@codemirror/state')
+const { Decoration, WidgetType } = await import('@codemirror/view')
+const { hiddenSet, near } = await import('../frontend/editor/hidden-text.ts')
 
 const text = 'top\nsecret line\nbelow'
 const FROM = 4

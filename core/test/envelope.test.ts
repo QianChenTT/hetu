@@ -28,8 +28,8 @@ describe('the fixed lists', () => {
     ])
   })
 
-  it('has the eight reason codes', () => {
-    expect(reasonCodes).toEqual(['declined', 'too-large', 'cycle', 'dependency', 'reserved-id', 'quota', 'not-text', 'role-taken'])
+  it('has the nine reason codes', () => {
+    expect(reasonCodes).toEqual(['declined', 'too-large', 'cycle', 'dependency', 'reserved-id', 'quota', 'not-text', 'role-taken', 'hetu-stopped'])
   })
 
   it('keeps every list frozen, so code sharing the process can not add to one', () => {

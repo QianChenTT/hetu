@@ -1,24 +1,26 @@
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
-import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory, redo, undo } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, indentWithTab, insertBlankLine, isolateHistory, redo, undo } from '@codemirror/commands'
 import {
-  Annotation, type ChangeSet, EditorState, type Extension, MapMode, Prec, StateEffect, StateField, type Text, Transaction, type TransactionSpec,
+  Annotation, type ChangeSet, EditorState, type Extension, MapMode, Prec, RangeSet, StateEffect, StateField, type Text, Transaction, type TransactionSpec,
 } from '@codemirror/state'
-import { Decoration, type DecorationSet, EditorView, type KeyBinding, keymap } from '@codemirror/view'
+import { type BlockWrapper, Decoration, type DecorationSet, EditorView, type KeyBinding, keymap } from '@codemirror/view'
 import { type LinkHit, linkAt, type Mark, ownsLink } from '../../api/editor.ts'
 import type { Instance } from './bridge.ts'
 import { hiddenRules, hiddenText, placeCaret, selectAll } from './hidden-rules.ts'
-import { bareLine, drawnOf } from './hidden-text.ts'
+import { bareLine, drawnOf, hiddenRuns, runsDrawn } from './hidden-text.ts'
 import type { Rect } from './drag.ts'
 import { holdsCaret } from './spans.ts'
 import { type MarkedImage, markedImages, underImage } from './image.ts'
 import { drawImages, imageRules, type ImageUrl, noteMoved, notePathOf } from './image-widget.ts'
 import { lay } from './lay.ts'
+import { lineBelow } from './line-below.ts'
 import { drawnPictures } from './picture-deletes.ts'
 import { carryFrontmatter, markdownLinkAt, markdownSupport, PARSE_MS } from './markdown.ts'
 import { type MarkSet, MarkTurns, type NextFrame } from './mark-turns.ts'
 import { buried, drawMarks, hullsOf } from './marks.ts'
 import { nativeStyle } from './native-style.ts'
 import type { Editors } from './note-types.ts'
+import { RowView } from './row-moves.ts'
 import type { EditorStore } from './store.ts'
 import { covered, showsMarkdown, type Table, tablesOf } from './table.ts'
 import { drawTables, tableRules, tableUnder } from './table-widget.ts'
@@ -62,9 +64,10 @@ const fromPlugin = Annotation.define<string>()
 // A plugin's edit whose marks the next frame draws on the text it leaves
 const drawnLater = Annotation.define<true>()
 
-// hidden is every hidden range and widget, for the rules, and shown what CodeMirror draws of them
-type Drawn = { marks: DecorationSet, hidden: DecorationSet, shown: DecorationSet, tables: DecorationSet, images: DecorationSet }
-const none: Drawn = { marks: Decoration.none, hidden: Decoration.none, shown: Decoration.none, tables: Decoration.none, images: Decoration.none }
+// hidden is every hidden range and widget, for the rules, shown what CodeMirror draws of them and runs the
+// long runs of lines hidden whole
+type Drawn = { marks: DecorationSet, hidden: DecorationSet, shown: DecorationSet, runs: RangeSet<BlockWrapper>, tables: DecorationSet, images: DecorationSet }
+const none: Drawn = { marks: Decoration.none, hidden: Decoration.none, shown: Decoration.none, runs: RangeSet.empty, tables: Decoration.none, images: Decoration.none }
 
 // The plugins' marks by owner and then by set, mapped through each change
 type Owned = ReadonlyMap<string, ReadonlyMap<string, readonly Mark[]>>
@@ -136,11 +139,11 @@ export const pluginMarks = StateField.define<Field>({
       moved = true
     }
     if (tr.annotation(drawnLater) === true) {
-      const { marks, shown: hides, tables, images } = value.drawn
+      const { marks, shown: hides, runs, tables, images } = value.drawn
       const drawnImages = value.drawnImages.map(image => ({ ...image, from: tr.changes.mapPos(image.from, 1), to: tr.changes.mapPos(image.to, -1) })).filter(image => image.from < image.to)
       return {
         ...value, owned, shown, drawnImages, typed: onTypedLine(value.typed, tr), owed: true,
-        drawn: { marks: marks.map(tr.changes), hidden: Decoration.none, shown: hides.map(tr.changes), tables: tables.map(tr.changes), images: images.map(tr.changes) },
+        drawn: { marks: marks.map(tr.changes), hidden: Decoration.none, shown: hides.map(tr.changes), runs: runs.map(tr.changes), tables: tables.map(tr.changes), images: images.map(tr.changes) },
       }
     }
     for (const effect of tr.effects) {
@@ -197,7 +200,10 @@ export const pluginMarks = StateField.define<Field>({
     if (all.length === 0) return { owned, typed, shown, parsed, drawnTables, images, drawnImages, drawn: none, owed: false }
     const { marks, hidden } = drawMarks(all, tr.newDoc, tree)
     const left = typed ? bareLine(hidden, tr.newDoc.lineAt(tr.newSelection.main.head)) : hidden
-    return { owned, typed, shown, parsed, drawnTables, images, drawnImages, drawn: { marks, hidden: left, shown: drawnOf(left), tables: drawTables(drawnTables), images: drawImages(drawnImages, tr.newDoc) }, owed: false }
+    return {
+      owned, typed, shown, parsed, drawnTables, images, drawnImages, owed: false,
+      drawn: { marks, hidden: left, shown: drawnOf(left), runs: hiddenRuns(left, tr.newDoc), tables: drawTables(drawnTables), images: drawImages(drawnImages, tr.newDoc) },
+    }
   },
   // The drawer's rules for hidden text read the hidden ranges, so no plugin's are atomic
   provide: field => [
@@ -205,6 +211,7 @@ export const pluginMarks = StateField.define<Field>({
     drawnPictures.of(state => state.field(field).drawnImages),
     EditorView.decorations.from(field, value => value.drawn.marks),
     EditorView.decorations.from(field, value => value.drawn.shown),
+    EditorView.blockWrappers.of(view => runsDrawn(view.state.field(field).drawn.runs, view.viewport)),
     EditorView.decorations.from(field, value => value.drawn.tables),
     EditorView.decorations.from(field, value => value.drawn.images),
   ],
@@ -277,9 +284,12 @@ export function linkClickAt(state: EditorState, pos: number): { hit: LinkHit | '
 }
 
 // CodeMirror's own keys, less Mod-i, which selects the syntax node around the cursor and would keep italic's key from
-// reaching a plugin's binding. Tab indents inside the note, and Escape then Tab leaves it for the next part, which
-// CodeMirror holds for 2 seconds after Escape (its documented way out of a Tab trap, WCAG 2.1.2)
-export const editorKeys: readonly KeyBinding[] = [...defaultKeymap.filter(binding => binding.key !== 'Mod-i'), ...historyKeymap, indentWithTab]
+// reaching a plugin's binding, and with Mod+Enter mended by line-below.ts. Tab indents inside the note, and Escape then Tab
+// leaves it for the next part, which CodeMirror holds for 2 seconds after Escape (its documented way out of a Tab trap, WCAG
+// 2.1.2)
+export const editorKeys: readonly KeyBinding[] = [
+  ...defaultKeymap.filter(binding => binding.key !== 'Mod-i').map(binding => (binding.run === insertBlankLine ? { ...binding, run: lineBelow } : binding)), ...historyKeymap, indentWithTab,
+]
 
 // What the Edit menu's items do in a note, each by the function its key calls
 const EDITS = { undo, redo, selectAll }
@@ -328,7 +338,7 @@ export class EditorViews implements Editors {
     // A note saved with CRLF keeps it: CodeMirror counts a line break as one place whichever it is
     const separator: Extension = text.includes('\r\n') ? EditorState.lineSeparator.of('\r\n') : []
     let instance: Instance | null = null
-    const view = new EditorView({
+    const view = new RowView({
       parent: element,
       state: EditorState.create({
         doc: text,

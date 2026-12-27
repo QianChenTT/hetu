@@ -13,6 +13,7 @@ const calm = (): SecurityList => ({
   requests: [],
   identities: [],
   stopped: null,
+  scanned: true,
   startupDue: true,
 })
 

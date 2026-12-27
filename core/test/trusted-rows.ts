@@ -1,4 +1,5 @@
 import type { Locator, Page } from 'playwright'
+import { LOOKING } from '../frontend/trusted/startup.ts'
 
 // Where the trusted window's tests find a row and a switch, so a change to how they are drawn is one edit. key is
 // `<from>:<id>` as the page's rowKeyOf makes it, for example folder:reader or core:gate
@@ -18,8 +19,10 @@ export async function editLimit(page: Page, label: string): Promise<void> {
 }
 
 // The Install controls sit in a fold on the Plugins tab, open of itself with no plugin installed. One already open is
-// left as it is, so the call may come twice
+// left as it is, so the call may come twice. Neither is there until hetu has looked at the plugins
 export async function openInstall(page: Page): Promise<void> {
+  await page.locator('#panel > *').first().waitFor()
+  await page.getByText(LOOKING, { exact: true }).waitFor({ state: 'detached' })
   const fold = page.getByRole('button', { name: 'Install a plugin', exact: true })
   if (await fold.count() > 0 && await fold.getAttribute('aria-expanded') !== 'true') await fold.click()
 }

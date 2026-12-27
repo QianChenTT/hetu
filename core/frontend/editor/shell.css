@@ -667,8 +667,11 @@ body { display: flex; flex-direction: column; }
 .editor .cm-line.cm-hetu-line-h5,
 .editor .cm-line.cm-hetu-line-h6 { font: 600 1.25rem/var(--R) var(--hetu-font-editor); }
 .editor .cm-line.cm-hetu-line-h6 { color: var(--second); --on-highlight: var(--second-on-highlight); }
-.editor .cm-line.cm-hetu-line-h1:first-child,
-.editor .cm-line.cm-hetu-line-h2:first-child { padding-top: 0; }
+/* The note's first line. Each hundred of hidden lines in a row has an element of its own, whose first line is none */
+.editor .cm-content > .cm-line.cm-hetu-line-h1:first-child,
+.editor .cm-content > .cm-line.cm-hetu-line-h2:first-child,
+.editor .cm-content > :first-child > .cm-line.cm-hetu-line-h1:first-child,
+.editor .cm-content > :first-child > .cm-line.cm-hetu-line-h2:first-child { padding-top: 0; }
 /* A quote is second rank, set in 2 cells, with no line */
 .editor .cm-line.cm-hetu-line-quote { padding-left: 2ch; color: var(--second); --on-highlight: var(--second-on-highlight); }
 .cm-hetu-line-codeblock { background: var(--t5); }

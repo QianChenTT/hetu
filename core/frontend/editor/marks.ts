@@ -2,7 +2,7 @@ import type { Range, Text } from '@codemirror/state'
 import { Decoration, type DecorationSet, WidgetType } from '@codemirror/view'
 import type { Tree } from '@lezer/common'
 import type { Mark } from '../../api/editor.ts'
-import { drawsNothing, hiddenSet, hiddenStyle, insideOf, type Spot } from './hidden-text.ts'
+import { drawsGap, drawsNothing, hiddenSet, hiddenStyle, insideOf, type Spot } from './hidden-text.ts'
 import { taskAt } from './markdown.ts'
 import { boxOf } from './task-box.ts'
 
@@ -70,7 +70,7 @@ function lineOf(style: string): Decoration {
 // CodeMirror refuses an empty range to a replacement. One whose text draws nothing says so, for the rules on hidden text
 function widgetOf(mark: Extract<PluginMark, { kind: 'widget' }>): Decoration {
   const widget = new TextWidget(mark.text)
-  const spec = { widget, ...sourceOf(mark), ...drawsNothing(mark.text) ? { blank: true } : {} }
+  const spec = { widget, ...sourceOf(mark), ...drawsNothing(mark.text) ? { blank: true, gap: drawsGap(mark.text) } : {} }
   return mark.from === mark.to ? Decoration.widget({ ...spec, side: -1 }) : Decoration.replace(spec)
 }
 
