@@ -23,6 +23,9 @@ export function windowsOf(node: Node): Leaf[] {
   return node.kind === 'leaf' ? [node] : node.children.flatMap(windowsOf)
 }
 
+// How many splits deep the tree nests, 0 for one window alone
+export const depthOf = (node: Node): number => (node.kind === 'leaf' ? 0 : 1 + Math.max(...node.children.map(depthOf)))
+
 // Every view in the tree, the hidden tabs among them
 export function leavesOf(node: Node): Key[] {
   return windowsOf(node).flatMap(tabsOf)
