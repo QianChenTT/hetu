@@ -59,9 +59,12 @@ const CALLS = [
   'open', 'opendir', 'read', 'readlink', 'realpath', 'rename', 'rm', 'rmdir', 'scandir', 'stat', 'symlink', 'unlink', 'utime', 'watch', 'write',
 ]
 
-// The error codes printed, the system's as Node names them and the ERR_ codes hetu's tests meet from Node and Chromium. A
+// The error codes printed, the system's as Node names them and those hetu's tests meet from Node and Chromium. A
 // word only shaped like a code may be a plugin's
-const CODES = new Set([...Object.keys(constants.errno), 'ERR_BLOCKED_BY_CLIENT', 'ERR_HTTP_REQUEST_TIMEOUT', 'ERR_NAME_NOT_RESOLVED'])
+const CODES = new Set([
+  ...Object.keys(constants.errno), 'ENOTFOUND', 'ERR_ABORTED', 'ERR_BLOCKED_BY_CLIENT', 'ERR_CONNECTION_REFUSED', 'ERR_FAILED',
+  'ERR_FILE_NOT_FOUND', 'ERR_HTTP_REQUEST_TIMEOUT', 'ERR_NAME_NOT_RESOLVED',
+])
 
 // What its kind matched of a message's first line, or that the line is withheld, with the system error code it names and
 // the system call that failed

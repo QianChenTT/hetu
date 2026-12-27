@@ -91,7 +91,7 @@ describe('a message in a public log', () => {
       expect(publicMessage(`Error: ${code}: a note said this`), code).toBe(WITHHELD)
       expect(publicMessage(`Error: a note said ${code}, then more`), code).toBe(WITHHELD)
     }
-    for (const code of ['ENOENT', 'E2BIG', 'ERR_BLOCKED_BY_CLIENT', 'ERR_NAME_NOT_RESOLVED', 'ERR_HTTP_REQUEST_TIMEOUT']) {
+    for (const code of ['ENOENT', 'E2BIG', 'ENOTFOUND', 'ERR_CONNECTION_REFUSED', 'ERR_BLOCKED_BY_CLIENT', 'ERR_NAME_NOT_RESOLVED', 'ERR_HTTP_REQUEST_TIMEOUT']) {
       expect(publicMessage(`Error: page.goto: net::${code} at hetu-plugin://x.views/page.html`), code).toBe(`${WITHHELD} (${code})`)
     }
     expect(publicMessage('Error: ESECRETWORD, then EPERM: no')).toBe(`${WITHHELD} (EPERM)`)
