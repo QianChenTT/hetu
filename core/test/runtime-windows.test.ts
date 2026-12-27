@@ -362,6 +362,12 @@ describe('the core keys main takes', () => {
     expect(coreKeyOfInput(press('q', { control: false, meta: true }), true)).toBe('quit')
   })
 
+  it('goes by the character the layout types where the physical key says another letter', () => {
+    expect(coreKeyOfInput(press('a', { code: 'KeyQ' }), false)).toBeNull()
+    expect(coreKeyOfInput(press('z', { code: 'Slash' }), false)).toBeNull()
+    expect(coreKeyOfInput(press('q', { code: 'KeyX' }), false)).toBe('quit')
+  })
+
   it('takes nothing else, no key up and no other modifier', () => {
     expect(coreKeyOfInput(press('k'), false)).toBe(null)
     expect(coreKeyOfInput(press('/', { control: false }), false)).toBe(null)

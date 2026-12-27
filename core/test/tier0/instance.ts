@@ -18,12 +18,13 @@ import { pollUntil } from '../poll-until.ts'
 import { APP_STARTED, CORE_ANSWER, DRIVEN_TEST, SETTLED, WINDOW_PAINTED } from '../waits.ts'
 import { makeZip } from '../zip-maker.ts'
 import { click, detachDebuggers, drag, Dropped, keys, press, readFocus, ROUTES, typeThroughMain, watchInput, type Clicked, type ClickOptions, type Dragged, type DragOptions, type Focus } from './input.ts'
-import { logged, type Logged } from './log.ts'
+import { logged, type Logged, type Stamp } from './log.ts'
 import { takeLock } from './lock.ts'
 import { seed } from './seed.ts'
 import { waitForMemory } from './memory.ts'
 import { killTree } from './processes.ts'
 import { askQuit, quitReached } from './quit-reached.ts'
+import { reachedWords, startTimes, watchStarts, type Starts, type StartTime } from './start-reached.ts'
 import { drivenOutDir, filesUnder, pluginsProvenance, readBuildStamp, sha256Of, type BuildStamp, type PluginsProvenance } from './provenance.ts'
 
 export const repo = path.join(import.meta.dirname, '..', '..', '..')
@@ -156,6 +157,8 @@ export type RunRecord = {
   quiet: Quieted
   plugins: PluginsProvenance & { ids: string[], tests: string[], folders: string[], installed: { route: Route, zip: string, sha256: string } }
   launchMs: number
+  // How long each plugin took to start, for the run's report
+  starts: StartTime[]
   quitMs: number | null
   exitCode: number | null
   trace: string | null
@@ -186,6 +189,8 @@ export type Instance = {
   // Names a step the harness took beyond input, such as an emitted show, for the record
   harnessed(step: string): void
   focus(): Promise<Focus>
+  // How far a plugin got since the launch, for the failure of a wait on its window or worker
+  reached(id: string): Promise<string>
   // Main's open dialog answering with picked from now on. focusTrusted as a real picker's close does
   picker(picked: string | null, options?: { focusTrusted?: boolean }): Promise<void>
   // Once hetu's process has ended and closed its pipes, after a quit the run asked for through its own keys
@@ -302,6 +307,8 @@ export async function start(context: TestContext, options: Options = {}): Promis
   held.close = () => closeOrKill(app, child)
   const closed = new Promise<void>(resolve => child.once('close', () => resolve()))
   const launched = Date.now()
+  const starts = watchStarts(app)
+  held.releases.push(async () => starts.stop())
   // The first call into main, before anything can bring a window forward
   const quieted = await quiet(app)
   await watchDelays(app)
@@ -354,7 +361,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
       record = {
         instance: path.basename(folder), profile: profile.name, serial: isSerial(ids), build: facts.build, os: facts.os,
         input: [...input].sort(), presses, harness, focus, quiet: quieted, plugins: { ...facts.plugins, ids, tests: Object.keys(tests).sort(), folders, installed },
-        launchMs: launched - begun, quitMs, exitCode, trace,
+        launchMs: launched - begun, starts: startTimes((await logged(data).catch(() => [])).slice(before.length)), quitMs, exitCode, trace,
       }
       await writeFile(path.join(folder, 'record.json'), `${JSON.stringify(record, null, 2)}\n`)
     }
@@ -407,6 +414,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
     usedInput: route => void input.add(route),
     harnessed: step => void harness.push(step),
     focus: () => readFocus(app),
+    reached: async id => reachedWords((await logged(data)).slice(before.length), [id], starts),
     picker: async (picked, pick = {}) => {
       await stubPicker(app, picked, pick)
       if (pick.focusTrusted === true) harness.push(PICKER_FOCUS)
@@ -423,7 +431,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
   // A first run on the install route leaves the install to the test
   const leftToTest = route === 'install' && options.firstRun === true
   if (route === 'install' && !leftToTest) await installThroughTrusted(instance, installed.zip, ids)
-  if (!leftToTest) await pluginsStarted(data, [...ids, ...Object.keys(tests)], before)
+  if (!leftToTest) await pluginsStarted(data, [...ids, ...Object.keys(tests)], before, starts)
   return instance
 }
 
@@ -597,15 +605,18 @@ const startsOf = (records: readonly Logged[], id: string) => records.filter(reco
 
 // Waits until each of ids has logged plugin.started since before, the log as read ahead of the launch. core.ready is
 // logged over a plugin that failed to start too, and on the install route before any plugin is in, so neither it nor
-// the plugin folders say which plugins run. A public log prints the failure, so it holds ids and plain words only
-export async function pluginsStarted(data: string, ids: readonly string[], before: readonly Logged[], ms = SETTLED): Promise<void> {
+// the plugin folders say which plugins run. The failure says how far each one missing got. A public log prints it, so it
+// holds ids, hetu's own codes and plain words only
+export async function pluginsStarted(data: string, ids: readonly string[], before: readonly Logged[], starts: Pick<Starts, 'worker' | 'stoodStill'>, ms = SETTLED): Promise<void> {
   let missing = ids
+  let records: readonly (Logged & Stamp)[] = []
   await until(async () => {
     const now = await logged(data)
+    records = now.slice(before.length)
     missing = ids.filter(id => startsOf(now, id) <= startsOf(before, id))
     return missing.length === 0
   }, 'every plugin to start', ms).catch((err: Error) => {
-    throw new Error(`${err.message}, not started ${missing.join(', ')}`, { cause: err })
+    throw new Error(`${err.message}, not started ${reachedWords(records, missing, starts)}`, { cause: err })
   })
 }
 

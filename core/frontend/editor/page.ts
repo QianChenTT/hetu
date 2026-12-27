@@ -328,7 +328,7 @@ function start(bridge: WindowBridge): void {
   let themed: string[] = []
   function applyTheme(): void {
     // The sheet draws dark, and light under this mark, which the tokens read below follow
-    const look = settings.value.look ?? 'dark'
+    const look = settings.look
     document.documentElement.dataset.theme = look
     const spec = declared.find(plugin => plugin.plugin === settings.value.theme)?.theme ?? null
     const { variables, editorFallback } = themeStyle(spec, look)
@@ -364,7 +364,7 @@ function start(bridge: WindowBridge): void {
     const name = (id: string) => declared.find(plugin => plugin.plugin === id)?.name ?? id
     const shown = theLayers.shownViews()
     return {
-      look: settings.value.look ?? 'dark',
+      look: settings.look,
       themes: declared.filter(plugin => plugin.theme !== null).map(plugin => ({ id: plugin.plugin, name: plugin.name })),
       theme: settings.value.theme,
       themeFallback,

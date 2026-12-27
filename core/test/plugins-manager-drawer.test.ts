@@ -83,6 +83,20 @@ describe('core.views', () => {
     ])
   })
 
+  it('hands on a view\'s size as its manifest wrote it, on two axes or as one range, with its side and small', async () => {
+    const said = {
+      tree: { title: 'Notes', kind: 'view', size: { width: { min: 160, preferred: 260, max: 400 }, height: { min: 120 } }, side: 'left', small: true },
+      old: { title: 'Old', kind: 'view', size: { min: 160 } },
+    }
+    const { pluginsManager } = await harness({
+      folder: { alpha: filesFor(workerManifest('alpha', { views: said }), { 'worker.js': 'a' }) },
+      entries: { alpha: root => entryFor(root, { granted: [{ type: 'ui.view' }] }) },
+    })
+    await pluginsManager.start()
+    const listed = (await pluginsManager.serve(call(editor, 'core.views'))) as ActionResults['core.views']
+    expect(listed.plugins.map(plugin => plugin.views)).toEqual([said])
+  })
+
   it('leaves out a plugin whose bytes fail their check', async () => {
     const { pluginsManager } = await harness({
       folder: { alpha: filesFor(workerManifest('alpha', { views }), { 'worker.js': 'a' }) },

@@ -9,6 +9,7 @@ import { pathProblem } from './scope.ts'
 import {
   MAX_CHILDREN_OF_SPLIT, MAX_FRAME_MESSAGE, MAX_NODE_TEXT, MAX_NODES, MAX_OPS, MAX_OPTIONS, MAX_PAYLOAD, MAX_TREE_DEPTH,
 } from './ui-limits.ts'
+import type { ViewSize } from './view-size.ts'
 import { VERSION } from './version.ts'
 
 // What plugins draw in the editor window: themes as token values, trees of the drawer's building blocks and the ui
@@ -553,7 +554,7 @@ export type LayoutView = {
   view: string
   kind: 'view' | 'item'
   title: string
-  size: { min?: number, preferred?: number, max?: number }
+  size: ViewSize
   priority: number | null
   favorite: number | null
   down: boolean

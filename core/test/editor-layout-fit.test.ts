@@ -3,7 +3,7 @@ import { fit, fitItems, HINT_SHARE, MAIN_MIN, NEXT_BUTTON, pagesOf, RAIL, ROW_GA
 import type { LayoutView } from '../api/ui.ts'
 
 const view = (instance: string, min?: number): LayoutView => ({
-  instance, owner: 'p', view: instance, kind: 'view', title: instance, size: min === undefined ? {} : { min }, priority: null, favorite: null, down: false, opens: false,
+  instance, owner: 'p', view: instance, kind: 'view', title: instance, size: min === undefined ? {} : { width: { min } }, priority: null, favorite: null, down: false, opens: false,
 })
 
 describe('folding side columns when the window is too narrow', () => {

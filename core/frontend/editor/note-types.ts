@@ -51,14 +51,16 @@ export type OpenNote = {
   // restored into it
   version: string
   // The version an outside notice told last, which Keep mine takes as the one the text is saved over. Null once a newer
-  // read or save says what the file holds
+  // read or save says what the file holds or the notice up went. No draft is offered until then
   told: string | null
   dirty: boolean
   // Counts the human's and the plugins' changes, so a save knows whether the text moved while it was on its way
   changes: number
   // How many of them the draft stored holds, so a quit's save is sent only for text that is on disk
   kept: number
-  // When the last of them was, which is its draft's time
+  // Counts the Reloads that took the file's text, so a save knows whether one did while it was on its way
+  reloads: number
+  // When the last of the changes was, which is its draft's time
   changedAt: number
   // The plugins whose edits the text holds since it was last saved
   readonly edits: Set<string>
