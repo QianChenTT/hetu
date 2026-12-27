@@ -17,11 +17,11 @@ const keptBeside = (target: string) => path.join(path.dirname(target), `.${path.
 
 // The file renamed onto a name nothing answers to: the name is claimed by an exclusive create, which fails when
 // anything does, then the file is renamed over the claim. hetu's writes to one key wait on each other and no other key
-// reaches a claim, so in practice only another program can put text there in between. That answers stale and its text stays: seen
-// by a look right before each try of the rename, or after it through the claim's own handle, which still reads the file
-// the rename replaced. What is left is a file of its own renamed over the claim between that look and the rename, and
-// text still being written through a handle it opened before the rename once hetu has looked. version is the hash of a
-// file hetu made itself, which has no name to go back to
+// reaches a claim, so in practice only another program can put text there in between. That answers stale and its text
+// stays: seen by a look right before each try of the rename, or after it through the claim's own handle, which still
+// reads the file the rename replaced. What is left is a file of its own renamed over the claim between that look and
+// the rename, and text still being written through a handle it opened before the rename once hetu has looked. version
+// is the hash of a file hetu made itself, which has no name to go back to
 export async function renamedOnto(source: string, target: string, version?: string): Promise<void> {
   const sent = await lstat(source, { bigint: true })
   let claim: FileHandle
@@ -83,8 +83,12 @@ async function hashAt(file: string): Promise<string | null> {
 }
 
 // No refusal, since the file may have landed. Names the file another program's text is in
-const leftIn = (kept: string, err: unknown) =>
-  new Error(`text another program wrote at a claimed name is left in ${path.basename(kept)}: ${(err as { code?: string }).code ?? (err instanceof Error ? err.message : err)}`)
+const leftIn = (kept: string, err: unknown) => {
+  const { left, code } = err as { left?: string, code?: string }
+  const text = `text another program wrote at a claimed name is left in ${path.basename(kept)}: ${left ?? code ?? 'no code'}`
+  return Object.assign(new Error(text), { left: text })
+}
+const writtenSince = { code: 'the name was written since' }
 
 // The claim, still empty at the name, renamed aside and removed there, so text that came between the look and the
 // rename is found aside and goes back to the name. A claim that can't be renamed stays as an empty file: an unlink at
@@ -103,6 +107,7 @@ async function claimTakenBack(target: string, claim: BigIntStats): Promise<void>
   } catch (err) {
     throw leftIn(aside, err)
   }
+  // Empty, so what stays is a dot file with no text in it
   await retried(() => unlink(aside), aside).catch(() => {})
 }
 
@@ -121,7 +126,7 @@ async function givenBack(claim: FileHandle, source: string, target: string, sent
     // A moved note has no hash to compare, so its size and file id. On exFAT and FAT an empty file's id changes with
     // its name
     const now = version === undefined ? await lookedAt(target) : sent
-    if (now === null || now.size !== sent.size || (sent.size > 0n && now.ino !== sent.ino)) throw new Error('the name was written since')
+    if (now === null || now.size !== sent.size || (sent.size > 0n && now.ino !== sent.ino)) throw writtenSince
     if (there !== null && there === await hashAt(kept)) {
       // The name holds the same text, so the copy goes. The landed file's own bytes are what a volume shows that
       // answers an open handle by its path, other ones a second save of the text by the other program
@@ -129,17 +134,18 @@ async function givenBack(claim: FileHandle, source: string, target: string, sent
       return version !== undefined && there !== version
     }
     // Text saved at the name since the landing is newer and stays there
-    if (there === null || (version !== undefined && there !== version)) throw new Error('the name was written since')
+    if (there === null || (version !== undefined && there !== version)) throw writtenSince
     // A file hetu made goes aside and never to its temp name, which a write and the walk at open remove
     const back = version === undefined ? source : keptBeside(target)
     await renamedOnto(target, back)
     if (await hashAt(back) !== there) {
       // Saved at the name between the look and the rename, so it goes back
       await renamedOnto(back, target).catch(err => {
-        throw new Error(`the name was written since, newer text is left in ${path.basename(back)}: ${(err as { code?: string }).code ?? err}`)
+        throw leftIn(back, err)
       })
-      throw new Error('the name was written since')
+      throw writtenSince
     }
+    // hetu's own text, which the caller still holds, so one that stays loses nothing
     if (version !== undefined) await unlink(back).catch(() => {})
     await renamedOnto(kept, target)
     await syncDir(path.dirname(target))
