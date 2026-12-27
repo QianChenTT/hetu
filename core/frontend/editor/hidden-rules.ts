@@ -1,11 +1,14 @@
 import { deleteGroupBackward, deleteGroupForward } from '@codemirror/commands'
-import { deleteMarkupBackward } from '@codemirror/lang-markdown'
 import {
-  Annotation, EditorSelection, type EditorState, type Extension, Facet, findClusterBreak, Prec, StateEffect, StateField, type Transaction, type TransactionSpec,
+  Annotation, EditorSelection, type EditorState, type Extension, Facet, findClusterBreak, Prec, type SelectionRange, StateEffect, StateField, type Transaction, type TransactionSpec,
 } from '@codemirror/state'
 import { type DecorationSet, EditorView, type KeyBinding, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view'
+import { markdownTakesHidden } from './list-marker.ts'
 import { blankedOut, hullOf, near, type Piece, ruleOn, seenOn, type Spot, spotAt, widgetOn } from './hidden-text.ts'
+import { besidePictures, picturesOver } from './picture-deletes.ts'
 import { leaveQuote, likelyMarkers, quoteMarkers } from './quote.ts'
+import { bracketFrom, byCharacter, byElement, byWord, extendedTo, isForward, turnedTo, type KeyStep, type Step } from './steps.ts'
+import { aimsItself, type Delete, deleteOf, linesOf, replacedOn } from './unbound-deletes.ts'
 
 // The drawer's rules for text a plugin hid, the same for every plugin: the caret never rests inside it nor on a line
 // hidden whole while the marks leave it a place to, arrows step over it to the next character the human sees, the keys
@@ -279,24 +282,50 @@ export function settle(state: EditorState, sets: Sets, from: number | null = nul
   return next.anchor === range.anchor && next.head === range.head ? null : EditorSelection.create([next])
 }
 
-// An arrow: on to the next character the human sees, or the selection's end when one is collapsed
-export function move(state: EditorState, sets: Sets, forward: boolean, extend: boolean): TransactionSpec {
+// The place on from pos that a step of CodeMirror's comes to, a widget passed whole. The next character's when the step goes
+// nowhere or back, as one in text of the other direction may
+function steppedFrom(state: EditorState, sets: Sets, step: Step, from: SelectionRange, forward: boolean): number {
+  const { head } = step(from)
+  if (forward ? head <= from.head : head >= from.head) return charFrom(state, sets, from.head, forward)
+  const inside = near(sets, head, head).filter(piece => piece.widget && piece.from < head && piece.to > head)
+  return forward ? Math.max(head, ...inside.map(({ to }) => to)) : Math.min(head, ...inside.map(({ from }) => from))
+}
+
+// Every key that moves by a step: on to the next character the human sees or as far as the step given goes, or the
+// selection's end when one is collapsed
+export function move(state: EditorState, sets: Sets, forward: boolean, extend: boolean, step?: Step): TransactionSpec {
   const range = state.selection.main
   let head = range.head
   if (!extend && !range.empty) head = restAt(state, sets, forward ? range.to : range.from, !forward)
   else {
-    // On until the caret's spot on screen changes, past a place it can't rest at. A selection's end may stop on a line
-    // hidden whole, so one step takes in that line and not the line break past it too
-    const rest = (pos: number) => (extend ? restIn(state, sets, spotAt(sets, pos)) : restAt(state, sets, pos))
+    // On until the caret's spot on screen is further that way, past a place it can't rest at, each time from the far side of
+    // the hidden text there. A selection's end may stop on a line hidden whole, so one step takes in that line and not the line
+    // break past it too, and by a step of CodeMirror's before a widget that opens a line, so it may take that in
+    const rest = (pos: number) => {
+      if (!extend) return restAt(state, sets, pos, !forward)
+      const spot = spotAt(sets, pos)
+      if (step === undefined) return restIn(state, sets, spot)
+      const line = state.doc.lineAt(spot.from)
+      return line.from === spot.from && line.length > 0 ? spot.to : spot.from
+    }
     const was = rest(range.head)
     let at = range.head
     do {
       const spot = spotAt(sets, at)
-      const next = charFrom(state, sets, forward ? spot.to : spot.from, forward)
-      if (next === at) break
+      const edge = forward ? spot.to : spot.from
+      // The first step is from the caret's own place, whose side CodeMirror goes by in text of both directions
+      const next = step === undefined ? charFrom(state, sets, edge, forward) : steppedFrom(state, sets, step, at === range.head ? range : EditorSelection.cursor(edge), forward)
+      if (next === at) {
+        // At the note's edge a selection's end goes out over what is hidden there, as a rule, and settle says what it keeps
+        if (extend && step !== undefined) head = at
+        break
+      }
       at = next
       head = rest(at)
-    } while (head === was)
+      // With every line on to the note's edge hidden whole nothing further is seen, so each is asked about once
+      const place = spotAt(sets, at)
+      if (!extend && spotOffHiddenLines(state, sets, place, !forward) === null && spotOffHiddenLines(state, sets, place, forward) !== null) break
+    } while (forward ? head <= was : head >= was)
   }
   return { selection: extend ? EditorSelection.range(range.anchor, head) : EditorSelection.cursor(head), scrollIntoView: true, userEvent: 'select' }
 }
@@ -413,7 +442,7 @@ export function remove(state: EditorState, sets: Sets, forward: boolean): Transa
       const at = forward ? spot.to : spot.from
       const other = charFrom(state, sets, at, forward)
       if (joinsHiddenLine(state, sets, at, other)) return null
-      span = { from: Math.min(at, other), to: Math.max(at, other) }
+      span = besidePictures(state, at, other)
     }
   }
   if (span.from >= span.to) return null
@@ -442,9 +471,10 @@ export function beforeBreak(state: EditorState, sets: Sets): TransactionSpec | n
   return at === range.head ? null : { selection: { anchor: at } }
 }
 
-// A word or the rest of the line: CodeMirror's word or the line's start or end from the spot's edge, the line break
-// when the spot is at it, less any hidden text inside. Null at a line hidden whole
-export function removeTo(state: EditorState, sets: Sets, forward: boolean, reach: 'word' | 'line'): TransactionSpec | null {
+// A word, the rest of the line or the rest of its row, which ends at the place given: CodeMirror's word or the line's or the
+// row's end from the spot's edge, the line break when the spot is at it, one character at a row's end within the line, less any
+// hidden text inside and with a drawn picture it reaches whole. Null at a line hidden whole
+export function removeTo(state: EditorState, sets: Sets, forward: boolean, reach: 'word' | 'line' | number): TransactionSpec | null {
   if (!state.selection.main.empty) return remove(state, sets, forward)
   const spot = spotAt(sets, state.selection.main.head)
   const at = forward ? spot.to : spot.from
@@ -460,11 +490,16 @@ export function removeTo(state: EditorState, sets: Sets, forward: boolean, reach
     })
   } else {
     const line = state.doc.lineAt(at)
-    const other = forward ? (at === line.to ? Math.min(at + 1, state.doc.length) : line.to) : (at === line.from ? Math.max(at - 1, 0) : line.from)
+    const edge = forward ? line.to : line.from
+    const end = reach === 'line' ? edge : reach
+    const other = at === edge ? beside : (forward ? end > at : end < at) ? end : charFrom(state, sets, at, forward)
     spans.push({ from: Math.min(at, other), to: Math.max(at, other) })
   }
   const changes: { from: number, to: number }[] = []
-  for (const { from, to } of spans) {
+  for (const span of spans) {
+    const over = picturesOver(state, span)
+    const from = Math.min(span.from, ...over.map(one => one.from))
+    const to = Math.max(span.to, ...over.map(one => one.to))
     let at = from
     for (const piece of near(sets, from, to).filter(one => !one.widget).sort((a, b) => a.from - b.from)) {
       if (piece.from > at) changes.push({ from: at, to: Math.min(piece.from, to) })
@@ -583,14 +618,31 @@ function typesOver({ data }: InputEvent, view: EditorView): boolean {
 }
 
 const TYPES = new Set(['insertText', 'insertFromYank'])
-const DELETES = new Set(['deleteContentBackward', 'deleteContentForward'])
 
-// What the browser is about to do to a selection: text typed or put back by the Mac's Ctrl+Y, or a delete that no key of
-// the rules made, as the Edit menu's. A composition's start leaves no selection over a line break
+// A delete of the browser's that no key of the rules made, as the Edit menu's of a selection and the Mac's Shift+Delete. At a
+// caret with no hidden text, widget or table on the lines it may change it stays the browser's, and so does one of text an
+// input method chose itself
+function deletes(event: InputEvent, view: EditorView): boolean {
+  const act = deleteOf(event.inputType)
+  if (act === undefined) return false
+  const { forward, reach } = act
+  const { main } = view.state.selection
+  const { empty } = main
+  if (empty) {
+    const lines = linesOf(view.state, act)
+    if (aimsItself(view) || (lines !== null && near(setsOf(view), lines.from, lines.to).length === 0 && !replacedOn(view, lines))) return false
+  }
+  if (!empty || reach === 'char') return char(forward)(view)
+  const to = reach === 'row' ? view.moveToLineBoundary(main, forward).head : reach
+  return bound((state, sets) => removeTo(state, sets, forward, to))(view)
+}
+
+// What the browser is about to do: text typed or put back by the Mac's Ctrl+Y over a selection, or a delete. A
+// composition's start leaves no selection over a line break
 function replaces(event: InputEvent, view: EditorView): boolean {
-  if (view.state.selection.main.empty || view.state.readOnly) return false
-  if (TYPES.has(event.inputType)) return typesOver(event, view)
-  return DELETES.has(event.inputType) && bound((state, sets) => remove(state, sets, event.inputType === 'deleteContentForward'))(view)
+  if (view.state.readOnly) return false
+  if (TYPES.has(event.inputType)) return !view.state.selection.main.empty && typesOver(event, view)
+  return deletes(event, view)
 }
 
 const takes = EditorView.domEventHandlers({ beforeinput: replaces, paste: (_event, view) => narrowToTaken(view, true), cut: carries, dragstart: carries })
@@ -650,49 +702,66 @@ function outOfQuote(view: EditorView): boolean {
   return true
 }
 
-// Whether a delete of from..to, a list marker or white space beside one, takes text a plugin hid. A marker under a widget
-// the human sees is not hidden, nor one its own plugin drew at a point beside it, and white space hidden beside a marker
-// that is seen goes with it
-function takesHidden(state: EditorState, sets: Sets, from: number, to: number): boolean {
-  const line = state.doc.lineAt(from)
-  const pieces = near(sets, line.from, to)
-  const drawn = pieces.filter(seenOn(line.from))
-  const hides = pieces.filter(piece => !piece.widget && piece.from < to)
-  if (!hides.some(piece => piece.to > from)) return false
-  const unseen = (at: number) => !drawn.some(widget => widget.from <= at && widget.to > at) && hides.some(piece => piece.from <= at && piece.to > at
-    && !drawn.some(widget => widget.from === widget.to && widget.owner === piece.owner && widget.from >= piece.from && widget.from <= piece.to))
-  const last = line.from + state.sliceDoc(line.from, to).trimEnd().length - 1
-  if (last < line.from) return true
-  for (let at = Math.min(from, last); at <= last; at++) if (/\S/.test(state.sliceDoc(at, at + 1)) && unseen(at)) return true
-  return false
-}
-
-// Whether markdown's own Backspace, which takes a list marker or the white space after it in one press, would take hidden
-// text
-function markdownTakesHidden(state: EditorState, sets: Sets): boolean {
-  let found = false
-  deleteMarkupBackward({
-    state,
-    dispatch: tr => tr.changes.iterChangedRanges((from, to) => {
-      found ||= takesHidden(state, sets, from, to)
-    }),
-  })
-  return found
-}
-
 // Markdown's Backspace runs before the rules' keys. Where it would take hidden text the key goes by the rules instead, so
 // a hidden list marker stays and what is seen before it goes (EP-19.56)
 const sparesMarkup = (view: EditorView): boolean =>
   !view.compositionStarted && markdownTakesHidden(view.state, setsOf(view)) && char(false)(view)
 
+// A key that moves to the right or the left by a step of CodeMirror's. The way it goes in the text is the step's own, where
+// text of the other direction turns it. Left to the next binding where CodeMirror's step goes nowhere, as CodeMirror does
+const steps = (right: boolean, extend: boolean, step: KeyStep) => (view: EditorView): boolean => {
+  if (view.compositionStarted) return false
+  const { main } = view.state.selection
+  // By an element CodeMirror goes on from the selection's end, where the other keys only collapse it
+  const range = extend ? turnedTo(main, isForward(view, main.head, right)) : step === byElement ? EditorSelection.cursor(main.head, main.assoc) : main
+  const state = view.state.update({ selection: EditorSelection.create([range]) }).state
+  let last = range
+  const by: Step = from => last = step(view, from, right)
+  const moves = extend || range.empty
+  const first = by(range).head
+  if (moves && first === range.head) return false
+  const spec = move(state, setsOf(view), moves ? first > range.head : isForward(view, range.head, right), extend, by)
+  const ends = moves && state.update(spec).newSelection.main.head === last.head
+  view.dispatch(ends ? { ...spec, selection: EditorSelection.create([extend ? extendedTo(range, last) : last]) } : spec)
+  return true
+}
+
+// To the bracket that matches the one beside the caret, on either side of hidden text there. Taken, doing nothing, when both are there
+function toBracket(view: EditorView): boolean {
+  const { state, compositionStarted } = view
+  const range = state.selection.main
+  if (compositionStarted || !range.empty) return false
+  const sets = setsOf(view)
+  const spot = spotAt(sets, range.head)
+  let matched = false
+  for (const from of [range.head, spot.to, spot.from]) {
+    const match = bracketFrom(view, from)
+    matched ||= match !== from
+    const to = restAt(state, sets, match)
+    if (match === from || to === restAt(state, sets, from)) continue
+    view.dispatch({ selection: { anchor: to }, scrollIntoView: true, userEvent: 'select' })
+    return true
+  }
+  return matched
+}
+
+const arrow = (forward: boolean, extend: boolean) => bound((state, sets) => move(state, sets, forward, extend))
+const stepKey = (right: boolean, step: KeyStep) => ({ run: steps(right, false, step), shift: steps(right, true, step) })
 const char = (forward: boolean) => bound((state, sets) => remove(state, sets, forward))
 const word = (forward: boolean) => bound((state, sets) => removeTo(state, sets, forward, 'word'))
 const line = (forward: boolean) => bound((state, sets) => removeTo(state, sets, forward, 'line'))
 
-// Every key CodeMirror moves by a character, deletes or selects all with, on the PC and on the Mac
+// Every key CodeMirror moves by a step, deletes or selects all with, on the PC and on the Mac
 export const hiddenKeys: readonly KeyBinding[] = [
-  { key: 'ArrowLeft', run: bound((state, sets) => move(state, sets, false, false)), shift: bound((state, sets) => move(state, sets, false, true)) },
-  { key: 'ArrowRight', run: bound((state, sets) => move(state, sets, true, false)), shift: bound((state, sets) => move(state, sets, true, true)) },
+  { key: 'ArrowLeft', run: arrow(false, false), shift: arrow(false, true) },
+  { key: 'ArrowRight', run: arrow(true, false), shift: arrow(true, true) },
+  { mac: 'Ctrl-b', ...stepKey(false, byCharacter) },
+  { mac: 'Ctrl-f', ...stepKey(true, byCharacter) },
+  { key: 'Mod-ArrowLeft', mac: 'Alt-ArrowLeft', ...stepKey(false, byWord) },
+  { key: 'Mod-ArrowRight', mac: 'Alt-ArrowRight', ...stepKey(true, byWord) },
+  { key: 'Alt-ArrowLeft', mac: 'Ctrl-ArrowLeft', ...stepKey(false, byElement) },
+  { key: 'Alt-ArrowRight', mac: 'Ctrl-ArrowRight', ...stepKey(true, byElement) },
+  { key: 'Shift-Mod-\\', run: toBracket },
   { key: 'Backspace', run: char(false), shift: char(false) },
   { key: 'Delete', run: char(true) },
   { key: 'Mod-Backspace', mac: 'Alt-Backspace', run: word(false) },

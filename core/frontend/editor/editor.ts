@@ -9,7 +9,11 @@ import type { Instance } from './bridge.ts'
 import { hiddenRules, hiddenText, placeCaret, selectAll } from './hidden-rules.ts'
 import { bareLine, drawnOf } from './hidden-text.ts'
 import type { Rect } from './drag.ts'
+import { holdsCaret } from './spans.ts'
+import { type MarkedImage, markedImages, underImage } from './image.ts'
+import { drawImages, imageRules, type ImageUrl, noteMoved, notePathOf } from './image-widget.ts'
 import { lay } from './lay.ts'
+import { drawnPictures } from './picture-deletes.ts'
 import { carryFrontmatter, markdownLinkAt, markdownSupport, PARSE_MS } from './markdown.ts'
 import { type MarkSet, MarkTurns, type NextFrame } from './mark-turns.ts'
 import { buried, drawMarks, hullsOf } from './marks.ts'
@@ -49,20 +53,26 @@ export type ViewHooks = {
   // The human's composition with an input method ended, once CodeMirror took its last change, and no other started, or
   // the view went: the plugins' edits held for the note go on
   releaseHeld(instance: string): void
+  // A URL for one load of a picture a plugin marked, null when its read doesn't reach it. No picture shows without it
+  imageUrl?: ImageUrl
 }
 
 // Which plugin made a change
 const fromPlugin = Annotation.define<string>()
+// A plugin's edit whose marks the next frame draws on the text it leaves
+const drawnLater = Annotation.define<true>()
 
 // hidden is every hidden range and widget, for the rules, and shown what CodeMirror draws of them
-type Drawn = { marks: DecorationSet, hidden: DecorationSet, shown: DecorationSet, tables: DecorationSet }
-const none: Drawn = { marks: Decoration.none, hidden: Decoration.none, shown: Decoration.none, tables: Decoration.none }
+type Drawn = { marks: DecorationSet, hidden: DecorationSet, shown: DecorationSet, tables: DecorationSet, images: DecorationSet }
+const none: Drawn = { marks: Decoration.none, hidden: Decoration.none, shown: Decoration.none, tables: Decoration.none, images: Decoration.none }
 
 // The plugins' marks by owner and then by set, mapped through each change
 type Owned = ReadonlyMap<string, ReadonlyMap<string, readonly Mark[]>>
-const anyParsed = (owned: Owned) => [...owned.values()].some(sets => [...sets.values()].some(marks => marks.some(mark => mark.kind === 'task' || mark.kind === 'table')))
+const anyParsed = (owned: Owned) => [...owned.values()].some(sets => [...sets.values()].some(marks => marks.some(mark => mark.kind === 'task' || mark.kind === 'table' || mark.kind === 'image')))
 export const setMarks = StateEffect.define<MarkSet>()
 const clearMarks = StateEffect.define<string>()
+// Draws the marks edits left to be drawn, with none sent
+const redraw = StateEffect.define<null>()
 
 // An element shown on an Alt+click: one plugin's group, so no plugin's name reaches another's hidden text, or the range
 // of a task's marker, which the drawer draws and no group holds
@@ -104,18 +114,34 @@ function onTypedLine(before: boolean, tr: Transaction): boolean {
 
 // typed says the caret is on a line the human typed on. A hidden line has no place for a caret and the browser would put
 // the next key on another line, so its hidden ranges are left undrawn while nothing of it would be seen. parsed are those
-// the marks draw and the caret shows the Markdown of, drawnTables those of them drawn
-export const pluginMarks = StateField.define<{ owned: Owned, typed: boolean, shown: readonly Shown[], parsed: readonly Table[], drawnTables: readonly Table[], drawn: Drawn }>({
-  create: () => ({ owned: new Map(), typed: false, shown: [], parsed: [], drawnTables: [], drawn: none }),
+// the marks draw and the caret shows the Markdown of, drawnTables those of them drawn. images and drawnImages are the same of
+// pictures. owed says edits came since the marks were drawn: owned and typed are right, what is drawn only moved with the text,
+// and the rules for hidden text, whose caret is settled after each edit, find none. Any transaction but another such edit draws
+// them anew
+type Field = {
+  owned: Owned, typed: boolean, shown: readonly Shown[], parsed: readonly Table[], drawnTables: readonly Table[],
+  images: readonly MarkedImage[], drawnImages: readonly MarkedImage[], drawn: Drawn, owed: boolean
+}
+const same = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((one, i) => one === b[i])
+export const pluginMarks = StateField.define<Field>({
+  create: () => ({ owned: new Map(), typed: false, shown: [], parsed: [], drawnTables: [], images: [], drawnImages: [], drawn: none, owed: false }),
   update(value, tr) {
     let owned = value.owned
     let shown = value.shown
-    let moved = false
+    let moved = value.owed
     if (tr.docChanged) {
       carryFrontmatter(tr.startState.doc, tr.newDoc, tr.changes)
       owned = new Map([...owned].map(([owner, sets]) => [owner, new Map([...sets].map(([set, marks]) => [set, mapThrough(marks, tr.changes)]))]))
       shown = shown.map(one => ('from' in one ? { from: tr.changes.mapPos(one.from, -1), to: tr.changes.mapPos(one.to, 1) } : one))
       moved = true
+    }
+    if (tr.annotation(drawnLater) === true) {
+      const { marks, shown: hides, tables, images } = value.drawn
+      const drawnImages = value.drawnImages.map(image => ({ ...image, from: tr.changes.mapPos(image.from, 1), to: tr.changes.mapPos(image.to, -1) })).filter(image => image.from < image.to)
+      return {
+        ...value, owned, shown, drawnImages, typed: onTypedLine(value.typed, tr), owed: true,
+        drawn: { marks: marks.map(tr.changes), hidden: Decoration.none, shown: hides.map(tr.changes), tables: tables.map(tr.changes), images: images.map(tr.changes) },
+      }
     }
     for (const effect of tr.effects) {
       if (effect.is(setMarks)) {
@@ -135,7 +161,7 @@ export const pluginMarks = StateField.define<{ owned: Owned, typed: boolean, sho
       } else if (effect.is(reveal)) {
         shown = [...shown, ...effect.value.filter(one => !shown.some(had => sameShown(had, one)))]
         moved = true
-      }
+      } else if (effect.is(noteMoved)) moved = true
     }
     // An element is hidden again once no cursor is inside it, its edges included
     if (shown.length > 0 && (moved || tr.selection !== undefined)) {
@@ -149,33 +175,38 @@ export const pluginMarks = StateField.define<{ owned: Owned, typed: boolean, sho
     }
     const typed = onTypedLine(value.typed, tr)
     if (value.typed && !typed) moved = true
-    // A task or a table mark draws by the parse, which may reach further with no change
+    // A task, a table or an image mark draws by the parse, which may reach further with no change
     const tree = syntaxTree(tr.state)
     moved ||= tree !== syntaxTree(tr.startState) && anyParsed(owned)
     const parsed = moved ? tablesOf([...owned.values()].flatMap(sets => [...sets.values()].flat()), tr.newDoc, tree) : value.parsed
     const drawnTables = parsed.filter(table => !showsMarkdown(table, tr.newSelection, tr.newDoc.length))
-    if (!moved && drawnTables.length === value.drawnTables.length && drawnTables.every((table, i) => table === value.drawnTables[i])) return value
+    // By owner, since a picture shows only by the read of a plugin that marks it
+    const images = moved ? markedImages(new Map([...owned].map(([owner, sets]) => [owner, [...sets.values()].flat()])), tr.newDoc, tree, notePathOf(tr.state)) : value.images
+    const drawnImages = images.filter(image => !holdsCaret(image, tr.newSelection))
+    if (!moved && same(drawnTables, value.drawnTables) && same(drawnImages, value.drawnImages)) return value
     // A plugin's widget at a point inside its own hidden text is left out, as hidden text would take it off the screen
     const all = [...owned].flatMap(([owner, sets]) => {
       const flat = [...sets.values()].flat()
       const out = buried(flat)
-      return flat.filter(mark => !out.has(mark) && !covered(drawnTables, mark)
+      return flat.filter(mark => !out.has(mark) && !covered(drawnTables, mark) && !underImage(images, mark)
         && ((mark.kind !== 'hide' && mark.kind !== 'widget') || !shown.some(one => 'group' in one && one.owner === owner && one.group === mark.group))
         && (mark.kind !== 'task' || !shown.some(one => 'from' in one && one.from <= mark.from && one.to >= mark.to)))
         // Two plugins' groups of one name are two elements, and a plugin's rule shows nothing of another's hidden text
         .map(mark => ({ ...mark, owner, ...'group' in mark && mark.group !== undefined ? { group: `${owner} ${mark.group}` } : {} }))
     })
-    if (all.length === 0) return { owned, typed, shown, parsed, drawnTables, drawn: none }
+    if (all.length === 0) return { owned, typed, shown, parsed, drawnTables, images, drawnImages, drawn: none, owed: false }
     const { marks, hidden } = drawMarks(all, tr.newDoc, tree)
     const left = typed ? bareLine(hidden, tr.newDoc.lineAt(tr.newSelection.main.head)) : hidden
-    return { owned, typed, shown, parsed, drawnTables, drawn: { marks, hidden: left, shown: drawnOf(left), tables: drawTables(drawnTables) } }
+    return { owned, typed, shown, parsed, drawnTables, images, drawnImages, drawn: { marks, hidden: left, shown: drawnOf(left), tables: drawTables(drawnTables), images: drawImages(drawnImages, tr.newDoc) }, owed: false }
   },
   // The drawer's rules for hidden text read the hidden ranges, so no plugin's are atomic
   provide: field => [
     hiddenText.of(view => view.state.field(field).drawn.hidden),
+    drawnPictures.of(state => state.field(field).drawnImages),
     EditorView.decorations.from(field, value => value.drawn.marks),
     EditorView.decorations.from(field, value => value.drawn.shown),
     EditorView.decorations.from(field, value => value.drawn.tables),
+    EditorView.decorations.from(field, value => value.drawn.images),
   ],
 })
 
@@ -196,8 +227,8 @@ function altClick(view: EditorView, event: MouseEvent): boolean {
   return true
 }
 
-// The plugins whose hidden ranges or widgets a change removes text from, in the text before it. None for a task or a table
-// mark, whose drawing is hetu's and stands for the text it covers
+// The plugins whose hidden ranges or widgets a change removes text from, in the text before it. None for a task, a table
+// or an image mark, whose drawing is hetu's and stands for the text it covers
 export function hiddenBy(owned: Owned, changes: ChangeSet): string[] {
   const owners: string[] = []
   for (const [owner, sets] of owned) {
@@ -253,6 +284,9 @@ export const editorKeys: readonly KeyBinding[] = [...defaultKeymap.filter(bindin
 // What the Edit menu's items do in a note, each by the function its key calls
 const EDITS = { undo, redo, selectAll }
 
+// What the human does in a note that a rule may answer by the marks drawn
+const HUMAN_ACTS = ['keydown', 'beforeinput', 'compositionstart', 'selectstart', 'pointerdown', 'mousedown', 'mouseup', 'click', 'contextmenu', 'copy', 'cut', 'paste', 'dragstart', 'drop']
+
 type Open = { view: EditorView, element: HTMLElement, instance: Instance }
 
 export class EditorViews implements Editors {
@@ -273,7 +307,7 @@ export class EditorViews implements Editors {
     this.nonce = nonce
     this.mac = mac
     this.turns = new MarkTurns(
-      (view, sets) => view.dispatch({ effects: sets.map(one => setMarks.of(one)) }),
+      (view, sets) => view.dispatch({ effects: sets.length === 0 ? redraw.of(null) : sets.map(one => setMarks.of(one)) }),
       (view, owner, set) => view.state.field(pluginMarks).owned.get(owner)?.has(set) === true,
       nextFrame,
     )
@@ -289,6 +323,8 @@ export class EditorViews implements Editors {
     element.dataset.hetuEditor = id
     element.hidden = true
     this.host.append(element)
+    // Before CodeMirror hears of it, in a listener of its own so the caret is settled by then too
+    for (const act of HUMAN_ACTS) element.addEventListener(act, () => this.turns.drawEdited(view), true)
     // A note saved with CRLF keeps it: CodeMirror counts a line break as one place whichever it is
     const separator: Extension = text.includes('\r\n') ? EditorState.lineSeparator.of('\r\n') : []
     let instance: Instance | null = null
@@ -309,6 +345,7 @@ export class EditorViews implements Editors {
           taskClicks(),
           taskLabels(),
           tableRules(tablesDrawn),
+          imageRules(path, this.hooks.imageUrl, state => state.field(pluginMarks).drawnImages),
           // A click into a note another slot shows makes it the current one
           EditorView.domEventHandlers({
             focus: () => {
@@ -359,12 +396,14 @@ export class EditorViews implements Editors {
       text: () => view.state.doc.toString(),
       selection: () => view.state.selection.ranges.map(range => ({ anchor: range.anchor, head: range.head })),
       composing: () => view.compositionStarted,
-      // Marks sent before the edit are drawn before it, so the caret it places settles by them
+      // Marks sent before an edit that places the caret are drawn before it and with it, so the caret settles by them. The
+      // human's key allows one such edit. Any other has its marks drawn at most once a frame
       apply: (changes, plugin, selection) => {
-        this.turns.draw(view)
+        if (selection !== undefined) this.turns.draw(view)
+        const later = selection === undefined && this.turns.leavesDraw(view)
         view.dispatch({
           changes,
-          annotations: [fromPlugin.of(plugin), isolateHistory.of('full')],
+          annotations: [fromPlugin.of(plugin), isolateHistory.of('full'), ...later ? [drawnLater.of(true)] : []],
           userEvent: 'input.plugin',
           ...selection === undefined ? {} : { selection, effects: placeCaret.of(selection.head) },
         })
@@ -424,10 +463,11 @@ export class EditorViews implements Editors {
   }
 
   moved(id: string, path: string): void {
-    const instance = this.open.get(id)?.instance
-    if (instance === undefined) return
-    instance.path = path
-    this.hooks.moved?.(instance)
+    const open = this.open.get(id)
+    if (open === undefined) return
+    open.instance.path = path
+    this.hooks.moved?.(open.instance)
+    open.view.dispatch({ effects: noteMoved.of(path) })
   }
 
   destroy(id: string): void {
@@ -485,6 +525,8 @@ export class EditorViews implements Editors {
   edit(which: keyof typeof EDITS): boolean {
     const focused = [...this.open.values()].find(open => open.element.contains(document.activeElement))
     if (focused === undefined) return false
+    // A pick is no act the page hears
+    this.turns.drawEdited(focused.view)
     EDITS[which](focused.view)
     return true
   }

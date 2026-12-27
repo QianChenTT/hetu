@@ -8,6 +8,7 @@ import { Drawer, type PortLike } from './bridge.ts'
 import { type DrawHooks, taggedOf } from './draw.ts'
 import { CoreLayer } from './core-layer.tsx'
 import { EditorViews } from './editor.ts'
+import type { ImageUrl } from './image-widget.ts'
 import { viewHooks } from './view-hooks.ts'
 import { viewsHost } from '../../api/ids.ts'
 import { CORE_KEY_NAMES, type CoreKey, coreKeyOf } from '../../api/keys.ts'
@@ -80,7 +81,11 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
   let drawer: Drawer | null = null
   let layers: Layers | null = null
   let frames: Frames | null = null
-  const views = new EditorViews(element('editors'), store, viewHooks(store, () => ({ notes, drawer, layers }), drawRawSoon, endNotice, mac), styleNonce, mac)
+  const imageUrl: ImageUrl = async (plugin, path) => {
+    const got = await link.call('editor.image', { plugin, path })
+    return got.ok ? (got.result as { url: string }).url : null
+  }
+  const views = new EditorViews(element('editors'), store, { ...viewHooks(store, () => ({ notes, drawer, layers }), drawRawSoon, endNotice, mac), imageUrl }, styleNonce, mac)
   const theNotes = new Notes(link, views, (notice, over) => store.setNotice(notice, over))
   notes = theNotes
   const grid = startGrid?.({
@@ -134,10 +139,7 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
     divider: (node, index, event, split) => drags.divider(owner, surface, node, index, event, split),
     dividerMoved: (node, sizes) => ui.resized(owner, surface, node, sizes),
     iconUrl: src => `hetu://${viewsHost(owner)}/icon/${src}`,
-    imageUrl: async path => {
-      const got = await link.call('editor.image', { plugin: owner, path })
-      return got.ok ? (got.result as { url: string }).url : null
-    },
+    imageUrl: path => imageUrl(owner, path),
     scrolled: () => listScrolled(owner, surface),
   })
   const theFrames = new Frames(link, element('editors'), (owner, instance, data) => ui.frameMessage(owner, instance, data), instance => {

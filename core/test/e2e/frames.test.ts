@@ -336,7 +336,7 @@ describe('the theme in a frame', () => {
     expect(Object.keys(defaults)).toHaveLength(tokenNames.length + 1)
     expect(defaults).toMatchObject({
       '--hetu-color-bg': '#000000', '--hetu-color-editor-link': '#ffffff', '--hetu-space': '8px',
-      '--hetu-font-ui': 'IBM Plex Mono, ui-monospace, Consolas, Microsoft YaHei, PingFang SC, monospace',
+      '--hetu-font-ui': 'IBM Plex Mono, ui-monospace, Consolas, Menlo, Microsoft YaHei, PingFang SC, monospace',
     })
     expect(await messages(worker)).toEqual([{ connected: defaults, sheet: '#000000' }])
     await until(async () => (await sheetTheme(app))['--hetu-color-bg'] === '#000000')

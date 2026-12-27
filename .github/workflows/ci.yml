@@ -137,7 +137,8 @@ jobs:
         run: npm run test:e2e
 
   # The packed build on both systems: the folder build and its packaged suite, then the end-to-end tests driving a
-  # packed build that isn't locked. Windows also builds the setup, installs it silently for the runner's account, runs
+  # packed build that isn't locked, but for the files that can't differ there, which the e2e job runs (NOT_PACKED in
+  # core/test/e2e/vitest.config.ts). Windows also builds the setup, installs it silently for the runner's account, runs
   # the installed checks against %LOCALAPPDATA%\Programs\hetu and uninstalls it. The runner is elevated, which a
   # person's shell isn't
   package:
