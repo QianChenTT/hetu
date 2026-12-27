@@ -184,6 +184,8 @@ Tier 0's other tests, by file
 ### core/test/tier0/journeys/notes.real.test.ts
 
 - a note's life on the driven build > opens three notes, reopens one in its own tab and leaves focus in Files after each open
+- a note's life on the driven build > keeps focus out of the note after the first open when Files takes the press 600 ms late
+- a note's life on the driven build > keeps focus out of the note after the first open when main tells the page 80 ms late
 - a note's life on the driven build > finds a note whose path has a space in Search and opens it from its row
 - a note's life on the driven build > types into a note and saves it with ⌘S through main
 - a note's life on the driven build > creates a new note from Files and types next
@@ -258,7 +260,6 @@ A fake is found by its name (`fake` or `memory`, as a function or a class) or by
 - `FakePortMain` in `core/test/runtime-electron.test.ts`
 - `FakeSession` in `core/test/runtime-sessions.test.ts`
 - `fakePipe` in `core/test/runtime-shim.test.ts`
-- `FakeWindow` in `core/test/runtime-trusted.test.ts`
 - `FakeParent` in `core/test/runtime-utility-child.test.ts`
 - `FakePortMain` in `core/test/runtime-utility-child.test.ts`
 - `FakeChild` in `core/test/runtime-utility.test.ts`
@@ -273,9 +274,9 @@ A fake is found by its name (`fake` or `memory`, as a function or a class) or by
 - `sdkTransport` in `core/test/sdk-fakes.ts`
 - `FakePortMain` in `core/test/sdk-utility.test.ts`
 - `FakePort` in `core/test/sdk-worker.test.ts`
+- `FakeWindow` in `core/test/seen-window.ts`
 - `fakeGh` in `core/test/sign-release.test.ts`
 - `fakeMain` in `core/test/tier0/quit-reached.test.ts`
-- `FakeWindow` in `core/test/trusted-seen.test.ts`
 - `fakeLater` in `core/test/updater.test.ts`
 - `FakePort` in `core/test/workers-host.test.ts`
 - `FakeWorker` in `core/test/workers-host.test.ts`
