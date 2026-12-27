@@ -506,7 +506,9 @@ export class Drawer {
           read: read === true, edit: edit === true, uiRead: uiRead === true, list: list === true, verbs: Array.isArray(verbs) ? verbs : [],
         }
       }).catch(dropUnanswered)
-      this.reaches.set(key, asked)
+      // Kept for the plugin's own reach and for an open note's, which events ask for over and over. One for a path a plugin
+      // only named would stay until the next core.security, however many it names
+      if (path === undefined || [...this.instances()].some(instance => instance.path === path)) this.reaches.set(key, asked)
     }
     return asked
   }
