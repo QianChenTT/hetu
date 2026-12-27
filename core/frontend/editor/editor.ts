@@ -6,7 +6,7 @@ import {
 import { Decoration, type DecorationSet, EditorView, type KeyBinding, keymap } from '@codemirror/view'
 import { type LinkHit, linkAt, type Mark, ownsLink } from '../../api/editor.ts'
 import type { Instance } from './bridge.ts'
-import { hiddenRules, hiddenText, placeCaret } from './hidden-rules.ts'
+import { drawnPictures, hiddenRules, hiddenText, placeCaret } from './hidden-rules.ts'
 import { bareLine, drawnOf } from './hidden-text.ts'
 import type { Rect } from './drag.ts'
 import { holdsCaret } from './spans.ts'
@@ -186,6 +186,7 @@ export const pluginMarks = StateField.define<Field>({
   // The drawer's rules for hidden text read the hidden ranges, so no plugin's are atomic
   provide: field => [
     hiddenText.of(view => view.state.field(field).drawn.hidden),
+    drawnPictures.of(state => state.field(field).drawnImages),
     EditorView.decorations.from(field, value => value.drawn.marks),
     EditorView.decorations.from(field, value => value.drawn.shown),
     EditorView.decorations.from(field, value => value.drawn.tables),

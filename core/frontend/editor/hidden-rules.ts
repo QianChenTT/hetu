@@ -17,6 +17,10 @@ import { leaveQuote, likelyMarkers, quoteMarkers } from './quote.ts'
 // Each source's hidden ranges and widgets, those that overlap kept apart, where the drawer draws them as one
 export const hiddenText = Facet.define<(view: EditorView) => DecorationSet>()
 
+// The pictures hetu draws over their text, in no set of the plugins' marks. Their text isn't seen while they are drawn, which
+// they are with no caret in it or at its edge
+export const drawnPictures = Facet.define<(state: EditorState) => readonly Spot[]>()
+
 type Sets = readonly DecorationSet[]
 
 const widgetIn = (sets: Sets, spot: Spot) => widgetOn(sets, spot, seenOn(spot.from))
@@ -368,6 +372,19 @@ function caretAfter(state: EditorState, sets: Sets, { from, to }: Spot): number 
   return range.from < from && !lineHidden(state, sets, range.from) ? range.from : from
 }
 
+const picturesOver = (state: EditorState, { from, to }: Spot): Spot[] =>
+  state.facet(drawnPictures).flatMap(read => read(state)).filter(one => one.from < to && one.to > from)
+
+// What a key deletes from at to other, a picture drawn right there whole. A character that reaches into one from beside it, as
+// an accent right after it does, ends at its edge
+function besidePictures(state: EditorState, at: number, other: number): Spot {
+  const span = { from: Math.min(at, other), to: Math.max(at, other) }
+  const [over] = picturesOver(state, span)
+  if (over === undefined) return span
+  const edge = other > at ? over.from : over.to
+  return edge === at ? { from: over.from, to: over.to } : { from: Math.min(at, edge), to: Math.max(at, edge) }
+}
+
 // Backspace or Delete: the character the human sees next to the caret, a widget whole, or what taken says
 // goes of the selection. Null at a line hidden whole
 export function remove(state: EditorState, sets: Sets, forward: boolean): TransactionSpec | null {
@@ -387,7 +404,7 @@ export function remove(state: EditorState, sets: Sets, forward: boolean): Transa
       const at = forward ? spot.to : spot.from
       const other = charFrom(state, sets, at, forward)
       if (joinsHiddenLine(state, sets, at, other)) return null
-      span = { from: Math.min(at, other), to: Math.max(at, other) }
+      span = besidePictures(state, at, other)
     }
   }
   if (span.from >= span.to) return null
@@ -417,7 +434,7 @@ export function beforeBreak(state: EditorState, sets: Sets): TransactionSpec | n
 }
 
 // A word or the rest of the line: CodeMirror's word or the line's start or end from the spot's edge, the line break
-// when the spot is at it, less any hidden text inside. Null at a line hidden whole
+// when the spot is at it, less any hidden text inside and with a drawn picture it reaches whole. Null at a line hidden whole
 export function removeTo(state: EditorState, sets: Sets, forward: boolean, reach: 'word' | 'line'): TransactionSpec | null {
   if (!state.selection.main.empty) return remove(state, sets, forward)
   const spot = spotAt(sets, state.selection.main.head)
@@ -438,7 +455,10 @@ export function removeTo(state: EditorState, sets: Sets, forward: boolean, reach
     spans.push({ from: Math.min(at, other), to: Math.max(at, other) })
   }
   const changes: { from: number, to: number }[] = []
-  for (const { from, to } of spans) {
+  for (const span of spans) {
+    const over = picturesOver(state, span)
+    const from = Math.min(span.from, ...over.map(one => one.from))
+    const to = Math.max(span.to, ...over.map(one => one.to))
     let at = from
     for (const piece of near(sets, from, to).filter(one => !one.widget).sort((a, b) => a.from - b.from)) {
       if (piece.from > at) changes.push({ from: at, to: Math.min(piece.from, to) })
