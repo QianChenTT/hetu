@@ -129,6 +129,10 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, what a frame hea
       await listed()
       const { x, y } = (await page().locator('.grid-list > button').nth(1).boundingBox())!
       await down({ x: x + 8, y: y + 8 })
+      // Nor is it a drag of the window the list is of
+      await page().mouse.move(x + 30, y + 30, { steps: 3 })
+      await settled()
+      expect([await dragging(), await list()]).toEqual([null, 1])
       await page().keyboard.press('Escape')
       await settled()
       expect(await list()).toBe(0)
