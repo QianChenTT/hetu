@@ -382,3 +382,16 @@ export async function ready(
   await pluginsStarted(dataDir, plugins)
   return { app, editor }
 }
+
+// Drags a view's title over the note, so main shows the view
+export async function toMain(editor: Page, title: string): Promise<void> {
+  const from = (await editor.locator('#editors .hetu-title', { hasText: title }).boundingBox())!
+  const over = (await editor.locator('.editor:not([hidden]) .cm-content').boundingBox())!
+  await editor.mouse.move(from.x + 10, from.y + from.height / 2)
+  await editor.mouse.down()
+  await editor.mouse.move(over.x + over.width / 2, over.y + 40, { steps: 8 })
+  await until(async () => editor.locator('#drop-mark').isVisible())
+  await editor.mouse.move(over.x + over.width / 2, over.y + 60, { steps: 2 })
+  await editor.mouse.up()
+  await until(async () => (await editor.locator('.editor:not([hidden])').count()) === 0)
+}
