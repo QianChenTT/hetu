@@ -331,8 +331,8 @@ body { display: flex; flex-direction: column; }
 
 #tab-more-list { position: fixed; z-index: 4; max-width: min(64ch, 100%); overflow-y: auto; }
 
-/* A row keeps its status word in sight, so the name gives way */
-#tab-more-list .tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* A row keeps its status word in sight, so the name gives way, a view's from its end, where its owner's id isn't */
+#tab-more-list :is(.tab-name, .tab-viewname) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 #tab-more-list .tab-mark { flex: none; }
 

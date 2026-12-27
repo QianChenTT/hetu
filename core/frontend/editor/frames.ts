@@ -399,12 +399,19 @@ export class Frames {
   private left(): void {
     if (!this.parked.any()) this.asks.end()
     const active = document.activeElement
-    this.guard.left(active !== null && active === this.restedOn && this.pressOnItsWay())
+    this.guard.left(active !== null && active === this.restedOn && this.awaitingFocus())
     this.reportLetIn()
   }
 
-  // Whether a press main pushed may still bring focus into a frame on screen, which the page sees only after
+  // Whether a press may still bring focus into a frame: one the page heard, or one main's word of is still to come, for
+  // the frame holding focus with no press seen or one the page took it from meanwhile. The second ends with the wait for
+  // main's answer, or as the human moves focus in the page
   pressOnItsWay(): boolean {
+    return this.awaitingFocus() || this.unasked() !== null || this.parked.resting()
+  }
+
+  // Whether a press main pushed may still bring focus into a frame on screen, which the page sees only after
+  private awaitingFocus(): boolean {
     const awaited = this.guard.awaited()
     return awaited !== null && (this.mounted.get(awaited)?.box ?? null) !== null
   }

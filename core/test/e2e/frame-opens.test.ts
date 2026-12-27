@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
 import { busyClick, typeThroughMain } from '../tier0/input.ts'
 import { DRAWN } from '../waits.ts'
-import { cleanup, logged, slowReads, tick, until, addPlugin, builtWorker, dataWithNotes, pluginWorker, ready, noteTab } from './helpers.ts'
+import { cleanup, heldWrites, logged, slowReads, tick, until, addPlugin, builtWorker, dataWithNotes, pluginWorker, ready, noteTab, pickTab } from './helpers.ts'
 
 // A note opened from a plugin's frame: the human's only right after a press or Enter in that plugin's frames, and a
 // note dragged out of a frame by the token main minted for it
@@ -52,7 +52,7 @@ function open(path) { port.postMessage({ v: 1, kind: 'open', path: path }); say(
 rows.forEach(function (row, at) {
   row.addEventListener('pointerdown', function () {
     if (!eager) return
-    open(row.textContent)
+    if (!eager.quiet) open(row.textContent)
     var end = Date.now() + eager.busy
     while (Date.now() < end) { /* the frame's thread held */ }
   })
@@ -127,7 +127,7 @@ async function started() {
     await until(async () => (await said(worker)).filter(data => data.token !== undefined).length === 4)
     await until(async () => ((await frameOf(editor, id).boundingBox())?.width ?? 0) > 0, `the frame of ${id} to have a width`)
   }
-  return { app, editor, kanban, board, marks, said, dataDir }
+  return { app, editor, kanban, board, marks, said, dataDir, folder }
 }
 
 const frameOf = (editor: Page, id: string) => editor.locator(`#editors iframe.hetu-frame[src^="hetu://${id}.views/"]`)
@@ -171,6 +171,64 @@ const humanOpened = async (marks: Worker) => {
   const instances = await run<{ instance: string, path: string }[]>(marks, 'return await ctx.editor.instances()')
   return instances.map(each => each.path).sort()
 }
+
+describe('a press in a frame', () => {
+  it('that takes no focus leaves the next note the keys typed after Ctrl+W, once it can bring none', async () => {
+    const { editor, kanban } = await started()
+    await run(kanban, "await ctx.editor.open('b.md')")
+    await run(kanban, "await ctx.editor.open('a.md')")
+    await until(async () => (await notesOpen(editor)) === 2)
+    await pickTab(editor, 'a.md')
+    await shown(editor).click()
+    await tell(kanban, { eager: { busy: 0, quiet: true, refuse: true } })
+    const point = await reach(editor, kanban, 'kanban', 1)
+    await editor.mouse.click(point.x, point.y)
+    await editor.keyboard.press('ControlOrMeta+w')
+    await until(async () => (await noteTab(editor, 'a.md').count()) === 0)
+    await until(async () => editor.evaluate(() => document.activeElement?.closest('.editor:not([hidden])') != null), 'focus in the next note')
+    await editor.keyboard.type('typed')
+    await until(async () => (await shown(editor).innerText()).includes('typed'))
+    expect(await editor.locator('#title').innerText()).toBe('b.md (unsaved)')
+  })
+
+  // The tab goes once its save landed, while the frame's thread still holds the press that brings focus into it
+  it.each(['Delete on its tab', 'Ctrl+W in the note'])('brings focus into the frame though the tab that had it closed meanwhile by %s, and nothing is recorded', async how => {
+    const { app, editor, kanban, dataDir, folder } = await started()
+    await run(kanban, "await ctx.editor.open('b.md')")
+    await run(kanban, "await ctx.editor.open('a.md')")
+    await until(async () => (await notesOpen(editor)) === 2)
+    await pickTab(editor, 'a.md')
+    await shown(editor).click()
+    const land = await heldWrites(app, folder)
+    await editor.keyboard.type('typed')
+    await editor.keyboard.press('ControlOrMeta+s')
+    const byTab = how === 'Delete on its tab'
+    if (byTab) await noteTab(editor, 'a.md').focus()
+    await editor.keyboard.press(byTab ? 'Delete' : 'ControlOrMeta+w')
+    // With Ctrl+W the press opens nothing, so the note in front is still the one closing
+    await tell(kanban, { eager: { busy: 350, quiet: !byTab } })
+    await editor.evaluate(() => {
+      const scope = Object.assign(window, { focused: [] as string[] })
+      document.addEventListener('focusin', event => scope.focused.push((event.target as HTMLElement).title))
+    })
+    const point = await reach(editor, kanban, 'kanban', 1)
+    await editor.mouse.move(point.x, point.y)
+    const pressed = editor.mouse.down()
+    // The save lands once main saw the press and before the busy frame takes focus, so 100 ms is given
+    await tick(100)
+    await land()
+    await pressed
+    await editor.mouse.up()
+    await until(async () => (await noteTab(editor, 'a.md').count()) === 0)
+    await until(async () => (await active(editor)) === 'IFRAME', 'focus in the frame')
+    // The tab beside the closed one had focus in between, else this says nothing
+    if (byTab) expect(await editor.evaluate('window.focused')).toContain('b.md')
+    // A frame judged to have taken focus loses it and is recorded within this time, so 300 ms is given
+    await tick(300)
+    expect(await active(editor)).toBe('IFRAME')
+    expect(await logged(dataDir, 'frame.focus-taken')).toBe(false)
+  })
+})
 
 describe('a note opened from a frame', () => {
   it('opens in front as the human\'s on a click on its row, leaving the next key to the frame, and on a long press counted from its release', async () => {
@@ -259,7 +317,7 @@ describe('a note opened from a frame', () => {
     }
     // Focus is in the frame the human clicked, which the tab's click takes it from
     expect(await editor.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME')
-    await noteTab(editor, 'a.md').click()
+    await pickTab(editor, 'a.md')
     await editor.keyboard.press('q')
     await until(async () => (await editor.locator('.editor:not([hidden]) .cm-content').innerText()) === 'qalpha')
     const pad = await inFrame(editor, 'kanban', 'pad')
@@ -369,7 +427,7 @@ describe('a note opened from a frame', () => {
     const raw = async () => [await editor.locator('#raw-title').innerText(), await editor.locator('#raw-text').innerText(), await editor.locator('#raw-recent').inputValue()]
     await press(0)
     await until(async () => (await title(editor)).startsWith('a.md'))
-    await noteTab(editor, 'a.md').click()
+    await pickTab(editor, 'a.md')
     await editor.keyboard.type('A')
     await editor.keyboard.press('ControlOrMeta+s')
     await until(async () => (await title(editor)) === 'a.md')

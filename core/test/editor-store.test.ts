@@ -17,7 +17,7 @@ const notice = (instance: string, kind: 'stale' | 'locked' = 'stale'): NoteNotic
 describe('the editor window\'s store', () => {
   it('starts with no note, no layer, no failure, no notice and an empty banner', () => {
     expect(made().store.snapshot()).toEqual({
-      current: null, labels: new Map(), failed: null, layer: null, menu: null, notices: new Map(), banner: { lines: [], notices: [] },
+      current: null, labels: new Map(), failed: null, layer: null, menu: null, closed: null, notices: new Map(), banner: { lines: [], notices: [] },
       raw: { box: { left: 0, top: 0, width: 0, height: 0 }, title: '', text: '', recent: [], pick: null },
     })
   })
@@ -43,6 +43,21 @@ describe('the editor window\'s store', () => {
     leave()
     store.setLayer('menu')
     expect(told).toHaveLength(2)
+  })
+
+  it('says a tab closed until its note is open again or the current note has a notice of its own', () => {
+    const { store } = made()
+    store.setCurrent('n1')
+    const closed = { path: 'c.md', name: 'c' }
+    store.setClosed(closed)
+    store.setNotice(notice('n2'))
+    store.noteAt('n2', 'b.md')
+    expect(store.snapshot().closed).toBe(closed)
+    store.setNotice(notice('n1'))
+    expect(store.snapshot().closed).toBeNull()
+    store.setClosed(closed)
+    store.noteAt('n3', 'c.md')
+    expect(store.snapshot().closed).toBeNull()
   })
 
   it('takes a notice in place of another only while that one is up', () => {

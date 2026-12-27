@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { StateStore } from '../../backend/boot/state.ts'
-import { cleanup, dataWith, editorPage, exited, launch, logged, openByHand, pageAt, repo, setUp, temp, until, writeOpener, noteTab as tab } from './helpers.ts'
+import { cleanup, dataWith, editorPage, exited, launch, logged, openByHand, pageAt, repo, setUp, temp, until, writeOpener, noteTab as tab, pickTab } from './helpers.ts'
 import { ask, openTrusted } from '../drive.ts'
 
 afterEach(cleanup)
@@ -221,7 +221,7 @@ describe('the window\'s title', () => {
     expect(await osTitle(app)).toBe('One - hetu')
     await openByHand(editor, 'two.md.md')
     await until(async () => (await osTitle(app)) === 'two.md - hetu')
-    await tab(editor, 'Plans/One.md').click()
+    await pickTab(editor, 'Plans/One.md')
     await until(async () => (await osTitle(app)) === 'One - hetu')
   })
 
@@ -376,7 +376,7 @@ describe('macOS\'s edited dot', () => {
     await openByHand(editor, 'two.md.md')
     await until(async () => (await told()).join() === 'true,false')
     expect(await dotted(app)).toBe(false)
-    await tab(editor, 'Plans/One.md').click()
+    await pickTab(editor, 'Plans/One.md')
     await until(async () => (await told()).join() === 'true,false,true')
     await editor.keyboard.press('ControlOrMeta+s')
     await until(async () => (await told()).join() === 'true,false,true,false')

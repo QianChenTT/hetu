@@ -78,6 +78,27 @@ describe('the core layer', () => {
     expect(draw()).toContain('couldn&#x27;t be opened, no note is there</span>')
   })
 
+  it('says which tab closed before the notice of the note in front, its name as text, over no note too, with Reopen at a trusted press', () => {
+    const { store, draw, act, toNote } = made()
+    store.setCurrent('n1')
+    store.setNotice({ kind: 'outside', instance: 'n1', path: 'n1.md' })
+    store.setClosed({ path: 'x.md', name: HTML })
+    const row = '<div id="note-bar" class="line" data-hetu="note-bar"><span id="note-actions" class="actions"><button type="button">Reopen</button></span>'
+      + `<span id="note-text"><bdi>${TEXT}</bdi> closed, its text is a draft</span></div>`
+    expect(draw()).toContain(row)
+    store.setCurrent(null)
+    expect(draw()).toContain(row)
+    store.setCurrent('n1')
+    store.setClosed(null)
+    expect(draw()).toContain('This note changed outside hetu')
+    let reopened = 0
+    const [button] = buttonsIn(new NoteBar({ notice: null, closed: { path: 'x.md', name: 'x' }, reopen: () => reopened++, act, toNote }).render())
+    press(button!, false)
+    expect(reopened).toBe(0)
+    press(button!)
+    expect(reopened).toBe(1)
+  })
+
   it('keeps the app\'s buttons at the bar\'s left end, apart from the window\'s own at its right by the title', () => {
     const drawn = made().draw()
     const at = (piece: string) => drawn.indexOf(piece)
