@@ -3,13 +3,14 @@ import path from 'node:path'
 import type { Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
+import type { LimitName } from '../../api/limits.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { isAnyDraft, isKeptDraft } from '../draft-files.ts'
 import { cleanup, drivenApp, editorPage, exited, launch, logged, openByHand, pageAt, records, setUp, slowWrites, temp, until, visibleWindows, writeOpener, addPlugin, builtWorker, dataWithNotes } from './helpers.ts'
 
 afterEach(cleanup)
 
-// The ready deadline a plugin gets unless the human set another, which a plugin that never answers runs out in full
+// The ready deadline this file gives its hung plugin, which runs it out in full, so the test isn't as long as the default's
 const READY_MS = 10_000
 // How long after the launch the editor may show with a plugin still starting, well under READY_MS
 const SHOWN_WITHIN_MS = READY_MS / 2
@@ -38,9 +39,11 @@ export default definePlugin({
 })
 `
 
-async function dataWith(plugins: Record<string, { code: string, granted?: Capability[], manifest?: object }>): Promise<string> {
+type Limits = Partial<Record<LimitName, number>>
+
+async function dataWith(plugins: Record<string, { code: string, granted?: Capability[], manifest?: object }>, all: Limits = {}): Promise<string> {
   const dataDir = await temp()
-  await new StateStore(dataDir).writeSwitches(defaultSwitches())
+  await new StateStore(dataDir).writeSwitches({ ...defaultSwitches(), limits: { all, plugins: {} } })
   for (const [id, plugin] of Object.entries(plugins)) {
     const granted = plugin.granted ?? []
     await addPlugin(dataDir, id, { capabilities: granted, ...plugin.manifest }, { 'worker.js': plugin.code }, { granted })
@@ -50,7 +53,7 @@ async function dataWith(plugins: Record<string, { code: string, granted?: Capabi
 
 describe('the start', () => {
   it('shows the editor while a plugin that never says ready is still starting, and writes core.ready once it ran out its deadline (EP-46.1)', async () => {
-    const dataDir = await dataWith({ hung: { code: NEVER_READY } })
+    const dataDir = await dataWith({ hung: { code: NEVER_READY } }, { readyMs: READY_MS })
     const from = Date.now()
     const app = await launch(dataDir)
     await editorPage(app)
