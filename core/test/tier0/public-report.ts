@@ -1,6 +1,7 @@
 // What a tier 0 run says where its log is public: each test's title, state and time, where in hetu's own code a failure
 // stands and a message only when its first line is of a kind hetu's own code writes. Anything else in a failure (page
 // text, an element's markup, a page's stack) may come from the plugins and is withheld
+import { constants } from 'node:os'
 import type { Report } from './faults/outcome.ts'
 import { REACHED_WORDS } from './quit-reached.ts'
 import type { StartTime } from './start-reached.ts'
@@ -44,7 +45,6 @@ const PUBLIC = [
   /^Search found nothing for Migrated/,
   FOCUS,
   /^a harness miss: /,
-  /^the delay never armed: /,
   /^pressed 3 times and never saw [\w ,'-]+(?=\. The page shows)/,
   /^a (?:cold|warm) run timed [\w ,]+/,
   new RegExp(`^the quit took over 20 s and the app was killed: ${REACHED_WORDS}(?=\\. The log's last records: )`),
@@ -59,6 +59,13 @@ const CALLS = [
   'open', 'opendir', 'read', 'readlink', 'realpath', 'rename', 'rm', 'rmdir', 'scandir', 'stat', 'symlink', 'unlink', 'utime', 'watch', 'write',
 ]
 
+// The error codes printed, the system's as Node names them and those hetu's tests meet from Node and Chromium. A
+// word only shaped like a code may be a plugin's
+const CODES = new Set([
+  ...Object.keys(constants.errno), 'ENOTFOUND', 'ERR_ABORTED', 'ERR_BLOCKED_BY_CLIENT', 'ERR_CONNECTION_REFUSED', 'ERR_FAILED',
+  'ERR_FILE_NOT_FOUND', 'ERR_HTTP_REQUEST_TIMEOUT', 'ERR_NAME_NOT_RESOLVED',
+])
+
 // What its kind matched of a message's first line, or that the line is withheld, with the system error code it names and
 // the system call that failed
 export function publicMessage(message: string): string {
@@ -67,7 +74,7 @@ export function publicMessage(message: string): string {
     const match = kind.exec(line)
     if (match !== null) return match[0].trim()
   }
-  const code = /\b(?:E[A-Z]{3,12}|ERR_[A-Z_]+)\b(?=[:, ])/.exec(line)?.[0]
+  const code = line.match(/\bE[A-Z0-9_]+\b(?=[:, ])/g)?.find(word => CODES.has(word))
   if (code === undefined) return 'message withheld, it may hold plugin text'
   // Node writes a file error as "EBUSY: resource busy or locked, unlink 'the path'", with no path for a call on an open file
   const named = /^E[A-Z]{3,12}: [a-z][a-z ()/-]*, ([a-z]+)(?: '|$)/.exec(line)?.[1]

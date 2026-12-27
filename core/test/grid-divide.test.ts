@@ -188,13 +188,19 @@ describe('a strip\'s words', () => {
 })
 
 describe('the undo key', () => {
-  const key = (more: object) => ({ key: 'z', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...more })
+  const key = (more: object) => ({ key: 'z', code: 'KeyZ', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...more })
 
   it('is Cmd+Z on macOS and Ctrl+Z elsewhere, in capitals too, and neither with another key', () => {
     expect([isUndo(key({ metaKey: true }), true), isUndo(key({ ctrlKey: true, key: 'Z' }), false)]).toEqual([true, true])
     for (const [more, mac] of [[{ ctrlKey: true }, true], [{ metaKey: true }, false], [{ metaKey: true, shiftKey: true }, true], [{ metaKey: true, ctrlKey: true }, true], [{ ctrlKey: true, altKey: true }, false], [{}, true], [{ metaKey: true, key: 'y' }, true]] as const) {
       expect(isUndo(key(more), mac)).toBe(false)
     }
+  })
+
+  // A Russian layout types я on that key. A German one types y there, which is not Z, and Z on another key
+  it('is the physical Z on a layout that types no Latin letter there, and the letter typed on one that does', () => {
+    expect([isUndo(key({ metaKey: true, key: 'я' }), true), isUndo(key({ ctrlKey: true, key: 'я' }), false)]).toEqual([true, true])
+    expect([isUndo(key({ metaKey: true, key: 'y' }), true), isUndo(key({ metaKey: true, code: 'KeyY' }), true)]).toEqual([false, true])
   })
 })
 

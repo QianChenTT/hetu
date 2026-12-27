@@ -1,3 +1,4 @@
+import { pressedLetter } from '../../../../api/keys.ts'
 import type { GridPage } from './controller.ts'
 
 // The keys that take back what the person did to the windows. Cmd+Z, Ctrl+Z elsewhere than on macOS, takes the last act back
@@ -5,10 +6,10 @@ import type { GridPage } from './controller.ts'
 // in it is that text's own, in a view drawn for a plugin it does nothing to the windows, and in a plugin's frame the page never
 // hears it. While a divider is held it calls the drag off wherever focus is, as Escape does, and takes nothing older back
 
-type Key = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>
+type Key = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>
 
-export const isUndo = ({ key, ctrlKey, metaKey, shiftKey, altKey }: Key, mac: boolean): boolean =>
-  key.toLowerCase() === 'z' && !shiftKey && !altKey && (mac ? metaKey && !ctrlKey : ctrlKey && !metaKey)
+export const isUndo = ({ key, code, ctrlKey, metaKey, shiftKey, altKey }: Key, mac: boolean): boolean =>
+  pressedLetter({ key, code }, 'z', 'KeyZ') && !shiftKey && !altKey && (mac ? metaKey && !ctrlKey : ctrlKey && !metaKey)
 
 // The grid's own drawing, which no view is drawn in, the bar and the notes' tabs
 const OWN = '[data-grid-room], #bar, .hetu-title'

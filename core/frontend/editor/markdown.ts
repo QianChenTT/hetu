@@ -35,6 +35,9 @@ export function markdownSupport(): Extension {
   return support
 }
 
+// How long a click or a key may wait for the parse to reach its line
+export const PARSE_MS = 100
+
 // Where a Markdown link's target starts, after the parenthesis before it. Null for a link with none: the parse also calls
 // brackets alone a link, as a wikilink's, a footnote's and a reference's are
 export function linkTarget(link: SyntaxNode): number | null {

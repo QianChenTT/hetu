@@ -682,6 +682,19 @@ describe("the bridge's drawer end", () => {
       .toMatchObject({ ok: false, refusal: { code: 'stale' } })
   })
 
+  // The page never names two instances alike, so a count kept past the close shows only here
+  it('forgets how many marks a plugin held on a note once it closes', async () => {
+    const { drawer, notes } = started({ alpha: reader }, undefined, () => 0)
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    const fill = (set: string) => alpha.call('editor.decorate', { instance: 'n1', version: 0, set, marks: Array.from({ length: MAX_MARKS }, () => ({ kind: 'mark', from: 0, to: 1, style: 'em' })) })
+    expect(await fill('one')).toMatchObject({ ok: true })
+    notes.splice(0, 1)
+    drawer.closed('n1')
+    notes.push(note('n1', 'a.md', 'hello world'))
+    expect(await fill('two')).toMatchObject({ ok: true })
+  })
+
   it('rebases an edit, refuses one touching changed text as stale and names the plugin as its author', async () => {
     const made = note('n1', 'a.md', 'first line')
     const { drawer, edited } = started({ alpha: { read: ['a.md'], edit: ['a.md'] } }, [made])
@@ -943,6 +956,23 @@ describe("the bridge's drawer end", () => {
     drawer.key('n1', 'b')
     await settle()
     expect(heard()).toEqual(['a'])
+  })
+
+  // EP-19.69: one kept for each path a plugin names grew without end
+  it('keeps the answer for an open note alone, never one for a path a plugin only named', async () => {
+    const { drawer, core } = started({ alpha: { read: ['a.md'], verbs: ['ui.view'] } })
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    await settle()
+    const asked = (path: string) => core.calls('gate.reach').filter(call => (call.args as { path?: string }).path === path).length
+    expect(asked('a.md')).toBe(1)
+    for (let n = 0; n < 2; n++) expect(await alpha.call('editor.open', { path: 'far.md' })).toMatchObject({ ok: false, refusal: { code: 'not-granted' } })
+    expect(asked('far.md')).toBe(2)
+    expect(await alpha.call('editor.read', { instance: 'n1' })).toMatchObject({ ok: true })
+    expect(await alpha.call('editor.open', { path: 'a.md' })).toBeDefined()
+    expect(asked('a.md')).toBe(1)
+    // The plugin's own reach, asked for by each of its calls
+    expect(core.calls('gate.reach').filter(call => (call.args as { path?: string }).path === undefined)).toHaveLength(1)
   })
 
   it('asks the core again after core.security and drops what a narrowed plugin no longer reaches', async () => {
