@@ -3,7 +3,7 @@ import { arrival } from './arrive.ts'
 import { standing } from './held.ts'
 import { drawnNow } from './outcome.ts'
 import type { Act, Stand } from './shapes.ts'
-import { titleOf } from './words.ts'
+import { inWords } from './words.ts'
 
 // The person asks for a view: where it stood, else where a view of its side arrives, in front of its tabs. With no room for
 // a window it is a tab of another. null when it is in front already or there is nowhere for it
@@ -24,7 +24,7 @@ export function show(found: Stand, view: Key): Act | null {
   const tabs = tabsOf(windowOf(done.arrangement.root, view)!)
   const shown = markUsed(pick({ ...done.arrangement, folded: done.arrangement.folded.filter(key => !tabs.includes(key)) }, view), view)
   // A view its shortcut brings goes as it came, by Escape
-  const said = stand.views.get(view)!.opens ? '' : `${titleOf(shown, stand.views, view)} ${arrangement.shelf.some(each => each.key === view) ? 'is back' : 'opened'}`
+  const said = stand.views.get(view)!.opens ? '' : `${inWords(shown, stand.views, view)} ${arrangement.shelf.some(each => each.key === view) ? 'is back' : 'opened'}`
   return { arrangement: shown, named: [view], said }
 }
 

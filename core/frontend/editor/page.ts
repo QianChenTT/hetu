@@ -303,8 +303,9 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
     else if (layer === 'raw') openRaw()
   }
 
-  // Focus in the note or, with it not on screen, on the title
+  // Focus in the note or, with it not on screen, on the title. Under the grid's map it is the map's
   function focusNote(): void {
+    if (grid?.takesFocus() === true) return
     const { current } = store.snapshot()
     if (current === null || views.windowBox(current) === null) title.current?.focus()
     else views.focus()

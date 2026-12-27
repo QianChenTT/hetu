@@ -14,7 +14,7 @@ import { contentFade } from './motion.ts'
 import { ArrangeButton, Lights, Said } from './said.tsx'
 import type { GridSnapshot, ViewInfo } from './shapes.ts'
 import { Strip } from './strips.tsx'
-import { fullName, ownerInTab, ownerSaid, titleOf } from './words.ts'
+import { fullName, needsOwner, ownerSaid, titleOf } from './words.ts'
 
 // The grid drawn in React, in the base layer: each window at the box the fit gave, its head and the empty body its view or the
 // note is laid over, the strips and the dividers (strips.tsx, dividers.tsx). The layers lay the views, the frames, the editors
@@ -65,7 +65,7 @@ const tabOf = (view: Key) => document.querySelector<HTMLElement>(`[data-grid-tab
 function Tab({ tabs, width, reach, ...props }: Shown & Named & { tabs: readonly Key[], width: number, reach: boolean }) {
   const { state, view, title, owner, grid } = props
   const shown = state.fitted.windows.has(view)
-  const alike = ownerInTab(tabs.map(each => titleOf(state.arrangement, state.views, each)), title)
+  const owned = needsOwner(title, tabs.map(each => titleOf(state.arrangement, state.views, each)))
   const key = (event: KeyboardEvent) => {
     if (!event.nativeEvent.isTrusted || event.altKey || event.ctrlKey || event.metaKey) return
     const to = tabTarget(event.key, tabs.indexOf(view), tabs.length)
@@ -80,7 +80,7 @@ function Tab({ tabs, width, reach, ...props }: Shown & Named & { tabs: readonly 
       type="button" role="tab" className="grid-view" style={{ width }} data-grid-tab={view} data-reach={reach ? '' : undefined} data-down={down(state.views, view)} data-carried={dragged(state, [view]) ? '' : undefined}
       aria-selected={shown} tabIndex={shown ? 0 : -1} aria-label={fullName(owner, title)} aria-posinset={tabs.indexOf(view) + 1} aria-setsize={tabs.length} title={fullName(owner, title)}
       onMouseDown={keepFocus} onClick={({ nativeEvent }) => { if (nativeEvent.isTrusted) act(props, () => grid.pick(view)) }} onKeyDown={key}
-    ><bdi className="grid-name">{title}</bdi>{alike && <span className="grid-owner">{owner}</span>}</button>
+    ><bdi className="grid-name">{title}</bdi>{owned && <span className="grid-owner">{owner}</span>}</button>
   )
 }
 

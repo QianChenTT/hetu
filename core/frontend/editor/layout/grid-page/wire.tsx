@@ -10,6 +10,7 @@ import { GridPage } from './controller.ts'
 import { WindowFocus } from './focus.ts'
 import { GridView, type Outside, placesIn } from './grid.tsx'
 import { Mapping, pageLayerHeld } from './mapping.ts'
+import { watchPresses } from './press.ts'
 import type { ViewInfo } from './shapes.ts'
 import type { Clock } from './slide.ts'
 import { watchTab } from './tab-order.ts'
@@ -35,7 +36,8 @@ export type GridParts = {
 }
 
 // arrange opens the map of the windows and closes it again, which the core key Mod+\ asks for
-export type Grid = { layout(options: LayoutOptions): Layout, windows: WindowSource, arrange(): void }
+// takesFocus gives the map the focus the page would give the note, which is inert under it, and says whether it did
+export type Grid = { layout(options: LayoutOptions): Layout, windows: WindowSource, arrange(): void, takesFocus(): boolean }
 export type StartGrid = (parts: GridParts) => Grid
 
 const keyOf = ({ owner, view }: ViewInstance) => `${owner}/${view}`
@@ -160,6 +162,7 @@ export const startGrid: StartGrid = parts => {
   const mapping = new Mapping(focus, outside.lights)
   const drawn = drawnWindows(grid, root, { ...outside, mapped: open => mapping.drawn(open) }, parts)
   focus.watch(window)
+  watchPresses(window)
   watchUse(grid, stage)
   watchTab(root, () => grid.snapshot().arranging)
   watchKeys(grid, mac, act => {
@@ -173,6 +176,7 @@ export const startGrid: StartGrid = parts => {
       flushSync(() => grid.arrange(!grid.snapshot().arranging))
       place()
     },
+    takesFocus: () => mapping.takesFocus(),
     windows: {
       ...drawn,
       namesAll: true,

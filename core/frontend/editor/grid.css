@@ -107,7 +107,7 @@
 
 .grid-line > button.grid-more:focus-visible { outline-offset: -2px; }
 
-/* Every view of a window, over the views in the lights' layer. No frame takes the pointer while it is open, nor under the map */
+/* Every view of a window, over the views in the lights' layer */
 .grid-list {
   position: absolute;
   display: flex;
@@ -128,8 +128,6 @@
 .grid-list > button[aria-checked="true"] { background: var(--t10); }
 
 .grid-list > button:focus-visible { outline-offset: -2px; }
-
-html[data-grid-listing] iframe { pointer-events: none; }
 
 /* A view that isn't running keeps its place, its name in tone 40 */
 .grid-head[data-down] .grid-name, .grid-view[data-down] { color: var(--t40); }
@@ -193,11 +191,14 @@ html[data-grid-listing] iframe { pointer-events: none; }
 [data-grid-drag] #base .grid-divider-column[data-pressed]::before { top: 3px; height: 2px; }
 
 /* A drag has one cursor for the whole of it, by the mark on the page's root. Every frame keeps its place and takes no press
-   meanwhile, so the pointer is never lost to one, and nothing is selected as it passes. The press itself takes theirs too, until its button is up */
+   meanwhile, so the pointer is never lost to one, and nothing is selected as it passes. The press itself takes theirs too, until its
+   button is up, and so do the map and the list behind `+n`. What is lifted over the page has the pointer by an id (shell.css), so
+   each mark takes it by one as well. By a press or the list only the frames give it up, so a press on the note or a view under an
+   open list still lands there */
 html[data-grid-drag] * { user-select: none; }
 
-html:is([data-grid-drag], [data-grid-press], [data-grid-mapped]) #editors > *,
-html:is([data-grid-drag], [data-grid-press], [data-grid-mapped]) iframe { pointer-events: none; }
+html:is([data-grid-drag], [data-grid-mapped]) #editors > *,
+html:is([data-grid-drag], [data-grid-press], [data-grid-mapped], [data-grid-listing]) :is(iframe, #editors iframe) { pointer-events: none; }
 
 html[data-grid-drag="row"] * { cursor: col-resize !important; }
 
@@ -312,6 +313,9 @@ html[data-grid-drag="window"] * { cursor: grabbing !important; }
 
 .grid-block[data-carried] :is(.grid-name, .grid-owner), .grid-block-line[data-carried] :is(.grid-name, .grid-owner) { color: var(--t40); }
 
+/* What the map's keys do, over the blank foot of the blocks and above a strip along the end */
+.grid-hint { position: absolute; bottom: calc(var(--R) + 1ch); left: 50%; translate: -50%; max-width: 100%; padding: 0 1ch; border: 1px solid var(--t14); background: var(--g); color: var(--t70); white-space: nowrap; pointer-events: none; }
+
 /* What a drag of a window draws, over the lights. A window it fits as it is has a line of ink round it */
 .grid-carrying > * { position: absolute; box-sizing: border-box; }
 
@@ -331,9 +335,10 @@ html[data-grid-drag="window"] * { cursor: grabbing !important; }
 
 .grid-drop[data-refused] { outline-style: dashed; background: none; }
 
-.grid-drop > span { max-width: calc(100% - 2ch); padding: 0 1ch; background: var(--g); color: var(--i); line-height: var(--R); text-align: center; overflow-wrap: anywhere; }
+.grid-drop > span { max-width: calc(100% - 2ch); padding: 0 1ch; background: var(--g); color: var(--t70); line-height: var(--R); text-align: center; overflow-wrap: anywhere; }
 
-.grid-drop[data-refused] > span { color: var(--t70); }
+/* A title in a sentence of hetu's is in ink, as it is in a head, and hetu's words round it in tone 70 */
+.grid-title { color: var(--i); }
 
 /* The queue's is a band along the room's border, its words under it at the top */
 .grid-drop-queue { align-items: flex-start; outline: 0; background: none; box-shadow: inset 0 0 0 16px color-mix(in srgb, var(--i) 14%, transparent); transition: none; }

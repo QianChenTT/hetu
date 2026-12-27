@@ -5,7 +5,7 @@ import { act, type Shown } from './drawing.ts'
 // was missed, and the app or the page out of sight. A plugin's view that goes and a window resized end it in the grid itself,
 // after which this pointer moves nothing, a drag another pointer began neither. Chromium hands a pointer's moves over once a frame.
 // Holding the pointer keeps none of it from a frame of another site, so a mark on the root takes every frame's from the press until
-// the button is up, a drag called off before that too
+// the button is up, whatever ends the drag before that
 
 // What a press does to the grid: begins puts what it drags in the person's hand, to follows the pointer and end lets go of it
 export type Drag = { begins(): void, to(event: PointerEvent): void, end(): void }
@@ -14,12 +14,61 @@ export type Drag = { begins(): void, to(event: PointerEvent): void, end(): void 
 // till then
 export type After = { by: number, on: Element }
 
+// The pointers whose press no frame may hear, by id with their kind, from the press until no button of theirs is down
+const pressed = new Map<number, string>()
+
+function mark(): void {
+  const { dataset } = document.documentElement
+  if (pressed.size > 0) dataset.gridPress = ''
+  else delete dataset.gridPress
+}
+
+function holdPress({ pointerId, pointerType }: PointerEvent): void {
+  pressed.set(pointerId, pointerType)
+  mark()
+}
+
+function letGo({ pointerId }: PointerEvent): void {
+  if (pressed.delete(pointerId)) mark()
+}
+
+// The marks on the page's root that take the pointer from every frame, for a drag, a press, the map and the list behind `+n`
+const MARKS = ['gridDrag', 'gridPress', 'gridMapped', 'gridListing']
+
+// Keeps a press made under any of those marks from every frame until its button is up, as what set the mark may be gone before
+// that: the list goes by the press itself and the map by Escape. Where the release never comes, the next the page hears of that
+// pointer with no button down ends it, or the next touch of a finger or a pen, whose old one is gone by then. A finger or a pen
+// the system took says no more, while a mouse may still have its button down. The mouse events made of a finger's tap come after
+// all that, to what is under it by then. The page hears one on a frame only where the frame didn't hear the press, so it gives
+// that frame no focus
+export function watchPresses(page: Window): void {
+  const on = <E extends MouseEvent = PointerEvent>(type: string, does: (event: E) => void) => page.addEventListener(type, event => {
+    if (event.isTrusted) does(event as E)
+  }, true)
+  on('pointerdown', event => {
+    const marked = MARKS.some(each => each in document.documentElement.dataset)
+    for (const [id, type] of pressed) if (event.isPrimary && type === event.pointerType) pressed.delete(id)
+    if (marked) holdPress(event)
+  })
+  on('pointermove', event => {
+    if (event.buttons === 0) letGo(event)
+  })
+  on('pointerup', letGo)
+  on('pointercancel', event => {
+    if (event.pointerType !== 'mouse') letGo(event)
+  })
+  on<MouseEvent>('mousedown', event => {
+    if ((event.target as Element).localName === 'iframe') event.preventDefault()
+  })
+}
+
 export function follow(shown: Shown, press: PointerEvent, drag: Drag, after?: After): void {
   const { grid } = shown
   const root = document.documentElement
-  const marked = root.dataset.gridPress !== undefined
+  const others = [...pressed.keys()].some(id => id !== press.pointerId)
+  holdPress(press)
   // Another pointer's press is followed already
-  if (after !== undefined && marked) return
+  if (after !== undefined && others) return
   let holder = after?.on ?? root
   let own: object | null = null
   const holds = () => own !== null && grid.inHand() === own
@@ -33,8 +82,9 @@ export function follow(shown: Shown, press: PointerEvent, drag: Drag, after?: Af
     holder = element
     try {
       element.setPointerCapture(press.pointerId)
-    } catch {
-      // The pointer is gone already
+    } catch (err) {
+      // The pointer is gone already, or what it pressed is, with the button still down
+      if ((err as DOMException).name === 'NotFoundError') letGo(press)
       off()
     }
   }
@@ -77,10 +127,6 @@ export function follow(shown: Shown, press: PointerEvent, drag: Drag, after?: Af
     if (!document.hasFocus()) off()
   }, { signal: ends.signal })
   document.addEventListener('visibilitychange', off, { signal: ends.signal })
-  if (!marked) {
-    root.dataset.gridPress = ''
-    ends.signal.addEventListener('abort', () => { delete root.dataset.gridPress })
-  }
   if (after === undefined) begin()
   else hold(holder)
 }

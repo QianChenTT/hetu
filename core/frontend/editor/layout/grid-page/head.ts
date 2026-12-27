@@ -1,21 +1,20 @@
 import { HEAD, type Key, type Leaf, tabsOf } from '../grid/index.ts'
 import type { Head, HeadTab, Measure } from './shapes.ts'
-import { ownerInTab, ownerSaid } from './words.ts'
+import { needsOwner, ownerSaid } from './words.ts'
 
 // A window's head from its width and the views in it, with no DOM: one row or two, and how wide each tab stands. Words are
 // measured by the page in its own face
 
-// A view as the head names it: owner is '' when the title says it, alike that another tab of the window has the same title
-// or hetu's own words read the same, so the tab carries its owner
-export type HeadView = { key: Key, title: string, owner: string, alike: boolean }
+// A view as the head names it: owner is '' when the title says it, needsOwner that the tab carries it
+export type HeadView = { key: Key, title: string, owner: string, needsOwner: boolean }
 
 // The views of a window as its head names them
 export function headViews(leaf: Leaf, title: (view: Key) => string, owner: (view: Key) => string): HeadView[] {
   const tabs = tabsOf(leaf)
   const names = tabs.map(title)
   return tabs.map((key, at) => {
-    const alike = ownerInTab(names, names[at]!)
-    return { key, title: names[at]!, owner: alike ? owner(key) : ownerSaid(names[at]!, owner(key)), alike }
+    const needs = needsOwner(names[at]!, names)
+    return { key, title: names[at]!, owner: ownerSaid(names[at]!, owner(key), names), needsOwner: needs }
   })
 }
 
@@ -27,7 +26,7 @@ export const headHeight = (rows: 1 | 2): number => rows * HEAD
 function tabWidth(view: HeadView, measure: Measure): number {
   const cell = measure('0')
   // Whole px, so a title that fits is never cut by a fraction
-  return Math.ceil(Math.min(measure(view.title), TITLE_CELLS * cell) + (view.alike ? cell + measure(view.owner) : 0) + 2 * cell)
+  return Math.ceil(Math.min(measure(view.title), TITLE_CELLS * cell) + (view.needsOwner ? cell + measure(view.owner) : 0) + 2 * cell)
 }
 
 // One row when everything fits beside the widest owner among the views, whichever is shown, so a pick never changes the
