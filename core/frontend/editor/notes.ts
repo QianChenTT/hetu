@@ -3,8 +3,9 @@ import { later } from '../lib/later.ts'
 import { HeldReplaces } from './compose-hold.ts'
 import { type Draft, draftKey, draftsOf, DraftSpace, goneKey, offerKey, refusedRead, sameDraft } from './drafts.ts'
 import type { CoreLink, Reply } from './link.ts'
-import { type Editors, type NoteNotice, NoteRefused, type OpenNote, type SaveRefusedNotice } from './note-types.ts'
+import { type Editors, type NoteNotice, NoteRefused, type OpenNote } from './note-types.ts'
 import { ReadOrder } from './read-order.ts'
+import { refusedNotice, tellDraft } from './save-notices.ts'
 
 // The editor's open notes: each read through luoshu.read into an instance with an opaque id, saved through luoshu.write
 // with the version it was read at, and kept as a draft in the window's own storage space until a save lands. A quit
@@ -26,8 +27,8 @@ type Read = { text: string, version: string, path: string }
 export class Notes extends DraftSpace {
   readonly opened = new Map<string, OpenNote>()
   private readonly editors: Editors
-  // With over, told only in place of that one, while it is still up
-  private readonly tell: (notice: NoteNotice, over?: NoteNotice) => void
+  // With over, told only in place of that one, while it is still up. Answers whether it was told
+  private readonly tell: (notice: NoteNotice, over?: NoteNotice) => boolean
   private readonly clock: () => number
   private readonly byPath = new Map<string, string>()
   private readonly opening = new Map<string, Promise<string>>()
@@ -50,7 +51,7 @@ export class Notes extends DraftSpace {
   private readonly opens = new FewAtOnce(OPENS)
   private n = 0
 
-  constructor(link: CoreLink, editors: Editors, tell: (notice: NoteNotice, over?: NoteNotice) => void, clock: () => number = () => Date.now()) {
+  constructor(link: CoreLink, editors: Editors, tell: (notice: NoteNotice, over?: NoteNotice) => boolean, clock: () => number = () => Date.now()) {
     super(link)
     this.editors = editors
     this.tell = tell
@@ -111,7 +112,7 @@ export class Notes extends DraftSpace {
     this.editors.create(instance, read.text, read.path)
     const note: OpenNote = {
       instance, path: read.path, key, goneKey, version: read.version, told: null, dirty: false, changes: 0, kept: 0, reloads: 0, changedAt: 0, edits: new Set(), draft: null, saving: null,
-      draftFrom: null, stored: null, unkept: null, answers: [], apart: true, gone: false,
+      draftFrom: null, stored: null, notSaved: null, unsaid: null, answers: [], apart: true, gone: false,
     }
     this.opened.set(instance, note)
     return note
@@ -245,6 +246,9 @@ export class Notes extends DraftSpace {
       // An offer not answered stays, its notice again
       await this.dropSaved(note, [note.path])
       this.offer(note)
+      // The refused save's notice goes, so a draft of text typed since that was refused is told on its own
+      if (note.dirty && note.told === null && note.unsaid !== null) this.tell(note.unsaid)
+      note.unsaid = null
       return 'saved'
     }
     const code = written.refusal?.code ?? 'failed'
@@ -257,12 +261,12 @@ export class Notes extends DraftSpace {
       this.replaceAfterComposing.release(instance)
       if (!note.dirty) this.changed(instance)
       const kept = await this.keep(note)
-      const notice: SaveRefusedNotice = { kind: code, instance, path: note.path, ...kept ? {} : { unkept: true } }
-      note.unkept = kept ? null : notice
-      this.tell(notice)
+      note.notSaved = { kind: code, instance, path: note.path, ...kept ? {} : { unkept: true } }
+      this.tell(note.notSaved)
       return code
     }
-    this.refused(note, code, written.refusal?.reason)
+    note.notSaved = refusedNotice(note, written.refusal)
+    this.tell(note.notSaved)
     return 'refused'
   }
 
@@ -515,7 +519,7 @@ export class Notes extends DraftSpace {
       // Told now, so a replace held for an older version isn't told after it
       this.replaceAfterComposing.release(note.instance)
       note.told = read.version
-      return this.tell({ kind: 'outside', instance: note.instance, path })
+      return void this.tell({ kind: 'outside', instance: note.instance, path })
     }
     const composing = this.editors.composing(note.instance)
     if (composing === null) return
@@ -725,12 +729,8 @@ export class Notes extends DraftSpace {
     // The keys of a note at its path are its one tab's, so it keeps a draft aside beside the others. Tabs whose note left
     // one path share theirs
     const kept = await (note.gone ? this.inTurn(send) : this.beside(send))
-    if (!kept.ok) this.refused(note, kept.refusal?.code ?? 'failed', kept.refusal?.reason)
-    else {
-      note.kept = changes
-      if (note.unkept !== null) this.tell({ kind: note.unkept.kind, instance: note.instance, path: note.path }, note.unkept)
-      note.unkept = null
-    }
+    if (kept.ok) note.kept = changes
+    tellDraft(note, kept, this.tell)
     return kept.ok
   }
 
@@ -794,7 +794,7 @@ export class Notes extends DraftSpace {
   }
 
   private refused(note: OpenNote, code: string, reason: string | undefined): null {
-    this.tell({ kind: 'refused', instance: note.instance, path: note.path, code, ...reason === undefined ? {} : { reason } })
+    this.tell(refusedNotice(note, { code, ...reason === undefined ? {} : { reason } }))
     return null
   }
 }
