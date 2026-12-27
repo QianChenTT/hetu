@@ -1,5 +1,5 @@
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
-import { defaultKeymap, history, historyKeymap, indentWithTab, insertBlankLine, isolateHistory, redo, undo } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory, redo, undo } from '@codemirror/commands'
 import {
   Annotation, type ChangeSet, EditorState, type Extension, MapMode, Prec, RangeSet, StateEffect, StateField, type Text, Transaction, type TransactionSpec,
 } from '@codemirror/state'
@@ -13,7 +13,7 @@ import { holdsCaret } from './spans.ts'
 import { type MarkedImage, markedImages, underImage } from './image.ts'
 import { drawImages, imageRules, type ImageUrl, noteMoved, notePathOf } from './image-widget.ts'
 import { lay } from './lay.ts'
-import { lineBelow } from './line-below.ts'
+import { lineKeys } from './line-keys.ts'
 import { drawnPictures } from './picture-deletes.ts'
 import { carryFrontmatter, markdownLinkAt, markdownSupport, PARSE_MS } from './markdown.ts'
 import { type MarkSet, MarkTurns, type NextFrame } from './mark-turns.ts'
@@ -282,7 +282,7 @@ export function linkClickAt(state: EditorState, pos: number): { hit: LinkHit | '
 // leaves it for the next part, which CodeMirror holds for 2 seconds after Escape (its documented way out of a Tab trap, WCAG
 // 2.1.2)
 export const editorKeys: readonly KeyBinding[] = [
-  ...defaultKeymap.filter(binding => binding.key !== 'Mod-i').map(binding => (binding.run === insertBlankLine ? { ...binding, run: lineBelow } : binding)), ...historyKeymap, indentWithTab,
+  ...defaultKeymap.filter(binding => binding.key !== 'Mod-i'), ...historyKeymap, indentWithTab,
 ]
 
 // What the Edit menu's items do in a note, each by the function its key calls
@@ -344,7 +344,7 @@ export class EditorViews implements Editors {
           nativeStyle(),
           hiddenRules,
           EditorView.lineWrapping,
-          keymap.of(editorKeys),
+          keymap.of([...lineKeys, ...editorKeys]),
           Prec.lowest(EditorView.domEventHandlers({ keydown: event => this.hooks.key(id, event) })),
           taskClicks(),
           taskLabels(),

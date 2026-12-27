@@ -18,7 +18,7 @@ export function lineHidden(state: EditorState, sets: Sets, pos: number, going?: 
 }
 
 // The element a hidden range belongs to: its group, its whole line with no group, or itself with none over a line break
-function elementOf(state: EditorState, sets: Sets, piece: Piece): Spot {
+export function elementOf(state: EditorState, sets: Sets, piece: Piece): Spot {
   const group = piece.group === undefined ? null : hullOf(sets, piece.group)
   if (group !== null) return group
   const line = state.doc.lineAt(piece.from)
@@ -99,7 +99,7 @@ function endAt(sets: Sets, spot: Spot, base: number, up: boolean): End {
 // A selection as an element is read against it: its ends, the spots they are in and the first and last place between those
 // spots with something the human sees, looked for once
 type Selected = Spot & { start: Spot, end: Spot, seen: () => Spot }
-function selectedOf(state: EditorState, sets: Sets, { from, to }: Spot): Selected {
+export function selectedOf(state: EditorState, sets: Sets, { from, to }: Spot): Selected {
   const start = spotAt(sets, from)
   const end = spotAt(sets, to)
   let seen: Spot | null = null
@@ -108,7 +108,7 @@ function selectedOf(state: EditorState, sets: Sets, { from, to }: Spot): Selecte
 
 // The element of a hidden range when a selection takes it: whole within the spots the selection reaches to, with something
 // the human sees of it selected
-function heldOf(state: EditorState, sets: Sets, piece: Piece, { from, to, start, end, seen }: Selected): Spot | null {
+export function heldOf(state: EditorState, sets: Sets, piece: Piece, { from, to, start, end, seen }: Selected): Spot | null {
   const element = elementOf(state, sets, piece)
   if (element.from < start.from || element.to > end.to) return null
   // The element reaches one edge of the selection, so it holds something seen when it reaches the first or the last of it
