@@ -296,7 +296,7 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
       target = await unmoved(target, judged)
       const at = target
       await landed([[at.key, stamp, made]], async () => {
-        if (checked.file === null) await landNew(temp, at.absolute)
+        if (checked.file === null) await landNew(temp, at.absolute, made)
         else {
           // The note the version was checked on, still at the name by file id and at that version, so a note another
           // program swapped in or wrote in place since is never replaced. Looked at before each try of the rename, since
@@ -326,7 +326,7 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
   // to the name by then: a note made since under another case or under a name whose 8.3 short name this is, as a write
   // under another key or another program can make one, or a folder. A rename would replace it. Such a write answers
   // stale, as one over a name taken at the version check does. A note landed by a link gets no 8.3 short name on NTFS
-  async function landNew(temp: string, target: string): Promise<void> {
+  async function landNew(temp: string, target: string, made: string): Promise<void> {
     try {
       await link(temp, target)
     } catch (err) {
@@ -334,7 +334,7 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
       if (absent(err)) throw err
       // A volume with no hard links, or a link refused for another reason: the name is claimed by a create that fails
       // the same way when anything answers to it, then the temp file is renamed over the claim
-      await renamedOnto(temp, target)
+      await renamedOnto(temp, target, made)
       return
     }
     // The note has landed. A temp file that can't be removed is a second name of it, which the walk at open removes
