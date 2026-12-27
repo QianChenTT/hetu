@@ -278,11 +278,11 @@ describe('a frame removed for navigating', () => {
     frames.remove('v1', true)
     frames.place('kanban', 'v1', 'board', box)
     expect(asked).toHaveLength(1)
-    frames.forget(new Set())
+    frames.forget(new Set(), false)
     frames.place('kanban', 'v1', 'board', box)
     expect(asked).toHaveLength(1)
     closed.add('v1')
-    frames.forget(new Set())
+    frames.forget(new Set(), false)
     frames.place('kanban', 'v1', 'board', box)
     expect(asked).toHaveLength(2)
   })
@@ -410,7 +410,9 @@ async function letIn(box: Rect | null = null) {
   vi.stubGlobal('window', { postMessage: (_data: unknown, options: unknown) => void used.push(options) })
   const view = { innerWidth: 1000, innerHeight: 600, addEventListener: () => {} }
   const host = { append: (child: object) => void children.push(child), children, parentElement: null, ownerDocument: { defaultView: view, body: { children: [] } }, getBoundingClientRect: () => ({ left: 0, top: 0, width: 2000, height: 2000 }) }
-  const frames = new Frames(link, host as unknown as HTMLElement, () => {}, () => false)
+  // The views that closed
+  const shut = new Set<string>()
+  const frames = new Frames(link, host as unknown as HTMLElement, () => {}, instance => shut.has(instance))
   const told: (string | null)[] = []
   // Each word to main with the number of the last press the page heard
   const seen: number[] = []
@@ -457,7 +459,7 @@ async function letIn(box: Rect | null = null) {
   // Main's answer to the page's last ask, the last press it pushed the one named, by default the last of all
   const answer = (n = presses) => frames.answered({ ask: asked.at(-1), n })
   const settle = () => vi.advanceTimersByTime(0)
-  return { frames, page, under, told, seen, moved, placed, view, move, press, element, second, body, note, title, shows, at, asked, thefts, human, answer, settle, used }
+  return { frames, page, under, told, seen, moved, placed, view, move, press, element, second, body, note, title, shows, shut, at, asked, thefts, human, answer, settle, used }
 }
 
 describe('what main is told as focus moves', () => {
@@ -1399,6 +1401,19 @@ describe('focus taken from the frame the human pressed last (EP-23.58)', () => {
     vi.advanceTimersByTime(100)
     takes(typed)
     ends(typed, 'note')
+  })
+
+  // hetu made smaller hides the view at once, with no picture of it on the way, and the page rests focus on the title
+  it.each([['has no room', false], ['was closed by its plugin', true]])('goes to the title once the view pressed %s in the grid, and to the note in the columns as before', async (_what, closes) => {
+    for (const grid of [true, false]) {
+      const made = await inSecond()
+      if (closes) made.shut.add('w1')
+      made.frames.forget(new Set(['v1']), grid)
+      made.move(made.title, 'rest')
+      vi.advanceTimersByTime(100)
+      takes(made)
+      ends(made, grid ? 'title' : 'note')
+    }
   })
 
   it('goes to the title each time it is taken, whatever was typed there meanwhile, the second using the activation up', async () => {
