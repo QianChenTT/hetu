@@ -1816,6 +1816,22 @@ describe('a view frame', () => {
     await restsOnTitle(made)
   })
 
+  it('leaves the note its caret when focus went to the title, so what is typed back in the note goes on where it was (EP-23.58)', async () => {
+    const made = await pressedInBoard({ 'a.md': 'one two' })
+    await shown(made.editor).click()
+    await made.editor.keyboard.press('Home')
+    for (let at = 0; at < 3; at++) await made.editor.keyboard.press('ArrowRight')
+    await made.pressBoard()
+    await tell(made.workers[0]!, { steal: 20 })
+    await stealSaid(made.editor, made.said)
+    await until(() => focusOnTitle(made.editor))
+    await shown(made.editor).focus()
+    // The note puts its selection back a moment after focus came and nothing marks it done, so 300 ms is given
+    await tick(300)
+    await made.editor.keyboard.type('X')
+    await until(async () => (await noteLines(made.editor))[0] === 'oneX two')
+  })
+
   it('leaves focus to the note when it takes it from another plugin\'s frame the human typed in since the press there, and is alone recorded (EP-23.58)', async () => {
     const { app, editor, workers, said, dataDir, pressBoard } = await pressedInBoard()
     await pressBoard()
