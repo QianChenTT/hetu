@@ -640,10 +640,10 @@ export class Notes extends DraftSpace {
   // path before and lets the ones left go after. Asked first by each step, write and offer, as a move can come in one
   private async rekeyed(note: OpenNote): Promise<void> {
     const path = note.path
-    const [key, gone] = await Promise.all([draftKey(path), goneKey(path)])
+    const [key, gone, own] = await Promise.all([draftKey(path), goneKey(path), draftKey(note.left[0]!)])
     if (note.path !== path) return
     const left = note.left.splice(0)
-    const moves = keysMoved(note, key, gone)
+    const moves = keysMoved(note, own, key, gone)
     note.key = key
     note.goneKey = gone
     if (note.draftFrom !== null) note.draftFrom = moves.get(note.draftFrom) ?? note.draftFrom

@@ -37,11 +37,14 @@ function draftOf(value: unknown): Draft | null {
   return { path, base, text, at, edits: named }
 }
 
-// The keys of a tab whose note moved, each by the one that takes its place: its own, for a dirty text or an offer, and the
-// gone key of the path it left for a draft offered from there, each with the one its offers are kept aside under
-export function keysMoved(note: { key: string, goneKey: string, draftFrom: string | null }, key: string, gone: string): Map<string, string> {
+// The keys of a tab whose note moved, each by the one that takes its place: its own, for a dirty text or an offer, and for
+// a draft offered from there the gone key of the path it left, or own, that path's own key, which a tab found gone and
+// brought back at once is no longer on. Each with the one its offers are kept aside under
+export function keysMoved(note: { key: string, goneKey: string, draftFrom: string | null }, own: string, key: string, gone: string): Map<string, string> {
   const moves = new Map([[note.key, key]])
-  if (!moves.has(note.goneKey) && [note.goneKey, offerKey(note.goneKey)].includes(note.draftFrom ?? '')) moves.set(note.goneKey, gone)
+  for (const [old, now] of [[note.goneKey, gone], [own, key]] as const) {
+    if (!moves.has(old) && [old, offerKey(old)].includes(note.draftFrom ?? '')) moves.set(old, now)
+  }
   for (const [old, now] of [...moves]) moves.set(offerKey(old), offerKey(now))
   return moves
 }
