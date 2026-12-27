@@ -1978,6 +1978,64 @@ describe('a moved note\'s tab against what races it', () => {
   })
 })
 
+describe('a tab found gone and brought back by its move before its drafts were put aside', () => {
+  const settled = hashesSettled()
+
+  // 'older' on offer beside 'newer' typed since, the write of 'newer' for the gone tab still on its way at the move
+  async function broughtBack() {
+    const window = started()
+    const { notes, views, clock, files, core, store } = window
+    const instance = await notes.open('a.md')
+    const type = async (text: string) => {
+      views.type(instance, text)
+      clock.at++
+      notes.changed(instance)
+      await notes.keepAll()
+      await settled()
+    }
+    await type('older')
+    await notes.reload(instance)
+    await type('newer')
+    const set = core.answers['storage.set']!
+    const gate = Promise.withResolvers<void>()
+    core.answers['storage.set'] = async (args, sent) => {
+      await gate.promise
+      return set(args, sent)
+    }
+    const file = files.get('a.md')!
+    files.delete('a.md')
+    core.event('luoshu.changed', 'a.md')
+    await vi.waitFor(() => expect(notes.opened.get(instance)?.gone).toBe(true), { interval: 1 })
+    files.set('b.md', file)
+    core.event('luoshu.changed', 'a.md')
+    core.event('luoshu.changed', 'b.md', { from: 'a.md' })
+    await flush()
+    expect(notes.opened.get(instance)).toMatchObject({ path: 'b.md', gone: false })
+    gate.resolve()
+    await settled()
+    expect(store.snapshot().notices.get(instance)).toMatchObject({ kind: 'draft', path: 'b.md' })
+    return { ...window, instance }
+  }
+
+  it('has the older draft at the new path, and nothing listed at the old one', async () => {
+    const { space } = await broughtBack()
+    expect(space.get(keyOf('b.md'))).toMatchObject({ path: 'b.md', text: 'newer' })
+    expect(space.get(offerKeyOf('b.md'))).toEqual([expect.objectContaining({ path: 'b.md', text: 'older' })])
+    expect(space.get(LIST)).toEqual(['b.md'])
+  })
+
+  it.each(['restore', 'discard'] as const)('offers it once more to nobody after %s', async what => {
+    const window = await broughtBack()
+    const { notes, space, instance } = window
+    await notes[what](instance)
+    await settled()
+    expect(textsIn(space)).toEqual(what === 'restore' ? ['newer', 'older'] : ['newer'])
+    const next = await restarted(window)
+    await settled()
+    expect([...next.notes.opened.values()].map(({ path, gone, draft }) => [path, gone, draft?.text])).toEqual([['b.md', false, what === 'restore' ? 'older' : 'newer']])
+  })
+})
+
 // A draft as storage holds it, made on the text the fake luoshu gives the note
 const stored = (path: string, text: string, at = 500) => ({ path, base: `v-note ${path[0]}`, text, at, edits: [] })
 
