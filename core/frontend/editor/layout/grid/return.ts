@@ -220,13 +220,15 @@ export function returnTo(coming: Coming, asked: Asked): Returned {
   // The note keeps its least, or what it has when it is under that already
   const note = fitted.windows.get(EDITOR)
   const least = { width: Math.min(EDITOR_SIZE.width!.min!, note?.width ?? 0), height: Math.min(EDITOR_SIZE.height!.min!, note?.height ?? 0) }
+  // Whether a place sends another window to wait, or the one coming back
+  const sends = (after: Fitted): boolean => after.queued.some(key => !fitted.queued.includes(key) || coming.keys.includes(key))
   // A place is out when it folds or queues another window or takes the note under its least
   const judged = (next: Arrangement): Fitted | null => {
     if (windowsOf(next.root).length > MAX_WINDOWS || depthOf(next.root) > MAX_SPLIT_DEPTH || !hasRoomForAll(next, sizeOf, room)) return null
     const { fitted: after, overflow } = lay(next, sizeOf, room, options)
     const now = after.windows.get(EDITOR)
     if (overflow || now === undefined || now.width < least.width - 0.5 || now.height < least.height - 0.5) return null
-    if (after.queued.some(key => !fitted.queued.includes(key) || coming.keys.includes(key))) return null
+    if (sends(after)) return null
     if ([...after.strips.keys()].some(key => !fitted.strips.has(key))) return null
     return after
   }
@@ -240,8 +242,10 @@ export function returnTo(coming: Coming, asked: Asked): Returned {
     const next = placedBy(arrangement, root, coming)
     const own = windowOf(root, coming.shown)!
     const opened = { ...next, folded: next.folded.filter(key => !tabsOf(own).includes(key)) }
-    const box = lay(opened, sizeOf, room, options).fitted.windows.get(own.key)
-    if (box !== undefined) return { ok: true, arrangement: opened, landing: box, how: 'tabs' }
+    const after = lay(opened, sizeOf, room, options).fitted
+    const box = after.windows.get(own.key)
+    // Its tabs may ask for more room than the window has now
+    if (box !== undefined && !sends(after)) return { ok: true, arrangement: opened, landing: box, how: 'tabs' }
   }
 
   // With no old neighbour on screen its place is where theirs leads
@@ -293,7 +297,7 @@ export function returnTo(coming: Coming, asked: Asked): Returned {
     const opened = { ...next, folded: next.folded.filter(each => !tabsOf(own).includes(each)) }
     const laid = lay(opened, sizeOf, room, options).fitted
     const box = laid.windows.get(own.key)
-    if (box !== undefined && !laid.queued.includes(own.key)) return { ok: true, arrangement: opened, landing: box, how: 'joined' }
+    if (box !== undefined && !sends(laid)) return { ok: true, arrangement: opened, landing: box, how: 'joined' }
   }
   return { ok: false }
 }
