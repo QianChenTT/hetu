@@ -1,7 +1,7 @@
 import { ChangeSet, EditorState, Text } from '@codemirror/state'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { MAX_KEPT_VERSIONS, type Mark } from '../api/editor.ts'
-import { Versions } from '../frontend/editor/versions.ts'
+import { MAX_JOINED_PARTS, mapThrough, Versions } from '../frontend/editor/versions.ts'
 
 // A note typed into: each change made against the text as it is, kept in versions as the editor keeps them
 function typing(text: string) {
@@ -191,5 +191,137 @@ describe('the edges of mapping', () => {
     const note = typing('a\nb\nc')
     note.remove(1, 3)
     expect(note.versions.mapMarks([{ kind: 'line', from: 2, style: 'h1' }], 0)).toEqual([])
+  })
+})
+
+// A plugin's call is charged for its marks alone, so joining the changes again for each one kept the page busy (EP-19.105)
+describe('what marks and edits for old versions make the page join', () => {
+  // Counted by hand, as a spy of vitest's keeps every join it saw and runs out of memory
+  const { compose } = ChangeSet.prototype
+  let joins = 0
+  afterEach(() => {
+    ChangeSet.prototype.compose = compose
+  })
+
+  // A note with every version it keeps, typed at places apart, and a count of the changes joined from here on
+  function full() {
+    const note = typing('a line of text\n'.repeat(200))
+    for (let i = 0; i < MAX_KEPT_VERSIONS; i++) note.insert((i * 37) % 3000, 'x')
+    joins = 0
+    ChangeSet.prototype.compose = function (this: ChangeSet, other) {
+      joins++
+      return compose.call(this, other)
+    }
+    return { note, joined: () => joins }
+  }
+
+  it.each([1, 100, 480, 499])('joins no change twice for one version %i back, asked by one plugin or three while the human types', back => {
+    for (const plugins of [1, 3]) {
+      const { note, joined } = full()
+      const made = note.versions.version - back
+      // The keys the version stays kept for
+      const keys = Math.min(20, MAX_KEPT_VERSIONS - back)
+      for (let key = 0; key < keys; key++) {
+        for (let call = 0; call < 10 * plugins; call++) expect(note.versions.mapMarks([strong(0, 1)], made)).not.toBe(null)
+        note.insert(5, 'k')
+      }
+      expect(joined()).toBeLessThanOrEqual(back + keys)
+      ChangeSet.prototype.compose = compose
+    }
+  })
+
+  it('joins one change for each version asked about after a key, when a plugin asks for a different one each time', () => {
+    const { note, joined } = full()
+    const everyVersion = () => {
+      for (let back = 1; back < MAX_KEPT_VERSIONS; back++) expect(note.versions.mapMarks([], note.versions.version - back)).not.toBe(null)
+    }
+    everyVersion()
+    const first = joined()
+    everyVersion()
+    expect(joined() - first).toBe(0)
+    note.insert(5, 'k')
+    everyVersion()
+    expect(joined() - first).toBeLessThanOrEqual(MAX_KEPT_VERSIONS)
+  })
+
+  it('joins once for marks and edits of the same version', () => {
+    const { note, joined } = full()
+    const made = note.versions.version - 480
+    const length = note.versions.since(made)!.length
+    for (let call = 0; call < 20; call++) {
+      note.versions.mapMarks([strong(0, 1)], made)
+      note.versions.rebase(ChangeSet.of({ from: 1, insert: 'e' }, length), made)
+    }
+    expect(joined()).toBeLessThanOrEqual(480)
+  })
+})
+
+// What a kept join answers is what joining the changes afresh from the first to the last answers, to the mark and the
+// edit. CodeMirror's join isn't the same whichever two of three are joined first, so a join put together otherwise fails
+describe('a join that was kept', () => {
+  // Numbers that look random and are the same in every run
+  function numbers(seed: number) {
+    let at = seed
+    return (below: number) => {
+      at = (at * 48271) % 2147483647
+      return Math.floor((at / 2147483647) * below)
+    }
+  }
+  const afresh = (changes: readonly ChangeSet[], length: number) => changes.reduce((joined, next) => joined.compose(next), ChangeSet.empty(length))
+
+  it.each([1, 2, 3, 4, 5, 6])('answers as one made afresh over random typing, undo and a note replaced whole, run %i', seed => {
+    const below = numbers(seed * 7919)
+    let doc = Text.of(['one two three', 'four five'])
+    const versions = new Versions(doc.length)
+    const made: ChangeSet[] = []
+    const lengths = [doc.length]
+    let undo: ChangeSet | null = null
+    const changed = () => {
+      const from = below(doc.length + 1)
+      const to = Math.min(doc.length, from + below(4))
+      const second = Math.min(doc.length, to + below(3))
+      return ChangeSet.of([{ from, to, insert: 'abc'.slice(below(4)) }, { from: second, to: Math.min(doc.length, second + below(3)), insert: 'xy'.slice(below(3)) }], doc.length)
+    }
+    for (let i = 0; i < MAX_KEPT_VERSIONS + 100; i++) {
+      const kind = below(40)
+      const changes: ChangeSet = kind === 0 ? ChangeSet.of({ from: 0, to: doc.length, insert: 'a new note\nof two lines' }, doc.length) : kind < 8 && undo !== null ? undo : changed()
+      undo = changes.invert(doc)
+      doc = changes.apply(doc)
+      versions.push(changes)
+      made.push(changes)
+      lengths.push(doc.length)
+      if (below(4) !== 0) continue
+      // Near versions, the oldest kept and those past it
+      const n = Math.max(0, versions.version - [below(6), below(MAX_KEPT_VERSIONS), 480, 499, 500, 501][below(6)])
+      if (n < versions.version - MAX_KEPT_VERSIONS) {
+        expect(versions.since(n)).toBe(null)
+        continue
+      }
+      const since = afresh(made.slice(n), lengths[n])
+      expect(versions.since(n)!.toJSON()).toEqual(since.toJSON())
+      const from = below(lengths[n] + 1)
+      const to = Math.min(lengths[n], from + 3)
+      const marks: Mark[] = [strong(from, to), { kind: 'hide', from, to }, { kind: 'line', from, style: 'h1' }, { kind: 'widget', from, to: from, text: '•' }]
+      expect(versions.mapMarks(marks, n)).toEqual(mapThrough(marks, since))
+      const edit = ChangeSet.of({ from, to, insert: 'E' }, lengths[n])
+      const rebased = versions.rebase(edit, n)
+      expect(rebased === 'stale' ? rebased : rebased.toJSON()).toEqual(since.touchesRange(from, to) === false ? edit.map(since).toJSON() : 'stale')
+    }
+  })
+
+  it('answers the same once joins were let go past the bound on what is kept', () => {
+    const length = 4000
+    const versions = new Versions(length)
+    const parts = 2000
+    // Each change puts another letter in place of every second one, so the join of them all passes the bound alone
+    const made = Array.from({ length: 80 }, (_, i) => ChangeSet.of(Array.from({ length: parts }, (_one, at) => ({ from: at * 2, to: at * 2 + 1, insert: 'ab'[i % 2] })), length))
+    for (const changes of made) versions.push(changes)
+    expect(parts * made.length).toBeGreaterThan(MAX_JOINED_PARTS)
+    const first = versions.since(0)
+    // The one just asked about is held whatever its size
+    expect(versions.since(0)).toBe(first)
+    for (const n of [0, 1, 20, 40, 60, 78, 79]) expect(versions.since(n)!.toJSON()).toEqual(afresh(made.slice(n), length).toJSON())
+    expect(versions.since(0)).not.toBe(first)
+    expect(versions.since(0)!.toJSON()).toEqual(first!.toJSON())
   })
 })

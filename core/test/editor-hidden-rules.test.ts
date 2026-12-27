@@ -633,6 +633,11 @@ describe('the keys', () => {
       state,
       composing: false,
       compositionStarted,
+      // A line of one row
+      moveToLineBoundary({ head }: { head: number }, forward: boolean) {
+        const line = view.state.doc.lineAt(head)
+        return { head: forward ? line.to : line.from }
+      },
       dispatch(spec: TransactionSpec) {
         view.state = view.state.update(spec).state
       },

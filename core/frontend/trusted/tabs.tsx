@@ -7,7 +7,7 @@ import { useHeight } from './height.ts'
 import { exampleFor } from './limit-words.ts'
 import { isMac, Parts, Plugins, RowGroup, Slot } from './plugins.tsx'
 import type { PluginAction } from './rows.ts'
-import type { Startup } from './startup.ts'
+import { LOOKING, type Startup } from './startup.ts'
 import { FOLDER_PLACE, IDENTITY_PLACE, type IdentityRow, INSTALL_LINE, INSTALL_PLACE, type Limit, limitChange, type Screen, SWITCH_PLACE, type Tab } from './view.ts'
 import { Word } from './word.tsx'
 
@@ -108,7 +108,7 @@ function Advanced({ shown }: { shown: Screen }) {
         <p className="dev-pick">
           <Act asks={!picking} act={() => kept.keep('devpick', picking ? '' : '1')}>{picking ? 'Close the list' : 'Dev mode for a plugin'}</Act>
         </p>
-        {picking && (offered.length === 0 ? <p className="muted">No other plugin loads</p> : offered.map(row => (
+        {picking && (offered.length === 0 ? <p className="muted">{shown.looking ? LOOKING : 'No other plugin loads'}</p> : offered.map(row => (
           <Setting key={row.line} slot={`${SWITCH_PLACE}dev ${row.name}`} label={row.line} on={false} loose={false} change={row.change!} />
         )))}
         <p className="muted">{`Unsigned builds trusted: ${unsigned}`}</p>

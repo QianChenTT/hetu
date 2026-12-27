@@ -4,6 +4,7 @@ import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from 'rea
 import { Act, CLOSED, Fold, goToFirstRequest, InstallControls, type Placed, subjectOf, SwitchRow, Toggle, useDrawing } from './drawing.tsx'
 import { Banner } from './banner.tsx'
 import { effectOf, type Group, type Item, type PluginAction, type PluginRow, restOf, rowKeyOf, slotOf, slotsOf, type Switch } from './rows.ts'
+import { LOOKING } from './startup.ts'
 import { useStay } from './stay.ts'
 import { INSTALL_PLACE, type Screen, type TrustedPage } from './view.ts'
 import { Word } from './word.tsx'
@@ -307,9 +308,10 @@ function GateOff() {
 export function Plugins({ shown }: { shown: Screen }) {
   const { kept, notes } = useDrawing()
   const { visits, landed } = kept.list ?? CLOSED
-  const none = !shown.plugins.some(row => row.key.startsWith('folder:'))
+  const { looking } = shown
+  const none = !looking && !shown.plugins.some(row => row.key.startsWith('folder:'))
   // With no plugin the install area is open, since it is what the empty tab asks for
-  const install = (kept.list ?? CLOSED).install || none
+  const install = !looking && ((kept.list ?? CLOSED).install || none)
   // A press on the tab goes to the first row that needs the human
   useLayoutEffect(() => {
     if (visits === landed) return
@@ -323,7 +325,7 @@ export function Plugins({ shown }: { shown: Screen }) {
     <section className="plugins" onKeyDown={move}>
       {shown.gateOff && <GateOff />}
       <div className="list-head">
-        {!none && <Fold name="install" open={install} toggle={() => kept.keepList?.(list => ({ install: !list.install }))}>Install a plugin</Fold>}
+        {!none && !looking && <Fold name="install" open={install} toggle={() => kept.keepList?.(list => ({ install: !list.install }))}>Install a plugin</Fold>}
       </div>
       {install && <InstallControls list="list" words="or from a GitHub link" suggested="" mac={isMac() ? shown.installNote : null} />}
       {notes.find(note => note.slot === INSTALL_PLACE)?.node}
@@ -331,6 +333,7 @@ export function Plugins({ shown }: { shown: Screen }) {
       {entries(needs)}
       {yours.length > 0 && <h3>Your plugins</h3>}
       {entries(yours)}
+      {looking && <p className="muted empty">{LOOKING}</p>}
       {none && <p className="muted empty">No plugin is installed yet</p>}
     </section>
   )

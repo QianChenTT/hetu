@@ -20,7 +20,7 @@ const plugins = [
 ]
 const list = (requests: HeldRequest[], rows = plugins): SecurityList => ({
   plugins: rows, switches: { devMode: [], execAnyCommand: [], skipVerification: false, allowUnsigned: [], confirmOff: false },
-  limits: { all: {}, plugins: {} }, luoshu: null, requests, identities: [], stopped: null, startupDue: false,
+  limits: { all: {}, plugins: {} }, luoshu: null, requests, identities: [], stopped: null, scanned: true, startupDue: false,
 })
 const held = (id: string, change: Change): HeldRequest =>
   ({ id, kind: change.kind, plugin: 'plugin' in change ? change.plugin : null, ...describeChange(change), type: null, root: null, field: null })
