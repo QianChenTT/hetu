@@ -16,11 +16,12 @@ import { elementOf, heldOf, lineHidden, selectedOf } from './taken.ts'
 // marker on a line the human sees something of is that line's own and goes with it, half of a bold over two lines too. A
 // quote's is its line's own even on a line hidden whole. A key that would break the rule is taken and does nothing (EP-19.32)
 
-// What a command does with the lines it acts on: takes them whole, adds a line by them, or changes text in them
-type Acts = 'take' | 'add' | 'change'
+// What a command does with the lines it acts on: takes them whole, copies them, puts a line below them or changes text in them
+type Acts = 'take' | 'copy' | 'below' | 'change'
 const ACTS = new Map<unknown, Acts>([
   ...[moveLineUp, moveLineDown, deleteLine].map(command => [command, 'take'] as const),
-  ...[copyLineUp, copyLineDown, insertBlankLine].map(command => [command, 'add'] as const),
+  ...[copyLineUp, copyLineDown].map(command => [command, 'copy'] as const),
+  [insertBlankLine, 'below'],
   ...[indentMore, indentLess, indentSelection, toggleComment, toggleBlockComment, transposeChars].map(command => [command, 'change'] as const),
 ])
 
@@ -60,8 +61,9 @@ function isEnclosed({ state, isHidden }: Note, element: Spot): boolean {
 }
 
 // The lines with the hidden ones beside them that belong to an element nothing else is seen of, as a title's underline.
-// With adds, a line comes beside them, and in an enclosed element it belongs inside
-function withHidden(note: Note, [first, last]: [Line, Line], adds: boolean): Spot {
+// Where a line comes beside them it belongs inside an enclosed element, and one below them goes under the hidden end of an
+// element that starts further up
+function withHidden(note: Note, [first, last]: [Line, Line], acts: Acts): Spot {
   const { state, sets, isHidden } = note
   const { doc } = state
   // The furthest line up and down with only lines hidden whole before it
@@ -78,7 +80,10 @@ function withHidden(note: Note, [first, last]: [Line, Line], adds: boolean): Spo
   for (const piece of near(sets, top, bottom)) {
     if (piece.widget) continue
     const element = elementOf(state, sets, piece)
-    if (element.from < top || element.to > bottom || element.from >= last.to || element.to <= first.from || (adds && isEnclosed(note, element))) continue
+    if ((element.from < top && acts !== 'below') || element.to > bottom || element.from >= last.to || element.to <= first.from || (acts !== 'take' && isEnclosed(note, element))) continue
+    // One with nothing seen between its hidden ends stays, as text hidden from a line above into this one's start
+    const { start: opens, end: closes, seen } = selectedOf(state, sets, element)
+    if (opens.to >= closes.from || seen().from >= closes.from) continue
     const [start, end] = linesIn(state, element)
     from = Math.min(from, start.from)
     to = Math.max(to, end.to)
@@ -193,9 +198,11 @@ function selectionAfter(tr: Transaction, was: EditorSelection, lines: Spot): Tra
 const ruled = (command: Command, acts: Acts): Command => view => {
   const { state } = view
   const note = noteOf(state, hiddenSets(view))
-  const lines = linesOf(state)
+  // A line goes in below the one the selection ends on, as CodeMirror's reads it, though it may only reach its start
+  const end = state.doc.lineAt(state.selection.main.to)
+  const lines: [Line, Line] = acts === 'below' ? [end, end] : linesOf(state)
   const own = { from: lines[0].from, to: lines[1].to }
-  const acted = acts === 'change' ? own : withHidden(note, lines, acts === 'add')
+  const acted = acts === 'change' ? own : withHidden(note, lines, acts)
   const grown = acted.from < own.from || acted.to > own.to
   const tried: Transaction[] = []
   // deleteLine alone reads more of a view than this, to place the caret, which is placed here

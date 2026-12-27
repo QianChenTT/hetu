@@ -278,9 +278,9 @@ export function linkClickAt(state: EditorState, pos: number): { hit: LinkHit | '
 }
 
 // CodeMirror's own keys, less Mod-i, which selects the syntax node around the cursor and would keep italic's key from
-// reaching a plugin's binding, and with Mod+Enter mended by line-below.ts. Tab indents inside the note, and Escape then Tab
-// leaves it for the next part, which CodeMirror holds for 2 seconds after Escape (its documented way out of a Tab trap, WCAG
-// 2.1.2)
+// reaching a plugin's binding. Those that change lines, Mod+Enter and Tab among them, are taken by line-keys.ts before these.
+// Tab indents inside the note, and Escape then Tab leaves it for the next part, which CodeMirror holds for 2 seconds after
+// Escape (its documented way out of a Tab trap, WCAG 2.1.2)
 export const editorKeys: readonly KeyBinding[] = [
   ...defaultKeymap.filter(binding => binding.key !== 'Mod-i'), ...historyKeymap, indentWithTab,
 ]
