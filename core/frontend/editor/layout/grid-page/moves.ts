@@ -242,6 +242,12 @@ export class Moves {
     this.take(stand, openAct(stand, view))
   }
 
+  // A waiting window brought back, or refused in these words with nothing changed
+  bringBack(stand: Stand, act: Act | null, refusal: string): boolean {
+    if (act === null) this.say(refusal)
+    return this.take(stand, act)
+  }
+
   // ---- a window or a tab, which moves nothing until it is dropped
 
   carryFrom(carried: Carried, start: Point | null): void {

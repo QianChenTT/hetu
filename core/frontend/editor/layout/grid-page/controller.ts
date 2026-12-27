@@ -3,6 +3,8 @@ import { drawn, windowAt } from './drawn.ts'
 import { Held } from './held.ts'
 import { type ActedOn, Moves } from './moves.ts'
 import { putAway } from './put-away.ts'
+import { Queue } from './queue.ts'
+import { queuedIn, staysSaid, Ways } from './queued.ts'
 import { Reading } from './reading.ts'
 import type { Act, GridOptions, GridSnapshot, Stand, ViewInfo } from './shapes.ts'
 import { Covered, show } from './show.ts'
@@ -19,6 +21,10 @@ export class GridPage {
   private readonly covered = new Covered()
   private readonly moves: Moves
   private readonly reading = new Reading()
+  private readonly queue: Queue
+  private readonly ways = new Ways(arrangement => this.fit(arrangement))
+  // The waiting window under the pointer or focus while the queue is open
+  private pointed: Key | null = null
   private loaded = false
   private room: Room = { width: 0, height: 0 }
   private views: ReadonlyMap<Key, ViewInfo> = new Map()
@@ -36,6 +42,7 @@ export class GridPage {
       held: this.held, clock: options.clock, undoHeld: () => options.undoHeld?.() === true, seen: () => this.seen(), stand: () => this.stand(), fit: arrangement => this.fit(arrangement),
       shown: () => this.shown, recentre: () => this.reading.recentre(), redraw: () => this.redraw(),
     })
+    this.queue = new Queue(options.clock, () => this.redraw())
     this.shown = this.make()
   }
 
@@ -53,6 +60,7 @@ export class GridPage {
   load(saved: unknown): void {
     this.held.load(saved)
     this.loaded = true
+    this.queue.stop()
     this.settle()
   }
 
@@ -73,6 +81,7 @@ export class GridPage {
     if (resized) {
       this.room = { width: room.width, height: room.height }
       this.moves.stop()
+      this.queue.stop()
       this.reading.recentre()
     }
     if (resized && was.width > 0 && this.loaded) {
@@ -127,9 +136,17 @@ export class GridPage {
   private make(): GridSnapshot {
     const stand = this.stand()
     const { fitted, ...now } = this.moves.draw(stand.fitted)
-    return drawn({ ...stand, fitted }, {
+    const snapshot = drawn({ ...stand, fitted }, {
       ...now, notes: this.notes, current: this.current, textLeft: this.reading.leftIn(fitted.windows.get(EDITOR), this.moves.centres),
     }, this.options.measure, this.shown?.heads ?? null)
+    return { ...snapshot, queue: this.queueIn(stand, snapshot) }
+  }
+
+  private queueIn(stand: Stand, { fitted, heads }: Pick<GridSnapshot, 'fitted' | 'heads'>): GridSnapshot['queue'] {
+    const { measure, drawnSize } = this.options
+    const queue = this.queue.draw({ ...queuedIn({ ...stand, fitted }, heads, measure, instance => drawnSize?.(instance) ?? null), fitted, heads, room: stand.room, measure })
+    if (!queue.open || !queue.items.some(each => each.id === this.pointed && !each.leaving)) this.pointed = null
+    return { ...queue, preview: this.pointed === null || queue.moving ? null : this.ways.of(stand, this.pointed).box }
   }
 
   // The note on screen and how wide its text reads, which the drawing measures
@@ -201,7 +218,54 @@ export class GridPage {
 
   // The map of the windows opened or closed
   arrange(open: boolean): void {
-    if (this.loaded && this.room.width > 0) this.moves.arrange(open)
+    if (!this.loaded || this.room.width === 0) return
+    if (open) this.queue.set(false)
+    this.moves.arrange(open)
+  }
+
+  // ---- the queue
+
+  // The queue opened over the page or closed. With nothing waiting it stays closed
+  openQueue(open: boolean): void {
+    if (!this.loaded || open === this.queue.open) return
+    if (open) {
+      this.moves.callOff()
+      this.moves.arrange(false)
+    }
+    this.queue.set(open)
+    this.redraw()
+  }
+
+  // The waiting window the pointer or focus is on, null for none
+  pointAt(id: Key | null): void {
+    if (id === this.pointed || !this.queue.open) return
+    this.pointed = id
+    this.redraw()
+  }
+
+  scrollQueue(by: number): void {
+    if (this.queue.open && this.queue.scrollBy(by)) this.redraw()
+  }
+
+  // A card brought on screen
+  revealQueued(id: Key): void {
+    if (this.queue.reveal(id)) this.redraw()
+  }
+
+  // A waiting window brought back to where its outline stood, which closes the queue. With no place it stays there, which the
+  // line says, and the queue stays open
+  bringBack(id: Key): void {
+    const stand = this.acting()
+    if (stand === null) return
+    const { act } = this.ways.of(stand, id)
+    const refusal = staysSaid(stand, id)
+    // One a plugin closed meanwhile
+    if (refusal === '') return
+    if (act !== null) {
+      this.queue.set(false)
+      this.current = act.focus!
+    }
+    this.moves.bringBack(stand, act, refusal)
   }
 
   // ---- what the person does with a view
@@ -226,6 +290,7 @@ export class GridPage {
   show(view: Key): void {
     // It is asked for to be used, so the map gives way
     this.arrange(false)
+    this.queue.set(false)
     const stand = this.acting()
     if (stand === null) return
     if (this.moves.take(stand, show(stand, view))) this.covered.shown(view, stand.arrangement, this.held.now)
@@ -246,8 +311,8 @@ export class GridPage {
 
   // A press at this point of the room, in a window's head, its body or its frame, which uses the view it shows
   pressedAt(point: { x: number, y: number }): void {
-    // On the map a press takes hold of a window and uses none
-    const view = this.shown.arranging ? null : windowAt(this.shown.fitted.windows, point)
+    // On the map a press takes hold of a window and uses none, and the open queue stands over them all
+    const view = this.shown.arranging || this.queue.open ? null : windowAt(this.shown.fitted.windows, point)
     if (view === null) return
     const moved = this.current !== view
     this.current = view
