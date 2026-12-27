@@ -53,11 +53,7 @@ const keys = (text: string): Step[] => [...text].map(char => (char === '\n' ? EN
 
 describe('a line typed', () => {
   const LINES = ['```', '```js', '``` js', '~~~ js', '***', '## ', '> ', '**', '` `']
-  // Enter puts its line break inside a marker that ends in a space, so the marker's hidden range reaches onto the new
-  // line until the plugin answers and hides it
-  const stretched = (where: string, line: string, act: string) => act.includes('below') && where !== 'as the whole note'
-    && (line === '> ' || (line === '## ' && (where === 'in a list item' || where === 'in a quote')))
-  it.each(places)('reads as with no marks $where, the plugin answering $answers', async ({ where, around: [before, after], answers }) => {
+  it.each(places)('reads as with no marks $where, the plugin answering $answers', async ({ around: [before, after], answers }) => {
     const wrong: string[] = []
     for (const line of LINES) {
       const acts: Record<string, Step[]> = {
@@ -73,9 +69,7 @@ describe('a line typed', () => {
       const start = before.slice(0, before.length - lead.length)
       for (const [act, steps] of Object.entries(acts)) {
         const { seen, plain } = await both(start + after, start.length, [...keys(lead), ...steps], answers)
-        const same = JSON.stringify(seen) === JSON.stringify(plain)
-        const known = answers === 'after each key' && stretched(where, line, act)
-        if (same === known) wrong.push(`${line} ${act}: ${JSON.stringify(seen)}, ${known ? 'known to differ from' : 'not'} ${JSON.stringify(plain)}`)
+        if (JSON.stringify(seen) !== JSON.stringify(plain)) wrong.push(`${line} ${act}: ${JSON.stringify(seen)}, not ${JSON.stringify(plain)}`)
       }
     }
     expect(wrong).toEqual([])

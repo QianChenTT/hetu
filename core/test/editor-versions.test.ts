@@ -1,7 +1,7 @@
-import { ChangeSet, EditorState, MapMode, Text } from '@codemirror/state'
+import { ChangeSet, type ChangeSpec, EditorState, MapMode, Text } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
 import { MAX_KEPT_VERSIONS, type Mark } from '../api/editor.ts'
-import { Versions } from '../frontend/editor/versions.ts'
+import { mapThrough, Versions } from '../frontend/editor/versions.ts'
 
 // A note typed into: each change made against the text as it is, kept in versions as the editor keeps them
 function typing(text: string) {
@@ -187,6 +187,32 @@ describe('the edges of mapping', () => {
     expect(note.versions.mapMarks([strong(0, 5)], 0)).toEqual([strong(0, 5)])
   })
 
+  it('hides no text put in place of the first or the last characters of a hidden range or a widget', () => {
+    const over: Mark[] = [{ kind: 'hide', from: 2, to: 4 }, { kind: 'widget', from: 2, to: 4, text: '•' }]
+    const mapped = (from: number, to: number, insert: string) => {
+      const note = typing('a > ')
+      note.apply(ChangeSet.of({ from, to, insert }, 4))
+      return note.versions.mapMarks(over, 0)!.map(mark => 'to' in mark && note.slice(mark.from, mark.to))
+    }
+    expect(mapped(3, 4, '\n  > ')).toEqual(['>', '>'])
+    expect(mapped(2, 3, '##')).toEqual([' ', ' '])
+    expect(mapped(2, 4, 'b')).toEqual([])
+    // Text put between two of its characters stays hidden with them
+    expect(mapped(3, 3, 'x')).toEqual(['>x ', '>x '])
+  })
+
+  // As a format key puts a closing marker back to place the caret after it
+  it('keeps a hidden range whose text is replaced by the same text', () => {
+    const doc = Text.of(['a **b** c'])
+    const hide = (from: number, to: number): Mark => ({ kind: 'hide', from, to })
+    const through = (changes: ChangeSpec, ...marks: Mark[]) => mapThrough(marks, ChangeSet.of(changes, doc.length), doc)
+    expect(through({ from: 5, to: 7, insert: '**' }, hide(5, 7))).toEqual([hide(5, 7)])
+    expect(through([{ from: 0, insert: 'xy' }, { from: 5, to: 7, insert: '**' }], hide(2, 4), hide(5, 7))).toEqual([hide(4, 6), hide(7, 9)])
+    // Other text as long isn't it, nor is the same with more put in beside it
+    expect(through({ from: 5, to: 7, insert: '__' }, hide(5, 7))).toEqual([])
+    expect(through({ from: 5, to: 7, insert: '**x' }, hide(5, 7))).toEqual([])
+  })
+
   it('drops a line style whose line was deleted, rather than moving it to the line before', () => {
     const note = typing('a\nb\nc')
     note.remove(1, 3)
@@ -195,8 +221,13 @@ describe('the edges of mapping', () => {
 })
 
 describe('marks moved through many changes', () => {
-  // As CodeMirror's mapPos places each end, read here one mark at a time
+  // A hidden range or a widget over one goes from the first to the last of its characters still there. Any other mark goes
+  // as CodeMirror's mapPos places each end. Read here one mark at a time
   const placed = (mark: Mark, changes: ChangeSet): Mark | null => {
+    if (mark.kind === 'hide' || (mark.kind === 'widget' && mark.from < mark.to)) {
+      const left = Array.from({ length: mark.to - mark.from }, (_, i) => changes.mapPos(mark.from + i, 1, MapMode.TrackAfter)).filter(at => at !== null)
+      return left.length === 0 ? null : { ...mark, from: left[0], to: left[left.length - 1] + 1 }
+    }
     if (mark.kind === 'line') {
       const from = changes.mapPos(mark.from, 1, MapMode.TrackDel)
       return from === null ? null : { ...mark, from }
@@ -218,7 +249,7 @@ describe('marks moved through many changes', () => {
       const marks: Mark[] = []
       for (let from = 0; from <= LENGTH; from++) {
         marks.push({ kind: 'line', from, style: 'h1' }, { kind: 'widget', from, to: from, text: '•' })
-        for (let to = from + 1; to <= LENGTH; to++) marks.push({ kind: 'hide', from, to })
+        for (let to = from + 1; to <= LENGTH; to++) marks.push({ kind: 'hide', from, to }, { kind: 'widget', from, to, text: '•' }, strong(from, to))
       }
       const versions = new Versions(LENGTH)
       versions.push(changes)
