@@ -76,8 +76,9 @@ export const calleeRefusalCodes = frozen([
 ] as const satisfies readonly RefusalCode[])
 
 // Fixed, so a reason never carries another principal's id, path or lease (the A-05 lesson)
-// role-taken names the change no Confirm could apply, a role another plugin holds
-export const reasonCodes = frozen(['declined', 'too-large', 'cycle', 'dependency', 'reserved-id', 'quota', 'not-text', 'role-taken'] as const)
+// role-taken names the change no Confirm could apply, a role another plugin holds. hetu-stopped names a window's
+// change refused because hetu is in the stopped mode, also one asked for before
+export const reasonCodes = frozen(['declined', 'too-large', 'cycle', 'dependency', 'reserved-id', 'quota', 'not-text', 'role-taken', 'hetu-stopped'] as const)
 export type ReasonCode = typeof reasonCodes[number]
 
 // action is the caller's own action, as far as the router could read one. request names the held security request

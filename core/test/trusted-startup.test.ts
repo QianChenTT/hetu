@@ -11,6 +11,7 @@ const calm = (over: Partial<SecurityList> = {}): SecurityList => ({
   requests: [],
   identities: [],
   stopped: null,
+  scanned: true,
   // As the core decides it at start: due with no plugin in the plugin folder and hetu not stopped
   startupDue: over.stopped == null && !(over.plugins ?? []).some(one => one.from === 'folder'),
   ...over,
@@ -34,6 +35,18 @@ describe('the startup screen', () => {
     expect(startup?.steps[0].lines).toEqual(['hetu works on the notes in one folder you pick, and hetu itself reaches nothing outside it'])
     expect(startup?.suggested).toBe('https://github.com/QianChenTT/hetu-plugins')
     expect(SUGGESTED_LINK).toBe(startup?.suggested)
+  })
+
+  // Before the scan the guide can't say whether a plugin is installed, so it asks for none and goes no further
+  it('says hetu is still looking at the plugins on the install step until the plugin folder is scanned', () => {
+    const early = calm({ scanned: false, startupDue: false, luoshu: 'C:/notes' })
+    const startup = screen(early, null, 'start', 1).startup!
+    expect(startup.steps[1]).toMatchObject({ done: null, offers: null })
+    expect(startup.held).toBe('hetu is still looking at the plugins')
+    expect(startup.steps[0]).toMatchObject({ done: 'Notes folder: C:/notes', offers: 'folder' })
+    // A list read mid-scan may name an approved plugin and not yet one that waits
+    expect(screen({ ...early, plugins: [plugin({})] }, null, 'start', 2).startup!.steps[2]!.done).toBeNull()
+    expect(screen(early).tabs).toEqual(screen({ ...early, scanned: true }).tabs)
   })
 
   // The approve step has no control: one line after the install says where the plugin installed is approved

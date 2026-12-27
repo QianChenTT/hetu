@@ -34,6 +34,6 @@ export function stoppedScreen(mode: StoppedMode): StoppedScreen {
   lines.push('Free space or fix the data folder’s permissions, then press Try again')
   return {
     control: mode.control, lines, choices: ['retry', 'switch-off', 'quit'],
-    says: { retry: 'starts hetu again, once you freed space or fixed the folder', 'switch-off': without.replace('Asks you to type recording', 'Asks you to confirm'), quit: 'closes hetu' },
+    says: { retry: 'starts hetu again, once you freed space or fixed the folder', 'switch-off': without, quit: 'closes hetu' },
   }
 }
