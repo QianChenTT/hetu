@@ -8,6 +8,7 @@ import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
 import { press } from '../tier0/input.ts'
+import { UNSCALED } from '../look/page.ts'
 import { cleanup, editorPage, heldWrites, launch, logged, openByHand, temp, until, workersPage, writeOpener } from './helpers.ts'
 
 afterEach(cleanup)
@@ -37,7 +38,7 @@ const shown = (editor: Page) => editor.locator('.editor:not([hidden]) .cm-conten
 const note = 'alpha'
 
 // The plugin running with a.md in front and focus in it
-async function withNote(more: Record<string, object> = {}): Promise<{ app: ElectronApplication, editor: Page, worker: Worker, folder: string }> {
+async function withNote(more: Record<string, object> = {}, switches: string[] = []): Promise<{ app: ElectronApplication, editor: Page, worker: Worker, folder: string }> {
   const [folder, dataDir, source] = [await temp(), await temp(), await temp()]
   await writeFile(path.join(folder, 'a.md'), note)
   await writeFile(path.join(folder, 'b.md'), 'beta')
@@ -52,7 +53,7 @@ async function withNote(more: Record<string, object> = {}): Promise<{ app: Elect
   const root = path.join(dataDir, 'plugins', 'quick')
   await writeFolder(root, filesFor(workerManifest('quick', { capabilities: granted, views }), { 'worker.js': built.text }))
   await writeApproved(store, 'quick', root, { granted })
-  const app = await launch(dataDir)
+  const app = await launch(dataDir, {}, switches)
   const editor = await editorPage(app)
   await until(() => logged(dataDir, 'plugin.started', { plugin: 'quick' }), 'the plugin to start')
   const page = await workersPage(app, 'quick')
@@ -202,7 +203,7 @@ describe('a view\'s shortcut', () => {
 
   // Threat 106: a cover or a fade can't come between the person and the box they type in, whenever it comes
   it('draws the input it gives focus to solid and over everything in its view, its ring with it', async () => {
-    const { editor, worker } = await withNote()
+    const { editor, worker } = await withNote({}, UNSCALED)
     const cover = (style: object) => ({ kind: 'box', id: `cover-${JSON.stringify(style).length}`, style: { position: 'absolute', 'z-index': '9', 'background-color': '#ff0000', ...style } })
     const all = { left: '0', top: '0', width: '100%', height: '100%' }
     const looks: [string, Drawn][] = [
@@ -224,6 +225,7 @@ describe('a view\'s shortcut', () => {
       await until(async () => await focus(editor) === 'input', name)
       // None waiting to change it later
       expect(await editor.evaluate(() => document.getAnimations().length), name).toBe(0)
+      // Unscaled, so a whole CSS px cut here is a whole px of the screen, where at 125% it takes in part of a row outside.
       // An input that starts between two pixels gets a picture a row taller than it, and a cover rightly shows there
       const { x, y, width, height } = (await field(editor).boundingBox())!
       const [left, top] = [Math.ceil(x), Math.ceil(y)]

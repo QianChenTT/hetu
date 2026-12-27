@@ -38,10 +38,11 @@ async function freePort(): Promise<number> {
 }
 
 // Starts a bench server of this worktree on a port where nothing listens, and resolves once that process has said it is
-// serving there, so a look run never reads a server it did not start, of this worktree or another
+// serving there, so a look run never reads a server it did not start, of this worktree or another. A HETU_BENCH_PAGE left
+// in the shell is not passed on, so a run reads the tree's page unless its test names a folder
 export async function startBench(env: Record<string, string> = {}): Promise<{ port: number, server: ChildProcess }> {
   const port = await freePort()
-  const server = spawn(process.execPath, ['bench/editor/serve.ts', String(port)], { cwd: repo, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, ...env } })
+  const server = spawn(process.execPath, ['bench/editor/serve.ts', String(port)], { cwd: repo, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, HETU_BENCH_PAGE: undefined, ...env } })
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
       server.kill()

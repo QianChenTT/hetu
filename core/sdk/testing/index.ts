@@ -22,7 +22,8 @@ import { type Plugin, run } from '../plugin.ts'
 import type { Transport } from '../transport.ts'
 import { FakeDrawer, type FakeFrame } from './drawer.ts'
 import { type FakeMode, holds, ModeGate, pairKey } from './gate.ts'
-import { memoryLock, MemoryHistory, MemoryStorage, MemoryLuoshu } from './providers.ts'
+import { MemoryLuoshu, MemoryStorage } from './memory.ts'
+import { memoryLock, MemoryHistory, versionOf } from './providers.ts'
 
 export { FakeDrawer, holds }
 export type { FakeFrame, FakeMode }
@@ -287,7 +288,7 @@ export class FakeCore {
     for (const [id, topics] of Object.entries(providers)) {
       if (!this.missing.has(id)) this.infos(id, { state: 'ready', place: 'host', incarnation: 1, serves: 'host', actions: {}, topics: [...topics] })
     }
-    this.memory = new MemoryLuoshu(async (path, from) => this.publish('luoshu.changed', path, from), options.latencyMs ?? 0)
+    this.memory = new MemoryLuoshu(versionOf, async (path, from) => this.publish('luoshu.changed', path, from), options.latencyMs ?? 0)
     this.storage = new MemoryStorage(options.latencyMs ?? 0)
     this.history = new MemoryHistory(this.memory.notes, options.latencyMs ?? 0)
     // lock.changed goes out through the router as the core wires it, to a plugin that reads the note

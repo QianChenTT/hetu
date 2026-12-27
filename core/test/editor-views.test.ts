@@ -77,6 +77,16 @@ describe('view instances', () => {
     expect(list.get('v1')?.runtimeTitle).toBe('Board: secret plans')
   })
 
+  it('drops a title set while running once its plugin stops, so the next run starts with the manifest\'s', () => {
+    const { list } = made()
+    list.connected('kanban', true)
+    list.title('kanban', 'v1', 'Board: secret plans')
+    list.ended('kanban')
+    expect(list.get('v1')).toMatchObject({ down: true, runtimeTitle: null })
+    list.connected('kanban', true)
+    expect(list.get('v1')).toMatchObject({ down: false, runtimeTitle: null })
+  })
+
   it('gives the layout a size on two axes as declared, and none for a view that says none', () => {
     const list = new ViewList(() => {})
     const size = { width: { min: 160, max: 400 }, height: { preferred: 200 } }

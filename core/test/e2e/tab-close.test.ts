@@ -101,7 +101,8 @@ describe('a note\'s tab', () => {
     await editor.keyboard.type('typed ')
     await editor.keyboard.press('ControlOrMeta+w')
     await until(async () => (await title(editor)) === 'No note open')
-    expect(await editor.locator('#empty').isVisible()).toBe(true)
+    // Laid with the next frame, after the title
+    await until(() => editor.locator('#empty').isVisible())
     expect(await row(editor).innerText()).toContain('a closed, its text is a draft')
     await editor.keyboard.press('ControlOrMeta+w')
     await openByHand(editor, 'a.md')
@@ -168,7 +169,9 @@ describe('a key still held as it closes a tab', () => {
     await editor.keyboard.type('x')
     await until(async () => (await shown(editor).innerText()).startsWith('x'))
     expect(await shown(editor).innerText()).toBe('xbeta')
-    expect(await noteTabTexts(editor)).toEqual(['a.md', 'b.md (unsaved)'])
+    // The tabs are drawn a frame after the note, so they are waited for. A tab a repeat closed never comes back, so with a
+    // second one gone they never read so
+    await until(async () => (await noteTabTexts(editor)).join() === 'a.md,b.md (unsaved)', 'the tabs a.md and b.md (unsaved)')
   })
 })
 
