@@ -1755,6 +1755,83 @@ describe('a view frame', () => {
 
   const focusOnTitle = (editor: Page) => editor.evaluate(() => document.activeElement?.id === 'title')
 
+  // The human pressed in kanban's frame, in the note and then in board's, so kanban's can take focus by itself for what
+  // is left of the 5 s its press lasts
+  const pressedInBoard = async (notes: Record<string, string> = { 'a.md': '' }) => {
+    const made = await framed(['kanban', 'board'], false, notes)
+    await open(made.editor, 'a.md')
+    await pressInFrame(made.editor, made.said)
+    await shown(made.editor).click()
+    return { ...made, pressBoard: () => pressInFrame(made.editor, made.said, 'board', 1) }
+  }
+  const keysHeard = async (said: (at?: number) => Promise<Said[]>) => [...await said(0), ...await said(1)].flatMap(data => data.key ?? [])
+  // Focus on the title and there to stay, the keys typed next in no frame and no note
+  const restsOnTitle = async ({ app, editor, said, dataDir }: Pick<Awaited<ReturnType<typeof pressedInBoard>>, 'app' | 'editor' | 'said' | 'dataDir'>) => {
+    await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
+    await until(() => focusOnTitle(editor))
+    await typeThroughMain(app, 'abc', 20)
+    // A key that reached a frame or the note late, or focus moved on, would show within this time, so 300 ms is given
+    await tick(300)
+    expect(await focusOnTitle(editor)).toBe(true)
+    expect(await keysHeard(said)).toEqual([])
+    expect(await noteLines(editor)).toEqual([''])
+    expect(await logged(dataDir, 'frame.focus-taken', { plugin: 'board' })).toBe(false)
+  }
+
+  it.each([
+    { steal: 20, hold: 0 },
+    { steal: 150, hold: 0 },
+    { steal: 20, hold: 300 },
+  ])('leaves focus on the title, the next keys in no frame and no note, when it takes it from another plugin\'s frame $steal ms after the human pressed there, the page held $hold ms, and is alone recorded (EP-23.58)', async ({ steal, hold }) => {
+    const made = await pressedInBoard()
+    await made.pressBoard()
+    await tell(made.workers[0]!, { steal })
+    if (hold > 0) await holdPage(made.editor, 0, hold)
+    await stealSaid(made.editor, made.said)
+    await restsOnTitle(made)
+  })
+
+  // The page stands still from before the press in board's frame until after kanban's took focus from it, so it never sees
+  // focus there and hears of the press only after
+  it.each([0, 80])('leaves focus on the title when it takes it from another plugin\'s frame the human pressed in while the page is held, main %i ms late, and is alone recorded (EP-23.58)', async late => {
+    const made = await pressedInBoard()
+    const at = await inRow(made.editor, 'board')
+    if (late > 0) await mainLate(made.app, late)
+    // The first take is 100 ms on, so the order is in the frame before it is due. The second comes well after the press
+    // and before the hold ends
+    await tell(made.workers[0]!, { turns: { start: Date.now() + 100, offset: 0, every: 1000, times: 2 } })
+    await until(async () => (await made.said()).some(data => data.tried === true))
+    await holdPage(made.editor, 0, 1600)
+    // Ends with focus in kanban's frame, taken from board's
+    await pressHeld(made.app, made.editor, at, 'kanban')
+    await until(async () => (await made.said(1)).some(data => data.opened === 'row-1'))
+    await restsOnTitle(made)
+  })
+
+  it('leaves focus to the note when it takes it from another plugin\'s frame the human typed in since the press there, and is alone recorded (EP-23.58)', async () => {
+    const { app, editor, workers, said, dataDir, pressBoard } = await pressedInBoard()
+    await pressBoard()
+    // The press lets the frame in and nothing marks the move done, so 300 ms is given before the key
+    await tick(300)
+    expect(await typeThroughMain(app, 'a', 0)).toEqual([])
+    await until(async () => (await keysHeard(said)).length === 1)
+    await tell(workers[0]!, { steal: 0 })
+    await stealSaid(editor, said)
+    await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
+    await until(() => focusIsInNote(editor))
+    expect(await logged(dataDir, 'frame.focus-taken', { plugin: 'board' })).toBe(false)
+  })
+
+  it('leaves focus on the title when it takes it after a press in another plugin\'s frame that opened a note and brought that frame none (EP-23.58)', async () => {
+    const made = await pressedInBoard({ 'a.md': '', 'b.md': '' })
+    await tell(made.workers[1]!, { openOnPress: 'b.md' })
+    await made.pressBoard()
+    await until(async () => (await noteTab(made.editor, 'b.md').count()) === 1)
+    await tell(made.workers[0]!, { steal: 0 })
+    await stealSaid(made.editor, made.said)
+    await restsOnTitle(made)
+  })
+
   it('is given focus back by its press, 450 ms late, with a note\'s tab closed meanwhile, and what is typed until then lands in no note', async () => {
     const { app, editor, said, dataDir } = await framed(['kanban'], false, { 'a.md': '', 'b.md': '' })
     await open(editor, 'a.md')
