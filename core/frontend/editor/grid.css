@@ -314,7 +314,7 @@ html[data-grid-drag="window"] * { cursor: grabbing !important; }
 .grid-block[data-carried] :is(.grid-name, .grid-owner), .grid-block-line[data-carried] :is(.grid-name, .grid-owner) { color: var(--t40); }
 
 /* What the map's keys do, over the blank foot of the blocks and above a strip along the end */
-.grid-hint { position: absolute; bottom: calc(var(--R) + 1ch); left: 50%; translate: -50%; max-width: 100%; padding: 0 1ch; border: 1px solid var(--t14); background: var(--g); color: var(--t70); white-space: nowrap; pointer-events: none; }
+.grid-hint { position: absolute; bottom: calc(var(--R) + 3ch); left: 50%; translate: -50%; max-width: 100%; padding: 0 1ch; border: 1px solid var(--t14); background: var(--g); color: var(--t70); white-space: nowrap; pointer-events: none; }
 
 /* What a drag of a window draws, over the lights. A window it fits as it is has a line of ink round it */
 .grid-carrying > * { position: absolute; box-sizing: border-box; }

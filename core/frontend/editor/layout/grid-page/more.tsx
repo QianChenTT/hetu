@@ -27,7 +27,8 @@ export function More({ view, tabs, more, ...shown }: Props) {
   const press = ({ nativeEvent }: MouseEvent) => {
     if (!nativeEvent.isTrusted) return
     keepHeldKey()
-    setOpen(!open)
+    if (open) close(true)
+    else setOpen(true)
   }
   const close = (refocus: boolean) => {
     setOpen(false)

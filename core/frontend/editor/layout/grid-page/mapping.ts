@@ -30,8 +30,9 @@ export class Mapping {
     lights.addEventListener('focusin', ({ target }) => {
       this.at = (target as Element).closest<HTMLElement>('[data-grid-block]')?.dataset.gridBlock ?? this.at
     })
-    // A press on what takes no focus, as between two blocks or on a button under the map, would leave the map's keys to nothing
-    lights.addEventListener('focusout', () => queueMicrotask(() => {
+    // A press on what takes no focus, as between two blocks or on a button under the map, would leave the map's keys to nothing, from
+    // a layer of the page's own over it too
+    document.addEventListener('focusout', () => queueMicrotask(() => {
       if (this.open && nowhere()) this.first(this.at)
     }))
   }
