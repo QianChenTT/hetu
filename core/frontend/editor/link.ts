@@ -20,7 +20,7 @@ type Heard = {
 // The calls plugins cause, by what they send, draw, bind and drag. The core drops what the window sends over its rate, so
 // these are paced and leave room for every other call, the human's own, which goes at once whatever waits
 const PLUGINS: ReadonlySet<string> = new Set([
-  'gate.reach', 'editor.image', 'core.views', 'editor.shortcuts', 'editor.viewKeys', 'editor.frame', 'editor.frameGone', 'editor.dragToken', 'editor.dropToken',
+  'gate.reach', 'editor.image', 'core.views', 'editor.shortcuts', 'editor.viewKeys', 'editor.frame', 'editor.frameGone', 'editor.dragToken',
 ])
 // They go at PACE a second after a burst of BURST, so at most both together in any second: four fifths of the rate
 const PACE = defaultLimits.messagesPerSecond * 0.4
@@ -29,8 +29,9 @@ const BURST = defaultLimits.messagesPerSecond * 0.4
 const MAX_WAITING = 1000
 const PUMP_MS = 20
 
-// A turn waiting for room: what it costs of it and what it does once it has it or can't wait
-type Turn = { cost: number, go: () => void, refuse: () => void }
+// A turn waiting for room: whether it is one asked by turn(), what it costs of the room and what it does once it has it or
+// can't wait
+type Turn = { open: boolean, cost: number, go: () => void, refuse: () => void }
 
 export class CoreLink {
   private readonly bridge: WindowBridge
@@ -52,8 +53,9 @@ export class CoreLink {
     this.bridge.listen(message => this.heard(message))
   }
 
-  // onBehalf names whom the window acts for, which the call's audit record keeps
-  call(action: string, args?: unknown, options: { onBehalf?: string } = {}): Promise<Reply> {
+  // onBehalf names whom the window acts for, which the call's audit record keeps. by is the plugin that caused the call,
+  // where its arguments don't name it
+  call(action: string, args?: unknown, options: { onBehalf?: string, by?: string } = {}): Promise<Reply> {
     const id = ++this.id
     const answered = new Promise<Reply>(resolve => this.pending.set(id, resolve))
     const message: Record<string, unknown> = { v: 1, kind: 'call', id, action, args }
@@ -61,8 +63,8 @@ export class CoreLink {
     if (!PLUGINS.has(action)) this.bridge.send(message)
     else {
       const { plugin } = (args ?? {}) as { plugin?: unknown }
-      this.paced(typeof plugin === 'string' ? plugin : '', {
-        cost: 1, go: () => this.bridge.send(message), refuse: () => this.settle(id, { ok: false, refusal: { code: 'throttled' } }),
+      this.paced(options.by ?? (typeof plugin === 'string' ? plugin : ''), {
+        open: false, cost: 1, go: () => this.bridge.send(message), refuse: () => this.settle(id, { ok: false, refusal: { code: 'throttled' } }),
       })
     }
     return answered
@@ -71,7 +73,17 @@ export class CoreLink {
   // Room for work a plugin causes that makes about cost calls which look like the human's, as opening a note does. False
   // when too much of the plugin's waits already
   turn(plugin: string, cost: number): Promise<boolean> {
-    return new Promise(resolve => this.paced(plugin, { cost, go: () => resolve(true), refuse: () => resolve(false) }))
+    return new Promise(resolve => this.paced(plugin, { open: true, cost, go: () => resolve(true), refuse: () => resolve(false) }))
+  }
+
+  // The plugin ended, so the turns it waits for come to nothing. The page's own calls about it go on
+  ended(plugin: string): void {
+    const own = this.waiting.get(plugin)
+    if (own === undefined) return
+    const calls = own.filter(turn => !turn.open)
+    if (calls.length > 0) this.waiting.set(plugin, calls)
+    else this.waiting.delete(plugin)
+    for (const turn of own) if (turn.open) turn.refuse()
   }
 
   private paced(plugin: string, turn: Turn): void {

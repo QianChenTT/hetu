@@ -122,6 +122,7 @@ export class Drawer {
   private readonly composeHold: ComposeHold
   // The shortcuts main was told last, as JSON
   private toldShortcuts = '[]'
+  private tellingShortcuts = false
   readonly ui: UiPort
 
   // mac says Mod is Cmd, as the page names keys. timer runs a function after a wait. later runs the timers a held edit is refused by, on the clock's time
@@ -377,13 +378,19 @@ export class Drawer {
     }).sort()
   }
 
-  // Main told the shortcuts it takes out of plugins' frames, whose keys the page never hears, whenever they changed
+  // Main told the shortcuts it takes out of plugins' frames, whose keys the page never hears, whenever they changed. One
+  // at a time, so keys bound again and again are told as they stand once the last was answered
   tellShortcuts(): void {
+    if (this.tellingShortcuts) return
     const keys = this.shortcutKeys()
     const text = JSON.stringify(keys)
     if (text === this.toldShortcuts) return
     this.toldShortcuts = text
-    void this.link.call('editor.shortcuts', { keys })
+    this.tellingShortcuts = true
+    void this.link.call('editor.shortcuts', { keys }).then(() => {
+      this.tellingShortcuts = false
+      this.tellShortcuts()
+    })
   }
 
   // A shortcut main took out of a plugin's frame. It opens its view or nothing: a key that is only a binding by now fires
@@ -473,6 +480,7 @@ export class Drawer {
     conn.port.onmessage = null
     conn.port.close()
     this.ui.ended(conn.plugin)
+    this.link.ended(conn.plugin)
     this.endClick(conn.plugin)
     for (const id of conn.marked) this.find(id)?.clearMarks(conn.plugin)
     conn.marked.clear()

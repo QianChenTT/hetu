@@ -185,7 +185,11 @@ export class UiPort {
     // A real read only, so a note a plugin opens is never one ui.read reaches through a list grant or its own
     if (!reach.read) throw new Refusal('not-granted')
     // One behind the human's click goes as the human's own do
-    if (clicked === null && !(await this.options.turn(owner))) throw new Refusal('throttled')
+    if (clicked === null) {
+      const ends = this.ends.get(owner)
+      if (!(await this.options.turn(owner))) throw new Refusal('throttled')
+      if (this.ends.get(owner) !== ends) throw new Refusal('stopped')
+    }
     // And on where the note is, so a spelling through a link into a folder the plugin can't read opens nothing. It
     // answers as an open whose read failed does, so the plugin can't tell whether a note is there
     await this.options.hooks.open(path, this.resolvedReads(owner), clicked)
