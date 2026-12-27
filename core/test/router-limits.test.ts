@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { coreModuleIds, doorId } from '../api/ids.ts'
 import { defaultLimits } from '../api/limits.ts'
 import { Limits } from '../backend/router/limits.ts'
 import { createFloodControl } from '../backend/flood-control/flood-control.ts'
@@ -15,6 +16,18 @@ describe('limits', () => {
     const limits = human({})
     expect(limits.of('search', 'callsInFlight')).toBe(defaultLimits.callsInFlight)
     expect(limits.of(null, 'messagesPerSecond')).toBe(1000)
+  })
+
+  it('gives a plugin 30 s to start and the core\'s modules and the door 10 s, since hetu waits for those', () => {
+    expect(human({}).of('search', 'readyMs')).toBe(30_000)
+    for (const id of [...coreModuleIds, doorId]) expect(human({}).of(id, 'readyMs')).toBe(10_000)
+    // Any other limit of a module is the one every plugin has
+    expect(human({}).of('exec', 'callsInFlight')).toBe(defaultLimits.callsInFlight)
+  })
+
+  it('takes the human\'s start time for all for a core module too', () => {
+    expect(human({ all: { readyMs: 60_000 } }).of('gate', 'readyMs')).toBe(60_000)
+    expect(human({ all: { readyMs: 5000 } }).of('gate', 'readyMs')).toBe(5000)
   })
 
   it('takes the human\'s value for the plugin over the one for all, raising or lowering, and only the one for all for a window', () => {
