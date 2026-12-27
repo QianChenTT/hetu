@@ -25,6 +25,8 @@ export class Notes extends DraftSpace {
   private readonly tell: (notice: NoteNotice, over?: NoteNotice) => boolean
   private readonly clock: () => number
   private readonly byPath = new Map<string, string>()
+  // Each path a tab has been on since the page loaded, which a start opens no more
+  private readonly tabbed = new Set<string>()
   private readonly opening = new Map<string, Promise<string>>()
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
   // The notes whose last save answered locked and that no take over has started on since
@@ -117,6 +119,7 @@ export class Notes extends DraftSpace {
   private add(read: Read, key: string, goneKey: string): OpenNote {
     const instance = `n${++this.n}`
     this.editors.create(instance, read.text, read.path)
+    this.tabbed.add(read.path)
     const note: OpenNote = {
       instance, path: read.path, key, goneKey, version: read.version, told: null, dirty: false, changes: 0, kept: 0, reloads: 0, changedAt: 0, edits: new Set(), draft: null, saving: null,
       draftFrom: null, loose: false, stored: null, left: [], notSaved: null, changedOutside: null, unkept: null, unsaid: null, answers: [], apart: true, gone: false,
@@ -137,7 +140,7 @@ export class Notes extends DraftSpace {
       offerOpen: async path => {
         const held = this.byPath.get(path)
         if (held !== undefined) await this.offerUnread(this.opened.get(held)!)
-        return this.holds(path)
+        return this.tabbed.has(path)
       },
       open: (path, here, leave) => this.open(path, here, leave),
       openGone: path => this.openGone(path),
@@ -609,6 +612,7 @@ export class Notes extends DraftSpace {
     this.moves.set(note.instance, (this.moves.get(note.instance) ?? 0) + 1)
     this.byPath.delete(from)
     this.byPath.set(to, note.instance)
+    this.tabbed.add(to)
     note.path = to
     note.left.push(from)
     const wasGone = note.gone

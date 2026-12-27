@@ -1,6 +1,5 @@
 import { FewAtOnce } from '../lib/few-at-once.ts'
 import type { Draft } from './drafts.ts'
-import { OPEN_CALLS } from './link.ts'
 import { NoteRefused, type Read } from './note-types.ts'
 
 // The notes a start opens: each one holding a draft, with it offered, kept apart from the notes' own reads and saves
@@ -9,6 +8,12 @@ import { NoteRefused, type Read } from './note-types.ts'
 const OPENS = 4
 // What reading a note's drafts asks the core, under each of their keys
 const KEY_CALLS = 4
+// What opening one asks: its read, then its keys again
+const OPEN = 1 + KEY_CALLS
+// What one whose draft is the note's own text asks on top, to drop it
+const LANDED = 3
+// What one whose note is not there asks on top, to take its draft aside and offer it on a gone tab
+const GONE = 5
 
 // Why a start leaves a note unopened: its draft is the note's own text
 export const landedDraft = new NoteRefused('landed')
@@ -22,7 +27,8 @@ export type StartParts = {
   list(): Promise<ReadonlySet<string> | null>
   keptFor(path: string): Promise<Draft[] | null>
   unlist(path: string): Promise<void>
-  // Offers the draft on the tab open at the path, when it couldn't be read before. True when a tab is on the path
+  // Offers the draft on the tab open at the path, when it couldn't be read before. True when a tab is or was on the path,
+  // whose note the human may since have closed, renamed or deleted
   offerOpen(path: string): Promise<boolean>
   open(path: string, here: (resolved: string) => Promise<boolean>, leave: (read: Read) => Promise<boolean>): Promise<string>
   openGone(path: string): Promise<string | null>
@@ -75,7 +81,7 @@ export class StartNotes {
     const opened: (string | null | undefined)[] = found.map(() => undefined)
     let told = false
     await Promise.all(found.map(({ path, kept }, n) => this.opens.run(async () => {
-      await this.parts.turn(OPEN_CALLS)
+      await this.parts.turn(OPEN)
       opened[n] = await this.reopenOne(path, kept, refused)
       const last = opened.find(instance => instance !== null)
       if (told || last == null) return
@@ -84,17 +90,24 @@ export class StartNotes {
     })))
   }
 
-  // A path open already is left to its tab, which is offered a draft it couldn't read. One whose only draft is the
-  // note's own text stays closed and one whose note is not there opens as a gone tab
+  // A path a tab is or was on is left alone, an open tab there offered a draft it couldn't read. One whose only draft is
+  // the note's own text stays closed and one whose note is not there opens as a gone tab
   private async reopenOne(path: string, kept: readonly Draft[], refused: string[]): Promise<string | null> {
     if (await this.parts.offerOpen(path)) return null
     // A path that resolves to another one is no longer where the note is
     let elsewhere = false
     const here = async (resolved: string) => !(elsewhere = resolved !== path)
-    const leave = async ({ text }: Read) => kept.length === 1 && kept[0]!.text === text && this.parts.dropLanded(path, text)
-    return this.parts.open(path, here, leave).catch((err: unknown) => {
+    const leave = async ({ text }: Read) => {
+      if (kept.length !== 1 || kept[0]!.text !== text) return false
+      await this.parts.turn(LANDED)
+      return this.parts.dropLanded(path, text)
+    }
+    return this.parts.open(path, here, leave).catch(async (err: unknown) => {
       if (err === landedDraft) return null
-      if (elsewhere || (err as NoteRefused).code === 'not-found') return this.parts.openGone(path)
+      if (elsewhere || (err as NoteRefused).code === 'not-found') {
+        await this.parts.turn(GONE)
+        return this.parts.openGone(path)
+      }
       refused.push(path)
       return null
     })
