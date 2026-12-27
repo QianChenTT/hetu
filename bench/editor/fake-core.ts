@@ -2,6 +2,7 @@
 // storage (core/sdk/testing/memory.ts) behind the bench's own grants, the locks a state sets, each plugin's grants read from its manifest and the answers the page asks for. No
 // DOM, so a test runs it. A call it doesn't model is refused `unavailable` with the reason `unmodelled` and told to
 // `onUnmodelled`, never guessed at. README.md lists what each answer is copied from and what is made up
+import { providerActions } from '../../core/api/actions.ts'
 import type { Caller } from '../../core/api/envelope.ts'
 import type { Call, ProviderRefusal } from '../../core/api/policy-jobs.ts'
 import { compileScopes } from '../../core/api/scope.ts'
@@ -290,7 +291,9 @@ export class FakeCore {
         break
       }
       case 'luoshu.list':
-        made = { ...call({ folder: text('folder'), after: text('after') }), canList: path => reads(path) || this.matches(caller, 'luoshu.list', path) }
+        // An empty folder or one ending in a slash is refused by the core's schema
+        if (!providerActions['luoshu.list'].args.safeParse(args ?? {}).success) return bad
+        made = { ...call(args ?? {}), canList: path => reads(path) || this.matches(caller, 'luoshu.list', path) }
         break
       case 'luoshu.write': {
         const path = text('path')

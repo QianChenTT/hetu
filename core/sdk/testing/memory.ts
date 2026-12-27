@@ -25,7 +25,8 @@ export class MemoryLuoshu implements Provider {
   private readonly latencyMs: number
   // The most names one listing answers, LIST_PAGE but in tests
   private readonly pageSize: number
-  // The hash of a note's text. A browser's answers later than node's
+  // The hash of a note's text. A browser's answers later than node's. One that answers at once is never awaited, so an
+  // answer takes the turns a plugin's test may count. After one that answers later, a note changed meanwhile is stale
   private readonly version: VersionOf
   private inFlight = 0
   private peak = 0
@@ -78,12 +79,13 @@ export class MemoryLuoshu implements Provider {
     const current = this.notes.get(path)
     if (call.action === 'luoshu.read') {
       if (current === undefined) throw { code: 'not-found' }
-      return { text: current, version: await this.version(current), path }
+      const version = this.version(current)
+      return { text: current, version: typeof version === 'string' ? version : await version, path }
     }
     if (call.action === 'luoshu.remove') {
       if (current === undefined) throw { code: 'not-found' }
-      const held = this.versionHeld(path, current)
-      if (prepared.baseVersion !== (typeof held === 'string' ? held : await held)) throw { code: 'stale' }
+      const held = this.version(current)
+      if (prepared.baseVersion !== (typeof held === 'string' ? held : await held) || this.notes.get(path) !== current) throw { code: 'stale' }
       this.notes.delete(path)
       await this.changed(path)
       return null
@@ -100,23 +102,13 @@ export class MemoryLuoshu implements Provider {
     }
     if (call.action !== 'luoshu.write') throw { code: 'not-found' }
     const base = prepared.baseVersion
-    const held = current === undefined ? undefined : this.versionHeld(path, current)
-    if (base !== (typeof held === 'object' ? await held : held)) throw { code: 'stale' }
+    const held = current === undefined ? undefined : this.version(current)
+    if (base !== (typeof held === 'object' ? await held : held) || this.notes.get(path) !== current) throw { code: 'stale' }
     const { text } = call.args as { text: string }
     this.notes.set(path, text)
     await this.changed(path)
-    return { version: await this.version(text) }
-  }
-
-  // The version of the text a change is judged against. A hash that answers later leaves a turn in which another call
-  // may change the note, which is then stale. One that answers at once costs no turn
-  private versionHeld(path: string, current: string): string | Promise<string> {
-    const version = this.version(current)
-    if (typeof version === 'string') return version
-    return version.then(made => {
-      if (this.notes.get(path) !== current) throw { code: 'stale' }
-      return made
-    })
+    const version = this.version(text)
+    return { version: typeof version === 'string' ? version : await version }
   }
 
   // Every note under folder at any depth, the whole luoshu with none, in code-unit order after the name given. Only
