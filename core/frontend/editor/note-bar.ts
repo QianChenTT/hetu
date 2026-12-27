@@ -1,7 +1,7 @@
 // The note bar's words and buttons for a notice about the note on screen, kept apart from the DOM so it runs in tests.
 // The core layer draws the text as text and a button for each action
 import { quotedPath } from '../../api/trusted.ts'
-import type { NoteNotice, OutsideNotice } from './note-types.ts'
+import type { NoteNotice, OutsideNotice, RefusedNotice } from './note-types.ts'
 
 export type NoteAction = 'restore' | 'discard' | 'reload' | 'keep-mine' | 'dismiss' | 'take-over'
 
@@ -40,6 +40,13 @@ function draftText(unkept: true | undefined): string {
   return unkept === true ? 'Your text couldn\'t be kept as a draft' : 'Your text is kept as a draft'
 }
 
+// A refused save says whether its text is kept, when it had any unsaved. Of a note past the size the refusal says it
+function refusedText({ code, reason, save, clean, unkept }: RefusedNotice): string {
+  if (save !== true || reason === 'too-large') return refusalText(code, reason)
+  const why = code === 'throttled' ? 'hetu is busy, so this note wasn\'t saved. Save it again in a moment' : refusalText(code, reason)
+  return clean === true && unkept !== true ? why : `${why}. ${draftText(unkept)}`
+}
+
 function outsideText({ clean, unkept }: OutsideNotice): string {
   const when = clean === true ? 'you were typing' : 'it has unsaved text'
   const kept = clean === true ? 'Reload takes the new text, Keep mine keeps yours' : 'Reload keeps your text as a draft'
@@ -69,6 +76,6 @@ export function noteBar(notice: NoteNotice): { text: string, actions: NoteAction
     case 'gone':
       return { text: `This note was moved or deleted, so this tab can't save it${notice.kept ? '. Your text is kept as a draft' : ''}`, actions: ['dismiss'] }
     case 'refused':
-      return { text: refusalText(notice.code, notice.reason), actions: ['dismiss'] }
+      return { text: refusedText(notice), actions: ['dismiss'] }
   }
 }
