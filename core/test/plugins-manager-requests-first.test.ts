@@ -63,7 +63,7 @@ describe('Requests tells the host when the request first in line changes', () =>
     const { requests, seen } = fake()
     const first = idOf(requests.raise(skip, null, 16))
     expect(seen.first).toBe(1)
-    await requests.confirm(first, {})
+    await requests.confirm(first, { press: { request: first, seenMs: 0, draw: 1 }, draw: 1 })
     expect(seen.first).toBe(2)
     expect(requests.pending()).toEqual([])
   })

@@ -21,8 +21,9 @@ export type AuditLog = {
   readonly healthy?: boolean
 }
 
-// The one EventLog boot opened as recording holds it
-export type CoreLog = CoreRecordLog & AuditLog
+// The one EventLog boot opened as recording holds it. lookAgain has the next append look at the file at once after a
+// failure, where the log would refuse it for a while. A log that never refuses that way has none
+export type CoreLog = CoreRecordLog & AuditLog & { lookAgain?(): void }
 
 // What became of one core record: on disk, not taken while the human turned recording off, or lost: dropped from a
 // full backlog, refused by the log, still waiting when the lane closed or thrown on by recording
@@ -50,7 +51,8 @@ export type Recording = {
   call(record: CallRecord, coalesce: boolean): void
   // The log has failed: the oldest record the audit queue holds waited logFailMs unwritten. Never while recording is off
   failing(): boolean
-  // Writes what the audit queue and the backlog hold, for a log that came back and for Quit. Never throws
+  // Writes what the audit queue and the backlog hold, for a log that came back and for Quit. What the log refused gets
+  // one more look at its file, until close and while recording is on. Never throws
   flush(): Promise<void>
   // Writes what waits within ms and gives back how many records still wait. Nothing more is written until recording
   // is off or resume is called, so switching it off writes its own record last
