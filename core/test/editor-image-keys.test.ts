@@ -15,7 +15,7 @@ const WORD_ON = { key: 'Delete', altKey: true }
 // The text before and after the caret at |, with the picture marked and what is between ~ hidden, once the key was pressed
 async function after(given: string, key: KeyboardEventInit): Promise<string> {
   const caret = given.replaceAll('~', '').indexOf('|')
-  const parts = given.replace('|', '').split('~')
+  const parts = given.replaceAll('|', '').split('~')
   const text = parts.join('')
   const marks: Mark[] = [{ kind: 'image', from: text.indexOf(PIC), to: text.indexOf(PIC) + PIC.length }]
   let at = 0
