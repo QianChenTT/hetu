@@ -67,7 +67,6 @@ export function themeVariables(tokens: Tokens): Record<string, string> {
 
 // The editor's text against its background keeps WCAG's 4.5 to 1, else both fall back to hetu's own
 export const MIN_CONTRAST = 4.5
-export const DEFAULT_EDITOR_COLORS = Object.freeze({ fg: '#1f1f1f', bg: '#ffffff' })
 
 function channels(hex: string): [number, number, number] {
   const digits = hex.slice(1)
@@ -89,13 +88,14 @@ export function contrast(a: string, b: string): number {
   return (high + 0.05) / (low + 0.05)
 }
 
-// The editor's colors under a theme. The general colors stand in for the editor's own
-export function editorColors(tokens: Tokens): { ok: boolean, fg: string, bg: string } {
+// The editor's colors under a theme. The general colors stand in for the editor's own, and own, hetu's colors in the
+// look the window draws, for what the theme leaves out or gets wrong
+export function editorColors(tokens: Tokens, own: Readonly<{ fg: string, bg: string }>): { ok: boolean, fg: string, bg: string } {
   const fg = tokens['color-editor-fg'] ?? tokens['color-fg']
   const bg = tokens['color-editor-bg'] ?? tokens['color-bg']
-  if (fg === undefined && bg === undefined) return { ok: true, ...DEFAULT_EDITOR_COLORS }
-  const pair = { fg: fg ?? DEFAULT_EDITOR_COLORS.fg, bg: bg ?? DEFAULT_EDITOR_COLORS.bg }
-  return contrast(pair.fg, pair.bg) >= MIN_CONTRAST ? { ok: true, ...pair } : { ok: false, ...DEFAULT_EDITOR_COLORS }
+  if (fg === undefined && bg === undefined) return { ok: true, ...own }
+  const pair = { fg: fg ?? own.fg, bg: bg ?? own.bg }
+  return contrast(pair.fg, pair.bg) >= MIN_CONTRAST ? { ok: true, ...pair } : { ok: false, ...own }
 }
 
 // The color links in the editor are drawn in: the theme's accent while it keeps 4.5 to 1 against the editor's
@@ -240,7 +240,6 @@ export type UiNode = Common & (
   | { kind: 'editor', instance: string }
   | { kind: 'title', of: string }
 )
-export type NodeKind = UiNode['kind']
 
 // The kinds and properties only the layout may place
 export const layoutKinds: ReadonlySet<string> = new Set(['slot', 'editor', 'title'])
@@ -532,7 +531,8 @@ const drawerCall = z.discriminatedUnion('verb', [...bridgeCall.options, ...uiCal
 export type DrawerCall = z.infer<typeof drawerCall>
 const checked = plain(drawerCall, defaultLimits.argumentBytes)
 
-// A message from a plugin's port as the drawer reads it: an editor bridge call or a ui call, null for anything else
+// A message from a plugin's port as the drawer reads it: an editor bridge call or a ui call, null for anything else. The
+// relay has already held the text to the plugin's cap
 export function parseDrawerCall(text: string): DrawerCall | null {
   let value: unknown
   try {
@@ -587,14 +587,3 @@ export type UiEvent = { v: typeof VERSION, kind: 'event' } & (
   | { topic: 'view.resized', instance: string, node: string, sizes: number[] }
 )
 export type UiTopic = UiEvent['topic']
-
-// What each ui verb answers with
-export type UiResults = {
-  'view.open': { instance: string }
-  'view.close': null
-  'view.title': null
-  'view.draw': null
-  'view.post': null
-  'view.bind': null
-  'editor.open': null
-}

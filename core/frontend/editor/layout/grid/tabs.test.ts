@@ -150,7 +150,7 @@ describe('the start layout', () => {
     images: { width: { min: 160 }, height: { min: 120 } },
   }
   const of = (key: Key): Size => (key === EDITOR ? sizeOf(EDITOR) : sizes[key] ?? {})
-  const views = ['search', 'images', 'history', 'files', 'footnotes', 'links'].map(key => ({ key, priority: key === 'search' ? 5 : null, side: key === 'links' || key === 'history' ? 'right' as const : 'left' as const }))
+  const views = ['search', 'images', 'history', 'files', 'footnotes', 'links'].map(key => ({ key, priority: key === 'search' ? 5 : null, side: key === 'links' || key === 'history' ? 'right' as const : key === 'images' || key === 'footnotes' ? 'under' as const : 'left' as const }))
 
   it('one window under the note, one left, the right views their own when the note keeps 640', () => {
     const made = startLayout(views, of, { width: 1280, height: 776 })
@@ -164,5 +164,10 @@ describe('the start layout', () => {
     const made = startLayout(views, of, { width: 1100, height: 776 })
     expect(made.root).toEqual(row(tabbed('search', 'search', 'files', 'history', 'links'), column(leaf(EDITOR), tabbed('footnotes', 'footnotes', 'images'))))
     expect(fit(made, of, { width: 1100, height: 776 }).queued).toEqual([])
+  })
+
+  it('goes by the side a view names and by no height it declares', () => {
+    const named = [{ key: 'footnotes', priority: null, side: 'right' as const }, { key: 'files', priority: null, side: 'under' as const }]
+    expect(startLayout(named, of, { width: 1280, height: 776 }).root).toEqual(row(column(leaf(EDITOR), leaf('files')), leaf('footnotes')))
   })
 })

@@ -52,18 +52,6 @@
     },
     {
       "files": [
-        "core/api/editor.ts",
-        "core/api/ui.ts"
-      ],
-      "hash": "71b052d622096ade",
-      "at": [
-        "core/api/editor.ts:131-142",
-        "core/api/ui.ts:519-534"
-      ],
-      "judged": "not yet"
-    },
-    {
-      "files": [
         "core/api/scope.ts",
         "core/api/scope.ts"
       ],
@@ -253,18 +241,6 @@
         "core/backend/modules/modules.ts:6-11"
       ],
       "judged": "Two files import the same types, which is the shape of the language"
-    },
-    {
-      "files": [
-        "core/backend/plugins-manager/requests.ts",
-        "core/backend/plugins-manager/requests.ts"
-      ],
-      "hash": "53ae8bfbeb5ba176",
-      "at": [
-        "core/backend/plugins-manager/requests.ts:220-224",
-        "core/backend/plugins-manager/requests.ts:302-308"
-      ],
-      "judged": "One drops requests whose time ran out and the other requests a change made pointless, each with its own record"
     },
     {
       "files": [

@@ -64,7 +64,7 @@ export const START_QUEUE_WAIT = lockWaits({ APP_STARTED, DRIVEN_TEST }).queue
 // How long a quit may take before it counts as hung and the app is killed. It bounds a quit, which is a few seconds
 // of work, not a start. A slow quit on a loaded machine is a finding for the timing lane and is not loosened for
 export const QUIT_HANG = 20_000
-// What a run whose quit hung fails with, once its app is killed. A public log prints it up to how far the quit got
+// What a run whose quit hung fails with, once its app is killed
 export const hungQuit = (reached: string, last: string) => new Error(`the quit took over ${QUIT_HANG / 1000} s and the app was killed: ${reached}. The log's last records: ${last}`)
 
 // Playwright's close() asks main for app.quit() and waits for the process to exit with no limit of its own, so a quit
@@ -430,7 +430,8 @@ export async function start(context: TestContext, options: Options = {}): Promis
   // A first run on the install route leaves the install to the test
   const leftToTest = route === 'install' && options.firstRun === true
   if (route === 'install' && !leftToTest) await installThroughTrusted(instance, installed.zip, ids)
-  if (!leftToTest) await pluginsStarted(data, [...ids, ...Object.keys(tests)], before, starts)
+  // Installed after core.ready, a plugin may still take all of its readyMs, which SETTLED is under
+  if (!leftToTest) await pluginsStarted(data, [...ids, ...Object.keys(tests)], before, starts, route === 'install' ? APP_STARTED : SETTLED)
   return instance
 }
 
@@ -583,8 +584,7 @@ const startsOf = (records: readonly Logged[], id: string) => records.filter(reco
 
 // Waits until each of ids has logged plugin.started since before, the log as read ahead of the launch. core.ready is
 // logged over a plugin that failed to start too, and on the install route before any plugin is in, so neither it nor
-// the plugin folders say which plugins run. The failure says how far each one missing got. A public log prints it, so it
-// holds ids, hetu's own codes and plain words only
+// the plugin folders say which plugins run. The failure says how far each one missing got
 export async function pluginsStarted(data: string, ids: readonly string[], before: readonly Logged[], starts: Pick<Starts, 'worker' | 'stoodStill'>, ms = SETTLED): Promise<void> {
   let missing = ids
   let records: readonly (Logged & Stamp)[] = []

@@ -1,76 +1,32 @@
-// What a tier 0 run says where its log is public: each test's title, state and time, where in hetu's own code a failure
-// stands and a message only when its first line is of a kind hetu's own code writes. Anything else in a failure (page
-// text, an element's markup, a page's stack) may come from the plugins and is withheld
+// What a tier 0 run says where its log is public: each test's title, state and time, and for a failure its whole message,
+// its cause's and where in hetu's own code it stands. A message may hold text of a page or a plugin, so it is printed as
+// lines GitHub's runner reads no command in, and cut where it runs long
+import { stripVTControlCharacters } from 'node:util'
 import type { Report } from './faults/outcome.ts'
-import { REACHED_WORDS } from './quit-reached.ts'
 import type { StartTime } from './start-reached.ts'
 import type { Sample, Summary } from './timing.ts'
 
-const plain = '(?:[+-]?\\d+(?:\\.\\d+)?|true|false|null|undefined|\\[\\]|\'\'|"")'
-// Every sentence focusWords in journeys/steps.ts can say, each phrase spelled out and a plugin id held to the grammar in
-// api/ids.ts, up to the comparison vitest adds, so no other word gets through
-const id = '[a-z0-9]+(?:[_-][a-z0-9]+)*'
-const note = 'in the note in front|in a note not in front'
-const window = 'the (?:editor|trusted) window'
-const FOCUS = new RegExp(`^D-746: focus is (?:${[
-  'unknown, main names no editor window',
-  'in no frame of the editor window',
-  `in the editor page (?:${note}|on the note's title|on nothing in it|which could not be read|on another part of it)`,
-  `in Files for main and (?:${note}|nowhere else) for the page`,
-  'in a frame of no plugin',
-  `in (?:a|another) frame of ${id}`,
-].join('|')}), the system has it in (?:no window of hetu|${window}(?: and ${window})?), hetu(?:${[
-  '\'s log could not be read',
-  ' logged no frame\\.focus-taken',
-  ` logged frame\\.focus-taken for (?:${id}|no plugin)(?:, (?:${id}|no plugin))*`,
-].join('|')})(?=: expected )`)
+// The most of one message printed, so a dump of a page's elements doesn't bury the run
+const LINES = 60
+const CHARACTERS = 6000
 
-// Words the harness's and Playwright's own code write, with no text read from a page
-const PUBLIC = [
-  /^Test timed out in \d+ms/,
-  /^[\w.]+: (?:Timeout \d+ms exceeded|Target page, context or browser has been closed|Process failed to launch!)/,
-  /^waited [\d.]+ s for [\w ,/'-]+$/,
-  /^waited [\d.]+ s for \w+\.lock/,
-  /^waited [\d.]+ s for hetu:\/\/(?:editor|trusted)\/$/,
-  /^main (?:dropped|never heard) the click on hetu:\/\/(?:editor|trusted)\/$/,
-  /^main heard the click at \{[-\w":,.]+\} on the page, not at \{[-\w":,.]+\}$/,
-  /^main heard the click but the target got \d pointerdown and \d pointerup/,
-  /^main heard [a-zA-Z, ]+ for one click on hetu:\/\/(?:editor|trusted)\/$/,
-  /^the target (?:stayed disabled|never held still|left the page)/,
-  /^the action never landed$/,
-  /^the places showing hetu's state disagree:$/,
-  /^a read failed: /,
-  /^Search found nothing for Migrated/,
-  FOCUS,
-  /^a harness miss: /,
-  /^pressed 3 times and never saw [\w ,'-]+(?=\. The page shows)/,
-  /^a (?:cold|warm) run timed [\w ,]+/,
-  new RegExp(`^the quit took over 20 s and the app was killed: ${REACHED_WORDS}(?=\\. The log's last records: )`),
-  /^(?:cold|warm)\.\w+: /,
-  new RegExp(`^expected ${plain} (?:not )?to (?:be|equal|deeply equal|strictly equal|be (?:greater|less) than(?: or equal to)?|be at (?:least|most)) ${plain}(?: //|$)`),
-]
-
-// The system calls Node's own file errors name. One is printed from this list and never from the message, which may hold
-// plugin text
-const CALLS = [
-  'access', 'chmod', 'close', 'copyfile', 'fstat', 'fsync', 'ftruncate', 'futime', 'link', 'lstat', 'mkdir', 'mkdtemp',
-  'open', 'opendir', 'read', 'readlink', 'realpath', 'rename', 'rm', 'rmdir', 'scandir', 'stat', 'symlink', 'unlink', 'utime', 'watch', 'write',
-]
-
-// What its kind matched of a message's first line, or that the line is withheld, with the system error code it names and
-// the system call that failed
-export function publicMessage(message: string): string {
-  const line = (message.replace(/\u001b\[[0-9;]*m/g, '').split('\n')[0] ?? '').replace(/^\w*Error: /, '').trim()
-  for (const kind of PUBLIC) {
-    const match = kind.exec(line)
-    if (match !== null) return match[0].trim()
+// A message's lines as a public log holds them, without the stack's frames at its end. The runner ends a line at a
+// carriage return too, and reads `::name::` at a line's start past any spaces and `##[name]` anywhere in it, so every
+// line starts with a bar and no `##[` is left. Colour codes go first, as one inside `##[` would hide it from that
+export function publicText(message: string): string[] {
+  const all = stripVTControlCharacters(message).split(/\r\n|\r|\n/)
+  while (all.length > 1 && /^(?:\s+at .*)?$/.test(all.at(-1)!)) all.pop()
+  const kept: string[] = []
+  let room = CHARACTERS
+  for (const line of all.slice(0, LINES)) {
+    if (room <= 0) break
+    kept.push(line.slice(0, room))
+    room -= line.length
   }
-  const code = /\b(?:E[A-Z]{3,12}|ERR_[A-Z_]+)\b(?=[:, ])/.exec(line)?.[0]
-  if (code === undefined) return 'message withheld, it may hold plugin text'
-  // Node writes a file error as "EBUSY: resource busy or locked, unlink 'the path'", with no path for a call on an open file
-  const named = /^E[A-Z]{3,12}: [a-z][a-z ()/-]*, ([a-z]+)(?: '|$)/.exec(line)?.[1]
-  const call = CALLS.find(known => known === named)
-  return `message withheld, it may hold plugin text (${code}${call === undefined ? '' : `, ${call}`})`
+  const lines = all.length - kept.length
+  const characters = all.join('').length - kept.join('').length
+  const cut = lines + characters > 0 ? [`cut here, ${lines} more lines and ${characters} more characters`] : []
+  return [...kept, ...cut].map(line => `| ${line.replaceAll('##[', '## [')}`)
 }
 
 // The places in hetu's own code a stack names, at most 4, each a path in the repo with its line
@@ -79,7 +35,20 @@ export function publicPlaces(stack: string): string[] {
   return [...new Set([...places].map(([, file, line]) => `${file!.replaceAll('\\', '/')}:${line}`))].slice(0, 4)
 }
 
-type Timed = { testResults: (Report['testResults'][number] & { assertionResults: { duration?: number | null }[] })[] }
+// meta.causes is what cause-reporter.ts adds, each at its error's place among the failure messages
+type Timed = { testResults: (Report['testResults'][number] & { assertionResults: { duration?: number | null, meta?: { causes?: (string | null)[] } }[] })[] }
+type Result = Timed['testResults'][number]['assertionResults'][number]
+
+const indented = (lines: readonly string[], by: string) => lines.map(line => `${by}${line}`)
+
+const failureLines = ({ failureMessages = [], meta }: Result) => failureMessages.flatMap((message, at) => {
+  const cause = meta?.causes?.[at]
+  return [
+    ...indented(publicText(message), '    '),
+    ...typeof cause === 'string' ? ['    caused by:', ...indented(publicText(cause), '    ')] : [],
+    ...indented(publicPlaces(message), '      '),
+  ]
+})
 
 // A pass's lines and why it can't count as passed. A skipped test checked nothing, so it is a problem unless allowed
 export function publicReport(report: Timed, allowSkips: boolean): { lines: string[], problems: string[] } {
@@ -93,11 +62,11 @@ export function publicReport(report: Timed, allowSkips: boolean): { lines: strin
       const state = test.status === 'passed' || test.status === 'failed' ? test.status : 'skipped'
       count[state]++
       lines.push(`  ${state}: ${test.title ?? test.fullName} (${((test.duration ?? 0) / 1000).toFixed(1)} s)`)
-      if (state === 'failed') for (const message of test.failureMessages ?? []) lines.push(`    ${publicMessage(message)}`, ...publicPlaces(message).map(place => `      ${place}`))
+      if (state === 'failed') lines.push(...failureLines(test))
     }
     if (file.status === 'failed' && !file.assertionResults.some(test => test.status === 'failed')) {
       problems.push(`${name} failed outside its tests`)
-      lines.push(`  failed: the file, ${publicMessage(file.message ?? '')}`)
+      lines.push('  failed: the file', ...indented(publicText(file.message ?? ''), '    '))
     }
   }
   lines.push(`${count.passed} passed, ${count.failed} failed, ${count.skipped} skipped`)
@@ -122,7 +91,8 @@ export function startLine(starts: readonly StartTime[]): string {
   if (starts.length === 0) return 'plugin starts: none recorded'
   const sorted = [...starts].sort((a, b) => a.ms - b.ms)
   const at = (share: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))]!.ms
-  const named = new RegExp(`^${id}$`)
+  // A plugin id, by the grammar in api/ids.ts
+  const named = /^[a-z0-9]+(?:[_-][a-z0-9]+)*$/
   const slowest = sorted.slice(-3).reverse().map(({ plugin, ms }) => `${named.test(plugin) ? plugin : 'a plugin'} ${ms}`)
   return `plugin starts: ${sorted.length}, median ${at(0.5)} ms, 99% under ${at(0.99)}, over 5 s ${sorted.filter(({ ms }) => ms > 5000).length}, slowest ${slowest.join(', ')}`
 }

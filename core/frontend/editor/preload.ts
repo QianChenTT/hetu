@@ -1,9 +1,12 @@
 import { ipcRenderer } from 'electron'
+import { exposePressBridge } from '../preload/press-bridge.ts'
 import { exposeWindowBridge } from '../preload/window-bridge.ts'
 import { onOwnMessage } from '../lib/own-messages.ts'
 
 // The shell's way to the core, the bridge every window has
 exposeWindowBridge()
+// The page's ask of main which press it pushed last, answered on hetu:presses-pushed
+exposePressBridge()
 
 // A plugin worker's port to the drawer and its end, from main only, named with the plugin and its incarnation. A port
 // can't cross the context bridge, so it reaches the page by window.postMessage, as in the worker host page
@@ -14,7 +17,7 @@ ipcRenderer.on('hetu:drawer', (event, named: { plugin?: unknown, incarnation?: u
 ipcRenderer.on('hetu:key', (_event, key: unknown) => {
   window.postMessage({ hetu: 'key', key }, location.origin)
 })
-// Undo or Redo picked from macOS's Edit menu with focus in the page's own document, only which of the two
+// Undo, Redo or Select All picked from macOS's Edit menu with focus in the page's own document, only which of them
 ipcRenderer.on('hetu:edit', (_event, edit: unknown) => {
   window.postMessage({ hetu: 'edit', edit }, location.origin)
 })
@@ -34,6 +37,11 @@ ipcRenderer.on('hetu:focus-frame', (_event, asked: { url?: unknown }) => {
 ipcRenderer.on('hetu:press', (_event, press: unknown) => {
   window.postMessage({ hetu: 'press', press }, location.origin)
 })
+// Main's answer to the page's ask, with the number of the last press it pushed. It takes the way of the presses, both
+// hops of it, so the page heard every press pushed before it
+ipcRenderer.on('hetu:presses-pushed', (_event, pushed: unknown) => {
+  window.postMessage({ hetu: 'presses-pushed', pushed }, location.origin)
+})
 // Main's word that it dropped a key headed for a frame the page didn't let focus into, so the page takes focus back
 ipcRenderer.on('hetu:key-dropped', () => {
   window.postMessage({ hetu: 'key-dropped' }, location.origin)
@@ -44,7 +52,8 @@ ipcRenderer.on('hetu:frame-key', () => {
 })
 // The page's word to main of the frame it let focus into, null for none, with the last press and shortcut it heard, so main drops
 // keys headed for any other frame, of where its frames sit, so main tests each press itself, and of whether the note in
-// front is unsaved, and of an Undo or Redo picked with focus in no note. Only the page's own message, never a frame's
+// front is unsaved, and of an Undo, Redo or Select All picked with focus in no note. Only the page's own message, never a
+// frame's
 onOwnMessage<{ hetu?: unknown, edit?: unknown, url?: unknown, seen?: unknown, moves?: unknown, places?: unknown, edited?: unknown }>(data => {
   if (data?.hetu === 'focus-let-in') ipcRenderer.send('hetu:focus-let-in', { url: typeof data.url === 'string' ? data.url : null, seen: data.seen, moves: data.moves })
   else if (data?.hetu === 'frames-at') ipcRenderer.send('hetu:frames-at', data.places)

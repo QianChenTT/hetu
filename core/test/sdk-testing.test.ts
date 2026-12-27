@@ -9,7 +9,9 @@ import type { Capability } from '../api/capabilities.ts'
 import { LIST_PAGE } from '../api/actions.ts'
 import { API_VERSION } from '../api/manifest.ts'
 import type { Call, Provider } from '../api/policy-jobs.ts'
-import { MemoryLuoshu } from '../sdk/testing/providers.ts'
+import { MemoryLuoshu } from '../sdk/testing/memory.ts'
+import { versionOf } from '../sdk/testing/providers.ts'
+import { focusIn } from '../sdk/testing/inputs.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
 import { tick, until } from './router-fakes.ts'
 import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.ts'
@@ -288,7 +290,7 @@ describe('the fake luoshu\'s move against the luoshu plugin', () => {
     const told = { real: [] as unknown[], memory: [] as unknown[] }
     const real = createLuoshu({ publish: (_topic, at, fields) => void told.real.push(fields?.from === undefined ? [at] : [at, fields.from]) })
     real.role.open({ folder, dataDir: path.join(base, 'data'), installDir: path.join(base, 'install') })
-    const memory = new MemoryLuoshu(async (at, from) => void told.memory.push(from === undefined ? [at] : [at, from]))
+    const memory = new MemoryLuoshu(versionOf, async (at, from) => void told.memory.push(from === undefined ? [at] : [at, from]))
     memory.notes.set('journal/a.md', 'a')
     memory.notes.set('c.md', 'c')
     let n = 0
@@ -1113,5 +1115,41 @@ describe('the fake core\'s history', () => {
     const commit = (await ctx.history.commit({ paths: ['notes/a.md'], message: 'save' })).commit!
     await expect(ctx.history.log({ path: 'notes/a.md' })).rejects.toMatchObject({ code: 'not-granted' })
     await expect(ctx.history.read({ path: 'notes/a.md', commit })).rejects.toMatchObject({ code: 'not-granted' })
+  })
+})
+
+describe('where the fake drawer says a view\'s shortcut puts focus', () => {
+  const opens = { view: 'v1', key: 'Mod-p', focus: 'query' }
+  const input = { kind: 'input', id: 'query', value: '' } as const
+
+  it('is the input the view declares, and the view while that input is disabled', () => {
+    expect(focusIn(input, opens)).toBe('input')
+    expect(focusIn({ ...input, disabled: true }, opens)).toBe('view')
+  })
+})
+
+// A plugin's test may count turns, so a hash that answers at once is never awaited
+describe('the memory luoshu\'s turns', () => {
+  it('answers read, write, remove and list in the microtasks it takes with a hash that answers at once', async () => {
+    const luoshu = new MemoryLuoshu(versionOf, async () => {})
+    luoshu.notes.set('a.md', 'a')
+    const caller = { kind: 'window', role: 'editor', n: 0 } as const
+    async function turns(action: string, args: object): Promise<number> {
+      const call: Call = { callId: action, caller, root: caller, action, args, deadline: Date.now() + TEST_BODY, canList: () => true }
+      const prepared = await luoshu.prepare(call)
+      if (!('scope' in prepared)) throw new Error(prepared.code)
+      let done = false
+      const answered = luoshu.perform(call, prepared).finally(() => { done = true })
+      let taken = 0
+      for (; !done; taken++) await null
+      await answered
+      return taken
+    }
+    expect([
+      await turns('luoshu.read', { path: 'a.md' }),
+      await turns('luoshu.write', { path: 'a.md', text: 'b', baseVersion: versionOf('a') }),
+      await turns('luoshu.remove', { path: 'a.md', baseVersion: versionOf('b') }),
+      await turns('luoshu.list', {}),
+    ]).toEqual([3, 4, 4, 3])
   })
 })

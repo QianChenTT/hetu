@@ -9,9 +9,10 @@ import { normalKey, RESERVED_KEYS } from '../../api/keys.ts'
 import { type Later, OpenCredit } from '../../api/ui-limits.ts'
 import { later } from '../lib/later.ts'
 import { ComposeHold } from './compose-hold.ts'
-import type { CoreLink } from './link.ts'
+import { type CoreLink, OPEN_CALLS } from './link.ts'
 import { Refusal } from './refusal.ts'
 import type { SettingsValue } from './settings.ts'
+import type { Layout, LayoutOptions } from './layout/layout.ts'
 import { type Clicked, type UiHooks, UiPort } from './ui-port.ts'
 import type { ViewBody } from './views.ts'
 import type { Versions } from './versions.ts'
@@ -20,8 +21,8 @@ import type { Versions } from './versions.ts'
 // port per running plugin holding a ui item, named with the plugin and its incarnation, so no plugin sets the owner of
 // what arrives. Every message is text the relay in the worker host page already held to the plugin's cap and rate.
 // Before serving anything about a note the drawer asks the core what the plugin reaches there, through gate.reach,
-// and keeps the answers until core.security or core.status says something changed. The drawer holds no power of its
-// own: a plugin reaches through it only what the gate gives that plugin. Views and the layout's skeleton come on the
+// and keeps the answers for the plugin itself and for open notes until core.security or core.status says something
+// changed. The drawer holds no power of its own: a plugin reaches through it only what the gate gives that plugin. Views and the layout's skeleton come on the
 // same port, served by UiPort
 
 // An open note as the drawer serves it. The page's editor implements it
@@ -35,9 +36,11 @@ export type Instance = {
   // Whether the human composes with an input method in the note's view, from the composition's start
   composing(): boolean
   // A plugin's edit as one transaction, kept apart in undo, with the cursor it places. The page's update then pushes it
-  // to versions
+  // to versions. text() has it at once. With no cursor placed, the marks may be drawn on it and the caret settled only by
+  // the next frame, as setMarks draws
   apply(changes: ChangeSet, plugin: string, selection?: { anchor: number, head: number }): void
-  // Replaces the owner's set of that name
+  // Replaces the owner's set of that name, drawn by the next frame, or by a timer when none comes. Until then text() and
+  // selection() go by those drawn
   setMarks(owner: string, set: string, marks: Mark[]): void
   clearMarks(owner: string): void
 }
@@ -119,6 +122,7 @@ export class Drawer {
   private readonly composeHold: ComposeHold
   // The shortcuts main was told last, as JSON
   private toldShortcuts = '[]'
+  private tellingShortcuts = false
   readonly ui: UiPort
 
   // mac says Mod is Cmd, as the page names keys. timer runs a function after a wait. later runs the timers a held edit is refused by, on the clock's time
@@ -127,7 +131,7 @@ export class Drawer {
     instances: () => Iterable<Instance>,
     edited: (instance: string, plugin: string) => void,
     options: {
-      mac?: boolean, clock?: (() => number) | undefined, later?: Later | undefined, timer?: (ms: number, run: () => void) => void, ui?: { settings: () => SettingsValue, hooks: UiHooks },
+      mac?: boolean, clock?: (() => number) | undefined, later?: Later | undefined, timer?: (ms: number, run: () => void) => void, ui?: { settings: () => SettingsValue, hooks: UiHooks, layout?: ((options: LayoutOptions) => Layout) | undefined },
     } = {},
   ) {
     this.link = link
@@ -142,7 +146,9 @@ export class Drawer {
     this.ui = new UiPort({
       send: (owner, body) => this.tellOwner(owner, body),
       reach: (owner, path) => path === undefined ? new Promise(resolve => this.withCurrentReach(owner, undefined, resolve)) : this.reachOf(owner, path),
+      turn: owner => link.turn(owner, OPEN_CALLS),
       hooks: options.ui?.hooks ?? noHooks,
+      layout: options.ui?.layout,
       normal: key => normalKey(key, this.mac),
       reserved: key => RESERVED_KEYS.includes(key),
     })
@@ -205,6 +211,7 @@ export class Drawer {
     this.viewports.delete(instance)
     for (const conn of this.connections.values()) {
       conn.marked.delete(instance)
+      conn.sets.delete(instance)
       this.tellClosed(conn, instance)
     }
   }
@@ -372,13 +379,16 @@ export class Drawer {
     }).sort()
   }
 
-  // Main told the shortcuts it takes out of plugins' frames, whose keys the page never hears, whenever they changed
+  // Main told the shortcuts it takes out of plugins' frames, whose keys the page never hears, whenever they changed. One
+  // at a time, so keys bound again and again are told as they stand once the last was answered
   tellShortcuts(): void {
+    if (this.tellingShortcuts) return
     const keys = this.shortcutKeys()
     const text = JSON.stringify(keys)
     if (text === this.toldShortcuts) return
     this.toldShortcuts = text
-    void this.link.call('editor.shortcuts', { keys })
+    this.tellingShortcuts = true
+    void this.link.call('editor.shortcuts', { keys }).then(() => (this.tellingShortcuts = false)).then(() => this.tellShortcuts())
   }
 
   // A shortcut main took out of a plugin's frame. It opens its view or nothing: a key that is only a binding by now fires
@@ -468,6 +478,7 @@ export class Drawer {
     conn.port.onmessage = null
     conn.port.close()
     this.ui.ended(conn.plugin)
+    this.link.ended(conn.plugin)
     this.endClick(conn.plugin)
     for (const id of conn.marked) this.find(id)?.clearMarks(conn.plugin)
     conn.marked.clear()
@@ -506,7 +517,9 @@ export class Drawer {
           read: read === true, edit: edit === true, uiRead: uiRead === true, list: list === true, verbs: Array.isArray(verbs) ? verbs : [],
         }
       }).catch(dropUnanswered)
-      this.reaches.set(key, asked)
+      // Kept for the plugin's own reach and for an open note's, which events ask for over and over. One for a path a plugin
+      // only named would stay until the next core.security, however many it names
+      if (path === undefined || [...this.instances()].some(instance => instance.path === path)) this.reaches.set(key, asked)
     }
     return asked
   }

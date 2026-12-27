@@ -50,7 +50,6 @@ export const MAX_CALL_TOPICS = 64
 // window alone, that main counts its delays anew until the page says again what is drawn
 export const coreTopic = frozen({ status: 'core.status', security: 'core.security', quitting: 'core.quitting', window: 'core.window', showing: 'core.showing' } as const)
 export const coreTopics = frozen(Object.values(coreTopic))
-export type CoreTopic = typeof coreTopics[number]
 
 // A topic a subscriber names: one the core sends or a plugin's <id>.<name>. The core's other namespaces carry no
 // topic. events.dropped and events.ended reach every subscriber unasked
@@ -119,7 +118,6 @@ const target = z.strictObject({ plugin: pluginId })
 const frameName = localName.refine(name => name !== 'worker' && name !== 'host' && name !== 'page', 'the name of another half')
 // A frame's single-use URL as main minted it: the host of its plugin's frames, a token of 32 hex digits, then a path in the
 // plugin
-export const FRAME_TOKEN = /^[0-9a-f]{32}$/
 const frameUrl = z.string().max(MAX_SCOPE_LENGTH).regex(/^hetu:\/\/([a-z0-9-]+\.views)\/[0-9a-f]{32}\/[a-z0-9/._-]*$/)
   .refine(url => frameOwner(url.slice('hetu://'.length, url.indexOf('/', 'hetu://'.length))) !== null, 'no plugin\'s frames')
 // The theme's variables as the editor page sets them. hetu's own names, and values with no character that could end a

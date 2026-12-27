@@ -190,7 +190,7 @@ sequenceDiagram
     W->>D: window(), caller window editor n
     D->>FC: admit(way)
     alt over the rate
-        FC-->>D: dropped, a window's way is never closed
+        FC-->>D: never run, a call answered throttled, a window's way is never closed
     end
     D->>G: precheck on the editor's fixed items
     D->>L: prepare, latch on the note's key
@@ -227,7 +227,7 @@ sequenceDiagram
 4. `core/backend/runtime/window-way.ts` the IPC listener in `WindowWay`: names the load `n` and hands the message to the router's `window` way
 5. `core/backend/runtime/window-way.ts` `checkSender` answers true only for the window's own top frame, alive, on `hetu://editor` with no user or port. The wrapper turns that into the caller `{ kind: 'window', role, n }` or `null`
 6. `core/backend/router/door.ts` `window`: runs the check before anything else, parses the caller as `{ kind: 'window', role, n }` and calls `receive`
-7. `core/backend/router/door.ts` `receive`: flood control's `admit`. A window over the rate only drops, since closing its way would lock the human out
+7. `core/backend/router/door.ts` `receive`: flood control's `admit`. A window's call over the rate is answered `throttled` and never run, past the flood cap it gets no reply. Its way is never closed, since that would lock the human out
 8. `core/backend/router/route.ts` `call`, then `shape` and `floorOf` (both in `core/backend/router/shape.ts`): `luoshu.write` is `power` on the raw path
 9. `core/backend/router/open-calls.ts` `admitted`: a window's `onBehalf` makes no pair (`pairOf` in `core/backend/router/context.ts` needs a plugin root)
 10. `core/backend/router/route.ts` `run` precheck through `core/backend/router/provide.ts` `decideFor` to `core/backend/policy/gate/gate.ts` `decide`. A window's items come from `itemsOf`, compiled from the fixed list `windowGrants` in `core/api/windows.ts` by `stateChanged`
@@ -453,7 +453,7 @@ sequenceDiagram
 19. `core/backend/plugins-manager/plugins-manager.ts` `start`: a fail-safe control that failed calls `enterStopped` in `core/backend/plugins-manager/lifecycle.ts`, which stops every plugin and closes the modules, gate last
 20. `core/backend/runtime/start-windows.ts` `startWindows`: a start that ended in the stopped mode before the core was up tells main through `onStopped` (the `startWindows` call in `core/backend/main.ts` `start`), which goes to `afterFailure` in `core/backend/runtime/quit.ts` by `onFailure` (`onFailure` in `core/backend/main.ts` `start`). With the security view off, the native box (buttons from `stoppedBox`) offers Quit or Try again. Otherwise only the trusted window opens
 21. The three answers in the trusted window: `stoppedScreen` in `core/frontend/trusted/view.ts` offers `retry`, `switch-off` and `quit`, drawn by `Stopped` in `core/frontend/trusted/requests.tsx`
-    - Try again: `relaunch` in `core/frontend/trusted/view.ts`, served by `core/backend/main.ts` `start` (`app.relaunch`). The quit that follows clears every start marker (`leave` in `core/backend/runtime/quit.ts`, `triedAgain` in `core/backend/plugins-manager/lifecycle.ts`)
+    - Try again: `relaunch` in `core/frontend/trusted/view.ts`, served by `core/backend/main.ts` `start` (`app.relaunch`). The quit that follows clears every start marker (`leave` in `core/backend/runtime/quit.ts`, `triedAgain` in `core/backend/plugins-manager/lifecycle.ts`). As in every quit, records a failed log still refuses get one more look at its file, so they land when the folder was mended (`flush` in `core/backend/recording/recording.ts`)
     - Start with it switched off: `choiceChange` in `core/frontend/trusted/view.ts` asks for `plugin.off` of the control, which needs its id typed (flow 3), then `applyNow` in `core/backend/plugins-manager/changes.ts` clears the restart marker with the control's start marker and the page calls `app.relaunch`
     - Quit: `quit` in `core/frontend/trusted/view.ts`, served by `core/backend/main.ts` `start` (`app.quit`). A clean Quit keeps a start marker, so the next launch stops in the fail-safe again
 22. `core/backend/plugins-manager/plugins-manager.ts` `start`: otherwise `pastCore` says `up`, and `startWindows` opens the editor (`startWindows` in `core/backend/runtime/start-windows.ts`) unless a quit began or an editor is open already: `openEditor` in `core/backend/main.ts` `start` runs `editorWindow` and binds its `WindowWay`. Then `coreUp` runs unless a quit began: the updater's `ready`, which starts the first check. No plugin has started yet, so a plugin that never says ready holds only itself. A second start before this opens nothing (the second-instance handler in `core/backend/main.ts` `start`)

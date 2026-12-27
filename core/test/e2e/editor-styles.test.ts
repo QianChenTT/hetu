@@ -149,28 +149,29 @@ describe('the editor\'s own styles', () => {
     expect(held.selected).toBe(0)
   })
 
-  it('draws the caret and the focused editor\'s dotted outline in the editor\'s text color under hetu\'s colors and a dark theme', async () => {
+  it('draws the caret in the editor\'s text color under hetu\'s colors and a theme, with no outline round the focused editor', async () => {
     const dusk = { tokens: { 'color-editor-fg': '#e8e8e8', 'color-editor-bg': '#101010', 'color-bg': '#181818', 'color-fg': '#e8e8e8' } }
     const { editor } = await started({ 'a.md': 'some words to type after' }, { dusk: { granted: [], theme: dusk } })
     await open(editor, 'a.md')
     const plain = await focused(editor)
-    // hetu's own colors stay as they are and the caret and outline take the text's color
-    expect(plain).toMatchObject({ focused: true, text: 'rgb(31, 31, 31)', background: 'rgb(255, 255, 255)', caret: 'rgb(31, 31, 31)', outline: 'dotted 1px rgb(31, 31, 31)' })
+    // hetu's own look is dark, and the caret takes the text's color. The caret is the keyboard's place, so no outline
+    expect(plain).toMatchObject({ focused: true, text: 'rgb(255, 255, 255)', background: 'rgb(0, 0, 0)', caret: 'rgb(255, 255, 255)' })
+    expect(plain.outline).toMatch(/^none /)
     expect(plain.caretContrast).toBeGreaterThanOrEqual(plain.textContrast)
-    expect(plain.outlineContrast).toBeGreaterThanOrEqual(plain.textContrast)
 
     await editor.locator('#views').click()
     await until(async () => editor.locator('#menu').isVisible())
-    await editor.locator('#menu select').first().selectOption('dusk')
+    // The first radio of the themes is hetu's own
+    await editor.locator('#menu [role="radiogroup"][aria-label="Theme"] [role="radio"]').nth(1).click()
     await until(async () => (await looks(editor)).background === 'rgb(16, 16, 16)')
     await editor.locator('#menu-close').click()
-    const dark = await focused(editor)
-    expect(dark).toMatchObject({ focused: true, text: 'rgb(232, 232, 232)', caret: 'rgb(232, 232, 232)', outline: 'dotted 1px rgb(232, 232, 232)' })
-    expect(dark.caretContrast).toBeGreaterThanOrEqual(dark.textContrast)
-    expect(dark.outlineContrast).toBeGreaterThanOrEqual(dark.textContrast)
+    const themed = await focused(editor)
+    expect(themed).toMatchObject({ focused: true, text: 'rgb(232, 232, 232)', caret: 'rgb(232, 232, 232)' })
+    expect(themed.outline).toMatch(/^none /)
+    expect(themed.caretContrast).toBeGreaterThanOrEqual(themed.textContrast)
   })
 
-  it('indents a plugin\'s quote line 12px inside its border, over the 6px CodeMirror gives every line', async () => {
+  it('sets a plugin\'s quote line 2 cells in with no line, every other line at the column\'s edge', async () => {
     const granted: Capability[] = [{ type: 'luoshu.read', paths: ['**'] }, { type: 'ui.decoration' }]
     const { app, editor } = await started({ 'a.md': 'a first line\na quoted line\na last line' }, { quoter: { granted } })
     await open(editor, 'a.md')
@@ -189,7 +190,8 @@ describe('the editor\'s own styles', () => {
       const style = getComputedStyle(line)
       return `${line.textContent}: ${style.paddingLeft} inside ${style.borderLeftWidth} ${style.borderLeftStyle}`
     }))
-    expect(indents).toEqual(['a first line: 6px inside 0px none', 'a quoted line: 12px inside 3px solid', 'a last line: 6px inside 0px none'])
+    // 2ch of the note's 15 px mono
+    expect(indents).toEqual(['a first line: 0px inside 0px none', 'a quoted line: 18px inside 0px none', 'a last line: 0px inside 0px none'])
   })
 
   it("draws a plugin's widgets at a point at a line's start, mid-line and the note's end with the rest of its set", async () => {
@@ -243,7 +245,7 @@ describe('a link mark', () => {
     const drawn = editor.locator('.editor:not([hidden]) .cm-hetu-link')
     await until(async () => (await drawn.count()) === 1)
     expect(await drawn.innerText()).toBe('the note')
-    expect(await drawn.evaluate(found => [getComputedStyle(found).textDecorationLine, getComputedStyle(found).color])).toEqual(['underline', 'rgb(26, 95, 180)'])
+    expect(await drawn.evaluate(found => [getComputedStyle(found).textDecorationLine, getComputedStyle(found).color])).toEqual(['underline', 'rgb(255, 255, 255)'])
     const head = () => editor.evaluate(() => {
       const content = document.querySelector('.editor:not([hidden]) .cm-content') as unknown as { cmTile?: { root?: { view?: { state: { selection: { main: { head: number } } } } } } }
       return content.cmTile?.root?.view?.state.selection.main.head

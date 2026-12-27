@@ -1,7 +1,7 @@
 // A view brought back from the queue by best fit, since the screen has changed meanwhile: what is kept as it leaves, and the
 // place it gets when it returns. Exactly where it was if nothing changed around it, back among the tabs it stood with, else the
 // drop place that the real fit scores best, else a tab of the nearest window. No DOM, no saving
-import type { Arrangement, Box, Edge, Fitted, Key, Node, Options, Size, Was } from './types.ts'
+import type { Arrangement, Box, Edge, Fitted, Key, Node, Options, Side, Size, Was } from './types.ts'
 import { DIVIDER, EDITOR, EDITOR_SIZE } from './types.ts'
 import { lay, type Room, type SizeOf } from './fit.ts'
 import { besideUp, has, join, pathTo, replacedAt, splitAt, stamped, tabsOf, tidy, windowFor, windowOf, windowsOf } from './tree.ts'
@@ -79,7 +79,7 @@ export type Coming = {
   // What it kept as it left, absent for a view that never had a place
   was?: Was
   // The side a view with no place starts on
-  side: 'left' | 'right'
+  side: Side
 }
 
 type Asked = { arrangement: Arrangement, fitted: Fitted, room: Room, sizeOf: SizeOf, options: Options }
@@ -90,8 +90,8 @@ function target({ keys, was, side }: Coming, { fitted, room, sizeOf }: Asked): B
   const size: Size = sizeOf(keys[0] as Key)
   const width = Math.min(size.width?.preferred ?? 260, room.width)
   const note = fitted.windows.get(EDITOR)
-  if (size.height !== undefined && note !== undefined) {
-    const height = Math.min(size.height.preferred ?? 200, room.height)
+  if (side === 'under' && note !== undefined) {
+    const height = Math.min(size.height?.preferred ?? 200, room.height)
     return { x: note.x, y: note.y + note.height - height, width: note.width, height }
   }
   return { x: side === 'left' ? 0 : room.width - width, y: 0, width, height: room.height }
