@@ -250,6 +250,12 @@ export class EventLog {
     return this.ok
   }
 
+  // Ends the time appends are refused at once, for a caller with no time to wait it out. Reads nothing itself: the next
+  // append looks at the file, and a failure starts that time again
+  lookAgain(): void {
+    this.quietUntil = 0
+  }
+
   private file(segment: number) {
     return path.join(this.dir, `events-${segment}.jsonl`)
   }
