@@ -1,5 +1,6 @@
 // A greyed control acts on nothing, held back here for every control of the page, so greying one needs no disabling,
-// which drops the focus it has. A press that went down on a greyed control doesn't count either, let go late or not
+// which drops the focus it has. A press the page gets on a greyed control doesn't count either, let go late or
+// not. One made on it while main was stuck comes to the page only after, when the control may be live, and then counts
 export const HELD_EVENTS = ['pointerdown', 'mousedown', 'click', 'keydown', 'beforeinput'] as const
 export type HeldEvent = typeof HELD_EVENTS[number]
 
