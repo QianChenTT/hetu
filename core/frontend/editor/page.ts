@@ -614,8 +614,9 @@ function start(bridge: WindowBridge): void {
 
   // A frame that took focus on its own gives it back, to the view a shortcut opened when it was there and else to the
   // note, and the core records it. The page sees focus leave its own document for a frame as a blur. It goes to the title
-  // while main hasn't said whose focus it was, and from a frame that took it late, on the human's last press in it
-  theFrames.onBack = to => moveFocus('back', () => shortcutViews.takeBack(to) || (to === 'note' ? views.focus() : title.current?.focus()))
+  // while main hasn't said whose focus it was, and from a frame that took it late, on the human's last press in it, and in
+  // place of a note that isn't on screen, so it never falls to the body
+  theFrames.onBack = to => moveFocus('back', () => shortcutViews.takeBack(to) || (to === 'note' ? focusNote() : title.current?.focus()))
   theFrames.onTheft = url => void link.call('editor.focusTaken', { url })
   // Main told the frame focus is let into, through the preload, so it drops keys headed for any other frame, and where
   // the frames sit, so it tests each press itself
