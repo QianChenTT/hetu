@@ -1,11 +1,12 @@
 import { deleteGroupBackward, deleteGroupForward } from '@codemirror/commands'
 import { deleteMarkupBackward } from '@codemirror/lang-markdown'
 import {
-  Annotation, EditorSelection, type EditorState, type Extension, Facet, findClusterBreak, Prec, StateEffect, StateField, type Transaction, type TransactionSpec,
+  Annotation, EditorSelection, type EditorState, type Extension, Facet, findClusterBreak, Prec, type SelectionRange, StateEffect, StateField, type Transaction, type TransactionSpec,
 } from '@codemirror/state'
 import { type DecorationSet, EditorView, type KeyBinding, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 import { blankedOut, hullOf, near, type Piece, ruleOn, seenOn, type Spot, spotAt, widgetOn } from './hidden-text.ts'
 import { leaveQuote, likelyMarkers, quoteMarkers } from './quote.ts'
+import { bracketFrom, byCharacter, byElement, byWord, extendedTo, isForward, turnedTo, type KeyStep, type Step } from './steps.ts'
 
 // The drawer's rules for text a plugin hid, the same for every plugin: the caret never rests inside it nor on a line
 // hidden whole while the marks leave it a place to, arrows step over it to the next character the human sees, the keys
@@ -279,24 +280,50 @@ export function settle(state: EditorState, sets: Sets, from: number | null = nul
   return next.anchor === range.anchor && next.head === range.head ? null : EditorSelection.create([next])
 }
 
-// An arrow: on to the next character the human sees, or the selection's end when one is collapsed
-export function move(state: EditorState, sets: Sets, forward: boolean, extend: boolean): TransactionSpec {
+// The place on from pos that a step of CodeMirror's comes to, a widget passed whole. The next character's when the step goes
+// nowhere or back, as one in text of the other direction may
+function steppedFrom(state: EditorState, sets: Sets, step: Step, from: SelectionRange, forward: boolean): number {
+  const { head } = step(from)
+  if (forward ? head <= from.head : head >= from.head) return charFrom(state, sets, from.head, forward)
+  const inside = near(sets, head, head).filter(piece => piece.widget && piece.from < head && piece.to > head)
+  return forward ? Math.max(head, ...inside.map(({ to }) => to)) : Math.min(head, ...inside.map(({ from }) => from))
+}
+
+// Every key that moves by a step: on to the next character the human sees or as far as the step given goes, or the
+// selection's end when one is collapsed
+export function move(state: EditorState, sets: Sets, forward: boolean, extend: boolean, step?: Step): TransactionSpec {
   const range = state.selection.main
   let head = range.head
   if (!extend && !range.empty) head = restAt(state, sets, forward ? range.to : range.from, !forward)
   else {
-    // On until the caret's spot on screen changes, past a place it can't rest at. A selection's end may stop on a line
-    // hidden whole, so one step takes in that line and not the line break past it too
-    const rest = (pos: number) => (extend ? restIn(state, sets, spotAt(sets, pos)) : restAt(state, sets, pos))
+    // On until the caret's spot on screen is further that way, past a place it can't rest at, each time from the far side of
+    // the hidden text there. A selection's end may stop on a line hidden whole, so one step takes in that line and not the line
+    // break past it too, and by a step of CodeMirror's before a widget that opens a line, so it may take that in
+    const rest = (pos: number) => {
+      if (!extend) return restAt(state, sets, pos, !forward)
+      const spot = spotAt(sets, pos)
+      if (step === undefined) return restIn(state, sets, spot)
+      const line = state.doc.lineAt(spot.from)
+      return line.from === spot.from && line.length > 0 ? spot.to : spot.from
+    }
     const was = rest(range.head)
     let at = range.head
     do {
       const spot = spotAt(sets, at)
-      const next = charFrom(state, sets, forward ? spot.to : spot.from, forward)
-      if (next === at) break
+      const edge = forward ? spot.to : spot.from
+      // The first step is from the caret's own place, whose side CodeMirror goes by in text of both directions
+      const next = step === undefined ? charFrom(state, sets, edge, forward) : steppedFrom(state, sets, step, at === range.head ? range : EditorSelection.cursor(edge), forward)
+      if (next === at) {
+        // At the note's edge a selection's end goes out over what is hidden there, as a rule, and settle says what it keeps
+        if (extend && step !== undefined) head = at
+        break
+      }
       at = next
       head = rest(at)
-    } while (head === was)
+      // With every line on to the note's edge hidden whole nothing further is seen, so each is asked about once
+      const place = spotAt(sets, at)
+      if (!extend && spotOffHiddenLines(state, sets, place, !forward) === null && spotOffHiddenLines(state, sets, place, forward) !== null) break
+    } while (forward ? head <= was : head >= was)
   }
   return { selection: extend ? EditorSelection.range(range.anchor, head) : EditorSelection.cursor(head), scrollIntoView: true, userEvent: 'select' }
 }
@@ -685,14 +712,61 @@ function markdownTakesHidden(state: EditorState, sets: Sets): boolean {
 const sparesMarkup = (view: EditorView): boolean =>
   !view.compositionStarted && markdownTakesHidden(view.state, setsOf(view)) && char(false)(view)
 
+// A key that moves to the right or the left by a step of CodeMirror's. The way it goes in the text is the step's own, where
+// text of the other direction turns it. Left to the next binding where CodeMirror's step goes nowhere, as CodeMirror does
+const steps = (right: boolean, extend: boolean, step: KeyStep) => (view: EditorView): boolean => {
+  if (view.compositionStarted) return false
+  const { main } = view.state.selection
+  // By an element CodeMirror goes on from the selection's end, where the other keys only collapse it
+  const range = extend ? turnedTo(main, isForward(view, main.head, right)) : step === byElement ? EditorSelection.cursor(main.head, main.assoc) : main
+  const state = view.state.update({ selection: EditorSelection.create([range]) }).state
+  let last = range
+  const by: Step = from => last = step(view, from, right)
+  const moves = extend || range.empty
+  const first = by(range).head
+  if (moves && first === range.head) return false
+  const spec = move(state, setsOf(view), moves ? first > range.head : isForward(view, range.head, right), extend, by)
+  const ends = moves && state.update(spec).newSelection.main.head === last.head
+  view.dispatch(ends ? { ...spec, selection: EditorSelection.create([extend ? extendedTo(range, last) : last]) } : spec)
+  return true
+}
+
+// To the bracket that matches the one beside the caret, on either side of hidden text there. Taken, doing nothing, when both are there
+function toBracket(view: EditorView): boolean {
+  const { state, compositionStarted } = view
+  const range = state.selection.main
+  if (compositionStarted || !range.empty) return false
+  const sets = setsOf(view)
+  const spot = spotAt(sets, range.head)
+  let matched = false
+  for (const from of [range.head, spot.to, spot.from]) {
+    const match = bracketFrom(view, from)
+    matched ||= match !== from
+    const to = restAt(state, sets, match)
+    if (match === from || to === restAt(state, sets, from)) continue
+    view.dispatch({ selection: { anchor: to }, scrollIntoView: true, userEvent: 'select' })
+    return true
+  }
+  return matched
+}
+
+const arrow = (forward: boolean, extend: boolean) => bound((state, sets) => move(state, sets, forward, extend))
+const stepKey = (right: boolean, step: KeyStep) => ({ run: steps(right, false, step), shift: steps(right, true, step) })
 const char = (forward: boolean) => bound((state, sets) => remove(state, sets, forward))
 const word = (forward: boolean) => bound((state, sets) => removeTo(state, sets, forward, 'word'))
 const line = (forward: boolean) => bound((state, sets) => removeTo(state, sets, forward, 'line'))
 
-// Every key CodeMirror moves by a character, deletes or selects all with, on the PC and on the Mac
+// Every key CodeMirror moves by a step, deletes or selects all with, on the PC and on the Mac
 export const hiddenKeys: readonly KeyBinding[] = [
-  { key: 'ArrowLeft', run: bound((state, sets) => move(state, sets, false, false)), shift: bound((state, sets) => move(state, sets, false, true)) },
-  { key: 'ArrowRight', run: bound((state, sets) => move(state, sets, true, false)), shift: bound((state, sets) => move(state, sets, true, true)) },
+  { key: 'ArrowLeft', run: arrow(false, false), shift: arrow(false, true) },
+  { key: 'ArrowRight', run: arrow(true, false), shift: arrow(true, true) },
+  { mac: 'Ctrl-b', ...stepKey(false, byCharacter) },
+  { mac: 'Ctrl-f', ...stepKey(true, byCharacter) },
+  { key: 'Mod-ArrowLeft', mac: 'Alt-ArrowLeft', ...stepKey(false, byWord) },
+  { key: 'Mod-ArrowRight', mac: 'Alt-ArrowRight', ...stepKey(true, byWord) },
+  { key: 'Alt-ArrowLeft', mac: 'Ctrl-ArrowLeft', ...stepKey(false, byElement) },
+  { key: 'Alt-ArrowRight', mac: 'Ctrl-ArrowRight', ...stepKey(true, byElement) },
+  { key: 'Shift-Mod-\\', run: toBracket },
   { key: 'Backspace', run: char(false), shift: char(false) },
   { key: 'Delete', run: char(true) },
   { key: 'Mod-Backspace', mac: 'Alt-Backspace', run: word(false) },
