@@ -272,6 +272,8 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over real frame
     await settledQueue()
     await page().locator('[data-grid-queue]').click()
     await settledQueue()
+    // The first card has focus, and the pointer that opened it is on none
+    expect(await page().locator('.grid-preview').count()).toBe(1)
     const card = await cardAt(LINKS)
     // Main tells the page of each press too
     await page().evaluate(({ x, y }) => window.postMessage({ hetu: 'press', press: { down: true, x, y, n: 1 } }, location.origin), card)
@@ -333,6 +335,10 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over real frame
     await page().keyboard.press('Enter')
     await settledQueue()
     expect([await queueOpen(), await focus()]).toEqual([true, `card ${LINKS}`])
+    const outlined = await page().evaluate(() => {
+      const { left, top, width, height } = document.querySelector('.grid-preview')!.getBoundingClientRect()
+      return [left, top, width, height]
+    })
     await page().keyboard.press('Escape')
     await settledQueue()
     expect([await queueOpen(), await focus()]).toEqual([false, 'queue'])
@@ -340,6 +346,8 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over real frame
     await page().keyboard.press('Enter')
     await settledQueue()
     expect([(await windows()).includes(LINKS), await focus(), await left()]).toEqual([true, `window ${LINKS}`, NOTHING])
+    const { x, y, width, height } = (await page().locator(`[data-grid-window="${LINKS}"]`).boundingBox())!
+    expect([x, y, width, height]).toEqual(outlined)
   })
 
   it.each(['as it is put away', 'as the queue opens', 'with the queue open', 'as it comes back'])('leaves no card, cover or mark of a view its plugin closes %s', async when => {

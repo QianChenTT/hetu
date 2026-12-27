@@ -23,14 +23,14 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench'), () => {
     expect(await focus()).toBe(`window ${FILES}`)
   })
 
-  it('puts one view away by an Enter held down, focus going to the title, where a key types nothing and the undo key brings it back', async () => {
+  it('puts one view away by an Enter held down, focus going to the queue’s control, where a key types nothing and the undo key brings it back', async () => {
     await open('grid-split')
     const text = await noteText()
     await away(LINKS).focus()
     // Playwright sends each further down of a key held as a repeat
     for (let i = 0; i < 6; i++) await page().keyboard.down('Enter')
     expect(await windows()).toEqual([FILES, 'editor', FOOTNOTES])
-    expect(await focus()).toBe('title')
+    expect(await focus()).toBe('queue')
     await page().keyboard.up('Enter')
     await page().keyboard.press('x')
     expect(await noteText()).toBe(text)
