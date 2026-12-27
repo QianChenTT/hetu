@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { capabilityTypes } from '../api/capabilities.ts'
+import { RESERVED_KEYS } from '../api/keys.ts'
 import {
   API_VERSION, apiChanges, apiMadeFor, folderManifest, installManifest, MAX_LIST, MAX_MANIFEST_BYTES, supportsApi,
-  typesRemovedAfter,
+  typesRemovedAfter, viewSizeOf,
 } from '../api/manifest.ts'
 
 const raw = (text: string) => JSON.parse(text)
@@ -34,6 +36,7 @@ const leases = {
   guards: ['luoshu.write'],
   node: ['fs', 'fs/promises', 'node_modules_free'],
 }
+const sized = (size: unknown) => ({ ...minimal, views: { tree: { title: 'Tree', kind: 'view', size } } })
 const both = [['folder', folderManifest], ['install', installManifest]] as const
 
 describe('a manifest', () => {
@@ -68,6 +71,47 @@ describe('a manifest', () => {
     expect(supportsApi('^12')).toBe(false)
     expect(folderManifest.safeParse({ ...minimal, api: '^1' }).success).toBe(true)
     expect(folderManifest.safeParse({ ...minimal, api: '^999999' }).success).toBe(true)
+  })
+
+  // D-930, threat rows 106 and 109: the one key hetu opens a plugin's view with takes no key of hetu's, the editor's or
+  // typing, and is asked for with the grants it needs
+  describe('a view\'s shortcut', () => {
+    const quick = (opens: unknown, over: object = {}, view: object = {}) => ({
+      ...minimal, api: '^6', capabilities: [{ type: 'ui.view' }, { type: 'ui.command' }],
+      views: { list: { title: 'Quick open', kind: 'view', opens, ...view } }, ...over,
+    })
+    const opens = { key: 'Mod-p', focus: 'query' }
+    const taken = (manifest: unknown) => both.map(([, schema]) => schema.safeParse(manifest).success)
+
+    it.each(['Mod-p', 'Mod-2', 'Mod-F1', 'Mod-F12'])('takes %s and the input it focuses', key => {
+      expect(taken(quick({ key, focus: 'query' }))).toEqual([true, true])
+    })
+
+    it.each([
+      'p', 'F1', 'Mod', 'Mod-P', 'Mod-pp', 'Mod-F0', 'Mod-F13', 'Mod-Enter', 'Mod-.', 'Alt-p', 'Mod-Alt-p', 'Mod-Shift-p', 'Shift-p', 'Ctrl-p', 'Cmd-p', 'Meta-p',
+      ...RESERVED_KEYS,
+    ])('refuses %s', key => {
+      expect(taken(quick({ key, focus: 'query' }))).toEqual([false, false])
+    })
+
+    it('keeps Mod-1 for hetu', () => {
+      expect(RESERVED_KEYS).toContain('Mod-1')
+    })
+
+    it('refuses one with no input named, a name no node has or a field more', () => {
+      for (const bad of [{ key: 'Mod-p' }, { ...opens, focus: '' }, { ...opens, focus: 'a b' }, { ...opens, more: 1 }]) expect(taken(quick(bad))).toEqual([false, false])
+    })
+
+    it('refuses a second one, one on a status row item and one on a frame', () => {
+      const second = { title: 'Other', kind: 'view', opens: { key: 'Mod-j', focus: 'query' } }
+      expect(taken(quick(opens, { views: { list: { title: 'List', kind: 'view', opens }, other: second } }))).toEqual([false, false])
+      expect(taken(quick(opens, {}, { kind: 'item' }))).toEqual([false, false])
+      expect(taken(quick(opens, { entries: { worker: 'worker.js', frames: { panel: 'p.html' } } }, { frame: 'panel' }))).toEqual([false, false])
+    })
+
+    it.each(['ui.view', 'ui.command'])('refuses one with no %s asked for', type => {
+      expect(taken(quick(opens, { capabilities: [{ type: 'ui.view' }, { type: 'ui.command' }].filter(asked => asked.type !== type) }))).toEqual([false, false])
+    })
   })
 
   describe('an older major', () => {
@@ -212,6 +256,24 @@ describe('a manifest', () => {
     ['a view icon leaving the folder', { ...minimal, views: { tree: { title: 'Tree', kind: 'view', icon: '../icon.svg' } } }],
     ['a view minimum past its maximum', { ...minimal, views: { tree: { title: 'Tree', kind: 'view', size: { min: 400, max: 200 } } } }],
     ['a view size past 4096', { ...minimal, views: { tree: { title: 'Tree', kind: 'view', size: { preferred: 5000 } } } }],
+    ['a view width past 4096', sized({ width: { max: 4097 } })],
+    ['a view height past 4096', sized({ height: { max: 4097 } })],
+    ['a view width under 0', sized({ width: { min: -1 } })],
+    ['a view height that is not whole', sized({ height: { min: 1.5 } })],
+    ['a view width with its minimum past its preferred', sized({ width: { min: 300, preferred: 200 } })],
+    ['a view height with its preferred past its maximum', sized({ height: { preferred: 300, max: 200 } })],
+    ['a view height with its minimum past its maximum', sized({ width: { min: 1 }, height: { min: 300, max: 200 } })],
+    ['a view size of one range and a width', sized({ min: 100, width: { min: 100 } })],
+    ['a view size of one range and a height', sized({ min: 100, height: { min: 100 } })],
+    ['a view size on a third axis', sized({ depth: { min: 100 } })],
+    ['a view width with an unknown field', sized({ width: { least: 100 } })],
+    ['a view width that is a number', sized({ width: 100 })],
+    ['a view on an unknown side', { ...minimal, views: { tree: { title: 'Tree', kind: 'view', side: 'top' } } }],
+    ['a view on two sides', { ...minimal, views: { tree: { title: 'Tree', kind: 'view', side: ['left', 'right'] } } }],
+    ['a view whose small is false', { ...minimal, views: { tree: { title: 'Tree', kind: 'view', small: false } } }],
+    ['a view whose small is a word', { ...minimal, views: { tree: { title: 'Tree', kind: 'view', small: 'yes' } } }],
+    ['a side on a status row item', { ...minimal, views: { words: { title: 'Words', kind: 'item', side: 'left' } } }],
+    ['small on a status row item', { ...minimal, views: { words: { title: 'Words', kind: 'item', small: true } } }],
     ['a view size that is not whole', { ...minimal, views: { tree: { title: 'Tree', kind: 'view', size: { min: 1.5 } } } }],
     ['a priority past 100', { ...minimal, views: { tree: { title: 'Tree', kind: 'view', priority: 101 } } }],
     ['17 views', { ...minimal, views: Object.fromEntries(many(17, i => `v${i}`).map(name => [name, { title: name, kind: 'item' }])) }],
@@ -232,6 +294,52 @@ describe('a manifest', () => {
     for (const value of [null, [], 'search', 5]) {
       expect(folderManifest.safeParse(value).success).toBe(false)
     }
+  })
+})
+
+describe("a view's size, side and small form", () => {
+  const range = { min: 160, preferred: 260, max: 400 }
+
+  it.each(both)('are taken from the %s as declared, each on its own', (_from, schema) => {
+    for (const size of [{ width: range, height: { min: 120, preferred: 200 } }, { width: range }, { height: range }, { width: {} }, {}, range, { width: { max: 4096 } }]) {
+      expect(schema.parse(sized(size))).toEqual(sized(size))
+    }
+    for (const said of [{ side: 'left' }, { side: 'right' }, { side: 'under' }, { small: true }, { side: 'under', small: true, size: { height: range } }]) {
+      const manifest = { ...minimal, views: { tree: { title: 'Tree', kind: 'view', ...said } } }
+      expect(schema.parse(manifest)).toEqual(manifest)
+    }
+  })
+
+  it('reads one range as the width and never as a height', () => {
+    expect(viewSizeOf(range)).toEqual({ width: range })
+    expect(viewSizeOf({ min: 0 })).toEqual({ width: { min: 0 } })
+    expect(viewSizeOf({ width: range, height: { min: 120 } })).toEqual({ width: range, height: { min: 120 } })
+    expect(viewSizeOf({ height: range })).toEqual({ height: range })
+    expect(viewSizeOf({})).toEqual({})
+    expect(viewSizeOf(undefined)).toEqual({})
+  })
+
+  // The author reads these from the SDK's manifest check
+  it('says what is wrong with a size', () => {
+    const said = (size: unknown) => folderManifest.safeParse(sized(size)).error?.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`)
+    expect(said({ min: 2, max: 1 })).toEqual(['views.tree.size: min, preferred and max out of order'])
+    expect(said({ height: { min: 2, max: 1 } })).toEqual(['views.tree.size.height: min, preferred and max out of order'])
+    expect(said({ min: 1, width: { min: 1 } })).toEqual(['views.tree.size: one range beside a width or a height'])
+    // Past the bound the words are zod's, so the field named is what counts
+    const named = (size: unknown) => folderManifest.safeParse(sized(size)).error?.issues.map(issue => issue.path.join('.'))
+    expect(named({ preferred: 5000 })).toEqual(['views.tree.size.preferred'])
+    expect(named({ width: { max: 5000 } })).toEqual(['views.tree.size.width.max'])
+  })
+})
+
+// A view in the words of an older range, one range for its size and no side or small
+describe('a view declared on an older api range', () => {
+  const older: [string, string][] = [['^3', 'ui.view'], ['^5', 'door.handle'], ['^6', 'history']]
+
+  it.each(older)('is taken on %s as written', (api, type) => {
+    const manifest = { ...minimal, api, views: { tree: { title: 'Tree', kind: 'view', size: { min: 160, preferred: 240 } } } }
+    expect(folderManifest.parse(manifest)).toEqual(manifest)
+    expect(supportsApi(api, [type])).toBe(true)
   })
 })
 

@@ -52,6 +52,53 @@ describe('the core keys', () => {
     expect(coreKeyOf(at('й', 'KeyQ', { ctrlKey: true }), false)).toBe('quit')
   })
 
+  it('keeps Quit on the physical Q of a Greek and a Bulgarian layout, which type punctuation there, and only there', () => {
+    expect(coreKeyOf(at(';', 'KeyQ', { ctrlKey: true }), false)).toBe('quit')
+    expect(coreKeyOf(at(',', 'KeyQ', { ctrlKey: true }), false)).toBe('quit')
+    expect(coreKeyOf(at(';', 'Semicolon', { ctrlKey: true }), false)).toBeNull()
+    expect(coreKeyOf(at(',', 'KeyW', { ctrlKey: true }), false)).toBeNull()
+    expect(coreKeyOf(at(';', 'KeyS', { ctrlKey: true }), false)).toBeNull()
+  })
+
+  it('takes the raw view by the physical Slash where a layout types punctuation there, as Russian and German do', () => {
+    expect(coreKeyOf(at('.', 'Slash', { ctrlKey: true }), false)).toBe('raw')
+    expect(coreKeyOf(at('-', 'Slash', { ctrlKey: true }), false)).toBe('raw')
+  })
+
+  it('takes Save and Quit with Caps Lock on', () => {
+    expect(coreKeyOf(at('S', 'KeyS', { ctrlKey: true }), false)).toBe('save')
+    expect(coreKeyOf(at('Q', 'KeyQ', { ctrlKey: true }), false)).toBe('quit')
+  })
+
+  it('takes Quit and Save by the character an AZERTY layout types, on both platforms', () => {
+    expect(coreKeyOf(at('a', 'KeyQ', { ctrlKey: true }), false)).toBeNull()
+    expect(coreKeyOf(at('a', 'KeyQ', { metaKey: true }), true)).toBeNull()
+    expect(coreKeyOf(at('q', 'KeyA', { ctrlKey: true }), false)).toBe('quit')
+    expect(coreKeyOf(at('q', 'KeyA', { metaKey: true }), true)).toBe('quit')
+  })
+
+  it('takes them by the character a Dvorak layout types, punctuation on a letter key included', () => {
+    expect(coreKeyOf(at("'", 'KeyQ', { ctrlKey: true }), false)).toBeNull()
+    expect(coreKeyOf(at('o', 'KeyS', { ctrlKey: true }), false)).toBeNull()
+    expect(coreKeyOf(at('q', 'KeyX', { ctrlKey: true }), false)).toBe('quit')
+    expect(coreKeyOf(at('s', 'Semicolon', { ctrlKey: true }), false)).toBe('save')
+  })
+
+  it('leaves Dvorak its undo on the physical Slash and takes the raw view where it types /', () => {
+    expect(coreKeyOf(at('z', 'Slash', { ctrlKey: true }), false)).toBeNull()
+    expect(coreKeyOf(at('/', 'BracketLeft', { ctrlKey: true }), false)).toBe('raw')
+  })
+
+  it('counts a Latin letter with an accent as the character typed', () => {
+    expect(coreKeyOf(at('é', 'KeyQ', { ctrlKey: true }), false)).toBeNull()
+    expect(coreKeyOf(at('ś', 'KeyS', { ctrlKey: true }), false)).toBeNull()
+  })
+
+  it('takes them by the physical key while an input method holds the key', () => {
+    expect(coreKeyOf(at('Process', 'KeyS', { ctrlKey: true }), false)).toBe('save')
+    expect(coreKeyOf(at('Process', 'KeyQ', { ctrlKey: true }), false)).toBe('quit')
+  })
+
   it('takes the raw view where / needs Shift, as Ctrl+Shift+7 on a German layout', () => {
     expect(coreKeyOf(at('/', 'Digit7', { ctrlKey: true, shiftKey: true }), false)).toBe('raw')
   })

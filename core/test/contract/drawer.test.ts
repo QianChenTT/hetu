@@ -16,14 +16,23 @@ const fake: MakeDrawer = async context => {
     await core.close()
     vi.useRealTimers()
   })
+  // The note in front holds focus once clicked, which FakeDrawer doesn't say
+  let inNote = false
+  // Nor that focus went into the frame with a press there, where the driven build's side refuses to send the page a key
+  let inFrame = false
+  const pageKey = () => {
+    if (inFrame) throw new Error('a key for the page while focus is in the frame')
+  }
   let ask: ((ask: Ask) => Promise<unknown>) | null = null
   await core.start(probe(given => {
     ask = given
   }))
   const frame = drawer.mountFrame(drawer.instances().find(each => each.view === 'pad')!.instance)
+  const finder = () => drawer.instances().find(each => each.view === 'finder')!.instance
   const instances = async () => await ask!({ op: 'instances' }) as { instance: string, path: string }[]
   const wait = async (ms: number) => void vi.setSystemTime(Date.now() + ms)
   const press = async (where: 'frame' | 'elsewhere', holdMs = 0) => {
+    inFrame = where === 'frame'
     if (where === 'elsewhere') return drawer.pressedElsewhere()
     frame.pressed()
     await wait(holdMs)
@@ -77,7 +86,30 @@ const fake: MakeDrawer = async context => {
       const instance = drawer.front()!
       drawer.clickTable(instance, drawer.tables(instance)[nth]!.from)
     },
-    topClick: async () => drawer.placeCaret(drawer.front()!, 0),
+    topClick: async () => {
+      drawer.pressedElsewhere()
+      drawer.placeCaret(drawer.front()!, 0)
+      ;[inNote, inFrame] = [true, false]
+    },
+    shortcut: async () => {
+      pageKey()
+      if (drawer.shortcut('Mod-p')) inNote = false
+    },
+    escape: async () => {
+      pageKey()
+      if (drawer.escape()) inNote = true
+    },
+    typeIn: async text => {
+      pageKey()
+      drawer.typeIn(finder(), 'query', text)
+    },
+    // Focus goes to the note once it left the finder
+    enterIn: async () => {
+      pageKey()
+      drawer.enterIn(finder(), 'query')
+      inNote = true
+    },
+    focusAt: async () => drawer.focusInView() ?? (inNote ? 'note' : null),
     front: async () => (await instances()).find(each => each.instance === drawer.front())?.path ?? null,
     // Every note the human opened reaches the probe too, through its own ui.read
     humanPaths: async () => (await instances()).filter(each => drawer.isHuman(each.instance)).map(each => each.path).sort(),
