@@ -146,7 +146,7 @@ export class Requests {
     const key = canonical(change)
     const fields = { ...fieldsOf(change, key), window: windowOf(from) }
     const word = this.asked(change, from)
-    // What the trusted window asked for with no press never applies unasked. The router refuses one while the Confirms or
+    // What the trusted window asked for with no press never applies unasked, unless it narrows. The router refuses one while the Confirms or
     // the security view are off, but it looks as the call comes, and either can go off while the call waits on a folder
     // or a dialog. Decided here, with nothing awaited between this and the word above
     const waits = press === undefined && from.kind === 'window' && from.role === 'trusted' && word !== 'apply'
