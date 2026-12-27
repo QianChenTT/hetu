@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DRAFT_GRACE_CAP_MS } from '../backend/runtime/quit.ts'
 import { draftKey } from '../frontend/editor/drafts.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
@@ -2381,7 +2381,8 @@ describe('the notes holding drafts at a start', () => {
     space.set(LIST, Array.from({ length: 2000 }, (_, n) => `${n}.md`))
     // The page's clock a second on at each look, so no path's turn waits for room in the window's rate
     let now = 0
-    vi.spyOn(performance, 'now').mockImplementation(() => (now += 1000))
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 1000))
+    onTestFinished(() => clock.mockRestore())
     await notes.openDrafts(() => {})
     const asked = new Set(core.calls('storage.get').map(call => (call.args as { key: string }).key))
     expect(asked.has(keyOf('1999.md'))).toBe(true)
