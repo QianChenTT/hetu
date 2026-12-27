@@ -26,7 +26,7 @@ type Grid = {
   redraw(): void
 }
 
-const ON_THE_MAP = 'Drag, or Enter picks a window up. Escape leaves'
+const ON_THE_MAP = 'Drag or Enter to move. Escape leaves'
 
 const NONE: ReadonlyMap<Key, number> = new Map()
 

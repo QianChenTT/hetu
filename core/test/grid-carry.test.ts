@@ -274,7 +274,7 @@ describe('the map', () => {
   it('ends with what is dropped in it, and leaves focus to who closes it', () => {
     const page = pageOf(THREE, all, LARGE)
     page.grid.arrange(true)
-    expect([page.grid.snapshot().arranging, line(page)]).toEqual([true, 'Drag, or Enter picks a window up. Escape leaves'])
+    expect([page.grid.snapshot().arranging, line(page)]).toEqual([true, 'Drag or Enter to move. Escape leaves'])
     take(page, LINKS)
     drop(page, at(page, FILES, 'bottom'))
     expect([page.grid.snapshot().arranging, page.grid.focusWanted(), page.writes.length]).toEqual([false, null, 1])
