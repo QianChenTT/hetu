@@ -4525,6 +4525,42 @@ describe('a note moved while its draft work waits', () => {
     return { ...window, instance, path: moves.at(-1)!, drafts: () => [...space.values()].flat().flatMap(each => ((each as { text?: string }).text === undefined ? [] : [each as { path: string, text: string }])) }
   }
 
+  it('offers the draft left after a Restore during which the note moved, whichever call it came at', async () => {
+    for (let after = 1; after < 16; after++) {
+      const window = started()
+      const { notes, views, core, files, space, clock } = window
+      const instance = await notes.open('a.md')
+      // Two drafts kept by two Reloads, the newer on offer
+      for (const text of ['older', 'newer']) {
+        views.type(instance, text)
+        clock.at++
+        notes.changed(instance)
+        await notes.reload(instance)
+      }
+      expect(notes.opened.get(instance)?.draft?.text).toBe('newer')
+      let calls = 0
+      for (const action of ['storage.get', 'storage.set', 'storage.delete']) {
+        const answer = core.answers[action]!
+        core.answers[action] = async (args, sent) => {
+          if (++calls === after) {
+            files.set('b.md', files.get('a.md')!)
+            files.delete('a.md')
+            core.event('luoshu.changed', 'b.md', { from: 'a.md' })
+          }
+          return answer(args, sent)
+        }
+      }
+      notes.restore(instance)
+      for (let n = 0; n < 50; n++) await new Promise(resolve => setImmediate(resolve))
+      await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+      if (calls < after) break
+      expect(notes.opened.get(instance)).toMatchObject({ path: 'b.md', draft: { text: 'older' } })
+      const kept = JSON.stringify([...space.values()])
+      expect(kept).toContain('"text":"older"')
+      expect(kept).toContain('"text":"newer"')
+    }
+  })
+
   it('keeps it when the note moves again while the drafts of the first move are on their way', async () => {
     for (let after = 1; after < 12; after++) {
       const window = started()
