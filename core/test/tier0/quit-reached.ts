@@ -1,5 +1,4 @@
-// How far a quit got, for one that hung: marks main writes as it goes and what hetu's log holds of the stop. The words
-// name steps only, so a public log may print them
+// How far a quit got, for one that hung: marks main writes as it goes and what hetu's log holds of the stop
 import { readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import type { ElectronApplication } from 'playwright'
@@ -57,11 +56,6 @@ export const REACHED = {
 } as const
 // A step main marked says when, counted from the ask, so a main busy at first shows in it
 const timed = (words: string, ms: number | string) => `${words}, ${ms} ms after it was asked`
-// Every answer quitReached can give, as the public log's filter reads it
-export const REACHED_WORDS = `(?:${[
-  ...Object.values(REACHED), ...[REACHED.begun, REACHED.done, REACHED.ending].map(words => timed(words, '\\d+')),
-].join('|')})`
-
 // The last step of the quit asked for at asked, in the run launched at launched. It never throws, so a hung quit fails its test whatever can be read
 export async function quitReached(data: string, launched: number, asked: number): Promise<string> {
   const text = await readFile(marksIn(data), 'utf8').catch((err: NodeJS.ErrnoException) => (err.code === 'ENOENT' ? '' : null))

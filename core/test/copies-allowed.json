@@ -52,18 +52,6 @@
     },
     {
       "files": [
-        "core/api/editor.ts",
-        "core/api/ui.ts"
-      ],
-      "hash": "71b052d622096ade",
-      "at": [
-        "core/api/editor.ts:131-142",
-        "core/api/ui.ts:519-534"
-      ],
-      "judged": "not yet"
-    },
-    {
-      "files": [
         "core/api/scope.ts",
         "core/api/scope.ts"
       ],

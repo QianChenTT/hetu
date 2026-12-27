@@ -10,6 +10,7 @@ import { GridPage } from './controller.ts'
 import { WindowFocus } from './focus.ts'
 import { GridView, type Outside, placesIn } from './grid.tsx'
 import { Mapping, pageLayerHeld } from './mapping.ts'
+import { watchPresses } from './press.ts'
 import { Queueing } from './queueing.ts'
 import type { GridSnapshot, ViewInfo } from './shapes.ts'
 import type { Clock } from './slide.ts'
@@ -38,7 +39,8 @@ export type GridParts = {
 }
 
 // arrange opens the map of the windows and closes it again, which the core key Mod+\ asks for
-export type Grid = { layout(options: LayoutOptions): Layout, windows: WindowSource, arrange(): void }
+// takesFocus gives the map or the open queue the focus the page would give the note, which is inert under it, and says whether it did
+export type Grid = { layout(options: LayoutOptions): Layout, windows: WindowSource, arrange(): void, takesFocus(): boolean }
 export type StartGrid = (parts: GridParts) => Grid
 
 const keyOf = ({ owner, view }: ViewInstance) => `${owner}/${view}`
@@ -127,13 +129,16 @@ function uncover(grid: GridPage): void {
 }
 
 // The page under the map or the open queue. What goes gives focus back before what comes takes it
-function covering(grid: GridPage, focus: WindowFocus, lights: HTMLElement): Outside['covered'] {
+function covering(grid: GridPage, focus: WindowFocus, lights: HTMLElement): Pick<Outside, 'covered'> & Pick<Grid, 'takesFocus'> {
   const mapping = new Mapping(focus, lights)
   const queueing = new Queueing({ focus, lights, wanted: () => grid.focusWanted() !== null })
-  return by => {
-    if (by === 'map') queueing.drawn(false)
-    mapping.drawn(by === 'map')
-    if (by !== 'map') queueing.drawn(by === 'queue')
+  return {
+    covered: by => {
+      if (by === 'map') queueing.drawn(false)
+      mapping.drawn(by === 'map')
+      if (by !== 'map') queueing.drawn(by === 'queue')
+    },
+    takesFocus: () => mapping.takesFocus() || queueing.takesFocus(),
   }
 }
 
@@ -183,8 +188,10 @@ export const startGrid: StartGrid = parts => {
     return held === undefined ? null : keyOf(held)
   }
   const focus = new WindowFocus({ grid, root, said: outside.said, viewOf, rest })
-  const drawn = drawnWindows(grid, root, { ...outside, covered: covering(grid, focus, outside.lights) }, parts)
+  const { covered, takesFocus } = covering(grid, focus, outside.lights)
+  const drawn = drawnWindows(grid, root, { ...outside, covered }, parts)
   focus.watch(window)
+  watchPresses(window)
   watchUse(grid, stage)
   watchTab(root, () => grid.snapshot().arranging || grid.snapshot().queue.open)
   watchKeys(grid, mac, act => {
@@ -198,6 +205,7 @@ export const startGrid: StartGrid = parts => {
       flushSync(() => grid.arrange(!grid.snapshot().arranging))
       place()
     },
+    takesFocus,
     windows: {
       ...drawn,
       placeholders: () => {

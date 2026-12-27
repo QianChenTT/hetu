@@ -2,8 +2,8 @@ import type { PointerEvent as Press } from 'react'
 import type { Box, Key } from '../grid/index.ts'
 import { at, overLines, type Shown } from './drawing.ts'
 import { follow } from './press.ts'
+import { Sentence } from './said.tsx'
 import type { GridSnapshot, Over } from './shapes.ts'
-import { ownerSaid } from './words.ts'
 import type { Point } from './zones.ts'
 
 // A window dragged by its head or one of its tabs by itself, and what is drawn meanwhile over every layer a plugin draws in:
@@ -22,7 +22,8 @@ export function handle(shown: Shown, view: Key) {
   return ({ nativeEvent: press, currentTarget: head }: Press<HTMLElement>) => {
     const { grid } = shown
     const on = press.target as Element
-    if (!press.isTrusted || press.button !== 0 || on.closest(OTHER) !== null) return
+    // The list behind `+n` is drawn elsewhere on the page, but React hands its presses to the head it belongs to
+    if (!press.isTrusted || press.button !== 0 || on.closest(OTHER) !== null || !head.contains(on)) return
     const tab = on.closest<HTMLElement>('[data-grid-tab], [data-grid-line]')
     const carried = tab?.dataset.gridTab ?? tab?.dataset.gridLine ?? view
     // The room stands still for the length of a drag, as one that is resized calls it off
@@ -66,7 +67,7 @@ function Landing({ over, room }: { over: Over, room: GridSnapshot['room'] }) {
   const queue = over.target === 'shelf' && refused === undefined
   const box: Box | null = queue ? { x: 0, y: 0, ...room } : over.box === null ? null : overLines(over.box, room)
   return box !== null && (
-    <div className={queue ? 'grid-drop grid-drop-queue' : 'grid-drop'} data-refused={refused} style={at(box)}>{over.words !== '' && <span>{over.words}</span>}</div>
+    <div className={queue ? 'grid-drop grid-drop-queue' : 'grid-drop'} data-refused={refused} style={at(box)}>{over.words !== '' && <span><Sentence of={over.words} /></span>}</div>
   )
 }
 
@@ -74,12 +75,11 @@ export function Carrying({ state }: Pick<Shown, 'state'>) {
   const { carried, dragging, room, fitted } = state
   if (carried === null) return null
   const { over, name, owner, fitting } = carried
-  const said = ownerSaid(name, owner)
   return (
     <div className="grid-carrying" aria-hidden="true">
       {fitting.filter(key => over?.zone !== 'middle' || over.target !== key).map(key => <div key={key} className="grid-fits" style={at(overLines(fitted.windows.get(key)!, room))} />)}
       {over !== null && <Landing over={over} room={room} />}
-      {dragging === 'window' && <div className="grid-label"><bdi className="grid-name">{name}</bdi>{said !== '' && <span className="grid-owner">{said}</span>}</div>}
+      {dragging === 'window' && <div className="grid-label"><span className="grid-name"><Sentence of={name} /></span>{owner !== '' && <span className="grid-owner">{owner}</span>}</div>}
     </div>
   )
 }

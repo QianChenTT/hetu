@@ -29,7 +29,7 @@ Needs `hetu-plugins` beside this repo, or `HETU_PLUGINS`, with `npm run build` r
 |---|---|
 | `events.subscribe` | answers `{ standing: [] }`. A path event reaches a plugin that may read or list the path, which is simpler than the core's router. A subscriber to `core.window` is told whether the window is maximized |
 | `core.status` | a healthy status, with what the state sets |
-| `core.views` | each plugin with views or a theme as its manifest writes them, always running, with no frame named but in `grid-frames`. A grid state adds the sizes and sides in `shapes.ts`, invented, and gives hidden-marks' settings a window |
+| `core.views` | each plugin with views or a theme as its manifest writes them, always running, with no frame named but in `grid-frames` and `grid-tabs-frames`. A grid state adds the sizes and sides in `shapes.ts`, invented, and gives hidden-marks' settings a window |
 | `gate.reach` | from the manifest's capability paths, matched as the core matches a scope. Unlike the core, `ui.read` alone counts as a read, since a person's press on a plugin's node can't be made here |
 | `luoshu.read` `list` `write` `remove` `move` | the version is the SHA-256 of the text, `stale` against another one, `locked` for a path the state locks, a plugin's move needs read on the note it leaves. Paths are taken as written and a listing is one page |
 | `storage.*` `cache.*` | a space per caller in memory, with no quotas and no key rules |
@@ -41,7 +41,7 @@ Needs `hetu-plugins` beside this repo, or `HETU_PLUGINS`, with `npm run build` r
 
 ## The grid
 
-hetu's own page draws the columns, so only a state marked `grid` draws the windows in a grid. `?door=` with one of the names in `grid.ts` makes the grid answer the page badly in one way, and the plain layout stands in. In `grid-frames` two plugins' views are frames of `pane.html`, served from another site as a plugin's own page is, which keep the name of every event they hear. No main stands behind them, so nothing drops a key headed for one. `core/test/look/grid.look.ts`, `grid-moves.look.ts`, `grid-drag.look.ts`, `grid-map.look.ts` and `grid-queue.look.ts` press, drag and type in these states. In `grid-queue` the two framed views wait and were not opened since the start
+hetu's own page draws the columns, so only a state marked `grid` draws the windows in a grid. `?door=` with one of the names in `grid.ts` makes the grid answer the page badly in one way, and the plain layout stands in. In `grid-frames` two plugins' views, and in `grid-tabs-frames` one, are frames of `pane.html`, served from another site as a plugin's own page is, which keep the name of every event they hear. No main stands behind them, so nothing drops a key headed for one. `core/test/look/grid.look.ts`, `grid-moves.look.ts`, `grid-drag.look.ts`, `grid-map.look.ts`, `grid-hears.look.ts` and `grid-queue.look.ts` press, drag and type in these states. In `grid-queue` the two framed views wait and were not opened since the start
 
 ## Not here
 

@@ -123,7 +123,7 @@ const away = async (view: string) => {
   await page().mouse.click(at.x, at.y)
   await drawn()
 }
-const queueOpen = () => page().evaluate(() => document.querySelector('[data-grid-queue-open]') !== null)
+const queueOpen = () => page().evaluate(() => document.querySelector('[data-grid-queueing]') !== null)
 const instanceOf = (plugin: string) => page().evaluate(plugin => document.querySelector<HTMLElement>(`iframe[data-hetu-owner="${plugin}"]`)!.dataset.hetuView!, plugin)
 // Nothing of the queue is left on the page: no mark, no cover, no veil, nothing inert or scaled
 const left = () => page().evaluate(() => ({
@@ -380,7 +380,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over real frame
     await page().mouse.down()
     await page().keyboard.press('Escape')
     await settledQueue()
-    expect([(await left()).marks, (await stands('footnotes')).boxed]).toEqual([['data-grid-queue-press'], false])
+    expect([(await left()).marks, (await stands('footnotes')).boxed]).toEqual([['data-grid-press'], false])
     await released({ x: 300, y: 300 })
     await settledQueue()
     expect([(await left()).marks, await stands('footnotes')]).toEqual([[], LIVE])

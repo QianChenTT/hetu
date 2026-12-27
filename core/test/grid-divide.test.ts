@@ -4,14 +4,14 @@ import { sidesOf } from '../frontend/editor/layout/grid-page/divide.ts'
 import { behindStrip } from '../frontend/editor/layout/grid-page/strip.ts'
 import { isUndo } from '../frontend/editor/layout/grid-page/undo-keys.ts'
 import { SAID_MS } from '../frontend/editor/layout/grid-page/undo.ts'
-import { clockOf, column, FILES, FOOT, leaf, LINKS, NOTE, pageOf, row, SEARCH, stored, tabbed, view, WIDE } from './grid-page-fixture.ts'
+import { clockOf, column, FILES, FOOT, leaf, LINKS, NOTE, pageOf, plain, row, SEARCH, stored, tabbed, view, WIDE } from './grid-page-fixture.ts'
 
 // A divider moved, windows folded and opened by it, and the last act taken back, with no DOM
 
 const [files, search, links, foot] = [view(FILES), view(SEARCH), view(LINKS), view(FOOT)]
 const all = [files, links, foot]
 const THREE = stored(row(leaf(FILES), column(NOTE, leaf(FOOT)), leaf(LINKS)))
-const said = (page: ReturnType<typeof pageOf>) => [page.grid.snapshot().said, page.grid.snapshot().undo]
+const said = (page: ReturnType<typeof pageOf>) => [plain(page.grid.snapshot().said), page.grid.snapshot().undo]
 const boxes = (page: ReturnType<typeof pageOf>) => JSON.stringify([[...page.grid.snapshot().fitted.windows].sort(), [...page.grid.snapshot().fitted.strips].sort()])
 // Pressed, moved along these and let go
 function drag(page: ReturnType<typeof pageOf>, divider: ReturnType<typeof page.divider>, ...to: number[]): void {

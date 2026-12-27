@@ -1,7 +1,7 @@
 import { type Box, drop, type Dropped, EDITOR, type Fitted, fits, type Key, MAX_SPLIT_DEPTH, MAX_WINDOWS, tabsOf, verdictOf, windowOf, windowSize, type Zone } from '../grid/index.ts'
 import { drawnNow, settled } from './outcome.ts'
 import type { Act, Over, Stand } from './shapes.ts'
-import { list, titleOf } from './words.ts'
+import { inWords, isolated, list, ownerSaid, titleOf, titlesOf } from './words.ts'
 import { aimedNext, type Direction, type Drawn, leftOwn, type Point, type Under, under } from './zones.ts'
 
 // A window or one of its tabs in the person's hand, by the pointer or picked up by a key. Nothing moves until it is dropped:
@@ -48,16 +48,23 @@ export class Carry {
   }
 
   private title(view: Key): string {
-    return titleOf(this.from.arrangement, this.from.views, view)
+    return inWords(this.from.arrangement, this.from.views, view)
   }
 
+  // What is carried as a sentence names it
   get name(): string {
     return list(this.views.map(view => this.title(view)))
   }
 
-  // Whose view it is, '' for several, whose name is a list
+  // The same beside the pointer, where one view's owner is said after it
+  get label(): string {
+    return this.views.length > 1 ? this.name : isolated(titleOf(this.from.arrangement, this.from.views, this.carried.view))
+  }
+
+  // Whose view it is where its title leaves that unsaid, '' for several, whose name is a list
   get owner(): string {
-    return this.views.length > 1 ? '' : this.from.views.get(this.carried.view)?.owner ?? ''
+    const { arrangement, views } = this.from
+    return this.views.length > 1 ? '' : ownerSaid(titleOf(arrangement, views, this.carried.view), views.get(this.carried.view)?.owner ?? '', titlesOf(arrangement, views))
   }
 
   // The windows that would fit what is carried as they are, but for its own and the note's
@@ -169,7 +176,7 @@ export class Carry {
   get line(): string {
     const { over, name } = this
     const keys = this.carried.by === 'keys'
-    if (over === null || (over.home && over.words === '')) return keys ? `${name} picked up: arrows aim, Enter drops, Escape puts it down` : ''
+    if (over === null || (over.home && over.words === '')) return keys ? `${name} picked up` : ''
     if (over.act === null) return `${name}: ${over.words}`
     const { target, zone } = over
     if (target === 'shelf') return `${name}: to the queue`

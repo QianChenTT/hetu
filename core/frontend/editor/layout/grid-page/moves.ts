@@ -7,7 +7,7 @@ import { saidOf, settled } from './outcome.ts'
 import type { Act, GridSnapshot, Stand } from './shapes.ts'
 import { type Clock, Slide } from './slide.ts'
 import { type Run, Undo } from './undo.ts'
-import { titleOf } from './words.ts'
+import { inWords } from './words.ts'
 import type { Direction, Drawn, Point } from './zones.ts'
 
 // What moves the windows: the one way every act is taken, the step it leaves to take back, the divider or the window in the person's
@@ -25,8 +25,6 @@ type Grid = {
   recentre(): void
   redraw(): void
 }
-
-const ON_THE_MAP = 'Drag or Enter to move. Escape leaves'
 
 const NONE: ReadonlyMap<Key, number> = new Map()
 
@@ -73,7 +71,7 @@ export class Moves {
     const { divide, carry, slide, undoing } = this
     const held = divide === null ? null : { from: divide.from.fitted, pulled: new Set(divide.pulled.keys()) }
     const { fitted, drawers } = slide.draw(target, held, this.grid.shown()?.drawers ?? new Map())
-    const carried = carry === null ? null : { ...carry.carried, name: carry.name, owner: carry.owner, over: carry.over, fitting: carry.fitting }
+    const carried = carry === null ? null : { ...carry.carried, name: carry.label, owner: carry.owner, over: carry.over, fitting: carry.fitting }
     return {
       fitted, drawers, carried, arranging: this.map, dragging: carry?.carried.by === 'pointer' ? 'window' : divide?.divider.axis ?? null, moving: divide !== null || slide.running,
       // What is carried says where it would go in place of the last act, which stands again behind it
@@ -219,7 +217,7 @@ export class Moves {
       this.putBack(this.undoing.unrun()!)
       return this.grid.redraw()
     }
-    this.take(stand, { arrangement, named: [], said: resizedSaid(run.root, divider, run.began, after, view => titleOf(stand.arrangement, stand.views, view)) }, run)
+    this.take(stand, { arrangement, named: [], said: resizedSaid(run.root, divider, run.began, after, view => inWords(stand.arrangement, stand.views, view)) }, run)
     this.on = { divider: dividerId(divider) }
   }
 
@@ -288,8 +286,8 @@ export class Moves {
     if (open === this.map) return
     this.callOff()
     this.map = open
-    if (open) this.undoing.tell(ON_THE_MAP)
-    else if (this.undoing.said === ON_THE_MAP) this.undoing.tell('')
+    // What stood before it isn't taken back over it, and what it can do it says itself
+    if (open) this.undoing.tell('')
     this.grid.redraw()
   }
 

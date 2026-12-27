@@ -27,7 +27,8 @@ export function More({ view, tabs, more, ...shown }: Props) {
   const press = ({ nativeEvent }: MouseEvent) => {
     if (!nativeEvent.isTrusted) return
     keepHeldKey()
-    setOpen(!open)
+    if (open) close(true)
+    else setOpen(true)
   }
   const close = (refocus: boolean) => {
     setOpen(false)
@@ -48,6 +49,7 @@ export function More({ view, tabs, more, ...shown }: Props) {
 function List({ view, tabs, button, close, ...shown }: Shown & Pick<Props, 'view' | 'tabs'> & { button: HTMLElement, close(refocus: boolean): void }) {
   const { grid, state } = shown
   const list = useRef<HTMLDivElement>(null)
+  const titles = tabs.map(each => titleOf(state.arrangement, state.views, each))
   // Under the button and inside the layer, whatever stands there by now
   useLayoutEffect(() => {
     const element = list.current!
@@ -89,8 +91,8 @@ function List({ view, tabs, button, close, ...shown }: Shown & Pick<Props, 'view
   }
   return (
     <div ref={list} className="grid-list" role="menu" aria-label="Views in this window" data-grid-list={view} onKeyDown={key} onBlur={blur}>
-      {tabs.map(each => {
-        const title = titleOf(state.arrangement, state.views, each)
+      {tabs.map((each, at) => {
+        const title = titles[at]!
         const owner = state.views.get(each)?.owner ?? ''
         const pick = ({ nativeEvent }: MouseEvent) => {
           if (!nativeEvent.isTrusted) return
@@ -101,7 +103,7 @@ function List({ view, tabs, button, close, ...shown }: Shown & Pick<Props, 'view
         }
         return (
           <button key={each} type="button" role="menuitemradio" tabIndex={-1} aria-checked={each === view} aria-label={fullName(owner, title)} title={fullName(owner, title)} onClick={pick}>
-            <bdi className="grid-name">{title}</bdi>{ownerSaid(title, owner) !== '' && <span className="grid-owner">{owner}</span>}
+            <bdi className="grid-name">{title}</bdi>{ownerSaid(title, owner, titles) !== '' && <span className="grid-owner">{owner}</span>}
           </button>
         )
       })}

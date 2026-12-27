@@ -1,6 +1,5 @@
 import type { MouseEvent, WheelEvent } from 'react'
 import { act, at, keepFocus, overLines, type Shown } from './drawing.ts'
-import { keepPress } from './queueing.ts'
 import type { QueueItem } from './shapes.ts'
 import { fullName } from './words.ts'
 
@@ -54,8 +53,8 @@ export function QueueLayer(shown: Shown) {
   }
   return (
     <div
-      className="grid-queue-layer" data-open={open ? '' : undefined} role={open ? 'dialog' : undefined} aria-label={open ? `Queue, ${count} waiting` : undefined}
-      onPointerDown={({ nativeEvent }) => keepPress(nativeEvent)} onMouseDown={keepFocus} onClick={leave} onWheel={({ deltaY }: WheelEvent) => grid.scrollQueue(deltaY)}
+      className="grid-queue-layer" data-grid-queue-layer="" data-open={open ? '' : undefined} role={open ? 'dialog' : undefined} aria-label={open ? `Queue, ${count} waiting` : undefined}
+      onMouseDown={keepFocus} onClick={leave} onWheel={({ deltaY }: WheelEvent) => grid.scrollQueue(deltaY)}
     >
       {!open && count > 0 && (
         <button

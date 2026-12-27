@@ -2,7 +2,7 @@ import { type Arrangement, type Box, type Fitted, HEAD, type Key, returnTo, side
 import { drawnNow } from './outcome.ts'
 import { leftControls, type Outlines, outlinesOf, type Shape, shapeOf, type Waiter, waitersOf } from './queue-layout.ts'
 import type { Act, Head, Measure, Stand, Waiting } from './shapes.ts'
-import { list, ownerSaid, titleOf } from './words.ts'
+import { inWords, list, ownerSaid, titleOf, titlesOf } from './words.ts'
 
 // The page's side of the queue: each waiting window as it is drawn, and what bringing one back does
 
@@ -12,13 +12,14 @@ const waitersIn = ({ arrangement, fitted, views }: Stand): Waiter[] => waitersOf
 export function queuedIn(stand: Stand, heads: ReadonlyMap<Key, Head>, measure: Measure, drawnSize: (instance: string) => Shape | null): { waiting: Waiting[], outlines: Outlines } {
   const { arrangement, fitted, room, views, sizeOf } = stand
   const waiters = waitersIn(stand)
+  const among = titlesOf(arrangement, views)
   // The outlines go by what is stored, so nothing at the edge moves as the queue opens
   const shapes = waiters.map(waiter => shapeOf(waiter, sizeOf(waiter.shown), room))
   const waiting = waiters.map(({ id, keys, shown, by }, i): Waiting => {
     const { instance, owner, down } = views.get(shown)!
     const title = titleOf(arrangement, views, shown)
     const drawn = drawnSize(instance)
-    return { id, keys, shown, title, owner: ownerSaid(title, owner), reason: by === 'hand' ? 'put away' : 'no room', instance, down, opened: drawn !== null, shape: drawn ?? shapes[i]! }
+    return { id, keys, shown, title, owner: ownerSaid(title, owner, among), reason: by === 'hand' ? 'put away' : 'no room', instance, down, opened: drawn !== null, shape: drawn ?? shapes[i]! }
   })
   // How long a side strip's words are, from its top: `[+]`, the title, the owner and `+n`
   const words = (view: Key) => {
@@ -28,7 +29,7 @@ export function queuedIn(stand: Stand, heads: ReadonlyMap<Key, Head>, measure: M
   return { waiting, outlines: outlinesOf(shapes, room, leftControls(fitted, heads, words)) }
 }
 
-const named = (stand: Stand, keys: readonly Key[]) => list(keys.map(key => titleOf(stand.arrangement, stand.views, key)))
+const named = (stand: Stand, keys: readonly Key[]) => list(keys.map(key => inWords(stand.arrangement, stand.views, key)))
 
 // A waiting window brought back: where it stood, else the best place left that sends no other window away. null when it no
 // longer waits or no place takes it

@@ -1,8 +1,8 @@
 // Tier 0: packs the driven build and stamps what it was packed from, or with --reuse keeps the one packed if nothing
 // but core/test changed since, says which build it drives, then runs tier 0's real tests on it with the shipped plugin
 // zip, each instance's record under one run folder. Arguments after the options go to vitest, a test file's name among
-// them. With --public-log vitest's own output stays in the run folder and only what public-report.ts lets out is
-// printed, for a log anyone can read, and a skipped test fails the run. A GitHub runner far slower than usual ends the
+// them. With --public-log vitest's own output stays in the run folder and public-report.ts prints each test and each
+// failure's message, no line of it a command to GitHub, and a skipped test fails the run. A GitHub runner far slower than usual ends the
 // run before anything is tested, with one failure saying so
 import { spawnSync } from 'node:child_process'
 import { closeSync, openSync } from 'node:fs'
@@ -11,6 +11,7 @@ import path from 'node:path'
 import { packageHetu } from '../core/build/package.ts'
 import type { RunRecord } from '../core/test/tier0/instance.ts'
 import { passArgs, type Pass } from '../core/test/tier0/passes.ts'
+import { publicReporters } from '../core/test/tier0/cause-reporter.ts'
 import { publicReport, startLine, timingLines } from '../core/test/tier0/public-report.ts'
 import { buildLine, checkReuse, readBuildStamp, stampBuild, treeState } from '../core/test/tier0/provenance.ts'
 import { slowRunnerReason } from '../core/test/tier0/speed.ts'
@@ -53,10 +54,10 @@ const pass = (name: Pass, more: readonly string[] = [], out: 'inherit' | number 
   env: { ...process.env, HETU_TIER0_RUN: run, ...(name === 'timing' ? { HETU_TIER0_TIMING: '1' } : {}) },
 }).status ?? 1
 
-// Naming the reporter keeps vitest from adding its GitHub one, which writes failures to the run page
+// Naming the reporters keeps vitest from adding its GitHub one, which writes failures to the run page
 async function publicPass(name: Pass): Promise<number> {
   const log = openSync(path.join(run, `vitest.${name}.log`), 'w')
-  const status = pass(name, ['--reporter=json', `--outputFile=${path.join(run, 'report.json')}`], log)
+  const status = pass(name, publicReporters(path.join(run, 'report.json')), log)
   closeSync(log)
   console.log(`tier 0, ${name} pass: vitest ended with ${status}`)
   const text = await readFile(path.join(run, `report.${name}.json`), 'utf8').catch(() => null)

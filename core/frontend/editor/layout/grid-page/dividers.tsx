@@ -5,7 +5,7 @@ import { act, at, HALF, type Shown } from './drawing.ts'
 import { besideDivider } from './fold.ts'
 import { follow } from './press.ts'
 import type { GridSnapshot } from './shapes.ts'
-import { titleOf } from './words.ts'
+import { named } from './words.ts'
 
 // The line between two windows, which a person drags, moves by the arrow keys and folds the window beside it by (the window
 // splitter of WAI-ARIA)
@@ -32,7 +32,7 @@ export function DividerBar({ divider, ...shown }: Shown & { divider: Divider }) 
   const line = { className: `grid-divider grid-divider-${axis}`, style: { ...at(box), ...runOn(divider, state.room) } }
   if (still) return <div {...line} data-still="" aria-hidden="true" />
   const { before, after } = sidesOf(divider, state.fitted)
-  const name = (view: Key | null) => (view === null ? 'the edge' : titleOf(state.arrangement, state.views, view))
+  const name = (view: Key | null) => (view === null ? 'the edge' : named(state.arrangement, state.views, view))
   const now = Math.round(row ? box.x : box.y)
   const stripped = besideStrip(divider, state.fitted)
   const press = (event: Press<HTMLElement>) => {

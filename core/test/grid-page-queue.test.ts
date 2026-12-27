@@ -4,7 +4,7 @@ import type { GridPage } from '../frontend/editor/layout/grid-page/controller.ts
 import { FOLD_MS, OPEN_MS } from '../frontend/editor/layout/grid-page/motion.ts'
 import { leftControls, OUTLINES, openedOf, outlinesOf, waitersOf } from '../frontend/editor/layout/grid-page/queue-layout.ts'
 import type { ViewInfo } from '../frontend/editor/layout/grid-page/shapes.ts'
-import { clockOf, column, FILES, FOOT, LINKS, leaf, NOTE, pageOf, row, SEARCH, stored, tabbed, view, WIDE } from './grid-page-fixture.ts'
+import { clockOf, column, FILES, FOOT, LINKS, leaf, NOTE, pageOf, plain, row, SEARCH, stored, tabbed, view, WIDE } from './grid-page-fixture.ts'
 
 // The queue with no DOM: where its outlines and cards stand, what waits as one window, what moves and what brings one back.
 // The page's clock is faked
@@ -205,11 +205,24 @@ describe('a window brought back', () => {
     const away = JSON.stringify(writes.at(-1))
     grid.bringBack(FOOT)
     expect(boxesOf(grid)).toEqual(before)
-    expect(grid.snapshot()).toMatchObject({ said: 'footnotes is back', undo: true, current: FOOT })
+    expect(grid.snapshot()).toMatchObject({ undo: true, current: FOOT })
+    expect(plain(grid.snapshot().said)).toBe('footnotes is back')
     expect(grid.focusWanted()).toBe(FOOT)
     expect(grid.undo()).toBe(true)
     expect(JSON.stringify(writes.at(-1))).toBe(away)
     expect(grid.snapshot().waiting.map(each => each.key)).toEqual([FOOT])
+  })
+
+  // A title is a plugin's own text, on its card and in the bar
+  it('is named with its owner where its title reads as another’s or as hetu’s own words', () => {
+    const { grid } = pageOf(stored(root), [view(FILES, { title: 'Links', name: 'Links' }), view(FOOT, { title: 'the queue', name: 'the queue' }), view(LINKS, { title: 'Links', name: 'Links' }), view(SEARCH)], WIDE, clockOf(true).clock)
+    for (const id of [FILES, FOOT, LINKS]) grid.putAway(id)
+    expect([FILES, FOOT, LINKS].map(id => [item(grid, id).title, item(grid, id).owner])).toEqual([['Links', 'file-explorer'], ['the queue', 'footnotes'], ['Links', 'links']])
+    const said = [LINKS, FOOT].map(id => {
+      grid.bringBack(id)
+      return grid.snapshot().said
+    })
+    expect(said).toEqual(['links · \u2068Links\u2069 is back', 'footnotes · \u2068the queue\u2069 is back'])
   })
 
   it('stands where its outline stood, whatever changed meanwhile', () => {
@@ -234,7 +247,8 @@ describe('a window brought back', () => {
     grid.openQueue(true)
     grid.bringBack(LINKS)
     expect(queueOf(grid)).toMatchObject({ open: true, count: 1 })
-    expect(grid.snapshot()).toMatchObject({ said: 'links stays in the queue: no room for it', undo: false })
+    expect(grid.snapshot().undo).toBe(false)
+    expect(plain(grid.snapshot().said)).toBe('links stays in the queue: no room for it')
     expect(writes).toEqual([])
   })
 
