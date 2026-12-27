@@ -199,6 +199,10 @@ describe('a request raised once the log has failed is never held (EP-29.17)', ()
 
 // Its change began to write before hetu stopped, so it goes through. The stop still takes it off the list
 describe('a confirmed change being applied as the log fails ends once in the log (EP-29.25)', () => {
+  // Every record that ends a request, one for each time it was made
+  const endsOf = (link: Harness['link']) =>
+    ['applied', 'failed', 'withdrawn', 'lapsed', 'stale', 'cancel'].flatMap(end => link.events(`security.${end}`).map(() => `security.${end}`))
+
   it.each([
     ['applied', null, null], ['failed', new Error('disk full'), 'failed'],
   ] as const)('as security.%s, with no security.withdrawn beside it', async (end, broken, answer) => {
@@ -218,8 +222,24 @@ describe('a confirmed change being applied as the log fails ends once in the log
     } })
     expect(await confirming).toBe(answer)
     expect(pluginsManager.pending()).toEqual([])
-    const ends = ['security.applied', 'security.failed', 'security.withdrawn'].filter(event => link.events(event).length > 0)
-    expect(ends).toEqual([`security.${end}`])
+    expect(endsOf(link)).toEqual([`security.${end}`])
+  })
+
+  it('as security.withdrawn alone when the state moved too while its Confirm read it again', async () => {
+    let confirming: Promise<string | null> = Promise.resolve(null)
+    const { link } = await logFailed({ meanwhile: async (made, raised) => {
+      const reads = new Promise<void>(reading => {
+        vi.spyOn(made.store, 'fingerprint').mockImplementation(async () => {
+          reading()
+          await until(() => made.pluginsManager.stopped() !== null)
+          return 'moved'
+        })
+      })
+      confirming = code(made.pluginsManager.confirm(raised, {}))
+      await reads
+    } })
+    expect(await confirming).toBe('stale')
+    expect(endsOf(link)).toEqual(['security.withdrawn'])
   })
 
   it('is withdrawn with its record when its apply was put off and it was held again', async () => {
