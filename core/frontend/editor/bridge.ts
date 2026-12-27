@@ -20,8 +20,8 @@ import type { Versions } from './versions.ts'
 // port per running plugin holding a ui item, named with the plugin and its incarnation, so no plugin sets the owner of
 // what arrives. Every message is text the relay in the worker host page already held to the plugin's cap and rate.
 // Before serving anything about a note the drawer asks the core what the plugin reaches there, through gate.reach,
-// and keeps the answers until core.security or core.status says something changed. The drawer holds no power of its
-// own: a plugin reaches through it only what the gate gives that plugin. Views and the layout's skeleton come on the
+// and keeps the answers for the plugin itself and for open notes until core.security or core.status says something
+// changed. The drawer holds no power of its own: a plugin reaches through it only what the gate gives that plugin. Views and the layout's skeleton come on the
 // same port, served by UiPort
 
 // An open note as the drawer serves it. The page's editor implements it
@@ -508,7 +508,9 @@ export class Drawer {
           read: read === true, edit: edit === true, uiRead: uiRead === true, list: list === true, verbs: Array.isArray(verbs) ? verbs : [],
         }
       }).catch(dropUnanswered)
-      this.reaches.set(key, asked)
+      // Kept for the plugin's own reach and for an open note's, which events ask for over and over. One for a path a plugin
+      // only named would stay until the next core.security, however many it names
+      if (path === undefined || [...this.instances()].some(instance => instance.path === path)) this.reaches.set(key, asked)
     }
     return asked
   }
