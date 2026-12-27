@@ -22,7 +22,8 @@ export function handle(shown: Shown, view: Key) {
   return ({ nativeEvent: press, currentTarget: head }: Press<HTMLElement>) => {
     const { grid } = shown
     const on = press.target as Element
-    if (!press.isTrusted || press.button !== 0 || on.closest(OTHER) !== null) return
+    // The list behind `+n` is drawn elsewhere on the page, but React hands its presses to the head it belongs to
+    if (!press.isTrusted || press.button !== 0 || on.closest(OTHER) !== null || !head.contains(on)) return
     const tab = on.closest<HTMLElement>('[data-grid-tab], [data-grid-line]')
     const carried = tab?.dataset.gridTab ?? tab?.dataset.gridLine ?? view
     // The room stands still for the length of a drag, as one that is resized calls it off
