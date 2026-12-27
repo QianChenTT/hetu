@@ -4,7 +4,6 @@ import type { ListedPlugin, SecurityList } from '../../api/actions.ts'
 import { capabilityKey, type Capability } from '../../api/capabilities.ts'
 import type { Change } from '../../api/changes.ts'
 import { describeChange } from '../../api/describe.ts'
-import { watchingModuleIds } from '../../api/ids.ts'
 import { classNames } from '../../api/policy-jobs.ts'
 import { waitsForApprove } from '../../api/trusted.ts'
 import { grantView } from './grants.ts'
@@ -20,17 +19,15 @@ export type Group = 'needs' | 'yours' | 'shipped'
 // The tab's mark counts what needs the human by the same words, waiting and failed. A refused plugin waits on nothing the
 // human can do now, so it stands with the rest, its word in its hue
 
-// One item granted as its switch draws it. line is the whole of it in one line, state its switch's word and says what
-// switching it does
-export type Item = { line: string, on: boolean, capability: Capability, sentence: string, commands: string[], state: 'on' | 'off' | 'asks', says: string[] }
+// One item granted as its switch draws it. state is its switch's word and says what switching it does
+export type Item = { on: boolean, capability: Capability, sentence: string, commands: string[], state: 'on' | 'off' | 'asks', says: string[] }
 
 // A plugin's row, its key apart from every other row's as two may have one id, and its name too, which its controls say.
-// word is its state, with a hue for what needs the human alone. why is what there is to say of that state, effect what
-// its off does, said before it is pressed. applies says when what it may do applies, null for now. main is the one
-// action drawn on the row at rest
+// word is its state, with a hue for what needs the human alone. why is what there is to say of that state. applies
+// says when what it may do applies, null for now. main is the one action drawn on the row at rest
 export type PluginRow = {
-  key: string, id: string, name: string, line: string, actions: PluginAction[], items: Item[], switches: Switch[]
-  group: Group, word: { text: string, hue: 'warn' | 'deny' | null }, risk: string | null, why: string | null, effect: string | null
+  key: string, id: string, name: string, actions: PluginAction[], items: Item[], switches: Switch[]
+  group: Group, word: { text: string, hue: 'warn' | 'deny' | null }, risk: string | null, why: string | null
   applies: string | null, main: PluginAction | null
   // review: its approval stands first at the top of the page, which its main action goes to and asks nothing. behind is
   // how many requests wait before its approval's, 0 for none. facts is what no other part of the row says: where it
@@ -52,19 +49,6 @@ export function nameIn(list: SecurityList, plugin: ListedPlugin): string {
 
 // A plugin-folder plugin's class, from the grant risk classifier policy job. One it couldn't give counts as 4
 const classOf = (plugin: ListedPlugin) => (plugin.class === null ? 'class unknown, counted as 4' : `class ${plugin.class}, ${classNames[plugin.class]}`)
-
-const watched = (plugin: ListedPlugin) => plugin.from === 'core' && (watchingModuleIds as readonly string[]).includes(plugin.id)
-
-// A security control is locked on while the security view is off. An api refusal names the side of this hetu the plugin
-// was made for
-function pluginLine(plugin: ListedPlugin, locked: boolean): string {
-  const reason = plugin.reason === 'api' && plugin.madeFor !== null ? `made for ${plugin.madeFor === 'older' ? 'an older' : 'a newer'} hetu` : plugin.reason
-  const state = reason !== null && reason !== plugin.state ? `${plugin.state} (${reason})` : plugin.state
-  return [
-    plugin.id, fromOf(plugin), plugin.place, state, ...(plugin.security ? ['security'] : []), ...(plugin.from === 'folder' ? [classOf(plugin)] : []),
-    ...(locked ? ['locked while the security view is off'] : []), ...(watched(plugin) ? ['its off waits for a Confirm'] : []),
-  ].join(' · ')
-}
 
 // A core module has its switch alone: it restarts nothing and Recover doesn't reset it. A security control can't be
 // switched off while the security view is off, since nothing asks for its typed word
@@ -109,13 +93,12 @@ function itemsOf(plugin: ListedPlugin, gateOff: boolean): Item[] {
     const { sentence, commands } = grantView(capability)
     const unchecked = gateOff ? [UNCHECKED] : []
     // The state is said once, in the switch's word. What on does is said here and not at rest
-    if (item.firstUse && !item.off) return { line: `${sentence} · asks at first use`, on: false, capability, sentence, commands, state: 'asks', says: ['on allows it from now', ...unchecked] }
-    if (!item.off) return { line: `${sentence} · on`, on: true, capability, sentence, commands, state: 'on', says: unchecked }
+    if (item.firstUse && !item.off) return { on: false, capability, sentence, commands, state: 'asks', says: ['on allows it from now', ...unchecked] }
+    if (!item.off) return { on: true, capability, sentence, commands, state: 'on', says: unchecked }
     const wider = plugin.items.some(other => other !== item && !other.off && !other.firstUse && other.capability.type === capability.type)
-    const COVERED = 'another grant of this kind still on may cover the same'
     return {
-      line: `${sentence} · off${wider ? ` · ${COVERED}` : ''}`, on: false, capability, sentence, commands, state: 'off',
-      says: [...(wider ? [COVERED] : []), ...unchecked],
+      on: false, capability, sentence, commands, state: 'off',
+      says: [...(wider ? ['another grant of this kind still on may cover the same'] : []), ...unchecked],
     }
   })
 }
@@ -279,14 +262,12 @@ export function rowOf(plugin: ListedPlugin, list: SecurityList, viewOff: boolean
   const raised = list.requests.find(request => request.kind === 'plugin.approve' && request.plugin === plugin.id)
   const waits = waitsForApprove(plugin)
   return {
-    key: `${plugin.from}:${plugin.id}`, id: plugin.id, name: nameIn(list, plugin), line: pluginLine(plugin, locked), actions, items: itemsOf(plugin, gateOff),
+    key: `${plugin.from}:${plugin.id}`, id: plugin.id, name: nameIn(list, plugin), actions, items: itemsOf(plugin, gateOff),
     switches: pluginSwitches(plugin, list),
     group: ['waiting', 'failed', 'no reply', 'refused'].includes(word.text) ? 'needs' : shipped ? 'shipped' : 'yours',
     word,
     risk: shipped || waits || plugin.state === 'refused' ? null : classOf(plugin),
     why: whyOf(plugin),
-    // What an off does is said in its Confirm, where the core words it
-    effect: null,
     applies: appliesOf(plugin),
     // What it asks for is the core's to say, in the request it raised as it found the plugin, which stands above or behind
     review: waits && raised !== undefined && raised === list.requests[0],
