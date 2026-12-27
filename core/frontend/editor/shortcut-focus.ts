@@ -87,14 +87,20 @@ export class ShortcutFocus {
       this.rest()
       return true
     }
-    if (held.pressed || this.deps.root(held.instance) !== held.root) {
+    if (this.lost(held)) {
       this.rest()
       return true
     }
-    const waited = held.on === held.root
+    // Its input may have gone while focus rested on the title, which leaves the view, as it does with focus here
+    const waited = held.on === held.root || held.away !== null
     this.toInput(held)
     if (this.deps.active() !== held.on || (held.on === held.root && !waited)) this.rest()
     return true
+  }
+
+  // Whether focus is no longer hetu's to give here: the human pressed elsewhere or the view went
+  private lost(held: Held): boolean {
+    return held.pressed || this.deps.root(held.instance) !== held.root
   }
 
   // A frame holds focus and the page takes it to the title. While main hasn't said whose focus it is, meanwhile, what
@@ -103,7 +109,7 @@ export class ShortcutFocus {
   toTitle(meanwhile: boolean): boolean {
     const { held } = this
     if (held === null && this.rested === null) return false
-    if (held === null || !meanwhile) {
+    if (held === null || !meanwhile || this.lost(held)) {
       this.rest()
       return true
     }
@@ -123,7 +129,7 @@ export class ShortcutFocus {
     // The page's own move to the title, which the browser may tell of only later
     if (this.leaving || (active !== null && active === this.held?.away)) return
     if (this.held !== null && this.wentBack(this.held, active)) return this.settle()
-    if (this.held !== null && active !== this.on && active !== this.left?.input) {
+    if (this.held !== null && (active !== this.on || this.held.away !== null) && active !== this.left?.input) {
       const { root } = this.held
       this.end()
       if (root.contains(active)) this.rested = { on: active, view: root }
@@ -138,8 +144,15 @@ export class ShortcutFocus {
     // In a frame, which was let in, told by end(), or took it by itself, told by back()
     if (active?.localName === 'iframe') return
     const back = this.wentBack(held, active)
-    if (held.away !== null && !held.pressed && !back) return
-    if (active === held.on) held.pressed = false
+    if (held.away !== null && !held.pressed && !back) {
+      if (!this.lost(held)) return
+      // The view went while focus rests on the title for it
+      const { away } = held
+      this.end()
+      this.rested = { on: away, view: null }
+      return
+    }
+    if (back || active === held.on) held.pressed = false
     if (this.deps.root(held.instance) !== held.root || !(back || this.holds(held))) {
       const lost = !held.pressed && (active === held.on || active === null || active.localName === 'body')
       this.end()
@@ -149,10 +162,13 @@ export class ShortcutFocus {
     this.toInput(held)
   }
 
-  // Whether the human went back themselves before main answered: to what hetu had given focus, or to the input drawn or
-  // shown again meanwhile
+  // Whether the human went back themselves before main answered: to the view's input, drawn anew meanwhile or not, or to
+  // the view with none seen in it. The view beside its input is somewhere else
   private wentBack(held: Held, active: Element | null): boolean {
-    return held.away !== null && active !== null && (active === held.on || active === this.deps.input(held.instance, held.node))
+    if (held.away === null || active === null || this.deps.root(held.instance) !== held.root) return false
+    const input = this.deps.input(held.instance, held.node)
+    if (active === input) return true
+    return active === held.root && (input === null || !this.deps.liftAndSee(input, held.root))
   }
 
   // Into the input while it is there and really seen, else on the view
