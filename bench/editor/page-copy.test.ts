@@ -2,21 +2,21 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { pollUntil } from '../../core/test/poll-until.ts'
 import { tempDir } from '../../core/test/temp-dir.ts'
+import { SETTLED } from '../../core/test/waits.ts'
 import { pageCopier } from './page-copy.ts'
 
 // One save fires several file system events on Windows, so the copy runs again before the last one is done. The stamp
 // must end as the hash of what the page is made of now, never of an older read that finished last
-// A write while a copy has the file open is refused on Windows, as it is for an editor saving then: tried again
+// A write while a copy has the file open is refused on Windows, as it is for an editor saving then: tried again, by the
+// clock, as Windows can hold a file longer than any count of turns takes
 async function save(file: string, text: string): Promise<void> {
-  for (let tries = 0; ; tries++) {
-    try {
-      return await writeFile(file, text)
-    } catch (error) {
-      if (tries > 200) throw error
-      await new Promise(resolve => setImmediate(resolve))
-    }
+  const held = (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EBUSY' && error.code !== 'EPERM' && error.code !== 'EACCES') throw error
+    return false
   }
+  await pollUntil(() => writeFile(file, text).then(() => true, held), { timeout: SETTLED, interval: 1, what: 'the file to be free' })
 }
 
 describe('the bench copying its page', () => {
