@@ -466,7 +466,7 @@ describe('what the trusted window draws', () => {
         choices: ['retry', 'switch-off', 'quit'],
         says: {
           retry: 'starts hetu again, once you freed space or fixed the folder',
-          'switch-off': 'starts hetu without the log, so nothing is recorded until you switch recording on. Asks you to confirm',
+          'switch-off': 'starts hetu without the log, so nothing is recorded until you switch recording on. Asks you to type recording',
           quit: 'closes hetu',
         },
       })
