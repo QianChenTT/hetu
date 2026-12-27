@@ -397,6 +397,68 @@ describe('a line selected with Shift and an arrow past a hidden line', () => {
   })
 })
 
+// EP-19.75: the hidden line in the middle went with the text dragged, so half of the block's fences stayed behind
+describe('text dragged with the mouse over a hidden line of a block selected in part', () => {
+  const code = 'text\n```js\ncode\n```\nends'
+  const left = 'te\n```js\nde\n```\nends'
+  const placeOf = (editor: Page, pos: number) => editor.evaluate(pos => {
+    const { view } = (document.querySelector('.editor:not([hidden]) .cm-content') as unknown as { cmTile: { root: { view: { coordsAtPos(pos: number): { left: number, top: number, bottom: number } } } } }).cmTile.root
+    const { left, top, bottom } = view.coordsAtPos(pos)
+    return { x: left + 1, y: (top + bottom) / 2 }
+  }, pos)
+  // The drag begun on the selected text, with the button still down
+  async function begun() {
+    const { editor, folder, plugin } = await started(code, { marks: read })
+    const marks = await plugin('marks')
+    expect(await marks.marks(pluginShaped(code))).toBe(null)
+    await caretAt(editor, 2, 13)
+    const { x, y } = await placeOf(editor, 3)
+    await editor.mouse.move(x, y)
+    await editor.mouse.down()
+    // The Mac takes a press on selected text for a drag only once it was held
+    await editor.waitForTimeout(400)
+    const drags = editor.evaluate(() => new Promise<string>(resolve => {
+      document.addEventListener('dragstart', event => resolve(event.dataTransfer!.getData('text/plain')), { once: true })
+    }))
+    await editor.mouse.move(x + 12, y + 4, { steps: 4 })
+    expect(await drags).toBe('xt\nco')
+    return { editor, folder }
+  }
+  const letGo = async (editor: Page, pos: number) => {
+    const { x, y } = await placeOf(editor, pos)
+    await editor.mouse.move(x, y, { steps: 6 })
+    await editor.mouse.up()
+    await settle(editor)
+  }
+
+  it('leaves that line within a note, with what was moved selected, in one step of undo and on disk', async () => {
+    const { editor, folder } = await begun()
+    await letGo(editor, code.length)
+    expect(await state(editor)).toEqual({ doc: `${left}xt\nco`, anchor: left.length, head: left.length + 5 })
+    await editor.keyboard.press('ControlOrMeta+s')
+    await until(async () => await onDisk(folder) === `${left}xt\nco`, 'the note on disk')
+    await editor.keyboard.press('ControlOrMeta+z')
+    await settle(editor)
+    expect(await doc(editor)).toBe(code)
+  })
+
+  // The drawer shows one note at a time, so no drag goes from one note to another
+  it('leaves the note as it was when let go outside it, and a Delete after it leaves that line too', async () => {
+    const { editor } = await begun()
+    const title = (await editor.locator('#title').boundingBox())!
+    const ended = editor.evaluate(() => new Promise<void>(resolve => {
+      document.addEventListener('dragend', () => resolve(), { once: true })
+    }))
+    await editor.mouse.move(title.x + title.width / 2, title.y + title.height / 2, { steps: 6 })
+    await editor.mouse.up()
+    await ended
+    expect(await state(editor)).toEqual({ doc: code, anchor: 2, head: 13 })
+    await editor.keyboard.press('Delete')
+    await settle(editor)
+    expect(await doc(editor)).toBe(left)
+  })
+})
+
 describe('a letter over a line break beside text hidden within its line', () => {
   it("keeps a heading's marker", async () => {
     const text = 'abc\n## Title'

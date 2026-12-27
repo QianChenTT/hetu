@@ -176,6 +176,7 @@ describe('a task mark as the text changes', () => {
     expect(hiddenBy(state.field(pluginMarks).owned, tr.changes)).toEqual([])
     const hidden = state.update({ effects: setMarks.of({ owner: 'other', set: 's', marks: [{ kind: 'hide', from: 7, to: 8 }] }) }).state
     expect(hiddenBy(hidden.field(pluginMarks).owned, hidden.update({ changes: { from: 7, to: 8, insert: 'x' } }).changes)).toEqual(['other'])
+    for (const beside of [{ from: 6, to: 7 }, { from: 8, to: 9 }]) expect(hiddenBy(hidden.field(pluginMarks).owned, hidden.update({ changes: beside }).changes)).toEqual([])
   })
 
   it('draws 500 boxes, a change taking under 100 ms', () => {

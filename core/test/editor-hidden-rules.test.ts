@@ -553,6 +553,16 @@ describe('Backspace and Delete', () => {
     expect(press(note(bold, boldMarks, 0, 10), del).doc.toString()).toBe(' y\n## Title')
   })
 
+  it('leaves the caret at the end of what went when the marker there goes too, before the selection is settled', () => {
+    const text = 'x\n~~~\nde\n~~~\n**b** y'
+    const fences: Mark[] = [[2, 5], [9, 12]].map(([from, to]) => ({ kind: 'hide', from, to, group: 'f' }))
+    const state = note(text, [...fences, { kind: 'hide', from: 13, to: 15, group: 'b' }, { kind: 'hide', from: 16, to: 18, group: 'b' }], 6, 16)
+    const spec = remove(state, sets(state), true)!
+    const next = state.update(spec).state
+    expect(next.doc.toString()).toBe('x\n~~~\n~~~\n y')
+    expect(head(next)).toBe(10)
+  })
+
   it('do nothing at the ends of the note', () => {
     expect(remove(note(bold, boldMarks, 0), sets(note(bold, boldMarks)), false)).toBe(null)
     expect(remove(note(bold, boldMarks, 21), sets(note(bold, boldMarks)), true)).toBe(null)

@@ -38,7 +38,9 @@ export function pluginShaped(text: string): Mark[] {
   markdown.parse(text).iterate({
     enter(node) {
       const { name, from, to } = node
-      const parent = node.node.parent ?? node
+      let parent = node.node.parent ?? node
+      // A quote's marker on a line of code in it is parsed as the code's, and the plugin sends it as the quote's
+      if (name === 'QuoteMark') while (parent.name !== 'Blockquote' && parent.node.parent !== null) parent = parent.node.parent
       // Text in brackets alone is no link
       if (name === 'Link' && node.node.getChild('URL') === null) return false
       const style = STYLES[name]
