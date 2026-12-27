@@ -247,11 +247,11 @@ describe('the rate', () => {
     post(defaultLimits.messagesPerSecond, () => ({ v: 1, kind: 'ack', seq: 1 }))
     const hostile = { v: 1, kind: 'call', get id(): number { throw new Error('read') } }
     for (const message of [{ v: 1, kind: 'ack', seq: 1 }, { v: 1, kind: 'call', id: 'x' }, { v: 1, kind: 'call' }, { v: 2, kind: 'call', id: 1 }, null, 'call', hostile]) way.post('editor-1', message)
-    await tick(5)
+    await tick(5) // nothing answers, so no event ends this: some turns for a reply sent wrongly
     expect(way.replies).toEqual([])
     post(defaultLimits.messagesPerSecond * defaultLimits.floodFactor * defaultLimits.floodMs / 1000, () => ({ v: 1, kind: 'ack', seq: 1 }))
     way.post('editor-1', { v: 1, kind: 'call', id: 7, action: 'core.self', args: {} })
-    await tick(5)
+    await tick(5) // nothing answers, so no event ends this: some turns for a reply sent wrongly
     expect(way.replies).toEqual([])
   })
 
