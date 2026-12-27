@@ -97,7 +97,8 @@ export type Verdict = 'fits' | 'tight' | 'wide'
 // a view with no remembered place arrives on, which its size says when absent, with stamp false that bringing a view in is no
 // use of it, so a view that starts running ranks as unused until the person uses it, and with keepNote that a view coming in
 // by itself is refused when it would take the note under its reading size
-export type Options = { kept?: readonly Key[], side?: Side, stamp?: boolean, keepNote?: boolean, pulled?: Pulled }
+// With tried it is only asked whether the view fits, so nothing that waits is measured anew
+export type Options = { kept?: readonly Key[], side?: Side, stamp?: boolean, keepNote?: boolean, tried?: boolean, pulled?: Pulled }
 
 // The windows a drag holds under their least, drawn at these px and stored nowhere
 export type Pulled = ReadonlyMap<Key, number>
