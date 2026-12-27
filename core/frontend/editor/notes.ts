@@ -8,7 +8,7 @@ import { allowed, type Editors, type NoteNotice, NoteRefused, type OpenNote, typ
 import { openClosed } from './note-reopen.ts'
 import { landedDraft, StartNotes } from './note-start.ts'
 import { ReadOrder } from './read-order.ts'
-import { refusedNotice, tellDraft, tellOutside } from './save-notices.ts'
+import { refusedNotice, saveRefusedNotice, tellDraft, tellOutside } from './save-notices.ts'
 
 // The editor's open notes: each read through luoshu.read into an instance with an opaque id, saved through luoshu.write
 // with the version it was read at, and kept as a draft in the window's own storage space until a save lands. A note is
@@ -284,11 +284,15 @@ export class Notes extends DraftSpace {
       this.tell(note.notSaved)
       return code
     }
-    const notSaved = note.notSaved = refusedNotice(note, written.refusal)
-    this.tell(notSaved)
-    // A draft that can't be kept is told after it. One found meanwhile is offered once this notice is dismissed
-    const offered = note.draft
-    if (note.dirty && note.kept !== note.changes && await this.keepNow(note) && note.draft !== offered && note.told === null) this.tell(notSaved)
+    return this.saveRefused(note, written.refusal)
+  }
+
+  // Told once the text is kept or can't be, unless the note went or changed outside meanwhile, whose own notice is up
+  private async saveRefused(note: OpenNote, refusal: Reply['refusal']): Promise<'refused'> {
+    const { told, dirty } = note
+    const kept = !dirty || note.kept === note.changes || await this.keepNow(note)
+    note.notSaved = saveRefusedNotice(note, refusal, !dirty, kept)
+    if (!note.gone && (note.told === null || note.told === told)) this.tell(note.notSaved)
     return 'refused'
   }
 
@@ -366,11 +370,7 @@ export class Notes extends DraftSpace {
     const note = this.opened.get(instance)
     if (note === undefined || !this.locked.delete(instance)) return null
     const cleared = await this.link.call('lock.clear', { paths: [note.path] })
-    if (!cleared.ok) {
-      this.refused(note, cleared.refusal?.code ?? 'failed', cleared.refusal?.reason)
-      return 'refused'
-    }
-    return this.save(instance)
+    return cleared.ok ? this.save(instance) : this.saveRefused(note, cleared.refusal)
   }
 
   // Each in its tab's turn, so a quit keeps none under a path its note left. The list takes them all in one write before
