@@ -130,6 +130,32 @@ describe('the window\'s settings', () => {
     expect(settings.value).toEqual({ theme: null, favorites: [], keyOwners: {} })
   })
 
+  it('holds a pick of dark or light for the run when storage refuses the write', async () => {
+    const { settings, space, core } = made({ theme: 'dusk', favorites: [], keyOwners: {} })
+    await settings.load()
+    core.answers['storage.set'] = () => ({ ok: false, refusal: { code: 'failed' } })
+    let told = 0
+    settings.onChange = () => void told++
+    await settings.pickLook('light')
+    expect(core.calls('storage.set')).toHaveLength(1)
+    expect(space.has('look')).toBe(false)
+    expect(settings.look).toBe('light')
+    expect(told).toBe(1)
+  })
+
+  it('reads a refused read of the settings or of the look as its default and keeps the other', async () => {
+    for (const refused of ['settings', 'look']) {
+      const { settings, space, core } = made({ theme: 'dusk', favorites: ['tree/files'], keyOwners: {} }, null, 'light')
+      core.answers['storage.get'] = args => {
+        const { key } = args as { key: string }
+        return key === refused ? { ok: false, refusal: { code: 'failed' } } : { ok: true, result: space.get(key) ?? null }
+      }
+      await settings.load()
+      expect(settings.look, refused).toBe(refused === 'look' ? 'dark' : 'light')
+      expect(settings.value, refused).toEqual(refused === 'settings' ? { theme: null, favorites: [], keyOwners: {} } : { theme: 'dusk', favorites: ['tree/files'], keyOwners: {} })
+    }
+  })
+
   it('tells its listener after each change', async () => {
     const { settings } = made()
     let told = 0
