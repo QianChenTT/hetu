@@ -9,6 +9,7 @@ import type { Editors, NoteNotice } from '../frontend/editor/note-types.ts'
 import { DRAFT_PAUSE_MS, Notes } from '../frontend/editor/notes.ts'
 import { EditorStore } from '../frontend/editor/store.ts'
 import { type Answer, fakeCore } from './editor-fakes.ts'
+import { hashesSettled } from './hashes-settled.ts'
 import { until } from './until.ts'
 
 // The editor views as the notes see them: each instance's text, each replace with whether it came from outside, and the
@@ -117,34 +118,6 @@ afterEach(() => {
 
 const flush = async () => {
   await vi.advanceTimersByTimeAsync(0)
-}
-
-// Called in a describe, follows the hashes of the draft keys through its tests: those under way and how many began. They
-// run on another thread, so on a slow machine one can outlast any count of turns. What it returns waits until every step
-// under way ended: the turns go by with no hash under way and none begun. Not keepAll, which would write each tab's text
-// again
-function hashesSettled(): () => Promise<void> {
-  const hashing = new Set<Promise<unknown>>()
-  let begun = 0
-  beforeEach(() => {
-    const digest = crypto.subtle.digest.bind(crypto.subtle)
-    vi.spyOn(crypto.subtle, 'digest').mockImplementation((...args) => {
-      const hash = digest(...args)
-      begun++
-      hashing.add(hash)
-      return hash.finally(() => hashing.delete(hash))
-    })
-  })
-  afterEach(() => {
-    vi.mocked(crypto.subtle.digest).mockRestore()
-  })
-  return async () => {
-    for (let before = -1; before !== begun;) {
-      before = begun
-      await Promise.all(hashing)
-      for (let turn = 0; turn < 20; turn++) await new Promise(resolve => setImmediate(resolve))
-    }
-  }
 }
 
 describe('a draft key', () => {

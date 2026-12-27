@@ -67,6 +67,10 @@ export function pluginShaped(text: string): Mark[] {
   return marks
 }
 
+// happy-dom tells of a change of the page's selection at once, also in the middle of CodeMirror's own update, where a
+// browser tells of it later. So CodeMirror hears of none
+export const quietSelection = (event: Event) => event.stopImmediatePropagation()
+
 const open: EditorView[] = []
 afterEach(() => {
   for (const view of open.splice(0)) view.destroy()
@@ -79,6 +83,7 @@ export async function editorOn(platform: Platform) {
   const { EditorStore } = await import('../frontend/editor/store.ts')
   const { hiddenKeys } = await import('../frontend/editor/hidden-rules.ts')
   const { EditorView } = await import('@codemirror/view')
+  window.addEventListener('selectionchange', quietSelection, true)
   const note = async (text: string, marked = true) => {
     const host = document.createElement('div')
     document.body.append(host)
@@ -99,7 +104,7 @@ export async function editorOn(platform: Platform) {
       return settled()
     }
     const made = {
-      view,
+      view, views,
       text: now,
       head: () => view.state.selection.main.head,
       // Who the drawer was told made each change
@@ -126,6 +131,13 @@ export async function editorOn(platform: Platform) {
         const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), carries)
         await act(() => void view.contentDOM.dispatchEvent(event))
         return !event.defaultPrevented
+      },
+      // An item of the Edit menu picked with focus in the note. Answers whether the note did it
+      async pick(which: Parameters<typeof views.edit>[0]) {
+        view.focus()
+        let did = false
+        await act(() => void (did = views.edit(which)))
+        return did
       },
       // A key's text as the browser gives it, which puts it in place of the selection when nothing took it
       async input(text: string) {
