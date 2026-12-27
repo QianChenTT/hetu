@@ -42,7 +42,7 @@ export type PluginsManagerOptions = {
   // The log failed while hetu ran: the runtime quits with an error and starts hetu again, or opens only the trusted
   // window once the plugins manager stopped in the stopped mode
   onFailure?: (failure: Failure) => void
-  // How long a request must be first in line before its Confirm counts. FIRST_IN_LINE_MS unless a test names another
+  // How long a request must have been seen first in line before its Confirm counts. FIRST_IN_LINE_MS unless a test names another
   confirmDelayMs?: number
   // Another request is first in line or none is, null
   firstChanged?: (request: string | null) => void
@@ -51,7 +51,7 @@ export type PluginsManagerOptions = {
   // The human set a limit for this plugin, or for all and so for each, once the value is written, for the runtime to pass
   // the plugin's limits as they are now to its running halves
   limited?: (plugin: string) => void
-  // A clock no change of the wall clock moves, for how long a request is first in line and how long an ask for a pair
+  // A clock no change of the wall clock moves, for how long ago a request was raised and how long an ask for a pair
   // waits. performance.now unless a test names another
   clock?: () => number
   // The stagings the Install button made, which a plugin.install installs from. With none, every plugin.install

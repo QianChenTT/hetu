@@ -1,54 +1,22 @@
-import { EventEmitter } from 'node:events'
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import type { DrawnWord } from '../api/actions.ts'
 import type { Caller } from '../api/envelope.ts'
 import { FIRST_IN_LINE_MS, INPUT_DELAY_MS } from '../api/trusted.ts'
 import { MOST_AT_ONCE_MS, SeenCount, TICK_MS } from '../backend/runtime/seen-count.ts'
-import { TrustedWindow, type TrustedLike } from '../backend/runtime/trusted.ts'
 import { handClock } from './hand-clock.ts'
+import { seenWindow, trustedCaller } from './seen-window.ts'
 
 // What main counts of the trusted window really being seen, from the page's word that what it shows is painted (EP-88)
 
-const trustedCaller: Caller = { kind: 'window', role: 'trusted', n: 1 }
 const editorCaller: Caller = { kind: 'window', role: 'editor', n: 1 }
 
-class FakeWindow extends EventEmitter {
-  readonly webContents = new EventEmitter()
-  destroyed = false
-  focus = () => void this.emit('focus')
-  isDestroyed = () => this.destroyed
-  close(): void {
-    this.destroyed = true
-    this.emit('closed')
-  }
-}
-
-function made() {
-  const time = handClock()
-  const windows: FakeWindow[] = []
-  const told: number[] = []
-  const window = new TrustedWindow({
-    open: () => {
-      const one = new FakeWindow()
-      windows.push(one)
-      return one as unknown as TrustedLike
-    },
-    quitting: () => false, showing: () => told.push(time.clock()), clock: time.clock, later: time.later,
-  })
-  const drew = (word: Partial<DrawnWord>) => window.drew(trustedCaller, { showing: 0, draw: 1, request: 'a', painted: true, ...word })
-  // The page's way: a word naming a showing it doesn't know, whose answer names the one main is at, then the word again
-  const say = (word: Partial<DrawnWord> = {}) => drew({ ...word, showing: drew({ ...word, showing: 0 }).showing })
-  return { ...time, window, windows, told, drew, say }
-}
+const made = () => seenWindow()
 
 // The window open, shown and focused with request a first in line
 function shown() {
   const parts = made()
   parts.window.first('a')
-  parts.window.show()
-  parts.windows[0]!.emit('show')
-  parts.windows[0]!.emit('focus')
+  parts.open()
   return parts
 }
 
@@ -333,7 +301,7 @@ describe('main’s answer over random runs', () => {
   )
 
   it('says that nothing is left only after 200 ms and 1 s of awake time since the word that counts', () => {
-    let ended = 0
+    let [ended, pressed] = [0, 0]
     fc.assert(fc.property(fc.array(step, { minLength: 5, maxLength: 60 }), steps => {
       const time = handClock()
       const count = new SeenCount({ clock: time.clock, later: time.later, tell: () => {} })
@@ -396,9 +364,19 @@ describe('main’s answer over random runs', () => {
             expect([word === null, one.request]).toEqual([false, first])
           }
         }
+        // A press that went down now is no older than that either, and names the request first in line or none
+        const press = count.press()
+        if (press !== null) {
+          pressed++
+          expect(awakeSinceWord).toBeGreaterThanOrEqual(INPUT_DELAY_MS)
+          expect(press.seenMs).toBeLessThanOrEqual(requestAwake)
+          expect([first, null]).toContain(press.request)
+          expect(press.draw).toBe(draw)
+        }
       }
     }), { numRuns: 3000 })
     // The runs reach what they are about
     expect(ended).toBeGreaterThan(300)
+    expect(pressed).toBeGreaterThan(300)
   })
 })
