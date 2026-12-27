@@ -59,6 +59,10 @@ export class Spent {
   }
 }
 
+// The newest acts of the human's a plugin may still answer. A plugin on a slow machine runs one act behind a held key, and one
+// that kept every act of a second could answer them all at once
+const MAX_ACTS = 2
+
 // What the human did that one plugin may answer with an edit: a key whose command it was sent and a change to the text. An
 // edit answers when it is made for the version the act left, once for each act and within a time, so a plugin gets no more
 // of them than the human acts
@@ -75,6 +79,7 @@ export class Answers {
   acted(instance: string, version: number): void {
     this.acts = this.acts.filter(act => this.clock() - act.at <= this.ms)
     this.acts.push({ instance, version, at: this.clock() })
+    if (this.acts.length > MAX_ACTS) this.acts.shift()
   }
 
   // Whether an edit made for the version answers an act, which it uses up

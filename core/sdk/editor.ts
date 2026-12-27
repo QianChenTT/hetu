@@ -29,7 +29,7 @@ export type EditorClient = {
   // its version and inside the range the edit changed. Refused throttled once the plugin's edits took 100 ms of
   // the page's time in a second, with the note left as it was and nothing tried again by itself: the same edit made a second
   // later is taken, or refused stale when the text it touches changed meanwhile. One edit in answer to each key's command
-  // and each change of the human's, made for the version it came with, is never refused for this
+  // and each change of the human's, made for the version it came with, is never refused for this, for their newest two
   edit(instance: string, version: number, changes: ChangeJson, selection?: { anchor: number, head: number }): Promise<{ version: number }>
   // Starts or stops key events, each key pressed in a note the plugin reads. Needs ui.keystream
   keystream(on: boolean): Promise<void>

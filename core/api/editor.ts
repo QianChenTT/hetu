@@ -42,7 +42,7 @@ export const MARKS_PER_SECOND = 20_000
 export const READ_CHARS_PER_SECOND = 4 * 1024 * 1024
 // Time and not a count, since one letter costs half a millisecond in most notes and 60 in a line of a million characters.
 // The edit that passes it is done whole and the next is refused. An edit that answers the human never is: the first made
-// for the version a key's command named or a change of theirs left, within a second of it
+// for the version a key's command named or a change of theirs left, within a second of it and for their newest two acts alone
 export const EDIT_MS_PER_SECOND = 100
 export const MAX_WIDGET_TEXT = 200
 export const MAX_BINDINGS = 64
