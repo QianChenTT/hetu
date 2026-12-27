@@ -31,7 +31,7 @@ function faintColors({ fg, bg }: { fg: string, bg: string }): Record<string, str
   const reads = (...shares: number[]) => shares.every(share => contrast(second, mix(fg, bg, share)) >= MIN_CONTRAST)
   return {
     ...reads(0, FILL) ? {} : { '--hetu-color-editor-second': fg },
-    ...reads(LINE) ? {} : { '--hetu-color-editor-second-marked': fg },
+    ...reads(LINE) ? {} : { '--hetu-color-editor-second-on-highlight': fg },
     ...contrast(mix(fg, bg, LINE), bg) >= MIN_LINE ? {} : { '--hetu-color-editor-rule': second },
   }
 }
