@@ -86,7 +86,7 @@ export async function openFromFiles(instance: Instance, editor: Page, note: stri
 
 // Where a read found focus when it should have been in the Files frame at files, and whether hetu took a frame's focus
 // for a theft in this launch's log, null when that couldn't be read. A public log prints it, so it holds plugin ids and
-// the phrases public-report.ts spells out alone
+// fixed phrases alone
 export function focusWords(state: State, files: string, log: readonly Logged[] | null): string {
   const editor = state.focus.main.find(window => window.url === EDITOR)
   const frame = editor?.focusedFrame
@@ -135,8 +135,7 @@ export async function typeInNote(instance: Instance, editor: Page, text: string,
   }
 }
 
-// How much of typed the last read shows in the note it was typed into, which was before. A public log prints it, so it
-// holds counts and the phrases public-report.ts spells out alone
+// How much of typed the last read shows in the note it was typed into, which was before, in counts and fixed phrases
 function landedWords(into: string, before: string, typed: string, read: State | undefined): string {
   if (read === undefined) return 'no read of the note finished'
   const note = current(read)
