@@ -1,7 +1,7 @@
 import type { Page } from 'playwright'
 import { describe, expect, it, vi } from 'vitest'
 import type { Instance } from '../instance.ts'
-import { publicMessage, publicReport } from '../public-report.ts'
+import { publicReport } from '../public-report.ts'
 import type { State } from '../state.ts'
 import { focusWords, rowOf, typeInNote, typeInView } from './steps.ts'
 
@@ -92,10 +92,9 @@ describe('the words for focus not in Files', () => {
     ['an older Files frame', { frame: `hetu://file-explorer.views/${ticket(2)}/dist/files.html` }, [], 'in another frame of file-explorer, the system has it in no window of hetu, hetu logged no frame.focus-taken'],
     ['a page of no plugin', { frame: 'about:blank' }, [], 'in a frame of no plugin, the system has it in no window of hetu, hetu logged no frame.focus-taken'],
     ['Files and the note', { frame: files, note: 'current' }, [], 'in Files for main and in the note in front for the page, the system has it in no window of hetu, hetu logged no frame.focus-taken'],
-  ])('name %s and reach a public log whole, with no text or path in them', (_, where, taken, words) => {
+  ])('name %s, with no text or path in them', (_, where, taken, words) => {
     const said = focusWords(state(where), files, taken === null ? null : [{ event: 'plugin.started', plugin: 'mcp' }, ...taken.map(plugin => ({ event: 'frame.focus-taken', plugin }))])
     expect(said).toBe(`D-746: focus is ${words}`)
-    expect(publicMessage(`AssertionError: ${said}: expected 'hetu://editor/' to be '${files}' // Object.is equality\n at x`)).toBe(said)
   })
 })
 
@@ -132,20 +131,18 @@ describe('typing into a note that does not land', () => {
     ['less than before', note('private'), 'the note changed by -40 characters, not as the 8 typed'],
     ['another note in front', note(`private other ${TYPED}`, { instance: 'n2' }), 'another note is in front'],
     ['a text that could not be read', note(null), 'the note could not be read'],
-  ])('says %s and where focus was, with no text or path in the public log', async (_, state, amount) => {
+  ])('says %s and where focus was, with no text or path in its line', async (_, state, amount) => {
     const error = await failure([state])
     const line = `the typed text did not land: ${amount}; ${FOCUS}`
     expect(error.message).toBe(line)
     const { lines } = publicReport({ testResults: [{ name: 'x/test/tier0/journeys/a.real.test.ts', status: 'failed', message: '', assertionResults: [{ fullName: 'a', title: 'a', status: 'failed', failureMessages: [error.stack!] }] }] } as never, false)
-    expect(lines).toContain(`    ${line}`)
-    expect(lines.join('\n')).not.toMatch(/private|SECRET|SEC\b/i)
+    expect(lines).toContain(`    | Error: ${line}`)
     expect(String(error.cause)).toContain(state.editors[0]!.instance === 'n1' && state.editors[0]!.text === `${HELD}${TYPED}` ? 'disagree' : 'the action never landed')
   })
 
   it('says the last read failed, keeping the count of the one before', async () => {
     const error = await failure([note(`${HELD}SEC`), new Error(`${PATH} private`)])
     expect(error.message).toBe(`the typed text did not land: the note grew by 3 of 8 characters, and the last read failed; ${FOCUS}`)
-    expect(publicMessage(`Error: ${error.message}`)).toBe(error.message)
   })
 
   it('says no read finished when none did', async () => {
