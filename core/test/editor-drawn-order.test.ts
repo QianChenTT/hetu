@@ -76,6 +76,29 @@ describe('a line with nothing hidden', () => {
 })
 
 describe('a line with hidden text', () => {
+  // As Chromium draws it: a bullet between two Hebrew words goes their way, a Latin word parts them
+  it.each([['•', [7, 6, 5, 3, 2, 1, 8]], ['pic', [1, 2, 3, 5, 6, 7, 8]]])('takes a widget as one place, the way its text goes: %s', async (word, path) => {
+    const made = await note('גד xy הו', false)
+    await made.answer([{ kind: 'widget', from: 3, to: 5, text: word }])
+    await putAt(made, 0, -1)
+    const heads: number[] = []
+    for (let press = 0; press < 7; press++) {
+      await made.press(pressOf('ArrowRight', 'mac'))
+      heads.push(made.head())
+    }
+    expect(heads).toEqual(path)
+  })
+
+  it('leaves no view of its own behind', async () => {
+    const made = await marked('ab **גד** e')
+    const [added, removed] = [vi.spyOn(window, 'addEventListener'), vi.spyOn(window, 'removeEventListener')]
+    for (let press = 0; press < 5; press++) await made.press(pressOf('ArrowRight', 'mac'))
+    expect(added).toHaveBeenCalled()
+    expect(removed.mock.calls.length).toBe(added.mock.calls.length)
+    added.mockRestore()
+    removed.mockRestore()
+  })
+
   // Hebrew in Latin text, a link, whose hidden address would turn the words around it, a drawn bullet, where no caret rests
   // before the text, and a line come to from the one above
   const PATHS: [text: string, right: number[], left: number[]][] = [

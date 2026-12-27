@@ -149,6 +149,13 @@ export function everyStep(platform: Platform): void {
       expect(await went(text, pluginShaped(text), 11, back, 3)).toEqual([7, 3, 0])
     })
 
+    it('stops at a rule below or above a run of them', async () => {
+      const text = 'ab\nxy a\nxy b\n***\nxy c\nxy d\nef'
+      const marks: Mark[] = [...[3, 8, 17, 22].map((from): Mark => ({ kind: 'hide', from, to: from + 4 })), { kind: 'line', from: 13, style: 'rule' }, { kind: 'hide', from: 13, to: 16 }]
+      expect(await went(text, marks, 2, on, 3)).toEqual([3, 16, 29])
+      expect(await went(text, marks, 27, back, 2)).toEqual([13, 0])
+    })
+
     it('leaves the plain arrows to take one line at a time', async () => {
       expect(await went(run, lines, 7, 'ArrowRight', 5)).toEqual([8, 13, 18, 23, 24])
     })
