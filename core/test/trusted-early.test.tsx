@@ -8,6 +8,7 @@ import { LOOKING } from '../frontend/trusted/startup.ts'
 import { screen, type Tab, TrustedPage } from '../frontend/trusted/view.ts'
 import { WindowBody } from '../frontend/trusted/window.tsx'
 import { cleanup, DOOR_CODE, filesFor, harness, tempBase, until, workerManifest } from './plugins-manager-fakes.ts'
+import { TEST_BODY } from './waits.ts'
 
 // The trusted window opened before the start has scanned the plugin folder, which waits for the door (EP-23.57)
 
@@ -32,7 +33,7 @@ describe('the trusted window before the plugin folder is scanned', () => {
       base: await tempBase(), door: DOOR_CODE, folder: installed ? { search: filesFor(workerManifest('search')) } : {}, behave: { [doorId]: { ready: false } },
     })
     const list = async () => await made.pluginsManager.serve({
-      callId: 'c1', caller: trusted, root: trusted, action: 'security.list', args: undefined, deadline: Date.now() + 5000,
+      callId: 'c1', caller: trusted, root: trusted, action: 'security.list', args: undefined, deadline: Date.now() + TEST_BODY,
     }) as SecurityList
     const starting = made.pluginsManager.start()
     expect(await made.pluginsManager.pastCore()).toBe('up')
