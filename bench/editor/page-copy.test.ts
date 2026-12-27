@@ -3,17 +3,20 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { tempDir } from '../../core/test/temp-dir.ts'
+import { SETTLED } from '../../core/test/waits.ts'
 import { pageCopier } from './page-copy.ts'
 
 // One save fires several file system events on Windows, so the copy runs again before the last one is done. The stamp
 // must end as the hash of what the page is made of now, never of an older read that finished last
-// A write while a copy has the file open is refused on Windows, as it is for an editor saving then: tried again
+// A write while a copy has the file open is refused on Windows, as it is for an editor saving then: tried again at the
+// next turn, so the copies still overlap, and given up by the clock, as Windows can hold a file for longer than many turns
 async function save(file: string, text: string): Promise<void> {
-  for (let tries = 0; ; tries++) {
+  const end = performance.now() + SETTLED
+  for (;;) {
     try {
       return await writeFile(file, text)
     } catch (error) {
-      if (tries > 200) throw error
+      if (performance.now() > end) throw error
       await new Promise(resolve => setImmediate(resolve))
     }
   }

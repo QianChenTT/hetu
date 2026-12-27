@@ -108,10 +108,14 @@ async function main(): Promise<void> {
     await cleanup()
     process.exit(code)
   }
-  process.on('SIGINT', () => void stop(0))
-  process.on('SIGTERM', () => void stop(0))
+  const heard = () => {
+    for (const signal of ['SIGINT', 'SIGTERM']) process.removeAllListeners(signal).on(signal, () => void stop(0))
+  }
+  heard()
   try {
     const app = await launch(dataDir, {}, [`--remote-debugging-port=${options.port}`])
+    // Again, as Playwright hears them too once it launched and would end the process before cleanup removed the folders
+    heard()
     app.process().once('exit', () => {
       if (!ready) console.error('attach: hetu exited before it was ready')
       void stop(ready ? 0 : 1)
