@@ -9,7 +9,7 @@ import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { typeThroughMain } from '../tier0/input.ts'
 import { CORE_ANSWER, DRAWN, FIRST_IN_LINE_WAIT, SETTLED } from '../waits.ts'
-import { cleanup, editorPage, exists, launch, logged, pageAt, records, temp, tick, until, visibleWindows, workersPage, openByHand, writeOpener, resize, tabOn } from './helpers.ts'
+import { cleanup, editorPage, exists, launch, logged, noteTab, pageAt, records, temp, tick, until, visibleWindows, workersPage, openByHand, writeOpener, resize, tabOn } from './helpers.ts'
 
 // Plugins drawing to mislead or to take what the human types, as the review of the views tried them, and writing notes
 // before the human's Confirm or past the folder the human narrowed them to, each held
@@ -1606,6 +1606,80 @@ describe('a view frame', () => {
     expect(await editor.evaluate(() => (document.activeElement as HTMLIFrameElement).src?.startsWith('hetu://board.views/'))).toBe(true)
     expect(await logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' })).toBe(true)
     expect(await logged(dataDir, 'frame.focus-taken', { plugin: 'board' })).toBe(false)
+  })
+
+  const focusOnTitle = (editor: Page) => editor.evaluate(() => document.activeElement?.id === 'title')
+
+  it('is given focus back by its press, 450 ms late, with a note\'s tab closed meanwhile, and what is typed until then lands in no note', async () => {
+    const { app, editor, said, dataDir } = await framed(['kanban'], false, { 'a.md': '', 'b.md': '' })
+    await open(editor, 'a.md')
+    await open(editor, 'b.md')
+    await shown(editor).click()
+    const at = await inRow(editor, 'kanban')
+    await mainLate(app, 450)
+    await editor.mouse.click(at.x, at.y)
+    await until(() => focusOnTitle(editor))
+    await editor.keyboard.press('ControlOrMeta+w')
+    await until(async () => (await noteTab(editor, 'b.md').count()) === 0)
+    // On a slow machine these can come after the press's push, and the frame then hears them
+    await editor.keyboard.type('abc')
+    await until(() => editor.evaluate(() => document.activeElement?.tagName === 'IFRAME'))
+    // A frame judged to have taken focus loses it and is recorded once main answered, 450 ms late, so 800 ms is given
+    await tick(800)
+    expect(await editor.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME')
+    expect(await editor.locator('#title').innerText()).toBe('a.md')
+    expect(await noteLines(editor)).toEqual([''])
+    expect((await said()).some(data => data.opened === 'row-1')).toBe(true)
+    expect(await logged(dataDir, 'frame.focus-taken')).toBe(false)
+  })
+
+  it('that took focus by itself leaves it to the note in front once main was silent, the tab of the one it took it from closed meanwhile', async () => {
+    const { app, editor, workers, said, dataDir } = await framed(['kanban'], false, { 'a.md': '', 'b.md': '' })
+    await open(editor, 'a.md')
+    await open(editor, 'b.md')
+    await pressInFrame(editor, said)
+    await shown(editor).click()
+    await mainLate(app, 0, 'hetu:presses-pushed')
+    await tell(workers[0]!, { steal: 0 })
+    await until(() => focusOnTitle(editor))
+    await editor.keyboard.press('ControlOrMeta+w')
+    await until(async () => (await noteTab(editor, 'b.md').count()) === 0)
+    await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
+    await until(() => focusIsInNote(editor))
+    await typeThroughMain(app, 'abc', 20)
+    await until(async () => (await noteLines(editor)).join() === 'abc')
+    expect(await editor.locator('#title').innerText()).toBe('a.md (unsaved)')
+    expect((await said()).filter(data => data.key !== undefined)).toEqual([])
+  })
+
+  it.each(['no note open', 'the last note\'s tab just closed', 'a view in front of the note'])('that took focus by itself leaves it to the title with %s, never to the body', async where => {
+    const { app, editor, workers, said, dataDir } = await framed(['kanban'], false, { 'a.md': '' }, { quick: finder })
+    // On a side the finder may open in front of it, and a frame not on screen takes no focus
+    await toBottom(editor, 'kanban · Board')
+    if (where !== 'no note open') await open(editor, 'a.md')
+    if (where === 'a view in front of the note') {
+      await typeThroughMain(app, [shortcut], 0)
+      await until(() => focusIsInBox(editor))
+    }
+    await pointerReaches(editor, said)
+    await pressInFrame(editor, said)
+    // Out of the frame by a press of the human's in the page, which leaves it the 5 s it may take focus in
+    if (where === 'a view in front of the note') await editor.locator('#editors .hetu-title', { hasText: 'Finder' }).first().click()
+    else if (where === 'no note open') await editor.locator('#empty').click()
+    else {
+      await shown(editor).click()
+      await editor.keyboard.press('ControlOrMeta+w')
+      await until(async () => (await noteTab(editor, 'a.md').count()) === 0)
+    }
+    await tell(workers[0]!, { steal: 0 })
+    await stealSaid(editor, said)
+    await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
+    await until(() => focusOnTitle(editor))
+    await typeThroughMain(app, 'abc', 20)
+    // A key that reached the frame late would show within this time, so 300 ms is given before the frame's keys are read as none
+    await tick(300)
+    expect((await said()).filter(data => data.key !== undefined)).toEqual([])
+    if (where === 'a view in front of the note') expect(await editor.locator('.editor').evaluateAll(all => all.map(each => (each as HTMLElement).innerText.trim()))).toEqual([''])
   })
 
   it('is not given focus back by its press, 300 ms late, once the human clicked the title focus rests on meanwhile', async () => {
