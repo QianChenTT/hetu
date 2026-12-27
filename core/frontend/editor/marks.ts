@@ -2,6 +2,7 @@ import type { Range, Text } from '@codemirror/state'
 import { Decoration, type DecorationSet, WidgetType } from '@codemirror/view'
 import type { Tree } from '@lezer/common'
 import type { Mark } from '../../api/editor.ts'
+import { hiddenSet, hiddenStyle, insideOf } from './hidden-text.ts'
 import { taskAt } from './markdown.ts'
 import { boxOf } from './task-box.ts'
 
@@ -32,7 +33,6 @@ class TextWidget extends WidgetType {
   }
 }
 
-const hiddenStyle = Decoration.mark({ class: 'cm-hetu-hidden' })
 const replaced = Decoration.replace({})
 const styled = new Map<string, Decoration>()
 const lined = new Map<string, Decoration>()
@@ -91,28 +91,26 @@ function decorationOf(mark: Mark, doc: Text, tree: Tree): { decoration: Decorati
 // A plugin's widgets at a point strictly inside its own hidden ranges, which hidden text takes off the screen and where
 // no rule rests the caret. One at a hidden range's edge is drawn
 export function buried(marks: readonly Mark[]): Set<Mark> {
-  const out = new Set<Mark>()
-  const points = marks.filter(mark => mark.kind === 'widget' && mark.from === mark.to)
-  if (points.length === 0) return out
-  // The hidden ranges sorted, overlapping ones joined. Ranges that only touch stay apart, so a point between them shows
-  const spans: { from: number, to: number }[] = []
-  for (const hide of marks.filter(mark => mark.kind === 'hide').sort((a, b) => a.from - b.from)) {
-    const last = spans.at(-1)
-    if (last !== undefined && hide.from < last.to) last.to = Math.max(last.to, hide.to)
-    else spans.push({ from: hide.from, to: hide.to })
-  }
-  for (const point of points) {
-    // The last span starting before the point, the only one that can hold it
-    let low = 0
-    let high = spans.length
-    while (low < high) {
-      const middle = (low + high) >> 1
-      if (spans[middle].from < point.from) low = middle + 1
-      else high = middle
+  const inside = insideOf(marks.filter(mark => mark.kind === 'hide').sort((a, b) => a.from - b.from))
+  return new Set(marks.filter(mark => mark.kind === 'widget' && mark.from === mark.to && inside(mark)))
+}
+
+// Styles where each covers a place once: the ranges of one style that overlap joined, and a line's style once. CodeMirror
+// draws an element for each range over a place, one inside the other, so many of one style would take it minutes
+function joinedStyles(ranges: readonly Range<Decoration>[]): Range<Decoration>[] {
+  const out: { value: Decoration, from: number, to: number }[] = []
+  const last = new Map<Decoration, { value: Decoration, from: number, to: number }>()
+  for (const { value, from, to } of [...ranges].sort((a, b) => a.from - b.from)) {
+    const before = last.get(value)
+    if (before !== undefined && (from < before.to || from === before.from)) {
+      before.to = Math.max(before.to, to)
+      continue
     }
-    if (low > 0 && point.from < spans[low - 1].to) out.add(point)
+    const range = { value, from, to }
+    last.set(value, range)
+    out.push(range)
   }
-  return out
+  return out.map(({ value, from, to }) => value.range(from, to))
 }
 
 // Marks as CodeMirror decorations with the drawer's own classes: styles, links and line styles in marks, hidden ranges and
@@ -139,5 +137,5 @@ export function drawMarks(given: readonly Mark[], doc: Text, tree: Tree): { mark
     }
     (drawn.hidden ? hidden : marks).push(range)
   }
-  return { marks: Decoration.set(marks, true), hidden: Decoration.set(hidden, true) }
+  return { marks: Decoration.set(joinedStyles(marks), true), hidden: hiddenSet(hidden) }
 }

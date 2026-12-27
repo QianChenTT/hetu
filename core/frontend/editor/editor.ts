@@ -7,6 +7,7 @@ import { Decoration, type DecorationSet, EditorView, type KeyBinding, keymap } f
 import { type LinkHit, linkAt, type Mark, ownsLink } from '../../api/editor.ts'
 import type { Instance } from './bridge.ts'
 import { bareLine, hiddenRules, hiddenText, placeCaret } from './hidden-rules.ts'
+import { drawnOf } from './hidden-text.ts'
 import type { Rect } from './drag.ts'
 import { lay } from './layers.ts'
 import { carryFrontmatter, markdownLinkAt, markdownSupport } from './markdown.ts'
@@ -50,8 +51,9 @@ export type ViewHooks = {
 // Which plugin made a change
 const fromPlugin = Annotation.define<string>()
 
-type Drawn = { marks: DecorationSet, hidden: DecorationSet, tables: DecorationSet }
-const none: Drawn = { marks: Decoration.none, hidden: Decoration.none, tables: Decoration.none }
+// hidden is every hidden range and widget, for the rules, and shown what CodeMirror draws of them
+type Drawn = { marks: DecorationSet, hidden: DecorationSet, shown: DecorationSet, tables: DecorationSet }
+const none: Drawn = { marks: Decoration.none, hidden: Decoration.none, shown: Decoration.none, tables: Decoration.none }
 
 // The plugins' marks by owner and then by set, mapped through each change
 type Owned = ReadonlyMap<string, ReadonlyMap<string, readonly Mark[]>>
@@ -173,13 +175,13 @@ export const pluginMarks = StateField.define<{ owned: Owned, typed: boolean, sho
     if (all.length === 0) return { owned, typed, shown, parsed, drawnTables, drawn: none }
     const { marks, hidden } = drawMarks(all, tr.newDoc, tree)
     const left = typed ? bareLine(hidden, tr.newDoc.lineAt(tr.newSelection.main.head)) : hidden
-    return { owned, typed, shown, parsed, drawnTables, drawn: { marks, hidden: left, tables: drawTables(drawnTables) } }
+    return { owned, typed, shown, parsed, drawnTables, drawn: { marks, hidden: left, shown: drawnOf(left), tables: drawTables(drawnTables) } }
   },
   // The drawer's rules for hidden text read the hidden ranges, so no plugin's are atomic
   provide: field => [
     hiddenText.of(view => view.state.field(field).drawn.hidden),
     EditorView.decorations.from(field, value => value.drawn.marks),
-    EditorView.decorations.from(field, value => value.drawn.hidden),
+    EditorView.decorations.from(field, value => value.drawn.shown),
     EditorView.decorations.from(field, value => value.drawn.tables),
   ],
 })
