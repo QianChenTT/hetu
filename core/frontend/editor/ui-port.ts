@@ -48,6 +48,8 @@ type Options = {
   send(owner: string, body: ViewBody): void
   // The owner's reach on a path, or with none its own as the latest change of grants has it
   reach(owner: string, path?: string): Promise<UiReach>
+  // Room for the calls an open makes, waited for. False when too much of the owner's waits already
+  turn(owner: string): Promise<boolean>
   hooks: UiHooks
   // What lays out the windows in place of hetu's columns
   layout?: ((options: LayoutOptions) => Layout) | undefined
@@ -188,10 +190,19 @@ export class UiPort {
   // A note the plugin opens itself, never as the human's: by its worker's editor.open or from one of its frames with no
   // press. It goes in the background, or to the front with the human's click on the plugin's mark in a Markdown link
   async pluginOpen(owner: string, path: string, clicked: Clicked | null = null): Promise<void> {
+    // An owner that ended meanwhile, its worker started again too, opens nothing with what it asked before
+    const ends = this.ends.get(owner)
+    const live = () => {
+      if (this.ends.get(owner) !== ends) throw new Refusal('stopped')
+    }
     // Asked before anything is read, so opening never tells a plugin whether a note it can't name exists
     const reach = await this.options.reach(owner, path)
+    live()
     // A real read only, so a note a plugin opens is never one ui.read reaches through a list grant or its own
     if (!reach.read) throw new Refusal('not-granted')
+    // One behind the human's click goes as the human's own do
+    if (clicked === null && !(await this.options.turn(owner))) throw new Refusal('throttled')
+    live()
     // And on where the note is, so a spelling through a link into a folder the plugin can't read opens nothing. It
     // answers as an open whose read failed does, so the plugin can't tell whether a note is there
     await this.options.hooks.open(path, this.resolvedReads(owner), clicked)

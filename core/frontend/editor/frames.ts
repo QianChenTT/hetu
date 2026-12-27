@@ -580,7 +580,7 @@ export class Frames {
     if (this.guard.letIn() === instance) this.guard.left()
     this.reportLetIn()
     this.placed()
-    if (held.url !== null) void this.link.call('editor.frameGone', { url: held.url, navigated })
+    if (held.url !== null) void this.link.call('editor.frameGone', { url: held.url, navigated }, { by: held.owner })
   }
 
   // Every frame, when the page's plugins went

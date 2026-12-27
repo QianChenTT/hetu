@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { defaultLimits } from '../api/limits.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
 import { fakeCore, settle } from './editor-fakes.ts'
 
@@ -102,5 +103,107 @@ describe('events the window missed past its credits', () => {
     core.hears({ v: 1, kind: 'event', topic: 'events.dropped', topics: 'core.status' })
     core.hears({ v: 1, kind: 'event', topic: 'events.dropped', topics: [7, 'core.status'] })
     expect(heard).toEqual(['core.status'])
+  })
+
+  // EP-19.82: what plugins make the window ask shares one rate with the human's own calls, and the core drops what is over
+  describe('past what the window may send in a second', () => {
+    const rate = defaultLimits.messagesPerSecond
+    type Sent = { action: string, plugin: string | undefined, at: number }
+    function linked() {
+      vi.useFakeTimers()
+      const sent: Sent[] = []
+      const link = new CoreLink({
+        send: message => {
+          const { action, args } = message as { action: string, args?: { plugin?: string } }
+          sent.push({ action, plugin: args?.plugin, at: performance.now() })
+        },
+        listen: () => {},
+      })
+      const ask = (plugin: string, count: number, action = 'gate.reach') => Array.from({ length: count }, (_, n) => link.call(action, { plugin, path: `${n}.md` }))
+      return { link, sent, ask }
+    }
+    afterEach(() => { vi.useRealTimers() })
+
+    it.each(['luoshu.write', 'luoshu.read', 'storage.set', 'storage.get', 'lock.clear', 'editor.draftsKept', 'app.quit', 'app.openSecurity', 'core.status', 'editor.focusTaken', 'editor.dropToken'])(
+      'sends the human\'s own %s at once, before what waits', async action => {
+        const { link, sent, ask } = linked()
+        ask('alpha', 900)
+        expect(sent.length).toBeLessThan(rate / 2)
+        void link.call(action)
+        expect(sent.at(-1)?.action).toBe(action)
+      })
+
+    it('never sends the rest faster than leaves room for those, wherever a second starts', async () => {
+      const { sent, ask } = linked()
+      for (let n = 0; n < 60; n++) {
+        for (const plugin of ['alpha', 'beta', 'gamma']) ask(plugin, 100, n % 2 === 0 ? 'editor.image' : 'gate.reach')
+        await vi.advanceTimersByTimeAsync(50)
+      }
+      const most = Math.max(...sent.map(({ at }) => sent.filter(one => one.at >= at && one.at < at + 1000).length))
+      expect(most).toBeLessThanOrEqual(rate * 0.8)
+      expect(most).toBeGreaterThan(rate * 0.5)
+    })
+
+    it('keeps one plugin\'s flood from holding another\'s calls up, each plugin\'s in the order asked', async () => {
+      const { link, sent, ask } = linked()
+      ask('alpha', 1400)
+      for (let n = 0; n < 5; n++) void link.call('editor.image', { plugin: 'beta', path: `${n}` })
+      const { length } = sent
+      await vi.advanceTimersByTimeAsync(100)
+      const after = sent.slice(length)
+      expect(after.filter(one => one.plugin === 'beta')).toHaveLength(5)
+      expect(after.slice(0, 10).map(one => one.plugin)).toEqual(['alpha', 'beta', 'alpha', 'beta', 'alpha', 'beta', 'alpha', 'beta', 'alpha', 'beta'])
+    })
+
+    it('answers every call: sent once there is room, or refused past what may wait of its plugin', async () => {
+      const { sent, ask } = linked()
+      const asked = [...ask('alpha', 5000), ...ask('beta', 300)]
+      const refused = (await Promise.all(asked.map(each => Promise.race([each, Promise.resolve(null)])))).filter(each => each !== null)
+      expect(refused.every(each => !each.ok && each.refusal?.code === 'throttled')).toBe(true)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(sent.length + refused.length).toBe(5300)
+      expect(sent.filter(one => one.plugin === 'beta')).toHaveLength(300)
+    })
+
+    it('gives a plugin\'s opens their turns by what each costs, and none past what may wait', async () => {
+      const { link } = linked()
+      const got: boolean[] = []
+      for (let n = 0; n < 2000; n++) void link.turn('alpha', 8).then(room => void got.push(room))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(got.filter(room => room)).toHaveLength(rate * 0.4 / 8)
+      expect(got.filter(room => !room)).toHaveLength(2000 - rate * 0.4 / 8 - 1000)
+      const before = got.length
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(got.length - before).toBeLessThanOrEqual(rate * 0.4 / 8 + 1)
+      expect(got.length).toBeGreaterThan(before)
+    })
+
+    it('keeps the order each plugin asked in, a call that names its plugin apart among them', async () => {
+      const { link, sent, ask } = linked()
+      ask('alpha', 500)
+      void link.call('editor.frameGone', { url: 'u', navigated: false }, { by: 'beta' })
+      void link.call('editor.frame', { plugin: 'beta', frame: 'f' })
+      await vi.advanceTimersByTimeAsync(60)
+      const beta = sent.map(one => one.action).filter(action => action.startsWith('editor.frame'))
+      expect(beta).toEqual(['editor.frameGone', 'editor.frame'])
+    })
+
+    it('refuses the opens a plugin that ended waits for and still sends the page\'s own calls about it', async () => {
+      const { link, sent, ask } = linked()
+      ask('alpha', 400)
+      const turns = [link.turn('beta', 8), link.turn('beta', 8)]
+      ask('beta', 2, 'editor.image')
+      link.ended('beta')
+      expect(await Promise.all(turns)).toEqual([false, false])
+      await vi.advanceTimersByTimeAsync(100)
+      expect(sent.filter(one => one.plugin === 'beta')).toHaveLength(2)
+      link.ended('nobody')
+    })
+
+    it('holds nothing back at a normal pace', () => {
+      const { sent, ask } = linked()
+      ask('alpha', 300)
+      expect(sent).toHaveLength(300)
+    })
   })
 })
