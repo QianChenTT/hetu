@@ -206,7 +206,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, a window dragged
     await closeView(closed)
     await expect.poll(dragging).toBeNull()
     await still()
-    expect([(await said())[0], await focus()]).toEqual([CALLED_OFF, closed === LINKS ? 'note' : `window ${LINKS}`])
+    expect([(await said())[0], await focus()]).toEqual([CALLED_OFF, closed === LINKS ? 'title' : `window ${LINKS}`])
     await drop()
     expect((await windows()).sort()).toEqual([EDITOR, FILES, FOOTNOTES, LINKS].filter(each => each !== closed).sort())
   })
