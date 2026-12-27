@@ -34,6 +34,14 @@ function keepHeight(key: string, height: number): void {
 // Ends the load of a widget's element once the element goes
 const loads = new WeakMap<HTMLElement, AbortController>()
 
+// Has CodeMirror read the lines' heights again. It does so by itself only when the whole content's height changed, which a
+// picture in a note shorter than its pane leaves as it is, and a click would then find another line. The flag is
+// CodeMirror's own and in no type of its, so the e2e test that clicks below a picture watches it
+function measureLines(view: EditorView): void {
+  (view as unknown as { viewState: { mustMeasureContent: boolean | 'refresh' } }).viewState.mustMeasureContent ||= true
+  view.requestMeasure()
+}
+
 class ImageWidget extends WidgetType {
   readonly image: MarkedImage
   readonly text: string
@@ -93,6 +101,7 @@ class ImageWidget extends WidgetType {
       box.replaceChildren(picture)
       box.classList.add('cm-hetu-image-box')
       box.style.minHeight = ''
+      measureLines(view)
       view.requestMeasure({
         read: () => box.offsetHeight,
         // None while the note is not on screen
@@ -105,7 +114,7 @@ class ImageWidget extends WidgetType {
     heights.delete(this.key)
     box.classList.remove('cm-hetu-image-box')
     box.style.minHeight = ''
-    view.requestMeasure()
+    measureLines(view)
   }
 }
 
