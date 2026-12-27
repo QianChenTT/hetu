@@ -271,13 +271,15 @@ export abstract class PluginsChanges extends PluginsInventory {
     return this.pumped()
   }
 
-  // A running plugin stops while what it keeps is cleared, then starts again as a new incarnation
-  protected async stoppedWhile<T>(k: Known, work: () => Promise<T>): Promise<T> {
+  // A running plugin stops while what it keeps is cleared, then starts again as a new incarnation. When hetu stopped
+  // while the plugin was stopping nothing is cleared, and the plugin stays stopped as every other one does
+  protected async stoppedWhile<T>(k: Known, change: Change, work: () => Promise<T>): Promise<T> {
     const running = k.live !== null
     if (running) {
       await this.stopForChange(k)
     }
     try {
+      if (this.stoppedRefuses(change)) throw { code: 'not-granted' }
       return await work()
     } finally {
       if (running && k.held?.reason === 'update') k.held = null
@@ -288,7 +290,7 @@ export abstract class PluginsChanges extends PluginsInventory {
   protected async clearStorage(id: string): Promise<void> {
     const k = this.known.get(id)
     if (k === undefined) throw new Error(`no plugin ${id}`)
-    await this.stoppedWhile(k, () => this.clearSpace('storage', id))
+    await this.stoppedWhile(k, { kind: 'plugin.clearStorage', plugin: id }, () => this.clearSpace('storage', id))
   }
 
   // Recover's reset: storage and cache cleared. A folder plugin's entry goes, so it waits for approval again with the
@@ -297,7 +299,7 @@ export abstract class PluginsChanges extends PluginsInventory {
     if (isModule(id)) throw new Error(`${id} is a core module`)
     const k = this.known.get(id)
     if (k === undefined) throw new Error(`no plugin ${id}`)
-    await this.stoppedWhile(k, async () => {
+    await this.stoppedWhile(k, { kind: 'plugin.reset', plugin: id }, async () => {
       for (const kind of ['storage', 'cache'] as const) await this.clearSpace(kind, id)
       this.pairsGone(id)
       // A limit the human set for the plugin goes too, since one too low makes it fail again at every start
@@ -657,6 +659,8 @@ export abstract class PluginsChanges extends PluginsInventory {
     if (this.stoppedRefuses({ kind: 'plugin.update', plugin: id })) {
       // A copy that can't be cleared stays in staging, which nothing reads or runs
       await clear(copy).catch(() => {})
+      // The log says the update by now, so it says as well that nothing came of it
+      this.note('fault', { plugin: id, step: 'update' })
       throw { code: 'not-granted' }
     }
     await swapIn(this.dataDir, id, copy)

@@ -12,7 +12,7 @@ import { Requests } from '../backend/plugins-manager/requests.ts'
 import type { Stagings } from '../backend/plugins-manager/header.ts'
 import { readPlugin } from '../backend/plugins-manager/verify.ts'
 import { folderManifest } from '../api/manifest.ts'
-import { allowAll, cleanup, entryFor, filesFor, harness, hashOf, pressOn, tempBase, until, workerManifest, writeFolder, type Harness } from './plugins-manager-fakes.ts'
+import { allowAll, cleanup, entryFor, filesFor, harness, hashOf, plant, pressOn, reasonOf, stateOf, tempBase, until, workerManifest, writeFolder, type Harness } from './plugins-manager-fakes.ts'
 import { TEST_BODY } from './waits.ts'
 
 // What the core refuses while hetu is stopped, so the stopped page is not the only holder of what it offers (EP-29.5):
@@ -357,10 +357,51 @@ describe('a change let on before the log failed applies nothing after (EP-29.18)
       update = code(made.pluginsManager.update('alpha', dir))
       await back.waits
     })
+    const folder = path.join(made.dataDir, 'plugins', 'alpha')
+    const before = await hashOf(folder)
     land()
     expect(await update).toBe('not-granted')
     expect((await stateIn(made.dataDir)).plugins.alpha?.version).toBe('1.0.0')
+    expect(await hashOf(folder)).toBe(before)
+    // The log says the update by now, so it says as well that nothing came of it
+    expect(made.link.events('fault')).toEqual([{ plugin: 'alpha', step: 'update' }])
     await switchesOff(made)
+  })
+
+  it('leaves no copy of an update it refused in the staging folder', async () => {
+    let update: Promise<string | null> = Promise.resolve(null)
+    let land = () => {}
+    const made = await updating(async (made, dir) => {
+      const back = holdBack(made, 'plugin.updated')
+      land = back.land
+      update = code(made.pluginsManager.update('alpha', dir))
+      await back.waits
+    })
+    land()
+    expect(await update).toBe('not-granted')
+    expect(await readdir(path.join(made.dataDir, 'staging'))).toEqual([])
+  })
+
+  // The plugin is still in its stop grace as hetu stops, so nothing was deleted yet
+  it.each(['plugin.clearStorage', 'plugin.reset'] as const)('deletes nothing for a %s that waited for its plugin to stop, which stays stopped until the next start', async kind => {
+    let confirming: Promise<string | null> = Promise.resolve(null)
+    const storage = (dataDir: string) => path.join(dataDir, 'storage', 'alpha')
+    const made = await logFailed({ slow: true, meanwhile: async ({ pluginsManager, dataDir }) => {
+      await plant(path.join(storage(dataDir), 'kept.json'), '{}')
+      const { held } = await pluginsManager.request({ kind, plugin: 'alpha' }, trusted) as { held: string }
+      confirming = code(pluginsManager.confirm(held, { press: pressOn(held) }))
+      await until(() => stateOf(pluginsManager, 'alpha') === 'stopping')
+    } })
+    expect(await confirming).toBe('failed')
+    expect(await readdir(storage(made.dataDir))).toEqual(['kept.json'])
+    expect((await stateIn(made.dataDir)).plugins.alpha?.enabled).toBe(true)
+    expect(made.link.events('security.failed')).toMatchObject([{ kind }])
+    expect([stateOf(made.pluginsManager, 'alpha'), reasonOf(made.pluginsManager, 'alpha')]).toEqual(['stopped', 'control-failed'])
+    await switchesOff(made)
+    await made.pluginsManager.shutdown()
+    const next = await harness({ base: made.base })
+    await next.pluginsManager.start()
+    expect(stateOf(next.pluginsManager, 'alpha')).toBe('ready')
   })
 
   it('applies nothing for a Confirm that hetu stopped under as it read the state again', async () => {
