@@ -752,9 +752,10 @@ export class Notes extends DraftSpace {
   // The newest by its time of the drafts under the note's own key, the one a tab kept when a note left this path and those
   // kept aside for each, its own left out while it holds the text in its tab. A gone tab's key is shared, so it is always
   // read. The list takes the path, as a draft can be older than the list. With the text the note was just read with, its
-  // own draft of that text is none
+  // own draft of that text is none. With an answer to one waiting it moves nothing, as that answer's step looks again
   private async offerDraft(note: OpenNote, read?: string): Promise<void> {
     while (note.left.length > 0) await this.rekeyed(note)
+    if (answering(note)) return
     const { path } = note
     if (note.gone) await this.takeOwn(path, note.goneKey, () => this.byPath.has(path))
     let newest: { draft: Draft, key: string } | null = null
