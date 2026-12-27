@@ -15,8 +15,9 @@ const stale = { code: 'stale' } satisfies ProviderRefusal
 const lookedAt = (file: string) => lstat(file, { bigint: true }).catch(() => null)
 // Where another program's text sits while it is given back or shown. No name the walk at open removes, since after a
 // crash it can be the only copy
+const keptEnd = () => `.${randomBytes(6).toString('hex')}.kept${TEMP}`
 const keptBeside = (target: string) => {
-  const end = `.${randomBytes(6).toString('hex')}.kept${TEMP}`
+  const end = keptEnd()
   return path.join(path.dirname(target), cutFor(`.${path.basename(target)}`, end) + end)
 }
 
@@ -39,16 +40,46 @@ function cutFor(text: string, end: string, units = NAME_BYTES): string {
 // The longest absolute path a note of the same luoshu may have, by the length a path hetu takes may have
 export const longestBeside = (note: Canonical) => note.absolute.length - note.relative.length + MAX_SCOPE_LENGTH
 
+// The hidden file made empty before anything is claimed, so a disk or a path that has no room for one refuses the call
+// while nothing has changed. By random bytes alone where the note's name makes the path too long
+async function keptMade(target: string): Promise<string> {
+  const named = keptBeside(target)
+  const short = path.join(path.dirname(target), keptEnd())
+  try {
+    await (await open(named, 'wx')).close()
+    return named
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENAMETOOLONG') throw err
+    await (await open(short, 'wx')).close()
+    return short
+  }
+}
+
+// The hidden file removed unless it holds text. One that can't be stays as a dot file with no text in it
+async function emptyRemoved(kept: string): Promise<void> {
+  const found = await lookedAt(kept)
+  if (found?.isFile() && found.size === 0n) await retried(() => unlink(kept), kept).catch(() => {})
+}
+
 // The file renamed onto a name nothing answers to: the name is claimed by an exclusive create, which fails when
-// anything does, then the file is renamed over the claim. hetu's writes to one key wait on each other, no other key
-// reaches a claim and a visible name for kept text is no caller's, so in practice only another program can put text
-// there in between. That answers stale and its text stays: seen by a look right before each try of the rename, or after
+// anything does, then the file is renamed over the claim. hetu's writes to one key wait on each other. A call under
+// another key, as one that writes the visible name of kept text, is refused stale by the claim, so in practice only
+// another program can put text there in between. That answers stale and its text stays: seen by a look right before each try of the rename, or after
 // it through the claim's own handle, which still reads the file the rename replaced. What is left is a file of its own
 // renamed over the claim between that look and the rename, and text still being written through a handle it opened
 // before the rename once hetu has looked. longest is what longestBeside gives. version is the hash of a file hetu made
 // itself, which has no name to go back to
 export async function renamedOnto(source: string, target: string, longest: number, version?: string): Promise<void> {
   const sent = await lstat(source, { bigint: true })
+  const kept = await keptMade(target)
+  try {
+    await landedOver(source, target, kept, sent, longest, version)
+  } finally {
+    await emptyRemoved(kept)
+  }
+}
+
+async function landedOver(source: string, target: string, kept: string, sent: BigIntStats, longest: number, version: string | undefined): Promise<void> {
   let claim: FileHandle
   try {
     claim = await open(target, 'wx+')
@@ -71,7 +102,7 @@ export async function renamedOnto(source: string, target: string, longest: numbe
         await retried(land, target)
       })
     } catch (err) {
-      await claimTakenBack(target, mine, longest)
+      await claimTakenBack(target, mine, kept, longest)
       throw err
     }
     // First the sync of the folder the landing needs anyway, which gives a program that opened the claim before the
@@ -79,7 +110,7 @@ export async function renamedOnto(source: string, target: string, longest: numbe
     await syncDir(path.dirname(target)).catch(() => {})
     // The file has landed, so a claim that can't be looked at is no failure
     const replaced = await claim.stat({ bigint: true }).catch(() => null)
-    if (replaced !== null && replaced.size > 0n && await givenBack(claim, source, target, sent, longest, version)) throw stale
+    if (replaced !== null && replaced.size > 0n && await givenBack(claim, source, target, kept, sent, longest, version)) throw stale
   } finally {
     await claim.close()
   }
@@ -107,36 +138,43 @@ async function hashAt(file: string): Promise<string | null> {
   }
 }
 
-// No refusal, since the file may have landed. Names the file another program's text is in
-const leftIn = (kept: string, err: unknown) => {
+const reason = (err: unknown) => {
   const { left, code } = err as { left?: string, code?: string }
-  const text = `text another program wrote at a claimed name is left in ${path.basename(kept)}: ${left ?? code ?? 'no code'}`
+  return left ?? code ?? 'no code'
+}
+// No refusal, since the file may have landed. Says where another program's text is
+const told = (where: string, err: unknown) => {
+  const text = `text another program wrote at a claimed name ${where}: ${reason(err)}`
   return Object.assign(new Error(text), { left: text })
 }
+const leftIn = (kept: string, err: unknown) =>
+  told(`is ${(err as { cut?: true }).cut ? 'cut short' : 'left'} in ${path.basename(kept)}`, err)
 const writtenSince = { code: 'the name was written since' }
 
 // The visible name for text that belongs to the note, with the note's own extension. An extension that leaves no room
 // is cut as part of the name. null when no name in that folder fits the path rules
-function shownName(target: string, nth: number, longest: number): string | null {
+function shownName(target: string, nth: number, longest: number, cut: boolean): string | null {
   const { base, name, ext } = path.parse(target)
   const units = longest - path.dirname(target).length - 1
-  const mark = nth === 1 ? ' (kept by hetu)' : ` (kept by hetu ${nth})`
+  const mark = ` (kept by hetu${cut ? ', cut short' : ''}${nth === 1 ? '' : ` ${nth}`})`
   for (const [stem, end] of [[name, mark + ext], [base, mark]]) {
-    const cut = cutFor(stem, end, units)
-    if (cut !== '') return cut + end
+    const start = cutFor(stem, end, units)
+    if (start !== '') return start + end
   }
   return null
 }
 
 // Text that can't go back to its name, moved from its hidden file to a visible one beside the note, so the person finds
 // it. By a rename onto a claimed name, so it replaces nothing, needs no room for a second copy and leaves the text in
-// the hidden file until the visible one holds it. Any failure leaves it there. Answers the error that names the file
+// the hidden file until the visible one holds it. Any failure leaves it there. Answers the error that says where it is
 async function shown(kept: string, target: string, longest: number, err: unknown): Promise<Error> {
-  // One that is missing or empty holds no text to show, as when the copy into it failed at once
   const found = await lookedAt(kept)
-  if (found === null || (found.isFile() && found.size === 0n)) return leftIn(kept, err)
+  // Gone from the hidden file once it is back at the name, where a step after that failed
+  if (found === null) return told(`was put back at ${path.basename(target)}`, err)
+  // The copy into it failed at once
+  if (found.isFile() && found.size === 0n) return told('is lost', err)
   for (let nth = 1; nth <= SHOWN_NAMES; nth++) {
-    const name = shownName(target, nth, longest)
+    const name = shownName(target, nth, longest, (err as { cut?: true }).cut === true)
     if (name === null) break
     const visible = path.join(path.dirname(target), name)
     try {
@@ -146,19 +184,20 @@ async function shown(kept: string, target: string, longest: number, err: unknown
       return leftIn(visible, err)
     } catch (failed) {
       if (failed === stale) continue
-      // It can fail once the text has landed, when another program wrote at the visible name too
-      if ((await lookedAt(kept)) === null) return leftIn(visible, err)
-      break
+      // Another program wrote at the visible name too and hetu says where that text is
+      const { left } = failed as { left?: string }
+      const both = left === undefined ? err : { ...(err as object), left: `${reason(err)}, and ${left}` }
+      // It can fail once the text has landed, when the other program saved over it there
+      return (await lookedAt(kept)) === null ? told(`was put in ${path.basename(visible)}`, both) : leftIn(kept, both)
     }
   }
   return leftIn(kept, err)
 }
 
-// The claim, still empty at the name, renamed aside and removed there, so text that came between the look and the
+// The claim, still empty at the name, renamed over the empty hidden file and removed there, so text that came between the look and the
 // rename is found aside and goes back to the name. A claim that can't be renamed stays as an empty file: an unlink at
 // the name could remove a file another program saved over it since the look, which nothing would show
-async function claimTakenBack(target: string, claim: BigIntStats, longest: number): Promise<void> {
-  const aside = keptBeside(target)
+async function claimTakenBack(target: string, claim: BigIntStats, aside: string, longest: number): Promise<void> {
   try {
     if (!(await stillEmpty(target, claim))) return
     await retried(() => rename(target, aside), target)
@@ -171,21 +210,13 @@ async function claimTakenBack(target: string, claim: BigIntStats, longest: numbe
   } catch (err) {
     throw await shown(aside, target, longest, err)
   }
-  // Empty, so what stays is a dot file with no text in it
-  await retried(() => unlink(aside), aside).catch(() => {})
 }
 
 // The text written into a claim the rename replaced, back at the name it was written to and the landed file back where
-// it came from. Copied out first, under a name nothing removes. false when the file stays landed
-async function givenBack(claim: FileHandle, source: string, target: string, sent: BigIntStats, longest: number, version: string | undefined): Promise<boolean> {
-  const kept = keptBeside(target)
+// it came from. Copied out first, into the hidden file. false when the file stays landed
+async function givenBack(claim: FileHandle, source: string, target: string, kept: string, sent: BigIntStats, longest: number, version: string | undefined): Promise<boolean> {
   try {
-    const copy = await open(kept, 'wx')
-    try {
-      await copied(claim, copy)
-    } finally {
-      await copy.close()
-    }
+    await copiedInto(kept, claim)
     const there = await hashAt(target)
     // A moved note has no hash to compare, so its size and file id. On exFAT and FAT an empty file's id changes with
     // its name
@@ -200,7 +231,7 @@ async function givenBack(claim: FileHandle, source: string, target: string, sent
     // Text saved at the name since the landing is newer and stays there
     if (there === null || (version !== undefined && there !== version)) throw writtenSince
     // A file hetu made goes aside and never to its temp name, which a write and the walk at open remove
-    const back = version === undefined ? source : keptBeside(target)
+    const back = version === undefined ? source : path.join(path.dirname(target), path.basename(kept).slice(0, -keptEnd().length) + keptEnd())
     await renamedOnto(target, back, longest)
     if (await hashAt(back) !== there) {
       // Saved at the name between the look and the rename, so it goes back
@@ -217,6 +248,38 @@ async function givenBack(claim: FileHandle, source: string, target: string, sent
     return true
   } catch (err) {
     throw await shown(kept, target, longest, err)
+  }
+}
+
+// The claim's text in the hidden file. A full disk has no room for a second copy of a text whose file has no name left
+// but still takes its room while the claim is open. So a copy that fails is made again from memory with the claim
+// closed, which frees that room. When that fails too the file holds a part or nothing, told by cut
+async function copiedInto(kept: string, claim: FileHandle): Promise<void> {
+  const into = async (write: (copy: FileHandle) => Promise<void>) => {
+    const copy = await open(kept, 'w')
+    try {
+      await write(copy)
+    } finally {
+      await copy.close()
+    }
+  }
+  try {
+    return await into(copy => copied(claim, copy))
+  } catch (err) {
+    let text: Buffer
+    try {
+      text = await claim.readFile()
+    } catch {
+      throw { code: reason(err), cut: true }
+    }
+    await claim.close()
+    await into(async copy => {
+      await copy.writeFile(text)
+      await copy.sync()
+    }).catch(async again => {
+      // The whole text is there when only its sync failed
+      if ((await lookedAt(kept))?.size !== BigInt(text.length)) throw { code: reason(again), cut: true }
+    })
   }
 }
 
