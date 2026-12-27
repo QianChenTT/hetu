@@ -10,4 +10,6 @@ export const SHAPES: Readonly<Record<string, Record<string, unknown>>> = {
   // The settings stand in the status row today, which the grid has none of
   'hidden-marks/settings': { kind: 'view', size: { width: { min: 160, preferred: 220, max: 320 } }, side: 'left' },
   'hidden-marks/elements': { size: { width: { min: 160, preferred: 220, max: 320 } }, side: 'left' },
+  // No plugin has it: a state that needs an eighth view adds it
+  'links/unlinked': { size: { width: { min: 160, preferred: 240, max: 400 } }, side: 'right' },
 }

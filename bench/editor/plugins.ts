@@ -142,7 +142,7 @@ Object.assign(window, { benchHeard: heard })
 function standIn(core: FakeCore, id: string, title: string): Promise<void> {
   const manifest = core.plugins.get(id)?.manifest
   const framed = state.frames?.includes(id) === true
-  let waiting = !framed && manifest?.capabilities?.some(each => each.type === 'ui.view') === true ? Object.keys(manifest.views ?? {}).length : 0
+  let waiting = !framed && manifest?.capabilities?.some(each => each.type === 'ui.view') === true ? Object.keys({ ...manifest.views, ...state.adds?.[id] }).length : 0
   let answered: () => void = () => {}
   const drawn = new Promise<void>(resolve => { answered = resolve })
   if (waiting === 0) answered()

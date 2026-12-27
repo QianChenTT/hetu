@@ -44,6 +44,8 @@ export type CoreState = {
   arrangement?: unknown
   // What a view's manifest entry says beside what hetu-plugins' own says today, by owner/view
   declares?: Readonly<Record<string, Record<string, unknown>>>
+  // Views a plugin's manifest is given beside its own, invented, by plugin
+  adds?: Readonly<Record<string, Record<string, { title: string, kind: 'view', frame?: string }>>>
   // The plugins whose views a frame draws, a page of the bench's own from another site as a plugin's is
   frames?: readonly string[]
   // ui items a plugin holds beside its manifest's
@@ -160,7 +162,7 @@ export class FakeCore {
           running: true,
           worker: manifest.entries.worker !== undefined,
           // A stand-in draws its pane as a tree on its own port, so no view names a frame but in a state that asks for one
-          views: Object.fromEntries(Object.entries(manifest.views ?? {}).map(([name, { frame: _, ...spec }]) => [name, { ...spec, ...(this.state.frames?.includes(manifest.id) ? { frame: 'pane' } : {}), ...this.state.declares?.[`${manifest.id}/${name}`] }])),
+          views: Object.fromEntries(Object.entries({ ...manifest.views, ...this.state.adds?.[manifest.id] }).map(([name, { frame: _, ...spec }]) => [name, { ...spec, ...(this.state.frames?.includes(manifest.id) ? { frame: 'pane' } : {}), ...this.state.declares?.[`${manifest.id}/${name}`] }])),
           theme: manifest.theme ?? null,
         })),
     }
