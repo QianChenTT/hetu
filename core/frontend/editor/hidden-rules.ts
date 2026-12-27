@@ -123,7 +123,8 @@ export function move(state: EditorState, sets: Sets, forward: boolean, extend: b
 // text to a line the human sees
 function joinsHiddenLine(state: EditorState, sets: Sets, at: number, other: number): boolean {
   if (state.doc.lineAt(at).number === state.doc.lineAt(other).number) return false
-  return lineHidden(state, sets, at) || lineHidden(state, sets, other)
+  const going = { from: Math.min(at, other), to: Math.max(at, other) }
+  return lineHidden(state, sets, at, going) || lineHidden(state, sets, other, going)
 }
 
 // Where the caret goes once a span of the selection is deleted: where the span was, or when that is now on a hidden line,

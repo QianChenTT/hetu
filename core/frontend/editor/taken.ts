@@ -1,18 +1,20 @@
 import { Annotation, type EditorState, StateField } from '@codemirror/state'
 import { blankedOut, hullOf, near, type Piece, ruleOn, seenOn, type Spot, spotAt, widgetOn } from './hidden-text.ts'
 import type { Parts } from './parted.ts'
-import { type Sets, widgetIn } from './resting.ts'
+import type { Sets } from './resting.ts'
 
 // What goes when a selection does, read from the hidden text at its edges and in it. hidden-rules.ts has the acts that take it
 
 // Whether nothing of the line at pos is seen. An empty line is hidden only inside a hidden range, not at its edge. Spaces of
 // the note's own beside hidden text keep the line seen, but not beside a blank widget: a line break taken there puts text
-// the human sees on the line, and the widget would count as a gap in it that the next key takes with the text under it
-export function lineHidden(state: EditorState, sets: Sets, pos: number): boolean {
+// the human sees on the line, and the widget would count as a gap in it that the next key takes with the text under it.
+// With going, a widget over text that goes keeps no line seen
+export function lineHidden(state: EditorState, sets: Sets, pos: number, going?: Spot): boolean {
   const line = state.doc.lineAt(pos)
   const spot = spotAt(sets, pos)
   const covered = line.length > 0 ? spot.from <= line.from && spot.to >= line.to : spot.from < line.from && spot.to > line.to
-  return (covered && !widgetIn(sets, line)) || sets.some(set => blankedOut(set, line))
+  const stays = (widget: Piece) => going === undefined || widget.from >= going.to || widget.to <= going.from
+  return (covered && !widgetOn(sets, line, widget => seenOn(line.from)(widget) && stays(widget))) || sets.some(set => blankedOut(set, line))
 }
 
 // The element a hidden range belongs to: its group, its whole line with no group, or itself with none over a line break
