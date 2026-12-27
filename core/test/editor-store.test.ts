@@ -135,7 +135,7 @@ describe('the editor window\'s store', () => {
 
   it('holds what the menu and the real text show, the real text told as a change only when a part of it is another', () => {
     const { store, told } = made()
-    const menu = { themes: [], theme: null, themeFallback: false, views: [], conflicts: [] }
+    const menu = { look: 'dark' as const, themes: [], theme: null, themeFallback: false, views: [], conflicts: [] }
     store.setMenu(menu)
     expect(store.snapshot().menu).toBe(menu)
     store.setRaw({ title: 'a.md', text: 'alpha' })

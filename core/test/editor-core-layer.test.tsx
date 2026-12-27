@@ -22,7 +22,7 @@ function made(nameOf: (instance: string) => string | null = id => `${id}.md`) {
   const shell = { open: (id?: string) => void did.push(['open', id]), hideUnsigned: (count: number) => void did.push(['hide', count]) }
   const act = (instance: string, action: string) => void did.push([action, instance])
   const toNote = () => void did.push('to-note')
-  const menu = { pickTheme: () => {}, favorite: () => {}, show: () => {}, hide: () => {}, ownKey: () => {} }
+  const menu = { pickLook: () => {}, pickTheme: () => {}, favorite: () => {}, show: () => {}, hide: () => {}, ownKey: () => {} }
   const layers = { openLayers: new OpenLayers(() => {}), menu, pickRaw: () => {} }
   // The window's own buttons, each press told as its action
   const windowState = new WindowState({ call: action => void (action.startsWith('app.') && did.push(action)), on: () => {} }, true)
@@ -39,16 +39,18 @@ function under(node: ReactNode): Drawn[] {
 }
 const buttonsIn = (node: ReactNode) => under(node).filter(each => each.type === 'button')
 const press = (button: Drawn, isTrusted = true) => (button.props.onClick as (event: object) => void)({ nativeEvent: { isTrusted } })
+const SECURITY = '<button type="button" id="security"><span>Plugins and security…</span></button>'
 const WINDOW_CONTROLS = '<span class="window-controls" role="group" aria-label="Window"><button type="button" data-hetu="window-minimize">Minimize</button>'
   + '<button type="button" data-hetu="window-maximize" class="window-size">Maximize</button><button type="button" data-hetu="window-close">Close</button></span>'
 
 describe('the core layer', () => {
   it('draws the elements, ids, classes and marks the page had, in the order it had them', () => {
     // The bar first, the window's top row in the system's title bar's place (D-904)
-    expect(made().draw()).toBe('<header id="bar"><span id="title" data-hetu="note-title" tabindex="-1">No note open</span>'
-      + '<button type="button" id="raw-open">Real text</button><button type="button" id="views">Views</button><button type="button" id="security">Plugins and security</button>' + WINDOW_CONTROLS + '</header>'
-      + '<ul id="banner" tabindex="-1" hidden=""></ul><div id="notices" hidden=""></div>'
-      + '<div id="note-bar" data-hetu="note-bar" hidden=""><span id="note-text"></span><span id="note-actions"></span></div><div id="page-layers"></div>')
+    expect(made().draw()).toBe('<header id="bar"><span id="app-controls"><button type="button" id="raw-open" aria-pressed="false"><span>Real text</span></button>'
+      + '<button type="button" id="views" aria-haspopup="dialog" aria-expanded="false" aria-controls="menu"><span>Views and look</span></button>' + SECURITY + '</span>'
+      + '<span id="title" data-hetu="note-title" tabindex="-1">No note open</span>' + WINDOW_CONTROLS + '</header>'
+      + '<ul id="banner" tabindex="-1" hidden=""></ul><div id="notices" class="line" hidden=""></div>'
+      + '<div id="note-bar" class="line" data-hetu="note-bar" hidden=""><span id="note-text"></span><span id="note-actions" class="actions"></span></div><div id="page-layers"></div>')
   })
 
   it('draws the title, the lines, the notices and the note bar from the store', () => {
@@ -57,20 +59,28 @@ describe('the core layer', () => {
     store.setBanner([{ text: 'gate: off', hide: null }, { text: '2 plugin builds', hide: { name: 'Hide: 2 plugin builds', count: 2 } }], [{ id: 'r1', text: 'A security change is waiting' }])
     store.setNotice({ kind: 'outside', instance: 'n1', path: 'n1.md' })
     const drawn = draw()
-    expect(drawn).toContain('<ul id="banner" tabindex="-1"><li>gate: off</li><li>2 plugin builds<button type="button" aria-label="Hide: 2 plugin builds">Hide</button></li></ul>')
-    expect(drawn).toContain('<div id="notices"><button type="button">A security change is waiting</button></div>')
+    expect(drawn).toContain('<ul id="banner" tabindex="-1"><li class="line read">gate: off</li><li class="line read">2 plugin builds<button type="button" aria-label="Hide: 2 plugin builds">Hide</button></li></ul>')
+    expect(drawn).toContain('<div id="notices" class="line"><button type="button">A security change is waiting</button></div>')
     expect(drawn).toContain('tabindex="-1">n1.md</span>')
-    expect(drawn).toContain('<div id="note-bar" data-hetu="note-bar"><span id="note-text">This note changed outside hetu while it has unsaved text. Reload keeps your text as a draft</span>'
-      + '<span id="note-actions"><button type="button">Reload</button><button type="button">Keep mine</button></span></div>')
+    expect(drawn).toContain('<div id="note-bar" class="line" data-hetu="note-bar"><span id="note-text">This note changed outside hetu while it has unsaved text. Reload keeps your text as a draft</span>'
+      + '<span id="note-actions" class="actions"><button type="button">Reload</button><button type="button">Keep mine</button></span></div>')
     // Another note's notice isn't this one's
     store.setCurrent('n2')
-    expect(draw()).toContain('data-hetu="note-bar" hidden=""><span id="note-text"></span><span id="note-actions"></span>')
+    expect(draw()).toContain('data-hetu="note-bar" hidden=""><span id="note-text"></span><span id="note-actions" class="actions"></span>')
     // Back on its own note the bar is drawn again
     store.setCurrent('n1')
-    expect(draw()).toContain('<div id="note-bar" data-hetu="note-bar"><span id="note-text">This note changed outside hetu while it has unsaved text. Reload keeps your text as a draft</span>')
+    expect(draw()).toContain('<div id="note-bar" class="line" data-hetu="note-bar"><span id="note-text">This note changed outside hetu while it has unsaved text. Reload keeps your text as a draft</span>')
     store.setCurrent('n2')
     store.setFailed('x.md', '"x.md" couldn\'t be opened, no note is there')
     expect(draw()).toContain('couldn&#x27;t be opened, no note is there</span>')
+  })
+
+  it('keeps the app\'s buttons at the bar\'s left end, apart from the window\'s own at its right by the title', () => {
+    const drawn = made().draw()
+    const at = (piece: string) => drawn.indexOf(piece)
+    const order = ['id="app-controls"', 'id="raw-open"', 'id="views"', 'id="security"', 'id="title"', 'class="window-controls"'].map(at)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    expect(order[0]).toBeGreaterThan(0)
   })
 
   it('draws every string as text', () => {
@@ -81,7 +91,7 @@ describe('the core layer', () => {
     const drawn = draw()
     expect(drawn).not.toContain('<b ')
     expect(drawn).toContain(`tabindex="-1">${TEXT}</span>`)
-    expect(drawn).toContain(`<li>${TEXT}<button type="button" aria-label="${TEXT}">`)
+    expect(drawn).toContain(`<li class="line read">${TEXT}<button type="button" aria-label="${TEXT}">`)
     expect(drawn).toContain(`<button type="button">${TEXT}</button></div>`)
     expect(drawn).toContain(`hetu refused: ${TEXT}</span>`)
   })
@@ -165,13 +175,13 @@ describe('the core layer\'s buttons', () => {
 const AFTER = 'Your notes still work below. Save them, then quit and start hetu again'
 describe('a part of the core layer whose draw throws', () => {
   it.each([
-    ['banner', `<div id="banner"><span id="banner-failed" role="alert" tabindex="-1">hetu couldn’t draw its warnings here. ${AFTER}</span></div>`],
-    ['notices', '<div id="notices"><span id="notices-failed" role="alert" tabindex="-1">hetu couldn’t draw the requests that wait here. Plugins and security shows them</span></div>'],
-    ['bar', `<header id="bar"><span id="core-failed" role="alert" tabindex="-1">hetu couldn’t draw this bar, so its title and buttons are missing. ${AFTER}</span><button type="button" id="security">Plugins and security</button>${WINDOW_CONTROLS}</header>`],
-    ['noteBar', `<div id="note-bar" data-hetu="note-bar"><span id="note-bar-failed" role="alert" tabindex="-1">hetu couldn’t draw what it says of this note, so its buttons are missing. ${AFTER}</span></div>`],
-    ['menu', `<span id="menu-failed" role="alert" tabindex="-1">hetu couldn’t draw the Views menu. ${AFTER}</span>`],
-    ['realText', `<span id="real-text-failed" role="alert" tabindex="-1">hetu couldn’t draw Real text. ${AFTER}</span>`],
-    ['pageLayers', `<span id="page-layers-failed" role="alert" tabindex="-1">hetu couldn’t draw the Views menu and Real text. ${AFTER}</span>`],
+    ['banner', `<div id="banner"><span id="banner-failed" class="pad" role="alert" tabindex="-1">hetu couldn’t draw its warnings here. ${AFTER}</span></div>`],
+    ['notices', '<div id="notices"><span id="notices-failed" class="pad" role="alert" tabindex="-1">hetu couldn’t draw the requests that wait here. Plugins and security shows them</span></div>'],
+    ['bar', `<header id="bar"><span id="core-failed" class="pad" role="alert" tabindex="-1">hetu couldn’t draw this bar, so its title and buttons are missing. ${AFTER}</span>${SECURITY}${WINDOW_CONTROLS}</header>`],
+    ['noteBar', `<div id="note-bar" data-hetu="note-bar"><span id="note-bar-failed" class="pad" role="alert" tabindex="-1">hetu couldn’t draw what it says of this note, so its buttons are missing. ${AFTER}</span></div>`],
+    ['menu', `<span id="menu-failed" class="pad" role="alert" tabindex="-1">hetu couldn’t draw the Views menu. ${AFTER}</span>`],
+    ['realText', `<span id="real-text-failed" class="pad" role="alert" tabindex="-1">hetu couldn’t draw Real text. ${AFTER}</span>`],
+    ['pageLayers', `<span id="page-layers-failed" class="pad" role="alert" tabindex="-1">hetu couldn’t draw the Views menu and Real text. ${AFTER}</span>`],
   ] as const)('leaves the words of the %s in its place', (name, words) => {
     const { shell, windowState } = made()
     expect(Part.getDerivedStateFromError()).toEqual({ failed: true })

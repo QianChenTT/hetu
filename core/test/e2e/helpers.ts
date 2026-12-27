@@ -283,6 +283,18 @@ export const slowWrites = (app: ElectronApplication, folder: string, ms: number)
   process.getBuiltinModule('node:module').syncBuiltinESMExports()
 }, [folder, ms] as const)
 
+// Tab in a note indents it, so the keyboard leaves one by Escape and then Tab. A Tab that stayed in the note fails here,
+// else a check that Tab reaches nothing it shouldn't would pass on a caret that never moved
+export async function tabOn(editor: Page): Promise<void> {
+  const note = await editor.evaluateHandle(() => document.activeElement?.closest('.cm-content') ?? null)
+  const inNote = () => note.evaluate(content => content !== null && content.contains(document.activeElement))
+  const from = await inNote()
+  if (from) await editor.keyboard.press('Escape')
+  await editor.keyboard.press('Tab')
+  if (from && await inNote()) throw new Error('Escape then Tab left focus in the note')
+  await note.dispose()
+}
+
 // A plugin's one worker, once its host page holds it
 export async function pluginWorker(app: ElectronApplication, id: string): Promise<Worker> {
   const page = await workersPage(app, id)
