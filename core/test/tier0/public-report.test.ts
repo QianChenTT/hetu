@@ -86,6 +86,17 @@ describe('a message in a public log', () => {
     expect(publicMessage("Error: resource busy or locked, unlink 'x'")).toBe(WITHHELD)
   })
 
+  it('prints a code of its own lists and no other word shaped like one', () => {
+    for (const code of ['ESECRETWORD', 'ERR_MY_NOTE', 'EDITOR', 'ERR_BLOCKED_BY_CLIENT_SECRET']) {
+      expect(publicMessage(`Error: ${code}: a note said this`), code).toBe(WITHHELD)
+      expect(publicMessage(`Error: a note said ${code}, then more`), code).toBe(WITHHELD)
+    }
+    for (const code of ['ENOENT', 'E2BIG', 'ERR_BLOCKED_BY_CLIENT', 'ERR_NAME_NOT_RESOLVED', 'ERR_HTTP_REQUEST_TIMEOUT']) {
+      expect(publicMessage(`Error: page.goto: net::${code} at hetu-plugin://x.views/page.html`), code).toBe(`${WITHHELD} (${code})`)
+    }
+    expect(publicMessage('Error: ESECRETWORD, then EPERM: no')).toBe(`${WITHHELD} (EPERM)`)
+  })
+
   it('names places in hetu\'s own code alone, with / between names', () => {
     const stack = 'Error: x\n at f (file:///D:/a/hetu/hetu/hetu/core/test/tier0/state.ts:12:3)\n at D:\\a\\hetu\\hetu\\hetu\\core\\api\\keys.ts:4:1\n at hetu-plugin://links/dist/worker.js:9:9\n at /a/hetu-plugins/links/src/worker.ts:1:1'
     expect(publicPlaces(stack)).toEqual(['core/test/tier0/state.ts:12', 'core/api/keys.ts:4'])
