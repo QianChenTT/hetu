@@ -4972,6 +4972,35 @@ describe('a save sent as hetu moves the note', () => {
     expect(space.get(keyOf('b.md'))).toMatchObject({ path: 'b.md', text: 'mine' })
   })
 
+  it('writes over no text of another program at the new path that the tab was told of', async () => {
+    const { notes, core, instance, move, answered, files, up, saveOutside } = await (async () => {
+      const window = await sentHeld()
+      return { ...window, up: () => window.store.snapshot().notices.get(window.instance) }
+    })()
+    const saved = notes.save(instance)
+    await flush()
+    await move('a.md', 'b.md')
+    saveOutside('b.md', 'theirs')
+    core.event('luoshu.outside', 'b.md')
+    await flush()
+    expect(up()).toMatchObject({ kind: 'outside' })
+    expect(await answered(saved)).toBe('stale')
+    expect(files.get('b.md')?.text).toBe('theirs')
+    expect(notes.opened.get(instance)).toMatchObject({ dirty: true, version: 'v-note a' })
+  })
+
+  it('lands at the new path too when the old one answers locked', async () => {
+    const { notes, instance, move, written, answered, files, told, locked } = await sentHeld()
+    const saved = notes.save(instance)
+    await flush()
+    await move('a.md', 'b.md')
+    locked.add('a.md')
+    expect(await answered(saved)).toBe('saved')
+    expect(written()).toEqual(['a.md', 'b.md'])
+    expect(files.get('b.md')?.text).toBe('mine')
+    expect(told).toEqual([])
+  })
+
   it('is told locked only when the note is locked at the new path', async () => {
     const { notes, instance, move, written, answered, locked, told, files } = await sentHeld()
     const saved = notes.save(instance)
