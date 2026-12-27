@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { refusalCodes } from '../api/envelope.ts'
 import { DRAFT_GRACE_CAP_MS } from '../backend/runtime/quit.ts'
 import { draftKey } from '../frontend/editor/drafts.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
@@ -99,6 +100,9 @@ const goneKeyOf = (path: string) => `draft${createHash('sha256').update(`${path}
 const offerKeyOf = (path: string) => `offer${keyOf(path).slice('draft'.length)}`
 // Where the paths holding drafts are listed
 const LIST = 'listedDrafts'
+// The texts of every draft kept
+const textsIn = (space: Map<string, unknown>) =>
+  [...space].filter(([key]) => key !== LIST).flatMap(([, value]) => (Array.isArray(value) ? value : [value]) as { text: string }[]).map(draft => draft.text).sort()
 
 // A new window on the same storage space and notes
 async function restarted(from: ReturnType<typeof started>) {
@@ -1067,8 +1071,7 @@ describe('the unsaved text of a gone tab', () => {
     return { ...window, window, gone, again, texts: () => textsKept(window.space) }
   }
 
-  const textsKept = (space: Map<string, unknown>) =>
-    [...space].filter(([key]) => key !== LIST).flatMap(([, value]) => (Array.isArray(value) ? value : [value]) as { text: string }[]).map(draft => draft.text).sort()
+  const textsKept = textsIn
 
   // What each start after a crash offers, one Discard after another
   async function offeredAfterCrash(window: Window) {
@@ -2352,6 +2355,10 @@ describe('the notes holding drafts at a start', () => {
   it('are capped so every key of their paths fits a space beside the other keys of the window, the ones listed last kept', async () => {
     const { notes, core, space } = started()
     space.set(LIST, Array.from({ length: 2000 }, (_, n) => `${n}.md`))
+    // The page's clock a second on at each look, so no path's turn waits for room in the window's rate
+    let now = 0
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 1000))
+    onTestFinished(() => clock.mockRestore())
     await notes.openDrafts(() => {})
     const asked = new Set(core.calls('storage.get').map(call => (call.args as { key: string }).key))
     expect(asked.has(keyOf('1999.md'))).toBe(true)
@@ -5398,5 +5405,166 @@ describe('a save after Keep mine', () => {
     expect(notes.opened.get(instance)?.dirty).toBe(true)
     expect(await notes.save(instance)).toBe('saved')
     expect(files.get('a.md')?.text).toBe('mine')
+  })
+})
+
+// EP-19.91: the save stopped the pause its text was waiting out for its draft, and only a refusal as stale or locked kept
+// one in its place, so a crash after any other lost what was typed since the last pause
+describe('a save refused within the pause of its draft', () => {
+  const settled = hashesSettled()
+
+  // Text typed in a note with no draft yet, its save answered by the core as given
+  async function typedAnd(answer: () => Answer | Promise<Answer>) {
+    const window = started()
+    const { notes, views, core, space, store } = window
+    const instance = await notes.open('a.md')
+    await settled()
+    core.answers['luoshu.write'] = answer
+    const type = (text: string) => {
+      views.type(instance, text)
+      notes.changed(instance)
+    }
+    type('the last second')
+    const drafted = () => (space.get(keyOf('a.md')) as { text: string } | undefined)?.text
+    const draftWrites = () => core.calls('storage.set').filter(call => (call.args as { key: string }).key !== LIST).length
+    const pause = async () => {
+      await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+      await settled()
+    }
+    const up = () => store.snapshot().notices.get(instance)
+    return { ...window, window, instance, type, drafted, draftWrites, pause, up }
+  }
+
+  const refuse = (code: string) => (): Answer => ({ ok: false, refusal: { code } })
+  const others = refusalCodes.filter(code => code !== 'stale' && code !== 'locked')
+
+  it.each(others)('as %s has its text kept as a draft at once, written once, and says what it did', async code => {
+    const { window, notes, instance, drafted, draftWrites, pause, up, files } = await typedAnd(refuse(code))
+    expect(await notes.save(instance)).toBe('refused')
+    expect(drafted()).toBe('the last second')
+    expect(up()).toEqual({ kind: 'refused', instance, path: 'a.md', code })
+    await pause()
+    expect(draftWrites()).toBe(1)
+    expect(files.get('a.md')?.text).toBe('note a')
+    const next = await restarted(window)
+    expect([...next.notes.opened.values()].map(note => note.draft?.text)).toEqual(['the last second'])
+  })
+
+  it('or never answered has its text kept once the pause ends', async () => {
+    const { notes, instance, drafted, pause } = await typedAnd(() => new Promise(() => {}))
+    void notes.save(instance)
+    await pause()
+    expect(drafted()).toBe('the last second')
+  })
+
+  it('has what was typed while it was on its way kept', async () => {
+    let release = () => {}
+    const gate = new Promise<void>(resolve => {
+      release = resolve
+    })
+    const { notes, instance, type, drafted } = await typedAnd(() => gate.then(refuse('failed')))
+    const saving = notes.save(instance)
+    type('the last second and more')
+    release()
+    expect(await saving).toBe('refused')
+    expect(drafted()).toBe('the last second and more')
+  })
+
+  it('tells the draft refused too after the save, and keeps it once the pause ends when there is room by then', async () => {
+    const { notes, instance, core, told, drafted, pause, up } = await typedAnd(refuse('throttled'))
+    const set = core.answers['storage.set']!
+    core.answers['storage.set'] = () => ({ ok: false, refusal: { code: 'failed', reason: 'quota' } })
+    expect(await notes.save(instance)).toBe('refused')
+    expect(told).toEqual([
+      { kind: 'refused', instance, path: 'a.md', code: 'throttled' }, { kind: 'refused', instance, path: 'a.md', code: 'failed', reason: 'quota' },
+    ])
+    expect(up()).toEqual(told[1])
+    expect(drafted()).toBeUndefined()
+    core.answers['storage.set'] = set
+    await pause()
+    expect(drafted()).toBe('the last second')
+  })
+
+  it('writes one draft however often it is pressed, each save sent once', async () => {
+    const { notes, instance, core, draftWrites, pause } = await typedAnd(refuse('throttled'))
+    for (let n = 0; n < 50; n++) await notes.save(instance)
+    await Promise.all(Array.from({ length: 50 }, () => notes.save(instance)))
+    await pause()
+    expect(core.calls('luoshu.write')).toHaveLength(100)
+    expect(draftWrites()).toBe(1)
+  })
+
+  it('writes no draft for a note with no unsaved text', async () => {
+    const { notes, core, draftWrites, pause } = await typedAnd(refuse('failed'))
+    core.answers['luoshu.read'] = () => ({ ok: true, result: { text: 'note b', version: 'v-note b', path: 'b.md' } })
+    const clean = await notes.open('b.md')
+    expect(await notes.save(clean)).toBe('refused')
+    await pause()
+    // The other note's, typed in and never saved
+    expect(draftWrites()).toBe(1)
+  })
+
+  it('says so over a draft found only as its text was kept, which is offered once that is dismissed', async () => {
+    const { notes, views, core, space, store } = started()
+    space.set(keyOf('a.md'), { path: 'a.md', base: 'v-note a', text: 'from before', at: 500, edits: [] })
+    const get = core.answers['storage.get']!
+    core.answers['storage.get'] = refuse('failed')
+    const instance = await notes.open('a.md')
+    core.answers['storage.get'] = get
+    core.answers['luoshu.write'] = refuse('failed')
+    views.type(instance, 'the last second')
+    notes.changed(instance)
+    expect(await notes.save(instance)).toBe('refused')
+    const up = () => store.snapshot().notices.get(instance)
+    expect(up()).toEqual({ kind: 'refused', instance, path: 'a.md', code: 'failed' })
+    store.dropNotice(instance)
+    notes.offerAgain(instance)
+    expect(up()).toMatchObject({ kind: 'draft', at: 500 })
+    expect(textsIn(space)).toEqual(['from before', 'the last second'])
+  })
+
+  it.each(['moved', 'removed'])('has its text kept where the draft of a note %s meanwhile goes', async how => {
+    let release = () => {}
+    const gate = new Promise<void>(resolve => {
+      release = resolve
+    })
+    const { notes, instance, core, files, space } = await typedAnd(() => gate.then(refuse('failed')))
+    const saving = notes.save(instance)
+    files.delete('a.md')
+    if (how === 'moved') files.set('b.md', { text: 'note a', version: 'v-note a' })
+    core.event('luoshu.changed', 'a.md')
+    if (how === 'moved') core.event('luoshu.changed', 'b.md', { from: 'a.md' })
+    release()
+    await saving
+    await settled()
+    expect(space.get(how === 'moved' ? keyOf('b.md') : goneKeyOf('a.md'))).toMatchObject({ text: 'the last second' })
+    expect(textsIn(space)).toEqual(['the last second'])
+  })
+
+  it('leaves nothing behind once a save lands, one that took longer than the pause too', async () => {
+    let release = () => {}
+    const gate = new Promise<void>(resolve => {
+      release = resolve
+    })
+    const { window, notes, instance, type, core, files, space, drafted, draftWrites, pause } = await typedAnd(refuse('failed'))
+    const land = async (args: unknown): Promise<Answer> => {
+      const { text } = args as { text: string }
+      files.set('a.md', { text, version: `v-${text}` })
+      return { ok: true, result: { version: `v-${text}` } }
+    }
+    core.answers['luoshu.write'] = land
+    expect(await notes.save(instance)).toBe('saved')
+    await pause()
+    expect(draftWrites()).toBe(0)
+    core.answers['luoshu.write'] = args => gate.then(() => land(args))
+    type('typed again')
+    const saving = notes.save(instance)
+    await pause()
+    expect(drafted()).toBe('typed again')
+    release()
+    expect(await saving).toBe('saved')
+    await pause()
+    expect([...space]).toEqual([[LIST, []]])
+    expect((await restarted(window)).told).toEqual([])
   })
 })
