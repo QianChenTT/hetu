@@ -883,3 +883,44 @@ describe.skipIf(process.platform !== 'darwin')('a delete to the end of a row in 
     expect(await doc(editor)).toBe(forward ? TEXT.slice(0, caret) + TEXT.slice(to) : TEXT.slice(0, from) + TEXT.slice(caret))
   })
 })
+
+// EP-19.45: it went before the marker, so the heading was gone. Only a real page picks the text a click and a letter go to
+describe('the start of the text after a hidden marker in a list item', () => {
+  const opened = async (text: string) => {
+    const { app, editor, plugin } = await started(text, { marks: read })
+    expect(await (await plugin('marks')).marks(pluginShaped(text))).toBe(null)
+    await settle(editor)
+    return { app, editor, line: (words: string) => editor.locator('.editor:not([hidden]) .cm-line', { hasText: words }) }
+  }
+
+  it.each([['a heading', '- ## ', 'Title'], ['a quote on a later line', '- a\n  > ', 'said']])('takes a letter and a composed word after a click there, in %s', async (_what, before, words) => {
+    const { app, editor, line } = await opened(`${before}${words}\n\nend`)
+    const start = await line(words).evaluate((line, words) => {
+      const texts = document.createTreeWalker(line, NodeFilter.SHOW_TEXT)
+      while (texts.nextNode()) if (texts.currentNode.textContent === words) break
+      const range = document.createRange()
+      range.selectNodeContents(texts.currentNode)
+      const { left, top, height } = range.getBoundingClientRect()
+      return { x: left + 1, y: top + height / 2 }
+    }, words)
+    await editor.mouse.click(start.x, start.y)
+    await settle(editor)
+    await editor.keyboard.type('x')
+    await compose(app, 'ni')
+    await commit(app, '你')
+    await settle(editor)
+    expect(await doc(editor)).toBe(`${before}x你${words}\n\nend`)
+  })
+
+  it("lets Home, and the Mac's Cmd+Left, go on to the start of the row, on a line no taller for it", async () => {
+    const { editor, line } = await opened('- a\n\n  ## Title\n\n## Plain')
+    const height = async (words: string) => (await line(words).boundingBox())!.height
+    expect(await height('Title')).toBe(await height('Plain'))
+    for (const key of ['Home', ...process.platform === 'darwin' ? ['Meta+ArrowLeft'] : []]) {
+      await caretAt(editor, 10)
+      await editor.keyboard.press(key)
+      await settle(editor)
+      expect((await state(editor)).head, key).toBe(5)
+    }
+  })
+})
