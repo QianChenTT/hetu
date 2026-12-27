@@ -209,6 +209,22 @@ describe.skipIf(!hasPlugins)(benchSuite('a card dragged out of the queue on the 
     expect([(await windows()).includes(LINKS), await page().locator('[data-grid-queued]').count(), await veil(), await focus(), await marks(), await writes()]).toEqual([false, 1, 0, 'queue', [], written])
   })
 
+  it('gives the dropped window focus with another still waiting, whose control had it for the drag', async () => {
+    await open('grid-split')
+    await away(LINKS, FOOTNOTES)
+    await queue()
+    const card = await middleOf(`[data-grid-queued="${LINKS}"]`)
+    const to = await under()
+    await page().mouse.move(card.x, card.y)
+    await page().mouse.down()
+    await page().mouse.move(to.x, to.y, { steps: 6 })
+    await settled()
+    expect([await dragging(), await focus()]).toEqual(['window', 'queue'])
+    await page().mouse.up()
+    await settledQueue()
+    expect([(await windows()).includes(LINKS), await page().locator('[data-grid-queued]').count(), await focus()]).toEqual([true, 1, `window ${LINKS}`])
+  })
+
   it('drags nothing once Escape shut the queue under the press', async () => {
     await open('grid-frames')
     await away(LINKS)
