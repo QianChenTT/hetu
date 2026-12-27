@@ -62,7 +62,7 @@ describe('the router as the plugins manager\'s link', () => {
   it('takes a limit from the human for the plugin, then for all, then the fixed value', () => {
     const { router, pluginsManager } = harness()
     pluginsManager.sandboxed('search')
-    expect(router.limit('search', 'readyMs')).toBe(10000)
+    expect(router.limit('search', 'readyMs')).toBe(30000)
     pluginsManager.human.all = { readyMs: 20000 }
     expect(router.limit('search', 'readyMs')).toBe(20000)
     pluginsManager.human.plugins.search = { readyMs: 15000 }
