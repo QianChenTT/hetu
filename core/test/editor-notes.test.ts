@@ -1502,6 +1502,27 @@ describe('the unsaved text of a gone tab', () => {
     expect(window.notes.opened.get(first)?.draft?.text).toBe('second')
   })
 
+  it('stays kept once its gone tab closed, as a move brings the other gone tab of the path back', async () => {
+    const { notes, files, core, first, second, texts } = await twoGone()
+    expect(await notes.close(second, () => {})).toBe(true)
+    await settled()
+    expect(texts()).toEqual(['first', 'second'])
+    files.delete('a.md')
+    files.set('c.md', { text: 'note a', version: notes.opened.get(first)!.version })
+    core.event('luoshu.changed', 'c.md', { from: 'a.md' })
+    await until(() => notes.opened.get(first)?.key === keyOf('c.md'))
+    await settled()
+    expect(texts()).toEqual(['first', 'second'])
+  })
+
+  it('is offered in the other gone tab of the path as that is typed in, once its own closed', async () => {
+    const { window, notes, first, second, texts } = await twoGone()
+    expect(await notes.close(second, () => {})).toBe(true)
+    await typed(window, first, 'first, more', 3000)
+    expect(texts()).toEqual(['first, more', 'second'])
+    expect(notes.opened.get(first)?.draft?.text).toBe('second')
+  })
+
   it('leaves no older copy once the other gone tab of the path is brought back by a move', async () => {
     const { window, notes, files, core, first, second, texts } = await twoGone()
     files.delete('a.md')
