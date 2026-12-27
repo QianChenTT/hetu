@@ -664,6 +664,26 @@ describe('a frame holding focus with no press seen', () => {
     expect(thefts).toEqual(['note'])
   })
 
+  // What a view its shortcut opened holds ends with title and outlives wait
+  it('rests on the title for the wait alone, and for good when the human pressed in it last', async () => {
+    for (const [pressed, moves] of [[false, ['wait', 'note']], [true, ['title']]] as const) {
+      const { frames, move, press, element, answer } = await inNote()
+      const told: string[] = []
+      const back = frames.onBack
+      frames.onBack = to => {
+        told.push(to)
+        back?.(to)
+      }
+      if (pressed) press()
+      // Past the time a press may bring focus into it
+      vi.advanceTimersByTime(FOCUS_GRACE_MS + 1)
+      move(element)
+      vi.advanceTimersByTime(50)
+      answer()
+      expect(told).toEqual(moves)
+    }
+  })
+
   it.each([60, 80, 300, 450])('gets focus back on the press behind it, heard %i ms late, and keeps it with nothing told', async late => {
     const { told, move, press, element, thefts, at, answer } = await inNote()
     move(element)

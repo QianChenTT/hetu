@@ -122,6 +122,8 @@ export class ShortcutFocus {
     const active = this.deps.active()
     // The page's own move to the title, which the browser may tell of only later
     if (this.leaving || (active !== null && active === this.held?.away)) return
+    // The human went back into it themselves before main answered
+    if (this.held !== null && this.held.away !== null && active === this.on) this.put(this.held, this.held.on ?? this.held.root)
     if (this.held !== null && active !== this.on && active !== this.left?.input) {
       const { root } = this.held
       this.end()
@@ -136,7 +138,7 @@ export class ShortcutFocus {
     const active = this.deps.active()
     // In a frame, which was let in, told by end(), or took it by itself, told by back()
     if (active?.localName === 'iframe') return
-    if (held.away !== null && !held.pressed) return
+    if (held.away !== null && !held.pressed && active !== held.on) return
     if (active === held.on) held.pressed = false
     if (this.deps.root(held.instance) !== held.root || !this.holds(held)) {
       const lost = !held.pressed && (active === held.on || active === null || active.localName === 'body')
@@ -197,7 +199,7 @@ export class ShortcutFocus {
   }
 
   private put(held: Held, to: HTMLElement): void {
-    if (to === held.on && this.deps.active() === to) return
+    if (to === held.on && held.away === null && this.deps.active() === to) return
     held.on?.classList.remove(RING)
     held.on = to
     held.away = null

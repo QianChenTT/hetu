@@ -530,6 +530,38 @@ describe('focus a frame took from a view its shortcut opened', () => {
     }
   })
 
+  it('is as before that wait once the human went back into its input themselves', () => {
+    for (const told of [true, false]) {
+      const { page, title, note, input, focus } = taken()
+      focus.toTitle(true)
+      page.active = input
+      // The page may place what it draws before it hears of the move
+      if (told) focus.focusMoved()
+      else focus.settle()
+      expect([page.active === input, input.ring(), page.lifted]).toEqual([true, true, true])
+      // One its plugin hides loses focus again
+      page.visible = false
+      focus.settle()
+      expect(page.active).not.toBe(input)
+      // Focus on the title is the human's own from here
+      page.active = title
+      focus.focusMoved()
+      page.active = note
+      focus.focusMoved()
+      expect(focus.back()).toBe(false)
+    }
+  })
+
+  it('is the human\'s own on the title once they went back into its input and left it', () => {
+    const { page, title, input, focus } = taken()
+    focus.toTitle(true)
+    for (const on of [input, title]) {
+      page.active = on
+      focus.focusMoved()
+    }
+    expect([page.lifted, focus.back()]).toEqual([false, false])
+  })
+
   it('goes to the title for good from the frame the human pressed last, and is not this one\'s with no view opened here', () => {
     const { page, title, input, focus } = taken()
     expect([focus.toTitle(false), page.active === title, input.ring(), page.lifted]).toEqual([true, true, false, false])
