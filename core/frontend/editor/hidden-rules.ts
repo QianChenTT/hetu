@@ -25,13 +25,35 @@ type Sets = readonly DecorationSet[]
 
 const widgetIn = (sets: Sets, spot: Spot) => widgetOn(sets, spot, seenOn(spot.from))
 
-// Whether a spot hides whole lines, from a line's start to a line's end with nothing seen at it, so the lines take no
-// place on screen and a caret there would be drawn nowhere. One that starts at an empty line keeps that line's place
-function hiddenWhole(state: EditorState, sets: Sets, spot: Spot): boolean {
+// Whether a spot goes from a line's start to a line's end. One that starts at an empty line keeps that line's place
+function overLines(state: EditorState, spot: Spot): boolean {
   const first = state.doc.lineAt(spot.from)
-  if (first.length === 0 || first.from !== spot.from || state.doc.lineAt(spot.to).to !== spot.to) return false
-  return !widgetIn(sets, spot)
+  return first.length > 0 && first.from === spot.from && (spot.to <= first.to ? first : state.doc.lineAt(spot.to)).to === spot.to
 }
+
+// Whether it goes over whole lines with nothing seen at it
+const unseenLines = (state: EditorState, sets: Sets, spot: Spot): boolean => overLines(state, spot) && !widgetIn(sets, spot)
+
+// The empty line a spot over whole lines shows as, with only the line breaks beside it hidden: the one it ends at, or else
+// the first inside it that no hidden range goes over. Null when there is none
+function rowIn(state: EditorState, sets: Sets, spot: Spot): number | null {
+  // Most spots are a line or two with none inside, and an arrow may ask about thousands of them
+  const first = state.doc.lineAt(spot.from)
+  if (first.to === spot.to) return null
+  const last = state.doc.lineAt(spot.to)
+  if (last.length === 0) return spot.to
+  if (last.number - first.number < 2) return null
+  let reach = spot.from
+  for (const { from, to } of near(sets, spot.from, spot.to).sort((a, b) => a.from - b.from)) {
+    if (from > spot.from && reach <= from && state.doc.lineAt(from).length === 0) return from
+    reach = Math.max(reach, to)
+  }
+  return null
+}
+
+// Whether a spot hides whole lines, so they take no place on screen and a caret there would be drawn nowhere. One with an
+// empty line that shows keeps that line's place
+const hiddenWhole = (state: EditorState, sets: Sets, spot: Spot): boolean => unseenLines(state, sets, spot) && rowIn(state, sets, spot) === null
 
 // The first spot above or below the one given, itself included, that is not lines hidden whole. Null when they reach
 // the note's edge
@@ -55,15 +77,22 @@ function restIn(state: EditorState, sets: Sets, spot: Spot): number {
   const first = state.doc.lineAt(spot.from)
   if (first.from !== spot.from || (first.length === 0 && first.to < spot.to)) return spot.from
   const widget = near(sets, spot.to, spot.to).find(piece => piece.widget && piece.from === spot.to && piece.to > piece.from)
-  return widget === undefined || hiddenWhole(state, sets, spotAt(sets, widget.to)) ? spot.to : widget.to
+  return widget === undefined || unseenLines(state, sets, spotAt(sets, widget.to)) ? spot.to : widget.to
 }
+
+// Whether pos is an empty line that no hidden range goes over, though one may hide the line break on either side of it
+const isSeenEmpty = (state: EditorState, sets: Sets, pos: number): boolean =>
+  state.doc.lineAt(pos).length === 0 && !near(sets, pos, pos).some(piece => piece.from < pos && piece.to > pos)
 
 // Where a caret put at pos rests: in its spot, or off lines hidden whole, at the end of the line above them or, for one
 // that travelled down, the start of the line below. On the other side when the note ends first, in its spot when the
-// whole note is hidden
+// whole note is hidden. Hidden lines with an empty line between them show as its row, so the caret rests on that line from
+// any place in them, a widget on it or not, and a letter typed there goes neither into the hidden text nor on another line
 function restAt(state: EditorState, sets: Sets, pos: number, up = true): number {
   const spot = spotAt(sets, pos)
-  return restIn(state, sets, spotOffHiddenLines(state, sets, spot, up) ?? spotOffHiddenLines(state, sets, spot, !up) ?? spot)
+  if (overLines(state, spot) && isSeenEmpty(state, sets, pos)) return pos
+  const seen = spotOffHiddenLines(state, sets, spot, up) ?? spotOffHiddenLines(state, sets, spot, !up) ?? spot
+  return (overLines(state, seen) ? rowIn(state, sets, seen) : null) ?? restIn(state, sets, seen)
 }
 
 // The place one character on from pos, a line break or a widget counting as one
@@ -237,7 +266,7 @@ export function settle(state: EditorState, sets: Sets, from: number | null = nul
   if (holdsAll(state)) return null
   const range = state.selection.main
   const kept = state.field(placed, false)
-  if (range.empty && kept === range.head && !hiddenWhole(state, sets, spotAt(sets, kept))
+  if (range.empty && kept === range.head && !unseenLines(state, sets, spotAt(sets, kept))
     && near(sets, kept, kept).some(piece => piece.to === kept && piece.edge === 'close')) return null
   const up = from === null || range.head <= from
   let next = EditorSelection.cursor(restAt(state, sets, range.head, up))
@@ -413,12 +442,12 @@ export function remove(state: EditorState, sets: Sets, forward: boolean): Transa
 
 // Enter: the caret moved to where the line breaks without splitting an element from its hidden markers, after those
 // that close and before those that open, before them all when they start the line. A marker with no edge opens when it
-// follows a space. Never past the line's end into text hidden from there on. CodeMirror's own Enter then breaks the line
-// there
+// follows a space. Never past the line's end into text hidden from there on, nor from an empty line back over the lines
+// hidden above it. CodeMirror's own Enter then breaks the line there
 export function beforeBreak(state: EditorState, sets: Sets): TransactionSpec | null {
   const range = state.selection.main
   const spot = spotAt(sets, range.head)
-  if (!range.empty || spot.from === spot.to) return null
+  if (!range.empty || spot.from === spot.to || isSeenEmpty(state, sets, range.head)) return null
   const line = state.doc.lineAt(spot.from)
   let at = spot.from
   if (line.from !== at) {

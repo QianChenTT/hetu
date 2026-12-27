@@ -10,6 +10,7 @@ import { LIST_PAGE } from '../api/actions.ts'
 import { API_VERSION } from '../api/manifest.ts'
 import type { Call, Provider } from '../api/policy-jobs.ts'
 import { MemoryLuoshu } from '../sdk/testing/providers.ts'
+import { focusIn } from '../sdk/testing/inputs.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
 import { tick, until } from './router-fakes.ts'
 import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.ts'
@@ -1113,5 +1114,15 @@ describe('the fake core\'s history', () => {
     const commit = (await ctx.history.commit({ paths: ['notes/a.md'], message: 'save' })).commit!
     await expect(ctx.history.log({ path: 'notes/a.md' })).rejects.toMatchObject({ code: 'not-granted' })
     await expect(ctx.history.read({ path: 'notes/a.md', commit })).rejects.toMatchObject({ code: 'not-granted' })
+  })
+})
+
+describe('where the fake drawer says a view\'s shortcut puts focus', () => {
+  const opens = { view: 'v1', key: 'Mod-p', focus: 'query' }
+  const input = { kind: 'input', id: 'query', value: '' } as const
+
+  it('is the input the view declares, and the view while that input is disabled', () => {
+    expect(focusIn(input, opens)).toBe('input')
+    expect(focusIn({ ...input, disabled: true }, opens)).toBe('view')
   })
 })
