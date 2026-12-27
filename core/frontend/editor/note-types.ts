@@ -91,8 +91,9 @@ export type OpenNote = {
   // Its key may hold a draft that isn't the text in its tab: one not answered or one that couldn't be read. It is read
   // and kept aside before the text is kept there and never deleted by a save
   apart: boolean
-  // The text of a save on its way, so the change event it makes isn't taken for someone else's
-  saving: string | null
+  // The text of a save on its way, so the change event it makes isn't taken for someone else's, and the version it is made
+  // over, which a read answered meanwhile may still hold
+  saving: { text: string, base: string } | null
   // The note left its path, moved or removed. The tab keeps its text, with its draft under a key of its own, and never
   // saves to the path again. The path opens anew in a tab of its own
   gone: boolean
