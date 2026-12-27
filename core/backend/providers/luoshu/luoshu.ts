@@ -9,8 +9,9 @@ import type { Call, LuoshuOpening, LuoshuRole, Opening, Prepared, Provider, Prov
 import { canonical, folderState, listedState, looked, named, type Canonical, type FolderState, type NotCanonical, type Opened } from '../../../lib/canonical.ts'
 import { retried, syncDir } from '../../../lib/disk.ts'
 import { BYTES_READ } from './bytes.ts'
+import { renamedOnto } from './claim.ts'
 import { stoppedAtExisting } from './folders.ts'
-import { absent, claimed, holds, isNote, present, stampFrom, stampOf } from './names.ts'
+import { absent, holds, isNote, present, stampFrom, stampOf, TEMP } from './names.ts'
 import { hashOpen, holdsVersion, NOTE_READ } from './same-file.ts'
 
 // Whether the gate allows a call to act on the path a look resolved again, which differs from the one it judged
@@ -41,7 +42,6 @@ export type LuoshuOptions = {
 }
 
 // A write's temp file sits beside the note, a dot file so Obsidian, ** grants and the listing pass it by
-const TEMP = '.hetu-tmp'
 const isTemp = (name: string) => name.startsWith('.') && name.endsWith(TEMP)
 // A temp file as a write names it, which a crash can leave: the note's name, then six random bytes
 const LEFT = /^\..+\.[0-9a-f]{12}\.hetu-tmp$/
@@ -334,7 +334,7 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
       if (absent(err)) throw err
       // A volume with no hard links, or a link refused for another reason: the name is claimed by a create that fails
       // the same way when anything answers to it, then the temp file is renamed over the claim
-      await claimed(target, () => retried(() => rename(temp, target), target))
+      await renamedOnto(temp, target)
       return
     }
     // The note has landed. A temp file that can't be removed is a second name of it, which the walk at open removes
@@ -484,7 +484,7 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
       if (code === 'EEXIST') throw refused('stale')
       if (!NO_LINKS.has(code)) throw err
       // The to end claimed as a new note's name is, so the rename lands on nothing another write made there since
-      await claimed(to.absolute, () => retried(() => rename(from.absolute, to.absolute), to.absolute))
+      await renamedOnto(from.absolute, to.absolute)
       return from
     }
     // The file at the to end once linked. None there already leaves nothing to take back and the from end as it was
