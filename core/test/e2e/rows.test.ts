@@ -11,6 +11,8 @@ const sdk = path.join(import.meta.dirname, '..', '..', 'sdk', 'index.ts').split(
 const ROWS = 300
 const ROW_HEIGHT = 24
 const HOVER = 'rgb(200, 0, 0)'
+// The one row that carries a note
+const NOTE_ROW = 2
 
 // A view of one list of 300 rows, each a button with a hover color. A clicked row becomes the selected one: its button
 // is drawn again under the same id inside a box with Rename beside it, the box taking the row's place in the list, as
@@ -22,7 +24,7 @@ export default definePlugin({
     let instance: string | null = null
     let selected = -1
     let lifted = -1
-    const row = (i: number) => ({ kind: 'button', id: 'r' + i, text: 'Row ' + i, style: { width: '100%' }, hover: { 'background-color': '${HOVER}' } })
+    const row = (i: number) => ({ kind: 'button', id: 'r' + i, text: 'Row ' + i, style: { width: '100%' }, hover: { 'background-color': '${HOVER}' }, ...(i === ${NOTE_ROW} ? { drag: { type: 'note', value: 'a.md' } } : {}) })
     const draw = () => {
       if (instance === null) return
       const rows = Array.from({ length: ${ROWS} }, (_, i) => i !== selected ? row(i) : {
@@ -88,6 +90,15 @@ async function sizeTo(app: ElectronApplication, width: number, height: number): 
 }
 
 describe('the rows of a list', () => {
+  it('draws no brackets round a row that carries a note, and keeps them round every other button', async () => {
+    const { editor } = await started()
+    await row(editor, 0).click()
+    await until(async () => (await rename(editor).count()) === 1)
+    const brackets = (button: ReturnType<typeof row>) => button.evaluate(element => ['::before', '::after'].map(part => getComputedStyle(element, part).content))
+    expect(await brackets(row(editor, NOTE_ROW))).toEqual(['none', 'none'])
+    for (const button of [row(editor, 0), rename(editor)]) expect(await brackets(button)).toEqual(['"[ " / ""', '" ]" / ""'])
+  })
+
   it('keeps the name of a row drawn again inside the box that took its place, beside Rename', async () => {
     const { editor } = await started()
     await row(editor, 5).click()
