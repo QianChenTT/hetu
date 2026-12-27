@@ -300,6 +300,15 @@ describe('a selection of the line break beside a hidden fence', () => {
     expect(made.text()).toBe(`${HEAD}\n\`\`\`\n${put}after`)
   })
 
+  it.each(acts)('between two hidden lines takes nothing and puts nothing on them, by %s', async (_name, [act, put]) => {
+    const text = 'Ti\n===\n~~~\nde\n~~~'
+    const made = await marked(text, pluginShaped(text))
+    await dragged(6, 7)(made)
+    expect(selected(made)).toBe('\n')
+    await act(made)
+    expect(made.text()).toBe(`Ti${put}\n===\n~~~\nde\n~~~`)
+  })
+
   it('lets a whole line go with its break, and what replaces it stands on a line of its own', async () => {
     for (const [name, [act, put]] of acts) {
       const made = await fenced()
@@ -449,14 +458,27 @@ describe('a selection that goes past a hidden line by its line break alone', () 
     [FENCED, 2, 11, 'teZ\n```js\ncode\n```\nend'],
     ['text\n```\n```\nend', 0, 13, '```\n```\nZend'],
     ['top\n\n```js\ncode\n```', 4, 15, 'top\nZ\n```js\n```'],
+    // The whole line below the hidden one goes with the break above it (EP-19.76)
+    ['top\nTi\n---\nmore\nend', 10, 15, 'top\nTi\n---\nZend'],
+    ['top\nTi\n---\nmore\n\nend', 10, 15, 'top\nTi\n---\nZ\nend'],
+    ['top\nTi\n---\nmore\n***\nend', 10, 15, 'top\nTi\n---\n***\nZend'],
+    ['top\nTi\n---\n\nend', 10, 11, 'top\nTi\n---\nZend'],
+    ['ab\nTi\n===\nmore\n~~~\n~~~', 9, 14, 'ab\nTiZ\n===\n~~~\n~~~'],
+    ['ab\n~~~js\n\n~~~', 9, 10, 'abZ\n~~~js\n~~~'],
+    ['```\nb\n```\ncd\nend', 0, 11, 'Zd\nend'],
+    ['ab\n```\nco\n```\nend', 1, 13, 'aZ\nend'],
+    ['~~~js\n\n~~~\n---', 6, 14, '~~~js\n~~~\nZ'],
+    ['- a\n~~~\nde\n~~~\n', 0, 4, '~~~\nZde\n~~~\n'],
+    ['top\nTi\n---\nmore', 10, 15, 'top\nTiZ\n---'],
+    ['```\n```\nmore\nend', 7, 12, '```\n```\nZend'],
   ] as const)('leaves the caret on a line the human sees after a delete: %j from %i to %i', async (text, from, to, then) => {
-    for (const act of [REMOVES.Delete, REMOVES.Backspace, null]) {
+    for (const [name, [act]] of acts.filter(([, [, put]]) => put === '')) {
       const made = await marked(text, pluginShaped(text))
       await dragged(from, to)(made)
-      await (act === null ? menuDelete('deleteContentBackward')(made) : made.press(act))
+      await act(made)
       await made.answer(sent(pluginShaped(made.text())))
       await made.input('Z')
-      expect(made.text()).toBe(then)
+      expect(made.text(), name).toBe(then)
     }
   })
 })
