@@ -3,6 +3,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defaultLimits } from '../api/limits.ts'
 import { StateStore, type Plugin } from '../backend/boot/state.ts'
+import type { StorageModule } from '../backend/modules/header.ts'
 import type { Landing } from '../backend/plugins-manager/header.ts'
 import {
   cleanup, entryFor, filesFor, harness, hashOf, reasonOf, stateOf, until, workerManifest, writeFolder, type Files,
@@ -73,6 +74,51 @@ describe('a staged update', () => {
     expect(made.runtime.half('alpha', 2).got('init')[0].previousVersion).toBe('1.0.0')
     expect(stateOf(made.pluginsManager, 'beta')).toBe('ready')
     expect(await readdir(path.join(made.dataDir, 'staging'))).toEqual([])
+  })
+
+  // The old version has stopped and its cache is being cleared when the human presses Restart. No old bytes may start
+  // then, since they would run on as the new version
+  it('starts the new bytes alone when a restart is pressed before it is over (EP-13.173)', async () => {
+    let press: () => Promise<void> = async () => {}
+    const pressed: string[] = []
+    const storage: StorageModule = {
+      prepare: async () => ({ scope: {} }), perform: async () => null, open: () => {},
+      clear: async kind => { if (kind === 'cache') await press() },
+    }
+    const made = await running({ modules: { storage } })
+    const next = worker('alpha', { version: '1.1.0' })
+    press = async () => {
+      pressed.push(await made.pluginsManager.restart('alpha', 'human').then(() => 'started', (err: { code: string }) => err.code))
+    }
+    await made.pluginsManager.update('alpha', await stage(made, next))
+    await made.pluginsManager.apply({ kind: 'plugin.update', plugin: 'alpha' })
+    await made.pluginsManager.settled()
+    expect(pressed).toEqual(['unavailable'])
+    expect(made.runtime.started.filter(start => start.id === 'alpha').map(start => start.code)).toEqual([worker('alpha')['worker.js'], next['worker.js']])
+    expect(made.runtime.half('alpha', 2).got('init')[0].previousVersion).toBe('1.0.0')
+    expect(stateOf(made.pluginsManager, 'alpha')).toBe('ready')
+  })
+
+  // beta takes its grace, so alpha, which crashed meanwhile, can be restarted on its old bytes before the stop is over. The
+  // new build is allowed already, so nothing but the update's own wait would stop them
+  it('stops the old bytes again when a restart started them during the stop (EP-13.173)', async () => {
+    const made = await running({ limits: { stopGraceMs: 500 }, behave: { beta: { stopped: false } } })
+    const next = worker('alpha', { version: '1.1.0' })
+    const dir = await stage(made, next)
+    await made.pluginsManager.apply({ kind: 'allowUnsigned', hash: await hashOf(dir), on: true })
+    await made.pluginsManager.update('alpha', dir)
+    const applied = made.pluginsManager.apply({ kind: 'plugin.update', plugin: 'alpha' })
+    await until(() => made.runtime.half('beta').got('stop').length > 0)
+    made.runtime.half('alpha').crash()
+    await until(() => stateOf(made.pluginsManager, 'alpha') === 'crashed')
+    const restarted = made.pluginsManager.restart('alpha', 'human').catch(() => {})
+    await applied
+    await restarted
+    await made.pluginsManager.settled()
+    const old = worker('alpha')['worker.js']
+    expect(made.runtime.started.filter(start => start.id === 'alpha').map(start => start.code)).toEqual([old, old, next['worker.js']])
+    expect(made.runtime.half('alpha', 2).got('stop')).toHaveLength(1)
+    expect(stateOf(made.pluginsManager, 'alpha')).toBe('ready')
   })
 
   it('is refused when it would close a cycle with what runs, and nothing changes', async () => {
