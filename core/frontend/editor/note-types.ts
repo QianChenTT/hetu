@@ -58,7 +58,9 @@ export type OpenNote = {
   changes: number
   // How many of them the draft stored holds, so a quit's save is sent only for text that is on disk
   kept: number
-  // When the last of them was, which is its draft's time
+  // Counts the Reloads that took the file's text, so a save knows whether one did while it was on its way
+  reloads: number
+  // When the last of the changes was, which is its draft's time
   changedAt: number
   // The plugins whose edits the text holds since it was last saved
   readonly edits: Set<string>
