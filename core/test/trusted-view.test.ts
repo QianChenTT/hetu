@@ -289,10 +289,10 @@ describe('what the trusted window draws', () => {
   })
 
   it('lists each limit with the fixed value and the values set for all and for each plugin', () => {
-    const drawn = screen(calm({ limits: { all: { readyMs: 20000 }, plugins: { search: { readyMs: 5000, callsInFlight: 8 } } } }))
+    const drawn = screen(calm({ limits: { all: { readyMs: 40000 }, plugins: { search: { readyMs: 5000, callsInFlight: 8 } } } }))
     expect([...drawn.limits.map(limit => limit.constant)].sort()).toEqual([...limitNames].sort())
     expect(drawn.limits.find(limit => limit.constant === 'readyMs')).toEqual({
-      constant: 'readyMs', label: 'Time to start', group: 'Starting and stopping', unit: 'ms', fixed: defaultLimits.readyMs, fixedText: '10 s', all: 20000, allText: '20 s',
+      constant: 'readyMs', label: 'Time to start', group: 'Starting and stopping', unit: 'ms', fixed: defaultLimits.readyMs, fixedText: '30 s', all: 40000, allText: '40 s',
       plugins: [{ plugin: 'search', value: 5000, text: '5 s' }], raised: true,
     })
     expect(drawn.limits.find(limit => limit.constant === 'callsInFlight')).toEqual({

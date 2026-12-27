@@ -77,8 +77,8 @@ export async function openByHand(editor: Page, name: string): Promise<void> {
 
 // A set-up hetu: an approved plugin holding nothing that answers the lifecycle and never draws. A plugin installed ends
 // the startup flow, so the trusted window opens only when asked. A plugin of a test that must not be waited on takes
-// this worker too: an empty worker never says ready, so the editor window comes only once the plugin's readyMs (10 s)
-// has run out, and no limit of waits.ts can divide that
+// this worker too: an empty worker never says ready, so hetu's start ends only once the plugin's readyMs has run out,
+// and no limit of waits.ts can divide that
 export const QUIET = `
 self.onmessage = event => {
   const port = event.ports[0]

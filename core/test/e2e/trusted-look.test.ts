@@ -23,8 +23,8 @@ const READ = { type: 'luoshu.read' as const, paths: ['notes/**'] }
 // failing makes the plugin one that never says ready, so it fails once its readyMs (a second here) has run out and the
 // window draws a failed plugin: the tab's mark, the row with its reason and its Restart button. A test of what the window
 // draws takes it, since a check of the trust path is never narrowed to save the second. Any other plugin is a quiet one
-// that starts at once, since the editor window waits for every plugin's start and a fixed 10 s of it is no limit that
-// waits.ts can divide
+// that starts at once, since hetu's start waits for every plugin and its fixed readyMs is no limit that waits.ts can
+// divide
 async function started(dark: boolean, failing = false): Promise<{ app: ElectronApplication, editor: Page, page: Page }> {
   const dataDir = await temp()
   const base = { ...defaultSwitches(), skipVerification: true }
