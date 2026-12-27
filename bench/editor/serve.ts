@@ -59,6 +59,7 @@ await mkdir(out, { recursive: true })
 // The faces the page is drawn in, from the docs' own copies, as the build puts them beside the page
 await cp(path.join(repo, 'docs', 'fonts'), path.join(out, 'fonts'), { recursive: true })
 await copyPlugins()
+await copyFile(path.join(here, 'pane.html'), path.join(out, 'pane.html'))
 await copyPage()
 await writeIndex()
 watch(here, (_, name) => {

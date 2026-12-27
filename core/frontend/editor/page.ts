@@ -305,8 +305,9 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
     else if (layer === 'raw') openRaw()
   }
 
-  // Focus in the note or, with it not on screen, on the title
+  // Focus in the note or, with it not on screen, on the title. Under the grid's map it is the map's
   function focusNote(): void {
+    if (grid?.takesFocus() === true) return
     const { current } = store.snapshot()
     if (current === null || views.windowBox(current) === null) title.current?.focus()
     else views.focus()
@@ -529,10 +530,9 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
 
   // ---- the core keys, taken before CodeMirror, any view or any binding
 
-  function coreKey(core: CoreKey): void {
-    if (core === 'raw') store.toggle('raw')
-    else if (core === 'save') void save()
-    else void quit()
+  // Arrange is the grid's. With the columns drawn it is taken all the same, so \ lands nowhere, and does nothing
+  const coreKeys: Record<CoreKey, () => void> = {
+    raw: () => store.toggle('raw'), save: () => void save(), quit: () => void quit(), arrange: () => grid?.arrange(),
   }
 
   window.addEventListener('keydown', event => {
@@ -541,7 +541,7 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
     event.preventDefault()
     event.stopPropagation()
     if (event.repeat) return
-    coreKey(core)
+    coreKeys[core]()
   }, true)
 
   ownEditsOnly(window)
@@ -592,7 +592,7 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
     // Each key main took or let go on to a frame, which the page never hears as one
     if (data?.hetu === 'key' || data?.hetu === 'view-key' || data?.hetu === 'key-dropped' || data?.hetu === 'frame-key') acts++
     // A core key main took before any frame could, since a frame with focus would hear it first
-    if (data?.hetu === 'key' && typeof data.key === 'string' && (CORE_KEY_NAMES as readonly string[]).includes(data.key)) return coreKey(data.key as CoreKey)
+    if (data?.hetu === 'key' && typeof data.key === 'string' && (CORE_KEY_NAMES as readonly string[]).includes(data.key)) return coreKeys[data.key as CoreKey]()
     // Undo, Redo or Select All picked from the Edit menu. Outside a note main does the browser's own, an Undo or Redo of
     // which ownEditsOnly hears first
     if (data?.hetu === 'edit') {

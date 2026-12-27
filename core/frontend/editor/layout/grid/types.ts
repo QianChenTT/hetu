@@ -88,7 +88,7 @@ export type Zone = 'middle' | 'tab' | Edge
 // moved view gets, or why it was refused (the arrangement unchanged)
 export type Dropped =
   | { ok: true, arrangement: Arrangement, pushed: Key[], landing: Box | null }
-  | { ok: false, why: 'too-small' | 'same-place' | 'editor-stays' | 'note-alone' | 'note-first' }
+  | { ok: false, why: 'too-small' | 'same-place' | 'editor-stays' | 'note-alone' | 'note-first' | 'too-deep' | 'too-many' }
 
 // What a box is to a view: inside its ranges, under its minimum or past its max
 export type Verdict = 'fits' | 'tight' | 'wide'
@@ -101,6 +101,12 @@ export type Options = { kept?: readonly Key[], side?: Side, stamp?: boolean, kee
 
 // The windows a drag holds under their least, drawn at these px and stored nowhere
 export type Pulled = ReadonlyMap<Key, number>
+
+// Windows a tree holds at most, the note's among them. The fit tries every window against every other, so a tree of hundreds
+// would hold the page for seconds each time it is drawn
+export const MAX_WINDOWS = 64
+// How many splits deep a tree may nest, which is as deep as a stored one is read back
+export const MAX_SPLIT_DEPTH = 32
 
 // The numbers, px
 export const DIVIDER = 9

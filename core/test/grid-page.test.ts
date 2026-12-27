@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { EDITOR, leavesOf, STRIP } from '../frontend/editor/layout/grid/index.ts'
-import { MAX_WINDOWS } from '../frontend/editor/layout/grid-page/arranged.ts'
+import { MAX_WINDOWS } from '../frontend/editor/layout/grid/index.ts'
 import { emptyArrangement } from '../frontend/editor/layout/stored-columns.ts'
 import { column, FILES, FOOT, HISTORY, leaf, LINKS, NOTE, pageOf, row, SEARCH, stored, tabbed, view, WIDE } from './grid-page-fixture.ts'
 

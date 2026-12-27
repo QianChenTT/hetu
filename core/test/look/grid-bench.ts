@@ -32,9 +32,32 @@ export function gridBench() {
 
   const settled = () => page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
   const cdp = async () => (input ??= await page.context().newCDPSession(page))
+  // Everything the grid drew, by where it stands
+  const layout = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-grid-window], [data-grid-strip]')]
+    .map(each => [each.dataset.gridWindow ?? `strip ${each.dataset.gridStrip}`, ...['left', 'top', 'width', 'height'].map(side => each.style.getPropertyValue(side))].join(' ')).sort())
   return {
     page: () => page,
     settled,
+    layout,
+    // Drawn the same twice over a time longer than any two frames
+    still: async () => {
+      for (let last = '', now = ' '; now !== last;) {
+        last = now
+        await page.waitForTimeout(80) // The windows move by themselves, and only standing where they stood says they are done
+        now = JSON.stringify(await layout())
+      }
+    },
+    // The line in the bar and whether it offers Undo
+    said: () => page.evaluate(() => [document.querySelector('.grid-said')?.textContent, document.querySelector('.grid-undo') !== null]),
+    // How often the arrangement was written
+    writes: () => page.evaluate(() => (window as unknown as Bench).benchCalls.filter(call => call === 'storage.set arrangement').length),
+    // What is dragged by the mark on the page's root, null for nothing
+    dragging: () => page.evaluate(() => document.documentElement.dataset.gridDrag ?? null),
+    // The view closed by its own plugin
+    closeView: async (view: string) => {
+      const instance = await page.evaluate(view => document.querySelector<HTMLElement>(`[data-grid-window="${view}"] .grid-body`)?.dataset.of, view)
+      await page.evaluate(([plugin, instance]) => (window as unknown as Bench).benchCall(plugin!, 'view.close', { instance }), [view.split('/')[0], instance])
+    },
     // One finger, down, moved or lifted at this point
     touch: async (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', at?: { x: number, y: number }) => {
       await (await cdp()).send('Input.dispatchTouchEvent', { type, touchPoints: at === undefined ? [] : [at] })

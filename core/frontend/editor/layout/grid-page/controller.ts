@@ -6,6 +6,7 @@ import { putAway } from './put-away.ts'
 import { Reading } from './reading.ts'
 import type { Act, GridOptions, GridSnapshot, Stand, ViewInfo } from './shapes.ts'
 import { Covered, show } from './show.ts'
+import type { Direction, Point } from './zones.ts'
 
 // The grid on the editor window's page, apart from its drawing: it is told the views, the notes and the room, hands each act of
 // the person's to the file that does it and draws a new snapshot. held.ts is what is held and written, drawn.ts what is
@@ -69,16 +70,25 @@ export class GridPage {
     this.notes = [...notes]
     // The windows a drag began with are gone, so it is called off before they move
     if (resized || moved) this.moves.callOff()
-    // A window that grew brings back what waited for room, which a step from before it would send to wait again
-    if (resized && (room.width > was.width || room.height > was.height)) this.moves.forget()
     if (resized) {
       this.room = { width: room.width, height: room.height }
       this.moves.stop()
       this.reading.recentre()
     }
-    if (resized && was.width > 0 && this.loaded) this.held.resized(this.seen(), was, shown.fitted.queued)
+    if (resized && was.width > 0 && this.loaded) {
+      const waited = this.waiting()
+      this.held.resized(this.seen(), was, shown.fitted.queued)
+      // A step from before a view came back for room would send it to wait again
+      const waits = new Set(this.waiting())
+      if (shown.waiting.some(({ key }) => !waits.has(key)) || waited.some(key => !waits.has(key))) this.moves.forget()
+    }
     if (moved || was.width === 0) this.settle()
     else this.redraw()
+  }
+
+  // The views that wait now
+  private waiting(): Key[] {
+    return [...this.held.now.shelf.map(each => each.key), ...this.stand().fitted.queued]
   }
 
   private settle(): void {
@@ -170,6 +180,30 @@ export class GridPage {
     if (this.loaded) this.moves.open(view)
   }
 
+  // A window or one of its tabs picked up at a point of the room, whole with every tab, or by a key where there is no point
+  carryFrom(view: Key, whole: boolean, start: Point | null): void {
+    if (this.loaded) this.moves.carryFrom({ view, whole, by: start === null ? 'keys' : 'pointer' }, start)
+  }
+
+  carryTo(point: Point): void {
+    const { arrangement, fitted, room, notes, heads, arranging } = this.shown
+    this.moves.carryTo(point, { arrangement, fitted, room, notes: arranging ? [] : notes, heads: arranging ? new Map() : heads, cell: this.options.measure('0') })
+  }
+
+  // An arrow with it picked up, with tabs along those of the window it is aimed at
+  steer(direction: Direction, tabs: boolean): void {
+    this.moves.steer(direction, tabs)
+  }
+
+  carryEnd(): void {
+    this.moves.carryEnd()
+  }
+
+  // The map of the windows opened or closed
+  arrange(open: boolean): void {
+    if (this.loaded && this.room.width > 0) this.moves.arrange(open)
+  }
+
   // ---- what the person does with a view
 
   // The grid an act on a view begins from, any drag called off. null before the arrangement is read
@@ -190,6 +224,8 @@ export class GridPage {
 
   // A view asked for by its shortcut or from a menu
   show(view: Key): void {
+    // It is asked for to be used, so the map gives way
+    this.arrange(false)
     const stand = this.acting()
     if (stand === null) return
     if (this.moves.take(stand, show(stand, view))) this.covered.shown(view, stand.arrangement, this.held.now)
@@ -210,7 +246,8 @@ export class GridPage {
 
   // A press at this point of the room, in a window's head, its body or its frame, which uses the view it shows
   pressedAt(point: { x: number, y: number }): void {
-    const view = windowAt(this.shown.fitted.windows, point)
+    // On the map a press takes hold of a window and uses none
+    const view = this.shown.arranging ? null : windowAt(this.shown.fitted.windows, point)
     if (view === null) return
     const moved = this.current !== view
     this.current = view

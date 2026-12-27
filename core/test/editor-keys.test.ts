@@ -99,6 +99,33 @@ describe('the core keys', () => {
     expect(coreKeyOf(at('Process', 'KeyQ', { ctrlKey: true }), false)).toBe('quit')
   })
 
+  it('takes Arrange where the layout types \\, on both platforms, whichever key that is', () => {
+    expect(coreKeyOf(at('\\', 'Backslash', { ctrlKey: true }), false)).toBe('arrange')
+    expect(coreKeyOf(at('\\', 'Backslash', { metaKey: true }), true)).toBe('arrange')
+    // A British and a Brazilian layout, an Italian one and a Japanese one
+    for (const code of ['IntlBackslash', 'Backquote', 'IntlRo']) expect(coreKeyOf(at('\\', code, { ctrlKey: true }), false), code).toBe('arrange')
+  })
+
+  // German and British, French, Swedish, Swiss, Canadian French, Turkish, a Russian one on macOS, then an input method
+  it.each(['#', '*', "'", '$', '<', ',', 'ё', 'Process', 'Dead'])('takes Arrange by the physical Backslash where it types %s', key => {
+    expect(coreKeyOf(at(key, 'Backslash', { ctrlKey: true }), false)).toBe('arrange')
+    expect(coreKeyOf(at(key, 'Quote', { ctrlKey: true }), false)).toBeNull()
+  })
+
+  it('leaves the physical Backslash to the letter, digit or bracket a layout types there, and / to the raw view', () => {
+    for (const key of ['z', '7', 'ç', 'ù', '[', ']']) expect(coreKeyOf(at(key, 'Backslash', { ctrlKey: true }), false), key).toBeNull()
+    expect(coreKeyOf(at('/', 'Backslash', { ctrlKey: true }), false)).toBe('raw')
+  })
+
+  it('takes no Arrange with Shift, with Alt, as AltGr and Option type \\, or with no Mod', () => {
+    expect(coreKeyOf(at('|', 'Backslash', { ctrlKey: true, shiftKey: true }), false)).toBeNull()
+    expect(coreKeyOf(at('\\', 'Backslash', { ctrlKey: true, altKey: true }), false)).toBeNull()
+    expect(coreKeyOf(at('\\', 'Minus', { ctrlKey: true, altKey: true }), false)).toBeNull()
+    expect(coreKeyOf(at('\\', 'Digit7', { metaKey: true, altKey: true, shiftKey: true }), true)).toBeNull()
+    expect(coreKeyOf(at('\\', 'Backslash'), false)).toBeNull()
+    expect(coreKeyOf(at('\\', 'Backslash', { ctrlKey: true }), true)).toBeNull()
+  })
+
   it('takes the raw view where / needs Shift, as Ctrl+Shift+7 on a German layout', () => {
     expect(coreKeyOf(at('/', 'Digit7', { ctrlKey: true, shiftKey: true }), false)).toBe('raw')
   })

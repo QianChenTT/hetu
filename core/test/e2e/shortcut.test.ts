@@ -7,6 +7,7 @@ import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeApproved, writeFolder } from '../plugins-manager-fakes.ts'
+import { press } from '../tier0/input.ts'
 import { UNSCALED } from '../look/page.ts'
 import { cleanup, editorPage, heldWrites, launch, logged, openByHand, temp, until, workersPage, writeOpener } from './helpers.ts'
 
@@ -275,6 +276,24 @@ describe('a view\'s shortcut', () => {
     await editor.keyboard.type('n')
     await until(async () => (await typed(worker)).includes('n'))
     expect(await typed(worker)).toEqual(['o', 'ol', 'old', 'n'])
+  })
+
+  // The core key Arrange, which only the grid answers
+  it('types nothing and moves no focus at Arrange, in the note and in a view\'s input', async () => {
+    const { app, editor, worker } = await withNote()
+    const before = await editor.locator('body').innerText()
+    await press(app, editor, 'Mod+\\')
+    await editor.keyboard.press('ControlOrMeta+\\')
+    expect(await focus(editor)).toBe('note')
+    expect(await editor.locator('body').innerText()).toBe(before)
+    await editor.keyboard.press('ControlOrMeta+p')
+    await until(async () => await focus(editor) === 'input')
+    await press(app, editor, 'Mod+\\')
+    await editor.keyboard.press('ControlOrMeta+\\')
+    await editor.keyboard.type('n')
+    await until(async () => (await typed(worker)).length > 0)
+    expect(await typed(worker)).toEqual(['n'])
+    expect(await shown(editor).innerText()).toBe(note)
   })
 
   // An arrow picks the input method's candidate then

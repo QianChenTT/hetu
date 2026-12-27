@@ -4,14 +4,14 @@ import { sidesOf } from '../frontend/editor/layout/grid-page/divide.ts'
 import { behindStrip } from '../frontend/editor/layout/grid-page/strip.ts'
 import { isUndo } from '../frontend/editor/layout/grid-page/undo-keys.ts'
 import { SAID_MS } from '../frontend/editor/layout/grid-page/undo.ts'
-import { clockOf, column, FILES, FOOT, leaf, LINKS, NOTE, pageOf, row, SEARCH, stored, tabbed, view, WIDE } from './grid-page-fixture.ts'
+import { clockOf, column, FILES, FOOT, leaf, LINKS, NOTE, pageOf, plain, row, SEARCH, stored, tabbed, view, WIDE } from './grid-page-fixture.ts'
 
 // A divider moved, windows folded and opened by it, and the last act taken back, with no DOM
 
 const [files, search, links, foot] = [view(FILES), view(SEARCH), view(LINKS), view(FOOT)]
 const all = [files, links, foot]
 const THREE = stored(row(leaf(FILES), column(NOTE, leaf(FOOT)), leaf(LINKS)))
-const said = (page: ReturnType<typeof pageOf>) => [page.grid.snapshot().said, page.grid.snapshot().undo]
+const said = (page: ReturnType<typeof pageOf>) => [plain(page.grid.snapshot().said), page.grid.snapshot().undo]
 const boxes = (page: ReturnType<typeof pageOf>) => JSON.stringify([[...page.grid.snapshot().fitted.windows].sort(), [...page.grid.snapshot().fitted.strips].sort()])
 // Pressed, moved along these and let go
 function drag(page: ReturnType<typeof pageOf>, divider: ReturnType<typeof page.divider>, ...to: number[]): void {
@@ -308,6 +308,46 @@ describe('an app window that grew', () => {
   })
 })
 
+describe('a window that grew and brought nothing back', () => {
+  // As when a notice over the stage or the note's bar goes
+  it.each([[1290, 776], [1280, 800]])('keeps the step beside its line: %i by %i', (width, height) => {
+    const page = pageOf(THREE, all)
+    drag(page, page.divider(), 40)
+    page.resize(width, height)
+    expect(said(page)).toEqual(['files resized', true])
+    expect(page.grid.undo()).toBe(true)
+    expect(page.box(FILES)!.width).toBe(260)
+  })
+})
+
+describe('a press on the divider a drag moved', () => {
+  it('keeps the drag’s step as it meets the limit there', () => {
+    const page = pageOf(THREE, all)
+    drag(page, page.divider(), 100, -100)
+    expect(page.box(FILES)!.width).toBe(160)
+    page.grid.divideStep(page.divider(), -20)
+    expect(said(page)).toEqual(['That divider can’t move further that way', true])
+    page.grid.undo()
+    expect(page.box(FILES)!.width).toBe(260)
+  })
+})
+
+describe('a run of presses', () => {
+  it('ends where another divider takes the number of its own', () => {
+    const page = pageOf(stored(row(leaf(FILES), leaf(SEARCH), NOTE)), [files, search])
+    page.grid.divideStep(page.divider(), 20)
+    page.run([search])
+    // Search and the note now, numbered as Files and Search were
+    const width = page.box(SEARCH)!.width
+    page.grid.divideStep(page.divider(), 20)
+    page.grid.undo()
+    expect(page.box(SEARCH)!.width).toBe(width)
+    // The press on the first divider still stands
+    page.run([files, search])
+    expect(page.box(FILES)!.width).toBe(280)
+  })
+})
+
 describe('focus on the Undo button', () => {
   it('keeps the step past its time, which runs out once focus is gone', () => {
     const page = pageOf(THREE, all)
@@ -328,9 +368,10 @@ describe('a line about no act that can be taken back', () => {
       page.grid.divideFrom(page.divider())
       page.grid.callOff()
     }],
-    // Dragged to its least, so the press into it goes on with no run of presses
+    // Dragged to its least, then another divider moved, which the press has nothing to do with
     'a divider that can’t move, after another act': ['That divider can’t move further that way', page => {
       drag(page, page.divider(), -100)
+      drag(page, page.divider(0, [1]), -30)
       page.grid.divideStep(page.divider(), -20)
     }],
   }

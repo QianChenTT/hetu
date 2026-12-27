@@ -2,7 +2,7 @@
 import type { Arrangement, Dropped, Edge, Fitted, Key, Node, Options, Place, Size, Waiting } from './types.ts'
 import { EDITOR, sideOr } from './types.ts'
 import { AXIS, settle, without2 } from './drop.ts'
-import { beside, besideRoot, besideRun, besideUp, has, join, pathTo, pick, splitAt, stamped, tabsOf, tidy, windowOf, windowsOf } from './tree.ts'
+import { beside, besideRoot, besideRun, besideSpan, besideUp, has, join, pathTo, pick, splitAt, stamped, tabsOf, tidy, windowOf, windowsOf } from './tree.ts'
 
 // Show a view where it was: a view queued for room has its leaf in the tree and needs only to rank first, so the
 // lowest ranked shown views give way. A view on the shelf goes where it left from when that is still in the tree, else where
@@ -75,7 +75,8 @@ function spot(root: Node, shelf: readonly Waiting[], key: Key, sizeOf: (key: Key
   const own = places.get(key)
   let place = own
   // The windows it stood along. When the one its place names left, another of them stands for it
-  const along = own === undefined || own.edge === 'tab' ? [] : shelf.find(w => w.key === key)?.was?.beside[ACROSS[own.edge]] ?? []
+  const stood = shelf.find(w => w.key === key)?.was?.beside ?? {}
+  const along = own === undefined || own.edge === 'tab' ? [] : stood[ACROSS[own.edge]] ?? []
   const other = own !== undefined && !has(root, own.near) ? along.find(each => has(root, each)) : undefined
   if (own !== undefined && other !== undefined) place = { ...own, near: other }
   // Its neighbour waits too: the neighbour's own place, and so on to one that stands. Stored places may name each other
@@ -88,7 +89,8 @@ function spot(root: Node, shelf: readonly Waiting[], key: Key, sizeOf: (key: Key
   if (own && own.edge !== 'tab' && place?.edge === 'tab' && has(root, place.near)) place = { ...own, near: place.near }
   if (place && has(root, place.near)) {
     if (place.edge === 'tab') return join(root, place.near, [key], place.at, options.stamp === false ? undefined : key)
-    return besidePlace(root, { ...place, edge: place.edge }, key, along)
+    const past = Object.values(stood).flat().filter(each => !along.includes(each))
+    return besidePlace(root, { ...place, edge: place.edge }, key, along, past)
   }
   // Under the editor's own window only, or a column at the edge
   const side = sideOr(options.side, sizeOf(key))
@@ -99,9 +101,18 @@ const ACROSS = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' } as
 
 // Beside the window or the part a place names. As a view leaves from under a row of windows, the row can become one with what
 // stands beside it. Then the part a place names is only the windows the view stood along, or with those not known, the ones
-// from the named one up to the note, which a place not named by the note says the part never held
-function besidePlace(root: Node, { near, edge, up = 0 }: Place & { edge: Edge }, key: Key, along: readonly Key[]): Node {
+// from the named one up to the note, which a place not named by the note says the part never held. A part named by the note is
+// counted from how deep the note stood. Once the count leads past a window the view stood along, or to one that stood on
+// another side of it (past), the part is the note and what is left of the windows it stood along
+function besidePlace(root: Node, { near, edge, up = 0 }: Place & { edge: Edge }, key: Key, along: readonly Key[], past: readonly Key[]): Node {
   const [axis, first] = [AXIS[edge], edge === 'left' || edge === 'top']
+  if (near === EDITOR && along.length > 0) {
+    const path = pathTo(root, EDITOR)!
+    const part = splitAt(root, path.slice(0, Math.max(0, path.length - up)))
+    const holds = (each: Key) => (part === null ? each === EDITOR : has(part, each))
+    const left = along.filter(each => has(root, each))
+    if (left.some(each => !holds(each)) || past.some(holds)) return besideSpan(root, [EDITOR, ...left], key, axis, first)
+  }
   if (near !== EDITOR && up > 0) {
     const known = along.some(each => each !== near && has(root, each)) || along.includes(near)
     if (known) return besideRun(root, near, part => windowsOf(part).some(leaf => tabsOf(leaf).some(each => along.includes(each))), key, axis, first)
