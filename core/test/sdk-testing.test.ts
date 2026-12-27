@@ -9,7 +9,8 @@ import type { Capability } from '../api/capabilities.ts'
 import { LIST_PAGE } from '../api/actions.ts'
 import { API_VERSION } from '../api/manifest.ts'
 import type { Call, Provider } from '../api/policy-jobs.ts'
-import { MemoryLuoshu } from '../sdk/testing/providers.ts'
+import { MemoryLuoshu } from '../sdk/testing/memory.ts'
+import { versionOf } from '../sdk/testing/providers.ts'
 import { focusIn } from '../sdk/testing/inputs.ts'
 import { createLuoshu } from '../backend/providers/luoshu/luoshu.ts'
 import { tick, until } from './router-fakes.ts'
@@ -289,7 +290,7 @@ describe('the fake luoshu\'s move against the luoshu plugin', () => {
     const told = { real: [] as unknown[], memory: [] as unknown[] }
     const real = createLuoshu({ publish: (_topic, at, fields) => void told.real.push(fields?.from === undefined ? [at] : [at, fields.from]) })
     real.role.open({ folder, dataDir: path.join(base, 'data'), installDir: path.join(base, 'install') })
-    const memory = new MemoryLuoshu(async (at, from) => void told.memory.push(from === undefined ? [at] : [at, from]))
+    const memory = new MemoryLuoshu(versionOf, async (at, from) => void told.memory.push(from === undefined ? [at] : [at, from]))
     memory.notes.set('journal/a.md', 'a')
     memory.notes.set('c.md', 'c')
     let n = 0
