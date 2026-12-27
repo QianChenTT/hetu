@@ -1,5 +1,5 @@
 import { type Line, type Range, RangeSet, type Text } from '@codemirror/state'
-import { Decoration, type DecorationSet } from '@codemirror/view'
+import { BlockWrapper, Decoration, type DecorationSet } from '@codemirror/view'
 
 // The text plugins hide and their widgets, as the rules read them and as CodeMirror draws them. CodeMirror keeps ranges that
 // overlap in layers and draws them as elements one inside the other, going through both by recursion. A plugin's marks may
@@ -15,8 +15,8 @@ export type Spot = { from: number, to: number }
 // lines with a rule drawn on them, in order
 export type Around = { groups: ReadonlyMap<string, Spot>, rules: ReadonlyMap<string | undefined, readonly Spot[]> }
 const nothing: Around = { groups: new Map(), rules: new Map() }
-// blank is a widget's whose text draws nothing, owner the plugin that sent it
-export type Piece = Spot & { widget: boolean, blank: boolean, task: boolean, group: string | undefined, owner: string | undefined, edge: string | undefined }
+// blank is a widget's whose text draws nothing, gap one's whose text still takes a place, owner the plugin that sent it
+export type Piece = Spot & { widget: boolean, blank: boolean, gap: boolean, task: boolean, group: string | undefined, owner: string | undefined, edge: string | undefined }
 // order is the piece's place in the list CodeMirror's own set would answer with, which the rules' first match goes by
 type Placed = Piece & { order: number, range: Range<Decoration> }
 
@@ -27,6 +27,10 @@ type Placed = Piece & { order: number, range: Range<Decoration> }
 // stops a delete, one wrongly let in lets a key take text unseen
 const SEEN = /[^\s\p{Default_Ignorable_Code_Point}\p{Mn}\p{Cn}\u070f\ufff9-\ufffb\uf860-\uf87f\u2800\ufffc\u{13441}\u{13442}\u{1d159}]/u
 export const drawsNothing = (text: string): boolean => !SEEN.test(text)
+// Whether text that draws nothing takes a place on the line, a gap the human sees between what stands beside it. Zero width
+// characters, joiners and lone accents take none. The fillers do, though Unicode has a page draw them as nothing
+const GAP = /[^\p{Default_Ignorable_Code_Point}\p{Mn}]|[\u115f\u1160\u3164\uffa0]/u
+export const drawsGap = (text: string): boolean => drawsNothing(text) && GAP.test(text)
 
 // The ranges in CodeMirror's layers, all of them by where they start, those replaced or at a point that are drawn, whether
 // the human sees nothing on a line, and as the rules read them the pieces by where they start with the furthest end of each
@@ -78,7 +82,7 @@ export function insideOf(ranges: readonly Spot[]): (spot: Spot) => boolean {
 
 function pieceOf(range: Range<Decoration>, order: number): Placed {
   const { from, to, value: { spec } } = range
-  return { from, to, widget: spec.widget !== undefined, task: spec.task === true, group: spec.group as string | undefined, owner: spec.owner as string | undefined, edge: spec.edge as string | undefined, order, blank: spec.blank === true, range }
+  return { from, to, widget: spec.widget !== undefined, task: spec.task === true, group: spec.group as string | undefined, owner: spec.owner as string | undefined, edge: spec.edge as string | undefined, order, blank: spec.blank === true, gap: spec.gap === true, range }
 }
 
 // The layers CodeMirror would keep the ranges in: each goes to the first whose last range it doesn't overlap
@@ -150,8 +154,8 @@ function showsNothingOf(pieces: readonly Placed[], widgetAt: WidgetTest): (line:
 
 // The pieces the rules go by. A widget that isn't drawn is none, and one that is starts where it is drawn, but for a task's
 // box, whose whole marker the rules keep the caret out of. One that draws nothing is left out at a point, and over a range
-// with a text to see it is a hidden range when it takes in a line break or the human sees nothing else on its line. Among
-// text the human sees it stays one character, the gap it draws there
+// with a text to see it is a hidden range, whatever stands beside it (EP-19.66). One that draws a gap is so only when it
+// takes in a line break or the human sees nothing else on its line, and stays one character, that gap, among what they see
 function piecesOf(all: readonly Placed[], drawn: readonly Drawn[], doc: Text | null): Placed[] {
   const starts = new Map(drawn.map(({ placed, start }) => [placed, start]))
   const pieces = all.filter(piece => !piece.widget || (starts.has(piece) && !(piece.blank && piece.from === piece.to)))
@@ -166,7 +170,7 @@ function piecesOf(all: readonly Placed[], drawn: readonly Drawn[], doc: Text | n
     const { from, to } = piece
     if (drawsNothing(doc.sliceString(starts.get(piece)!, to))) return false
     const line = doc.lineAt(from)
-    if (line.to < to) return true
+    if (!piece.gap || line.to < to) return true
     let is = lines.get(line.from)
     if (is === undefined) lines.set(line.from, is = showsNothing(line))
     return is
@@ -216,6 +220,46 @@ export function drawnOf(set: DecorationSet): DecorationSet {
   return Decoration.set(out, true)
 }
 
+// How many lines hidden whole one by one are drawn in an element of their own
+const RUN = 100
+const together = BlockWrapper.create({ tagName: 'div' })
+
+// Each hundred of lines hidden whole in a row with no widget the human sees on them, to be drawn in one plain element. For a
+// selection that ends beside text not shown Chromium looks for the nearest shown, and past thousands of such lines in one
+// element that takes seconds, as its time grows with the square of their number (Chromium 159). An element with no height it
+// passes at once. By the hundred, since with one element round 10,000 a scroll drew a quarter more lines again. Fewer in a
+// row, as hetu's own plugins leave in nearly every note, are drawn as any line (EP-19.63)
+export function hiddenRuns(set: DecorationSet, doc: Text): RangeSet<BlockWrapper> {
+  const { stretches, widgetAt } = indexOf(set)
+  if (stretches.length < RUN) return RangeSet.empty
+  const runs: Range<BlockWrapper>[] = []
+  let from = 0
+  let next = -1
+  let lines = 0
+  for (const stretch of stretches) {
+    const whole = doc.lineAt(stretch.from).from === stretch.from && doc.lineAt(stretch.to).to === stretch.to
+    if (!whole || widgetAt(stretch, seenOn(stretch.from))) continue
+    if (stretch.from !== next) lines = 0
+    if (lines === 0) from = stretch.from
+    next = stretch.to + 1
+    if (++lines < RUN) continue
+    runs.push(together.range(from, stretch.to))
+    lines = 0
+  }
+  return BlockWrapper.set(runs)
+}
+
+// The runs cut to the lines CodeMirror draws, so its gap for those it doesn't is never inside one. It watches only the gaps
+// beside the text for one that comes on screen, and a caret put out of sight there would not be scrolled to
+export function runsDrawn(runs: RangeSet<BlockWrapper>, { from, to }: Spot): RangeSet<BlockWrapper> {
+  if (runs.size === 0) return runs
+  const cut: Range<BlockWrapper>[] = []
+  runs.between(from, to, (start, end, wrapper) => {
+    if (start < to && end > from) cut.push(wrapper.range(Math.max(start, from), Math.min(end, to)))
+  })
+  return BlockWrapper.set(cut)
+}
+
 // Joined layer by layer, since CodeMirror's own way to make a set of them all goes a call deeper for each
 function setOf(layers: Layers, doc: Text | null, around: Around): DecorationSet {
   const set = RangeSet.join(layers.map(layer => Decoration.set(layer)))
@@ -226,9 +270,12 @@ function setOf(layers: Layers, doc: Text | null, around: Around): DecorationSet 
 // The set of hidden ranges and widgets in doc the rules read, with what they read of the marks around them
 export const hiddenSet = (ranges: readonly Range<Decoration>[], doc: Text, around = nothing): DecorationSet => setOf(layersOf(ranges), doc, around)
 
-// Whether a widget that draws nothing stands over text of a line on which the human sees nothing else
-export const blankedOut = (set: DecorationSet, line: Line): boolean =>
-  near([set], line.from, line.to).some(piece => piece.blank && !piece.widget && piece.from < line.to && piece.to > line.from) && indexOf(set).showsNothing(line)
+// Whether a widget that draws nothing hides text of a line
+export const blankHides = (sets: readonly DecorationSet[], line: Line): boolean =>
+  near(sets, line.from, line.to).some(piece => piece.blank && !piece.widget && piece.from < line.to && piece.to > line.from)
+
+// Whether one does on a line on which the human sees nothing else
+export const blankedOut = (set: DecorationSet, line: Line): boolean => blankHides([set], line) && indexOf(set).showsNothing(line)
 
 // The set without what hides text within the line when the human sees nothing on it, so the line's own text shows
 export function bareLine(set: DecorationSet, line: Line): DecorationSet {
