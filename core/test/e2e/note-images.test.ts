@@ -326,7 +326,7 @@ describe('the caret and a picture', () => {
   // A note shorter than its pane, whose own height a picture doesn't change
   it('leaves each line below it where a click finds it, once it is drawn and once it is text again', async () => {
     const text = 'top line\n\n![a cat](cat.svg)\n\nfirst below\nsecond below\nthird below\n\nend here'
-    const { editor, folder, plugin, ended } = await started(text, cat)
+    const { editor, folder, plugin, hold, letGo } = await started(text, cat)
     const clicked = async () => {
       const got: string[] = []
       for (const line of ['first below', 'second below', 'third below', 'end here', 'top line']) {
@@ -341,12 +341,16 @@ describe('the caret and a picture', () => {
     await (await plugin('pictures')).marks(imagesIn(text))
     await drawn(editor, 'a cat')
     expect(await clicked()).toEqual(every)
-    // The file goes, and the picture asked for again keeps its place until it is refused
+    // The file goes. The picture asked for again keeps its place for as long as its load takes, a few frames here, until it
+    // is refused
     await rm(path.join(folder, 'cat.svg'))
     await caretAt(editor, text.indexOf('cat.svg'))
-    const before = (await ended()).length
+    await hold()
     await caretAt(editor, 0)
-    await until(async () => (await ended()).length > before || await editor.locator('.editor:not([hidden]) .cm-hetu-image-box').count() === 0, 'the picture refused')
+    const kept = editor.locator('.editor:not([hidden]) .cm-hetu-image-box')
+    expect(await kept.count()).toBe(1)
+    await letGo()
+    await until(async () => await kept.count() === 0, 'the picture refused')
     await settle(editor)
     expect(await onScreen(editor)).toEqual(text.split('\n'))
     expect(await clicked()).toEqual(every)
