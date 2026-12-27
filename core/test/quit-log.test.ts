@@ -50,10 +50,14 @@ async function mend() {
   await rename(`${events()}-away`, events())
 }
 
-const quit = (flush = 2000) => quitInOrder({
+// closed runs once recording closed
+const quit = (flush = 2000, closed = () => {}) => quitInOrder({
   leave: async () => {},
   pluginsManager: { shutdown: async () => {}, closeStagings: async () => {}, markerWritten: async () => {} },
-  router: { close: () => recording.close() },
+  router: { close: () => {
+    recording.close()
+    closed()
+  } },
   recording,
   release: async () => {},
 }, { leave: 50, shutdown: 50, leftovers: 50, flush, release: 50 })
@@ -99,7 +103,8 @@ describe('a quit while the log refuses writes', () => {
     expect(reopen).toHaveBeenCalledTimes(1)
   })
 
-  // The look answers in the second flush, after close, when an idle core lane has let go of what it held
+  // The look answers once close ran, when an idle core lane has let go of what it held, so it outlasts the first flush
+  // on any machine and the second has its whole time to write
   it.each([
     ['the quit\'s own look', () => {}],
     ['a look due as the quit starts', () => log.lookAgain()],
@@ -109,13 +114,15 @@ describe('a quit while the log refuses writes', () => {
     before()
     const slow = log as unknown as { reopen(): Promise<unknown> }
     const reopen = slow.reopen.bind(log)
+    let answer = () => {}
+    const closed = new Promise<void>(resolve => {
+      answer = resolve
+    })
     const looks = vi.spyOn(slow, 'reopen').mockImplementation(async () => {
-      await new Promise(resolve => setTimeout(resolve, 700))
+      await closed
       return reopen()
     })
-    const start = performance.now()
-    expect(await quit(500)).toEqual(['flush: no answer in 500 ms'])
-    expect(performance.now() - start).toBeLessThan(1000 + 200)
+    expect(await quit(2000, answer)).toEqual(['flush: no answer in 2000 ms'])
     expect(looks).toHaveBeenCalledTimes(1)
     expect(await written()).toEqual(['security.request', 'audit.call', 'core.failed', 'security.withdrawn'])
     expect(await log.verify()).toEqual({ ok: true })
