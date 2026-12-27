@@ -64,10 +64,10 @@ async function emptyRemoved(kept: string): Promise<void> {
 // The file renamed onto a name nothing answers to: the name is claimed by an exclusive create, which fails when
 // anything does, then the file is renamed over the claim. hetu's writes to one key wait on each other. A call under
 // another key, as one that writes the visible name of kept text, is refused stale by the claim, so in practice only
-// another program can put text there in between. That answers stale and its text stays: seen by a look right before each try of the rename, or after
-// it through the claim's own handle, which still reads the file the rename replaced. What is left is a file of its own
-// renamed over the claim between that look and the rename, and text still being written through a handle it opened
-// before the rename once hetu has looked. longest is what longestBeside gives. version is the hash of a file hetu made
+// another program can put text there in between. That answers stale and its text stays: seen by a look right before each
+// try of the rename, or after it through the claim's own handle, which still reads the file the rename replaced. What is
+// left is a file of its own renamed over the claim between that look and the rename, and text still being written
+// through a handle it opened before the rename once hetu has looked. longest is what longestBeside gives. version is the hash of a file hetu made
 // itself, which has no name to go back to
 export async function renamedOnto(source: string, target: string, longest: number, version?: string): Promise<void> {
   const sent = await lstat(source, { bigint: true })
@@ -166,11 +166,13 @@ function shownName(target: string, nth: number, longest: number, cut: boolean): 
 
 // Text that can't go back to its name, moved from its hidden file to a visible one beside the note, so the person finds
 // it. By a rename onto a claimed name, so it replaces nothing, needs no room for a second copy and leaves the text in
-// the hidden file until the visible one holds it. Any failure leaves it there. Answers the error that says where it is
-async function shown(kept: string, target: string, longest: number, err: unknown): Promise<Error> {
+// the hidden file until the visible one holds it. Any failure leaves it there. Answers the error that says where it is.
+// back says the text is known to have landed at its name again, where a step after that failed
+async function shown(kept: string, target: string, longest: number, err: unknown, back = false): Promise<Error> {
+  if (back) return told(`was put back at ${path.basename(target)}`, err)
   const found = await lookedAt(kept)
-  // Gone from the hidden file once it is back at the name, where a step after that failed
-  if (found === null) return told(`was put back at ${path.basename(target)}`, err)
+  // Another program moved the folder or the file, so hetu can't tell what became of a copy that held the text
+  if (found === null) return told((err as { cut?: true }).cut ? 'is lost' : `was last seen in ${path.basename(kept)}`, err)
   // The copy into it failed at once
   if (found.isFile() && found.size === 0n) return told('is lost', err)
   for (let nth = 1; nth <= SHOWN_NAMES; nth++) {
@@ -194,8 +196,8 @@ async function shown(kept: string, target: string, longest: number, err: unknown
   return leftIn(kept, err)
 }
 
-// The claim, still empty at the name, renamed over the empty hidden file and removed there, so text that came between the look and the
-// rename is found aside and goes back to the name. A claim that can't be renamed stays as an empty file: an unlink at
+// The claim, still empty at the name, renamed over the empty hidden file and removed there, so text that came between
+// the look and the rename is found aside and goes back to the name. A claim that can't be renamed stays as an empty file: an unlink at
 // the name could remove a file another program saved over it since the look, which nothing would show
 async function claimTakenBack(target: string, claim: BigIntStats, aside: string, longest: number): Promise<void> {
   try {
@@ -215,6 +217,7 @@ async function claimTakenBack(target: string, claim: BigIntStats, aside: string,
 // The text written into a claim the rename replaced, back at the name it was written to and the landed file back where
 // it came from. Copied out first, into the hidden file. false when the file stays landed
 async function givenBack(claim: FileHandle, source: string, target: string, kept: string, sent: BigIntStats, longest: number, version: string | undefined): Promise<boolean> {
+  let landed = false
   try {
     await copiedInto(kept, claim)
     const there = await hashAt(target)
@@ -244,10 +247,11 @@ async function givenBack(claim: FileHandle, source: string, target: string, kept
     // hetu's own text, which the caller still holds, so one that stays loses nothing
     if (version !== undefined) await unlink(back).catch(() => {})
     await renamedOnto(kept, target, longest)
+    landed = true
     await syncDir(path.dirname(target))
     return true
   } catch (err) {
-    throw await shown(kept, target, longest, err)
+    throw await shown(kept, target, longest, err, landed)
   }
 }
 
