@@ -1,4 +1,4 @@
-import { mkdir, open, writeFile } from 'node:fs/promises'
+import { mkdir, open, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -321,6 +321,50 @@ describe('the caret and a picture', () => {
     await editor.keyboard.type('Z')
     await settle(editor)
     expect(await doc(editor)).toBe(TEXT.replace('a cat', 'Za cat'))
+  })
+
+  // A note shorter than its pane, whose own height a picture doesn't change
+  it('leaves each line below it where a click finds it, once it is drawn and once it is text again', async () => {
+    const text = 'top line\n\n![a cat](cat.svg)\n\nfirst below\nsecond below\nthird below\n\nend here'
+    const { editor, folder, plugin, ended } = await started(text, cat)
+    const clicked = async () => {
+      const got: string[] = []
+      for (const line of ['first below', 'second below', 'third below', 'end here', 'top line']) {
+        const box = (await editor.locator('.editor:not([hidden]) .cm-line', { hasText: line }).boundingBox())!
+        await editor.mouse.click(box.x + 30, box.y + box.height / 2)
+        await settle(editor)
+        got.push(text.slice(0, (await state(editor)).head).split('\n').length === text.slice(0, text.indexOf(line)).split('\n').length ? line : `not ${line}`)
+      }
+      return got
+    }
+    const every = ['first below', 'second below', 'third below', 'end here', 'top line']
+    await (await plugin('pictures')).marks(imagesIn(text))
+    await drawn(editor, 'a cat')
+    expect(await clicked()).toEqual(every)
+    // The file goes, and the picture asked for again keeps its place until it is refused
+    await rm(path.join(folder, 'cat.svg'))
+    await caretAt(editor, text.indexOf('cat.svg'))
+    const before = (await ended()).length
+    await caretAt(editor, 0)
+    await until(async () => (await ended()).length > before || await editor.locator('.editor:not([hidden]) .cm-hetu-image-box').count() === 0, 'the picture refused')
+    await settle(editor)
+    expect(await onScreen(editor)).toEqual(text.split('\n'))
+    expect(await clicked()).toEqual(every)
+  })
+
+  it('shows its Markdown on an Alt+click', async () => {
+    const { editor, plugin } = await started(TEXT, cat)
+    await (await plugin('pictures')).marks(imagesIn(TEXT))
+    for (const share of [0.2, 0.8]) {
+      await caretAt(editor, 0)
+      await drawn(editor, 'a cat')
+      const box = (await pictures(editor).boundingBox())!
+      await editor.keyboard.down('Alt')
+      await editor.mouse.click(box.x + box.width * share, box.y + box.height / 2)
+      await editor.keyboard.up('Alt')
+      await settle(editor)
+      expect([await words(editor), await onScreen(editor)], String(share)).toEqual([[], TEXT.split('\n')])
+    }
   })
 
   it('opens nothing on a Ctrl or Cmd click on the picture, a link around it neither', async () => {

@@ -4,10 +4,11 @@ import { EditorState, type StateEffect } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Mark } from '../api/editor.ts'
-import { pluginMarks, setMarks } from '../frontend/editor/editor.ts'
+import { EditorViews, pluginMarks, setMarks } from '../frontend/editor/editor.ts'
 import { hiddenRules } from '../frontend/editor/hidden-rules.ts'
 import { type ImageUrl, imageRules, noteMoved } from '../frontend/editor/image-widget.ts'
 import { markdownSupport, noteParser } from '../frontend/editor/markdown.ts'
+import { EditorStore } from '../frontend/editor/store.ts'
 import { until } from './until.ts'
 
 // The picture drawn over a picture's Markdown, on a real view of CodeMirror's in happy-dom's page, which loads nothing: a
@@ -191,6 +192,25 @@ describe('a marked picture', () => {
     note.send(noteMoved.of('other/deep/n.md'))
     await turn()
     expect(note.asked).toEqual(['a sub/x.png', 'a y.png', 'a other/deep/x.png'])
+  })
+
+  it('is worked out from the folder of the note the drawer opened', async () => {
+    const asked: string[] = []
+    const host = document.createElement('div')
+    document.body.append(host)
+    const views = new EditorViews(host, new EditorStore(() => null), {
+      created() {}, changed() {}, key: () => false, link() {}, viewport() {}, releaseHeld() {},
+      imageUrl: (plugin, file) => {
+        asked.push(`${plugin} ${file}`)
+        return Promise.resolve(null)
+      },
+    }, '', false, run => run())
+    const text = 'top\n\n![a](x.png)'
+    views.create('n', text, 'sub/n.md')
+    open.push(EditorView.findFromDOM(host)!)
+    views.instance('n')!.setMarks('a', 's', marksOf(text))
+    await turn()
+    expect(asked).toEqual(['a sub/x.png'])
   })
 })
 
