@@ -96,3 +96,89 @@ describe('a delete to the end of a row', () => {
 it("deletes to the line's end with Ctrl+K, as CodeMirror does", async () => {
   expect(await pressed('Ctrl-k', TEXT, [], 15)).toBe('top\none two thr\nend')
 })
+
+// Where a character or a widget is drawn is all this page is told here. That the browser wraps such text this way is the e2e
+// test's in hidden-line.test.ts
+describe('a delete to the end of a row in right-to-left text', () => {
+  // The rows: "אחת שתיים ", "שלוש " and "ארבע 25"
+  const HEBREW = 'top\nאחת שתיים שלוש ארבע 25\nend'
+  const ROWS = [4, 14, 19]
+  const END = 26
+
+  // Rows of 20 with boxes of 24, as a font higher than the row has. In hidden text there is no box
+  async function drawn(text: string, starts: readonly number[], caret: number, side: number, hidden?: readonly [number, number]) {
+    const it = await note(text, false)
+    if (hidden !== undefined) await it.answer([{ kind: 'hide', from: hidden[0], to: hidden[1], group: 'g1' }])
+    vi.spyOn(it.view, 'coordsAtPos').mockImplementation((pos, side = 1) => {
+      const at = side < 0 ? pos - 1 : pos
+      if (hidden !== undefined && at >= hidden[0] && at < hidden[1]) return null
+      const top = 20 * starts.findLastIndex(start => start <= at)
+      return { left: 0, right: 0, top, bottom: top + 24 }
+    })
+    it.view.dispatch({ selection: EditorSelection.create([EditorSelection.cursor(caret, side)]) })
+    return it
+  }
+  const without = (text: string, from: number, to: number) => text.slice(0, from) + text.slice(to)
+
+  it.each([
+    ['inside a row', 'Mod-Backspace', 16, 1, 14, 16],
+    ['inside a row', 'Mod-Delete', 16, 1, 16, 19],
+    ["at the line's end, after a number", 'Mod-Backspace', END, -1, 19, END],
+    ["at the line's start", 'Mod-Delete', 4, 1, 4, 14],
+    ['at the start of a row, one character', 'Mod-Backspace', 14, 1, 13, 14],
+    ['at the end of the row above', 'Mod-Backspace', 14, -1, 4, 14],
+    ['at the start of a row', 'Mod-Delete', 14, 1, 14, 19],
+    ['at the end of a row, one character', 'Mod-Delete', 14, -1, 14, 15],
+  ] as const)('%s: %s', async (_where, name, caret, side, from, to) => {
+    const it = await drawn(HEBREW, ROWS, caret, side)
+    await it.press(pressOf(name, 'mac'))
+    expect(it.text()).toBe(without(HEBREW, from, to))
+  })
+
+  it('goes on past hidden text in the row and leaves it', async () => {
+    const it = await drawn(HEBREW, ROWS, 18, 1, [15, 17])
+    await it.press(pressOf('Mod-Backspace', 'mac'))
+    expect(it.text()).toBe(HEBREW.slice(0, 14) + HEBREW.slice(15, 17) + HEBREW.slice(18))
+  })
+
+  // Its first place can be drawn at the end of the row above
+  it.each([
+    ['is left whole on the next row', 'Mod-Delete', 6, [13, 17], 6, 13],
+    ['is taken whole when it is next to the caret', 'Mod-Delete', 13, [13, 17], 13, 17],
+    ['is left whole on the row above', 'Mod-Backspace', 18, [12, 16], 16, 18],
+  ] as const)('a widget %s: %s', async (_what, name, caret, [start, stop], from, to) => {
+    const it = await drawn(HEBREW, ROWS, caret, 1)
+    await it.answer([{ kind: 'widget', from: start, to: stop, text: '•' }])
+    await it.press(pressOf(name, 'mac'))
+    expect(it.text()).toBe(without(HEBREW, from, to))
+  })
+
+  // Whatever row a place inside a character is said to be on
+  it('takes an accent with its letter at the end of the row', async () => {
+    const text = 'שלוe\u0301ם'
+    const it = await drawn(text, [0, 4], 0, 1)
+    await it.press(pressOf('Mod-Delete', 'mac'))
+    expect(it.text()).toBe('ם')
+  })
+
+  // CodeMirror takes such a line for left to right
+  it('holds in a line of more than 4,096 characters', async () => {
+    const text = 'שלום '.repeat(1000)
+    const it = await drawn(text, Array.from({ length: 250 }, (_, i) => i * 20), 2010, 1)
+    await it.press(pressOf('Mod-Backspace', 'mac'))
+    expect(it.text().length).toBe(text.length - 10)
+  })
+
+  it("goes to the line's end when the caret isn't on the page", async () => {
+    const it = await drawn(HEBREW, ROWS, 16, 1)
+    vi.mocked(it.view.coordsAtPos).mockReturnValue(null)
+    await it.press(pressOf('Mod-Delete', 'mac'))
+    expect(it.text()).toBe(without(HEBREW, 16, END))
+  })
+
+  it('asks CodeMirror in a line with no such text', async () => {
+    const it = await at(TEXT, [], 15)
+    await it.press(pressOf('Mod-Delete', 'mac'))
+    expect(it.view.moveToLineBoundary).toHaveBeenCalledOnce()
+  })
+})
