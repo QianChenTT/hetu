@@ -226,6 +226,11 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, views behind +n'
       await press(key)
       expect([await list(), await held()], key).toEqual([0, 'grid-more'])
     }
+    // A press on a tab leaves focus where it is, so nothing but the press closes the list
+    await more().click()
+    await page().locator(`[data-grid-tab="${SEARCH}"]`).click()
+    await settled()
+    expect([await list(), (await windows()).includes(SEARCH)]).toEqual([0, true])
     await more().click()
     await page().mouse.click(700, 500)
     await settled()
