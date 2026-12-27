@@ -482,6 +482,25 @@ describe('on a volume with no hard links', () => {
       expect(await readFile(at('box', 'n.md'), 'utf8')).toBe('OTHER')
     })
 
+    it.each(['in place', 'by a file of its own'])('fails a move and keeps the newer of another program\'s two saves at the to end, the second %s', async how => {
+      disk.noLinks = true
+      await writeFile(at('box', 'm.md'), 'OWN')
+      disk.beforeRename = inPlace('taken.md')
+      disk.onSync = async () => {
+        if (how === 'in place') return writeFile(at('taken.md'), 'NEWER')
+        await writeFile(path.join(base, 'newer'), 'NEWER')
+        await rename(path.join(base, 'newer'), at('taken.md'))
+      }
+      const answer = await move(opened(), 'box/m.md', 'taken.md') as { refused: Error }
+      expect(await readFile(at('taken.md'), 'utf8')).toBe('NEWER')
+      expect(await names('box')).toEqual([])
+      const kept = (await names()).filter(name => name.endsWith('.kept.hetu-tmp'))
+      expect(kept).toHaveLength(1)
+      expect(await readFile(at(kept[0]), 'utf8')).toBe('OTHER')
+      expect(answer.refused).toBeInstanceOf(Error)
+      expect(answer.refused.message).toContain(kept[0])
+    })
+
     it('fails a move with no refusal and removes no text when a third note took the from end meanwhile', async () => {
       disk.noLinks = true
       await writeFile(at('box', 'm.md'), 'OWN')
