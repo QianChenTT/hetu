@@ -4825,6 +4825,22 @@ describe('two saves of one note at once', () => {
   })
 })
 
+// The answers to the next write held until let go, the write done first as the core does it
+function heldWrite(core: ReturnType<typeof started>['core']) {
+  const write = core.answers['luoshu.write']!
+  let release = () => {}
+  const gate = new Promise<void>(resolve => {
+    release = resolve
+  })
+  core.answers['luoshu.write'] = async (args, sent) => {
+    core.answers['luoshu.write'] = write
+    const answer = await write(args, sent)
+    await gate
+    return answer
+  }
+  return release
+}
+
 // EP-19.54: the save named the path the note left, so the core refuses it over hetu's own move and not over a change
 describe('a save sent as hetu moves the note', () => {
   // 'mine' typed and its save on its way, which reaches the core once let go, as one waiting on the move's locks does
@@ -4947,6 +4963,89 @@ describe('a save sent as hetu moves the note', () => {
   })
 })
 
+// EP-19.55: the save landed and another program wrote over it before the answer, so the text in the tab is not the file's
+describe('an outside change told before a save\'s answer', () => {
+  async function toldBefore(typed: string | null) {
+    const window = started()
+    const { notes, views, core, saveOutside, store } = window
+    const instance = await notes.open('a.md')
+    if (typed !== null) {
+      views.type(instance, typed)
+      notes.changed(instance)
+    }
+    const release = heldWrite(core)
+    const saved = notes.save(instance)
+    await flush()
+    saveOutside('a.md', 'theirs')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    const up = () => store.snapshot().notices.get(instance)
+    expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md' })
+    return { ...window, instance, release, saved, up }
+  }
+
+  // The page leaves a notice told during a save up while the note is unsaved
+  it.each([['typed before the save', 'mine'], ['no change to save', null]])('leaves the text unsaved with nothing typed on, %s', async (_, typed) => {
+    const { notes, views, files, space, instance, release, saved, up } = await toldBefore(typed)
+    release()
+    expect(await saved).toBe('saved')
+    const text = typed ?? 'note a'
+    expect(notes.opened.get(instance)).toMatchObject({ dirty: true, told: 'v-theirs' })
+    expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md' })
+    await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+    expect(space.get(keyOf('a.md'))).toMatchObject({ text })
+    // Reload takes the file's text and offers the tab's
+    await notes.reload(instance)
+    expect(views.texts.get(instance)).toBe('theirs')
+    expect(up()).toMatchObject({ kind: 'draft' })
+    expect(files.get('a.md')?.text).toBe('theirs')
+  })
+
+  it('leaves the text unsaved when the notice was dismissed before the answer', async () => {
+    const { notes, files, store, instance, release, saved } = await toldBefore('mine')
+    store.dropNotice(instance)
+    notes.offerAgain(instance)
+    release()
+    await saved
+    expect(notes.opened.get(instance)).toMatchObject({ dirty: true })
+    expect(await notes.save(instance)).toBe('stale')
+    expect(files.get('a.md')?.text).toBe('theirs')
+  })
+
+  it('has a quit keep the text the other program replaced, offered at the next start', async () => {
+    const window = await toldBefore('mine')
+    const { core, files, release, saved } = window
+    release()
+    await saved
+    core.event('core.quitting')
+    await vi.waitFor(() => expect(core.calls('editor.draftsKept')).toHaveLength(1), { interval: 1 })
+    expect(files.get('a.md')?.text).toBe('theirs')
+    const next = await restarted(window)
+    expect([...next.store.snapshot().notices.values()]).toEqual([expect.objectContaining({ kind: 'draft', path: 'a.md' })])
+  })
+
+  it('still says the text couldn\'t be kept when its draft was refused before', async () => {
+    const { notes, views, core, saveOutside, store } = started()
+    const instance = await notes.open('a.md')
+    core.answers['storage.set'] = () => ({ ok: false, refusal: { code: 'failed', reason: 'quota' } })
+    views.type(instance, 'mine')
+    notes.changed(instance)
+    await notes.keepAll()
+    const release = heldWrite(core)
+    const saved = notes.save(instance)
+    await flush()
+    saveOutside('a.md', 'theirs')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    const unkept = { kind: 'outside', instance, path: 'a.md', unkept: true }
+    expect(store.snapshot().notices.get(instance)).toEqual(unkept)
+    release()
+    await saved
+    await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+    expect(store.snapshot().notices.get(instance)).toEqual(unkept)
+  })
+})
+
 // EP-19.21: the human chose their text over the version the notice told, so the next save replaces that version and no
 // other. The write still names the version it is made over, so the core refuses any other
 describe('a save after Keep mine', () => {
@@ -4981,22 +5080,6 @@ describe('a save after Keep mine', () => {
     expect(told).toEqual([{ kind: 'outside', instance, path: 'a.md', clean: true }])
     return { ...window, instance }
   }
-  // The answers to the next write held until let go, the write done first as the core does it
-  function heldWrite(core: ReturnType<typeof started>['core']) {
-    const write = core.answers['luoshu.write']!
-    let release = () => {}
-    const gate = new Promise<void>(resolve => {
-      release = resolve
-    })
-    core.answers['luoshu.write'] = async (args, sent) => {
-      core.answers['luoshu.write'] = write
-      const answer = await write(args, sent)
-      await gate
-      return answer
-    }
-    return release
-  }
-
   it('writes the typed text over the version the notice told and leaves no draft', async () => {
     const { notes, files, space, instance } = await toldDirty()
     notes.keepMine(instance)
