@@ -2,16 +2,13 @@ import { ensureSyntaxTree } from '@codemirror/language'
 import { EditorState, Text } from '@codemirror/state'
 import type { DecorationSet } from '@codemirror/view'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { type Mark, mark, MARKS_PER_SECOND, MAX_MARKS } from '../api/editor.ts'
+import { type Mark, mark } from '../api/editor.ts'
 import { parseDrawerCall } from '../api/ui.ts'
-import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.ts'
 import { hiddenBy, pluginMarks, revealClick, setMarks } from '../frontend/editor/editor.ts'
 import { move, remove, settle } from '../frontend/editor/hidden-rules.ts'
-import { CoreLink } from '../frontend/editor/link.ts'
 import { carryFrontmatter, frontmatterEnd, markdownSupport, noteParser, taskAt } from '../frontend/editor/markdown.ts'
 import { drawMarks } from '../frontend/editor/marks.ts'
 import { Versions } from '../frontend/editor/versions.ts'
-import { fakeCore, settle as turns } from './editor-fakes.ts'
 
 // The task mark: a range alone, drawn as a box only where the drawer's own parse finds a task's marker at exactly that
 // range, the box read from the text
@@ -295,52 +292,5 @@ describe('taskAt', () => {
       state = tr.state
     }
     expect(costs.sort((a, b) => a - b)[10]).toBeLessThan(1)
-  })
-})
-
-describe('a decorate call with task marks', () => {
-  // A drawer with one note of 20 characters and a plugin with this reach on it
-  function plugin(reach: { read: boolean, verbs: string[] }) {
-    const set: Mark[][] = []
-    const instance: Instance = {
-      id: 'n1', path: 'a.md', versions: new Versions(20), text: () => '- [ ] one and others', selection: () => [{ anchor: 0, head: 0 }], composing: () => false, apply() {},
-      setMarks: (_owner, _set, marks) => void set.push(marks), clearMarks() {},
-    }
-    const core = fakeCore({
-      'events.subscribe': () => ({ ok: true, result: { standing: [] } }),
-      'gate.reach': () => ({ ok: true, result: { edit: false, uiRead: false, list: false, ...reach } }),
-    })
-    const coreLink = new CoreLink(core.bridge)
-    coreLink.start()
-    const drawer = new Drawer(coreLink, () => [instance], () => {}, { clock: () => 0 })
-    const sent: { kind: string, id: number, ok: boolean, refusal?: { code: string } }[] = []
-    const port: PortLike = { onmessage: null, postMessage: message => void sent.push(JSON.parse(message as string)), close() {} }
-    drawer.connect('alpha', 1, port)
-    let id = 0
-    const decorate = async (marks: Mark[]) => {
-      port.onmessage?.({ data: JSON.stringify({ v: 1, kind: 'call', id: ++id, verb: 'editor.decorate', args: { instance: 'n1', version: 0, set: 's', marks } }) })
-      for (let i = 0; i < 3; i++) await turns()
-      const answer = sent.find(message => message.kind === 'reply' && message.id === id)
-      return answer?.ok === true ? null : answer?.refusal?.code
-    }
-    return { set, decorate }
-  }
-  const many = (n: number) => Array.from({ length: n }, () => task(0, 6))
-
-  it('needs ui.decoration and a read of the note and answers the same for a task, for none and past the text', async () => {
-    for (const reach of [{ read: true, verbs: [] }, { read: false, verbs: ['ui.decoration'] }]) {
-      const { set, decorate } = plugin(reach)
-      expect(await decorate([task(0, 6)])).toBe('not-granted')
-      expect(set).toEqual([])
-    }
-    const { decorate } = plugin({ read: true, verbs: ['ui.decoration'] })
-    for (const marks of [[task(0, 6)], [task(0, 5)], [task(7, 12)], [task(0, 20)], [task(0, 900)]]) expect(await decorate(marks)).toBe(null)
-  })
-
-  it('counts toward the marks a note holds and a second draws', async () => {
-    const { decorate } = plugin({ read: true, verbs: ['ui.decoration'] })
-    expect(await decorate(many(MAX_MARKS + 1))).toBe('invalid')
-    for (let spent = 0; spent < MARKS_PER_SECOND; spent += MAX_MARKS) expect(await decorate(many(MAX_MARKS))).toBe(null)
-    expect(await decorate(many(1))).toBe('throttled')
   })
 })

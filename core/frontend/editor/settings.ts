@@ -36,16 +36,6 @@ const shape = z.strictObject({
   keyOwners: z.record(z.string().max(40), pluginId).refine(owners => Object.keys(owners).length <= MAX_KEY_OWNERS),
 })
 
-// Settings stored before keyOwners had its name held it as keys, read under the new name so the rest is kept. Settings
-// stored while a layout was picked held the pick as layout and plain, which are dropped
-function renamed(stored: unknown): unknown {
-  if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) return stored
-  const { layout: _layout, plain: _plain, ...kept } = stored as Record<string, unknown>
-  if (!Object.hasOwn(kept, 'keys') || Object.hasOwn(kept, 'keyOwners')) return kept
-  const { keys, ...rest } = kept
-  return { ...rest, keyOwners: keys }
-}
-
 const defaults = (): SettingsValue => ({ theme: null, favorites: [], keyOwners: {} })
 
 export class Settings {
@@ -79,7 +69,7 @@ export class Settings {
   async load(): Promise<void> {
     const [got, arranged, look] = await Promise.all([KEY, ARRANGEMENT, LOOK].map(key => this.link.call('storage.get', { key })))
     this.kept = arranged.ok ? arranged.result : null
-    const parsed = got.ok ? shape.safeParse(renamed(got.result)) : null
+    const parsed = got.ok ? shape.safeParse(got.result) : null
     this.held = parsed?.success === true ? { ...parsed.data, keyOwners: { ...parsed.data.keyOwners } } : defaults()
     this.picked = (look.ok ? lookShape.safeParse(look.result).data : undefined) ?? 'dark'
     this.onChange?.()

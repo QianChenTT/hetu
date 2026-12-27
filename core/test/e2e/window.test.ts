@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { StateStore } from '../../backend/boot/state.ts'
 import { cleanup, dataWith, editorPage, exited, launch, logged, openByHand, pageAt, repo, setUp, temp, until, writeOpener, noteTab as tab, pickTab } from './helpers.ts'
 import { ask, openTrusted } from '../drive.ts'
+import { cdp } from './marking.ts'
 
 afterEach(cleanup)
 
@@ -254,7 +255,7 @@ const dotted = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) =>
   BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://editor/')!.isDocumentEdited())
 
 // A pick of the Edit menu's item over the editor window, run from main
-const pick = (app: ElectronApplication, label: 'Undo' | 'Redo') => app.evaluate(({ BrowserWindow, Menu }, label) => {
+const pick = (app: ElectronApplication, label: 'Undo' | 'Redo' | 'Select All') => app.evaluate(({ BrowserWindow, Menu }, label) => {
   const window = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://editor/')!
   const edit = Menu.getApplicationMenu()!.items.find(item => item.label === 'Edit')!
   edit.submenu!.items.find(item => item.label === label)!.click(undefined, window, window.webContents)
@@ -295,6 +296,59 @@ describe.skipIf(process.platform !== 'darwin')('the Edit menu\'s Undo and Redo o
     await pick(app, 'Redo')
     await until(async () => (await box.inputValue()) === 'x', 'the box typed again')
     expect(await note(editor).innerText()).toBe(typed)
+  })
+})
+
+describe.skipIf(process.platform !== 'darwin')('the Edit menu\'s Select All on macOS', () => {
+  it('takes a text box\'s own text with focus there and leaves the note as it is', async () => {
+    const { app, editor } = await noted()
+    await openByHand(editor, 'Plans/One.md')
+    await note(editor).click()
+    await editor.evaluate(() => {
+      const box = document.body.appendChild(document.createElement('input'))
+      box.setAttribute('aria-label', 'A box')
+      box.value = 'in the box'
+      box.focus()
+    })
+    const box = editor.getByRole('textbox', { name: 'A box' })
+    await pick(app, 'Select All')
+    await until(() => box.evaluate(element => (element as HTMLInputElement).selectionStart === 0 && (element as HTMLInputElement).selectionEnd === 10), 'the box selected')
+    await editor.keyboard.type('z')
+    expect(await box.inputValue()).toBe('z')
+    await note(editor).focus()
+    await editor.keyboard.type('q')
+    expect(await note(editor).innerText()).toBe('textq')
+  })
+
+  // By way of the menu, main and back, a letter typed meanwhile would be added. Sent raw, as a driven press selects by itself
+  it('leaves Cmd+A in a text box to the page, so a letter typed right after it goes in place of the text', async () => {
+    const { app, editor } = await noted()
+    await editor.evaluate(() => {
+      const box = document.body.appendChild(document.createElement('input'))
+      box.setAttribute('aria-label', 'A box')
+      box.value = 'in the box'
+      box.focus()
+    })
+    await cdp(app, 'Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 4 })
+    await cdp(app, 'Input.dispatchKeyEvent', { type: 'keyDown', key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90, text: 'z' })
+    expect(await editor.getByRole('textbox', { name: 'A box' }).inputValue()).toBe('z')
+  })
+
+  it('is told by main alone: a frame\'s word for it selects nothing', async () => {
+    const { editor } = await noted()
+    await openByHand(editor, 'Plans/One.md')
+    await note(editor).click()
+    await editor.evaluate(() => {
+      window.addEventListener('message', event => void (event.source !== window && document.body.setAttribute('data-heard', '')))
+      document.body.appendChild(document.createElement('iframe'))
+    })
+    await until(() => editor.frames().some(frame => frame.url() === 'about:blank'), 'the frame')
+    await editor.frames().find(frame => frame.url() === 'about:blank')!.evaluate(() => window.parent.postMessage({ hetu: 'edit', edit: 'selectAll' }, '*'))
+    // Heard by every listener of the page before this one, which was added last
+    await until(async () => await editor.locator('body[data-heard]').count() === 1, 'the word heard')
+    await note(editor).focus()
+    await editor.keyboard.type('q')
+    expect(await note(editor).innerText()).toBe('textq')
   })
 })
 
@@ -344,21 +398,22 @@ describe('Undo and Redo with nothing to undo where focus is', () => {
   })
 })
 
-// The page's word to main for the window's own Undo or Redo, which it says for the Edit menu with focus in no note
-it('the window\'s own Undo and Redo are asked for by its own page alone', async () => {
+// The page's word to main for the window's own Undo, Redo or Select All, which it says for the Edit menu with focus in no note
+it('the window\'s own Undo, Redo and Select All are asked for by its own page alone', async () => {
   const { app } = await noted()
   const did = await app.evaluate(({ BrowserWindow }) => {
     const contents = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://editor/')!.webContents
     const did: string[] = []
     contents.undo = () => did.push('undo')
     contents.redo = () => did.push('redo')
+    contents.selectAll = () => did.push('selectAll')
     const frame = { url: 'hetu://editor/', parent: contents.mainFrame, detached: false, isDestroyed: () => false }
     for (const senderFrame of [null, frame]) contents.ipc.emit('hetu:own-edit', { senderFrame }, 'undo')
     did.push('own page')
-    for (const told of ['undo', 'redo', 'cut', null]) contents.ipc.emit('hetu:own-edit', { senderFrame: contents.mainFrame }, told)
+    for (const told of ['undo', 'redo', 'selectAll', 'cut', null]) contents.ipc.emit('hetu:own-edit', { senderFrame: contents.mainFrame }, told)
     return did
   })
-  expect(did).toEqual(['own page', 'undo', 'redo'])
+  expect(did).toEqual(['own page', 'undo', 'redo', 'selectAll'])
 })
 
 describe('macOS\'s edited dot', () => {

@@ -24,6 +24,7 @@ const quick = (plugin: string, key = 'Mod-p'): CoreViewsPlugin => ({
 function drawerWith(verbs: Record<string, string[]>, declared: CoreViewsPlugin[]) {
   const core = fakeCore({
     'events.subscribe': () => ({ ok: true, result: { standing: [] } }),
+    'editor.shortcuts': () => ({ ok: true, result: null }),
     'gate.reach': args => ({ ok: true, result: { read: false, edit: false, uiRead: false, list: false, verbs: verbs[(args as { plugin: string }).plugin] ?? [] } }),
   })
   const link = new CoreLink(core.bridge)
@@ -160,6 +161,23 @@ describe('the shortcuts main is told to take out of plugins\' frames', () => {
     await settled()
     drawer.end('quick', 1)
     expect(told(core).slice(2)).toEqual([['Mod-p'], []])
+  })
+
+  it('are told one at a time, as they stand once main answered, however often a plugin binds a key', async () => {
+    const { core, connect } = drawerWith({ quick: held, other: held }, [quick('quick')])
+    await connect('quick')
+    const gate = Promise.withResolvers<void>()
+    core.answers['editor.shortcuts'] = async () => {
+      await gate.promise
+      return { ok: true, result: null }
+    }
+    const other = await connect('other')
+    for (let n = 0; n < 21; n++) await other.call('editor.bind', { bindings: n % 2 === 0 ? [{ key: 'Mod-p', command: 'x' }] : [] })
+    expect(told(core)).toEqual([['Mod-p'], []])
+    await other.call('editor.bind', { bindings: [] })
+    gate.resolve()
+    await settled()
+    expect(told(core)).toEqual([['Mod-p'], [], ['Mod-p']])
   })
 
   it('are never a key a plugin binds for notes', async () => {

@@ -1,4 +1,5 @@
 import { deleteGroupBackward, deleteGroupForward } from '@codemirror/commands'
+import { deleteMarkupBackward } from '@codemirror/lang-markdown'
 import {
   Annotation, EditorSelection, type EditorState, type Extension, Facet, findClusterBreak, Prec, StateEffect, StateField, type Transaction, type TransactionSpec,
 } from '@codemirror/state'
@@ -126,14 +127,10 @@ const selectedAll = StateField.define<boolean>({
 })
 const holdsAll = (state: EditorState): boolean => state.field(selectedAll, false) === true
 
-// Whether the selection holds every place the caret may rest at, as the browser's own Select all leaves out a line hidden
-// whole at the note's start
-function seesAll(state: EditorState, sets: Sets): boolean {
-  const { from, to, empty } = state.selection.main
-  return !empty && from <= restAt(state, sets, 0) && to >= restAt(state, sets, state.doc.length)
-}
-
-function selectAll(view: EditorView): boolean {
+// Select all, by its key or from the Edit menu. Neither does anything in an IME composition, whose end would put the
+// composed word in place of the whole note
+export function selectAll(view: EditorView): boolean {
+  if (view.compositionStarted) return true
   view.dispatch({ selection: { anchor: 0, head: view.state.doc.length }, userEvent: 'select', annotations: allOf.of(true) })
   return true
 }
@@ -531,9 +528,6 @@ function motionFrom(tr: Transaction, earlier: number | null): number | null {
 const MAX_SETTLES = 4
 const settled = Annotation.define<true>()
 
-// How long after the browser says it starts a selection of the whole note its Select all may take to reach CodeMirror
-const SELECT_ALL_MS = 100
-
 // The caret and the selection settled after each update, once it is done, so a click, a vertical move or a plugin's new
 // marks never leave the caret inside hidden text, but for marks that let it rest nowhere
 const settler = ViewPlugin.define(view => {
@@ -541,16 +535,10 @@ const settler = ViewPlugin.define(view => {
   let gone = false
   let from: number | null = null
   let moves = 0
-  let all = false
   const settleNow = () => {
     const travelled = from
     from = null
     if (gone || view.compositionStarted || moves === MAX_SETTLES) return
-    if (all && seesAll(view.state, setsOf(view))) {
-      all = false
-      selectAll(view)
-      return
-    }
     const selection = settle(view.state, setsOf(view), travelled)
     if (selection === null) return
     moves++
@@ -573,19 +561,6 @@ const settler = ViewPlugin.define(view => {
     composed() {
       setTimeout(settleNow)
     },
-    // The Edit menu's Select all presses no key. The browser tells the note itself, and no line in it, that a selection
-    // starts. It tells it so too for a click below the text with a button other than the first, which selects nothing
-    started(target: EventTarget | null) {
-      if (target !== view.contentDOM) return
-      all = true
-      setTimeout(() => {
-        all = false
-      }, SELECT_ALL_MS)
-    },
-    // What the human does next makes a selection of its own
-    acted() {
-      all = false
-    },
     destroy() {
       gone = true
     },
@@ -594,15 +569,6 @@ const settler = ViewPlugin.define(view => {
   eventObservers: {
     compositionend() {
       this.composed()
-    },
-    selectstart(event) {
-      this.started(event.target)
-    },
-    mousedown() {
-      this.acted()
-    },
-    keydown() {
-      this.acted()
     },
   },
 })
@@ -704,6 +670,41 @@ function outOfQuote(view: EditorView): boolean {
   return true
 }
 
+// Whether a delete of from..to, a list marker or white space beside one, takes text a plugin hid. A marker under a widget
+// the human sees is not hidden, nor one its own plugin drew at a point beside it, and white space hidden beside a marker
+// that is seen goes with it
+function takesHidden(state: EditorState, sets: Sets, from: number, to: number): boolean {
+  const line = state.doc.lineAt(from)
+  const pieces = near(sets, line.from, to)
+  const drawn = pieces.filter(seenOn(line.from))
+  const hides = pieces.filter(piece => !piece.widget && piece.from < to)
+  if (!hides.some(piece => piece.to > from)) return false
+  const unseen = (at: number) => !drawn.some(widget => widget.from <= at && widget.to > at) && hides.some(piece => piece.from <= at && piece.to > at
+    && !drawn.some(widget => widget.from === widget.to && widget.owner === piece.owner && widget.from >= piece.from && widget.from <= piece.to))
+  const last = line.from + state.sliceDoc(line.from, to).trimEnd().length - 1
+  if (last < line.from) return true
+  for (let at = Math.min(from, last); at <= last; at++) if (/\S/.test(state.sliceDoc(at, at + 1)) && unseen(at)) return true
+  return false
+}
+
+// Whether markdown's own Backspace, which takes a list marker or the white space after it in one press, would take hidden
+// text
+function markdownTakesHidden(state: EditorState, sets: Sets): boolean {
+  let found = false
+  deleteMarkupBackward({
+    state,
+    dispatch: tr => tr.changes.iterChangedRanges((from, to) => {
+      found ||= takesHidden(state, sets, from, to)
+    }),
+  })
+  return found
+}
+
+// Markdown's Backspace runs before the rules' keys. Where it would take hidden text the key goes by the rules instead, so
+// a hidden list marker stays and what is seen before it goes (EP-19.56)
+const sparesMarkup = (view: EditorView): boolean =>
+  !view.compositionStarted && markdownTakesHidden(view.state, setsOf(view)) && char(false)(view)
+
 const char = (forward: boolean) => bound((state, sets) => remove(state, sets, forward))
 const word = (forward: boolean) => bound((state, sets) => removeTo(state, sets, forward, 'word'))
 const line = (forward: boolean) => bound((state, sets) => removeTo(state, sets, forward, 'line'))
@@ -740,7 +741,7 @@ export const hiddenRules: Extension = [
   typedHere,
   takes,
   composes,
-  Prec.highest(keymap.of([{ key: 'Enter', run: breakHere, shift: breakHere }, { mac: 'Ctrl-o', run: breakHere }, { key: 'Backspace', run: outOfQuote }])),
+  Prec.highest(keymap.of([{ key: 'Enter', run: breakHere, shift: breakHere }, { mac: 'Ctrl-o', run: breakHere }, { key: 'Backspace', run: view => outOfQuote(view) || sparesMarkup(view) }])),
   Prec.high(keymap.of(hiddenKeys)),
   settler,
 ]
