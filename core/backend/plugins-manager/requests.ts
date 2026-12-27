@@ -20,7 +20,8 @@ export const CONFIRM_RECORD_MS = 10_000
 // What the requests need from the plugins manager, which owns the state
 export type RequestHost = {
   effect(change: Change): ChangeEffect
-  // Whether the core would refuse the change's Confirm as hetu stands, so it is never held
+  // Whether the core would refuse the change's Confirm as hetu stands, so it is never held. Asked again right before a
+  // change lands its record or applies, since hetu may have stopped while it waited
   refuses(change: Change): boolean
   // The digest of the state files the change reads, read from disk
   fingerprint(change: Change): Promise<string>
@@ -152,7 +153,10 @@ export class Requests {
     const waits = press === undefined && from.kind === 'window' && from.role === 'trusted' && word !== 'apply'
     const asked = waits ? 'hold' : word
     if (asked === 'apply') {
-      const applied = await this.host.exclusive(() => this.host.applyNow(change, false))
+      const applied = await this.host.exclusive(async () => {
+        this.stillLet(change)
+        return this.host.applyNow(change, false)
+      })
       if (applied !== 'unchanged') void this.host.record('security.applied', { ...fields, by: 'narrows' })
       return { applied: true }
     }
@@ -340,12 +344,18 @@ export class Requests {
     })
   }
 
+  // Refuses a change let on before hetu stopped. Nothing may be awaited between this and what it guards
+  private stillLet(change: Change): void {
+    if (this.host.refuses(change)) throw { code: 'not-granted' }
+  }
+
   // The Confirm record on disk, or muted with recording off, then the change. A record that doesn't land in time
   // applies nothing, and a write that fails applies nothing either. Turning recording off is the one exception: it
   // writes what waits first and counts what still does in its own record, which is then the last one written,
   // and it applies even when that record is lost, since the log it switches off is what can't write. The drain and the
   // record share the one wait. still says whether the request is still held once its record landed, for a Confirm
   private async landThenApply(change: Change, fields: Record<string, Field>, still: () => boolean = () => true): Promise<void> {
+    this.stillLet(change)
     const stopping = change.kind === 'plugin.off' && change.plugin === 'recording'
     const whole = this.host.recordMs ?? CONFIRM_RECORD_MS
     const wait = stopping ? whole / 2 : whole
@@ -365,6 +375,8 @@ export class Requests {
       throw { code: 'not-found' }
     }
     try {
+      // hetu may have stopped while the record landed
+      this.stillLet(change)
       await this.host.applyNow(change, fields.by === 'confirm')
     } catch (err) {
       if (stopping) this.host.recording.resume()

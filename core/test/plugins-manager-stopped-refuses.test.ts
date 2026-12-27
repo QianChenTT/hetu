@@ -1,17 +1,18 @@
-import { writeFile } from 'node:fs/promises'
+import { readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { capabilityKey, type Capability } from '../api/capabilities.ts'
 import type { Change } from '../api/changes.ts'
 import type { Caller } from '../api/envelope.ts'
 import type { Call } from '../api/policy-jobs.ts'
-import { StateStore, type Plugin } from '../backend/boot/state.ts'
+import { StateStore, type Plugin, type Switches } from '../backend/boot/state.ts'
 import type { Failure } from '../backend/runtime/header.ts'
 import { beforeWindowAction } from '../backend/plugins-manager/plugins-manager.ts'
 import { Requests } from '../backend/plugins-manager/requests.ts'
 import type { Stagings } from '../backend/plugins-manager/header.ts'
+import { readPlugin } from '../backend/plugins-manager/verify.ts'
 import { folderManifest } from '../api/manifest.ts'
-import { allowAll, cleanup, entryFor, filesFor, harness, until, workerManifest, writeFolder, type Harness } from './plugins-manager-fakes.ts'
+import { allowAll, cleanup, entryFor, filesFor, harness, hashOf, pressOn, tempBase, until, workerManifest, writeFolder, type Harness } from './plugins-manager-fakes.ts'
 import { TEST_BODY } from './waits.ts'
 
 // What the core refuses while hetu is stopped, so the stopped page is not the only holder of what it offers (EP-29.5):
@@ -33,11 +34,14 @@ const plugins = (entry: Partial<Plugin> = {}) => ({
 })
 
 // Stopped by the log failing a second time, the restart marker holding an earlier failure. meanwhile runs once the
-// editor's request is held and before the log fails
-async function logFailed({ entry = {}, recordMs, stagings, meanwhile = () => {} }: { entry?: Partial<Plugin>, recordMs?: number, stagings?: Stagings, meanwhile?: (made: Harness, raised: string) => unknown } = {}) {
+// editor's request is held and before the log fails. With slow, alpha never says it stopped, so its whole grace passes
+// between the refusal and the core modules' close
+async function logFailed({ entry = {}, switches = {}, slow = false, recordMs, stagings, meanwhile = () => {} }: { entry?: Partial<Plugin>, switches?: Partial<Switches>, slow?: boolean, recordMs?: number, stagings?: Stagings, meanwhile?: (made: Harness, raised: string) => unknown } = {}) {
   const failures: Failure[] = []
   const made = await harness({
     ...plugins(entry),
+    switches,
+    ...(slow ? { behave: { alpha: { stopped: false } }, limits: { stopGraceMs: 500 } } : {}),
     pluginsManager: { onFailure: failure => { failures.push(failure) }, confirmRecordMs: recordMs, stagings },
     before: async ({ dataDir }) => writeFile(path.join(dataDir, 'failed-once'), 'log'),
   })
@@ -194,6 +198,188 @@ describe('a request raised once the log has failed is never held (EP-29.17)', ()
     const next = await harness({ base: made.base })
     await next.pluginsManager.start()
     expect(next.pluginsManager.pending().map(one => one.kind).sort()).toEqual(['class.raised', 'plugin.approve'])
+  })
+})
+
+// Holds back every record of one event until land is called, as a log that can't write does, and none after. waits
+// resolves once one came
+function holdBack({ link }: Harness, held: string) {
+  const landings: (() => void)[] = []
+  let landed = false
+  const waits = new Promise<void>(waiting => {
+    link.landing = event => {
+      if (event !== held || landed) return 'landed'
+      waiting()
+      return new Promise(resolve => { landings.push(() => resolve('landed')) })
+    }
+  })
+  return { waits, land: () => {
+    landed = true
+    for (const land of landings.splice(0)) land()
+  } }
+}
+
+describe('a change let on before the log failed applies nothing after (EP-29.18)', () => {
+  const stateIn = async (dataDir: string) => (await new StateStore(dataDir).load()).state
+
+  // Each waits in the change queue behind a Confirm whose record can't land
+  it.each<[string, Partial<Switches>, Change]>([
+    ['a narrowing', { devMode: ['alpha'] }, { kind: 'devMode', plugin: 'alpha', on: false }],
+    ['a widening with the Confirms off', { confirmOff: true }, { kind: 'devMode', plugin: 'alpha', on: true }],
+    ['a widening with the security view off', { off: ['security-view'] }, { kind: 'devMode', plugin: 'alpha', on: true }],
+  ])('refuses %s that waited in the change queue', async (_name, switches, change) => {
+    let queued: Promise<string | null> = Promise.resolve(null)
+    let land = () => {}
+    const viewOff = switches.off !== undefined
+    const { pluginsManager, dataDir, link } = await logFailed({ switches: viewOff ? {} : switches, meanwhile: async (made, raised) => {
+      const back = holdBack(made, 'security.confirm')
+      land = back.land
+      void made.pluginsManager.confirm(raised, {}).catch(() => {})
+      await back.waits
+      // The view goes off once the first request is held, which it holds
+      if (viewOff) vi.spyOn(made.modules, 'securityView').mockReturnValue(null)
+      queued = code(made.pluginsManager.request(change, trusted))
+    } })
+    const before = (await stateIn(dataDir)).switches
+    land()
+    expect(await queued).toBe('not-granted')
+    expect((await stateIn(dataDir)).switches).toEqual(before)
+    expect(link.events('security.applied')).toEqual([])
+    // Only the Confirm it waited behind made one
+    expect(link.events('security.confirm')).toHaveLength(1)
+    expect(pluginsManager.pending()).toEqual([])
+  })
+
+  it('refuses a change with no Confirm whose record lands after it stopped and records that it failed', async () => {
+    let asked: Promise<string | null> = Promise.resolve(null)
+    let land = () => {}
+    const { dataDir, link } = await logFailed({ switches: { confirmOff: true }, meanwhile: async made => {
+      const back = holdBack(made, 'security.confirm')
+      land = back.land
+      asked = code(made.pluginsManager.request(skip, trusted))
+      await back.waits
+    } })
+    land()
+    expect(await asked).toBe('failed')
+    expect((await stateIn(dataDir)).switches.skipVerification).toBe(false)
+    expect(link.events('security.failed')).toMatchObject([{ kind: 'skipVerification', by: 'confirm-off' }])
+    expect(link.events('security.applied')).toEqual([])
+  })
+
+  it('still applies the log\'s switch-off whose Confirm waited in the change queue', async () => {
+    let off: Promise<string | null> = Promise.resolve(null)
+    let land = () => {}
+    const { dataDir } = await logFailed({ meanwhile: async (made, raised) => {
+      const { held } = await made.pluginsManager.request(recordingOff, trusted) as { held: string }
+      const back = holdBack(made, 'security.confirm')
+      land = back.land
+      void made.pluginsManager.confirm(raised, {}).catch(() => {})
+      await back.waits
+      off = code(made.pluginsManager.confirm(held, { typed: 'recording', press: pressOn(held) }))
+    } })
+    land()
+    expect(await off).toBeNull()
+    expect((await stateIn(dataDir)).switches.off).toContain('recording')
+  })
+
+  const digest = 'a'.repeat(64)
+  const install: Change = { kind: 'plugin.install', staged: 's1', plugins: [{ id: 'gamma', digest }] }
+  const stagingsOf = (read: Stagings['read']) => ({
+    held: () => ({ source: { kind: 'zip', path: '/tmp/p.zip' }, plugins: [{ id: 'gamma', digest, manifest: folderManifest.parse(workerManifest('gamma')), problem: null, removedTypes: [] }] }),
+    read, unstage: () => {}, close: async () => {},
+  }) as unknown as Stagings
+  const gamma = async (id: string): Promise<Awaited<ReturnType<Stagings['read']>>> => {
+    const dir = path.join(await tempBase(), id)
+    await writeFolder(dir, filesFor(workerManifest(id)))
+    return readPlugin(dir, id)
+  }
+
+  it('refuses an install with the Confirms off whose folder check ended after, before its record', async () => {
+    let asked: Promise<string | null> = Promise.resolve(null)
+    const made = await logFailed({ switches: { confirmOff: true }, stagings: stagingsOf((_handle, id) => gamma(id)), meanwhile: ({ pluginsManager }) => {
+      asked = code(pluginsManager.request(install, trusted))
+    } })
+    expect(await asked).toBe('not-granted')
+    expect(made.link.events('security.confirm')).toEqual([])
+    expect((await stateIn(made.dataDir)).plugins.gamma).toBeUndefined()
+    await switchesOff(made)
+  })
+
+  it('puts nothing into the plugin folder for an install that was still reading its files', async () => {
+    let asked: Promise<string | null> = Promise.resolve(null)
+    let reading = () => {}
+    const read = new Promise<void>(resolve => { reading = resolve })
+    let go = () => {}
+    const stopped = new Promise<void>(resolve => { go = resolve })
+    const made = await logFailed({
+      switches: { confirmOff: true },
+      stagings: stagingsOf(async (_handle, id) => {
+        reading()
+        await stopped
+        return gamma(id)
+      }),
+      meanwhile: async ({ pluginsManager }) => {
+        asked = code(pluginsManager.request(install, trusted))
+        await read
+      },
+    })
+    go()
+    expect(await asked).toBe('failed')
+    expect((await stateIn(made.dataDir)).plugins.gamma).toBeUndefined()
+    expect(await readdir(path.join(made.dataDir, 'plugins'))).toEqual(['alpha'])
+    expect(await readdir(path.join(made.dataDir, 'staging'))).toEqual([])
+    await switchesOff(made)
+  })
+  // The build that loads with no Confirm: alpha stays class 0 and allowUnsigned names it
+  async function updating(meanwhile: (made: Harness, dir: string) => unknown) {
+    const next = path.join(await tempBase(), 'alpha-next')
+    await writeFolder(next, filesFor(workerManifest('alpha', { version: '1.1.0' })))
+    const old = path.join(await tempBase(), 'alpha')
+    await writeFolder(old, filesFor(workerManifest('alpha', { capabilities: [] })))
+    return logFailed({ slow: true, entry: { class: 0 }, switches: { allowUnsigned: [await hashOf(old), await hashOf(next)] }, meanwhile: made => meanwhile(made, next) })
+  }
+
+  it('refuses a staged update that loads with no Confirm, before its record', async () => {
+    let update: Promise<unknown> = Promise.resolve()
+    const made = await updating(({ pluginsManager }, dir) => { update = pluginsManager.update('alpha', dir) })
+    expect(await update).toEqual({ outcome: 'refused', reason: 'not-granted' })
+    expect(made.link.events('plugin.updated')).toEqual([])
+    expect((await stateIn(made.dataDir)).plugins.alpha?.version).toBe('1.0.0')
+    await switchesOff(made)
+  })
+
+  it('swaps nothing in for a staged update whose record lands after it stopped', async () => {
+    let update: Promise<string | null> = Promise.resolve(null)
+    let land = () => {}
+    const made = await updating(async (made, dir) => {
+      const back = holdBack(made, 'plugin.updated')
+      land = back.land
+      update = code(made.pluginsManager.update('alpha', dir))
+      await back.waits
+    })
+    land()
+    expect(await update).toBe('not-granted')
+    expect((await stateIn(made.dataDir)).plugins.alpha?.version).toBe('1.0.0')
+    await switchesOff(made)
+  })
+
+  it('applies nothing for a Confirm that hetu stopped under as it read the state again', async () => {
+    let confirming: Promise<string | null> = Promise.resolve(null)
+    const { dataDir, link } = await logFailed({ meanwhile: async (made, raised) => {
+      const print = made.store.fingerprint.bind(made.store)
+      const reads = new Promise<void>(reading => {
+        vi.spyOn(made.store, 'fingerprint').mockImplementation(async id => {
+          reading()
+          await until(() => made.pluginsManager.stopped() !== null)
+          return print(id)
+        })
+      })
+      confirming = code(made.pluginsManager.confirm(raised, {}))
+      await reads
+    } })
+    expect(await confirming).toBe('not-granted')
+    expect(link.events('security.confirm')).toEqual([])
+    expect((await stateIn(dataDir)).switches.skipVerification).toBe(false)
   })
 })
 

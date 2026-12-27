@@ -521,6 +521,8 @@ export abstract class PluginsChanges extends PluginsInventory {
     const dirs: string[] = []
     try {
       for (const { id, read } of taken) dirs.push(await stage(this.dataDir, id, read.files))
+      // hetu may have stopped while the files were read and copied. From the first swap on the install goes through
+      if (this.stoppedRefuses(change)) throw { code: 'not-granted' }
     } catch (err) {
       // A copy left in staging is never read or run, the write's own error goes up
       for (const dir of dirs) await clear(dir).catch(() => {})
@@ -615,8 +617,8 @@ export abstract class PluginsChanges extends PluginsInventory {
     this.staged.set(id, { dir, read })
     // An update loads on its own only when the grant risk classifier answers that it does, so never while it is off or
     // down, and only for a build allowUnsigned names, since no Confirm allows it. Its record lands first as any update's
-    // does
-    const allowed = isOne(this.state.switches.allowUnsigned, read.hash!)
+    // does. Once hetu stopped it goes on to its request, which is refused
+    const allowed = isOne(this.state.switches.allowUnsigned, read.hash!) && !this.stoppedRefuses({ kind: 'plugin.update', plugin: id })
     if (allowed && this.classes('update', id, k.entry, false, { requested: read.manifest!.capabilities ?? [] }).unasked) {
       await this.applyStaged(id, false)
       return { outcome: 'applied' }
@@ -650,7 +652,14 @@ export abstract class PluginsChanges extends PluginsInventory {
     if (landing === 'lost') throw new Error('the update record did not land')
     // The bytes that were hashed go in, staged again from memory, never the folder they were read from, which may have
     // changed while the Confirm waited. That folder goes once applied, when it sits in hetu's own staging
-    await swapIn(this.dataDir, id, await stage(this.dataDir, id, read.files))
+    const copy = await stage(this.dataDir, id, read.files)
+    // hetu may have stopped while the record landed or the copy was written
+    if (this.stoppedRefuses({ kind: 'plugin.update', plugin: id })) {
+      // A copy that can't be cleared stays in staging, which nothing reads or runs
+      await clear(copy).catch(() => {})
+      throw { code: 'not-granted' }
+    }
+    await swapIn(this.dataDir, id, copy)
     const relative = path.relative(folders.staging(this.dataDir), staged.dir)
     // A staged folder that can't be cleared stays in staging, which nothing reads or runs
     if (relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)) await clear(staged.dir).catch(() => {})
