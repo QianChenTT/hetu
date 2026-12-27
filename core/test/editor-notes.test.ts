@@ -4691,6 +4691,192 @@ describe('a note moved while its draft work waits', () => {
 })
 
 describe('an offer answered while a Reload looks for the next one', () => {
+  const settled = hashesSettled()
+
+  // The drafts typed and kept in the order given, each by a Reload but the last with more than one, the newest unanswered.
+  // Then a Reload that holds what storage answers it. press answers the notice up as the bar's buttons do
+  async function looking(...texts: string[]) {
+    const window = started()
+    const { notes, views, store, clock, core } = window
+    const instance = await notes.open('a.md')
+    for (const [n, text] of texts.entries()) {
+      views.type(instance, text)
+      clock.at++
+      notes.changed(instance)
+      if (n === 0 || n < texts.length - 1) await notes.reload(instance)
+      await notes.keepAll()
+      await settled()
+    }
+    const up = () => store.snapshot().notices.get(instance)
+    const press = (what: 'restore' | 'discard') => {
+      if (what === 'restore') notes.restore(instance)
+      store.dropNotice(instance)
+      if (what === 'discard') void notes.discard(instance)
+    }
+    const get = core.answers['storage.get']!
+    const gate = Promise.withResolvers<void>()
+    core.answers['storage.get'] = async (args, sent) => {
+      await gate.promise
+      return get(args, sent)
+    }
+    const reloaded = notes.reload(instance)
+    await flush()
+    expect(views.texts.get(instance)).toBe('note a')
+    expect(up()).toMatchObject({ kind: 'draft' })
+    expect(notes.opened.get(instance)?.draft?.text).toBe(texts[0])
+    const answered = async () => {
+      gate.resolve()
+      await reloaded
+      await settled()
+    }
+    return { ...window, instance, up, press, answered, offered: () => notes.opened.get(instance)!.draft?.text ?? null }
+  }
+
+  it('leaves no notice of the one draft discarded, nor anything a Restore brings back', async () => {
+    const { views, space, instance, up, press, answered, offered } = await looking('older')
+    press('discard')
+    await answered()
+    expect(textsIn(space)).toEqual([])
+    expect(up()).toBeUndefined()
+    expect(offered()).toBeNull()
+    press('restore')
+    expect(views.texts.get(instance)).toBe('note a')
+  })
+
+  it('offers nothing once the one draft is restored, as it is the text in the tab', async () => {
+    const { notes, views, space, instance, up, press, answered, offered } = await looking('older')
+    press('restore')
+    await answered()
+    expect(views.texts.get(instance)).toBe('older')
+    expect(notes.opened.get(instance)?.dirty).toBe(true)
+    expect(textsIn(space)).toEqual(['older'])
+    expect(up()).toBeUndefined()
+    expect(offered()).toBeNull()
+  })
+
+  it('deletes both of two drafts discarded, the second as soon as it is offered', async () => {
+    const { space, store, up, press, answered } = await looking('older', 'newer')
+    press('discard')
+    const tell = store.setNotice.bind(store)
+    let more = true
+    store.setNotice = (notice, over) => {
+      const told = tell(notice, over)
+      if (more && notice.kind === 'draft') {
+        more = false
+        press('discard')
+      }
+      return told
+    }
+    await answered()
+    expect(more).toBe(false)
+    expect(textsIn(space)).toEqual([])
+    expect(up()).toBeUndefined()
+  })
+
+  it.each(['restore', 'discard'] as const)('acts on the draft that was up when the note moves meanwhile, with %s', async what => {
+    const { notes, views, files, core, space, instance, press, answered, offered } = await looking('older', 'newer')
+    press(what)
+    files.set('b.md', files.get('a.md')!)
+    files.delete('a.md')
+    core.event('luoshu.changed', 'a.md')
+    core.event('luoshu.changed', 'b.md', { from: 'a.md' })
+    await answered()
+    expect(notes.opened.get(instance)).toMatchObject({ path: 'b.md', gone: false })
+    expect(views.texts.get(instance)).toBe(what === 'restore' ? 'older' : 'note a')
+    expect(textsIn(space)).toEqual(what === 'restore' ? ['newer', 'older'] : ['newer'])
+    expect(offered()).toBe('newer')
+  })
+
+  it.each(['restore', 'discard'] as const)('acts on the draft that was up when the note goes meanwhile, with %s', async what => {
+    const { notes, files, core, space, instance, up, press, answered, offered } = await looking('older')
+    press(what)
+    files.delete('a.md')
+    core.event('luoshu.changed', 'a.md')
+    await flush()
+    await answered()
+    expect(notes.opened.get(instance)?.gone).toBe(true)
+    expect(textsIn(space)).toEqual(what === 'restore' ? ['older'] : [])
+    expect(offered()).toBeNull()
+    expect(up()).toMatchObject({ kind: 'gone', kept: what === 'restore' })
+  })
+
+  it('deletes the draft discarded as the tab of a removed note is about to look for what to offer', async () => {
+    const window = started()
+    const { notes, views, store, clock, files, core, space } = window
+    const instance = await notes.open('a.md')
+    const type = (text: string) => {
+      views.type(instance, text)
+      clock.at++
+      notes.changed(instance)
+    }
+    type('older')
+    await notes.reload(instance)
+    type('newer')
+    await notes.keepAll()
+    await settled()
+    // Two writes under the gone key, each held: the text as the note went, then what was typed on. The look waits behind
+    // the second
+    const set = core.answers['storage.set']!
+    const gates = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+    let writes = 0
+    core.answers['storage.set'] = async (args, sent) => {
+      if ((args as { key: string }).key === goneKeyOf('a.md')) await gates[writes++]?.promise
+      return set(args, sent)
+    }
+    files.delete('a.md')
+    core.event('luoshu.changed', 'a.md')
+    await vi.waitFor(() => expect(writes).toBe(1), { interval: 1 })
+    type('newer still')
+    void notes.keepAll()
+    gates[0]!.resolve()
+    await vi.waitFor(() => expect(writes).toBe(2), { interval: 1 })
+    await settled()
+    expect(notes.opened.get(instance)?.draft?.text).toBe('older')
+    store.dropNotice(instance)
+    void notes.discard(instance)
+    gates[1]!.resolve()
+    await settled()
+    expect(textsIn(space)).toEqual(['newer still'])
+    expect(store.snapshot().notices.get(instance)).toMatchObject({ kind: 'gone', kept: true })
+  })
+
+  it('acts on the draft that was up when a closed tab is opened again with another one meanwhile', async () => {
+    const { notes, views, store, clock, core, space } = started()
+    const type = async (instance: string, text: string) => {
+      views.type(instance, text)
+      clock.at++
+      notes.changed(instance)
+      await notes.keepAll()
+      await settled()
+    }
+    const closed = await notes.open('a.md')
+    const was = notes.opened.get(closed)!
+    await type(closed, 'closed with')
+    expect(await notes.close(closed, () => {})).toBe(true)
+    const instance = await notes.open('a.md')
+    await type(instance, 'newer')
+    await notes.reload(instance)
+    await settled()
+    expect(notes.opened.get(instance)?.draft?.text).toBe('newer')
+    // The closed tab's draft is found by the second read, then looked for in the open tab's turn, where the press comes
+    const get = core.answers['storage.get']!
+    const gate = Promise.withResolvers<void>()
+    let reads = 0
+    core.answers['storage.get'] = async (args, sent) => {
+      if (++reads > 2) await gate.promise
+      return get(args, sent)
+    }
+    const opened = notes.openClosed(was)
+    await vi.waitFor(() => expect(reads).toBe(3), { interval: 1 })
+    store.dropNotice(instance)
+    void notes.discard(instance)
+    gate.resolve()
+    await opened
+    await settled()
+    expect(textsIn(space)).toEqual(['closed with'])
+    expect(notes.opened.get(instance)?.draft?.text).toBe('closed with')
+  })
+
   // 'older' on offer and 'newer' kept by a Reload whose look for the draft to offer isn't over at the press
   it.each(['restore', 'discard'] as const)('keeps the draft the Reload kept, with %s', async press => {
     const { notes, views, core, space, instance, type, up } = await (async () => {
@@ -4721,7 +4907,7 @@ describe('an offer answered while a Reload looks for the next one', () => {
     void notes[press](instance)
     gate.resolve()
     await reloaded
-    await flush()
+    await settled()
     await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
     const kept = [...space.values()].flat().map(each => (each as { text?: string }).text).filter(text => text !== undefined)
     expect(kept.sort()).toEqual(press === 'restore' ? ['newer', 'older'] : ['newer'])
