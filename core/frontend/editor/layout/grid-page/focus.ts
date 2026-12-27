@@ -109,7 +109,7 @@ export class WindowFocus {
     const on = this.parts.grid.actedOn()
     const { root } = this.parts
     const there = on === null ? null : 'view' in on ? this.find(on.view) : root.querySelector<HTMLElement>(`[data-grid-divider="${on.divider}"]`)
-    return there ?? root.querySelector<HTMLElement>('[data-grid-divider][tabindex="0"]') ?? root.querySelector<HTMLElement>('[data-grid-window][tabindex]')
+    return there ?? root.querySelector<HTMLElement>('[data-grid-divider][tabindex="0"]') ?? root.querySelector<HTMLElement>('[data-grid-window]:not(.grid-editor)')
       ?? document.getElementById('title')
   }
 

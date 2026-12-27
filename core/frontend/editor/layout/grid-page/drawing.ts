@@ -26,12 +26,18 @@ export const reachOf = (box: Box, room: GridSnapshot['room']): Reach => ({
   bottom: box.y + box.height < room.height ? HALF : 0,
 })
 
+// The box up to the middle of the lines round it
+export function overLines(box: Box, room: GridSnapshot['room']): Box {
+  const { left, top, right, bottom } = reachOf(box, room)
+  return { x: box.x - left, y: box.y - top, width: box.width + left + right, height: box.height + top + bottom }
+}
+
 // Drawn into the gaps, so its head and its ground meet the lines, and padded by as much, so what is laid over its body stays in
 // the box the fit gave
 export function reaching(box: Box, room: GridSnapshot['room']): CSSProperties {
   const { left, top, right, bottom } = reachOf(box, room)
   return {
-    ...at({ x: box.x - left, y: box.y - top, width: box.width + left + right, height: box.height + top + bottom }),
+    ...at(overLines(box, room)),
     padding: `${top}px ${right}px ${bottom}px ${left}px`,
     '--gl': `${left}px`, '--gr': `${right}px`,
   } as CSSProperties

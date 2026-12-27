@@ -173,6 +173,17 @@ html[data-grid-drag="row"] * { cursor: col-resize !important; }
 
 html[data-grid-drag="column"] * { cursor: row-resize !important; }
 
+html[data-grid-drag="window"] * { cursor: grabbing !important; }
+
+/* A window is dragged by its head and a tab by itself, by a finger too */
+.grid-head { touch-action: none; }
+
+/* What is dragged is dimmed where it still stands */
+.grid-window[data-carried] .grid-head :is(.grid-name, .grid-owner),
+.grid-window[data-carried] .grid-views > .grid-view[aria-selected],
+.grid-views > .grid-view[data-carried][aria-selected],
+.grid-views > button.grid-view[data-carried]:active:not(:disabled, [aria-disabled=true]) { color: var(--t40); }
+
 /* A folded window: `[+]`, the view's name and `+n`, down a side or along an end, on tone 5. The words keep their place in the box
    the fit gave */
 .grid-strip { position: absolute; display: flex; box-sizing: border-box; overflow: hidden; background: var(--t5); }
@@ -237,6 +248,48 @@ html[data-grid-drag="column"] * { cursor: row-resize !important; }
 
 .grid-light { position: absolute; }
 
+/* What a drag of a window draws, over the lights. A window it fits as it is has a line of ink round it */
+.grid-carrying > * { position: absolute; box-sizing: border-box; }
+
+.grid-fits { border: 1px solid var(--i); }
+
+/* Where it lands, the only fill of these, or a dashed line round what refuses it. The words are read before the hand lets go, so they
+   wrap, in the middle and never over the head */
+.grid-drop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  outline: 1px solid var(--i);
+  outline-offset: -1px;
+  background: color-mix(in srgb, var(--i) 14%, transparent);
+  transition: left 70ms, top 70ms, width 70ms, height 70ms;
+}
+
+.grid-drop[data-refused] { outline-style: dashed; background: none; }
+
+.grid-drop > span { max-width: calc(100% - 2ch); padding: 0 1ch; background: var(--g); color: var(--i); line-height: var(--R); text-align: center; overflow-wrap: anywhere; }
+
+.grid-drop[data-refused] > span { color: var(--t70); }
+
+/* The queue's is a band along the room's border, its words under it at the top */
+.grid-drop-queue { align-items: flex-start; outline: 0; background: none; box-shadow: inset 0 0 0 16px color-mix(in srgb, var(--i) 14%, transparent); transition: none; }
+
+.grid-drop-queue > span { margin-top: 24px; }
+
+.grid-drop-line { background: var(--i); }
+
+/* The name of what is dragged, beside the pointer */
+.grid-label {
+  display: flex;
+  gap: 0 1ch;
+  max-width: 36ch;
+  padding: 0 1ch;
+  border: 1px solid var(--i);
+  background: var(--g);
+  line-height: calc(var(--R) - 2px);
+  white-space: nowrap;
+}
+
 /* What the last act did, in the bar past the title, which stays where it is. It takes a share of the room and never asks for
    more, so it moves no row */
 .grid-saying { display: flex; flex: 2 1 0; order: 1; gap: 0 1ch; align-items: center; min-width: 0; overflow: hidden; }
@@ -251,3 +304,5 @@ html[data-grid-drag="column"] * { cursor: row-resize !important; }
 
 /* The note's text keeps its place on the page while its window gains or loses room on a side */
 .editor .cm-content { margin-left: var(--grid-text-left, auto); }
+
+@media (prefers-reduced-motion: reduce) { .grid-drop { transition: none; } }

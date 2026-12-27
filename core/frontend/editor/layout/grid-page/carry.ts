@@ -55,6 +55,11 @@ export class Carry {
     return list(this.views.map(view => this.title(view)))
   }
 
+  // Whose view it is, '' for several, whose name is a list
+  get owner(): string {
+    return this.views.length > 1 ? '' : this.from.views.get(this.carried.view)?.owner ?? ''
+  }
+
   // The windows that would fit what is carried as they are, but for its own and the note's
   get fitting(): Key[] {
     const size = windowSize([...this.views], this.from.sizeOf)

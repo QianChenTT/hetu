@@ -3,6 +3,7 @@ import { type Divider, type Fitted, type Key } from '../grid/index.ts'
 import { dividerId, sidesOf } from './divide.ts'
 import { act, at, HALF, type Shown } from './drawing.ts'
 import { besideDivider } from './fold.ts'
+import { follow } from './press.ts'
 import type { GridSnapshot } from './shapes.ts'
 import { titleOf } from './words.ts'
 
@@ -24,53 +25,6 @@ const besideStrip = (divider: Divider, fitted: Fitted): boolean => {
   return view !== null && fitted.strips.has(view)
 }
 
-// A press on the divider followed until it ends. A let go is the one end that keeps the drag, wherever the pointer is by then,
-// as the page's root holds it. Any other calls it off: the pointer lost, a move with no button down, as the release was missed,
-// and the app or the page out of sight. A plugin's view that goes and a window resized end it in the grid itself, after which
-// this pointer moves nothing, a drag another pointer began neither. Chromium hands a pointer's moves over once a frame
-function follow(shown: Shown, divider: Divider, press: PointerEvent): void {
-  const { grid } = shown
-  const root = document.documentElement
-  const along = (event: PointerEvent) => Math.round(divider.axis === 'row' ? event.clientX - press.clientX : event.clientY - press.clientY)
-  const own = grid.inHand()
-  const holds = () => own !== null && grid.inHand() === own
-  const ends = new AbortController()
-  const end = (how: () => void) => {
-    ends.abort()
-    if (holds()) act(shown, how)
-  }
-  const off = () => end(() => grid.callOff())
-  const on = (type: string, target: EventTarget, does: (event: PointerEvent) => void) => {
-    target.addEventListener(type, event => {
-      if ((event as PointerEvent).pointerId === press.pointerId) does(event as PointerEvent)
-    }, { capture: true, signal: ends.signal })
-  }
-  on('pointermove', window, event => {
-    if (!event.isTrusted) return
-    if (!holds() || (event.buttons & 1) === 0) return off()
-    act(shown, () => grid.divideTo(along(event)))
-  })
-  on('pointerup', window, event => {
-    if (event.isTrusted) end(() => {
-      grid.divideTo(along(event))
-      grid.divideEnd()
-    })
-  })
-  on('pointercancel', window, off)
-  on('lostpointercapture', root, off)
-  // Focus that goes into a frame leaves the page too, but not the app
-  window.addEventListener('blur', () => {
-    if (!document.hasFocus()) off()
-  }, { signal: ends.signal })
-  document.addEventListener('visibilitychange', off, { signal: ends.signal })
-  try {
-    root.setPointerCapture(press.pointerId)
-  } catch {
-    // The pointer is gone already
-    off()
-  }
-}
-
 export function DividerBar({ divider, ...shown }: Shown & { divider: Divider }) {
   const { grid, state } = shown
   const { axis, box, less, more, still } = divider
@@ -88,8 +42,8 @@ export function DividerBar({ divider, ...shown }: Shown & { divider: Divider }) 
     event.preventDefault()
     currentTarget.dataset.pressed = ''
     currentTarget.focus({ preventScroll: true })
-    act(shown, () => grid.divideFrom(divider))
-    follow(shown, divider, nativeEvent)
+    const along = (to: PointerEvent) => Math.round(row ? to.clientX - nativeEvent.clientX : to.clientY - nativeEvent.clientY)
+    follow(shown, nativeEvent, { begins: () => grid.divideFrom(divider), to: to => grid.divideTo(along(to)), end: () => grid.divideEnd() })
   }
   const key = (event: KeyboardEvent<HTMLElement>) => {
     if (!event.nativeEvent.isTrusted || event.altKey || event.ctrlKey || event.metaKey) return

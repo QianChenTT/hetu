@@ -2,7 +2,8 @@ import type { CSSProperties } from 'react'
 import { act, farFrom, type Shown } from './drawing.ts'
 import { type Drawer, lightAt } from './motion.ts'
 
-// What the grid draws outside its own windows: the line in the bar and the light over a closing window
+// What the grid draws outside its own windows: the line in the bar and the light over a closing window (carrying.tsx draws what is
+// dragged beside it)
 
 // What the last act did, with Undo beside it, for the few seconds that can be taken back
 export function Said(shown: Shown) {

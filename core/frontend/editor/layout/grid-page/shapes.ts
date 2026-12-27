@@ -30,9 +30,9 @@ export type Act = { arrangement: Arrangement, named: Key[], said: string, focus?
 // line the place among a window's tabs, both null or absent where neither is drawn. words says what it costs or why it is
 // refused, act is null for a drop that does nothing, and home that it stands there already
 export type Over = { target: Key | 'shelf', zone: Zone, at?: number, line?: Box, box: Box | null, words: string, act: Act | null, home: boolean }
-// A window or a tab in the person's hand, by the pointer or picked up by a key. name says it, fitting the windows it would fit
-// as they are
-export type InHand = { view: Key, by: 'pointer' | 'keys', name: string, owner: string, over: Over | null, fitting: readonly Key[] }
+// A window or a tab in the person's hand, by the pointer or picked up by a key. whole says every tab of its window goes with
+// it, name says it and fitting the windows it would fit as they are
+export type InHand = { view: Key, whole: boolean, by: 'pointer' | 'keys', name: string, owner: string, over: Over | null, fitting: readonly Key[] }
 
 // A running view that waits and why: put away by hand, or no room
 export type Waits = { key: Key, by: 'hand' | 'room' }

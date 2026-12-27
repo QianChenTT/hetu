@@ -71,7 +71,7 @@ export class Moves {
     const { divide, carry, slide, undoing } = this
     const held = divide === null ? null : { from: divide.from.fitted, pulled: new Set(divide.pulled.keys()) }
     const { fitted, drawers } = slide.draw(target, held, this.grid.shown()?.drawers ?? new Map())
-    const carried = carry === null ? null : { ...carry.carried, name: carry.name, owner: this.grid.seen().views.get(carry.carried.view)?.owner ?? '', over: carry.over, fitting: carry.fitting }
+    const carried = carry === null ? null : { ...carry.carried, name: carry.name, owner: carry.owner, over: carry.over, fitting: carry.fitting }
     return {
       fitted, drawers, carried, arranging: this.map, dragging: carry?.carried.by === 'pointer' ? 'window' : divide?.divider.axis ?? null, moving: divide !== null || slide.running,
       // What is carried says where it would go in place of the last act, which stands again behind it
