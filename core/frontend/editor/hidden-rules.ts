@@ -7,6 +7,7 @@ import { markdownTakesHidden } from './list-marker.ts'
 import { blankedOut, hullOf, near, type Piece, ruleOn, seenOn, type Spot, spotAt, widgetOn } from './hidden-text.ts'
 import { leaveQuote, likelyMarkers, quoteMarkers } from './quote.ts'
 import { bracketFrom, byCharacter, byElement, byWord, extendedTo, isForward, turnedTo, type KeyStep, type Step } from './steps.ts'
+import { aimsItself, type Delete, deleteOf, linesOf, replacedOn } from './unbound-deletes.ts'
 
 // The drawer's rules for text a plugin hid, the same for every plugin: the caret never rests inside it nor on a line
 // hidden whole while the marks leave it a place to, arrows step over it to the next character the human sees, the keys
@@ -469,9 +470,10 @@ export function beforeBreak(state: EditorState, sets: Sets): TransactionSpec | n
   return at === range.head ? null : { selection: { anchor: at } }
 }
 
-// A word or the rest of the line: CodeMirror's word or the line's start or end from the spot's edge, the line break
-// when the spot is at it, less any hidden text inside. Null at a line hidden whole
-export function removeTo(state: EditorState, sets: Sets, forward: boolean, reach: 'word' | 'line'): TransactionSpec | null {
+// A word, the rest of the line or the rest of its row, which ends at the place given: CodeMirror's word or the line's or the
+// row's end from the spot's edge, the line break when the spot is at it, one character at a row's end within the line, less any
+// hidden text inside. Null at a line hidden whole
+export function removeTo(state: EditorState, sets: Sets, forward: boolean, reach: 'word' | 'line' | number): TransactionSpec | null {
   if (!state.selection.main.empty) return remove(state, sets, forward)
   const spot = spotAt(sets, state.selection.main.head)
   const at = forward ? spot.to : spot.from
@@ -487,7 +489,9 @@ export function removeTo(state: EditorState, sets: Sets, forward: boolean, reach
     })
   } else {
     const line = state.doc.lineAt(at)
-    const other = forward ? (at === line.to ? Math.min(at + 1, state.doc.length) : line.to) : (at === line.from ? Math.max(at - 1, 0) : line.from)
+    const edge = forward ? line.to : line.from
+    const end = reach === 'line' ? edge : reach
+    const other = at === edge ? beside : (forward ? end > at : end < at) ? end : charFrom(state, sets, at, forward)
     spans.push({ from: Math.min(at, other), to: Math.max(at, other) })
   }
   const changes: { from: number, to: number }[] = []
@@ -610,14 +614,31 @@ function typesOver({ data }: InputEvent, view: EditorView): boolean {
 }
 
 const TYPES = new Set(['insertText', 'insertFromYank'])
-const DELETES = new Set(['deleteContentBackward', 'deleteContentForward'])
 
-// What the browser is about to do to a selection: text typed or put back by the Mac's Ctrl+Y, or a delete that no key of
-// the rules made, as the Edit menu's. A composition's start leaves no selection over a line break
+// A delete of the browser's that no key of the rules made, as the Edit menu's of a selection and the Mac's Shift+Delete. At a
+// caret with no hidden text, widget or table on the lines it may change it stays the browser's, and so does one of text an
+// input method chose itself
+function deletes(event: InputEvent, view: EditorView): boolean {
+  const act = deleteOf(event.inputType)
+  if (act === undefined) return false
+  const { forward, reach } = act
+  const { main } = view.state.selection
+  const { empty } = main
+  if (empty) {
+    const lines = linesOf(view.state, act)
+    if (aimsItself(view) || (lines !== null && near(setsOf(view), lines.from, lines.to).length === 0 && !replacedOn(view, lines))) return false
+  }
+  if (!empty || reach === 'char') return char(forward)(view)
+  const to = reach === 'row' ? view.moveToLineBoundary(main, forward).head : reach
+  return bound((state, sets) => removeTo(state, sets, forward, to))(view)
+}
+
+// What the browser is about to do: text typed or put back by the Mac's Ctrl+Y over a selection, or a delete. A
+// composition's start leaves no selection over a line break
 function replaces(event: InputEvent, view: EditorView): boolean {
-  if (view.state.selection.main.empty || view.state.readOnly) return false
-  if (TYPES.has(event.inputType)) return typesOver(event, view)
-  return DELETES.has(event.inputType) && bound((state, sets) => remove(state, sets, event.inputType === 'deleteContentForward'))(view)
+  if (view.state.readOnly) return false
+  if (TYPES.has(event.inputType)) return !view.state.selection.main.empty && typesOver(event, view)
+  return deletes(event, view)
 }
 
 const takes = EditorView.domEventHandlers({ beforeinput: replaces, paste: (_event, view) => narrowToTaken(view, true), cut: carries, dragstart: carries })
