@@ -64,6 +64,15 @@ export class WindowFocus {
     this.held = view === null && !anywhere ? null : { view: view ?? '', tabs: view === null ? [] : this.parts.grid.tabsWith(view), inHead: anywhere ? target : null, line }
   }
 
+  // Everything is about to be laid out anew. The page hears nothing of focus that went from one frame to another, so the frame that
+  // has it is read while it still does
+  placing(): void {
+    const active = document.activeElement
+    if (!(active instanceof HTMLIFrameElement)) return
+    const view = this.parts.viewOf(active.dataset.hetuView ?? '') ?? ''
+    if (view !== this.held?.view) this.held = { view, tabs: this.parts.grid.tabsWith(view), inHead: null, line: false }
+  }
+
   // Everything was laid out anew
   placed(): void {
     this.wanted()

@@ -28,8 +28,10 @@ export function lay(element: HTMLElement, box: Laid | null): void {
 // The elements that stand scaled now, so no other loses a mark of its own
 const standing = new WeakSet<HTMLElement>()
 
+export type Size = { width: number, height: number }
+
 // The size an element was last laid at, hidden since or not, null for one never laid
-export function laidSize(element: HTMLElement): { width: number, height: number } | null {
+export function laidSize(element: HTMLElement): Size | null {
   const [width, height] = [parseFloat(element.style.width), parseFloat(element.style.height)]
   return width > 0 && height > 0 ? { width, height } : null
 }

@@ -4,7 +4,7 @@ import { keepHeldKey } from './acts.ts'
 import { type DrawHooks, TreeView } from './draw.ts'
 import type { Rect } from './drag.ts'
 import { closesFocusedTab, picksTab, tabTarget } from './keys.ts'
-import { type Laid, laidSize, lay, stand } from './lay.ts'
+import { type Laid, laidSize, lay, type Size, stand } from './lay.ts'
 import { STRIP_IDS } from './layout/arrange.ts'
 import { columnsSource, type Placeholder, placeholdersOf, type Stood, type WindowSource } from './layout/window-source.ts'
 import type { TabLabel } from './tab-name.ts'
@@ -32,7 +32,7 @@ export type FramesLike = {
   place(owner: string, instance: string, frame: string, box: Laid | null): void
   // A waiting view's frame shown scaled in a box, inert. It mounts none, so it is false for a view never shown
   stand(instance: string, box: Rect, show: number): boolean
-  laidSize(instance: string): { width: number, height: number } | null
+  laidSize(instance: string): Size | null
   forget(keep: ReadonlySet<string>): void
   // Everything placed, so main hears where the frames sit and what is drawn over them
   placed(): void
@@ -193,7 +193,7 @@ export class Layers {
   }
 
   // The size a view was last laid at, shown now or not, null for one never laid since the start
-  laidSize(instance: string): { width: number, height: number } | null {
+  laidSize(instance: string): Size | null {
     const root = this.views.get(instance)?.root
     return this.frames?.laidSize(instance) ?? (root === undefined ? null : laidSize(root))
   }

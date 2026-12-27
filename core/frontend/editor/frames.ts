@@ -3,7 +3,7 @@ import { dragTokenOf, type FrameAsks, FrameInbox, frameAsks, type FramePlaces, O
 import { later } from '../lib/later.ts'
 import { useUpActivation } from '../lib/user-activation.ts'
 import type { Rect } from './drag.ts'
-import { type Laid, laidSize, lay, stand } from './lay.ts'
+import { type Laid, laidSize, lay, type Size, stand } from './lay.ts'
 import { Parked } from './parked.ts'
 import { PressAsks } from './press-asks.ts'
 import { placesOf } from './press-boxes.ts'
@@ -559,7 +559,7 @@ export class Frames {
   }
 
   // The size its frame was last laid at, null for a view with none
-  laidSize(instance: string): { width: number, height: number } | null {
+  laidSize(instance: string): Size | null {
     const element = this.mounted.get(instance)?.element ?? null
     return element === null ? null : laidSize(element)
   }

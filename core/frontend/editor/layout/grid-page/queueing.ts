@@ -5,30 +5,32 @@ import { nowhere, UNDER } from './mapping.ts'
 // The page while the open queue stands over it: everything under it inert, every view and frame with it, and focus on the first
 // card. As it closes focus goes where the act that closed it wants it, else back to where it was
 
-export class Queueing {
-  private open = false
-  private readonly focus: WindowFocus
-  private readonly lights: HTMLElement
+type Parts = {
+  focus: WindowFocus
+  lights: HTMLElement
   // Whether an act says where focus goes, which the focus rests as everything is laid
-  private readonly wanted: () => boolean
+  wanted(): boolean
+}
 
-  constructor(focus: WindowFocus, lights: HTMLElement, wanted: () => boolean) {
-    this.focus = focus
-    this.lights = lights
-    this.wanted = wanted
+export class Queueing {
+  private readonly parts: Parts
+  private open = false
+
+  constructor(parts: Parts) {
+    this.parts = parts
   }
 
-  // As it is drawn, each time
+  // As it is drawn, each time. A card focus was on may be gone since
   drawn(open: boolean): void {
-    if (open !== this.open) this.set(open)
-    else if (open && nowhere()) this.first()
-  }
-
-  private set(open: boolean): void {
+    if (open === this.open) {
+      if (open && nowhere()) this.first()
+      return
+    }
     this.open = open
+    const { focus, lights, wanted } = this.parts
     // Focus first, as what turns inert loses it to nothing
     if (open) {
-      this.focus.leave()
+      focus.leave()
       this.first()
     }
     for (const under of document.querySelectorAll<HTMLElement>(UNDER)) under.inert = open
@@ -37,14 +39,14 @@ export class Queueing {
     keepHeldKey()
     if (open) return
     const active = document.activeElement
-    const own = nowhere() || this.lights.contains(active)
-    if (own && !this.wanted()) return this.focus.back()
-    this.focus.forget()
+    const own = nowhere() || lights.contains(active)
+    if (own && !wanted()) return focus.back()
+    focus.forget()
     if (own && active instanceof HTMLElement) active.blur()
   }
 
   private first(): void {
-    this.lights.querySelector<HTMLElement>('[data-grid-queued]')?.focus({ preventScroll: true })
+    this.parts.lights.querySelector<HTMLElement>('[data-grid-queued]')?.focus({ preventScroll: true })
   }
 }
 

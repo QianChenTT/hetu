@@ -129,7 +129,7 @@ function uncover(grid: GridPage): void {
 // The page under the map or the open queue. What goes gives focus back before what comes takes it
 function covering(grid: GridPage, focus: WindowFocus, lights: HTMLElement): Outside['covered'] {
   const mapping = new Mapping(focus, lights)
-  const queueing = new Queueing(focus, lights, () => grid.focusWanted() !== null)
+  const queueing = new Queueing({ focus, lights, wanted: () => grid.focusWanted() !== null })
   return by => {
     if (by === 'map') queueing.drawn(false)
     mapping.drawn(by === 'map')
@@ -200,6 +200,10 @@ export const startGrid: StartGrid = parts => {
     },
     windows: {
       ...drawn,
+      placeholders: () => {
+        focus.placing()
+        return drawn.placeholders()
+      },
       namesAll: true,
       strip: id => (id === 'tabs-main' ? root.querySelector<HTMLElement>('.grid-tabs') : null),
       moving: () => grid.snapshot().moving,
