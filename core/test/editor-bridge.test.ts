@@ -939,6 +939,8 @@ describe("the bridge's drawer end", () => {
     expect(await alpha.call('editor.read', { instance: 'n1' })).toMatchObject({ ok: true })
     expect(await alpha.call('editor.open', { path: 'a.md' })).toBeDefined()
     expect(asked('a.md')).toBe(1)
+    // The plugin's own reach, asked for by each of its calls
+    expect(core.calls('gate.reach').filter(call => (call.args as { path?: string }).path === undefined)).toHaveLength(1)
   })
 
   it('asks the core again after core.security and drops what a narrowed plugin no longer reaches', async () => {
