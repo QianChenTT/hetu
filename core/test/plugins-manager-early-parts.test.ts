@@ -37,7 +37,7 @@ const listed = async (made: Made) => await made.pluginsManager.serve({
 }) as SecurityList
 
 describe('a part of hetu before the plugin folder is scanned', () => {
-  it.each<ModuleId | typeof doorId>(['heartbeat', 'recording', 'gate', 'flood-control', 'grant-risk-classifier', 'security-view', doorId])('switches %s off and on while the door holds the start, and the scan leaves it so', async id => {
+  it.each<ModuleId | typeof doorId>(['heartbeat', 'recording', 'gate', 'flood-control', 'grant-risk-classifier', 'security-view', 'lock', doorId])('switches %s off and on while the door holds the start, and the scan leaves it so', async id => {
     const made = await harness({ door: DOOR_CODE, folder: { search: filesFor(workerManifest('search')) }, behave: { [doorId]: { ready: false } } })
     const starting = made.pluginsManager.start()
     expect(await made.pluginsManager.pastCore()).toBe('up')
