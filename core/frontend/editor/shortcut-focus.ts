@@ -35,6 +35,8 @@ type Held = {
   pressed: boolean
   // The title, while focus rests there until main says whether the human put it in the frame that took it from here
   away: Element | null
+  // It rested there once. The page can't tell what the human's next press on nothing would have left without that wait
+  waited: boolean
 }
 
 // The class of what hetu gave focus to, whose ring shell.css draws over any style of the plugin's
@@ -60,7 +62,7 @@ export class ShortcutFocus {
     this.end()
     const root = this.deps.root(instance)
     if (root !== null) {
-      this.held = { instance, node, root, on: null, pressed: false, away: null }
+      this.held = { instance, node, root, on: null, pressed: false, away: null, waited: false }
       this.settle()
     }
     if (this.on !== null && this.deps.active() === this.on) {
@@ -118,6 +120,7 @@ export class ShortcutFocus {
     this.deps.rest()
     this.leaving = false
     held.away = this.deps.active()
+    held.waited = true
     return true
   }
 
@@ -154,7 +157,7 @@ export class ShortcutFocus {
     }
     if (back || active === held.on) held.pressed = false
     if (this.deps.root(held.instance) !== held.root || !(back || this.holds(held))) {
-      const lost = !held.pressed && (active === held.on || active === null || active.localName === 'body')
+      const lost = (!held.pressed || held.waited) && (active === held.on || active === null || active.localName === 'body')
       this.end()
       if (lost) this.rested = { on: null, view: null }
       return
@@ -163,12 +166,13 @@ export class ShortcutFocus {
   }
 
   // Whether the human went back themselves before main answered: to the view's input, drawn anew meanwhile or not, or to
-  // the view with none seen in it. The view beside its input is somewhere else
+  // the view with none seen in it. The view beside its input, or an input nobody sees, is somewhere else
   private wentBack(held: Held, active: Element | null): boolean {
     if (held.away === null || active === null || this.deps.root(held.instance) !== held.root) return false
     const input = this.deps.input(held.instance, held.node)
-    if (active === input) return true
-    return active === held.root && (input === null || !this.deps.liftAndSee(input, held.root))
+    if (active !== input && active !== held.root) return false
+    const seen = input !== null && this.deps.liftAndSee(input, held.root)
+    return active === (seen ? input : held.root)
   }
 
   // Into the input while it is there and really seen, else on the view
