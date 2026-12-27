@@ -37,7 +37,7 @@ describe('random commands on the driven build', () => {
       }
     })
     await fc.assert(property, { seed: Number(seed ?? SEED), path: at, numRuns: sequences, endOnFailure: !exploring }).catch((err: unknown) => {
-      // The first line stays the failure's own, which a public log may print. The rest is fast-check's report, the
+      // The first line stays the failure's own. The rest is fast-check's report, the
       // seed, path and replayPath among it
       const { message: report, cause } = err as Error
       if (!(cause instanceof Error)) throw err

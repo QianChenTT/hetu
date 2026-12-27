@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Caller } from '../../../api/envelope.ts'
 import type { Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu } from '../../../backend/providers/luoshu/luoshu.ts'
+import { retried } from '../../../lib/disk.ts'
 import { TEST_BODY } from '../../waits.ts'
 
 // Each runs once: the next time the luoshu makes a folder, just before or just after it, the next time it opens a
@@ -72,10 +73,11 @@ afterEach(async () => {
   await rm(base, { recursive: true, force: true })
 })
 
-// journal swapped for a junction into the dot folder, as another program racing the call could
+// journal swapped for a junction into the dot folder, as another program racing the call could. Windows can hold a name
+// busy for a moment, so each step is tried again until it lands, before the luoshu's own call goes on
 async function swap(): Promise<void> {
-  await rename(path.join(folder, 'journal'), path.join(folder, 'journal-was'))
-  await symlink(path.join(folder, '.obsidian', 'plugins', 'x'), path.join(folder, 'journal'), 'junction')
+  await retried(() => rename(path.join(folder, 'journal'), path.join(folder, 'journal-was')))
+  await retried(() => symlink(path.join(folder, '.obsidian', 'plugins', 'x'), path.join(folder, 'journal'), 'junction'))
 }
 
 async function performed(action: string, args: unknown): Promise<unknown> {
@@ -310,8 +312,8 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
     beforeMkdir = async () => {
       await makes('Area')
       beforeMkdir = async () => {
-        await rename(path.join(folder, 'Area'), path.join(folder, 'was'))
-        await symlink(path.join(folder, '.obsidian', 'plugins', 'x'), path.join(folder, 'Area'), 'junction')
+        await retried(() => rename(path.join(folder, 'Area'), path.join(folder, 'was')))
+        await retried(() => symlink(path.join(folder, '.obsidian', 'plugins', 'x'), path.join(folder, 'Area'), 'junction'))
       }
     }
     const { got } = await written('area/sub/deeper/b.md')

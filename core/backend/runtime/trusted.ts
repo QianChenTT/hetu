@@ -1,5 +1,6 @@
 import type { DelaysLeft, DrawnWord } from '../../api/actions.ts'
 import type { Caller } from '../../api/envelope.ts'
+import type { Press } from '../router/header.ts'
 import { FIRST_IN_LINE_MS, INPUT_DELAY_MS } from '../../api/trusted.ts'
 import type { Later } from '../../api/ui-limits.ts'
 import { SeenCount } from './seen-count.ts'
@@ -10,80 +11,59 @@ export { FIRST_IN_LINE_MS, INPUT_DELAY_MS }
 export type KeyInput = { readonly type: string, readonly code: string, readonly key?: string, readonly isAutoRepeat?: boolean }
 export type MouseInput = { readonly type: string, readonly button?: string }
 
-// How long a press counts for the call it makes, from main letting it through. The call comes from the page a few ms
-// later, or once a slow machine's page gets to it. No longer than a request is first in line before its Confirm counts
-// while the security view is on
+// How long a press counts for the call it makes, from its release. The call comes from the page a few ms later, or once a
+// slow machine's page gets to it. No longer than a request must have been seen before its Confirm counts
 export const PRESS_MS = FIRST_IN_LINE_MS
 
-// The focus delay: no press counts for a call that approves a change until INPUT_DELAY_MS after the window last showed
-// or gained focus. A Confirm also waits for its request to be first in line FIRST_IN_LINE_MS, which the plugins manager
-// holds. Every input goes on to the page, so the rest of the window acts at once. A press already under way
-// doesn't count either: a key or button that went down in the delay counts for nothing with its release, however late it
-// comes, so a click whose press was aimed at something else approves nothing here. Each release that can act on a
-// control, the left button's or Enter's or Space's, is kept as one press
+// The presses main hears in one trusted window. A press is its down: what main had counted of the window being seen is
+// read as main hears a key or button go down and never later, so a call that waits makes no press older. Main hears a
+// press made while it was stuck only once it wakes, and each stall can make that one count up to MOST_AT_ONCE_MS early.
+// One heard before INPUT_DELAY_MS was counted is none. Every input goes on to the page, so the rest of the
+// window acts at once. A release counts only with its own down, seen since the last showing, draw or change of the
+// request first in line. A held key's repeat is no new down. The release that can act on a control, the left button's or
+// Enter's or Space's, is what makes the press one to take
 export class TrustedInput {
+  private readonly seen: SeenCount
   private readonly clock: () => number
-  private armedAt = Number.POSITIVE_INFINITY
-  private readonly held = new Set<string>()
-  // When each press not yet taken was let through, oldest first
-  private presses: number[] = []
+  // What each key or button now down read as it went down, with the count it read it of
+  private readonly downs = new Map<string, { readonly press: Press, readonly since: number }>()
+  // The newest press released and not taken
+  private released: { readonly press: Press, readonly since: number, readonly at: number } | null = null
 
-  constructor(clock: () => number = () => performance.now()) {
+  constructor(seen: SeenCount, clock: () => number = () => performance.now()) {
+    this.seen = seen
     this.clock = clock
   }
 
-  restart(): void {
-    this.armedAt = this.clock() + INPUT_DELAY_MS
-    this.presses = []
-  }
-
-  armed(): boolean {
-    return this.clock() >= this.armedAt
-  }
-
   key(input: KeyInput): void {
-    const up = input.type === 'keyUp'
-    const counts = this.counts(`key ${input.code}`, !up, input.isAutoRepeat === true)
-    if (counts && up && (input.key === 'Enter' || input.key === ' ')) this.notePress()
+    const name = `key ${input.code}`
+    if (input.type === 'keyUp') this.up(name, input.key === 'Enter' || input.key === ' ')
+    else if (input.type === 'keyDown' && input.isAutoRepeat !== true) this.down(name)
   }
 
   mouse(input: MouseInput): void {
-    if (input.type !== 'mouseDown' && input.type !== 'mouseUp') return
-    const button = `button ${input.button ?? 'left'}`
-    const up = input.type === 'mouseUp'
-    if (this.counts(button, !up, false) && up && button === 'button left') this.notePress()
+    const button = input.button ?? 'left'
+    if (input.type === 'mouseDown') this.down(`button ${button}`)
+    else if (input.type === 'mouseUp') this.up(`button ${button}`, button === 'left')
   }
 
-  // Takes the oldest press let through in the last PRESS_MS, so each counts for one call
-  takePress(): boolean {
-    this.dropOldPresses()
-    return this.presses.shift() !== undefined
+  // Takes the newest press released in the last PRESS_MS, null for none. The ones before it go with it
+  takePress(): Press | null {
+    const one = this.released
+    this.released = null
+    return one !== null && one.since === this.seen.since && this.clock() - one.at <= PRESS_MS ? one.press : null
   }
 
-  dropPresses(): void {
-    this.presses = []
+  private down(name: string): void {
+    const press = this.seen.press()
+    if (press === null) this.downs.delete(name)
+    else this.downs.set(name, { press, since: this.seen.since })
   }
 
-  private notePress(): void {
-    this.dropOldPresses()
-    this.presses.push(this.clock())
-  }
-
-  private dropOldPresses(): void {
-    const since = this.clock() - PRESS_MS
-    this.presses = this.presses.filter(at => at >= since)
-  }
-
-  // Whether a key or button going down or up counts. One that went down in the delay doesn't count until it goes down
-  // again past it. A release whose down went elsewhere counts past the delay
-  private counts(name: string, down: boolean, repeat: boolean): boolean {
-    if (down && !repeat) this.held.delete(name)
-    if (down && !this.armed()) this.held.add(name)
-    if (this.held.has(name)) {
-      if (!down) this.held.delete(name)
-      return false
-    }
-    return this.armed()
+  private up(name: string, acts: boolean): void {
+    const down = this.downs.get(name)
+    this.downs.delete(name)
+    if (acts && down !== undefined && down.since === this.seen.since) this.released = { ...down, at: this.clock() }
   }
 }
 
@@ -141,18 +121,17 @@ export function keepsOpen(state: { due: boolean, quitting: boolean, sessionEndin
   return state.due && !state.quitting && !state.sessionEnding
 }
 
-// The one trusted window: opened by a human's click on a core control, focused when one is open, what approves a change
-// held back by the focus delay in main where no page code can skip it, and by the first in line wait in the plugins
-// manager. A Confirm counts only from it once armed and with a press main let through just before, which can have been
-// anywhere in the window. Once a quit started it neither opens nor comes to the front and no Confirm counts, so what
-// waited for one ends with the run unapproved. What it counts of the window being seen it answers the page, which holds
-// Confirm grey by it
+// The one trusted window: opened by a human's click on a core control, focused when one is open. What approves a change
+// needs a press main heard in it just before, which can have been anywhere in the window and says how long the window
+// and its request had been seen as it went down, where no page code can skip it. The plugins manager judges a Confirm by
+// it. Once a quit started it neither opens nor comes to the front and gives no press, so what waited for a Confirm ends
+// with the run unapproved. What it counts of the window being seen it answers the page, which holds Confirm grey by it
 export class TrustedWindow {
   private readonly open: () => TrustedLike
   // Whether a quit has started, asked of the run's one quit each time
   readonly quitting: () => boolean
   private readonly clock: () => number
-  private current: { window: TrustedLike, delay: TrustedInput } | null = null
+  private current: { window: TrustedLike, input: TrustedInput } | null = null
   private readonly seen: SeenCount
 
   // showing tells the page that main counts anew
@@ -172,15 +151,11 @@ export class TrustedWindow {
       return current.window
     }
     const window = this.open()
-    const delay = new TrustedInput(this.clock)
-    const made = { window, delay }
+    const heard = new TrustedInput(this.seen, this.clock)
+    const made = { window, input: heard }
     this.current = made
     // One destroyed with no closed event yet left its counts
     this.seen.closed()
-    window.on('show', () => delay.restart())
-    window.on('focus', () => delay.restart())
-    // A reload is a new page, which waits the delay like the first
-    window.webContents.on('did-start-loading', () => delay.restart())
     this.countSeen(made)
     window.on('closed', () => {
       if (this.current !== made) return
@@ -189,36 +164,30 @@ export class TrustedWindow {
     })
     window.webContents.on('before-input-event', ((_event: unknown, input: KeyInput) => {
       this.seen.add()
-      delay.key(input)
+      heard.key(input)
     }) as (...args: never[]) => void)
     window.webContents.on('before-mouse-event', ((_event: unknown, input: MouseInput) => {
       this.seen.add()
-      delay.mouse(input)
+      heard.mouse(input)
     }) as (...args: never[]) => void)
     return window
   }
 
-  // Whether a call from caller that approves a change counts: the trusted window, open and past its delay, with no quit
-  // started
-  armed(caller: Caller): boolean {
-    return !this.quitting() && this.delayOf(caller)?.armed() === true
-  }
-
-  // Takes a press main let through just before a call from caller, wherever in the window it was. A press no call took
-  // goes when another request comes first in line, the security view on or off
-  takePress(caller: Caller): boolean {
-    return this.delayOf(caller)?.takePress() === true
+  // Takes the newest press released just before a call from caller, wherever in the window it was, null for none and once
+  // a quit started. A press no call took goes when the window shows anew, draws something else or another request comes
+  // first in line, the security view on or off
+  takePress(caller: Caller): Press | null {
+    return this.quitting() ? null : this.inputOf(caller)?.takePress() ?? null
   }
 
   // The page's word on what it shows and main's answer, unavailable with no such window open
   drew(caller: Caller, word: DrawnWord): DelaysLeft {
-    if (this.delayOf(caller) === null) throw { code: 'unavailable' }
+    if (this.inputOf(caller) === null) throw { code: 'unavailable' }
     return this.seen.drew(word)
   }
 
-  // Another request is first in line, null for none
+  // Another request is first in line, null for none. Presses not taken go with the counts
   first(request: string | null): void {
-    this.current?.delay.dropPresses()
     this.seen.first(request)
   }
 
@@ -237,10 +206,10 @@ export class TrustedWindow {
     window.webContents.on('did-navigate', heard(() => this.seen.loads()))
   }
 
-  private delayOf(caller: Caller): TrustedInput | null {
+  private inputOf(caller: Caller): TrustedInput | null {
     const current = this.current
     if (caller.kind !== 'window' || caller.role !== 'trusted' || current === null || current.window.isDestroyed()) return null
-    return current.delay
+    return current.input
   }
 
   // The trusted window, if one is open

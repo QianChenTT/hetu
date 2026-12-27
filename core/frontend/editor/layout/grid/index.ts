@@ -2,12 +2,13 @@
 import type { Arrangement, Key, Node } from './types.ts'
 import { EDITOR } from './types.ts'
 import { arrangementOf, has, stamped } from './tree.ts'
+export type { Room, SizeOf } from './fit.ts'
 export * from './types.ts'
 export { fit, rankOrder, windowSize } from './fit.ts'
 export { drop, joinIn, onBorder, zoneAt } from './drop.ts'
 export { showView } from './show-view.ts'
-export { join, leavesOf, pick, reorder, shelve, shelveWindow, tabsOf, tidy, windowOf, windowsOf } from './tree.ts'
-export { startLayout, type Arriving } from './start.ts'
+export { has, join, leavesOf, pick, reorder, shelve, shelveWindow, tabsOf, tidy, windowOf, windowsOf } from './tree.ts'
+export { inOrder, startLayout, type Arriving } from './start.ts'
 export { keepDrawn, unheld } from './kept-sizes.ts'
 export { keepWaiting, regrow, shelveForRoom } from './hold.ts'
 export { fits, verdictOf } from './verdict.ts'
@@ -43,6 +44,7 @@ export function markUsed(arrangement: Arrangement, key: Key): Arrangement {
   return { ...arrangement, recent: stamped(arrangement.recent, key) }
 }
 
-function placed(arrangement: Arrangement, key: Key): boolean {
+// Whether the arrangement holds the view at all, in a window or waiting
+export function placed(arrangement: Arrangement, key: Key): boolean {
   return has(arrangement.root, key) || arrangement.shelf.some(w => w.key === key)
 }

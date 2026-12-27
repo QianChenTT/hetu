@@ -42,7 +42,8 @@ describe('the stage the package is built from', () => {
     expect(await readdir(stage)).toEqual(['app'])
     const app = await files(path.join(stage, 'app'))
     expect(app.filter(file => !file.startsWith('frontend/'))).toEqual([DOOR_FILE, NOTICES_FILE, 'editor-preload.js', 'main.js', 'package.json', 'trusted-preload.js', 'utility.js', 'workers-preload.js'].sort())
-    expect(app.filter(file => file.startsWith('frontend/')).every(file => /^frontend\/(editor|trusted|workers)\/[\w.-]+\.(html|css|js)$/.test(file))).toBe(true)
+    // Pages, sheets and scripts, and beside the editor page its faces with their licences
+    expect(app.filter(file => file.startsWith('frontend/') && !/^frontend\/(editor|trusted|workers)\/[\w.-]+\.(html|css|js)$/.test(file) && !/^frontend\/editor\/fonts\/[\w-]+\.(woff2|txt)$/.test(file))).toEqual([])
     expect(app.filter(file => /node_modules|\.map$|\.tsx?$|(^|\/)log\//.test(file))).toEqual([])
   })
 

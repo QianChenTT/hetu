@@ -11,13 +11,16 @@ import type { ExecGrant, ExecView, GrantedItem, GrantsSnapshot } from '../../api
 import type { Plugin, StateStore } from '../boot/header.ts'
 import { clear, clearFailedOnce, clearStartMarker, folders, stage, swapIn } from './folders.ts'
 import { plan, type Node } from './graph.ts'
-import { MAX_PENDING, Requests, type RequestAnswer } from './requests.ts'
+import { type Asking, MAX_PENDING, Requests, type RequestAnswer } from './requests.ts'
 import type { Staging } from './header.ts'
 import { readPlugin, type Read } from './verify.ts'
 import { PluginsInventory } from './inventory.ts'
 import type { Classed } from './classes.ts'
 import { type UpdateOutcome, type Known, isOne, isModule, refused, placeOf, toggled } from './base.ts'
 import { bare } from '../lib/bare.ts'
+
+// A plugin an install wrote: the bytes, its new entry and the one it replaced
+type Written = { id: string, read: Read, entry: Plugin, before: Plugin | undefined }
 
 // The changes: the queue of held requests, applying a change the human confirmed or that narrows and the staged
 // updates, each written through the state store
@@ -32,7 +35,7 @@ export abstract class PluginsChanges extends PluginsInventory {
   // A security request from a window, which the security view decides. The router has checked the caller is a window.
   // A revoke naming one session's field is taken as the revoke of its client, so its record names what it revokes
   // An install is checked against its staging first, so no Confirm is drawn for what wouldn't install
-  request(input: unknown, from: Caller): Promise<RequestAnswer> {
+  request(input: unknown, from: Asking): Promise<RequestAnswer> {
     const parsed = changeSchema.safeParse(input)
     if (!parsed.success) return Promise.reject({ code: 'invalid' })
     // A widen to a role another plugin holds could never apply, so no Confirm asks for it
@@ -45,7 +48,7 @@ export abstract class PluginsChanges extends PluginsInventory {
     return this.requests.request(change, from)
   }
 
-  protected async installRequest(change: Extract<Change, { kind: 'plugin.install' }>, from: Caller): Promise<RequestAnswer> {
+  protected async installRequest(change: Extract<Change, { kind: 'plugin.install' }>, from: Asking): Promise<RequestAnswer> {
     this.stagingOf(change)
     await this.noUnapproved(change)
     return this.requests.request(change, from)
@@ -271,6 +274,21 @@ export abstract class PluginsChanges extends PluginsInventory {
     return this.pumped()
   }
 
+  // Holds these plugins stopped until none of them runs, then moves them to their new bytes, ran naming those that ran. A
+  // restart the human asks for during the wait can start old bytes again, so what runs is read after each wait. move
+  // runs in the step that finds none running, never after an await, so no old bytes start between the two
+  protected async onceStopped(plugins: readonly Known[], move: (ran: ReadonlySet<Known>) => void): Promise<void> {
+    const ran = new Set<Known>()
+    for (;;) {
+      const live = plugins.filter(k => k.live !== null)
+      if (live.length === 0) return move(ran)
+      for (const k of live) ran.add(k)
+      for (const k of plugins) k.held = { kind: 'held', state: 'stopped', reason: 'update' }
+      this.replan()
+      await this.pumped()
+    }
+  }
+
   // A running plugin stops while what it keeps is cleared, then starts again as a new incarnation
   protected async stoppedWhile<T>(k: Known, work: () => Promise<T>): Promise<T> {
     const running = k.live !== null
@@ -487,8 +505,9 @@ export abstract class PluginsChanges extends PluginsInventory {
   // changed in the staging since answer stale. Each is classed as the Confirm showed it before anything is written.
   // Every one is written beside the plugin folder first, so a write that fails there changes nothing. Then each goes
   // into the plugin folder with its entry written last. One write then allows every build. A failure between leaves
-  // entries whose builds nothing allows, refused unsigned, so none of them runs. A plugin replaced stops and starts on
-  // its new bytes as an update does and a new one is known from the bytes written. The staging goes either way
+  // entries whose builds nothing allows, refused unsigned, so none of them runs. A plugin replaced stops before that
+  // write, which hands the gate the new grants, and starts on its new bytes as an update does. A new one is known from
+  // the bytes written. The staging goes either way
   protected async install(change: Extract<Change, { kind: 'plugin.install' }>, confirm: boolean): Promise<void> {
     try {
       await this.installNow(change, confirm)
@@ -527,17 +546,23 @@ export abstract class PluginsChanges extends PluginsInventory {
       throw err
     }
     const builds: { old: string | null, next: string }[] = []
-    for (const [i, { id, read, classed }] of taken.entries()) {
-      const before = this.installedEntry(id)
-      await swapIn(this.dataDir, id, dirs[i]).catch(async (err: unknown) => {
-        // A copy not yet swapped in that can't be cleared stays in staging, which nothing reads, the swap's error goes up
-        for (const dir of dirs.slice(i)) await clear(dir).catch(() => {})
-        throw err
-      })
-      const entry = classed.own!.entry!
-      await this.writeClassed(id, classed, true)
-      builds.push({ old: before?.contentHash ?? null, next: entry.contentHash })
-      this.landed(id, read, entry, before)
+    const written: Written[] = []
+    try {
+      for (const [i, { id, read, classed }] of taken.entries()) {
+        const before = this.installedEntry(id)
+        await swapIn(this.dataDir, id, dirs[i]).catch(async (err: unknown) => {
+          // A copy not yet swapped in that can't be cleared stays in staging, which nothing reads, the swap's error goes up
+          for (const dir of dirs.slice(i)) await clear(dir).catch(() => {})
+          throw err
+        })
+        const entry = classed.own!.entry!
+        await this.writeClassed(id, classed, true)
+        builds.push({ old: before?.contentHash ?? null, next: entry.contentHash })
+        written.push({ id, read, entry, before })
+      }
+    } finally {
+      // Those written before a write that failed too, so each is judged by the entry on disk
+      await this.takeOver(written)
     }
     const named = new Set(Object.values(this.state.plugins).map(entry => entry.contentHash))
     const gone = new Set(builds.flatMap(({ old }) => (old === null || named.has(old) ? [] : [old])))
@@ -551,22 +576,28 @@ export abstract class PluginsChanges extends PluginsInventory {
     this.replan()
   }
 
-  // A plugin the install wrote, known from the bytes written: a new one as a scan finds it, one that runs held stopped
-  // so it stops and starts again on the new bytes, its cache cleared when the version moved
-  protected landed(id: string, read: Read, entry: Plugin, before: Plugin | undefined): void {
-    const k = this.known.get(id)
-    if (k === undefined || k.from !== 'folder' || k.live === null) {
-      this.know(id, 'folder', folders.plugins(this.dataDir, id), read, entry)
-      this.checked(id, 'folder', read, entry.contentHash, false)
-    } else {
-      k.held = { kind: 'held', state: 'stopped', reason: 'update' }
-      k.entry = entry
-      k.read = read
-    }
-    if (before !== undefined && before.version !== entry.version) {
-      void this.clearSpace('cache', id).catch(() => this.note('fault', { plugin: id, step: 'cache' }))
-      this.known.get(id)!.previousVersion = before.version
-    }
+  // The plugins the install wrote take over from what ran under their ids. Each one known is held stopped and keeps the
+  // entry it runs on until none of them runs, so a call made in a stop grace is judged by the plugin's own grants. All
+  // stay held until the gate has the new grants. The cache of one whose version moved is cleared
+  protected async takeOver(written: readonly Written[]): Promise<void> {
+    const replaced = written.flatMap(({ id }) => this.known.get(id) ?? [])
+    await this.onceStopped(replaced, ran => {
+      for (const { id, read, entry, before } of written) {
+        const k = this.known.get(id)
+        if (k !== undefined && ran.has(k)) {
+          k.entry = entry
+          k.read = read
+        } else {
+          this.know(id, 'folder', folders.plugins(this.dataDir, id), read, entry)
+          this.checked(id, 'folder', read, entry.contentHash, false)
+        }
+        const now = this.known.get(id)!
+        now.held = { kind: 'held', state: 'stopped', reason: 'update' }
+        if (before === undefined || before.version === entry.version) continue
+        void this.clearSpace('cache', id).catch(() => this.note('fault', { plugin: id, step: 'cache' }))
+        now.previousVersion = before.version
+      }
+    })
   }
 
   // ---- staged updates
@@ -646,7 +677,7 @@ export abstract class PluginsChanges extends PluginsInventory {
     const { read } = staged
     const old = k.entry
     const to = read.manifest!.version
-    const landing = await this.landing(id, 'plugin.updated', { plugin: id, from: old.version, to })
+    const landing = await this.landing('plugin.updated', { plugin: id, from: old.version, to })
     if (landing === 'lost') throw new Error('the update record did not land')
     // The bytes that were hashed go in, staged again from memory, never the folder they were read from, which may have
     // changed while the Confirm waited. That folder goes once applied, when it sits in hetu's own staging
@@ -657,16 +688,13 @@ export abstract class PluginsChanges extends PluginsInventory {
     const change = this.classes('update', id, { ...old, version: to, contentHash: read.hash! }, confirm)
     const entry = change.own!.entry!
     await this.writeClassed(id, change, true)
-    if (k.live !== null) {
-      await this.stopForChange(k)
-    }
-    if (old.version !== to) {
-      await this.clearSpace('cache', id).catch(() => this.note('fault', { plugin: id, step: 'cache' }))
-      k.previousVersion = old.version
-    }
-    k.entry = entry
-    k.read = read
-    k.place = placeOf('folder')
+    await this.onceStopped([k], () => {
+      k.entry = entry
+      k.read = read
+      k.place = placeOf('folder')
+      if (old.version !== to) k.previousVersion = old.version
+    })
+    if (old.version !== to) await this.clearSpace('cache', id).catch(() => this.note('fault', { plugin: id, step: 'cache' }))
     await this.allowBuild(old.contentHash, entry.contentHash)
     if (k.held?.reason === 'update') k.held = null
     this.bump(true)

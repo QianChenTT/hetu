@@ -64,7 +64,7 @@ const textsIn = async (folder: string, files: readonly string[]) =>
   Object.fromEntries(await Promise.all(files.map(async file => [file, await readFile(path.join(folder, file), 'utf8')] as const)))
 
 // Waits until hetu agrees with itself and matches one of the models, then reads each note's file and the bin's. A
-// failure's first line stays agree's own, which a public log may print, and the differences from the first model follow
+// failure's first line stays agree's own, and the differences from the first model follow
 async function awaitMatch({ instance, bin }: Real, ...models: [Model, ...Model[]]): Promise<void> {
   let matched = models[0]
   await agree(instance, {

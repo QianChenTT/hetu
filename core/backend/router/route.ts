@@ -2,7 +2,7 @@ import { coreTopic, roleActions, type EventAction } from '../../api/actions.ts'
 import { answer as answerSchema, calleeRefusalCodes, VERSION, type Caller } from '../../api/envelope.ts'
 import { frozen } from '../../api/plain.ts'
 import type { PluginInfo } from '../../api/policy-jobs.ts'
-import type { Served } from './header.ts'
+import type { Press, Served } from './header.ts'
 import { no, newId, isOne, keyOf, field, whoOf, topicsOf, joinTopics, type Context, type Send, type Way, type Pending, type Writable, type Target, type Kind } from './context.ts'
 import { charge, admitted, stop, result, thrown, finish, early, callOf, liveOf, revoke } from './open-calls.ts'
 import { judge, judgeAll, judgeDelivery, askable, provide, setScope } from './provide.ts'
@@ -45,7 +45,7 @@ async function run(c: Context, pending: Pending, target: Target, args: unknown, 
   }
   // 6 route, then 7 to 10 by the route
   if (target.kind === 'action' || target.kind === 'served') {
-    return serve(c, pending, c.served.get(target.part), args, target.kind === 'action' && target.spec.live === true)
+    return serve(c, pending, c.served.get(target.part), args, target.kind === 'action' && target.spec.live === true, kind.kind === 'action' ? kind.press : undefined)
   }
   if (target.kind === 'provider') return provide(c, pending, target.provider, args, kind)
   if (target.kind === 'role') return role(c, pending, args)
@@ -109,14 +109,14 @@ function replayMaximized(c: Context, caller: Caller, topics: readonly string[]):
 }
 
 // 6 route to a part handed in, then 10 perform by it. An action that names a live call goes on only while that call
-// is open and was delivered on the caller's own way. The part gets a view of it
-async function serve(c: Context, pending: Pending, served: Served | undefined, args: unknown, names: boolean): Promise<void> {
+// is open and was delivered on the caller's own way. The part gets a view of it, and the press the floor took
+async function serve(c: Context, pending: Pending, served: Served | undefined, args: unknown, names: boolean, press: Press | undefined): Promise<void> {
   if (served === undefined) return finish(c, pending, no('unavailable'))
   const named = names ? pending.way.delivered.get(field(args, 'call') as string) : undefined
   if (names && (named === undefined || named.done)) return finish(c, pending, no('invalid'))
   let given: unknown
   try {
-    given = await served(callOf(pending, args, named === undefined ? undefined : liveOf(named)))
+    given = await served(callOf(pending, args, named === undefined ? undefined : liveOf(named), press))
   } catch (err) {
     return thrown(c, pending, null, 'perform', err)
   }

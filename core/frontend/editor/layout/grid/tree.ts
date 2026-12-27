@@ -245,6 +245,9 @@ export function sidePlace(node: Node, key: Key): Place | undefined {
   if (child.kind !== 'leaf') return sidePlace(child, key)
   const row = node.axis === 'row'
   const named = (sibling: Node) => {
+    // The note never leaves, so a part that holds it is named by it. One named by another window never held it
+    const note = pathTo(sibling, EDITOR)
+    if (note !== null) return note.length > 0 ? { near: EDITOR, up: note.length } : { near: EDITOR }
     let up = 0
     let first = sibling
     while (first.kind === 'split') { first = first.children[0]; up++ }
@@ -284,6 +287,32 @@ export function besideUp(node: Node, target: Key, up: number, what: Key | Leaf, 
     ? inserted(parent, first ? index : index + 1, index, added)
     : { ...parent, children: parent.children.map((child, k): Node => k === index ? split(axis, first ? [added, inner] : [inner, added]) : child) }
   return tidy(replacedAt(node, parentPath, next))
+}
+
+// Put `what` along a run of windows that stand side by side: the one at `near` and those next to it that `joins` takes, only the
+// ones after it with `onward`. Where the run is only some of a split's children they become a part of their own, so nothing
+// beside them is spanned
+export function besideRun(node: Node, near: Key, joins: (part: Node) => boolean, what: Key | Leaf, axis: Axis, first: boolean, onward = false): Node {
+  const path = pathTo(node, near)
+  if (path === null) return node
+  for (let up = 0; ; up++) {
+    const at = path.slice(0, path.length - up)
+    const parentPath = at.slice(0, -1)
+    const parent = at.length === 0 ? null : splitAt(node, parentPath)
+    if (parent === null || parent.axis === axis) return besideUp(node, near, up, what, axis, first)
+    const { children } = parent
+    let from = at[at.length - 1]!
+    let to = from
+    while (!onward && from > 0 && joins(children[from - 1]!)) from--
+    while (to < children.length - 1 && joins(children[to + 1]!)) to++
+    if (from === 0 && to === children.length - 1) continue
+    if (from === to) return besideUp(node, near, up, what, axis, first)
+    const sizes = children.map((_, i) => sizeAt(parent, i))
+    const run = split(parent.axis, children.slice(from, to + 1), sizes.slice(from, to + 1))
+    const part = split(axis, first ? [fresh(what), run] : [run, fresh(what)])
+    const next = split(parent.axis, [...children.slice(0, from), part, ...children.slice(to + 1)], [...sizes.slice(0, from), null, ...sizes.slice(to + 1)])
+    return tidy(replacedAt(node, parentPath, next))
+  }
 }
 
 // Put `key` as a column at the tree's left or right edge, spanning the whole height. In a row split it joins that row, else

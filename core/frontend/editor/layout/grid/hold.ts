@@ -38,13 +38,14 @@ export function keepWaiting(arrangement: Arrangement, waiting: readonly Key[], s
 }
 
 // The room grew: each view waiting on the shelf for room comes back, highest ranked first, to the place it left, when it fits
-// with no other view pushed out and the note keeping its reading size. Returns the views that came back
-export function regrow(arrangement: Arrangement, sizeOf: SizeOf, room: Room, options: Options = {}): { arrangement: Arrangement, back: Key[] } {
+// with no other view pushed out and the note keeping its reading size. Only the views `may` allows are tried, the `most`
+// highest ranked of them, as each costs a fit or two. Returns the views that came back
+export function regrow(arrangement: Arrangement, sizeOf: SizeOf, room: Room, options: Options = {}, may: (key: Key) => boolean = () => true, most = Infinity): { arrangement: Arrangement, back: Key[] } {
   const rank = rankOrder(arrangement, sizeOf, options)
-  const held = arrangement.shelf.filter(each => each.by === 'room')
+  const held = arrangement.shelf.filter(each => each.by === 'room' && may(each.key))
   const tabbed = new Set(held.filter(each => each.place?.edge === 'tab').map(each => each.key))
   // Those with a side of their own first, so a window stands before its other tabs look for it
-  const waiting = held.map(each => each.key).sort(rank).reverse().sort((a, b) => Number(tabbed.has(a)) - Number(tabbed.has(b)))
+  const waiting = held.map(each => each.key).sort(rank).reverse().slice(0, most).sort((a, b) => Number(tabbed.has(a)) - Number(tabbed.has(b)))
   let next = arrangement
   const back: Key[] = []
   for (const key of waiting) {

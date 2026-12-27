@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Caller } from '../api/envelope.ts'
+import { defaultLimits } from '../api/limits.ts'
 import { createHeartbeat } from '../backend/heartbeat/heartbeat.ts'
 import {
   cleanup, entryFor, fakeExec, fakeHistory, fakeLuoshu, filesFor, harness, reasonOf, stateOf, tick, until, workerManifest, type Files,
@@ -173,6 +174,43 @@ describe('a crash', () => {
   })
 })
 
+describe('a plugin slow to start', () => {
+  // A wait that leaves the fake clock where it is, which vitest's own waits move
+  const turns = async (holds: () => boolean) => {
+    while (!holds()) await new Promise(resolve => setImmediate(resolve))
+  }
+  // Only the timers are fake, so 30 s of waiting costs a test nothing
+  const slow = async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const made = await harness({
+      folder: { mapper: worker('mapper') }, entries: { mapper: signed() }, behave: { mapper: { ready: false } },
+      limits: { readyMs: defaultLimits.readyMs },
+    })
+    const started = made.pluginsManager.start()
+    await turns(() => stateOf(made.pluginsManager, 'mapper') === 'starting')
+    return { made, started }
+  }
+  afterEach(() => { vi.useRealTimers() })
+
+  it('comes up when it is ready after 12 s', async () => {
+    const { made, started } = await slow()
+    vi.advanceTimersByTime(12_000)
+    expect(stateOf(made.pluginsManager, 'mapper')).toBe('starting')
+    made.runtime.half('mapper').ready()
+    await turns(() => stateOf(made.pluginsManager, 'mapper') === 'ready')
+    await started
+  })
+
+  it('counts as crashed once 30 s passed with no ready', async () => {
+    const { made, started } = await slow()
+    vi.advanceTimersByTime(29_999)
+    expect(stateOf(made.pluginsManager, 'mapper')).toBe('starting')
+    vi.advanceTimersByTime(1)
+    expect([stateOf(made.pluginsManager, 'mapper'), reasonOf(made.pluginsManager, 'mapper')]).toEqual(['crashed', 'start-timeout'])
+    await started
+  })
+})
+
 describe('a dead incarnation', () => {
   it('is refused: a timed out worker\'s late ready counts for nothing and its port reaches nothing', async () => {
     const made = await harness({
@@ -341,6 +379,63 @@ describe('restarts', () => {
     await expect(made.pluginsManager.serve(call('watchdog.stop', { plugin: 'alpha' }))).rejects.toEqual({ code: 'unavailable' })
     await expect(made.pluginsManager.serve(call('core.stop', { plugin: 'alpha' }))).resolves.toBe(null)
     expect(stateOf(made.pluginsManager, 'alpha')).toBe('stopped')
+  })
+})
+
+describe('a requirement lost and back while another stop holds the pump (EP-46.8)', () => {
+  // zoo's stop is the pump's to wait for until the test ends it, so nothing behind it stops or starts meanwhile
+  const held = async (tagger: { ready: boolean }) => {
+    const made = await harness({
+      folder: {
+        mapper: worker('mapper'), tagger: worker('tagger', { requires: ['mapper'] }), summary: worker('summary', { requires: ['tagger'] }), zoo: worker('zoo'),
+      },
+      entries: { mapper: signed(), tagger: signed(), summary: signed(), zoo: signed() },
+      behave: { tagger, zoo: { stopped: false } },
+      limits: { readyMs: FAKE_ANSWER, stopGraceMs: FAKE_ANSWER },
+    })
+    void made.pluginsManager.start()
+    await until(() => stateOf(made.pluginsManager, 'zoo') === 'ready' && stateOf(made.pluginsManager, 'tagger') === (tagger.ready ? 'ready' : 'starting'))
+    if (tagger.ready) await until(() => stateOf(made.pluginsManager, 'summary') === 'ready')
+    else await until(() => made.runtime.half('tagger').got('init').length === 1)
+    const stopping = human(made, 'core.stop', 'zoo')
+    await until(() => made.runtime.half('zoo').got('stop').length === 1)
+    return { made, free: async () => {
+      made.runtime.half('zoo').crash()
+      await stopping
+    } }
+  }
+
+  it.each([
+    ['still starting', false],
+    ['ready', true],
+  ])('stops a plugin that was %s and starts it again once the requirement is ready', async (_was, ready) => {
+    const behave = { ready }
+    const { made, free } = await held(behave)
+    made.runtime.half('mapper').crash()
+    await until(() => stateOf(made.pluginsManager, 'tagger') === 'waiting')
+    const restarting = human(made, 'core.restart', 'mapper')
+    expect(made.runtime.half('tagger').got('stop')).toEqual([])
+    behave.ready = true
+    await free()
+    await restarting
+    await until(() => stateOf(made.pluginsManager, 'summary') === 'ready')
+    expect(stateOf(made.pluginsManager, 'tagger')).toBe('ready')
+    expect(made.pluginsManager.plugin('tagger')?.incarnation).toBe(2)
+    expect(made.link.events('plugin.stopped').find(fields => fields.plugin === 'tagger')).toMatchObject({ incarnation: 1, reason: 'dependency:mapper:crashed' })
+    expect(made.runtime.half('tagger', 2).got('init')[0]).toMatchObject({ deps: { mapper: 'ready' }, lastStop: 'dependency:mapper:crashed' })
+  })
+
+  it('stops a plugin switched off and on again meanwhile and starts it again', async () => {
+    const { made, free } = await held({ ready: true })
+    await made.pluginsManager.apply({ kind: 'plugin.off', plugin: 'tagger' })
+    expect(stateOf(made.pluginsManager, 'tagger')).toBe('stopping')
+    await made.pluginsManager.apply({ kind: 'plugin.on', plugin: 'tagger' })
+    expect(made.runtime.half('tagger').got('stop')).toEqual([])
+    await free()
+    await until(() => stateOf(made.pluginsManager, 'summary') === 'ready')
+    expect(stateOf(made.pluginsManager, 'tagger')).toBe('ready')
+    expect(made.pluginsManager.plugin('tagger')?.incarnation).toBe(2)
+    expect(made.link.events('plugin.stopped').find(fields => fields.plugin === 'tagger')).toMatchObject({ incarnation: 1, reason: 'off' })
   })
 })
 
