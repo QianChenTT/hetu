@@ -122,7 +122,13 @@ describe('the note\'s tones', () => {
     // None is hidden from this in a rule within a rule, and the tones are the sheet's
     expect(rules.filter(({ selector }) => selector.includes(';') || selector.includes('&'))).toEqual([])
     expect(css).not.toMatch(/--t\d+\s*:/)
-    for (const [name, tone] of [['second', 't70'], ['second-on-highlight', 't70']]) expect(note.match(new RegExp(`--${name}:.*`, 'g'))).toEqual([`--${name}: var(--hetu-color-editor-${name}, var(--${tone}));`])
+    // The colors a tone gives way to are set for the whole note once, and nowhere else but by the note's own rules below
+    const named = rules.filter(({ selector }) => !selector.includes('.cm-')).flatMap(({ selector, body }) => [...body.matchAll(/(--(?:second|second-on-highlight|on-highlight)):\s*([^;]*);?/g)].map(([, property, value]) => [selector, property, value]))
+    expect(named).toEqual([
+      ['.editor', '--second', 'var(--hetu-color-editor-second, var(--t70))'],
+      ['.editor', '--second-on-highlight', 'var(--hetu-color-editor-second-on-highlight, var(--t70))'],
+      ['.editor', '--on-highlight', 'var(--i)'],
+    ])
     // Text on a highlight is told its color by each rule that gives one and by no other, and second rank within one is too
     expect(drawn.filter(({ property }) => property === '--second')).toEqual([{ selector: '.cm-hetu-highlight', property: '--second', value: 'var(--second-on-highlight)' }])
     const told = drawn.filter(({ property }) => property === '--on-highlight')
