@@ -1,5 +1,5 @@
 import { ChangeSet, Text } from '@codemirror/state'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Mark } from '../api/editor.ts'
 import { CORE_KEYS, RESERVED_KEYS } from '../api/keys.ts'
 import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.ts'
@@ -2032,5 +2032,33 @@ describe('an edit while the human composes', () => {
     await settle()
     await settle()
     expect(alpha.answered(n)).toMatchObject({ ok: true, result: { version: 1 } })
+  })
+})
+
+// A plugin's own reach goes ahead of the checks of notes waiting before it, so the recheck after a change of grants can
+// be done before a check asked earlier is answered
+describe('a call still waiting on its note\'s check as its item is taken back', () => {
+  it('draws no mark once ui.decoration went, though the recheck found none to clear', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      const held: Reach = { read: ['a.md'], verbs: ['ui.decoration'] }
+      const reach = { alpha: held }
+      const { core, drawer, notes } = started(reach)
+      // Past the burst, so what alpha asks from here waits its turn
+      const link = (drawer as unknown as { link: CoreLink }).link
+      for (let n = 0; n < 600; n++) void link.call('gate.reach', { plugin: 'alpha', path: `x${n}.md` })
+      const alpha = port()
+      drawer.connect('alpha', 1, alpha.port)
+      await vi.advanceTimersByTimeAsync(50)
+      alpha.port.onmessage?.({ data: JSON.stringify({ v: 1, kind: 'call', id: 1, verb: 'editor.decorate', args: { instance: 'n1', version: 0, set: 's', marks: [{ kind: 'hide', from: 0, to: 5 }] } }) })
+      await vi.advanceTimersByTimeAsync(0)
+      reach.alpha = { read: ['a.md'], verbs: [] }
+      core.event('core.security')
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(alpha.sent.find(message => message.kind === 'reply')).toMatchObject({ id: 1, ok: false, refusal: { code: 'not-granted' } })
+      expect(notes[0]!.marks.size).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

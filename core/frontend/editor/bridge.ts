@@ -666,13 +666,13 @@ export class Drawer {
         return { instances: listed }
       }
       case 'editor.read': {
-        const instance = await this.reached(plugin, call.args.instance, needs.edit)
+        const instance = await this.reached(plugin, call.args.instance, needs)
         const text = instance.text()
         this.spend(conn, 0, text.length)
         return { text, version: instance.versions.version, selection: instance.selection() }
       }
       case 'editor.decorate': {
-        const instance = await this.reached(plugin, call.args.instance, needs.edit)
+        const instance = await this.reached(plugin, call.args.instance, needs)
         const { set, marks } = call.args
         // The plugin's sets on this note with this one replaced, held to the caps across sets
         const sets = new Map(conn.sets.get(instance.id) ?? [])
@@ -693,7 +693,7 @@ export class Drawer {
         const { selection } = call.args
         const asked = selection === undefined ? null : conn.answering
         if (selection !== undefined) conn.answering = null
-        const instance = await this.reached(plugin, call.args.instance, needs.edit)
+        const instance = await this.reached(plugin, call.args.instance, needs)
         let changes: ChangeSet
         try {
           changes = ChangeSet.fromJSON(call.args.changes)
@@ -757,16 +757,17 @@ export class Drawer {
     while (instance.composing() || this.composeHold.holds(instance.id)) {
       if (await this.composeHold.wait(plugin, instance.id, since) === 'throttled') throw new Refusal('throttled')
       if (needs.ui !== null && !(await this.reachOf(plugin)).verbs.includes(needs.ui)) throw new Refusal('not-granted')
-      if (await this.reached(plugin, instance.id, needs.edit) !== instance) throw new Refusal('not-found')
+      if (await this.reached(plugin, instance.id, needs) !== instance) throw new Refusal('not-found')
     }
   }
 
-  // The open instance, once the plugin reads its note and, for an edit, holds ui.edit on it
-  private async reached(plugin: string, id: string, edit: boolean): Promise<Instance> {
+  // The open instance, once the plugin reads its note, for an edit holds ui.edit on it and still holds the verb's ui item:
+  // its own reach goes ahead of this check, so the recheck after a take-back may be done, with nothing left to clear it
+  private async reached(plugin: string, id: string, { edit, ui }: VerbNeeds): Promise<Instance> {
     const instance = this.find(id)
     if (instance === undefined) throw new Refusal('not-found')
     const reach = await this.reachOf(plugin, instance.path)
-    if (!this.readsWith(reach, instance) || (edit && !reach.edit)) throw new Refusal('not-granted')
+    if (!this.readsWith(reach, instance) || (edit && !reach.edit) || (ui !== null && !reach.verbs.includes(ui))) throw new Refusal('not-granted')
     // The note may have closed while the core answered
     if (this.find(id) !== instance) throw new Refusal('not-found')
     return instance
