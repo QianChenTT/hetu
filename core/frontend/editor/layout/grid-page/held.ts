@@ -28,7 +28,7 @@ export class Held {
   private settledAs = standing(this.now)
   // The views running then
   private ran: ReadonlySet<Key> = new Set()
-  // The views that waited on the shelf while running. They go on waiting until the window grows, closed and opened again or
+  // The views that waited while running, on the shelf or in the tree with no window. They go on waiting until the window grows, closed and opened again or
   // not
   private waited: ReadonlySet<Key> = new Set()
   // Whether nothing was stored that reads and the person arranged nothing since, so the start layout stands
@@ -59,8 +59,9 @@ export class Held {
     this.settledAs = standing(arrangement)
   }
 
-  // Views came or went, or the room is known: the arrangement worked out anew from the one with every view in its place
-  settle(seen: Seen): void {
+  // Views came or went, or the room is known: the arrangement worked out anew from the one with every view in its place.
+  // queued is what the last fit left with no window
+  settle(seen: Seen, queued: readonly Key[] = []): void {
     const { views, room, sizeOf } = seen
     if (this.fresh) {
       const recent = this.now.recent
@@ -74,8 +75,8 @@ export class Held {
     const from: Arrangement = { ...this.withAbsent, recent, ...(held === undefined ? {} : { held }) }
     const arrangement = shelveForRoom(from, absentFrom(from, views))
     const stands = new Set(leavesOf(this.now.root))
-    const shelved = this.now.shelf.map(each => each.key).filter(key => this.ran.has(key))
-    this.waited = new Set([...[...this.waited].filter(key => !stands.has(key)), ...shelved])
+    const waiting = [...this.now.shelf.map(each => each.key), ...queued].filter(key => this.ran.has(key))
+    this.waited = new Set([...[...this.waited].filter(key => !stands.has(key)), ...waiting])
     this.now = arrived({ ...seen, arrangement, fitted: fit(arrangement, sizeOf, room, seen.options()) }, key => !this.waited.has(key))
     this.settledAs = standing(this.now)
     this.ran = new Set(views.keys())

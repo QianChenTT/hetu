@@ -82,7 +82,7 @@ export class GridPage {
       const waits = new Set(this.waiting())
       if (shown.waiting.some(({ key }) => !waits.has(key)) || waited.some(key => !waits.has(key))) this.moves.forget()
     }
-    if (moved || was.width === 0) this.settle()
+    if (moved || was.width === 0) this.settle(shown.fitted.queued)
     else this.redraw()
   }
 
@@ -91,8 +91,8 @@ export class GridPage {
     return [...this.held.now.shelf.map(each => each.key), ...this.stand().fitted.queued]
   }
 
-  private settle(): void {
-    if (this.loaded && this.room.width > 0) this.held.settle(this.seen())
+  private settle(queued: readonly Key[] = []): void {
+    if (this.loaded && this.room.width > 0) this.held.settle(this.seen(), queued)
     this.redraw()
   }
 

@@ -1,10 +1,13 @@
-// A view brought back from the queue by best fit, since the screen has changed meanwhile: what is kept as it leaves, and the
-// place it gets when it returns. Exactly where it was if nothing changed around it, back among the tabs it stood with, else the
-// drop place that the real fit scores best, else a tab of the nearest window. No DOM, no saving
+// A view brought back from the queue by the person, since the screen has changed meanwhile: what is kept as it leaves, and the
+// place it gets when it returns. Back among the tabs it stood with, else where it stood (where-it-stood.ts) while a window it
+// stood beside is there again and no other loses its room, else the drop place that the real fit scores best, else a tab of the
+// nearest window. No DOM, no saving
 import type { Arrangement, Box, Edge, Fitted, Key, Node, Options, Side, Size, Was } from './types.ts'
-import { DIVIDER, EDITOR, EDITOR_SIZE } from './types.ts'
-import { lay, type Room, type SizeOf } from './fit.ts'
-import { besideUp, has, join, pathTo, replacedAt, splitAt, stamped, tabsOf, tidy, windowFor, windowOf, windowsOf } from './tree.ts'
+import { DIVIDER, EDITOR, EDITOR_SIZE, MAX_SPLIT_DEPTH, MAX_WINDOWS } from './types.ts'
+import { hasRoomForAll, lay, type Room, type SizeOf } from './fit.ts'
+import { shelveForRoom } from './hold.ts'
+import { besideUp, depthOf, has, join, pathTo, replacedAt, splitAt, stamped, tabsOf, tidy, windowFor, windowOf, windowsOf } from './tree.ts'
+import { regrouped, whereItStood } from './where-it-stood.ts'
 
 // What makes one place better than another, lowest score wins
 export const WEIGHTS = {
@@ -97,8 +100,6 @@ function target({ keys, was, side }: Coming, { fitted, room, sizeOf }: Asked): B
   return { x: side === 'left' ? 0 : room.width - width, y: 0, width, height: room.height }
 }
 
-const depth = (node: Node): number => (node.kind === 'leaf' ? 0 : 1 + Math.max(...node.children.map(depth)))
-
 // The new window given its px along the split it went into. Beside the note the others keep theirs and the note gives, in a
 // split without it the window it was cut from gives what the new one takes
 function sized(root: Node, coming: Coming, want: Box, before: Fitted): Node {
@@ -126,23 +127,56 @@ function sized(root: Node, coming: Coming, want: Box, before: Fitted): Node {
   return replacedAt(root, parentPath, { ...parent, sizes })
 }
 
-// Every tree a window can be put into: beside each window and each split above it, on each side, in tree order
-function places(root: Node, coming: Coming): Node[] {
+// How many places are laid out and scored, as each costs a fit and a tree of many windows has thousands. Past it a place far
+// from where the window was goes unseen, which its distance would rarely have let win
+export const MOST_PLACES = 96
+// How many windows are tried for a tab when no place is left, each a fit too
+const MOST_JOINS = 16
+
+type Spot = { near: Key, up: number, edge: Edge, away: number }
+
+// The trees a window can be put into: beside each window and each split above it, on each side, the sides nearest to where it
+// was, in tree order
+function places(root: Node, coming: Coming, want: Box, fitted: Fitted): Node[] {
+  const boxes = boxesOf(fitted)
+  const goal = { x: want.x + want.width / 2, y: want.y + want.height / 2 }
+  const spots: Spot[] = []
+  // Each part of the tree once, named by its first window, with the box round what it draws
+  const walk = (node: Node): { first: Key, up: number, box: Box | null } => {
+    const own = node.kind === 'leaf' ? { first: node.key, up: 0, box: boxes.get(node.key) ?? null } : node.children.map(child => walk(child))
+      .reduce((all, each, i) => ({ ...(i === 0 ? { first: each.first, up: each.up + 1 } : all), box: round(all.box, each.box) }), { first: '' as Key, up: 0, box: null as Box | null })
+    const { first, up, box } = own
+    if (box !== null) {
+      for (const edge of SIDES) {
+        const x = edge === 'left' ? box.x : edge === 'right' ? box.x + box.width : box.x + box.width / 2
+        const y = edge === 'top' ? box.y : edge === 'bottom' ? box.y + box.height : box.y + box.height / 2
+        spots.push({ near: first, up, edge, away: Math.hypot(x - goal.x, y - goal.y) })
+      }
+    }
+    return own
+  }
+  walk(root)
+  const tried = new Set([...spots].sort((a, b) => a.away - b.away).slice(0, MOST_PLACES))
   const leaf = windowFor(coming.keys, coming.shown)
   const seen = new Set<string>()
   const found: Node[] = []
-  for (const near of windowsOf(root)) {
-    for (let up = 0; up <= depth(root); up++) {
-      for (const edge of SIDES) {
-        const next = tidy(besideUp(root, near.key, up, leaf, edge === 'left' || edge === 'right' ? 'row' : 'column', edge === 'left' || edge === 'top'))
-        const shape = JSON.stringify(next)
-        if (seen.has(shape)) continue
-        seen.add(shape)
-        found.push(next)
-      }
-    }
+  for (const spot of spots) {
+    if (!tried.has(spot)) continue
+    const { near, up, edge } = spot
+    const next = tidy(besideUp(root, near, up, leaf, edge === 'left' || edge === 'right' ? 'row' : 'column', edge === 'left' || edge === 'top'))
+    const shape = JSON.stringify(next)
+    if (seen.has(shape)) continue
+    seen.add(shape)
+    found.push(next)
   }
   return found
+}
+
+// The box round two, either of which may draw nothing
+function round(a: Box | null, b: Box | null): Box | null {
+  if (a === null || b === null) return a ?? b
+  const [x, y] = [Math.min(a.x, b.x), Math.min(a.y, b.y)]
+  return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y }
 }
 
 // The room the other windows lose, the note's aside
@@ -170,14 +204,16 @@ function placedBy(arrangement: Arrangement, root: Node, coming: Coming): Arrange
   return {
     ...arrangement,
     root,
-    shelf: arrangement.shelf.filter(each => !coming.keys.includes(each.key)),
+    shelf: regrouped(arrangement, coming.keys[0]!).filter(each => !coming.keys.includes(each.key)),
     folded: arrangement.folded.filter(key => !coming.keys.includes(key)),
     recent: stamped(arrangement.recent, coming.shown),
   }
 }
 
 export function returnTo(coming: Coming, asked: Asked): Returned {
-  const { arrangement, fitted, room, sizeOf, options } = asked
+  const { fitted, room, sizeOf, options } = asked
+  // What waits in the tree for room goes on waiting on the shelf, as at any act, so only what is on screen is tried
+  const arrangement = shelveForRoom(asked.arrangement, fitted.queued)
   const want = target(coming, asked)
   const centre = (box: Box) => ({ x: (box.x + box.width / 2) / room.width, y: (box.y + box.height / 2) / room.height })
   // The note keeps its least, or what it has when it is under that already
@@ -185,6 +221,7 @@ export function returnTo(coming: Coming, asked: Asked): Returned {
   const least = { width: Math.min(EDITOR_SIZE.width!.min!, note?.width ?? 0), height: Math.min(EDITOR_SIZE.height!.min!, note?.height ?? 0) }
   // A place is out when it folds or queues another window or takes the note under its least
   const judged = (next: Arrangement): Fitted | null => {
+    if (windowsOf(next.root).length > MAX_WINDOWS || depthOf(next.root) > MAX_SPLIT_DEPTH || !hasRoomForAll(next, sizeOf, room)) return null
     const { fitted: after, overflow } = lay(next, sizeOf, room, options)
     const now = after.windows.get(EDITOR)
     if (overflow || now === undefined || now.width < least.width - 0.5 || now.height < least.height - 0.5) return null
@@ -206,8 +243,23 @@ export function returnTo(coming: Coming, asked: Asked): Returned {
     if (box !== undefined) return { ok: true, arrangement: opened, landing: box, how: 'tabs' }
   }
 
+  // With no old neighbour on screen its place is where theirs leads
+  const stands = ({ beside }: Was) => Object.values(beside).flat().some(key => has(arrangement.root, key))
+  const stood = whereItStood(arrangement.root, arrangement.shelf, coming.keys[0]!, true)
+  if (stood !== null) {
+    const whole = tidy(join(stood, coming.keys[0]!, coming.keys.slice(1), undefined, coming.shown))
+    // One whose size nobody kept takes what its kind does
+    const next = placedBy(arrangement, coming.was === undefined ? whole : sized(whole, coming, want, fitted), coming)
+    const after = judged(next)
+    const box = after?.windows.get(coming.shown)
+    const { was } = coming
+    if (after != null && box !== undefined && (was === undefined || !stands(was) || neighbours(was, besideOf(after, coming.shown)) > 0)) {
+      return { ok: true, arrangement: next, landing: box, how: 'same-spot' }
+    }
+  }
+
   let best: { score: number, arrangement: Arrangement, landing: Box } | null = null
-  for (const place of places(arrangement.root, coming)) {
+  for (const place of places(arrangement.root, coming, want, fitted)) {
     const next = placedBy(arrangement, sized(place, coming, want, fitted), coming)
     const after = judged(next)
     const box = after?.windows.get(coming.shown)
@@ -233,7 +285,7 @@ export function returnTo(coming: Coming, asked: Asked): Returned {
   const goal = centre(want)
   const near = [...fitted.windows, ...fitted.strips].filter(([key]) => key !== EDITOR)
     .sort(([, a], [, b]) => Math.hypot(centre(a).x - goal.x, centre(a).y - goal.y) - Math.hypot(centre(b).x - goal.x, centre(b).y - goal.y))
-  for (const [key] of near) {
+  for (const [key] of near.slice(0, MOST_JOINS)) {
     const root = join(arrangement.root, key, coming.keys, undefined, coming.shown)
     const next = placedBy(arrangement, root, coming)
     const own = windowOf(root, coming.shown)!
