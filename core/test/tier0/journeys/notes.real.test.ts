@@ -89,6 +89,43 @@ describe('a note\'s life on the driven build', () => {
     await instance.quit()
   })
 
+  // EP-23.25: a machine that stalls between a press in Files and what the editor page hears of it. The page asks main
+  // for its last press before it takes a frame's focus for a theft, and gives focus back should the answer come late, so
+  // main's words may come at any pace, held here all alike as a stall holds them. Focus that comes past the 500 ms a
+  // press counts goes to the note's title, where the text and Delete meant for Files change no note
+  it.for([
+    { stalled: 'Files takes the press 600 ms late', files: 600, main: 0 },
+    { stalled: 'main tells the page 80 ms late', files: 0, main: 80 },
+  ])('keeps focus out of the note after the first open when $stalled', async ({ files, main }, context) => {
+    const instance = await start(context, { seeded: true })
+    const editor = await instance.editor()
+    await step(instance, state => (state.files?.rows?.length ?? 0) > 0)
+    await (await explorer(editor)).evaluate(ms => window.addEventListener('mousedown', () => {
+      const end = Date.now() + ms
+      while (Date.now() < end) { /* Files' thread held */ }
+    }, { capture: true, once: true }), files)
+    await instance.app.evaluate(({ webContents }, ms) => {
+      const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
+      const send = contents.send.bind(contents)
+      contents.send = (channel, ...args) => {
+        if (ms > 0) setTimeout(() => { if (!contents.isDestroyed()) send(channel, ...args) }, ms)
+        else send(channel, ...args)
+      }
+    }, main)
+    const opened = await openFromFiles(instance, editor, WELCOME)
+    if (files === 0) {
+      await focusStaysInFiles(instance, editor, opened)
+      await instance.quit()
+      return
+    }
+    const text = current(opened)!.text
+    await instance.frameKeys(['x', 'Delete'])
+    const typed = await readState(instance)
+    expect(typed.editors.filter(each => each.focused), focusWords(typed, (await explorer(editor)).url(), null)).toEqual([])
+    expect(current(typed)!.text).toBe(text)
+    await instance.quit()
+  })
+
   // Search reads every note once it starts, so its hit is waited for past agree's few seconds. The hit's row opens the
   // note to the front as the human's open
   it('finds a note whose path has a space in Search and opens it from its row', async context => {
