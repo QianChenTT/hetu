@@ -16,6 +16,7 @@ const COPY_DOWN = { ...DOWN, shiftKey: true }
 const ADD = { key: 'Enter', metaKey: true }
 const DELETE_LINE = { key: 'k', metaKey: true, shiftKey: true }
 const INDENT = { key: ']', metaKey: true }
+const OUTDENT = { key: 'Tab', shiftKey: true }
 const COMMENT = { key: '/', metaKey: true }
 const SWAP = { key: 't', ctrlKey: true }
 
@@ -42,6 +43,8 @@ const CHANGES: [string, string, KeyboardEventInit, string][] = [
   ['a title is copied up with its underline', 'Ti|tle\n===\nb', COPY_UP, 'Ti|tle\n===\nTitle\n===\nb'],
   ['a title is copied down with its underline', 'Ti|tle\n===\nb', COPY_DOWN, 'Title\n===\nTi|tle\n===\nb'],
   ["a line added at a title comes below its underline", 'Ti|tle\n===\nb', ADD, 'Title\n===\n|\nb'],
+  ['a line added at the last line of a longer title comes below its underline', 'long\nti|tle\n===\nb', ADD, 'long\ntitle\n===\n|\nb'],
+  ["a line added with a selection that ends at a title's start comes below its underline", 'a[b\n]Title\n===\nb', ADD, 'ab\nTitle\n===\n|\nb'],
   ['a title deleted goes with its underline', 'a\n\nTi|tle\n===\nb', DELETE_LINE, 'a\n\n|b'],
   ['the last title deleted goes with its underline', 'a\n\nTi|tle\n===', DELETE_LINE, 'a\n|'],
   ['a line moved past a rule drawn there', 'a|\n***\nb', DOWN, '***\na|\nb'],
@@ -118,6 +121,19 @@ describe('a key that changes lines beside hidden ones', () => {
     await it.put(12)
     await it.press(DELETE_LINE)
     expect(it.text()).toBe('> body')
+  })
+
+  it("keeps a line one hide covers together with the start of the line deleted", async () => {
+    const it = await at('top\nSECRET\ndd sh|own\nend', () => [{ kind: 'hide', from: 4, to: 14 }])
+    await it.press(DELETE_LINE)
+    expect(it.text()).toBe('top\nSECRET\ndd shown\nend')
+  })
+
+  it('moves no part of a code block back a step where its fences are hidden with their indent', async () => {
+    const before = 'a\n  ```\n  co\n[  de\n  ```\n  b]'
+    const it = await at(before, () => [{ kind: 'hide', from: 2, to: 7, group: 'code', edge: 'open' }, { kind: 'hide', from: 18, to: 23, group: 'code', edge: 'close' }])
+    await it.press(OUTDENT)
+    expect(it.now()).toBe(before)
   })
 
   it("deletes the note's first line, whose line break is hidden with footnotes below it", async () => {
