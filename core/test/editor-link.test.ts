@@ -108,14 +108,14 @@ describe('events the window missed past its credits', () => {
   // EP-19.82: what plugins make the window ask shares one rate with the human's own calls, and the core drops what is over
   describe('past what the window may send in a second', () => {
     const rate = defaultLimits.messagesPerSecond
-    type Sent = { action: string, plugin: string | undefined, path: string | undefined, at: number }
+    type Sent = { action: string, plugin: string | undefined, at: number }
     function linked() {
       vi.useFakeTimers()
       const sent: Sent[] = []
       const link = new CoreLink({
         send: message => {
-          const { action, args } = message as { action: string, args?: { plugin?: string, path?: string } }
-          sent.push({ action, plugin: args?.plugin, path: args?.path, at: performance.now() })
+          const { action, args } = message as { action: string, args?: { plugin?: string } }
+          sent.push({ action, plugin: args?.plugin, at: performance.now() })
         },
         listen: () => {},
       })
@@ -198,74 +198,6 @@ describe('events the window missed past its credits', () => {
       await vi.advanceTimersByTimeAsync(100)
       expect(sent.filter(one => one.plugin === 'beta')).toHaveLength(2)
       link.ended('nobody')
-    })
-
-    // What the link sent of the plugin's since from, a frame or a check, as fast as its turns come
-    async function turns(sent: Sent[], from: number, plugin = 'alpha') {
-      await vi.advanceTimersByTimeAsync(10_000)
-      return sent.slice(from).filter(one => one.plugin === plugin).map(one => one.action)
-    }
-
-    it('sends a plugin\'s frame ahead of its access checks that wait, in the turn that was theirs', async () => {
-      const { sent, ask } = linked()
-      ask('alpha', 500)
-      ask('beta', 100)
-      ask('alpha', 1, 'editor.frame')
-      const { length } = sent
-      await vi.advanceTimersByTimeAsync(40)
-      expect(sent.slice(length, length + 4).map(one => `${one.plugin} ${one.action}`)).toEqual(['alpha editor.frame', 'beta gate.reach', 'alpha gate.reach', 'beta gate.reach'])
-    })
-
-    it('sends a plugin\'s own reach, which its views wait for, ahead of its checks of notes too', async () => {
-      const { link, sent, ask } = linked()
-      ask('alpha', 500)
-      void link.call('gate.reach', { plugin: 'alpha' })
-      void link.call('editor.frame', { plugin: 'alpha', frame: 'f' })
-      const { length } = sent
-      await vi.advanceTimersByTimeAsync(10_000)
-      const after = sent.slice(length)
-      expect([after[0], after[2]].map(one => `${one!.action} ${one!.path}`)).toEqual(['gate.reach undefined', 'editor.frame undefined'])
-    })
-
-    it('sends a check between any two frames that went ahead, so asking for frames without end holds up no check for good', async () => {
-      const { sent, ask } = linked()
-      ask('alpha', 403)
-      const { length } = sent
-      ask('alpha', 900, 'editor.frame')
-      expect((await turns(sent, length)).slice(0, 6)).toEqual(['editor.frame', 'gate.reach', 'editor.frame', 'gate.reach', 'editor.frame', 'gate.reach'])
-    })
-
-    it('lets a frame ahead only while a check of a note is first in line', async () => {
-      const { sent, ask } = linked()
-      ask('alpha', 400)
-      const { length } = sent
-      ask('alpha', 1, 'editor.viewKeys')
-      ask('alpha', 1)
-      ask('alpha', 1, 'editor.frame')
-      expect(await turns(sent, length)).toEqual(['editor.viewKeys', 'editor.frame', 'gate.reach'])
-    })
-
-    it('then lets it past all that waits behind that check too', async () => {
-      const { sent, ask } = linked()
-      ask('alpha', 400)
-      const { length } = sent
-      ask('alpha', 1)
-      ask('alpha', 1, 'editor.frameGone')
-      ask('alpha', 1, 'editor.viewKeys')
-      ask('alpha', 1, 'editor.frame')
-      expect(await turns(sent, length)).toEqual(['editor.frame', 'gate.reach', 'editor.frameGone', 'editor.viewKeys'])
-    })
-
-    it('keeps what a plugin\'s views wait for in the order asked among itself', async () => {
-      const { link, sent, ask } = linked()
-      ask('alpha', 500)
-      for (const frame of ['a', 'b']) {
-        void link.call('gate.reach', { plugin: 'alpha' })
-        void link.call('editor.frame', { plugin: 'alpha', frame })
-      }
-      const { length } = sent
-      await vi.advanceTimersByTimeAsync(10_000)
-      expect(sent.slice(length).filter(one => one.path === undefined).map(one => one.action)).toEqual(['gate.reach', 'editor.frame', 'gate.reach', 'editor.frame'])
     })
 
     it('holds nothing back at a normal pace', () => {

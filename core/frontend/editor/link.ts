@@ -31,17 +31,9 @@ const PUMP_MS = 20
 // What opening a note asks the core: its read, its drafts under each of their keys and their list
 export const OPEN_CALLS = 8
 
-// What a waiting call is to its plugin's views: one they wait for, its own reach and a frame's URL, or a check of a note
-type Kind = 'view' | 'check' | 'other'
-
-function kindOf(action: string, path: unknown): Kind {
-  if (action === 'gate.reach') return path === undefined ? 'view' : 'check'
-  return action === 'editor.frame' ? 'view' : 'other'
-}
-
-// A turn waiting for room: the kind of the call it sends, none for one asked by turn(), what it costs of the room and what
-// it does once it has it or can't wait
-type Turn = { kind?: Kind, cost: number, go: () => void, refuse: () => void }
+// A turn waiting for room: whether it is one asked by turn(), what it costs of the room and what it does once it has it or
+// can't wait
+type Turn = { open: boolean, cost: number, go: () => void, refuse: () => void }
 
 export class CoreLink {
   private readonly bridge: WindowBridge
@@ -52,8 +44,6 @@ export class CoreLink {
   private readonly budget = newBudget()
   // By the plugin that caused them, each served one in turn, so one that asks much holds up its own alone
   private readonly waiting = new Map<string, Turn[]>()
-  // The plugins whose last turn went to what a view waits for
-  private readonly viewed = new Set<string>()
 
   constructor(bridge: WindowBridge) {
     this.bridge = bridge
@@ -74,9 +64,9 @@ export class CoreLink {
     if (options.onBehalf !== undefined) message.onBehalf = options.onBehalf
     if (!PLUGINS.has(action)) this.bridge.send(message)
     else {
-      const { plugin, path } = (args ?? {}) as { plugin?: unknown, path?: unknown }
+      const { plugin } = (args ?? {}) as { plugin?: unknown }
       this.paced(options.by ?? (typeof plugin === 'string' ? plugin : ''), {
-        kind: kindOf(action, path), cost: 1, go: () => this.bridge.send(message), refuse: () => this.settle(id, { ok: false, refusal: { code: 'throttled' } }),
+        open: false, cost: 1, go: () => this.bridge.send(message), refuse: () => this.settle(id, { ok: false, refusal: { code: 'throttled' } }),
       })
     }
     return answered
@@ -85,17 +75,17 @@ export class CoreLink {
   // Room for work a plugin or a start causes that makes about cost calls which look like the human's, as opening a note
   // does. False when too much of that one's waits already
   turn(plugin: string, cost: number): Promise<boolean> {
-    return new Promise(resolve => this.paced(plugin, { cost, go: () => resolve(true), refuse: () => resolve(false) }))
+    return new Promise(resolve => this.paced(plugin, { open: true, cost, go: () => resolve(true), refuse: () => resolve(false) }))
   }
 
   // The plugin ended, so the turns it waits for come to nothing. The page's own calls about it go on
   ended(plugin: string): void {
     const own = this.waiting.get(plugin)
     if (own === undefined) return
-    const calls = own.filter(turn => turn.kind !== undefined)
+    const calls = own.filter(turn => !turn.open)
     if (calls.length > 0) this.waiting.set(plugin, calls)
     else this.waiting.delete(plugin)
-    for (const turn of own) if (turn.kind === undefined) turn.refuse()
+    for (const turn of own) if (turn.open) turn.refuse()
   }
 
   private paced(plugin: string, turn: Turn): void {
@@ -113,26 +103,12 @@ export class CoreLink {
     return spend(this.budget, performance.now(), cost, PACE, BURST)
   }
 
-  // Which of a plugin's takes its turn: the first. When that is a check of a note, what its views wait for goes ahead of it
-  // and of all else waiting before it, or they stay blank until each open note was checked. Never two turns running, so a
-  // plugin asking for frames without end still has its checks sent. What it passes may be a frame gone, which only ends
-  // that URL's token in main once the frame is already out of the page
-  private next(plugin: string, own: Turn[]): number {
-    if (own[0]!.kind !== 'check' || this.viewed.has(plugin)) return 0
-    return Math.max(0, own.findIndex(turn => turn.kind === 'view'))
-  }
-
-  // What waits as far as there is room, one of each plugin's in turn and each plugin's in the order it was asked, what
-  // its views wait for aside
+  // What waits as far as there is room, one of each plugin's in turn and each plugin's in the order it was asked
   private pump(): void {
     for (const [plugin, own] of this.waiting) {
-      const at = this.next(plugin, own)
-      if (!this.room(own[at]!)) break
+      if (!this.room(own[0]!)) break
       this.waiting.delete(plugin)
-      const [turn] = own.splice(at, 1)
-      if (turn!.kind === 'view') this.viewed.add(plugin)
-      else this.viewed.delete(plugin)
-      turn!.go()
+      own.shift()!.go()
       // Behind the others, which this loop comes to again
       if (own.length > 0) this.waiting.set(plugin, own)
     }
