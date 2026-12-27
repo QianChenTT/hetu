@@ -509,12 +509,12 @@ export class Notes extends DraftSpace {
     // It may be the text a save landed since replaced, hetu's own, so what the file holds now is asked
     if (this.reads.crossed(note.instance, sent)) return this.outside(path)
     if (note.dirty || note.saving !== null) {
-      // A clean text whose save is on its way is told unsaved too, so it is
-      if (!note.dirty) this.changed(note.instance)
       // Told now, so a replace held for an older version isn't told after it
       this.replaceAfterComposing.release(note.instance)
       note.told = read.version
-      return tellOutside(note, false, this.tell)
+      tellOutside(note, false, this.tell)
+      // A text whose save is on its way is told unsaved too, so it stays so once that save lands
+      return note.saving === null ? undefined : this.changed(note.instance)
     }
     const composing = this.editors.composing(note.instance)
     if (composing === null) return
