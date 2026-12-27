@@ -6,7 +6,7 @@ import { type DecorationSet, EditorView, type KeyBinding, keymap, ViewPlugin, ty
 import { markdownTakesHidden } from './list-marker.ts'
 import { blankedOut, blankHides, hullOf, near, type Piece, ruleOn, seenOn, type Spot, spotAt, widgetOn } from './hidden-text.ts'
 import { leaveQuote, likelyMarkers, quoteMarkers } from './quote.ts'
-import { bracketFrom, byCharacter, byElement, byWord, extendedTo, isForward, turnedTo, type KeyStep, type Step } from './steps.ts'
+import { bracketFrom, byCharacter, byElement, byWord, extendedTo, isForward, rowEnd, turnedTo, type KeyStep, type Step } from './steps.ts'
 import { aimsItself, type Delete, deleteOf, linesOf, replacedOn } from './unbound-deletes.ts'
 
 // The drawer's rules for text a plugin hid, the same for every plugin: the caret never rests inside it nor on a line
@@ -491,7 +491,9 @@ export function removeTo(state: EditorState, sets: Sets, forward: boolean, reach
     const line = state.doc.lineAt(at)
     const edge = forward ? line.to : line.from
     const end = reach === 'line' ? edge : reach
-    const other = at === edge ? beside : (forward ? end > at : end < at) ? end : charFrom(state, sets, at, forward)
+    const to = (forward ? end > at : end < at) ? end : charFrom(state, sets, at, forward)
+    // Within the line, as a widget over a line break draws two lines as one row
+    const other = at === edge ? beside : forward ? Math.min(to, edge) : Math.max(to, edge)
     spans.push({ from: Math.min(at, other), to: Math.max(at, other) })
   }
   const changes: { from: number, to: number }[] = []
@@ -504,7 +506,9 @@ export function removeTo(state: EditorState, sets: Sets, forward: boolean, reach
     if (at < to) changes.push({ from: at, to })
   }
   if (changes.length === 0) return null
-  return { changes, scrollIntoView: true, userEvent: forward ? 'delete.forward' : 'delete.backward' }
+  // On the side it came from, so the key pressed again at a row's start takes the row above, as in the browser's own fields
+  const caret = EditorSelection.cursor(state.changes(changes).mapPos(state.selection.main.head), forward ? 1 : -1)
+  return { changes, ...typeof reach === 'number' ? { selection: EditorSelection.create([caret]) } : {}, scrollIntoView: true, userEvent: forward ? 'delete.forward' : 'delete.backward' }
 }
 
 const setsOf = (view: EditorView): Sets => view.state.facet(hiddenText).map(read => read(view))
@@ -618,6 +622,12 @@ function typesOver({ data }: InputEvent, view: EditorView): boolean {
 
 const TYPES = new Set(['insertText', 'insertFromYank'])
 
+// To the start or the end of the caret's row, which in a wrapped line is not the line's
+const row = (forward: boolean) => (view: EditorView): boolean => {
+  const end = rowEnd(view, spotAt(setsOf(view), view.state.selection.main.head), forward)
+  return bound((state, sets) => removeTo(state, sets, forward, end))(view)
+}
+
 // A delete of the browser's that no key of the rules made, as the Edit menu's of a selection and the Mac's Shift+Delete. At a
 // caret with no hidden text, widget or table on the lines it may change it stays the browser's, and so does one of text an
 // input method chose itself
@@ -625,15 +635,14 @@ function deletes(event: InputEvent, view: EditorView): boolean {
   const act = deleteOf(event.inputType)
   if (act === undefined) return false
   const { forward, reach } = act
-  const { main } = view.state.selection
-  const { empty } = main
+  const { empty } = view.state.selection.main
   if (empty) {
     const lines = linesOf(view.state, act)
     if (aimsItself(view) || (lines !== null && near(setsOf(view), lines.from, lines.to).length === 0 && !replacedOn(view, lines))) return false
   }
   if (!empty || reach === 'char') return char(forward)(view)
-  const to = reach === 'row' ? view.moveToLineBoundary(main, forward).head : reach
-  return bound((state, sets) => removeTo(state, sets, forward, to))(view)
+  if (reach === 'row') return row(forward)(view)
+  return bound((state, sets) => removeTo(state, sets, forward, reach))(view)
 }
 
 // What the browser is about to do: text typed or put back by the Mac's Ctrl+Y over a selection, or a delete. A
@@ -748,7 +757,6 @@ const arrow = (forward: boolean, extend: boolean) => bound((state, sets) => move
 const stepKey = (right: boolean, step: KeyStep) => ({ run: steps(right, false, step), shift: steps(right, true, step) })
 const char = (forward: boolean) => bound((state, sets) => remove(state, sets, forward))
 const word = (forward: boolean) => bound((state, sets) => removeTo(state, sets, forward, 'word'))
-const line = (forward: boolean) => bound((state, sets) => removeTo(state, sets, forward, 'line'))
 
 // Every key CodeMirror moves by a step, deletes or selects all with, on the PC and on the Mac
 export const hiddenKeys: readonly KeyBinding[] = [
@@ -765,11 +773,11 @@ export const hiddenKeys: readonly KeyBinding[] = [
   { key: 'Delete', run: char(true) },
   { key: 'Mod-Backspace', mac: 'Alt-Backspace', run: word(false) },
   { key: 'Mod-Delete', mac: 'Alt-Delete', run: word(true) },
-  { mac: 'Mod-Backspace', run: line(false) },
-  { mac: 'Mod-Delete', run: line(true) },
+  { mac: 'Mod-Backspace', run: row(false) },
+  { mac: 'Mod-Delete', run: row(true) },
   { mac: 'Ctrl-h', run: char(false) },
   { mac: 'Ctrl-d', run: char(true) },
-  { mac: 'Ctrl-k', run: line(true) },
+  { mac: 'Ctrl-k', run: bound((state, sets) => removeTo(state, sets, true, 'line')) },
   { mac: 'Ctrl-Alt-h', run: word(false) },
   { mac: 'Ctrl-t', run: swapHere },
   { key: 'Mod-a', run: selectAll },
