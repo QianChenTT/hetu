@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest'
+import { Text } from '@codemirror/state'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Mark } from '../api/editor.ts'
 import { editorOn, pluginShaped } from './hidden-view.ts'
 
@@ -7,6 +8,10 @@ import { editorOn, pluginShaped } from './hidden-view.ts'
 // on a real view. Which text node a browser types into needs its own editing, so here only the place drawn for it is read
 
 const { note } = await editorOn('mac')
+// CodeMirror reads the platform as it loads, so after the line above
+const { drawnOf, hiddenSet, hiddenStyle } = await import('../frontend/editor/hidden-text.ts')
+
+afterEach(() => void vi.restoreAllMocks())
 
 // A note written with | where the caret is put, and read with it where it rests
 async function at(written: string, marks: (text: string) => Mark[] = pluginShaped) {
@@ -119,5 +124,28 @@ describe('the keys from a caret after the hidden marker of a block', () => {
       if (composed) expect(`${it.text().slice(before.length, from)}|${it.text().slice(from, to)}|`).toBe(taken.slice(0, taken.lastIndexOf('|') + 1))
       else expect(it.now()).toBe(after)
     }
+  })
+})
+
+// Counted by the text its patterns are given, since a clock says little on a busy machine
+describe('a line with thousands of hidden stretches', () => {
+  it.each([
+    ['quotes in an item', `-  ${'>'.repeat(10_000)}x`, 99],
+    ['quotes with spaces between them', `   ${'> '.repeat(5000)}x`, 99],
+    ['quotes before a fence that closes', `   ${'>'.repeat(10_000)}~~~`, 0],
+  ])('has its start read once for them all and places near it alone: %s', (_what, line, places) => {
+    const set = hiddenSet(Array.from({ length: 5000 }, (_, i) => hiddenStyle.range(3 + 2 * i, 4 + 2 * i)), Text.of([line]))
+    const exec = RegExp.prototype.exec
+    let read = 0
+    vi.spyOn(RegExp.prototype, 'exec').mockImplementation(function (this: RegExp, text) {
+      read += text.length
+      return exec.call(this, text)
+    })
+    let drawn = 0
+    drawnOf(set).between(0, line.length, (_from, _to, { spec }) => {
+      if (spec.widget !== undefined) drawn++
+    })
+    expect(read).toBeLessThan(5 * line.length)
+    expect(drawn).toBe(places)
   })
 })
