@@ -12,6 +12,9 @@ import { nightManifest } from './tier0/night-theme.ts'
 
 const css = (await readFile(path.join(import.meta.dirname, '..', 'frontend', 'editor', 'shell.css'), 'utf8')).replaceAll(/\/\*[^]*?\*\//g, '')
 
+// The sheet the tones are in
+const sheet = (await readFile(path.join(import.meta.dirname, '..', 'sdk', 'hetu.css'), 'utf8')).replaceAll(/\/\*[^]*?\*\//g, '')
+
 function declared(selector: string): Record<string, string> {
   const block = css.split(`\n${selector} {`)[1]!.split('\n}')[0]!
   return Object.fromEntries([...block.matchAll(/^\s*(--hetu-[a-z0-9-]+):\s*(.*);$/gm)].map(([, name, value]) => [name!, value!]))
@@ -76,8 +79,9 @@ describe('the note\'s tones', () => {
   const named = (property: string) => new RegExp(`^\\s*${property}:\\s*var\\((--hetu-color-[a-z-]+)\\);$`, 'm').exec(note)?.[1]
   // What .editor mixes from: its own two, else what it inherits from the layer, which are the theme's general two
   const pair = (colors: Record<string, string>) => [colors[named('--i') ?? '--hetu-color-fg']!, colors[named('--g') ?? '--hetu-color-bg']!] as const
+  const mixed = (ink: string, ground: string, part: number) => `#${[1, 3, 5].map(at => Math.round(part * Number.parseInt(ink.slice(at, at + 2), 16) + (1 - part) * Number.parseInt(ground.slice(at, at + 2), 16)).toString(16).padStart(2, '0')).join('')}`
   // The sheet's second rank: seven tenths of the ink over the ground
-  const tone = (ink: string, ground: string) => `#${[1, 3, 5].map(at => Math.round(0.7 * Number.parseInt(ink.slice(at, at + 2), 16) + 0.3 * Number.parseInt(ground.slice(at, at + 2), 16)).toString(16).padStart(2, '0')).join('')}`
+  const tone = (ink: string, ground: string) => mixed(ink, ground, 0.7)
 
   const themes: [string, Tokens][] = [
     ['text the ground\'s own color and a readable editor pair', { 'color-fg': '#101010', 'color-bg': '#101010', 'color-editor-fg': '#f0f0f0', 'color-editor-bg': '#101010' }],
@@ -92,5 +96,55 @@ describe('the note\'s tones', () => {
       expect([ink, ground], look).toEqual([colors['--hetu-color-editor-fg'], colors['--hetu-color-editor-bg']])
       expect(contrast(tone(ink, ground), ground), look).toBeGreaterThanOrEqual(MIN_CONTRAST)
     }
+  })
+
+  // What each rule for something in the note declares
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector!.trim(), body: body! }))
+  const drawn = rules.filter(({ selector }) => selector.includes('.cm-')).flatMap(({ selector, body }) => body.split(';').filter(each => each.includes(':')).map(each => {
+    const [property, ...value] = each.split(':')
+    return { selector, property: property!.trim(), value: value.join(':').trim() }
+  }))
+
+  // The pair, a tone of it or the link's color, which the theme's check holds
+  it('are all it is drawn in but for a link\'s, whatever property names the color', () => {
+    for (const kind of ['.cm-hetu-widget', '.cm-hetu-muted', '.cm-hetu-line-front', '.editor .cm-line.cm-hetu-line-quote']) expect(drawn.filter(({ selector, property }) => selector === kind && property === 'color')).toHaveLength(1)
+    // No color written out and no variable but the note's colors, its fonts and the height of its rows
+    const known = /var\(--(?:t5|t14|t70|hetu-color-editor-(?:fg|bg|link)|hetu-font-(?:title|editor)|R)\)|calc\(/g
+    // A name for a color can stand in these alone, so they hold the words for lines and nothing else
+    const colored = /color|background|border|outline|shadow|decoration|emphasis|rule|fill|stroke|image/
+    // And nothing makes one fainter than it is
+    const faint = /opacity|filter|mask|blend/
+    const plain = (value: string) => value.split(/\s+/).every(word => /^(?:|none|solid|dashed|dotted|wavy|underline|line-through|collapse|\d+(?:px)?)$/.test(word))
+    expect(drawn.filter(({ property, value }) => {
+      const rest = value.replaceAll(known, '')
+      return property.startsWith('--') || faint.test(property) || /#|[a-z-]\(/i.test(rest) || (colored.test(property) && !plain(rest))
+    })).toEqual([])
+    // None is hidden from this in a rule within a rule, and the tones are the sheet's
+    expect(rules.filter(({ selector }) => selector.includes(';') || selector.includes('&'))).toEqual([])
+    expect(css).not.toMatch(/--t\d+\s*:/)
+  })
+
+  const share = (name: string) => Number(new RegExp(`--${name}: color-mix\\(in srgb, var\\(--i\\) (\\d+)%, var\\(--g\\)\\);`).exec(sheet)![1]) / 100
+
+  // A widget nobody can see would still count as seen to the rules on hidden text. The second rank falls under 4.5 to 1
+  // where the pair is near it, to 2.2 at the lowest found, so what is held is that it always shows
+  it('keep the second rank apart from the ground and the fills under any pair the theme\'s check takes', () => {
+    let seed = 1965
+    const next = () => (seed = (seed * 1664525 + 1013904223) % 2 ** 32) / 2 ** 32
+    const any = () => `#${[0, 0, 0].map(() => Math.floor(next() * 256).toString(16).padStart(2, '0')).join('')}`
+    // The lowest a search of the pairs found, on the ground and on each fill, light on dark and dark on light
+    const pairs = [['#00fc05', '#bb0069'], ['#6e7868', '#ffffd1'], ['#0dfc69', '#b70087'], ['#527137', '#c2f878'], ['#a7d9bf', '#4d5c4f'], ['#7a7163', '#edffc2']]
+    while (pairs.length < 20_000) pairs.push([any(), any()])
+    let taken = 0
+    for (const [fg, bg] of pairs) {
+      const { variables, editorFallback } = themeStyle({ tokens: { 'color-editor-fg': fg!, 'color-editor-bg': bg! } })
+      if (editorFallback) continue
+      taken++
+      const [ink, ground] = [variables['--hetu-color-editor-fg']!, variables['--hetu-color-editor-bg']!]
+      for (const under of [0, share('t5'), share('t14')]) {
+        expect(contrast(mixed(ink, ground, share('t70')), mixed(ink, ground, under)), `${ink} on ${ground}, the fill ${under}`).toBeGreaterThan(2)
+      }
+    }
+    expect(taken).toBeGreaterThan(1000)
   })
 })

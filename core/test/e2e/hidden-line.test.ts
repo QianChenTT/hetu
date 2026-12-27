@@ -130,6 +130,41 @@ describe('a click near a line hidden whole', () => {
   })
 })
 
+// EP-19.73: hidden lines with an empty line between them show as its one row. A click there or an arrow took the caret to the
+// far end of the hidden text and the letter went into it
+describe('the empty line between two hidden blocks', () => {
+  const FRONT = '---\nt: x\n---\n'
+  const DEFINITIONS = '\n[^1]: a\n[^2]: b'
+  it.each([['at the start of the note', ''], ['below a line of text', 'top\n']])('takes the letter after a click left or right on its row and after an arrow, %s', async (_where, above) => {
+    const text = `${above}${FRONT}${DEFINITIONS}`
+    const row = above.length + FRONT.length
+    for (const way of ['left', 'right', 'ArrowDown', 'ArrowRight']) {
+      const { editor, folder, plugin } = await started(text, { marks: read })
+      expect(await (await plugin('marks')).marks([hide(above.length, row), { ...hide(row, text.length), group: 'definitions', edge: 'close' }])).toBe(null)
+      await caretAt(editor, 0)
+      if (way.startsWith('Arrow')) {
+        // From the end of the line above, or in place where there is none
+        await caretAt(editor, Math.max(above.length - 1, 0))
+        await editor.keyboard.press(way)
+      } else {
+        // The row drawn below the text above, the only one with none
+        const line = (await editor.locator('.editor:not([hidden]) .cm-line').last().boundingBox())!
+        expect(line.height).toBeGreaterThan(0)
+        await editor.mouse.click(way === 'left' ? line.x + 1 : line.x + line.width - 5, line.y + line.height / 2)
+      }
+      await settle(editor)
+      expect((await state(editor)).head, way).toBe(row)
+      await editor.keyboard.type('Z')
+      await settle(editor)
+      const typed = `${text.slice(0, row)}Z${text.slice(row)}`
+      expect(await doc(editor), way).toBe(typed)
+      await editor.keyboard.press('ControlOrMeta+s')
+      await until(async () => await onDisk(folder) === typed, 'the note on disk')
+      await cleanup()
+    }
+  })
+})
+
 describe('a line hidden whole that ends the note', () => {
   const RULE = 'Title\n---'
   it('is never left on by ArrowRight from the line above, and the key lands where the caret is', async () => {
@@ -178,10 +213,15 @@ describe('the keys that delete at a line hidden whole', () => {
   })
 })
 
-// The Edit menu's items as their roles run them, which press no key
-const menu = (app: ElectronApplication, item: 'selectAll' | 'delete') => app.evaluate(({ webContents }, item) => {
-  webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')![item]()
-}, item)
+// The Edit menu's Delete as its role runs it, which presses no key
+const menuDelete = (app: ElectronApplication) => app.evaluate(({ webContents }) => {
+  webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!.delete()
+})
+// Its Select All as a pick of the item runs it
+const menuSelectAll = (app: ElectronApplication) => app.evaluate(({ BrowserWindow, Menu }) => {
+  const window = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://editor/')!
+  Menu.getApplicationMenu()!.items.find(item => item.label === 'Edit')!.submenu!.items.find(item => item.label === 'Select All')!.click(undefined, window, window.webContents)
+})
 
 // EP-19.25: a selection beside a hidden block held it, so a letter over one character took the block too
 describe('a selection beside a hidden block', () => {
@@ -219,20 +259,44 @@ describe('a selection beside a hidden block', () => {
     expect(await doc(editor)).toBe(`xy${rest}`)
   })
 
-  it.each(['its key', 'the menu'])('goes with it by Select all from %s', async from => {
+  // The menu bar is macOS's alone
+  it.each(['its key', ...process.platform === 'darwin' ? ['the menu'] : []])('goes with it by Select all from %s', async from => {
     for (const removes of ['x', 'the menu']) {
       const { app, editor } = await beside()
       await caretAt(editor, 3)
-      if (from === 'the menu') await menu(app, 'selectAll')
+      if (from === 'the menu') await menuSelectAll(app)
       else await editor.keyboard.press('ControlOrMeta+a')
-      await settle(editor)
+      // The pick goes by way of main
+      await until(async () => (await state(editor)).head === text.length, 'the whole note selected')
       expect(await state(editor)).toEqual({ doc: text, anchor: 0, head: text.length })
-      if (removes === 'the menu') await menu(app, 'delete')
+      if (removes === 'the menu') await menuDelete(app)
       else await editor.keyboard.type(removes)
       await settle(editor)
       expect(await doc(editor)).toBe(removes === 'x' ? 'x' : '')
       await cleanup()
     }
+  })
+
+  // EP-19.67: only the part drawn was selected, from the note's start to the end of the window
+  it.skipIf(process.platform !== 'darwin')('goes with a long note by Select all from the menu, wherever the caret is and the note is scrolled to', async () => {
+    const long = `${Array.from({ length: 1500 }, (_, i) => `## Title ${i}`).join('\n')}\nend`
+    const { app, editor, folder, plugin } = await started(long, { marks: read })
+    expect(await (await plugin('marks')).marks(pluginShaped(long.slice(0, 2000)))).toBe(null)
+    for (const caret of [0, long.length / 2, long.length]) {
+      for (const scrolled of [0, 0.5]) {
+        await caretAt(editor, Math.round(caret))
+        await editor.locator('.editor:not([hidden]) .cm-scroller').evaluate((scroller, scrolled) => { scroller.scrollTop = scrolled * scroller.scrollHeight }, scrolled)
+        await settle(editor)
+        await menuSelectAll(app)
+        await until(async () => (await state(editor)).anchor !== Math.round(caret) || (await state(editor)).head !== Math.round(caret), 'a selection')
+        await settle(editor)
+        expect(await state(editor), `caret ${caret}, scrolled ${scrolled}`).toEqual({ doc: long, anchor: 0, head: long.length })
+      }
+    }
+    await editor.keyboard.type('x')
+    await settle(editor)
+    await editor.keyboard.press('ControlOrMeta+s')
+    await until(async () => await onDisk(folder) === 'x', 'the note on disk')
   })
 
   it('made with the mouse, past the end of the text, loses only what is seen', async () => {
@@ -282,7 +346,7 @@ describe('a selection beside a hidden block', () => {
         await compose(app, 'n')
         await compose(app, 'ni')
         await commit(app, 'ni')
-      } else if (act === 'menu') await menu(app, 'delete')
+      } else if (act === 'menu') await menuDelete(app)
       else await editor.keyboard.type('ni')
       await settle(editor)
       expect(await doc(editor), act).toBe(`${code.slice(0, end - before)}${put}\n\`\`\`\nafter`)
@@ -312,7 +376,7 @@ describe('a line selected with Shift and an arrow past a hidden line', () => {
         await compose(app, 'n')
         await compose(app, 'ni')
         await commit(app, 'ni')
-      } else if (act === 'the menu') await menu(app, 'delete')
+      } else if (act === 'the menu') await menuDelete(app)
       else if (act === 'type') await editor.keyboard.type('ni')
       else await editor.keyboard.press(act)
       await settle(editor)

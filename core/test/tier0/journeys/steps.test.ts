@@ -1,9 +1,23 @@
 import type { Page } from 'playwright'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Instance } from '../instance.ts'
-import { publicMessage } from '../public-report.ts'
+import { publicReport } from '../public-report.ts'
 import type { State } from '../state.ts'
-import { focusWords, rowOf, typeInView } from './steps.ts'
+import { focusWords, rowOf, typeInNote, typeInView } from './steps.ts'
+
+// The note's reads are handed out in turn, the last one again and again, to the real wait cut short
+const reads = vi.hoisted((): (State | Error)[] => [])
+// The wait's limit, short so a case that never lands fails at once, as its reads answer at once
+const wait = vi.hoisted(() => ({ within: 120 }))
+vi.mock('../state.ts', async importOriginal => {
+  const real = await importOriginal<typeof import('../state.ts')>()
+  const read = async () => {
+    const next = reads.length > 1 ? reads.shift()! : reads[0]!
+    if (next instanceof Error) throw next
+    return next
+  }
+  return { ...real, readState: read, agree: (_instance: Instance, options: object) => real.settle(read, { ...options, within: wait.within, hold: 0 }) }
+})
 
 // An editor window whose views are drawn in frames or from trees, and an instance telling how it was driven
 function made(framed: boolean, dropped: number[] = []) {
@@ -78,9 +92,74 @@ describe('the words for focus not in Files', () => {
     ['an older Files frame', { frame: `hetu://file-explorer.views/${ticket(2)}/dist/files.html` }, [], 'in another frame of file-explorer, the system has it in no window of hetu, hetu logged no frame.focus-taken'],
     ['a page of no plugin', { frame: 'about:blank' }, [], 'in a frame of no plugin, the system has it in no window of hetu, hetu logged no frame.focus-taken'],
     ['Files and the note', { frame: files, note: 'current' }, [], 'in Files for main and in the note in front for the page, the system has it in no window of hetu, hetu logged no frame.focus-taken'],
-  ])('name %s and reach a public log whole, with no text or path in them', (_, where, taken, words) => {
+  ])('name %s, with no text or path in them', (_, where, taken, words) => {
     const said = focusWords(state(where), files, taken === null ? null : [{ event: 'plugin.started', plugin: 'mcp' }, ...taken.map(plugin => ({ event: 'frame.focus-taken', plugin }))])
     expect(said).toBe(`D-746: focus is ${words}`)
-    expect(publicMessage(`AssertionError: ${said}: expected 'hetu://editor/' to be '${files}' // Object.is equality\n at x`)).toBe(said)
+  })
+})
+
+describe('typing into a note that does not land', () => {
+  const PATH = 'Private folder/Private title.md'
+  const HELD = 'private words /x/hetu/core/test/private.ts:1:1 '
+  const TYPED = 'SECRET1 '
+  const tab = 'Private folder/Private title.md'
+  // A saved note whose file holds other words, so the wait's own error carries its text and path
+  const note = (text: string | null, { instance = 'n1', disk = `private disk words ${PATH}` } = {}) => ({
+    title: tab, noteBar: null, menu: null, favorites: null, files: null, drawer: [],
+    editors: [{ instance, current: true, shown: true, focused: true, text }],
+    tabs: [{ instance, text: tab, title: tab }],
+    disk: { files: [PATH], texts: { [PATH]: disk } },
+    focus: { main: [{ url: 'hetu://editor/', focused: true, focusedFrame: 'hetu://editor/' }], pages: [] },
+  }) as unknown as State
+
+  const typing = (after: (State | Error)[], { frameRead = async (): Promise<null> => null, within = 120 } = {}) => {
+    wait.within = within
+    reads.splice(0, reads.length, note(HELD), ...after)
+    const editor = { locator: () => ({}), $: vi.fn(frameRead) }
+    const instance = { click: async () => {}, keys: async () => {}, press: async () => {}, editor: async () => editor, data: '/nowhere/private' }
+    return { editor, run: typeInNote(instance as unknown as Instance, editor as unknown as Page, TYPED) }
+  }
+  const failure = async (after: (State | Error)[], options?: Parameters<typeof typing>[1]) =>
+    typing(after, options).run.then(() => { throw new Error('it landed') }, (error: Error) => error)
+  const FOCUS = 'D-746: focus is in the editor page in the note in front, the system has it in the editor window, hetu logged no frame.focus-taken'
+
+  it.each<[string, State, string]>([
+    ['nothing', note(HELD), 'none of 8 characters'],
+    ['some', note(`${HELD}SEC`), 'the note grew by 3 of 8 characters'],
+    ['all of it, the places disagreeing', note(`${HELD}${TYPED}`), 'all 8 characters, but the wait gave up all the same'],
+    ['other keys', note(`${HELD}private!`), 'the note changed by 8 characters, not as the 8 typed'],
+    ['less than before', note('private'), 'the note changed by -40 characters, not as the 8 typed'],
+    ['another note in front', note(`private other ${TYPED}`, { instance: 'n2' }), 'another note is in front'],
+    ['a text that could not be read', note(null), 'the note could not be read'],
+  ])('says %s and where focus was, with no text or path in its line', async (_, state, amount) => {
+    const error = await failure([state])
+    const line = `the typed text did not land: ${amount}; ${FOCUS}`
+    expect(error.message).toBe(line)
+    const { lines } = publicReport({ testResults: [{ name: 'x/test/tier0/journeys/a.real.test.ts', status: 'failed', message: '', assertionResults: [{ fullName: 'a', title: 'a', status: 'failed', failureMessages: [error.stack!] }] }] } as never, false)
+    expect(lines).toContain(`    | Error: ${line}`)
+    expect(String(error.cause)).toContain(state.editors[0]!.instance === 'n1' && state.editors[0]!.text === `${HELD}${TYPED}` ? 'disagree' : 'the action never landed')
+  })
+
+  it('says the last read failed, keeping the count of the one before', async () => {
+    const error = await failure([note(`${HELD}SEC`), new Error(`${PATH} private`)])
+    expect(error.message).toBe(`the typed text did not land: the note grew by 3 of 8 characters, and the last read failed; ${FOCUS}`)
+  })
+
+  it('says no read finished when none did', async () => {
+    const error = await failure([new Error(`${PATH} private`)])
+    expect(error.message).toBe('the typed text did not land: no read of the note finished, and the last read failed')
+  })
+
+  it('still says how much landed when where focus was cannot be read', async () => {
+    const error = await failure([note(HELD)], { frameRead: async () => { throw new Error('private') } })
+    expect(error.message).toBe('the typed text did not land: none of 8 characters')
+  })
+
+  it('looks for nothing more when the text lands', async () => {
+    const landed = note(`${HELD}${TYPED}`, { disk: `${HELD}${TYPED}` })
+    // A limit no stall reaches: a pass answers at its third read whatever the limit
+    const { editor, run } = typing([landed], { within: 60_000 })
+    await expect(run).resolves.toMatchObject({ editors: landed.editors })
+    expect(editor.$).not.toHaveBeenCalled()
   })
 })

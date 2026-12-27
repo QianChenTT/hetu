@@ -101,7 +101,8 @@ export type OpenNote = {
   // isn't offered here again
   readonly answers: Draft[]
   // Its key may hold a draft that isn't the text in its tab: one not answered or one that couldn't be read. It is read
-  // and kept aside before the text is kept there and never deleted by a save
+  // and kept aside before the text is kept there and never deleted by a save. Always so for a gone tab, whose key is
+  // shared with others
   apart: boolean
   // The text of a save on its way, so the change event it makes isn't taken for someone else's, and the version it is made
   // over, which a read answered meanwhile may still hold

@@ -699,23 +699,22 @@ export class Notes extends DraftSpace {
     await this.inTurn(() => this.enlist([value.path]))
     const send = async () => {
       const { apart } = note
-      const held = apart ? await this.keptAt(note.key, value.path) : []
+      const held = apart ? (await this.keptAt(note.key, value.path))?.filter(each => stored === null || !sameDraft(each, stored) || this.ofAnother(note, each)) : []
       if (held === undefined) return refusedRead
       if (held.length > 0) {
         const set = await this.setAside(offerKey(note.key), held)
         if (!set.ok) return set
         if (note.draftFrom === note.key) note.draftFrom = offerKey(note.key)
       }
-      // The key is this tab's now, so another gone tab of the path keeps this text aside before it writes there
-      if (note.apart) for (const tab of this.opened.values()) if (tab !== note && tab.key === note.key) tab.apart = true
       const set = await this.link.call('storage.set', { key: note.key, value })
       if (!set.ok) return set
       // A Reload since left this text under the key as a draft of its own
       if (note.reloads === reloads) {
         note.stored = value
-        note.apart = false
+        // Tabs whose note left one path share a key, so a tab on it looks before its next write too
+        note.apart = note.key === note.goneKey
       }
-      // Its text from before, which that other tab or a move kept aside
+      // Its text from before, which another tab or a move kept aside
       if (apart && stored !== null) await this.answered(note, stored, offerKey(note.key))
       return set
     }
@@ -733,9 +732,9 @@ export class Notes extends DraftSpace {
   }
 
   // The newest by its time of the drafts under the note's own key, the one a tab kept when a note left this path and those
-  // kept aside for each, its own left out while it holds the text in its tab. Another tab can write a gone tab's key at any
-  // time, so that one reads it before each write until one of its own is there. The list takes the path, as a draft can be
-  // older than the list. With the text the note was just read with, its own draft of that text is none
+  // kept aside for each, its own left out while it holds the text in its tab. A gone tab's key is shared, so it is always
+  // read. The list takes the path, as a draft can be older than the list. With the text the note was just read with, its
+  // own draft of that text is none
   private async offerDraft(note: OpenNote, read?: string): Promise<void> {
     while (note.left.length > 0) await this.rekeyed(note)
     const { path } = note

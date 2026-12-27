@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
-import os from 'node:os'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { tempDir } from '../../core/test/temp-dir.ts'
 import { pageCopier } from './page-copy.ts'
 
 // One save fires several file system events on Windows, so the copy runs again before the last one is done. The stamp
@@ -21,7 +21,7 @@ async function save(file: string, text: string): Promise<void> {
 
 describe('the bench copying its page', () => {
   it('ends with the stamp of the newest content when copies overlap', async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), 'page-copy-'))
+    const root = await tempDir('page-copy-', { retry: true })
     const folders = { sdk: path.join(root, 'sdk'), editor: path.join(root, 'editor'), out: path.join(root, 'out'), stamp: path.join(root, 'stamp.ts') }
     for (const folder of [folders.sdk, folders.editor, folders.out]) await mkdir(folder)
     const copy = pageCopier(folders)
@@ -29,7 +29,8 @@ describe('the bench copying its page', () => {
     await writeFile(path.join(folders.editor, 'index.html'), 'first')
     await copy()
     const wrong: number[] = []
-    for (let round = 0; round < 1500; round++) {
+    // With the queue taken out of page-copy.ts a run of 200 rounds ends several of them wrong
+    for (let round = 0; round < 200; round++) {
       // Each save is followed by an event and a second event before the first copy is done
       const pending: Promise<void>[] = []
       for (let n = 0; n < 5; n++) {
@@ -45,7 +46,7 @@ describe('the bench copying its page', () => {
   }, 60_000)
 
   it('writes the same stamp for a touch that changes nothing', async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), 'page-copy-'))
+    const root = await tempDir('page-copy-', { retry: true })
     const folders = { sdk: path.join(root, 'sdk'), editor: path.join(root, 'editor'), out: path.join(root, 'out'), stamp: path.join(root, 'stamp.ts') }
     for (const folder of [folders.sdk, folders.editor, folders.out]) await mkdir(folder)
     await writeFile(path.join(folders.sdk, 'hetu.css'), 'a {}')
