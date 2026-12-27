@@ -648,7 +648,8 @@ describe('focus a frame took from a view its shortcut opened', () => {
 
   it('goes to the title and not the note after a wait that ended with a press on nothing, though the human was back in an input nobody saw', () => {
     for (const hidden of [false, true]) {
-      const { page, title, body, input, focus } = taken()
+      const { page, root, title, body, input, focus } = taken()
+      root.contains = at => [root, input].includes(at as Fake)
       focus.toTitle(true)
       if (hidden) {
         Object.assign(page, { visible: false, active: input })
