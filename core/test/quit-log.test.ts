@@ -99,6 +99,39 @@ describe('a quit while the log refuses writes', () => {
     expect(reopen).toHaveBeenCalledTimes(1)
   })
 
+  // The look answers in the second flush, after close, when an idle core lane has let go of what it held
+  it.each([
+    ['the quit\'s own look', () => {}],
+    ['a look due as the quit starts', () => log.lookAgain()],
+  ])('writes every record when %s works but outlasts the first flush', async (_, before) => {
+    await breaks()
+    await mend()
+    before()
+    const slow = log as unknown as { reopen(): Promise<unknown> }
+    const reopen = slow.reopen.bind(log)
+    const looks = vi.spyOn(slow, 'reopen').mockImplementation(async () => {
+      await new Promise(resolve => setTimeout(resolve, 700))
+      return reopen()
+    })
+    const start = performance.now()
+    expect(await quit(500)).toEqual(['flush: no answer in 500 ms'])
+    expect(performance.now() - start).toBeLessThan(1000 + 200)
+    expect(looks).toHaveBeenCalledTimes(1)
+    expect(await written()).toEqual(['security.request', 'audit.call', 'core.failed', 'security.withdrawn'])
+    expect(await log.verify()).toEqual({ ok: true })
+  })
+
+  it('keeps the order within each kind when more call records wait than one batch holds', async () => {
+    await breaks()
+    for (let ms = 2; ms <= 600; ms++) recording.call({ at: 0, caller: worker('search'), root: worker('search'), action: 'luoshu.read', code: null, ms, gate: 'on' }, false)
+    await mend()
+    expect(await quit()).toEqual([])
+    const lines = (await readFile(path.join(events(), 'events-1.jsonl'), 'utf8')).trimEnd().split('\n').map(line => JSON.parse(line) as { event: string, ms?: number })
+    expect(lines.filter(line => line.event !== 'audit.call').map(line => line.event)).toEqual(['security.request', 'core.failed', 'security.withdrawn'])
+    expect(lines.filter(line => line.event === 'audit.call').map(line => line.ms)).toEqual(Array.from({ length: 600 }, (_, i) => i + 1))
+    expect(await log.verify()).toEqual({ ok: true })
+  })
+
   it('looks no more and writes nothing with recording switched off', async () => {
     await breaks()
     off = true
