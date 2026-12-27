@@ -34,6 +34,15 @@ describe('the note bar', () => {
     })
   })
 
+  it('says an outside change of a note whose text couldn\'t be kept, promising no draft', () => {
+    expect(noteBar({ kind: 'outside', ...at, unkept: true })).toEqual({
+      text: 'This note changed outside hetu while it has unsaved text. Your text couldn\'t be kept as a draft', actions: ['reload', 'keep-mine'],
+    })
+    expect(noteBar({ kind: 'outside', ...at, clean: true, unkept: true })).toEqual({
+      text: 'This note changed outside hetu while you were typing. Your text couldn\'t be kept as a draft', actions: ['reload', 'keep-mine'],
+    })
+  })
+
   it('says a note hetu moved or removed can no longer be saved from its tab, and whether its text is kept', () => {
     expect(noteBar({ kind: 'gone', ...at, kept: true })).toEqual({
       text: 'This note was moved or deleted, so this tab can\'t save it. Your text is kept as a draft', actions: ['dismiss'],
