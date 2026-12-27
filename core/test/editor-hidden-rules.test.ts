@@ -298,18 +298,19 @@ describe('a line hidden whole, which has no place on screen for the caret (D-300
     for (const command of [wordBack, lineBack]) expect(press(note(footnotes, definitions, 4), command).doc.toString()).toBe('\n\n[^1]: a\n[^2]: b')
   })
 
-  // A selection's edges are trim's, so a step of Shift with an arrow takes the hidden line in and stops there, the line
-  // break past it left for the next step
-  it('is taken into a selection a step of Shift with an arrow at a time and deleted with it', () => {
+  // A step of Shift with an arrow takes the line break before the hidden line, which goes with no key while the line is
+  // left out, and the next takes the line in with the break past it (EP-19.25)
+  it('is taken into a selection by Shift with an arrow only with the line break on its other side, and deleted with both', () => {
     const once = press(note(setext, underline, 5), shiftRight)
-    expect(selected(once)).toBe('\n==')
-    expect(press(once, del).doc.toString()).toBe('Title\nbody')
+    expect(selected(once)).toBe('\n')
+    expect(press(once, del).doc.toString()).toBe(setext)
     const twice = press(once, shiftRight)
     expect(selected(twice)).toBe('\n==\n')
     expect(press(twice, del).doc.toString()).toBe('Titlebody')
     const up = press(note(setext, underline, 9), shiftLeft)
-    expect(selected(up)).toBe('==\n')
-    expect(press(up, backspace).doc.toString()).toBe('Title\nbody')
+    expect(selected(up)).toBe('\n')
+    expect(press(up, backspace).doc.toString()).toBe(setext)
+    expect(selected(press(up, shiftLeft))).toBe('\n==\n')
   })
 })
 
@@ -487,6 +488,12 @@ describe('Backspace and Delete', () => {
     expect(word(11, false)).toBe('x **bold**y\n## Title')
     expect(word(2, true)).toBe('x **** y\n## Title')
   })
+
+  it('take a word with Ctrl less a hidden range that starts lines above, with a shorter one beside its start', () => {
+    const marks: Mark[] = [{ kind: 'hide', from: 1, to: 9 }, { kind: 'hide', from: 1, to: 2, edge: 'close' }, { kind: 'hide', from: 11, to: 12 }]
+    const state = note(' .\nbdc baa. ', marks, 10)
+    expect(removeTo(state, sets(state), false, 'word')?.changes).toEqual([{ from: 9, to: 10 }])
+  })
 })
 
 describe('Enter', () => {
@@ -509,6 +516,36 @@ describe('Enter', () => {
     const plain: Mark[] = [{ kind: 'hide', from: 2, to: 4 }, { kind: 'hide', from: 8, to: 10 }]
     expect(enter(note('x **bold**', plain, 8))).toBe('x **bold**\n')
     expect(enter(note('x **bold**', plain, 2))).toBe('x \n**bold**')
+  })
+
+  it('goes by the marker sent first of two hidden over one range', () => {
+    const marker = (edge: 'open' | 'close'): Mark => ({ kind: 'hide', from: 2, to: 4, edge })
+    const at = (marks: Mark[]) => {
+      const state = note('ab**cd', marks, 3)
+      return beforeBreak(state, sets(state))?.selection
+    }
+    expect(at([marker('close'), marker('open')])).toEqual({ anchor: 4 })
+    expect(at([marker('open'), marker('close')])).toEqual({ anchor: 2 })
+  })
+
+  // The footnotes' definitions are one hidden piece to the note's end that says it closes. Past it, the break would be made
+  // after them, where the human sees nothing change
+  it('breaks the line where it ends when what is hidden there goes on over the lines below', () => {
+    const below = '\n\n[^1]: one\n[^2]: two'
+    const block = (from: number, text: string): Mark => ({ kind: 'hide', from, to: text.length, group: 'definitions', edge: 'close' })
+    const plain = `Body${below}`
+    expect(enter(note(plain, [block(4, plain)], 4))).toBe(`Body\n${below}`)
+    const none = 'Body\n[^1]: one'
+    expect(enter(note(none, [block(4, none)], 4))).toBe('Body\n\n[^1]: one')
+    // After the bold's own marker, from any place of the hidden stretch
+    const styled = `x **bold**${below}`
+    for (const at of [8, 10]) expect(enter(note(styled, [...boldMarks.slice(0, 3), block(10, styled)], at)), `caret at ${at}`).toBe(`x **bold**\n${below}`)
+  })
+
+  it('still breaks after a closing marker that starts within the line and ends on the next, as a link\'s title does', () => {
+    const text = 'see [a](u "one\ntwo") end'
+    const link: Mark[] = [{ kind: 'hide', from: 4, to: 5, group: 'l', edge: 'open' }, { kind: 'hide', from: 6, to: 20, group: 'l', edge: 'close' }]
+    expect(enter(note(text, link, 6))).toBe('see [a](u "one\ntwo")\nend')
   })
 })
 

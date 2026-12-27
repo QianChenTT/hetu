@@ -10,7 +10,7 @@ import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu, type LuoshuOptions } from '../../../backend/providers/luoshu/luoshu.ts'
 import { pollUntil } from '../../poll-until.ts'
 import { CORE_ANSWER, SETTLED, TEST_BODY } from '../../waits.ts'
-import { SETTLE_MS, WATCH_START_MS } from './watch-timing.ts'
+import { SETTLE_MS, watchStarted } from './watch-timing.ts'
 
 const onWindows = process.platform === 'win32'
 const foldsCase = onWindows || process.platform === 'darwin'
@@ -531,7 +531,7 @@ describe('the latches of a move', () => {
 describe('the watcher', () => {
   async function watching(): Promise<Opened> {
     const made = opened({ settleMs: SETTLE_MS })
-    await tick(WATCH_START_MS) // the watch starts once the folder is open, and nothing says when it has
+    await watchStarted(folder, made.heard)
     return made
   }
 

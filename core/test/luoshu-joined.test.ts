@@ -274,13 +274,14 @@ describe('an open note judged on where it is, never on the spelling it was opene
         drawer.forget()
       },
     }
-    const opened = new Notes(link, editors, () => {})
+    const opened = new Notes(link, editors, () => true)
     opened.start()
     const hooks: UiHooks = {
       drawn() {},
       changed() {},
       arranged() {},
       showNote() {},
+      focusOpened() {},
       post: () => 'unavailable',
       open: (at, reads) => opened.open(at, reads).then(() => {}, () => {}),
     }

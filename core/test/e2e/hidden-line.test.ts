@@ -1,10 +1,10 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { Page } from 'playwright'
+import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { pluginShaped } from '../hidden-view.ts'
 import { cleanup, until } from './helpers.ts'
-import { caretAt, compose, doc, read, settle, started, state } from './marking.ts'
+import { caretAt, commit, compose, doc, read, settle, started, state } from './marking.ts'
 
 // EP-19.18: a caret on a line the drawer hides whole (a setext underline, a rule) had its key land on the line above or
 // below. The drawer's rule for every plugin's marks (D-300): the caret never rests on a line hidden whole, a key goes past
@@ -162,9 +162,191 @@ describe('the keys that delete at a line hidden whole', () => {
     expect(await pressed(editor, 4, ['Backspace'])).toEqual({ doc: `tex${text.slice(4)}`, anchor: 3, head: 3 })
   })
 
-  it('delete a selection made across it with Shift and an arrow, which holds today', async () => {
+  // EP-19.25: the selection of the first press held the hidden line, which went with nothing of it on screen
+  it('delete a selection made across it with Shift and an arrow, and nothing while it only reaches the line break before it', async () => {
     const editor = await drawn(SETEXT, UNDERLINE.from, UNDERLINE.to)
-    expect((await pressed(editor, 5, ['Shift+ArrowRight', 'Delete'])).doc).toBe('Title\nbody')
+    expect((await pressed(editor, 5, ['Shift+ArrowRight', 'Delete'])).doc).toBe(SETEXT)
+    expect((await pressed(editor, 5, ['Shift+ArrowRight', 'Shift+ArrowRight', 'Delete'])).doc).toBe('Titlebody')
+  })
+})
+
+// The Edit menu's items as their roles run them, which press no key
+const menu = (app: ElectronApplication, item: 'selectAll' | 'delete') => app.evaluate(({ webContents }, item) => {
+  webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')![item]()
+}, item)
+
+// EP-19.25: a selection beside a hidden block held it, so a letter over one character took the block too
+describe('a selection beside a hidden block', () => {
+  const text = 'one two\n\n[^1]: a\n[^2]: b'
+  const rest = text.slice(7)
+  const beside = async () => {
+    const { app, editor, folder, plugin } = await started(text, { marks: read })
+    const marks = await plugin('marks')
+    expect(await marks.marks([{ ...hide(7, text.length), group: 'definitions', edge: 'close' }])).toBe(null)
+    await settle(editor)
+    return { app, editor, folder }
+  }
+
+  it.each([['Shift+ArrowRight', 3, 'one x'], ['Shift+End', 1, 'one x']])('loses only what is seen to a letter after %s, on disk too', async (key, times, line) => {
+    const { editor, folder } = await beside()
+    await caretAt(editor, 4)
+    for (let i = 0; i < times; i++) await editor.keyboard.press(key)
+    await settle(editor)
+    expect(await state(editor)).toEqual({ doc: text, anchor: 4, head: 7 })
+    await editor.keyboard.type('x')
+    await settle(editor)
+    await editor.keyboard.press('ControlOrMeta+s')
+    await until(async () => await onDisk(folder) === line + rest, 'the note on disk')
+  })
+
+  it.each(['Shift+End', 'ControlOrMeta+Shift+End', 'a triple click'])('holds only what is seen from the start of the note by %s, and a letter leaves the block', async way => {
+    const { editor } = await beside()
+    await caretAt(editor, 0)
+    if (way === 'a triple click') await editor.locator('.editor:not([hidden]) .cm-line').first().click({ clickCount: 3, position: { x: 5, y: 5 } })
+    else await editor.keyboard.press(way)
+    await settle(editor)
+    expect(await state(editor)).toEqual({ doc: text, anchor: 0, head: 7 })
+    await editor.keyboard.type('xy')
+    await settle(editor)
+    expect(await doc(editor)).toBe(`xy${rest}`)
+  })
+
+  it.each(['its key', 'the menu'])('goes with it by Select all from %s', async from => {
+    for (const removes of ['x', 'the menu']) {
+      const { app, editor } = await beside()
+      await caretAt(editor, 3)
+      if (from === 'the menu') await menu(app, 'selectAll')
+      else await editor.keyboard.press('ControlOrMeta+a')
+      await settle(editor)
+      expect(await state(editor)).toEqual({ doc: text, anchor: 0, head: text.length })
+      if (removes === 'the menu') await menu(app, 'delete')
+      else await editor.keyboard.type(removes)
+      await settle(editor)
+      expect(await doc(editor)).toBe(removes === 'x' ? 'x' : '')
+      await cleanup()
+    }
+  })
+
+  it('made with the mouse, past the end of the text, loses only what is seen', async () => {
+    const { editor } = await beside()
+    const line = (await editor.locator('.editor:not([hidden]) .cm-line').first().boundingBox())!
+    await editor.mouse.move(line.x + line.width - 5, line.y + line.height * 4)
+    await editor.mouse.down()
+    const start = await editor.evaluate(() => {
+      const { view } = (document.querySelector('.editor:not([hidden]) .cm-content') as unknown as { cmTile: { root: { view: { coordsAtPos(pos: number): { left: number, top: number } } } } }).cmTile.root
+      return view.coordsAtPos(4)
+    })
+    await editor.mouse.move(start.left + 1, start.top + 5, { steps: 5 })
+    await editor.mouse.up()
+    await settle(editor)
+    expect(await state(editor)).toEqual({ doc: text, anchor: 7, head: 4 })
+    await editor.keyboard.press('Delete')
+    await settle(editor)
+    expect(await doc(editor)).toBe(`one ${rest}`)
+  })
+
+  it.each([['above the block', rest], ['at the end of the note', '']])('takes a rule %s with it, which is drawn', async (_where, below) => {
+    const ruled = `ab\n\n---${below}`
+    const { editor, plugin } = await started(ruled, { marks: read })
+    const marks = pluginShaped('ab\n\n---')
+    if (below !== '') marks.push({ ...hide(7, ruled.length), group: 'definitions', edge: 'close' })
+    expect(await (await plugin('marks')).marks(marks)).toBe(null)
+    await caretAt(editor, 0)
+    await editor.keyboard.press('ControlOrMeta+Shift+End')
+    await settle(editor)
+    expect(await state(editor)).toEqual({ doc: ruled, anchor: 0, head: 7 })
+    await editor.keyboard.press('Delete')
+    await settle(editor)
+    expect(await doc(editor)).toBe(below)
+  })
+
+  it.each([['the line break alone', 0], ['the break and the text before it', 2]])('keeps a fence on its own line, from %s, by a letter, a composition and the menu', async (_what, before) => {
+    const code = '```js\ncode\n```\nafter'
+    const end = code.indexOf('\n```\nafter')
+    for (const [act, put] of [['type', 'ni'], ['compose', 'ni'], ['menu', '']] as const) {
+      const { app, editor, plugin } = await started(code, { marks: read })
+      expect(await (await plugin('marks')).marks(pluginShaped(code))).toBe(null)
+      await caretAt(editor, end - before)
+      for (let i = 0; i <= before; i++) await editor.keyboard.press('Shift+ArrowRight')
+      await settle(editor)
+      expect(await state(editor)).toEqual({ doc: code, anchor: end - before, head: end + 1 })
+      if (act === 'compose') {
+        await compose(app, 'n')
+        await compose(app, 'ni')
+        await commit(app, 'ni')
+      } else if (act === 'menu') await menu(app, 'delete')
+      else await editor.keyboard.type('ni')
+      await settle(editor)
+      expect(await doc(editor), act).toBe(`${code.slice(0, end - before)}${put}\n\`\`\`\nafter`)
+      await cleanup()
+    }
+  })
+})
+
+// EP-19.71: Shift and an arrow down or up a line ends past the hidden line there, which went with the line selected
+describe('a line selected with Shift and an arrow past a hidden line', () => {
+  const code = 'text\n```js\ncode\n```\nends'
+  const at = (seen: string) => code.indexOf(seen)
+  it.each([
+    ['the line above a code block', at('text'), 'Shift+ArrowDown', at('code'), (put: string) => `${put}\`\`\`js\ncode\n\`\`\`\nends`, '```js\nZcode\n```\nends'],
+    ['the last code line', at('code'), 'Shift+ArrowDown', at('ends'), (put: string) => `text\n\`\`\`js\n${put}\`\`\`\nends`, 'text\n```js\n```\nZends'],
+    ['the first code line, upwards', at('code') + 4, 'Shift+ArrowUp', 4, (put: string) => `text\n\`\`\`js\n${put}\`\`\`\nends`, 'textZ\n```js\n```\nends'],
+  ] as const)('goes with one line break and leaves the hidden line: %s', async (_what, from, key, head, left, then) => {
+    for (const act of ['Delete', 'the menu', 'type', 'compose']) {
+      const { app, editor, folder, plugin } = await started(code, { marks: read })
+      const marks = await plugin('marks')
+      expect(await marks.marks(pluginShaped(code))).toBe(null)
+      await caretAt(editor, from)
+      await editor.keyboard.press(key)
+      await settle(editor)
+      expect(await state(editor)).toEqual({ doc: code, anchor: from, head })
+      if (act === 'compose') {
+        await compose(app, 'n')
+        await compose(app, 'ni')
+        await commit(app, 'ni')
+      } else if (act === 'the menu') await menu(app, 'delete')
+      else if (act === 'type') await editor.keyboard.type('ni')
+      else await editor.keyboard.press(act)
+      await settle(editor)
+      const typed = act === 'type' || act === 'compose'
+      expect(await doc(editor), act).toBe(left(typed ? 'ni\n' : ''))
+      if (!typed) {
+        expect(await marks.marks(pluginShaped(await doc(editor)))).toBe(null)
+        await settle(editor)
+        await editor.keyboard.type('Z')
+        await settle(editor)
+        expect(await doc(editor), act).toBe(then)
+      }
+      await editor.keyboard.press('ControlOrMeta+s')
+      const now = await doc(editor)
+      await until(async () => await onDisk(folder) === now, 'the note on disk')
+      await cleanup()
+    }
+  })
+})
+
+describe('a letter over a line break beside text hidden within its line', () => {
+  it("keeps a heading's marker", async () => {
+    const text = 'abc\n## Title'
+    const { editor, plugin } = await started(text, { marks: read })
+    expect(await (await plugin('marks')).marks(pluginShaped(text))).toBe(null)
+    await caretAt(editor, 3)
+    await editor.keyboard.press('Shift+ArrowRight')
+    await editor.keyboard.type('xy')
+    await settle(editor)
+    expect(await doc(editor)).toBe('abcxy## Title')
+  })
+})
+
+describe('a letter over an element within one line', () => {
+  it.each([['a **bold** b', 'bold'], ['## Title', 'Title'], ['a [text](http://u.v) b', 'text']])('leaves its hidden markers around what is typed: %s', async (text, seen) => {
+    const { editor, plugin } = await started(text, { marks: read })
+    expect(await (await plugin('marks')).marks(pluginShaped(text))).toBe(null)
+    const from = text.indexOf(seen)
+    await caretAt(editor, from, from + seen.length)
+    await editor.keyboard.type('xy')
+    await settle(editor)
+    expect(await doc(editor)).toBe(text.replace(seen, 'xy'))
   })
 })
 
@@ -308,6 +490,29 @@ describe('a line that becomes hidden whole under the caret', () => {
     expect(await doc(editor)).toBe('abc\ny\n\n[^1]: a')
   })
 
+  // EP-19.26: the new line was made after the definitions, at the note's end, and hidden with them
+  it('goes to a new line of its own on Enter at the end of the last line above the footnotes, before their plugin answers and after', async () => {
+    const text = 'abc\n\n[^1]: a'
+    const block = (from: number, length: number) => ({ ...hide(from, length), group: 'definitions', edge: 'close' as const })
+    for (const answered of [false, true]) {
+      const { editor, plugin } = await started(text, { marks: read })
+      const marks = await plugin('marks')
+      expect(await marks.marks([block(3, text.length)])).toBe(null)
+      await caretAt(editor, 3)
+      await editor.keyboard.press('Enter')
+      await settle(editor)
+      if (answered) {
+        expect(await marks.marks([block(4, text.length + 1)])).toBe(null)
+        await settle(editor)
+      }
+      expect(await state(editor), `answered ${answered}`).toEqual({ doc: 'abc\n\n\n[^1]: a', anchor: 4, head: 4 })
+      await editor.keyboard.type('yz')
+      await settle(editor)
+      expect(await doc(editor), `answered ${answered}`).toBe('abc\nyz\n\n[^1]: a')
+      await cleanup()
+    }
+  })
+
   // The browser's own events stand in for an input method that opened and typed nothing yet, which CodeMirror calls
   // started and not yet composing
   it('keeps the caret from the start of a composition, before its first change, to its end', async () => {
@@ -361,5 +566,82 @@ describe('a table whose marks send the caret on from each place beside it', () =
     await editor.keyboard.type('!')
     await editor.keyboard.press('ControlOrMeta+s')
     await until(async () => await onDisk(folder) === `${text}!`)
+  })
+})
+
+// EP-19.59: CodeMirror takes an undrawn line for a full one, so past a few hundred lines hidden one by one it gave up drawing
+// and the text after them never came on screen. With 5,000 a drag over that place threw
+describe('text after many lines hidden one by one', () => {
+  it.each([1000, 5000])('is on screen right under them with %i, with no other update of the note, and a drag down to it selects to it', async count => {
+    const top = 'first line\nsecond line\n'
+    const text = `${top}${'secret\n'.repeat(count)}the tail`
+    const { editor, plugin } = await started(text, { marks: read })
+    const thrown: string[] = []
+    editor.on('pageerror', error => void thrown.push(error.message))
+    const marks = await plugin('marks')
+    await caretAt(editor, 0)
+    expect(await marks.marks(Array.from({ length: count }, (_, i) => hide(top.length + i * 7, top.length + i * 7 + 6)))).toBe(null)
+    const line = (text: string) => editor.locator('.editor:not([hidden]) .cm-line').getByText(text, { exact: true })
+    const tail = (await line('the tail').boundingBox())!
+    const second = (await line('second line').boundingBox())!
+    // A hidden line takes no height
+    expect(tail.y - second.y).toBeLessThan(second.height * 2)
+    await editor.mouse.move(second.x + 2, second.y + second.height / 2)
+    await editor.mouse.down()
+    await editor.mouse.move(second.x + 40, tail.y + tail.height * 8, { steps: 6 })
+    await editor.mouse.up()
+    await settle(editor)
+    expect((await state(editor)).head).toBe(text.length)
+    expect(thrown).toEqual([])
+  })
+
+  // Such a key's command measures, which may draw, and then moves the caret from the state it read before
+  it('takes each key that moves the caret while the lines are still being drawn', async () => {
+    const top = 'first line\nsecond\n'
+    const { editor, plugin } = await started(`${top}${'secret\n'.repeat(5000)}the tail`, { marks: read })
+    const thrown: string[] = []
+    editor.on('pageerror', error => void thrown.push(error.message))
+    const marks = await plugin('marks')
+    await caretAt(editor, 3)
+    expect(await marks.marks(Array.from({ length: 5000 }, (_, i) => hide(top.length + i * 7, top.length + i * 7 + 6)))).toBe(null)
+    const heads: number[] = []
+    for (const key of ['End', 'ArrowDown', 'Home', 'ArrowUp']) {
+      await editor.keyboard.press(key)
+      heads.push((await state(editor)).head)
+    }
+    expect(heads).toEqual([10, 17, 11, 0])
+    expect(thrown).toEqual([])
+  })
+
+  // Its command reads the caret's place and then the line's edge there. Lines drawn between the two moved another one there
+  it.each([['Home', 0], ['End', 8]])('takes %s on the line under them to its own edge', async (key, column) => {
+    const top = 'first line\nsecond\n'
+    const above = `${top}${'secret\n'.repeat(5000)}`
+    const { editor, plugin } = await started(`${above}the tail\nlast line`, { marks: read })
+    const marks = await plugin('marks')
+    await caretAt(editor, above.length + 4)
+    await editor.locator('.editor:not([hidden]) .cm-scroller').evaluate(scroller => {
+      scroller.scrollTop = scroller.scrollHeight
+    })
+    await settle(editor)
+    expect(await marks.marks(Array.from({ length: 5000 }, (_, i) => hide(top.length + i * 7, top.length + i * 7 + 6)))).toBe(null)
+    await editor.keyboard.press(key)
+    expect((await state(editor)).head).toBe(above.length + column)
+  })
+
+  // The place is read from the lines drawn, and those still to come move other text under the mouse
+  it('takes a click made while the lines above are still being drawn to the text there once they are', async () => {
+    const top = 'first line\nsecond\n'
+    const { editor, plugin } = await started(`${top}${'secret\n'.repeat(5000)}the tail\nlast line`, { marks: read })
+    const marks = await plugin('marks')
+    const second = (await editor.locator('.editor:not([hidden]) .cm-line').nth(1).boundingBox())!
+    await caretAt(editor, top.length + 5000 * 7 + 4)
+    await editor.locator('.editor:not([hidden]) .cm-scroller').evaluate(scroller => {
+      scroller.scrollTop = scroller.scrollHeight
+    })
+    await settle(editor)
+    expect(await marks.marks(Array.from({ length: 5000 }, (_, i) => hide(top.length + i * 7, top.length + i * 7 + 6)))).toBe(null)
+    await editor.mouse.click(second.x + 1, second.y + second.height / 2)
+    expect((await state(editor)).head).toBe('first line\n'.length)
   })
 })

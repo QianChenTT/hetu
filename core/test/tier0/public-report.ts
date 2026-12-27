@@ -3,6 +3,7 @@
 // text, an element's markup, a page's stack) may come from the plugins and is withheld
 import type { Report } from './faults/outcome.ts'
 import { REACHED_WORDS } from './quit-reached.ts'
+import type { StartTime } from './start-reached.ts'
 import type { Sample, Summary } from './timing.ts'
 
 const plain = '(?:[+-]?\\d+(?:\\.\\d+)?|true|false|null|undefined|\\[\\]|\'\'|"")'
@@ -114,4 +115,15 @@ export function timingLines(record: { baseline: { status: string }, samples: Sam
   const free = record.samples.map(sample => sample.before.freeGb)
   if (free.length > 0) lines.push(`  ${free.length} samples, least free memory before one ${Math.min(...free).toFixed(1)} GB`)
   return lines
+}
+
+// How long the plugins of a run took to start, the slowest by name when its id is one, for telling a slow runner from a
+// plugin that is stuck
+export function startLine(starts: readonly StartTime[]): string {
+  if (starts.length === 0) return 'plugin starts: none recorded'
+  const sorted = [...starts].sort((a, b) => a.ms - b.ms)
+  const at = (share: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))]!.ms
+  const named = new RegExp(`^${id}$`)
+  const slowest = sorted.slice(-3).reverse().map(({ plugin, ms }) => `${named.test(plugin) ? plugin : 'a plugin'} ${ms}`)
+  return `plugin starts: ${sorted.length}, median ${at(0.5)} ms, 99% under ${at(0.99)}, over 5 s ${sorted.filter(({ ms }) => ms > 5000).length}, slowest ${slowest.join(', ')}`
 }

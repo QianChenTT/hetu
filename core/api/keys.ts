@@ -7,18 +7,59 @@ export type Pressed = { key: string, ctrlKey: boolean, metaKey: boolean, altKey:
 export const CORE_KEY_NAMES = Object.freeze(['raw', 'save', 'quit'] as const)
 export type CoreKey = typeof CORE_KEY_NAMES[number]
 
-// The core keys as the page takes them, before CodeMirror and any binding: Mod with /, S or Q and no Alt. Each is known
-// by the character typed or by the physical key, so Mod+S saves on a layout whose S types another letter, and the raw
-// view opens where / needs Shift, as on a German layout. S and Q take no Shift, which plugins may bind. Mod+P is a
-// plugin's to bind
+const printableAscii = /^[ -~]$/
+const latinLetter = /^\p{Script=Latin}$/u
+
+// Whether a press is a letter, given in lower case along with the code of its physical key. The character typed counts.
+// The physical key counts only where the key typed is no single printable ASCII character and no single Latin letter,
+// as on a Russian layout or while an input method holds the key, or is one of others, punctuation a layout with no
+// Latin letters types there
+export function pressedLetter(event: { key: string, code: string }, letter: string, code: string, others: readonly string[] = []): boolean {
+  if (event.key.toLowerCase() === letter || (event.code === code && others.includes(event.key))) return true
+  return event.code === code && !printableAscii.test(event.key) && !latinLetter.test(event.key)
+}
+
+// What a Greek and a Bulgarian layout type on the physical Q, neither typing q anywhere. Left-hand Dvorak and Programmer
+// Dvorak with its national versions type ; there too and quit on it, as one press can't tell them from a Greek one
+const quitTypes: readonly string[] = Object.freeze([';', ','])
+
+// The core keys as the page takes them, before CodeMirror and any binding: Mod with /, S or Q and no Alt. S and Q are
+// read as pressedLetter reads a letter, so an AZERTY or Dvorak layout saves and quits by the letters it types. The raw
+// view takes / typed, with or without Shift, as on a German layout, or the physical Slash unless a Latin letter is typed
+// there, which leaves Dvorak its Mod+Z. S and Q take no Shift, which plugins may bind. Mod+P is a plugin's to bind
 export function coreKeyOf(event: Pressed & { code: string }, mac: boolean): CoreKey | null {
   if (!(mac ? event.metaKey : event.ctrlKey) || event.altKey) return null
-  if (event.key === '/' || event.code === 'Slash') return 'raw'
+  if (event.key === '/' || (event.code === 'Slash' && !latinLetter.test(event.key))) return 'raw'
   if (event.shiftKey) return null
-  const letter = event.key.toLowerCase()
-  if (letter === 's' || event.code === 'KeyS') return 'save'
-  if (letter === 'q' || event.code === 'KeyQ') return 'quit'
+  if (pressedLetter(event, 's', 'KeyS')) return 'save'
+  if (pressedLetter(event, 'q', 'KeyQ', quitTypes)) return 'quit'
   return null
+}
+
+// The core keys by name, taken before CodeMirror or any binding: the raw view, save and Quit
+export const CORE_KEYS: readonly string[] = Object.freeze(['Mod-/', 'Mod-s', 'Mod-q'])
+// No binding and no view's shortcut takes these: the core keys, the raw view's key where / needs Shift, the editor's own
+// copy, cut, paste, undo, redo and select all, and Mod-1, kept for a key of hetu's own that moves focus to the note
+export const RESERVED_KEYS: readonly string[] = Object.freeze([
+  ...CORE_KEYS, 'Mod-Shift-/', 'Mod-c', 'Mod-x', 'Mod-v', 'Mod-z', 'Mod-y', 'Mod-Shift-z', 'Mod-a', 'Mod-1',
+])
+
+// The key a view may declare to be opened with: Mod and one letter, digit or F key, so never Alt, which types characters
+// on macOS, and never a key typing alone makes
+export const SHORTCUT = /^Mod-(?:[a-z0-9]|F(?:[1-9]|1[0-2]))$/
+// How many keys that is
+export const MAX_SHORTCUTS = 48
+
+// The view of a plugin that names a shortcut, with it, null for none. A manifest names at most one
+export type Opens = { key: string, focus: string }
+export function shortcutOf(views: Readonly<Record<string, { opens?: Opens | undefined }>> | undefined): Opens & { view: string } | null {
+  for (const [view, { opens }] of Object.entries(views ?? {})) if (opens !== undefined) return { view, ...opens }
+  return null
+}
+
+// A shortcut as the human reads it on their keyboard, Ctrl+P or Cmd+P
+export function shortcutText(key: string, mac: boolean): string {
+  return key.replace(/^Mod-/, mac ? 'Cmd+' : 'Ctrl+').replace(/[a-z]$/, letter => letter.toUpperCase())
 }
 
 // Key names as the drawer compares them, and main for a key pressed in a frame: Mod, Ctrl, Alt, Shift and Meta in that

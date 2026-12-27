@@ -109,7 +109,7 @@ describe('a grant as a plain sentence', () => {
 
 const found = (over: Partial<StagedPlugin>): StagedPlugin => ({
   id: 'search', name: 'Search', version: '1.2.0', capabilities: [{ type: 'luoshu.read', paths: ['**'] }], class: 1, lines: [], replaces: null,
-  digest: (over.id ?? 'search').padEnd(64, '0').replace(/[^0-9a-f]/g, '0').slice(0, 64), problem: null, madeFor: null, removedTypes: [],
+  digest: (over.id ?? 'search').padEnd(64, '0').replace(/[^0-9a-f]/g, '0').slice(0, 64), problem: null, madeFor: null, removedTypes: [], shortcut: null,
   ...over,
 })
 
@@ -120,6 +120,13 @@ const installNote = (shown: { said?: readonly { place: string, note: string | nu
 const installSaid = (shown: Shown) => shown.said?.findLast(one => one.place === 'install')
 
 describe('what the install box draws', () => {
+  // Threat 106: the human knows the one shortcut that moves the cursor into a plugin's box
+  it('names the shortcut a view is opened with after the grants', () => {
+    const box = installBox({ step: 'found', staged: 's1', busy: false, picked: new Set(), source: { kind: 'zip', path: 'C:\\plugins.zip' }, plugins: [found({ capabilities: [{ type: 'ui.view' }], shortcut: 'Ctrl+P opens its view and puts the cursor in it' })] })
+    if (box?.step !== 'found') throw new Error('no found box')
+    expect(box.plugins[0]!.grants.at(-1)).toEqual(plain('Ctrl+P opens its view and puts the cursor in it'))
+  })
+
   const staging = (plugins: StagedPlugin[]) => ({ step: 'found' as const, staged: 's1', busy: false, picked: new Set(['search']), plugins, source: { kind: 'zip' as const, path: 'C:\\plugins.zip' } })
 
   it('draws nothing while nothing is being installed', () => {

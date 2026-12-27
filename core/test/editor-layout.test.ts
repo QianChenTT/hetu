@@ -5,7 +5,7 @@ import { startLayout } from '../frontend/editor/layout/layout.ts'
 import { MAX_ARRANGED } from '../frontend/editor/settings.ts'
 
 const view = (instance: string, name: string, extra: Partial<LayoutView> = {}): LayoutView => ({
-  instance, owner: 'p', view: name, kind: 'view', title: name, size: {}, priority: null, favorite: null, down: false, ...extra,
+  instance, owner: 'p', view: name, kind: 'view', title: name, size: {}, priority: null, favorite: null, down: false, opens: false, ...extra,
 })
 
 const state = (over: Partial<LayoutState> = {}): LayoutState => ({
@@ -280,7 +280,7 @@ describe("the drawer's layout", () => {
   })
 
   describe('the row +n opens', () => {
-    const item = (at: number, min?: number) => view(`v${at}`, `item${String(at).padStart(2, '0')}`, { kind: 'item', size: min === undefined ? {} : { min } })
+    const item = (at: number, min?: number) => view(`v${at}`, `item${String(at).padStart(2, '0')}`, { kind: 'item', size: min === undefined ? {} : { width: { min } } })
     const row = (tree: UiNode | null) => nodes(tree).find(node => node.id === 'more-items') as Extract<UiNode, { kind: 'box' }> | undefined
     const paged = (tree: UiNode | null) => (row(tree)?.children ?? []).flatMap(child => (child.kind === 'slot' ? [child.instance!] : []))
     const slots = (tree: UiNode | null) => nodes(tree).flatMap(node => (node.kind === 'slot' && node.instance !== undefined ? [node.instance] : []))
