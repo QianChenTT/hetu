@@ -1438,6 +1438,70 @@ describe('the unsaved text of a gone tab', () => {
     expect(texts()).toEqual(['of the gone tab', 'of the note, more'])
   })
 
+  it('stays kept in the note opened anew, its Restore of it refused, as the gone tab is typed in', async () => {
+    const { window, notes, views, gone, again, texts } = await madeAgain()
+    const set = window.core.answers['storage.set']!
+    window.core.answers['storage.set'] = () => ({ ok: false, refusal: { code: 'failed' } })
+    notes.restore(again)
+    await settled()
+    window.core.answers['storage.set'] = set
+    await typed(window, gone, 'of the gone tab, more', 3000)
+    expect(views.texts.get(again)).toBe('of the gone tab')
+    expect(texts()).toEqual(['of the gone tab', 'of the gone tab, more'])
+  })
+
+  it('stays kept as a move brings the other gone tab of the path back while its write waits', async () => {
+    const { window, notes, views, files, core, first, second, texts } = await twoGone()
+    // Its own write is the last under the shared key
+    await typed(window, second, 'second, again', 2500)
+    let release = () => {}
+    const held = new Promise<void>(resolve => {
+      release = resolve
+    })
+    const set = core.answers['storage.set']!
+    core.answers['storage.set'] = async (args, sent) => {
+      if ((args as { key: string }).key === goneKeyOf('a.md')) await held
+      return set(args, sent)
+    }
+    window.clock.at = 3000
+    for (const [instance, text] of [[first, 'first, more'], [second, 'second, more']] as const) {
+      views.type(instance, text)
+      notes.changed(instance)
+      await vi.advanceTimersByTimeAsync(1000)
+      await settled()
+    }
+    files.delete('a.md')
+    files.set('c.md', { text: 'made again', version: notes.opened.get(second)!.version })
+    core.event('luoshu.changed', 'c.md', { from: 'a.md' })
+    await until(() => notes.opened.get(second)?.gone === false)
+    release()
+    await until(() => notes.opened.get(second)?.key === keyOf('c.md'))
+    await settled()
+    expect(texts()).toEqual(expect.arrayContaining(['first, more', 'second, more']))
+  })
+
+  // What is kept aside for a path fits one value, so a tab's own older text is never put there
+  it('stays kept as long texts of two gone tabs of the path are typed on', async () => {
+    const { window, first, second, texts } = await twoGone()
+    const long = (mark: string) => mark.repeat(950)
+    await typed(window, first, long('a'), 3000)
+    await typed(window, second, long('b'), 4000)
+    await typed(window, second, long('c'), 5000)
+    expect(texts()).toEqual([long('a'), long('c')])
+  })
+
+  it('is offered in the other gone tab of the path once its own tab closed, after that one wrote the shared key', async () => {
+    const { window, first, second } = await offeredGone()
+    await typed(window, first, 'first', 2000)
+    await leaves(window, second)
+    await window.notes.discard(second)
+    await typed(window, second, 'second', 3000)
+    expect(await window.notes.close(second, () => {})).toBe(true)
+    await settled()
+    await window.notes.discard(first)
+    expect(window.notes.opened.get(first)?.draft?.text).toBe('second')
+  })
+
   it('leaves no older copy once the other gone tab of the path is brought back by a move', async () => {
     const { window, notes, files, core, first, second, texts } = await twoGone()
     files.delete('a.md')
