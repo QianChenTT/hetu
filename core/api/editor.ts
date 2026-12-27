@@ -91,10 +91,20 @@ export type Mark = z.infer<typeof mark>
 export const changeJson = z.array(z.union([position, z.tuple([position], z.string())])).max(MAX_CHANGE_PARTS)
 export type ChangeJson = z.infer<typeof changeJson>
 
-// A key as CodeMirror names one: up to four modifiers, then one printable character or a named key. A binding holds
-// Mod, Ctrl, Alt or Meta, so what the human types into a note never reaches one
+// Whether a binding's key is refused as one that types: any key with no modifier or Shift alone, or a character or a dead
+// key with Alt, alone or with Shift, which types @ [ { and accents on macOS on many layouts. Ctrl beside
+// that Alt changes nothing, as Control+Option types there too, 1 on a US layout and @ on a German one
+function typesCharacter(spec: string): boolean {
+  const mods = spec.split(/-(?!$)/)
+  const name = mods.pop() ?? ''
+  const character = mods.includes('Alt') && (name.length === 1 || name === 'Dead')
+  return mods.every(mod => mod === 'Shift' || (character && (mod === 'Alt' || mod === 'Ctrl')))
+}
+
+// A key as CodeMirror names one: up to four modifiers, then one printable character or a named key. No binding holds one
+// typesCharacter names, on any platform. Every other named key with Alt is taken, Enter among them
 const key = z.string().max(40).regex(/^(?:(?:Mod|Ctrl|Alt|Shift|Meta)-){0,4}(?:[!-~]|[A-Z][A-Za-z0-9]{1,15})$/)
-  .refine(spec => spec.split(/-(?!$)/).slice(0, -1).some(part => part !== 'Shift'), 'no modifier')
+  .refine(spec => !typesCharacter(spec), 'a key that types')
 
 const head = { v: z.literal(VERSION), kind: z.literal('call'), id: z.int().min(1) }
 export const bridgeCall = z.discriminatedUnion('verb', [

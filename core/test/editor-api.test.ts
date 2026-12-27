@@ -98,6 +98,10 @@ describe('a call on the bridge', () => {
     expect(parseDrawerCall(call('editor.viewports', { on: false }))?.args).toEqual({ on: false })
   })
 
+  it.each(['Alt-ArrowUp', 'Alt-Enter', 'Shift-Alt-F2', 'Ctrl-Alt-Delete', 'Mod-Alt-k', 'Alt-Mod-@', 'Mod-Alt-Shift-1', 'Meta-Alt-k', 'Ctrl-k', 'Ctrl--'])('reads a binding on %s', key => {
+    expect(parseDrawerCall(call('editor.bind', { bindings: [{ key, command: 'kill' }] }))?.args).toEqual({ bindings: [{ key, command: 'kill' }] })
+  })
+
   it.each([
     ['text that is no JSON', '{'],
     ['a __proto__ key', '{"v":1,"kind":"call","id":1,"verb":"editor.read","args":{"instance":"n1","__proto__":{"x":1}}}'],
@@ -116,6 +120,8 @@ describe('a call on the bridge', () => {
     ['a binding on no key', call('editor.bind', { bindings: [{ key: 'Mod-', command: 'kill' }] })],
     ['a binding on a bare letter', call('editor.bind', { bindings: [{ key: 'k', command: 'kill' }] })],
     ['a binding with Shift alone', call('editor.bind', { bindings: [{ key: 'Shift-k', command: 'kill' }] })],
+    ...['Alt-@', 'Alt-k', 'Alt-1', 'Alt--', 'Alt-Dead', 'Alt-Shift-k', 'Shift-Alt-k', 'Ctrl-Alt-k', 'Alt-Ctrl-Dead', 'Ctrl-Shift-Alt-1']
+      .map(key => [`a binding on ${key}, which macOS may type with`, call('editor.bind', { bindings: [{ key, command: 'kill' }] })]),
     ['65 bindings', call('editor.bind', { bindings: Array.from({ length: MAX_BINDINGS + 1 }, () => ({ key: 'Mod-k', command: 'kill' })) })],
     ['a key stream switch that is no boolean', call('editor.keystream', { on: 'yes' })],
     ['a viewport switch that is no boolean', call('editor.viewports', { on: 1 })],
