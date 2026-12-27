@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { ElectronApplication, Frame, Page, Worker } from 'playwright'
+import type { ElectronApplication, Page, Worker } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, type Plugin, StateStore } from '../../backend/boot/state.ts'
@@ -694,7 +694,7 @@ describe('a view frame', () => {
 
   // Holds the page's thread for ms from after ms on, so the page sees a frame take focus only once it is free and only
   // main stands between the frame and the keys typed meanwhile
-  const holdPage = (editor: Page | Frame, after: number, ms: number) => editor.evaluate(([wait, hold]) => {
+  const holdPage = (editor: Page, after: number, ms: number) => editor.evaluate(([wait, hold]) => {
     setTimeout(() => {
       const end = Date.now() + hold
       while (Date.now() < end) { /* the page's thread held */ }
@@ -1344,8 +1344,9 @@ describe('a view frame', () => {
     }
     const frame = editor.frames().find(each => each.url().startsWith('hetu://kanban.views/'))!
     const button = (await editor.locator('#views').boundingBox())!
-    // The frame too busy to take focus is its thread held from the press itself, before focus moves to it, so no round
-    // trip of the test's eats into the hold. The page notes, as focus goes into the frame, whether the menu was gone by then
+    // To keep the frame too busy to take focus, its thread is held from the press itself, before focus moves to it. A hold
+    // started by the test would be partly over by the press. The page notes, as focus goes into the frame, whether the
+    // menu was gone by then
     if (frameBusy > 0) {
       await frame.evaluate(ms => document.addEventListener('mousedown', () => {
         const end = Date.now() + ms
@@ -1374,8 +1375,8 @@ describe('a view frame', () => {
     }
     expect((await said()).flatMap(data => data.key ?? [])).toEqual([...'abc'.repeat(10)])
     expect(await logged(dataDir, 'frame.focus-taken')).toBe(false)
-    // A page held past the frame's hold by a slow machine hears the press after focus moved, which one round can't tell
-    // from a late push, so one round with the menu gone first is asked for. With none, the rounds proved no early push
+    // On a slow machine the page can hear the press after focus moved, which looks like a late push in that round. So one
+    // round of the ten with the menu gone first is enough. With none, no round showed an early push
     if (frameBusy > 0) expect(goneFirst, 'the menu gone before the frame took focus, by round').toContain(true)
   })
 
