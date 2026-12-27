@@ -163,8 +163,10 @@ export class Layers {
   // The layout's skeleton came or went, or views came or went
   changed(): void {
     this.treeOf(LAYOUT_OWNER, SKELETON).render(this.ui.surfaces.tree(LAYOUT_OWNER, SKELETON))
+    // A view that is down lost its tree with its port. Its elements go too, or the next run's draw would take over an
+    // input with what was typed still in it, which that run never heard
     for (const [instance, tree] of this.views) {
-      if (this.ui.views.owner(instance) === tree.owner) continue
+      if (this.ui.views.owner(instance) === tree.owner && this.ui.views.get(instance)?.down !== true) continue
       tree.root.remove()
       this.views.delete(instance)
     }

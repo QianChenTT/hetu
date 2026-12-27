@@ -166,7 +166,8 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, its map'), () =>
     await page().evaluate(() => {
       const scope = window as unknown as Scope
       scope.told = []
-      window.addEventListener('message', ({ data }) => {
+      window.addEventListener('message', ({ data, origin }) => {
+        if (origin !== location.origin) return
         if ((data as { hetu?: string }).hetu === 'frames-at') scope.told.push((data as { places: { boxes: { url?: string | null }[] } }).places.boxes.filter(box => typeof box.url === 'string').length)
       })
     })

@@ -191,42 +191,53 @@ describe('a press in a frame', () => {
     expect(await editor.locator('#title').innerText()).toBe('b.md (unsaved)')
   })
 
-  // The tab goes once its save landed, while the frame's thread still holds the press that brings focus into it
+  // The tab goes once its save landed, while the frame's thread still holds the press that brings focus into it. A slow
+  // machine may land the save only after that, and the frame can't be held much longer, as focus is let in only for a
+  // short while after a press. So rounds are made until one had the tab gone as focus left the page. Each round, that one
+  // or not, has to leave focus in the frame with no theft recorded
   it.each(['Delete on its tab', 'Ctrl+W in the note'])('brings focus into the frame though the tab that had it closed meanwhile by %s, and nothing is recorded', async how => {
     const { app, editor, kanban, dataDir, folder } = await started()
     await run(kanban, "await ctx.editor.open('b.md')")
-    await run(kanban, "await ctx.editor.open('a.md')")
-    await until(async () => (await notesOpen(editor)) === 2)
-    await pickTab(editor, 'a.md')
-    await shown(editor).click()
-    const land = await heldWrites(app, folder)
-    await editor.keyboard.type('typed')
-    await editor.keyboard.press('ControlOrMeta+s')
     const byTab = how === 'Delete on its tab'
-    if (byTab) await noteTab(editor, 'a.md').focus()
-    await editor.keyboard.press(byTab ? 'Delete' : 'ControlOrMeta+w')
     // With Ctrl+W the press opens nothing, so the note in front is still the one closing
     await tell(kanban, { eager: { busy: 350, quiet: !byTab } })
-    await editor.evaluate(() => {
-      const scope = Object.assign(window, { focused: [] as string[] })
+    await editor.evaluate(byTab => {
+      const scope = Object.assign(window, { focused: [] as string[], closedFirst: null as boolean | null })
       document.addEventListener('focusin', event => scope.focused.push((event.target as HTMLElement).title))
-    })
-    const point = await reach(editor, kanban, 'kanban', 1)
-    await editor.mouse.move(point.x, point.y)
-    const pressed = editor.mouse.down()
-    // The save lands once main saw the press and before the busy frame takes focus, so 100 ms is given
-    await tick(100)
-    await land()
-    await pressed
-    await editor.mouse.up()
-    await until(async () => (await noteTab(editor, 'a.md').count()) === 0)
-    await until(async () => (await active(editor)) === 'IFRAME', 'focus in the frame')
-    // The tab beside the closed one had focus in between, else this says nothing
-    if (byTab) expect(await editor.evaluate('window.focused')).toContain('b.md')
-    // A frame judged to have taken focus loses it and is recorded within this time, so 300 ms is given
-    await tick(300)
-    expect(await active(editor)).toBe('IFRAME')
-    expect(await logged(dataDir, 'frame.focus-taken')).toBe(false)
+      // As focus leaves the page for the frame: the closing tab is gone, and by its key on the tab the one beside it had focus
+      window.addEventListener('blur', () => {
+        scope.closedFirst ??= document.querySelector('[data-hetu-tab^="n"][title="a.md"]') === null && (!byTab || scope.focused.includes('b.md'))
+      })
+    }, byTab)
+    const closedFirst: (boolean | null)[] = []
+    for (let round = 1; round <= 10 && !closedFirst.includes(true); round++) {
+      await run(kanban, "await ctx.editor.open('a.md')")
+      await until(async () => (await notesOpen(editor)) === 2)
+      await pickTab(editor, 'a.md')
+      await shown(editor).click()
+      const land = await heldWrites(app, folder)
+      await editor.keyboard.type('typed')
+      await editor.keyboard.press('ControlOrMeta+s')
+      if (byTab) await noteTab(editor, 'a.md').focus()
+      await editor.keyboard.press(byTab ? 'Delete' : 'ControlOrMeta+w')
+      await editor.evaluate(() => { Object.assign(window, { focused: [], closedFirst: null }) })
+      const point = await reach(editor, kanban, 'kanban', 1)
+      await editor.mouse.move(point.x, point.y)
+      const pressed = editor.mouse.down()
+      // The save lands once main saw the press and before the busy frame takes focus, so 100 ms is given
+      await tick(100)
+      await land()
+      await pressed
+      await editor.mouse.up()
+      await until(async () => (await noteTab(editor, 'a.md').count()) === 0)
+      await until(async () => (await active(editor)) === 'IFRAME', `focus in the frame in round ${round}`)
+      // A frame judged to have taken focus loses it and is recorded within this time, so 300 ms is given
+      await tick(300)
+      expect(await active(editor), `round ${round}`).toBe('IFRAME')
+      expect(await logged(dataDir, 'frame.focus-taken'), `round ${round}`).toBe(false)
+      closedFirst.push(await editor.evaluate(() => (window as unknown as { closedFirst: boolean | null }).closedFirst))
+    }
+    expect(closedFirst, 'the tab gone before the frame took focus, by round').toContain(true)
   })
 })
 

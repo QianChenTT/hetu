@@ -301,7 +301,8 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, a window dragged
   const listen = () => page().evaluate(() => {
     const scope = window as unknown as Scope
     scope.told = []
-    window.addEventListener('message', ({ data }) => {
+    window.addEventListener('message', ({ data, origin }) => {
+      if (origin !== location.origin) return
       type Box = { left: number, top: number, width: number, height: number }
       const { hetu, places } = data as { hetu?: string, places: { boxes: (Box & { url?: string | null })[] } }
       if (hetu !== 'frames-at') return
@@ -408,6 +409,6 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, a window dragged
     await settled()
     const last = (await told()).at(-1)!
     expect([last.drag, last.boxes.length, byUrl(last.boxes)]).toEqual([false, 2, byUrl(last.drawn)])
-    expect([await focus(), (await heard()).filter(each => /^key|down|up|click/.test(each))]).toEqual([`window ${LINKS}`, []])
+    expect([await focus(), (await heard()).filter(each => /^(?:(?:key|pointer|mouse)(?:down|up)|click)$/.test(each))]).toEqual([`window ${LINKS}`, []])
   })
 })

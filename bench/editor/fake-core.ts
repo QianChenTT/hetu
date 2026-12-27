@@ -1,10 +1,14 @@
-// The fake core behind the editor window's way in and behind each plugin worker's port: a notes folder in memory, storage
-// per caller, the locks a state sets, each plugin's grants read from its manifest and the answers the page asks for. No
+// The fake core behind the editor window's way in and behind each plugin worker's port: the SDK's memory luoshu and
+// storage (core/sdk/testing/memory.ts) behind the bench's own grants, the locks a state sets, each plugin's grants read from its manifest and the answers the page asks for. No
 // DOM, so a test runs it. A call it doesn't model is refused `unavailable` with the reason `unmodelled` and told to
 // `onUnmodelled`, never guessed at. README.md lists what each answer is copied from and what is made up
+import { providerActions } from '../../core/api/actions.ts'
+import type { Caller } from '../../core/api/envelope.ts'
+import type { Call, ProviderRefusal } from '../../core/api/policy-jobs.ts'
 import { compileScopes } from '../../core/api/scope.ts'
 import { imageTypeOf } from '../../core/api/ui.ts'
 import { draftKey, LIST } from '../../core/frontend/editor/drafts.ts'
+import { MemoryLuoshu, MemoryStorage, type StorageQuotas } from '../../core/sdk/testing/memory.ts'
 import { seedNotes } from './seed.ts'
 
 export type Refusal = { code: string, reason?: string }
@@ -54,6 +58,10 @@ export type CoreState = {
 
 const refusal = (code: string, reason?: string): Reply => ({ ok: false, refusal: reason === undefined ? { code } : { code, reason } })
 const ok = (result: unknown = null): Reply => ({ ok: true, result })
+const callerOf = (name: string): Caller => (name === 'window' ? { kind: 'window', role: 'editor', n: 0 } : { kind: 'plugin', id: name, half: 'worker', incarnation: 1 })
+// A call as the router hands it to a provider. The bench has no deadlines
+const callOf = (caller: string, action: string, args: unknown): Call =>
+  ({ callId: 'bench', caller: callerOf(caller), root: callerOf(caller), action, args, deadline: Number.MAX_SAFE_INTEGER })
 
 export async function sha256(text: string): Promise<string> {
   const bytes = new TextEncoder().encode(text)
@@ -65,8 +73,10 @@ export class FakeCore {
   readonly notes: Map<string, string>
   readonly plugins: Map<string, PluginInfo>
   private readonly state: CoreState
-  private readonly storage = new Map<string, Map<string, unknown>>()
-  private readonly cache = new Map<string, Map<string, unknown>>()
+  private readonly luoshu: MemoryLuoshu
+  private readonly storage: MemoryStorage
+  // What the luoshu told of since the last call took it
+  private readonly raised: CoreEvent[] = []
   private readonly locked: Set<string>
   private readonly subscribed = new Map<string, Set<string>>()
   // Called for each action the fake refuses unmodelled
@@ -76,20 +86,28 @@ export class FakeCore {
   // The window's drafts put in its storage in the key and shape notes.ts keeps them under
   private readonly seeded: Promise<void>
 
-  constructor(state: CoreState, plugins: PluginInfo[]) {
+  // A test names smaller quotas and pages than core/api's, as the contract cases do
+  constructor(state: CoreState, plugins: PluginInfo[], limits: { quotas?: StorageQuotas, pageSize?: number } = {}) {
     this.state = state
-    this.seeded = this.seedDrafts(state.drafts ?? [])
-    if (state.arrangement !== undefined) this.space(this.storage, 'window').set('arrangement', structuredClone(state.arrangement))
-    this.notes = state.folder === 'empty' ? new Map() : seedNotes()
+    this.luoshu = new MemoryLuoshu(sha256, async (path, from) => void this.raised.push({ topic: 'luoshu.changed', path, ...(from === undefined ? {} : { from }) }), 0, limits.pageSize)
+    this.storage = new MemoryStorage(0, limits.quotas)
+    this.notes = this.luoshu.notes
+    if (state.folder === 'full') for (const [path, text] of seedNotes()) this.notes.set(path, text)
+    this.seeded = this.seedStorage()
     this.plugins = new Map(plugins.map(info => [info.manifest.id, info]))
     this.locked = new Set(state.locked ?? [])
   }
 
-  private async seedDrafts(drafts: { path: string, text: string }[]): Promise<void> {
+  private async seedStorage(): Promise<void> {
+    const set = async (key: string, value: unknown) => {
+      const reply = await this.provide(callOf('window', 'storage.set', { key, value }))
+      if (!reply.ok) throw new Error(`the bench could not seed ${key}: ${reply.refusal.code}`)
+    }
+    const { arrangement, drafts = [] } = this.state
+    if (arrangement !== undefined) await set('arrangement', arrangement)
     if (drafts.length === 0) return
-    const space = this.space(this.storage, 'window')
-    space.set(LIST, drafts.map(draft => draft.path))
-    for (const { path, text } of drafts) space.set(await draftKey(path), { path, base: '', text, at: Date.now(), edits: [] })
+    await set(LIST, drafts.map(draft => draft.path))
+    for (const { path, text } of drafts) await set(await draftKey(path), { path, base: '', text, at: Date.now(), edits: [] })
   }
 
   // ---- what each caller holds
@@ -168,16 +186,6 @@ export class FakeCore {
     }
   }
 
-  private space(table: Map<string, Map<string, unknown>>, caller: string): Map<string, unknown> {
-    let held = table.get(caller)
-    if (held === undefined) table.set(caller, held = new Map())
-    return held
-  }
-
-  private canRead(caller: string, path: string): boolean {
-    return caller === 'window' || this.matches(caller, 'luoshu.read', path)
-  }
-
   private refused(action: string, args: unknown): Reply | null {
     const path = (args as { path?: unknown } | undefined)?.path
     const refuse = this.state.refuse ?? {}
@@ -195,8 +203,8 @@ export class FakeCore {
   private async perform(caller: string, action: string, args: Record<string, unknown> | undefined, events: CoreEvent[]): Promise<Reply> {
     const forced = this.refused(action, args)
     if (forced !== null) return forced
-    if (action.startsWith('storage.') || action.startsWith('cache.')) return this.stored(caller, action, args)
-    if (action.startsWith('luoshu.')) return this.luoshu(caller, action, args, events)
+    if (action.startsWith('storage.') || action.startsWith('cache.')) return this.provide(callOf(caller, action, args))
+    if (action.startsWith('luoshu.')) return this.routed(caller, action, args, events)
     const window = caller === 'window'
     const bad = refusal('invalid')
     const text = (name: string): string | null => (typeof args?.[name] === 'string' ? (args[name] as string) : null)
@@ -236,7 +244,8 @@ export class FakeCore {
         const path = text('path')
         const plugin = text('plugin')
         if (path === null || plugin === null) return bad
-        if (imageTypeOf(path) === null || !this.matches(plugin, 'luoshu.read', path)) return refusal('not-found')
+        if (imageTypeOf(path) === null) return bad
+        if (!this.matches(plugin, 'luoshu.read', path)) return refusal('not-found')
         // The core mints without looking for the file, and a missing one fails at the load
         return ok({ url: this.notes.has(path) ? imageUrl(path) : 'data:,' })
       }
@@ -260,100 +269,81 @@ export class FakeCore {
     }
   }
 
-  // storage.* and cache.*, a space per caller
-  private stored(caller: string, action: string, args: Record<string, unknown> | undefined): Reply {
-    const [table, verb] = action.split('.')
-    if (verb !== 'get' && verb !== 'set' && verb !== 'delete') return this.unmodelled(caller, action)
-    const key = args?.key
-    if (typeof key !== 'string') return refusal('invalid')
-    const space = this.space(table === 'cache' ? this.cache : this.storage, caller)
-    if (verb === 'get') return ok(space.has(key) ? JSON.parse(JSON.stringify(space.get(key))) : null)
-    if (verb === 'delete') {
-      space.delete(key)
-      return ok()
+  // What the router does past its grants: the provider's prepare then perform, a refusal of either as the reply. The
+  // contract cases come in here (contract.test.ts)
+  async provide(call: Call): Promise<Reply> {
+    const provider = call.action.startsWith('luoshu.') ? this.luoshu : this.storage
+    const prepared = await provider.prepare(call)
+    if (!('scope' in prepared)) return { ok: false, refusal: prepared }
+    try {
+      return ok(await provider.perform(call, prepared))
+    } catch (error) {
+      if (typeof (error as Partial<ProviderRefusal>).code !== 'string') throw error
+      return { ok: false, refusal: error as ProviderRefusal }
     }
-    if (args?.value === undefined) return refusal('invalid')
-    space.set(key, JSON.parse(JSON.stringify(args.value)))
-    return ok()
   }
 
-  private async luoshu(caller: string, action: string, args: Record<string, unknown> | undefined, events: CoreEvent[]): Promise<Reply> {
+  // The router's part of luoshu.*: the arguments, the caller's grants and the state's locks
+  private async routed(caller: string, action: string, args: Record<string, unknown> | undefined, events: CoreEvent[]): Promise<Reply> {
     const window = caller === 'window'
     const bad = refusal('invalid')
     const text = (name: string): string | null => (typeof args?.[name] === 'string' ? (args[name] as string) : null)
+    const writes = (path: string) => window || this.matches(caller, 'luoshu.write', path)
+    const reads = (path: string) => window || this.matches(caller, 'luoshu.read', path)
+    const call = (given: Record<string, unknown>) => callOf(caller, action, Object.fromEntries(Object.entries(given).filter(([, value]) => value !== null)))
+    let made: Call
 
     switch (action) {
       case 'luoshu.read': {
         const path = text('path')
         if (path === null) return bad
-        if (!this.canRead(caller, path)) return refusal('not-granted')
-        const held = this.notes.get(path)
-        if (held === undefined) return refusal('not-found')
-        return ok({ text: held, version: await this.version(path, held), path })
+        if (!reads(path)) return refusal('not-granted')
+        made = call({ path })
+        break
       }
-      case 'luoshu.list': {
-        const folder = text('folder')
-        const after = text('after')
-        const prefix = folder === null || folder === '' ? '' : `${folder.replace(/\/$/, '')}/`
-        const paths = [...this.notes.keys()]
-          .filter(path => path.startsWith(prefix) && (after === null || path > after))
-          .filter(path => window || this.matches(caller, 'luoshu.read', path) || this.matches(caller, 'luoshu.list', path))
-          .sort()
-        return ok({ paths, next: null })
-      }
+      case 'luoshu.list':
+        // An empty folder or one ending in a slash is refused by the core's schema
+        if (!providerActions['luoshu.list'].args.safeParse(args ?? {}).success) return bad
+        made = { ...call(args ?? {}), canList: path => reads(path) || this.matches(caller, 'luoshu.list', path) }
+        break
       case 'luoshu.write': {
         const path = text('path')
         const body = text('text')
         if (path === null || body === null) return bad
-        if (!window && !this.matches(caller, 'luoshu.write', path)) return refusal('not-granted')
+        if (!writes(path)) return refusal('not-granted')
         if (this.locked.has(path)) return refusal('locked')
-        const held = this.notes.get(path)
-        const base = text('baseVersion')
-        if (held === undefined ? base !== null : base !== await this.version(path, held)) return refusal('stale')
-        this.notes.set(path, body)
-        events.push({ topic: 'luoshu.changed', path })
-        return ok({ version: await this.version(path, body) })
+        made = call({ path, text: body, baseVersion: text('baseVersion') })
+        break
       }
       case 'luoshu.remove': {
         const path = text('path')
         if (path === null) return bad
-        if (!window && !this.matches(caller, 'luoshu.write', path)) return refusal('not-granted')
-        const held = this.notes.get(path)
-        if (held === undefined) return refusal('not-found')
+        if (!writes(path)) return refusal('not-granted')
         if (this.locked.has(path)) return refusal('locked')
-        if (text('baseVersion') !== await this.version(path, held)) return refusal('stale')
-        this.notes.delete(path)
-        events.push({ topic: 'luoshu.changed', path })
-        return ok()
+        made = call({ path, baseVersion: text('baseVersion') })
+        break
       }
       case 'luoshu.move': {
         const from = text('from')
         const to = text('to')
         if (from === null || to === null) return bad
         // Write on both ends and read on the one left, or a note could be carried into a folder its mover reads
-        if (!window && !(this.matches(caller, 'luoshu.write', from) && this.matches(caller, 'luoshu.write', to) && this.matches(caller, 'luoshu.read', from))) return refusal('not-granted')
-        const held = this.notes.get(from)
-        if (held === undefined) return refusal('not-found')
-        if (to !== from && this.notes.has(to)) return refusal('stale')
+        if (!(writes(from) && writes(to) && reads(from))) return refusal('not-granted')
         if (this.locked.has(from) || this.locked.has(to)) return refusal('locked')
-        this.notes.delete(from)
-        this.notes.set(to, held)
-        events.push({ topic: 'luoshu.changed', path: from })
-        events.push({ topic: 'luoshu.changed', path: to, from })
-        return ok()
+        made = call({ from, to })
+        break
       }
       default:
         return this.unmodelled(caller, action)
     }
+    const reply = await this.provide(made)
+    events.push(...this.raised.splice(0))
+    return reply
   }
 
   private unmodelled(caller: string, action: string): Reply {
     this.onUnmodelled(caller, action)
     return refusal('unavailable', 'unmodelled')
-  }
-
-  private version(_path: string, text: string): Promise<string> {
-    return sha256(text)
   }
 
   // The window and the workers hear a change from outside, as the luoshu's watcher tells it

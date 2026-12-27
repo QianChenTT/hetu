@@ -268,24 +268,26 @@ describe('the application menu', () => {
     expect(appMenu('darwin', () => {})).toEqual([{ label: 'hetu', submenu: [{ role: 'quit' }] }, expect.objectContaining({ label: 'Edit', role: 'editMenu' }), { role: 'windowMenu' }])
   })
 
-  it('has the items of Electron’s Edit role there, with Undo and Redo of its own on the same keys', () => {
+  it('has the items of Electron’s Edit role there, with Undo, Redo and Select All of its own on the same keys', () => {
     const items = appMenu('darwin', () => {})![1]!.submenu!
     const named = (list: typeof items): unknown[] => list.map(item => item.submenu ? [item.label, named(item.submenu)] : item.role ?? item.type ?? `${item.label} ${item.accelerator}`)
     expect(named(items)).toEqual([
       'Undo CommandOrControl+Z', 'Redo Shift+CommandOrControl+Z', 'separator',
-      'cut', 'copy', 'paste', 'pasteAndMatchStyle', 'delete', 'selectAll', 'separator',
+      'cut', 'copy', 'paste', 'pasteAndMatchStyle', 'delete', 'Select All CommandOrControl+A', 'separator',
       ['Substitutions', ['showSubstitutions', 'separator', 'toggleSmartQuotes', 'toggleSmartDashes', 'toggleTextReplacement']],
       ['Speech', ['startSpeaking', 'stopSpeaking']],
     ])
   })
 
-  it('says which of Undo and Redo was picked, over which window', () => {
+  it('says which of Undo, Redo and Select All was picked, over which window', () => {
     const picked: unknown[] = []
     const items = appMenu('darwin', (which, window) => picked.push([which, window]))![1]!.submenu!
     const window = {}
     items[0]!.click!(items[0], window)
     items[1]!.click!(items[1], undefined)
-    expect(picked).toEqual([['undo', window], ['redo', undefined]])
+    const all = items.find(item => item.label === 'Select All')!
+    all.click!(all, window)
+    expect(picked).toEqual([['undo', window], ['redo', undefined], ['selectAll', window]])
   })
 
   const framed = { url: 'hetu://files.views/1/v.html', parent: { url: 'hetu://editor/', parent: null } }
@@ -294,11 +296,11 @@ describe('the application menu', () => {
     return { told, window: { webContents: { getURL: () => url, focusedFrame, send: (...sent: unknown[]) => told.push(sent) } } }
   }
 
-  it.each([['the page’s own document', { url: 'hetu://editor/', parent: null }], ['nothing', null]])('tells the editor page an Undo with focus in %s', (_where, focused) => {
+  it.each([['the page’s own document', { url: 'hetu://editor/', parent: null }], ['nothing', null]])('tells the editor page an Undo and a Select All with focus in %s', (_where, focused) => {
     const { told, window } = over('hetu://editor/', focused)
     const system: string[] = []
-    menuEdit('undo', window, action => system.push(action))
-    expect(told).toEqual([['hetu:edit', 'undo']])
+    for (const which of ['undo', 'selectAll'] as const) menuEdit(which, window, action => system.push(action))
+    expect(told).toEqual([['hetu:edit', 'undo'], ['hetu:edit', 'selectAll']])
     expect(system).toEqual([])
   })
 
@@ -306,22 +308,24 @@ describe('the application menu', () => {
     ['a plugin’s frame', over('hetu://editor/', framed)],
     ['the trusted window', over(TRUSTED_URL, null)],
     ['no window', { told: [], window: undefined }],
-  ])('leaves a Redo over %s to the system’s own action', (_where, { told, window }) => {
+  ])('leaves a Redo and a Select All over %s to the system’s own action', (_where, { told, window }) => {
     const system: string[] = []
-    menuEdit('redo', window, action => system.push(action))
-    expect(system).toEqual(['redo:'])
+    for (const which of ['redo', 'selectAll'] as const) menuEdit(which, window, action => system.push(action))
+    expect(system).toEqual(['redo:', 'selectAll:'])
     expect(told).toEqual([])
   })
 
   it.each([
     ['an undo', 'undo', { url: 'hetu://editor/', parent: null }, ['undo']],
     ['a redo with focus nowhere', 'redo', null, ['redo']],
+    ['a select all', 'selectAll', { url: 'hetu://editor/', parent: null }, ['selectAll']],
     ['nothing once focus is in a plugin’s frame', 'undo', framed, []],
-    ['nothing for another word', 'selectAll', null, []],
+    ['no select all there either', 'selectAll', framed, []],
+    ['nothing for another word', 'cut', null, []],
     ['nothing for no word', undefined, null, []],
   ])('does %s of the window’s own at the page’s answer', (_what, told, focusedFrame, done) => {
     const did: string[] = []
-    pageEdit(told, { focusedFrame, undo: () => did.push('undo'), redo: () => did.push('redo') })
+    pageEdit(told, { focusedFrame, undo: () => did.push('undo'), redo: () => did.push('redo'), selectAll: () => did.push('selectAll') })
     expect(did).toEqual(done)
   })
 

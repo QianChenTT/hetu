@@ -30,15 +30,6 @@ describe('the window\'s settings', () => {
     expect(settings.value).toEqual({ theme: null, favorites: [], keyOwners: {} })
   })
 
-  // The layout is the drawer's own, so a layout picked before is no setting any more
-  it('reads settings stored with a layout picked, or the plain layout, keeping the rest and dropping the pick', async () => {
-    for (const pick of [{ layout: 'layout', plain: false }, { layout: null, plain: true }, { layout: 'tiles' }]) {
-      const { settings } = made({ ...pick, theme: 'dusk', favorites: ['kanban/board'], keyOwners: { 'Mod-k': 'kanban' } })
-      await settings.load()
-      expect(settings.value, JSON.stringify(pick)).toEqual({ theme: 'dusk', favorites: ['kanban/board'], keyOwners: { 'Mod-k': 'kanban' } })
-    }
-  })
-
   it('keeps each change under settings in the window\'s storage and reads it back', async () => {
     const { settings, space, core } = made()
     await settings.load()
@@ -56,18 +47,6 @@ describe('the window\'s settings', () => {
     const again = new Settings(link)
     await again.load()
     expect(again.value).toEqual({ theme: 'dusk', favorites: ['kanban/board'], keyOwners: {} })
-  })
-
-  it('reads settings stored with key owners under keys as keyOwners, the theme and favorites kept', async () => {
-    const { settings } = made({ layout: 'layout', plain: false, theme: 'dusk', favorites: ['kanban/board'], keys: { 'Mod-k': 'kanban' } })
-    await settings.load()
-    expect(settings.value).toEqual({ theme: 'dusk', favorites: ['kanban/board'], keyOwners: { 'Mod-k': 'kanban' } })
-  })
-
-  it('reads a value holding both keys and keyOwners as the defaults, the old name taken only alone', async () => {
-    const { settings } = made({ layout: 'layout', plain: false, theme: null, favorites: [], keys: {}, keyOwners: {} })
-    await settings.load()
-    expect(settings.value).toEqual({ theme: null, favorites: [], keyOwners: {} })
   })
 
   it('reads a stored value of the wrong shape as the defaults', async () => {

@@ -47,7 +47,8 @@ const letGoOver = async (view: string) => {
 }
 // Main's boxes of the frames, as last told
 const listen = () => page().evaluate(() => {
-  window.addEventListener('message', ({ data }) => {
+  window.addEventListener('message', ({ data, origin }) => {
+    if (origin !== location.origin) return
     const { hetu, places } = data as { hetu?: string, places: { boxes: { url?: string | null }[] } }
     if (hetu === 'frames-at') (window as unknown as Scope).told = places.boxes.filter(box => typeof box.url === 'string').length
   })

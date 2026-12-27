@@ -9,7 +9,8 @@ import { createHistory } from '../../backend/providers/history/history.ts'
 import { createLuoshu } from '../../backend/providers/luoshu/luoshu.ts'
 import { createStorage, type Quotas } from '../../backend/providers/storage/store.ts'
 import { ModeGate, pairKey } from '../../sdk/testing/gate.ts'
-import { MemoryHistory, MemoryLuoshu, MemoryStorage, memoryLock } from '../../sdk/testing/providers.ts'
+import { MemoryLuoshu, MemoryStorage } from '../../sdk/testing/memory.ts'
+import { MemoryHistory, memoryLock, versionOf } from '../../sdk/testing/providers.ts'
 import { gateCases, type Grants } from './gate.cases.ts'
 import { historyCases } from './history.cases.ts'
 import { lockCases, type MakeLock } from './lock.cases.ts'
@@ -67,7 +68,7 @@ describe.each([
 
 describe.each([
   ['MemoryLuoshu', async (names: readonly string[], pageSize: number) => {
-    const luoshu = new MemoryLuoshu(async () => {}, 0, pageSize)
+    const luoshu = new MemoryLuoshu(versionOf, async () => {}, 0, pageSize)
     for (const name of names) luoshu.notes.set(name, name)
     return luoshu
   }],

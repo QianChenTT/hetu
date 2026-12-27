@@ -12,7 +12,7 @@
     "core/sdk"
   ],
   "scripts": {
-    "test": "npm test -w core --if-present",
+    "test": "npm test -w core --if-present && vitest run --root bench/editor",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint . && eslint -c eslint.warn.config.js .",
     "lint:boundaries": "depcruise --config .dependency-cruiser.cjs core scripts",

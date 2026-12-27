@@ -105,37 +105,39 @@ export function openEditor(
 
 export const TRUSTED_URL = `${SCHEME}://trusted/`
 
-export type Edit = 'undo' | 'redo'
+// The Edit menu's items that hetu does itself, named as the browser and macOS name them
+export type Edit = 'undo' | 'redo' | 'selectAll'
 
 // The window a menu item was picked over, as main reads it
 type PickedOver = { webContents: { getURL(): string, focusedFrame: FrameChain | null, send(channel: 'hetu:edit', which: Edit): void } } | undefined
 
-// The Edit menu's Undo or Redo. The browser's own knows nothing of a note's history, so with focus in the editor page's
-// own document the page is told which was picked. Anywhere else, a plugin's frame and the trusted window included, the
-// system's own action goes to whatever has focus
+// The Edit menu's Undo, Redo or Select All. The browser's own knows nothing of a note's history and selects only the lines
+// drawn, so with focus in the editor page's own document the page is told which was picked. Anywhere else, a plugin's
+// frame and the trusted window included, the system's own action goes to whatever has focus
 export function menuEdit(which: Edit, window: PickedOver, system: (action: `${Edit}:`) => void): void {
   const contents = window?.webContents
   if (contents !== undefined && contents.getURL() === EDITOR_URL && childFrameOf(contents.focusedFrame) === null) contents.send('hetu:edit', which)
   else system(`${which}:`)
 }
 
-// The page's answer to one with focus in no note: the window's own Undo or Redo, which the browser announces first, so
-// the page can stop one that reaches past what holds focus. Never a frame's, had focus gone into one since
-export function pageEdit(told: unknown, contents: { focusedFrame: FrameChain | null, undo(): void, redo(): void }): void {
-  if ((told === 'undo' || told === 'redo') && childFrameOf(contents.focusedFrame) === null) contents[told]()
+// The page's answer to one with focus in no note: the window's own. The browser announces an Undo or Redo first, so the
+// page can stop one that reaches past what holds focus. Never a frame's, had focus gone into one since
+export function pageEdit(told: unknown, contents: { focusedFrame: FrameChain | null } & Record<Edit, () => void>): void {
+  if ((told === 'undo' || told === 'redo' || told === 'selectAll') && childFrameOf(contents.focusedFrame) === null) contents[told]()
 }
 
 type MenuEntry = { role?: string, type?: 'separator', label?: string, accelerator?: string, click?: (item: unknown, window: unknown) => void, submenu?: MenuEntry[] }
 
-// The items of Electron's editMenu role on macOS, as its lib/browser/api/menu-item-roles.ts lists them, with Undo and
-// Redo of hetu's own on the same keys. A role item runs no click of ours, and macOS adds its own items by the Edit name
+// The items of Electron's editMenu role on macOS, as its lib/browser/api/menu-item-roles.ts lists them, with Undo,
+// Redo and Select All of hetu's own on the same keys. A role item runs no click of ours, and macOS adds its own items by
+// the Edit name
 function editMenu(picked: (which: Edit, window: PickedOver) => void): MenuEntry {
   const edit = (label: string, which: Edit, accelerator: string): MenuEntry => ({ label, accelerator, click: (_item, window) => picked(which, window as PickedOver) })
   const roles = (...names: string[]): MenuEntry[] => names.map(role => ({ role }))
   const separator: MenuEntry = { type: 'separator' }
   return { label: 'Edit', role: 'editMenu', submenu: [
     edit('Undo', 'undo', 'CommandOrControl+Z'), edit('Redo', 'redo', 'Shift+CommandOrControl+Z'), separator,
-    ...roles('cut', 'copy', 'paste', 'pasteAndMatchStyle', 'delete', 'selectAll'), separator,
+    ...roles('cut', 'copy', 'paste', 'pasteAndMatchStyle', 'delete'), edit('Select All', 'selectAll', 'CommandOrControl+A'), separator,
     { label: 'Substitutions', submenu: [...roles('showSubstitutions'), separator, ...roles('toggleSmartQuotes', 'toggleSmartDashes', 'toggleTextReplacement')] },
     { label: 'Speech', submenu: roles('startSpeaking', 'stopSpeaking') },
   ] }
@@ -144,7 +146,7 @@ function editMenu(picked: (which: Edit, window: PickedOver) => void): MenuEntry 
 // The application menu: none on Windows and Linux, so Electron's default Reload, Close and DevTools keys reach no
 // window. On macOS, where the menu bar is the app's, Quit and the standard Edit and Window menus, whose items carry the
 // keys for copy, paste and undo there. None of their keys is a core key and none closes a window. A key the page or a
-// frame takes never reaches the menu, so each acts once. picked is told of Undo and Redo
+// frame takes never reaches the menu, so each acts once. picked is told of Undo, Redo and Select All
 export function appMenu(platform: string, picked: (which: Edit, window: PickedOver) => void): MenuEntry[] | null {
   return platform === 'darwin' ? [{ label: 'hetu', submenu: [{ role: 'quit' }] }, editMenu(picked), { role: 'windowMenu' }] : null
 }
