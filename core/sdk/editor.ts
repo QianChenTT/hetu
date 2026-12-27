@@ -20,8 +20,9 @@ export type EditorClient = {
   // change. It draws only where hetu's own parse finds that task at exactly that range, and a hetu older than it refuses
   // the whole call invalid. A table mark, { kind: 'table', from, to } from a GFM table's first row to its last, has hetu
   // draw the table from the text under the same rules, its Markdown shown while the caret is in it. An
-  // image mark, { kind: 'image', from, to } over a picture's '![](x.png)', names no file: hetu reads it from the text. It
-  // draws nothing yet
+  // image mark, { kind: 'image', from, to } over a picture's '![](x.png)', names no file: hetu reads it from the text and
+  // draws the picture when the plugin's luoshu.read reaches it, the text otherwise, its Markdown shown while the caret is
+  // in it or at its edges
   decorate(instance: string, version: number, set: string, marks: Mark[]): Promise<void>
   // A change list as CodeMirror's ChangeSet.toJSON writes it, made for version and rebased over what changed since. A
   // selection places the cursor after it, taken only in answer to the command the human just invoked on that note at

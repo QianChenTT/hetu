@@ -6,6 +6,7 @@ The tests of hetu's core, in suites by what they start. Each suite has its own v
 |---|---|---|---|---|
 | Unit | `test/*.test.ts`, `contract/`, `door/`, `modules/` and tier 0's plain tests | nothing, fakes in place of Electron and the disk | `npm test` | every pull request |
 | End to end | `e2e/` | the built app, one file at a time | `npm run test:e2e` | every pull request |
+| End to end, packed | `e2e/` but for the files that can't differ there (`NOT_PACKED` in `e2e/vitest.config.ts`) | a packed build that isn't locked | `npm run test:e2e:packaged` | every pull request |
 | Packaged | `packaged/` | the packed build as a plain process | `npm run test:packaged` | every pull request |
 | Installed | `installed/` | the install | `npm run test:installed -w hetu-core` | no |
 | Tier 0 | `tier0/*.real.test.ts`, `tier0/journeys/` | the driven build with the shipped plugins zip, which it refuses when the zip is stale | `npm run tier0` | every pull request |

@@ -170,7 +170,7 @@ const barsAbove = (editor: Page) => editor.evaluate(() => [...document.querySele
 // The editor follows the theme's font-editor and the views its font-ui, which agree under hetu's own look and not under
 // the night theme. Nothing here says the two fonts are one
 type Fonts = { editor: string, ui: string }
-const MONO = '"IBM Plex Mono", ui-monospace, Consolas, "Microsoft YaHei", "PingFang SC", monospace'
+const MONO = '"IBM Plex Mono", ui-monospace, Consolas, Menlo, "Microsoft YaHei", "PingFang SC", monospace'
 const HETU_FONTS = { editor: MONO, ui: MONO }
 const NIGHT_FONTS = { editor: 'Courier', ui: 'Georgia' }
 
