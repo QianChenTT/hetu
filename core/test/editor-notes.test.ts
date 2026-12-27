@@ -5513,6 +5513,27 @@ describe('a save refused within the pause of its draft', () => {
     expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md' })
   })
 
+  it('is told when Keep mine answered an outside change as its text was kept', async () => {
+    const { notes, instance, core, store, saveOutside, up } = await typedAnd(refuse('throttled'))
+    saveOutside('a.md', 'theirs')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    expect(up()?.kind).toBe('outside')
+    const set = core.answers['storage.set']!
+    const gate = Promise.withResolvers<void>()
+    core.answers['storage.set'] = async (args, sent) => {
+      await gate.promise
+      return set(args, sent)
+    }
+    const saving = notes.save(instance)
+    await flush()
+    notes.keepMine(instance)
+    store.dropNotice(instance)
+    gate.resolve()
+    expect(await saving).toBe('refused')
+    expect(up()).toEqual({ kind: 'refused', instance, path: 'a.md', code: 'throttled', save: true })
+  })
+
   it('writes one draft however often it is pressed, each save sent once', async () => {
     const { notes, instance, core, draftWrites, pause } = await typedAnd(refuse('throttled'))
     for (let n = 0; n < 50; n++) await notes.save(instance)
