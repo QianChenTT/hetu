@@ -114,10 +114,10 @@ describe('the note\'s tones', () => {
     const colored = /color|background|border|outline|shadow|decoration|emphasis|rule|fill|stroke|image/
     // And nothing makes one fainter than it is
     const faint = /opacity|filter|mask|blend/
-    const plain = /^(?:none|solid|dashed|dotted|wavy|underline|line-through|collapse|-?[\d.]+(?:px|ch|rem|em)?|\s)*$/
+    const plain = (value: string) => value.split(/\s+/).every(word => /^(?:|none|solid|dashed|dotted|wavy|underline|line-through|collapse|\d+(?:px)?)$/.test(word))
     expect(drawn.filter(({ property, value }) => {
       const rest = value.replaceAll(known, '')
-      return property.startsWith('--') || faint.test(property) || /#|[a-z-]\(/i.test(rest) || (colored.test(property) && !plain.test(rest))
+      return property.startsWith('--') || faint.test(property) || /#|[a-z-]\(/i.test(rest) || (colored.test(property) && !plain(rest))
     })).toEqual([])
     // None is hidden from this in a rule within a rule, and the tones are the sheet's
     expect(rules.filter(({ selector }) => selector.includes(';') || selector.includes('&'))).toEqual([])
