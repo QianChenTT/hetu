@@ -1,7 +1,6 @@
 import { ChangeSet } from '@codemirror/state'
 import {
-  type BridgeCall, type BridgeEvent, type BridgeReply, type LinkHit, type Mark, MARKS_PER_SECOND, MAX_MARK_SETS, MAX_MARKS,
-  READ_CHARS_PER_SECOND, refused, reply, type VerbNeeds, verbNeeds,
+  type BridgeCall, type BridgeEvent, type BridgeReply, type LinkHit, type Mark, MAX_MARK_SETS, MAX_MARKS, refused, reply, type VerbNeeds, verbNeeds,
 } from '../../api/editor.ts'
 import type { RefusalCode } from '../../api/envelope.ts'
 import { type DrawerCall, parseDrawerCall, type UiCall, uiNeeds } from '../../api/ui.ts'
@@ -12,6 +11,7 @@ import { ComposeHold } from './compose-hold.ts'
 import { type CoreLink, OPEN_CALLS } from './link.ts'
 import { Refusal } from './refusal.ts'
 import type { SettingsValue } from './settings.ts'
+import { Answers, Spent } from './spent.ts'
 import type { Layout, LayoutOptions } from './layout/layout.ts'
 import { type Clicked, type UiHooks, UiPort } from './ui-port.ts'
 import type { ViewBody } from './views.ts'
@@ -36,8 +36,8 @@ export type Instance = {
   // Whether the human composes with an input method in the note's view, from the composition's start
   composing(): boolean
   // A plugin's edit as one transaction, kept apart in undo, with the cursor it places. The page's update then pushes it
-  // to versions. text() has it at once. With no cursor placed, the marks may be drawn on it and the caret settled only by
-  // the next frame, as setMarks draws
+  // to versions. text() has it at once. With no cursor placed, the marks are drawn on it and the caret settled by
+  // the next frame
   apply(changes: ChangeSet, plugin: string, selection?: { anchor: number, head: number }): void
   // Replaces the owner's set of that name, drawn by the next frame, or by a timer when none comes. Until then text() and
   // selection() go by those drawn
@@ -61,9 +61,7 @@ const unanswered: Reach = Object.freeze({ read: false, edit: false, uiRead: fals
 // A range of a note's text its editor draws, in the version it was drawn at, stamped in the order the page told them
 type Drawn = { version: number, from: number, to: number, stamp: number }
 
-// The nodes one plugin's draws may have the drawer look at in a second, past which a draw answers throttled
-export const NODES_PER_SECOND = 200_000
-// How long after the human's key a plugin's edit may still place the cursor in answer to it
+// How long after what the human did a plugin's edit may still answer it, by placing the cursor or past its budget
 export const ANSWER_MS = 1000
 // How long the drawer waits to ask again about a plugin's own reach the core did not answer, doubled at each busy
 // answer up to the cap, as a client backs off from HTTP 429 or gRPC RESOURCE_EXHAUSTED
@@ -89,8 +87,9 @@ type Connection = {
   // The instances it was told opened and not yet closed, so one the human opens after it connected is told once and each
   // opened gets one closed
   readonly told: Set<string>
-  // What it had the drawer do in the second that started at start
-  spent: { start: number, marks: number, chars: number, nodes: number }
+  readonly spent: Spent
+  // What the human did that an edit of its may answer past its budget
+  readonly answers: Answers
   // The last command the human invoked through its binding, which one edit may place the cursor in answer to: its note,
   // version and selection and when the key came. Any other key, a binding changed, a refused edit with a cursor and
   // ANSWER_MS gone close it, as a move of the caret or a change does at the edit. sent says the command went naming the
@@ -170,7 +169,7 @@ export class Drawer {
     if (held !== undefined) this.drop(held)
     const conn: Connection = {
       plugin, incarnation, port, bindings: new Map(), answering: null, keystream: false, viewports: false, ranges: new Map(), marked: new Set(), sets: new Map(), told: new Set(),
-      spent: { start: this.clock(), marks: 0, chars: 0, nodes: 0 },
+      spent: new Spent(this.clock), answers: new Answers(this.clock, ANSWER_MS),
     }
     this.connections.set(plugin, conn)
     port.onmessage = event => {
@@ -241,11 +240,12 @@ export class Drawer {
     this.composeHold.release(instance)
   }
 
-  // A change the instance applied, already pushed to its versions
-  changed(instance: Instance, changes: ChangeSet): void {
+  // A change the instance applied, already pushed to its versions, by the human or not
+  changed(instance: Instance, changes: ChangeSet, human = false): void {
     const version = instance.versions.version
     const json = changes.toJSON()
     for (const conn of this.connections.values()) {
+      if (human) conn.answers.acted(instance.id, version)
       void this.tell(conn, instance, { topic: 'editor.changed', instance: instance.id, version, changes: json })
     }
   }
@@ -293,7 +293,9 @@ export class Drawer {
           ? { topic: 'editor.command', command, instance: open.id, ...at }
           : { topic: 'editor.command', command, instance: null }
         conn.port.postMessage(JSON.stringify(event(body)))
-        if (answering !== null && body.instance !== null) answering.sent = true
+        if (answering === null || body.instance === null) return
+        answering.sent = true
+        conn.answers.acted(answering.instance, answering.version)
       }
       this.withCurrentReach(conn.plugin, open?.path, send)
       return true
@@ -639,15 +641,12 @@ export class Drawer {
       if (!(await this.reachOf(plugin)).verbs.includes(item)) throw new Refusal('not-granted')
       const clicked = click !== null && await click.first && await click.marks() ? click : null
       if (!this.live(conn)) throw new Refusal('stopped')
-      // A draw is refused before it applies once the second's nodes are spent or its operations could spend the rest:
-      // each may walk the whole tree. It is charged for what it looked at after
       if (call.verb === 'view.draw') {
-        this.spend(conn, 0, 0)
         const others = call.args.ops.filter(each => each.op !== 'tree').length
-        if (conn.spent.nodes + others * this.ui.surfaces.size(plugin, call.args.instance) > NODES_PER_SECOND) throw new Refusal('throttled')
+        conn.spent.mayDraw(others * this.ui.surfaces.size(plugin, call.args.instance))
       }
       return this.ui.answer(plugin, call as UiCall, nodes => {
-        conn.spent.nodes += nodes
+        conn.spent.drew(nodes)
       }, clicked)
     }
     return this.answerEditor(conn, call as BridgeCall)
@@ -668,7 +667,7 @@ export class Drawer {
       case 'editor.read': {
         const instance = await this.reached(plugin, call.args.instance, needs.edit)
         const text = instance.text()
-        this.spend(conn, 0, text.length)
+        conn.spent.take(0, text.length)
         return { text, version: instance.versions.version, selection: instance.selection() }
       }
       case 'editor.decorate': {
@@ -683,7 +682,7 @@ export class Drawer {
         const mapped = instance.versions.mapMarks(marks, call.args.version)
         if (mapped === null) throw new Refusal('stale')
         if (!this.live(conn)) throw new Refusal('stopped')
-        this.spend(conn, marks.length, 0)
+        conn.spent.take(marks.length, 0)
         instance.setMarks(plugin, set, mapped)
         conn.sets.set(instance.id, sets)
         conn.marked.add(instance.id)
@@ -693,13 +692,11 @@ export class Drawer {
         const { selection } = call.args
         const asked = selection === undefined ? null : conn.answering
         if (selection !== undefined) conn.answering = null
+        // Told as the edit comes, since the human may act again while it waits. One that places the cursor always answers a
+        // key, or it is refused below
+        const answers = conn.answers.take(call.args.instance, call.args.version) || selection !== undefined
         const instance = await this.reached(plugin, call.args.instance, needs.edit)
-        let changes: ChangeSet
-        try {
-          changes = ChangeSet.fromJSON(call.args.changes)
-        } catch {
-          throw new Refusal('invalid')
-        }
+        const changes = changesOf(call.args.changes)
         await this.waitOutComposition(plugin, instance, needs)
         if (selection !== undefined) {
           const late = asked === null || this.clock() - asked.at > ANSWER_MS
@@ -707,13 +704,15 @@ export class Drawer {
           if (instance.versions.version !== call.args.version) throw new Refusal('stale')
           if (JSON.stringify(instance.selection()) !== asked.selection) throw new Refusal('not-granted')
         }
-        const rebased = instance.versions.rebase(changes, call.args.version)
-        if (rebased === 'stale') throw new Refusal('stale')
-        if (selection !== undefined && !within(rebased, selection)) throw new Refusal('invalid')
-        if (!this.live(conn)) throw new Refusal('stopped')
-        instance.apply(rebased, plugin, selection)
-        this.edited(instance.id, plugin)
-        return { version: instance.versions.version }
+        return conn.spent.edit(answers, () => {
+          const rebased = instance.versions.rebase(changes, call.args.version)
+          if (rebased === 'stale') throw new Refusal('stale')
+          if (selection !== undefined && !within(rebased, selection)) throw new Refusal('invalid')
+          if (!this.live(conn)) throw new Refusal('stopped')
+          instance.apply(rebased, plugin, selection)
+          this.edited(instance.id, plugin)
+          return { version: instance.versions.version }
+        })
       }
       case 'editor.bind': {
         const bindings = call.args.bindings.map(binding => [normalKey(binding.key, this.mac), binding.command] as const)
@@ -734,17 +733,6 @@ export class Drawer {
         if (call.args.on) for (const instance of this.instances()) void this.tellRange(conn, instance, this.viewports.get(instance.id))
         return null
     }
-  }
-
-  // Charges the plugin's second for marks drawn and text read, throttled past either budget or once the nodes its draws
-  // looked at passed theirs. A new second starts afresh
-  private spend(conn: Connection, marks: number, chars: number): void {
-    const now = this.clock()
-    if (now - conn.spent.start >= 1000) conn.spent = { start: now, marks: 0, chars: 0, nodes: 0 }
-    const over = conn.spent.marks + marks > MARKS_PER_SECOND || conn.spent.chars + chars > READ_CHARS_PER_SECOND
-    if (over || conn.spent.nodes > NODES_PER_SECOND) throw new Refusal('throttled')
-    conn.spent.marks += marks
-    conn.spent.chars += chars
   }
 
   // An edit to a note the human composes in, or one behind an edit held there, waits until the composition ended. It is
@@ -770,6 +758,14 @@ export class Drawer {
     // The note may have closed while the core answered
     if (this.find(id) !== instance) throw new Refusal('not-found')
     return instance
+  }
+}
+
+function changesOf(json: unknown): ChangeSet {
+  try {
+    return ChangeSet.fromJSON(json)
+  } catch {
+    throw new Refusal('invalid')
   }
 }
 

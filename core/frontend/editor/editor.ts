@@ -403,11 +403,11 @@ export class EditorViews implements Editors {
       // Marks sent before an edit that places the caret are drawn before it and with it, so the caret settles by them. The
       // human's key allows one such edit. Any other has its marks drawn at most once a frame
       apply: (changes, plugin, selection) => {
-        if (selection !== undefined) this.turns.draw(view)
-        const later = selection === undefined && this.turns.leavesDraw(view)
+        if (selection === undefined) this.turns.leaveDraw(view)
+        else this.turns.draw(view)
         view.dispatch({
           changes,
-          annotations: [fromPlugin.of(plugin), isolateHistory.of('full'), ...later ? [drawnLater.of(true)] : []],
+          annotations: [fromPlugin.of(plugin), isolateHistory.of('full'), ...selection === undefined ? [drawnLater.of(true)] : []],
           userEvent: 'input.plugin',
           ...selection === undefined ? {} : { selection, effects: placeCaret.of(selection.head) },
         })

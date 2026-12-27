@@ -33,9 +33,9 @@ afterEach(() => {
 const hide = (from: number, to: number): Mark => ({ kind: 'hide', from, to })
 const NOTE = 'one two three four'
 
-// The editor window's drawer over real editors, its frames run by the test and its clock standing still. reach is what each plugin holds, which a test
+// The editor window's drawer over real editors, its frames and its clock run by the test, the clock standing still without one. reach is what each plugin holds, which a test
 // changes and then tells the window core.security
-async function windowOf(notes: Record<string, string> = { n1: NOTE }, frames: 'held' | 'own' = 'held') {
+async function windowOf(notes: Record<string, string> = { n1: NOTE }, frames: 'held' | 'own' = 'held', clock: () => number = () => 0) {
   const due: (() => void)[] = []
   const nextFrame: NextFrame = run => void due.push(run)
   const reach: Record<string, boolean> = { alpha: true, beta: true }
@@ -60,7 +60,7 @@ async function windowOf(notes: Record<string, string> = { n1: NOTE }, frames: 'h
     },
   }, '', true, ...frames === 'held' ? [nextFrame] : [])
   open.push(views)
-  const drawer = new Drawer(link, () => views.instances(), () => {}, { clock: () => 0 })
+  const drawer = new Drawer(link, () => views.instances(), () => {}, { clock })
   drawer.start()
   for (const [id, text] of Object.entries(notes)) views.create(id, text, `${id}.md`)
   const viewOf = (id: string) => EditorView.findFromDOM(host.querySelector<HTMLElement>(`[data-hetu-editor="${id}"]`)!)!
@@ -322,14 +322,37 @@ describe('edits sent faster than frames come', () => {
     await settle()
     expect(calls.map(alpha.answer).filter(answer => answer?.ok !== true)).toEqual([])
     expect(view.state.doc.toString()).toBe('x'.repeat(100) + text)
-    // The first draws them as it comes, and they move with the text of the others
-    expect(drawMarks).toHaveBeenCalledTimes(1)
+    // They only move with the text until the frame
+    expect(drawMarks).toHaveBeenCalledTimes(0)
     expect(drawnOn(view)[2]!.slice(0, 2)).toEqual(['100-101 cm-hetu-hidden', '103-104 cm-hetu-hidden'])
     await frame()
-    expect(drawMarks).toHaveBeenCalledTimes(2)
+    expect(drawMarks).toHaveBeenCalledTimes(1)
     expect(held().slice(0, 2)).toEqual(['alpha hide 100-101', 'alpha hide 103-104'])
     await frame()
-    expect(drawMarks).toHaveBeenCalledTimes(2)
+    expect(drawMarks).toHaveBeenCalledTimes(1)
+  })
+
+  it('pay for their text alone, so ten a second pass where one draw takes 30 ms', async () => {
+    let now = 0
+    const { plugin, view, frame } = await windowOf({ n1: NOTE }, 'held', () => now)
+    const [alpha, beta] = [plugin('alpha'), plugin('beta')]
+    await beta.marks([hide(4, 7)])
+    const real = vi.mocked(drawMarks).getMockImplementation()!
+    vi.mocked(drawMarks).mockImplementation((...given) => {
+      now += 30
+      return real(...given)
+    })
+    const calls: number[] = []
+    for (let i = 0; i < 10; i++) {
+      await frame()
+      await frame()
+      now = i * 90
+      calls.push(...sendEdits(alpha, NOTE, 1, i))
+      await settle()
+    }
+    vi.mocked(drawMarks).mockImplementation(real)
+    expect(calls.map(alpha.answer).filter(answer => answer?.ok !== true)).toEqual([])
+    expect(view.state.doc.toString()).toBe('x'.repeat(10) + NOTE)
   })
 
   it('with marks sent between them are drawn once a frame too, the newest marks on the newest text', async () => {
@@ -466,6 +489,40 @@ describe('edits sent faster than frames come', () => {
     await frame()
     expect(view.state.field(pluginMarks).owed).toBe(false)
     expect(runs()).toEqual([[5, 304]])
+  })
+
+  it('leave an element the human showed shown, and hidden again once the caret left it', async () => {
+    const { view, alpha, frame } = await editedNote([{ kind: 'hide', from: 4, to: 7, group: 'g' }])
+    view.dispatch(revealClick(view.state, 7)!)
+    expect(drawnOn(view)[1]).toEqual([])
+    for (let i = 2; i < 4; i++) alpha.send('editor.edit', { instance: 'n1', version: i, changes: ChangeSet.of({ from: 0, insert: 'x' }, NOTE.length + i).toJSON() })
+    await settle()
+    expect(view.state.field(pluginMarks).owed).toBe(true)
+    await frame()
+    expect(drawnOn(view).slice(1, 3)).toEqual([[], []])
+    view.dispatch({ selection: { anchor: 0 } })
+    expect(drawnOn(view)[1]).toEqual(['8-11 cm-hetu-hidden'])
+  })
+
+  it('leave a hidden line the human typed on in sight while its caret stays, and hide it once a plugin breaks the line before the caret', async () => {
+    const { plugin, view, frame } = await windowOf()
+    const alpha = plugin('alpha')
+    await alpha.marks([hide(0, NOTE.length)])
+    view.dispatch({ changes: { from: 3, insert: 'k' }, selection: { anchor: 4 }, userEvent: 'input.type' })
+    await alpha.marks([hide(0, NOTE.length + 1)])
+    await frame()
+    expect(drawnOn(view)[1]).toEqual([])
+    const put = async (from: number, insert: string) => {
+      const { length } = view.state.doc
+      alpha.send('editor.edit', { instance: 'n1', version: length - NOTE.length, changes: ChangeSet.of({ from, insert }, length).toJSON() })
+      await settle()
+      expect(view.state.field(pluginMarks).owed).toBe(true)
+      await frame()
+    }
+    await put(9, 'x')
+    expect(drawnOn(view)[1]).toEqual([])
+    await put(2, '\n')
+    expect(drawnOn(view)[1]).not.toEqual([])
   })
 
   it('leave marks sent since waiting at that key', async () => {
