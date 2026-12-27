@@ -1,7 +1,7 @@
 // The note bar's words and buttons for a notice about the note on screen, kept apart from the DOM so it runs in tests.
 // The core layer draws the text as text and a button for each action
 import { quotedPath } from '../../api/trusted.ts'
-import type { NoteNotice } from './note-types.ts'
+import type { NoteNotice, OutsideNotice } from './note-types.ts'
 
 export type NoteAction = 'restore' | 'discard' | 'reload' | 'keep-mine' | 'dismiss' | 'take-over'
 
@@ -40,6 +40,12 @@ function draftText(unkept: true | undefined): string {
   return unkept === true ? 'Your text couldn\'t be kept as a draft' : 'Your text is kept as a draft'
 }
 
+function outsideText({ clean, unkept }: OutsideNotice): string {
+  const when = clean === true ? 'you were typing' : 'it has unsaved text'
+  const kept = clean === true ? 'Reload takes the new text, Keep mine keeps yours' : 'Reload keeps your text as a draft'
+  return `This note changed outside hetu while ${when}. ${unkept === true ? draftText(unkept) : kept}`
+}
+
 // A locked note names no holder, since the refusal carries none
 export function noteBar(notice: NoteNotice): { text: string, actions: NoteAction[] } {
   switch (notice.kind) {
@@ -57,10 +63,7 @@ export function noteBar(notice: NoteNotice): { text: string, actions: NoteAction
     case 'stale':
       return { text: `This note changed outside hetu since it was opened, so it wasn't saved. ${draftText(notice.unkept)}`, actions: ['reload'] }
     case 'outside':
-      if (notice.clean === true) {
-        return { text: 'This note changed outside hetu while you were typing. Reload takes the new text, Keep mine keeps yours', actions: ['reload', 'keep-mine'] }
-      }
-      return { text: 'This note changed outside hetu while it has unsaved text. Reload keeps your text as a draft', actions: ['reload', 'keep-mine'] }
+      return { text: outsideText(notice), actions: ['reload', 'keep-mine'] }
     case 'locked':
       return { text: `This note is locked, so it wasn't saved. ${draftText(notice.unkept)}. Take over frees it and saves`, actions: ['take-over', 'dismiss'] }
     case 'gone':
