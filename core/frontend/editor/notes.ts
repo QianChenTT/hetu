@@ -698,9 +698,8 @@ export class Notes extends DraftSpace {
     const { changes, stored, reloads } = note
     await this.inTurn(() => this.enlist([value.path]))
     const send = async () => {
-      // Tabs whose note left one path share a key, so a tab still on it looks before each write
-      const look = note.apart || note.key === note.goneKey
-      const held = look ? (await this.keptAt(note.key, value.path))?.filter(each => stored === null || !sameDraft(each, stored) || this.ofAnother(note, each)) : []
+      const { apart } = note
+      const held = apart ? (await this.keptAt(note.key, value.path))?.filter(each => stored === null || !sameDraft(each, stored) || this.ofAnother(note, each)) : []
       if (held === undefined) return refusedRead
       if (held.length > 0) {
         const set = await this.setAside(offerKey(note.key), held)
@@ -712,10 +711,11 @@ export class Notes extends DraftSpace {
       // A Reload since left this text under the key as a draft of its own
       if (note.reloads === reloads) {
         note.stored = value
-        note.apart = false
+        // Tabs whose note left one path share a key, so a tab on it looks before its next write too
+        note.apart = note.key === note.goneKey
       }
-      // Its text from before, which that other tab or a move kept aside
-      if (look && stored !== null) await this.answered(note, stored, offerKey(note.key))
+      // Its text from before, which another tab or a move kept aside
+      if (apart && stored !== null) await this.answered(note, stored, offerKey(note.key))
       return set
     }
     // The keys of a note at its path are its one tab's, so it keeps a draft aside beside the others. Tabs whose note left
@@ -733,15 +733,15 @@ export class Notes extends DraftSpace {
 
   // The newest by its time of the drafts under the note's own key, the one a tab kept when a note left this path and those
   // kept aside for each, its own left out while it holds the text in its tab. A gone tab's key is shared, so it is always
-  // read. The list takes the path, as a draft can be
-  // older than the list. With the text the note was just read with, its own draft of that text is none
+  // read. The list takes the path, as a draft can be older than the list. With the text the note was just read with, its
+  // own draft of that text is none
   private async offerDraft(note: OpenNote, read?: string): Promise<void> {
     while (note.left.length > 0) await this.rekeyed(note)
     const { path } = note
     if (note.gone) await this.takeOwn(path, note.goneKey, () => this.byPath.has(path))
     let newest: { draft: Draft, key: string } | null = null
     for (const key of [note.key, offerKey(note.key), note.goneKey, offerKey(note.goneKey)]) {
-      if (key === note.key && !note.apart && key !== note.goneKey) continue
+      if (key === note.key && !note.apart) continue
       let kept = await this.keptAt(key, path)
       if (key === note.key && read !== undefined && kept?.[0]?.text === read && await this.dropLanded(path, read)) kept = []
       if (key === note.key) note.apart = note.gone || kept?.length !== 0
