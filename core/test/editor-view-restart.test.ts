@@ -5,8 +5,21 @@ import { Drawer, type PortLike } from '../frontend/editor/bridge.ts'
 import type { DrawHooks } from '../frontend/editor/draw.ts'
 import { Layers } from '../frontend/editor/layers.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
+import type { OpenLayers } from '../frontend/ui/open-layers.ts'
 import { fakeCore, settle } from './editor-fakes.ts'
 import { FakeElement, FakePage } from './page-fakes.ts'
+
+// Tabs are laid by the measure of their text, which needs a real page and says nothing of a view's elements
+vi.mock('../frontend/editor/tab-strips.ts', async original => ({
+  ...await original<typeof import('../frontend/editor/tab-strips.ts')>(),
+  TabStrips: class {
+    close() {}
+    forgetBut() {}
+    hold() {}
+    lay() {}
+    measuring() {}
+  },
+}))
 
 // What the page keeps of a view's elements once its plugin stops and runs again
 
@@ -32,12 +45,16 @@ class LayerElement extends FakeElement {
   }
 
   setAttribute(): void {}
+  toggleAttribute(): void {}
+  matches(): boolean { return false }
 }
 
 let page: FakePage
 beforeEach(() => {
   page = new FakePage()
   page.createElement = name => new LayerElement(page, name)
+  // Focus is on the body, which is no tab
+  Object.assign(page.body, { matches: () => false })
   vi.stubGlobal('document', page)
   vi.stubGlobal('ResizeObserver', class {
     observe() {}
@@ -84,8 +101,13 @@ async function started() {
       ui: drawer.ui,
       editors: { current: () => null, ids: () => [], place: () => {} },
       frames: null,
-      titles: { view: () => ({ text: 'Open', down: false }), note: () => null },
-      hooks: { drawHooks: () => ({}) as DrawHooks, titlePressed: () => {}, titleClicked: () => {}, state: () => {}, viewsShownChanged: () => {} },
+      titles: { view: () => ({ owner: 'Quick', name: 'Open', down: false }), note: () => null },
+      hooks: {
+        drawHooks: () => ({}) as DrawHooks, titlePressed: () => {}, titleClicked: () => {}, closeNote: () => {}, state: () => {}, viewsShownChanged: () => {},
+        placesRefused: err => { throw err }, restFocus: () => {},
+      },
+      openLayers: {} as OpenLayers,
+      mac: false,
     },
   )
   drawer.start()
