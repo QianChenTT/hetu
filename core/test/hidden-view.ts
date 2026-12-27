@@ -96,8 +96,8 @@ export async function editorOn(platform: Platform) {
     const by: string[] = []
     const views = new EditorViews(host, new EditorStore(() => null), {
       created() {}, changed: (_instance, _changes, who) => void by.push(who), key: () => false, link() {}, viewport() {}, releaseHeld() {},
-    // Marks are drawn as they come, with no frame waited for
-    }, '', platform === 'mac', run => run())
+    // The next frame comes right after each act, so what waits for one is drawn before the act is settled
+    }, '', platform === 'mac', run => queueMicrotask(run))
     views.create('n', text)
     const view = EditorView.findFromDOM(host) as EditorView
     const instance = views.instance('n')!

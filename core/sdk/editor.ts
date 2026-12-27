@@ -26,7 +26,10 @@ export type EditorClient = {
   decorate(instance: string, version: number, set: string, marks: Mark[]): Promise<void>
   // A change list as CodeMirror's ChangeSet.toJSON writes it, made for version and rebased over what changed since. A
   // selection places the cursor after it, taken only in answer to the command the human just invoked on that note at
-  // its version and inside the range the edit changed
+  // its version and inside the range the edit changed. Refused throttled once the plugin's edits took 100 ms of
+  // the page's time in a second, with the note left as it was and nothing tried again by itself: the same edit made a second
+  // later is taken, or refused stale when the text it touches changed meanwhile. One edit in answer to each key's command
+  // and each change of the human's, made for the version it came with, is never refused for this, for their newest two
   edit(instance: string, version: number, changes: ChangeJson, selection?: { anchor: number, head: number }): Promise<{ version: number }>
   // Starts or stops key events, each key pressed in a note the plugin reads. Needs ui.keystream
   keystream(on: boolean): Promise<void>
