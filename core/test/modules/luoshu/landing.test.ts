@@ -718,6 +718,23 @@ describe('on a volume with no hard links', () => {
       expect(await readFile(at('box', 'n.md'), 'utf8')).toBe('OTHER')
     })
 
+    // Another program renames the note's folder away, so hetu finds no hidden file and can't say what became of it
+    it.each([
+      ['lost', 'the landing', 'afterLanding', /^text another program wrote at a claimed name is lost: ENOENT$/, []],
+      ['last seen in the hidden file', 'the copy', 'beforeRename', /^text another program wrote at a claimed name was last seen in (\.n\.md\.\w+\.kept\.hetu-tmp): \w+$/, ['OTHER']],
+    ] as const)('says the text is %s, never that it was put back, when the folder is renamed right after %s', async (_where, _when, hook, words, texts) => {
+      disk.noLinks = true
+      disk.beforeLanding = inPlace('box', 'n.md')
+      disk[hook] = () => rename(at('box'), at('away'))
+      const answer = await write(opened(), 'box/n.md', 'MINE') as { refused: Error }
+      expect(answer.refused.message).toMatch(words)
+      const hidden = (await names('away')).filter(name => name.endsWith('.kept.hetu-tmp'))
+      const held = await Promise.all(hidden.map(async name => ({ name, text: await readFile(at('away', name), 'utf8') })))
+      expect(held.filter(({ text }) => text !== '').map(({ text }) => text)).toEqual(texts)
+      const named = words.exec(answer.refused.message)?.[1]
+      if (named !== undefined) expect(held.find(({ text }) => text === 'OTHER')?.name).toBe(named)
+    })
+
     it('says the text is lost and names no file when none of it can be copied', async () => {
       disk.noLinks = true
       disk.beforeLanding = inPlace('box', 'n.md')
