@@ -26,6 +26,8 @@ type Grid = {
   redraw(): void
 }
 
+const ON_THE_MAP = 'Drag, or Enter picks a window up. Escape leaves'
+
 const NONE: ReadonlyMap<Key, number> = new Map()
 
 export type ActedOn = { divider: string } | { view: Key }
@@ -280,7 +282,8 @@ export class Moves {
     if (open === this.map) return
     this.callOff()
     this.map = open
-    if (open) this.undoing.tell('Drag, or Enter picks a window up. Escape leaves')
+    if (open) this.undoing.tell(ON_THE_MAP)
+    else if (this.undoing.said === ON_THE_MAP) this.undoing.tell('')
     this.grid.redraw()
   }
 

@@ -33,6 +33,15 @@ describe('a head’s rows and tabs', () => {
     }
   })
 
+  it.each(['+2', '+ 2', '＋2', '[+]', '+٢', '+2\u200b', 'Away', 'undo'])('say the owner of a tab titled %s, which reads as hetu’s own', title => {
+    const [first, second] = headViews({ kind: 'leaf', key: FILES, tabs: [FILES, SEARCH] }, key => (key === FILES ? title : 'Search'), key => key.split('/')[0]!)
+    expect([first!.owner, first!.alike, second!.alike]).toEqual(['file-explorer', true, false])
+  })
+
+  it.each(['C++ notes', 'Google+', '2', 'Away days'])('leave a tab titled %s as it is', title => {
+    expect(headViews({ kind: 'leaf', key: FILES, tabs: [FILES, SEARCH] }, key => (key === FILES ? title : 'Search'), () => 'x')[0]!.alike).toBe(false)
+  })
+
   it('take one row or two by the width and the views alone, never by the one shown', () => {
     for (const width of [160, 260, 320, 480, 640]) expect(new Set(four.map(each => headOf(width, four, each.key, measure).rows)).size, `${width}`).toBe(1)
     expect(headOf(640, four, FILES, measure).rows).toBe(1)

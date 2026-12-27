@@ -21,6 +21,15 @@ const asDrawn = (title: string) => title.replace(/[\p{Default_Ignorable_Code_Poi
 // Whether more than one of a window's titles reads as this one
 export const alikeAmong = (titles: readonly string[], title: string): boolean => titles.filter(each => asDrawn(each) === asDrawn(title)).length > 1
 
+// Whether a title reads as a word or a count of hetu's own: `away`, `+2`, `[+]`
+function likeHetus(title: string): boolean {
+  const drawn = asDrawn(title.normalize('NFKC'))
+  return HETU_WORDS.has(drawn) || /^\P{L}*\+\P{L}*$/u.test(drawn)
+}
+
+// Whether a tab says its owner beside its title: where another of the window reads the same, or hetu's own would
+export const ownerInTab = (titles: readonly string[], title: string): boolean => alikeAmong(titles, title) || likeHetus(title)
+
 // A view named in one run of words, the owner's id first as in the views menu
 export const fullName = (owner: string, title: string) => `${owner} · ${title}`
 

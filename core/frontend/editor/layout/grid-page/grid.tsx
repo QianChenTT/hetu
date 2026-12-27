@@ -8,11 +8,13 @@ import { Carrying, handle } from './carrying.tsx'
 import { dividerId } from './divide.ts'
 import { DividerBar } from './dividers.tsx'
 import { act, type Drawing, keepFocus, reaching, reachOf, sheetOf, type Shown } from './drawing.ts'
+import { ArrangeMap } from './map.tsx'
+import { More } from './more.tsx'
 import { contentFade } from './motion.ts'
-import { Lights, Said } from './said.tsx'
+import { ArrangeButton, Lights, Said } from './said.tsx'
 import type { GridSnapshot, ViewInfo } from './shapes.ts'
 import { Strip } from './strips.tsx'
-import { alikeAmong, fullName, ownerSaid, titleOf } from './words.ts'
+import { fullName, ownerInTab, ownerSaid, titleOf } from './words.ts'
 
 // The grid drawn in React, in the base layer: each window at the box the fit gave, its head and the empty body its view or the
 // note is laid over, the strips and the dividers (strips.tsx, dividers.tsx). The layers lay the views, the frames, the editors
@@ -63,7 +65,7 @@ const tabOf = (view: Key) => document.querySelector<HTMLElement>(`[data-grid-tab
 function Tab({ tabs, width, reach, ...props }: Shown & Named & { tabs: readonly Key[], width: number, reach: boolean }) {
   const { state, view, title, owner, grid } = props
   const shown = state.fitted.windows.has(view)
-  const alike = alikeAmong(tabs.map(each => titleOf(state.arrangement, state.views, each)), title)
+  const alike = ownerInTab(tabs.map(each => titleOf(state.arrangement, state.views, each)), title)
   const key = (event: KeyboardEvent) => {
     if (!event.nativeEvent.isTrusted || event.altKey || event.ctrlKey || event.metaKey) return
     const to = tabTarget(event.key, tabs.indexOf(view), tabs.length)
@@ -96,7 +98,7 @@ function TabsHead({ tabs, reach, ...props }: Shown & Named & { tabs: readonly Ke
             <Tab key={key} {...props} view={key} title={titleOf(state.arrangement, state.views, key)} owner={state.views.get(key)?.owner ?? ''} tabs={tabs} width={width} reach={reach && i === 0} />
           ))}
         </div>
-        {head?.more != null && <span className="grid-more" style={{ width: head.more.width }}>{`+${head.more.keys.length}`}</span>}
+        {head?.more != null && <More {...props} tabs={tabs} more={head.more} />}
         {head?.rows !== 2 && own}
       </div>
       {head?.rows === 2 && <div className="grid-ownerline">{own}</div>}
@@ -167,8 +169,9 @@ export function GridBody(shown: Shown) {
   )
 }
 
-// Where the grid draws outside its own element: the line in the bar and the lights over what is laid over the windows
-export type Outside = { said: HTMLElement, lights: HTMLElement }
+// Where the grid draws outside its own element: the line in the bar, the lights over what is laid over the windows
+// and Arrange's button. mapped is told whether the map stands, after each draw
+export type Outside = { said: HTMLElement, lights: HTMLElement, button: HTMLElement, mapped(open: boolean): void }
 
 export function GridView({ outside, ...drawn }: Drawing & { outside: Outside }) {
   const { grid, schedule } = drawn
@@ -179,12 +182,15 @@ export function GridView({ outside, ...drawn }: Drawing & { outside: Outside }) 
   })
   // One cursor for the whole of a drag, by a mark on the page's root that takes the pointer from every frame too, so none it
   // crosses takes it
-  const { dragging, textLeft } = state
+  const { dragging, textLeft, arranging } = state
   useLayoutEffect(() => {
     if (dragging === null) return
     document.documentElement.dataset.gridDrag = dragging
     return () => { delete document.documentElement.dataset.gridDrag }
   }, [dragging])
+  useLayoutEffect(() => outside.mapped(arranging))
+  // The page is given back where the drawing itself goes, as when it threw
+  useLayoutEffect(() => () => outside.mapped(false), [outside])
   useLayoutEffect(() => {
     readNote(grid)
     const { style } = outside.lights.parentElement!
@@ -195,7 +201,8 @@ export function GridView({ outside, ...drawn }: Drawing & { outside: Outside }) 
     <>
       <GridBody {...drawn} state={state} />
       {createPortal(<Said {...drawn} state={state} />, outside.said)}
-      {createPortal(<><Lights state={state} /><Carrying state={state} /></>, outside.lights)}
+      {createPortal(<ArrangeButton {...drawn} state={state} />, outside.button)}
+      {createPortal(<>{arranging && <ArrangeMap {...drawn} state={state} />}<Lights state={state} /><Carrying state={state} /></>, outside.lights)}
     </>
   )
 }

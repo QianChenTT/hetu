@@ -9,8 +9,10 @@ import type { WindowSource } from '../window-source.ts'
 import { GridPage } from './controller.ts'
 import { WindowFocus } from './focus.ts'
 import { GridView, type Outside, placesIn } from './grid.tsx'
+import { Mapping, pageLayerHeld } from './mapping.ts'
 import type { ViewInfo } from './shapes.ts'
 import type { Clock } from './slide.ts'
+import { watchTab } from './tab-order.ts'
 import { watchKeys } from './undo-keys.ts'
 
 // The grid put in the page in the columns' place: the layout the ui port calls and the windows the layers read. The page takes
@@ -94,15 +96,17 @@ function drawnWindows(grid: GridPage, root: HTMLElement, outside: Outside, { sta
 
 // Where the grid draws outside the base layer. The lights stand in the stage over every layer a plugin draws in, and the line in
 // the bar, which the page draws after the grid starts and anew if it failed, so it is put there at each placing
-function outsideOf(stage: HTMLElement): Outside & { keep(): void } {
+function outsideOf(stage: HTMLElement): Omit<Outside, 'mapped'> & { keep(): void } {
   const made = (localName: string, className: string) => Object.assign(document.createElement(localName), { className })
-  const [said, lights] = [made('span', 'grid-saying'), made('div', 'grid-lights')]
+  const [said, lights, button] = [made('span', 'grid-saying'), made('div', 'grid-lights'), made('span', 'grid-arrange')]
   stage.append(lights)
   return {
-    said, lights,
+    said, lights, button,
     keep: () => {
       const bar = document.getElementById('bar')
       if (bar !== null && said.parentElement !== bar) bar.append(said)
+      const controls = document.getElementById('app-controls')
+      if (controls !== null && button.parentElement !== controls) controls.append(button)
     },
   }
 }
@@ -152,16 +156,23 @@ export const startGrid: StartGrid = parts => {
     const held = views().find(each => each.instance === instance)
     return held === undefined ? null : keyOf(held)
   }
-  const drawn = drawnWindows(grid, root, outside, parts)
   const focus = new WindowFocus({ grid, root, said: outside.said, viewOf, rest })
+  const mapping = new Mapping(focus, outside.lights)
+  const drawn = drawnWindows(grid, root, { ...outside, mapped: open => mapping.drawn(open) }, parts)
   focus.watch(window)
   watchUse(grid, stage)
+  watchTab(root, () => grid.snapshot().arranging)
   watchKeys(grid, mac, act => {
     flushSync(act)
     place()
   })
   return {
-    arrange: () => {},
+    // Nothing while the plain layout stands in or a layer of the page's own lies over everything
+    arrange: () => {
+      if (!root.isConnected || pageLayerHeld()) return
+      flushSync(() => grid.arrange(!grid.snapshot().arranging))
+      place()
+    },
     windows: {
       ...drawn,
       namesAll: true,
@@ -169,6 +180,8 @@ export const startGrid: StartGrid = parts => {
       moving: () => grid.snapshot().moving,
       placed: () => {
         outside.keep()
+        // The plain layout has no map
+        if (!root.isConnected) grid.arrange(false)
         focus.placed()
       },
     },

@@ -99,7 +99,37 @@
 /* A tab pressed becomes the current one, with no swap */
 .grid-views > button.grid-view:active:not(:disabled, [aria-disabled=true]) { --g: var(--ground); --i: var(--ink); background-color: var(--t5) !important; color: var(--i); }
 
-.grid-more { flex: none; color: var(--t70); text-align: center; }
+.grid-line > button.grid-more { flex: none; align-self: stretch; justify-content: center; height: auto; max-width: none; padding: 0; border: 0; background: none; color: var(--t70); }
+
+.grid-line > button.grid-more::before, .grid-line > button.grid-more::after { content: none; }
+
+.grid-line > button.grid-more:is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--i); }
+
+.grid-line > button.grid-more:focus-visible { outline-offset: -2px; }
+
+/* Every view of a window, over the views in the lights' layer. No frame takes the pointer while it is open, nor under the map */
+.grid-list {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-width: 20ch;
+  max-width: min(48ch, 100%);
+  overflow-y: auto;
+  border: 1px solid var(--i);
+  background: var(--g);
+  pointer-events: auto;
+}
+
+.grid-list > button { display: flex; flex: none; gap: 0 1ch; justify-content: flex-start; max-width: none; padding: 0 2ch; white-space: nowrap; }
+
+.grid-list > button::before, .grid-list > button::after { content: none; }
+
+.grid-list > button[aria-checked="true"] { background: var(--t10); }
+
+.grid-list > button:focus-visible { outline-offset: -2px; }
+
+html[data-grid-listing] iframe { pointer-events: none; }
 
 /* A view that isn't running keeps its place, its name in tone 40 */
 .grid-head[data-down] .grid-name, .grid-view[data-down] { color: var(--t40); }
@@ -166,8 +196,8 @@
    meanwhile, so the pointer is never lost to one, and nothing is selected as it passes. The press itself takes theirs too, until its button is up */
 html[data-grid-drag] * { user-select: none; }
 
-html:is([data-grid-drag], [data-grid-press]) #editors > *,
-html:is([data-grid-drag], [data-grid-press]) iframe { pointer-events: none; }
+html:is([data-grid-drag], [data-grid-press], [data-grid-mapped]) #editors > *,
+html:is([data-grid-drag], [data-grid-press], [data-grid-mapped]) iframe { pointer-events: none; }
 
 html[data-grid-drag="row"] * { cursor: col-resize !important; }
 
@@ -247,6 +277,40 @@ html[data-grid-drag="window"] * { cursor: grabbing !important; }
 .grid-lights { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
 
 .grid-light { position: absolute; }
+
+/* The map: each window a block at its box with every view's name and owner. What is carried is a line of ink and tone 40 words, as
+   it is the thing leaving */
+.grid-map { position: absolute; inset: 0; background: var(--g); pointer-events: auto; }
+
+.grid-block { position: absolute; display: flex; flex-direction: column; box-sizing: border-box; overflow: hidden; border: 1px solid var(--t14); background: var(--g); cursor: grab; touch-action: none; user-select: none; }
+
+.grid-block-strip { background: var(--t5); cursor: default; }
+
+.grid-block-side { writing-mode: vertical-rl; }
+
+.grid-block[data-grid-block="editor"] { border-color: var(--i); }
+
+.grid-block > button.grid-block-whole { position: absolute; inset: 0; width: auto; max-width: none; height: auto; padding: 0; border: 0; background: none !important; }
+
+.grid-block > .grid-block-line { position: relative; display: flex; flex: none; gap: 0 1ch; align-items: center; justify-content: flex-start; box-sizing: border-box; height: var(--R); max-width: none; padding: 0 1ch; border: 0; color: var(--i); white-space: nowrap; }
+
+.grid-block-side > .grid-block-line { width: var(--R); height: auto; padding: 1ch 0; }
+
+.grid-block > span.grid-block-line { pointer-events: none; }
+
+.grid-block > button.grid-block-line { align-self: flex-start; max-width: 100%; background: none; }
+
+.grid-block > button::before, .grid-block > button::after { content: none; }
+
+.grid-block > button.grid-block-line:hover { background: var(--t5); }
+
+.grid-block > button.grid-block-line:active { --g: var(--ground); --i: var(--ink); background: var(--t5) !important; color: var(--i); }
+
+.grid-block > button:focus-visible { outline-offset: -2px; }
+
+.grid-block[data-carried] { outline: 1px solid var(--i); outline-offset: -1px; }
+
+.grid-block[data-carried] :is(.grid-name, .grid-owner), .grid-block-line[data-carried] :is(.grid-name, .grid-owner) { color: var(--t40); }
 
 /* What a drag of a window draws, over the lights. A window it fits as it is has a line of ink round it */
 .grid-carrying > * { position: absolute; box-sizing: border-box; }

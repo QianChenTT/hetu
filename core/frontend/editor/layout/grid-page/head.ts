@@ -1,12 +1,12 @@
 import { HEAD, type Key, type Leaf, tabsOf } from '../grid/index.ts'
 import type { Head, HeadTab, Measure } from './shapes.ts'
-import { alikeAmong, ownerSaid } from './words.ts'
+import { ownerInTab, ownerSaid } from './words.ts'
 
 // A window's head from its width and the views in it, with no DOM: one row or two, and how wide each tab stands. Words are
 // measured by the page in its own face
 
-// A view as the head names it: owner is '' when the title says it, alike that another tab of the window has the same title,
-// so both carry their owner in the tab
+// A view as the head names it: owner is '' when the title says it, alike that another tab of the window has the same title
+// or hetu's own words read the same, so the tab carries its owner
 export type HeadView = { key: Key, title: string, owner: string, alike: boolean }
 
 // The views of a window as its head names them
@@ -14,7 +14,7 @@ export function headViews(leaf: Leaf, title: (view: Key) => string, owner: (view
   const tabs = tabsOf(leaf)
   const names = tabs.map(title)
   return tabs.map((key, at) => {
-    const alike = alikeAmong(names, names[at]!)
+    const alike = ownerInTab(names, names[at]!)
     return { key, title: names[at]!, owner: alike ? owner(key) : ownerSaid(names[at]!, owner(key)), alike }
   })
 }

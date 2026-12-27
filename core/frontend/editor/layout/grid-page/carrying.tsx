@@ -16,23 +16,24 @@ export const DRAG_FROM = 8
 // What the head holds that a press doesn't drag it by
 const OTHER = '.grid-away, .grid-more'
 
-// A press on a window's head: on a tab it drags that view, anywhere else the window with every tab
+// A press on a window's head or on its block in the map: on a tab, or a view's own line there, it drags that view, anywhere else the
+// window with every tab
 export function handle(shown: Shown, view: Key) {
   return ({ nativeEvent: press, currentTarget: head }: Press<HTMLElement>) => {
     const { grid } = shown
     const on = press.target as Element
     if (!press.isTrusted || press.button !== 0 || on.closest(OTHER) !== null) return
-    const tab = on.closest<HTMLElement>('[data-grid-tab]')
-    const carried = tab?.dataset.gridTab ?? view
+    const tab = on.closest<HTMLElement>('[data-grid-tab], [data-grid-line]')
+    const carried = tab?.dataset.gridTab ?? tab?.dataset.gridLine ?? view
     // The room stands still for the length of a drag, as one that is resized calls it off
-    const { left, top } = head.closest('[data-grid-room]')!.getBoundingClientRect()
+    const { left, top } = head.closest('[data-grid-room], [data-grid-map]')!.getBoundingClientRect()
     const inRoom = ({ clientX, clientY }: PointerEvent): Point => ({ x: clientX - left, y: clientY - top })
     follow(shown, press, {
       begins: () => {
         if (grid.tabsWith(carried).length === 0) return
         grid.carryFrom(carried, tab === null, inRoom(press));
         // Its own name takes focus, so the page hears the keys that call the drag off, and no key goes to a frame or into the note
-        (tab ?? head.closest<HTMLElement>('[data-grid-window]')!).focus({ preventScroll: true })
+        (tab ?? head.closest<HTMLElement>('[data-grid-window]') ?? head.querySelector<HTMLElement>('button')!).focus({ preventScroll: true })
       },
       to: event => {
         grid.carryTo(inRoom(event))

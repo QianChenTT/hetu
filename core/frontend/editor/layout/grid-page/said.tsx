@@ -1,8 +1,8 @@
-import type { CSSProperties } from 'react'
+import type { CSSProperties, MouseEvent } from 'react'
 import { act, farFrom, type Shown } from './drawing.ts'
 import { type Drawer, lightAt } from './motion.ts'
 
-// What the grid draws outside its own windows: the line in the bar and the light over a closing window (carrying.tsx draws what is
+// What the grid draws outside its own windows: the line in the bar, Arrange's button and the light over a closing window (carrying.tsx draws what is
 // dragged beside it)
 
 // What the last act did, with Undo beside it, for the few seconds that can be taken back
@@ -14,6 +14,15 @@ export function Said(shown: Shown) {
       {state.undo && <button type="button" className="grid-undo" onMouseDown={event => event.preventDefault()} onClick={({ nativeEvent }) => { if (nativeEvent.isTrusted) act(shown, () => grid.undo()) }}>Undo</button>}
     </>
   )
+}
+
+// Opens the map and closes it again, as the key does. Said by its name alone, as the key differs by the layout
+export function ArrangeButton(shown: Shown) {
+  const { grid, state } = shown
+  const press = ({ nativeEvent }: MouseEvent) => {
+    if (nativeEvent.isTrusted) act(shown, () => grid.arrange(!state.arranging))
+  }
+  return <button type="button" id="arrange" aria-pressed={state.arranging} onClick={press}><span>Arrange</span></button>
 }
 
 // How far a closing window's light reaches in from its edge, px

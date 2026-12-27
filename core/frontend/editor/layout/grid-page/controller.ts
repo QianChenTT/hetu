@@ -224,6 +224,8 @@ export class GridPage {
 
   // A view asked for by its shortcut or from a menu
   show(view: Key): void {
+    // It is asked for to be used, so the map gives way
+    this.arrange(false)
     const stand = this.acting()
     if (stand === null) return
     if (this.moves.take(stand, show(stand, view))) this.covered.shown(view, stand.arrangement, this.held.now)
@@ -244,7 +246,8 @@ export class GridPage {
 
   // A press at this point of the room, in a window's head, its body or its frame, which uses the view it shows
   pressedAt(point: { x: number, y: number }): void {
-    const view = windowAt(this.shown.fitted.windows, point)
+    // On the map a press takes hold of a window and uses none
+    const view = this.shown.arranging ? null : windowAt(this.shown.fitted.windows, point)
     if (view === null) return
     const moved = this.current !== view
     this.current = view

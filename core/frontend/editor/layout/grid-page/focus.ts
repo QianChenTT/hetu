@@ -1,5 +1,5 @@
 import { keepHeldKey } from '../../acts.ts'
-import type { Key } from '../grid/index.ts'
+import { EDITOR, type Key } from '../grid/index.ts'
 import type { GridPage } from './controller.ts'
 
 // Focus when the window, the tab, the strip or the divider that held it goes, by the person's act, its plugin or a room too
@@ -23,6 +23,8 @@ const seen = (element: Element | null): element is Element => element !== null &
 
 export class WindowFocus {
   private readonly parts: Parts
+  // Where focus was as the map took it
+  private aside: { element: Element | null, view: Key | null } | null = null
   // The view focus is in, or its head, the views of its window and the element of a head that has it
   // view is '' for what stands by no view, as the line in the bar
   private held: { view: Key, tabs: Key[], inHead: Element | null, line: boolean } | null = null
@@ -48,9 +50,9 @@ export class WindowFocus {
   private on(target: Element): void {
     this.left = null
     const drawn = target.closest<HTMLElement>('[data-hetu-view]')?.dataset.hetuView
-    const own = target.closest<HTMLElement>('[data-grid-window], [data-grid-strip], [data-grid-divider]')
-    const { gridWindow, gridStrip, beside } = own?.dataset ?? {}
-    const view = drawn !== undefined ? this.parts.viewOf(drawn) : target.closest<HTMLElement>('[data-grid-tab]')?.dataset.gridTab ?? gridWindow ?? gridStrip ?? beside ?? null
+    const own = target.closest<HTMLElement>('[data-grid-window], [data-grid-strip], [data-grid-divider], [data-grid-list]')
+    const { gridWindow, gridStrip, gridList, beside } = own?.dataset ?? {}
+    const view = drawn !== undefined ? this.parts.viewOf(drawn) : target.closest<HTMLElement>('[data-grid-tab]')?.dataset.gridTab ?? gridWindow ?? gridStrip ?? gridList ?? beside ?? null
     const line = this.parts.said.contains(target)
     const anywhere = own !== null || line
     this.held = view === null && !anywhere ? null : { view: view ?? '', tabs: view === null ? [] : this.parts.grid.tabsWith(view), inHead: anywhere ? target : null, line }
@@ -102,6 +104,39 @@ export class WindowFocus {
     if (to === null || to === active || (!lost && !root.contains(active) && !said.contains(active))) return
     rest(to)
     keepHeldKey()
+  }
+
+  // The map takes focus, from the window of the view this answers
+  leave(): Key | null {
+    const view = this.held === null || this.held.view === '' ? null : this.held.view
+    const element = document.activeElement
+    this.aside = { element, view }
+    // The note, and its tab, stand in the note's window by nothing the grid drew
+    if (element?.closest('.editor, .hetu-title') != null) return EDITOR
+    return view === null ? null : this.standing(view)
+  }
+
+  forget(): void {
+    this.aside = null
+  }
+
+  // The map gives focus back to what had it. A frame's goes to the title of its view, as what the page gives a frame it can't
+  // take from its keys again
+  back(): void {
+    const { aside } = this
+    const { rest } = this.parts
+    this.aside = null
+    const element = aside?.element ?? null
+    if (seen(element) && element.localName !== 'iframe') return rest(element as HTMLElement)
+    const view = aside?.view ?? null
+    const next = view === null ? null : this.standing(view)
+    rest(next === null ? null : this.find(view!) ?? this.find(next))
+  }
+
+  // The view whose window or strip a view stands in now
+  private standing(view: Key): Key | null {
+    const { windows, strips } = this.parts.grid.snapshot().fitted
+    return this.parts.grid.tabsWith(view).find(each => windows.has(each) || strips.has(each)) ?? null
   }
 
   // The divider or the title the last act was made on, else the first of either there is, else the bar's own title
