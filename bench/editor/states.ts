@@ -246,6 +246,13 @@ export const states: Record<string, State> = {
     'Grid: Files left, the editor with Footnotes under it, Links right', ['file-explorer', 'links', 'footnotes'], ['Home.md', 'Projects/Alpha/Plan.md'],
     row(leaf(FILES), column(EDITOR, leaf(FOOTNOTES)), leaf(LINKS)),
   ),
+  'grid-frames': {
+    ...inGrid(
+      'Grid: as split, Links and Footnotes drawn by frames of another site', ['file-explorer', 'links', 'footnotes'], ['Home.md'],
+      row(leaf(FILES), column(EDITOR, leaf(FOOTNOTES)), leaf(LINKS)),
+    ),
+    frames: ['links', 'footnotes'],
+  },
   'grid-crowded': inGrid(
     'Grid: the editor and six views, some of which wait for room at 900 × 700', ['file-explorer', 'search', 'links', 'footnotes', 'images', 'hidden-marks', 'note-history'], ['Home.md'],
     row(leaf(FILES), leaf(SEARCH), column(EDITOR, row(leaf(FOOTNOTES), leaf(IMAGES))), leaf(LINKS), leaf(HISTORY)), [FILES, FOOTNOTES, HISTORY, IMAGES, LINKS, SEARCH],

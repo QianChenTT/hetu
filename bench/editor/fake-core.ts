@@ -44,6 +44,8 @@ export type CoreState = {
   arrangement?: unknown
   // What a view's manifest entry says beside what hetu-plugins' own says today, by owner/view
   declares?: Readonly<Record<string, Record<string, unknown>>>
+  // The plugins whose views a frame draws, a page of the bench's own from another site as a plugin's is
+  frames?: readonly string[]
   // ui items a plugin holds beside its manifest's
   grants?: Readonly<Record<string, string[]>>
 }
@@ -67,6 +69,8 @@ export class FakeCore {
   private readonly subscribed = new Map<string, Set<string>>()
   // Called for each action the fake refuses unmodelled
   onUnmodelled: (caller: string, action: string) => void = () => {}
+  // Where a view's frame is served, null for nowhere
+  frameUrl: ((plugin: string) => string) | null = null
   // The window's drafts put in its storage in the key and shape notes.ts keeps them under
   private readonly seeded: Promise<void>
 
@@ -155,8 +159,8 @@ export class FakeCore {
           name: manifest.name,
           running: true,
           worker: manifest.entries.worker !== undefined,
-          // A stand-in draws its pane as a tree on its own port, so no view names a frame
-          views: Object.fromEntries(Object.entries(manifest.views ?? {}).map(([name, { frame: _, ...spec }]) => [name, { ...spec, ...this.state.declares?.[`${manifest.id}/${name}`] }])),
+          // A stand-in draws its pane as a tree on its own port, so no view names a frame but in a state that asks for one
+          views: Object.fromEntries(Object.entries(manifest.views ?? {}).map(([name, { frame: _, ...spec }]) => [name, { ...spec, ...(this.state.frames?.includes(manifest.id) ? { frame: 'pane' } : {}), ...this.state.declares?.[`${manifest.id}/${name}`] }])),
           theme: manifest.theme ?? null,
         })),
     }
@@ -233,6 +237,11 @@ export class FakeCore {
         if (imageTypeOf(path) === null || !this.matches(plugin, 'luoshu.read', path)) return refusal('not-found')
         // The core mints without looking for the file, and a missing one fails at the load
         return ok({ url: this.notes.has(path) ? imageUrl(path) : 'data:,' })
+      }
+      case 'editor.frame': {
+        if (!window) return refusal('not-granted')
+        const plugin = text('plugin')
+        return plugin === null || this.frameUrl === null || !this.state.frames?.includes(plugin) ? this.unmodelled(caller, action) : ok({ url: this.frameUrl(plugin) })
       }
       case 'editor.theme':
       case 'editor.frameGone':

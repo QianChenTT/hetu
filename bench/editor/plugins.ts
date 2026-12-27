@@ -1,7 +1,7 @@
 // The plugins of a state, on the editor window's page. hidden-marks runs its own built worker (hetu-plugins, `dist/worker.js`) in
 // a Web Worker, on the port the worker host page would give it, answered by the fake core, and its drawer port goes to the
-// real page by window.postMessage as the preload does. Every other plugin is a stand-in: no worker and no frame, the
-// bench opens the port, draws a pane saying so and nothing more. The bench's hand is a plugin with no view that opens
+// real page by window.postMessage as the preload does. Every other plugin is a stand-in: no worker, the
+// bench opens the port, draws a pane saying so and nothing more, or leaves it to a frame where the state asks for one (pane.html). The bench's hand is a plugin with no view that opens
 // notes in the background, as any plugin's `editor.open` does
 import { defaultLimits } from '../../core/api/limits.ts'
 import { RELAY_LIMITS } from '../../core/api/rate.ts'
@@ -141,14 +141,15 @@ Object.assign(window, { benchHeard: heard })
 
 function standIn(core: FakeCore, id: string, title: string): Promise<void> {
   const manifest = core.plugins.get(id)?.manifest
-  let waiting = manifest?.capabilities?.some(each => each.type === 'ui.view') === true ? Object.keys(manifest.views ?? {}).length : 0
+  const framed = state.frames?.includes(id) === true
+  let waiting = !framed && manifest?.capabilities?.some(each => each.type === 'ui.view') === true ? Object.keys(manifest.views ?? {}).length : 0
   let answered: () => void = () => {}
   const drawn = new Promise<void>(resolve => { answered = resolve })
   if (waiting === 0) answered()
   const port = new Port(id, (message, port) => {
     if (message.kind === 'reply' && --waiting === 0) answered()
     if (typeof message.topic === 'string') heard.push([id, message.topic, message.width, message.height].filter(each => each !== undefined).join(' '))
-    if (message.topic === 'view.opened' && typeof message.instance === 'string') {
+    if (!framed && message.topic === 'view.opened' && typeof message.instance === 'string') {
       const opens = state.declares?.[`${id}/${String(message.view)}`]?.opens as { focus: string } | undefined
       port.call('view.draw', drawnPane(message.instance, id, PANES[id] ?? [title], opens?.focus))
     }
