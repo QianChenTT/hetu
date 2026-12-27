@@ -182,8 +182,7 @@ export function beforeBreak(state: EditorState, sets: Sets): TransactionSpec | n
       if (piece === undefined || opens(piece) || at === state.doc.lineAt(at).to) break
       at = piece.to
     }
-    // Lines hidden to their end are one place, which the line goes above
-  } else if (spot.to < state.doc.lineAt(spot.to).to) at = lineStartIn(state, sets, spot)
+  } else at = lineStartIn(state, sets, spot)
   return at === range.head ? null : { selection: { anchor: at } }
 }
 
