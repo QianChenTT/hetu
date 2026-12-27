@@ -431,6 +431,27 @@ describe('edits sent faster than frames come', () => {
     window.removeEventListener('selectionchange', quietSelection, true)
   })
 
+  // Each hundred lines hidden in a row are drawn in an element of their own (EP-19.63), taken apart and made again else
+  it('move the long runs of hidden lines with the text until the next frame', async () => {
+    const line = 'xy\n'
+    const { view, plugin, frame } = await windowOf({ n1: `ab\n${line.repeat(150)}end` })
+    const alpha = plugin('alpha')
+    await alpha.marks(Array.from({ length: 150 }, (_, i) => hide(3 + 3 * i, 5 + 3 * i)))
+    const runs = () => {
+      const found: [number, number][] = []
+      view.state.field(pluginMarks).drawn.runs.between(0, view.state.doc.length, (from, to) => void found.push([from, to]))
+      return found
+    }
+    expect(runs()).toEqual([[3, 302]])
+    sendEdits(alpha, view.state.doc.toString(), 2)
+    await settle()
+    expect(view.state.field(pluginMarks).owed).toBe(true)
+    expect(runs()).toEqual([[5, 304]])
+    await frame()
+    expect(view.state.field(pluginMarks).owed).toBe(false)
+    expect(runs()).toEqual([[5, 304]])
+  })
+
   it('leave marks sent since waiting at that key', async () => {
     const { view, alpha, frame, held } = await editedNote([hide(4, 7)])
     await alpha.marks([hide(0, 1)], 'late')
