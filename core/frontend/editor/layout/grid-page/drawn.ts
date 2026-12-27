@@ -9,7 +9,7 @@ import { titleOf } from './words.ts'
 // each strip and what waits
 
 // What the page adds to the grid as it stands
-type Now = Pick<GridSnapshot, 'notes' | 'current' | 'drawers' | 'dragging' | 'moving' | 'textLeft' | 'said' | 'undo'>
+type Now = Pick<GridSnapshot, 'notes' | 'current' | 'drawers' | 'dragging' | 'carried' | 'arranging' | 'moving' | 'textLeft' | 'said' | 'undo'>
 
 // The windows' heads, each by the width of its window. A window that closes keeps its head's width, which slides under with
 // what it holds. last holds the heads drawn before while the windows move, whose rows stay till that ends

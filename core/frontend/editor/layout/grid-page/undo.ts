@@ -7,10 +7,12 @@ import { type Before, pickedIn } from './held.ts'
 // How long the line stays, and the step with it
 export const SAID_MS = 5000
 
-// The presses of an arrow key on one divider, which are one step. began and root are the windows and the tree they began at
+// The presses of an arrow key on one divider, which are one step. divider is its dividerKey, began and root the windows and the
+// tree they began at
 export type Run = { divider: string, began: Fitted, root: Node }
 // earlier is what stood as a run began, which a run back where it began gives back
-type Step = { before: Before, run: Run | null, earlier: { step: Step | null, said: string } | null }
+// divider is the one the act moved, by a drag or by a run
+type Step = { before: Before, divider: string | null, run: Run | null, earlier: { step: Step | null, said: string } | null }
 
 export class Undo {
   said = ''
@@ -30,10 +32,10 @@ export class Undo {
   }
 
   // An act taken, from what stood before it. A press that goes on with a run keeps the run's own start
-  took(before: Before, said: string, run: Run | null = null): void {
+  took(before: Before, said: string, run: Run | null = null, divider: string | null = run?.divider ?? null): void {
     if (run === null || this.step?.run !== run) {
       const { step } = this
-      this.step = { before, run, earlier: run === null ? null : { step: step === null ? null : { ...step, earlier: null }, said: this.said } }
+      this.step = { before, divider, run, earlier: run === null ? null : { step: step === null ? null : { ...step, earlier: null }, said: this.said } }
     }
     this.say(said)
   }
@@ -42,6 +44,11 @@ export class Undo {
   runOf(divider: string): Run | null {
     const run = this.step?.run ?? null
     return run?.divider === divider ? run : null
+  }
+
+  // Whether the step moved this divider, by presses or by a drag
+  movedBy(divider: string): boolean {
+    return this.step?.divider === divider
   }
 
   // A run back where it began is no step: what stood before it is answered and the step before it stands again
@@ -76,7 +83,7 @@ export class Undo {
     this.step = null
   }
 
-  // A line about the run that stands, whose step stays on offer
+  // A line about the divider the last act moved, whose step stays on offer
   also(said: string): void {
     this.say(said)
   }

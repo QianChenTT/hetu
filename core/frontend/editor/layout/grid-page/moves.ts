@@ -1,15 +1,17 @@
 import type { Arrangement, Divider, Fitted, Key } from '../grid/index.ts'
-import { Divide, dividerId, drawnAlike, resizedSaid, stepAct } from './divide.ts'
+import { type Carried, Carry } from './carry.ts'
+import { Divide, dividerId, dividerKey, drawnAlike, resizedSaid, stepAct } from './divide.ts'
 import { besideDivider, foldAct, openAct } from './fold.ts'
 import type { Before, Held, Seen } from './held.ts'
 import { saidOf, settled } from './outcome.ts'
 import type { Act, GridSnapshot, Stand } from './shapes.ts'
 import { type Clock, Slide } from './slide.ts'
 import { type Run, Undo } from './undo.ts'
-import { titleOf } from './words.ts'
+import { inWords } from './words.ts'
+import type { Direction, Drawn, Point } from './zones.ts'
 
-// What moves the windows: the one way every act is taken, the step it leaves to take back, the divider in the person's hand and
-// the motion that ends each
+// What moves the windows: the one way every act is taken, the step it leaves to take back, the divider or the window in the person's
+// hand and the motion that ends each
 
 // The page's grid as this reads it. shown is what is drawn now, not there before the first draw
 type Grid = {
@@ -34,6 +36,10 @@ export class Moves {
   private readonly slide: Slide
   // The divider in the person's hand
   private divide: Divide | null = null
+  // The window or tab in the person's hand, never beside a divider
+  private carry: Carry | null = null
+  // Whether the map stands
+  private map = false
   // Where focus goes once it is drawn, as an act took away what held it
   private wanted: Key | null = null
   // What the last act was made on, where focus rests as the line in the bar gives it up
@@ -61,11 +67,16 @@ export class Moves {
   }
 
   // What is drawn on the way to target, the layout that stands, and what is said
-  draw(target: Fitted): Pick<GridSnapshot, 'fitted' | 'drawers' | 'dragging' | 'moving' | 'said' | 'undo'> {
-    const { divide, slide, undoing } = this
+  draw(target: Fitted): Pick<GridSnapshot, 'fitted' | 'drawers' | 'dragging' | 'carried' | 'arranging' | 'moving' | 'said' | 'undo'> {
+    const { divide, carry, slide, undoing } = this
     const held = divide === null ? null : { from: divide.from.fitted, pulled: new Set(divide.pulled.keys()) }
     const { fitted, drawers } = slide.draw(target, held, this.grid.shown()?.drawers ?? new Map())
-    return { fitted, drawers, dragging: divide?.divider.axis ?? null, moving: divide !== null || slide.running, said: undoing.said, undo: undoing.offered }
+    const carried = carry === null ? null : { ...carry.carried, name: carry.label, owner: carry.owner, over: carry.over, fitting: carry.fitting }
+    return {
+      fitted, drawers, carried, arranging: this.map, dragging: carry?.carried.by === 'pointer' ? 'window' : divide?.divider.axis ?? null, moving: divide !== null || slide.running,
+      // What is carried says where it would go in place of the last act, which stands again behind it
+      said: carry?.line ?? undoing.said, undo: carry === null && undoing.offered,
+    }
   }
 
   // Nothing moves by itself from here on
@@ -79,7 +90,7 @@ export class Moves {
 
   // The drag that runs, which what follows a pointer knows its own by
   get inHand(): object | null {
-    return this.divide
+    return this.divide ?? this.carry
   }
 
   // Nothing done so far is taken back from here on
@@ -98,13 +109,13 @@ export class Moves {
   }
 
   // The one way an act is taken: kept, said and made the step that can be taken back.
-  // One taken as it stood is the arrangement a shortcut's view covered, put back whole
-  take(stand: Stand, act: Act | null, how: Run | 'as it stood' | null = null): boolean {
+  // One taken as it stood is the arrangement a shortcut's view covered, put back whole. moved is the divider a drag moved
+  take(stand: Stand, act: Act | null, how: Run | 'as it stood' | null = null, moved?: string): boolean {
     if (act === null) return false
     const before = this.grid.held.before()
     this.grid.held.take(how === 'as it stood' ? act : settled(stand, act))
     if (act.said === '') this.undoing.drop()
-    else this.undoing.took(before, saidOf(stand, act, this.grid.fit(this.grid.held.now)), how === 'as it stood' ? null : how)
+    else this.undoing.took(before, saidOf(stand, act, this.grid.fit(this.grid.held.now)), how === 'as it stood' ? null : how, moved)
     this.wanted = act.focus ?? null
     const view = act.focus ?? act.named[0]
     this.on = view === undefined ? null : { view }
@@ -136,6 +147,7 @@ export class Moves {
   // ---- a divider, which one pointer holds at a time
 
   divideFrom(divider: Divider): void {
+    this.putDown()
     this.divide = new Divide(this.grid.stand(), this.grid.shown().fitted, divider)
     this.slide.stop()
     this.grid.redraw()
@@ -160,12 +172,23 @@ export class Moves {
     const { divide } = this
     if (divide === null) return
     this.handBack()
-    if (this.take(divide.from, divide.end(arrangement => this.grid.fit(arrangement)))) this.on = { divider: dividerId(divide.divider) }
+    if (this.take(divide.from, divide.end(arrangement => this.grid.fit(arrangement)), null, dividerKey(this.grid.held.now.root, divide.divider))) this.on = { divider: dividerId(divide.divider) }
     else this.grid.redraw()
+  }
+
+  // What a key picked up is put down as a divider is taken, so one thing is in hand at a time
+  private putDown(): void {
+    if (this.carry !== null) this.callOff()
   }
 
   // A drag that ended in no let go: everything goes back to where it began, which the line says. False with none
   callOff(): boolean {
+    const { carry } = this
+    if (carry !== null) {
+      this.carry = null
+      this.say(carry.carried.by === 'keys' ? `${carry.name} put down where it was` : 'Drag called off, nothing changed')
+      return true
+    }
     if (this.divide === null) return false
     this.handBack()
     this.say('Drag called off, nothing changed')
@@ -175,14 +198,15 @@ export class Moves {
   // An arrow key on a divider. Presses on one after another are one step, and none once they end where they began
   divideStep(divider: Divider, by: number): void {
     if (this.divide !== null) return
+    this.putDown()
     this.slide.stop()
     const stand = this.grid.stand()
     const arrangement = stepAct(stand, divider, by)
-    const id = dividerId(divider)
+    const id = dividerKey(stand.arrangement.root, divider)
     if (arrangement === null) {
-      // Met at the end of a run of presses it speaks of that run, which is still there to take back
+      // Met where the last act moved that divider it speaks of that act, which is still there to take back
       const line = 'That divider can’t move further that way'
-      if (this.undoing.runOf(id) === null) return this.say(line)
+      if (!this.undoing.movedBy(id)) return this.say(line)
       this.undoing.also(line)
       return this.grid.redraw()
     }
@@ -193,13 +217,14 @@ export class Moves {
       this.putBack(this.undoing.unrun()!)
       return this.grid.redraw()
     }
-    this.take(stand, { arrangement, named: [], said: resizedSaid(run.root, divider, run.began, after, view => titleOf(stand.arrangement, stand.views, view)) }, run)
-    this.on = { divider: id }
+    this.take(stand, { arrangement, named: [], said: resizedSaid(run.root, divider, run.began, after, view => inWords(stand.arrangement, stand.views, view)) }, run)
+    this.on = { divider: dividerId(divider) }
   }
 
   // Enter on a divider: the window it belongs to folds, or opens when it is folded
   fold(divider: Divider): void {
     if (this.divide !== null) return
+    this.putDown()
     const view = besideDivider(divider, this.grid.shown().fitted)
     if (view === null) return this.say('The note stays open')
     const stand = this.grid.stand()
@@ -213,6 +238,51 @@ export class Moves {
     const stand = this.grid.stand()
     this.slide.start(this.grid.shown().fitted)
     this.take(stand, openAct(stand, view))
+  }
+
+  // ---- a window or a tab, which moves nothing until it is dropped
+
+  carryFrom(carried: Carried, start: Point | null): void {
+    this.callOff()
+    this.slide.stop()
+    this.carry = new Carry(this.grid.stand(), arrangement => this.grid.fit(arrangement), carried, start)
+    this.grid.redraw()
+  }
+
+  // The pointer at a point of the room
+  carryTo(point: Point, drawn: Drawn): void {
+    if (this.carry?.to(point, drawn) === true) this.grid.redraw()
+  }
+
+  // An arrow with it picked up, along the tabs of the window it is aimed at where it says so
+  steer(direction: Direction, tabs: boolean): void {
+    const { carry } = this
+    if (carry === null) return
+    const by = direction === 'left' ? -1 : direction === 'right' ? 1 : null
+    if (tabs ? by !== null && carry.along(by) : carry.steer(direction)) this.grid.redraw()
+  }
+
+  // Let go there, one act or none. Dropped on the map it ends the map too, which gives focus back by itself
+  carryEnd(): void {
+    const { carry } = this
+    if (carry === null) return
+    this.carry = null
+    const act = carry.over?.act ?? null
+    if (act === null) return this.say(carry.refusal)
+    const { focus: _, ...told } = act
+    const mapped = this.map
+    this.map = false
+    this.take(carry.from, mapped ? told : act)
+  }
+
+  // The map opened, or closed with whatever is picked up in it put down
+  arrange(open: boolean): void {
+    if (open === this.map) return
+    this.callOff()
+    this.map = open
+    // What stood before it isn't taken back over it, and what it can do it says itself
+    if (open) this.undoing.tell('')
+    this.grid.redraw()
   }
 
   private say(said: string): void {

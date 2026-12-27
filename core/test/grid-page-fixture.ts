@@ -2,6 +2,7 @@ import { type Arrangement, EDITOR, type Key, type Node, sideOr, type Size } from
 import { GridPage } from '../frontend/editor/layout/grid-page/controller.ts'
 import type { ViewInfo } from '../frontend/editor/layout/grid-page/shapes.ts'
 import type { Clock } from '../frontend/editor/layout/grid-page/slide.ts'
+import { piecesOf } from '../frontend/editor/layout/grid-page/words.ts'
 
 // The grid's page with no DOM: a word measured as 7.2 px a character, and every arrangement it writes kept
 
@@ -25,6 +26,9 @@ const SHAPES: Record<Key, { size: Size, side?: ViewInfo['side'] }> = {
   [FOOT]: { size: { height: { min: 120, preferred: 200 } } },
   [HISTORY]: { size: { width: { min: 200, preferred: 300 } }, side: 'right' },
 }
+
+// What the bar or a drop says, as it is read on screen
+export const plain = (sentence: string) => piecesOf(sentence).map(({ text }) => text).join('')
 
 let instances = 0
 export function view(key: Key, more: Partial<ViewInfo> = {}): ViewInfo {

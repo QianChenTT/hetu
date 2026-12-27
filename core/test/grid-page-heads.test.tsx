@@ -9,28 +9,37 @@ import { FILES, leaf, LINKS, NOTE, pageOf, row, SEARCH, stored, tabbed, view } f
 
 const measure = (words: string) => words.length * 7.2
 const four: HeadView[] = [
-  { key: FILES, title: 'Files', owner: 'file-explorer', alike: false },
-  { key: SEARCH, title: 'Search', owner: '', alike: false },
-  { key: LINKS, title: 'Hidden marks', owner: 'hidden-marks', alike: false },
-  { key: 'a/b', title: 'A title of twenty char', owner: '', alike: false },
+  { key: FILES, title: 'Files', owner: 'file-explorer', needsOwner: false },
+  { key: SEARCH, title: 'Search', owner: '', needsOwner: false },
+  { key: LINKS, title: 'Hidden marks', owner: 'hidden-marks', needsOwner: false },
+  { key: 'a/b', title: 'A title of twenty char', owner: '', needsOwner: false },
 ]
 
 describe('a head’s rows and tabs', () => {
   it('leave room for the owner in each of two tabs of one title, also where the title is that owner’s id', () => {
-    const names = (titles: Record<string, string>) => headViews({ kind: 'leaf', key: FILES, tabs: [FILES, SEARCH] }, key => titles[key]!, key => key.split('/')[0]!).map(each => [each.owner, each.alike])
+    const names = (titles: Record<string, string>) => headViews({ kind: 'leaf', key: FILES, tabs: [FILES, SEARCH] }, key => titles[key]!, key => key.split('/')[0]!).map(each => [each.owner, each.needsOwner])
     expect(names({ [FILES]: 'Search', [SEARCH]: 'Search' })).toEqual([['file-explorer', true], ['search', true]])
     expect(names({ [FILES]: 'Files', [SEARCH]: 'Search' })).toEqual([['file-explorer', false], ['', false]])
   })
 
   it.each([['a zero width space', 'Search\u200b'], ['a soft hyphen', 'Sea\u00adrch'], ['a filler', 'Search\u3164'], ['a space at its end', 'Search ']])('take titles that differ by %s for one title', (_what, other) => {
     const titles: Record<string, string> = { [FILES]: other, [SEARCH]: 'Search' }
-    expect(headViews({ kind: 'leaf', key: FILES, tabs: [FILES, SEARCH] }, key => titles[key]!, key => key.split('/')[0]!).map(each => [each.owner, each.alike])).toEqual([['file-explorer', true], ['search', true]])
+    expect(headViews({ kind: 'leaf', key: FILES, tabs: [FILES, SEARCH] }, key => titles[key]!, key => key.split('/')[0]!).map(each => [each.owner, each.needsOwner])).toEqual([['file-explorer', true], ['search', true]])
   })
 
   it('take two spaces for one and a letter with its mark for the one letter, as both are drawn', () => {
     for (const [one, other] of [['My  notes', 'My notes'], ['Caf\u00e9', 'Cafe\u0301'], ['Caf\u00e9', 'Cafe\u034f\u0301']]) {
-      expect(headViews({ kind: 'leaf', key: FILES, tabs: [FILES, SEARCH] }, key => (key === FILES ? one! : other!), () => 'x').map(each => each.alike)).toEqual([true, true])
+      expect(headViews({ kind: 'leaf', key: FILES, tabs: [FILES, SEARCH] }, key => (key === FILES ? one! : other!), () => 'x').map(each => each.needsOwner)).toEqual([true, true])
     }
+  })
+
+  it.each(['+2', '+ 2', '＋2', '[+]', '+٢', '+2\u200b', 'Away', 'undo', 'Put away', 'the  note', 'Editor.', '➕2', '⊕ 2', '十2', '†', '\u200b', 'search · Search'])('say the owner of a tab titled %s, which reads as hetu’s own', title => {
+    const [first, second] = headViews({ kind: 'leaf', key: FILES, tabs: [FILES, SEARCH] }, key => (key === FILES ? title : 'Search'), key => key.split('/')[0]!)
+    expect([first!.owner, first!.needsOwner, second!.needsOwner]).toEqual(['file-explorer', true, false])
+  })
+
+  it.each(['C++ notes', 'Google+', '2', 'Away days', '十月', 'Editor 2', '笔记'])('leave a tab titled %s as it is', title => {
+    expect(headViews({ kind: 'leaf', key: FILES, tabs: [FILES, SEARCH] }, key => (key === FILES ? title : 'Search'), () => 'x')[0]!.needsOwner).toBe(false)
   })
 
   it('take one row or two by the width and the views alone, never by the one shown', () => {

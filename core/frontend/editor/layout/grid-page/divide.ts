@@ -3,7 +3,7 @@ import { splitAt } from '../grid/tree.ts'
 import { drawnNow } from './outcome.ts'
 import type { Act, Stand } from './shapes.ts'
 import { offsetOf } from './slide.ts'
-import { list, titleOf } from './words.ts'
+import { list, inWords } from './words.ts'
 
 // A divider in the person's hand and the step an arrow key gives it. While it is held nothing is kept: every move is worked out
 // from where the drag began, so one called off leaves what stood, and one let go is a single act
@@ -31,6 +31,12 @@ export function sidesOf({ axis, box }: Divider, { windows, strips }: Boxes): { b
 }
 
 export const dividerId = ({ path, index }: Divider): string => `${path.join('.')}:${index}`
+
+// The divider by the views on its two sides, which stays its own as others come and go and take its number
+export function dividerKey(root: Node, { path, index }: Divider): string {
+  const { children = [] } = splitAt(root, path) ?? {}
+  return JSON.stringify([index, index + 1].map(i => (children[i] === undefined ? [] : leavesOf(children[i]))))
+}
 
 export class Divide {
   readonly divider: Divider
@@ -66,7 +72,7 @@ export class Divide {
     const next = dragEnd(arrangement, this.divider, this.delta, fitted, sizeOf)
     const after = fit(next)
     if (drawnAlike(fitted, after)) return null
-    const title = (view: Key) => titleOf(arrangement, views, view)
+    const title = (view: Key) => inWords(arrangement, views, view)
     return dragAct(arrangement, next, title) ?? { arrangement: next, named: [], said: resizedSaid(arrangement.root, this.divider, fitted, after, title) }
   }
 }
