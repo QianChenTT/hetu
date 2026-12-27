@@ -56,6 +56,9 @@ export type RouterDoor = {
   // changed() threw, so no open call was judged again: every open call with power a plugin holds answers policy-down
   // and every subscription of a plugin the gate holds ends
   revokeAll(): void
+  // What a core module's topics speak of was replaced as a whole, as the notes folder is by a pick, or can be read
+  // again: every live subscription of the module's topics hears one events.dropped, so its subscriber reads again
+  resyncModule(module: string): void
   // Shutdown has begun. From this call on a policy job, guard or provider that is down answers stopped
   stopping(): void
   // A limit as the router enforces it for one plugin, so the start and stop deadlines follow the same values

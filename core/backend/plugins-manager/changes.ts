@@ -216,13 +216,8 @@ export abstract class PluginsChanges extends PluginsInventory {
         for (const id of change.plugin === null ? [...this.known.keys()] : [change.plugin]) this.limited(id)
         return
       }
-      case 'luoshu.pick': {
-        await this.store.writeLuoshu({ folder: change.folder })
-        this.state = { ...this.state, luoshu: { folder: change.folder } }
-        // The luoshu and history take the folder now, exec with the bump. One that is off takes it once switched on. A
-        // module that failed or recovered on the folder moves what requires it
-        return this.bump(this.modules.picked())
-      }
+      case 'luoshu.pick':
+        return this.pick(change.folder)
       case 'item.on':
       case 'item.off':
         return this.switchItem(change.plugin, change.capability, change.kind === 'item.on')
@@ -243,6 +238,30 @@ export abstract class PluginsChanges extends PluginsInventory {
       // Hands the plugin that asked its yes and changes no state
       case 'consent.ask':
         return this.connects.confirmed(change)
+    }
+  }
+
+  // Another notes folder, or the one already picked handed over again. The lock, the luoshu and history take the folder
+  // now, exec with the bump. One that is off takes it once switched on. A module that failed or recovered on the folder
+  // moves what requires it. In another folder every note a subscriber of the luoshu knew is of the one before and one that
+  // asked a failed module got no answer, so each is told to read again
+  protected async pick(folder: string): Promise<void> {
+    const another = folder !== this.state.luoshu?.folder
+    await this.store.writeLuoshu({ folder })
+    this.state = { ...this.state, luoshu: { folder } }
+    const moved = this.modules.picked()
+    if (another || moved) this.readAgain()
+    this.bump(moved)
+  }
+
+  // Every subscriber of the luoshu's topics is told to read again, before the bump of the change that needs it, so a
+  // gate that comes back with it adds no second telling
+  private readAgain(): void {
+    try {
+      this.link.resyncModule('luoshu')
+    } catch {
+      // The change is applied, so exec and the gate still take it with the bump
+      this.note('fault', { plugin: 'router', step: 'resync' })
     }
   }
 
@@ -391,6 +410,8 @@ export abstract class PluginsChanges extends PluginsInventory {
       await this.store.writeSwitches(next)
       this.state = { ...this.state, switches: next }
       await this.modules.apply(next.off)
+      // Off, it told no change and may have been handed another folder since
+      if (on && id === 'luoshu') this.readAgain()
       // The gate hears the switch at once, so with the classifier on again every item not yet classed asks from the
       // change on. The pass that classes every entry follows in the changes' turn, as it did once the classifier
       // started. One bump, so the grants snapshot grows by one for the change

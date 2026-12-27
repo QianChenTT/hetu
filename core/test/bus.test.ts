@@ -1962,3 +1962,130 @@ describe('a move\'s event at its new end', () => {
     expect(search.events().map(message => message.path)).toEqual(['notes/z.md'])
   })
 })
+
+// The plugins manager calls resyncModule('luoshu') once a pick to another folder applied, since every note a subscriber knew
+// is of the folder before
+describe('a core module\'s topics resynced', () => {
+  it('gives each live subscriber of the module one events.dropped with the topics it holds and no path, and nobody else any', async () => {
+    const { router, gate, search, scribe, git, way, trustedWay } = setup()
+    gate.grants.git = [{ type: 'events.subscribe', topics: ['search.indexed', 'lock.changed'] }]
+    await search.ask('events.subscribe', { topics: ['luoshu.changed', 'luoshu.outside', 'search.indexed'] })
+    await scribe.ask('events.subscribe', { topics: ['luoshu.changed'] })
+    await git.ask('events.subscribe', { topics: ['search.indexed', 'lock.changed'] })
+    await way.ask('editor-1', 'events.subscribe', { topics: ['luoshu.outside', 'core.status'] })
+    await trustedWay.ask('trusted', 'events.subscribe', { topics: ['core.status'] })
+    router.resyncModule('luoshu')
+    await until(() => search.events().length > 0 && scribe.events().length > 0 && way.events().length > 0)
+    await settle()
+    expect(search.events()).toStrictEqual([{ v: 1, kind: 'event', topic: 'events.dropped', topics: ['luoshu.changed', 'luoshu.outside'] }])
+    expect(scribe.events()).toStrictEqual([{ v: 1, kind: 'event', topic: 'events.dropped', topics: ['luoshu.changed'] }])
+    expect(way.events()).toStrictEqual([{ v: 1, kind: 'event', topic: 'events.dropped', topics: ['luoshu.outside'] }])
+    expect([git.events(), trustedWay.events()]).toEqual([[], []])
+    expect(signalShape.safeParse(search.events()[0]).success).toBe(true)
+  })
+
+  it('tells one past its credits once it caught up, in the one events.dropped it was owed, and the other at once', async () => {
+    const { router, pluginsManager, gate, search, scribe, edited } = setup()
+    pluginsManager.human.plugins.scribe = { eventCredits: 1 }
+    gate.grants.scribe = [{ type: 'events.subscribe', topics: ['luoshu.changed', 'luoshu.outside'] }, { type: 'luoshu.read', paths: ['**'] }]
+    await search.ask('events.subscribe', { topics: ['luoshu.changed'] })
+    await scribe.ask('events.subscribe', { topics: ['luoshu.changed', 'luoshu.outside'] })
+    await edited('notes/a.md')
+    await edited('notes/b.md')
+    router.resyncModule('luoshu')
+    await until(() => signals(search.events(), 'events.dropped').length === 1)
+    await settle()
+    expect(signals(scribe.events(), 'events.dropped')).toEqual([])
+    scribe.ack(1)
+    await until(() => signals(scribe.events(), 'events.dropped').length > 0)
+    await settle()
+    // luoshu.outside had missed nothing, so only the resync names it
+    expect(signals(scribe.events(), 'events.dropped')).toEqual([['luoshu.changed', 'luoshu.outside']])
+    expect(signals(search.events(), 'events.dropped')).toEqual([['luoshu.changed']])
+  })
+
+  it('takes no credit, so a subscriber with none left that missed nothing hears it at once', async () => {
+    const { router, pluginsManager, search, edited } = setup()
+    pluginsManager.human.plugins.search = { eventCredits: 1 }
+    await search.ask('events.subscribe', { topics: ['luoshu.changed'] })
+    await edited('notes/a.md')
+    router.resyncModule('luoshu')
+    await until(() => search.events().length === 2)
+    expect(search.events().map(message => message.path ?? message.topics)).toEqual(['notes/a.md', ['luoshu.changed']])
+  })
+
+  // search was live when the gate went down and scribe subscribed since: the first is owed one by its mark, the second by its start
+  it('tells nothing to one waiting on the gate, which hears its one events.dropped once the gate is up', async () => {
+    const { router, pluginsManager, search, scribe } = setup()
+    await search.ask('events.subscribe', { topics: ['luoshu.changed'] })
+    pluginsManager.policyJobs.gate = 'failed'
+    router.changed()
+    expect((await scribe.ask('events.subscribe', { topics: ['luoshu.changed'] })).result).toEqual({ standing: ['luoshu.changed'] })
+    router.resyncModule('luoshu')
+    await settle()
+    expect([search.events(), scribe.events()]).toEqual([[], []])
+    pluginsManager.policyJobs.gate = 'on'
+    router.changed()
+    await until(() => search.events().length > 0 && scribe.events().length > 0)
+    await settle()
+    expect(signals(search.events(), 'events.dropped')).toEqual([['luoshu.changed']])
+    expect(signals(scribe.events(), 'events.dropped')).toEqual([['luoshu.changed']])
+  })
+
+  it('gives one events.dropped, not two, when it is also the first to see the gate come back or go down', async () => {
+    const { router, pluginsManager, search } = setup()
+    await search.ask('events.subscribe', { topics: ['luoshu.changed'] })
+    pluginsManager.policyJobs.gate = 'failed'
+    router.changed()
+    pluginsManager.policyJobs.gate = 'on'
+    router.resyncModule('luoshu')
+    router.changed()
+    await until(() => search.events().length > 0)
+    await settle()
+    expect(signals(search.events(), 'events.dropped')).toEqual([['luoshu.changed']])
+    pluginsManager.policyJobs.gate = 'failed'
+    router.resyncModule('luoshu')
+    await settle()
+    expect(search.events()).toHaveLength(1)
+    pluginsManager.policyJobs.gate = 'on'
+    router.changed()
+    await until(() => search.events().length > 1)
+    await settle()
+    expect(signals(search.events(), 'events.dropped')).toEqual([['luoshu.changed'], ['luoshu.changed']])
+  })
+
+  it('tells one whose item asks nothing until the Confirm lets it start', async () => {
+    const { router, pluginsManager, gate, search, scribe } = setup()
+    await search.ask('events.subscribe', { topics: ['luoshu.changed'] })
+    await scribe.ask('events.subscribe', { topics: ['luoshu.changed'] })
+    let asking = true
+    gate.decision = access => asking && access.stage === 'canonical' && access.caller.kind === 'plugin' && access.caller.id === 'search'
+      ? { ask: 'events.subscribe luoshu.changed', view: 2 }
+      : gate.granted(access)
+    pluginsManager.current = 2
+    router.changed()
+    router.resyncModule('luoshu')
+    await until(() => scribe.events().length > 0)
+    await settle()
+    expect(search.events()).toEqual([])
+    asking = false
+    router.changed()
+    await until(() => search.events().length > 0)
+    await settle()
+    expect(signals(search.events(), 'events.dropped')).toEqual([['luoshu.changed']])
+  })
+
+  it('reaches every subscriber with the gate off by the human and none once shutdown began', async () => {
+    const { router, pluginsManager, git, search } = setup()
+    pluginsManager.policyJobs.gate = 'off'
+    router.changed()
+    await git.ask('events.subscribe', { topics: ['luoshu.changed'] })
+    await search.ask('events.subscribe', { topics: ['luoshu.changed'] })
+    router.resyncModule('luoshu')
+    await until(() => git.events().length > 0 && search.events().length > 0)
+    router.stopping()
+    router.resyncModule('luoshu')
+    await settle()
+    expect([git, search].map(side => signals(side.events(), 'events.dropped'))).toEqual([[['luoshu.changed']], [['luoshu.changed']]])
+  })
+})
