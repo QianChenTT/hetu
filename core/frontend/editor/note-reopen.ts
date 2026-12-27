@@ -1,5 +1,5 @@
 import { type Draft, draftKey, goneKey, offerKey, sameDraft } from './drafts.ts'
-import { NoteRefused, type OpenNote } from './note-types.ts'
+import { answering, NoteRefused, type OpenNote } from './note-types.ts'
 
 // How the note of a closed tab is opened again with the text it closed with offered, kept apart from the notes' own
 // reads and saves
@@ -59,6 +59,7 @@ async function offerThat(parts: ReopenParts, note: OpenNote, draft: Draft): Prom
     if (kept?.some(each => sameDraft(each, draft)) !== true) continue
     if (note.draft !== null && note.loose && !await parts.offerOver(note, note.draft)) break
     if (key === note.key) note.apart = true
+    if (answering(note)) return
     note.draft = draft
     note.draftFrom = key
     return parts.offer(note)

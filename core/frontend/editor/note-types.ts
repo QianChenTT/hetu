@@ -53,6 +53,9 @@ export async function allowed(resolved: string, reads: ((resolved: string) => Pr
   if (reads !== undefined && !(await reads(resolved))) throw new NoteRefused('not-granted')
 }
 
+// Whether the human answered the draft offered and the step that acts on it hasn't run, which offers the next one itself
+export const answering = ({ draft, draftFrom }: OpenNote): boolean => draft === null && draftFrom !== null
+
 export type OpenNote = {
   readonly instance: string
   // The path the luoshu resolved, never the spelling it was opened under, the new one once hetu moved the note

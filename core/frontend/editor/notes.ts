@@ -4,7 +4,7 @@ import { type Draft, draftKey, draftsOf, DraftSpace, goneKey, keysMoved, offerKe
 import type { CoreLink, Reply } from './link.ts'
 import { closeKept } from './note-close.ts'
 import { saveAll } from './note-quit.ts'
-import { allowed, type Editors, type NoteNotice, NoteRefused, type OpenNote, type Read } from './note-types.ts'
+import { allowed, answering, type Editors, type NoteNotice, NoteRefused, type OpenNote, type Read } from './note-types.ts'
 import { openClosed } from './note-reopen.ts'
 import { landedDraft, StartNotes } from './note-start.ts'
 import { ReadOrder } from './read-order.ts'
@@ -386,7 +386,7 @@ export class Notes extends DraftSpace {
   restore(instance: string): void {
     const taken = this.takeOffer(instance)
     if (taken === null) return
-    const { note, draft, from: offered } = taken
+    const { note, draft } = taken
     const { text, edits, base } = draft
     const over = note.dirty && this.editors.text(instance) !== text ? this.textOf(note) : null
     if (note.version === '') note.version = base
@@ -397,13 +397,12 @@ export class Notes extends DraftSpace {
     note.changedAt = this.clock()
     for (const plugin of edits) note.edits.add(plugin)
     void this.step(note, async () => {
-      // Another one offered meanwhile has its own place, which stays
-      const from = note.draft === null ? note.draftFrom : offered
+      const from = note.draftFrom
       // Again, as a write under way at the Restore may have ended since
       note.stored = draft
       // The draft restored from its own key is the text in its tab now, unless another tab's text can be there
       if (from === note.key) note.apart = note.gone || this.ofAnother(note, draft)
-      if (note.draft === null) note.draftFrom = null
+      note.draft = note.draftFrom = null
       if (over !== null) await this.offerOver(note, { ...over, path: note.path })
       if (!await this.write(note)) return
       if (from !== note.key) await this.inTurn(() => this.answered(note, draft, from))
@@ -415,23 +414,23 @@ export class Notes extends DraftSpace {
   async discard(instance: string): Promise<void> {
     const taken = this.takeOffer(instance)
     if (taken !== null) await this.step(taken.note, async () => {
-      const { note, draft, from } = taken
-      await this.inTurn(() => this.answered(note, draft, note.draft === null ? note.draftFrom : from))
-      if (note.draft === null) note.draftFrom = null
+      const { note, draft } = taken
+      await this.inTurn(() => this.answered(note, draft, note.draftFrom))
+      note.draft = note.draftFrom = null
       await this.offerDraft(note)
       if (note.gone && note.draft === null) this.tellGone(note)
     })
   }
 
-  // The draft offered on the tab, offered there no more
-  private takeOffer(instance: string): { note: OpenNote, draft: Draft, from: string | null } | null {
+  // The draft offered on the tab, offered there no more, nor is another until the answer's step ran (answering)
+  private takeOffer(instance: string): { note: OpenNote, draft: Draft } | null {
     const note = this.opened.get(instance)
     if (note?.draft == null) return null
     const { draft } = note
     note.draft = null
     note.loose = false
     note.answers.push(draft)
-    return { note, draft, from: note.draftFrom }
+    return { note, draft }
   }
 
   // The text a Restore took the place of, kept aside and offered. When it can't be, it is offered all the same, said to
@@ -583,11 +582,11 @@ export class Notes extends DraftSpace {
     await this.reviving.get(note.instance)
     if (!kept || !still()) return
     if (note.draft === null) return this.tellGone(note)
-    // An offer not answered goes with the tab, once it is on disk
+    // An offer not answered goes with the tab, once it is on disk. One answered since is left to its answer's step
     await this.step(note, async () => {
       if (!still() || (note.draft !== null && note.loose && !await this.offerOver(note, note.draft))) return
-      note.draft = null
-      await this.offerDraft(note)
+      if (note.draft !== null) note.draft = note.draftFrom = null
+      if (note.draftFrom === null) await this.offerDraft(note)
       if (note.draft === null && still()) this.tellGone(note)
     })
   }
@@ -769,7 +768,7 @@ export class Notes extends DraftSpace {
       const draft = kept?.filter(each => !open(each)).at(-1)
       if (draft !== undefined && draft.at > (newest?.draft.at ?? -Infinity)) newest = { draft, key }
     }
-    if (newest === null) return
+    if (newest === null || answering(note)) return
     note.draft = newest.draft
     note.draftFrom = newest.key
     note.loose = false
