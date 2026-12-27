@@ -98,9 +98,9 @@ describe('the keys from a caret after the hidden marker of a block', () => {
     ['Backspace takes the number, as markdown does', '1. ## |Title', { key: 'Backspace' }, '## |Title'],
     ['Backspace takes the quote off', '- a\n\n  > |said', { key: 'Backspace' }, '- a\n\n  |said'],
     ['Enter breaks the line before the marker', '- a\n- ## |b', { key: 'Enter' }, '- a\n-\n- ## |b'],
-    ['ArrowLeft goes on past the marker', 'a - ##\n- ## |b', { key: 'ArrowLeft' }, 'a - ##\n-| ## b'],
+    ['ArrowLeft goes on past the marker', 'a - ##\n- ## |b', { key: 'ArrowLeft' }, 'a - ##|\n- ## b'],
     ['a word to the left goes on past the marker', 'a\n\n- a\n  - ## |b', { key: 'ArrowLeft', altKey: true }, 'a\n\n- a\n  |- ## b'],
-    ['Ctrl+B goes on past the marker', '- ## |b', { key: 'b', ctrlKey: true }, '-| ## b'],
+    ['Ctrl+B goes on past the marker', 'a\n- ## |b', { key: 'b', ctrlKey: true }, 'a|\n- ## b'],
     ['a word to the right goes on to its end', '- ## |b', { key: 'ArrowRight', altKey: true }, '- ## b|'],
   ])('%s', async (_what, before, key, after) => {
     const it = await at(before)
