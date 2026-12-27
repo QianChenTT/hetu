@@ -8,6 +8,7 @@ import { TabClose } from '../frontend/editor/tab-close.ts'
 import { viewHooks } from '../frontend/editor/view-hooks.ts'
 import { DRAFT_PAUSE_MS, Notes } from '../frontend/editor/notes.ts'
 import { type Answer, fakeCore } from './editor-fakes.ts'
+import { hashesSettled } from './hashes-settled.ts'
 import { until } from './until.ts'
 
 // A tab closes once everything typed in it is saved or a draft on disk, and stays open when it can't be. The notes, the
@@ -102,9 +103,7 @@ function started(files: Record<string, string> = { 'a.md': 'a' }, space = new Ma
 
 const draft = (space: Map<string, unknown>, key: string) => (space.get(key) as { text: string } | undefined)?.text
 // Lets the hashes and the calls under way end, which no faked timer holds
-const turns = async (count = 30) => {
-  for (let turn = 0; turn < count; turn++) await new Promise(resolve => setImmediate(resolve))
-}
+const turns = hashesSettled()
 
 beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }))
 afterEach(() => void vi.useRealTimers())

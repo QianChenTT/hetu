@@ -51,6 +51,20 @@ describe('a key that deletes beside a drawn picture', () => {
     expect(await after(given, key)).toBe(left)
   })
 
+  // The Mac's deletes no key of the rules has, which the browser would make by itself
+  it.each([
+    ['a word back', 'deleteWordBackward', 'ab cd'],
+    ['a word on from before it', 'deleteWordForward', 'ab cd'],
+    ['the rest of the line back', 'deleteHardLineBackward', 'cd'],
+    ['the character beside it', 'deleteContentBackward', `ab ${PIC}cd`],
+  ])('goes whole or stays by a delete of the browser too: %s', async (_what, inputType, left) => {
+    const made = await note(`ab ${PIC} cd`, false)
+    await made.answer([{ kind: 'image', from: 3, to: 14 }])
+    await made.put(inputType === 'deleteWordForward' ? 2 : 15)
+    expect(await made.tell('beforeinput', { inputType, data: null })).toBe(false)
+    expect(made.text()).toBe(left)
+  })
+
   // Loaded, refused or waited for alike: here no picture ever loads
   it('counts as seen on its line, whatever a plugin hides in it or puts over its words', async () => {
     const text = `ab\n${PIC}\ncd`

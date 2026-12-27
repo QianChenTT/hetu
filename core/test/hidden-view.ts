@@ -69,7 +69,7 @@ export function pluginShaped(text: string): Mark[] {
 
 // happy-dom tells of a change of the page's selection at once, also in the middle of CodeMirror's own update, where a
 // browser tells of it later. So CodeMirror hears of none
-const quietSelection = (event: Event) => event.stopImmediatePropagation()
+export const quietSelection = (event: Event) => event.stopImmediatePropagation()
 
 const open: EditorView[] = []
 afterEach(() => {
@@ -160,13 +160,15 @@ export async function editorOn(platform: Platform) {
 type Editor = Awaited<ReturnType<typeof editorOn>>
 
 // A press of a key as a binding names it
-function pressOf(name: string, platform: Platform): KeyboardEventInit {
+export function pressOf(name: string, platform: Platform): KeyboardEventInit {
   const parts = name.split(/-(?!$)/)
   const key = parts.pop() as string
   const mod = parts.includes('Mod')
   const mac = platform === 'mac'
+  // A letter comes with Shift as its capital, and CodeMirror then reads the key's own code
+  const letter = parts.includes('Shift') && /^[a-z]$/.test(key)
   return {
-    key, altKey: parts.includes('Alt'), shiftKey: parts.includes('Shift'),
+    ...letter ? { key: key.toUpperCase(), keyCode: key.toUpperCase().charCodeAt(0) } : { key }, altKey: parts.includes('Alt'), shiftKey: parts.includes('Shift'),
     ctrlKey: parts.includes('Ctrl') || (mod && !mac), metaKey: parts.includes('Cmd') || (mod && mac),
   }
 }
