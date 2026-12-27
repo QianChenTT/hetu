@@ -845,7 +845,7 @@ describe('text only an offer holds in memory', () => {
   })
 })
 
-describe('a Reopen that can\'t read the closed tab\'s draft, on the page\'s own store and view hooks', () => {
+describe('a Reopen and a closed tab\'s word, on the page\'s own store and view hooks', () => {
   // The notes, the close and the store are the page's, and a view made is heard by the hook the page hears it by
   const page = () => {
     const made = started()
@@ -890,6 +890,25 @@ describe('a Reopen that can\'t read the closed tab\'s draft, on the page\'s own 
     await tabs.reopen()
     await turns()
     expect([...texts.values()]).toEqual([gone ? '' : 'a typed'])
+    expect(store.snapshot().closed).toBeNull()
+  })
+
+  it.each(['stale', 'locked', 'failed'])('keeps a tab whose save was refused %s once its draft is too, and ends the closed tab\'s word', async code => {
+    const { notes, tabs, store, texts, disk, core, type } = page()
+    disk.set('b.md', 'b')
+    const b = await notes.open('b.md')
+    const a = await notes.open('a.md')
+    store.setCurrent(a)
+    core.answers['storage.set'] = () => refusal('failed')
+    core.answers['luoshu.write'] = () => refusal(code)
+    type(a, 'a typed')
+    expect(await notes.save(a)).toBe(code === 'failed' ? 'refused' : code)
+    // The word of another tab's close, which the notice of a tab not in front leaves up
+    store.setCurrent(b)
+    store.setClosed({ path: 'c.md', name: 'c' })
+    await tabs.close(a)
+    expect([notes.opened.has(a), texts.get(a)]).toEqual([true, 'a typed'])
+    expect(store.snapshot().notices.get(a)).toMatchObject(code === 'failed' ? { kind: 'refused' } : { kind: code, unkept: true })
     expect(store.snapshot().closed).toBeNull()
   })
 
