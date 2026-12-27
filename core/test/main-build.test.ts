@@ -112,6 +112,24 @@ describe('the main bundle', () => {
     expect(built.pageImports).toEqual([])
   })
 
+  // A page missing its sheet or a face still draws, in the system's look and with dividers a press can miss, so each
+  // file a built page names is looked for, the sheets' own url() targets included
+  it.each(['editor', 'trusted', 'workers'])('holds every sheet and face the built %s page links', async page => {
+    const folder = path.join(out, 'frontend', page)
+    const html = await readFile(path.join(folder, 'index.html'), 'utf8')
+    const linked = [...html.matchAll(/<link\b[^>]*\bhref="([^"]+)"/g)].map(found => found[1]!)
+    const faces: string[] = []
+    for (const sheet of linked.filter(name => name.endsWith('.css'))) {
+      const css = await readFile(path.join(folder, sheet), 'utf8')
+      faces.push(...[...css.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)].map(found => found[1]!))
+    }
+    for (const name of [...linked, ...faces]) expect((await stat(path.join(folder, name))).isFile(), name).toBe(true)
+    // The editor's look is the SDK's sheet and the faces beside it, so a page that stopped naming them fails here too
+    if (page !== 'editor') return
+    expect(linked).toContain('hetu.css')
+    expect(new Set(faces)).toEqual(new Set(['400', '600', '400-italic'].map(cut => `fonts/ibm-plex-mono-${cut}.woff2`).concat('fonts/newsreader-300.woff2')))
+  })
+
   // Hidden marks runs as a worker behind the editor bridge, so the page parses notes and holds no plugin's code
   it('bundles the editor page with the markdown language and without hidden marks', async () => {
     const page = await readFile(path.join(out, 'frontend', 'editor', 'page.js'), 'utf8')

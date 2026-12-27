@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { build, type BuildOptions, type Metafile } from 'esbuild'
 import { doorNode } from '../api/ids.ts'
@@ -16,7 +16,9 @@ const CHROMIUM = 'chrome156'
 const PAGES = ['editor', 'trusted', 'workers']
 // The look's sheet, which plugins take from the SDK, copied beside the stylesheet of each page that links it
 const SHEET = path.join(core, 'sdk', 'hetu.css')
-const SHEET_PAGES = ['trusted']
+const SHEET_PAGES = ['editor', 'trusted']
+// The faces the editor page's sheet names, with their licences, copied beside that page
+const FONTS = path.join(core, '..', 'docs', 'fonts')
 
 const shared: BuildOptions = { bundle: true, legalComments: 'none', charset: 'utf8', metafile: true, logLevel: 'silent' }
 
@@ -130,6 +132,7 @@ export async function buildMain(outDir: string = path.join(core, 'dist'), kind: 
       if (name.endsWith('.html') || name.endsWith('.css')) await copyFile(path.join(from, name), path.join(to, name))
     }
     if (SHEET_PAGES.includes(page)) await copyFile(SHEET, path.join(to, 'hetu.css'))
+    if (page === 'editor') await cp(FONTS, path.join(to, 'fonts'), { recursive: true })
     const entry = await pageEntry(from)
     if (entry === null) continue
     const bundled = await build(pageOptions(entry, path.join(to, 'page.js'), prelude))

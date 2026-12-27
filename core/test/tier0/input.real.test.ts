@@ -243,13 +243,13 @@ describe('main\'s input route on the driven build', () => {
       await instance.quit()
     })
 
-    it('hears a drag at zoom 1.5 where the page took it, the pointer events and the divider a drag of exactly 30 page pixels', async context => {
+    it('hears a drag at zoom 1.5 where the page took it, the pointer events and the divider a drag of exactly 20 page pixels', async context => {
       const instance = await start(context, { seeded: true })
       const editor = await instance.editor()
       for (const name of ['Welcome.md', 'README notes.md']) await openFromFiles(instance, editor, name)
       // In a window of 1024 px, as wide as a Windows runner's screen gives, both sides narrow at zoom 1.5 and two set as
-      // wide as each other have under 30 px over their least width. The right one is set to its least, which leaves the left
-      // one room for the whole drag
+      // wide as each other have under 20 px over their least width. The right one is set to its least, which leaves the left
+      // one 25 px beside the two dividers of 9 px, room for the whole drag
       await sizeWindow(instance, editor, 1024, 700)
       await instance.drag(editor.locator('#base .hetu-divider[aria-label="Resize right side"]'), { x: 80, y: 0 })
       await settle()
@@ -262,14 +262,14 @@ describe('main\'s input route on the driven build', () => {
       expect(await valueOf(main)).toBe(320)
       const x0 = (await divider.boundingBox())!.x
       await recordPointers(editor)
-      const dragged = await instance.drag(divider, { x: -30, y: 0 })
+      const dragged = await instance.drag(divider, { x: -20, y: 0 })
       await settle()
-      expect(await valueOf(divider)).toBe(start0 - 30)
-      expect((await divider.boundingBox())!.x).toBeCloseTo(x0 - 30, 0)
+      expect(await valueOf(divider)).toBe(start0 - 20)
+      expect((await divider.boundingBox())!.x).toBeCloseTo(x0 - 20, 0)
       const got = await pointers(editor)
       expect(got.downs).toHaveLength(1)
       expect(got.ups).toHaveLength(1)
-      expect(got.downs[0]!.x - got.ups[0]!.x).toBe(30)
+      expect(got.downs[0]!.x - got.ups[0]!.x).toBe(20)
       expect(Math.abs(got.downs[0]!.x - dragged.from.x)).toBeLessThanOrEqual(1)
       expect(Math.abs(got.ups[0]!.x - dragged.to.x)).toBeLessThanOrEqual(1)
       expect(Math.abs(dragged.heard.down.x - got.downs[0]!.x)).toBeLessThanOrEqual(1)

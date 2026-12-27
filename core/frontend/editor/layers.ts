@@ -1,8 +1,14 @@
 import type { LayoutState, UiNode } from '../../api/ui.ts'
+import type { OpenLayers } from '../ui/open-layers.ts'
+import { keepHeldKey } from './acts.ts'
 import { type DrawHooks, TreeView } from './draw.ts'
 import type { Rect } from './drag.ts'
-import { picksTab, tabTarget } from './keys.ts'
+import { closesFocusedTab, picksTab, tabTarget } from './keys.ts'
+import { type Laid, lay } from './lay.ts'
 import { STRIP_IDS } from './layout/arrange.ts'
+import { columnsSource, type Placeholder, placeholdersOf, type WindowSource } from './layout/window-source.ts'
+import type { TabLabel } from './tab-name.ts'
+import { drawTitle, type Tab, TabStrips, type TitleText } from './tab-strips.ts'
 import { LAYOUT_OWNER, SKELETON, type UiPort } from './ui-port.ts'
 
 // The editor window's layers below the core layer. The base layer holds the layout's skeleton, or the drawer's plain
@@ -23,16 +29,20 @@ export type EditorsLike = {
 
 export type FramesLike = {
   // The frame drawing a view instance, laid over its slot or hidden for null
-  place(owner: string, instance: string, frame: string, box: Rect | null): void
+  place(owner: string, instance: string, frame: string, box: Laid | null): void
   forget(keep: ReadonlySet<string>): void
   // Everything placed, so main hears where the frames sit and what is drawn over them
   placed(): void
 }
 
 export type TitleSource = {
-  view(instance: string): { text: string, down: boolean } | null
-  note(instance: string): string | null
+  // A view's title as its owner's id and the view's own name
+  view(instance: string): { owner: string, name: string, down: boolean } | null
+  note(instance: string): TabLabel | null
 }
+
+// What each strip of tabs is called to a screen reader, by the layout's box that holds it
+const STRIP_NAMES: Readonly<Record<typeof STRIP_IDS[number], string>> = { 'tabs-main': 'Notes', 'tabs-left': 'Left views', 'tabs-right': 'Right views', 'tabs-bottom': 'Bottom views' }
 
 export type LayersParts = { stage: HTMLElement, base: HTMLElement, lifted: HTMLElement, empty: HTMLElement }
 
@@ -46,10 +56,16 @@ type Hooks = {
   titlePressed(instance: string, event: PointerEvent): void
   // A title the layout placed was clicked
   titleClicked(owner: string, node: string): void
+  // The close of a note's tab was clicked, or Delete pressed on the tab
+  closeNote(instance: string): void
   // Placing changed what the layout plans from
   state(state: Omit<LayoutState, 'views' | 'editors' | 'current'>): void
+  // The layout answered places nothing can be laid over, so the plain layout draws, placed by the time this is over
+  placesRefused(err: unknown): void
   // Placing showed a view or took one away, which the views menu says
   viewsShownChanged(): void
+  // The tab or +n that held focus went: focus to the tab given, else, with none left, to the note, as the page's own move
+  restFocus(tab: HTMLElement | null): void
 }
 
 export class Layers {
@@ -59,6 +75,9 @@ export class Layers {
   private readonly frames: FramesLike | null
   private readonly titles: TitleSource
   private readonly hooks: Hooks
+  private readonly mac: boolean
+  // What lays out the windows in the columns' place, null for the columns
+  private readonly windows: WindowSource | null
   private skeleton: TreeView | null = null
   private readonly views = new Map<string, TreeView>()
   private readonly lifted = new Map<string, HTMLElement>()
@@ -68,21 +87,25 @@ export class Layers {
   private readonly waiting = new Set<string>()
   private readonly plain: HTMLElement
   // The plain arrangement's placeholders and the views they were made for
-  private plainHeld: { node: UiNode, element: HTMLElement }[] = []
+  private plainHeld: Placeholder[] = []
   private plainKey = ''
   private queued = false
   // Each strip's title elements in the order drawn, which the arrow keys move along
   private readonly strips = new Map<string, HTMLElement[]>()
+  private readonly tabStrips: TabStrips
 
-  constructor(parts: LayersParts, deps: { ui: UiPort, editors: EditorsLike, frames: FramesLike | null, titles: TitleSource, hooks: Hooks }) {
+  constructor(parts: LayersParts, deps: { ui: UiPort, editors: EditorsLike, frames: FramesLike | null, titles: TitleSource, openLayers: OpenLayers, hooks: Hooks, mac: boolean, windows?: WindowSource | undefined }) {
     this.parts = parts
     this.ui = deps.ui
     this.editors = deps.editors
     this.frames = deps.frames
     this.titles = deps.titles
     this.hooks = deps.hooks
+    this.mac = deps.mac
+    this.windows = deps.windows ?? null
     this.plain = document.createElement('div')
     this.plain.className = 'hetu-plain'
+    this.tabStrips = new TabStrips(deps.openLayers, () => this.schedule())
     const observer = new ResizeObserver(() => this.schedule())
     observer.observe(parts.stage)
     // A window resized or zoomed places everything again, the stage's size changed or not, so main hears where the
@@ -164,18 +187,29 @@ export class Layers {
     return shown
   }
 
-  // Everything laid out again: what the base layer holds, each view in its slot, each lifted element over its box
+  // Everything laid out again by what lays out the windows: the columns, or the plain layout while they can't
   place(): void {
-    const { base, stage } = this.parts
     const skeleton = this.ui.drawing() !== null ? this.skeleton : null
-    const top = skeleton === null ? this.plain : skeleton.root
+    if (skeleton === null) return this.placeIn(null, this.plain, this.ensurePlain())
+    const windows = this.windows ?? columnsSource(skeleton)
+    let placeholders: Placeholder[]
+    try {
+      placeholders = placeholdersOf(windows, { base: this.parts.base, isElement: value => value instanceof HTMLElement, holds: instance => this.ui.views.get(instance) !== null })
+    } catch (err) {
+      return this.hooks.placesRefused(err)
+    }
+    this.placeIn(windows, windows.root, placeholders)
+  }
+
+  // What the base layer holds, each view in its slot, each lifted element over its box
+  private placeIn(windows: WindowSource | null, top: HTMLElement, placeholders: Placeholder[]): void {
+    const { base, stage } = this.parts
+    const skeleton = windows === null ? null : this.skeleton
+    // A tab or +n that holds focus, which this placing may hide or take away
+    const focused = document.activeElement as HTMLElement | null
     if (base.firstElementChild !== top || base.childElementCount !== 1) base.replaceChildren(top)
     const stageBox = stage.getBoundingClientRect()
-    const box = (element: HTMLElement): Rect => {
-      const at = element.getBoundingClientRect()
-      return { left: at.left - stageBox.left, top: at.top - stageBox.top, width: at.width, height: at.height }
-    }
-    const placeholders = skeleton === null ? this.ensurePlain() : [...skeleton.placeholders.values()]
+    const box = (element: HTMLElement): Rect => boxIn(stageBox, element)
 
     // Views over their slots in the lifted layer, frames among them. Items share a box of the drawer's over theirs
     const shown = new Map<string, Rect>()
@@ -185,9 +219,9 @@ export class Layers {
     const laid = new Set<HTMLElement>()
     const items = this.ui.views.all().filter(held => held.spec.kind === 'item' && !held.down)
       .sort((a, b) => this.rankOf(a.owner, a.view) - this.rankOf(b.owner, b.view))
-    for (const { node, element } of placeholders) {
+    for (const { node, element, closing } of placeholders) {
       if (node.kind !== 'slot') continue
-      const at = box(element)
+      const at = closing === undefined ? box(element) : cutTo(box(element), box(closing.through), closing.fade)
       if (node.items === true) {
         const holder = this.itemBox(node.id)
         const roots: HTMLElement[] = []
@@ -237,7 +271,8 @@ export class Layers {
     }
     for (const element of [...this.downs.values(), ...this.itemBoxes.values()]) if (!laid.has(element)) lay(element, null)
     const before = this.shownViews()
-    for (const held of this.ui.views.all()) this.ui.views.shown(held.instance, held.down ? null : sizeOf(shown.get(held.instance)))
+    const moving = windows?.moving?.() === true
+    if (!moving) for (const held of this.ui.views.all()) this.ui.views.shown(held.instance, held.down ? null : sizeOf(shown.get(held.instance)))
     const after = this.shownViews()
     const shownSetChanged = before.size !== after.size || [...after].some(instance => !before.has(instance))
     this.frames?.forget(framed)
@@ -258,7 +293,7 @@ export class Layers {
     lay(this.parts.empty, emptyAt)
 
     // Titles over theirs, drawn by the drawer
-    const titled = this.layTitles(placeholders, skeleton, lay, box, of => (of.startsWith('v') ? shown.has(of) || noted.has(of) : placed.has(of)))
+    const titled = this.layTitles(placeholders, windows, box, of => (of.startsWith('v') ? shown.has(of) || noted.has(of) : placed.has(of)))
     for (const [id, element] of this.lifted) {
       if (titled.has(id)) continue
       element.remove()
@@ -275,21 +310,31 @@ export class Layers {
     // A layout that throws on this state draws the plain layout and tells changed(), which places again inside this
     // call. Those passes hand the port the plain layout's state, new once at most and then skipped as the last state
     // seen, so they end within two
-    this.hooks.state({ width: Math.round(stageBox.width), height: Math.round(stageBox.height), slots })
+    if (!moving) this.hooks.state({ width: Math.round(stageBox.width), height: Math.round(stageBox.height), slots })
     if (shownSetChanged) this.hooks.viewsShownChanged()
+    this.keepTabFocus(focused)
+    this.windows?.placed?.()
+  }
+
+  // Focus on a tab or +n that went moves to the current tab of its strip, never to the page's body. A +n stands only in a
+  // strip with notes, the main one
+  private keepTabFocus(held: HTMLElement | null): void {
+    if (held?.matches('.hetu-title, .tab-more') !== true || (held.isConnected && !held.hidden)) return
+    if (document.activeElement !== held && document.activeElement !== document.body) return
+    this.hooks.restFocus(this.strips.get(held.dataset.strip ?? 'tabs-main')?.find(tab => tab.tabIndex === 0) ?? null)
   }
 
   // With no layout drawing, the drawer's own plain arrangement: every view in one column, each under its title, the
   // items under them and the editor beside them. A view, a file list or a quick open, works before the layout drew and
   // after it fails. Made again only when the views change
-  private ensurePlain(): { node: UiNode, element: HTMLElement }[] {
+  private ensurePlain(): Placeholder[] {
     const all = this.ui.views.all()
     const views = all.filter(held => held.spec.kind !== 'item').sort((a, b) => this.rankOf(a.owner, a.view) - this.rankOf(b.owner, b.view))
     const items = all.some(held => held.spec.kind === 'item')
     const key = JSON.stringify([views.map(held => held.instance), items])
     if (key === this.plainKey) return this.plainHeld
     this.plainKey = key
-    const made: { node: UiNode, element: HTMLElement }[] = []
+    const made: Placeholder[] = []
     // A placeholder's element, kept with its node among the ones made
     const placeholder = (className: string, node: UiNode) => {
       const element = document.createElement('div')
@@ -369,7 +414,13 @@ export class Layers {
         if (event.isTrusted && event.button === 0 && instance?.startsWith('v') === true) this.hooks.titlePressed(instance, event)
       })
       element.addEventListener('click', event => {
-        if (event.isTrusted) this.hooks.titleClicked(element?.dataset.layout ?? '', id)
+        if (!event.isTrusted) return
+        const instance = element?.dataset.of ?? ''
+        if (instance.startsWith('n') && event.target instanceof Element && event.target.closest('.tab-close') !== null) {
+          this.tabStrips.hold(id)
+          return this.hooks.closeNote(instance)
+        }
+        this.hooks.titleClicked(element?.dataset.layout ?? '', id)
       })
       this.parts.lifted.append(element)
       this.lifted.set(id, element)
@@ -377,47 +428,82 @@ export class Layers {
     element.dataset.of = of
     element.dataset.hetuTab = of
     element.dataset.layout = layout
-    const view = of.startsWith('v') ? this.titles.view(of) : null
-    const text = view !== null ? `${view.text}${view.down ? ' (not running)' : ''}` : this.titles.note(of) ?? ''
-    if (element.textContent !== text) element.textContent = text
-    element.title = text
+    drawTitle(element, this.titleText(of))
     return element
   }
 
-  // Each title the layout placed, drawn over its place and set up as a tab, the ids of those drawn
-  private layTitles(placeholders: { node: UiNode, element: HTMLElement }[], skeleton: TreeView | null, lay: (element: HTMLElement, at: Rect) => void, box: (element: HTMLElement) => Rect, selected: (of: string) => boolean): Set<string> {
+  private titleText(of: string): TitleText {
+    if (!of.startsWith('v')) return { kind: 'note', note: this.titles.note(of) }
+    const view = this.titles.view(of)
+    return { kind: 'view', owner: view?.owner ?? '', name: view === null ? '' : `${view.name}${view.down ? ' (not running)' : ''}` }
+  }
+
+  // Each title the layout placed, drawn over its place and set up as a tab, the ids of those drawn. The titles of a strip
+  // are laid by the strip over its box, any other over its own
+  private layTitles(placeholders: Placeholder[], windows: WindowSource | null, box: (element: HTMLElement) => Rect, selected: (of: string) => boolean): Set<string> {
     const titled = new Set<string>()
     const tabs: { element: HTMLElement, place: HTMLElement, selected: boolean }[] = []
+    const rows = new Map<HTMLElement, { tabs: Tab[], places: HTMLElement[] }>()
+    const strips = STRIP_IDS.flatMap(id => this.stripOf(windows, id) ?? [])
     for (const { node, element } of placeholders) {
       if (node.kind !== 'title') continue
       titled.add(node.id)
-      const title = this.title(node.id, node.of, skeleton?.owner ?? '')
-      lay(title, box(element))
-      tabs.push({ element: title, place: element, selected: selected(node.of) })
+      const layout = windows === null ? '' : LAYOUT_OWNER
+      const title = this.title(node.id, node.of, layout)
+      const current = selected(node.of)
+      title.toggleAttribute('data-reach', element.dataset.reach !== undefined)
+      const strip = strips.find(each => each.contains(element))
+      if (strip === undefined) lay(title, box(element))
+      else {
+        const row = rows.get(strip) ?? { tabs: [], places: [] }
+        row.tabs.push({ id: node.id, element: title, title: this.titleText(node.of), at: box(element), current, pick: () => this.hooks.titleClicked(layout, node.id) })
+        row.places.push(element)
+        rows.set(strip, row)
+      }
+      tabs.push({ element: title, place: element, selected: current })
     }
-    this.markTabs(skeleton, tabs)
+    const sample = rows.values().next().value?.tabs[0]?.element
+    if (sample !== undefined) this.tabStrips.measuring(sample)
+    for (const [strip, row] of rows) this.tabStrips.lay(strip, row.tabs, roomOf(strip, row.places, box))
+    this.tabStrips.forgetBut(new Set(rows.keys()))
+    this.markTabs(windows, tabs)
     return titled
+  }
+
+  // A strip of tabs' box by its id
+  private stripOf(windows: WindowSource | null, id: string): HTMLElement | null {
+    if (windows === null) return null
+    return windows.strip === undefined ? this.skeleton?.element(id) ?? null : windows.strip(id)
+  }
+
+  // The list of the tabs past a strip's room, closed
+  closeTabList(): void {
+    this.tabStrips.close()
   }
 
   // The titles the layout placed in a tab strip are its tabs, the strip their tablist, and the one that takes the Tab key
   // is the one with focus, else the one selected. A title outside a strip is a button, and with no layout drawing none
   // is reachable (WAI-ARIA tabs). The strip owns its titles by id, since they are drawn in a layer of their own
-  private markTabs(skeleton: TreeView | null, titles: { element: HTMLElement, place: HTMLElement, selected: boolean }[]): void {
+  private markTabs(windows: WindowSource | null, titles: { element: HTMLElement, place: HTMLElement, selected: boolean }[]): void {
     const inStrip = new Set<HTMLElement>()
     this.strips.clear()
     for (const id of STRIP_IDS) {
-      const strip = skeleton?.element(id) ?? null
+      const strip = this.stripOf(windows, id)
       if (strip === null) continue
       const own = titles.filter(title => strip.contains(title.place))
       if (own.length === 0) {
         strip.removeAttribute('role')
         strip.removeAttribute('aria-owns')
+        strip.removeAttribute('aria-label')
         continue
       }
       strip.setAttribute('role', 'tablist')
       strip.setAttribute('aria-owns', own.map(title => title.element.id).join(' '))
-      const stop = own.find(title => title.element === document.activeElement) ?? own.find(title => title.selected) ?? own[0] as (typeof own)[number]
-      this.strips.set(id, own.map(title => title.element))
+      strip.setAttribute('aria-label', STRIP_NAMES[id])
+      // A tab behind +n is reached from its list, so the arrows and the Tab key go to the ones shown
+      const shown = own.filter(title => !title.element.hidden)
+      const stop = shown.find(title => title.element === document.activeElement) ?? shown.find(title => title.selected) ?? shown[0]
+      this.strips.set(id, shown.map(title => title.element))
       for (const title of own) {
         inStrip.add(title.element)
         title.element.dataset.strip = id
@@ -430,7 +516,7 @@ export class Layers {
       if (inStrip.has(element)) continue
       delete element.dataset.strip
       element.removeAttribute('aria-selected')
-      if (skeleton === null) {
+      if (windows === null) {
         element.removeAttribute('role')
         element.removeAttribute('tabindex')
       } else {
@@ -440,13 +526,18 @@ export class Layers {
     }
   }
 
-  // Arrows, Home and End move focus along the strip a title is in, Enter and Space pick it as a click does. No other key
-  // does anything, and none goes to a frame
+  // Arrows, Home and End move focus along the strip a title is in, Enter and Space pick it as a click does and Delete,
+  // on macOS Backspace too, closes a note's. Either held goes on into nothing the pick or the close gives focus to. No other key does anything, and none goes to a frame
   private titleKey(element: HTMLElement, id: string, event: KeyboardEvent): void {
     if (!event.isTrusted || event.altKey || event.ctrlKey || event.metaKey) return
-    if (picksTab(event.key)) {
+    const note = element.dataset.of?.startsWith('n') === true ? element.dataset.of : null
+    const closes = note !== null && closesFocusedTab(event.key, this.mac)
+    if (closes || picksTab(event.key)) {
       event.preventDefault()
-      if (!event.repeat) this.hooks.titleClicked(element.dataset.layout ?? '', id)
+      if (event.repeat) return
+      keepHeldKey()
+      if (closes) this.hooks.closeNote(note)
+      else this.hooks.titleClicked(element.dataset.layout ?? '', id)
       return
     }
     const strip = this.strips.get(element.dataset.strip ?? '')
@@ -462,10 +553,25 @@ export class Layers {
   zones(): { zone: string, rect: Rect, element: HTMLElement }[] {
     if (this.skeleton === null || this.ui.drawing() === null) return []
     const stageBox = this.parts.stage.getBoundingClientRect()
-    return [...this.skeleton.zones].map(([zone, element]) => {
-      const at = element.getBoundingClientRect()
-      return { zone, element, rect: { left: at.left - stageBox.left, top: at.top - stageBox.top, width: at.width, height: at.height } }
-    })
+    return [...this.skeleton.zones].map(([zone, element]) => ({ zone, element, rect: boxIn(stageBox, element) }))
+  }
+}
+
+// An element's box as the stage measures it
+function boxIn(stageBox: DOMRect, element: HTMLElement): Rect {
+  const at = element.getBoundingClientRect()
+  return { left: at.left - stageBox.left, top: at.top - stageBox.top, width: at.width, height: at.height }
+}
+
+// What of a box is seen through another
+function cutTo(at: Rect, through: Rect, fade: number): Laid {
+  const past = (px: number) => Math.max(0, px)
+  return {
+    ...at, fade,
+    cut: {
+      top: past(through.top - at.top), left: past(through.left - at.left),
+      right: past(at.left + at.width - through.left - through.width), bottom: past(at.top + at.height - through.top - through.height),
+    },
   }
 }
 
@@ -473,14 +579,19 @@ function sizeOf(rect: Rect | undefined): { width: number, height: number } | nul
   return rect === undefined ? null : { width: Math.round(rect.width), height: Math.round(rect.height) }
 }
 
-// An element of the lifted layer laid over a box of the stage, or hidden
-export function lay(element: HTMLElement, box: Rect | null): void {
-  element.hidden = box === null
-  if (box === null) return
-  element.style.left = `${box.left}px`
-  element.style.top = `${box.top}px`
-  element.style.width = `${box.width}px`
-  element.style.height = `${box.height}px`
+// A strip's room for its tabs: its box, less what the layout stands at its end, such as the bottom panel's fold button
+function roomOf(strip: HTMLElement, places: readonly HTMLElement[], box: (element: HTMLElement) => Rect): Rect {
+  const at = box(strip)
+  // Each place walked up to the strip's own child that holds it, once each
+  const holding = new Set<Element>()
+  for (const place of places) {
+    let child: Element | null = place
+    while (child !== null && child.parentElement !== strip) child = child.parentElement
+    if (child !== null) holding.add(child)
+  }
+  const others = ([...strip.children] as HTMLElement[]).filter(child => !holding.has(child))
+  const end = Math.min(at.left + at.width, ...others.map(other => box(other).left))
+  return { ...at, width: Math.max(0, end - at.left) }
 }
 
 function syncChildren(parent: HTMLElement, children: readonly HTMLElement[]): void {

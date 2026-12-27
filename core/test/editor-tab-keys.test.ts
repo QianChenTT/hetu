@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bindingKey, DIVIDER_STEP, dividerDelta, picksTab, tabTarget } from '../frontend/editor/keys.ts'
+import { bindingKey, closesFocusedTab, DIVIDER_STEP, dividerDelta, picksTab, tabTarget } from '../frontend/editor/keys.ts'
 
 describe('the key a plugin\'s bindings hear', () => {
   const down = { key: 'ArrowDown', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false }
@@ -44,5 +44,12 @@ describe('the keys of a tab strip', () => {
     expect(picksTab('Enter')).toBe(true)
     expect(picksTab(' ')).toBe(true)
     expect(picksTab('a')).toBe(false)
+  })
+})
+
+describe('the key that closes the focused tab', () => {
+  it('is Delete, and on macOS Backspace too, which its key labelled delete sends', () => {
+    expect([closesFocusedTab('Delete', false), closesFocusedTab('Delete', true), closesFocusedTab('Backspace', true)]).toEqual([true, true, true])
+    expect([closesFocusedTab('Backspace', false), closesFocusedTab('d', true), closesFocusedTab('Enter', true)]).toEqual([false, false, false])
   })
 })

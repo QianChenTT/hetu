@@ -58,8 +58,8 @@ describe('the places showing hetu\'s state on the driven build', () => {
     expect(renamed.title).toBe('renamed.md')
     expect(renamed.noteBar).toBeNull()
 
-    await instance.click(editor.getByRole('button', { name: 'Views', exact: true }))
-    await instance.click(editor.locator('[data-hetu-menu-view="file-explorer/files"]').getByRole('button', { name: '☆', exact: true }))
+    await instance.click(editor.getByRole('button', { name: 'Views and look', exact: true }))
+    await instance.click(editor.locator('[data-hetu-menu-view="file-explorer/files"]').getByRole('checkbox'))
     const starred = await agreeAfter(instance, 'star', state => state.favorites?.includes('file-explorer/files') === true)
     expect(starred.menu?.['file-explorer/files']).toBe(true)
     await instance.quit()
@@ -107,7 +107,7 @@ describe('the places showing hetu\'s state on the driven build', () => {
     await open(instance, editor, 'a')
     const before = await open(instance, editor, 'b')
     const a = before.tabs.find(tab => tab.text === 'a.md')!.instance
-    await instance.click(editor.locator(`[data-hetu-tab="${a}"]`))
+    await instance.click(editor.locator(`[data-hetu-tab="${a}"] .tab-name`))
     const clicked = await agreeAfter(instance, 'tab click', state => state.editors.find(each => each.shown)?.instance === a)
     expect(clicked.title).toBe('a.md')
     expect(current(clicked)?.instance).toBe(a)

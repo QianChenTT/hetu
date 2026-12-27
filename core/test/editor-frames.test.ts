@@ -1357,6 +1357,79 @@ describe("focus the page rests on its own title as a press is on its way to a fr
   })
 })
 
+// Main's word of a press comes after the focus it brought, so a tab closing meanwhile has to leave focus to the frame
+describe("a press in a frame main's word of is still to come", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+  const inNote = async () => {
+    const made = await letIn({ left: 0, top: 0, width: 1, height: 1 })
+    made.press(made.note)
+    made.move(made.note)
+    vi.advanceTimersByTime(FOCUS_GRACE_MS + 1)
+    expect(made.frames.pressOnItsWay()).toBe(false)
+    return made
+  }
+
+  it('is on its way from the focus it brought until main names it, focus on the title from the first look on', async () => {
+    const { frames, move, press, element, at, answer, thefts } = await inNote()
+    move(element)
+    expect(frames.pressOnItsWay()).toBe(true)
+    vi.advanceTimersByTime(50)
+    expect(at()).toBe('title')
+    expect(frames.pressOnItsWay()).toBe(true)
+    vi.advanceTimersByTime(200)
+    expect(frames.pressOnItsWay()).toBe(true)
+    press()
+    answer()
+    vi.advanceTimersByTime(0)
+    expect(at()).toBe('frame')
+    expect(frames.pressOnItsWay()).toBe(false)
+    expect(thefts).toEqual([])
+  })
+
+  it.each(['before the first look', 'after it'])('is no longer once main answers %s that it pushed none', async when => {
+    const { frames, move, element, at, answer, thefts } = await inNote()
+    move(element)
+    if (when === 'after it') vi.advanceTimersByTime(100)
+    expect(frames.pressOnItsWay()).toBe(true)
+    answer()
+    expect(frames.pressOnItsWay()).toBe(false)
+    expect([at(), thefts]).toEqual(['note', ['note']])
+  })
+
+  it('is no longer after ten looks with main silent, 550 ms at most', async () => {
+    const { frames, move, element, at } = await inNote()
+    move(element)
+    vi.advanceTimersByTime(499)
+    expect(frames.pressOnItsWay()).toBe(true)
+    vi.advanceTimersByTime(51)
+    expect(frames.pressOnItsWay()).toBe(false)
+    expect(at()).toBe('note')
+  })
+
+  it.each(['moved focus in the page', 'pressed in it'])('is no longer once the human %s', async how => {
+    const { frames, move, element, note } = await inNote()
+    move(element)
+    vi.advanceTimersByTime(50)
+    if (how === 'pressed in it') frames.pagePressed()
+    else move(note)
+    expect(frames.pressOnItsWay()).toBe(false)
+  })
+
+  it('stays on its way over focus the page moves by itself, as a close does, and still takes focus as main names it', async () => {
+    const { frames, move, press, element, note, at, thefts } = await inNote()
+    move(element)
+    vi.advanceTimersByTime(50)
+    move(note, 'rest')
+    expect(frames.pressOnItsWay()).toBe(true)
+    press()
+    vi.advanceTimersByTime(0)
+    expect([at(), thefts]).toEqual(['frame', []])
+  })
+})
+
 describe("an open from a frame counted as the human's", () => {
   it('takes one open of the plugin pressed in, then none until the next press', () => {
     const credit = new OpenCredit(() => 0)

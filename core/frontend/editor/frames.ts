@@ -2,12 +2,11 @@ import { ticketUrlOf } from '../../api/ids.ts'
 import { dragTokenOf, type FrameAsks, FrameInbox, frameAsks, type FramePlaces, OpenHold } from '../../api/ui-limits.ts'
 import { later } from '../lib/later.ts'
 import { useUpActivation } from '../lib/user-activation.ts'
-import { lay } from './layers.ts'
+import { type Laid, lay } from './lay.ts'
 import { Parked } from './parked.ts'
 import { PressAsks } from './press-asks.ts'
 import { placesOf } from './press-boxes.ts'
 import type { CoreLink } from './link.ts'
-import type { Rect } from './drag.ts'
 
 // View frames: a view whose plugin draws it in a frame of its own files, for a canvas or its own framework. Main mints
 // a single-use URL on the plugin's own host for each mount, served from the bytes the plugin started with, and the
@@ -155,7 +154,7 @@ type Mounted = {
   owner: string
   frame: string
   element: HTMLIFrameElement | null
-  box: Rect | null
+  box: Laid | null
   url: string | null
   port: MessagePort | null
   inbox: FrameInbox
@@ -261,7 +260,7 @@ export class Frames {
   }
 
   // The frame drawing a view instance laid over its slot, mounted on first use, or hidden while no slot holds it
-  place(owner: string, instance: string, frame: string, box: Rect | null): void {
+  place(owner: string, instance: string, frame: string, box: Laid | null): void {
     if (this.navigated.has(instance)) return
     let held = this.mounted.get(instance)
     if (held !== undefined && (held.owner !== owner || held.frame !== frame)) {
@@ -399,12 +398,19 @@ export class Frames {
   private left(): void {
     if (!this.parked.any()) this.asks.end()
     const active = document.activeElement
-    this.guard.left(active !== null && active === this.restedOn && this.pressOnItsWay())
+    this.guard.left(active !== null && active === this.restedOn && this.awaitingFocus())
     this.reportLetIn()
   }
 
-  // Whether a press main pushed may still bring focus into a frame on screen, which the page sees only after
+  // Whether a press may still bring focus into a frame: one the page heard, or one main's word of is still to come, for
+  // the frame holding focus with no press seen or one the page took it from meanwhile. The second ends with the wait for
+  // main's answer, or as the human moves focus in the page
   pressOnItsWay(): boolean {
+    return this.awaitingFocus() || this.unasked() !== null || this.parked.resting()
+  }
+
+  // Whether a press main pushed may still bring focus into a frame on screen, which the page sees only after
+  private awaitingFocus(): boolean {
     const awaited = this.guard.awaited()
     return awaited !== null && (this.mounted.get(awaited)?.box ?? null) !== null
   }

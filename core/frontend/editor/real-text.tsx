@@ -9,7 +9,7 @@ export function RealTextBody({ view, pick, onClose }: Omit<RealTextProps, 'open'
   return (
     <>
       <header>
-        <span id="raw-label">Real text</span><span id="raw-title">{view.title}</span>
+        <span id="raw-label" className="badge">Real text</span><span id="raw-title">{view.title}</span>
         <label>
           {'Written last '}
           <select id="raw-recent" value={view.pick ?? ''} onChange={({ target }) => pick(target.value === '' ? null : target.value)}>
