@@ -8,6 +8,7 @@
 // tries to get around that. Windows start quiet, as the tests run them
 //   npm run attach -- [--driven] [--port <n>] [--seed] [--data <dir>]
 import { spawnSync } from 'node:child_process'
+import { rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import path from 'node:path'
 import { parseArgs as parseFlags } from 'node:util'
@@ -95,6 +96,8 @@ async function main(): Promise<void> {
   }
   const { cleanup, editorPage, launch, pageAt, setUp, temp, until, writeOpener } = await import('../core/test/e2e/helpers.ts')
   const dataDir = options.data ?? await temp()
+  // Playwright hears Ctrl+C too and ends the process, at times before cleanup got to the folder
+  if (options.data === undefined) process.once('exit', () => rmSync(dataDir, { recursive: true, force: true, maxRetries: 5 }))
   if (options.seed) {
     await setUp(dataDir)
     await writeOpener(dataDir)
