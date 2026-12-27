@@ -85,8 +85,7 @@ export async function openFromFiles(instance: Instance, editor: Page, note: stri
 }
 
 // Where a read found focus when it should have been in the Files frame at files, and whether hetu took a frame's focus
-// for a theft in this launch's log, null when that couldn't be read. A public log prints it, so it holds plugin ids and
-// fixed phrases alone
+// for a theft in this launch's log, null when that couldn't be read
 export function focusWords(state: State, files: string, log: readonly Logged[] | null): string {
   const editor = state.focus.main.find(window => window.url === EDITOR)
   const frame = editor?.focusedFrame
