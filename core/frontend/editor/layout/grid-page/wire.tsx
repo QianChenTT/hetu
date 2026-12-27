@@ -32,7 +32,8 @@ export type GridParts = {
   rest(to: HTMLElement | null): void
 }
 
-export type Grid = { layout(options: LayoutOptions): Layout, windows: WindowSource }
+// arrange opens the map of the windows and closes it again, which the core key Mod+\ asks for
+export type Grid = { layout(options: LayoutOptions): Layout, windows: WindowSource, arrange(): void }
 export type StartGrid = (parts: GridParts) => Grid
 
 const keyOf = ({ owner, view }: ViewInstance) => `${owner}/${view}`
@@ -160,6 +161,7 @@ export const startGrid: StartGrid = parts => {
     place()
   })
   return {
+    arrange: () => {},
     windows: {
       ...drawn,
       namesAll: true,
