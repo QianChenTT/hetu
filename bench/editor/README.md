@@ -41,7 +41,7 @@ Needs `hetu-plugins` beside this repo, or `HETU_PLUGINS`, with `npm run build` r
 
 ## The grid
 
-hetu's own page draws the columns, so only a state marked `grid` draws the windows in a grid. `?door=` with one of the names in `grid.ts` makes the grid answer the page badly in one way, and the plain layout stands in. In `grid-frames` two plugins' views are frames of `pane.html`, served from another site as a plugin's own page is, which keep the name of every event they hear. No main stands behind them, so nothing drops a key headed for one. `core/test/look/grid.look.ts`, `grid-moves.look.ts`, `grid-drag.look.ts` and `grid-map.look.ts` press, drag and type in these states
+hetu's own page draws the columns, so only a state marked `grid` draws the windows in a grid. `?door=` with one of the names in `grid.ts` makes the grid answer the page badly in one way, and the plain layout stands in. In `grid-frames` two plugins' views are frames of `pane.html`, served from another site as a plugin's own page is, which keep the name of every event they hear. No main stands behind them, so nothing drops a key headed for one. `core/test/look/grid.look.ts`, `grid-moves.look.ts`, `grid-drag.look.ts`, `grid-map.look.ts` and `grid-queue.look.ts` press, drag and type in these states. In `grid-queue` the two framed views wait and were not opened since the start
 
 ## Not here
 

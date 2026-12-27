@@ -51,6 +51,11 @@ const inGrid = (title: string, plugins: string[], open: string[], root: Tree, us
   title, folder: 'full', plugins, open, grid: true, declares: SHAPES,
   arrangement: { version: 2, root, shelf: [], folded, recent: Object.fromEntries(used.map((key, at) => [key, used.length - at])), byHand: [] },
 })
+// The views put away by hand, each in a frame of another site, beside Files and the note
+function waiting(title: string, plugins: string[], views: string[]): State {
+  const state = inGrid(title, plugins, ['Home.md'], row(leaf(FILES), EDITOR))
+  return { ...state, frames: views.map(view => view.split('/')[0]!), arrangement: { ...(state.arrangement as object), shelf: views.map(key => ({ key, by: 'hand' })), byHand: views } }
+}
 
 export const states: Record<string, State> = {
   fresh: {
@@ -255,6 +260,9 @@ export const states: Record<string, State> = {
     ),
     frames: ['links', 'footnotes'],
   },
+  'grid-queue': waiting(
+    'Grid: Links and Footnotes, drawn by frames of another site, wait in the queue and were not opened since the start', ['file-explorer', 'links', 'footnotes'], [LINKS, FOOTNOTES],
+  ),
   'grid-crowded': inGrid(
     'Grid: the editor and six views, some of which wait for room at 900 × 700', ['file-explorer', 'search', 'links', 'footnotes', 'images', 'hidden-marks', 'note-history'], ['Home.md'],
     row(leaf(FILES), leaf(SEARCH), column(EDITOR, row(leaf(FOOTNOTES), leaf(IMAGES))), leaf(LINKS), leaf(HISTORY)), [FILES, FOOTNOTES, HISTORY, IMAGES, LINKS, SEARCH],
