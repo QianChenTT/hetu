@@ -8,8 +8,11 @@ import type { Sets } from './resting.ts'
 // turns it too, as a link's address between two Hebrew words does, and the page is laid out without that. So CodeMirror is
 // asked about the line as it is seen
 
-// The line's text as it is seen, a widget as one sign that has no direction of its own, and where in the note each of its
-// characters ends
+// A sign with no direction of its own. CodeMirror takes those past U+200C, U+FFFC too, for left to right
+const SIGN = '\u2000'
+
+// The line's text as it is seen, a widget as one character that goes the way its own text does, and where in the note each of
+// its characters ends
 type Seen = { text: string, ends: readonly number[] }
 
 function seenOf(sets: Sets, line: Line): Seen {
@@ -22,12 +25,12 @@ function seenOf(sets: Sets, line: Line): Seen {
       ends.push(at + 1)
     }
   }
-  for (const { from, to, widget } of near(sets, line.from, line.to).filter(piece => piece.from < piece.to).sort((a, b) => a.from - b.from)) {
+  for (const { from, to, widget, letter } of near(sets, line.from, line.to).filter(piece => piece.from < piece.to).sort((a, b) => a.from - b.from)) {
     show(Math.min(from, line.to))
     if (to <= at) continue
     at = Math.min(to, line.to)
     if (!widget) continue
-    text += '\ufffc'
+    text += letter?.length === 1 ? letter : SIGN
     ends.push(at)
   }
   show(line.to)

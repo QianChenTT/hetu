@@ -15,8 +15,9 @@ export type Spot = { from: number, to: number }
 // lines with a rule drawn on them, in order
 export type Around = { groups: ReadonlyMap<string, Spot>, rules: ReadonlyMap<string | undefined, readonly Spot[]> }
 const nothing: Around = { groups: new Map(), rules: new Map() }
-// blank is a widget's whose text draws nothing, owner the plugin that sent it
-export type Piece = Spot & { widget: boolean, blank: boolean, task: boolean, group: string | undefined, owner: string | undefined, edge: string | undefined }
+// blank is a widget's whose text draws nothing, letter the first one a widget's text holds, which turns the text beside it,
+// and owner the plugin that sent it
+export type Piece = Spot & { widget: boolean, letter: string | undefined, blank: boolean, task: boolean, group: string | undefined, owner: string | undefined, edge: string | undefined }
 // order is the piece's place in the list CodeMirror's own set would answer with, which the rules' first match goes by
 type Placed = Piece & { order: number, range: Range<Decoration> }
 
@@ -78,7 +79,8 @@ export function insideOf(ranges: readonly Spot[]): (spot: Spot) => boolean {
 
 function pieceOf(range: Range<Decoration>, order: number): Placed {
   const { from, to, value: { spec } } = range
-  return { from, to, widget: spec.widget !== undefined, task: spec.task === true, group: spec.group as string | undefined, owner: spec.owner as string | undefined, edge: spec.edge as string | undefined, order, blank: spec.blank === true, range }
+  const { text } = (spec.widget ?? {}) as { text?: string }
+  return { from, to, widget: spec.widget !== undefined, letter: text?.match(/\p{L}/u)?.[0], task: spec.task === true, group: spec.group as string | undefined, owner: spec.owner as string | undefined, edge: spec.edge as string | undefined, order, blank: spec.blank === true, range }
 }
 
 // The layers CodeMirror would keep the ranges in: each goes to the first whose last range it doesn't overlap

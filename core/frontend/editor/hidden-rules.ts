@@ -544,7 +544,7 @@ function putSide(view: EditorView, to: SelectionRange, was: number): void {
 
 // A step by a character on a line with text from right to left: the way the line is drawn, as CodeMirror's own keys go. At its
 // edge on from the line's end or start, as from any line, and nowhere when nothing lies past it (EP-19.112)
-function stepDrawn(view: EditorView, right: boolean, extend: boolean, step?: Step): void {
+function pressDrawn(view: EditorView, right: boolean, extend: boolean, step?: Step): void {
   const { state } = view
   const { main } = state.selection
   const sets = hiddenSets(view)
@@ -569,7 +569,7 @@ const sideways = (right: boolean, extend: boolean, rule: (view: EditorView) => b
   if (view.compositionStarted || (!extend && !main.empty)) return rule(view)
   const line = doc.lineAt(main.head)
   // The key is taken where it changes nothing, as by any rule
-  if (turnsAt(view, main.head)) stepDrawn(view, right, extend, step === undefined ? undefined : from => step(view, from, right))
+  if (turnsAt(view, main.head)) pressDrawn(view, right, extend, step === undefined ? undefined : from => step(view, from, right))
   else if (!rule(view)) return false
   const { anchor, head } = view.state.selection.main
   if ((head < line.from || head > line.to) && turnsAt(view, head)) {
