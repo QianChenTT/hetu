@@ -3,11 +3,13 @@
 // installed at its version already is left out, and one of class 4 waits for the human's tick. The Confirm that installs
 // and approves them is that request's, in the plugins manager's words. The box's words are this file's and
 // api/trusted.ts's, a plugin's own text only quoted
+import type { Change } from '../../api/changes.ts'
 import { MAX_LINK_LENGTH, type InstallProblem, type ReleaseAsset, type StagedPlugin, type StagedProblem, type StagedSource } from '../../api/actions.ts'
 import { isNewer } from '../../api/plugin-version.ts'
 import { classNames } from '../../api/policy-jobs.ts'
 import { type Denial, installProblemDenials, installProblemWords, olderThan, sourceLine, UNSIGNED } from '../../api/trusted.ts'
 import { grantView, type GrantView } from './grants.ts'
+import { installedText } from './words.ts'
 
 export type InstallFlow =
   | { step: 'assets', release: string, link: string, tag: string, assets: ReleaseAsset[] }
@@ -149,6 +151,8 @@ export type InstallHost = {
   // beside has the note stand beside the control pressed and not above the tabs. denied is the word a problem's note is
   // drawn under, which an answer that went through carries no code for
   settle(reply: Reply, note?: string, beside?: boolean, denied?: Denial): void
+  // The request the core held for the install, whose Confirm says what went in
+  held(requestId: string, change: Change): void
   redraw(): void
 }
 
@@ -222,13 +226,15 @@ export class Installer {
     if (plugins.length === 0) return
     this.flow = { ...flow, busy: true }
     this.host.redraw()
-    this.host.call('security.request', { change: { kind: 'plugin.install', staged: flow.staged, plugins } }, reply => {
+    const change = { kind: 'plugin.install' as const, staged: flow.staged, plugins }
+    this.host.call('security.request', { change }, reply => {
       const code = reply.ok === true ? null : reply.refusal?.code
       const current = this.flow?.step === 'found' && this.flow.staged === shown ? this.flow : null
       if (current !== null) this.flow = reply.ok === true || code === 'not-found' || code === 'stale' ? null : { ...current, busy: false }
       if (code === 'stale') this.host.call('core.unstage', { staged: shown })
-      const applied = reply.ok === true && (reply.result as { applied?: unknown } | null)?.applied === true
-      this.host.settle(reply, applied ? `Installed ${plugins.map(plugin => plugin.id).join(', ')}` : undefined)
+      const { applied, held } = (reply.ok === true ? reply.result as { applied?: unknown, held?: unknown } | null : null) ?? {}
+      if (typeof held === 'string') this.host.held(held, change)
+      this.host.settle(reply, applied === true ? installedText(change) : undefined)
     })
   }
 

@@ -15,7 +15,7 @@ import type { BarLink } from '../lib/window-bar.tsx'
 import type { WindowBridge } from '../preload/window-bridge.ts'
 import { Flag, Store } from './store.ts'
 import { WordLink } from './word-link.ts'
-import { CANCELLED, CONFIRMED, done, HETU_STOPPED, inList, notes, READ_OFF, REQUEST_REFUSED, sizeOf, TOO_SOON } from './words.ts'
+import { CANCELLED, CONFIRMED, done, HETU_STOPPED, inList, installedText, notes, READ_OFF, REQUEST_REFUSED, sizeOf, TOO_SOON } from './words.ts'
 
 export type { Choice } from './stopped.ts'
 
@@ -466,7 +466,8 @@ export class TrustedPage extends Store<Shown | null> {
   // Presses in the list the core hasn't answered yet: what each asked for with the requests there before it, or the
   // request it answered and the place that stands at
   private readonly underway = new Set<Underway>()
-  // The change each request this page's own press held was for, so a refused Confirm can ask for it again
+  // The change each request this page's own press held was for, so a refused Confirm can ask for it again and an install's
+  // names what it put in
   private readonly changes = new Map<string, Change>()
   // The requests this page's own presses held, so a request says it was asked here
   private readonly own = new Set<string>()
@@ -490,6 +491,7 @@ export class TrustedPage extends Store<Shown | null> {
         // A note beside the controls says what the press gave nothing for, so it is drawn and not quiet
         this.settle(reply, 'other', note, { from: beside === true ? INSTALL_PLACE : null, loud: beside === true, denied })
       },
+      held: (requestId, change) => void this.changes.set(requestId, change),
       redraw: () => this.redraw(),
     })
   }
@@ -508,8 +510,11 @@ export class TrustedPage extends Store<Shown | null> {
     this.call('security.confirm', { requestId, draw: this.wordLink.draw, ...(typed === undefined ? {} : { typed }) }, reply => {
       // A choice in the stopped mode applied, so hetu starts again with it
       if (reply.ok === true && stopped !== null) this.call('app.relaunch')
-      const said = reply.ok === true && from !== null && kind !== undefined ? done[kind] ?? CONFIRMED : undefined
-      this.settle(reply, 'other', said, { from, answered, again: reply.ok === true ? undefined : this.changes.get(requestId) })
+      const change = this.changes.get(requestId)
+      const said = reply.ok !== true ? undefined
+        : change?.kind === 'plugin.install' ? installedText(change)
+          : from !== null && kind !== undefined ? done[kind] ?? CONFIRMED : undefined
+      this.settle(reply, 'other', said, { from, answered, again: reply.ok === true ? undefined : change })
     })
   }
 

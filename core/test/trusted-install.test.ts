@@ -540,6 +540,44 @@ describe('the install flow against a fake main', () => {
     expect(sent.at(-1)).toMatchObject({ action: 'security.confirm', args: { requestId: 'r1' } })
   })
 
+  // Asks for search and tags with the Confirm r1 up and nothing drawn above the tabs yet
+  function waiting() {
+    const window = started()
+    const { sent, page, answer, hears, last } = window
+    page.installer.pick('zip')
+    answer(staged([found({ id: 'search' }), found({ id: 'tags' })]))
+    page.installer.tick('tags', true)
+    page.installer.install('s1')
+    hears(replyTo(sent.at(-1)!, { held: 'r1' }))
+    hears(replyTo(sent.at(-1)!, holding()))
+    expect(last()).toMatchObject({ note: null, screen: { request: { id: 'r1' } } })
+    return window
+  }
+
+  it('says which plugins were installed once their Confirm went through, as when it applied at once', () => {
+    const { sent, page, hears, last } = waiting()
+    page.confirm('r1')
+    const pressed = sent.at(-1)!
+    expect(last().note).toBeNull()
+    hears(replyTo(pressed, null))
+    hears(replyTo(sent.at(-1)!, calm()))
+    expect(last()).toMatchObject({ note: 'Installed search, tags', refused: false, screen: { request: null } })
+  })
+
+  it('never says they were installed when the Confirm was refused or cancelled', () => {
+    const refused = waiting()
+    refused.page.confirm('r1')
+    refused.hears({ ...replyTo(refused.sent.at(-1)!, null), ok: false, refusal: { code: 'failed' } })
+    refused.hears(replyTo(refused.sent.at(-1)!, calm()))
+    expect(refused.last().refused).toBe(true)
+    expect(refused.last().note).not.toContain('Installed')
+    const cancelled = waiting()
+    cancelled.page.cancel('r1')
+    cancelled.hears(replyTo(cancelled.sent.at(-1)!, null))
+    cancelled.hears(replyTo(cancelled.sent.at(-1)!, calm()))
+    expect(cancelled.last().note).toBeNull()
+  })
+
   it('says which plugins were installed when the request applied at once', () => {
     const { page, answer, last } = started()
     page.installer.pick('zip')
