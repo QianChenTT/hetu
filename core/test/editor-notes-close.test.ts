@@ -11,7 +11,7 @@ import { type Answer, fakeCore } from './editor-fakes.ts'
 import { until } from './until.ts'
 
 // A tab closes once everything typed in it is saved or a draft on disk, and stays open when it can't be. The notes, the
-// drafts and the window's calls are the real ones over a fake core
+// drafts, the window's store and its calls are the real ones over a fake core
 
 const digest = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 56)
 const keyOf = (path: string) => `draft${digest(path)}`
@@ -68,7 +68,14 @@ function started(files: Record<string, string> = { 'a.md': 'a' }, space = new Ma
   const { editors, texts } = fakeEditors()
   const told: NoteNotice[] = []
   const clock = { at: 1000 }
-  const notes = new Notes(link, editors, notice => told.push(notice) > 0, () => ++clock.at)
+  const store: EditorStore = new EditorStore(id => {
+    const note = notes.opened.get(id)
+    return note === undefined ? null : { path: note.path, unsaved: note.dirty, gone: note.gone }
+  })
+  const notes: Notes = new Notes(link, editors, (notice, over) => {
+    told.push(notice)
+    return store.setNotice(notice, over)
+  }, () => ++clock.at)
   notes.start()
   const type = (instance: string, text: string) => {
     texts.set(instance, text)
@@ -90,7 +97,7 @@ function started(files: Record<string, string> = { 'a.md': 'a' }, space = new Ma
     })
     return () => let_go()
   }
-  return { core, notes, editors, disk, space, texts, told, type, close, went, held }
+  return { core, notes, editors, disk, space, texts, told, store, type, close, went, held }
 }
 
 const draft = (space: Map<string, unknown>, key: string) => (space.get(key) as { text: string } | undefined)?.text
@@ -170,6 +177,19 @@ describe('a tab that closes', () => {
     core.answers['storage.set'] = set
     expect(await close(a)).toBe(true)
     expect(draft(space, keyOf('a.md'))).toBe('a typed')
+  })
+
+  it('says a refused draft on its own once the refused save\'s notice was answered', async () => {
+    const { notes, close, type, core, disk, store } = started()
+    const a = await notes.open('a.md')
+    type(a, 'a typed')
+    disk.set('a.md', 'changed outside')
+    core.answers['storage.set'] = () => refusal('failed')
+    expect(await notes.save(a)).toBe('stale')
+    expect(store.snapshot().notices.get(a)).toMatchObject({ kind: 'stale', unkept: true })
+    store.dropNotice(a)
+    expect(await close(a)).toBe(false)
+    expect(store.snapshot().notices.get(a)).toMatchObject({ kind: 'refused', code: 'failed' })
   })
 
   it('stays when its path can\'t be listed, since no start would open its draft', async () => {
@@ -408,6 +428,23 @@ describe('a closed tab\'s note opened again', () => {
     const was = await closed(made, a)
     const again = await made.notes.openClosed(was)
     expect(takesBack(made.notes.opened.get(again), was)).toBe(true)
+  })
+
+  it('takes its draft back after a tab closed while its Reload read the note', async () => {
+    const made = started()
+    const { notes, type, held } = made
+    const a = await notes.open('a.md')
+    type(a, 'a typed')
+    const land = held('luoshu.read')
+    const reload = notes.reload(a)
+    await turns()
+    const was = await closed(made, a)
+    expect(notes.opened.size).toBe(0)
+    land()
+    await reload
+    await turns()
+    const again = await notes.openClosed(was)
+    expect(takesBack(notes.opened.get(again), was)).toBe(true)
   })
 
   it('is offered it and no more when the note changed since', async () => {
@@ -808,15 +845,11 @@ describe('text only an offer holds in memory', () => {
   })
 })
 
-describe('a Reopen that can\'t read the closed tab\'s draft, on the page\'s own store and view hooks', () => {
+describe('a Reopen and a closed tab\'s word, on the page\'s own store and view hooks', () => {
   // The notes, the close and the store are the page's, and a view made is heard by the hook the page hears it by
   const page = () => {
     const made = started()
-    const { notes, editors, texts } = made
-    const store: EditorStore = new EditorStore(id => {
-      const note = notes.opened.get(id)
-      return note === undefined ? null : { path: note.path, unsaved: note.dirty, gone: note.gone }
-    })
+    const { notes, editors, texts, store } = made
     const hooks = viewHooks(store, () => ({ notes, drawer: null, layers: null }), () => {}, () => {}, false)
     const create = editors.create
     editors.create = (instance, text, path) => {
@@ -857,6 +890,25 @@ describe('a Reopen that can\'t read the closed tab\'s draft, on the page\'s own 
     await tabs.reopen()
     await turns()
     expect([...texts.values()]).toEqual([gone ? '' : 'a typed'])
+    expect(store.snapshot().closed).toBeNull()
+  })
+
+  it.each(['stale', 'locked', 'failed'])('keeps a tab whose save was refused %s once its draft is too, and ends the closed tab\'s word', async code => {
+    const { notes, tabs, store, texts, disk, core, type } = page()
+    disk.set('b.md', 'b')
+    const b = await notes.open('b.md')
+    const a = await notes.open('a.md')
+    store.setCurrent(a)
+    core.answers['storage.set'] = () => refusal('failed')
+    core.answers['luoshu.write'] = () => refusal(code)
+    type(a, 'a typed')
+    expect(await notes.save(a)).toBe(code === 'failed' ? 'refused' : code)
+    // The word of another tab's close, which the notice of a tab not in front leaves up
+    store.setCurrent(b)
+    store.setClosed({ path: 'c.md', name: 'c' })
+    await tabs.close(a)
+    expect([notes.opened.has(a), texts.get(a)]).toEqual([true, 'a typed'])
+    expect(store.snapshot().notices.get(a)).toMatchObject(code === 'failed' ? { kind: 'refused' } : { kind: code, unkept: true })
     expect(store.snapshot().closed).toBeNull()
   })
 
