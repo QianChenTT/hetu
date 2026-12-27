@@ -115,7 +115,7 @@ class Recorder implements Recording {
     return this.queue.size + this.lane.waiting
   }
 
-  // Without the look a flush takes, which is the quit's alone
+  // Without the look a flush takes, which is the quit's alone. One kind after the other, since no close cuts this short
   async drain(ms: number): Promise<number> {
     let timer: ReturnType<typeof setTimeout> | undefined
     const deadline = new Promise<void>(resolve => {
