@@ -7,6 +7,8 @@ import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Call, Prepared } from '../../../api/policy-jobs.ts'
 import { createLuoshu, type Luoshu } from '../../../backend/providers/luoshu/luoshu.ts'
+import { actionPathProblem } from '../../../api/paths.ts'
+import { canonical } from '../../../lib/canonical.ts'
 import { TEST_BODY } from '../../waits.ts'
 
 // What another program does to the disk once a write's temp file is open, after the version check and before the note
@@ -33,12 +35,18 @@ const disk = {
   onClosed: null as null | (() => Promise<void>),
   // What another program does while a folder is opened to be synced
   onSync: null as null | (() => Promise<void>),
+  // What another program does right after a rename of any other file
+  afterRename: null as null | (() => Promise<void>),
   // A volume that answers an open handle by its path
   handlesByPath: false,
+  // The step towards a visible file for text that can't be put back that fails, as on a full disk
+  shownFails: null as null | 'create' | 'rename',
+  // What hetu's hidden copy of that text holds right before each of those steps, what a crash there would leave
+  hiddenAt: [] as string[],
 }
 
 // Runs what another program does once
-async function once(hook: 'onTemp' | 'beforeRename' | 'onClaim' | 'beforeLanding' | 'afterLanding' | 'onRefused' | 'onSync' | 'onClosed'): Promise<void> {
+async function once(hook: 'onTemp' | 'beforeRename' | 'onClaim' | 'beforeLanding' | 'afterLanding' | 'onRefused' | 'onSync' | 'onClosed' | 'afterRename'): Promise<void> {
   const act = disk[hook]
   disk[hook] = null
   await act?.()
@@ -47,9 +55,16 @@ async function once(hook: 'onTemp' | 'beforeRename' | 'onClaim' | 'beforeLanding
 vi.mock('node:fs/promises', async original => {
   const real = await original<typeof import('node:fs/promises')>()
   const temp = (name: unknown) => String(name).endsWith('.hetu-tmp')
+  const towardsShown = async (step: 'create' | 'rename', shown: string) => {
+    if (!path.basename(shown).includes('(kept by hetu')) return
+    const dir = path.dirname(shown)
+    for (const name of await real.readdir(dir)) if (name.endsWith('.kept.hetu-tmp') && !name.startsWith('._')) disk.hiddenAt.push(await real.readFile(path.join(dir, name), 'utf8'))
+    if (disk.shownFails === step) throw Object.assign(new Error('full'), { code: 'ENOSPC' })
+  }
   return {
     ...real,
     open: (async (...args: Parameters<typeof real.open>) => {
+      if (args[1] === 'wx+') await towardsShown('create', String(args[0]))
       const handle = await real.open(...args)
       if (args[1] === 'wx' && temp(args[0])) await once('onTemp')
       if (String(args[1]).startsWith('wx') && !temp(args[0])) await once('onClaim')
@@ -85,9 +100,10 @@ vi.mock('node:fs/promises', async original => {
         await once('onRefused')
         throw Object.assign(new Error('held'), { code: 'EPERM' })
       }
+      if (temp(from)) await towardsShown('rename', to)
       await once(temp(from) ? 'beforeLanding' : 'beforeRename')
       await real.rename(from, to)
-      if (temp(from)) await once('afterLanding')
+      await once(temp(from) ? 'afterLanding' : 'afterRename')
     }) as typeof real.rename,
   }
 })
@@ -110,7 +126,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  Object.assign(disk, { onTemp: null, noLinks: false, keepTemp: false, renameFails: false, beforeRename: null, onClaim: null, beforeLanding: null, afterLanding: null, onRefused: null, onSync: null, onClosed: null, handlesByPath: false })
+  Object.assign(disk, { onTemp: null, noLinks: false, keepTemp: false, renameFails: false, beforeRename: null, onClaim: null, beforeLanding: null, afterLanding: null, onRefused: null, onSync: null, onClosed: null, afterRename: null, handlesByPath: false, shownFails: null, hiddenAt: [] })
   for (const made of live.splice(0)) made.close()
   await rm(base, { recursive: true, force: true })
 })
@@ -351,6 +367,7 @@ describe('on a volume with no hard links', () => {
 
   // Another program opens the empty file at the claimed name and writes into it, or saves a file of its own over it
   const inPlace = (...name: string[]) => () => writeFile(at(...name), 'OTHER')
+  const inPlaceOf = (text: string, ...name: string[]) => () => writeFile(at(...name), text)
   const swapped = (...name: string[]) => async () => {
     await writeFile(path.join(base, 'theirs'), 'OTHER')
     await rename(path.join(base, 'theirs'), at(...name))
@@ -487,7 +504,7 @@ describe('on a volume with no hard links', () => {
       const answer = await write(opened(), 'box/n.md', 'MINE') as { refused: Error }
       expect(await readFile(at('box', 'n.md'), 'utf8')).toBe(text)
       const kept = (await names('box')).filter(name => name !== 'n.md')
-      expect(kept).toHaveLength(1)
+      expect(kept).toEqual(['n (kept by hetu).md'])
       expect(await readFile(at('box', kept[0]), 'utf8')).toBe('OTHER')
       expect(answer.refused).toBeInstanceOf(Error)
       expect(answer.refused.message).toContain(kept[0])
@@ -528,8 +545,8 @@ describe('on a volume with no hard links', () => {
       const answer = await move(opened(), 'box/m.md', 'taken.md') as { refused: Error }
       expect(await readFile(at('taken.md'), 'utf8')).toBe('NEWER')
       expect(await names('box')).toEqual([])
-      const kept = (await names()).filter(name => name.endsWith('.kept.hetu-tmp'))
-      expect(kept).toHaveLength(1)
+      const kept = (await names()).filter(name => name !== 'box' && name !== 'taken.md')
+      expect(kept).toEqual(['taken (kept by hetu).md'])
       expect(await readFile(at(kept[0]), 'utf8')).toBe('OTHER')
       expect(answer.refused).toBeInstanceOf(Error)
       expect(answer.refused.message).toContain(kept[0])
@@ -545,9 +562,129 @@ describe('on a volume with no hard links', () => {
       expect(await move(opened(), 'box/m.md', 'taken.md')).toEqual({ refused: expect.any(Error) })
       expect(await readFile(at('box', 'm.md'), 'utf8')).toBe('THIRD')
       expect(await readFile(at('taken.md'), 'utf8')).toBe('OWN')
-      const kept = (await names()).filter(name => name.endsWith('.kept.hetu-tmp'))
-      expect(kept).toHaveLength(1)
+      const kept = (await names()).filter(name => name !== 'box' && name !== 'taken.md')
+      expect(kept).toEqual(['taken (kept by hetu).md'])
       expect(await readFile(at(kept[0]), 'utf8')).toBe('OTHER')
+    })
+
+    // Another program writes OTHER into the claim and NEWER over the note landed there, so OTHER can't go back
+    const twoSaves = (...name: string[]) => {
+      disk.noLinks = true
+      disk.beforeLanding = inPlace(...name)
+      disk.afterLanding = () => writeFile(at(...name), 'NEWER')
+    }
+    // The same for a move, whose rename is of no temp file
+    const twoSavesOnMove = (...name: string[]) => {
+      disk.noLinks = true
+      disk.beforeRename = inPlace(...name)
+      disk.afterRename = () => writeFile(at(...name), 'NEWER')
+    }
+
+    it('replaces no file with the text it can\'t put back, one at each name it would take', async () => {
+      await writeFile(at('box', 'n (kept by hetu).md'), 'FIRST')
+      await mkdir(at('box', 'n (kept by hetu 2).md'))
+      twoSaves('box', 'n.md')
+      const answer = await write(opened(), 'box/n.md', 'MINE') as { refused: Error }
+      expect(await names('box')).toEqual(['n (kept by hetu 2).md', 'n (kept by hetu 3).md', 'n (kept by hetu).md', 'n.md'])
+      expect(await readFile(at('box', 'n (kept by hetu).md'), 'utf8')).toBe('FIRST')
+      expect(await readdir(at('box', 'n (kept by hetu 2).md'))).toEqual([])
+      expect(await readFile(at('box', 'n (kept by hetu 3).md'), 'utf8')).toBe('OTHER')
+      expect(answer.refused.message).toContain('n (kept by hetu 3).md')
+    })
+
+    it.each(['onClaim', 'beforeLanding'] as const)('takes the next name when another program writes at the visible one, %s', async when => {
+      twoSaves('box', 'n.md')
+      disk.afterLanding = async () => {
+        await writeFile(at('box', 'n.md'), 'NEWER')
+        disk[when] = inPlaceOf('THIRD', 'box', 'n (kept by hetu).md')
+      }
+      const answer = await write(opened(), 'box/n.md', 'MINE') as { refused: Error }
+      expect(disk[when]).toBeNull()
+      expect(await names('box')).toEqual(['n (kept by hetu 2).md', 'n (kept by hetu).md', 'n.md'])
+      expect(await readFile(at('box', 'n (kept by hetu).md'), 'utf8')).toBe('THIRD')
+      expect(await readFile(at('box', 'n (kept by hetu 2).md'), 'utf8')).toBe('OTHER')
+      expect(answer.refused.message).toContain('n (kept by hetu 2).md')
+    })
+
+    it.each(['create', 'rename'] as const)('leaves the text in the hidden file and names it when the %s of the visible one fails', async step => {
+      twoSaves('box', 'n.md')
+      disk.shownFails = step
+      const answer = await write(opened(), 'box/n.md', 'MINE') as { refused: Error }
+      const kept = (await names('box')).filter(name => name !== 'n.md')
+      expect(kept).toEqual([expect.stringMatching(/^\.n\.md\.[0-9a-f]{12}\.kept\.hetu-tmp$/)])
+      expect(await readFile(at('box', kept[0]), 'utf8')).toBe('OTHER')
+      expect(await readFile(at('box', 'n.md'), 'utf8')).toBe('NEWER')
+      expect(answer.refused.message).toContain(kept[0])
+    })
+
+    it('holds the whole text in the hidden file at every step until the visible one holds it', async () => {
+      twoSaves('box', 'n.md')
+      await write(opened(), 'box/n.md', 'MINE')
+      expect(disk.hiddenAt).toEqual(['OTHER', 'OTHER'])
+      expect(await names('box')).toEqual(['n (kept by hetu).md', 'n.md'])
+    })
+
+    it('shows both texts when a third save takes the name while the second is on its way back', async () => {
+      disk.noLinks = true
+      disk.beforeLanding = inPlace('box', 'n.md')
+      disk.beforeRename = async () => {
+        await writeFile(at('box', 'n.md'), 'SECOND')
+        disk.afterRename = () => writeFile(at('box', 'n.md'), 'NEWEST')
+      }
+      const answer = await write(opened(), 'box/n.md', 'MINE') as { refused: Error }
+      expect(await names('box')).toEqual(['n (kept by hetu 2).md', 'n (kept by hetu).md', 'n.md'])
+      expect(await readFile(at('box', 'n.md'), 'utf8')).toBe('NEWEST')
+      const texts = await Promise.all(['n (kept by hetu).md', 'n (kept by hetu 2).md'].map(name => readFile(at('box', name), 'utf8')))
+      expect(texts.sort()).toEqual(['OTHER', 'SECOND'])
+      for (const name of ['n (kept by hetu).md', 'n (kept by hetu 2).md']) expect(answer.refused.message).toContain(name)
+    })
+
+    it('shows text found in a claim taken back when the name was taken meanwhile', async () => {
+      disk.noLinks = true
+      disk.renameFails = true
+      disk.beforeRename = inPlace('box', 'n.md')
+      disk.afterRename = () => writeFile(at('box', 'n.md'), 'NEWER')
+      const answer = await write(opened(), 'box/n.md', 'MINE') as { refused: Error }
+      expect(await names('box')).toEqual(['n (kept by hetu).md', 'n.md'])
+      expect(await readFile(at('box', 'n.md'), 'utf8')).toBe('NEWER')
+      expect(await readFile(at('box', 'n (kept by hetu).md'), 'utf8')).toBe('OTHER')
+      expect(answer.refused.message).toContain('n (kept by hetu).md')
+    })
+
+    // By a move, since a write's own temp file already needs a shorter name
+    const folders = `${'d'.repeat(200)}/${'e'.repeat(200)}`
+    it.each([
+      ['no extension', 'note', 'note (kept by hetu)'],
+      ['the longest name', `${'a'.repeat(252)}.md`, `${'a'.repeat(237)} (kept by hetu).md`],
+      ['a long name in CJK', `${'\u5b57'.repeat(84)}.md`, `${'\u5b57'.repeat(79)} (kept by hetu).md`],
+      ['a long name in emoji', `${'\u{1f4d3}'.repeat(63)}.md`, `${'\u{1f4d3}'.repeat(59)} (kept by hetu).md`],
+      ['an extension that leaves no room', `n.${'x'.repeat(250)}`, `n.${'x'.repeat(238)} (kept by hetu)`],
+      ['a path near the longest a note may have', `${folders}/${'b'.repeat(105)}.md`, `${folders}/${'b'.repeat(92)} (kept by hetu).md`],
+    ])('gives the visible file a name the disk and the path rules take: %s', async (_what, to, shown) => {
+      await mkdir(at(path.dirname(to)), { recursive: true })
+      await writeFile(at('box', 'm.md'), 'OWN')
+      twoSavesOnMove(to)
+      const luoshu = opened()
+      const answer = await move(luoshu, 'box/m.md', to) as { refused: Error }
+      expect(await names(path.dirname(to))).toEqual(expect.arrayContaining([path.basename(shown), path.basename(to)]))
+      expect((await names(path.dirname(to))).filter(name => name.startsWith('.'))).toEqual([])
+      expect(await readFile(at(shown), 'utf8')).toBe('OTHER')
+      expect(await readFile(at(to), 'utf8')).toBe('NEWER')
+      expect(actionPathProblem(shown)).toBeNull()
+      expect(await canonical(folder, shown)).toMatchObject({ ok: true, relative: shown })
+      expect(answer.refused.message).toContain(path.basename(shown))
+    })
+
+    it('leaves the text in the hidden file when no visible name in a folder that deep is one a note may have', async () => {
+      const to = `${folders}/${'f'.repeat(98)}/n.md`
+      await mkdir(at(path.dirname(to)), { recursive: true })
+      await writeFile(at('box', 'm.md'), 'OWN')
+      twoSavesOnMove(to)
+      const answer = await move(opened(), 'box/m.md', to) as { refused: Error }
+      const kept = (await names(path.dirname(to))).filter(name => name !== 'n.md')
+      expect(kept).toEqual([expect.stringMatching(/\.kept\.hetu-tmp$/)])
+      expect(await readFile(at(path.dirname(to), kept[0]), 'utf8')).toBe('OTHER')
+      expect(answer.refused.message).toContain(kept[0])
     })
   })
 })
