@@ -101,7 +101,7 @@ describe('limits', () => {
       callDeadlineMs: 30000,
       guardAnswerMs: 2000,
       parentDepth: 4,
-      readyMs: 10000,
+      readyMs: 30000,
       stopGraceMs: 3000,
       heartbeatMs: 5000,
       heartbeatMisses: 3,

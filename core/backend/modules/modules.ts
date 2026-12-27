@@ -1,5 +1,5 @@
 import { coreModuleIds, failSafeControls, LOCK_GUARD, providers, type CoreModuleId } from '../../api/ids.ts'
-import { defaultLimits, MAX_TIMER_MS } from '../../api/limits.ts'
+import { MAX_TIMER_MS, coreReadyMs } from '../../api/limits.ts'
 import type { GrantRiskClassifier } from '../../api/classes.ts'
 import type { Gate, Guard, Opening, Provider, StorageRole } from '../../api/policy-jobs.ts'
 import type { FloodControl } from '../flood-control/header.ts'
@@ -335,7 +335,7 @@ export class CoreModules implements Holder {
     } catch {
       // A readyMs the plugins manager can't give leaves the default below
     }
-    return defaultLimits.readyMs
+    return coreReadyMs
   }
 
   // What a module is handed on each change, to every module that is not off, so a failed one is tried again with the

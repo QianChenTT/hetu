@@ -15,7 +15,9 @@ export const defaultLimits = table({
   callDeadlineMs: 30000, // shrinking along parent
   guardAnswerMs: 2000, // timed once the answer returns, a late one counts as guard-down
   parentDepth: 4,
-  readyMs: 10000,
+  // What a plugin has to start. The editor opens without waiting for it, so a busy machine gets the time. The core's own
+  // parts have coreReadyMs
+  readyMs: 30000,
   stopGraceMs: 3000,
   heartbeatMs: 5000,
   heartbeatMisses: 3, // then unresponsive
@@ -32,6 +34,10 @@ export const defaultLimits = table({
   floodMs: 5000, // for this long
   firstUseAsks: 1, // open at once per plugin
 } as const)
+
+// The readyMs of a core module and of the door while the human set none for all. hetu does wait for these: each module
+// starts before the next, the plugins start after the door and an update waits this long for its record to land
+export const coreReadyMs = 10000
 
 export type LimitName = keyof typeof defaultLimits
 

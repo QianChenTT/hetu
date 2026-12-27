@@ -1,6 +1,7 @@
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { defaultLimits } from '../api/limits.ts'
 import { StateStore, type Plugin } from '../backend/boot/state.ts'
 import type { Landing } from '../backend/plugins-manager/header.ts'
 import {
@@ -167,7 +168,8 @@ describe('a staged update', () => {
 
   it('refuses an update whose record waits past the deadline, withdraws the record and applies the next change', async () => {
     const made = await running()
-    made.link.limits.readyMs = 100
+    // The wait is the recording module's start limit, not the longer one a plugin has to start
+    made.link.limit = (id, name) => (name === 'readyMs' ? (id === 'recording' ? 100 : 60_000) : defaultLimits[name])
     let signal: AbortSignal | undefined
     made.link.landing = (event, _fields, given) => {
       if (event !== 'plugin.updated') return 'landed'

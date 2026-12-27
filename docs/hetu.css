@@ -29,7 +29,7 @@
   --deny-x: var(--hetu-color-deny-x, #ff4d4d);
 }
 :root {
-  --mono: var(--hetu-font-ui, "IBM Plex Mono", ui-monospace, Consolas, "Microsoft YaHei", "PingFang SC", monospace);
+  --mono: var(--hetu-font-ui, "IBM Plex Mono", ui-monospace, Consolas, Menlo, "Microsoft YaHei", "PingFang SC", monospace);
   --serif: var(--hetu-font-title, Newsreader, Georgia, serif);
   --R: max(24px, round(up, 1.8rem, 4px));
   font-size: var(--hetu-font-size, 12px);
