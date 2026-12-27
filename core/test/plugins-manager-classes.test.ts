@@ -1236,6 +1236,16 @@ describe('a move up with no Confirm on screen', () => {
     ]])
   })
 
+  it('ends once in the log when confirmed, though its own apply takes it off the list (EP-29.25)', async () => {
+    const made = await confirmOff({ sync: [[fetchOne], 3] })
+    await made.pluginsManager.request({ kind: 'grant.widen', plugin: 'sync', capability: read }, trusted)
+    const [{ id }] = await notices(made)
+    await made.pluginsManager.confirm(id, {})
+    expect(await notices(made)).toEqual([])
+    expect(made.link.events('security.applied').filter(record => record.kind === 'class.raised')).toHaveLength(1)
+    expect(made.link.events('security.withdrawn')).toEqual([])
+  })
+
   it('names the plugin a Confirm-off change moves through its links, with the plugin changed', async () => {
     const made = await confirmOff({ a: [[read, { type: 'plugin.call', targets: ['b'] }], 1], b: [[{ type: 'storage' }], 1] })
     await made.pluginsManager.request({ kind: 'grant.widen', plugin: 'b', capability: fetchOne }, trusted)

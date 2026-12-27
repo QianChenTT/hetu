@@ -14,7 +14,8 @@ export type Charged = { readonly principal: string, readonly plugin: string | nu
 // What one acquire took, handed back to release once
 export type Held = { readonly principals: readonly string[], readonly bytes: number }
 
-// A message's verdict before it is read: pass, drop with no reply or flood, which closes the way of a plugin
+// A message's verdict before it is read: pass, drop, which is never run and answered to a window's call alone, or flood,
+// which closes the way of a plugin
 export type Admitted = 'pass' | 'drop' | 'flood'
 
 // It counts and says yes or no. The router drops, closes and throttles. acquire is null for no: the caller or the root of
