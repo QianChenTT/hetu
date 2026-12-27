@@ -5,7 +5,7 @@ import { type Bench, gridBench } from './grid-bench.ts'
 
 // The dividers, the strips and the undo of the bench's grid, by a real mouse and real keys
 
-const { page, open, settled, windows, focus, noteText, touch, released } = gridBench()
+const { page, open, settled, windows, focus, noteText, touch, released, said, writes, layout, still, dragging, closeView } = gridBench()
 
 const FILES = 'file-explorer/files'
 const LINKS = 'links/links'
@@ -20,10 +20,6 @@ const middle = async (of: ReturnType<typeof between>) => {
   return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) }
 }
 const heightOf = async (view: string) => (await page().locator(`[data-grid-window="${view}"]`).boundingBox())!.height
-const closeLinks = async () => {
-  const instance = await page().evaluate(view => document.querySelector<HTMLElement>(`[data-grid-window="${view}"] .grid-body`)?.dataset.of, LINKS)
-  await page().evaluate(instance => (window as unknown as Bench).benchCall('links', 'view.close', { instance }), instance)
-}
 // Text typed in the note, so an undo or an Enter that reaches it shows
 async function typed(): Promise<string> {
   await page().locator('.editor:not([hidden]) .cm-content').click()
@@ -32,20 +28,6 @@ async function typed(): Promise<string> {
 }
 const strip = (view: string) => page().locator(`[data-grid-strip="${view}"]`)
 const widthOf = async (view: string) => (await page().locator(`[data-grid-window="${view}"]`).boundingBox())?.width ?? null
-const said = () => page().evaluate(() => [document.querySelector('.grid-said')?.textContent, document.querySelector('.grid-undo') !== null])
-const writes = () => page().evaluate(() => (window as unknown as Bench).benchCalls.filter(call => call === 'storage.set arrangement').length)
-// Everything the grid drew, by where it stands
-const layout = () => page().evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-grid-window], [data-grid-strip]')]
-  .map(each => [each.dataset.gridWindow ?? `strip ${each.dataset.gridStrip}`, ...['left', 'top', 'width', 'height'].map(side => each.style.getPropertyValue(side))].join(' ')).sort())
-// Drawn the same twice over a time longer than any two frames
-const still = async () => {
-  for (let last = '', now = ' '; now !== last;) {
-    last = now
-    await page().waitForTimeout(80) // The windows move by themselves, and only standing where they stood says they are done
-    now = JSON.stringify(await layout())
-  }
-}
-const dragging = () => page().evaluate(() => document.documentElement.dataset.gridDrag ?? null)
 
 // The middle of a divider pressed and moved by so many px, the button still down
 async function pull(id: string, ...by: number[]): Promise<{ x: number, y: number }> {
@@ -217,7 +199,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, its windows move
     }),
     'the page out of sight': () => page().evaluate(() => document.dispatchEvent(new Event('visibilitychange'))),
     'the window resized': () => page().setViewportSize({ width: 1270, height: 800 }),
-    'a plugin closing its view': closeLinks,
+    'a plugin closing its view': () => closeView(LINKS),
     'a release that was missed': from => released({ x: from.x + 90, y: from.y }),
   }
   it.each(Object.entries(ends))('ends a drag with everything as it was, and says so: %s', async (_, ends) => {
@@ -255,7 +237,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, its windows move
   it('moves nothing of a second pointer’s drag with the first, whose own was called off', async () => {
     await open('grid-split')
     await pull(LEFT, 40)
-    await closeLinks()
+    await closeView(LINKS)
     await expect.poll(dragging).toBeNull()
     await still()
     const under = between('Editor and Footnotes')
