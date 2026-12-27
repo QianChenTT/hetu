@@ -1,4 +1,4 @@
-import { type Line, type Range, RangeSet, type Text } from '@codemirror/state'
+import { type EditorState, findClusterBreak, type Line, type Range, RangeSet, type Text } from '@codemirror/state'
 import { BlockWrapper, Decoration, type DecorationSet, WidgetType } from '@codemirror/view'
 
 // The text plugins hide and their widgets, as the rules read them and as CodeMirror draws them. CodeMirror keeps ranges that
@@ -389,6 +389,34 @@ export function spotAt(sets: readonly DecorationSet[], pos: number): Spot {
     }
   }
   return { from, to }
+}
+
+// The place one character on from pos, a line break or a widget counting as one. The human sees text up to a hidden range or
+// a widget on its own, so an accent, a joiner or half a flag beside one is a character apart from what Unicode joins it to there
+export function charFrom(state: EditorState, sets: readonly DecorationSet[], pos: number, forward: boolean): number {
+  const line = state.doc.lineAt(pos)
+  const end = forward ? line.to : line.from
+  const beside = near(sets, Math.min(pos, end), Math.max(pos, end))
+  const widget = beside.find(piece => piece.widget && (forward ? piece.from === pos : piece.to === pos) && piece.to > piece.from)
+  if (widget !== undefined) return forward ? widget.to : widget.from
+  if (pos === end) return Math.min(Math.max(pos + (forward ? 1 : -1), 0), state.doc.length)
+  // The nearest edge before the line's, none inside a character of two code units, whose half can't be seen
+  let edge = end
+  for (const { from, to } of beside) {
+    for (const at of [from, to]) {
+      if ((forward ? at > pos && at < edge : at < pos && at > edge) && line.text.codePointAt(at - 1 - line.from)! <= 0xffff) edge = at
+    }
+  }
+  const text = line.text.slice(Math.min(pos, edge) - line.from, Math.max(pos, edge) - line.from)
+  return forward ? pos + findClusterBreak(text, 0) : edge + findClusterBreak(text, text.length, false)
+}
+
+// A delete's span that ends inside a widget ends before it instead, or takes it whole when it is all there is to take
+export function wholeWidgets(sets: readonly DecorationSet[], { from, to }: Spot, forward: boolean): Spot {
+  const cut = near(sets, from, to).find(({ widget, ...piece }) => widget && (forward ? piece.from < to && piece.to > to : piece.from < from && piece.to > from))
+  if (cut === undefined) return { from, to }
+  if (forward) return { from, to: cut.from > from ? cut.from : cut.to }
+  return { from: cut.to < to ? cut.to : cut.from, to }
 }
 
 // The span of a group's marks, over every source, null when none tells it

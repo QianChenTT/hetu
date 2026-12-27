@@ -1,7 +1,7 @@
 import { deleteGroupBackward, deleteGroupForward } from '@codemirror/commands'
-import { EditorSelection, type EditorState, type Extension, Facet, findClusterBreak, Prec, type SelectionRange, StateEffect, type Transaction, type TransactionSpec } from '@codemirror/state'
+import { EditorSelection, type EditorState, type Extension, Facet, Prec, type SelectionRange, StateEffect, type Transaction, type TransactionSpec } from '@codemirror/state'
 import { type DecorationSet, EditorView, type KeyBinding, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view'
-import { blankHides, near, type Piece, type Spot, spotAt, opensBlock, markerEnds } from './hidden-text.ts'
+import { blankHides, charFrom, near, type Piece, type Spot, spotAt, opensBlock, markerEnds, wholeWidgets } from './hidden-text.ts'
 import { markdownTakesHidden } from './list-marker.ts'
 import { partedSelection, partsOf, setParts, settled, spanOf, untilMoved } from './parted.ts'
 import { besidePictures, withPictures } from './picture-deletes.ts'
@@ -21,15 +21,6 @@ import { aimsItself, type Delete, deleteOf, linesOf, replacedOn } from './unboun
 
 // Each source's hidden ranges and widgets, those that overlap kept apart, where the drawer draws them as one
 export const hiddenText = Facet.define<(view: EditorView) => DecorationSet>()
-
-// The place one character on from pos, a line break or a widget counting as one
-function charFrom(state: EditorState, sets: Sets, pos: number, forward: boolean): number {
-  const widget = near(sets, pos, pos).find(piece => piece.widget && (forward ? piece.from === pos : piece.to === pos) && piece.to > piece.from)
-  if (widget !== undefined) return forward ? widget.to : widget.from
-  const line = state.doc.lineAt(pos)
-  if (pos === (forward ? line.to : line.from)) return Math.min(Math.max(pos + (forward ? 1 : -1), 0), state.doc.length)
-  return findClusterBreak(line.text, pos - line.from, forward) + line.from
-}
 
 // Select all, by its key or from the Edit menu. Neither does anything in an IME composition, whose end would put the
 // composed word in place of the whole note
@@ -200,7 +191,8 @@ export function beforeBreak(state: EditorState, sets: Sets): TransactionSpec | n
 
 // A delete of more than a character at the caret: a word, the rest of the line, or the text up to a place given, which is where
 // the caret's row ends. It starts past the hidden text beside the caret, leaves such text on its way and takes a drawn picture
-// whole. With nothing to take there it takes the line's break at its edge, a character at a row's. Null beside a line hidden whole
+// whole and never half a widget. With nothing to take there it takes the line's break at its edge, a character at a row's. Null
+// beside a line hidden whole
 export function removeTo(state: EditorState, sets: Sets, forward: boolean, reach: 'word' | 'line' | number): TransactionSpec | null {
   if (!state.selection.main.empty) return remove(state, sets, forward)
   const spot = spotAt(sets, state.selection.main.head)
@@ -225,7 +217,9 @@ export function removeTo(state: EditorState, sets: Sets, forward: boolean, reach
     spans.push({ from: Math.min(at, other), to: Math.max(at, other) })
   }
   const changes: { from: number, to: number }[] = []
-  for (const { from, to } of spans.map(span => withPictures(state, span))) {
+  for (const { from, to } of spans.map(span => withPictures(state, wholeWidgets(sets, span, forward)))) {
+    // A widget taken whole may go over the line's break
+    if (joinsHiddenLine(state, sets, from, to)) return null
     let at = from
     for (const piece of near(sets, from, to).filter(one => !one.widget).sort((a, b) => a.from - b.from)) {
       if (piece.from > at) changes.push({ from: at, to: Math.min(piece.from, to) })
@@ -424,10 +418,12 @@ function breakHere(view: EditorView): boolean {
   return false
 }
 
-// The Mac's Ctrl+T swaps the characters either side of the caret, so the key is taken, doing nothing, when one is hidden
+// The Mac's Ctrl+T swaps the characters either side of the caret as the text alone has them, so the key is taken, doing
+// nothing, when hidden text or a widget is in either
 function swapHere(view: EditorView): boolean {
-  const head = view.state.selection.main.head
-  return !view.compositionStarted && near(setsOf(view), Math.max(head - 1, 0), head + 1).some(piece => piece.from < head + 1 && piece.to > head - 1)
+  const { head } = view.state.selection.main
+  const [from, to] = [charFrom(view.state, [], head, false), charFrom(view.state, [], head, true)]
+  return !view.compositionStarted && near(setsOf(view), from, to).some(piece => piece.from < to && piece.to > from)
 }
 
 // The one exception by design to keys taking only what the human sees: Backspace at the start of a quoted line takes
