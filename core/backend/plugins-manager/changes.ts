@@ -646,7 +646,7 @@ export abstract class PluginsChanges extends PluginsInventory {
     const { read } = staged
     const old = k.entry
     const to = read.manifest!.version
-    const landing = await this.landing(id, 'plugin.updated', { plugin: id, from: old.version, to })
+    const landing = await this.landing('plugin.updated', { plugin: id, from: old.version, to })
     if (landing === 'lost') throw new Error('the update record did not land')
     // The bytes that were hashed go in, staged again from memory, never the folder they were read from, which may have
     // changed while the Confirm waited. That folder goes once applied, when it sits in hetu's own staging

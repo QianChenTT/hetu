@@ -576,17 +576,17 @@ ${capabilityKey(change.capability)}`)
     }
   }
 
-  // A record a change waits on, for at most the plugin's readyMs, so a log that can't write never holds a start or
-  // the change queue behind it. Past that the wait gives up and the record counts as lost: the lane takes it out if
-  // it still waits, so the log never shows a change that didn't apply. One whose write was under way may land late
-  protected async landing(plugin: string, event: string, fields: Record<string, string | number | boolean | null>): Promise<'landed' | 'muted' | 'lost'> {
+  // A record a change waits on, for at most the recording module's readyMs, so a log that can't write never holds the
+  // change queue behind it. Past that the wait gives up and the record counts as lost: the lane takes it out if it
+  // still waits, so the log never shows a change that didn't apply. One whose write was under way may land late
+  protected async landing(event: string, fields: Record<string, string | number | boolean | null>): Promise<'landed' | 'muted' | 'lost'> {
     const giveUp = new AbortController()
     let timer: ReturnType<typeof setTimeout> | null = null
     const due = new Promise<'lost'>(resolve => {
       timer = setTimeout(() => {
         giveUp.abort()
         resolve('lost')
-      }, this.limitOf(plugin, 'readyMs'))
+      }, this.limitOf('recording', 'readyMs'))
       timer.unref?.()
     })
     try {
