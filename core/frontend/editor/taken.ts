@@ -1,7 +1,7 @@
 import { Annotation, type EditorState, StateField } from '@codemirror/state'
 import { blankedOut, hullOf, near, type Piece, ruleOn, seenOn, type Spot, spotAt, widgetOn } from './hidden-text.ts'
 import type { Parts } from './parted.ts'
-import type { Sets } from './resting.ts'
+import { restAt, type Sets } from './resting.ts'
 
 // What goes when a selection does, read from the hidden text at its edges and in it. hidden-rules.ts has the acts that take it
 
@@ -275,4 +275,31 @@ export function taken(state: EditorState, sets: Sets, replaced: boolean): Parts 
   }
   const [first = none, ...rest] = parts
   return [first, ...rest]
+}
+
+// Whether the line left where a part was, of what stands before it and after it, is one the human sees. With neither it is empty
+function leavesSeen(state: EditorState, sets: Sets, { from, to }: Spot): boolean {
+  const before = from > state.doc.lineAt(from).from
+  const after = to < state.doc.lineAt(to).to
+  return (!before && !after) || (before && !lineHidden(state, sets, from)) || (after && !lineHidden(state, sets, to))
+}
+
+// Where the caret is, in the text left, once the parts are deleted: where the first was, or when a line hidden whole is beside
+// it the selection's end on a line the human sees. With neither it is where a part left such a line, else past the hidden lines
+// on the line below them, or on the one above where the note ends first. On a hidden line the caret would show its text and the
+// next letter would go into it
+export function caretAfter(state: EditorState, sets: Sets, parts: Parts): number {
+  const range = state.selection.main
+  const [{ from, to }] = parts
+  const left = (pos: number) => state.changes(parts).mapPos(pos)
+  if (!lineHidden(state, sets, from) && !lineHidden(state, sets, to)) return from
+  if (range.to > to && !lineHidden(state, sets, range.to)) return left(range.to)
+  if (range.from < from && !lineHidden(state, sets, range.from)) return range.from
+  const seen = parts.find(part => leavesSeen(state, sets, part))
+  if (seen !== undefined) return left(seen.to)
+  const below = state.doc.lineAt(parts.at(-1)!.to).to + 1
+  const down = below > state.doc.length ? null : restAt(state, sets, below, false)
+  if (down !== null && down >= below) return left(down)
+  const up = restAt(state, sets, from === state.doc.lineAt(from).from ? Math.max(from - 1, 0) : from, true)
+  return up <= from ? up : from
 }

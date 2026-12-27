@@ -3,12 +3,12 @@ import { EditorSelection, type EditorState, type Extension, Facet, Prec, type Se
 import { type DecorationSet, EditorView, type KeyBinding, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 import { blankHides, charFrom, near, type Piece, type Spot, spotAt, opensBlock, markerEnds, wholeWidgets } from './hidden-text.ts'
 import { markdownTakesHidden } from './list-marker.ts'
-import { partedSelection, partsOf, setParts, settled, spanOf, untilMoved } from './parted.ts'
+import { partedSelection, type Parts, partsOf, setCaretAfter, setParts, settled, spanOf, untilMoved } from './parted.ts'
 import { besidePictures, withPictures } from './picture-deletes.ts'
 import { leaveQuote, likelyMarkers, quoteMarkers } from './quote.ts'
 import { isSeenEmpty, restAt, restIn, type Sets, spotOffHiddenLines, unseenLines, leftByTyping, pastBullet } from './resting.ts'
 import { afterRowDelete, bracketFrom, byCharacter, byElement, byWord, extendedTo, isForward, rowEnd, turnedTo, type KeyStep, type Step } from './steps.ts'
-import { allOf, holdsAll, lineHidden, selectedAll, taken, trimmer } from './taken.ts'
+import { allOf, caretAfter, holdsAll, lineHidden, selectedAll, taken, trimmer } from './taken.ts'
 import { aimsItself, type Delete, deleteOf, linesOf, replacedOn } from './unbound-deletes.ts'
 
 // The drawer's rules for text a plugin hid, the same for every plugin: the caret never rests inside it nor on a line
@@ -127,16 +127,6 @@ function joinsHiddenLine(state: EditorState, sets: Sets, at: number, other: numb
   return lineHidden(state, sets, at, going) || lineHidden(state, sets, other, going)
 }
 
-// Where the caret goes once a span of the selection is deleted: where the span was, or when that is now on a hidden line,
-// the end of the selection on a line the human sees. On the hidden line the caret would show its text and the next letter
-// would go into it
-function caretAfter(state: EditorState, sets: Sets, { from, to }: Spot): number {
-  const range = state.selection.main
-  if (!lineHidden(state, sets, from) && !lineHidden(state, sets, to)) return from
-  if (range.to > to && !lineHidden(state, sets, range.to)) return range.to - (to - from)
-  return range.from < from && !lineHidden(state, sets, range.from) ? range.from : from
-}
-
 // Backspace or Delete: the character the human sees next to the caret, a widget whole, or what taken says
 // goes of the selection. Null at a line hidden whole
 export function remove(state: EditorState, sets: Sets, forward: boolean): TransactionSpec | null {
@@ -161,10 +151,8 @@ export function remove(state: EditorState, sets: Sets, forward: boolean): Transa
     }
   }
   if (span.from >= span.to) return null
-  const caret = caretAfter(state, sets, span)
-  // Past the first part it is at the selection's end, which the others lie before
   const others = parts.slice(1)
-  const anchor = caret > span.from ? others.reduce((left, { from, to }) => left - Math.max(Math.min(to, range.to) - from, 0), caret) : caret
+  const anchor = caretAfter(state, sets, [span, ...others])
   return { changes: [span, ...others], selection: { anchor }, scrollIntoView: true, userEvent: forward ? 'delete.forward' : 'delete.backward' }
 }
 
@@ -335,23 +323,34 @@ function besideMarker(view: EditorView): Spot | null {
   return single ? { from: start.to, to: end.from } : { from: Math.max(from, marker), to }
 }
 
-// The selection made what goes with it, before an act of the browser's or CodeMirror's own that takes the selection away
-function narrowToTaken(view: EditorView, replaced: boolean): void {
+// The selection made what goes with it, before an act of the browser's or CodeMirror's own that takes the selection away. With
+// nothing that goes on a line hidden whole it is a caret where one rests, so what is put in joins no hidden text
+function narrowToTaken(view: EditorView, replaced: boolean): Parts {
   const range = view.state.selection.main
-  if (range.empty) return
-  const parts = taken(view.state, hiddenSets(view), replaced)
+  if (range.empty) return [range]
+  const sets = hiddenSets(view)
+  const parts = taken(view.state, sets, replaced)
   const { from, to } = spanOf(parts)
+  if (from === to && view.state.doc.lineAt(from).length > 0 && lineHidden(view.state, sets, from)) {
+    view.dispatch({ selection: { anchor: restAt(view.state, sets, from) } })
+    return parts
+  }
   const own = parts.length > 1 && !view.state.readOnly ? parts : null
-  if (from === range.from && to === range.to && own === partsOf(view.state)) return
+  if (from === range.from && to === range.to && own === partsOf(view.state)) return parts
   view.dispatch({ selection: { anchor: from, head: to }, effects: setParts.of(own) })
+  return parts
 }
 
 // A cut or a drag, which takes the selection elsewhere. One with nothing left to take is dropped, as CodeMirror's cut would
-// take the caret's whole line
+// take the caret's whole line. The caret goes where Delete would leave it
 function carries(event: Event, view: EditorView): boolean {
-  if (view.state.selection.main.empty) return false
-  narrowToTaken(view, false)
-  if (!view.state.selection.main.empty) return false
+  const { state } = view
+  if (state.selection.main.empty) return false
+  const parts = narrowToTaken(view, false)
+  if (!view.state.selection.main.empty) {
+    view.dispatch({ effects: setCaretAfter.of(caretAfter(state, hiddenSets(view), parts)) })
+    return false
+  }
   event.preventDefault()
   return true
 }
@@ -408,7 +407,7 @@ function replaces(event: InputEvent, view: EditorView): boolean {
   return deletes(event, view)
 }
 
-const takes = EditorView.domEventHandlers({ beforeinput: replaces, paste: (_event, view) => narrowToTaken(view, true), cut: carries, dragstart: carries })
+const takes = EditorView.domEventHandlers({ beforeinput: replaces, paste: (_event, view) => void narrowToTaken(view, true), cut: carries, dragstart: carries })
 
 // Before CodeMirror's own observer, which takes a selection over a line break away as a composition starts, and before the
 // browser puts the composed text in its place
