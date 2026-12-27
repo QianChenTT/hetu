@@ -58,6 +58,7 @@ async function keptMade(target: string): Promise<string> {
 // The hidden file removed unless it holds text. One that can't be stays as a dot file with no text in it
 async function emptyRemoved(kept: string): Promise<void> {
   const found = await lookedAt(kept)
+  // It holds nothing, so one that can't be removed loses nothing
   if (found?.isFile() && found.size === 0n) await retried(() => unlink(kept), kept).catch(() => {})
 }
 
@@ -168,7 +169,7 @@ function shownName(target: string, nth: number, longest: number, cut: boolean): 
 // it. By a rename onto a claimed name, so it replaces nothing, needs no room for a second copy and leaves the text in
 // the hidden file until the visible one holds it. Any failure leaves it there. Answers the error that says where it is.
 // back says the text is known to have landed at its name again, where a step after that failed
-async function shown(kept: string, target: string, longest: number, err: unknown, back = false): Promise<Error> {
+async function madeVisible(kept: string, target: string, longest: number, err: unknown, back = false): Promise<Error> {
   if (back) return told(`was put back at ${path.basename(target)}`, err)
   const found = await lookedAt(kept)
   // Another program moved the folder or the file, so hetu can't tell what became of a copy that held the text
@@ -210,7 +211,7 @@ async function claimTakenBack(target: string, claim: BigIntStats, aside: string,
     const taken = await lstat(aside, { bigint: true })
     if (!taken.isFile() || taken.size > 0n) return await renamedOnto(aside, target, longest)
   } catch (err) {
-    throw await shown(aside, target, longest, err)
+    throw await madeVisible(aside, target, longest, err)
   }
 }
 
@@ -240,7 +241,7 @@ async function givenBack(claim: FileHandle, source: string, target: string, kept
       // Saved at the name between the look and the rename, so it goes back
       await renamedOnto(back, target, longest).catch(async err => {
         // A move's from end is a visible note already
-        throw version === undefined ? leftIn(back, err) : await shown(back, target, longest, err)
+        throw version === undefined ? leftIn(back, err) : await madeVisible(back, target, longest, err)
       })
       throw writtenSince
     }
@@ -251,7 +252,7 @@ async function givenBack(claim: FileHandle, source: string, target: string, kept
     await syncDir(path.dirname(target))
     return true
   } catch (err) {
-    throw await shown(kept, target, longest, err, landed)
+    throw await madeVisible(kept, target, longest, err, landed)
   }
 }
 
