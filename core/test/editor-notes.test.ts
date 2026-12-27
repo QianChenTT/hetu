@@ -4840,6 +4840,41 @@ describe('an offer answered while a Reload looks for the next one', () => {
     expect(store.snapshot().notices.get(instance)).toMatchObject({ kind: 'gone', kept: true })
   })
 
+  it('deletes a draft discarded as the note moves while the delete waits its turn', async () => {
+    const { notes, views, core, files, space } = started()
+    const instance = await notes.open('a.md')
+    views.type(instance, 'older')
+    notes.changed(instance)
+    await notes.reload(instance)
+    await settled()
+    expect(notes.opened.get(instance)?.draft?.text).toBe('older')
+    // The list on its way to storage for another note holds the turns
+    const set = core.answers['storage.set']!
+    const gate = Promise.withResolvers<void>()
+    core.answers['storage.set'] = async (args, sent) => {
+      await gate.promise
+      return set(args, sent)
+    }
+    files.set('other.md', { text: 'other', version: 'v-other' })
+    const other = await notes.open('other.md')
+    views.type(other, 'typed there')
+    notes.changed(other)
+    void notes.keepAll()
+    await settled()
+    const discarded = notes.discard(instance)
+    await settled()
+    files.set('b.md', files.get('a.md')!)
+    files.delete('a.md')
+    core.event('luoshu.changed', 'a.md')
+    core.event('luoshu.changed', 'b.md', { from: 'a.md' })
+    gate.resolve()
+    await discarded
+    await settled()
+    expect(notes.opened.get(instance)).toMatchObject({ path: 'b.md', draft: null })
+    expect(textsIn(space)).toEqual(['typed there'])
+    expect(space.get(LIST)).toEqual(['other.md'])
+  })
+
   it('keeps and offers text typed over a Restore whose step ran after a Reload took the file\'s text, as a save lands', async () => {
     const { notes, views, clock, core, space, saveOutside } = started()
     const instance = await notes.open('a.md')
