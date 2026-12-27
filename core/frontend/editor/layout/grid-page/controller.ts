@@ -69,16 +69,25 @@ export class GridPage {
     this.notes = [...notes]
     // The windows a drag began with are gone, so it is called off before they move
     if (resized || moved) this.moves.callOff()
-    // A window that grew brings back what waited for room, which a step from before it would send to wait again
-    if (resized && (room.width > was.width || room.height > was.height)) this.moves.forget()
     if (resized) {
       this.room = { width: room.width, height: room.height }
       this.moves.stop()
       this.reading.recentre()
     }
-    if (resized && was.width > 0 && this.loaded) this.held.resized(this.seen(), was, shown.fitted.queued)
+    if (resized && was.width > 0 && this.loaded) {
+      const waited = this.waiting()
+      this.held.resized(this.seen(), was, shown.fitted.queued)
+      // A step from before a view came back for room would send it to wait again
+      const waits = new Set(this.waiting())
+      if (shown.waiting.some(({ key }) => !waits.has(key)) || waited.some(key => !waits.has(key))) this.moves.forget()
+    }
     if (moved || was.width === 0) this.settle()
     else this.redraw()
+  }
+
+  // The views that wait now
+  private waiting(): Key[] {
+    return [...this.held.now.shelf.map(each => each.key), ...this.stand().fitted.queued]
   }
 
   private settle(): void {

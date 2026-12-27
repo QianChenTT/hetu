@@ -104,12 +104,13 @@ export class WindowFocus {
     keepHeldKey()
   }
 
-  // The divider or the title the last act was made on, else the first of either there is
+  // The divider or the title the last act was made on, else the first of either there is, else the bar's own title
   private acted(): HTMLElement | null {
     const on = this.parts.grid.actedOn()
     const { root } = this.parts
     const there = on === null ? null : 'view' in on ? this.find(on.view) : root.querySelector<HTMLElement>(`[data-grid-divider="${on.divider}"]`)
     return there ?? root.querySelector<HTMLElement>('[data-grid-divider][tabindex="0"]') ?? root.querySelector<HTMLElement>('[data-grid-window][tabindex]')
+      ?? document.getElementById('title')
   }
 
   private find(view: Key): HTMLElement | null {

@@ -32,6 +32,12 @@ export function sidesOf({ axis, box }: Divider, { windows, strips }: Boxes): { b
 
 export const dividerId = ({ path, index }: Divider): string => `${path.join('.')}:${index}`
 
+// The divider by the views on its two sides, which stays its own as others come and go and take its number
+export function dividerKey(root: Node, { path, index }: Divider): string {
+  const { children = [] } = splitAt(root, path) ?? {}
+  return JSON.stringify([index, index + 1].map(i => (children[i] === undefined ? [] : leavesOf(children[i]))))
+}
+
 export class Divide {
   readonly divider: Divider
   // The grid the drag is measured from

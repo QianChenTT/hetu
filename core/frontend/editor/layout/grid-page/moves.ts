@@ -1,5 +1,5 @@
 import type { Arrangement, Divider, Fitted, Key } from '../grid/index.ts'
-import { Divide, dividerId, drawnAlike, resizedSaid, stepAct } from './divide.ts'
+import { Divide, dividerId, dividerKey, drawnAlike, resizedSaid, stepAct } from './divide.ts'
 import { besideDivider, foldAct, openAct } from './fold.ts'
 import type { Before, Held, Seen } from './held.ts'
 import { saidOf, settled } from './outcome.ts'
@@ -98,13 +98,13 @@ export class Moves {
   }
 
   // The one way an act is taken: kept, said and made the step that can be taken back.
-  // One taken as it stood is the arrangement a shortcut's view covered, put back whole
-  take(stand: Stand, act: Act | null, how: Run | 'as it stood' | null = null): boolean {
+  // One taken as it stood is the arrangement a shortcut's view covered, put back whole. moved is the divider a drag moved
+  take(stand: Stand, act: Act | null, how: Run | 'as it stood' | null = null, moved?: string): boolean {
     if (act === null) return false
     const before = this.grid.held.before()
     this.grid.held.take(how === 'as it stood' ? act : settled(stand, act))
     if (act.said === '') this.undoing.drop()
-    else this.undoing.took(before, saidOf(stand, act, this.grid.fit(this.grid.held.now)), how === 'as it stood' ? null : how)
+    else this.undoing.took(before, saidOf(stand, act, this.grid.fit(this.grid.held.now)), how === 'as it stood' ? null : how, moved)
     this.wanted = act.focus ?? null
     const view = act.focus ?? act.named[0]
     this.on = view === undefined ? null : { view }
@@ -160,7 +160,7 @@ export class Moves {
     const { divide } = this
     if (divide === null) return
     this.handBack()
-    if (this.take(divide.from, divide.end(arrangement => this.grid.fit(arrangement)))) this.on = { divider: dividerId(divide.divider) }
+    if (this.take(divide.from, divide.end(arrangement => this.grid.fit(arrangement)), null, dividerKey(this.grid.held.now.root, divide.divider))) this.on = { divider: dividerId(divide.divider) }
     else this.grid.redraw()
   }
 
@@ -178,11 +178,11 @@ export class Moves {
     this.slide.stop()
     const stand = this.grid.stand()
     const arrangement = stepAct(stand, divider, by)
-    const id = dividerId(divider)
+    const id = dividerKey(stand.arrangement.root, divider)
     if (arrangement === null) {
-      // Met at the end of a run of presses it speaks of that run, which is still there to take back
+      // Met where the last act moved that divider it speaks of that act, which is still there to take back
       const line = 'That divider can’t move further that way'
-      if (this.undoing.runOf(id) === null) return this.say(line)
+      if (!this.undoing.movedBy(id)) return this.say(line)
       this.undoing.also(line)
       return this.grid.redraw()
     }
@@ -194,7 +194,7 @@ export class Moves {
       return this.grid.redraw()
     }
     this.take(stand, { arrangement, named: [], said: resizedSaid(run.root, divider, run.began, after, view => titleOf(stand.arrangement, stand.views, view)) }, run)
-    this.on = { divider: id }
+    this.on = { divider: dividerId(divider) }
   }
 
   // Enter on a divider: the window it belongs to folds, or opens when it is folded
