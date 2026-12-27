@@ -1,6 +1,7 @@
+import { isDeepStrictEqual } from 'node:util'
 import { describe, expect, it } from 'vitest'
-import { type Arrangement, EDITOR, fit, type Key, leavesOf, type Node, remembered, returnTo, shelve, showView, tidy } from '../frontend/editor/layout/grid/index.ts'
-import { arrangementOf, shape, without } from '../frontend/editor/layout/grid/tree.ts'
+import { type Arrangement, EDITOR, fit, type Key, leavesOf, type Node, remembered, returnTo, shelve, showView, type Size, tidy } from '../frontend/editor/layout/grid/index.ts'
+import { arrangementOf, shape, tabsOf, windowOf, without } from '../frontend/editor/layout/grid/tree.ts'
 import { column, FILES, FOOT, HISTORY, leaf, LINKS, NOTE, row, SEARCH, tabbed } from './grid-page-fixture.ts'
 
 // Views put away in any order and brought back in any order: after each one that comes back the windows stand as they did at the
@@ -8,7 +9,11 @@ import { column, FILES, FOOT, HISTORY, leaf, LINKS, NOTE, row, SEARCH, tabbed } 
 
 const IMAGES = 'images/images'
 const ROOM = { width: 2400, height: 1500 }
-const sizeOf = () => ({})
+const WANTS: Record<Key, Size> = {
+  [FILES]: { width: { min: 160, preferred: 260 } }, [SEARCH]: { width: { min: 160, preferred: 280 } }, [LINKS]: { width: { min: 200, preferred: 280 } },
+  [FOOT]: { height: { min: 120, preferred: 200 } }, [HISTORY]: { width: { min: 200, preferred: 300 } },
+}
+const sizeOf = (key: Key): Size => WANTS[key] ?? {}
 const laid = (arrangement: Arrangement) => fit(arrangement, sizeOf, ROOM)
 const away = (arrangement: Arrangement, key: Key) => remembered(shelve(arrangement, key), arrangement, laid(arrangement), ROOM, sizeOf)
 
@@ -24,6 +29,9 @@ const TREES: Record<string, Node> = {
   'two under a row that holds the note': column(row(leaf(FILES), column(NOTE, leaf(FOOT))), leaf(LINKS), leaf(IMAGES)),
   'a stack beside the note': row(column(leaf(FILES), leaf(SEARCH)), column(NOTE, leaf(FOOT)), leaf(LINKS)),
   'parts four deep': row(column(row(leaf(FILES), leaf(SEARCH)), leaf(LINKS)), column(NOTE, row(leaf(FOOT), column(leaf(IMAGES), leaf(HISTORY))))),
+  'a stack of three': row(column(leaf(FILES), leaf(SEARCH), leaf(HISTORY)), NOTE),
+  'a stack of three sized by hand': row({ kind: 'split', axis: 'column', children: [leaf(FILES), leaf(SEARCH), leaf(HISTORY)], sizes: [250, 420, 812] }, NOTE),
+  'a stack sized by hand on both axes': row({ kind: 'split', axis: 'column', children: [row(leaf(FILES), leaf(SEARCH)), leaf(HISTORY)], sizes: [900, 591] }, NOTE, leaf(LINKS)),
   'tabs beside a stack': row(tabbed(FILES, FILES, SEARCH), column(NOTE, leaf(FOOT)), leaf(LINKS)),
 }
 
@@ -39,12 +47,15 @@ const ROADS: Record<string, (from: Arrangement, key: Key) => Arrangement | null>
   },
 }
 
+// Every window's box, by all of its tabs
+const boxes = (arrangement: Arrangement) => Object.fromEntries([...laid(arrangement).windows].map(([key, box]) => [[...tabsOf(windowOf(arrangement.root, key)!)].sort().join(), box]))
 // Which tab shows is not what is asked here
 const stands = (node: Node): string => shape(node).replace(/[^(),]*\[([^\]]*)\]/g, '[$1]')
 
 describe.each(Object.entries(ROADS))('views %s', (_, back) => {
-  it.each(Object.entries(TREES))('stand where they stood after any four or fewer went and came in any order: %s', (_, root) => {
+  it.each(Object.entries(TREES))('stand where they stood, each as large as it was once all are back, after any four or fewer went and came in any order: %s', (_, root) => {
     const wrong: string[] = []
+    const start = boxes(arrangementOf(root))
     // Each view that waits brought back next, and from there each of the rest
     const comes = (from: Arrangement, waits: readonly Key[], told: string): void => {
       for (const key of waits) {
@@ -54,6 +65,7 @@ describe.each(Object.entries(ROADS))('views %s', (_, back) => {
         const got = after === null ? 'refused' : stands(after.root)
         if (got !== want) wrong.push(`${told} ${key}: ${got}, not ${want}`)
         else comes(after!, rest, `${told} ${key}`)
+        if (after !== null && rest.length === 0 && !isDeepStrictEqual(boxes(after), start)) wrong.push(`${told} ${key}: ${JSON.stringify(boxes(after))}, not ${JSON.stringify(start)}`)
       }
     }
     for (const many of [1, 2, 3, 4]) {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { type Arrangement, type Box, EDITOR, fit, HEAD, type Key, MAX_WINDOWS, type Node, shelve, shelveWindow, showView } from '../frontend/editor/layout/grid/index.ts'
+import { shape } from '../frontend/editor/layout/grid/tree.ts'
 import { GridPage } from '../frontend/editor/layout/grid-page/controller.ts'
 import { FOLD_MS, OPEN_MS } from '../frontend/editor/layout/grid-page/motion.ts'
 import { leftControls, OUTLINES, openedOf, outlinesOf, waitersOf } from '../frontend/editor/layout/grid-page/queue-layout.ts'
@@ -335,5 +336,41 @@ describe('a window brought back', () => {
     expect(grid.snapshot().fitted.windows.has(id)).toBe(true)
     // About 3,900 each, and the click about twice that where it works its place out anew
     expect([outline > 0, outline < 6000, click < 6000]).toEqual([true, true, true])
+  })
+})
+
+describe('windows brought back from the queue on the page', () => {
+  const stackOf = (keys: readonly Key[], sizes?: number[]): Node => ({ kind: 'split', axis: 'column', children: keys.map(leaf), ...(sizes === undefined ? {} : { sizes }) })
+  // Put away one after the other and brought back in the order given, by the queue or as their shortcuts do
+  const gone = (root: Node, away: readonly Key[], back: readonly Key[], by: 'bringBack' | 'show') => {
+    const page = pageOf(stored(root), [FILES, SEARCH, LINKS].map(key => view(key)))
+    const tall = () => [FILES, SEARCH, LINKS].map(key => page.box(key)?.height)
+    const before = tall()
+    for (const key of away) page.grid.putAway(key)
+    for (const key of back) page.grid[by](key)
+    return { before, after: tall() }
+  }
+
+  it.each(['bringBack', 'show'] as const)('are as tall in their stack as before, whichever left it last and alone: %s', by => {
+    const two = row(stackOf([FILES, SEARCH]), NOTE, leaf(LINKS))
+    expect(gone(two, [FILES, SEARCH], [FILES, SEARCH], by)).toEqual({ before: [384, 383, 776], after: [384, 383, 776] })
+    const three = gone(row(stackOf([FILES, SEARCH, LINKS]), NOTE), [FILES, SEARCH, LINKS], [FILES, SEARCH, LINKS], by)
+    expect(three.after).toEqual(three.before)
+    const byHand = gone(row(stackOf([FILES, SEARCH], [200, 567]), NOTE, leaf(LINKS)), [FILES, SEARCH], [FILES, SEARCH], by)
+    expect(byHand).toEqual({ before: [200, 567, 776], after: [200, 567, 776] })
+  })
+
+  it('stand where they stood round one whose plugin closed and opened again meanwhile', () => {
+    const IMAGES = 'images/images'
+    const root = column(row(leaf(FILES), column(NOTE, leaf(FOOT))), leaf(LINKS), leaf(IMAGES))
+    const views = [FILES, FOOT, LINKS, IMAGES].map(key => view(key))
+    const page = pageOf(stored(root), views, { width: 1280, height: 1400 })
+    page.run(views.slice(1))
+    page.grid.putAway(FOOT)
+    page.grid.putAway(LINKS)
+    page.run(views)
+    page.grid.bringBack(LINKS)
+    page.grid.bringBack(FOOT)
+    expect(shape(page.root())).toBe(shape(root))
   })
 })

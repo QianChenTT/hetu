@@ -422,6 +422,49 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, what a frame hea
     await live(at)
   })
 
+  it.each(['right', 'middle'] as const)('has the page hear nothing of one by the %s button, its menu or its click neither', async button => {
+    await waits()
+    const at = (await page().locator('[data-grid-window="editor"]').boundingBox())!
+    await page().evaluate(() => {
+      const scope = window as unknown as { pageHeard: string[] }
+      scope.pageHeard = []
+      for (const type of ['pointerdown', 'mousedown', 'mouseup', 'auxclick', 'contextmenu']) document.addEventListener(type, () => scope.pageHeard.push(type), true)
+    })
+    const pageHeard = () => page().evaluate(() => (window as unknown as { pageHeard: string[] }).pageHeard.splice(0))
+    await page().mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+    await page().locator('[data-grid-queue]').focus()
+    await page().keyboard.press('Enter')
+    await calm()
+    await page().keyboard.press('Escape')
+    await page().mouse.click(at.x + at.width / 2, at.y + at.height / 2, { button })
+    await settled()
+    expect(await pageHeard()).toEqual([])
+    await calm()
+    await page().mouse.click(at.x + at.width / 2, at.y + at.height / 2, { button })
+    await expect.poll(pageHeard).toEqual(expect.arrayContaining(['pointerdown', 'mousedown', 'mouseup', 'auxclick', ...(button === 'right' ? ['contextmenu'] : [])]))
+  })
+
+  it('makes no window the one in use by a press that main tells of meanwhile', async () => {
+    await waits()
+    const current = () => page().evaluate(() => document.querySelector<HTMLElement>('[data-current]')?.dataset.gridWindow ?? null)
+    const at = await over(FOOTNOTES)
+    const tells = async () => {
+      await page().evaluate(({ x, y }) => window.postMessage({ hetu: 'press', press: { down: true, x, y } }, location.origin), at)
+      await settled()
+    }
+    const before = await current()
+    expect(before).not.toBe(FOOTNOTES)
+    await page().locator('[data-grid-queue]').focus()
+    await page().keyboard.press('Enter')
+    await calm()
+    await page().keyboard.press('Escape')
+    await tells()
+    expect([await marks(), await current()]).toEqual([['gridPress'], before])
+    await calm()
+    await tells()
+    expect(await current()).toBe(FOOTNOTES)
+  })
+
   it('leaves the queue, the map and the list open that a double click on their control opened', async () => {
     await waits()
     await page().locator('[data-grid-queue]').dblclick()

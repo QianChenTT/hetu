@@ -95,6 +95,26 @@ describe('what a window that comes back costs', () => {
   })
 })
 
+describe('what a window that comes back costs while many wait', () => {
+  it('measures none among more windows than a page holds, however many wait', () => {
+    const views = Array.from({ length: 90 }, (_, i) => `p/v${i}`)
+    let asks = 0
+    const small = (): Size => {
+      asks++
+      return {}
+    }
+    const was = { box: { x: 0, y: 0, width: 0.1, height: 1 }, px: { width: 160, height: 900 }, beside: {}, tabs: [], shown: '' }
+    const shelf = views.map((key, i) => ({ key, by: 'hand' as const, place: { near: i === 0 ? EDITOR : views[i - 1]!, edge: 'right' as const }, was: { ...was, tabs: [key], shown: key } }))
+    const from = { ...holding(leaf(EDITOR)), shelf }
+    const room = { width: 20_000, height: 900 }
+    const fitted = lay(from, small, room).fitted
+    asks = 0
+    expect(returnTo({ keys: ['p/v0'], shown: 'p/v0', side: 'right', was: shelf[0]!.was }, { arrangement: from, fitted, room, sizeOf: small, options: {} })).toMatchObject({ ok: true })
+    // About 178,000, and twice that with all of them measured
+    expect(asks).toBeLessThan(250_000)
+  })
+})
+
 describe('where a window stood, once what stood beside it moved', () => {
   it('is its place no more on a side where none of those on screen is beside it, so every place is weighed', () => {
     const between = away(holding(split('row', leaf(EDITOR), leaf(LINKS), leaf(FILES))), LINKS)

@@ -44,7 +44,7 @@ describe('a press right after what stood under the pointer went', () => {
     vi.stubGlobal('document', Object.assign(new EventTarget(), { documentElement: { dataset } }))
     press = await import('../frontend/editor/layout/grid-page/press.ts')
     press.watchPresses(page as Window)
-    for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click']) page.addEventListener(type, () => heard.push(type), true)
+    for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click', 'auxclick', 'contextmenu']) page.addEventListener(type, () => heard.push(type), true)
   })
   const tell = (type: string, detail = 1) => {
     const event = new Event(type, { cancelable: true })
@@ -76,6 +76,23 @@ describe('a press right after what stood under the pointer went', () => {
     click()
     tell('click', 0)
     expect(heard).toEqual(['click'])
+  })
+
+  it('opens no menu and is no click of another button, while a menu asked for by a key opens', () => {
+    press.movedUnder()
+    // The browser counts no press in the menu’s own event
+    const other = () => {
+      for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'auxclick']) tell(type)
+      tell('contextmenu', 0)
+      return heard.splice(0)
+    }
+    expect(other()).toEqual([])
+    tell('keydown')
+    tell('contextmenu', 0)
+    expect(heard.splice(0)).toEqual(['contextmenu'])
+    expect(other()).toEqual([])
+    vi.advanceTimersByTime(400)
+    expect(other()).toEqual(['pointerdown', 'mousedown', 'mouseup', 'auxclick', 'contextmenu'])
   })
 
   it('counts from the release where what it was made under went with the button down', () => {

@@ -577,6 +577,21 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over a frame th
     expect((await windows()).includes(LINKS)).toBe(true)
   })
 
+  it('uses up the leave to take focus that the person’s input gave the frame, as focus is taken back', async () => {
+    await opened()
+    // What a driver runs in a frame counts as the person's input there, so all of it is read in one go
+    const told = await frameOf('links').evaluate(async () => {
+      const may = () => navigator.userActivation.isActive
+      const before = may()
+      window.focus()
+      document.querySelector('input')!.focus()
+      const took = document.hasFocus()
+      for (let i = 0; i < 100 && document.hasFocus(); i++) await new Promise(done => setTimeout(done, 10))
+      return { before, took, has: document.hasFocus(), after: may() }
+    })
+    expect(told).toEqual({ before: true, took: true, has: false, after: false })
+  })
+
   it('says of a frame that loaded itself anew while it waits that it did, on its card and in its window once it is back', async () => {
     await opened()
     await frameOf('links').evaluate(() => { location.reload() }).catch(() => {})
