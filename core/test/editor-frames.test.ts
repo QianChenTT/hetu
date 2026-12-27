@@ -1386,6 +1386,19 @@ describe('focus taken from the frame the human pressed last (EP-23.58)', () => {
     own.answer()
     vi.advanceTimersByTime(1000)
     expect([own.at(), own.told.at(-1)]).toEqual(['title', null])
+    // The page rests focus on the title or on a control of the queue's as the view goes, and never in the note
+    const rested = await waits()
+    rested.move(rested.title, 'rest')
+    vi.advanceTimersByTime(100)
+    takes(rested)
+    ends(rested, 'title')
+    // Once the human typed since, what comes next is no longer meant for that view
+    const typed = await waits()
+    typed.move(typed.note, 'rest')
+    typed.human.acts++
+    vi.advanceTimersByTime(100)
+    takes(typed)
+    ends(typed, 'note')
   })
 
   it('goes to the title each time it is taken, whatever was typed there meanwhile, the second using the activation up', async () => {
