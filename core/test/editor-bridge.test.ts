@@ -3,8 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Mark } from '../api/editor.ts'
 import { CORE_KEYS, RESERVED_KEYS } from '../api/keys.ts'
 import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.ts'
-import { EDIT_MS_PER_SECOND } from '../frontend/editor/spent.ts'
-import { MARKS_PER_SECOND, MAX_MARK_SETS, MAX_MARKS, READ_CHARS_PER_SECOND } from '../api/editor.ts'
+import { EDIT_MS_PER_SECOND, MARKS_PER_SECOND, MAX_MARK_SETS, MAX_MARKS, READ_CHARS_PER_SECOND } from '../api/editor.ts'
 import { HELD_MS, MAX_HELD_EDITS } from '../frontend/editor/compose-hold.ts'
 import type { Later } from '../api/ui-limits.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
@@ -776,6 +775,88 @@ describe("the bridge's drawer end", () => {
       expect(await edit({ anchor: 1, head: 1 })).toMatchObject({ ok: true })
     }
     expect(await edit()).toMatchObject({ ok: false, refusal: { code: 'throttled' } })
+  })
+
+  // An editor whose plugin's edits take the whole of its second each
+  async function costly() {
+    let now = 0
+    const made = note('n1', 'a.md', 'abc')
+    const { apply } = made.instance
+    made.instance.apply = (...edit) => {
+      now += EDIT_MS_PER_SECOND
+      apply(...edit)
+    }
+    const { drawer } = started({ alpha: { read: ['a.md'], edit: ['a.md'], verbs: ['ui.command'] } }, [made], () => now)
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    await alpha.call('editor.bind', { bindings: [{ key: 'Mod-b', command: 'bold' }] })
+    const { versions } = made.instance
+    // Each version is one character longer than the last
+    const edit = (version = versions.version, selection?: { anchor: number, head: number }) =>
+      alpha.call('editor.edit', { instance: 'n1', version, changes: [[0, '*'], 'abc'.length + version], ...selection === undefined ? {} : { selection } })
+    // One made for an older text, inside the word nothing else touches
+    const late = (version: number) => alpha.call('editor.edit', { instance: 'n1', version, changes: [version + 1, [0, '*'], 2] })
+    const key = async () => {
+      drawer.key('n1', 'Mod-b')
+      await settle()
+    }
+    // A change of the human's or of someone else's, as the page tells it
+    const change = (human: boolean) => {
+      const changes = ChangeSet.of({ from: 0, insert: 'h' }, made.text().length)
+      apply(changes, 'nobody')
+      drawer.changed(made.instance, changes, human)
+    }
+    return { edit, late, key, change, versions, wait: (ms: number) => void (now += ms) }
+  }
+  const taken = { ok: true }
+  const throttled = { ok: false, refusal: { code: 'throttled' } }
+
+  it("never throttles an answer to the human's key that places no cursor, one for each key", async () => {
+    const { edit, key } = await costly()
+    expect(await edit()).toMatchObject(taken)
+    for (let i = 0; i < 3; i++) {
+      await key()
+      expect(await edit()).toMatchObject(taken)
+      expect(await edit()).toMatchObject(throttled)
+    }
+  })
+
+  it("never throttles the first edit made for the text a change of the human's left, and no other", async () => {
+    const { edit, late, change, versions, wait } = await costly()
+    expect(await edit()).toMatchObject(taken)
+    change(false)
+    expect(await edit()).toMatchObject(throttled)
+    change(true)
+    // One made for an older text answers nothing
+    expect(await late(versions.version - 1)).toMatchObject(throttled)
+    const left = versions.version
+    expect(await edit()).toMatchObject(taken)
+    expect(await edit()).toMatchObject(throttled)
+    expect(await late(left)).toMatchObject(throttled)
+    // Nor does one that comes long after, here in a second that another edit spent
+    change(true)
+    const { version } = versions
+    wait(1001)
+    expect(await late(version - 1)).toMatchObject(taken)
+    expect(await late(version)).toMatchObject(throttled)
+  })
+
+  it('charges an answer for its time, so the edits after it wait', async () => {
+    const { edit, key } = await costly()
+    await key()
+    expect(await edit(0, { anchor: 1, head: 1 })).toMatchObject(taken)
+    expect(await edit()).toMatchObject(throttled)
+  })
+
+  it('takes an edit it throttled a second later, whenever in the second it came', async () => {
+    for (const passed of [0, 450, 899]) {
+      const { edit, late, wait } = await costly()
+      expect(await edit()).toMatchObject(taken)
+      wait(passed)
+      expect(await edit()).toMatchObject(throttled)
+      wait(1000)
+      expect(await late(0)).toMatchObject(taken)
+    }
   })
 
   it('refuses an edit made against another length as stale', async () => {
