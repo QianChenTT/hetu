@@ -854,3 +854,32 @@ describe('a move up or down beside lines whose first or last character is hidden
     expect(await high.evaluate(widget => widget.getBoundingClientRect().height)).toBe(120)
   })
 })
+
+// CodeMirror answers with the row's left or right edge, which in Hebrew is not where the row starts or ends. The unit tests'
+// page has no rows (EP-19.104)
+describe.skipIf(process.platform !== 'darwin')('a delete to the end of a row in text from right to left that wraps', () => {
+  const TEXT = 'שלום עולם זה טקסט ארוך 2026 מאוד '.repeat(12).trimEnd()
+
+  it.each([['Meta+Backspace', false], ['Meta+Delete', true]] as const)('takes the rest of the row with %s and no more', async (key, forward) => {
+    const { editor } = await started(TEXT, {})
+    // The middle of each character as the page draws it
+    const rows = await editor.locator('.editor:not([hidden]) .cm-line').evaluate(line => {
+      const text = line.firstChild!
+      return Array.from({ length: text.textContent!.length }, (_, i) => {
+        const range = document.createRange()
+        range.setStart(text, i)
+        range.setEnd(text, i + 1)
+        const { top, bottom } = range.getBoundingClientRect()
+        return Math.round((top + bottom) / 2)
+      })
+    })
+    const starts = rows.flatMap((row, i) => (i === 0 || row > rows[i - 1]! + 8 ? [i] : []))
+    expect(starts.length).toBeGreaterThan(2)
+    const [, from, to] = starts as [number, number, number]
+    const caret = Math.floor((from + to) / 2)
+    await caretAt(editor, caret)
+    await editor.keyboard.press(key)
+    await settle(editor)
+    expect(await doc(editor)).toBe(forward ? TEXT.slice(0, caret) + TEXT.slice(to) : TEXT.slice(0, from) + TEXT.slice(caret))
+  })
+})
