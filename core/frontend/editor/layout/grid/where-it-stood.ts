@@ -112,8 +112,9 @@ export function backWhereItStood(arrangement: Arrangement, key: Key, shows: bool
     const next = whereItStood(tree, shelf, each, each === key && shows)
     if (next === null) return
     const { was } = shelf[at.get(each)!]!
-    // A tab takes the size of the window it joins, and one that comes by itself what its kind does, as it left for want of room
-    const sizes = was !== undefined && few(next) && tabsOf(windowOf(next, each)!).length === 1 && (each !== key || shows)
+    // A tab takes the size of the window it joins. A view that comes by itself takes what its kind does, as it left for want of
+    // room, and none is measured for it: each step hetu is made larger by asks this of every view that waits
+    const sizes = shows && was !== undefined && few(next) && tabsOf(windowOf(next, each)!).length === 1
     tree = tidy(sizes ? sizedAgain(tidy(next), each, was, drawn(), room, of => draw({ ...arrangement, root: of, held: undefined })) : next)
   }
   for (let i = shelf.length - 1; i >= from; i--) put(shelf[i]!.key)
@@ -129,7 +130,7 @@ export function backWhereItStood(arrangement: Arrangement, key: Key, shows: bool
     const whole = tabs[0] === each.key && tabs.slice(1).every(tab => !taken.has(tab) && at.has(tab) && leader(tab) === each.key)
     const side = whole ? sidePlace(tree, each.key) : placeOf(tree, each.key)
     const beside = besideIn(tree, each.key)
-    const box = few(tree) ? drawn().windows.get(stands.key) : undefined
+    const box = shows && few(tree) ? drawn().windows.get(stands.key) : undefined
     const now = { beside, ...(box === undefined ? {} : measured(box, room)) }
     for (const tab of whole ? tabs : [each.key]) {
       const { place: _, was, ...entry } = shelf[at.get(tab)!]!
