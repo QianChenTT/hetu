@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { publicMessage, publicPlaces, publicReport, timingLines } from './public-report.ts'
+import { publicMessage, publicPlaces, publicReport, startLine, timingLines } from './public-report.ts'
 import { readBaseline, summarize } from './timing.ts'
 
 const WITHHELD = 'message withheld, it may hold plugin text'
@@ -123,4 +123,10 @@ it('says a timing with no baseline judged nothing', async () => {
   expect(lines[0]).toBe('timing, a report only: no baseline is set here, so nothing was judged')
   expect(lines[1]).toBe('  cold.ready: median 200 ms, slowest 300, spread 200 (100, 300, 200)')
   expect(lines.at(-1)).toBe('  3 samples, least free memory before one 6.0 GB')
+})
+
+it('says how long the plugins took to start, naming only what is a plugin id', () => {
+  const starts = [{ plugin: 'links', ms: 200 }, { plugin: 'hidden-marks', ms: 9100 }, { plugin: 'My secret note', ms: 5001 }, { plugin: 'search', ms: 100 }]
+  expect(startLine(starts)).toBe('plugin starts: 4, median 5001 ms, 99% under 9100, over 5 s 2, slowest hidden-marks 9100, a plugin 5001, links 200')
+  expect(startLine([])).toBe('plugin starts: none recorded')
 })
