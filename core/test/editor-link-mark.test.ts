@@ -288,6 +288,7 @@ describe("the open a click on a link mark gives its plugin", () => {
     await settle()
     drawer.end('beta', 1)
     const { length } = opens
+    // Nothing opens, so no event ends this: in a second those that waited would have had their turn, the last at 0.4 s
     await new Promise(resolve => setTimeout(resolve, 1000))
     expect(opens.length).toBe(length)
   })
