@@ -86,8 +86,6 @@ export const mark = z.union([
   rangeOnly('image'),
 ])
 export type Mark = z.infer<typeof mark>
-export type MarkStyle = typeof markStyles[number]
-export type LineStyle = typeof lineStyles[number]
 
 // A change list as CodeMirror's ChangeSet.toJSON writes it: a kept length, or a replaced length with the lines put in
 export const changeJson = z.array(z.union([position, z.tuple([position], z.string())])).max(MAX_CHANGE_PARTS)

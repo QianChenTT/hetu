@@ -240,7 +240,6 @@ export type UiNode = Common & (
   | { kind: 'editor', instance: string }
   | { kind: 'title', of: string }
 )
-export type NodeKind = UiNode['kind']
 
 // The kinds and properties only the layout may place
 export const layoutKinds: ReadonlySet<string> = new Set(['slot', 'editor', 'title'])
@@ -587,14 +586,3 @@ export type UiEvent = { v: typeof VERSION, kind: 'event' } & (
   | { topic: 'view.resized', instance: string, node: string, sizes: number[] }
 )
 export type UiTopic = UiEvent['topic']
-
-// What each ui verb answers with
-export type UiResults = {
-  'view.open': { instance: string }
-  'view.close': null
-  'view.title': null
-  'view.draw': null
-  'view.post': null
-  'view.bind': null
-  'editor.open': null
-}
