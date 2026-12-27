@@ -652,6 +652,8 @@ body { display: flex; flex-direction: column; }
 .cm-hetu-table th, .cm-hetu-table td { max-width: 30em; padding: 0 2ch 0 0; border: 0; border-bottom: 1px solid var(--t14); vertical-align: top; font-weight: 400; }
 .cm-hetu-table th { text-align: left; color: var(--t70); }
 .cm-hetu-hidden { display: none; }
+/* The place for a caret after a hidden marker, kept from making its line taller */
+.editor .cm-hetu-place + .cm-widgetBuffer { vertical-align: text-bottom; }
 .editor .cm-line.cm-hetu-line-h1 { font: 300 3rem/calc(2 * var(--R)) var(--hetu-font-title); letter-spacing: -.015em; padding-top: calc(2 * var(--R)); padding-bottom: calc(var(--R) / 2); }
 .editor .cm-line.cm-hetu-line-h2 { font: 300 2.25rem/calc(1.5 * var(--R)) var(--hetu-font-title); letter-spacing: -.015em; padding-top: calc(2 * var(--R)); padding-bottom: calc(var(--R) / 2); }
 .editor .cm-line.cm-hetu-line-h3 { font: 300 1.6667rem/var(--R) var(--hetu-font-title); letter-spacing: -.015em; padding-top: var(--R); padding-bottom: calc(var(--R) / 2); }

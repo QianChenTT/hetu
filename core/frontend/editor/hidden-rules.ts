@@ -4,7 +4,7 @@ import {
 } from '@codemirror/state'
 import { type DecorationSet, EditorView, type KeyBinding, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 import { markdownTakesHidden } from './list-marker.ts'
-import { blankedOut, blankHides, hullOf, near, type Piece, ruleOn, seenOn, type Spot, spotAt, widgetOn } from './hidden-text.ts'
+import { blankedOut, blankHides, hullOf, near, type Piece, ruleOn, seenOn, type Spot, spotAt, widgetOn, markerEnd, opensBlock } from './hidden-text.ts'
 import { besidePictures, withPictures } from './picture-deletes.ts'
 import { leaveQuote, likelyMarkers, quoteMarkers } from './quote.ts'
 import { isSeenEmpty, restAt, restIn, type Sets, spotOffHiddenLines, unseenLines, widgetIn } from './resting.ts'
@@ -518,6 +518,29 @@ const settler = ViewPlugin.define(view => {
   },
 })
 
+// A caret after a block's hidden marker put before it, for a command of CodeMirror's or markdown's that goes back from the
+// caret, which would stop inside the marker and be brought back or miss the list marker before it
+function beforeMarker(view: EditorView): boolean {
+  const { anchor, head, empty } = view.state.selection.main
+  const spot = spotAt(setsOf(view), head)
+  if (!view.compositionStarted && head > spot.from && opensBlock(view.state.doc, spot)) view.dispatch({ selection: { anchor: empty ? spot.from : anchor, head: spot.from } })
+  return false
+}
+
+// What text typed or composed over a selection from inside the hidden text after a block's marker takes, as the browser
+// would take the marker with it: with one stretch of text between hidden markers, that text, so it stays bold or a link, else
+// all but the block's marker. Null for any other selection
+function besideMarker(view: EditorView): Spot | null {
+  const { from, to } = view.state.selection.main
+  const sets = setsOf(view)
+  const start = spotAt(sets, from)
+  const end = spotAt(sets, to)
+  const marker = from < start.to && start.to < end.from ? markerEnd(view.state.doc, start) : null
+  if (marker === null) return null
+  const single = end.from < to && !near(sets, start.to, end.from).some(piece => !piece.widget && piece.from > start.to && piece.to < end.from)
+  return single ? { from: start.to, to: end.from } : { from: Math.max(from, marker), to }
+}
+
 // The selection made what goes with it, before an act of the browser's or CodeMirror's own that takes the selection away
 function narrowToTaken(view: EditorView, replaced: boolean): void {
   const range = view.state.selection.main
@@ -538,11 +561,15 @@ function carries(event: Event, view: EditorView): boolean {
 
 // Text typed over a selection of more than one line beside hidden text, put in here before the browser does, which joins the
 // lines in the page and drops the hidden text between them. Within one line the browser keeps an element's hidden markers
-// around what is typed over it, so that stays the browser's
+// around what is typed over it, so that stays the browser's, but for one from inside a block's marker
 function typesOver({ data }: InputEvent, view: EditorView): boolean {
   const { from, to } = view.state.selection.main
-  if (data === null || to <= view.state.doc.lineAt(from).to || near(setsOf(view), from, to).length === 0) return false
-  narrowToTaken(view, true)
+  if (data === null || near(setsOf(view), from, to).length === 0) return false
+  if (to <= view.state.doc.lineAt(from).to) {
+    const inside = besideMarker(view)
+    if (inside === null) return false
+    view.dispatch({ selection: { anchor: inside.from, head: inside.to } })
+  } else narrowToTaken(view, true)
   view.dispatch({ ...view.state.replaceSelection(data), scrollIntoView: true, userEvent: 'input.type' })
   return true
 }
@@ -578,7 +605,13 @@ const takes = EditorView.domEventHandlers({ beforeinput: replaces, paste: (_even
 
 // Before CodeMirror's own observer, which takes a selection over a line break away as a composition starts, and before the
 // browser puts the composed text in its place
-const composes = EditorView.domEventObservers({ compositionstart: (_event, view) => narrowToTaken(view, true) })
+const composes = EditorView.domEventObservers({
+  compositionstart(_event, view) {
+    narrowToTaken(view, true)
+    const inside = besideMarker(view)
+    if (inside !== null) view.dispatch({ selection: { anchor: inside.from, head: inside.to } })
+  },
+})
 
 // Enter moves the caret and lets the next binding, markdown's or CodeMirror's, break the line where it now is
 function breakHere(view: EditorView): boolean {
@@ -707,6 +740,10 @@ export const hiddenKeys: readonly KeyBinding[] = [
   { key: 'Mod-a', run: selectAll },
 ]
 
+// The keys CodeMirror takes to the start of the row as drawn. The others that go back start from the far side of hidden text
+// themselves or go to the line's start
+const toRowStart: readonly KeyBinding[] = [{ mac: 'Cmd-ArrowLeft' }, { key: 'Home' }].map(key => ({ ...key, run: beforeMarker, shift: beforeMarker }))
+
 // Text typed at a placed caret, outside an IME composition, goes where the caret was placed
 const typedHere = EditorView.inputHandler.of((view, from, to, text) => {
   const at = view.compositionStarted ? null : typedAt(view.state, setsOf(view), from, to)
@@ -721,7 +758,7 @@ export const hiddenRules: Extension = [
   typedHere,
   takes,
   composes,
-  Prec.highest(keymap.of([{ key: 'Enter', run: breakHere, shift: breakHere }, { mac: 'Ctrl-o', run: breakHere }, { key: 'Backspace', run: view => outOfQuote(view) || sparesMarkup(view) }])),
+  Prec.highest(keymap.of([{ key: 'Enter', run: breakHere, shift: breakHere }, { mac: 'Ctrl-o', run: breakHere }, { key: 'Backspace', run: view => beforeMarker(view) || outOfQuote(view) || sparesMarkup(view) }, ...toRowStart])),
   Prec.high(keymap.of(hiddenKeys)),
   settler,
 ]

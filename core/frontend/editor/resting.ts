@@ -1,6 +1,6 @@
 import type { EditorState } from '@codemirror/state'
 import type { DecorationSet } from '@codemirror/view'
-import { near, seenOn, type Spot, spotAt, widgetOn } from './hidden-text.ts'
+import { near, opensBlock, seenOn, type Spot, spotAt, widgetOn } from './hidden-text.ts'
 
 // Where a caret beside or in text plugins hid rests. hidden-rules.ts moves it there
 
@@ -53,10 +53,12 @@ export function spotOffHiddenLines(state: EditorState, sets: Sets, spot: Spot, u
 // and a widget opening the line when the spot starts its line, so typing at a heading's or an item's start stays in it.
 // Chromium puts typed text there too. Before a widget that takes in the line break above a line hidden whole, where after it
 // is that line. Always after a task's box, nested or quoted too, since text typed before it would end the task. On an empty
-// line before the hidden text that starts at it, so typing there stays out of the lines below
+// line before the hidden text that starts at it, so typing there stays out of the lines below. After the marker of a block
+// that opens an item's text or stands after spaces, where drawnOf makes a place for it
 export function restIn(state: EditorState, sets: Sets, spot: Spot): number {
   const task = near(sets, spot.to, spot.to).find(piece => piece.task && piece.from === spot.to)
   if (task !== undefined) return task.to
+  if (opensBlock(state.doc, spot)) return spot.to
   const first = state.doc.lineAt(spot.from)
   if (first.from !== spot.from || (first.length === 0 && first.to < spot.to)) return spot.from
   const widget = near(sets, spot.to, spot.to).find(piece => piece.widget && piece.from === spot.to && piece.to > piece.from)

@@ -1,5 +1,5 @@
 import { type Line, type Range, RangeSet, type Text } from '@codemirror/state'
-import { BlockWrapper, Decoration, type DecorationSet } from '@codemirror/view'
+import { BlockWrapper, Decoration, type DecorationSet, WidgetType } from '@codemirror/view'
 
 // The text plugins hide and their widgets, as the rules read them and as CodeMirror draws them. CodeMirror keeps ranges that
 // overlap in layers and draws them as elements one inside the other, going through both by recursion. A plugin's marks may
@@ -201,7 +201,7 @@ function indexed(layers: Layers, doc: Text | null, around: Around): Index {
 
 // The flat set that shows what a set of hidden ranges and widgets does
 export function drawnOf(set: DecorationSet): DecorationSet {
-  const { all, drawn } = indexOf(set)
+  const { all, drawn, doc, stretches } = indexOf(set)
   const out: Range<Decoration>[] = []
   const replaced: Spot[] = []
   for (const { placed: { from, to, range }, start } of drawn) {
@@ -219,6 +219,7 @@ export function drawnOf(set: DecorationSet): DecorationSet {
     }
     if (at < to) hide(at, to)
   }
+  if (doc !== null) for (const spot of stretches) if (opensBlock(doc, spot)) out.push(placeAfter.range(spot.to))
   return Decoration.set(out, true)
 }
 
@@ -278,6 +279,38 @@ export const blankHides = (sets: readonly DecorationSet[], line: Line): boolean 
 
 // Whether one does on a line on which the human sees nothing else
 export const blankedOut = (set: DecorationSet, line: Line): boolean => blankHides([set], line) && indexOf(set).showsNothing(line)
+
+// The marker of a heading, a quote or a code fence with only spaces, list markers and >s before it, by the line's text
+// alone. A caret there rests after it, so what is typed goes into the block and not before its marker, which would end it.
+// Code in backticks closed on its line is no fence, a fence alone with no list marker may be one that closes and a
+// heading's marker counts with the space after it
+const BEFORE_BLOCK = /^(?:[ \t>]|(?:[-+*]|\d{1,9}[.)])(?=[ \t]))*$/
+const BLOCK_MARKER = /(?:#{1,6}(?:[ \t]|$)|>|`{3,}(?=[^`]*$)|~{3,})/y
+const CLOSING_FENCE = /^[ \t>]*(?:`{3,}|~{3,})[ \t]*$/
+
+// Where such a marker ends, for a stretch of hidden text that doesn't start its line and starts with one, whole. Null for any
+// other
+export function markerEnd(doc: Text, { from, to }: Spot): number | null {
+  const line = doc.lineAt(from)
+  if (from === line.from || from === to || to > line.to || CLOSING_FENCE.test(line.text)) return null
+  BLOCK_MARKER.lastIndex = from - line.from
+  const end = from + (BLOCK_MARKER.exec(line.text)?.[0].length ?? 0)
+  return from < end && end <= to && BEFORE_BLOCK.test(line.text.slice(0, from - line.from)) ? end : null
+}
+export const opensBlock = (doc: Text, spot: Spot): boolean => markerEnd(doc, spot) !== null
+
+// A place in the page after such a marker, of no width. Hidden text takes none there, so Chromium holds the places before
+// and after it for one and types before it, an input method's text too. CodeMirror gives a widget the place a caret needs
+class Place extends WidgetType {
+  toDOM(): HTMLElement {
+    const place = document.createElement('span')
+    place.className = 'cm-hetu-place'
+    return place
+  }
+  override eq(): boolean { return true }
+  override ignoreEvent(): boolean { return false }
+}
+const placeAfter = Decoration.widget({ widget: new Place(), side: -1 })
 
 // The list markers a line opens with, in quotes or not, by its text alone
 const LIST_MARKERS = /^(?:[ \t>]*(?:[-+*]|\d{1,9}[.)])(?=[ \t]))+/
