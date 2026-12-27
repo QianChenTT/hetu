@@ -77,6 +77,8 @@ export type OpenNote = {
   // The draft that holds the tab's text on disk, its own or one just restored into it. No other tab deletes it while the
   // text is unsaved
   stored: Draft | null
+  // The paths it was moved from whose drafts are still under their keys, which the tab's next step moves on first
+  readonly left: string[]
   // The notice of the last save that was refused, as last told. A save that lands after ends it
   notSaved: SaveRefusedNotice | RefusedNotice | null
   // The notice of the last outside change, as last told
