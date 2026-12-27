@@ -113,9 +113,10 @@ export class CoreLink {
     return spend(this.budget, performance.now(), cost, PACE, BURST)
   }
 
-  // Which of a plugin's takes its turn: the first, but what its views wait for goes ahead of the checks of notes waiting
-  // before it, or they stay blank until each open note was checked. Never two turns running, so a plugin asking for frames
-  // without end still has its checks sent
+  // Which of a plugin's takes its turn: the first. When that is a check of a note, what its views wait for goes ahead of it
+  // and of all else waiting before it, or they stay blank until each open note was checked. Never two turns running, so a
+  // plugin asking for frames without end still has its checks sent. What it passes may be a frame gone, which only ends
+  // that URL's token in main once the frame is already out of the page
   private next(plugin: string, own: Turn[]): number {
     if (own[0]!.kind !== 'check' || this.viewed.has(plugin)) return 0
     return Math.max(0, own.findIndex(turn => turn.kind === 'view'))
