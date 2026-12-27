@@ -202,6 +202,6 @@ export abstract class DraftSpace {
   protected async setAside(key: string, drafts: readonly Draft[]): Promise<Reply> {
     const held = await this.keptAt(key, drafts[0]!.path)
     if (held === undefined) return refusedRead
-    return this.link.call('storage.set', { key, value: [...held, ...drafts].sort((a, b) => a.at - b.at) })
+    return this.link.call('storage.set', { key, value: [...held, ...drafts.filter(draft => !held.some(each => sameDraft(each, draft)))].sort((a, b) => a.at - b.at) })
   }
 }
