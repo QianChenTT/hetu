@@ -244,8 +244,7 @@ export class Notes extends DraftSpace {
   async save(instance: string): Promise<'saved' | 'stale' | 'locked' | 'refused' | 'gone'> {
     const note = this.opened.get(instance)
     if (note === undefined) return 'refused'
-    // Sent beside another it would name the version that one replaces and be refused as stale over hetu's own save. What
-    // is typed while it waits goes with it
+    // Beside another it would be refused as stale over hetu's own save. What is typed while it waits goes with it
     while (note.saving !== null) await this.sent.get(instance)
     clearTimeout(this.timers.get(instance))
     this.timers.delete(instance)
@@ -253,7 +252,7 @@ export class Notes extends DraftSpace {
       if (!note.dirty || await this.keep(note)) this.tellGone(note)
       return 'gone'
     }
-    const { reloads } = note
+    const [reloads, moves] = [note.reloads, this.moves.get(instance)]
     const written = await this.send(note)
     // A note that left its path while the save was on its way keeps its draft
     if (written.ok && note.gone) return 'gone'
@@ -267,12 +266,13 @@ export class Notes extends DraftSpace {
       return 'saved'
     }
     const code = written.refusal?.code ?? 'failed'
-    // A lock names no holder. A Reload since took the file's text, so the answer says nothing of what is in the tab
+    // A lock names no holder. A Reload since took the file's text, so the answer says nothing of what is in the tab. Nor
+    // does one about a path hetu moved the note from since, so the text is sent again to where the note is
     if (code === 'stale' || code === 'locked') {
       if (note.reloads !== reloads) return code
+      if (this.moves.get(instance) !== moves) return this.save(instance)
       if (code === 'locked') this.locked.add(instance)
-      // The notice says whether the text is kept as a draft, so a clean one is unsaved from now, and an outside save's
-      // replace held for the composition's end is dropped
+      // The notice says whether the text is kept, so a clean one is unsaved now. A replace held for composing is dropped
       this.replaceAfterComposing.release(instance)
       if (!note.dirty) this.changed(instance)
       const kept = await this.keep(note)
@@ -498,12 +498,12 @@ export class Notes extends DraftSpace {
     // It may be the text a save landed since replaced, hetu's own, so what the file holds now is asked
     if (this.reads.crossed(note.instance, sent)) return this.outside(path)
     if (note.dirty || note.saving !== null) {
-      // A clean text whose save is on its way is told unsaved too, so it is
-      if (!note.dirty) this.changed(note.instance)
       // Told now, so a replace held for an older version isn't told after it
       this.replaceAfterComposing.release(note.instance)
       note.told = read.version
-      return tellOutside(note, false, this.tell)
+      tellOutside(note, false, this.tell)
+      // A text whose save is on its way is told unsaved too, so it stays so once that save lands
+      return note.saving === null ? undefined : this.changed(note.instance)
     }
     const composing = this.editors.composing(note.instance)
     if (composing === null) return
