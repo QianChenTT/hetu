@@ -169,7 +169,7 @@ describe('a key that changes lines beside hidden ones', () => {
   it.each([
     ['a [li](http://u.v)b|', false], ['x **a**\u0301|', false], ['> **a**b|', false], ['x **ab|** y', false], ['ab|', true], ['**a** cd|', true], ['**a** c|d', true],
   ])('lets the browser swap in %s only with nothing hidden there: %s', async (given, left) => {
-    const it = await note(given.replace('|', ''), false)
+    const it = await note(given.replaceAll('|', ''), false)
     await it.answer(pluginShaped(it.text()))
     await it.put(given.indexOf('|'))
     expect(await it.tell('beforeinput', { inputType: 'insertTranspose' })).toBe(left)
