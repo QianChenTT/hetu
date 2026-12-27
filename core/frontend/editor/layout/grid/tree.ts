@@ -315,6 +315,28 @@ export function besideRun(node: Node, near: Key, joins: (part: Node) => boolean,
   }
 }
 
+// Put `what` along the smallest part that holds all these views, and along no more of it than the children that hold them and
+// those between
+export function besideSpan(node: Node, keys: readonly Key[], what: Key | Leaf, axis: Axis, first: boolean): Node {
+  const paths = keys.map(key => pathTo(node, key)).filter(path => path !== null)
+  const [lead] = paths
+  if (lead === undefined) return node
+  let depth = 0
+  while (depth < lead.length && paths.every(path => path[depth] === lead[depth])) depth++
+  const at = lead.slice(0, depth)
+  const part = splitAt(node, at)
+  if (part === null) return besideUp(node, keys[0]!, 0, what, axis, first)
+  const held = paths.map(path => path[depth]!)
+  const [from, to] = [Math.min(...held), Math.max(...held)]
+  if (part.axis === axis) return tidy(replacedAt(node, at, inserted(part, first ? from : to + 1, first ? from : to, fresh(what))))
+  const run = from === 0 && to === part.children.length - 1
+  const sizes = part.children.map((_, i) => sizeAt(part, i))
+  const spanned = run ? part : split(part.axis, part.children.slice(from, to + 1), sizes.slice(from, to + 1))
+  const joined = split(axis, first ? [fresh(what), spanned] : [spanned, fresh(what)])
+  const next = run ? joined : split(part.axis, [...part.children.slice(0, from), joined, ...part.children.slice(to + 1)], [...sizes.slice(0, from), null, ...sizes.slice(to + 1)])
+  return tidy(replacedAt(node, at, next))
+}
+
 // Put `key` as a column at the tree's left or right edge, spanning the whole height. In a row split it joins that row, else
 // the whole tree becomes the row's other child
 export function besideRoot(node: Node, key: Key, first: boolean): Node {
