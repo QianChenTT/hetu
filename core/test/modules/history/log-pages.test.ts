@@ -89,8 +89,8 @@ describe('a log over commits that changed only dot paths', () => {
 
   // history runs one call at a time, so a log that pages on past its deadline would hold every call behind it. The clock
   // stands still but for what a page takes, so the deadline passes inside the first page however slow the machine is. A
-  // commit, two commits planted with six plain git runs each and a log held 600 ms took up to 3.5 s on a shared Windows
-  // runner, hence the test's own limit
+  // commit, two commits planted with six plain git runs each and a log are slow on a shared Windows runner, seconds in all,
+  // hence the test's own limit
   it('stops paging once the call\'s deadline has passed and answers timeout', async () => {
     const history = await started(where)
     await commitOf(history, ['journal/b.md'], 'plain')
