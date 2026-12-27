@@ -4,7 +4,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import { type Logged, type Stamp, stampOf } from './log.ts'
 
 const WORKERS = 'hetu://workers/?for='
-// How often this process checks that it still runs, short beside the 10 s a plugin has to start
+// How often this process checks that it still runs, short beside the time a plugin has to start
 const BEAT_MS = 100
 
 export type Starts = {
@@ -65,7 +65,7 @@ export function lastLogged(records: readonly (Logged & { result?: string })[], i
 export type StartTime = { plugin: string, ms: number }
 
 // How long each plugin that started took from hetu's check of its files to its ready, among records, in log order. hetu
-// ends one that takes over its 10 s, so times near that say the machine was slow and times far below it that a plugin
+// ends one that takes over its readyMs, so times near that say the machine was slow and times far below it that a plugin
 // that never started was stuck
 export function startTimes(records: readonly (Logged & Stamp)[]): StartTime[] {
   const checked = new Map<string, number>()
