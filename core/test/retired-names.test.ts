@@ -35,10 +35,7 @@ export function hitsIn(file: string, source: string, names: readonly RetiredName
 
 export function allowedHit(hit: Hit, names: readonly RetiredName[] = retiredNames): boolean {
   const entry = names.find(({ name }) => name === hit.name)
-  return entry?.allowed.some(({ place, text }) => {
-    const here = place.endsWith('/') ? hit.file.startsWith(place) : hit.file === place
-    return here && (text === undefined || text === hit.text)
-  }) ?? false
+  return entry?.allowed.some(({ place }) => place.endsWith('/') ? hit.file.startsWith(place) : hit.file === place) ?? false
 }
 
 // What fails: each retired name found outside its allowed places, as file:line: text (the name, now what)
@@ -71,24 +68,15 @@ describe('retired names', () => {
       }
     }
   })
-
-  it('still finds each allowed exact text where it is listed, so a value moved or renamed takes its entry out', () => {
-    for (const { name, allowed } of retiredNames) {
-      for (const { place, text } of allowed) {
-        if (text === undefined) continue
-        const hits = hitsIn(place, readFileSync(path.join(repo, place), 'utf8')).filter(hit => hit.name === name && hit.text === text)
-        expect(hits.length, `${name}: ${text} in ${place}`).toBeGreaterThan(0)
-      }
-    }
-  })
 })
 
 describe('the retired names check itself', () => {
   const names = (source: string, file = 'core/backend/planted.ts') => hitsIn(file, source).map(hit => `${hit.name}: ${hit.text}`)
 
   it.each([
-    ["const cause = 'slot-on'", "slot: slot-on"],
-    ["if (cause === 'slot-off') return", "slot: slot-off"],
+    ["const cause = 'slot-on'", 'slot-on and slot-off: slot-on'],
+    ["if (cause === 'slot-off') return", 'slot-on and slot-off: slot-off'],
+    ["limit('floorBacklog')", 'floorBacklog: floorBacklog'],
     ['const slotOn = true', 'slot: slotOn'],
     ['policySlots.set(id, job)', 'slot: policySlots'],
     ['const jobSlot = jobs[0]', 'slot: jobSlot'],
@@ -155,15 +143,16 @@ describe('the retired names check itself', () => {
 
   it('reads a .tsx file', () => {
     expect(refused('core/frontend/trusted/planted.tsx', "const view = <p title=\"x\">{cause === 'slot-on' ? 'a' : null}</p>")).toEqual([
-      'core/frontend/trusted/planted.tsx:1: slot-on (retired slot, now policy job)',
+      'core/frontend/trusted/planted.tsx:1: slot-on (retired slot-on and slot-off, now policy-job-on)',
     ])
   })
 
-  it('allows a listed exact text only where it is listed and a layout slot near a policy word in a layout file', () => {
-    expect(refused('core/api/changes.ts', "export const classCauses = ['start', 'slot-on']")).toEqual([])
-    expect(refused('core/api/changes.ts', 'const slotOn = true')).toEqual(['core/api/changes.ts:1: slotOn (retired slot, now policy job)'])
-    expect(refused('core/backend/router/router.ts', "if (cause === 'slot-on') return")).toEqual(['core/backend/router/router.ts:1: slot-on (retired slot, now policy job)'])
+  it('refuses the old stored names everywhere and allows a layout slot near a policy word in a layout file', () => {
+    expect(refused('core/api/changes.ts', "export const classCauses = ['start', 'slot-on']")).toEqual(['core/api/changes.ts:1: slot-on (retired slot-on and slot-off, now policy-job-on)'])
+    expect(refused('core/backend/plugins-manager/classes.ts', "await this.classAll('slot-on')")).toEqual(['core/backend/plugins-manager/classes.ts:1: slot-on (retired slot-on and slot-off, now policy-job-on)'])
+    expect(refused('core/api/limits.ts', 'floorBacklog: 1000,')).toEqual(['core/api/limits.ts:1: floorBacklog (retired floorBacklog, now coreRecordBacklog)'])
     expect(refused('core/frontend/editor/layers.ts', '// a slot the gate never sees')).toEqual([])
+    expect(refused('core/frontend/editor/layers.ts', "if (cause === 'slot-on') return")).toEqual(['core/frontend/editor/layers.ts:1: slot-on (retired slot-on and slot-off, now policy-job-on)'])
     expect(refused('core/frontend/trusted/page.tsx', '// a slot the gate never sees')).toEqual(['core/frontend/trusted/page.tsx:1: slot the gate (retired slot, now policy job)'])
   })
 })

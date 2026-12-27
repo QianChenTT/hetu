@@ -16,7 +16,7 @@ function positive(value: unknown): number | undefined {
 // else core/api's, where the core's own modules and the door have a start time of their own. A window's own way never runs below the fixed value, so a value for all lowered by mistake can't lock
 // the trusted window out. The core-wide constants, the audit queue, the core record backlog and logFailMs, follow the
 // human either way
-const coreWide: ReadonlySet<LimitName> = new Set(['auditQueue', 'floorBacklog', 'logFailMs'])
+const coreWide: ReadonlySet<LimitName> = new Set(['auditQueue', 'coreRecordBacklog', 'logFailMs'])
 
 const coreParts: ReadonlySet<string | null> = new Set([...coreModuleIds, doorId])
 
