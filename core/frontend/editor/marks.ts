@@ -75,8 +75,8 @@ function widgetOf(mark: Extract<PluginMark, { kind: 'widget' }>): Decoration {
 }
 
 // The decoration a mark draws as, its range and whether it goes with the hidden ranges, or null for a mark reaching past
-// the end of doc, a task mark whose range is no task's in the tree, a table mark, drawn apart, or an image mark, not drawn yet. A line style's line start
-// is never past doc, since its mark is held to doc first
+// the end of doc, a task mark whose range is no task's in the tree, or a table or an image mark, drawn apart. A line style's
+// line start is never past doc, since its mark is held to doc first
 function decorationOf(mark: PluginMark, doc: Text, tree: Tree): { decoration: Decoration, from: number, to: number, hidden: boolean } | null {
   if (mark.kind === 'line') {
     if (mark.from > doc.length) return null

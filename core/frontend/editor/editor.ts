@@ -9,8 +9,12 @@ import type { Instance } from './bridge.ts'
 import { hiddenRules, hiddenText, placeCaret, selectAll } from './hidden-rules.ts'
 import { bareLine, drawnOf, hiddenRuns, runsDrawn } from './hidden-text.ts'
 import type { Rect } from './drag.ts'
+import { holdsCaret } from './spans.ts'
+import { type MarkedImage, markedImages, underImage } from './image.ts'
+import { drawImages, imageRules, type ImageUrl, noteMoved, notePathOf } from './image-widget.ts'
 import { lay } from './lay.ts'
 import { lineBelow } from './line-below.ts'
+import { drawnPictures } from './picture-deletes.ts'
 import { carryFrontmatter, markdownLinkAt, markdownSupport, PARSE_MS } from './markdown.ts'
 import { type MarkSet, MarkTurns, type NextFrame } from './mark-turns.ts'
 import { buried, drawMarks, hullsOf } from './marks.ts'
@@ -51,6 +55,8 @@ export type ViewHooks = {
   // The human's composition with an input method ended, once CodeMirror took its last change, and no other started, or
   // the view went: the plugins' edits held for the note go on
   releaseHeld(instance: string): void
+  // A URL for one load of a picture a plugin marked, null when its read doesn't reach it. No picture shows without it
+  imageUrl?: ImageUrl
 }
 
 // Which plugin made a change
@@ -60,12 +66,12 @@ const drawnLater = Annotation.define<true>()
 
 // hidden is every hidden range and widget, for the rules, shown what CodeMirror draws of them and runs the
 // long runs of lines hidden whole
-type Drawn = { marks: DecorationSet, hidden: DecorationSet, shown: DecorationSet, runs: RangeSet<BlockWrapper>, tables: DecorationSet }
-const none: Drawn = { marks: Decoration.none, hidden: Decoration.none, shown: Decoration.none, runs: RangeSet.empty, tables: Decoration.none }
+type Drawn = { marks: DecorationSet, hidden: DecorationSet, shown: DecorationSet, runs: RangeSet<BlockWrapper>, tables: DecorationSet, images: DecorationSet }
+const none: Drawn = { marks: Decoration.none, hidden: Decoration.none, shown: Decoration.none, runs: RangeSet.empty, tables: Decoration.none, images: Decoration.none }
 
 // The plugins' marks by owner and then by set, mapped through each change
 type Owned = ReadonlyMap<string, ReadonlyMap<string, readonly Mark[]>>
-const anyParsed = (owned: Owned) => [...owned.values()].some(sets => [...sets.values()].some(marks => marks.some(mark => mark.kind === 'task' || mark.kind === 'table')))
+const anyParsed = (owned: Owned) => [...owned.values()].some(sets => [...sets.values()].some(marks => marks.some(mark => mark.kind === 'task' || mark.kind === 'table' || mark.kind === 'image')))
 export const setMarks = StateEffect.define<MarkSet>()
 const clearMarks = StateEffect.define<string>()
 // Draws the marks edits left to be drawn, with none sent
@@ -111,11 +117,17 @@ function onTypedLine(before: boolean, tr: Transaction): boolean {
 
 // typed says the caret is on a line the human typed on. A hidden line has no place for a caret and the browser would put
 // the next key on another line, so its hidden ranges are left undrawn while nothing of it would be seen. parsed are those
-// the marks draw and the caret shows the Markdown of, drawnTables those of them drawn. owed says edits came since the marks
-// were drawn: owned and typed are right, what is drawn only moved with the text, and the rules for hidden text, whose caret
-// is settled after each edit, find none. Any transaction but another such edit draws them anew
-export const pluginMarks = StateField.define<{ owned: Owned, typed: boolean, shown: readonly Shown[], parsed: readonly Table[], drawnTables: readonly Table[], drawn: Drawn, owed: boolean }>({
-  create: () => ({ owned: new Map(), typed: false, shown: [], parsed: [], drawnTables: [], drawn: none, owed: false }),
+// the marks draw and the caret shows the Markdown of, drawnTables those of them drawn. images and drawnImages are the same of
+// pictures. owed says edits came since the marks were drawn: owned and typed are right, what is drawn only moved with the text,
+// and the rules for hidden text, whose caret is settled after each edit, find none. Any transaction but another such edit draws
+// them anew
+type Field = {
+  owned: Owned, typed: boolean, shown: readonly Shown[], parsed: readonly Table[], drawnTables: readonly Table[],
+  images: readonly MarkedImage[], drawnImages: readonly MarkedImage[], drawn: Drawn, owed: boolean
+}
+const same = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((one, i) => one === b[i])
+export const pluginMarks = StateField.define<Field>({
+  create: () => ({ owned: new Map(), typed: false, shown: [], parsed: [], drawnTables: [], images: [], drawnImages: [], drawn: none, owed: false }),
   update(value, tr) {
     let owned = value.owned
     let shown = value.shown
@@ -127,8 +139,12 @@ export const pluginMarks = StateField.define<{ owned: Owned, typed: boolean, sho
       moved = true
     }
     if (tr.annotation(drawnLater) === true) {
-      const { marks, shown: hides, runs, tables } = value.drawn
-      return { ...value, owned, shown, typed: onTypedLine(value.typed, tr), drawn: { marks: marks.map(tr.changes), hidden: Decoration.none, shown: hides.map(tr.changes), runs: runs.map(tr.changes), tables: tables.map(tr.changes) }, owed: true }
+      const { marks, shown: hides, runs, tables, images } = value.drawn
+      const drawnImages = value.drawnImages.map(image => ({ ...image, from: tr.changes.mapPos(image.from, 1), to: tr.changes.mapPos(image.to, -1) })).filter(image => image.from < image.to)
+      return {
+        ...value, owned, shown, drawnImages, typed: onTypedLine(value.typed, tr), owed: true,
+        drawn: { marks: marks.map(tr.changes), hidden: Decoration.none, shown: hides.map(tr.changes), runs: runs.map(tr.changes), tables: tables.map(tr.changes), images: images.map(tr.changes) },
+      }
     }
     for (const effect of tr.effects) {
       if (effect.is(setMarks)) {
@@ -148,7 +164,7 @@ export const pluginMarks = StateField.define<{ owned: Owned, typed: boolean, sho
       } else if (effect.is(reveal)) {
         shown = [...shown, ...effect.value.filter(one => !shown.some(had => sameShown(had, one)))]
         moved = true
-      }
+      } else if (effect.is(noteMoved)) moved = true
     }
     // An element is hidden again once no cursor is inside it, its edges included
     if (shown.length > 0 && (moved || tr.selection !== undefined)) {
@@ -162,34 +178,42 @@ export const pluginMarks = StateField.define<{ owned: Owned, typed: boolean, sho
     }
     const typed = onTypedLine(value.typed, tr)
     if (value.typed && !typed) moved = true
-    // A task or a table mark draws by the parse, which may reach further with no change
+    // A task, a table or an image mark draws by the parse, which may reach further with no change
     const tree = syntaxTree(tr.state)
     moved ||= tree !== syntaxTree(tr.startState) && anyParsed(owned)
     const parsed = moved ? tablesOf([...owned.values()].flatMap(sets => [...sets.values()].flat()), tr.newDoc, tree) : value.parsed
     const drawnTables = parsed.filter(table => !showsMarkdown(table, tr.newSelection, tr.newDoc.length))
-    if (!moved && drawnTables.length === value.drawnTables.length && drawnTables.every((table, i) => table === value.drawnTables[i])) return value
+    // By owner, since a picture shows only by the read of a plugin that marks it
+    const images = moved ? markedImages(new Map([...owned].map(([owner, sets]) => [owner, [...sets.values()].flat()])), tr.newDoc, tree, notePathOf(tr.state)) : value.images
+    const drawnImages = images.filter(image => !holdsCaret(image, tr.newSelection))
+    if (!moved && same(drawnTables, value.drawnTables) && same(drawnImages, value.drawnImages)) return value
     // A plugin's widget at a point inside its own hidden text is left out, as hidden text would take it off the screen
     const all = [...owned].flatMap(([owner, sets]) => {
       const flat = [...sets.values()].flat()
       const out = buried(flat)
-      return flat.filter(mark => !out.has(mark) && !covered(drawnTables, mark)
+      return flat.filter(mark => !out.has(mark) && !covered(drawnTables, mark) && !underImage(images, mark)
         && ((mark.kind !== 'hide' && mark.kind !== 'widget') || !shown.some(one => 'group' in one && one.owner === owner && one.group === mark.group))
         && (mark.kind !== 'task' || !shown.some(one => 'from' in one && one.from <= mark.from && one.to >= mark.to)))
         // Two plugins' groups of one name are two elements, and a plugin's rule shows nothing of another's hidden text
         .map(mark => ({ ...mark, owner, ...'group' in mark && mark.group !== undefined ? { group: `${owner} ${mark.group}` } : {} }))
     })
-    if (all.length === 0) return { owned, typed, shown, parsed, drawnTables, drawn: none, owed: false }
+    if (all.length === 0) return { owned, typed, shown, parsed, drawnTables, images, drawnImages, drawn: none, owed: false }
     const { marks, hidden } = drawMarks(all, tr.newDoc, tree)
     const left = typed ? bareLine(hidden, tr.newDoc.lineAt(tr.newSelection.main.head)) : hidden
-    return { owned, typed, shown, parsed, drawnTables, drawn: { marks, hidden: left, shown: drawnOf(left), runs: hiddenRuns(left, tr.newDoc), tables: drawTables(drawnTables) }, owed: false }
+    return {
+      owned, typed, shown, parsed, drawnTables, images, drawnImages, owed: false,
+      drawn: { marks, hidden: left, shown: drawnOf(left), runs: hiddenRuns(left, tr.newDoc), tables: drawTables(drawnTables), images: drawImages(drawnImages, tr.newDoc) },
+    }
   },
   // The drawer's rules for hidden text read the hidden ranges, so no plugin's are atomic
   provide: field => [
     hiddenText.of(view => view.state.field(field).drawn.hidden),
+    drawnPictures.of(state => state.field(field).drawnImages),
     EditorView.decorations.from(field, value => value.drawn.marks),
     EditorView.decorations.from(field, value => value.drawn.shown),
     EditorView.blockWrappers.of(view => runsDrawn(view.state.field(field).drawn.runs, view.viewport)),
     EditorView.decorations.from(field, value => value.drawn.tables),
+    EditorView.decorations.from(field, value => value.drawn.images),
   ],
 })
 
@@ -210,8 +234,8 @@ function altClick(view: EditorView, event: MouseEvent): boolean {
   return true
 }
 
-// The plugins whose hidden ranges or widgets a change removes text from, in the text before it. None for a task or a table
-// mark, whose drawing is hetu's and stands for the text it covers
+// The plugins whose hidden ranges or widgets a change removes text from, in the text before it. None for a task, a table
+// or an image mark, whose drawing is hetu's and stands for the text it covers
 export function hiddenBy(owned: Owned, changes: ChangeSet): string[] {
   const owners: string[] = []
   for (const [owner, sets] of owned) {
@@ -331,6 +355,7 @@ export class EditorViews implements Editors {
           taskClicks(),
           taskLabels(),
           tableRules(tablesDrawn),
+          imageRules(path, this.hooks.imageUrl, state => state.field(pluginMarks).drawnImages),
           // A click into a note another slot shows makes it the current one
           EditorView.domEventHandlers({
             focus: () => {
@@ -448,10 +473,11 @@ export class EditorViews implements Editors {
   }
 
   moved(id: string, path: string): void {
-    const instance = this.open.get(id)?.instance
-    if (instance === undefined) return
-    instance.path = path
-    this.hooks.moved?.(instance)
+    const open = this.open.get(id)
+    if (open === undefined) return
+    open.instance.path = path
+    this.hooks.moved?.(open.instance)
+    open.view.dispatch({ effects: noteMoved.of(path) })
   }
 
   destroy(id: string): void {

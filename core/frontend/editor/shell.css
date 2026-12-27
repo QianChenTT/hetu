@@ -109,10 +109,10 @@ body { display: flex; flex-direction: column; }
   --hetu-color-editor-fg: var(--hetu-color-fg);
   --hetu-color-editor-link: var(--hetu-color-fg);
   --hetu-color-selection: #333333;
-  --hetu-font-ui: IBM Plex Mono, ui-monospace, Consolas, Microsoft YaHei, PingFang SC, monospace;
-  --hetu-font-editor: IBM Plex Mono, ui-monospace, Consolas, Microsoft YaHei, PingFang SC, monospace;
+  --hetu-font-ui: IBM Plex Mono, ui-monospace, Consolas, Menlo, Microsoft YaHei, PingFang SC, monospace;
+  --hetu-font-editor: IBM Plex Mono, ui-monospace, Consolas, Menlo, Microsoft YaHei, PingFang SC, monospace;
   --hetu-font-title: Newsreader, Georgia, serif;
-  --hetu-font-mono: IBM Plex Mono, ui-monospace, Consolas, Microsoft YaHei, PingFang SC, monospace;
+  --hetu-font-mono: IBM Plex Mono, ui-monospace, Consolas, Menlo, Microsoft YaHei, PingFang SC, monospace;
   --hetu-font-size: 12px;
   --hetu-space: 8px;
   --hetu-radius: 0;

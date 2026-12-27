@@ -302,8 +302,8 @@ describe('edits sent faster than frames come', () => {
 
   // What CodeMirror draws and the rules read, less the names of the groups
   const drawnOn = (view: EditorView) => {
-    const { marks, hidden, shown, tables } = view.state.field(pluginMarks).drawn
-    return [marks, hidden, shown, tables].map(set => {
+    const { marks, hidden, shown, tables, images } = view.state.field(pluginMarks).drawn
+    return [marks, hidden, shown, tables, images].map(set => {
       const out: string[] = []
       set.between(0, view.state.doc.length, (from, to, { spec }) => void out.push(`${from}-${to} ${spec.class ?? spec.widget?.constructor.name ?? 'replaced'}`))
       return out
@@ -350,8 +350,9 @@ describe('edits sent faster than frames come', () => {
   })
 
   it('end up drawn as with a frame after each, whatever they change', async () => {
-    const text = '- [ ] do *it*\n\n## Hi **yo**\n\n> qu\n> `c`\n\n| a | b |\n|---|---|\n| c | d |\n\n---\n\nTi\n==='
-    const marks: Mark[] = [...pluginShaped(text), { kind: 'task', from: 2, to: 5 }, { kind: 'table', from: text.indexOf('| a'), to: text.indexOf('\n\n---') }]
+    const text = '- [ ] do *it*\n\n## Hi **yo**\n\n> qu\n> `c`\n\n| a | b |\n|---|---|\n| c | d |\n\n---\n\nsee ![a](x.png) on\n\nTi\n==='
+    const picture = text.indexOf('![a]')
+    const marks: Mark[] = [...pluginShaped(text).filter(mark => mark.from < picture || mark.from > picture + 11), { kind: 'image', from: picture, to: picture + 11 }, { kind: 'task', from: 2, to: 5 }, { kind: 'table', from: text.indexOf('| a'), to: text.indexOf('\n\n---') }]
     let seed = 7
     const random = (below: number) => (seed = seed * 48271 % 2147483647) % below
     for (let round = 0; round < 60; round++) {
@@ -376,6 +377,21 @@ describe('edits sent faster than frames come', () => {
       expect(drawnOn(view), `round ${round}`).toEqual(drawnOn(viewOf('n2')))
       for (const id of views.ids()) views.destroy(id)
     }
+  })
+
+  it('move a drawn picture with its text, and a key takes it whole where it stands by then', async () => {
+    const text = 'ab ![a](x.png) cd'
+    const { plugin, view } = await windowOf({ n1: text })
+    const alpha = plugin('alpha')
+    await alpha.marks([{ kind: 'image', from: 3, to: 14 }])
+    view.dispatch({ selection: { anchor: 15 } })
+    await settle()
+    sendEdits(alpha, text, 3)
+    await settle()
+    const { owed, drawnImages } = view.state.field(pluginMarks)
+    expect([owed, drawnImages.map(({ from, to }) => [from, to]), drawnOn(view)[4]]).toEqual([true, [[6, 17]], ['6-17 ImageWidget']])
+    view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', ctrlKey: true, bubbles: true, cancelable: true }))
+    expect(view.state.doc.toString()).toBe('xxxab cd')
   })
 
   // A note with the caret at a place and marks drawn, then two edits before the next frame

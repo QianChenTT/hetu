@@ -5,6 +5,7 @@ import {
 import { type DecorationSet, EditorView, type KeyBinding, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 import { markdownTakesHidden } from './list-marker.ts'
 import { blankedOut, blankHides, hullOf, near, type Piece, ruleOn, seenOn, type Spot, spotAt, widgetOn } from './hidden-text.ts'
+import { besidePictures, withPictures } from './picture-deletes.ts'
 import { leaveQuote, likelyMarkers, quoteMarkers } from './quote.ts'
 import { afterRowDelete, bracketFrom, byCharacter, byElement, byWord, extendedTo, isForward, rowEnd, turnedTo, type KeyStep, type Step } from './steps.ts'
 import { aimsItself, type Delete, deleteOf, linesOf, replacedOn } from './unbound-deletes.ts'
@@ -441,7 +442,7 @@ export function remove(state: EditorState, sets: Sets, forward: boolean): Transa
       const at = forward ? spot.to : spot.from
       const other = charFrom(state, sets, at, forward)
       if (joinsHiddenLine(state, sets, at, other)) return null
-      span = { from: Math.min(at, other), to: Math.max(at, other) }
+      span = besidePictures(state, at, other)
     }
   }
   if (span.from >= span.to) return null
@@ -471,8 +472,8 @@ export function beforeBreak(state: EditorState, sets: Sets): TransactionSpec | n
 }
 
 // A delete of more than a character at the caret: a word, the rest of the line, or the text up to a place given, which is where
-// the caret's row ends. It starts past the hidden text beside the caret and leaves hidden text on its way. With nothing left to
-// take that way it takes the line break at the line's edge and one character at a row's. Null beside a line hidden whole
+// the caret's row ends. It starts past the hidden text beside the caret, leaves such text on its way and takes a drawn picture
+// whole. With nothing to take there it takes the line's break at its edge, a character at a row's. Null beside a line hidden whole
 export function removeTo(state: EditorState, sets: Sets, forward: boolean, reach: 'word' | 'line' | number): TransactionSpec | null {
   if (!state.selection.main.empty) return remove(state, sets, forward)
   const spot = spotAt(sets, state.selection.main.head)
@@ -497,7 +498,7 @@ export function removeTo(state: EditorState, sets: Sets, forward: boolean, reach
     spans.push({ from: Math.min(at, other), to: Math.max(at, other) })
   }
   const changes: { from: number, to: number }[] = []
-  for (const { from, to } of spans) {
+  for (const { from, to } of spans.map(span => withPictures(state, span))) {
     let at = from
     for (const piece of near(sets, from, to).filter(one => !one.widget).sort((a, b) => a.from - b.from)) {
       if (piece.from > at) changes.push({ from: at, to: Math.min(piece.from, to) })

@@ -72,8 +72,8 @@ export class CoreLink {
     return answered
   }
 
-  // Room for work a plugin causes that makes about cost calls which look like the human's, as opening a note does. False
-  // when too much of the plugin's waits already
+  // Room for work a plugin or a start causes that makes about cost calls which look like the human's, as opening a note
+  // does. False when too much of that one's waits already
   turn(plugin: string, cost: number): Promise<boolean> {
     return new Promise(resolve => this.paced(plugin, { open: true, cost, go: () => resolve(true), refuse: () => resolve(false) }))
   }
