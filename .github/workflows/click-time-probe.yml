@@ -1,0 +1,30 @@
+name: Click time probe
+
+on:
+  push:
+    branches: [ep88-10-click-time-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: node node_modules/electron/install.js
+      - if: runner.os == 'macOS'
+        run: swiftc -O probe/post.swift -o probe/post
+      - run: npx electron probe/main.cjs
+        shell: bash

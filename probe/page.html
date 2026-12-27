@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><title>click time</title><body style="margin:0;background:#ddd"><button autofocus style="width:100vw;height:100vh">press here</button>
+<script>
+const { ipcRenderer } = require('electron')
+for (const type of ['pointerdown', 'keydown']) addEventListener(type, event => {
+  ipcRenderer.send('got', { type, trusted: event.isTrusted, stamp: performance.timeOrigin + event.timeStamp, now: performance.timeOrigin + performance.now() })
+}, true)
+ipcRenderer.on('stick', (_event, until) => { while (Date.now() < until) { /* the page does nothing else */ } })
+</script>
