@@ -4790,6 +4790,46 @@ describe('an offer answered while a Reload looks for the next one', () => {
     return { ...window, instance, up, press, answered, offered: () => notes.opened.get(instance)!.draft?.text ?? null }
   }
 
+  it('deletes the draft discarded as the note went before the look of a Reload began', async () => {
+    const { notes, views, store, clock, core, files, space } = started()
+    const instance = await notes.open('a.md')
+    const type = (text: string) => {
+      views.type(instance, text)
+      clock.at++
+      notes.changed(instance)
+    }
+    type('older')
+    await notes.reload(instance)
+    await settled()
+    // The Reload's look waits behind a write of the same text held on its way, and the note goes meanwhile
+    const reading = heldRead(core)
+    const reloaded = notes.reload(instance)
+    await settled()
+    type('newer')
+    void notes.keepAll()
+    await settled()
+    const set = core.answers['storage.set']!
+    const gate = Promise.withResolvers<void>()
+    core.answers['storage.set'] = async (args, sent) => {
+      await gate.promise
+      return set(args, sent)
+    }
+    void notes.keepAll()
+    await settled()
+    reading()
+    await settled()
+    files.delete('a.md')
+    core.event('luoshu.changed', 'a.md')
+    await settled()
+    expect(notes.opened.get(instance)).toMatchObject({ gone: true, dirty: false, draft: { text: 'older' } })
+    store.dropNotice(instance)
+    void notes.discard(instance)
+    gate.resolve()
+    await reloaded
+    await settled()
+    expect(textsIn(space)).toEqual(['newer'])
+  })
+
   it('leaves no notice of the one draft discarded, nor anything a Restore brings back', async () => {
     const { views, space, instance, up, press, answered, offered } = await looking('older')
     press('discard')
