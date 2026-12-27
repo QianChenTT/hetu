@@ -94,12 +94,13 @@ export const changeJson = z.array(z.union([position, z.tuple([position], z.strin
 export type ChangeJson = z.infer<typeof changeJson>
 
 // Whether a binding's key is refused as one that types: any key with no modifier or Shift alone, or a character or a dead
-// key with Alt, alone or with Shift, which types @ [ { and accents on macOS on many layouts
+// key with Alt, alone or with Shift, which types @ [ { and accents on macOS on many layouts. Ctrl beside
+// that Alt changes nothing, as Control+Option types there too, 1 on a US layout and @ on a German one
 function typesCharacter(spec: string): boolean {
   const mods = spec.split(/-(?!$)/)
   const name = mods.pop() ?? ''
-  const character = name.length === 1 || name === 'Dead'
-  return mods.every(mod => mod === 'Shift' || (mod === 'Alt' && character))
+  const character = mods.includes('Alt') && (name.length === 1 || name === 'Dead')
+  return mods.every(mod => mod === 'Shift' || (character && (mod === 'Alt' || mod === 'Ctrl')))
 }
 
 // A key as CodeMirror names one: up to four modifiers, then one printable character or a named key. No binding holds one
