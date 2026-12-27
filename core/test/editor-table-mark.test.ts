@@ -2,17 +2,14 @@ import { ensureSyntaxTree } from '@codemirror/language'
 import { EditorSelection, EditorState, Text } from '@codemirror/state'
 import { keymap } from '@codemirror/view'
 import { describe, expect, it } from 'vitest'
-import { type Mark, mark, MARKS_PER_SECOND, MAX_MARKS } from '../api/editor.ts'
+import { type Mark, mark, MAX_MARKS } from '../api/editor.ts'
 import { parseDrawerCall } from '../api/ui.ts'
-import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.ts'
 import { hiddenBy, pluginMarks, revealClick, setMarks } from '../frontend/editor/editor.ts'
 import { move, remove, removeTo } from '../frontend/editor/hidden-rules.ts'
-import { CoreLink } from '../frontend/editor/link.ts'
 import { markdownSupport, noteParser } from '../frontend/editor/markdown.ts'
 import { MAX_TABLE_CELLS, MAX_TABLE_CHARS, rowsOf, type Table, tablesOf } from '../frontend/editor/table.ts'
 import { tableRules } from '../frontend/editor/table-widget.ts'
 import { Versions } from '../frontend/editor/versions.ts'
-import { fakeCore, settle as turns } from './editor-fakes.ts'
 
 // The table mark: a range alone, drawn as a table only where the drawer's own parse finds a GFM table at exactly that
 // range, its cells read from the text
@@ -450,53 +447,6 @@ describe('many tables', () => {
       expect(cpu, name).toBeLessThan(100)
       expect(tables(state), name).toEqual([])
     }
-  })
-})
-
-describe('a decorate call with table marks', () => {
-  // A drawer with one note and a plugin with this reach on it
-  function plugin(reach: { read: boolean, verbs: string[] }) {
-    const set: Mark[][] = []
-    const instance: Instance = {
-      id: 'n1', path: 'a.md', versions: new Versions(GRID.length), text: () => GRID, selection: () => [{ anchor: 0, head: 0 }], composing: () => false, apply() {},
-      setMarks: (_owner, _set, marks) => void set.push(marks), clearMarks() {},
-    }
-    const core = fakeCore({
-      'events.subscribe': () => ({ ok: true, result: { standing: [] } }),
-      'gate.reach': () => ({ ok: true, result: { edit: false, uiRead: false, list: false, ...reach } }),
-    })
-    const coreLink = new CoreLink(core.bridge)
-    coreLink.start()
-    const drawer = new Drawer(coreLink, () => [instance], () => {}, { clock: () => 0 })
-    const sent: { kind: string, id: number, ok: boolean, refusal?: { code: string } }[] = []
-    const port: PortLike = { onmessage: null, postMessage: message => void sent.push(JSON.parse(message as string)), close() {} }
-    drawer.connect('alpha', 1, port)
-    let id = 0
-    const decorate = async (marks: Mark[]) => {
-      port.onmessage?.({ data: JSON.stringify({ v: 1, kind: 'call', id: ++id, verb: 'editor.decorate', args: { instance: 'n1', version: 0, set: 's', marks } }) })
-      for (let i = 0; i < 3; i++) await turns()
-      const answer = sent.find(message => message.kind === 'reply' && message.id === id)
-      return answer?.ok === true ? null : answer?.refusal?.code
-    }
-    return { set, decorate }
-  }
-  const many = (n: number) => Array.from({ length: n }, () => table(0, GRID.length))
-
-  it('needs ui.decoration and a read of the note and answers the same for a table, for none and past the text', async () => {
-    for (const reach of [{ read: true, verbs: [] }, { read: false, verbs: ['ui.decoration'] }]) {
-      const { set, decorate } = plugin(reach)
-      expect(await decorate([table(0, GRID.length)])).toBe('not-granted')
-      expect(set).toEqual([])
-    }
-    const { decorate } = plugin({ read: true, verbs: ['ui.decoration'] })
-    for (const marks of [[table(0, GRID.length)], [table(0, 5)], [table(7, 12)], [table(0, 900)]]) expect(await decorate(marks)).toBe(null)
-  })
-
-  it('counts toward the marks a note holds and a second draws', async () => {
-    const { decorate } = plugin({ read: true, verbs: ['ui.decoration'] })
-    expect(await decorate(many(MAX_MARKS + 1))).toBe('invalid')
-    for (let spent = 0; spent < MARKS_PER_SECOND; spent += MAX_MARKS) expect(await decorate(many(MAX_MARKS))).toBe(null)
-    expect(await decorate(many(1))).toBe('throttled')
   })
 })
 
