@@ -4,7 +4,7 @@ import {
 } from '@codemirror/state'
 import { type DecorationSet, EditorView, type KeyBinding, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 import { markdownTakesHidden } from './list-marker.ts'
-import { blankedOut, hullOf, near, type Piece, ruleOn, seenOn, type Spot, spotAt, widgetOn } from './hidden-text.ts'
+import { blankedOut, blankHides, hullOf, near, type Piece, ruleOn, seenOn, type Spot, spotAt, widgetOn } from './hidden-text.ts'
 import { leaveQuote, likelyMarkers, quoteMarkers } from './quote.ts'
 import { bracketFrom, byCharacter, byElement, byWord, extendedTo, isForward, turnedTo, type KeyStep, type Step } from './steps.ts'
 import { aimsItself, type Delete, deleteOf, linesOf, replacedOn } from './unbound-deletes.ts'
@@ -430,9 +430,9 @@ export function remove(state: EditorState, sets: Sets, forward: boolean): Transa
   if (span === null) {
     const spot = spotAt(sets, range.head)
     const line = state.doc.lineAt(spot.from)
-    if (line.length > 0 && spot.from === line.from && spot.to === line.to) {
+    if (line.length > 0 && spot.from === line.from && spot.to === line.to && !blankHides(sets, line)) {
       // The caret's own line with all its text hidden goes whole with one line break. The caret is on one a widget draws on
-      // or one in a note hidden whole
+      // or one in a note hidden whole. Text under a blank widget stays, as nothing tells the human it is there
       const after = forward ? line.to < state.doc.length : line.from === 0
       const beside = after ? line.to + 1 : line.from - 1
       if (beside >= 0 && beside <= state.doc.length && lineHidden(state, sets, beside)) return null
