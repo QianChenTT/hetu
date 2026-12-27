@@ -33,11 +33,7 @@ const dragged = (anchor: number, head: number) => async (made: Note) => {
   made.view.dispatch({ selection: { anchor, head }, userEvent: 'select.pointer' })
   await made.range(made.view.state.selection.main.anchor, made.view.state.selection.main.head)
 }
-// The Edit menu's Select all: the browser says a selection starts in the note itself, then CodeMirror reads what it selected
-const fromMenu = (from: number, to: number) => async (made: Note) => {
-  await made.tell('selectstart')
-  await made.range(from, to)
-}
+const fromMenu = (made: Note) => made.pick('selectAll')
 const selected = ({ view: { state } }: Note) => state.sliceDoc(state.selection.main.from, state.selection.main.to)
 
 // Every act that takes a selection away, with what it puts in its place
@@ -167,7 +163,7 @@ describe("a selection beside the footnotes' definitions", () => {
 
   it.each([
     ['its key', pressed({ key: 'a', metaKey: true })],
-    ['the menu', fromMenu(0, FOOTNOTES.length)],
+    ['the menu', fromMenu],
   ])('empties the note by Select all from %s with every act', async (_from, select) => {
     for (const [name, [act, put]] of acts) {
       const made = await marked(FOOTNOTES, [block(7, FOOTNOTES.length)])
@@ -196,45 +192,23 @@ describe('Select all', () => {
     expect(selected(changed)).toBe('six two')
   })
 
-  it('from the menu takes a line hidden at the start too, where the browser starts past it', async () => {
+  it('from the menu takes a line hidden at the start too', async () => {
     const text = `***\n${FOOTNOTES}`
     const made = await marked(text, [{ kind: 'hide', from: 0, to: 3 }, block(11, text.length)])
-    await fromMenu(4, text.length)(made)
+    await fromMenu(made)
     expect(selected(made)).toBe(text)
   })
 
-  it('is no selection by hand after a right click below the text, and none the browser starts in a line', async () => {
-    const clicked = await beside()
-    await clicked.tell('selectstart')
-    await clicked.put(7)
-    // Past the 100 ms hidden-rules.ts gives a Select all from the menu to arrive in
-    await new Promise(resolve => setTimeout(resolve, 150))
-    await byHand(clicked)
-    expect(selected(clicked)).toBe(LINE)
-    // What the human does next is no part of a Select all from the menu, however soon
-    for (const next of ['mousedown', 'keydown']) {
-      const acted = await beside()
-      await acted.tell('selectstart')
-      await acted.tell(next)
-      await byHand(acted)
-      expect(selected(acted), next).toBe(LINE)
+  // The browser tells the note so at a right click below the text and a screen reader's selection too
+  it('is no selection the page made, whatever the browser says of where it starts', async () => {
+    for (const target of ['.cm-content', '.cm-line']) {
+      for (const [from, to, seen] of [[0, FOOTNOTES.length, LINE], [4, FOOTNOTES.length, 'two'], [0, 3, 'one']] as const) {
+        const made = await beside()
+        made.view.dom.querySelector(target)!.dispatchEvent(new Event('selectstart', { bubbles: true }))
+        await made.range(from, to)
+        expect(selected(made), `${target} ${from} to ${to}`).toBe(seen)
+      }
     }
-    const inLine = await beside()
-    inLine.view.contentDOM.querySelector('.cm-line')!.dispatchEvent(new Event('selectstart', { bubbles: true }))
-    await byHand(inLine)
-    expect(selected(inLine)).toBe(LINE)
-  })
-
-  it('from the menu is none for a selection of a part, or for a caret in a note hidden whole', async () => {
-    for (const [from, to, seen] of [[4, FOOTNOTES.length, 'two'], [0, 3, 'one']] as const) {
-      const made = await beside()
-      await fromMenu(from, to)(made)
-      expect(selected(made)).toBe(seen)
-    }
-    const hidden = await marked('***', [{ kind: 'hide', from: 0, to: 3 }])
-    await hidden.tell('selectstart')
-    await hidden.put(3)
-    expect(selected(hidden)).toBe('')
   })
 })
 
