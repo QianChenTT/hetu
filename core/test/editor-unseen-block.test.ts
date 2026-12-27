@@ -9,6 +9,11 @@ import { editorOn, pluginShaped } from './hidden-view.ts'
 // removes it (EP-19.25). The marks go through the check of a plugin's call, on a real view
 
 const { note } = await editorOn('mac')
+// After the platform is set, which CodeMirror reads as it loads
+const { undo } = await import('@codemirror/commands')
+const { pluginMarks } = await import('../frontend/editor/editor.ts')
+const { remove } = await import('../frontend/editor/hidden-rules.ts')
+const { EditorView } = await import('@codemirror/view')
 type Note = Awaited<ReturnType<typeof note>>
 
 function sent(marks: Mark[]): Mark[] {
@@ -328,8 +333,6 @@ describe('what a selection takes as before', () => {
   it('a hidden block between text on both sides', async () => {
     const text = `${FOOTNOTES}\nend`
     expect(await after(text, [block(7, FOOTNOTES.length)], 4, text.length - 1)).toEqual([`two${DEFINITIONS}\nen`, 'one d'])
-    expect(await after(CODE, pluginShaped(CODE), END - 1, AFTER + 1)).toEqual(['e\n```\na', 'top\n```js\ncodfter'])
-    expect(await after(CODE, pluginShaped(CODE), END, AFTER)).toEqual(['\n```\n', 'top\n```js\ncodeafter'])
   })
 
   it('an element held whole, with its markers', async () => {
@@ -383,7 +386,7 @@ describe('a selection that goes past a hidden line by its line break alone', () 
     }
   })
 
-  it('takes a hidden line as before when it is part of what is seen, or both of the lines beside it are joined', async () => {
+  it('takes a hidden line as before when it is part of what is seen', async () => {
     const took = async (text: string, from: number, to: number, own = pluginShaped(text)) => {
       const made = await marked(text, own)
       await dragged(from, to)(made)
@@ -399,8 +402,6 @@ describe('a selection that goes past a hidden line by its line break alone', () 
     expect(await took('> Title\n> ===\n> body', 0, 14)).toBe('> > body')
     expect(await took(FENCED, 0, 20)).toBe('end')
     expect(await took(FENCED, 4, 20)).toBe('textend')
-    expect(await took(FENCED, 0, 12)).toBe('ode\n```\nend')
-    expect(await took(FENCED, 4, 11)).toBe('textcode\n```\nend')
   })
 
   it("leaves another plugin's hidden line, whatever is drawn on it", async () => {
@@ -456,6 +457,307 @@ describe('a selection that goes past a hidden line by its line break alone', () 
       await made.answer(sent(pluginShaped(made.text())))
       await made.input('Z')
       expect(made.text()).toBe(then)
+    }
+  })
+})
+
+// A code block hides two fences, so a delete that took one would turn the rest of the note into code or code into text (EP-19.75)
+describe('a selection over a hidden line of a block it holds only a part of', () => {
+  const FENCED = 'text\n```js\ncode\n```\nend'
+  const TWO = '```js\nab\n```\nmid\n~~~\ncd\n~~~\nend'
+  // What it reaches from and to, what is left with put in its place, null for nothing, and what a cut or a drag carries
+  type Half = [string, text: string, from: number, to: number, left: (put: string | null) => string, carried: string]
+  const line = (put: string | null) => (put === null ? '' : `${put}\n`)
+  const HALVES: Half[] = [
+    ['text above into the code', FENCED, 2, 13, put => `te${put ?? ''}\n\`\`\`js\nde\n\`\`\`\nend`, 'xt\nco'],
+    ['the whole line above into the code', FENCED, 0, 13, put => `${line(put)}\`\`\`js\nde\n\`\`\`\nend`, 'text\nco'],
+    ['the code into the text below', FENCED, 13, 22, put => `text\n\`\`\`js\nco${put ?? ''}\n\`\`\`\nd`, 'de\nen'],
+    ['the code into the text below, to its end', FENCED, 11, 23, put => `text\n\`\`\`js\n${line(put)}\`\`\`\n`, 'code\nend'],
+    ['the end of the code into the text below', FENCED, 15, 22, put => `text\n\`\`\`js\ncode\n\`\`\`\n${put ?? ''}d`, 'en'],
+    ['one block into another over a line', TWO, 7, 22, put => `\`\`\`js\na${put ?? ''}\n\`\`\`\n~~~\nd\n~~~\nend`, 'b\nmid\nc'],
+    ['one block into another over an empty line', TWO.replace('mid', ''), 7, 19, put => `\`\`\`js\na${put ?? ''}\n\`\`\`\n~~~\nd\n~~~\nend`, 'b\n\nc'],
+    ['one block to the start of another', TWO, 7, 21, put => `\`\`\`js\na${put ?? ''}\n\`\`\`\n~~~\ncd\n~~~\nend`, 'b\nmid'],
+    ['a block held whole and a part of the next', `text\n${TWO}`, 2, 27, put => `te${put ?? ''}\n~~~\nd\n~~~\nend`, 'xt\n```js\nab\n```\nmid\nc'],
+    ['a part of a title and the text below', 'Title\n===\nbody', 2, 12, put => `Ti${put ?? ''}\n===\ndy`, 'tle\nbo'],
+    ['a quote into the code in it, whose marker stays', '> qu\n> ```\n> co\n> ```\n> rs', 3, 14, put => `> q${put ?? ''}\n> \`\`\`\n> o\n> \`\`\`\n> rs`, 'u\nc'],
+    ['the end of a block over an empty line into the next', TWO.replace('mid', ''), 8, 20, put => `\`\`\`js\nab\n\`\`\`\n${line(put)}~~~\n\n~~~\nend`, '\ncd'],
+    ['a part of bold text above, whose marker stays', 'a **bold**\n```\ncode\n```', 6, 17, put => `a **bo${put ?? ''}**\n\`\`\`\nde\n\`\`\``, 'ld\nco'],
+  ]
+
+  it.each(HALVES.flatMap(half => acts.map(([name, act]) => [half[0], name, half, act] as const)))('goes without that line, in one step of undo: %s, by %s', async (_name, _act, [, text, from, to, left], [act, put]) => {
+    for (const [anchor, head] of [[from, to], [to, from]] as const) {
+      const made = await marked(text, pluginShaped(text))
+      await dragged(anchor, head)(made)
+      await act(made)
+      expect(made.text()).toBe(left(put === '' ? null : put))
+      if (put !== '') expect(made.text().slice(0, made.head()).endsWith(put)).toBe(true)
+      undo(made.view)
+      expect(made.text()).toBe(text)
+    }
+  })
+
+  it.each(HALVES)('is carried by a cut without that line: %s', async (_name, text, from, to, left, carries) => {
+    const made = await marked(text, pluginShaped(text))
+    await dragged(from, to)(made)
+    let got = ''
+    // CodeMirror cuts it itself here, the page's own selection being in the note
+    await made.tell('cut', { clipboardData: { setData: (_type: string, all: string) => void (got = all), clearData() {} } })
+    expect(got).toBe(carries)
+    expect(made.text()).toBe(left(null))
+  })
+
+  const drop = async (made: Note, at: number) => {
+    const { from, to } = made.view.state.selection.main
+    const changes = made.view.state.changes([{ from, to }, { from: at, insert: 'moved' }])
+    made.view.dispatch({ changes, selection: { anchor: changes.mapPos(at, -1), head: changes.mapPos(at, 1) }, userEvent: 'move.drop' })
+  }
+  it('is dragged elsewhere without that line, with what was moved selected', async () => {
+    for (const [text, at, left] of [[`${FENCED}\nlast`, 24, 'te\n```js\nde\n```\nend\nmovedlast'], [`first\n${FENCED}`, 0, 'movedfirst\nte\n```js\nde\n```\nend']] as const) {
+      const made = await marked(text, pluginShaped(text))
+      const start = text.indexOf('text')
+      await dragged(start + 2, start + 13)(made)
+      await made.tell('dragstart')
+      await drop(made, at)
+      expect(made.text()).toBe(left)
+      expect(selected(made)).toBe('moved')
+    }
+  })
+
+  // What CodeMirror drops: the text it read as the drag began, over the place it holds since, whatever is selected by then
+  const dropped = async (made: Note, at: number) => {
+    let text = ''
+    await made.tell('dragstart', { dataTransfer: { setData: (_type: string, all: string) => void (text = all) } })
+    return async () => {
+      const { from, to } = (made.view as unknown as { inputState: { draggedContent: { from: number, to: number } } }).inputState.draggedContent
+      const changes = made.view.state.changes([{ from, to }, { from: at < 0 ? made.view.state.doc.length : at, insert: text }])
+      made.view.dispatch({ changes, selection: { anchor: 0 }, userEvent: 'move.drop' })
+    }
+  }
+  const left = 'te\n```js\nde\n```\nend'
+  it.each<[string, (made: Note) => Promise<unknown>, string]>([
+    ['an edit of a plugin elsewhere', made => made.edit({ from: FENCED.length, insert: '!' }), `${left}!xt\nco`],
+    ['text a plugin put in at the start of what is dragged', made => made.edit({ from: 2, insert: '!' }), `te!${left.slice(2)}xt\nco`],
+    ['text a plugin put in before the hidden line', made => made.edit({ from: 4, insert: '!' }), `te!${left.slice(2)}xt\nco`],
+    ['text a plugin put in at the end of what is dragged', made => made.edit({ from: 13, insert: '!' }), `${left.replace('de', '!de')}xt\nco`],
+    ['an edit of a plugin that puts the caret elsewhere', made => made.edit({ from: FENCED.length, insert: '!' }, 0), `${left}!xt\nco`],
+    ['a change from outside', made => made.replace(`>${FENCED}`, true), `>${left}xt\nco`],
+    ['a change from outside that takes the text above the hidden line', made => made.change({ from: 1, to: 5, insert: 'N' }, 'input.remote'), 'tN```js\nde\n```\nendxt\nco'],
+    ['a change from outside that takes the hidden line too', made => made.change({ from: 1, to: 12, insert: 'N' }, 'input.remote'), 'tNde\n```\nendxt\nco'],
+    ["the same marks again", made => made.answer(sent(pluginShaped(FENCED))), `${left}xt\nco`],
+    ['marks that hide more at its start', made => made.answer(sent([{ kind: 'hide', from: 0, to: 3, group: 'late' }, { kind: 'mark', from: 0, to: FENCED.length, style: 'em', group: 'late' }]), 'late'), `${left}xt\nco`],
+  ])('is dropped without that line after %s during the drag', async (_what, during, after) => {
+    const made = await marked(FENCED, pluginShaped(FENCED))
+    await dragged(2, 13)(made)
+    const letGo = await dropped(made, -1)
+    await during(made)
+    await letGo()
+    expect(made.text()).toBe(after)
+  })
+
+  it('is cut and dragged from a note of Windows line breaks with those breaks', async () => {
+    for (const act of ['cut', 'dragstart']) {
+      const made = await note(FENCED.replaceAll('\n', '\r\n'), false)
+      await made.answer(sent(pluginShaped(FENCED)))
+      await dragged(2, 13)(made)
+      let got = ''
+      const carries = { setData: (_type: string, all: string) => void (got = all), clearData() {} }
+      await made.tell(act, { clipboardData: carries, dataTransfer: carries })
+      expect(got, act).toBe('xt\r\nco')
+    }
+  })
+
+  it('is the first fence of a quoted block whose last one stays though all its code is selected', async () => {
+    const text = 'one\n> ```\n> co\n> ```\n> qu\n> rs'
+    const made = await marked(text, pluginShaped(text))
+    await made.put(0)
+    await pressed(SHIFT_RIGHT, 8)(made)
+    expect(selected(made)).toBe('one\n> ```\n> co\n')
+    await made.press({ key: 'Delete' })
+    expect(made.text()).toBe('> ```\n> ```\n> qu\n> rs')
+  })
+
+  // The plugin names a quote in a quote's lines after the first as the inner quote's alone
+  it.each(acts)('is the fence of a code block in a quote in a quote, from the text above into the code, by %s', async (_name, [act, put]) => {
+    const text = 'text\n> > ```\n> > code\n> > ```\nend'
+    const made = await marked(text, pluginShaped(text).filter(mark => !(mark.kind === 'line' && mark.group === 'blockquote5' && mark.from > 5)))
+    await dragged(2, 18)(made)
+    await act(made)
+    expect(made.text()).toBe(`te${put}\n> > \`\`\`\n> > ode\n> > \`\`\`\nend`)
+  })
+
+  it('is either fence of an empty block at the end of a quote selected whole', async () => {
+    const text = '> qu\n> ```js\n> \n> ```'
+    const made = await marked(text, pluginShaped(text))
+    for (const to of [18, 21]) {
+      const state = made.view.state.update({ selection: { anchor: 0, head: to } }).state
+      const spec = remove(state, [state.field(pluginMarks).drawn.hidden], true)
+      expect(spec === null ? text : state.update(spec).state.doc.toString(), `to ${to}`).toBe('> ```js\n> ```')
+    }
+  })
+
+  it('stays as it is when a drag is let go inside it', async () => {
+    const made = await marked(FENCED, pluginShaped(FENCED))
+    await dragged(2, 13)(made)
+    await made.tell('dragstart')
+    await drop(made, 12)
+    expect(made.text()).toBe(FENCED)
+  })
+
+  it('goes with its whole block though the block begins or ends with a line break left out, hidden with a fence by its plugin', async () => {
+    for (const [text, from, to, left] of [
+      ['---\n```\nab\n```\ncd', 8, 16, '---\nd'],
+      ['cd\n```\nab\n```\n---', 1, 10, 'c\n---'],
+    ] as const) {
+      const breaksToo = (mark: Mark): Mark => (mark.kind === 'hide' ? { ...mark, from: Math.max(mark.from - 1, 0), to: Math.min(mark.to + 1, text.length) } : mark)
+      const made = await marked(text, pluginShaped(text).map(breaksToo))
+      await dragged(from, to)(made)
+      await made.press({ key: 'Delete' })
+      expect(made.text()).toBe(left)
+    }
+  })
+
+  it('takes the markers in the middle of it that hide no whole line', async () => {
+    for (const [text, from, to, left] of [
+      ['ab\n> cd\n> ef', 1, 6, 'ad\n> ef'],
+      // The title's underline is no line hidden whole, as its > shows
+      ['> Ti\n> ===\n> ```\n> co\n> ```', 3, 21, '> T\n> ```\n> \n> ```'],
+    ] as const) {
+      const made = await marked(text, pluginShaped(text))
+      await dragged(from, to)(made)
+      await made.press({ key: 'Delete' })
+      expect(made.text()).toBe(left)
+    }
+  })
+
+  it('is cut from no note that is read-only, where a cut only copies', async () => {
+    const made = await marked(FENCED, pluginShaped(FENCED))
+    made.view.dispatch({ effects: StateEffect.appendConfig.of(EditorState.readOnly.of(true)) })
+    await dragged(2, 13)(made)
+    let got = ''
+    await made.tell('cut', { clipboardData: { setData: (_type: string, all: string) => void (got = all), clearData() {} } })
+    expect(got).toBe('xt\n```js\nco')
+    expect(made.text()).toBe(FENCED)
+  })
+
+  it('is told for one act alone, not for a wider change nor the next selection', async () => {
+    const wider = await marked(FENCED, pluginShaped(FENCED))
+    await dragged(2, 13)(wider)
+    await wider.tell('dragstart')
+    await wider.change({ from: 0, to: FENCED.length, insert: 'x' }, 'input.type')
+    expect(wider.text()).toBe('x')
+    const next = await marked(FENCED, pluginShaped(FENCED))
+    await dragged(2, 13)(next)
+    await next.tell('dragstart')
+    await dragged(0, 1)(next)
+    expect(next.view.state.facet(EditorView.clipboardOutputFilter)[0]('t', next.view.state)).toBe('t')
+  })
+
+  it('is a change that scrolls to the caret and tells what the act told with it', async () => {
+    const made = await marked(FENCED, pluginShaped(FENCED))
+    await dragged(2, 13)(made)
+    const told = StateEffect.define<string>()
+    const seen: unknown[] = []
+    made.view.dispatch({ effects: StateEffect.appendConfig.of(EditorView.updateListener.of(({ transactions }) => {
+      for (const tr of transactions) if (tr.docChanged) seen.push(tr.scrollIntoView, tr.effects.filter(one => one.is(told)).map(one => one.value))
+    })) })
+    await made.tell('dragstart')
+    const { from, to } = made.view.state.selection.main
+    made.view.dispatch({ changes: { from, to, insert: 'x' }, effects: told.of('with it'), scrollIntoView: true, userEvent: 'input.type' })
+    expect(made.text()).toBe('tex\n```js\nde\n```\nend')
+    expect(seen).toEqual([true, ['with it']])
+  })
+
+  it('leaves hidden text over a line break too, with something seen on both its lines', async () => {
+    const made = await marked('abcd\nefgh\nij', [{ kind: 'hide', from: 2, to: 7, group: 'g' }, { kind: 'line', from: 10, style: 'quote', group: 'g' }])
+    await dragged(0, 9)(made)
+    await made.press({ key: 'Delete' })
+    expect(made.text()).toBe('cd\nef\nij')
+  })
+
+  it('is whole again for the clipboard once a drag ended nowhere, and for a change of another kind', async () => {
+    const made = await marked(FENCED, pluginShaped(FENCED))
+    await dragged(2, 13)(made)
+    const copy = () => made.view.state.facet(EditorView.clipboardOutputFilter)[0]('all', made.view.state)
+    await made.tell('dragstart')
+    expect(copy()).toBe('xt\nco')
+    await made.tell('dragend')
+    expect(copy()).toBe('all')
+    await made.tell('dragstart')
+    await made.edit({ from: 2, to: 13 })
+    expect(made.text()).toBe('tede\n```\nend')
+  })
+
+  it('is one step of undo with the first text composed on an empty line in it', async () => {
+    const text = TWO.replace('mid', '')
+    const made = await marked(text, pluginShaped(text))
+    await dragged(8, 20)(made)
+    await made.tell('compositionstart')
+    const { from, to } = made.view.state.selection.main
+    // CodeMirror's own name for the first change of a composition, which joins only a change right beside it
+    await made.change({ from, to, insert: 'n' }, 'input.type.compose.start', from + 1)
+    expect(made.text()).toBe('```js\nab\n```\nn\n~~~\n\n~~~\nend')
+    undo(made.view)
+    expect(made.text()).toBe(text)
+  })
+
+  it('is no whole line past the hidden line where the break after it is hidden too', async () => {
+    const made = await note('\n\nb\n\nb\n\nb', false)
+    await made.answer(sent([{ kind: 'line', from: 1, style: 'quote' }, { kind: 'hide', from: 5, to: 8, group: 'g1' }, { kind: 'hide', from: 2, to: 3, group: 'g1' }]), 'p')
+    await made.answer(sent([{ kind: 'hide', from: 6, to: 9, group: 'g0' }]), 'q')
+    await dragged(1, 8)(made)
+    await made.press({ key: 'Delete' })
+    expect(made.text()).toBe('\nb\n\nb')
+  })
+
+  it('takes nothing when it is only the breaks around that line', async () => {
+    for (const [from, to] of [[4, 11], [15, 20]] as const) {
+      for (const act of [REMOVES.Delete, REMOVES.Backspace, null]) {
+        const made = await marked(FENCED, pluginShaped(FENCED))
+        await dragged(from, to)(made)
+        await (act === null ? menuDelete('deleteContentBackward')(made) : made.press(act))
+        expect(made.text()).toBe(FENCED)
+      }
+      const made = await marked(FENCED, pluginShaped(FENCED))
+      await dragged(from, to)(made)
+      await made.input('x')
+      expect(made.text()).toBe(`${FENCED.slice(0, from)}x${FENCED.slice(from)}`)
+    }
+  })
+
+  it('is one whole line when that is all it holds past the hidden line, and what replaces it stands on a line of its own', async () => {
+    const text = 'Title\n===\n---\n```\n```'
+    for (const [act, left] of [[REMOVES.Delete, 'Title\n===\n```\n```'], [null, 'Title\n===\nx\n```\n```']] as const) {
+      const made = await marked(text, pluginShaped(text))
+      await dragged(5, 14)(made)
+      await (act === null ? made.input('x') : made.press(act))
+      expect(made.text()).toBe(left)
+    }
+  })
+
+  it('takes an empty line between two hidden ones, selected with both its breaks', async () => {
+    const text = '```js\nab\n```\n\n```js\ncd\n```\nend'
+    for (const [from, to] of [[12, 14], [8, 20]] as const) {
+      const made = await marked(text, pluginShaped(text))
+      await dragged(from, to)(made)
+      await made.press({ key: 'Delete' })
+      expect(made.text()).toBe('```js\nab\n```\n```js\ncd\n```\nend')
+    }
+  })
+
+  it('leaves the caret on a line the human sees, where the selection was', async () => {
+    for (const [text, from, to, left] of [
+      [FENCED, 2, 13, 'te|\n```js\nde\n```\nend'],
+      [FENCED, 0, 13, '```js\n|de\n```\nend'],
+      [FENCED, 11, 22, 'text\n```js\n```\n|d'],
+      ['~~~\nde\n~~~\ntwo **b**\n---', 4, 19, '~~~\n~~~\n|\n---'],
+      // The link's address goes too, past the selection's end
+      ['top\n~~~\nde\n~~~\n[li](http://u.v) on', 8, 18, 'top\n~~~\n~~~\n| on'],
+    ] as const) {
+      const made = await marked(text, pluginShaped(text))
+      await dragged(from, to)(made)
+      await made.press({ key: 'Delete' })
+      const at = made.head()
+      expect(`${made.text().slice(0, at)}|${made.text().slice(at)}`).toBe(left)
     }
   })
 })
@@ -773,6 +1075,7 @@ describe('an element with nothing left to see', () => {
   })
 })
 
+// Timed on the test's own thread, since the whole process counts the memory freed after the tests before too, once 0.9 s of it
 describe('as many hidden ranges as a plugin may hold', () => {
   const N = MAX_MARKS / 2
   // One line hidden whole by ranges that touch, each looked at for a selection that ends past them all
@@ -849,6 +1152,21 @@ describe('as many hidden ranges as a plugin may hold', () => {
     await made.input('x')
     expect(process.threadCpuUsage(before).user / 1000).toBeLessThan(1000)
     expect(made.text()).toBe(`${rows(N)}\nx\n${text}`)
+  })
+
+  // Each a part of its own, which took about 4 s when every mark was moved through all of them from the first
+  it('leave as many hidden lines in the selection at once, of three plugins', async () => {
+    const count = MAX_MARKS - 1
+    const whole = `top\n${'---\nab\n'.repeat(3 * count)}end`
+    const made = await note(whole, false)
+    for (const k of [0, 1, 2]) {
+      await made.answer(sent([...each(count, i => ({ kind: 'hide', from: 4 + 7 * (i * 3 + k), to: 7 + 7 * (i * 3 + k), group: 'g' })), { kind: 'line', from: whole.length - 3, style: 'quote', group: 'g' }]), `plugin${k}`)
+    }
+    await dragged(1, whole.length - 2)(made)
+    const before = process.threadCpuUsage()
+    await made.press({ key: 'Delete' })
+    expect(process.threadCpuUsage(before).user / 1000).toBeLessThan(1000)
+    expect(made.text()).toBe(`t\n${'---\n'.repeat(3 * count)}nd`)
   })
 
   // Both ends in one stretch of hidden text: empty lines with a range of its own over each break, all of one rule's element

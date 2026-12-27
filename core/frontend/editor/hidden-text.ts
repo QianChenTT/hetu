@@ -1,5 +1,5 @@
-import { type Line, type Range, RangeSet, type Text } from '@codemirror/state'
-import { BlockWrapper, Decoration, type DecorationSet } from '@codemirror/view'
+import { type EditorState, findClusterBreak, type Line, type Range, RangeSet, type Text } from '@codemirror/state'
+import { BlockWrapper, Decoration, type DecorationSet, WidgetType } from '@codemirror/view'
 
 // The text plugins hide and their widgets, as the rules read them and as CodeMirror draws them. CodeMirror keeps ranges that
 // overlap in layers and draws them as elements one inside the other, going through both by recursion. A plugin's marks may
@@ -38,7 +38,7 @@ export const drawsGap = (text: string): boolean => drawsNothing(text) && GAP.tes
 // drawn. doc is the text they were made for, null for a set made elsewhere
 type Layers = readonly (readonly Range<Decoration>[])[]
 type Drawn = { placed: Placed, start: number }
-type Index = { layers: Layers, doc: Text | null, all: readonly Placed[], drawn: readonly Drawn[], widgetAt: WidgetTest, showsNothing: (line: Line) => boolean, pieces: readonly Placed[], reach: readonly number[], stretches: readonly Spot[], around: Around }
+type Index = { layers: Layers, doc: Text | null, all: readonly Placed[], drawn: readonly Drawn[], widgetAt: WidgetTest, showsNothing: NothingTest, pieces: readonly Placed[], reach: readonly number[], stretches: readonly Spot[], around: Around }
 const indexes = new WeakMap<DecorationSet, Index>()
 
 const byStart = (a: Range<Decoration>, b: Range<Decoration>) => a.from - b.from || a.value.startSide - b.value.startSide
@@ -137,14 +137,16 @@ function widgetsOf(pieces: readonly Placed[]): WidgetTest {
   }
 }
 
-// Whether the human sees nothing on a line: no widget on it, and nothing drawn by its text outside the hidden ranges
-function showsNothingOf(pieces: readonly Placed[], widgetAt: WidgetTest): (line: Line) => boolean {
+// Whether the human sees nothing on a line from a place in it on, its start with none given: no widget there, and nothing
+// drawn by its text outside the hidden ranges
+type NothingTest = (line: Line, from?: number) => boolean
+function showsNothingOf(pieces: readonly Placed[], widgetAt: WidgetTest): NothingTest {
   const hidden = joined(pieces.filter(piece => !piece.widget || piece.blank), true)
-  return line => {
-    if (widgetAt(line, seenOn(line.from))) return false
+  return (line, from = line.from) => {
+    if (widgetAt({ from, to: line.to }, seenOn(from))) return false
     let left = ''
-    let at = line.from
-    for (let i = countOf(hidden.length, i => hidden[i].to <= line.from); i < hidden.length && hidden[i].from < line.to; i++) {
+    let at = from
+    for (let i = countOf(hidden.length, i => hidden[i].to <= from); i < hidden.length && hidden[i].from < line.to; i++) {
       left += line.text.slice(at - line.from, Math.max(at, hidden[i].from) - line.from)
       at = Math.max(at, hidden[i].to)
     }
@@ -199,7 +201,7 @@ function indexed(layers: Layers, doc: Text | null, around: Around): Index {
 
 // The flat set that shows what a set of hidden ranges and widgets does
 export function drawnOf(set: DecorationSet): DecorationSet {
-  const { all, drawn } = indexOf(set)
+  const { all, drawn, doc, stretches } = indexOf(set)
   const out: Range<Decoration>[] = []
   const replaced: Spot[] = []
   for (const { placed: { from, to, range }, start } of drawn) {
@@ -217,6 +219,8 @@ export function drawnOf(set: DecorationSet): DecorationSet {
     }
     if (at < to) hide(at, to)
   }
+  const markerEnd = doc === null ? () => null : markerEnds(doc)
+  for (const spot of stretches) if (markerEnd(spot) !== null) out.push(placeAfter.range(spot.to))
   return Decoration.set(out, true)
 }
 
@@ -277,11 +281,65 @@ export const blankHides = (sets: readonly DecorationSet[], line: Line): boolean 
 // Whether one does on a line on which the human sees nothing else
 export const blankedOut = (set: DecorationSet, line: Line): boolean => blankHides([set], line) && indexOf(set).showsNothing(line)
 
-// The set without what hides text within the line when the human sees nothing on it, so the line's own text shows
+// The marker of a heading, a quote or a code fence with only spaces, list markers and >s before it, by the line's text
+// alone. A caret there rests after it, so what is typed goes into the block and not before its marker, which would end it.
+// Code in backticks closed on its line is no fence, a fence alone with no list marker may be one that closes and a
+// heading's marker counts with the space after it
+const BEFORE_BLOCK = /^(?:[ \t>]|(?:[-+*]|\d{1,9}[.)])(?=[ \t]))*/
+const LAST_MARKER = /#{1,6}(?:[ \t]|$)|`{3,}(?=[^`]*$)|~{3,}/y
+const CLOSING_FENCE = /^[ \t>]*(?:`{3,}|~{3,})[ \t]*$/
+// How far into its line such a marker may start, which leaves a line about a hundred places. Chromium takes half a second to
+// take 5,000 off one line, which a plugin may hide in a long run of >s
+const MAX_BEFORE = 200
+
+// Says where such a marker ends, for a stretch of hidden text that doesn't start its line and starts with one, whole. Null for
+// any other. A plugin may hide thousands of stretches on one long line, so a line's start is read once for all of them
+export function markerEnds(doc: Text): (spot: Spot) => number | null {
+  let line: Line | null = null
+  let reach = 0
+  return ({ from, to }) => {
+    if (line === null || from < line.from || from > line.to) {
+      line = doc.lineAt(from)
+      reach = CLOSING_FENCE.test(line.text) ? 0 : Math.min(BEFORE_BLOCK.exec(line.text)![0].length, MAX_BEFORE)
+    }
+    const at = from - line.from
+    if (at === 0 || at > reach || from === to || to > line.to) return null
+    // Within what may stand before a marker only a > is one itself
+    if (at < reach) return line.text[at] === '>' ? from + 1 : null
+    LAST_MARKER.lastIndex = at
+    const end = from + (LAST_MARKER.exec(line.text)?.[0].length ?? 0)
+    return from < end && end <= to ? end : null
+  }
+}
+export const opensBlock = (doc: Text, spot: Spot): boolean => markerEnds(doc)(spot) !== null
+
+// A place in the page after such a marker, of no width. Hidden text takes none there, so Chromium holds the places before
+// and after it for one and types before it, an input method's text too. CodeMirror gives a widget the place a caret needs
+class Place extends WidgetType {
+  toDOM(): HTMLElement {
+    const place = document.createElement('span')
+    place.className = 'cm-hetu-place'
+    return place
+  }
+  override eq(): boolean { return true }
+  override ignoreEvent(): boolean { return false }
+}
+const placeAfter = Decoration.widget({ widget: new Place(), side: -1 })
+
+// The list markers a line opens with, in quotes or not, by its text alone
+const LIST_MARKERS = /^(?:[ \t>]*(?:[-+*]|\d{1,9}[.)])(?=[ \t]))+/
+// Whether from..to of a line's text is one of them, whole
+export const opensList = (text: string, from: number, to: number): boolean =>
+  /^(?:[-+*]|\d{1,9}[.)])$/.test(text.slice(from, to)) && (LIST_MARKERS.exec(text)?.[0].length ?? 0) >= to
+
+// The set without what hides text within the line when the human sees nothing on it, so the line's own text shows. When they
+// see nothing after the list markers it opens with, what hides text after those is left out (EP-19.35)
 export function bareLine(set: DecorationSet, line: Line): DecorationSet {
   const { layers, doc, pieces, around, showsNothing } = indexOf(set)
-  if (!showsNothing(line)) return set
-  const out = new Set(pieces.filter(piece => !piece.widget && piece.from >= line.from && piece.to <= line.to).map(({ range }) => range))
+  const from = showsNothing(line) ? line.from : line.from + (LIST_MARKERS.exec(line.text)?.[0].length ?? 0)
+  if (!showsNothing(line, from)) return set
+  const out = new Set(pieces.filter(piece => !piece.widget && piece.from >= from && piece.to <= line.to).map(({ range }) => range))
+  if (out.size === 0) return set
   return setOf(layers.map(layer => layer.filter(range => !out.has(range))).filter(layer => layer.length > 0), doc, around)
 }
 
@@ -331,6 +389,34 @@ export function spotAt(sets: readonly DecorationSet[], pos: number): Spot {
     }
   }
   return { from, to }
+}
+
+// The place one character on from pos, a line break or a widget counting as one. The human sees text up to a hidden range or
+// a widget on its own, so an accent, a joiner or half a flag beside one is a character apart from what Unicode joins it to there
+export function charFrom(state: EditorState, sets: readonly DecorationSet[], pos: number, forward: boolean): number {
+  const line = state.doc.lineAt(pos)
+  const end = forward ? line.to : line.from
+  const beside = near(sets, Math.min(pos, end), Math.max(pos, end))
+  const widget = beside.find(piece => piece.widget && (forward ? piece.from === pos : piece.to === pos) && piece.to > piece.from)
+  if (widget !== undefined) return forward ? widget.to : widget.from
+  if (pos === end) return Math.min(Math.max(pos + (forward ? 1 : -1), 0), state.doc.length)
+  // The nearest edge before the line's, none inside a character of two code units, whose half can't be seen
+  let edge = end
+  for (const { from, to } of beside) {
+    for (const at of [from, to]) {
+      if ((forward ? at > pos && at < edge : at < pos && at > edge) && line.text.codePointAt(at - 1 - line.from)! <= 0xffff) edge = at
+    }
+  }
+  const text = line.text.slice(Math.min(pos, edge) - line.from, Math.max(pos, edge) - line.from)
+  return forward ? pos + findClusterBreak(text, 0) : edge + findClusterBreak(text, text.length, false)
+}
+
+// A delete's span that ends inside a widget ends before it instead, or takes it whole when it is all there is to take
+export function wholeWidgets(sets: readonly DecorationSet[], { from, to }: Spot, forward: boolean): Spot {
+  const cut = near(sets, from, to).find(({ widget, ...piece }) => widget && (forward ? piece.from < to && piece.to > to : piece.from < from && piece.to > from))
+  if (cut === undefined) return { from, to }
+  if (forward) return { from, to: cut.from > from ? cut.from : cut.to }
+  return { from: cut.to < to ? cut.to : cut.from, to }
 }
 
 // The span of a group's marks, over every source, null when none tells it

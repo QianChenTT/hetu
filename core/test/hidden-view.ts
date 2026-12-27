@@ -38,7 +38,9 @@ export function pluginShaped(text: string): Mark[] {
   markdown.parse(text).iterate({
     enter(node) {
       const { name, from, to } = node
-      const parent = node.node.parent ?? node
+      let parent = node.node.parent ?? node
+      // A quote's marker on a line of code in it is parsed as the code's, and the plugin sends it as the quote's
+      if (name === 'QuoteMark') while (parent.name !== 'Blockquote' && parent.node.parent !== null) parent = parent.node.parent
       // Text in brackets alone is no link
       if (name === 'Link' && node.node.getChild('URL') === null) return false
       const style = STYLES[name]
@@ -96,8 +98,8 @@ export async function editorOn(platform: Platform) {
     const by: string[] = []
     const views = new EditorViews(host, new EditorStore(() => null), {
       created() {}, changed: (_instance, _changes, who) => void by.push(who), key: () => false, link() {}, viewport() {}, releaseHeld() {},
-    // Marks are drawn as they come, with no frame waited for
-    }, '', platform === 'mac', run => run())
+    // The next frame comes right after each act, so what waits for one is drawn before the act is settled
+    }, '', platform === 'mac', run => queueMicrotask(run))
     views.create('n', text)
     const view = EditorView.findFromDOM(host) as EditorView
     const instance = views.instance('n')!

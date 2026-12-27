@@ -56,7 +56,7 @@ export function everyStep(platform: Platform): void {
             if (ahead !== '' && (isRight(name) ? head <= pos : head >= pos)) say('stays')
             const passed = seenIn(text, marks, Math.min(pos, head), Math.max(pos, head))
             if (by === 'word' && (passed.match(/[\p{L}\p{N}]+/gu) ?? []).length > 1) say('passes a word')
-            if (by === 'char' && !name.startsWith('Shift') && [...passed.replace(/\n+•?/g, '|')].length > 1) say('passes a character')
+            if (by === 'char' && !name.startsWith('Shift') && [...passed.replace(/\n+(?:• ?)?/g, '|')].length > 1) say('passes a character')
           }
         }
         expect(wrong).toEqual([])
