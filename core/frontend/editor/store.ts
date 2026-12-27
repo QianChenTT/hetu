@@ -119,10 +119,11 @@ export class EditorStore {
     if ((Object.keys(change) as (keyof RawView)[]).some(key => change[key] !== held[key])) this.update({ raw: { ...held, ...change } })
   }
 
-  // With over, only in place of that one, so one answered or followed by a newer one never comes back
-  setNotice(notice: NoteNotice, over?: NoteNotice): void {
-    if (over !== undefined && this.state.notices.get(notice.instance) !== over) return
+  // With over, only in place of that one, so one answered or followed by a newer one never comes back. False when it wasn't
+  setNotice(notice: NoteNotice, over?: NoteNotice): boolean {
+    if (over !== undefined && this.state.notices.get(notice.instance) !== over) return false
     this.update({ notices: new Map(this.state.notices).set(notice.instance, notice) })
+    return true
   }
 
   dropNotice(instance: string): void {

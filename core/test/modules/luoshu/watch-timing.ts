@@ -1,10 +1,30 @@
-// The two times the luoshu watcher tests share, from one place. Both are facts of the code under test and no event says
-// they have passed, so the tests wait them out
+import { writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { pollUntil } from '../../poll-until.ts'
+import { SETTLED } from '../../waits.ts'
 
-// The settle time the luoshu is given in these tests: a change is published once its file has been still this long. The
-// waits after a change are whole multiples of it
+// What the luoshu watcher tests share: the settle time they give the luoshu and the wait for its watch
+
+// The settle time the luoshu is given in these tests: a change is published once its file has been still this long. A
+// fact of the code under test with no event of its own, so the waits after a change are whole multiples of it
 export const SETTLE_MS = 100
 
-// How long the tests give the watch to start once the folder is open. Nothing says when it has, and it has nothing to do
-// with SETTLE_MS, which only decides when a change is published
-export const WATCH_START_MS = 200
+const STARTED = 'watch-started.md'
+
+// Waits until the luoshu tells an outside save. A save made before its watch began, or while it still walks the folder
+// for what is there, may never be told, and on a loaded machine that takes longer than any fixed wait. So a note of its
+// own is saved again, longer each time, until one is told. Its tellings are taken out of heard and any other stays
+export async function watchStarted(folder: string, heard: string[][]): Promise<void> {
+  const told = () => heard.some(([, at]) => at === STARTED)
+  const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+  let text = ''
+  await pollUntil(async () => {
+    if (told()) return true
+    await writeFile(path.join(folder, STARTED), text += 'x')
+    await wait(3 * SETTLE_MS)
+    return told()
+  }, { timeout: SETTLED, interval: 2, what: 'the watch telling an outside save' })
+  // The last save can still be on its way when an earlier one is told
+  await wait(3 * SETTLE_MS)
+  heard.splice(0, heard.length, ...heard.filter(([, at]) => at !== STARTED))
+}

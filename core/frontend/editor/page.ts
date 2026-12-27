@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import type { CoreViewsPlugin } from '../../api/actions.ts'
 import { DEFAULT_LINK_COLOR, type Payload, tokenNames } from '../../api/ui.ts'
+import { keepHeldKey, keyActs, placeSince, textActs } from './acts.ts'
 import { Drawer, type PortLike } from './bridge.ts'
 import { accepts, type Rect, DragGesture, fraction, zoneAt } from './drag.ts'
 import { dividerHold, type DrawHooks, splitChildren, taggedOf } from './draw.ts'
@@ -11,6 +12,7 @@ import { EditorViews } from './editor.ts'
 import { viewHooks } from './view-hooks.ts'
 import { viewsHost } from '../../api/ids.ts'
 import { CORE_KEY_NAMES, type CoreKey, coreKeyOf, keyName } from '../../api/keys.ts'
+import { bindingKey } from './keys.ts'
 import { Layers } from './layers.ts'
 import { CoreLink } from './link.ts'
 import type { MenuActs, MenuData } from './menu.tsx'
@@ -20,6 +22,7 @@ import { openFailedText, type NoteAction } from './note-bar.ts'
 import { FOCUS_WATCH_MS, Frames } from './frames.ts'
 import { watchOver } from './press-boxes.ts'
 import { onOwnMessage } from '../lib/own-messages.ts'
+import { ownEditsOnly } from './own-edits.ts'
 import { systemDrawsButtons, WindowState } from '../lib/window-bar.tsx'
 import type { PressBridge } from '../preload/press-bridge.ts'
 import type { WindowBridge } from '../preload/window-bridge.ts'
@@ -27,6 +30,7 @@ import { OpenLayers } from '../ui/open-layers.ts'
 import { RawSource, rawBox } from './raw.ts'
 import { Settings } from './settings.ts'
 import { Shell } from './shell.ts'
+import { ShortcutViews } from './shortcut-focus.ts'
 import { type EditorState, EditorStore, type Layer } from './store.ts'
 import { themeStyle } from './theme.ts'
 import { type Clicked, LAYOUT_OWNER, SKELETON } from './ui-port.ts'
@@ -50,8 +54,6 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
   return found as T
 }
 
-// How long a drop waits for main's push of a press made by then
-const PRESS_PUSH_MS = 50
 const pass = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 // A press followed on the window until it is released, as a click or a drag
@@ -105,6 +107,7 @@ function start(bridge: WindowBridge): void {
         },
         arranged: arrangement => settings.keepArrangement(arrangement),
         showNote,
+        focusOpened: (instance, node) => shortcutViews.opened(instance, node),
         // A post that lands answers null, so a missing Frames has to be told apart from it
         post: (owner, instance, data) => (frames === null ? 'unavailable' : frames.post(owner, instance, data)),
         // A plugin's open adds the note without taking the human's focus or the current note from them, unless it follows
@@ -130,6 +133,9 @@ function start(bridge: WindowBridge): void {
     payloadActivated: (_node, payload) => {
       if (payload.type === 'note') void openNote(payload.value, owner)
     },
+    // As the human's own, as Enter on that row is (D-930)
+    rowEntered: (note, since) => void openSince(note, owner, since),
+    acts: () => acts,
     divider: (node, index, event, split) => dividerDrag(owner, surface, node, index, event, split),
     dividerMoved: (node, sizes) => ui.resized(owner, surface, node, sizes),
     iconUrl: src => `hetu://${viewsHost(owner)}/icon/${src}`,
@@ -167,6 +173,7 @@ function start(bridge: WindowBridge): void {
         state: geometry => {
           if (store.snapshot().layer === 'raw') layRaw()
           ui.state({ ...geometry, views: ui.views.list(settings.value.favorites), editors: views.ids(), current: views.current() })
+          shortcutViews.placed()
         },
         viewsShownChanged: () => drawMenuSoon(),
       },
@@ -285,7 +292,7 @@ function start(bridge: WindowBridge): void {
       if (how !== 'drop') return
       const target = dropTarget(event, payload)
       if (target === null) return
-      if ('editor' in target) void openDropped(payload.value, owner, acts)
+      if ('editor' in target) void openSince(payload.value, owner, acts)
       else ui.nodeEvent(target.owner, target.surface, target.node, 'drop', undefined, payload)
     })
   }
@@ -329,6 +336,7 @@ function start(bridge: WindowBridge): void {
     if (!got.ok) return
     declared = (got.result as { plugins: CoreViewsPlugin[] }).plugins
     ui.views.declared(declared)
+    theDrawer.tellShortcuts()
     applyTheme()
     theLayers.changed()
     drawMenuSoon()
@@ -357,6 +365,7 @@ function start(bridge: WindowBridge): void {
   }
 
   settings.onChange = () => {
+    theDrawer.tellShortcuts()
     applyTheme()
     theLayers.favorites = settings.value.favorites
     theLayers.changed()
@@ -426,13 +435,17 @@ function start(bridge: WindowBridge): void {
 
   // How many times the human pressed, typed a key, put in text or moved focus, in a frame included
   let acts = 0
-  // Focus the page is moving by itself: to rest on the title as an open hid what held it, or back from a frame
-  let moving: 'rest' | 'back' | null = null
-  function moveFocus(why: 'rest' | 'back', move: () => void): void {
-    moving = why
+  // Focus the page is moving by itself: to rest on the title as an open hid what held it, back from a frame, or into a
+  // view its shortcut opened and out of it at Escape. A move inside another is the outer one's
+  let moving: 'rest' | 'back' | 'shortcut' | null = null
+  function moveFocus(why: 'rest' | 'back' | 'shortcut', move: () => void): void {
+    const outer = moving
+    moving = outer ?? why
     move()
-    moving = null
+    moving = outer
   }
+
+  const shortcutViews = new ShortcutViews({ ui, layers: theLayers, mac, move: focus => moveFocus('shortcut', focus), toNote: () => toNote(), drawer: theDrawer, frames: theFrames, rest: () => title.current?.focus() })
 
   // ---- the note on screen
 
@@ -485,15 +498,7 @@ function start(bridge: WindowBridge): void {
     const open = layer === null ? null : document.getElementById(layer)
     if (open === null) focusNote()
     else open.focus()
-    const held = (event: KeyboardEvent) => {
-      if (!event.repeat) {
-        window.removeEventListener('keydown', held, true)
-        return
-      }
-      event.preventDefault()
-      event.stopImmediatePropagation()
-    }
-    window.addEventListener('keydown', held, true)
+    keepHeldKey()
   }
 
   // via names the plugin whose node or frame the human opened the note from, null for a plugin's own open, which isn't the
@@ -538,13 +543,10 @@ function start(bridge: WindowBridge): void {
     }
   }
 
-  // A note dropped on the editor, which takes focus only if the human did nothing since the drop, when since was how many
-  // times they had acted. Read once main's push of a press made by now has had its time to come
-  function openDropped(path: string, via: string, since: number, reads?: (resolved: string) => Promise<boolean>): Promise<void> {
-    return openNote(path, via, reads, async () => {
-      await pass(PRESS_PUSH_MS)
-      return acts === since ? 'focus' : 'stay'
-    })
+  // A note dropped on the editor or opened by Enter in an input, which takes focus only if the human did nothing since,
+  // when since was how many times they had acted
+  function openSince(path: string, via: string, since: number, reads?: (resolved: string) => Promise<boolean>): Promise<void> {
+    return openNote(path, via, reads, () => placeSince(() => acts, since))
   }
 
   // Every dirty note kept as a draft before hetu quits, so nothing typed in the last second is lost
@@ -562,11 +564,11 @@ function start(bridge: WindowBridge): void {
 
   // A save that landed clears the note's notice, a draft's offer aside. up is the one that was up as the save began: one
   // told since stays while the note has unsaved text or is gone, but for a draft's offer, which save() tells over any but an
-  // outside change's, and for a stale or locked one, told of a save before this one since each waits for the last
+  // outside change's, and for a refused save's, told of a save before this one since each waits for the last
   function settled(id: string, saved: Awaited<ReturnType<Notes['save']>>, up: NoteNotice | undefined): void {
     const notice = store.snapshot().notices.get(id)
     const note = theNotes.opened.get(id)
-    const ofSaveBefore = notice?.kind === 'stale' || notice?.kind === 'locked'
+    const ofSaveBefore = notice !== undefined && notice === note?.notSaved
     const holds = notice !== up && !ofSaveBefore && (note?.dirty === true || note?.gone === true)
     if (saved === 'saved' && notice?.kind !== 'draft' && !holds) endNotice(id)
     store.noteChanged(id)
@@ -635,6 +637,7 @@ function start(bridge: WindowBridge): void {
     coreKey(core)
   }, true)
 
+  ownEditsOnly(window)
   // What the human does after a click on a link mark, which ends the open it gave or the note's focus, or after a drop
   function acted(how: 'press' | 'key'): void {
     acts++
@@ -646,20 +649,20 @@ function start(bridge: WindowBridge): void {
     theFrames.pagePressed()
   }, true)
   window.addEventListener('keydown', event => {
-    if (event.isTrusted && keyName(event, mac) !== null) acted('key')
+    if (keyActs(event, mac)) acted('key')
   }, true)
-  // Text put in with no key, such as dictation, is something done too
-  window.addEventListener('beforeinput', event => { if (event.isTrusted) acts++ }, true)
+  for (const type of ['beforeinput', 'compositionstart']) window.addEventListener(type, event => void (textActs(event) && acts++), true)
   theFrames.onPress = () => acted('press')
   theFrames.acts = () => acts
+  shortcutViews.watch(window)
 
   // A key outside the editors and the core layer: the focused view's own bindings, then the global ones. In an editor
   // CodeMirror's own keymaps come first and hand the rest to the bindings themselves
   window.addEventListener('keydown', event => {
     if (event.defaultPrevented || !event.isTrusted) return
     const active = document.activeElement
-    if (active === null || active.closest('.cm-editor, #page-layers') !== null) return
-    const name = keyName(event, mac)
+    if (active === null || active.closest('.cm-editor, #page-layers') !== null || shortcutViews.takeEscape(event, active)) return
+    const name = bindingKey(event, mac)
     if (name === null) return
     // On the bar's own buttons only the global bindings, a plugin's quick open among them
     if (active.closest('#bar, #note-bar, #notices') !== null) {
@@ -675,19 +678,16 @@ function start(bridge: WindowBridge): void {
 
   // ---- each plugin's port to the bridge, from main through the preload
 
-  onOwnMessage<{ hetu?: unknown, plugin?: unknown, incarnation?: unknown, key?: unknown, url?: unknown, edit?: unknown, press?: { down?: unknown, x?: unknown, y?: unknown }, pushed?: unknown }>((data, event) => {
+  onOwnMessage<{ hetu?: unknown, plugin?: unknown, incarnation?: unknown, key?: unknown, url?: unknown, edit?: unknown, moves?: unknown, press?: { down?: unknown, x?: unknown, y?: unknown }, pushed?: unknown }>((data, event) => {
     // Each key main took or let go on to a frame, which the page never hears as one
     if (data?.hetu === 'key' || data?.hetu === 'view-key' || data?.hetu === 'key-dropped' || data?.hetu === 'frame-key') acts++
     // A core key main took before any frame could, since a frame with focus would hear it first
-    if (data?.hetu === 'key' && typeof data.key === 'string' && (CORE_KEY_NAMES as readonly string[]).includes(data.key)) {
-      coreKey(data.key as CoreKey)
-      return
-    }
-    // Undo or Redo picked from the Edit menu. Outside a note, a text box's own, which the menu did by itself before
+    if (data?.hetu === 'key' && typeof data.key === 'string' && (CORE_KEY_NAMES as readonly string[]).includes(data.key)) return coreKey(data.key as CoreKey)
+    // Undo or Redo picked from the Edit menu. Outside a note main does the browser's own, which ownEditsOnly hears first
     if (data?.hetu === 'edit') {
       if (data.edit !== 'undo' && data.edit !== 'redo') return
       acts++
-      if (!views.history(data.edit)) document.execCommand(data.edit)
+      if (!views.history(data.edit)) window.postMessage({ hetu: 'own-edit', edit: data.edit }, location.origin)
       return
     }
     // Main moving focus into a frame, which counts as the core's own move
@@ -702,16 +702,15 @@ function start(bridge: WindowBridge): void {
       if (instance !== null && typeof data.key === 'string') ui.viewKey(instance, data.key)
       return
     }
+    // A view's shortcut main took out of a plugin's frame
+    if (data?.hetu === 'shortcut') {
+      acted('key')
+      return shortcutViews.taken(data.key, data.moves)
+    }
     // A key main dropped on its way to a frame focus wasn't let into, so focus leaves that frame now
-    if (data?.hetu === 'key-dropped') {
-      theFrames.keyDropped()
-      return
-    }
+    if (data?.hetu === 'key-dropped') return theFrames.keyDropped()
     // A press main saw, a frame's own included, which the page alone never hears
-    if (data?.hetu === 'press') {
-      theFrames.pushed(data.press)
-      return
-    }
+    if (data?.hetu === 'press') return theFrames.pushed(data.press)
     if (data?.hetu === 'presses-pushed') return theFrames.answered(data.pushed)
     if (typeof data?.plugin !== 'string' || typeof data.incarnation !== 'number') return
     const port = event.ports[0]
@@ -722,16 +721,17 @@ function start(bridge: WindowBridge): void {
   link.on('core.status', () => void readViews())
   link.on('core.security', () => void readViews())
 
-  // A frame that took focus on its own gives it back to the note and the core records it. The page sees focus leave its
-  // own document for a frame as a blur. It goes to the title, where no key changes a note, while main hasn't said whose
-  // focus it was, and from a frame that took it late, on the human's last press in it, since what they do next is meant
-  // for the frame
-  theFrames.onBack = to => moveFocus('back', () => to === 'title' ? title.current?.focus() : views.focus())
+  // A frame that took focus on its own gives it back, to the view a shortcut opened when it was there and else to the
+  // note, and the core records it. The page sees focus leave its own document for a frame as a blur. It goes to the title
+  // while main hasn't said whose focus it was, and from a frame that took it late, on the human's last press in it
+  theFrames.onBack = to => moveFocus('back', () => shortcutViews.takeBack(to) || (to === 'note' ? views.focus() : title.current?.focus()))
   theFrames.onTheft = url => void link.call('editor.focusTaken', { url })
   // Main told the frame focus is let into, through the preload, so it drops keys headed for any other frame, and where
   // the frames sit, so it tests each press itself
-  theFrames.onLetIn = (url, seen) => window.postMessage({ hetu: 'focus-let-in', url, seen }, location.origin)
-  // Main asked for the number of the last press it pushed, over the bridge, answered as presses-pushed
+  theFrames.onLetIn = (url, seen, moves) => {
+    if (url !== null) shortcutViews.frameLetIn()
+    window.postMessage({ hetu: 'focus-let-in', url, seen, moves }, location.origin)
+  }
   theFrames.onAsk = ask => presses?.ask(ask)
   theFrames.onPlaced = places => window.postMessage({ hetu: 'frames-at', places }, location.origin)
   // Anything drawn outside the layers the layout places may sit over a frame, so main hears of it again
@@ -739,13 +739,13 @@ function start(bridge: WindowBridge): void {
   theFrames.onOpen = (owner, path, human, dropped) => {
     if (!human) void theDrawer.frameOpen(owner, path).catch(() => { /* refused: nothing opens, as for editor.open */ })
     else if (dropped === null) void openNote(path, owner, undefined, () => 'stay')
-    else void openDropped(path, owner, dropped, ui.resolvedReads(owner))
+    else void openSince(path, owner, dropped, ui.resolvedReads(owner))
   }
   theFrames.reaches = (owner, path) => theDrawer.frameReaches(owner, path)
   window.addEventListener('blur', () => theFrames.focusMoved())
   document.addEventListener('focusin', () => {
     if (moving === null) acts++
-    theFrames.focusMoved(moving ?? 'human')
+    theFrames.focusMoved(moving === null || moving === 'shortcut' ? 'human' : moving)
   })
 
   // ---- the page's own DOM, drawn again as what it shows in the store changes

@@ -37,7 +37,7 @@ const CLEAN = `
 const APART = '<p>&nbsp;</p><p>&nbsp;</p>'
 // The check, what is planted and what it says. A fault is markup after the clean page's, its style and then its element
 const faults: [keyof typeof checks, string, string, RegExp][] = [
-  ['V1', 'a low target', '<style>.t { height: 20px }</style><button class="t"><span>Low</span></button>', /button\.t "Low": a target of \d+ by 20 px/],
+  ['V1', 'a low target', '<style>.t { height: 20px }</style><button class="t"><span>Low</span></button>', /button\.t "Low": a target of [\d.]+ by 20 px/],
   ['V1', 'a control of its own height', '<style>.t { height: 30px }</style><button class="t"><span>High</span></button>', /button\.t "High": 30 px high, not whole rows of 24/],
   ['V1', 'a button drawn 32 px tall', '<style>.t { height: 32px }</style><button class="t"><span>Tall</span></button>', /button\.t "Tall": 32 px high, not whole rows of 24/],
   ['V1', 'a hit area grown with its fill drawn whole', '<style>.t { height: auto; padding-block: 4px; margin-block: -4px }</style><button class="t"><span>Grown</span></button>', /button\.t "Grown": 32 px high, not whole rows of 24/],
