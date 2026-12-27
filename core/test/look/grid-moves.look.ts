@@ -308,11 +308,13 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, its windows move
     await page().keyboard.press('Enter')
     await still()
     await expect.poll(focus).toBe(`window ${LINKS}`)
-    await pull(LEFT, 60)
+    // Too narrow for Links, which a window that grew brings back, and with that the step goes and the button with it
+    await page().setViewportSize({ width: 720, height: 800 })
+    await expect.poll(windows).not.toContain(LINKS)
+    await pull(LEFT, -20)
     await page().mouse.up()
     await settled()
     await page().locator('.grid-undo').focus()
-    // A window that grew drops the step, and the button with it
     await page().setViewportSize({ width: 1320, height: 800 })
     await expect.poll(async () => (await said())[1]).toBe(false)
     await settled()
@@ -320,6 +322,20 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, its windows move
     await page().keyboard.press(UNDO)
     await settled()
     expect(await noteText()).toBe(text)
+  })
+
+  it('rests on the bar’s title where the button goes with no divider and no other window there, never in the note', async () => {
+    await open('grid-fresh')
+    await typed()
+    await page().locator(`[data-grid-window="${FILES}"] .grid-away`).focus()
+    await page().keyboard.press('Enter')
+    await still()
+    await page().locator('.grid-undo').focus()
+    // Stands for whatever takes it from under focus
+    await page().evaluate(() => document.querySelector('.grid-undo')!.remove())
+    await page().setViewportSize({ width: 1290, height: 800 })
+    await settled()
+    expect(await page().evaluate(() => document.activeElement!.id)).toBe('title')
   })
 
   it('takes the undo key on what is hetu’s own only, so a view drawn for a plugin moves no window', async () => {
