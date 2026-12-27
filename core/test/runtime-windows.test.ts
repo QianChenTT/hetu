@@ -360,6 +360,7 @@ describe('the core keys main takes', () => {
     expect(coreKeyOfInput(press('p'), false)).toBeNull()
     expect(coreKeyOfInput(press('ы', { code: 'KeyS' }), false)).toBe('save')
     expect(coreKeyOfInput(press('q', { control: false, meta: true }), true)).toBe('quit')
+    expect(coreKeyOfInput(press('\\'), false)).toBe('arrange')
   })
 
   it('goes by the character the layout types where the physical key says another letter', () => {
@@ -393,6 +394,13 @@ describe('the keys main matches while focus is in a plugin frame', () => {
     expect(editorKeyOfInput(press('s', { control: true }), kanban, bound, false)).toEqual({ channel: 'hetu:key', sent: 'save' })
     expect(editorKeyOfInput(press('s', { control: true }), null, bound, false)).toEqual({ channel: 'hetu:key', sent: 'save' })
     expect(editorKeyOfInput(press('s', { control: true, isAutoRepeat: true }), kanban, bound, false)).toEqual({ channel: null })
+  })
+
+  it('takes Arrange from a frame whatever its plugin bound and sends a held one once', () => {
+    const own = new Map([['kanban', new Set(['Mod-\\'])]])
+    expect(editorKeyOfInput(press('\\', { control: true }), kanban, own, false)).toEqual({ channel: 'hetu:key', sent: 'arrange' })
+    expect(editorKeyOfInput(press('\\', { meta: true }), kanban, own, true)).toEqual({ channel: 'hetu:key', sent: 'arrange' })
+    expect(editorKeyOfInput(press('\\', { control: true, isAutoRepeat: true }), kanban, own, false)).toEqual({ channel: null })
   })
 
   it('leaves alone a key the plugin of the focused frame never bound, a key up and a key with focus outside any plugin frame', () => {

@@ -752,7 +752,7 @@ describe("the bridge's drawer end", () => {
       { v: 1, kind: 'event', topic: 'editor.command', command: 'kill', instance: null },
     ])
     expect(beta.events()).toEqual([])
-    expect(CORE_KEYS).toEqual(['Mod-/', 'Mod-s', 'Mod-q'])
+    expect(CORE_KEYS).toEqual(['Mod-/', 'Mod-s', 'Mod-q', 'Mod-\\'])
   })
 
   // Quick open is a plugin's, so its key is too
@@ -771,7 +771,7 @@ describe("the bridge's drawer end", () => {
     expect(await alpha.call('editor.bind', { bindings: [{ key, command: 'grab' }] })).toMatchObject({ ok: false, refusal: { code: 'invalid' } })
   })
 
-  it.each(['Mod-/', 'Mod-Shift-/', 'Ctrl-/', 'Mod-s', 'Mod-q', 'Mod-c', 'Mod-x', 'Mod-v', 'Mod-z', 'Mod-y', 'Mod-Shift-z', 'Mod-a', 'Mod-1',
+  it.each(['Mod-/', 'Mod-Shift-/', 'Ctrl-/', 'Mod-s', 'Mod-q', 'Mod-\\', 'Ctrl-\\', 'Mod-c', 'Mod-x', 'Mod-v', 'Mod-z', 'Mod-y', 'Mod-Shift-z', 'Mod-a', 'Mod-1',
     'Mod-w', 'Ctrl-w', 'Ctrl-Tab', 'Ctrl-Shift-Tab', 'Mod-Shift-t'])(
     'refuses a binding on %s, a core key, one the editor or the tabs keep or one kept for hetu, and never fires one',
     async key => {
@@ -785,7 +785,7 @@ describe("the bridge's drawer end", () => {
     },
   )
 
-  it.each(['Mod-w', 'Cmd-w', 'Ctrl-Tab', 'Ctrl-Shift-Tab', 'Mod-Shift-t'])('refuses a binding on %s on macOS too, where Ctrl is its own key', async key => {
+  it.each(['Mod-\\', 'Cmd-\\', 'Mod-w', 'Cmd-w', 'Ctrl-Tab', 'Ctrl-Shift-Tab', 'Mod-Shift-t'])('refuses a binding on %s on macOS too, where Ctrl is its own key', async key => {
     const { drawer } = started({ alpha: { verbs: ['ui.command'] } }, [], undefined, undefined, true)
     const alpha = port()
     drawer.connect('alpha', 1, alpha.port)

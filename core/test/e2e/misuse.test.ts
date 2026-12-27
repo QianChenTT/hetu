@@ -1092,13 +1092,13 @@ describe('a view frame', () => {
 
   // Keys Playwright sends never pass the window's before-input-event, so main's own handler is handed the key as the
   // window's input would hand it. Answers whether main kept the key from the page and its frames
-  const keyInMain = (app: ElectronApplication, key: string) => app.evaluate(({ webContents }, [pressed, mac]) => {
+  const keyInMain = (app: ElectronApplication, key: string, held = false) => app.evaluate(({ webContents }, [pressed, mac, isAutoRepeat]) => {
     const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
     let prevented = false
-    const input = { type: 'keyDown', key: pressed, code: '', control: !mac, meta: mac, alt: false, shift: false, isAutoRepeat: false }
+    const input = { type: 'keyDown', key: pressed, code: '', control: !mac, meta: mac, alt: false, shift: false, isAutoRepeat }
     contents.emit('before-input-event', { preventDefault: () => { prevented = true } }, input)
     return prevented
-  }, [key, process.platform === 'darwin'] as const)
+  }, [key, process.platform === 'darwin', held] as const)
 
   it('keeps getting the typing after the human pressed in it and it moved within its own page by hash', async () => {
     const { app, editor, workers, said } = await framed()
@@ -1134,6 +1134,36 @@ describe('a view frame', () => {
     await tick(300)
     expect(await keyInMain(app, '/')).toBe(true)
     await until(async () => editor.locator('#raw').isVisible())
+  })
+
+  // The columns lay out this window, so all Arrange does is reach the page. The page hears main's word as its own message
+  it('hears nothing of Arrange pressed or held while focus is in it, which its plugin can\'t bind and the page hears once', async () => {
+    const { app, editor, workers, said } = await framed(['kanban'], false, { 'a.md': '' })
+    await open(editor, 'a.md')
+    expect(await run<string[]>(workers[0]!, `
+      const refused = []
+      for (const key of ['Mod-\\\\', 'Mod-s']) await ctx.ui.views.bind([{ key, command: 'mine' }]).catch(err => refused.push(err.code))
+      return refused
+    `)).toEqual(['invalid', 'invalid'])
+    await pressInFrame(editor, said)
+    await editor.evaluate(() => {
+      const scope = window as unknown as { told: unknown[] }
+      scope.told = []
+      window.addEventListener('message', event => {
+        const data = event.data as { hetu?: unknown, key?: unknown } | null
+        if (event.source === window && data?.hetu === 'key') scope.told.push(data.key)
+      })
+    })
+    const before = await editor.locator('body').innerText()
+    expect(await typeThroughMain(app, ['Mod+\\'], 0)).toEqual([0])
+    expect(await keyInMain(app, '\\', true)).toBe(true)
+    // The next letter reaches the frame, so focus never left it, and anything the frame heard before shows ahead of it
+    await typeThroughMain(app, 'a', 0)
+    await until(async () => (await said()).some(data => data.key === 'a'))
+    expect((await said()).flatMap(data => data.key ?? []).filter(key => key.length === 1)).toEqual(['a'])
+    expect(await editor.evaluate('window.told')).toEqual(['arrange'])
+    expect(await noteLines(editor)).toEqual([''])
+    expect(await editor.locator('body').innerText()).toBe(before)
   })
 
   it('hands its plugin a key the plugin bound for its views, as view.command, while focus is in it', async () => {
