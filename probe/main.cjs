@@ -13,7 +13,7 @@ function poster(kind, x, y, at) {
   const [file, args] = mac
     ? [path.join(__dirname, 'post'), [kind, String(x), String(y), String(at)]]
     : ['powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'post.ps1'), kind, String(x), String(y), String(at)]]
-  const child = spawn(file, args, { stdio: ['ignore', 'pipe', 'inherit'] })
+  const child = spawn(file, args, { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true })
   let text = ''
   let up = () => {}
   const ready = new Promise(resolve => { up = resolve })
@@ -43,13 +43,14 @@ app.whenReady().then(async () => {
   const shapes = [['idle', 0, 0, 0], ['main stuck 1 s', 1000, 0, 300], ['main stuck 3 s', 3000, 0, 500], ['page stuck 1 s', 0, 1000, 300], ['both stuck 2 s', 2000, 2000, 500], ['main in 300 ms pieces', 1500, 0, 400, 300]]
   const rows = []
   for (const kind of ['click', 'key']) for (const [name, main, page, after, piece] of shapes) for (let i = 0; i < 5; i++) {
-    got.length = 0; heard.length = 0
     window.focus()
     const start = Date.now() + (mac ? 700 : 4000)
     const post = poster(kind, at.x, at.y, start + after)
     await post.ready
     if (Date.now() > start - 50) { console.log('poster was late'); await post.done; continue }
     await wait(start - Date.now() - 40)
+    if (!window.isFocused()) console.log('the window has no focus')
+    got.length = 0; heard.length = 0
     if (page > 0) window.webContents.send('stick', start + page)
     await wait(Math.max(0, start - Date.now()))
     if (main > 0) {
@@ -57,7 +58,8 @@ app.whenReady().then(async () => {
       else for (let end = start + piece; end <= start + main; end += piece) { stick(end); await new Promise(resolve => setImmediate(resolve)) }
     }
     const text = await post.done
-    await wait(500)
+    // Past the end of every stall, so an input held back by one is not taken for the next row's
+    await wait(Math.max(0, start + Math.max(main, page) - Date.now()) + 700)
     const posted = [...text.matchAll(/POSTED (\d+(?:\.\d+)?)/g)].map(one => Number(one[1]))
     const down = got.find(one => one.type === (kind === 'click' ? 'pointerdown' : 'keydown'))
     const hear = heard.find(one => one.type === (kind === 'click' ? 'mouseDown' : 'keyDown'))
