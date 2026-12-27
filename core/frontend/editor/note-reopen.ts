@@ -50,9 +50,11 @@ async function readable(parts: ReopenParts, path: string, draft: Draft): Promise
 // That very draft offered on the tab, in place of another the path holds, which is offered once it is answered
 async function offerThat(parts: ReopenParts, note: OpenNote, draft: Draft): Promise<void> {
   if ([note.draft, note.dirty ? note.stored : null].some(held => held !== null && sameDraft(held, draft))) return
+  // The path its keys are for: a move meanwhile renames the note first and its drafts in the tab's next step
+  const { path } = note
   let unread = false
   for (const key of [note.key, offerKey(note.key), note.goneKey, offerKey(note.goneKey)]) {
-    const kept = await parts.keptAt(key, note.path)
+    const kept = await parts.keptAt(key, path)
     unread ||= kept === undefined
     if (kept?.some(each => sameDraft(each, draft)) !== true) continue
     if (note.draft !== null && note.loose && !await parts.offerOver(note, note.draft)) break

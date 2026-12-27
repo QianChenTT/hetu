@@ -132,6 +132,25 @@ describe.skipIf(drivenApp !== undefined)('the notice of a note once its save lan
     expect(await readFile(file, 'utf8')).toBe('from outside')
   })
 
+  it('of an outside change keeps Reload and Keep mine once a draft is refused, and stops saying so once one is kept', async () => {
+    const { editor, file, bar } = await typed()
+    await editor.keyboard.type(' typed')
+    await writeFile(file, 'from outside')
+    const keepMine = bar.getByRole('button', { name: 'Keep mine' })
+    await until(() => keepMine.isVisible())
+    await on(editor, page => page.refuse('storage.set', true))
+    await editor.keyboard.type('!')
+    const words = editor.locator('#note-text')
+    await until(async () => (await words.innerText()).endsWith('while it has unsaved text. Your text couldn\'t be kept as a draft'))
+    expect(await bar.getByRole('button', { name: 'Reload' }).isVisible()).toBe(true)
+    await on(editor, page => page.refuse('storage.set', false))
+    await editor.keyboard.type('?')
+    await until(async () => (await words.innerText()).endsWith('Reload keeps your text as a draft'))
+    await keepMine.click()
+    await editor.keyboard.press('ControlOrMeta+s')
+    await until(async () => (await readFile(file, 'utf8')) === 'hello typed!?')
+  })
+
   // EP-19.40
   it('of an outside change stays before a draft offer not answered, which comes back with Keep mine', async () => {
     const { editor, file, bar } = await typed()

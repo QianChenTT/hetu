@@ -94,9 +94,9 @@ export class ShortcutFocus {
       return true
     }
     // Its input may have gone while focus rested on the title, which leaves the view, as it does with focus here
-    const waited = held.on === held.root || held.away !== null
+    const onView = held.on === held.root || held.away !== null
     this.toInput(held)
-    if (this.deps.active() !== held.on || (held.on === held.root && !waited)) this.rest()
+    if (this.deps.active() !== held.on || (held.on === held.root && !onView)) this.rest()
     return true
   }
 
@@ -157,9 +157,9 @@ export class ShortcutFocus {
     }
     if (back || active === held.on) held.pressed = false
     if (this.deps.root(held.instance) !== held.root || !(back || this.holds(held))) {
-      const lost = (!held.pressed || held.waited) && (active === held.on || active === null || active.localName === 'body')
+      const dropped = (!held.pressed || held.waited) && (active === held.on || active === null || active.localName === 'body')
       this.end()
-      if (lost) this.rested = { on: null, view: null }
+      if (dropped) this.rested = { on: null, view: null }
       return
     }
     this.toInput(held)
