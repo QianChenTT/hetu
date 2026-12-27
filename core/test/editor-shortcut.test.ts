@@ -166,7 +166,7 @@ describe('the shortcuts main is told to take out of plugins\' frames', () => {
     const { core, connect } = drawerWith({ quick: held, other: held }, [quick('quick')])
     await connect('quick')
     const other = await connect('other')
-    expect(await other.call('editor.bind', { bindings: [{ key: 'Alt-@', command: 'x' }, { key: 'Mod-k', command: 'y' }] })).toMatchObject({ ok: true })
+    expect(await other.call('editor.bind', { bindings: [{ key: 'Mod-Alt-@', command: 'x' }, { key: 'Mod-k', command: 'y' }] })).toMatchObject({ ok: true })
     expect(told(core)).toEqual([['Mod-p']])
   })
 

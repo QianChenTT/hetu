@@ -3,6 +3,7 @@ import type { CoreViewsPlugin } from '../api/actions.ts'
 import type { UiNode } from '../api/ui.ts'
 import { Drawer, NODES_PER_SECOND, type PortLike } from '../frontend/editor/bridge.ts'
 import { CoreLink } from '../frontend/editor/link.ts'
+import { bindingKey } from '../frontend/editor/keys.ts'
 import type { Arrangement } from '../frontend/editor/layout/arrange.ts'
 import type { SettingsValue } from '../frontend/editor/settings.ts'
 import { LAYOUT_OWNER, SKELETON } from '../frontend/editor/ui-port.ts'
@@ -526,6 +527,18 @@ describe('keys in the design\'s order', () => {
     expect(drawer.viewKey('v1', 'Mod-k')).toBe(true)
     await settle()
     expect(board.events('editor.command')).toEqual([{ v: 1, kind: 'event', topic: 'editor.command', command: 'palette', instance: null }])
+  })
+
+  it('leaves a character typed with Option in a view\'s box there, whatever another plugin binds for every view', async () => {
+    const { drawer } = started({ files: viewer, other: { verbs: ['ui.command'] } })
+    await connected(drawer, 'files')
+    const other = await connected(drawer, 'other')
+    await other.call('editor.bind', { bindings: [{ key: 'Alt-@', command: 'grab' }] })
+    const typed = bindingKey({ key: '@', altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, isComposing: false }, true)
+    // False leaves the key to the browser, which types it
+    expect(drawer.viewKey('v1', typed!)).toBe(false)
+    await settle()
+    expect(other.events('editor.command')).toEqual([])
   })
 
   it('fires a key two plugins bind for neither until the human picks its owner', async () => {
