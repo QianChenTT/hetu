@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type Arrangement, EDITOR, type Key, type Node, remembered, returnTo, shelve, type Size } from '../frontend/editor/layout/grid/index.ts'
+import { type Arrangement, EDITOR, type Key, type Node, regrow, remembered, returnTo, shelve, type Size } from '../frontend/editor/layout/grid/index.ts'
 import { lay } from '../frontend/editor/layout/grid/fit.ts'
 
 // Bringing a window back from the queue by best fit: each row is a layout, a view put away, what changed while it
@@ -112,6 +112,21 @@ describe('what a window that comes back costs while many wait', () => {
     expect(returnTo({ keys: ['p/v0'], shown: 'p/v0', side: 'right', was: shelf[0]!.was }, { arrangement: from, fitted, room, sizeOf: small, options: {} })).toMatchObject({ ok: true })
     // About 178,000, and twice that with all of them measured
     expect(asks).toBeLessThan(250_000)
+  })
+
+  // Each step of a window made larger asks this of every view that waits, so a measure of all the others for each would stop hetu
+  it('measures none for the views that come back by themselves as hetu grows', () => {
+    const views = Array.from({ length: 40 }, (_, i) => `p/v${i}`)
+    let asks = 0
+    const wide = (key: Key): Size => {
+      asks++
+      return key === EDITOR ? { width: { min: 480 } } : { width: { min: 160 } }
+    }
+    const was = { box: { x: 0, y: 0, width: 0.1, height: 1 }, px: { width: 160, height: 900 }, beside: {}, tabs: [], shown: '' }
+    const shelf = views.map((key, i) => ({ key, by: 'room' as const, place: { near: i === 0 ? EDITOR : views[i - 1]!, edge: 'right' as const }, was: { ...was, tabs: [key], shown: key } }))
+    regrow({ ...holding(leaf(EDITOR)), shelf }, wide, { width: 500, height: 900 })
+    // About 700, and 7,000,000 with each measured
+    expect(asks).toBeLessThan(20_000)
   })
 })
 
