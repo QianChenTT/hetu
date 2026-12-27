@@ -636,7 +636,12 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
   // note, and the core records it. The page sees focus leave its own document for a frame as a blur. It goes to the title
   // while main hasn't said whose focus it was, and from a frame that took it late, on the human's last press in it, and in
   // place of a note that isn't on screen, so it never falls to the body
-  theFrames.onBack = to => moveFocus('back', () => shortcutViews.takeBack(to) || (to === 'note' ? focusNote() : title.current?.focus()))
+  // An input method writes at the page's selection, wherever focus is. With focus on the title to stay the selection goes
+  // there too, so a composition begun as focus was taken changes no note. The note puts its own back once focus returns
+  theFrames.onBack = to => moveFocus('back', () => {
+    if (!shortcutViews.takeBack(to)) (to === 'note' ? focusNote() : title.current?.focus())
+    if (to === 'title' && document.activeElement === title.current) document.getSelection()?.collapse(title.current, 0)
+  })
   theFrames.onTheft = url => void link.call('editor.focusTaken', { url })
   // Main told the frame focus is let into, through the preload, so it drops keys headed for any other frame, and where
   // the frames sit, so it tests each press itself

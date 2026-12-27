@@ -8,11 +8,11 @@ export class Parked {
   // Where focus goes from the title once the wait is over, null once the human moved it themselves
   private to: 'note' | 'title' | null = null
 
-  // Focus was taken from this frame. late says it came late on the last press in it, so it stays on the title. A frame
-  // that takes focus again meanwhile is parked again and still says so
-  add(instance: string, url: string | null, late: boolean): void {
+  // Focus was taken from this frame. toTitle says it is meant for the frame the human pressed last, so it stays on the
+  // title. A frame that takes focus again meanwhile is parked again and still says so
+  add(instance: string, url: string | null, toTitle: boolean): void {
     this.frames.set(instance, url)
-    if (late) this.to = 'title'
+    if (toTitle) this.to = 'title'
     else this.to ??= 'note'
   }
 

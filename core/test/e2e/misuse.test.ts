@@ -724,6 +724,7 @@ describe('a view frame', () => {
   // The text with the keys at the places main dropped them taken out
   const minusDropped = (text: string, dropped: number[]) => [...text].filter((_key, at) => !dropped.includes(at)).join('')
   const focusIsInNote = (editor: Page) => editor.evaluate(() => document.activeElement?.closest('.cm-content') !== null)
+  const focusOnTitle = (editor: Page) => editor.evaluate(() => document.activeElement?.id === 'title')
   // Ends once the page runs what is asked of it, so a hold of its thread is over and what waited behind it is on its way
   const pageFree = (editor: Page) => editor.evaluate(() => {})
   // Ends once the at-th frame's word that it tried to take focus is in, at the latest at a core answer. The word goes
@@ -1070,7 +1071,11 @@ describe('a view frame', () => {
     await tick(300)
     expect((await said(1)).filter(data => data.key !== undefined)).toEqual([])
     expect(dropped.length).toBeGreaterThan(0)
-    await until(() => focusIsInNote(editor))
+    // With no key heard in kanban's frame before the take, its press is the last thing the human did and focus rests on the
+    // title (EP-23.58). A key heard there first ends that, and focus goes to the note. Which it is depends on how fast the
+    // machine typed, so it is read from what that frame heard
+    const typedThere = (await said()).some(data => data.key !== undefined)
+    await until(() => typedThere ? focusIsInNote(editor) : focusOnTitle(editor))
     await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'board' }))
     expect(await logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' })).toBe(false)
   })
@@ -1079,8 +1084,8 @@ describe('a view frame', () => {
   // with the composition or its commit. Once focus is in the frame of host, main's own handler is handed that key and
   // the debugger sends the composition and its commit to the frame holding focus once focus left the frame, or after
   // 40 ms. Answers whether main dropped the key and whether
-  // focus left the frame in time
-  const composeThroughMain = (app: ElectronApplication, host: string) => app.evaluate(async ({ webContents }, frameHost) => {
+  // focus left the frame in time. With no host the composition and its commit alone go to what holds focus
+  const composeThroughMain = (app: ElectronApplication, host: string | null) => app.evaluate(async ({ webContents }, frameHost) => {
     const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
     if (!contents.debugger.isAttached()) contents.debugger.attach('1.3')
     const inFrame = () => {
@@ -1093,16 +1098,16 @@ describe('a view frame', () => {
       while (!done() && Date.now() < end) await new Promise(resolve => setImmediate(resolve))
       return done()
     }
-    if (!await waited(inFrame, 5000)) return { dropped: false, left: false }
+    if (frameHost !== null && !await waited(inFrame, 5000)) return { dropped: false, left: false }
     let dropped = false
-    for (const type of ['keyDown', 'keyUp'] as const) {
+    for (const type of frameHost === null ? [] : ['keyDown', 'keyUp'] as const) {
       let prevented = false
       const input = { type, key: 'Process', code: '', control: false, meta: false, alt: false, shift: false, isAutoRepeat: false }
       contents.emit('before-input-event', { preventDefault: () => { prevented = true } }, input)
       if (type === 'keyDown') dropped = prevented
       if (!prevented) void contents.debugger.sendCommand('Input.dispatchKeyEvent', { type: type === 'keyDown' ? 'rawKeyDown' : 'keyUp', key: 'Process', code: '', windowsVirtualKeyCode: 229 })
     }
-    const left = await waited(() => !inFrame(), 40)
+    const left = frameHost === null || await waited(() => !inFrame(), 40)
     await contents.debugger.sendCommand('Input.imeSetComposition', { text: 'ni', selectionStart: 2, selectionEnd: 2 })
     await contents.debugger.sendCommand('Input.imeSetComposition', { text: '你', selectionStart: 1, selectionEnd: 1 })
     await contents.debugger.sendCommand('Input.insertText', { text: '你好' })
@@ -1119,7 +1124,7 @@ describe('a view frame', () => {
 
   // The page hears nothing when focus moves from one frame to another, so only main stands between the frame and an
   // IME's text until the page looks again
-  it('gets none of an IME composition started by a key main drops when it takes focus from another frame the human pressed in later, which commits in the note', async () => {
+  it('gets none of an IME composition started by a key main drops when it takes focus from another frame the human pressed in later, which is lost on the title (EP-23.58)', async () => {
     const { app, editor, workers, said } = await framed(['kanban', 'board'])
     await open(editor, 'a.md')
     await pressInFrame(editor, said, 'board', 1)
@@ -1129,13 +1134,18 @@ describe('a view frame', () => {
     await countPullBacks(editor)
     await tell(workers[1]!, { field: 0 })
     expect(await composeThroughMain(app, 'board.views')).toEqual({ dropped: true, left: true })
-    await until(async () => (await shown(editor).innerText()) === '你好')
-    // A late composition or key reaching the second frame would show within this time, so 300 ms is given before its composed text and keys are read as none
+    await until(() => focusOnTitle(editor))
+    // A late composition or key reaching the second frame or the note would show within this time, so 300 ms is given before its composed text and keys are read as none
     await tick(300)
     expect((await said(1)).some(data => data.tried === true)).toBe(true)
     expect((await said(1)).filter(data => data.composed !== undefined || data.key !== undefined)).toEqual([])
     expect(await editor.evaluate('window.pulled')).toBeGreaterThan(0)
-    expect(await focusIsInNote(editor)).toBe(true)
+    expect(await focusOnTitle(editor)).toBe(true)
+    expect(await noteLines(editor)).toEqual([''])
+    // The same composition with focus in the note is written there, so the one above was sent and lost
+    await shown(editor).click()
+    await composeThroughMain(app, null)
+    await until(async () => (await shown(editor).innerText()) === '你好')
   })
 
   // Keys Playwright sends never pass the window's before-input-event, so main's own handler is handed the key as the
@@ -1753,7 +1763,98 @@ describe('a view frame', () => {
     expect(await logged(dataDir, 'frame.focus-taken', { plugin: 'board' })).toBe(false)
   })
 
-  const focusOnTitle = (editor: Page) => editor.evaluate(() => document.activeElement?.id === 'title')
+  // The human pressed in kanban's frame, in the note and then in board's, so kanban's can take focus by itself for what
+  // is left of the 5 s its press lasts
+  const pressedInBoard = async (notes: Record<string, string> = { 'a.md': '' }) => {
+    const made = await framed(['kanban', 'board'], false, notes)
+    await open(made.editor, 'a.md')
+    await pressInFrame(made.editor, made.said)
+    await shown(made.editor).click()
+    return { ...made, pressBoard: () => pressInFrame(made.editor, made.said, 'board', 1) }
+  }
+  const keysHeard = async (said: (at?: number) => Promise<Said[]>) => [...await said(0), ...await said(1)].flatMap(data => data.key ?? [])
+  // Focus on the title and there to stay, the keys typed next in no frame and no note
+  const restsOnTitle = async ({ app, editor, said, dataDir }: Pick<Awaited<ReturnType<typeof pressedInBoard>>, 'app' | 'editor' | 'said' | 'dataDir'>) => {
+    await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
+    await until(() => focusOnTitle(editor))
+    await typeThroughMain(app, 'abc', 20)
+    // A key that reached a frame or the note late, or focus moved on, would show within this time, so 300 ms is given
+    await tick(300)
+    expect(await focusOnTitle(editor)).toBe(true)
+    expect(await keysHeard(said)).toEqual([])
+    expect(await noteLines(editor)).toEqual([''])
+    expect(await logged(dataDir, 'frame.focus-taken', { plugin: 'board' })).toBe(false)
+  }
+
+  it.each([
+    { steal: 20, hold: 0 },
+    { steal: 150, hold: 0 },
+    { steal: 20, hold: 300 },
+  ])('leaves focus on the title, the next keys in no frame and no note, when it takes it from another plugin\'s frame $steal ms after the human pressed there, the page held $hold ms, and is alone recorded (EP-23.58)', async ({ steal, hold }) => {
+    const made = await pressedInBoard()
+    await made.pressBoard()
+    await tell(made.workers[0]!, { steal })
+    if (hold > 0) await holdPage(made.editor, 0, hold)
+    await stealSaid(made.editor, made.said)
+    await restsOnTitle(made)
+  })
+
+  // The page stands still from before the press in board's frame until after kanban's took focus from it, so it never sees
+  // focus there and hears of the press only after
+  it.each([0, 80])('leaves focus on the title when it takes it from another plugin\'s frame the human pressed in while the page is held, main %i ms late, and is alone recorded (EP-23.58)', async late => {
+    const made = await pressedInBoard()
+    const at = await inRow(made.editor, 'board')
+    if (late > 0) await mainLate(made.app, late)
+    // The first take is 100 ms on, so the order is in the frame before it is due. The second comes well after the press
+    // and before the hold ends
+    await tell(made.workers[0]!, { turns: { start: Date.now() + 100, offset: 0, every: 1000, times: 2 } })
+    await until(async () => (await made.said()).some(data => data.tried === true))
+    await holdPage(made.editor, 0, 1600)
+    // Ends with focus in kanban's frame, taken from board's
+    await pressHeld(made.app, made.editor, at, 'kanban')
+    await until(async () => (await made.said(1)).some(data => data.opened === 'row-1'))
+    await restsOnTitle(made)
+  })
+
+  it('leaves the note its caret when focus went to the title, so what is typed back in the note goes on where it was (EP-23.58)', async () => {
+    const made = await pressedInBoard({ 'a.md': 'one two' })
+    await shown(made.editor).click()
+    await made.editor.keyboard.press('Home')
+    for (let at = 0; at < 3; at++) await made.editor.keyboard.press('ArrowRight')
+    await made.pressBoard()
+    await tell(made.workers[0]!, { steal: 20 })
+    await stealSaid(made.editor, made.said)
+    await until(() => focusOnTitle(made.editor))
+    await shown(made.editor).focus()
+    // The note puts its selection back a moment after focus came and nothing marks it done, so 300 ms is given
+    await tick(300)
+    await made.editor.keyboard.type('X')
+    await until(async () => (await noteLines(made.editor))[0] === 'oneX two')
+  })
+
+  it('leaves focus to the note when it takes it from another plugin\'s frame the human typed in since the press there, and is alone recorded (EP-23.58)', async () => {
+    const { app, editor, workers, said, dataDir, pressBoard } = await pressedInBoard()
+    await pressBoard()
+    // The press lets the frame in and nothing marks the move done, so 300 ms is given before the key
+    await tick(300)
+    expect(await typeThroughMain(app, 'a', 0)).toEqual([])
+    await until(async () => (await keysHeard(said)).length === 1)
+    await tell(workers[0]!, { steal: 0 })
+    await stealSaid(editor, said)
+    await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
+    await until(() => focusIsInNote(editor))
+    expect(await logged(dataDir, 'frame.focus-taken', { plugin: 'board' })).toBe(false)
+  })
+
+  it('leaves focus on the title when it takes it after a press in another plugin\'s frame that opened a note and brought that frame none (EP-23.58)', async () => {
+    const made = await pressedInBoard({ 'a.md': '', 'b.md': '' })
+    await tell(made.workers[1]!, { openOnPress: 'b.md' })
+    await made.pressBoard()
+    await until(async () => (await noteTab(made.editor, 'b.md').count()) === 1)
+    await tell(made.workers[0]!, { steal: 0 })
+    await stealSaid(made.editor, made.said)
+    await restsOnTitle(made)
+  })
 
   it('is given focus back by its press, 450 ms late, with a note\'s tab closed meanwhile, and what is typed until then lands in no note', async () => {
     const { app, editor, said, dataDir } = await framed(['kanban'], false, { 'a.md': '', 'b.md': '' })
