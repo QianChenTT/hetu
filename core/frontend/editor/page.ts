@@ -5,7 +5,7 @@ import type { CoreViewsPlugin } from '../../api/actions.ts'
 import { type Payload, tokenNames } from '../../api/ui.ts'
 import { keepHeldKey, keyActs, placeSince, textActs } from './acts.ts'
 import { Drawer, type PortLike } from './bridge.ts'
-import { accepts, type Rect, DragGesture, fraction, zoneAt } from './drag.ts'
+import { accepts, type Rect, fraction, track, zoneAt } from './drag.ts'
 import { dividerHold, type DrawHooks, splitChildren, taggedOf } from './draw.ts'
 import { CoreLayer } from './core-layer.tsx'
 import { EditorViews } from './editor.ts'
@@ -55,23 +55,6 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
 }
 
 const pass = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-
-// A press followed on the window until it is released, as a click or a drag
-function track(start: PointerEvent, moved: (event: PointerEvent, dragging: boolean) => void, ended: (event: PointerEvent, how: 'drop' | 'click' | 'cancel') => void): void {
-  const gesture = new DragGesture(start.clientX, start.clientY)
-  const move = (event: PointerEvent) => {
-    if (event.isTrusted) moved(event, gesture.move(event.clientX, event.clientY) === 'dragging')
-  }
-  const up = (event: PointerEvent) => {
-    window.removeEventListener('pointermove', move, true)
-    window.removeEventListener('pointerup', up, true)
-    window.removeEventListener('pointercancel', up, true)
-    ended(event, event.type === 'pointercancel' || !event.isTrusted ? 'cancel' : gesture.end())
-  }
-  window.addEventListener('pointermove', move, true)
-  window.addEventListener('pointerup', up, true)
-  window.addEventListener('pointercancel', up, true)
-}
 
 function start(bridge: WindowBridge): void {
   const link = new CoreLink(bridge)
