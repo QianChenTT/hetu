@@ -266,6 +266,20 @@ describe("the open a click on a link mark gives its plugin", () => {
     await Promise.all(asked)
   })
 
+  it('leaves nothing of a plugin that ended: its opens that waited come to nothing and a new run of it waits behind none', async () => {
+    const { plugin, opens } = started({ beta: opener })
+    const beta = plugin('beta')
+    for (let n = 0; n < 300; n++) void beta.openNote(`old-${n}.md`)
+    await settle()
+    const again = plugin('beta', 2)
+    const before = opens.length
+    expect(before).toBeLessThan(100)
+    void again.openNote('new.md')
+    await vi.waitFor(() => expect(opens.at(-1)?.path).toBe('new.md'), { interval: 5 })
+    await new Promise(resolve => setTimeout(resolve, 200))
+    expect(opens.length).toBe(before + 1)
+  })
+
   it('is one for each click, two clicks with no open between them giving one', async () => {
     const { plugin, click, opens } = started({ alpha: opener })
     const alpha = plugin('alpha')

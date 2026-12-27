@@ -124,7 +124,7 @@ describe('events the window missed past its credits', () => {
     }
     afterEach(() => { vi.useRealTimers() })
 
-    it.each(['luoshu.write', 'luoshu.read', 'storage.set', 'storage.get', 'lock.clear', 'editor.draftsKept', 'app.quit', 'app.openSecurity', 'core.status', 'editor.focusTaken'])(
+    it.each(['luoshu.write', 'luoshu.read', 'storage.set', 'storage.get', 'lock.clear', 'editor.draftsKept', 'app.quit', 'app.openSecurity', 'core.status', 'editor.focusTaken', 'editor.dropToken'])(
       'sends the human\'s own %s at once, before what waits', async action => {
         const { link, sent, ask } = linked()
         ask('alpha', 900)
@@ -176,6 +176,28 @@ describe('events the window missed past its credits', () => {
       await vi.advanceTimersByTimeAsync(1000)
       expect(got.length - before).toBeLessThanOrEqual(rate * 0.4 / 8 + 1)
       expect(got.length).toBeGreaterThan(before)
+    })
+
+    it('keeps the order each plugin asked in, a call that names its plugin apart among them', async () => {
+      const { link, sent, ask } = linked()
+      ask('alpha', 500)
+      void link.call('editor.frameGone', { url: 'u', navigated: false }, { by: 'beta' })
+      void link.call('editor.frame', { plugin: 'beta', frame: 'f' })
+      await vi.advanceTimersByTimeAsync(60)
+      const beta = sent.map(one => one.action).filter(action => action.startsWith('editor.frame'))
+      expect(beta).toEqual(['editor.frameGone', 'editor.frame'])
+    })
+
+    it('refuses the opens a plugin that ended waits for and still sends the page\'s own calls about it', async () => {
+      const { link, sent, ask } = linked()
+      ask('alpha', 400)
+      const turns = [link.turn('beta', 8), link.turn('beta', 8)]
+      ask('beta', 2, 'editor.image')
+      link.ended('beta')
+      expect(await Promise.all(turns)).toEqual([false, false])
+      await vi.advanceTimersByTimeAsync(100)
+      expect(sent.filter(one => one.plugin === 'beta')).toHaveLength(2)
+      link.ended('nobody')
     })
 
     it('holds nothing back at a normal pace', () => {
