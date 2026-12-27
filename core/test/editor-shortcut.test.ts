@@ -492,6 +492,145 @@ describe('focus a frame took from a view its shortcut opened', () => {
     }
   })
 
+  // Main's answer can be late, and what is typed until then belongs to neither the input nor the note
+  it('rests on the title while main has not said whose focus it is, though the page placed what it draws meanwhile, then goes back to its input', () => {
+    const { page, title, input, focus } = taken()
+    for (let time = 0; time < 2; time++) {
+      page.active = element('iframe')
+      expect([focus.toTitle(true), page.active === title, input.ring()]).toEqual([true, true, false])
+      focus.focusMoved()
+      focus.settle()
+      expect(page.active).toBe(title)
+    }
+    expect([focus.back(), page.active === input, input.ring(), page.lifted]).toEqual([true, true, true, true])
+    // Its own again, so an input no longer seen loses it
+    page.visible = false
+    focus.settle()
+    expect(page.active).not.toBe(input)
+  })
+
+  it('stays on the title once that wait is over when the human pressed elsewhere meanwhile or the view went, never the note', () => {
+    for (const change of [({ note, focus }: ReturnType<typeof taken>) => focus.pressed(real(note)), ({ page }: ReturnType<typeof taken>) => void (page.root = null)]) {
+      const all = taken()
+      all.focus.toTitle(true)
+      change(all)
+      expect([all.focus.back(), all.page.active === all.title, all.page.lifted]).toEqual([true, true, false])
+    }
+  })
+
+  it('is over during that wait once the human moved focus, or pressed and the page placed what it draws', () => {
+    for (const how of ['moved', 'pressed']) {
+      const { page, note, focus } = taken()
+      focus.toTitle(true)
+      if (how === 'moved') page.active = note
+      else focus.pressed(real(note))
+      if (how === 'moved') focus.focusMoved()
+      else focus.settle()
+      expect([focus.back(), page.lifted], how).toEqual([false, false])
+    }
+  })
+
+  it('is as before that wait once the human went back into its input themselves', () => {
+    for (const told of [true, false]) {
+      const { page, title, note, input, focus } = taken()
+      focus.toTitle(true)
+      page.active = input
+      // The page may place what it draws before it hears of the move
+      if (told) focus.focusMoved()
+      else focus.settle()
+      expect([page.active === input, input.ring(), page.lifted]).toEqual([true, true, true])
+      // One its plugin hides loses focus again
+      page.visible = false
+      focus.settle()
+      expect(page.active).not.toBe(input)
+      // Focus on the title is the human's own from here
+      page.active = title
+      focus.focusMoved()
+      page.active = note
+      focus.focusMoved()
+      expect(focus.back()).toBe(false)
+    }
+  })
+
+  it.each(['drawn', 'shown again'])('takes up an input %s during that wait once the human went into it, and leaves it once hidden', how => {
+    for (const told of [true, false]) {
+      const { page, root, input, focus } = made()
+      if (how === 'shown again') page.input = input
+      focus.open('v1', 'query')
+      if (how === 'shown again') {
+        page.visible = false
+        focus.typed('beforeinput', real(input))
+      }
+      expect(page.active).toBe(root)
+      page.active = element('iframe')
+      focus.toTitle(true)
+      Object.assign(page, { input, visible: true, active: input })
+      if (told) focus.focusMoved()
+      else focus.settle()
+      expect([page.active === input, input.ring(), page.lifted]).toEqual([true, true, true])
+      page.visible = false
+      focus.settle()
+      expect(page.active).toBe(root)
+    }
+  })
+
+  it('waits on the view for its input again once the human went back to the view during that wait', () => {
+    const { page, root, input, focus } = made()
+    focus.open('v1', 'query')
+    page.active = element('iframe')
+    focus.toTitle(true)
+    page.active = root
+    focus.focusMoved()
+    expect([page.active === root, root.ring()]).toEqual([true, true])
+    page.input = input
+    focus.settle()
+    expect([page.active === input, input.ring()]).toEqual([true, true])
+  })
+
+  it('ends with a view no longer on screen, though the human went back into its input during that wait', () => {
+    const { page, input, focus } = taken()
+    focus.toTitle(true)
+    Object.assign(page, { active: input, root: null })
+    focus.focusMoved()
+    expect([page.active === input, input.ring(), page.lifted]).toEqual([true, false, false])
+  })
+
+  // An input method takes focus back with the text it puts in
+  it('takes out what an input method puts in an input hidden before that wait', () => {
+    const { page, root, input, focus } = made()
+    page.input = input
+    focus.open('v1', 'query')
+    page.visible = false
+    focus.typed('beforeinput', real(input))
+    page.active = element('iframe')
+    focus.toTitle(true)
+    page.active = input
+    focus.focusMoved()
+    input.value = 'typed'
+    expect([focus.typed('input', real(input)), input.value, page.active === root]).toEqual([true, '', true])
+  })
+
+  it('is the human\'s own on the title once they went back into its input and left it', () => {
+    const { page, title, input, focus } = taken()
+    focus.toTitle(true)
+    for (const on of [input, title]) {
+      page.active = on
+      focus.focusMoved()
+    }
+    expect([page.lifted, focus.back()]).toEqual([false, false])
+  })
+
+  it('goes to the title for good from the frame the human pressed last, and is not this one\'s with no view opened here', () => {
+    const { page, title, input, focus } = taken()
+    expect([focus.toTitle(false), page.active === title, input.ring(), page.lifted]).toEqual([true, true, false, false])
+    page.active = element('iframe')
+    expect([focus.back(), page.active === title]).toEqual([true, true])
+    page.active = element('iframe')
+    expect([focus.toTitle(true), focus.back(), page.active === title]).toEqual([true, true, true])
+    const other = made()
+    expect([other.focus.toTitle(true), other.focus.toTitle(false), other.page.active === other.note]).toEqual([false, false, true])
+  })
+
   it('goes back to the view while its input is not drawn yet, then to the input', () => {
     const { page, root, input, focus } = made()
     focus.open('v1', 'query')

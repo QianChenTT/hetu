@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Enter, UiNode } from '../api/ui.ts'
-import { keepHeldKey, keyActs, placeSince, textActs } from '../frontend/editor/acts.ts'
+import { keepHeldKey, keyActs, placeSince, PRESS_PUSH_MS, textActs } from '../frontend/editor/acts.ts'
 import { type DrawHooks, TreeView } from '../frontend/editor/draw.ts'
-import { FOCUS_HOLD_MS } from '../frontend/editor/frames.ts'
 import { ENTER_WAIT_MS, type EnterKey } from '../frontend/editor/row-enter.ts'
 
 // Enter in an input opening the row its plugin named (D-930, threat 107), on a tree drawn by the drawer's own TreeView
@@ -258,7 +257,7 @@ describe('focus after the note opened', () => {
     expect(await placeSince(() => 4, 3)).toBe('stay')
     let acts = 3
     const placed = placeSince(() => acts, 3)
-    setTimeout(() => acts++, FOCUS_HOLD_MS / 2)
+    setTimeout(() => acts++, PRESS_PUSH_MS / 2)
     expect(await placed).toBe('stay')
     expect(goesOn(true)).toBe(true)
   })
