@@ -4,7 +4,7 @@ import type { Arrangement, Dropped, Fitted, Key, Node, Options, Size } from './t
 import { EDITOR, sideOr } from './types.ts'
 import { settle, without2 } from './drop.ts'
 import { beside, besideRoot, pick, stamped, tabsOf, tidy, windowOf } from './tree.ts'
-import { regrouped, whereItStood } from './where-it-stood.ts'
+import { backWhereItStood, regrouped } from './where-it-stood.ts'
 
 // Show a view where it was: a view queued for room has its leaf in the tree and needs only to rank first, so the
 // lowest ranked shown views give way. A view on the shelf goes where it left from when that is still in the tree, else where
@@ -21,12 +21,12 @@ export function showView(arrangement: Arrangement, key: Key, fitted: Fitted, siz
     const next = pick({ ...arrangement, folded: arrangement.folded.filter(k => k !== own.key) }, key)
     return { ok: true, pushed: [], landing: fitted.strips.get(own.key) ?? fitted.windows.get(own.key) ?? null, arrangement: next }
   }
-  let root: Node = arrangement.root
-  if (own === null) root = whereItStood(arrangement.root, arrangement.shelf, key, options.stamp !== false) ?? arrives(arrangement.root, key, sizeOf, options)
+  const back = own === null ? backWhereItStood(arrangement, key, options.stamp !== false) : arrangement
+  const { root, shelf } = back ?? { root: arrives(arrangement.root, key, sizeOf, options), shelf: regrouped(arrangement, key) }
   let next: Arrangement = {
     ...arrangement,
     root: tidy(root),
-    shelf: without2(own === null ? regrouped(arrangement, key) : arrangement.shelf, key),
+    shelf: without2(shelf, key),
     recent: options.stamp === false ? arrangement.recent : stamped(arrangement.recent, key),
   }
   if (options.stamp !== false) next = pick(next, key)

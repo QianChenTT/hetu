@@ -1,13 +1,13 @@
 // A view brought back from the queue by the person, since the screen has changed meanwhile: what is kept as it leaves, and the
-// place it gets when it returns. Back among the tabs it stood with, else where it stood (where-it-stood.ts) while a window it
-// stood beside is there again and no other loses its room, else the drop place that the real fit scores best, else a tab of the
-// nearest window. No DOM, no saving
+// place it gets when it returns. Back among the tabs it stood with, else where it stood (where-it-stood.ts) while that is right
+// still and no other loses its room, else the drop place that the real fit scores best, else a tab of the nearest window. No
+// DOM, no saving
 import type { Arrangement, Box, Edge, Fitted, Key, Node, Options, Side, Size, Was } from './types.ts'
 import { DIVIDER, EDITOR, EDITOR_SIZE, MAX_SPLIT_DEPTH, MAX_WINDOWS } from './types.ts'
 import { hasRoomForAll, lay, type Room, type SizeOf } from './fit.ts'
 import { shelveForRoom } from './hold.ts'
 import { besideUp, depthOf, has, join, pathTo, replacedAt, splitAt, stamped, tabsOf, tidy, windowFor, windowOf, windowsOf } from './tree.ts'
-import { regrouped, whereItStood } from './where-it-stood.ts'
+import { backWhereItStood, regrouped } from './where-it-stood.ts'
 
 // What makes one place better than another, lowest score wins
 export const WEIGHTS = {
@@ -201,11 +201,11 @@ function neighbours(was: Was, now: Was['beside']): number {
 const sameSides = (a: Was['beside'], b: Was['beside']): boolean => SIDES.every(side => (a[side] ?? []).join() === (b[side] ?? []).join())
 
 // The arrangement with the views off the shelf, unfolded and counted as used
-function placedBy(arrangement: Arrangement, root: Node, coming: Coming): Arrangement {
+function placedBy(arrangement: Arrangement, root: Node, coming: Coming, shelf = regrouped(arrangement, coming.keys[0]!)): Arrangement {
   return {
     ...arrangement,
     root,
-    shelf: regrouped(arrangement, coming.keys[0]!).filter(each => !coming.keys.includes(each.key)),
+    shelf: shelf.filter(each => !coming.keys.includes(each.key)),
     folded: arrangement.folded.filter(key => !coming.keys.includes(key)),
     recent: stamped(arrangement.recent, coming.shown),
   }
@@ -233,13 +233,15 @@ export function returnTo(coming: Coming, asked: Asked): Returned {
     return after
   }
 
+  const stood = backWhereItStood({ ...arrangement, shelf: arrangement.shelf.filter(each => each.key === coming.keys[0] || !coming.keys.includes(each.key)) }, coming.keys[0]!, true)
   // The window it stood among tabs with is still there: back among them
   const mates = (coming.was?.tabs ?? []).filter(key => !coming.keys.includes(key) && has(arrangement.root, key) && !fitted.queued.includes(key))
   if (mates.length > 0) {
     const mate = mates[0]!
     const at = coming.was!.tabs.indexOf(coming.keys[0]!)
-    const root = join(arrangement.root, mate, coming.keys, at < 0 ? undefined : at, coming.shown)
-    const next = placedBy(arrangement, root, coming)
+    const among = stood !== null && windowOf(stood.root, coming.keys[0]!) === windowOf(stood.root, mate)
+    const root = among ? tidy(join(stood.root, coming.keys[0]!, coming.keys.slice(1), undefined, coming.shown)) : join(arrangement.root, mate, coming.keys, at < 0 ? undefined : at, coming.shown)
+    const next = placedBy(arrangement, root, coming, among ? stood.shelf : undefined)
     const own = windowOf(root, coming.shown)!
     const opened = { ...next, folded: next.folded.filter(key => !tabsOf(own).includes(key)) }
     const after = lay(opened, sizeOf, room, options).fitted
@@ -248,17 +250,19 @@ export function returnTo(coming: Coming, asked: Asked): Returned {
     if (box !== undefined && !sends(after)) return { ok: true, arrangement: opened, landing: box, how: 'tabs' }
   }
 
-  // With no old neighbour on screen its place is where theirs leads
-  const stands = ({ beside }: Was) => Object.values(beside).flat().some(key => has(arrangement.root, key))
-  const stood = whereItStood(arrangement.root, arrangement.shelf, coming.keys[0]!, true)
+  // A place is right only while, on each side where windows it stood beside are on screen, one of them is beside it again
+  const again = (was: Was, now: Was['beside']) => SIDES.every(side => {
+    const there = (was.beside[side] ?? []).filter(key => has(arrangement.root, key))
+    return there.length === 0 || there.some(key => now[side]?.includes(windowOf(arrangement.root, key)!.key) === true)
+  })
   if (stood !== null) {
-    const whole = tidy(join(stood, coming.keys[0]!, coming.keys.slice(1), undefined, coming.shown))
+    const whole = tidy(join(stood.root, coming.keys[0]!, coming.keys.slice(1), undefined, coming.shown))
     // One whose size nobody kept takes what its kind does
-    const next = placedBy(arrangement, coming.was === undefined ? whole : sized(whole, coming, want, fitted), coming)
+    const next = placedBy(arrangement, coming.was === undefined ? whole : sized(whole, coming, want, fitted), coming, stood.shelf)
     const after = judged(next)
     const box = after?.windows.get(coming.shown)
     const { was } = coming
-    if (after != null && box !== undefined && (was === undefined || !stands(was) || neighbours(was, besideOf(after, coming.shown)) > 0)) {
+    if (after != null && box !== undefined && (was === undefined || again(was, besideOf(after, coming.shown)))) {
       return { ok: true, arrangement: next, landing: box, how: 'same-spot' }
     }
   }

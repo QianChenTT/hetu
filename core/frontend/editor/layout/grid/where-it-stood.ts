@@ -1,9 +1,9 @@
 // Where a view that waits stood, found in the tree as it is now. The one reader of what the queue keeps of a view's place: a
 // view that comes back by itself, one its shortcut or the menu asks for and one brought back from the queue all start here
-import type { Arrangement, Edge, Key, Node, Place, Waiting } from './types.ts'
+import type { Arrangement, Edge, Key, Node, Place, Waiting, Was } from './types.ts'
 import { EDITOR } from './types.ts'
 import { AXIS } from './drop.ts'
-import { besideRun, besideSpan, besideUp, has, join, pathTo, splitAt, tabsOf, windowsOf } from './tree.ts'
+import { besideRun, besideSpan, besideUp, has, join, pathTo, placeOf, sidePlace, splitAt, tabsOf, tidy, windowOf, without } from './tree.ts'
 
 const placesOf = (shelf: readonly Waiting[]) => new Map(shelf.map(w => [w.key, w.place]))
 
@@ -41,6 +41,82 @@ export function regrouped(arrangement: Arrangement, key: Key): Waiting[] {
 }
 
 const ACROSS = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' } as const
+
+// The windows of a part that stand along one side of it
+function along(node: Node, side: Edge): Key[] {
+  if (node.kind === 'leaf') return [node.key]
+  if (node.axis !== AXIS[side]) return node.children.flatMap(child => along(child, side))
+  return along(node.children.at(side === 'left' || side === 'top' ? 0 : -1)!, side)
+}
+
+// The windows beside a view's on each side as the tree has them, with no boxes. Where its window takes only some of the length
+// of what stands there it is each of those, as the px that settle which it touches aren't known here
+function besideIn(root: Node, key: Key): Was['beside'] {
+  const beside: Was['beside'] = {}
+  const path = pathTo(root, key) ?? []
+  for (const side of Object.keys(ACROSS) as Edge[]) {
+    for (let up = path.length - 1; up >= 0; up--) {
+      const part = splitAt(root, path.slice(0, up))!
+      const next = part.children[path[up]! + (side === 'left' || side === 'top' ? -1 : 1)]
+      if (part.axis !== AXIS[side] || next === undefined) continue
+      beside[side] = along(next, ACROSS[side]).sort()
+      break
+    }
+  }
+  return beside
+}
+
+// The tree and the shelf with the view back where it stood, null for one with no place that leads to a window on screen. The
+// place of a view counts from the windows there as it left, so those that left after it are put back first, the last to leave
+// first, and then taken away again. What each of them keeps then counts from a tree this view stands in too
+export function backWhereItStood({ root, shelf }: Pick<Arrangement, 'root' | 'shelf'>, key: Key, shows: boolean): Pick<Arrangement, 'root' | 'shelf'> | null {
+  const at = new Map(shelf.map((each, i) => [each.key, i]))
+  const own = shelf[at.get(key) ?? -1]
+  if (own?.place === undefined) return null
+  // The view whose tabs another waits for, while that one waits too
+  const leader = (each: Key): Key | undefined => {
+    const place = shelf[at.get(each)!]!.place
+    return place?.edge === 'tab' && at.has(place.near) ? place.near : undefined
+  }
+  // A window that left whole is led by its first tab, so it is put back from there
+  let from = at.get(key)!
+  const led = new Set([key])
+  for (let next = leader(key); next !== undefined && !led.has(next); next = leader(next)) {
+    led.add(next)
+    from = Math.min(from, at.get(next)!)
+  }
+  let tree = root
+  const tried = new Set<Key>()
+  const put = (each: Key): void => {
+    if (tried.has(each)) return
+    tried.add(each)
+    const first = leader(each)
+    if (first !== undefined) put(first)
+    tree = tidy(whereItStood(tree, shelf, each, each === key && shows) ?? tree)
+  }
+  for (let i = shelf.length - 1; i >= from; i--) put(shelf[i]!.key)
+  if (!has(tree, key)) return null
+  const next = [...shelf]
+  const taken = new Set([key])
+  for (let i = from; i < shelf.length; i++) {
+    const each = shelf[i]!
+    const stands = windowOf(tree, each.key)
+    if (taken.has(each.key) || stands === null) continue
+    // One that left whole goes whole again
+    const tabs = tabsOf(stands)
+    const whole = tabs[0] === each.key && tabs.slice(1).every(tab => !taken.has(tab) && at.has(tab) && leader(tab) === each.key)
+    const side = whole ? sidePlace(tree, each.key) : placeOf(tree, each.key)
+    const beside = besideIn(tree, each.key)
+    for (const tab of whole ? tabs : [each.key]) {
+      const { place: _, was, ...entry } = shelf[at.get(tab)!]!
+      const place: Place | undefined = tab === each.key ? side : { near: each.key, edge: 'tab', at: tabs.indexOf(tab) }
+      next[at.get(tab)!] = { ...entry, ...(place === undefined ? {} : { place }), ...(was === undefined ? {} : { was: { ...was, beside } }) }
+      taken.add(tab)
+      tree = without(tree, tab) ?? tree
+    }
+  }
+  return { root: tree, shelf: next }
+}
 
 // The tree with the view where it stood, null for one with no place that leads to a window on screen. Among tabs it is the one
 // shown where `shows` says so
@@ -98,10 +174,10 @@ function besidePlace(root: Node, { near, edge, up = 0 }: Place & { edge: Edge },
   }
   if (near !== EDITOR && up > 0) {
     const known = along.some(each => each !== near && has(root, each)) || along.includes(near)
-    if (known) return besideRun(root, near, part => windowsOf(part).some(leaf => tabsOf(leaf).some(each => along.includes(each))), key, axis, first)
+    if (known) return besideSpan(root, [near, ...along.filter(each => has(root, each))], key, axis, first)
     const path = pathTo(root, near)!
     const part = splitAt(root, path.slice(0, Math.max(0, path.length - up)))
-    if (part !== null && has(part, EDITOR)) return besideRun(root, near, each => !has(each, EDITOR), key, axis, first, true)
+    if (part !== null && has(part, EDITOR)) return besideRun(root, near, each => !has(each, EDITOR), key, axis, first)
   }
   return besideUp(root, near, up, key, axis, first)
 }

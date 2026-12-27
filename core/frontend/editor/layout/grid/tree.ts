@@ -292,10 +292,9 @@ export function besideUp(node: Node, target: Key, up: number, what: Key | Leaf, 
   return tidy(replacedAt(node, parentPath, next))
 }
 
-// Put `what` along a run of windows that stand side by side: the one at `near` and those next to it that `joins` takes, only the
-// ones after it with `onward`. Where the run is only some of a split's children they become a part of their own, so nothing
-// beside them is spanned
-export function besideRun(node: Node, near: Key, joins: (part: Node) => boolean, what: Key | Leaf, axis: Axis, first: boolean, onward = false): Node {
+// Put `what` along a run of windows that stand side by side: the one at `near` and those after it that `joins` takes. Where the
+// run is only some of a split's children they become a part of their own, so nothing beside them is spanned
+export function besideRun(node: Node, near: Key, joins: (part: Node) => boolean, what: Key | Leaf, axis: Axis, first: boolean): Node {
   const path = pathTo(node, near)
   if (path === null) return node
   for (let up = 0; ; up++) {
@@ -304,9 +303,8 @@ export function besideRun(node: Node, near: Key, joins: (part: Node) => boolean,
     const parent = at.length === 0 ? null : splitAt(node, parentPath)
     if (parent === null || parent.axis === axis) return besideUp(node, near, up, what, axis, first)
     const { children } = parent
-    let from = at[at.length - 1]!
+    const from = at[at.length - 1]!
     let to = from
-    while (!onward && from > 0 && joins(children[from - 1]!)) from--
     while (to < children.length - 1 && joins(children[to + 1]!)) to++
     if (from === 0 && to === children.length - 1) continue
     if (from === to) return besideUp(node, near, up, what, axis, first)
