@@ -806,7 +806,7 @@ describe("the bridge's drawer end", () => {
       apply(changes, 'nobody')
       drawer.changed(made.instance, changes, human)
     }
-    return { edit, late, key, change, versions, wait: (ms: number) => void (now += ms) }
+    return { edit, late, key, change, versions, pass: (ms: number) => void (now += ms) }
   }
   const taken = { ok: true }
   const throttled = { ok: false, refusal: { code: 'throttled' } }
@@ -822,7 +822,7 @@ describe("the bridge's drawer end", () => {
   })
 
   it("never throttles the first edit made for the text a change of the human's left, and no other", async () => {
-    const { edit, late, change, versions, wait } = await costly()
+    const { edit, late, change, versions, pass } = await costly()
     expect(await edit()).toMatchObject(taken)
     change(false)
     expect(await edit()).toMatchObject(throttled)
@@ -836,7 +836,7 @@ describe("the bridge's drawer end", () => {
     // Nor does one that comes long after, here in a second that another edit spent
     change(true)
     const { version } = versions
-    wait(1001)
+    pass(1001)
     expect(await late(version - 1)).toMatchObject(taken)
     expect(await late(version)).toMatchObject(throttled)
   })
@@ -850,11 +850,11 @@ describe("the bridge's drawer end", () => {
 
   it('takes an edit it throttled a second later, whenever in the second it came', async () => {
     for (const passed of [0, 450, 899]) {
-      const { edit, late, wait } = await costly()
+      const { edit, late, pass } = await costly()
       expect(await edit()).toMatchObject(taken)
-      wait(passed)
+      pass(passed)
       expect(await edit()).toMatchObject(throttled)
-      wait(1000)
+      pass(1000)
       expect(await late(0)).toMatchObject(taken)
     }
   })

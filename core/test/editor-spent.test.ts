@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { EDIT_MS_PER_SECOND, MARKS_PER_SECOND, READ_CHARS_PER_SECOND } from '../api/editor.ts'
 import type { Refusal } from '../frontend/editor/refusal.ts'
-import { NODES_PER_SECOND, Spent } from '../frontend/editor/spent.ts'
+import { Answers, NODES_PER_SECOND, Spent } from '../frontend/editor/spent.ts'
 
 // The code a call is refused with, null for one that is taken
 function refusal(run: () => unknown): string | null {
@@ -43,5 +43,13 @@ describe("a plugin's second", () => {
     clock.now = 1000
     edit(EDIT_MS_PER_SECOND, true)
     expect(refusal(() => edit(1))).toBe('throttled')
+  })
+})
+
+describe('the answers a plugin may give', () => {
+  it('are those to the human\'s newest two acts, so none are kept to be given at once', () => {
+    const answers = new Answers(() => 0, 1000)
+    for (let version = 1; version <= 5; version++) answers.acted('n1', version)
+    expect([1, 2, 3, 4, 5, 5].map(version => answers.take('n1', version))).toEqual([false, false, false, true, true, false])
   })
 })
