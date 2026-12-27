@@ -38,7 +38,7 @@ export const drawsGap = (text: string): boolean => drawsNothing(text) && GAP.tes
 // drawn. doc is the text they were made for, null for a set made elsewhere
 type Layers = readonly (readonly Range<Decoration>[])[]
 type Drawn = { placed: Placed, start: number }
-type Index = { layers: Layers, doc: Text | null, all: readonly Placed[], drawn: readonly Drawn[], widgetAt: WidgetTest, showsNothing: (line: Line) => boolean, pieces: readonly Placed[], reach: readonly number[], stretches: readonly Spot[], around: Around }
+type Index = { layers: Layers, doc: Text | null, all: readonly Placed[], drawn: readonly Drawn[], widgetAt: WidgetTest, showsNothing: NothingTest, pieces: readonly Placed[], reach: readonly number[], stretches: readonly Spot[], around: Around }
 const indexes = new WeakMap<DecorationSet, Index>()
 
 const byStart = (a: Range<Decoration>, b: Range<Decoration>) => a.from - b.from || a.value.startSide - b.value.startSide
@@ -137,14 +137,16 @@ function widgetsOf(pieces: readonly Placed[]): WidgetTest {
   }
 }
 
-// Whether the human sees nothing on a line: no widget on it, and nothing drawn by its text outside the hidden ranges
-function showsNothingOf(pieces: readonly Placed[], widgetAt: WidgetTest): (line: Line) => boolean {
+// Whether the human sees nothing on a line from a place in it on, its start with none given: no widget there, and nothing
+// drawn by its text outside the hidden ranges
+type NothingTest = (line: Line, from?: number) => boolean
+function showsNothingOf(pieces: readonly Placed[], widgetAt: WidgetTest): NothingTest {
   const hidden = joined(pieces.filter(piece => !piece.widget || piece.blank), true)
-  return line => {
-    if (widgetAt(line, seenOn(line.from))) return false
+  return (line, from = line.from) => {
+    if (widgetAt({ from, to: line.to }, seenOn(from))) return false
     let left = ''
-    let at = line.from
-    for (let i = countOf(hidden.length, i => hidden[i].to <= line.from); i < hidden.length && hidden[i].from < line.to; i++) {
+    let at = from
+    for (let i = countOf(hidden.length, i => hidden[i].to <= from); i < hidden.length && hidden[i].from < line.to; i++) {
       left += line.text.slice(at - line.from, Math.max(at, hidden[i].from) - line.from)
       at = Math.max(at, hidden[i].to)
     }
@@ -277,11 +279,17 @@ export const blankHides = (sets: readonly DecorationSet[], line: Line): boolean 
 // Whether one does on a line on which the human sees nothing else
 export const blankedOut = (set: DecorationSet, line: Line): boolean => blankHides([set], line) && indexOf(set).showsNothing(line)
 
-// The set without what hides text within the line when the human sees nothing on it, so the line's own text shows
+// The list markers a line opens with, in quotes or not, by its text alone
+const LIST_MARKERS = /^(?:[ \t>]*(?:[-+*]|\d{1,9}[.)])(?=[ \t]))+/
+
+// The set without what hides text within the line when the human sees nothing on it, so the line's own text shows. When they
+// see nothing after the list markers it opens with, what hides text after those is left out (EP-19.35)
 export function bareLine(set: DecorationSet, line: Line): DecorationSet {
   const { layers, doc, pieces, around, showsNothing } = indexOf(set)
-  if (!showsNothing(line)) return set
-  const out = new Set(pieces.filter(piece => !piece.widget && piece.from >= line.from && piece.to <= line.to).map(({ range }) => range))
+  const from = showsNothing(line) ? line.from : line.from + (LIST_MARKERS.exec(line.text)?.[0].length ?? 0)
+  if (!showsNothing(line, from)) return set
+  const out = new Set(pieces.filter(piece => !piece.widget && piece.from >= from && piece.to <= line.to).map(({ range }) => range))
+  if (out.size === 0) return set
   return setOf(layers.map(layer => layer.filter(range => !out.has(range))).filter(layer => layer.length > 0), doc, around)
 }
 
