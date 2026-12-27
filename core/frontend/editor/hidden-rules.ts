@@ -1,6 +1,7 @@
 import { deleteGroupBackward, deleteGroupForward } from '@codemirror/commands'
 import { EditorSelection, type EditorState, type Extension, Facet, Prec, type SelectionRange, StateEffect, type Transaction, type TransactionSpec } from '@codemirror/state'
 import { type DecorationSet, EditorView, type KeyBinding, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view'
+import { drawnStep, turnsAt } from './drawn-order.ts'
 import { blankHides, charFrom, near, type Piece, type Spot, spotAt, opensBlock, markerEnds, wholeWidgets } from './hidden-text.ts'
 import { markdownTakesHidden } from './list-marker.ts'
 import { partedSelection, type Parts, partsOf, setCaretAfter, setParts, settled, spanOf, untilMoved } from './parted.ts'
@@ -531,8 +532,56 @@ function toBracket(view: EditorView): boolean {
   return matched
 }
 
-const arrow = (forward: boolean, extend: boolean) => bound((state, sets) => move(state, sets, forward, extend))
+// The caret or the selection's end put at a place with the side it came to, which the next step goes by. A selection is trimmed at
+// once, as the settler moves its end over the hidden text there without that side
+function putSide(view: EditorView, to: SelectionRange, was: number): void {
+  const { state } = view
+  const trimmed = to.empty ? null : settle(state.update({ selection: EditorSelection.create([to]) }).state, hiddenSets(view), was)
+  const { anchor, head } = trimmed?.main ?? to
+  const at = EditorSelection.cursor(head, to.assoc, to.bidiLevel ?? undefined)
+  view.dispatch({ selection: EditorSelection.create([to.empty ? at : extendedTo(EditorSelection.cursor(anchor), at)]), scrollIntoView: true, userEvent: 'select' })
+}
+
+// A step by a character on a line with text from right to left: the way the line is drawn, as CodeMirror's own keys go. At its
+// edge on from the line's end or start, as from any line, and nowhere when nothing lies past it (EP-19.112)
+function stepDrawn(view: EditorView, right: boolean, extend: boolean, step?: Step): void {
+  const { state } = view
+  const { main } = state.selection
+  const sets = hiddenSets(view)
+  const from = extend ? turnedTo(main, isForward(view, main.head, right)) : main
+  const put = (to: SelectionRange) => (extend ? extendedTo(from, to) : to)
+  const to = drawnStep(view, sets, from, right, pos => (extend ? pastBullet(state, sets, restIn(state, sets, spotAt(sets, pos))) : restAt(state, sets, pos, !right)))
+  if (to !== null) {
+    putSide(view, put(to), main.head)
+    return
+  }
+  const line = state.doc.lineAt(main.head)
+  const edge = put(EditorSelection.cursor(right ? line.to : line.from, right ? 1 : -1))
+  const past = state.update(move(state.update({ selection: EditorSelection.create([edge]) }).state, sets, right, extend, step))
+  const { head } = past.newSelection.main
+  if (head < line.from || head > line.to) view.dispatch(past)
+}
+
+// A key that moves to the right or the left by a character, by the rule given but on a line with text from right to left. It
+// comes to such a line at the edge it goes in by
+const sideways = (right: boolean, extend: boolean, rule: (view: EditorView) => boolean, step?: KeyStep) => (view: EditorView): boolean => {
+  const { doc, selection: { main } } = view.state
+  if (view.compositionStarted || (!extend && !main.empty)) return rule(view)
+  const line = doc.lineAt(main.head)
+  // The key is taken where it changes nothing, as by any rule
+  if (turnsAt(view, main.head)) stepDrawn(view, right, extend, step === undefined ? undefined : from => step(view, from, right))
+  else if (!rule(view)) return false
+  const { anchor, head } = view.state.selection.main
+  if ((head < line.from || head > line.to) && turnsAt(view, head)) {
+    const at = EditorSelection.cursor(head, right ? -1 : 1)
+    putSide(view, extend ? extendedTo(EditorSelection.cursor(anchor), at) : at, main.head)
+  }
+  return true
+}
+
+const arrow = (right: boolean, extend: boolean) => sideways(right, extend, bound((state, sets) => move(state, sets, right, extend)))
 const stepKey = (right: boolean, step: KeyStep) => ({ run: steps(right, false, step), shift: steps(right, true, step) })
+const characterKey = (right: boolean) => ({ run: sideways(right, false, steps(right, false, byCharacter)), shift: sideways(right, true, steps(right, true, byCharacter), byCharacter) })
 const char = (forward: boolean) => bound((state, sets) => remove(state, sets, forward))
 const upTo = (forward: boolean, reach: 'word' | 'line' | number) => bound((state, sets) => removeTo(state, sets, forward, reach))
 const word = (forward: boolean) => upTo(forward, 'word')
@@ -543,8 +592,8 @@ const row = (forward: boolean) => (view: EditorView) => upTo(forward, rowEnd(vie
 export const hiddenKeys: readonly KeyBinding[] = [
   { key: 'ArrowLeft', run: arrow(false, false), shift: arrow(false, true) },
   { key: 'ArrowRight', run: arrow(true, false), shift: arrow(true, true) },
-  { mac: 'Ctrl-b', ...stepKey(false, byCharacter) },
-  { mac: 'Ctrl-f', ...stepKey(true, byCharacter) },
+  { mac: 'Ctrl-b', ...characterKey(false) },
+  { mac: 'Ctrl-f', ...characterKey(true) },
   { key: 'Mod-ArrowLeft', mac: 'Alt-ArrowLeft', ...stepKey(false, byWord) },
   { key: 'Mod-ArrowRight', mac: 'Alt-ArrowRight', ...stepKey(true, byWord) },
   { key: 'Alt-ArrowLeft', mac: 'Ctrl-ArrowLeft', ...stepKey(false, byElement) },
