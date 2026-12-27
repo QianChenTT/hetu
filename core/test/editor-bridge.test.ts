@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Mark } from '../api/editor.ts'
 import { CORE_KEYS, RESERVED_KEYS } from '../api/keys.ts'
 import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.ts'
+import { EDIT_MS_PER_SECOND } from '../frontend/editor/spent.ts'
 import { MARKS_PER_SECOND, MAX_MARK_SETS, MAX_MARKS, READ_CHARS_PER_SECOND } from '../api/editor.ts'
 import { HELD_MS, MAX_HELD_EDITS } from '../frontend/editor/compose-hold.ts'
 import type { Later } from '../api/ui-limits.ts'
@@ -711,6 +712,70 @@ describe("the bridge's drawer end", () => {
     made.type(2, 'x')
     expect(await alpha.call('editor.edit', { instance: 'n1', version: 2, changes: [[5, 'FIRST'], 6] }))
       .toMatchObject({ ok: false, refusal: { code: 'stale' } })
+  })
+
+  it(`throttles a plugin whose edits took ${EDIT_MS_PER_SECOND} ms of the page's second, and no other, until the next`, async () => {
+    let now = 0
+    const made = note('n1', 'a.md', 'abc')
+    const { apply } = made.instance
+    made.instance.apply = (...edit) => {
+      now += EDIT_MS_PER_SECOND / 4
+      apply(...edit)
+    }
+    const { drawer } = started({ alpha: { read: ['a.md'], edit: ['a.md'] }, beta: { read: ['a.md'], edit: ['a.md'] } }, [made], () => now)
+    const [alpha, beta] = [port(), port()]
+    drawer.connect('alpha', 1, alpha.port)
+    drawer.connect('beta', 1, beta.port)
+    const edit = (from: typeof alpha) => from.call('editor.edit', { instance: 'n1', version: made.instance.versions.version, changes: [[0, 'x'], made.text().length] })
+    for (let i = 0; i < 4; i++) expect(await edit(alpha)).toMatchObject({ ok: true })
+    expect(await edit(alpha)).toMatchObject({ ok: false, refusal: { code: 'throttled' } })
+    expect(made.text()).toBe('xxxxabc')
+    expect(await alpha.call('editor.read', { instance: 'n1' })).toMatchObject({ ok: true })
+    expect(await edit(beta)).toMatchObject({ ok: true })
+    now = 1000
+    expect(await edit(alpha)).toMatchObject({ ok: true })
+  })
+
+  it('charges an edit it refuses for the time that took', async () => {
+    let now = 0
+    const made = note('n1', 'a.md', 'abc')
+    const { versions } = made.instance
+    const rebase = versions.rebase.bind(versions)
+    versions.rebase = (...given) => {
+      now += EDIT_MS_PER_SECOND
+      return rebase(...given)
+    }
+    const { drawer } = started({ alpha: { read: ['a.md'], edit: ['a.md'] } }, [made], () => now)
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    for (const code of ['stale', 'throttled']) {
+      expect(await alpha.call('editor.edit', { instance: 'n1', version: 0, changes: [[0, 'x'], 999] })).toMatchObject({ ok: false, refusal: { code } })
+    }
+  })
+
+  it('never throttles the edit that answers the human\'s key', async () => {
+    let now = 0
+    const made = note('n1', 'a.md', 'abc')
+    const { apply } = made.instance
+    made.instance.apply = (...edit) => {
+      now += EDIT_MS_PER_SECOND
+      apply(...edit)
+    }
+    const { drawer } = started({ alpha: { read: ['a.md'], edit: ['a.md'], verbs: ['ui.command'] } }, [made], () => now)
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    await alpha.call('editor.bind', { bindings: [{ key: 'Mod-b', command: 'bold' }] })
+    const edit = (selection?: { anchor: number, head: number }) => {
+      const { version } = made.instance.versions
+      return alpha.call('editor.edit', { instance: 'n1', version, changes: [[0, '*'], made.text().length], ...selection === undefined ? {} : { selection } })
+    }
+    expect(await edit()).toMatchObject({ ok: true })
+    for (let i = 0; i < 3; i++) {
+      drawer.key('n1', 'Mod-b')
+      await settle()
+      expect(await edit({ anchor: 1, head: 1 })).toMatchObject({ ok: true })
+    }
+    expect(await edit()).toMatchObject({ ok: false, refusal: { code: 'throttled' } })
   })
 
   it('refuses an edit made against another length as stale', async () => {
