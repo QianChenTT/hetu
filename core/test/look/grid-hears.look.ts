@@ -217,6 +217,39 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, what a frame hea
     await letGoOver(LINKS)
   })
 
+  it('keeps a held mouse from every frame through a finger’s tap elsewhere', async () => {
+    await open('grid-frames')
+    await listen()
+    await down(await headOf(LINKS))
+    await touch('touchStart', await headOf(FILES))
+    await touch('touchEnd')
+    await settled()
+    expect(await marks()).toEqual(['gridPress'])
+    await letGoOver(FOOTNOTES)
+    // One let go as a tab hides the frame behind it
+    expect(await told()).toBe(await page().locator('iframe:visible').count())
+  })
+
+  it('keeps a mouse the browser takes for a drag of its own from every frame, as its button may be down', async () => {
+    await open('grid-tabs-frames')
+    await page().locator('.grid-more').click()
+    await settled()
+    // What the browser drags by itself, put on the page for this: hetu keeps its own parts from being dragged so
+    await page().evaluate(() => {
+      const scope = window as unknown as { cancelled: [string, boolean][] }
+      scope.cancelled = []
+      window.addEventListener('pointercancel', event => scope.cancelled.push([event.pointerType, event.isTrusted]), true)
+      const dragged = Object.assign(document.createElement('div'), { id: 'dragged', draggable: true, textContent: 'dragged' })
+      dragged.style.cssText = 'position:fixed;left:600px;top:400px;width:80px;height:40px;z-index:99'
+      document.body.append(dragged)
+    })
+    await down({ x: 620, y: 420 })
+    expect(await marks()).toEqual(['gridPress'])
+    await page().mouse.move(680, 480, { steps: 5 })
+    await expect.poll(() => page().evaluate(() => (window as unknown as { cancelled: [string, boolean][] }).cancelled)).toEqual([['mouse', true]])
+    expect(await marks()).toEqual(['gridPress'])
+  })
+
   it('gets the pointer back where the release never came, by the next move with no button down', async () => {
     await open('grid-frames')
     await listen()

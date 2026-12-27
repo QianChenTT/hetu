@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { ArrangeMap } from '../frontend/editor/layout/grid-page/map.tsx'
 import { Sentence } from '../frontend/editor/layout/grid-page/said.tsx'
 import type { ViewInfo } from '../frontend/editor/layout/grid-page/shapes.ts'
-import { piecesOf } from '../frontend/editor/layout/grid-page/words.ts'
+import { needsOwner, piecesOf } from '../frontend/editor/layout/grid-page/words.ts'
 import { FILES, FOOT, leaf, LINKS, NOTE, pageOf, row, stored, tabbed, view } from './grid-page-fixture.ts'
 
 // The titles of plugins in what hetu says of its windows: each seen as a title, and with its owner where it would read as hetu's
@@ -36,6 +36,13 @@ describe('a title in a sentence', () => {
     expect([said(), pieces(over.words)]).toEqual([`<Files> joins links · <${title}>, the note moves`, `joins links · <${title}>, the note moves`])
     grid.carryEnd()
     expect(said()).toBe(`<Files> joined links · <${title}>`)
+  })
+
+  // Each sign Unicode's confusables list reads as the middle dot, and the raised dot
+  it.each([
+    0xb7, 0x2d1, 0x830, 0xa76, 0x1427, 0x16eb, 0x2022, 0x2027, 0x2219, 0x22c5, 0x2e31, 0x2e33, 0x30fb, 0xa78f, 0xff65, 0x10101, 0x1091f, 0x11174, 0x111c7, 0x115c4, 0x116b9, 0x12562,
+  ])('has its owner before it where a dot in it reads as the one after an owner: %i', dot => {
+    expect(needsOwner(`search ${String.fromCodePoint(dot)} Files`)).toBe(true)
   })
 
   it('has its owner where another view reads the same, whichever is named', () => {
