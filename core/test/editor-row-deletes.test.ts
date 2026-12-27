@@ -84,12 +84,12 @@ describe('a delete to the end of a row', () => {
     expect([start.head, start.assoc]).toEqual(asked)
   })
 
-  // The row goes on past the break then
+  // The row goes on past the break then. The widget stays, with the text it is drawn over
   it('stays in its line when a widget is drawn over the break', async () => {
     const it = await at(TEXT, [{ kind: 'widget', from: 26, to: 28, text: '•' }], 20)
     vi.spyOn(it.view, 'moveToLineBoundary').mockReturnValue(EditorSelection.cursor(31))
     await it.press(pressOf('Mod-Delete', 'mac'))
-    expect(it.text()).toBe('top\none two three fo\nend')
+    expect(it.text()).toBe('top\none two three foe\nend')
   })
 })
 
