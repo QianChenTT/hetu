@@ -69,7 +69,7 @@ export function pluginShaped(text: string): Mark[] {
 
 // happy-dom tells of a change of the page's selection at once, also in the middle of CodeMirror's own update, where a
 // browser tells of it later. So CodeMirror hears of none
-const quietSelection = (event: Event) => event.stopImmediatePropagation()
+export const quietSelection = (event: Event) => event.stopImmediatePropagation()
 
 const open: EditorView[] = []
 afterEach(() => {
