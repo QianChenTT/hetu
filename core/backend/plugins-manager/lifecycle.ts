@@ -202,7 +202,8 @@ export abstract class PluginsLifecycle extends PluginsBase {
   }
 
   // The state a plugin shows for its verdict. A running one keeps its state while it should run. One that must stop
-  // shows waiting at once when a requirement went, else stopping until it has stopped
+  // shows waiting at once when a requirement went, else stopping until it has stopped, even when it should run again
+  // before then
   protected show(k: Known): void {
     if (k.live !== null && this.runs(k)) return
     // Shutdown stops one plugin at a time in reverse graph order, so each keeps its state until its own stop begins.
@@ -252,6 +253,8 @@ export abstract class PluginsLifecycle extends PluginsBase {
   protected stopReason(k: Known): string {
     if (this.closing) return 'shutdown'
     if (k.held !== null) return k.held.reason
+    // What called for the stop is gone again, so the reason is the one shown when the stop was decided
+    if (this.runs(k) && this.ending(k) && k.reason !== null) return k.reason
     const verdict = this.verdictOf(k)
     if (verdict.kind === 'refused' || verdict.kind === 'waiting') return verdict.reason
     if (verdict.kind === 'off') return 'off'
@@ -345,7 +348,7 @@ export abstract class PluginsLifecycle extends PluginsBase {
       try {
         for (const id of [...this.planned.order].reverse()) {
           const k = this.known.get(id)
-          if (k?.live && !this.runs(k)) await this.halt(k)
+          if (k?.live && (!this.runs(k) || this.ending(k))) await this.halt(k)
         }
         this.startAll()
       } catch {
@@ -353,6 +356,12 @@ export abstract class PluginsLifecycle extends PluginsBase {
         // the next switch, stop, crash or install replans
       }
     } while (this.again)
+  }
+
+  // Whether a live plugin's stop was already decided. It shows waiting or stopping from then on and its ready counts for
+  // nothing, so it stops even when what called for the stop is gone before the pump reaches it, then starts again
+  protected ending(k: Known): boolean {
+    return k.live !== null && (k.state === 'waiting' || k.state === 'stopping')
   }
 
   // Resolves once the pump has nothing left to do
