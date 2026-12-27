@@ -7,7 +7,7 @@ import { markdownTakesHidden } from './list-marker.ts'
 import { blankedOut, blankHides, hullOf, near, type Piece, ruleOn, seenOn, type Spot, spotAt, widgetOn, opensBlock, markerEnds } from './hidden-text.ts'
 import { besidePictures, withPictures } from './picture-deletes.ts'
 import { leaveQuote, likelyMarkers, quoteMarkers } from './quote.ts'
-import { isSeenEmpty, restAt, restIn, type Sets, spotOffHiddenLines, unseenLines, widgetIn, leftByTyping } from './resting.ts'
+import { isSeenEmpty, restAt, restIn, type Sets, spotOffHiddenLines, unseenLines, widgetIn, leftByTyping, pastBullet } from './resting.ts'
 import { afterRowDelete, bracketFrom, byCharacter, byElement, byWord, extendedTo, isForward, rowEnd, turnedTo, type KeyStep, type Step } from './steps.ts'
 import { aimsItself, type Delete, deleteOf, linesOf, replacedOn } from './unbound-deletes.ts'
 
@@ -203,6 +203,7 @@ export function settle(state: EditorState, sets: Sets, from: number | null = nul
       const head = up ? Math.min(rest, from) : Math.max(rest, from)
       span = trimmer(state, sets)(Math.min(range.anchor, head), Math.max(range.anchor, head))
     }
+    span = { from: pastBullet(state, sets, span.from), to: span.to }
     if (span.from < span.to) next = down ? EditorSelection.range(span.from, span.to) : EditorSelection.range(span.to, span.from)
     else next = EditorSelection.cursor(restAt(state, sets, range.from))
   }
@@ -231,9 +232,9 @@ export function move(state: EditorState, sets: Sets, forward: boolean, extend: b
     const rest = (pos: number) => {
       if (!extend) return restAt(state, sets, pos, !forward)
       const spot = spotAt(sets, pos)
-      if (step === undefined) return restIn(state, sets, spot)
+      if (step === undefined) return pastBullet(state, sets, restIn(state, sets, spot))
       const line = state.doc.lineAt(spot.from)
-      return line.from === spot.from && line.length > 0 ? spot.to : spot.from
+      return pastBullet(state, sets, line.from === spot.from && line.length > 0 ? spot.to : spot.from)
     }
     const was = rest(range.head)
     let at = range.head

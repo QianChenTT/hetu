@@ -85,8 +85,10 @@ export const leftByTyping = StateField.define<number | null>({
 
 // A place between a list marker a widget is drawn over and its space goes on past that space, to where the item's text
 // starts. A letter there would end the item, and nobody sees that the drawn bullet has a place of its own before the space.
-// The caret stays when the human's own change left it there, as after the - of a list, or of a -5, typed before a space
-function pastBullet(state: EditorState, sets: Sets, at: number): number {
+// The caret stays when the human's own change left it there, as after the - of a list, or of a -5, typed before a space.
+// A selection's end by a key goes on past it too, and one that starts there starts at the text, so what is typed over it
+// leaves the bullet
+export function pastBullet(state: EditorState, sets: Sets, at: number): number {
   const { from, text } = state.doc.lineAt(at)
   if (!/[ \t]/.test(text.charAt(at - from)) || state.field(leftByTyping, false) === at) return at
   const bullet = near(sets, at, at).find(piece => piece.widget && piece.to === at && piece.from < at)
