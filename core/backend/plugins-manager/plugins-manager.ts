@@ -2,7 +2,7 @@ import { START_HUNG, type CoreStatus, type HeldRequest, type ListedPlugin, type 
 import type { Change } from '../../api/changes.ts'
 import { describeChange } from '../../api/describe.ts'
 import { isNewer } from '../../api/plugin-version.ts'
-import { grantClause, grantSentence, olderThan, sourceLine, UNSIGNED } from '../../api/trusted.ts'
+import { grantClause, grantSentence, olderThan, shortcutLines, sourceLine, UNSIGNED } from '../../api/trusted.ts'
 import { VERSION } from '../../api/envelope.ts'
 import { coreModuleIds, failSafeControls, isSecurityControl } from '../../api/ids.ts'
 import { type BindFailure } from '../../api/lifecycle.ts'
@@ -19,6 +19,9 @@ import { PluginsChanges } from './changes.ts'
 import { type PluginsManagerOptions, type Listing, isModule, isOne } from './base.ts'
 
 export { type Listing, type PluginsManagerOptions, type UpdateOutcome } from './base.ts'
+
+// Whether Mod is Cmd, for the shortcut an approval names
+const MAC = process.platform === 'darwin'
 
 // The plugins manager: what may run, where, when and as whom. It checks every plugin's bytes once before they run, places each
 // by where its code came from, resolves the requires graph, mints every port and owns every lifecycle state. It starts
@@ -194,7 +197,7 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
       const asks = manifest.capabilities ?? []
       return [
         `Version ${manifest.version}`, ...(asks.length === 0 ? ['It asks for nothing'] : asks.map(granted => `It asks to ${grantClause(granted)}`)),
-        ...this.classes('approve', change.plugin, this.approval(k), true).lines,
+        ...shortcutLines(manifest.views, MAC), ...this.classes('approve', change.plugin, this.approval(k), true).lines,
       ]
     }
     if (change.kind === 'plugin.install') {
@@ -209,7 +212,8 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
       const entry = this.known.get(change.plugin)?.entry
       if (read === undefined || to === undefined || entry === undefined || entry === null) return []
       const after: Plugin = { ...entry, version: to, contentHash: read.hash! }
-      return [`From ${entry.version} to ${to}`, ...this.classes('update', change.plugin, after, true).lines]
+      // An update keeps the grants held but its shortcut is the new manifest's, so it is said here too
+      return [`From ${entry.version} to ${to}`, ...shortcutLines(read.manifest?.views, MAC), ...this.classes('update', change.plugin, after, true).lines]
     }
     if (change.kind === 'grant.widen') {
       const entry = this.known.get(change.plugin)?.entry
@@ -238,7 +242,7 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
     const replaces = before === undefined ? [] : [isNewer(before.version, manifest.version) ? olderThan(before.version) : `replacing version ${before.version}`]
     return [
       [`${JSON.stringify(manifest.name)} (${id})`, `version ${manifest.version}`, ...replaces].join(', '),
-      ...[...(own.length === 0 ? ['It asks for nothing'] : own.map(grantSentence)), ...lines].map(line => `${id}: ${line}`),
+      ...[...(own.length === 0 ? ['It asks for nothing'] : own.map(grantSentence)), ...shortcutLines(manifest.views, MAC), ...lines].map(line => `${id}: ${line}`),
     ]
   }
 
@@ -280,6 +284,7 @@ export class PluginsManager extends PluginsChanges implements PluginTable {
     return {
       id, name: manifest?.name ?? null, version: manifest?.version ?? null,
       capabilities: removedTypes.length > 0 ? [] : [...(manifest?.capabilities ?? [])],
+      shortcut: shortcutLines(manifest?.views, MAC)[0] ?? null,
       class: classed?.own?.entry?.class ?? null, lines: [...(classed?.lines ?? [])], replaces: this.installedEntry(id)?.version ?? null,
       digest, problem, madeFor: problem === 'api' && manifest !== null ? apiMadeFor(manifest.api) : null, removedTypes: [...removedTypes],
     }

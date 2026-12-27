@@ -3,7 +3,7 @@ import type { LayoutState, LayoutView, UiNode } from '../api/ui.ts'
 import { type Arrangement, DROP_BAND, dividerName, dropView, emptyArrangement, keyOf, place, rank, skeleton, STRIP } from '../frontend/editor/layout/arrange.ts'
 
 const view = (instance: string, view: string, extra: Partial<LayoutView> = {}): LayoutView => ({
-  instance, owner: 'p', view, kind: 'view', title: view, size: {}, priority: null, favorite: null, down: false, ...extra,
+  instance, owner: 'p', view, kind: 'view', title: view, size: {}, priority: null, favorite: null, down: false, opens: false, ...extra,
 })
 
 describe('ranking views', () => {
@@ -64,6 +64,12 @@ describe('the skeleton', () => {
     expect(all.filter(node => node.kind === 'editor')).toEqual([expect.objectContaining({ instance: 'current' })])
     expect(all.filter(node => node.kind === 'title').map(node => (node as { of: string }).of).sort()).toEqual(['n1', 'n2', 'v1', 'v2'])
     expect(all.filter(node => node.kind === 'slot').map(node => (node as { instance: string }).instance).sort()).toEqual(['v1', 'v2', 'v3'])
+  })
+
+  it("holds a status row item at the least width its view declares, never its height, and at 80 px with none", () => {
+    const items = [view('v1', 'clock', { kind: 'item', size: { width: { min: 200 }, height: { min: 90 } } }), view('v2', 'count', { kind: 'item' })]
+    const all = nodes(skeleton(emptyArrangement(), { ...state, views: items }, new Set(), new Set()))
+    expect(all.flatMap(node => (node.kind === 'slot' ? [node.style?.['min-width']] : []))).toEqual(['200px', '80px'])
   })
 
   it('marks each column a zone for views and the columns a resizable split', () => {

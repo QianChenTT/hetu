@@ -89,6 +89,9 @@ const open = openByHand
 const view = (name: string) => ({ [name]: { title: name[0]!.toUpperCase() + name.slice(1), kind: 'view' } })
 const viewer: Capability[] = [{ type: 'ui.view' }]
 const shown = (editor: Page) => editor.locator('.editor:not([hidden]) .cm-content')
+// The lines of the note in front, one empty line for an empty note, whose innerText is a line break. A letter or a line
+// break typed there shows
+const noteLines = (editor: Page) => shown(editor).locator('.cm-line').allTextContents()
 const hitAt = (editor: Page, x: number, y: number) => editor.evaluate(([px, py]) => {
   const at = document.elementFromPoint(px as number, py as number)
   return { inEditor: at?.closest('.cm-content') !== null, inTitle: at?.closest('.hetu-title') !== null }
@@ -515,9 +518,9 @@ describe('a busy view', () => {
 })
 
 // A frame's rows: arrow keys move between them and Enter or a click opens one, as a file list would. It tells its
-// worker each key it hears, each row opened and anything composed or put in its text field. Told to, it takes focus on
-// its own, once after a while to a row or its text field, each time it loses it, at set times or by a route named, or
-// opens a note as a press on a row starts, which it then takes no focus from
+// worker each key it hears, each row opened, how far across it the pointer is and anything composed or put in its text
+// field. Told to, it takes focus on its own, once after a while to a row or its text field, each time it loses it, at set
+// times or by a route named, or opens a note as a press on a row starts, which it then takes no focus from
 const frameScript = `
 var rows = [].slice.call(document.querySelectorAll('button'))
 var current = 0
@@ -536,6 +539,7 @@ document.addEventListener('keydown', function (event) {
   }
   say({ key: event.key })
 })
+document.addEventListener('pointermove', function (event) { say({ over: event.clientX }) })
 window.addEventListener('focus', function () { say({ focused: true }) })
 ;['compositionstart', 'compositionupdate', 'compositionend', 'beforeinput', 'input'].forEach(function (type) {
   document.addEventListener(type, function (event) { say({ composed: type, text: event.data || null }) }, true)
@@ -583,20 +587,20 @@ window.addEventListener('message', function (event) {
 const row = (name: string) => `<button style="display:block;width:200px;height:30px;margin:0">${name}</button>`
 const framePage = `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0">${['row-1', 'row-2', 'row-3'].map(row).join('')}<input id="field" style="display:block;width:200px;height:30px;margin:0"><div id="tab" tabindex="0">Tab</div><dialog id="modal">Modal</dialog><script src="board.js"></script></body></html>`
 
-type Said = { hello?: true, opened?: string, key?: string, at?: number, focused?: true, moved?: string, refused?: string, composed?: string, text?: string | null, tried?: true | string }
+type Said = { hello?: true, over?: number, opened?: string, key?: string, at?: number, focused?: true, moved?: string, refused?: string, composed?: string, text?: string | null, tried?: true | string }
 type Press = { down: boolean, x: number, y: number }
 
 describe('a view frame', () => {
   // Each plugin of ids with a frame view, its frame loaded and laid out. With two frames and the note list one more
   // view than the sides show, the one the sides left out goes under the note
-  async function framed(ids = ['kanban'], list = false, notes: Record<string, string> = { 'a.md': '' }) {
+  async function framed(ids = ['kanban'], list = false, notes: Record<string, string> = { 'a.md': '' }, others: Record<string, Fixture> = {}) {
     const views = { board: { title: 'Board', kind: 'view', frame: 'board' }, ...list ? { list: { title: 'List', kind: 'view', frame: 'board' } } : {} }
     const plugin: Fixture = {
       granted: viewer,
       manifest: { entries: { worker: 'worker.js', frames: { board: 'board.html' } }, views },
       files: { 'board.html': framePage, 'board.js': frameScript },
     }
-    const made = await inColumns({ notes, plugins: Object.fromEntries(ids.map(id => [id, plugin])) })
+    const made = await inColumns({ notes, plugins: { ...Object.fromEntries(ids.map(id => [id, plugin])), ...others } })
     // The layout makes the frames of the views it shows and never those it hides, which nothing announces, so 1 s is given before the frames are counted
     await tick(1000)
     const hidden = []
@@ -616,6 +620,19 @@ describe('a view frame', () => {
   const inRow = async (editor: Page, id: string) => {
     const box = (await frameOf(editor, id).boundingBox())!
     return { x: box.x + 20, y: box.y + 12 }
+  }
+  // Ends once a pointer over the frame's first row reaches it there. A side opening moves the frame, and Chromium sends
+  // the pointer by where it last drew the frame until it draws it anew, so a press by its new box would land beside the row
+  const pointerReaches = async (editor: Page, said: () => Promise<Said[]>, id = 'kanban') => {
+    const over = async () => (await said()).flatMap(data => data.over ?? [])
+    const before = (await over()).length
+    let turn = 0
+    await until(async () => {
+      const { x, y } = await inRow(editor, id)
+      // To and fro by a pixel, since a pointer that stays where it is sends nothing
+      await editor.mouse.move(x + ++turn % 2, y)
+      return (await over()).slice(before).some(at => Math.abs(at - 20) <= 1)
+    }, 'the pointer to reach the frame where the page drew it')
   }
 
   it('is found under each press and release main pushes at its point on the page, with two frames side by side', async () => {
@@ -795,6 +812,119 @@ describe('a view frame', () => {
     expect(await frameOf(editor, 'kanban').count()).toBe(1)
     await until(() => focusIsInNote(editor))
     await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
+  })
+
+  // A plugin whose view Ctrl+P opens, Cmd+P on macOS, with the cursor in its box (D-930)
+  const finder: Fixture = {
+    granted: [...viewer, { type: 'ui.command' }],
+    manifest: { views: { finder: { title: 'Finder', kind: 'view', opens: { key: 'Mod-p', focus: 'field' } } } },
+  }
+  const shortcut = 'Mod+p'
+  const focusIsInBox = (editor: Page) => editor.evaluate(() => document.activeElement?.localName === 'input' && document.activeElement.closest('[data-hetu-view]') !== null)
+  const boxValue = async (worker: Worker) => (await heard(worker)).filter(event => event.type === 'input').at(-1)?.value
+
+  it('gives way to another plugin\'s shortcut, whose view opens with focus in its box, and hears neither the key nor what follows', async () => {
+    const { app, editor, said } = await framed(['kanban'], false, { 'a.md': '' }, { quick: finder })
+    const quick = await pluginWorker(app, 'quick')
+    await open(editor, 'a.md')
+    await pressInFrame(editor, said)
+    await typeThroughMain(app, 'a', 0)
+    await until(async () => (await said()).some(data => data.key === 'a'))
+    await typeThroughMain(app, [shortcut], 0)
+    await until(() => focusIsInBox(editor))
+    await typeThroughMain(app, 'mee', 20)
+    await until(async () => await boxValue(quick) === 'mee')
+    // A lone modifier reaches the frame before the key that follows it
+    expect((await said()).flatMap(data => data.key ?? []).filter(key => key.length === 1)).toEqual(['a'])
+    expect(await noteLines(editor)).toEqual([''])
+  })
+
+  // Threats 102 and 109: only main stands between the frame and the letters while the page is held
+  it.each(typingPaces)('hears none of the typing at a key each $gap ms after another plugin\'s shortcut while the page is held, nor does the note', async ({ gap, text }) => {
+    const { app, editor, said } = await framed(['kanban'], false, { 'a.md': '' }, { quick: finder })
+    await open(editor, 'a.md')
+    await pressInFrame(editor, said)
+    await typeThroughMain(app, 'a', 0)
+    await until(async () => (await said()).some(data => data.key === 'a'))
+    await holdPage(editor, 0, 600)
+    // The hold outlasts three keys at 150 ms and a burst
+    const dropped = await typeThroughMain(app, [shortcut, ...gap === 0 ? text : text.slice(0, 3)], gap)
+    await pageFree(editor)
+    await until(() => focusIsInBox(editor))
+    // A key that reached the frame late would show within this time, so 300 ms is given before the frame's keys are read
+    await tick(300)
+    // The shortcut main took and at least the letter after it
+    expect(dropped.slice(0, 2)).toEqual([0, 1])
+    expect((await said()).flatMap(data => data.key ?? []).filter(key => key.length === 1)).toEqual(['a'])
+    expect(await noteLines(editor)).toEqual([''])
+  })
+
+  // The press before the shortcut lets the frame take focus by itself for 5 s (threat 93)
+  it('takes focus from the box only for it to go back there, and to the title once the human moved on in its view or it is closed, never to the note', async () => {
+    const { app, editor, workers, said, dataDir } = await framed(['kanban'], false, { 'a.md': '' }, { quick: finder })
+    // On a side the finder may open in front of it, and a frame not on screen takes no focus
+    await toBottom(editor, 'kanban · Board')
+    const quick = await pluginWorker(app, 'quick')
+    const steal = async () => {
+      const before = (await said()).filter(data => data.focused === true).length
+      await tell(workers[0]!, { steal: 0 })
+      await until(async () => (await said()).filter(data => data.focused === true).length > before, 'the frame to have taken focus')
+    }
+    // A press in the frame, which gives it 5 s to take focus by itself, then the shortcut
+    const pressThenShortcut = async () => {
+      await pointerReaches(editor, said)
+      await pressInFrame(editor, said)
+      await until(async () => (await editor.locator('.hetu-shortcut-focus').count()) === 0, 'hetu\'s focus in the view to be over')
+      await typeThroughMain(app, [shortcut], 0)
+      await until(() => focusIsInBox(editor))
+    }
+    await open(editor, 'a.md')
+    await pressThenShortcut()
+    await pressThenShortcut()
+    await steal()
+    await until(() => focusIsInBox(editor))
+    await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' }))
+    await typeThroughMain(app, 'mee', 20)
+    await until(async () => await boxValue(quick) === 'mee')
+    const inPage = () => editor.evaluate(() => document.activeElement !== document.body && document.activeElement?.tagName !== 'IFRAME')
+    const draw = (kind: string) => run(quick, `await ctx.ui.views.draw(heard.find(event => event.topic === 'view.opened').instance, { kind: 'box', id: 'root', children: [
+      { kind: '${kind}', id: 'field', ${kind === 'input' ? "value: ''" : "text: 'x'"} }, { kind: 'button', id: 'press', text: 'Press finder' } ] })`)
+    await pressThenShortcut()
+    // A button drawn in the box's place gets no focus, and the grab then leaves it with the view
+    await draw('button')
+    await until(() => editor.evaluate(() => document.activeElement?.matches('[data-hetu-view]') === true))
+    await steal()
+    await until(inPage)
+    expect(await focusIsInNote(editor)).toBe(false)
+    await draw('input')
+    await pressThenShortcut()
+    // On to the button after it
+    await editor.keyboard.press('Tab')
+    await until(() => editor.evaluate(() => document.activeElement?.localName === 'button'))
+    await steal()
+    await until(inPage)
+    expect(await focusIsInNote(editor)).toBe(false)
+    await pressThenShortcut()
+    await run(quick, "await ctx.ui.views.close(heard.find(event => event.topic === 'view.opened').instance)")
+    await steal()
+    await until(inPage)
+    expect(await focusIsInNote(editor)).toBe(false)
+    await typeThroughMain(app, 'x', 0)
+    // A key that reached the note late would show within this time, so 300 ms is given before it is read
+    await tick(300)
+    expect(await noteLines(editor)).toEqual([''])
+    expect((await said()).flatMap(data => data.key ?? []).filter(key => key.length === 1)).toEqual([])
+  })
+
+  it('keeps its own binding of the key another plugin\'s view declares, and its focus', async () => {
+    const { app, editor, workers, said } = await framed(['kanban'], false, { 'a.md': '' }, { quick: finder })
+    await run(workers[0]!, "ctx.ui.on('view.command', event => heard.push(event)); await ctx.ui.views.bind([{ key: 'Mod-p', command: 'mine' }])")
+    await open(editor, 'a.md')
+    await pressInFrame(editor, said)
+    await typeThroughMain(app, [shortcut], 0)
+    await until(async () => (await heard(workers[0]!)).some(event => event.topic === 'view.command'))
+    expect(await editor.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME')
+    expect(await editor.locator('#editors .hetu-title', { hasText: 'quick · Finder' }).count()).toBe(0)
   })
 
   // Both notes open and focus in b.md, which the open of a.md on the press hides

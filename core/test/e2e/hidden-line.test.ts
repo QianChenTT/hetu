@@ -308,6 +308,29 @@ describe('a line that becomes hidden whole under the caret', () => {
     expect(await doc(editor)).toBe('abc\ny\n\n[^1]: a')
   })
 
+  // EP-19.26: the new line was made after the definitions, at the note's end, and hidden with them
+  it('goes to a new line of its own on Enter at the end of the last line above the footnotes, before their plugin answers and after', async () => {
+    const text = 'abc\n\n[^1]: a'
+    const block = (from: number, length: number) => ({ ...hide(from, length), group: 'definitions', edge: 'close' as const })
+    for (const answered of [false, true]) {
+      const { editor, plugin } = await started(text, { marks: read })
+      const marks = await plugin('marks')
+      expect(await marks.marks([block(3, text.length)])).toBe(null)
+      await caretAt(editor, 3)
+      await editor.keyboard.press('Enter')
+      await settle(editor)
+      if (answered) {
+        expect(await marks.marks([block(4, text.length + 1)])).toBe(null)
+        await settle(editor)
+      }
+      expect(await state(editor), `answered ${answered}`).toEqual({ doc: 'abc\n\n\n[^1]: a', anchor: 4, head: 4 })
+      await editor.keyboard.type('yz')
+      await settle(editor)
+      expect(await doc(editor), `answered ${answered}`).toBe('abc\nyz\n\n[^1]: a')
+      await cleanup()
+    }
+  })
+
   // The browser's own events stand in for an input method that opened and typed nothing yet, which CodeMirror calls
   // started and not yet composing
   it('keeps the caret from the start of a composition, before its first change, to its end', async () => {
@@ -338,5 +361,28 @@ describe('a line that becomes hidden whole under the caret', () => {
     await settle(editor)
     await settle(editor)
     expect(await state(editor)).toEqual({ doc: 'abc\n## ', anchor: 7, head: 7 })
+  })
+})
+
+// EP-19.57: a table is drawn while the caret is off it, so a hide over its text and one over the line break after it sent
+// the caret from one end of that break to the other for good, and the page never drew or took a key again
+describe('a table whose marks send the caret on from each place beside it', () => {
+  it('leaves the page alive with the caret put at its end, and the next key lands in the note and on disk', async () => {
+    const table = '| a |\n|---|\n| b |'
+    const text = `top\n\n${table}\n\nwords\n\nend`
+    const { editor, folder, plugin } = await started(text, { marks: read })
+    const marks = await plugin('marks')
+    const [from, to] = [5, 5 + table.length]
+    expect(await marks.marks([{ kind: 'table', from, to }, hide(from, to), hide(to, to + 4)])).toBe(null)
+    await settle(editor)
+    for (const at of [to, to + 4]) {
+      await caretAt(editor, at)
+      const { head } = await state(editor)
+      expect([to, to + 4]).toContain(head)
+    }
+    await caretAt(editor, text.length)
+    await editor.keyboard.type('!')
+    await editor.keyboard.press('ControlOrMeta+s')
+    await until(async () => await onDisk(folder) === `${text}!`)
   })
 })

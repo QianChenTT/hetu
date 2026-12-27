@@ -108,6 +108,12 @@ No tier 0 test sets, reads or clears a lock, none is planned
 | turns a box on a plain click, told to the worker as a change of one character, and on no click with Ctrl or Cmd | case | — | case |
 | draws a table only for a table mark on exactly a table of the parse, its cells from the text, refusing no other | case | — | case |
 | shows a table's Markdown on a plain click until the caret leaves it, the note unchanged and nothing told to the worker | case | — | case |
+| opens a view by its shortcut with focus in its input, on the view until that is drawn, and closes it at Escape back to the note with its tree kept | case | — | case |
+| moves no focus to the note when the plugin closes the view itself, and opens it anew at the shortcut | case | — | case |
+| opens the note on the row an input names as the human's at Enter, focus in the note and submit told | case | — | case |
+| opens the row of the draw that catches up with the text after Enter | case | — | case |
+| opens nothing for rows that catch up past 500 ms after Enter | case | — | case |
+| opens a row's note the plugin neither lists nor reads in front at Enter and never as the human's | case | — | case |
 | carries the frame's posts to the worker and the worker's posts to the frame, in order | case | — | case |
 | gives the frame a drag token for a note its luoshu.read reaches and none for one it only lists | case | — | case |
 | counts a click on the shipped explorer's row as the human's open, reached through another plugin's ui.read | — | — | case |
@@ -220,13 +226,17 @@ Declared in core's tests or the SDK's testing folder and run by no contract side
 A fake is found by its name (`fake` or `memory`, as a function or a class) or by what it implements (a class of an interface of hetu's, a function answering an interface with extras for the test). A stand-in with neither, such as a function that only answers an interface, is not listed
 
 - `FakePluginsManager` in `core/sdk/testing/index.ts`
+- `FakeInputs` in `core/sdk/testing/inputs.ts`
 - `fakeCore` in `core/test/door/clients.test.ts`
 - `fakeCore` in `core/test/door/pipe.test.ts`
 - `fakeDoor` in `core/test/e2e/door-driver.ts`
 - `fakeCore` in `core/test/editor-fakes.ts`
 - `fakeEditors` in `core/test/editor-notes.test.ts`
+- `FakeElement` in `core/test/editor-row-enter.test.ts`
 - `fakes` in `core/test/modules/core-modules.test.ts`
 - `fakeGate` in `core/test/modules/gate/actions.test.ts`
+- `FakeElement` in `core/test/page-fakes.ts`
+- `FakePage` in `core/test/page-fakes.ts`
 - `FakeLink` in `core/test/plugins-manager-fakes.ts`
 - `FakeRuntime` in `core/test/plugins-manager-fakes.ts`
 - `allowAll` in `core/test/plugins-manager-fakes.ts`
