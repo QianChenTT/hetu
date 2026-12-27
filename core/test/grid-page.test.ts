@@ -78,6 +78,17 @@ describe('a view that comes by itself', () => {
     expect([alone.windows(), alone.waits()]).toEqual([[EDITOR, LINKS], []])
   })
 
+  it('goes on waiting once its plugin closed it with no window and opens it again after another was put away', () => {
+    const slim = view(FILES, { size: { width: { min: 160, preferred: 160 } } })
+    const page = pageOf({ ...THREE, recent: { [LINKS]: 1 } }, [slim, links, foot])
+    page.resize(850)
+    expect(page.waits()).toEqual([[FILES, 'room']])
+    page.run([links, foot])
+    page.grid.putAway(LINKS)
+    page.run([slim, links, foot])
+    expect([page.windows(), page.waits().sort()]).toEqual([[EDITOR, FOOT].sort(), [[FILES, 'room'], [LINKS, 'hand']]])
+  })
+
   it('goes on waiting as another plugin starts or stops', () => {
     const page = pageOf(stored(NOTE), [links], { width: 850, height: 700 })
     page.run([links, view('a/one', { opens: true })])

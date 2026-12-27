@@ -68,3 +68,27 @@ describe('a window coming back from the queue', () => {
     })
   })
 })
+
+describe('how long a window takes to come back', () => {
+  // 62 windows beside the note and the one that comes, the most a tree holds
+  const views = Array.from({ length: 63 }, (_, i) => `p/v${i}`)
+  const columns = Array.from({ length: 16 }, (_, i) => split('column', ...views.slice(i * 4, i * 4 + 4).map(leaf)))
+  const full = holding(split('row', ...columns, leaf(EDITOR)))
+
+  it.each([[12000, 'placed'], [1440, 'joined']])('is under 100 ms among 64 in a room %i wide, with every place to score', (width, how) => {
+    const room = { width, height: 900 }
+    const small = () => ({})
+    const gone = shelve(full, 'p/v5')
+    const from = { ...gone, shelf: [{ key: 'p/v5', by: 'hand' as const }] }
+    const fitted = lay(from, small, room).fitted
+    const was = { box: { x: 0.1, y: 0.2, width: 0.05, height: 0.25 }, px: { width: 200, height: 220 }, beside: {}, tabs: ['p/v5'], shown: 'p/v5' }
+    // The best of a few, as a busy machine slows any one of them
+    const times = Array.from({ length: 5 }, () => {
+      const began = performance.now()
+      const done = returnTo({ keys: ['p/v5'], shown: 'p/v5', side: 'left', was }, { arrangement: from, fitted, room, sizeOf: small, options: {} })
+      expect(done).toMatchObject({ ok: true, how })
+      return performance.now() - began
+    })
+    expect(Math.min(...times)).toBeLessThan(100)
+  })
+})
