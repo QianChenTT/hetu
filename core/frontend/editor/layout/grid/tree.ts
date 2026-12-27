@@ -330,11 +330,12 @@ export function besideSpan(node: Node, keys: readonly Key[], what: Key | Leaf, a
   const held = paths.map(path => path[depth]!)
   const [from, to] = [Math.min(...held), Math.max(...held)]
   if (part.axis === axis) return tidy(replacedAt(node, at, inserted(part, first ? from : to + 1, first ? from : to, fresh(what))))
-  const run = from === 0 && to === part.children.length - 1
+  // Along all of it, it joins what holds the part, where the others keep their sizes
+  if (from === 0 && to === part.children.length - 1) return besideUp(node, keys.find(key => has(node, key))!, lead.length - depth, what, axis, first)
   const sizes = part.children.map((_, i) => sizeAt(part, i))
-  const spanned = run ? part : split(part.axis, part.children.slice(from, to + 1), sizes.slice(from, to + 1))
+  const spanned = split(part.axis, part.children.slice(from, to + 1), sizes.slice(from, to + 1))
   const joined = split(axis, first ? [fresh(what), spanned] : [spanned, fresh(what)])
-  const next = run ? joined : split(part.axis, [...part.children.slice(0, from), joined, ...part.children.slice(to + 1)], [...sizes.slice(0, from), null, ...sizes.slice(to + 1)])
+  const next = split(part.axis, [...part.children.slice(0, from), joined, ...part.children.slice(to + 1)], [...sizes.slice(0, from), null, ...sizes.slice(to + 1)])
   return tidy(replacedAt(node, at, next))
 }
 

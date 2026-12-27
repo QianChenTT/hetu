@@ -2,6 +2,7 @@
 // kind arrives
 import type { Arrangement, Dropped, Fitted, Key, Node, Options, Size } from './types.ts'
 import { EDITOR, sideOr } from './types.ts'
+import { roomOf } from './fit.ts'
 import { settle, without2 } from './drop.ts'
 import { beside, besideRoot, pick, stamped, tabsOf, tidy, windowOf } from './tree.ts'
 import { backWhereItStood, regrouped } from './where-it-stood.ts'
@@ -21,7 +22,7 @@ export function showView(arrangement: Arrangement, key: Key, fitted: Fitted, siz
     const next = pick({ ...arrangement, folded: arrangement.folded.filter(k => k !== own.key) }, key)
     return { ok: true, pushed: [], landing: fitted.strips.get(own.key) ?? fitted.windows.get(own.key) ?? null, arrangement: next }
   }
-  const back = own === null ? backWhereItStood(arrangement, key, options.stamp !== false) : arrangement
+  const back = own === null ? backWhereItStood(arrangement, key, options.stamp !== false, { fitted, room: roomOf(fitted), sizeOf, options }) : arrangement
   const { root, shelf } = back ?? { root: arrives(arrangement.root, key, sizeOf, options), shelf: regrouped(arrangement, key) }
   let next: Arrangement = {
     ...arrangement,

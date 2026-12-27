@@ -7,6 +7,7 @@ import { DIVIDER, EDITOR, EDITOR_SIZE, MAX_SPLIT_DEPTH, MAX_WINDOWS } from './ty
 import { hasRoomForAll, lay, type Room, type SizeOf } from './fit.ts'
 import { shelveForRoom } from './hold.ts'
 import { besideUp, depthOf, has, join, pathTo, replacedAt, splitAt, stamped, tabsOf, tidy, windowFor, windowOf, windowsOf } from './tree.ts'
+import { measured } from './size-back.ts'
 import { backWhereItStood, regrouped } from './where-it-stood.ts'
 
 // What makes one place better than another, lowest score wins
@@ -60,8 +61,7 @@ export function remembered(next: Arrangement, before: Arrangement, fitted: Fitte
     if (box === undefined || room.width === 0 || room.height === 0) return entry
     changed = true
     const was: Was = {
-      box: { x: box.x / room.width, y: box.y / room.height, width: box.width / room.width, height: box.height / room.height },
-      px: { width: box.width, height: box.height },
+      ...measured(box, room),
       beside: besideOf(laid, own.key),
       tabs: tabsOf(own),
       shown: own.key,
@@ -233,7 +233,7 @@ export function returnTo(coming: Coming, asked: Asked): Returned {
     return after
   }
 
-  const stood = backWhereItStood({ ...arrangement, shelf: arrangement.shelf.filter(each => each.key === coming.keys[0] || !coming.keys.includes(each.key)) }, coming.keys[0]!, true)
+  const stood = backWhereItStood({ ...arrangement, shelf: arrangement.shelf.filter(each => each.key === coming.keys[0] || !coming.keys.includes(each.key)) }, coming.keys[0]!, true, { fitted, room, sizeOf, options })
   // The window it stood among tabs with is still there: back among them
   const mates = (coming.was?.tabs ?? []).filter(key => !coming.keys.includes(key) && has(arrangement.root, key) && !fitted.queued.includes(key))
   if (mates.length > 0) {
@@ -257,8 +257,7 @@ export function returnTo(coming: Coming, asked: Asked): Returned {
   })
   if (stood !== null) {
     const whole = tidy(join(stood.root, coming.keys[0]!, coming.keys.slice(1), undefined, coming.shown))
-    // One whose size nobody kept takes what its kind does
-    const next = placedBy(arrangement, coming.was === undefined ? whole : sized(whole, coming, want, fitted), coming, stood.shelf)
+    const next = placedBy(arrangement, whole, coming, stood.shelf)
     const after = judged(next)
     const box = after?.windows.get(coming.shown)
     const { was } = coming

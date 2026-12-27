@@ -1,9 +1,11 @@
 // Where a view that waits stood, found in the tree as it is now. The one reader of what the queue keeps of a view's place: a
 // view that comes back by itself, one its shortcut or the menu asks for and one brought back from the queue all start here
-import type { Arrangement, Edge, Key, Node, Place, Waiting, Was } from './types.ts'
-import { EDITOR } from './types.ts'
+import type { Arrangement, Edge, Fitted, Key, Node, Options, Place, Waiting, Was } from './types.ts'
+import { EDITOR, MAX_WINDOWS } from './types.ts'
 import { AXIS } from './drop.ts'
-import { besideRun, besideSpan, besideUp, has, join, pathTo, placeOf, sidePlace, splitAt, tabsOf, tidy, windowOf, without } from './tree.ts'
+import { lay, type Room, type SizeOf } from './fit.ts'
+import { measured, sizedAgain } from './size-back.ts'
+import { besideRun, besideSpan, besideUp, has, join, pathTo, placeOf, sidePlace, splitAt, tabsOf, tidy, windowOf, windowsOf, without } from './tree.ts'
 
 const placesOf = (shelf: readonly Waiting[]) => new Map(shelf.map(w => [w.key, w.place]))
 
@@ -66,10 +68,15 @@ function besideIn(root: Node, key: Key): Was['beside'] {
   return beside
 }
 
+// How the windows are drawn before the view is back, and what that is worked out from
+type Laying = { fitted: Fitted, room: Room, sizeOf: SizeOf, options: Options }
+
 // The tree and the shelf with the view back where it stood, null for one with no place that leads to a window on screen. The
 // place of a view counts from the windows there as it left, so those that left after it are put back first, the last to leave
-// first, and then taken away again. What each of them keeps then counts from a tree this view stands in too
-export function backWhereItStood({ root, shelf }: Pick<Arrangement, 'root' | 'shelf'>, key: Key, shows: boolean): Pick<Arrangement, 'root' | 'shelf'> | null {
+// first, and then taken away again. What each of them keeps then counts from a tree this view stands in too, its size as well, as
+// one that was alone in a row or a stack left with all of it
+export function backWhereItStood(arrangement: Arrangement, key: Key, shows: boolean, laying: Laying): Pick<Arrangement, 'root' | 'shelf'> | null {
+  const { root, shelf } = arrangement
   const at = new Map(shelf.map((each, i) => [each.key, i]))
   const own = shelf[at.get(key) ?? -1]
   if (own?.place === undefined) return null
@@ -86,13 +93,28 @@ export function backWhereItStood({ root, shelf }: Pick<Arrangement, 'root' | 'sh
     from = Math.min(from, at.get(next)!)
   }
   let tree = root
+  const { room, sizeOf, options } = laying
+  const draw = (from: Arrangement): Fitted => lay(from, sizeOf, room, options).fitted
+  // The tree as it is drawn by now
+  let last = { tree, fitted: laying.fitted }
+  const drawn = (): Fitted => {
+    if (last.tree !== tree) last = { tree, fitted: draw({ ...arrangement, root: tree }) }
+    return last.fitted
+  }
+  // More windows than a page holds are never drawn, so none is measured among them
+  const few = (of: Node) => windowsOf(of).length <= MAX_WINDOWS
   const tried = new Set<Key>()
   const put = (each: Key): void => {
     if (tried.has(each)) return
     tried.add(each)
     const first = leader(each)
     if (first !== undefined) put(first)
-    tree = tidy(whereItStood(tree, shelf, each, each === key && shows) ?? tree)
+    const next = whereItStood(tree, shelf, each, each === key && shows)
+    if (next === null) return
+    const { was } = shelf[at.get(each)!]!
+    // A tab takes the size of the window it joins, and one that comes by itself what its kind does, as it left for want of room
+    const sizes = was !== undefined && few(next) && tabsOf(windowOf(next, each)!).length === 1 && (each !== key || shows)
+    tree = tidy(sizes ? sizedAgain(tidy(next), each, was, drawn(), room, of => draw({ ...arrangement, root: of, held: undefined })) : next)
   }
   for (let i = shelf.length - 1; i >= from; i--) put(shelf[i]!.key)
   if (!has(tree, key)) return null
@@ -107,10 +129,12 @@ export function backWhereItStood({ root, shelf }: Pick<Arrangement, 'root' | 'sh
     const whole = tabs[0] === each.key && tabs.slice(1).every(tab => !taken.has(tab) && at.has(tab) && leader(tab) === each.key)
     const side = whole ? sidePlace(tree, each.key) : placeOf(tree, each.key)
     const beside = besideIn(tree, each.key)
+    const box = few(tree) ? drawn().windows.get(stands.key) : undefined
+    const now = { beside, ...(box === undefined ? {} : measured(box, room)) }
     for (const tab of whole ? tabs : [each.key]) {
       const { place: _, was, ...entry } = shelf[at.get(tab)!]!
       const place: Place | undefined = tab === each.key ? side : { near: each.key, edge: 'tab', at: tabs.indexOf(tab) }
-      next[at.get(tab)!] = { ...entry, ...(place === undefined ? {} : { place }), ...(was === undefined ? {} : { was: { ...was, beside } }) }
+      next[at.get(tab)!] = { ...entry, ...(place === undefined ? {} : { place }), ...(was === undefined ? {} : { was: { ...was, ...now } }) }
       taken.add(tab)
       tree = without(tree, tab) ?? tree
     }
