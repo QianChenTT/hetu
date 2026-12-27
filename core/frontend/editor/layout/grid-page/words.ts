@@ -17,7 +17,7 @@ const asDrawn = (title: string) => title.replace(/[\p{Default_Ignorable_Code_Poi
 // Letters drawn as a plus sign, as the number ten is
 const PLUS_LETTERS = /[十〸ᐩ𐊛]/gu
 // The dots that read as the one between an owner and a title
-const DOTS = /[·•‧∙⋅・･ꞏ]/u
+const DOTS = /[·•‧∙⋅・･ꞏ\u{2d1}\u{830}\u{a76}\u{1427}\u{16eb}\u{2e31}\u{2e33}\u{10101}\u{1091f}\u{11174}\u{111c7}\u{115c4}\u{116b9}\u{12562}]/u
 
 // Whether a title reads as hetu's own: one of its words, a mark or a count with no letter in it (`+2`, `[+]`), a name with an owner
 // before it, or nothing at all. A plus sign has too many look-alikes to list, so any title with no letter but a sign counts
