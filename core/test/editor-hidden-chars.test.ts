@@ -27,7 +27,7 @@ const FAMILY = `👨${ZWJ}👩${ZWJ}👧`
 
 // A note written with | where the caret goes, marked as hidden marks does or with the marks given
 async function at(written: string, marks?: Mark[]) {
-  const text = written.replace('|', '')
+  const text = written.replaceAll('|', '')
   const it = await note(text, false)
   await it.answer(sent(marks ?? pluginShaped(text)))
   await it.put(written.indexOf('|'))
@@ -59,6 +59,9 @@ const CASES: [string, string, KeyboardEventInit, string, Mark[]?][] = [
   ['Backspace on a word after a widget it is joined to', `x (u)${ACUTE}|b`, { key: 'Backspace', altKey: true }, 'x (u)|b', [{ kind: 'widget', from: 2, to: 5, text: 'pic' }]],
   ['Delete on a word right before a widget', 'x |a(u) b', { key: 'Delete', altKey: true }, 'x | b', [{ kind: 'widget', from: 2, to: 6, text: 'pic' }]],
   ['Backspace on a word right after a widget', 'x a(u)| b', { key: 'Backspace', altKey: true }, 'x | b', [{ kind: 'widget', from: 2, to: 6, text: 'pic' }]],
+  ['Backspace on a word after a widget over the line break below a hidden line', '***\n|b c', { key: 'Backspace', altKey: true }, '***\n|b c', [hide(0, 3), { kind: 'widget', from: 3, to: 4, text: 'pic' }]],
+  ['Backspace on a widget over the line break below a hidden line', '***\n|b c', BACK, '***\n|b c', [hide(0, 3), { kind: 'widget', from: 3, to: 4, text: 'pic' }]],
+  ['Delete on a word before a widget that goes on into a hidden line', 'a|b\n***', { key: 'Delete', altKey: true }, 'a|b\n***', [hide(3, 6), { kind: 'widget', from: 1, to: 4, text: 'pic' }]],
   ["Backspace on an accent after a widget", `a)${ACUTE}|b`, BACK, 'a)|b', [{ kind: 'widget', from: 1, to: 2, text: 'pic' }]],
   ["the left arrow over an accent after a bold's end", `**a**${ACUTE}|b`, LEFT, `**a|**${ACUTE}b`],
   ["the right arrow over an accent after a bold's end", `**a|**${ACUTE}b`, RIGHT, `**a**${ACUTE}|b`],
