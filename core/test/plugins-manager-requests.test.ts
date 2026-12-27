@@ -243,6 +243,34 @@ describe('confirmOff', () => {
   })
 })
 
+// The router refuses a request with no press while one would apply unasked. It looks as the call comes, so one that
+// waited on a folder or a dialog can reach the requests after the human switched the Confirms off
+describe('a request that came with no press', () => {
+  const skip = { kind: 'skipVerification', on: true } as const
+
+  it.each([['Confirms off', { confirmOff: true }], ['the security view off', { off: ['security-view'] }]] as const)('waits for its Confirm with %s, and one with a press applies', async (_name, switches) => {
+    const made = await harness({ switches: { ...switches, off: 'off' in switches ? [...switches.off] : [] } })
+    await made.pluginsManager.start()
+    const id = held(await made.pluginsManager.request(skip, { caller: trusted }))
+    expect(made.pluginsManager.pending()).toMatchObject([{ id, kind: 'skipVerification' }])
+    expect((await stateIn(made.dataDir)).switches.skipVerification).toBe(false)
+    expect(made.link.events('security.applied')).toEqual([])
+    await made.pluginsManager.confirm(id, {})
+    expect((await stateIn(made.dataDir)).switches.skipVerification).toBe(true)
+    expect(made.link.events('security.applied')).toMatchObject([{ kind: 'skipVerification', by: 'confirm' }])
+    expect(await made.pluginsManager.request({ kind: 'confirmOff', on: true }, { caller: trusted, press: pressOn(null) })).toEqual({ applied: true })
+  })
+
+  it('applies at once where it narrows, and where the editor window switches the security view on', async () => {
+    const narrows = await harness({ switches: { skipVerification: true, confirmOff: true } })
+    await narrows.pluginsManager.start()
+    expect(await narrows.pluginsManager.request({ kind: 'skipVerification', on: false }, { caller: trusted })).toEqual({ applied: true })
+    const viewOff = await harness({ switches: { off: ['security-view'] } })
+    await viewOff.pluginsManager.start()
+    expect(await viewOff.pluginsManager.request({ kind: 'plugin.on', plugin: 'security-view' }, { caller: editor })).toEqual({ applied: true })
+  })
+})
+
 describe('limits', () => {
   // A lowered value applied at once let a window lock the trusted window out, force a fail-stop or drop
   // the audit, so a limit waits for the human's Confirm either way

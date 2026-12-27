@@ -24,7 +24,7 @@ import type { History } from '../backend/providers/history/history.ts'
 import type { Luoshu } from '../backend/providers/luoshu/luoshu.ts'
 import { PluginsManager, type PluginsManagerOptions } from '../backend/plugins-manager/plugins-manager.ts'
 import type { Landing, PluginsRecording } from '../backend/plugins-manager/header.ts'
-import type { Confirming } from '../backend/plugins-manager/requests.ts'
+import type { Asking, Confirming, RequestAnswer } from '../backend/plugins-manager/requests.ts'
 import type { Runtime, UtilityStart, WorkerStart } from '../backend/runtime/header.ts'
 import { routerOptions } from '../backend/wire.ts'
 import type { Field } from '../lib/event-log.ts'
@@ -522,13 +522,18 @@ export function wire(pluginsManager: PluginsManager, modules: CoreModules, link:
 // A press as main hands it on, the request seen for its whole second in the page's first draw unless a test says less
 export const pressOn = (request: string | null, given: Partial<Press> = {}): Press => ({ request, seenMs: FIRST_IN_LINE_MS, draw: 1, ...given })
 
-// A plugins manager whose Confirm comes with a press on the request first in line, as a person's click on the window
-// does. A test about the press hands its own
-export type Pressed = PluginsManager & { confirm(id: string, given: Partial<Confirming>): Promise<void> }
+// A plugins manager whose Confirm comes with a press on the request first in line and whose window's request comes with
+// one, as a person's click on the window does. A test about the press hands its own Confirm or call
+export type Pressed = PluginsManager & {
+  confirm(id: string, given: Partial<Confirming>): Promise<void>
+  request(input: unknown, from: Caller | Asking): Promise<RequestAnswer>
+}
 export function pressed(pluginsManager: PluginsManager): Pressed {
   const confirm = pluginsManager.confirm.bind(pluginsManager)
+  const request = pluginsManager.request.bind(pluginsManager)
   return Object.assign(pluginsManager, {
     confirm: (id: string, given: Partial<Confirming>) => confirm(id, { press: pressOn(pluginsManager.pending()[0]?.id ?? null), draw: 1, ...given }),
+    request: (input: unknown, from: Caller | Asking) => request(input, 'caller' in from ? from : { caller: from, press: pressOn(null) }),
   })
 }
 

@@ -974,7 +974,7 @@ describe('the windows\' own actions', () => {
       return { canceled: false, filePaths: [folder] }
     }
     parts.made = await atWindow({
-      serve: async call => (call.action === 'app.pickFolder' ? pickFolder(parts.made!.window, dialog, change => parts.made!.pluginsManager.request(change, trusted)) : null),
+      serve: async call => (call.action === 'app.pickFolder' ? pickFolder(parts.made!.window, dialog, change => parts.made!.pluginsManager.request(change, call)) : null),
     })
     const { pluginsManager, way, ask, confirm, requests, open: opens, draws, pass, click } = parts.made
     await pluginsManager.start()
@@ -1008,7 +1008,7 @@ describe('the windows\' own actions', () => {
     }
     parts.made = await atWindow({
       before: booted => { booted.state.switches.confirmOff = true },
-      serve: async call => (call.action === 'app.pickFolder' ? pickFolder(parts.made!.window, dialog, change => parts.made!.pluginsManager.request(change, trusted)) : null),
+      serve: async call => (call.action === 'app.pickFolder' ? pickFolder(parts.made!.window, dialog, change => parts.made!.pluginsManager.request(change, call)) : null),
     })
     const { pluginsManager, way, open: opens, draws, pass, click } = parts.made
     await pluginsManager.start()
@@ -1021,6 +1021,28 @@ describe('the windows\' own actions', () => {
     expect((await way.ask('trusted', 'app.pickFolder')).refusal).toMatchObject({ code: 'throttled' })
     click()
     expect((await way.ask('trusted', 'app.pickFolder')).result).toEqual({ applied: true })
+  })
+
+  // The floor looks as the pick is asked for, and the human can switch the Confirms off while the dialog is open
+  it.each([['with no press', false], ['with a press', true]] as const)('apply a folder picked at once only where the pick came with a press, Confirms switched off while its dialog was open, %s', async (_name, pressed) => {
+    const parts: { made: Awaited<ReturnType<typeof atWindow>> | null, booted: Booted | null } = { made: null, booted: null }
+    const dialog: FolderDialog = async () => {
+      parts.booted!.state.switches.confirmOff = true
+      return { canceled: false, filePaths: [folder] }
+    }
+    parts.made = await atWindow({
+      before: booted => { parts.booted = booted },
+      serve: async call => (call.action === 'app.pickFolder' ? pickFolder(parts.made!.window, dialog, change => parts.made!.pluginsManager.request(change, call)) : null),
+    })
+    const { pluginsManager, way, requests, open: opens, draws, pass, click } = parts.made
+    await pluginsManager.start()
+    opens()
+    await draws(null)
+    pass(INPUT_DELAY_MS)
+    if (pressed) click()
+    const reply = await way.ask('trusted', 'app.pickFolder')
+    if (pressed) expect(reply.result).toEqual({ applied: true })
+    else expect(await requests()).toMatchObject([{ id: heldId(reply), kind: 'luoshu.pick' }])
   })
 
   // A click still on its way as hetu quits. The request stays held and ends with the run, as one nobody answered does

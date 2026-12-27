@@ -332,7 +332,7 @@ async function start(): Promise<void> {
             if (picking) throw { code: 'throttled' }
             picking = true
             try {
-              return await pickFolder(trusted, (parent, options) => dialog.showOpenDialog(parent as unknown as BrowserWindow, options), change => manager.request(change, call.caller))
+              return await pickFolder(trusted, (parent, options) => dialog.showOpenDialog(parent as unknown as BrowserWindow, options), change => manager.request(change, call))
             } finally {
               picking = false
             }

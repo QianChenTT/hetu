@@ -4,7 +4,7 @@ import { lapseOf, type Change, type ChangeEffect } from '../../api/changes.ts'
 import { isSecurityControl } from '../../api/ids.ts'
 import type { Caller } from '../../api/envelope.ts'
 import type { Field } from '../../lib/event-log.ts'
-import type { Press } from '../router/header.ts'
+import type { Press, ServedCall } from '../router/header.ts'
 import type { Asked, Confirmed, SecurityView } from '../security-view/header.ts'
 import type { Landing, PluginsRecording } from './header.ts'
 
@@ -58,6 +58,10 @@ export type RequestHost = {
 // and what was typed
 export type Confirming = { press: Press | null, draw: number, typed?: string }
 
+// What a window's request comes with: the window that asked and the press the router took for it, left out for none.
+// The router's own call is one
+export type Asking = Pick<ServedCall, 'caller' | 'press'>
+
 export type RequestAnswer = { applied: true } | { held: string }
 
 // Why a request isn't held: not-granted for one the core would refuse to confirm, throttled with no place left for it
@@ -104,7 +108,8 @@ const controlOff = (change: Change) => change.kind === 'plugin.off' && isSecurit
 // Security requests: the security view decides whether a change applies at once with its record, lands its record and
 // applies or waits under a core id with the fingerprint of the state it read, until the trusted window's Confirm or
 // Cancel. The Confirm record lands first, so a widening never applies without it. With the view off every change a
-// window asks for applies unasked with its record first, while the editor window may only switch the view on again
+// window asks for applies unasked with its record first, while the editor window may only switch the view on again. One
+// the trusted window asked for with no press waits all the same
 export class Requests {
   private readonly held = new Map<string, Held>()
   private readonly host: RequestHost
@@ -137,10 +142,15 @@ export class Requests {
     return [...this.held.values()].map(({ id, change }) => ({ id, kind: change.kind, plugin: 'plugin' in change ? change.plugin : null }))
   }
 
-  async request(change: Change, from: Caller): Promise<RequestAnswer> {
+  async request(change: Change, { caller: from, press }: Asking): Promise<RequestAnswer> {
     const key = canonical(change)
     const fields = { ...fieldsOf(change, key), window: windowOf(from) }
-    const asked = this.asked(change, from)
+    const word = this.asked(change, from)
+    // What the trusted window asked for with no press never applies unasked. The router refuses one while the Confirms or
+    // the security view are off, but it looks as the call comes, and either can go off while the call waits on a folder
+    // or a dialog. Decided here, with nothing awaited between this and the word above
+    const waits = press === undefined && from.kind === 'window' && from.role === 'trusted' && word !== 'apply'
+    const asked = waits ? 'hold' : word
     if (asked === 'apply') {
       const applied = await this.host.exclusive(() => this.host.applyNow(change, false))
       if (applied !== 'unchanged') void this.host.record('security.applied', { ...fields, by: 'narrows' })

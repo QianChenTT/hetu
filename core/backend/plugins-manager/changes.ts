@@ -11,7 +11,7 @@ import type { ExecGrant, ExecView, GrantedItem, GrantsSnapshot } from '../../api
 import type { Plugin, StateStore } from '../boot/header.ts'
 import { clear, clearFailedOnce, clearStartMarker, folders, stage, swapIn } from './folders.ts'
 import { plan, type Node } from './graph.ts'
-import { MAX_PENDING, Requests, type RequestAnswer } from './requests.ts'
+import { type Asking, MAX_PENDING, Requests, type RequestAnswer } from './requests.ts'
 import type { Staging } from './header.ts'
 import { readPlugin, type Read } from './verify.ts'
 import { PluginsInventory } from './inventory.ts'
@@ -32,7 +32,7 @@ export abstract class PluginsChanges extends PluginsInventory {
   // A security request from a window, which the security view decides. The router has checked the caller is a window.
   // A revoke naming one session's field is taken as the revoke of its client, so its record names what it revokes
   // An install is checked against its staging first, so no Confirm is drawn for what wouldn't install
-  request(input: unknown, from: Caller): Promise<RequestAnswer> {
+  request(input: unknown, from: Asking): Promise<RequestAnswer> {
     const parsed = changeSchema.safeParse(input)
     if (!parsed.success) return Promise.reject({ code: 'invalid' })
     // A widen to a role another plugin holds could never apply, so no Confirm asks for it
@@ -45,7 +45,7 @@ export abstract class PluginsChanges extends PluginsInventory {
     return this.requests.request(change, from)
   }
 
-  protected async installRequest(change: Extract<Change, { kind: 'plugin.install' }>, from: Caller): Promise<RequestAnswer> {
+  protected async installRequest(change: Extract<Change, { kind: 'plugin.install' }>, from: Asking): Promise<RequestAnswer> {
     this.stagingOf(change)
     await this.noUnapproved(change)
     return this.requests.request(change, from)
