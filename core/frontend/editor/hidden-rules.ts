@@ -5,6 +5,7 @@ import {
 import { type DecorationSet, EditorView, type KeyBinding, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 import { markdownTakesHidden } from './list-marker.ts'
 import { blankedOut, hullOf, near, type Piece, ruleOn, seenOn, type Spot, spotAt, widgetOn } from './hidden-text.ts'
+import { besidePictures, picturesOver } from './picture-deletes.ts'
 import { leaveQuote, likelyMarkers, quoteMarkers } from './quote.ts'
 import { bracketFrom, byCharacter, byElement, byWord, extendedTo, isForward, turnedTo, type KeyStep, type Step } from './steps.ts'
 import { aimsItself, type Delete, deleteOf, linesOf, replacedOn } from './unbound-deletes.ts'
@@ -441,7 +442,7 @@ export function remove(state: EditorState, sets: Sets, forward: boolean): Transa
       const at = forward ? spot.to : spot.from
       const other = charFrom(state, sets, at, forward)
       if (joinsHiddenLine(state, sets, at, other)) return null
-      span = { from: Math.min(at, other), to: Math.max(at, other) }
+      span = besidePictures(state, at, other)
     }
   }
   if (span.from >= span.to) return null
@@ -472,7 +473,7 @@ export function beforeBreak(state: EditorState, sets: Sets): TransactionSpec | n
 
 // A word, the rest of the line or the rest of its row, which ends at the place given: CodeMirror's word or the line's or the
 // row's end from the spot's edge, the line break when the spot is at it, one character at a row's end within the line, less any
-// hidden text inside. Null at a line hidden whole
+// hidden text inside and with a drawn picture it reaches whole. Null at a line hidden whole
 export function removeTo(state: EditorState, sets: Sets, forward: boolean, reach: 'word' | 'line' | number): TransactionSpec | null {
   if (!state.selection.main.empty) return remove(state, sets, forward)
   const spot = spotAt(sets, state.selection.main.head)
@@ -495,7 +496,10 @@ export function removeTo(state: EditorState, sets: Sets, forward: boolean, reach
     spans.push({ from: Math.min(at, other), to: Math.max(at, other) })
   }
   const changes: { from: number, to: number }[] = []
-  for (const { from, to } of spans) {
+  for (const span of spans) {
+    const over = picturesOver(state, span)
+    const from = Math.min(span.from, ...over.map(one => one.from))
+    const to = Math.max(span.to, ...over.map(one => one.to))
     let at = from
     for (const piece of near(sets, from, to).filter(one => !one.widget).sort((a, b) => a.from - b.from)) {
       if (piece.from > at) changes.push({ from: at, to: Math.min(piece.from, to) })
