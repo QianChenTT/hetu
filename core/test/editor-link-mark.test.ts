@@ -279,6 +279,19 @@ describe("the open a click on a link mark gives its plugin", () => {
     expect(opens.length).toBeLessThanOrEqual(51)
   })
 
+  it('opens nothing for a plugin that ended while what it reaches was still asked', async () => {
+    const { plugin, drawer, opens } = started({ beta: opener })
+    const beta = plugin('beta')
+    await settle()
+    // More than the first burst, so the last wait at the ask of their path and not yet for a turn
+    for (let n = 0; n < 420; n++) void beta.openNote(`${n}.md`)
+    await settle()
+    drawer.end('beta', 1)
+    const { length } = opens
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    expect(opens.length).toBe(length)
+  })
+
   it('is one for each click, two clicks with no open between them giving one', async () => {
     const { plugin, click, opens } = started({ alpha: opener })
     const alpha = plugin('alpha')
