@@ -2,12 +2,11 @@ import { ticketUrlOf } from '../../api/ids.ts'
 import { dragTokenOf, type FrameAsks, FrameInbox, frameAsks, type FramePlaces, OpenHold } from '../../api/ui-limits.ts'
 import { later } from '../lib/later.ts'
 import { useUpActivation } from '../lib/user-activation.ts'
-import { lay } from './lay.ts'
+import { type Laid, lay } from './lay.ts'
 import { Parked } from './parked.ts'
 import { PressAsks } from './press-asks.ts'
 import { placesOf } from './press-boxes.ts'
 import type { CoreLink } from './link.ts'
-import type { Rect } from './drag.ts'
 
 // View frames: a view whose plugin draws it in a frame of its own files, for a canvas or its own framework. Main mints
 // a single-use URL on the plugin's own host for each mount, served from the bytes the plugin started with, and the
@@ -155,7 +154,7 @@ type Mounted = {
   owner: string
   frame: string
   element: HTMLIFrameElement | null
-  box: Rect | null
+  box: Laid | null
   url: string | null
   port: MessagePort | null
   inbox: FrameInbox
@@ -261,7 +260,7 @@ export class Frames {
   }
 
   // The frame drawing a view instance laid over its slot, mounted on first use, or hidden while no slot holds it
-  place(owner: string, instance: string, frame: string, box: Rect | null): void {
+  place(owner: string, instance: string, frame: string, box: Laid | null): void {
     if (this.navigated.has(instance)) return
     let held = this.mounted.get(instance)
     if (held !== undefined && (held.owner !== owner || held.frame !== frame)) {

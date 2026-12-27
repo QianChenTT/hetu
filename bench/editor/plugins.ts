@@ -135,6 +135,10 @@ const ports = new Map<string, Port>()
 // A call a stand-in makes of its own, for a test
 Object.assign(window, { benchCall: (id: string, verb: string, args: Wire) => ports.get(id)?.call(verb, args) })
 
+// What the page told each stand-in of its views, in order, for a test
+const heard: string[] = []
+Object.assign(window, { benchHeard: heard })
+
 function standIn(core: FakeCore, id: string, title: string): Promise<void> {
   const manifest = core.plugins.get(id)?.manifest
   let waiting = manifest?.capabilities?.some(each => each.type === 'ui.view') === true ? Object.keys(manifest.views ?? {}).length : 0
@@ -143,6 +147,7 @@ function standIn(core: FakeCore, id: string, title: string): Promise<void> {
   if (waiting === 0) answered()
   const port = new Port(id, (message, port) => {
     if (message.kind === 'reply' && --waiting === 0) answered()
+    if (typeof message.topic === 'string') heard.push([id, message.topic, message.width, message.height].filter(each => each !== undefined).join(' '))
     if (message.topic === 'view.opened' && typeof message.instance === 'string') {
       const opens = state.declares?.[`${id}/${String(message.view)}`]?.opens as { focus: string } | undefined
       port.call('view.draw', drawnPane(message.instance, id, PANES[id] ?? [title], opens?.focus))

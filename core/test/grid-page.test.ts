@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EDITOR, leavesOf } from '../frontend/editor/layout/grid/index.ts'
+import { EDITOR, leavesOf, STRIP } from '../frontend/editor/layout/grid/index.ts'
 import { MAX_WINDOWS } from '../frontend/editor/layout/grid-page/arranged.ts'
 import { emptyArrangement } from '../frontend/editor/layout/stored-columns.ts'
 import { column, FILES, FOOT, HISTORY, leaf, LINKS, NOTE, pageOf, row, SEARCH, stored, tabbed, view, WIDE } from './grid-page-fixture.ts'
@@ -38,14 +38,27 @@ describe('the windows a page draws', () => {
     expect(page.root()).toEqual(row(tabbed(SEARCH, FILES, SEARCH), column(NOTE, leaf(FOOT)), tabbed(LINKS, LINKS, HISTORY)))
   })
 
-  it('stand open where they were stored folded, which is kept until the person shows the view', () => {
+  it('are drawn as strips where they were stored folded, which reads back whole, until the person shows the view', () => {
     const page = pageOf({ ...THREE, folded: [FOOT] }, [files, links, foot])
-    expect(page.windows()).toContain(FOOT)
+    expect(page.windows()).not.toContain(FOOT)
+    expect(page.grid.snapshot().fitted.strips.get(FOOT)).toMatchObject({ height: STRIP, edge: 'bottom' })
     page.grid.putAway(LINKS)
     expect(page.writes.at(-1)!.folded).toEqual([FOOT])
-    page.grid.putAway(FOOT)
+    const again = pageOf(page.writes.at(-1), [files, links, foot])
+    expect([...again.grid.snapshot().fitted.strips]).toEqual([...page.grid.snapshot().fitted.strips])
     page.grid.show(FOOT)
+    expect(page.windows()).toContain(FOOT)
     expect(page.writes.at(-1)!.folded).toEqual([])
+  })
+
+  it('stay folded in any order their plugins start in', () => {
+    for (const order of [[files, links, foot], [foot, links, files], [links, files, foot]]) {
+      const page = pageOf({ ...THREE, folded: [FOOT, FILES] }, [])
+      order.forEach((_, at) => page.run(order.slice(0, at + 1)))
+      expect([...page.grid.snapshot().fitted.strips.keys()].sort()).toEqual([FILES, FOOT])
+      page.grid.putAway(LINKS)
+      expect(page.writes.at(-1)!.folded.sort()).toEqual([FILES, FOOT])
+    }
   })
 })
 
@@ -104,6 +117,22 @@ describe('a view that comes by itself', () => {
     page.grid.putAway(LINKS)
     page.run([links, files])
     expect([page.windows(), page.waits().sort()]).toEqual([[EDITOR], [[FILES, 'room'], [LINKS, 'hand']]])
+  })
+
+  it('nor as another plugin starts or stops after a start with nothing stored, but as the window grows', () => {
+    const wide = view('p/wide', { side: 'left', size: { width: { min: 400 } } })
+    const slim = view('p/slim', { size: { width: { min: 160, preferred: 160 } } })
+    const page = pageOf(null, [slim, wide], { width: 800, height: 900 })
+    expect([page.windows(), page.waits().sort()]).toEqual([[EDITOR], [[slim.key, 'room'], [wide.key, 'room']]])
+    // The slim one has room on its own from now on
+    page.grid.putAway(wide.key)
+    expect(page.waits().sort()).toEqual([[slim.key, 'room'], [wide.key, 'hand']])
+    for (const running of [[slim, wide, foot], [slim, wide], [slim, wide, foot]]) {
+      page.run(running)
+      expect(page.waits().sort()).toEqual([[slim.key, 'room'], [wide.key, 'hand']])
+    }
+    page.resize(1000)
+    expect(page.waits()).toEqual([[wide.key, 'hand']])
   })
 
   it('takes no window past the most the page holds', () => {

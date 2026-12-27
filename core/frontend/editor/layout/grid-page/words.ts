@@ -14,15 +14,18 @@ export function ownerSaid(title: string, owner: string): string {
   return title.toLowerCase() === owner.toLowerCase() && !HETU_WORDS.has(owner.toLowerCase()) ? '' : owner
 }
 
-// A title as the eye reads it: what nobody sees left out, a run of spaces one, a letter with its mark one letter and capitals
-// as small ones
-const asDrawn = (title: string) => title.normalize('NFC').replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu, '').replace(/\s+/g, ' ').trim().toLowerCase()
+// A title as the eye reads it: what nobody sees left out first, so none keeps a letter from its mark, a run of spaces read as
+// one, a letter and its mark as one letter and capitals as small ones
+const asDrawn = (title: string) => title.replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu, '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase()
 
 // Whether more than one of a window's titles reads as this one
 export const alikeAmong = (titles: readonly string[], title: string): boolean => titles.filter(each => asDrawn(each) === asDrawn(title)).length > 1
 
 // A view named in one run of words, the owner's id first as in the views menu
 export const fullName = (owner: string, title: string) => `${owner} · ${title}`
+
+// Titles in one run of words
+export const list = (titles: readonly string[]): string => (titles.length <= 1 ? titles.join('') : `${titles.slice(0, -1).join(', ')} and ${titles.at(-1)}`)
 
 // A window of several names its tabs by their manifests, so no plugin moves them under the pointer
 export function titleOf(arrangement: Arrangement, views: ReadonlyMap<Key, ViewInfo>, view: Key): string {

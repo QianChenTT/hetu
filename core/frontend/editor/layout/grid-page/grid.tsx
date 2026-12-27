@@ -1,50 +1,21 @@
-import { type CSSProperties, type KeyboardEvent, type MouseEvent, useLayoutEffect, useSyncExternalStore } from 'react'
-import { flushSync } from 'react-dom'
+import { type KeyboardEvent, type MouseEvent, type ReactNode, useLayoutEffect, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
 import type { UiNode } from '../../../../api/ui.ts'
 import { tabTarget } from '../../keys.ts'
-import { type Box, DIVIDER, type Divider, EDITOR, type Key } from '../grid/index.ts'
+import { type Box, EDITOR, type Key } from '../grid/index.ts'
 import type { Placeholder } from '../window-source.ts'
-import type { GridPage } from './controller.ts'
+import { dividerId } from './divide.ts'
+import { DividerBar } from './dividers.tsx'
+import { act, type Drawing, keepFocus, reaching, reachOf, sheetOf, type Shown } from './drawing.ts'
+import { contentFade } from './motion.ts'
+import { Lights, Said } from './said.tsx'
 import type { GridSnapshot, ViewInfo } from './shapes.ts'
+import { Strip } from './strips.tsx'
 import { alikeAmong, fullName, ownerSaid, titleOf } from './words.ts'
 
 // The grid drawn in React, in the base layer: each window at the box the fit gave, its head and the empty body its view or the
-// note is laid over, and the line between two windows. The layers lay the views, the frames, the editors and the notes' tabs over
-// these boxes, so none of them is drawn here. Every word of a plugin's is text
-
-// place lays everything over the boxes at once, as an act that moves them ends, and schedule before the next frame
-export type Drawn = { grid: GridPage, place(): void, schedule(): void }
-type Shown = Drawn & { state: GridSnapshot }
-
-const at = (box: Box): CSSProperties => ({ left: box.x, top: box.y, width: box.width, height: box.height })
-
-// The line stands in the middle of the gap, so this much of it lies either side
-const HALF = (DIVIDER - 1) / 2
-
-// A window is drawn into the gap on each side that has one, so its head and its ground meet the line, and padded by as much, so
-// what is laid over its body stays in the box the fit gave
-function reaching(box: Box, room: GridSnapshot['room']): CSSProperties {
-  const left = box.x > 0 ? HALF : 0
-  const top = box.y > 0 ? HALF : 0
-  const right = box.x + box.width < room.width ? HALF : 0
-  const bottom = box.y + box.height < room.height ? HALF : 0
-  return {
-    ...at({ x: box.x - left, y: box.y - top, width: box.width + left + right, height: box.height + top + bottom }),
-    padding: `${top}px ${right}px ${bottom}px ${left}px`,
-    '--gl': `${left}px`, '--gr': `${right}px`,
-  } as CSSProperties
-}
-
-// The person's act, with everything laid over its new box before the next key or press can come
-function act({ place }: Drawn, change: () => void): void {
-  flushSync(change)
-  place()
-}
-
-// A press of the mouse leaves focus where it is
-const keepFocus = (event: MouseEvent) => {
-  if (event.nativeEvent.isTrusted) event.preventDefault()
-}
+// note is laid over, the strips and the dividers (strips.tsx, dividers.tsx). The layers lay the views, the frames, the editors
+// and the notes' tabs over these boxes, so none of them is drawn here. Every word of a plugin's is text
 
 // A second press on `away` that soon after the last is the same press, as another view's control stands under the pointer by
 // then
@@ -72,7 +43,8 @@ function SoleHead(props: Shown & Named) {
   const { state, view, title } = props
   const name = <bdi className="grid-name" title={title}>{title}</bdi>
   const isDown = down(state.views, view)
-  if (state.heads.get(view)?.rows !== 2) return <div className="grid-head" data-down={isDown}>{name}<Owner {...props} /><Away {...props} /></div>
+  const head = state.heads.get(view)
+  if (head?.rows !== 2) return <div className="grid-head" data-down={isDown}>{name}<Owner {...props} />{head?.tight !== true && <Away {...props} />}</div>
   return (
     <div className="grid-head grid-rows" data-down={isDown}>
       <div className="grid-line">{name}</div>
@@ -134,13 +106,19 @@ function ViewWindow({ info, box, ...shown }: Shown & { info: ViewInfo, box: Box 
   const title = titleOf(state.arrangement, state.views, view)
   const tabs = grid.tabsWith(view)
   const named = { ...shown, view, title, owner }
+  const drawer = state.drawers.get(view)
+  const fade = drawer === undefined ? undefined : contentFade(drawer.p)
+  const reach = reachOf(box, state.room)
   return (
     <section
       className="grid-window" style={reaching(box, state.room)} data-grid-window={view} data-current={state.current !== null && tabs.includes(state.current) ? '' : undefined}
-      tabIndex={-1} aria-label={fullName(owner, title)}
+      data-grid-fade={fade} tabIndex={-1} aria-label={fullName(owner, title)}
     >
-      {tabs.length > 1 ? <TabsHead {...named} tabs={tabs} reach={box.x > 0} /> : <SoleHead {...named} />}
-      <div className="grid-body" data-grid-node="slot" data-of={instance} />
+      {drawer !== undefined && <div className="grid-mouth" style={{ left: reach.left, top: reach.top, width: box.width, height: box.height }} />}
+      <div className="grid-sheet" style={drawer === undefined ? undefined : sheetOf(drawer, reach, fade!)}>
+        {tabs.length > 1 ? <TabsHead {...named} tabs={tabs} reach={box.x > 0} /> : <SoleHead {...named} />}
+        <div className="grid-body" data-grid-node="slot" data-of={instance} />
+      </div>
     </section>
   )
 }
@@ -155,36 +133,72 @@ function NoteWindow({ state, box }: { state: GridSnapshot, box: Box }) {
   )
 }
 
-// The line between two windows, run on to the one it meets at either end
-function Line({ divider: { axis, box }, room }: { divider: Divider, room: GridSnapshot['room'] }) {
-  const row = axis === 'row'
-  const [start, end, most] = row ? [box.y, box.y + box.height, room.height] : [box.x, box.x + box.width, room.width]
-  const runs = { '--from': `${start > 0 ? HALF : 0}px`, '--to': `${end < most ? HALF : 0}px` }
-  return <div className={`grid-divider grid-divider-${axis}`} style={{ ...at(box), ...runs } as CSSProperties} aria-hidden="true" />
+// Left to right, then top to bottom, each divider among them, so Tab follows the screen. Keyed by the first tab, so a pick keeps
+// its head
+function inScreenOrder(shown: Shown): ReactNode[] {
+  const { grid, state } = shown
+  const { windows, strips, dividers } = state.fitted
+  const keyOf = (view: Key) => grid.tabsWith(view)[0]
+  const parts: { box: Box, drawn: ReactNode }[] = [
+    ...[...windows].map(([view, box]) => {
+      const info = state.views.get(view)
+      if (view === EDITOR) return { box, drawn: <NoteWindow key={EDITOR} state={state} box={box} /> }
+      return { box, drawn: info !== undefined && <ViewWindow key={keyOf(view)} {...shown} info={info} box={box} /> }
+    }),
+    ...[...strips].map(([view, box]) => ({ box, drawn: <Strip key={`strip ${keyOf(view)}`} {...shown} view={view} box={box} /> })),
+    ...dividers.map(divider => ({ box: divider.box, drawn: <DividerBar key={`divider ${dividerId(divider)}`} {...shown} divider={divider} /> })),
+  ]
+  return parts.sort(({ box: a }, { box: b }) => a.x - b.x || a.y - b.y).map(part => part.drawn)
 }
 
 export function GridBody(shown: Shown) {
-  const { grid, state } = shown
-  // Left to right, then top to bottom, so Tab follows the screen. Keyed by the first tab, so a pick keeps its head
-  const windows = [...state.fitted.windows].sort(([, a], [, b]) => a.x - b.x || a.y - b.y)
+  const { state } = shown
   return (
     <div className="grid-room" style={{ width: state.room.width, height: state.room.height }} data-grid-room="">
-      {windows.map(([view, box]) => {
-        const info = state.views.get(view)
-        if (view === EDITOR) return <NoteWindow key={EDITOR} state={state} box={box} />
-        return info === undefined ? null : <ViewWindow key={grid.tabsWith(view)[0]} {...shown} info={info} box={box} />
-      })}
-      {state.fitted.dividers.map(divider => <Line key={`${divider.path.join('.')}:${divider.index}`} divider={divider} room={state.room} />)}
+      {inScreenOrder(shown)}
+      {[...state.drawers].map(([view, drawer]) => <Strip key={`ghost ${view}`} {...shown} view={view} box={{ ...state.fitted.windows.get(view)!, edge: drawer.fold }} ghost={drawer} />)}
     </div>
   )
 }
 
-export function GridView(drawn: Drawn) {
+// Where the grid draws outside its own element: the line in the bar and the lights over what is laid over the windows
+export type Outside = { said: HTMLElement, lights: HTMLElement }
+
+export function GridView({ outside, ...drawn }: Drawing & { outside: Outside }) {
   const { grid, schedule } = drawn
   const state = useSyncExternalStore(grid.subscribe, grid.snapshot)
-  // What is laid over the boxes follows each draw
-  useLayoutEffect(() => schedule())
-  return <GridBody {...drawn} state={state} />
+  // What is laid over the boxes follows each draw. While windows move, each step lays it itself
+  useLayoutEffect(() => {
+    if (!state.moving) schedule()
+  })
+  // One cursor for the whole of a drag, by a mark on the page's root that takes the pointer from every frame too, so none it
+  // crosses takes it
+  const { dragging, textLeft } = state
+  useLayoutEffect(() => {
+    if (dragging === null) return
+    document.documentElement.dataset.gridDrag = dragging
+    return () => { delete document.documentElement.dataset.gridDrag }
+  }, [dragging])
+  useLayoutEffect(() => {
+    readNote(grid)
+    const { style } = outside.lights.parentElement!
+    if (textLeft === null) style.removeProperty('--grid-text-left')
+    else style.setProperty('--grid-text-left', `${textLeft}px`)
+  })
+  return (
+    <>
+      <GridBody {...drawn} state={state} />
+      {createPortal(<Said {...drawn} state={state} />, outside.said)}
+      {createPortal(<Lights state={state} />, outside.lights)}
+    </>
+  )
+}
+
+// The note on screen and how its text reads, told to the grid, which keeps the text in its place
+function readNote(grid: Drawing['grid']): void {
+  const text = document.querySelector<HTMLElement>('.editor:not([hidden]) .cm-content')
+  if (text?.parentElement == null) return
+  grid.reads(text.closest<HTMLElement>('.editor')?.dataset.hetuEditor ?? '', parseFloat(getComputedStyle(text).maxWidth), parseFloat(getComputedStyle(text.parentElement).paddingLeft) || 0)
 }
 
 // The places drawn in root, in the order drawn
@@ -192,6 +206,8 @@ export function placesIn(root: HTMLElement): Placeholder[] {
   return [...root.querySelectorAll<HTMLElement>('[data-grid-node]')].map(element => {
     const { gridNode, of } = element.dataset
     const node = gridNode === 'slot' ? { kind: 'slot', id: `s-${of}`, instance: of } : gridNode === 'title' ? { kind: 'title', id: `t-${of}`, of } : { kind: 'editor', id: 'editor', instance: 'current' }
-    return { node: node as UiNode, element }
+    const section = element.closest<HTMLElement>('[data-grid-fade]')
+    const through = section?.querySelector<HTMLElement>('.grid-mouth')
+    return { node: node as UiNode, element, ...(section == null || through == null ? {} : { closing: { through, fade: Number(section.dataset.gridFade) } }) }
   })
 }

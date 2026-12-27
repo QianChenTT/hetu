@@ -1,4 +1,4 @@
-import { type Arrangement, editorWith, fit, type Key, keepWaiting, leavesOf, markUsed, pick, placed, regrow, type Room, shelveForRoom, startLayout, tabsOf, unheld, windowOf, windowsOf } from '../grid/index.ts'
+import { type Arrangement, editorWith, fit, type Key, keepWaiting, leavesOf, markUsed, pick, placed, regrow, type Room, shelveForRoom, startLayout, unheld } from '../grid/index.ts'
 import { openArrangement } from './arranged.ts'
 import { absentFrom, arrived, comesByItself, spareWindows } from './arrive.ts'
 import type { Act, Stand } from './shapes.ts'
@@ -7,16 +7,18 @@ import type { Act, Stand } from './shapes.ts'
 // shelf, and until something moves it comes back exactly where it stood, whatever order the plugins start in. Only the
 // person's own act is written, never what comes, goes or makes room by itself
 
+// What stands before an act, to put back: the arrangement with every view in its place, whether it was the start layout,
+// whether storage held the grid's own, and the very value it held, null once a tab picked since is in it
+export type Before = { whole: Arrangement, fresh: boolean, ours: boolean, stored: { value: unknown } | null }
+
+// A tab the person picked since, picked there too and stored with it
+export const pickedIn = ({ whole }: Before, view: Key): Before => ({ whole: placed(whole, view) ? pick(whole, view) : whole, fresh: false, ours: true, stored: null })
+
 // How the grid sees views and room, apart from the arrangement
 export type Seen = Omit<Stand, 'arrangement' | 'fitted'>
 
-const tabsAt = (arrangement: Arrangement, key: Key): Key[] => {
-  const leaf = windowOf(arrangement.root, key)
-  return leaf === null ? [] : tabsOf(leaf)
-}
-
-// Where the windows stand and what waits, whatever the order of use
-export const standing = ({ root, shelf }: Arrangement): string => JSON.stringify([root, shelf])
+// Where the windows stand, which are folded and what waits, whatever the order of use
+export const standing = ({ root, shelf, folded }: Arrangement): string => JSON.stringify([root, shelf, folded])
 
 export class Held {
   now: Arrangement = editorWith()
@@ -29,27 +31,27 @@ export class Held {
   // The views that waited on the shelf while running. They go on waiting until the window grows, closed and opened again or
   // not
   private waited: ReadonlySet<Key> = new Set()
-  // The windows stored folded, which the page draws open and keeps as folded
-  private folded: readonly Key[] = []
   // Whether nothing was stored that reads and the person arranged nothing since, so the start layout stands
   private fresh = false
   // Whether what storage holds is the grid's own, and whether a view was used since it was written
   private ours = false
   private used = false
-  private readonly save: (arrangement: Arrangement) => void
+  // What storage holds, as it was read or written last
+  private stored: unknown = null
+  private readonly save: (value: unknown) => void
 
-  constructor(save: (arrangement: Arrangement) => void) {
+  constructor(save: (value: unknown) => void) {
     this.save = save
   }
 
   load(saved: unknown): void {
     const { arrangement, from } = openArrangement(saved)
-    this.folded = arrangement.folded
+    this.stored = saved ?? null
     this.fresh = from === 'none'
     this.ours = from === 'grid'
     this.ran = new Set()
     this.waited = new Set()
-    this.stand({ ...arrangement, folded: [] })
+    this.stand(arrangement)
   }
 
   private stand(arrangement: Arrangement): void {
@@ -64,6 +66,7 @@ export class Held {
       const recent = this.now.recent
       const coming = [...views.values()].filter(view => !view.opens)
       this.now = { ...startLayout(coming, sizeOf, room, seen.options()), recent }
+      this.ran = new Set(views.keys())
       return
     }
     if (standing(this.now) !== this.settledAs) this.withAbsent = this.now
@@ -93,13 +96,29 @@ export class Held {
     this.now = regrow(waiting, sizeOf, room, options, key => comesByItself(views, key), spareWindows(waiting)).arrangement
   }
 
-  // The person's act, written. The window of a view they named stands open for good
-  take({ arrangement, named }: Act): void {
+  // The person's act, written
+  take({ arrangement }: Act): void {
     this.fresh = false
-    const opened = new Set(named.flatMap(key => tabsAt(arrangement, key)))
-    this.folded = this.folded.filter(key => !opened.has(key))
     this.stand(arrangement)
     this.write()
+  }
+
+  // What stands now, for an act to be taken back to
+  before(): Before {
+    return { whole: this.whole(), fresh: this.fresh, ours: this.ours, stored: { value: this.stored } }
+  }
+
+  // An act taken back: what stood before it stands again, and storage holds what it held then to the byte, nothing where it
+  // held nothing. The views keep their order of use, which is written later as any use is
+  putBack({ whole, fresh, ours, stored }: Before): void {
+    const { recent } = this.now
+    this.stand({ ...whole, recent })
+    this.fresh = fresh
+    if (stored === null) return this.write()
+    this.ours = ours
+    this.used = JSON.stringify(recent) !== JSON.stringify(whole.recent)
+    this.stored = stored.value
+    this.save(stored.value)
   }
 
   // A tab the person picked, picked where every view stands too, so the others still come back to their places
@@ -127,12 +146,16 @@ export class Held {
     if (this.used && this.ours) this.write()
   }
 
+  // What stands now with every view in its place, those not running too
+  private whole(): Arrangement {
+    const { recent } = this.now
+    return standing(this.now) === this.settledAs ? { ...this.withAbsent, recent } : this.now
+  }
+
   private write(): void {
     this.ours = true
     this.used = false
-    const { recent } = this.now
-    const kept = standing(this.now) === this.settledAs ? { ...this.withAbsent, recent } : this.now
-    const folded = windowsOf(kept.root).filter(leaf => tabsOf(leaf).some(key => this.folded.includes(key))).map(leaf => leaf.key)
-    this.save({ ...kept, folded })
+    this.stored = this.whole()
+    this.save(this.stored)
   }
 }

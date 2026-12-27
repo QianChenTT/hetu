@@ -32,15 +32,17 @@ function tabWidth(view: HeadView, measure: Measure): number {
 
 // One row when everything fits beside the widest owner among the views, whichever is shown, so a pick never changes the
 // head's height. Else the owner of the shown view and `away` go to a row of their own, and the owner is never cut for the
-// title or a tab
-export function headOf(width: number, views: readonly HeadView[], shown: Key, measure: Measure): Head {
+// title or a tab. held is the rows the head keeps while its window moves, so no body jumps and no frame is resized for a head
+// mid way. Held at one row with too little room, the tabs give way first
+export function headOf(width: number, views: readonly HeadView[], shown: Key, measure: Measure, held?: 1 | 2): Head {
   const cell = measure('0')
   const away = measure('away') + 2 * cell
   if (views.length === 1) {
     const { key, title, owner } = views[0]!
     const said = owner === '' ? 0 : cell + measure(owner)
     const fits = cell + measure(title) + said + cell + away <= width
-    return { rows: fits ? 1 : 2, tabs: [{ key, x: 0, width: Math.min(width, measure(title) + 2 * cell) }], more: null }
+    const rows = held ?? (fits ? 1 : 2)
+    return { rows, tabs: [{ key, x: 0, width: Math.min(width, measure(title) + 2 * cell) }], more: null, ...(rows === 1 && !fits ? { tight: true as const } : {}) }
   }
   const widths = views.map(view => tabWidth(view, measure))
   const all = widths.reduce((a, b) => a + b, 0)
@@ -53,19 +55,22 @@ export function headOf(width: number, views: readonly HeadView[], shown: Key, me
       return tab
     })
   }
-  const rows = all + 2 * cell + owners + away <= width ? 1 : 2
-  if (all <= width) return { rows, tabs: placed(views.map((_, i) => i), width), more: null }
+  const beside = 2 * cell + owners + away
+  const rows = held ?? (all + beside <= width ? 1 : 2)
   const behind = (count: number) => measure(`+${count}`) + 2 * cell
+  // The whole row, or what the owner and `away` leave of it, never under a tab of 4 cells
+  const room = rows === 2 ? width : Math.max(width - beside, behind(views.length - 1) + 4 * cell)
+  if (all <= room) return { rows, tabs: placed(views.map((_, i) => i), room), more: null }
   // Tabs from the right go behind +n. The shown one, if behind, takes the last place on screen
   const at = Math.max(0, views.findIndex(view => view.key === shown))
   let order: number[] = []
   for (let count = views.length - 1; count >= 1; count--) {
     order = Array.from({ length: count }, (_, i) => i)
     if (!order.includes(at)) order[count - 1] = at
-    if (order.reduce((a, i) => a + widths[i]!, 0) + behind(views.length - count) <= width) break
+    if (order.reduce((a, i) => a + widths[i]!, 0) + behind(views.length - count) <= room) break
   }
   const hidden = views.length - order.length
-  const tabs = placed(order, width - behind(hidden))
+  const tabs = placed(order, room - behind(hidden))
   const end = tabs.reduce((a, tab) => a + tab.width, 0)
   return { rows, tabs, more: { x: end, width: behind(hidden), keys: views.filter((_, i) => !order.includes(i)).map(view => view.key) } }
 }

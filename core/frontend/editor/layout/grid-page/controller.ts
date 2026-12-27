@@ -1,19 +1,23 @@
-import { EDITOR, EDITOR_SIZE, fit, type Key, type Options, type Room, tabsOf, windowOf } from '../grid/index.ts'
+import { type Arrangement, type Divider, EDITOR, EDITOR_SIZE, fit, type Fitted, type Key, type Options, type Room, tabsOf, windowOf } from '../grid/index.ts'
 import { drawn, windowAt } from './drawn.ts'
 import { Held } from './held.ts'
-import { settled } from './outcome.ts'
+import { type ActedOn, Moves } from './moves.ts'
 import { putAway } from './put-away.ts'
+import { Reading } from './reading.ts'
 import type { Act, GridOptions, GridSnapshot, Stand, ViewInfo } from './shapes.ts'
 import { Covered, show } from './show.ts'
 
 // The grid on the editor window's page, apart from its drawing: it is told the views, the notes and the room, hands each act of
 // the person's to the file that does it and draws a new snapshot. held.ts is what is held and written, drawn.ts what is
-// drawn, and each kind of act is a file of its own. Every box is one the grid's math returned
+// drawn, and each kind of act is a file of its own, which moves.ts takes, draws moving and takes back. Every box is one the
+// grid's math returned
 
 export class GridPage {
   private readonly options: GridOptions
   private readonly held: Held
   private readonly covered = new Covered()
+  private readonly moves: Moves
+  private readonly reading = new Reading()
   private loaded = false
   private room: Room = { width: 0, height: 0 }
   private views: ReadonlyMap<Key, ViewInfo> = new Map()
@@ -26,7 +30,11 @@ export class GridPage {
 
   constructor(options: GridOptions) {
     this.options = options
-    this.held = new Held(arrangement => options.save(arrangement))
+    this.held = new Held(value => options.save(value))
+    this.moves = new Moves({
+      held: this.held, clock: options.clock, undoHeld: () => options.undoHeld?.() === true, seen: () => this.seen(), stand: () => this.stand(), fit: arrangement => this.fit(arrangement),
+      shown: () => this.shown, recentre: () => this.reading.recentre(), redraw: () => this.redraw(),
+    })
     this.shown = this.make()
   }
 
@@ -59,7 +67,15 @@ export class GridPage {
     const moved = placing(this.views.values()) !== placing(views)
     this.views = new Map(views.map(view => [view.key, view]))
     this.notes = [...notes]
-    if (resized) this.room = { width: room.width, height: room.height }
+    // The windows a drag began with are gone, so it is called off before they move
+    if (resized || moved) this.moves.callOff()
+    // A window that grew brings back what waited for room, which a step from before it would send to wait again
+    if (resized && (room.width > was.width || room.height > was.height)) this.moves.forget()
+    if (resized) {
+      this.room = { width: room.width, height: room.height }
+      this.moves.stop()
+      this.reading.recentre()
+    }
     if (resized && was.width > 0 && this.loaded) this.held.resized(this.seen(), was, shown.fitted.queued)
     if (moved || was.width === 0) this.settle()
     else this.redraw()
@@ -89,52 +105,106 @@ export class GridPage {
   }
 
   private stand(): Stand {
-    const seen = this.seen()
-    const arrangement = this.held.now
-    return { ...seen, arrangement, fitted: fit(arrangement, seen.sizeOf, seen.room, seen.options()) }
+    const arrangement = this.moves.arrangement
+    return { ...this.seen(), arrangement, fitted: this.fit(arrangement) }
+  }
+
+  private fit(arrangement: Arrangement): Fitted {
+    const { sizeOf, room, options } = this.seen()
+    return fit(arrangement, sizeOf, room, options(undefined, this.moves.pulled.size === 0 ? {} : { pulled: this.moves.pulled }))
   }
 
   private make(): GridSnapshot {
-    return drawn(this.stand(), this.notes, this.current, this.options.measure)
+    const stand = this.stand()
+    const { fitted, ...now } = this.moves.draw(stand.fitted)
+    return drawn({ ...stand, fitted }, {
+      ...now, notes: this.notes, current: this.current, textLeft: this.reading.leftIn(fitted.windows.get(EDITOR), this.moves.centres),
+    }, this.options.measure, this.shown?.heads ?? null)
+  }
+
+  // The note on screen and how wide its text reads, which the drawing measures
+  reads(note: string, width: number, inset: number): void {
+    if (this.reading.set(note, width, inset)) this.redraw()
   }
 
   // ---- what the person does
 
-  private take(stand: Stand, act: Act | null): boolean {
-    if (act === null) return false
-    this.held.take(settled(stand, act))
-    this.redraw()
-    return true
+  // The last act taken back, or the drag that runs called off
+  undo(): boolean {
+    return this.moves.undo()
+  }
+
+  divideFrom(divider: Divider): void {
+    if (this.loaded) this.moves.divideFrom(divider)
+  }
+
+  // The divider delta px from where it was pressed
+  divideTo(delta: number): void {
+    this.moves.divideTo(delta)
+  }
+
+  divideEnd(): void {
+    this.moves.divideEnd()
+  }
+
+  callOff(): boolean {
+    return this.moves.callOff()
+  }
+
+  inHand(): object | null {
+    return this.moves.inHand
+  }
+
+  // An arrow key on a divider, by so many px
+  divideStep(divider: Divider, by: number): void {
+    if (this.loaded) this.moves.divideStep(divider, by)
+  }
+
+  // Enter on a divider
+  fold(divider: Divider): void {
+    if (this.loaded) this.moves.fold(divider)
+  }
+
+  // A press on a strip
+  open(view: Key): void {
+    if (this.loaded) this.moves.open(view)
+  }
+
+  // ---- what the person does with a view
+
+  // The grid an act on a view begins from, any drag called off. null before the arrangement is read
+  private acting(): Stand | null {
+    if (!this.loaded) return null
+    this.moves.callOff()
+    return this.stand()
   }
 
   // A view put away. One its shortcut brought gives back what it covered
   putAway(view: Key): void {
-    if (!this.loaded) return
-    const stand = this.stand()
+    const stand = this.acting()
+    if (stand === null) return
     const back = this.views.get(view)?.opens === true ? this.covered.putBack(view, stand.arrangement) : null
-    if (back === null) this.take(stand, putAway(stand, view))
-    else {
-      this.held.take(back)
-      this.redraw()
-    }
+    if (back === null) this.moves.take(stand, putAway(stand, view))
+    else this.moves.take(stand, back, 'as it stood')
   }
 
   // A view asked for by its shortcut or from a menu
   show(view: Key): void {
-    if (!this.loaded) return
-    const stand = this.stand()
-    if (this.take(stand, show(stand, view))) this.covered.shown(view, stand.arrangement, this.held.now)
+    const stand = this.acting()
+    if (stand === null) return
+    if (this.moves.take(stand, show(stand, view))) this.covered.shown(view, stand.arrangement, this.held.now)
     this.current = view
     this.redraw()
   }
 
   // A tab picked. The one that shows already is only used
   pick(view: Key): void {
-    if (!this.loaded) return
+    if (this.acting() === null) return
     const moved = this.current !== view
     this.current = view
     if (this.shown.fitted.windows.has(view)) return this.use(moved)
     this.held.pick(view)
+    this.moves.picked(view)
     this.redraw()
   }
 
@@ -166,6 +236,15 @@ export class GridPage {
   }
 
   // ---- what the drawing and the focus ask
+
+  // Where focus goes once it is drawn, null for nowhere. Answered once with take
+  focusWanted(take = false): Key | null {
+    return this.moves.focusWanted(take)
+  }
+
+  actedOn(): ActedOn | null {
+    return this.moves.actedOn
+  }
 
   // The views of the window a view stands in, in tab order
   tabsWith(view: Key): Key[] {
