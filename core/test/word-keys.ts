@@ -16,7 +16,7 @@ const STEPS = {
   mac: { char: ['Arrow*', 'Ctrl-f', 'Ctrl-b'], word: ['Alt-Arrow*'], element: ['Ctrl-Arrow*'] },
   win: { char: ['Arrow*'], word: ['Mod-Arrow*'], element: ['Alt-Arrow*'] },
 }
-const named = (names: readonly string[]) => names.flatMap(name => (name.includes('*') ? [name.replace('*', 'Right'), name.replace('*', 'Left')] : [name]))
+const named = (names: readonly string[]) => names.flatMap(name => (name.includes('*') ? [name.replaceAll('*', 'Right'), name.replaceAll('*', 'Left')] : [name]))
 const isRight = (name: string) => /Right$|-f$/.test(name)
 
 // The text between two places that the human sees, a widget as one sign
