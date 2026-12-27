@@ -7,7 +7,7 @@ import { limitNames, defaultLimits } from '../api/limits.ts'
 import { connectChange } from '../backend/plugins-manager/connects.ts'
 import { limitGroups } from '../frontend/trusted/limit-words.ts'
 import type { PluginRow } from '../frontend/trusted/rows.ts'
-import { choiceChange, confirmRefusal, limitChange, newlySaid, type Said, screen, TrustedPage, type Screen, type Shown } from '../frontend/trusted/view.ts'
+import { choiceChange, confirmRefusal, limitChange, newlySaid, type Said, screen, topNote, TrustedPage, type Screen, type Shown } from '../frontend/trusted/view.ts'
 
 const plugin = (over: Partial<ListedPlugin>): ListedPlugin => ({
   id: 'search', from: 'folder', place: 'sandboxed', state: 'ready', reason: null, security: false, on: true, items: [], class: 1,
@@ -22,6 +22,7 @@ const calm = (over: Partial<SecurityList> = {}): SecurityList => ({
   requests: [],
   identities: [],
   stopped: null,
+  scanned: true,
   // As the core decides it at start: due with no plugin in the plugin folder and hetu not stopped
   startupDue: over.stopped == null && !(over.plugins ?? []).some(one => one.from === 'folder'),
   ...over,
@@ -465,7 +466,7 @@ describe('what the trusted window draws', () => {
         choices: ['retry', 'switch-off', 'quit'],
         says: {
           retry: 'starts hetu again, once you freed space or fixed the folder',
-          'switch-off': 'starts hetu without the log, so nothing is recorded until you switch recording on. Asks you to confirm',
+          'switch-off': 'starts hetu without the log, so nothing is recorded until you switch recording on. Asks you to type recording',
           quit: 'closes hetu',
         },
       })
@@ -602,6 +603,27 @@ describe('the trusted page', () => {
     page.confirm('r1')
     refuse('stale')
     expect(anew).toBe(5)
+  })
+
+  // A press let on just before the log failed: its answer finds the stopped page, wherever it was pressed (EP-29.22)
+  it.each(['folder:search main', null])('says hetu stopped before the change was made, pressed at %s', from => {
+    const said = (reason?: string) => {
+      const { sent, page, hears } = started()
+      page.ask({ kind: 'devMode', plugin: 'search', on: false }, undefined, from)
+      hears({ v: 1, kind: 'reply', id: sent.at(-1)!.id, ok: false, refusal: { code: 'not-granted', ...(reason === undefined ? {} : { reason }), action: '' } })
+      hears(replyTo(sent.at(-1)!, calm({ stopped: { control: 'log', why: 'failed', reason: 'write', again: false } })))
+      return topNote(page.snapshot()!)
+    }
+    expect(said('hetu-stopped')).toMatchObject({ note: 'hetu stopped before this change was made, so nothing changed', denied: 'REFUSED' })
+    expect(said().note).not.toContain('hetu stopped')
+  })
+
+  it('says the same for a Confirm hetu stopped before', () => {
+    const { sent, page, hears } = started()
+    page.confirm('r1')
+    hears({ v: 1, kind: 'reply', id: sent.at(-1)!.id, ok: false, refusal: { code: 'not-granted', reason: 'hetu-stopped', action: '' } })
+    hears(replyTo(sent.at(-1)!, calm()))
+    expect(page.snapshot()).toMatchObject({ note: 'hetu stopped before this change was made, so nothing changed', refused: true })
   })
 
   // EP-21.10: two security.list reads in flight, the older one answered last

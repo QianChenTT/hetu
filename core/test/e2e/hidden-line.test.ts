@@ -717,3 +717,169 @@ describe('text after many lines hidden one by one', () => {
     expect((await state(editor)).head).toBe('first line\n'.length)
   })
 })
+
+// EP-19.77: the first character of a quote's or a heading's line is its hidden marker, drawn nowhere. CodeMirror took such a
+// line for blank space, so ArrowUp went past every one of them at once, and ArrowDown past one whose end is hidden
+describe('a move up or down beside lines whose first or last character is hidden', () => {
+  const lines = ['above it', '', '> one here', '> two here', '> > three in', '', '# Title of it', '**bold one**', '**bold two**', '- item one', 'below it']
+  const TEXT = lines.join('\n')
+  const opened = async (text: string) => {
+    const { editor, plugin } = await started(text, { marks: read })
+    expect(await (await plugin('marks')).marks(pluginShaped(text))).toBe(null)
+    return editor
+  }
+  const lineOf = (at: number) => TEXT.slice(0, at).split('\n').length - 1
+  const macs: [string, string][] = process.platform === 'darwin' ? [['Control+n', 'Control+p']] : []
+  const moves: [string, string][] = [['ArrowDown', 'ArrowUp'], ['Shift+ArrowDown', 'Shift+ArrowUp'], ...macs]
+
+  it.each(moves)('goes one line at a press of %s and of %s', async (down, up) => {
+    const editor = await opened(TEXT)
+    const heads = async (from: number, key: string) => {
+      await caretAt(editor, from)
+      const out = [(await state(editor)).head]
+      for (let i = 1; i < lines.length; i++) {
+        await editor.keyboard.press(key)
+        await settle(editor)
+        out.push((await state(editor)).head)
+      }
+      return out
+    }
+    const all = lines.map((_line, i) => i)
+    expect((await heads(4, down)).map(lineOf)).toEqual(all)
+    expect((await heads(TEXT.length - 4, up)).map(lineOf)).toEqual([...all].reverse())
+  })
+
+  it('keeps the column on the way there and back', async () => {
+    const editor = await opened(TEXT)
+    for (const [from, there, back] of [[4, 'ArrowDown', 'ArrowUp'], [0, 'ArrowDown', 'ArrowUp'], [TEXT.length - 4, 'ArrowUp', 'ArrowDown']] as const) {
+      await caretAt(editor, from)
+      const heads = [from]
+      for (let i = 1; i < lines.length; i++) {
+        await editor.keyboard.press(there)
+        await settle(editor)
+        heads.push((await state(editor)).head)
+      }
+      for (const head of heads.slice(0, -1).reverse()) {
+        await editor.keyboard.press(back)
+        await settle(editor)
+        expect((await state(editor)).head, `${back} from ${from}`).toBe(head)
+      }
+    }
+  })
+
+  it('goes one row up in a quoted line that wraps, and a page up stays in a quote longer than a page', async () => {
+    const long = `above\n\n> ${'word '.repeat(120)}end`
+    const editor = await opened(long)
+    await caretAt(editor, long.length)
+    await editor.keyboard.press('ArrowUp')
+    await settle(editor)
+    const { head } = await state(editor)
+    expect(head).toBeGreaterThan(long.indexOf('word') + 5)
+    expect(head).toBeLessThan(long.length - 5)
+    await cleanup()
+    const quote = `above\n\n${'> quoted\n'.repeat(200)}`
+    const tall = await opened(quote)
+    await caretAt(tall, quote.length - 3)
+    await tall.keyboard.press('PageUp')
+    await settle(tall)
+    const paged = (await state(tall)).head
+    expect(paged).toBeLessThan(quote.length - 30)
+    expect(paged).toBeGreaterThan(quote.indexOf('>'))
+  })
+
+  it('stops at a quoted line between the caret and a drawn table', async () => {
+    const table = '| a | b |\n| - | - |\n| 1 | 2 |'
+    const text = `top\n\n${table}\n\n> quoted\nbelow`
+    const { editor, plugin } = await started(text, { marks: read })
+    const from = text.indexOf(table)
+    expect(await (await plugin('marks')).marks([...pluginShaped(text), { kind: 'table', from, to: from + table.length }])).toBe(null)
+    await caretAt(editor, text.length - 2)
+    await editor.locator('.editor:not([hidden]) .cm-hetu-table').waitFor()
+    const heads: number[] = []
+    for (let i = 0; i < 3; i++) {
+      await editor.keyboard.press('ArrowUp')
+      await settle(editor)
+      heads.push((await state(editor)).head)
+    }
+    const quoted = text.indexOf('quoted')
+    expect(heads[0]).toBeGreaterThanOrEqual(quoted)
+    expect(heads[1]).toBe(from + table.length + 1)
+    expect(text.slice(0, heads[2]).split('\n')).toHaveLength(5)
+  })
+
+  it('ends at the note\'s edge where a drawn table is all there is that way', async () => {
+    const table = '| a | b |\n| - | - |\n| 1 | 2 |'
+    for (const [text, at, keys] of [[`top\n\n${table}`, 1, ['ArrowDown', 'Shift+ArrowDown', 'PageDown']], [`${table}\n\nend`, table.length + 3, ['ArrowUp', 'Shift+ArrowUp', 'PageUp']]] as const) {
+      const { editor, plugin } = await started(text, { marks: read })
+      const from = text.indexOf(table)
+      expect(await (await plugin('marks')).marks([{ kind: 'table', from, to: from + table.length }])).toBe(null)
+      await caretAt(editor, at)
+      await editor.locator('.editor:not([hidden]) .cm-hetu-table').waitFor()
+      for (const key of keys) {
+        await caretAt(editor, at)
+        for (let i = 0; i < 4; i++) await editor.keyboard.press(key)
+        await settle(editor)
+        const { head } = await state(editor)
+        expect(head >= from && head <= from + table.length, `${key} to ${head}`).toBe(true)
+      }
+      await cleanup()
+    }
+  })
+
+  // As high as a picture and standing on the line of text as one does. A widget of a plugin's is text, so the page sets that
+  it('leaves a line with something much higher than its text on it at one press', async () => {
+    const text = 'above it\nab P cd\nbelow it'
+    const { editor, plugin } = await started(text, { marks: read })
+    expect(await (await plugin('marks')).marks([{ kind: 'widget', from: 12, to: 13, text: 'P' }])).toBe(null)
+    const high = editor.locator('.editor:not([hidden]) .cm-hetu-widget')
+    await high.evaluate(widget => {
+      Object.assign((widget as HTMLElement).style, { display: 'inline-block', width: '40px', height: '120px', overflow: 'hidden' })
+    })
+    await settle(editor)
+    const line = async () => text.slice(0, (await state(editor)).head).split('\n').length - 1
+    for (const at of [9, 11, 12, 13, 14, 16]) {
+      for (const [key, to] of [['ArrowUp', 0], ['ArrowDown', 2]] as const) {
+        await caretAt(editor, at)
+        await editor.keyboard.press(key)
+        await settle(editor)
+        expect(await line(), `${key} from ${at}`).toBe(to)
+      }
+    }
+    for (const [at, key] of [[4, 'ArrowDown'], [text.length - 2, 'ArrowUp']] as const) {
+      await caretAt(editor, at)
+      await editor.keyboard.press(key)
+      await settle(editor)
+      expect(await line(), `${key} from ${at}`).toBe(1)
+    }
+    expect(await high.evaluate(widget => widget.getBoundingClientRect().height)).toBe(120)
+  })
+})
+
+// CodeMirror answers with the row's left or right edge, which in Hebrew is not where the row starts or ends. The unit tests'
+// page has no rows (EP-19.104)
+describe.skipIf(process.platform !== 'darwin')('a delete to the end of a row in text from right to left that wraps', () => {
+  const TEXT = 'שלום עולם זה טקסט ארוך 2026 מאוד '.repeat(12).trimEnd()
+
+  it.each([['Meta+Backspace', false], ['Meta+Delete', true]] as const)('takes the rest of the row with %s and no more', async (key, forward) => {
+    const { editor } = await started(TEXT, {})
+    // The middle of each character as the page draws it
+    const rows = await editor.locator('.editor:not([hidden]) .cm-line').evaluate(line => {
+      const text = line.firstChild!
+      return Array.from({ length: text.textContent!.length }, (_, i) => {
+        const range = document.createRange()
+        range.setStart(text, i)
+        range.setEnd(text, i + 1)
+        const { top, bottom } = range.getBoundingClientRect()
+        return Math.round((top + bottom) / 2)
+      })
+    })
+    const starts = rows.flatMap((row, i) => (i === 0 || row > rows[i - 1]! + 8 ? [i] : []))
+    expect(starts.length).toBeGreaterThan(2)
+    const [, from, to] = starts as [number, number, number]
+    const caret = Math.floor((from + to) / 2)
+    await caretAt(editor, caret)
+    await editor.keyboard.press(key)
+    await settle(editor)
+    expect(await doc(editor)).toBe(forward ? TEXT.slice(0, caret) + TEXT.slice(to) : TEXT.slice(0, from) + TEXT.slice(caret))
+  })
+})

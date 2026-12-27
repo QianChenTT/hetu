@@ -7,6 +7,7 @@ import type { Spot } from './hidden-text.ts'
 // they are with no caret in it or at its edge
 export const drawnPictures = Facet.define<(state: EditorState) => readonly Spot[]>()
 
+// Those that reach into the span, for a span of one place those it is strictly inside
 export const picturesOver = (state: EditorState, { from, to }: Spot): Spot[] =>
   state.facet(drawnPictures).flatMap(read => read(state)).filter(one => one.from < to && one.to > from)
 
@@ -18,4 +19,10 @@ export function besidePictures(state: EditorState, at: number, other: number): S
   if (over === undefined) return span
   const edge = other > at ? over.from : over.to
   return edge === at ? { from: over.from, to: over.to } : { from: Math.min(at, edge), to: Math.max(at, edge) }
+}
+
+// The span with every drawn picture it reaches whole
+export function withPictures(state: EditorState, span: Spot): Spot {
+  const over = [span, ...picturesOver(state, span)]
+  return { from: Math.min(...over.map(one => one.from)), to: Math.max(...over.map(one => one.to)) }
 }
