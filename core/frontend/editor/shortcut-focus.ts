@@ -33,6 +33,8 @@ type Held = {
   on: HTMLElement | null
   // The human pressed elsewhere since, so focus on nothing is theirs
   pressed: boolean
+  // The title, while focus rests there until main says whether the human put it in the frame that took it from here
+  away: Element | null
 }
 
 // The class of what hetu gave focus to, whose ring shell.css draws over any style of the plugin's
@@ -58,7 +60,7 @@ export class ShortcutFocus {
     this.end()
     const root = this.deps.root(instance)
     if (root !== null) {
-      this.held = { instance, node, root, on: null, pressed: false }
+      this.held = { instance, node, root, on: null, pressed: false, away: null }
       this.settle()
     }
     if (this.on !== null && this.deps.active() === this.on) {
@@ -95,11 +97,32 @@ export class ShortcutFocus {
     return true
   }
 
+  // A frame holds focus and the page takes it to the title. While main hasn't said whose focus it is, meanwhile, what
+  // hetu had here is kept for back() to give focus again. Else it is over, as the human pressed in that frame last. False
+  // when focus was the human's own to have elsewhere
+  toTitle(meanwhile: boolean): boolean {
+    const { held } = this
+    if (held === null && this.rested === null) return false
+    if (held === null || !meanwhile) {
+      this.rest()
+      return true
+    }
+    held.on?.classList.remove(RING)
+    this.leaving = true
+    this.deps.rest()
+    this.leaving = false
+    held.away = this.deps.active()
+    return true
+  }
+
   // Focus moved in the page. Anywhere but where hetu put it, hetu's focus here is over: the human moved it, or the page
   // did. A draw never moves it to another element. One back in the input hetu took it from may be an input method's,
   // which typed() judges. Elsewhere in the same view, a row after Tab say, focus a frame takes still never goes to the note
   focusMoved(): void {
     const active = this.deps.active()
+    // The page's own move to the title, which the browser may tell of only later
+    if (this.leaving || (active !== null && active === this.held?.away)) return
+    if (this.held !== null && this.wentBack(this.held, active)) return this.settle()
     if (this.held !== null && active !== this.on && active !== this.left?.input) {
       const { root } = this.held
       this.end()
@@ -114,14 +137,22 @@ export class ShortcutFocus {
     const active = this.deps.active()
     // In a frame, which was let in, told by end(), or took it by itself, told by back()
     if (active?.localName === 'iframe') return
+    const back = this.wentBack(held, active)
+    if (held.away !== null && !held.pressed && !back) return
     if (active === held.on) held.pressed = false
-    if (this.deps.root(held.instance) !== held.root || !this.holds(held)) {
+    if (this.deps.root(held.instance) !== held.root || !(back || this.holds(held))) {
       const lost = !held.pressed && (active === held.on || active === null || active.localName === 'body')
       this.end()
       if (lost) this.rested = { on: null, view: null }
       return
     }
     this.toInput(held)
+  }
+
+  // Whether the human went back themselves before main answered: to what hetu had given focus, or to the input drawn or
+  // shown again meanwhile
+  private wentBack(held: Held, active: Element | null): boolean {
+    return held.away !== null && active !== null && (active === held.on || active === this.deps.input(held.instance, held.node))
   }
 
   // Into the input while it is there and really seen, else on the view
@@ -174,9 +205,10 @@ export class ShortcutFocus {
   }
 
   private put(held: Held, to: HTMLElement): void {
-    if (to === held.on && this.deps.active() === to) return
+    if (to === held.on && held.away === null && this.deps.active() === to) return
     held.on?.classList.remove(RING)
     held.on = to
+    held.away = null
     to.classList.add(RING)
     if (to !== held.root) this.left = null
     // The view takes focus only from here, so a press on its empty parts leaves focus as it would in any view
@@ -258,9 +290,10 @@ export class ShortcutViews {
     this.focus.end()
   }
 
-  // A frame took focus by itself: whether it went back into a view opened here or to the title, and not to the note
-  back(): boolean {
-    return this.focus.back()
+  // The page takes focus from a frame: whether that went back into a view opened here or to the title for it, and not to
+  // the note. With wait main hasn't said yet whose focus it is, and note may follow
+  takeBack(to: 'note' | 'title' | 'wait'): boolean {
+    return to === 'note' ? this.focus.back() : this.focus.toTitle(to === 'wait')
   }
 
   opened(instance: string, node: string): void {

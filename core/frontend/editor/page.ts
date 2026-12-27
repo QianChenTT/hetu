@@ -25,6 +25,7 @@ import { onOwnMessage } from '../lib/own-messages.ts'
 import { ownEditsOnly } from './own-edits.ts'
 import { PageDrags } from './page-drags.ts'
 import { systemDrawsButtons, WindowState } from '../lib/window-bar.tsx'
+import type { PressBridge } from '../preload/press-bridge.ts'
 import type { WindowBridge } from '../preload/window-bridge.ts'
 import { OpenLayers } from '../ui/open-layers.ts'
 import { RawSource, rawBox } from './raw.ts'
@@ -43,6 +44,7 @@ import { type Clicked, LAYOUT_OWNER, SKELETON } from './ui-port.ts'
 
 // The preload's bridge, there only in the window's top frame
 const bridge = (window as unknown as { hetu?: WindowBridge }).hetu
+const presses = (window as unknown as { hetuPresses?: PressBridge }).hetuPresses
 const mac = /Mac/.test(navigator.userAgent)
 // The system's own window buttons sit over the bar's left end, which keeps room for them
 if (systemDrawsButtons()) document.documentElement.classList.add('system-buttons')
@@ -308,15 +310,15 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
     else views.focus()
   }
 
-  // How many times the human pressed, typed a key or moved focus, in a frame included
+  // How many times the human pressed, typed a key, put in text or moved focus, in a frame included
   let acts = 0
   // Focus the page is moving by itself: to rest on the title as an open hid what held it, back from a frame, or into a
-  // view its shortcut opened and out of it at Escape
+  // view its shortcut opened and out of it at Escape. A move inside another is the outer one's, as a
+  // placing that rests focus inside a close's own
   let moving: 'rest' | 'back' | 'shortcut' | null = null
-  // One move may run inside another, as a placing that rests focus does inside a close's own
   function moveFocus(why: 'rest' | 'back' | 'shortcut', move: () => void): void {
     const outer = moving
-    moving = why
+    moving = outer ?? why
     try {
       move()
     } finally {
@@ -547,7 +549,9 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
     theDrawer.acted(how)
   }
   window.addEventListener('pointerdown', event => {
-    if (event.isTrusted) acted('press')
+    if (!event.isTrusted) return
+    acted('press')
+    theFrames.pagePressed()
   }, true)
   window.addEventListener('keydown', event => {
     if (keyActs(event, mac)) acted('key')
@@ -580,7 +584,7 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
 
   // ---- each plugin's port to the bridge, from main through the preload
 
-  onOwnMessage<{ hetu?: unknown, plugin?: unknown, incarnation?: unknown, key?: unknown, url?: unknown, edit?: unknown, moves?: unknown, press?: { down?: unknown, x?: unknown, y?: unknown } }>((data, event) => {
+  onOwnMessage<{ hetu?: unknown, plugin?: unknown, incarnation?: unknown, key?: unknown, url?: unknown, edit?: unknown, moves?: unknown, press?: { down?: unknown, x?: unknown, y?: unknown }, pushed?: unknown }>((data, event) => {
     // Each key main took or let go on to a frame, which the page never hears as one
     if (data?.hetu === 'key' || data?.hetu === 'view-key' || data?.hetu === 'key-dropped' || data?.hetu === 'frame-key') acts++
     // A core key main took before any frame could, since a frame with focus would hear it first
@@ -613,6 +617,7 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
     if (data?.hetu === 'key-dropped') return theFrames.keyDropped()
     // A press main saw, a frame's own included, which the page alone never hears
     if (data?.hetu === 'press') return theFrames.pushed(data.press)
+    if (data?.hetu === 'presses-pushed') return theFrames.answered(data.pushed)
     if (typeof data?.plugin !== 'string' || typeof data.incarnation !== 'number') return
     const port = event.ports[0]
     if (data.hetu === 'drawer' && port !== undefined) theDrawer.connect(data.plugin, data.incarnation, port as unknown as PortLike)
@@ -623,17 +628,18 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
   link.on('core.security', () => void readViews())
 
   // A frame that took focus on its own gives it back, to the view a shortcut opened when it was there and else to the
-  // note, and the core records it. The page sees focus leave its own document for a frame as a blur
-  theFrames.onTheft = (url, again) => {
-    if (!shortcutViews.back()) moveFocus('back', () => views.focus())
-    if (!again) void link.call('editor.focusTaken', { url })
-  }
+  // note, and the core records it. The page sees focus leave its own document for a frame as a blur. It goes to the title
+  // while main hasn't said whose focus it was, and from a frame that took it late, on the human's last press in it, and in
+  // place of a note that isn't on screen, so it never falls to the body
+  theFrames.onBack = to => moveFocus('back', () => shortcutViews.takeBack(to) || (to === 'note' ? focusNote() : title.current?.focus()))
+  theFrames.onTheft = url => void link.call('editor.focusTaken', { url })
   // Main told the frame focus is let into, through the preload, so it drops keys headed for any other frame, and where
   // the frames sit, so it tests each press itself
   theFrames.onLetIn = (url, seen, moves) => {
     if (url !== null) shortcutViews.frameLetIn()
     window.postMessage({ hetu: 'focus-let-in', url, seen, moves }, location.origin)
   }
+  theFrames.onAsk = ask => presses?.ask(ask)
   theFrames.onPlaced = places => window.postMessage({ hetu: 'frames-at', places }, location.origin)
   // Anything drawn outside the layers the layout places may sit over a frame, so main hears of it again
   watchOver(document.body, [element('base'), element('editors')], () => theFrames.overChanged())
@@ -646,7 +652,7 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
   window.addEventListener('blur', () => theFrames.focusMoved())
   document.addEventListener('focusin', () => {
     if (moving === null) acts++
-    theFrames.focusMoved(moving === 'rest')
+    theFrames.focusMoved(moving === null || moving === 'shortcut' ? 'human' : moving)
   })
 
   // ---- the page's own DOM, drawn again as what it shows in the store changes
