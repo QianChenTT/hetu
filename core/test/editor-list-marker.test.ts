@@ -10,7 +10,7 @@ const { note } = await editorOn('mac')
 const BACKSPACE = { key: 'Backspace' }
 
 // Every list marker hidden, with its box and the space after it or, with spaces shown, without that space
-const LIST = /^((?: |> ?)*)((?:[-+*]|\d+[.)])(?: \[[ x]\])?)( ?)/gm
+const LIST = /^([ >]*)((?:[-+*]|\d+[.)])(?: \[[ x]\])?)( ?)/gm
 const hidesOf = (spaces: 'hidden' | 'shown') => (text: string): Mark[] => [...text.matchAll(LIST)].map(({ index, 1: before, 2: marker, 3: space }) => {
   const from = index + before.length
   return { kind: 'hide', from, to: from + marker.length + (spaces === 'hidden' ? space.length : 0) }
@@ -18,7 +18,7 @@ const hidesOf = (spaces: 'hidden' | 'shown') => (text: string): Mark[] => [...te
 
 // A note written with | where the caret goes
 async function at(written: string, marks: (text: string) => Mark[]) {
-  const text = written.replace('|', '')
+  const text = written.replaceAll('|', '')
   const it = await note(text, false)
   await it.answer(marks(text))
   await it.put(written.indexOf('|'))
