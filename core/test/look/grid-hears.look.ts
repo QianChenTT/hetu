@@ -58,6 +58,7 @@ const told = () => page().evaluate(() => (window as unknown as Scope).told)
 afterEach(async () => {
   if (!hasPlugins) return
   await page().mouse.up()
+  await page().mouse.up({ button: 'middle' })
   await touch('touchCancel').catch(() => {})
 })
 

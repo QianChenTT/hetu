@@ -223,6 +223,11 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, its map'), () =>
       await settled()
       expect([await mapped(), await held()]).toEqual([OPEN, `block ${LINKS}`])
     }
+    // From Real text over the map too
+    await press('ControlOrMeta+/')
+    await page().mouse.click(under.x + 8, under.y + 8)
+    await settled()
+    expect([await mapped(), await held()]).toEqual([OPEN, `block ${LINKS}`])
   })
 
   it('has every button of the bar but its own inert, one drawn while it stands too, and none once it is shut', async () => {
@@ -349,6 +354,11 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, views behind +n'
       await press(key)
       expect([await list(), await held()], key).toEqual([0, 'grid-more'])
     }
+    // Its own button closes it as well
+    await more().click()
+    await more().click()
+    await settled()
+    expect([await list(), await held()]).toEqual([0, 'grid-more'])
     // A press on a tab leaves focus where it is, so nothing but the press closes the list
     await more().click()
     await page().locator(`[data-grid-tab="${SEARCH}"]`).click()
