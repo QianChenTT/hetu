@@ -61,6 +61,22 @@ describe('a page with React in it', () => {
   })
 })
 
+describe("the editor window's page", () => {
+  // The bench alone starts the page on the grid. In hetu's own page there is none of its code to start, so nothing the page
+  // reads or is sent (what storage holds, a plugin, a theme or its own address) can bring it
+  it('holds none of the grid, starts itself with none and links none of its style', async () => {
+    const editor = path.join(core, 'frontend', 'editor')
+    const { outputFiles, metafile } = await build({ ...pageOptions(path.join(editor, 'page.ts'), 'page.js', ''), write: false, absWorkingDir: core })
+    const inputs = Object.keys(metafile!.inputs)
+    expect(inputs).toContain('frontend/editor/layout/layout.ts')
+    expect(inputs.filter(input => /layout\/grid|grid\.css/.test(input))).toEqual([])
+    expect(outputFiles![0]!.text).not.toMatch(/data-grid-|grid-room/)
+    const page = await readFile(path.join(editor, 'page.ts'), 'utf8')
+    expect(page.match(/^ *(?:if \(.*\) )?start\(.*$/gm)).toEqual(['if (bridge !== undefined) start(bridge)'])
+    expect(await readFile(path.join(editor, 'index.html'), 'utf8')).not.toContain('grid')
+  })
+})
+
 describe("a page's script", () => {
   it('is bundled from page.ts or page.tsx, a page with neither has none and one with both stops the build', async () => {
     const ts = await temp({ 'page.ts': '' })

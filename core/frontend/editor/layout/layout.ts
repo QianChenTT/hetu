@@ -29,8 +29,8 @@ export type Layout = {
   noteOpened(): void
   // The view main shows in place of the current note, null with none
   viewInMain(): string | null
-  // The human asked from the views menu for a view to show, or to go
-  open(instance: string): void
+  // The human asked from the views menu or by a shortcut for a view to show, or to go. asked says it was its plugin instead
+  open(instance: string, asked?: 'plugin'): void
   close(instance: string): void
   // A split of the skeleton the human resized
   resized(node: string, sizes: readonly number[]): void

@@ -12,7 +12,7 @@ Needs `hetu-plugins` beside this repo, or `HETU_PLUGINS`, with `npm run build` r
 
 ## Files
 
-`states.ts` holds the states, `seed.ts` the notes, `fake-core.ts` is the fake core (notes, storage and grants in memory), `bridge.ts` puts it behind `window.hetu`, `window.ts` answers the window's own buttons, `plugins.ts` hosts the plugins' ports, `drive.ts` does a state's steps, `frame.ts` is the page's entry and `serve.ts` the server
+`states.ts` holds the states, `seed.ts` the notes, `fake-core.ts` is the fake core (notes, storage and grants in memory), `bridge.ts` puts it behind `window.hetu`, `window.ts` answers the window's own buttons, `plugins.ts` hosts the plugins' ports, `drive.ts` does a state's steps, `frame.ts` is the page's entry, `grid.ts` starts the page on the grid for the states marked `grid`, `shapes.ts` is the size and side their views ask for and `serve.ts` the server
 
 ## Real
 
@@ -29,15 +29,19 @@ Needs `hetu-plugins` beside this repo, or `HETU_PLUGINS`, with `npm run build` r
 |---|---|
 | `events.subscribe` | answers `{ standing: [] }`. A path event reaches a plugin that may read or list the path, which is simpler than the core's router. A subscriber to `core.window` is told whether the window is maximized |
 | `core.status` | a healthy status, with what the state sets |
-| `core.views` | each plugin with views or a theme as its manifest writes them, always running, with no frame named |
+| `core.views` | each plugin with views or a theme as its manifest writes them, always running, with no frame named. A grid state adds the sizes and sides in `shapes.ts`, invented, and gives hidden-marks' settings a window |
 | `gate.reach` | from the manifest's capability paths, matched as the core matches a scope. Unlike the core, `ui.read` alone counts as a read, since a person's press on a plugin's node can't be made here |
 | `luoshu.read` `list` `write` `remove` `move` | the version is the SHA-256 of the text, `stale` against another one, `locked` for a path the state locks, a plugin's move needs read on the note it leaves. Paths are taken as written and a listing is one page |
 | `storage.*` `cache.*` | a space per caller in memory, with no quotas and no key rules |
 | `lock.clear` | frees the paths for the window |
 | `editor.image` | a data URL for an image path the plugin reads: a drawing that names it, or one that fails to load where no file is. The core serves the image's bytes, and only to a plugin with a `ui` item |
-| `editor.theme` `frameGone` `focusTaken` `viewKeys` `draftsKept`, `app.openSecurity` | answers and does nothing |
+| `editor.theme` `frameGone` `focusTaken` `viewKeys` `shortcuts` `draftsKept`, `app.openSecurity` | answers and does nothing |
 | `app.minimize` `maximize` `close` | a cover over the page, the frame filling its room or `core.quitting` |
 | anything else | refused `unavailable`, with a yellow `bench: not modelled` line in the window. A look run fails on it, naming the call |
+
+## The grid
+
+hetu's own page draws the columns, so only a state marked `grid` draws the windows in a grid. `?door=` with one of the names in `grid.ts` makes the grid answer the page badly in one way, and the plain layout stands in. `core/test/look/grid.look.ts` presses and types in these states
 
 ## Not here
 

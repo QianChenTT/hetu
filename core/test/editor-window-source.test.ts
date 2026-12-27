@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { UiNode } from '../api/ui.ts'
-import { columnsSource, placeholdersOf, type WindowSource } from '../frontend/editor/layout/window-source.ts'
+import { columnsSource, type Page, placeholdersOf, type WindowSource } from '../frontend/editor/layout/window-source.ts'
 
 // An element that knows only what it holds
 type Box = { held: Box[], contains(other: unknown): boolean }
@@ -69,5 +69,50 @@ describe('what the layers take from whatever lays out the windows', () => {
 
   it.each([undefined, null, {}])('refuses a root that is no element: %s', root => {
     expect(() => placeholdersOf(sourceOf(root, () => []))).toThrow()
+  })
+})
+
+describe('what the page holds an answer to', () => {
+  const base = box()
+  const text = { contains: (other: unknown) => other === text, parentElement: null }
+  const page = { base, isElement: (value: unknown) => value !== text, holds: (instance: string) => instance === 'v1' } as unknown as Page
+  const [body, head, more] = [box(), box(), box()]
+  const root = Object.assign(box(body, head, more, text as unknown as Box), { parentElement: null as unknown })
+  const note = { node: { kind: 'editor', id: 'e', instance: 'current' }, element: body }
+  const view = { node: slot, element: head }
+  const answered = (places: unknown[], namesAll = true, at: unknown = root) => placeholdersOf({ ...sourceOf(at, () => places), ...(namesAll ? { namesAll: true as const } : {}) }, page)
+
+  it('takes a view that is there and the note, before the root is in the page and after', () => {
+    expect(answered([note, view])).toHaveLength(2)
+    root.parentElement = base
+    expect(answered([note, view])).toHaveLength(2)
+    root.parentElement = null
+  })
+
+  it.each<[string, unknown[]]>([
+    ['a text node for a place', [note, { node: slot, element: text }]], ['two places of one id', [note, view, { node: slot, element: more }]],
+  ])('refuses %s, whoever lays out the windows', (_what, places) => {
+    expect(() => answered(places, true)).toThrow()
+    expect(() => answered(places, false)).toThrow()
+  })
+
+  it.each<[string, unknown]>([
+    ['the page around the base layer', Object.assign(box(base, body, head), { parentElement: null })],
+    ['an element the page has elsewhere', Object.assign(box(body, head), { parentElement: box() })],
+  ])('refuses %s as what goes in the base layer', (_what, at) => {
+    expect(() => answered([note, view], true, at)).toThrow('no element of its own')
+    expect(() => answered([note, view], false, at)).toThrow('no element of its own')
+  })
+
+  it('refuses a text node as what goes in the base layer', () => {
+    expect(() => answered([], false, text)).toThrow('no element of its own')
+  })
+
+  it.each<[string, unknown[]]>([
+    ['a place for a view that isn\'t there', [note, view, { node: { kind: 'slot', id: 'g', instance: 'v9' }, element: more }]],
+    ['a list with no place for the note', [view]], ['nothing', []],
+  ])('refuses %s from the grid alone, as the columns answer that with nothing wrong', (_what, places) => {
+    expect(() => answered(places, true)).toThrow()
+    expect(answered(places, false)).toHaveLength(places.length)
   })
 })

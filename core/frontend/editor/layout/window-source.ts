@@ -12,7 +12,18 @@ export type WindowSource = {
   readonly root: HTMLElement
   // Every place inside root in the order drawn, read anew each time the layers place
   placeholders(): Placeholder[]
+  // Every view it names runs and the note always has a place, or its answer is a failed one. The columns can name a view that
+  // closed a moment ago, and show a view in the note's place
+  readonly namesAll?: true
+  // The box of a strip of tabs by the id the columns' skeleton gives it, absent for the columns
+  strip?(id: string): HTMLElement | null
+  // Everything was laid over its places, or the plain layout drew in its stead
+  placed?(): void
 }
+
+// What the page knows that an answer is held to: the layer root goes in, whether a value is an element of the page and whether
+// a view instance is there
+export type Page = { base: HTMLElement, isElement(value: unknown): boolean, holds(instance: string): boolean }
 
 // The columns, by the skeleton their layout drew
 export const columnsSource = (skeleton: Pick<TreeView, 'root' | 'placeholders'>): WindowSource => ({
@@ -28,14 +39,25 @@ function named(node: UiNode): boolean {
   return node.kind === 'title' && typeof node.of === 'string'
 }
 
-// The places the source names. Throws when the source does or its answer can't be laid over: no list, a node that names
-// nothing or an element root doesn't hold, which would have no box. An answer with no places is one
-export function placeholdersOf(source: WindowSource): Placeholder[] {
+// Whether root can go in the base layer: an element that isn't the page's own already, which would be taken out of its place
+const placeable = (root: HTMLElement, { base, isElement }: Page) => isElement(root) && !root.contains(base) && (root.parentElement === null || root.parentElement === base)
+
+// The places the source names. Throws when the source does or its answer can't be laid over: a root the page can't take, no
+// list, a node that names nothing, two of one id or an element root doesn't hold, which would have no box. An answer with no
+// places is one, but not of one that names all
+export function placeholdersOf(source: WindowSource, page?: Page): Placeholder[] {
   const { root } = source
   const placeholders = source.placeholders()
   if (!root.contains(root) || !Array.isArray(placeholders)) throw new Error('the layout answered no places')
+  if (page !== undefined && !placeable(root, page)) throw new Error('the layout drew in no element of its own')
+  const ids = new Set<string>()
   for (const { node, element } of placeholders) {
     if (!named(node) || !root.contains(element)) throw new Error(`the layout answered a place nothing can be laid over: ${node.kind} ${node.id}`)
+    if (page?.isElement(element) === false) throw new Error(`the layout answered a place that is no element: ${node.kind} ${node.id}`)
+    if (ids.has(node.id)) throw new Error(`the layout answered two places of one id: ${node.id}`)
+    ids.add(node.id)
+    if (source.namesAll === true && node.kind === 'slot' && page?.holds(node.instance ?? '') === false) throw new Error(`the layout answered a place for a view that isn't there: ${node.id}`)
   }
+  if (source.namesAll === true && !placeholders.some(({ node }) => node.kind === 'editor')) throw new Error('the layout answered no place for the note')
   return placeholders
 }

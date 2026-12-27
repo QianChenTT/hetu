@@ -2,6 +2,7 @@
 // and what the bench does as a person would once the page is up: notes opened in the background in order,
 // a note scrolled, text typed, a key pressed. The page and the plugins do the rest
 import type { CoreState } from './fake-core.ts'
+import { SHAPES } from './shapes.ts'
 
 export type Step =
   // Scroll the note in front, 0 the top and 1 the end
@@ -27,7 +28,27 @@ export type State = CoreState & {
   steps?: Step[]
   // The window starts maximized, so its bar says Restore
   maximized?: boolean
+  // The windows laid out by the grid, which hetu's own page has none of yet
+  grid?: boolean
 }
+
+// The grid's arrangements, as the page stores them
+const FILES = 'file-explorer/files'
+const SEARCH = 'search/search'
+const LINKS = 'links/links'
+const FOOTNOTES = 'footnotes/footnotes'
+const IMAGES = 'images/images'
+const HISTORY = 'note-history/history'
+type Tree = { kind: 'leaf', key: string } | { kind: 'split', axis: 'row' | 'column', children: Tree[] }
+const leaf = (key: string): Tree => ({ kind: 'leaf', key })
+const row = (...children: Tree[]): Tree => ({ kind: 'split', axis: 'row', children })
+const column = (...children: Tree[]): Tree => ({ kind: 'split', axis: 'column', children })
+const EDITOR = leaf('editor')
+// A state in the grid. used lists the views from the one used last, an invented order, as with none every view ranks as unused
+const inGrid = (title: string, plugins: string[], open: string[], root: Tree, used: string[] = []): State => ({
+  title, folder: 'full', plugins, open, grid: true, declares: SHAPES,
+  arrangement: { version: 2, root, shelf: [], folded: [], recent: Object.fromEntries(used.map((key, at) => [key, used.length - at])), byHand: [] },
+})
 
 export const states: Record<string, State> = {
   fresh: {
@@ -219,5 +240,19 @@ export const states: Record<string, State> = {
     plugins: ['file-explorer'],
     open: ['Home.md'],
     maximized: true,
+  },
+  'grid-fresh': inGrid('Grid: Files and the editor', ['file-explorer'], ['Home.md'], row(leaf(FILES), EDITOR)),
+  'grid-split': inGrid(
+    'Grid: Files left, the editor with Footnotes under it, Links right', ['file-explorer', 'links', 'footnotes'], ['Home.md', 'Projects/Alpha/Plan.md'],
+    row(leaf(FILES), column(EDITOR, leaf(FOOTNOTES)), leaf(LINKS)),
+  ),
+  'grid-crowded': inGrid(
+    'Grid: the editor and six views, some of which wait for room at 900 × 700', ['file-explorer', 'search', 'links', 'footnotes', 'images', 'hidden-marks', 'note-history'], ['Home.md'],
+    row(leaf(FILES), leaf(SEARCH), column(EDITOR, row(leaf(FOOTNOTES), leaf(IMAGES))), leaf(LINKS), leaf(HISTORY)), [FILES, FOOTNOTES, HISTORY, IMAGES, LINKS, SEARCH],
+  ),
+  'grid-shortcut': {
+    ...inGrid('Grid: Files and the editor, Search by its shortcut Mod+P', ['file-explorer', 'search'], ['Home.md'], row(leaf(FILES), EDITOR)),
+    declares: { ...SHAPES, [SEARCH]: { ...SHAPES[SEARCH], opens: { key: 'Mod-p', focus: 'words' } } },
+    grants: { search: ['ui.command'] },
   },
 }

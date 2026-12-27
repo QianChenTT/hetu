@@ -19,7 +19,7 @@ export type Manifest = {
   version: string
   requires?: string[]
   entries: { worker?: string, frames?: Record<string, string> }
-  views?: Record<string, { title: string, kind: 'view' | 'item', frame?: string }>
+  views?: Record<string, { title: string, kind: 'view' | 'item', frame?: string, size?: unknown, side?: string, opens?: unknown }>
   theme?: unknown
   capabilities?: Capability[]
 }
@@ -40,6 +40,12 @@ export type CoreState = {
   // What core.status says beyond a healthy start, a banner line each, and the requests waiting
   status?: Record<string, unknown>
   pending?: { id: string, kind: string, plugin: string | null }[]
+  // The window's arrangement in its storage before this start
+  arrangement?: unknown
+  // What a view's manifest entry says beside what hetu-plugins' own says today, by owner/view
+  declares?: Readonly<Record<string, Record<string, unknown>>>
+  // ui items a plugin holds beside its manifest's
+  grants?: Readonly<Record<string, string[]>>
 }
 
 const refusal = (code: string, reason?: string): Reply => ({ ok: false, refusal: reason === undefined ? { code } : { code, reason } })
@@ -67,6 +73,7 @@ export class FakeCore {
   constructor(state: CoreState, plugins: PluginInfo[]) {
     this.state = state
     this.seeded = this.seedDrafts(state.drafts ?? [])
+    if (state.arrangement !== undefined) this.space(this.storage, 'window').set('arrangement', structuredClone(state.arrangement))
     this.notes = state.folder === 'empty' ? new Map() : seedNotes()
     this.plugins = new Map(plugins.map(info => [info.manifest.id, info]))
     this.locked = new Set(state.locked ?? [])
@@ -82,7 +89,7 @@ export class FakeCore {
   // ---- what each caller holds
 
   private capabilities(plugin: string): Capability[] {
-    return this.plugins.get(plugin)?.manifest.capabilities ?? []
+    return [...this.plugins.get(plugin)?.manifest.capabilities ?? [], ...(this.state.grants?.[plugin] ?? []).map(type => ({ type }))]
   }
 
   private matches(plugin: string, type: string, path: string): boolean {
@@ -149,7 +156,7 @@ export class FakeCore {
           running: true,
           worker: manifest.entries.worker !== undefined,
           // A stand-in draws its pane as a tree on its own port, so no view names a frame
-          views: Object.fromEntries(Object.entries(manifest.views ?? {}).map(([name, { frame: _, ...spec }]) => [name, spec])),
+          views: Object.fromEntries(Object.entries(manifest.views ?? {}).map(([name, { frame: _, ...spec }]) => [name, { ...spec, ...this.state.declares?.[`${manifest.id}/${name}`] }])),
           theme: manifest.theme ?? null,
         })),
     }
@@ -231,6 +238,7 @@ export class FakeCore {
       case 'editor.frameGone':
       case 'editor.focusTaken':
       case 'editor.viewKeys':
+      case 'editor.shortcuts':
       case 'editor.draftsKept':
         return window ? ok() : refusal('not-granted')
       case 'app.openSecurity':
