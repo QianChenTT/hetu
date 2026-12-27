@@ -4840,6 +4840,49 @@ describe('an offer answered while a Reload looks for the next one', () => {
     expect(store.snapshot().notices.get(instance)).toMatchObject({ kind: 'gone', kept: true })
   })
 
+  it('keeps and offers text typed over a Restore whose step ran after a Reload took the file\'s text, as a save lands', async () => {
+    const { notes, views, clock, core, space, saveOutside } = started()
+    const instance = await notes.open('a.md')
+    const type = (text: string) => {
+      views.type(instance, text)
+      clock.at++
+      notes.changed(instance)
+    }
+    type('older')
+    await notes.reload(instance)
+    await settled()
+    expect(notes.opened.get(instance)?.draft?.text).toBe('older')
+    // The second Reload's write of the text is slow and so is its read of the note, the first one's are not
+    const set = core.answers['storage.set']!
+    const gate = Promise.withResolvers<void>()
+    let writes = 0
+    core.answers['storage.set'] = async (args, sent) => {
+      if ((args as { key: string }).key === keyOf('a.md') && ++writes === 2) await gate.promise
+      return set(args, sent)
+    }
+    const answer = heldWrite(core)
+    const saved = notes.save(instance)
+    await flush()
+    saveOutside('a.md', 'theirs')
+    const reloads = [notes.reload(instance), notes.reload(instance)]
+    notes.restore(instance)
+    type('typed over it')
+    answer()
+    await vi.waitFor(() => expect(writes).toBe(2), { interval: 1 })
+    await vi.waitFor(() => expect(views.texts.get(instance)).toBe('theirs'), { interval: 1 })
+    const read = heldRead(core)
+    gate.resolve()
+    await settled()
+    read()
+    await Promise.all([saved, ...reloads])
+    await settled()
+    expect(notes.opened.get(instance)?.draft?.text).toBe('typed over it')
+    type('typed later')
+    await notes.keepAll()
+    await settled()
+    expect(textsIn(space)).toEqual(['typed later', 'typed over it'])
+  })
+
   it('acts on the draft that was up when a closed tab is opened again with another one meanwhile', async () => {
     const { notes, views, store, clock, core, space } = started()
     const type = async (instance: string, text: string) => {
