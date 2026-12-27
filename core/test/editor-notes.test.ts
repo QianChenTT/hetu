@@ -572,7 +572,7 @@ describe('saving', () => {
     views.type(instance, 'big')
     notes.changed(instance)
     expect(await notes.save(instance)).toBe('refused')
-    expect(told).toContainEqual({ kind: 'refused', instance, path: 'a.md', code: 'invalid', reason: 'too-large' })
+    expect(told).toContainEqual({ kind: 'refused', instance, path: 'a.md', code: 'invalid', reason: 'too-large', save: true })
     expect(views.texts.get(instance)).toBe('big')
     expect(notes.opened.get(instance)?.dirty).toBe(true)
   })
@@ -663,7 +663,7 @@ describe('a locked note', () => {
     await notes.save(instance)
     expect(await notes.takeOver(instance)).toBe('refused')
     expect(core.calls('luoshu.write')).toHaveLength(1)
-    expect(told.at(-1)).toEqual({ kind: 'refused', instance, path: 'a.md', code: 'unavailable' })
+    expect(told.at(-1)).toEqual({ kind: 'refused', instance, path: 'a.md', code: 'unavailable', save: true })
   })
 })
 
@@ -5442,7 +5442,8 @@ describe('a save refused within the pause of its draft', () => {
     const { window, notes, instance, drafted, draftWrites, pause, up, files } = await typedAnd(refuse(code))
     expect(await notes.save(instance)).toBe('refused')
     expect(drafted()).toBe('the last second')
-    expect(up()).toEqual({ kind: 'refused', instance, path: 'a.md', code })
+    expect(up()).toEqual({ kind: 'refused', instance, path: 'a.md', code, save: true })
+    expect(noteBar(up()!).text).toMatch(/\. Your text is kept as a draft$/)
     await pause()
     expect(draftWrites()).toBe(1)
     expect(files.get('a.md')?.text).toBe('note a')
@@ -5470,19 +5471,67 @@ describe('a save refused within the pause of its draft', () => {
     expect(drafted()).toBe('the last second and more')
   })
 
-  it('tells the draft refused too after the save, and keeps it once the pause ends when there is room by then', async () => {
-    const { notes, instance, core, told, drafted, pause, up } = await typedAnd(refuse('throttled'))
+  it('says so when the draft is refused too, and that it is kept once the pause ends when there is room by then', async () => {
+    const { notes, instance, core, drafted, pause, up } = await typedAnd(refuse('throttled'))
     const set = core.answers['storage.set']!
     core.answers['storage.set'] = () => ({ ok: false, refusal: { code: 'failed', reason: 'quota' } })
     expect(await notes.save(instance)).toBe('refused')
-    expect(told).toEqual([
-      { kind: 'refused', instance, path: 'a.md', code: 'throttled' }, { kind: 'refused', instance, path: 'a.md', code: 'failed', reason: 'quota' },
-    ])
-    expect(up()).toEqual(told[1])
+    expect(up()).toEqual({ kind: 'refused', instance, path: 'a.md', code: 'throttled', save: true, unkept: true })
+    expect(noteBar(up()!).text).toBe('hetu is busy, so this note wasn\'t saved. Save it again in a moment. Your text couldn\'t be kept as a draft')
     expect(drafted()).toBeUndefined()
     core.answers['storage.set'] = set
     await pause()
     expect(drafted()).toBe('the last second')
+    expect(noteBar(up()!).text).toBe('hetu is busy, so this note wasn\'t saved. Save it again in a moment. Your text is kept as a draft')
+  })
+
+  it('says it can\'t be kept once a later draft is refused, its own reason still there', async () => {
+    const { notes, instance, type, core, pause, up } = await typedAnd(refuse('throttled'))
+    expect(await notes.save(instance)).toBe('refused')
+    core.answers['storage.set'] = () => ({ ok: false, refusal: { code: 'failed', reason: 'quota' } })
+    type('the last second and more')
+    await pause()
+    expect(up()).toEqual({ kind: 'refused', instance, path: 'a.md', code: 'throttled', save: true, unkept: true })
+  })
+
+  it('leaves the notice of an outside change up that came as its text was kept', async () => {
+    const { notes, instance, core, saveOutside, up } = await typedAnd(refuse('failed'))
+    const set = core.answers['storage.set']!
+    const gate = Promise.withResolvers<void>()
+    core.answers['storage.set'] = async (args, sent) => {
+      await gate.promise
+      return set(args, sent)
+    }
+    const saving = notes.save(instance)
+    await flush()
+    saveOutside('a.md', 'theirs')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    gate.resolve()
+    expect(await saving).toBe('refused')
+    await settled()
+    expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md' })
+  })
+
+  it('is told when Keep mine answered an outside change as its text was kept', async () => {
+    const { notes, instance, core, store, saveOutside, up } = await typedAnd(refuse('throttled'))
+    saveOutside('a.md', 'theirs')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    expect(up()?.kind).toBe('outside')
+    const set = core.answers['storage.set']!
+    const gate = Promise.withResolvers<void>()
+    core.answers['storage.set'] = async (args, sent) => {
+      await gate.promise
+      return set(args, sent)
+    }
+    const saving = notes.save(instance)
+    await flush()
+    notes.keepMine(instance)
+    store.dropNotice(instance)
+    gate.resolve()
+    expect(await saving).toBe('refused')
+    expect(up()).toEqual({ kind: 'refused', instance, path: 'a.md', code: 'throttled', save: true })
   })
 
   it('writes one draft however often it is pressed, each save sent once', async () => {
@@ -5495,10 +5544,11 @@ describe('a save refused within the pause of its draft', () => {
   })
 
   it('writes no draft for a note with no unsaved text', async () => {
-    const { notes, core, draftWrites, pause } = await typedAnd(refuse('failed'))
+    const { notes, core, store, draftWrites, pause } = await typedAnd(refuse('failed'))
     core.answers['luoshu.read'] = () => ({ ok: true, result: { text: 'note b', version: 'v-note b', path: 'b.md' } })
     const clean = await notes.open('b.md')
     expect(await notes.save(clean)).toBe('refused')
+    expect(noteBar(store.snapshot().notices.get(clean)!).text).toBe('hetu refused: failed')
     await pause()
     // The other note's, typed in and never saved
     expect(draftWrites()).toBe(1)
@@ -5516,7 +5566,7 @@ describe('a save refused within the pause of its draft', () => {
     notes.changed(instance)
     expect(await notes.save(instance)).toBe('refused')
     const up = () => store.snapshot().notices.get(instance)
-    expect(up()).toEqual({ kind: 'refused', instance, path: 'a.md', code: 'failed' })
+    expect(up()).toEqual({ kind: 'refused', instance, path: 'a.md', code: 'failed', save: true })
     store.dropNotice(instance)
     notes.offerAgain(instance)
     expect(up()).toMatchObject({ kind: 'draft', at: 500 })

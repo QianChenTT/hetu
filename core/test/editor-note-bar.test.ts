@@ -25,6 +25,14 @@ describe('the note bar', () => {
       text: 'This note changed outside hetu while it has unsaved text. Reload keeps your text as a draft', actions: ['reload', 'keep-mine'],
     })
     expect(noteBar({ kind: 'refused', ...at, code: 'failed' })).toEqual({ text: 'hetu refused: failed', actions: ['dismiss'] })
+    const save = { kind: 'refused', ...at, save: true } as const
+    const busy = 'hetu is busy, so this note wasn\'t saved. Save it again in a moment'
+    expect(noteBar({ ...save, code: 'throttled' })).toEqual({ text: `${busy}. Your text is kept as a draft`, actions: ['dismiss'] })
+    expect(noteBar({ ...save, code: 'throttled', unkept: true }).text).toBe(`${busy}. Your text couldn't be kept as a draft`)
+    expect(noteBar({ ...save, code: 'throttled', clean: true }).text).toBe(busy)
+    expect(noteBar({ ...save, code: 'failed', clean: true, unkept: true }).text).toBe('hetu refused: failed. Your text couldn\'t be kept as a draft')
+    expect(noteBar({ ...save, code: 'unavailable' }).text).toBe('No notes folder is picked, so nothing can be saved. Your text is kept as a draft')
+    expect(noteBar({ ...save, code: 'invalid', reason: 'too-large', unkept: true }).text).toBe('This note is past the size hetu takes, so it can\'t be saved or kept as a draft')
   })
 
   // Told once an outside save held through a composition: nothing of the tab is unsaved, so no draft is promised
