@@ -23,18 +23,20 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench'), () => {
     expect(await focus()).toBe(`window ${FILES}`)
   })
 
-  it('puts one view away by an Enter held down, focus going to the note and nothing typed in it', async () => {
+  it('puts one view away by an Enter held down, focus going to the title, where a key types nothing and the undo key brings it back', async () => {
     await open('grid-split')
     const text = await noteText()
     await away(LINKS).focus()
     // Playwright sends each further down of a key held as a repeat
     for (let i = 0; i < 6; i++) await page().keyboard.down('Enter')
     expect(await windows()).toEqual([FILES, 'editor', FOOTNOTES])
-    expect(await focus()).toBe('note')
-    expect(await noteText()).toBe(text)
+    expect(await focus()).toBe('title')
     await page().keyboard.up('Enter')
     await page().keyboard.press('x')
-    expect(await noteText()).not.toBe(text)
+    expect(await noteText()).toBe(text)
+    await page().keyboard.press('ControlOrMeta+z')
+    expect(await windows()).toEqual([FILES, 'editor', FOOTNOTES, LINKS])
+    expect(await noteText()).toBe(text)
   })
 
   it('gives focus to the tab left when the one that held it is put away or closed by its plugin, and never to the page', async () => {
@@ -50,12 +52,24 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench'), () => {
     expect(await focus()).toBe('window hidden-marks/settings')
   })
 
-  it('gives focus to the note when the plugin closes the window that holds it', async () => {
+  it('gives focus to the title when the plugin closes the window that holds it, and the next letters type nothing', async () => {
     await open('grid-split')
     await page().locator(`[data-grid-window="${FOOTNOTES}"]`).focus()
     await page().evaluate(instance => (window as unknown as Bench).benchCall('footnotes', 'view.close', { instance }), await instanceOf(FOOTNOTES))
     await expect.poll(windows).not.toContain(FOOTNOTES)
-    expect(await focus()).toBe('note')
+    expect(await focus()).toBe('title')
+    const text = await noteText()
+    await page().keyboard.type('abc')
+    expect(await noteText()).toBe(text)
+  })
+
+  it('leaves focus on nothing after a press on nothing, though the window it left goes then', async () => {
+    await open('grid-split')
+    await page().locator(`[data-grid-window="${FOOTNOTES}"]`).focus()
+    await page().evaluate(() => (document.activeElement as HTMLElement).blur())
+    await page().evaluate(instance => (window as unknown as Bench).benchCall('footnotes', 'view.close', { instance }), await instanceOf(FOOTNOTES))
+    await expect.poll(windows).not.toContain(FOOTNOTES)
+    expect(await focus()).toBe('body')
   })
 
   // A head drawn anew takes its old elements with it, and focus on one of them with it
@@ -173,12 +187,12 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench'), () => {
     expect(await plain()).toBe(false)
   })
 
-  it('goes to the plain layout as an answer turns bad, focus in a head going to the note', async () => {
+  it('goes to the plain layout as an answer turns bad, focus in a head going to the title', async () => {
     await open('grid-split')
     await away(LINKS).focus()
     await page().evaluate(() => { (window as unknown as Bench).benchDoor = 'nothing' })
     await page().setViewportSize({ width: 1270, height: 800 })
     await expect.poll(plain).toBe(true)
-    expect(await focus()).toBe('note')
+    expect(await focus()).toBe('title')
   })
 })
