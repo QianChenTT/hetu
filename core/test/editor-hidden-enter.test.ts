@@ -94,13 +94,13 @@ describe('below a block hidden with the line break after it', () => {
     }
   })
 
-  it('Enter goes above lines hidden to their end with a widget drawn there', async () => {
+  it('Enter goes between the block and a line all hidden with a widget drawn there', async () => {
     const editor = await editorOn('mac')
     const note = await editor.note('---\nab\nend', false)
     await note.answer([{ kind: 'hide', from: 0, to: 4 }, { kind: 'hide', from: 4, to: 6 }, { kind: 'widget', from: 6, to: 6, text: '•' }])
     await note.put(6)
     await note.press({ key: 'Enter' })
-    expect(note.text()).toBe('\n---\nab\nend')
+    expect(note.text()).toBe('---\n\nab\nend')
   })
 
   // One range over the block and into the text is one element, which Enter never splits
