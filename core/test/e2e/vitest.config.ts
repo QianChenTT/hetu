@@ -43,7 +43,7 @@ export const NO_RETRY = [
 // or an install. A file with one such case stays whole and so does a file of NO_RETRY
 export const NOT_PACKED: Readonly<Record<string, string>> = {
   'test/e2e/tables.test.ts': 'how the editor page draws a table over its Markdown and what a click, a key, a copy and an IME do there, and which marks of a hostile plugin it refuses, all in the page',
-  'test/e2e/hidden-line.test.ts': 'where the editor page puts the caret and a key beside a line hidden whole, a save made to read the text back',
+  'test/e2e/hidden-line.test.ts': 'where the editor page puts the caret and a key beside a line hidden whole, by the Edit menu too, whose code is the same in both, a save made to read the text back',
   'test/e2e/task-boxes.test.ts': 'how the editor page draws a box over a task and what a click, a key and an IME do there, which marks of a hostile plugin it refuses and which plugin it names for a change, all in the page',
   'test/e2e/crafted-note.test.ts': 'the limits of the editor page\'s parser on notes made to stop it, a save made to read the text back',
   'test/e2e/rows.test.ts': 'which rows of a plugin\'s list the editor page draws on a scroll, a resize and a redraw',
