@@ -11,6 +11,7 @@ import { act, type Drawing, keepFocus, reaching, reachOf, sheetOf, type Shown } 
 import { ArrangeMap } from './map.tsx'
 import { More } from './more.tsx'
 import { contentFade } from './motion.ts'
+import { QueueLayer } from './queue.tsx'
 import { ArrangeButton, Lights, Said } from './said.tsx'
 import type { GridSnapshot, ViewInfo } from './shapes.ts'
 import { Strip } from './strips.tsx'
@@ -170,15 +171,15 @@ export function GridBody(shown: Shown) {
 }
 
 // Where the grid draws outside its own element: the line in the bar, the lights over what is laid over the windows
-// and Arrange's button. mapped is told whether the map stands, after each draw
-export type Outside = { said: HTMLElement, lights: HTMLElement, button: HTMLElement, mapped(open: boolean): void }
+// and Arrange's button. covered is told what stands over the page, the map or the open queue, after each draw
+export type Outside = { said: HTMLElement, lights: HTMLElement, button: HTMLElement, covered(by: 'map' | 'queue' | null): void }
 
 export function GridView({ outside, ...drawn }: Drawing & { outside: Outside }) {
   const { grid, schedule } = drawn
   const state = useSyncExternalStore(grid.subscribe, grid.snapshot)
   // What is laid over the boxes follows each draw. While windows move, each step lays it itself
   useLayoutEffect(() => {
-    if (!state.moving) schedule()
+    if (!state.moving && !state.queue.moving) schedule()
   })
   // One cursor for the whole of a drag, by a mark on the page's root that takes the pointer from every frame too, so none it
   // crosses takes it
@@ -188,9 +189,9 @@ export function GridView({ outside, ...drawn }: Drawing & { outside: Outside }) 
     document.documentElement.dataset.gridDrag = dragging
     return () => { delete document.documentElement.dataset.gridDrag }
   }, [dragging])
-  useLayoutEffect(() => outside.mapped(arranging))
+  useLayoutEffect(() => outside.covered(arranging ? 'map' : state.queue.open ? 'queue' : null))
   // The page is given back where the drawing itself goes, as when it threw
-  useLayoutEffect(() => () => outside.mapped(false), [outside])
+  useLayoutEffect(() => () => outside.covered(null), [outside])
   useLayoutEffect(() => {
     readNote(grid)
     const { style } = outside.lights.parentElement!
@@ -202,7 +203,7 @@ export function GridView({ outside, ...drawn }: Drawing & { outside: Outside }) 
       <GridBody {...drawn} state={state} />
       {createPortal(<Said {...drawn} state={state} />, outside.said)}
       {createPortal(<ArrangeButton {...drawn} state={state} />, outside.button)}
-      {createPortal(<>{arranging && <ArrangeMap {...drawn} state={state} />}<Lights state={state} /><Carrying state={state} /></>, outside.lights)}
+      {createPortal(<>{arranging ? <ArrangeMap {...drawn} state={state} /> : <QueueLayer {...drawn} state={state} />}<Lights state={state} /><Carrying state={state} /></>, outside.lights)}
     </>
   )
 }

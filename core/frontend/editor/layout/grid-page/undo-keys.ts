@@ -6,15 +6,15 @@ import { pageLayerHeld } from './mapping.ts'
 // only while focus is on what is hetu's own: a divider, a strip, a head, a tab or the bar. In the note or any box text is typed
 // in it is that text's own, in a view drawn for a plugin it does nothing to the windows, and in a plugin's frame the page never
 // hears it. While a divider or a window is held it calls the drag off wherever focus is, as Escape does, and
-// takes nothing older back. Escape leaves the map of the windows too, once nothing is in hand
+// takes nothing older back. Escape leaves the map of the windows and the open queue too, once nothing is in hand
 
 type Key = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>
 
 export const isUndo = ({ key, code, ctrlKey, metaKey, shiftKey, altKey }: Key, mac: boolean): boolean =>
   pressedLetter({ key, code }, 'z', 'KeyZ') && !shiftKey && !altKey && (mac ? metaKey && !ctrlKey : ctrlKey && !metaKey)
 
-// The grid's own drawing, which no view is drawn in, the bar and the notes' tabs
-const OWN = '[data-grid-room], [data-grid-map], #bar, .hetu-title'
+// The grid's own drawing, which no view is drawn in, the queue's control, the bar and the notes' tabs
+const OWN = '[data-grid-room], [data-grid-map], [data-grid-queue], #bar, .hetu-title'
 
 const layoutHas = (target: EventTarget | null) => target instanceof Element && target.closest(OWN) !== null && target.closest('input, textarea, select, [contenteditable]') === null
 
@@ -22,13 +22,13 @@ const layoutHas = (target: EventTarget | null) => target instanceof Element && t
 export function watchKeys(grid: GridPage, mac: boolean, drawn: (act: () => void) => void): void {
   window.addEventListener('keydown', event => {
     if (!event.isTrusted) return
-    const { dragging, undo, carried, arranging } = grid.snapshot()
+    const { dragging, undo, carried, arranging, queue } = grid.snapshot()
     const undoes = isUndo(event, mac)
-    const leaves = event.key === 'Escape' && carried === null && arranging && !pageLayerHeld()
+    const leaves = event.key === 'Escape' && carried === null && (arranging || queue.open) && !pageLayerHeld()
     if (leaves) {
       event.preventDefault()
       event.stopPropagation()
-      if (!event.repeat) drawn(() => grid.arrange(false))
+      if (!event.repeat) drawn(() => (arranging ? grid.arrange(false) : grid.openQueue(false)))
       return
     }
     if (dragging !== null || (carried !== null && !pageLayerHeld()) ? !undoes && event.key !== 'Escape' : !undoes || !undo || !layoutHas(event.target)) return

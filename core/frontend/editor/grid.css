@@ -370,3 +370,59 @@ html[data-grid-drag="window"] * { cursor: grabbing !important; }
 .editor .cm-content { margin-left: var(--grid-text-left, auto); }
 
 @media (prefers-reduced-motion: reduce) { .grid-drop { transition: none; } }
+
+/* The queue. Behind it when open the page is blurred and darkened by a veil in the layer the views are laid in, and the views that
+   wait stand over that, scaled and inert */
+#editors > .grid-veil { inset: 0; z-index: 20; pointer-events: none; backdrop-filter: blur(6px) brightness(.45); }
+
+#editors > .grid-stood { z-index: 21; transform-origin: 0 0; background: var(--g); }
+
+.grid-lights[hidden] { display: none; }
+
+html[data-grid-queue-press] #editors > *, html[data-grid-queue-press] iframe { pointer-events: none; }
+
+.grid-queue-layer { position: absolute; inset: 0; }
+
+.grid-queue-layer[data-open] { pointer-events: auto; }
+
+/* One waiting window, its outline at rest and its card when open, with a 1px line round the view that shows through. The cover
+   takes the pointer wherever that view is seen */
+.grid-queue-layer > .grid-card { position: absolute; display: block; overflow: visible; max-width: none; border-radius: 0; background: none !important; color: var(--i); outline: 1px solid var(--t40); outline-offset: 0; pointer-events: none; }
+
+.grid-queue-layer > .grid-card[data-cover] { pointer-events: auto; }
+
+.grid-queue-layer > .grid-card[data-blank] { background: var(--ground) !important; }
+
+.grid-queue-layer > button::before, .grid-queue-layer > button[aria-haspopup]:not(.mark)::after, .grid-queue-layer > button::after { content: none; }
+
+.grid-queue-layer > button.grid-card:active { --g: var(--ground); --i: var(--ink); }
+
+.grid-queue-layer[data-open] > .grid-card:is(:hover, :focus-visible) { outline: 2px solid var(--i); }
+
+/* The name and owner over a card, in a column as wide as the wider of the card and the owner: on one line when both fit, else the
+   owner under the title. Only the title is cut */
+.grid-card > .grid-card-label { position: absolute; bottom: calc(100% + 3px); left: 0; display: flex; gap: 0 1ch; line-height: 20px; text-align: left; white-space: nowrap; pointer-events: none; }
+
+.grid-card > .grid-card-label[data-two] { flex-direction: column; }
+
+.grid-card-title { display: flex; flex: 0 1 auto; gap: 0 1ch; min-width: 0; height: 20px; }
+
+.grid-card-title > .grid-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--i); }
+
+.grid-card-label .grid-owner { flex: none; }
+
+.grid-card > .grid-card-blank { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0 1ch; white-space: normal; text-align: center; color: var(--t70); }
+
+/* Where a press on the card under the pointer or focus would put it */
+.grid-preview { position: absolute; z-index: 1; box-sizing: border-box; border: 1px dashed var(--i); pointer-events: none; }
+
+/* The outlines' one button, under them and the count, on the page's own ground with a line round it */
+.grid-queue-layer > button.grid-outlines { --g: var(--ground); --i: var(--ink); position: absolute; display: flex; align-items: flex-end; justify-content: center; max-width: none; border: 1px solid var(--t14); background: var(--g) !important; color: var(--t70); pointer-events: auto; }
+
+.grid-queue-layer > button.grid-outlines:is(:hover, :focus-visible) { border-color: var(--i); outline: none; color: var(--i); }
+
+.grid-queue-layer:has(> .grid-outlines:is(:hover, :focus-visible)) > .grid-card { outline-color: var(--i); }
+
+.grid-outlines:focus-visible > .grid-queue-count { text-decoration: underline; }
+
+.grid-queue-count { padding-bottom: 5px; line-height: 16px; }

@@ -4,9 +4,9 @@ import { keepHeldKey } from './acts.ts'
 import { type DrawHooks, TreeView } from './draw.ts'
 import type { Rect } from './drag.ts'
 import { closesFocusedTab, picksTab, tabTarget } from './keys.ts'
-import { type Laid, lay } from './lay.ts'
+import { type Laid, laidSize, lay, stand } from './lay.ts'
 import { STRIP_IDS } from './layout/arrange.ts'
-import { columnsSource, type Placeholder, placeholdersOf, type WindowSource } from './layout/window-source.ts'
+import { columnsSource, type Placeholder, placeholdersOf, type Stood, type WindowSource } from './layout/window-source.ts'
 import type { TabLabel } from './tab-name.ts'
 import { drawTitle, type Tab, TabStrips, type TitleText } from './tab-strips.ts'
 import { LAYOUT_OWNER, SKELETON, type UiPort } from './ui-port.ts'
@@ -30,6 +30,9 @@ export type EditorsLike = {
 export type FramesLike = {
   // The frame drawing a view instance, laid over its slot or hidden for null
   place(owner: string, instance: string, frame: string, box: Laid | null): void
+  // A waiting view's frame shown scaled in a box, inert. It mounts none, so it is false for a view never shown
+  stand(instance: string, box: Rect, show: number): boolean
+  laidSize(instance: string): { width: number, height: number } | null
   forget(keep: ReadonlySet<string>): void
   // Everything placed, so main hears where the frames sit and what is drawn over them
   placed(): void
@@ -90,6 +93,8 @@ export class Layers {
   private plainHeld: Placeholder[] = []
   private plainKey = ''
   private queued = false
+  // Over everything in the lifted layer but the views that stand scaled, made as the first is seen
+  private veil: HTMLElement | null = null
   // Each strip's title elements in the order drawn, which the arrow keys move along
   private readonly strips = new Map<string, HTMLElement[]>()
   private readonly tabStrips: TabStrips
@@ -187,6 +192,12 @@ export class Layers {
     return shown
   }
 
+  // The size a view was last laid at, shown now or not, null for one never laid since the start
+  laidSize(instance: string): { width: number, height: number } | null {
+    const root = this.views.get(instance)?.root
+    return this.frames?.laidSize(instance) ?? (root === undefined ? null : laidSize(root))
+  }
+
   // Everything laid out again by what lays out the windows: the columns, or the plain layout while they can't
   place(): void {
     const skeleton = this.ui.drawing() !== null ? this.skeleton : null
@@ -217,6 +228,9 @@ export class Layers {
     // A down view in its slot, which its tab shows as selected though nothing of it is shown
     const noted = new Set<string>()
     const laid = new Set<HTMLElement>()
+    // One that stands is in no slot until it is back, so its plugin hears no size on the way
+    const stood = windows?.waiting?.() ?? { views: [], veil: 0 }
+    const standing = new Set(stood.views.map(each => each.instance))
     const items = this.ui.views.all().filter(held => held.spec.kind === 'item' && !held.down)
       .sort((a, b) => this.rankOf(a.owner, a.view) - this.rankOf(b.owner, b.view))
     for (const { node, element, closing } of placeholders) {
@@ -246,7 +260,7 @@ export class Layers {
       }
       const instance = node.instance as string
       const held = this.ui.views.get(instance)
-      if (held === null || shown.has(instance)) continue
+      if (held === null || shown.has(instance) || standing.has(instance)) continue
       if (held.down) {
         const note = this.downNote(instance, held.owner)
         noted.add(instance)
@@ -265,6 +279,7 @@ export class Layers {
       lay(root, at)
       laid.add(root)
     }
+    this.standIn(stood, framed, laid)
     // What isn't placed this time is hidden where it is, never moved, so a view keeps its focus and scroll
     for (const element of [...this.views.values()].map(tree => tree.root).filter(root => root.parentElement === this.parts.lifted)) {
       if (!laid.has(element)) lay(element, null)
@@ -314,6 +329,28 @@ export class Layers {
     if (shownSetChanged) this.hooks.viewsShownChanged()
     this.keepTabFocus(focused)
     this.windows?.placed?.()
+  }
+
+  // The views that wait stood in their boxes, never moved in the page, each kept from being hidden with the rest
+  private standIn({ views, veil }: Stood, framed: Set<string>, laid: Set<HTMLElement>): void {
+    for (const { instance, box, show } of views) {
+      const held = this.ui.views.get(instance)
+      if (held === null || held.down) continue
+      if (held.spec.frame !== undefined) {
+        if (this.frames?.stand(instance, box, show) === true) framed.add(instance)
+        continue
+      }
+      const root = this.views.get(instance)?.root
+      if (root?.parentElement === this.parts.lifted && stand(root, box, show)) laid.add(root)
+    }
+    if (veil === 0 && this.veil === null) return
+    if (this.veil === null) {
+      this.veil = document.createElement('div')
+      this.veil.className = 'grid-veil'
+      this.parts.lifted.append(this.veil)
+    }
+    this.veil.hidden = veil === 0
+    this.veil.style.opacity = String(veil)
   }
 
   // Focus on a tab or +n that went moves to the current tab of its strip, never to the page's body. A +n stands only in a

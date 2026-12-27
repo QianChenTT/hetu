@@ -8,12 +8,12 @@ import type { WindowFocus } from './focus.ts'
 const MAPPED = 'gridMapped'
 
 // The bar keeps Arrange, the line and the window's own controls
-const UNDER = '#base, #editors, #app-controls > button'
+export const UNDER = '#base, #editors, #app-controls > button'
 
 export const pageLayerHeld = (): boolean => document.activeElement?.closest('#page-layers') != null
 
 // Whether focus is on nothing at all
-const nowhere = () => document.activeElement === null || document.activeElement === document.body
+export const nowhere = () => document.activeElement === null || document.activeElement === document.body
 
 export class Mapping {
   private open = false

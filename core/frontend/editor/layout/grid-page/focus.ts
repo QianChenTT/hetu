@@ -19,7 +19,8 @@ type Parts = {
   rest(to: HTMLElement): void
 }
 
-const seen = (element: Element | null): element is Element => element !== null && element !== document.body && element.isConnected && element.checkVisibility()
+// One that is inert is a view on its way to or from the queue, or under what covers the page
+const seen = (element: Element | null): element is Element => element !== null && element !== document.body && element.isConnected && element.checkVisibility() && element.closest('[inert]') === null
 
 export class WindowFocus {
   private readonly parts: Parts

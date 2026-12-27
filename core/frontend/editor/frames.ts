@@ -2,7 +2,8 @@ import { ticketUrlOf } from '../../api/ids.ts'
 import { dragTokenOf, type FrameAsks, FrameInbox, frameAsks, type FramePlaces, OpenHold } from '../../api/ui-limits.ts'
 import { later } from '../lib/later.ts'
 import { useUpActivation } from '../lib/user-activation.ts'
-import { type Laid, lay } from './lay.ts'
+import type { Rect } from './drag.ts'
+import { type Laid, laidSize, lay, stand } from './lay.ts'
 import { Parked } from './parked.ts'
 import { PressAsks } from './press-asks.ts'
 import { placesOf } from './press-boxes.ts'
@@ -542,6 +543,25 @@ export class Frames {
 
   private lay(held: Mounted): void {
     if (held.element !== null) lay(held.element, held.box)
+  }
+
+  // The frame of a view that waits, shown scaled in a box and inert. A let-in or a press that could still bring focus into it
+  // ends first, so main drops any key headed for it. False with nothing of it to show, as it mounts none
+  stand(instance: string, box: Rect, show: number): boolean {
+    const held = this.mounted.get(instance)
+    if (held?.element == null) return false
+    held.box = null
+    if (this.pressedIn?.instance === instance) this.pressedIn = null
+    if (this.guard.letIn() === instance || this.guard.awaited() === instance) this.guard.left()
+    const stands = stand(held.element, box, show)
+    this.reportLetIn()
+    return stands
+  }
+
+  // The size its frame was last laid at, null for a view with none
+  laidSize(instance: string): { width: number, height: number } | null {
+    const element = this.mounted.get(instance)?.element ?? null
+    return element === null ? null : laidSize(element)
   }
 
   // Frames not placed this time are hidden, and removed once their view closed or went down
