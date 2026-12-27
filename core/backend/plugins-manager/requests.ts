@@ -4,7 +4,8 @@ import { lapseOf, type Change, type ChangeEffect } from '../../api/changes.ts'
 import { isSecurityControl } from '../../api/ids.ts'
 import type { Caller } from '../../api/envelope.ts'
 import type { Field } from '../../lib/event-log.ts'
-import type { Asked, Confirmed, InLine, SecurityView } from '../security-view/header.ts'
+import type { Press, ServedCall } from '../router/header.ts'
+import type { Asked, Confirmed, SecurityView } from '../security-view/header.ts'
 import type { Landing, PluginsRecording } from './header.ts'
 
 // Requests that wait for the human at once from one sender: each window role and the core. A plugin's own asks wait
@@ -40,9 +41,10 @@ export type RequestHost = {
   cancelled?(change: Change): Promise<void>
   // A request was raised or went, so windows read core.status again
   changed(): void
-  // Another request is first in line or none is, null, so a press made before it counts for nothing
+  // Another request is first in line or none is, null, so what was seen of the one before counts for nothing
   firstChanged?(request: string | null): void
-  // A clock no change of the wall clock moves, and how long a request must be first in line before its Confirm counts
+  // A clock no change of the wall clock moves, and how long a request must have been seen before its Confirm counts and
+  // held before a notice's click opens the trusted window
   clock(): number
   delayMs: number
   // How long a Confirm waits for its record to land, CONFIRM_RECORD_MS unless a test names another
@@ -51,6 +53,14 @@ export type RequestHost = {
   // writes nothing until recording is off or resume is called
   recording: Pick<PluginsRecording, 'drain' | 'resume'>
 }
+
+// What a Confirm comes with: the press the router took for it, null for none, the page's number of the draw it stood in
+// and what was typed
+export type Confirming = { press: Press | null, draw: number, typed?: string }
+
+// What a window's request comes with: the window that asked and the press the router took for it, left out for none.
+// The router's own call is one
+export type Asking = Pick<ServedCall, 'caller' | 'press'>
 
 export type RequestAnswer = { applied: true } | { held: string }
 
@@ -98,12 +108,13 @@ const controlOff = (change: Change) => change.kind === 'plugin.off' && isSecurit
 // Security requests: the security view decides whether a change applies at once with its record, lands its record and
 // applies or waits under a core id with the fingerprint of the state it read, until the trusted window's Confirm or
 // Cancel. The Confirm record lands first, so a widening never applies without it. With the view off every change a
-// window asks for applies unasked with its record first, while the editor window may only switch the view on again
+// window asks for applies unasked with its record first, while the editor window may only switch the view on again. One
+// the trusted window asked for with no press waits all the same
 export class Requests {
   private readonly held = new Map<string, Held>()
   private readonly host: RequestHost
-  // The request first in line, which the trusted window draws, and since when
-  private head: { id: string, at: number } | null = null
+  // The id of the request first in line, which the trusted window draws
+  private firstId: string | null = null
 
   constructor(host: RequestHost) {
     this.host = host
@@ -131,10 +142,15 @@ export class Requests {
     return [...this.held.values()].map(({ id, change }) => ({ id, kind: change.kind, plugin: 'plugin' in change ? change.plugin : null }))
   }
 
-  async request(change: Change, from: Caller): Promise<RequestAnswer> {
+  async request(change: Change, { caller: from, press }: Asking): Promise<RequestAnswer> {
     const key = canonical(change)
     const fields = { ...fieldsOf(change, key), window: windowOf(from) }
-    const asked = this.asked(change, from)
+    const word = this.asked(change, from)
+    // What the trusted window asked for with no press never applies unasked, unless it narrows. The router
+    // refuses one while the Confirms or the security view are off, but it looks as the call comes, and either can go off
+    // while the call waits on a folder or a dialog. Decided here, with nothing awaited between this and the word above
+    const waits = press === undefined && from.kind === 'window' && from.role === 'trusted' && word !== 'apply'
+    const asked = waits ? 'hold' : word
     if (asked === 'apply') {
       const applied = await this.host.exclusive(() => this.host.applyNow(change, false))
       if (applied !== 'unchanged') void this.host.record('security.applied', { ...fields, by: 'narrows' })
@@ -204,12 +220,12 @@ export class Requests {
     return one
   }
 
-  // The list changed: the request first in line starts its delay when it becomes first, and windows hear of it
+  // The list changed: whoever counts how long the first in line is seen hears of another, and windows hear of the change
   private moved(): void {
     const first = this.held.keys().next()
     const id = first.done === true ? null : first.value
-    const same = (this.head?.id ?? null) === id
-    if (!same) this.head = id === null ? null : { id, at: this.host.clock() }
+    const same = this.firstId === id
+    this.firstId = id
     try {
       if (!same) this.host.firstChanged?.(id)
       this.host.changed()
@@ -233,15 +249,17 @@ export class Requests {
     this.moved()
   }
 
-  // Only the trusted window's Confirm reaches here, which the router checks first. The security view says whether the
-  // click counts, from how long the request has been first in line and what was typed. One whose state moved since the
-  // request is dropped as stale
-  confirm(id: string, options: { typed?: string }): Promise<void> {
+  // Only the trusted window's Confirm reaches here, which the router checks first. It counts only by its own
+  // press, which had this request in view for host.delayMs in the draw the Confirm names, the security view on or off.
+  // So a click aimed at the request before can't land on the next one drawn in its place, and one that waits here for
+  // another change is judged by what its press saw and not by the time since. The security view says whether what was
+  // typed is right. One whose state moved since the request is dropped as stale
+  confirm(id: string, { press, draw, typed }: Confirming): Promise<void> {
     return this.host.exclusive(async () => {
       const one = this.heldOne(id)
-      const head = this.head
-      const inLine: InLine = head === null || head.id !== id ? null : { waited: this.host.clock() - head.at, delayMs: this.host.delayMs }
-      const confirmed = this.confirmed(one.change, inLine, options.typed)
+      if (press === null || press.request !== id || press.draw !== draw) throw { code: 'throttled' }
+      if (press.seenMs < this.host.delayMs) throw { code: 'throttled' }
+      const confirmed = this.confirmed(one.change, typed)
       // A control's off waits for the view to be on again, where its word is asked
       if (confirmed === 'locked') throw { code: 'not-granted' }
       if (confirmed !== 'ok') throw { code: confirmed }
@@ -284,18 +302,18 @@ export class Requests {
     throw { code: 'failed' }
   }
 
-  // Whether a Confirm counts, at once while the view is off unless it switches a security control off, which nothing
-  // can while no word is asked. A throw, or a word outside the list, counts nothing
-  private confirmed(change: Change, inLine: InLine, typed: string | undefined): Confirmed | 'failed' | 'locked' {
+  // The security view's word on what was typed. While the view is off no word is asked, so any Confirm counts but one
+  // that switches a security control off. A throw, or a word outside the list, counts nothing
+  private confirmed(change: Change, typed: string | undefined): Confirmed | 'failed' | 'locked' {
     const view = this.host.view()
     if (view === null) return controlOff(change) ? 'locked' : 'ok'
     let confirmed: unknown
     try {
-      confirmed = view.confirms(change, inLine, typed)
+      confirmed = view.confirms(change, typed)
     } catch {
       // A view that throws gives no word, so the Confirm counts nothing and a fault is recorded below
     }
-    if (confirmed === 'ok' || confirmed === 'throttled' || confirmed === 'invalid') return confirmed
+    if (confirmed === 'ok' || confirmed === 'invalid') return confirmed
     this.host.fault('confirms')
     return 'failed'
   }
