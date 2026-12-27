@@ -682,6 +682,19 @@ describe("the bridge's drawer end", () => {
       .toMatchObject({ ok: false, refusal: { code: 'stale' } })
   })
 
+  // The page never names two instances alike, so a count kept past the close shows only here
+  it('forgets how many marks a plugin held on a note once it closes', async () => {
+    const { drawer, notes } = started({ alpha: reader }, undefined, () => 0)
+    const alpha = port()
+    drawer.connect('alpha', 1, alpha.port)
+    const fill = (set: string) => alpha.call('editor.decorate', { instance: 'n1', version: 0, set, marks: Array.from({ length: MAX_MARKS }, () => ({ kind: 'mark', from: 0, to: 1, style: 'em' })) })
+    expect(await fill('one')).toMatchObject({ ok: true })
+    notes.splice(0, 1)
+    drawer.closed('n1')
+    notes.push(note('n1', 'a.md', 'hello world'))
+    expect(await fill('two')).toMatchObject({ ok: true })
+  })
+
   it('rebases an edit, refuses one touching changed text as stale and names the plugin as its author', async () => {
     const made = note('n1', 'a.md', 'first line')
     const { drawer, edited } = started({ alpha: { read: ['a.md'], edit: ['a.md'] } }, [made])
