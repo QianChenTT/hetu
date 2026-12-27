@@ -7,7 +7,7 @@ import { type Armed, Arming } from '../frontend/trusted/arming.ts'
 import type { Kept } from '../frontend/trusted/drawing.tsx'
 import { ASK_MS, DrawnWords, NO_ANSWER_MS, UNHEARD } from '../frontend/trusted/drawn.ts'
 import { Held } from '../frontend/trusted/held.ts'
-import { FOLDER_PLACE, screen, type Shown, STOPPED_PLACE, SWITCH_PLACE, type Tab, TrustedPage } from '../frontend/trusted/view.ts'
+import { FOLDER_PLACE, placedKey, screen, type Shown, STOPPED_PLACE, SWITCH_PLACE, type Tab, TrustedPage } from '../frontend/trusted/view.ts'
 import { drawnOf, listenToInput, WindowBody } from '../frontend/trusted/window.tsx'
 import { handClock } from './hand-clock.ts'
 
@@ -521,6 +521,19 @@ describe('the drawing main hears of', () => {
     }
     // One no Confirm draws, so it needs no key
     for (const field of ['kind', 'plugin', 'root', 'field'] as const) expect(markup({ ...base, [field]: 'x' as never }), field).toBe(markup(base))
+  })
+
+  // Main refuses a Confirm before its request was seen for its second, the security view on or off
+  it('greys Confirm until main’s answer and disables it until the page’s own delay passed, the security view on or off', () => {
+    const view = (on: boolean) => plugin({ id: 'security-view', from: 'core', place: 'core', security: true, on, state: on ? 'ready' : 'off', class: null })
+    for (const on of [true, false]) {
+      const one = shown('plugins', null, { plugins: [plugin({}), view(on)] })
+      const armed: Armed = { ...past, request: placedKey(one) }
+      const button = (at: Armed) => /<button[^>]*>Confirm<\/button>/.exec(draw(one, at))![0]
+      expect(button({ ...armed, main: { input: true, confirm: false, says: null } }), `view ${on}`).toContain('aria-disabled="true"')
+      expect(button({ ...armed, confirms: false }), `view ${on}`).toMatch(/ disabled=""/)
+      expect(button(armed), `view ${on}`).not.toMatch(/disabled/)
+    }
   })
 
   // With Confirms off or the security view off main counts the press behind each ask, as it counts a Confirm's

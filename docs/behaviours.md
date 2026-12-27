@@ -141,7 +141,7 @@ Tier 0's other tests, by file
 - main's input route on the driven build > clicks into a shadow root and at zoom 1.5, and refuses a disabled target, one clipped by its frame's box and one a redraw replaced under the press
 - main's input route on the driven build > a divider drag over a plugin frame > moves the left divider by exactly the drag over the Files frame and leaves it there after a click on the note
 - main's input route on the driven build > a divider drag over a plugin frame > refuses a drag from a target inside a plugin frame
-- main's input route on the driven build > a divider drag over a plugin frame > hears a drag at zoom 1.5 where the page took it, the pointer events and the divider a drag of exactly 30 page pixels
+- main's input route on the driven build > a divider drag over a plugin frame > hears a drag at zoom 1.5 where the page took it, the pointer events and the divider a drag of exactly 20 page pixels
 - main's input route on the driven build > a divider drag over a plugin frame > is lost by the CDP route over the frame, the editor page never hearing the release, which a Chromium update may change
 
 ### core/test/tier0/instance.real.test.ts
@@ -184,6 +184,8 @@ Tier 0's other tests, by file
 ### core/test/tier0/journeys/notes.real.test.ts
 
 - a note's life on the driven build > opens three notes, reopens one in its own tab and leaves focus in Files after each open
+- a note's life on the driven build > keeps focus out of the note after the first open when Files takes the press 600 ms late
+- a note's life on the driven build > keeps focus out of the note after the first open when main tells the page 80 ms late
 - a note's life on the driven build > finds a note whose path has a space in Search and opens it from its row
 - a note's life on the driven build > types into a note and saves it with ⌘S through main
 - a note's life on the driven build > creates a new note from Files and types next
@@ -231,6 +233,7 @@ A fake is found by its name (`fake` or `memory`, as a function or a class) or by
 - `fakeCore` in `core/test/door/pipe.test.ts`
 - `fakeDoor` in `core/test/e2e/door-driver.ts`
 - `fakeCore` in `core/test/editor-fakes.ts`
+- `fakeEditors` in `core/test/editor-notes-close.test.ts`
 - `fakeEditors` in `core/test/editor-notes.test.ts`
 - `FakeElement` in `core/test/editor-row-enter.test.ts`
 - `fakes` in `core/test/modules/core-modules.test.ts`
@@ -258,7 +261,6 @@ A fake is found by its name (`fake` or `memory`, as a function or a class) or by
 - `FakePortMain` in `core/test/runtime-electron.test.ts`
 - `FakeSession` in `core/test/runtime-sessions.test.ts`
 - `fakePipe` in `core/test/runtime-shim.test.ts`
-- `FakeWindow` in `core/test/runtime-trusted.test.ts`
 - `FakeParent` in `core/test/runtime-utility-child.test.ts`
 - `FakePortMain` in `core/test/runtime-utility-child.test.ts`
 - `FakeChild` in `core/test/runtime-utility.test.ts`
@@ -273,9 +275,9 @@ A fake is found by its name (`fake` or `memory`, as a function or a class) or by
 - `sdkTransport` in `core/test/sdk-fakes.ts`
 - `FakePortMain` in `core/test/sdk-utility.test.ts`
 - `FakePort` in `core/test/sdk-worker.test.ts`
+- `FakeWindow` in `core/test/seen-window.ts`
 - `fakeGh` in `core/test/sign-release.test.ts`
 - `fakeMain` in `core/test/tier0/quit-reached.test.ts`
-- `FakeWindow` in `core/test/trusted-seen.test.ts`
 - `fakeLater` in `core/test/updater.test.ts`
 - `FakePort` in `core/test/workers-host.test.ts`
 - `FakeWorker` in `core/test/workers-host.test.ts`

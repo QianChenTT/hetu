@@ -8,7 +8,7 @@ import { pluginStates, policyJobStates, type LiveCall, type Pair, type PluginInf
 import type { Field } from '../../lib/event-log.ts'
 import { Bus } from './bus.ts'
 import { Limits } from './limits.ts'
-import type { Asks, RouterOptions, Heard, Served, WayClosed } from './header.ts'
+import type { Asks, RouterOptions, Heard, Press, Served, WayClosed } from './header.ts'
 import type { Counted } from '../flood-control/header.ts'
 import type { CallRecord, Join, Recording } from '../recording/header.ts'
 
@@ -99,9 +99,11 @@ export type Target =
   | { kind: 'role', spec: RoleAction }
   | { kind: 'plugin', target: string, name: string }
 
-// also is a provider action's second requirement: its capability over the paths at these places in the scope
+// press is the one taken for a trusted window's action that needs it. also is a provider action's second requirement: its
+// capability over the paths at these places in the scope
 export type Kind =
-  | { kind: 'action' | 'served' | 'free' | 'role' }
+  | { kind: 'action', press?: Press }
+  | { kind: 'served' | 'free' | 'role' }
   | { kind: 'power', capability: CapabilityType, scope: Scope, also?: { capability: CapabilityType, at: readonly number[] } }
 
 export type No = { code: RefusalCode, reason?: ReasonCode, request?: string }
@@ -337,32 +339,17 @@ export class Context {
     }
   }
 
-  armed(caller: Caller): boolean {
+  // The press behind the trusted window's call the contract marks with press, taken from what main heard. null when the
+  // call approves a change and none is there. A request that waits for its Confirm needs none and takes the one that made
+  // it, so that press never counts for the Confirm. A throw refuses, and an answer that says nothing of whether changes
+  // apply with no Confirm counts as one
+  pressFor(caller: Caller, press: 'always' | 'while-unasked'): { press?: Press } | null {
     try {
-      return this.options.armed?.(caller) === true
+      const taken = this.options.takePress?.(caller) ?? null
+      if (taken !== null) return { press: taken }
+      return press === 'while-unasked' && this.options.appliesUnasked?.() === false ? {} : null
     } catch {
-      return false
-    }
-  }
-
-  // Whether a call the contract marks with this press approves a change now: always, or while changes apply with no
-  // Confirm. An answer that throws or says nothing counts as one
-  approves(press: 'always' | 'while-unasked'): boolean {
-    try {
-      return press === 'always' || this.options.appliesUnasked?.() !== false
-    } catch {
-      return true
-    }
-  }
-
-  // Whether the press a call needs is there, taken when it is. A request that waits for its Confirm needs none and
-  // takes the one that made it, so that press never counts for the Confirm
-  takesPress(caller: Caller, press: 'always' | 'while-unasked'): boolean {
-    try {
-      const pressed = this.options.takePress?.(caller) === true
-      return pressed || (press === 'while-unasked' && this.options.appliesUnasked?.() === false)
-    } catch {
-      return false
+      return null
     }
   }
 

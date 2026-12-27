@@ -14,6 +14,7 @@ describe('a message in a public log', () => {
       'locator.click: Timeout 30000ms exceeded',
       'Test timed out in 120000ms',
       'expected +0 to be 1',
+      'the reads were too slow: 2 finished, the slowest in 9120 ms',
     ]) expect(publicMessage(`Error: ${line}${line.endsWith('lock') ? ', held by {"pid":1}' : ''}\n    at x`), line).toBe(line)
   })
 

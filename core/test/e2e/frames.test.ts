@@ -331,20 +331,24 @@ describe('the theme in a frame', () => {
     const theme = { tokens: { 'color-bg': '#202020', 'color-accent': '#ff8800', 'color-editor-fg': '#fefefe', 'color-editor-bg': '#ffffff' } }
     const { app, editor, worker } = await started({ html: linked, files: { 'board.js': built!.text } }, {}, { theme })
     await until(async () => (await messages(worker)).length === 1)
-    // hetu's own look with no theme picked: shell.css's values and hetu's link color
-    const defaults = { ...await pageTheme(editor), '--hetu-color-editor-link': '#1a5fb4' }
+    // hetu's own look with no theme picked: shell.css's values, dark, with links in the ink
+    const defaults = await pageTheme(editor)
     expect(Object.keys(defaults)).toHaveLength(tokenNames.length + 1)
-    expect(defaults).toMatchObject({ '--hetu-color-bg': '#ffffff', '--hetu-font-ui': 'system-ui, sans-serif', '--hetu-space': '8px' })
-    expect(await messages(worker)).toEqual([{ connected: defaults, sheet: '#ffffff' }])
-    await until(async () => (await sheetTheme(app))['--hetu-color-bg'] === '#ffffff')
+    expect(defaults).toMatchObject({
+      '--hetu-color-bg': '#000000', '--hetu-color-editor-link': '#ffffff', '--hetu-space': '8px',
+      '--hetu-font-ui': 'IBM Plex Mono, ui-monospace, Consolas, Microsoft YaHei, PingFang SC, monospace',
+    })
+    expect(await messages(worker)).toEqual([{ connected: defaults, sheet: '#000000' }])
+    await until(async () => (await sheetTheme(app))['--hetu-color-bg'] === '#000000')
     expect(await sheetTheme(app)).toEqual(defaults)
     await editor.locator('#views').click()
     await until(async () => editor.locator('#menu').isVisible())
-    await editor.locator('#menu select').first().selectOption('kanban')
+    // The first radio of the themes is hetu's own
+    await editor.locator('#menu [role="radiogroup"][aria-label="Theme"] [role="radio"]').nth(1).click()
     await editor.locator('#menu-close').click()
     await until(async () => (await messages(worker)).length === 2)
     const variables = await pageTheme(editor)
-    expect(variables).toMatchObject({ '--hetu-color-bg': '#202020', '--hetu-color-editor-fg': '#1f1f1f' })
+    expect(variables).toMatchObject({ '--hetu-color-bg': '#202020', '--hetu-color-editor-fg': '#ffffff' })
     expect((await messages(worker))[1]).toEqual({ changed: variables })
     await until(async () => (await sheetTheme(app))['--hetu-color-bg'] === '#202020')
     expect(await sheetTheme(app)).toEqual(variables)

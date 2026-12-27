@@ -22,9 +22,9 @@ const laid = (arrangement: Arrangement, room = WIDE) => lay(arrangement, sizeOf,
 // Put away, the queue keeping what the window was
 const away = (arrangement: Arrangement, key: Key): Arrangement => remembered(shelve(arrangement, key), arrangement, laid(arrangement), WIDE, sizeOf)
 
-const back = (arrangement: Arrangement, key: Key, room = WIDE) => {
+const back = (arrangement: Arrangement, key: Key, room = WIDE, side: 'left' | 'right' | 'under' = 'left') => {
   const was = arrangement.shelf.find(each => each.key === key)?.was
-  return returnTo({ keys: [key], shown: key, side: 'left', ...(was === undefined ? {} : { was }) }, { arrangement, fitted: laid(arrangement, room), room, sizeOf, options: {} })
+  return returnTo({ keys: [key], shown: key, side, ...(was === undefined ? {} : { was }) }, { arrangement, fitted: laid(arrangement, room), room, sizeOf, options: {} })
 }
 const landed = (done: ReturnType<typeof back>) => done.ok ? { how: done.how, ...done.landing } : { how: 'stays' }
 
@@ -43,6 +43,12 @@ const rows: { name: string, from: Arrangement, key: Key, then?: (waiting: Arrang
 ]
 
 describe('a window coming back from the queue', () => {
+  it('goes to the side it names when it never had a place, whatever height it declares', () => {
+    const waiting = (key: Key): Arrangement => ({ ...holding(split('row', leaf(EDITOR), leaf(LINKS))), shelf: [{ key, by: 'hand' }] })
+    expect(landed(back(waiting(FOOT), FOOT, WIDE, 'left'))).toMatchObject({ x: 0, y: 0, height: WIDE.height })
+    expect(landed(back(waiting(FOOT), FOOT, WIDE, 'under'))).toMatchObject({ x: 0, height: 200 })
+  })
+
   it.each(rows)('$name', ({ from, key, then, room, lands }) => {
     const put = from.shelf.some(each => each.key === key) ? from : away(from, key)
     const waiting = then === undefined ? put : then(put)
