@@ -431,7 +431,8 @@ export async function start(context: TestContext, options: Options = {}): Promis
   // A first run on the install route leaves the install to the test
   const leftToTest = route === 'install' && options.firstRun === true
   if (route === 'install' && !leftToTest) await installThroughTrusted(instance, installed.zip, ids)
-  if (!leftToTest) await pluginsStarted(data, [...ids, ...Object.keys(tests)], before, starts)
+  // Installed after core.ready, a plugin may still take all of its readyMs, which SETTLED is under
+  if (!leftToTest) await pluginsStarted(data, [...ids, ...Object.keys(tests)], before, starts, route === 'install' ? APP_STARTED : SETTLED)
   return instance
 }
 
