@@ -109,7 +109,7 @@ describe('the note\'s tones', () => {
   it('are all it is drawn in but for a link\'s, whatever property names the color', () => {
     for (const kind of ['.cm-hetu-widget', '.cm-hetu-muted', '.cm-hetu-line-front', '.editor .cm-line.cm-hetu-line-quote']) expect(drawn.filter(({ selector, property }) => selector === kind && property === 'color')).toHaveLength(1)
     // No color written out and no variable but the note's colors, its fonts and the height of its rows
-    const known = /var\(--hetu-color-editor-rule, var\(--t14\)\)|var\(--(?:t5|t14|t70|second|second-marked|marked|hetu-color-editor-(?:fg|bg|link)|hetu-font-(?:title|editor)|R)\)|calc\(/g
+    const known = /var\(--hetu-color-editor-rule, var\(--t14\)\)|var\(--(?:t5|t14|t70|second|second-on-highlight|on-highlight|hetu-color-editor-(?:fg|bg|link)|hetu-font-(?:title|editor)|R)\)|calc\(/g
     // A name for a color can stand in these alone, so they hold the words for lines and nothing else
     const colored = /color|background|border|outline|shadow|decoration|emphasis|rule|fill|stroke|image/
     // And nothing makes one fainter than it is
@@ -117,22 +117,21 @@ describe('the note\'s tones', () => {
     const plain = (value: string) => value.split(/\s+/).every(word => /^(?:|none|solid|dashed|dotted|wavy|underline|line-through|collapse|\d+(?:px)?)$/.test(word))
     expect(drawn.filter(({ property, value }) => {
       const rest = value.replaceAll(known, '')
-      return (property.startsWith('--') && (property !== '--marked' || !plain(rest))) || faint.test(property) || /#|[a-z-]\(/i.test(rest) || (colored.test(property) && !plain(rest))
+      return (property.startsWith('--') && property !== '--on-highlight' && property !== '--second') || faint.test(property) || /#|[a-z-]\(/i.test(rest) || (colored.test(property) && !plain(rest))
     })).toEqual([])
     // None is hidden from this in a rule within a rule, and the tones are the sheet's
     expect(rules.filter(({ selector }) => selector.includes(';') || selector.includes('&'))).toEqual([])
     expect(css).not.toMatch(/--t\d+\s*:/)
-    for (const [name, tone] of [['second', 't70'], ['second-marked', 't70']]) expect(css.match(new RegExp(`--${name}:.*`, 'g'))).toEqual([`--${name}: var(--hetu-color-editor-${name}, var(--${tone}));`])
-    // Text on a highlight is told its color by each rule that gives one
-    for (const { selector, value } of drawn.filter(({ selector, property }) => property === 'color' && /cm-(?:hetu|native)-/.test(selector))) {
-      if (selector === '.cm-hetu-highlight') continue
-      const marked = value === 'var(--second)' ? 'var(--second-marked)' : value
-      expect(drawn, selector).toContainEqual({ selector, property: '--marked', value: marked })
-    }
+    for (const [name, tone] of [['second', 't70'], ['second-on-highlight', 't70']]) expect(note.match(new RegExp(`--${name}:.*`, 'g'))).toEqual([`--${name}: var(--hetu-color-editor-${name}, var(--${tone}));`])
+    // Text on a highlight is told its color by each rule that gives one and by no other, and second rank within one is too
+    expect(drawn.filter(({ property }) => property === '--second')).toEqual([{ selector: '.cm-hetu-highlight', property: '--second', value: 'var(--second-on-highlight)' }])
+    const told = drawn.filter(({ property }) => property === '--on-highlight')
+    const giving = drawn.filter(({ selector, property }) => property === 'color' && /cm-(?:hetu|native)-/.test(selector) && selector !== '.cm-hetu-highlight')
+    expect(told).toEqual(giving.map(({ selector, value }) => ({ selector, property: '--on-highlight', value: value === 'var(--second)' ? 'var(--second-on-highlight)' : value })))
   })
 
   // The colors theme.ts sets in place of a tone, and none of them where every tone is readable
-  const faint = (tokens: Tokens, look: Look = 'dark') => Object.entries(themeStyle({ tokens }, look).variables).filter(([name]) => /-(?:second|second-marked|rule)$/.test(name))
+  const faint = (tokens: Tokens, look: Look = 'dark') => Object.entries(themeStyle({ tokens }, look).variables).filter(([name]) => /-(?:second|second-on-highlight|rule)$/.test(name))
 
   it('are the sheet\'s own in hetu\'s two looks and under a theme they read in', () => {
     for (const look of LOOKS) expect(faint({ radius: '6px' }, look)).toEqual([])
@@ -141,9 +140,9 @@ describe('the note\'s tones', () => {
   })
 
   it('give way one by one, each only where it is too faint', () => {
-    expect(faint({ 'color-fg': '#d8dee9', 'color-bg': '#2e3440' })).toEqual([['--hetu-color-editor-second-marked', '#d8dee9']])
+    expect(faint({ 'color-fg': '#d8dee9', 'color-bg': '#2e3440' })).toEqual([['--hetu-color-editor-second-on-highlight', '#d8dee9']])
     expect(faint({ 'color-fg': '#839496', 'color-bg': '#002b36' })).toEqual([
-      ['--hetu-color-editor-second', '#839496'], ['--hetu-color-editor-second-marked', '#839496'], ['--hetu-color-editor-rule', mixed('#839496', '#002b36', share('t70'))],
+      ['--hetu-color-editor-second', '#839496'], ['--hetu-color-editor-second-on-highlight', '#839496'], ['--hetu-color-editor-rule', mixed('#839496', '#002b36', share('t70'))],
     ])
   })
 
@@ -159,6 +158,8 @@ describe('the note\'s tones', () => {
     const pairs = [['#00fc05', '#bb0069'], ['#6e7868', '#ffffd1'], ['#0dfc69', '#b70087'], ['#527137', '#c2f878'], ['#a7d9bf', '#4d5c4f'], ['#7a7163', '#edffc2']]
     while (pairs.length < 20_000) pairs.push([any(), any()])
     let taken = 0
+    // Asked once at the end, since a check for each of the pairs is most of the test's time
+    const faded: string[] = []
     for (const [fg, bg] of pairs) {
       const { variables, editorFallback } = themeStyle({ tokens: { 'color-editor-fg': fg!, 'color-editor-bg': bg! } })
       if (editorFallback) continue
@@ -166,13 +167,15 @@ describe('the note\'s tones', () => {
       const [ink, ground] = [variables['--hetu-color-editor-fg']!, variables['--hetu-color-editor-bg']!]
       const tone = mixed(ink, ground, share('t70'))
       const second = variables['--hetu-color-editor-second'] ?? tone
-      for (const [color, under] of [[second, 0], [second, share('t5')], [variables['--hetu-color-editor-second-marked'] ?? tone, share('t14')]] as const) {
+      for (const [color, under] of [[second, 0], [second, share('t5')], [variables['--hetu-color-editor-second-on-highlight'] ?? tone, share('t14')]] as const) {
         const fill = mixed(ink, ground, under)
-        expect(color === ink || contrast(color, fill) >= MIN_CONTRAST, `${ink} on ${ground}, the fill ${under}`).toBe(true)
-        expect(contrast(color, fill), `${ink} on ${ground}, the fill ${under}`).toBeGreaterThan(3)
+        const held = contrast(color, fill)
+        if (held <= 3 || (color !== ink && held < MIN_CONTRAST)) faded.push(`${ink} on ${ground}, the fill ${under}: ${held}`)
       }
-      expect(contrast(variables['--hetu-color-editor-rule'] ?? mixed(ink, ground, share('t14')), ground), `a rule, ${ink} on ${ground}`).toBeGreaterThanOrEqual(1.3)
+      const line = contrast(variables['--hetu-color-editor-rule'] ?? mixed(ink, ground, share('t14')), ground)
+      if (line < 1.3) faded.push(`a rule, ${ink} on ${ground}: ${line}`)
     }
+    expect(faded).toEqual([])
     expect(taken).toBeGreaterThan(1000)
   })
 })
