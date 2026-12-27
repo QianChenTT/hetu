@@ -1,11 +1,10 @@
 // How far each plugin's start got, for a start that never ended: what hetu's log says last of the plugin and what
-// Playwright saw of its worker, which it holds paused until this process answers. The words name steps and hetu's own
-// codes only, so a public log may print them
+// Playwright saw of its worker, which it holds paused until this process answers
 import type { ElectronApplication, Page } from 'playwright'
 import { type Logged, type Stamp, stampOf } from './log.ts'
 
 const WORKERS = 'hetu://workers/?for='
-// How often this process checks that it still runs, short beside the 10 s a plugin has to start
+// How often this process checks that it still runs, short beside the time a plugin has to start
 const BEAT_MS = 100
 
 export type Starts = {
@@ -54,8 +53,7 @@ export function watchStarts(app: Pick<ElectronApplication, 'on' | 'windows'>): S
   }
 }
 
-// A code of hetu's own, never a sentence. A wait on another plugin names it and why between colons, which a public log's
-// filter doesn't take
+// A code of hetu's own, never a sentence. A wait on another plugin names it and why between colons, said with spaces
 const code = (value: unknown) => (typeof value === 'string' && /^(?:dependency:[a-z0-9_-]+:)?[a-z]+(?:-[a-z]+)*$/.test(value) ? ` ${value.replaceAll(':', ' ')}` : '')
 
 // The last thing hetu's log says of a plugin among records, such as "crashed start-timeout"
@@ -67,7 +65,7 @@ export function lastLogged(records: readonly (Logged & { result?: string })[], i
 export type StartTime = { plugin: string, ms: number }
 
 // How long each plugin that started took from hetu's check of its files to its ready, among records, in log order. hetu
-// ends one that takes over its 10 s, so times near that say the machine was slow and times far below it that a plugin
+// ends one that takes over its readyMs, so times near that say the machine was slow and times far below it that a plugin
 // that never started was stuck
 export function startTimes(records: readonly (Logged & Stamp)[]): StartTime[] {
   const checked = new Map<string, number>()

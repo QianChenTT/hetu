@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { coreModuleIds, doorId } from '../api/ids.ts'
 import { defaultLimits } from '../api/limits.ts'
 import { Limits } from '../backend/router/limits.ts'
 import { createFloodControl } from '../backend/flood-control/flood-control.ts'
@@ -15,6 +16,18 @@ describe('limits', () => {
     const limits = human({})
     expect(limits.of('search', 'callsInFlight')).toBe(defaultLimits.callsInFlight)
     expect(limits.of(null, 'messagesPerSecond')).toBe(1000)
+  })
+
+  it('gives a plugin 30 s to start and the core\'s modules and the door 10 s, since hetu waits for those', () => {
+    expect(human({}).of('search', 'readyMs')).toBe(30_000)
+    for (const id of [...coreModuleIds, doorId]) expect(human({}).of(id, 'readyMs')).toBe(10_000)
+    // Any other limit of a module is the one every plugin has
+    expect(human({}).of('exec', 'callsInFlight')).toBe(defaultLimits.callsInFlight)
+  })
+
+  it('takes the human\'s start time for all for a core module too', () => {
+    expect(human({ all: { readyMs: 60_000 } }).of('gate', 'readyMs')).toBe(60_000)
+    expect(human({ all: { readyMs: 5000 } }).of('gate', 'readyMs')).toBe(5000)
   })
 
   it('takes the human\'s value for the plugin over the one for all, raising or lowering, and only the one for all for a window', () => {
@@ -223,7 +236,7 @@ describe('the rate', () => {
   })
 
   // Past the fixed flood cap too, since a window's way is never closed and a value for all can't lower its rate
-  it('drops a window\'s messages over the rate but never closes its way in', async () => {
+  it('answers a window\'s calls over the rate throttled, never run and never closing its way in', async () => {
     const clock = 1_000_000
     const { router, pluginsManager } = harness({ clock: () => clock })
     pluginsManager.human.all = { messagesPerSecond: 2, floodMs: 1000, floodFactor: 1 }
@@ -231,9 +244,28 @@ describe('the rate', () => {
     const sent = defaultLimits.messagesPerSecond * defaultLimits.floodFactor + 10
     for (let i = 1; i <= sent; i++) way.post('editor-1', { v: 1, kind: 'call', id: i, action: 'core.self', args: {} })
     await tick(50)
-    expect(way.replies).toHaveLength(defaultLimits.messagesPerSecond)
-    expect(Math.max(...way.replies.map(reply => reply.id as number))).toBe(defaultLimits.messagesPerSecond)
+    // Each once, so nothing in the page waits for good
+    expect(way.replies.map(reply => reply.id as number).sort((a, b) => a - b)).toEqual(Array.from({ length: sent }, (_, n) => n + 1))
+    expect(way.replies.filter(reply => reply.ok && (reply.id as number) > defaultLimits.messagesPerSecond)).toEqual([])
+    expect(way.replies.find(reply => reply.id === sent)).toEqual({ v: 1, kind: 'reply', id: sent, ok: false, refusal: { code: 'throttled' } })
     expect(pluginsManager.crashes).toEqual([])
+  })
+
+  it('answers nothing over the rate that is no call of a window, nor anything past the flood cap', async () => {
+    const { router } = harness({ clock: () => 1_000_000 })
+    const way = windowWay(router, { 'editor-1': editor })
+    const post = (count: number, message: (n: number) => unknown) => {
+      for (let n = 0; n < count; n++) way.post('editor-1', message(n))
+    }
+    post(defaultLimits.messagesPerSecond, () => ({ v: 1, kind: 'ack', seq: 1 }))
+    const hostile = { v: 1, kind: 'call', get id(): number { throw new Error('read') } }
+    for (const message of [{ v: 1, kind: 'ack', seq: 1 }, { v: 1, kind: 'call', id: 'x' }, { v: 1, kind: 'call' }, { v: 2, kind: 'call', id: 1 }, null, 'call', hostile]) way.post('editor-1', message)
+    await tick(5) // nothing answers, so no event ends this: some turns for a reply sent wrongly
+    expect(way.replies).toEqual([])
+    post(defaultLimits.messagesPerSecond * defaultLimits.floodFactor * defaultLimits.floodMs / 1000, () => ({ v: 1, kind: 'ack', seq: 1 }))
+    way.post('editor-1', { v: 1, kind: 'call', id: 7, action: 'core.self', args: {} })
+    await tick(5) // nothing answers, so no event ends this: some turns for a reply sent wrongly
+    expect(way.replies).toEqual([])
   })
 
   it('keeps a window\'s way in open past the fixed flood cap and answers it once the windows start again', async () => {

@@ -27,7 +27,7 @@ function marksOf(text: string): Mark[] {
 
 const STYLES: Record<string, 'strong' | 'em' | 'code' | 'strike' | 'link'> = { StrongEmphasis: 'strong', Emphasis: 'em', InlineCode: 'code', Strikethrough: 'strike', Link: 'link' }
 const MARKERS = new Set(['EmphasisMark', 'StrikethroughMark', 'CodeMark', 'CodeInfo', 'LinkMark', 'URL', 'HeaderMark', 'QuoteMark', 'HorizontalRule'])
-const LINES: Record<string, 'h2' | 'quote' | 'codeblock' | 'rule'> = { ATXHeading2: 'h2', Blockquote: 'quote', FencedCode: 'codeblock', HorizontalRule: 'rule' }
+const LINES: Record<string, 'h1' | 'h2' | 'quote' | 'codeblock' | 'rule'> = { ATXHeading2: 'h2', SetextHeading1: 'h1', SetextHeading2: 'h2', Blockquote: 'quote', FencedCode: 'codeblock', HorizontalRule: 'rule' }
 const markdown = parser.configure(GFM)
 const groupOf = ({ name, from }: { name: string, from: number }) => `${name.toLowerCase()}${from}`
 
@@ -67,6 +67,10 @@ export function pluginShaped(text: string): Mark[] {
   return marks
 }
 
+// happy-dom tells of a change of the page's selection at once, also in the middle of CodeMirror's own update, where a
+// browser tells of it later. So CodeMirror hears of none
+export const quietSelection = (event: Event) => event.stopImmediatePropagation()
+
 const open: EditorView[] = []
 afterEach(() => {
   for (const view of open.splice(0)) view.destroy()
@@ -79,13 +83,15 @@ export async function editorOn(platform: Platform) {
   const { EditorStore } = await import('../frontend/editor/store.ts')
   const { hiddenKeys } = await import('../frontend/editor/hidden-rules.ts')
   const { EditorView } = await import('@codemirror/view')
+  window.addEventListener('selectionchange', quietSelection, true)
   const note = async (text: string, marked = true) => {
     const host = document.createElement('div')
     document.body.append(host)
     const by: string[] = []
     const views = new EditorViews(host, new EditorStore(() => null), {
       created() {}, changed: (_instance, _changes, who) => void by.push(who), key: () => false, link() {}, viewport() {}, releaseHeld() {},
-    }, '', platform === 'mac')
+    // Marks are drawn as they come, with no frame waited for
+    }, '', platform === 'mac', run => run())
     views.create('n', text)
     const view = EditorView.findFromDOM(host) as EditorView
     const instance = views.instance('n')!
@@ -98,11 +104,17 @@ export async function editorOn(platform: Platform) {
       return settled()
     }
     const made = {
+      view, views,
       text: now,
       head: () => view.state.selection.main.head,
       // Who the drawer was told made each change
       by,
       hidden: () => [...view.contentDOM.querySelectorAll('.cm-hetu-hidden')].map(each => each.textContent),
+      // The lines drawn as a quote's
+      quoted: () => [...view.contentDOM.querySelectorAll('.cm-hetu-line-quote')].map(each => each.textContent),
+      // The text as it saves
+      saved: () => views.text('n'),
+      compose: () => act(() => void view.contentDOM.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))),
       // The plugin marks the text as it is
       answer: (marks = marksOf(now()), owner = 'marks') => act(() => instance.setMarks(owner, 's', marks)),
       stop: () => act(() => instance.clearMarks('marks')),
@@ -114,6 +126,23 @@ export async function editorOn(platform: Platform) {
       put: (at: number, userEvent?: string) => act(() => view.dispatch({ selection: { anchor: at }, ...userEvent === undefined ? {} : { userEvent } })),
       press: (key: KeyboardEventInit) => act(() => void view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true }))),
       cut: (span: { from: number, to: number }) => act(() => view.dispatch({ changes: span, selection: { anchor: span.from }, userEvent: 'delete.cut' })),
+      // An event of the page's own, such as a paste, with what it carries. Answers whether nothing took it
+      async tell(type: string, carries: object = {}) {
+        const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), carries)
+        await act(() => void view.contentDOM.dispatchEvent(event))
+        return !event.defaultPrevented
+      },
+      // An item of the Edit menu picked with focus in the note. Answers whether the note did it
+      async pick(which: Parameters<typeof views.edit>[0]) {
+        view.focus()
+        let did = false
+        await act(() => void (did = views.edit(which)))
+        return did
+      },
+      // A key's text as the browser gives it, which puts it in place of the selection when nothing took it
+      async input(text: string) {
+        if (await made.tell('beforeinput', { inputType: 'insertText', data: text })) await made.type(text)
+      },
       type: (char: string) => act(() => view.dispatch({ ...view.state.replaceSelection(char), userEvent: 'input.type' })),
       // Keys typed one at a time, the plugin's marks in after each
       async keys(text: string) {
@@ -131,13 +160,15 @@ export async function editorOn(platform: Platform) {
 type Editor = Awaited<ReturnType<typeof editorOn>>
 
 // A press of a key as a binding names it
-function pressOf(name: string, platform: Platform): KeyboardEventInit {
+export function pressOf(name: string, platform: Platform): KeyboardEventInit {
   const parts = name.split(/-(?!$)/)
   const key = parts.pop() as string
   const mod = parts.includes('Mod')
   const mac = platform === 'mac'
+  // A letter comes with Shift as its capital, and CodeMirror then reads the key's own code
+  const letter = parts.includes('Shift') && /^[a-z]$/.test(key)
   return {
-    key, altKey: parts.includes('Alt'), shiftKey: parts.includes('Shift'),
+    ...letter ? { key: key.toUpperCase(), keyCode: key.toUpperCase().charCodeAt(0) } : { key }, altKey: parts.includes('Alt'), shiftKey: parts.includes('Shift'),
     ctrlKey: parts.includes('Ctrl') || (mod && !mac), metaKey: parts.includes('Cmd') || (mod && mac),
   }
 }

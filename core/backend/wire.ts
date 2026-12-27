@@ -4,7 +4,7 @@ import { defaultLimits, type LimitName } from '../api/limits.ts'
 import type { GuardableAction } from '../api/ids.ts'
 import type { Booted } from './boot/header.ts'
 import { Router } from './router/router.ts'
-import type { RouterOptions, Debug, Served } from './router/header.ts'
+import type { RouterOptions, Debug, Press, Served } from './router/header.ts'
 import { Limits } from './router/limits.ts'
 import { createFloodControl } from './flood-control/flood-control.ts'
 import { createHeartbeat } from './heartbeat/heartbeat.ts'
@@ -36,13 +36,13 @@ export type WireOptions = {
   debug?: Debug
   // The human set one of this plugin's constants, for the runtime to pass on
   limited?: (plugin: string) => void
-  // The windows' own actions the runtime serves, opening the trusted window, Quit and Restart hetu, and whether the
-  // trusted window is past its input delay and a press was let through to it just before. first names the
-  // request that came first in line, null for none, which forgets the presses no call took
-  windows?: { serve: Served, armed: (caller: Caller) => boolean, takePress: (caller: Caller) => boolean, first: (request: string | null) => void }
+  // The windows' own actions the runtime serves, opening the trusted window, Quit and Restart hetu, and the press main
+  // heard in the trusted window just before a call. first names the request that came first in line, null for none,
+  // which forgets the presses no call took
+  windows?: { serve: Served, takePress: (caller: Caller) => Press | null, first: (request: string | null) => void }
   // The log failed while hetu ran, for the runtime to quit and start hetu again
   onFailure?: (failure: Failure) => void
-  // How long a request must be first in line before its Confirm counts, the input delay unless a test names another
+  // How long a request must have been seen before its Confirm counts, FIRST_IN_LINE_MS unless a test names another
   confirmDelayMs?: number
   // The OS's bin, for the luoshu's remove
   trash?: (absolute: string) => Promise<void>
@@ -136,7 +136,7 @@ export function wireCore(options: WireOptions): { pluginsManager: PluginsManager
   const router = new Router(routerOptions(modules, {
     recording,
     gateTime: gateActions.time,
-    ...(windows !== undefined ? { armed: windows.armed, takePress: windows.takePress } : {}),
+    ...(windows !== undefined ? { takePress: windows.takePress } : {}),
     appliesUnasked: () => parts.pluginsManager?.appliesUnasked() ?? true,
     ...(options.guardsFor !== undefined ? { guardsFor: options.guardsFor } : {}),
     ...(options.debug !== undefined ? { debug: options.debug } : {}),

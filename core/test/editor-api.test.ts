@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
-  editorVerbs, lineStyles, mark, markStyles, MAX_BINDINGS, MAX_MARKS, parseBridgeCall, refused, reply, verbNeeds,
+  editorVerbs, lineStyles, mark, markStyles, MAX_BINDINGS, MAX_MARKS, refused, reply, verbNeeds,
 } from '../api/editor.ts'
+import { parseDrawerCall } from '../api/ui.ts'
 
 const call = (verb: string, args: unknown, id = 1) => JSON.stringify({ v: 1, kind: 'call', id, verb, args })
 
@@ -84,17 +85,17 @@ describe('a mark', () => {
 
 describe('a call on the bridge', () => {
   it('reads each verb with its args', () => {
-    expect(parseBridgeCall(call('editor.instances', undefined))).toEqual({ v: 1, kind: 'call', id: 1, verb: 'editor.instances' })
-    expect(parseBridgeCall(call('editor.read', { instance: 'n1' }))?.verb).toBe('editor.read')
+    expect(parseDrawerCall(call('editor.instances', undefined))).toEqual({ v: 1, kind: 'call', id: 1, verb: 'editor.instances' })
+    expect(parseDrawerCall(call('editor.read', { instance: 'n1' }))?.verb).toBe('editor.read')
     const marks = [{ kind: 'hide', from: 0, to: 2 }]
-    expect(parseBridgeCall(call('editor.decorate', { instance: 'n1', version: 3, set: 'spelling', marks }))?.args)
+    expect(parseDrawerCall(call('editor.decorate', { instance: 'n1', version: 3, set: 'spelling', marks }))?.args)
       .toEqual({ instance: 'n1', version: 3, set: 'spelling', marks })
-    expect(parseBridgeCall(call('editor.edit', { instance: 'n1', version: 0, changes: [3, [0, 'x'], 2, [1]] }))?.verb).toBe('editor.edit')
-    expect(parseBridgeCall(call('editor.edit', { instance: 'n1', version: 0, changes: [3], selection: { anchor: 3, head: 3 } }))?.args)
+    expect(parseDrawerCall(call('editor.edit', { instance: 'n1', version: 0, changes: [3, [0, 'x'], 2, [1]] }))?.verb).toBe('editor.edit')
+    expect(parseDrawerCall(call('editor.edit', { instance: 'n1', version: 0, changes: [3], selection: { anchor: 3, head: 3 } }))?.args)
       .toEqual({ instance: 'n1', version: 0, changes: [3], selection: { anchor: 3, head: 3 } })
-    expect(parseBridgeCall(call('editor.bind', { bindings: [{ key: 'Mod-Shift-k', command: 'kill' }] }))?.verb).toBe('editor.bind')
-    expect(parseBridgeCall(call('editor.keystream', { on: true }))?.verb).toBe('editor.keystream')
-    expect(parseBridgeCall(call('editor.viewports', { on: false }))?.args).toEqual({ on: false })
+    expect(parseDrawerCall(call('editor.bind', { bindings: [{ key: 'Mod-Shift-k', command: 'kill' }] }))?.verb).toBe('editor.bind')
+    expect(parseDrawerCall(call('editor.keystream', { on: true }))?.verb).toBe('editor.keystream')
+    expect(parseDrawerCall(call('editor.viewports', { on: false }))?.args).toEqual({ on: false })
   })
 
   it.each(['Alt-ArrowUp', 'Alt-Enter', 'Shift-Alt-F2', 'Ctrl-Alt-Delete', 'Mod-Alt-k', 'Alt-Mod-@', 'Mod-Alt-Shift-1', 'Meta-Alt-k', 'Ctrl-k', 'Ctrl--'])('reads a binding on %s', key => {
@@ -104,7 +105,7 @@ describe('a call on the bridge', () => {
   it.each([
     ['text that is no JSON', '{'],
     ['a __proto__ key', '{"v":1,"kind":"call","id":1,"verb":"editor.read","args":{"instance":"n1","__proto__":{"x":1}}}'],
-    ['an unknown verb', call('editor.open', { path: 'a.md' })],
+    ['an unknown verb', call('editor.nope', { path: 'a.md' })],
     ['a core action', call('core.status', undefined)],
     ['an id of 0', call('editor.read', { instance: 'n1' }, 0)],
     ['an instance id outside the grammar', call('editor.read', { instance: '../a' })],
@@ -126,7 +127,7 @@ describe('a call on the bridge', () => {
     ['a viewport switch that is no boolean', call('editor.viewports', { on: 1 })],
     ['a viewport switch naming a note', call('editor.viewports', { on: true, instance: 'n1' })],
   ])('answers null for %s', (_name, text) => {
-    expect(parseBridgeCall(text)).toBe(null)
+    expect(parseDrawerCall(text)).toBe(null)
   })
 })
 

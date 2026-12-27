@@ -36,9 +36,17 @@ export type Asks = { raise(ask: string, access: Access): string | AskRefusal }
 // provider's or the gate's text can name paths
 export type Debug = (entry: { plugin: string | null, caller: Caller, action: string, text: string }) => void
 
+// A press main heard in the trusted window, as it went down: the request first in line that was in view, null for none,
+// how long it had been seen by then and the page's number of the draw it was seen in
+export type Press = { readonly request: string | null, readonly seenMs: number, readonly draw: number }
+
+// A call as a part gets it, with the press the floor took for it, so whoever judges it judges that press however long
+// the call waits
+export type ServedCall = Call & { readonly press?: Press }
+
 // A part serving the namespaces the contract's namespace table gives it, handed in under the part's name. It answers
 // with its result or throws a refusal
-export type Served = (call: Call) => Promise<unknown>
+export type Served = (call: ServedCall) => Promise<unknown>
 
 // What the router offers the plugins manager, which calls it and is never called back but through what it handed in:
 // its table, the namespaces it serves, the prompt behind an ask and the listeners for what the ways in heard
@@ -83,12 +91,9 @@ export type RouterOptions = {
   // Recording, which takes each call's record, the router's own core records and log.segments and log.verify. null
   // records nothing and serves no log
   recording: Recording | null
-  // Whether the trusted window took input long enough to count a Confirm: past the input delay since it last showed or
-  // gained focus. The runtime keeps the times. With nothing to ask, no Confirm counts
-  armed?: (caller: Caller) => boolean
-  // Takes one press main let through to the trusted window just before, so one press counts for one call. With nothing
-  // to ask, no Confirm counts
-  takePress?: (caller: Caller) => boolean
+  // Takes the newest press main heard in the trusted window just before, one that went down past its input delay, so one
+  // press counts for one call. null for none. With nothing to ask, no Confirm counts
+  takePress?: (caller: Caller) => Press | null
   // Whether a request from the trusted window can apply with no Confirm. With nothing to ask, it can
   appliesUnasked?: () => boolean
   debug?: Debug

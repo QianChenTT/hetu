@@ -1,13 +1,13 @@
 // Showing a view: unfolded, its tab picked, or placed from the queue where it left or where a view of its kind arrives
-import type { Arrangement, Dropped, Fitted, Key, Node, Options, Place, Size, Waiting } from './types.ts'
-import { EDITOR } from './types.ts'
+import type { Arrangement, Dropped, Edge, Fitted, Key, Node, Options, Place, Size, Waiting } from './types.ts'
+import { EDITOR, sideOr } from './types.ts'
 import { AXIS, settle, without2 } from './drop.ts'
-import { beside, besideRoot, besideUp, has, join, pick, stamped, tabsOf, tidy, windowOf } from './tree.ts'
+import { beside, besideRoot, besideRun, besideUp, has, join, pathTo, pick, splitAt, stamped, tabsOf, tidy, windowOf, windowsOf } from './tree.ts'
 
 // Show a view where it was: a view queued for room has its leaf in the tree and needs only to rank first, so the
 // lowest ranked shown views give way. A view on the shelf goes where it left from when that is still in the tree, else where
 // the neighbours it waits for lead: each one that waits too hands on its own place, up to one that stands. With none it goes
-// where a view of its kind arrives (under the editor's own window when it declares a height, else a column at the edge). One
+// where a view of its side arrives (under the editor's own window, else a column at the edge). One
 // behind another tab is picked. Nothing the person didn't name is moved but the views sent to the queue, named in pushed.
 // With stamp false it comes by itself: it takes no shown view's place
 export function showView(arrangement: Arrangement, key: Key, fitted: Fitted, sizeOf: (key: Key) => Size, options: Options = {}): Dropped {
@@ -74,6 +74,10 @@ function spot(root: Node, shelf: readonly Waiting[], key: Key, sizeOf: (key: Key
   const places = placesOf(shelf)
   const own = places.get(key)
   let place = own
+  // The windows it stood along. When the one its place names left, another of them stands for it
+  const along = own === undefined || own.edge === 'tab' ? [] : shelf.find(w => w.key === key)?.was?.beside[ACROSS[own.edge]] ?? []
+  const other = own !== undefined && !has(root, own.near) ? along.find(each => has(root, each)) : undefined
+  if (own !== undefined && other !== undefined) place = { ...own, near: other }
   // Its neighbour waits too: the neighbour's own place, and so on to one that stands. Stored places may name each other
   const passed = new Set([key])
   while (place && !has(root, place.near) && !passed.has(place.near)) {
@@ -84,9 +88,26 @@ function spot(root: Node, shelf: readonly Waiting[], key: Key, sizeOf: (key: Key
   if (own && own.edge !== 'tab' && place?.edge === 'tab' && has(root, place.near)) place = { ...own, near: place.near }
   if (place && has(root, place.near)) {
     if (place.edge === 'tab') return join(root, place.near, [key], place.at, options.stamp === false ? undefined : key)
-    return besideUp(root, place.near, place.up ?? 0, key, AXIS[place.edge], place.edge === 'left' || place.edge === 'top')
+    return besidePlace(root, { ...place, edge: place.edge }, key, along)
   }
-  // A view that declares a height reads with the note: under the editor's own window only. Else it is a column at the edge
-  if (sizeOf(key).height !== undefined) return beside(root, EDITOR, key, 'column', false)
-  return besideRoot(root, key, (options.side ?? 'left') === 'left')
+  // Under the editor's own window only, or a column at the edge
+  const side = sideOr(options.side, sizeOf(key))
+  return side === 'under' ? beside(root, EDITOR, key, 'column', false) : besideRoot(root, key, side === 'left')
+}
+
+const ACROSS = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' } as const
+
+// Beside the window or the part a place names. As a view leaves from under a row of windows, the row can become one with what
+// stands beside it. Then the part a place names is only the windows the view stood along, or with those not known, the ones
+// from the named one up to the note, which a place not named by the note says the part never held
+function besidePlace(root: Node, { near, edge, up = 0 }: Place & { edge: Edge }, key: Key, along: readonly Key[]): Node {
+  const [axis, first] = [AXIS[edge], edge === 'left' || edge === 'top']
+  if (near !== EDITOR && up > 0) {
+    const known = along.some(each => each !== near && has(root, each)) || along.includes(near)
+    if (known) return besideRun(root, near, part => windowsOf(part).some(leaf => tabsOf(leaf).some(each => along.includes(each))), key, axis, first)
+    const path = pathTo(root, near)!
+    const part = splitAt(root, path.slice(0, Math.max(0, path.length - up)))
+    if (part !== null && has(part, EDITOR)) return besideRun(root, near, each => !has(each, EDITOR), key, axis, first, true)
+  }
+  return besideUp(root, near, up, key, axis, first)
 }

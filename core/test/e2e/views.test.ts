@@ -7,7 +7,7 @@ import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { DRAWN } from '../waits.ts'
-import { cleanup, editorPage, launch, logged, temp, tick, until, workersPage, openByHand, writeOpener, resize } from './helpers.ts'
+import { cleanup, editorPage, launch, logged, temp, tick, until, workersPage, openByHand, writeOpener, resize, noteTab, pickTab, slowReads, heldWrites, toMain } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -105,19 +105,6 @@ const shown = (editor: Page) => editor.locator('.editor:not([hidden]) .cm-conten
 // The fixture's buttons on screen
 const pressed = (editor: Page) => editor.locator('#editors .hetu-surface:not([hidden]) .hetu-button', { hasText: 'Press ' })
 
-// Drags a view's title over the note, so main shows the view
-async function toMain(editor: Page, title: string): Promise<void> {
-  const from = (await editor.locator('#editors .hetu-title', { hasText: title }).boundingBox())!
-  const over = (await shown(editor).boundingBox())!
-  await editor.mouse.move(from.x + 10, from.y + from.height / 2)
-  await editor.mouse.down()
-  await editor.mouse.move(over.x + over.width / 2, over.y + 40, { steps: 8 })
-  await until(async () => editor.locator('#drop-mark').isVisible())
-  await editor.mouse.move(over.x + over.width / 2, over.y + 60, { steps: 2 })
-  await editor.mouse.up()
-  await until(async () => (await editor.locator('.editor:not([hidden])').count()) === 0)
-}
-
 describe("hetu's layout", () => {
   it("draws the editor and a plugin's view, titled under the plugin's name", async () => {
     const { editor } = await started({ notes: { 'a.md': 'alpha' }, plugins: { board: { granted: viewer, manifest: { name: 'Boards', views: view('hetu') } } } })
@@ -127,7 +114,7 @@ describe("hetu's layout", () => {
     await until(async () => (await editor.locator('#editors .hetu-title', { hasText: 'board · Hetu' }).count()) === 1)
     await open(editor, 'a.md')
     await until(async () => (await shown(editor).innerText()) === 'alpha')
-    await until(async () => (await editor.locator('#editors .hetu-title', { hasText: 'a.md' }).count()) === 1)
+    await until(async () => (await noteTab(editor, 'a.md').count()) === 1)
   })
 
   it('moves a view dragged onto another column and keeps it there after a restart', async () => {
@@ -181,7 +168,7 @@ describe("hetu's layout", () => {
     await open(editor, 'b.md')
     const tabs = editor.locator('#editors .hetu-title[data-strip="tabs-main"]')
     await until(async () => (await tabs.count()) === 2)
-    expect(await tabs.allInnerTexts()).toEqual(['a.md', 'b.md'])
+    expect(await tabs.evaluateAll(all => all.map(each => (each as HTMLElement).title))).toEqual(['a.md', 'b.md'])
     const strip = editor.locator('#base [role="tablist"][aria-owns*="t-n1"]')
     expect(await strip.count()).toBe(1)
     const owned = (await strip.getAttribute('aria-owns'))!.split(' ')
@@ -190,7 +177,7 @@ describe("hetu's layout", () => {
     expect(await tabs.evaluateAll(all => all.map(each => (each as HTMLElement).tabIndex))).toEqual([-1, 0])
     await tabs.nth(1).focus()
     await editor.keyboard.press('ArrowLeft')
-    const focusedTab = () => editor.evaluate(() => document.activeElement?.textContent ?? '')
+    const focusedTab = () => editor.evaluate(() => (document.activeElement as HTMLElement | null)?.title ?? '')
     expect(await focusedTab()).toBe('a.md')
     // Moving focus picks nothing, the roving tab stop follows it
     expect(await editor.locator('#title').innerText()).toBe('b.md')
@@ -206,10 +193,10 @@ describe("hetu's layout", () => {
     await until(async () => (await editor.locator('#title').innerText()) === 'a.md')
     expect(await tabs.evaluateAll(all => all.map(each => each.getAttribute('aria-selected')))).toEqual(['true', 'false'])
     // A click picks a tab and leaves focus off the title, for the note to take
-    await editor.locator('#editors .hetu-title', { hasText: 'b.md' }).click()
+    await pickTab(editor, 'b.md')
     await until(async () => (await editor.locator('#title').innerText()) === 'b.md')
     expect(await editor.evaluate(() => document.activeElement?.classList.contains('hetu-title'))).toBe(false)
-    await editor.locator('#editors .hetu-title', { hasText: 'b.md' }).focus()
+    await noteTab(editor, 'b.md').focus()
     await editor.keyboard.press('Space')
     await until(async () => (await editor.locator('#title').innerText()) === 'b.md')
   })
@@ -274,15 +261,15 @@ describe("hetu's layout", () => {
       await editor.mouse.up()
     }
     await resize(app, editor, 1100)
-    await drawn(240, 612, 240)
+    await drawn(240, 602, 240)
     // 733 px of page: both narrow together
     await resize(app, editor, 733)
-    await drawn(202.5, 320, 202.5)
+    await drawn(197.5, 320, 197.5)
     await resize(app, editor, 1100)
-    await drawn(240, 612, 240)
+    await drawn(240, 602, 240)
     // A drag while both are narrowed keeps the divider under the pointer, and letting go moves nothing
     await resize(app, editor, 733)
-    await drawn(202.5, 320, 202.5)
+    await drawn(197.5, 320, 197.5)
     const centre = async () => {
       const box = (await left!.boundingBox())!
       return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
@@ -309,43 +296,43 @@ describe("hetu's layout", () => {
       await editor.mouse.up()
     }
     await resize(app, editor, 1100)
-    await drawn(240, 612, 240)
+    await drawn(240, 602, 240)
     await resize(app, editor, 733)
-    await drawn(202.5, 320, 202.5)
+    await drawn(197.5, 320, 197.5)
     // A cancelled pointer, as an untrusted end of the press is read, puts the widths back and keeps nothing
     const from = await centre()
     await editor.mouse.move(from.x, from.y)
     await editor.mouse.down()
     await editor.mouse.move(from.x + 30, from.y, { steps: 3 })
-    await drawn(232, 320, 172)
+    await drawn(227, 320, 167)
     await editor.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel')))
-    await drawn(202.5, 320, 202.5)
+    await drawn(197.5, 320, 197.5)
     await editor.mouse.up()
     await resize(app, editor, 1100)
-    await drawn(240, 612, 240)
+    await drawn(240, 602, 240)
     await resize(app, editor, 733)
-    await drawn(202.5, 320, 202.5)
+    await drawn(197.5, 320, 197.5)
     // Back where it was pressed, the pushed side has its set width again
     await press(-30, 30, 0)
     await resize(app, editor, 1100)
-    await drawn(240, 612, 240)
+    await drawn(240, 602, 240)
     // A narrowing drag sets the dragged side alone
     await resize(app, editor, 733)
     await press(-30)
     await resize(app, editor, 1100)
-    await drawn(178, 674, 240)
-    await drag('left', 62)
-    await drawn(240, 612, 240)
+    await drawn(177, 665, 240)
+    await drag('left', 63)
+    await drawn(240, 602, 240)
     // A widening drag past the room sets both sides to what they are drawn at
     await resize(app, editor, 733)
     await press(30)
     await resize(app, editor, 1100)
-    await drawn(232, 688, 172)
-    await drag('right', -68)
-    await drag('left', 8)
-    await drawn(240, 612, 240)
+    await drawn(227, 688, 167)
+    await drag('right', -73)
+    await drag('left', 13)
+    await drawn(240, 602, 240)
     await resize(app, editor, 733)
-    await drawn(202.5, 320, 202.5)
+    await drawn(197.5, 320, 197.5)
     // A press that jitters 1 px and comes back keeps both set widths
     const still = await centre()
     await editor.mouse.move(still.x, still.y)
@@ -354,50 +341,50 @@ describe("hetu's layout", () => {
     await editor.mouse.move(still.x, still.y)
     await editor.mouse.up()
     await resize(app, editor, 1100)
-    await drawn(240, 612, 240)
+    await drawn(240, 602, 240)
     // The arrow keys move the divider by their step while narrowed, and it announces a whole number
     await resize(app, editor, 733)
-    await drawn(202.5, 320, 202.5)
+    await drawn(197.5, 320, 197.5)
     await left!.focus()
     await editor.keyboard.press('ArrowLeft')
-    await drawn(182.5, 320, 222.5)
+    await drawn(177.5, 320, 217.5)
     // The sides are drawn as the key is heard and the number is written with the next frame
-    await until(async () => /^18[23]$/.test((await left!.getAttribute('aria-valuenow'))!), 'the left divider to announce 182 or 183')
+    await until(async () => /^17[78]$/.test((await left!.getAttribute('aria-valuenow'))!), 'the left divider to announce 177 or 178')
     await editor.keyboard.press('ArrowRight')
-    await drawn(202.5, 320, 202.5)
+    await drawn(197.5, 320, 197.5)
     await resize(app, editor, 1100)
-    await drawn(240, 612, 240)
+    await drawn(240, 602, 240)
     // The opposite arrow gives the pushed side its set width back
     await resize(app, editor, 733)
-    await drawn(202.5, 320, 202.5)
+    await drawn(197.5, 320, 197.5)
     await editor.keyboard.press('ArrowRight')
-    await until(async () => Math.abs((await widths())[0]! - 222) <= 1.5 && Math.abs((await widths())[2]! - 182) <= 1.5, 'the right side pushed')
+    await until(async () => Math.abs((await widths())[0]! - 217) <= 1.5 && Math.abs((await widths())[2]! - 177) <= 1.5, 'the right side pushed')
     await editor.keyboard.press('ArrowLeft')
-    await drawn(202.5, 320, 202.5)
+    await drawn(197.5, 320, 197.5)
     await resize(app, editor, 1100)
-    await drawn(240, 612, 240)
+    await drawn(240, 602, 240)
     // The same page at zoom 1.5
     await zoom(1.5)
-    await drawn(202.5, 320, 202.5)
+    await drawn(197.5, 320, 197.5)
     await zoom(1)
-    await drawn(240, 612, 240)
+    await drawn(240, 602, 240)
     // One side reaches its least width while the other goes on
     await drag('left', 60)
     await drag('right', 70)
-    await drawn(300, 622, 170)
+    await drawn(300, 612, 170)
     await resize(app, editor, 733)
-    await drawn(245, 320, 160)
+    await drawn(235, 320, 160)
     // A press on a divider keeps both set widths
     await drag('left', 0)
     await resize(app, editor, 1100)
-    await drawn(300, 622, 170)
+    await drawn(300, 612, 170)
     // A drag while narrowed sets the side it moved and leaves the other's set width
     await resize(app, editor, 733)
-    await drawn(245, 320, 160)
+    await drawn(235, 320, 160)
     await drag('left', -45)
-    await drawn(200, 355, 170)
+    await drawn(190, 355, 170)
     await resize(app, editor, 1100)
-    await drawn(200, 722, 170)
+    await drawn(190, 722, 170)
   })
 
   // The bottom panel drew its border outside the size the split set, so a step taken from the drawn size was 19 px one
@@ -503,7 +490,7 @@ describe("hetu's layout", () => {
     // alpha ranks above beta by name, so beta's side folds to a rail and its view goes
     await until(async () => (await pressed(editor).allInnerTexts()).join() === 'Press alpha')
     await editor.locator('#views').click()
-    await editor.locator('#menu li[data-view="board/beta"] .menu-star').click()
+    await editor.locator('#menu li[data-view="board/beta"] .menu-keep').click()
     await editor.locator('#menu-close').click()
     await until(async () => (await pressed(editor).allInnerTexts()).join() === 'Press beta')
   })
@@ -537,7 +524,7 @@ describe('dragging a view', () => {
     await editor.mouse.down()
     await editor.mouse.move(from.x + 400, from.y + 200, { steps: 8 })
     await until(async () => editor.locator('#drop-zones').isVisible())
-    expect((await editor.locator('#drop-zones .drop-zone span').allInnerTexts()).sort()).toEqual(['bottom', 'left', 'main', 'right'])
+    expect((await editor.locator('#drop-zones .drop-zone span').allInnerTexts()).sort()).toEqual(['BOTTOM', 'LEFT', 'MAIN', 'RIGHT'])
     // A name at the stage's right edge shows to the left of it, whole and inside the window
     const name = (await editor.locator('#drop-zones .drop-zone span', { hasText: 'right' }).boundingBox())!
     const inner = await editor.evaluate(() => window.innerWidth)
@@ -589,13 +576,14 @@ describe('a theme whose editor colors are too close to read', () => {
     const { editor } = await started({ notes: { 'a.md': 'readable' }, plugins: { dusk: { granted: [], manifest: { theme } } } })
     await open(editor, 'a.md')
     await editor.locator('#views').click()
-    await editor.locator('#menu select').first().selectOption('dusk')
+    // The first radio of the themes is hetu's own
+    await editor.locator('#menu [role="radiogroup"][aria-label="Theme"] [role="radio"]').nth(1).click()
     await until(async () => (await editor.locator('#menu .menu-note').allInnerTexts()).some(text => text.includes('too close to read')))
     const colors = await shown(editor).evaluate(element => {
       const style = getComputedStyle(element.closest('.cm-editor') as Element)
       return { fg: style.color, bg: style.backgroundColor }
     })
-    expect(colors).toEqual({ fg: 'rgb(31, 31, 31)', bg: 'rgb(255, 255, 255)' })
+    expect(colors).toEqual({ fg: 'rgb(255, 255, 255)', bg: 'rgb(0, 0, 0)' })
     // The rest of the theme applies to the base layer
     expect(await editor.locator('#base').evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(32, 32, 32)')
   })
@@ -612,7 +600,7 @@ describe('the real text', () => {
     await editor.keyboard.press('ControlOrMeta+/')
     await until(async () => editor.locator('#raw').isVisible())
     expect(await editor.locator('#raw-text').innerText()).toBe('**hidden** markers')
-    expect(await editor.locator('#raw-label').innerText()).toBe('Real text')
+    expect(await editor.locator('#raw-label').innerText()).toBe('REAL TEXT')
     const rawBox = (await editor.locator('#raw').boundingBox())!
     for (const side of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(rawBox[side] - editorBox[side])).toBeLessThan(2)
     const top = (selector: string) => editor.locator(selector).evaluate(element => {
@@ -745,9 +733,307 @@ describe('images in a view', () => {
   })
 })
 
+describe('note tabs past the room of their strip', () => {
+  it('stand behind +n, which Tab reaches from the current tab and whose list the keys walk, pick from and close, as a press outside does', async () => {
+    const names = Array.from({ length: 8 }, (_, at) => `a note with a long name ${at}.md`)
+    const { editor } = await started({ notes: Object.fromEntries(names.map(name => [name, name])) })
+    for (const name of names) await open(editor, name)
+    const more = editor.locator('#editors .tab-more')
+    const list = editor.locator('#tab-more-list')
+    await until(async () => (await more.count()) === 1)
+    // +n stands before the last note's tab is laid
+    await until(async () => noteTab(editor, names[7]!).isVisible(), 'the last note\'s tab')
+    expect(await noteTab(editor, names[0]!).isVisible()).toBe(false)
+    await noteTab(editor, names[7]!).focus()
+    await editor.keyboard.press('Tab')
+    expect(await more.evaluate(element => element === document.activeElement)).toBe(true)
+    await editor.keyboard.press('Enter')
+    await until(async () => (await list.locator('[role="menuitem"]').count()) > 0)
+    await editor.keyboard.press('Escape')
+    await until(async () => (await list.count()) === 0)
+    await until(async () => more.evaluate(element => element === document.activeElement))
+    await editor.keyboard.press('Enter')
+    await editor.keyboard.press('ArrowDown')
+    await editor.keyboard.press('Home')
+    await editor.keyboard.press('Enter')
+    await until(async () => (await editor.locator('#title').innerText()) === names[0])
+    expect(await list.count()).toBe(0)
+    expect(await noteTab(editor, names[0]!).isVisible()).toBe(true)
+    await more.click()
+    await until(async () => (await list.count()) === 1)
+    await editor.locator('.editor:not([hidden]) .cm-content').click()
+    await until(async () => (await list.count()) === 0)
+  })
+
+  const eight = Array.from({ length: 8 }, (_, at) => `a note with a long name ${at}.md`)
+  const inBody = (editor: Page) => editor.evaluate(() => (document.activeElement as HTMLElement).title || document.activeElement!.className || document.activeElement!.tagName)
+  const rows = (editor: Page) => editor.locator('#tab-more-list [role="menuitem"]')
+  const focusedRow = (editor: Page) => editor.evaluate(() => (document.activeElement as HTMLElement).dataset.of ?? null)
+
+  // Eight notes open in a window too narrow for their tabs, the one named current
+  async function crowded(current: number, setup: Setup = {}) {
+    const made = await started({ ...setup, notes: { ...Object.fromEntries(eight.map(name => [name, name])), ...setup.notes } })
+    await resize(made.app, made.editor, 1100)
+    for (const name of eight) await open(made.editor, name)
+    await open(made.editor, eight[current]!)
+    const more = made.editor.locator('#editors .tab-more')
+    await until(async () => (await more.count()) === 1)
+    return { ...made, more, list: made.editor.locator('#tab-more-list') }
+  }
+
+  it('hands no key pressed in the list to a plugin\'s binding', async () => {
+    const granted: Capability[] = [{ type: 'ui.view' }, { type: 'ui.command' }]
+    const { app, editor, more, list } = await crowded(7, { plugins: { quick: { granted, manifest: { views: view('list') } } } })
+    const worker = await pluginWorker(app, 'quick')
+    await drive(worker, async scope => {
+      const on = (scope.ctx.editor.on as unknown as (topic: string, listener: (event: { topic: string }) => void) => void).bind(scope.ctx.editor)
+      on('command', event => scope.heard.push(event))
+      await scope.ctx.editor.bind!([{ key: 'Mod-p', command: 'inside' }, { key: 'Mod-j', command: 'outside' }])
+    })
+    const commands = async () => (await heard(worker)).flatMap(event => event.topic === 'editor.command' ? [(event as unknown as { command: string }).command] : [])
+    await more.click()
+    await until(async () => (await focusedRow(editor)) !== null)
+    await editor.keyboard.press('ControlOrMeta+p')
+    // Another key on a button outside the list reaches the plugin, which hears its keys in their order
+    await editor.keyboard.press('Escape')
+    await until(async () => (await list.count()) === 0)
+    await editor.locator('#views').focus()
+    await editor.keyboard.press('ControlOrMeta+j')
+    await until(async () => (await commands()).includes('outside'))
+    expect(await commands()).toEqual(['outside'])
+  })
+
+  it('types nothing into a note picked by an Enter still held, from the list or on its tab', async () => {
+    const { editor, more, list } = await crowded(7)
+    const focused = () => editor.evaluate(() => document.activeElement?.closest('.editor:not([hidden])') != null)
+    await more.focus()
+    await editor.keyboard.press('ArrowDown')
+    await until(async () => (await focusedRow(editor)) !== null)
+    const picks = [
+      async () => editor.keyboard.down('Enter'),
+      async () => {
+        await editor.locator('#editors [data-hetu-tab^="n"][aria-selected="false"]:not([hidden])').first().focus()
+        await editor.keyboard.down('Enter')
+      },
+    ]
+    for (const pick of picks) {
+      const before = await editor.locator('#title').innerText()
+      await pick()
+      await until(async () => (await editor.locator('#title').innerText()) !== before)
+      await until(focused, 'focus in the note picked')
+      // Each down while the key is down repeats
+      for (let repeat = 0; repeat < 3; repeat++) await editor.keyboard.down('Enter')
+      await editor.keyboard.up('Enter')
+      expect(await list.count()).toBe(0)
+      const note = await editor.locator('#title').innerText()
+      // The next key is the note's again
+      await editor.keyboard.type('x')
+      await until(async () => (await shown(editor).innerText()) === `x${note}`, 'the letter alone typed into the note')
+    }
+  })
+
+  it('leave a note dropped on the editor its focus, though a tab lost its own to +n while the note was read', async () => {
+    const names = eight.slice(0, 4)
+    const { app, editor } = await started({ notes: Object.fromEntries([...names, 'slow.md'].map(name => [name, name])) })
+    await resize(app, editor, 1600)
+    for (const name of names) await open(editor, name)
+    const from = (await editor.locator('#editors').getByRole('button', { name: 'slow.md', exact: true }).boundingBox())!
+    const over = (await shown(editor).boundingBox())!
+    await slowReads(app, 2000)
+    await editor.mouse.move(from.x + 10, from.y + from.height / 2)
+    await editor.mouse.down()
+    await editor.mouse.move(over.x + over.width / 2, over.y + 60, { steps: 8 })
+    await until(async () => editor.locator('#drop-mark').isVisible())
+    await noteTab(editor, names[0]!).focus()
+    await editor.mouse.up()
+    await resize(app, editor, 800)
+    await until(async () => (await inBody(editor)) === names[3], 'focus on the current tab, its own tab behind +n')
+    await until(async () => (await editor.locator('#title').innerText()) === 'slow.md')
+    await until(async () => editor.evaluate(() => document.activeElement?.closest('.editor:not([hidden])') != null), 'focus in the note dropped')
+  })
+
+  it('leave a note dropped on the editor its focus, though a note closed by Ctrl+W once its save landed, while the note was read', async () => {
+    const names = eight.slice(0, 4)
+    const { app, editor, folder } = await started({ notes: Object.fromEntries([...names, 'slow.md'].map(name => [name, name])) })
+    await resize(app, editor, 1600)
+    for (const name of names) await open(editor, name)
+    const from = (await editor.locator('#editors').getByRole('button', { name: 'slow.md', exact: true }).boundingBox())!
+    const over = (await shown(editor).boundingBox())!
+    // The dropped note's read alone, so the save lands while it is under way
+    await slowReads(app, 2000, 'slow.md')
+    const land = await heldWrites(app, folder)
+    await editor.mouse.move(from.x + 10, from.y + from.height / 2)
+    await editor.mouse.down()
+    await editor.mouse.move(over.x + over.width / 2, over.y + 60, { steps: 8 })
+    await until(async () => editor.locator('#drop-mark').isVisible())
+    await shown(editor).focus()
+    await editor.keyboard.type('typed ')
+    await editor.keyboard.press('ControlOrMeta+s')
+    await editor.keyboard.press('ControlOrMeta+w')
+    await editor.mouse.up()
+    expect(await noteTab(editor, names[3]!).count(), 'the close waits on its save').toBe(1)
+    await land()
+    await until(async () => (await noteTab(editor, names[3]!).count()) === 0, 'the note closed')
+    expect(await editor.locator('#title').innerText(), 'the dropped note still on its way').not.toBe('slow.md')
+    await until(async () => (await editor.locator('#title').innerText()) === 'slow.md')
+    await until(async () => editor.evaluate(() => document.activeElement?.closest('.editor:not([hidden])') != null), 'focus in the note dropped')
+  })
+
+  it('ends a view\'s long row in the list with …, its owner\'s id whole', async () => {
+    // The longest title a view may have
+    const views = { long: { title: 'about the board '.repeat(4).trim().padEnd(64, '.'), kind: 'view' } }
+    const { editor } = await crowded(7, { plugins: { board: { granted: viewer, manifest: { views } } } })
+    await until(async () => (await editor.locator('#editors .hetu-title', { hasText: 'board ·' }).count()) > 0)
+    // Into main among the notes, where a view may go behind +n
+    await toMain(editor, 'board ·')
+    await noteTab(editor, eight[7]!).click()
+    const row = rows(editor).filter({ hasText: 'board ·' })
+    await editor.locator('#editors .tab-more').click()
+    await until(async () => (await row.count()) > 0)
+    const drawn = await row.first().evaluate(element => {
+      const name = element.querySelector<HTMLElement>('.tab-viewname')!
+      const range = document.createRange()
+      range.setStart(name.firstChild!, 0)
+      range.setEnd(name.firstChild!, 'board'.length)
+      const [at, id] = [name.getBoundingClientRect(), range.getBoundingClientRect()]
+      const list = document.getElementById('tab-more-list')!
+      return { cut: name.scrollWidth > name.clientWidth, ends: getComputedStyle(name).textOverflow, whole: id.left >= at.left && id.right <= at.right, sideways: list.scrollWidth > list.clientWidth }
+    })
+    expect(drawn).toEqual({ cut: true, ends: 'ellipsis', whole: true, sideways: false })
+  })
+
+  it('closes the list as a slow open shows its note, so no key is typed under the list', async () => {
+    const { app, editor, more, list } = await crowded(7, { notes: { 'slow.md': 'slow' } })
+    await slowReads(app, 2000)
+    await editor.locator('#editors').getByRole('button', { name: 'slow.md', exact: true }).click()
+    await more.click()
+    await until(async () => (await list.count()) === 1)
+    await until(async () => (await editor.locator('#title').innerText()) === 'slow.md')
+    expect(await list.count()).toBe(0)
+  })
+
+  it('doesn\'t open the list again for an Enter still held on the button', async () => {
+    const { editor, more, list } = await crowded(7)
+    await more.focus()
+    await editor.keyboard.down('Enter')
+    await until(async () => (await list.count()) === 1)
+    await editor.keyboard.press('Escape')
+    await until(async () => more.evaluate(element => element === document.activeElement))
+    // The key is still down, so this one repeats
+    await editor.keyboard.down('Enter')
+    // A press opens the list at once, so 100 ms with no list is one that was never opened
+    await tick(100)
+    expect(await list.count()).toBe(0)
+    await editor.keyboard.up('Enter')
+  })
+
+  it('moves focus to the current tab from a tab or a +n button that goes away, never to the page', async () => {
+    const names = eight.slice(0, 4)
+    const { app, editor } = await started({ notes: Object.fromEntries(names.map(name => [name, name])) })
+    await resize(app, editor, 1600)
+    for (const name of names) await open(editor, name)
+    const more = editor.locator('#editors .tab-more')
+    await until(async () => (await more.count()) === 0)
+    await noteTab(editor, names[0]!).focus()
+    await resize(app, editor, 800)
+    await until(async () => (await more.count()) === 1)
+    await until(async () => !(await noteTab(editor, names[0]!).isVisible()))
+    await until(async () => (await inBody(editor)) === names[3], 'focus on the current tab, its own tab behind +n')
+    await more.focus()
+    await resize(app, editor, 1600)
+    await until(async () => (await more.count()) === 0)
+    await until(async () => (await inBody(editor)) === names[3], 'focus on the current tab, the button gone')
+  })
+
+  it('keeps focus on the same note\'s row as the window narrows and notes change under the open list', async () => {
+    const granted: Capability[] = [...viewer, { type: 'luoshu.read', paths: ['**'] }, { type: 'ui.edit', paths: ['**'] }]
+    const { app, editor, more, list } = await crowded(0, { notes: { 'later.md': 'later' }, plugins: { rows: { granted, manifest: { views: view('rows') } } } })
+    const worker = await pluginWorker(app, 'rows')
+    await more.click()
+    await until(async () => (await focusedRow(editor)) !== null)
+    const at = await focusedRow(editor)
+    const count = await rows(editor).count()
+    await resize(app, editor, 800)
+    await until(async () => (await rows(editor).count()) > count)
+    expect(await focusedRow(editor)).toBe(at)
+    // A note behind +n is edited and another opens behind the current one
+    await drive(worker, async scope => {
+      const open = await scope.ctx.editor.instances!() as { instance: string, version: number, path: string }[]
+      const last = open.find(each => each.path.endsWith('7.md'))!
+      // The note's text is its file name, 28 long
+      await scope.ctx.editor.edit!(last.instance, last.version, [[0, 'x'], 28])
+      await scope.ctx.editor.open!('later.md')
+    })
+    await until(async () => (await rows(editor).filter({ hasText: 'later' }).count()) === 1)
+    await until(async () => (await rows(editor).filter({ hasText: 'name 7' }).locator('.tab-unsaved').count()) === 1)
+    expect(await focusedRow(editor)).toBe(at)
+    expect(await list.count()).toBe(1)
+  })
+
+  it('closes the list at a press in a plugin\'s frame', async () => {
+    const plugins = {
+      board: {
+        granted: viewer, files: { 'board.html': '<!doctype html><p>frame</p>' },
+        manifest: { entries: { worker: 'worker.js', frames: { board: 'board.html' } }, views: { board: { title: 'Board', kind: 'view', frame: 'board' } } },
+      },
+    }
+    const { editor, more, list } = await crowded(7, { plugins })
+    const frame = editor.locator('#editors iframe')
+    await until(async () => frame.isVisible())
+    await more.click()
+    await until(async () => (await list.count()) === 1)
+    await frame.click()
+    await until(async () => (await list.count()) === 0)
+  })
+
+  it('keeps a long name\'s status word in sight in the list', async () => {
+    const long = `${'a very long name '.repeat(12)}.md`
+    const { app, editor } = await started({ notes: { [long]: 'long', ...Object.fromEntries(eight.map(name => [name, name])) } })
+    await resize(app, editor, 1100)
+    await open(editor, long)
+    await editor.keyboard.type('x')
+    for (const name of eight) await open(editor, name)
+    await editor.locator('#editors .tab-more').click()
+    const row = rows(editor).filter({ hasText: 'a very long name' })
+    const mark = (await row.locator('.tab-mark').boundingBox())!
+    const box = (await editor.locator('#tab-more-list').boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(1100)
+    expect(mark.x + mark.width).toBeLessThanOrEqual(box.x + box.width)
+  })
+
+  it('keeps a name whole and lets its folder give way, two notes sharing a file name', async () => {
+    const paths = ['Meeting notes for the client/Plan of the quarter.md', 'Weekly review of everything/Plan of the quarter.md']
+    const { app, editor, folder } = await started({})
+    for (const each of paths) {
+      await mkdir(path.join(folder, path.dirname(each)))
+      await writeFile(path.join(folder, each), each)
+    }
+    await resize(app, editor, 900)
+    for (const each of paths) await open(editor, each)
+    const measured = () => editor.locator('[data-hetu-tab^="n"]:not([hidden])').evaluateAll(tabs => tabs.map(tab => {
+      const cut = (part: string) => tab.querySelector(part)!.scrollWidth > tab.querySelector(part)!.clientWidth
+      return { name: tab.querySelector('.tab-name')!.textContent, nameClipped: cut('.tab-name'), folderClipped: cut('.tab-folder') }
+    }))
+    await until(async () => (await measured()).some(each => each.folderClipped), 'a folder giving way')
+    const picture = process.env.HETU_TAB_PICTURE
+    if (picture !== undefined) await editor.screenshot({ path: picture })
+    for (const each of await measured()) expect(each).toMatchObject({ name: 'Plan of the quarter', nameClipped: false })
+  })
+
+  it('draws a mark that sets the direction of text as U+FFFD in the tab, as the window\'s title does', async () => {
+    const odd = 'a\u202eb.md'
+    const { editor } = await started({ notes: { [odd]: 'odd' } })
+    await open(editor, odd)
+    await until(async () => (await noteTab(editor, odd).count()) === 1)
+    expect(await noteTab(editor, odd).locator('.tab-name').textContent()).toBe('a\ufffdb')
+    await until(async () => (await editor.title()) === 'a\ufffdb - hetu')
+  })
+})
+
 describe('the current note', () => {
   const title = (editor: Page) => editor.locator('#title').innerText()
-  const tab = (editor: Page, name: string) => editor.locator('#editors .hetu-title', { hasText: name })
+  const tab = noteTab
   const bar = (editor: Page) => editor.locator('#note-bar')
   const shownIsCurrent = (editor: Page) => editor.locator('.editor:not([hidden])').evaluateAll(shown => shown.length === 1 && shown[0]!.hasAttribute('data-hetu-current') && document.querySelectorAll('[data-hetu-current]').length === 1)
   const focusedIn = (editor: Page) => editor.evaluate(() => document.activeElement?.closest('.editor')?.hasAttribute('data-hetu-current') ?? false)
@@ -761,7 +1047,7 @@ describe('the current note', () => {
     await writeFile(path.join(folder, 'b.md'), 'changed outside')
     await until(async () => bar(editor).isVisible())
 
-    await tab(editor, 'a.md').click()
+    await pickTab(editor, 'a.md')
     expect(await title(editor)).toBe('a.md')
     expect(await bar(editor).isVisible()).toBe(false)
     expect(await shown(editor).innerText()).toBe('alpha')
@@ -771,19 +1057,19 @@ describe('the current note', () => {
     await editor.keyboard.type('A')
     expect(await shown(editor).innerText()).toBe('Aalpha')
     await until(async () => (await title(editor)) === 'a.md (unsaved)')
-    await until(async () => (await tab(editor, 'a.md').innerText()) === 'a.md (unsaved)')
+    await until(async () => (await tab(editor, 'a.md').locator('.tab-unsaved').count()) === 1)
     await editor.keyboard.press('ControlOrMeta+s')
     await until(async () => (await title(editor)) === 'a.md')
     expect(await readFile(path.join(folder, 'a.md'), 'utf8')).toBe('Aalpha')
     expect(await readFile(path.join(folder, 'b.md'), 'utf8')).toBe('changed outside')
 
-    await tab(editor, 'b.md').click()
+    await pickTab(editor, 'b.md')
     expect(await title(editor)).toBe('b.md (unsaved)')
     expect(await bar(editor).isVisible()).toBe(true)
     expect(await shown(editor).innerText()).toBe('Bbeta')
     expect(await shownIsCurrent(editor)).toBe(true)
     // A press of its own tab again leaves the keys in it
-    await tab(editor, 'b.md').click()
+    await pickTab(editor, 'b.md')
     await editor.keyboard.type('C')
     expect(await shown(editor).innerText()).toBe('BCbeta')
   })
@@ -793,7 +1079,7 @@ describe('the current note', () => {
     await open(editor, 'a.md')
     await until(async () => (await pressed(editor).count()) === 1)
     await toMain(editor, 'board · Cards')
-    await tab(editor, 'a.md').click()
+    await pickTab(editor, 'a.md')
     expect(await title(editor)).toBe('a.md')
     expect(await shownIsCurrent(editor)).toBe(true)
     await editor.keyboard.type('A')
@@ -801,14 +1087,17 @@ describe('the current note', () => {
   })
 
   it('closes the layer over it as its tab is clicked, its own tab too, so the next key is seen', async () => {
-    const { editor } = await started({ notes: { 'a.md': 'alpha', 'b.md': 'beta' } })
-    await open(editor, 'a.md')
-    await open(editor, 'b.md')
-    for (const [layer, name, key] of [['raw', 'a.md', 'A'], ['menu', 'b.md', 'B'], ['raw', 'b.md', 'C']] as const) {
+    // A tab is as wide as its name, so the names are long enough for the second tab to reach past the menu
+    const [first, second] = ['a note with a long name.md', 'b note with a long name.md']
+    const { editor } = await started({ notes: { [first]: 'alpha', [second]: 'beta' } })
+    await open(editor, first)
+    await open(editor, second)
+    for (const [layer, name, key] of [['raw', first, 'A'], ['menu', second, 'B'], ['raw', second, 'C']] as const) {
       await editor.locator(layer === 'raw' ? '#raw-open' : '#views').click()
       expect(await editor.locator(`#${layer}`).isVisible()).toBe(true)
-      // The menu lies over the tabs' right end
-      await tab(editor, name).click({ position: { x: 5, y: 5 } })
+      // The menu lies under its button, over the left end of the tabs
+      const { width } = (await tab(editor, name).boundingBox())!
+      await tab(editor, name).click({ position: { x: width - 5, y: 5 } })
       expect(await editor.locator(`#${layer}`).isVisible()).toBe(false)
       expect(await focusedIn(editor)).toBe(true)
       await editor.keyboard.type(key)
@@ -819,7 +1108,7 @@ describe('the current note', () => {
 })
 
 describe('a note the human opens while main shows a view', () => {
-  const tab = (editor: Page, name: string) => editor.locator('#editors .hetu-title', { hasText: name })
+  const tab = noteTab
   const row = (editor: Page, name: string) => editor.locator('#editors .hetu-button', { hasText: 'Open ' + name })
   const inNote = (editor: Page) => editor.evaluate(() => document.activeElement?.closest('.editor[data-hetu-current]:not([hidden])') !== null)
 
@@ -856,7 +1145,7 @@ describe('a note the human opens while main shows a view', () => {
       await until(() => inNote(editor))
       expect(await shown(editor).innerText()).toContain(`text of ${name}`)
       await editor.keyboard.type('T')
-      await until(async () => (await tab(editor, name).innerText()) === `${name} (unsaved)`, `the tab ${name} to read "${name} (unsaved)"`)
+      await until(async () => (await tab(editor, name).locator('.tab-unsaved').count()) === 1, `the tab ${name} to read "${name} (unsaved)"`)
       await until(async () => (await shown(editor).innerText()).startsWith('T'))
       await editor.keyboard.press('ControlOrMeta+z')
     }
@@ -966,7 +1255,7 @@ describe('a note that can\'t be opened', () => {
     await row.click()
     await until(async () => (await title()) === failed)
     // A tab click on the note still in front is a note shown
-    await editor.locator('#editors .hetu-title', { hasText: 'a.md' }).click()
+    await pickTab(editor, 'a.md')
     await until(async () => (await title()) === 'a.md')
     await row.click()
     await until(async () => (await title()) === failed)
@@ -975,7 +1264,7 @@ describe('a note that can\'t be opened', () => {
       await scope.ctx.editor.edit!(open!.instance, open!.version, [[0, 'Plugin '], 5])
     })
     await until(async () => (await shown(editor).innerText()) === 'Plugin alpha')
-    await until(async () => (await editor.locator('#editors .hetu-title', { hasText: 'a.md' }).innerText()) === 'a.md (unsaved)')
+    await until(async () => (await noteTab(editor, 'a.md').locator('.tab-unsaved').count()) === 1)
     expect(await title()).toBe(failed)
     await shown(editor).click()
     await editor.keyboard.type('A')
@@ -1046,7 +1335,8 @@ describe('the page\'s own layers', () => {
 
   // A press goes to what is under it, and the keys after it to the note, but for a press that closed the menu
   it('close at a press outside of them, once at their own button, but for the real text, which stays', async () => {
-    const { editor } = await started({ notes: { 'a.md': 'alpha' }, plugins: { board: { granted: viewer, manifest: { views: view('cards') } } } })
+    // A plugin named after the opener has its view on the right side, clear of the menu, which lies over the left one
+    const { editor } = await started({ notes: { 'a.md': 'alpha' }, plugins: { pins: { granted: viewer, manifest: { views: view('cards') } } } })
     await open(editor, 'a.md')
     const field = editor.locator('#editors .hetu-surface:not([hidden]) .hetu-input')
     await until(async () => (await field.count()) === 1)
@@ -1113,7 +1403,7 @@ describe('the page\'s own layers', () => {
     await editor.locator('#views').click()
     await until(async () => (await inLayer(editor)) === 'menu', DRAWN)
     await editor.keyboard.press('ControlOrMeta+k')
-    for (const control of ['#menu-close', '#menu select']) {
+    for (const control of ['#menu-close', '#menu [role="radio"][aria-checked="true"]']) {
       await editor.locator(control).first().focus()
       await editor.keyboard.press('ControlOrMeta+k')
     }
@@ -1172,7 +1462,7 @@ describe('the page\'s own layers', () => {
     expect(await alert.innerText()).toBe('hetu couldn’t draw the Views menu. Your notes still work below. Save them, then quit and start hetu again')
     expect(await alert.isVisible()).toBe(true)
     expect(await menu(editor).count()).toBe(0)
-    expect(await editor.locator('#bar').getByRole('button').allInnerTexts()).toEqual(['Real text', 'Views', 'Plugins and security', ...(process.platform === 'darwin' ? [] : ['Minimize', 'Maximize', 'Close'])])
+    expect(await editor.locator('#bar').getByRole('button').allInnerTexts()).toEqual(['Real text', 'Views and look', 'Plugins and security…', ...(process.platform === 'darwin' ? [] : ['Minimize', 'Maximize', 'Close'])])
     await editor.locator('#raw-open').click()
     await until(async () => (await editor.locator('#raw-text').innerText()) === '1alpha', DRAWN)
     await editor.keyboard.press('Escape')
@@ -1244,5 +1534,47 @@ describe("the drawer's layout failing", () => {
     await resize(120)
     await until(async () => (await editor.locator('#base .hetu-plain').count()) === 0)
     await until(async () => (await shown(editor).innerText()) === 'beta')
+  })
+
+  // The layout's answer spoiled in the page: each slot it draws is taken out of its skeleton, so it names boxes it
+  // doesn't hold
+  it('leaves the plain layout while the layout names a box it doesn\'t hold, logs it and draws again once it holds them', async () => {
+    const { app, editor } = await started({ notes: { 'a.md': 'alpha' }, plugins: { board: { granted: viewer, manifest: { views: view('cards') } } } })
+    const logged: string[] = []
+    editor.on('console', message => {
+      if (message.type() === 'error') logged.push(message.text())
+    })
+    await open(editor, 'a.md')
+    await until(async () => (await shown(editor).innerText()) === 'alpha')
+    await until(async () => (await editor.locator('#base .hetu-slot').count()) > 0)
+    await editor.evaluate(() => {
+      const scope = window as unknown as { spoilLayout: boolean }
+      scope.spoilLayout = true
+      const spoil = () => {
+        if (scope.spoilLayout) for (const slot of document.querySelectorAll('#base .hetu-slot')) slot.remove()
+      }
+      new MutationObserver(spoil).observe(document.getElementById('base')!, { childList: true, subtree: true })
+      spoil()
+      window.dispatchEvent(new Event('resize'))
+    })
+    const plain = async () => (await editor.locator('#base .hetu-plain').count()) === 1
+    await until(plain, 'the plain layout to be drawn')
+    await until(() => logged.some(text => text.includes('the layout failed')))
+    // A page drawing the two in turn would log on and on, so 500 ms is given before the lines are counted
+    await tick(500)
+    expect(logged.filter(text => text.includes('the layout failed')).length).toBeLessThanOrEqual(2)
+    expect(await plain()).toBe(true)
+    expect(await shown(editor).innerText()).toBe('alpha')
+    await until(async () => (await editor.locator('#editors .hetu-surface:not([hidden])').count()) > 0)
+    await editor.evaluate(() => {
+      (window as unknown as { spoilLayout: boolean }).spoilLayout = false
+    })
+    await app.evaluate(({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows().find(each => each.webContents.getURL() === 'hetu://editor/')!
+      const [width, height] = window.getContentSize()
+      window.setContentSize(width! + 120, height!)
+    })
+    await until(async () => !(await plain()) && (await editor.locator('#base .hetu-slot').count()) > 0)
+    expect(await shown(editor).innerText()).toBe('alpha')
   })
 })

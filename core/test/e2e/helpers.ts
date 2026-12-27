@@ -9,6 +9,7 @@ import { defaultSwitches, StateStore, type Switches } from '../../backend/boot/s
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { quiet, standIns } from '../drive.ts'
 import { assertBuilt } from './built.ts'
+import { namePattern } from '../drawn-name.ts'
 import { pollUntil } from '../poll-until.ts'
 import { APP_STARTED, SETTLED, WINDOW_PAINTED } from '../waits.ts'
 
@@ -67,6 +68,21 @@ export async function writeOpener(dataDir: string): Promise<void> {
   await addPlugin(dataDir, OPENER_ID, { capabilities: granted, views: { notes: { title: 'Notes', kind: 'view' } } }, { 'worker.js': openerBuilt }, { granted })
 }
 
+// A note's tab, found by its note's path, which its title holds whole. Found only while the tab draws that note's name
+export const noteTab = (editor: Page, notePath: string) =>
+  editor.locator(`#editors [data-hetu-tab^="n"][title="${notePath}"]`).filter({ has: editor.locator('.tab-name', { hasText: namePattern(notePath) }) })
+
+// Picks a note's tab by a click on its name, as the word close at a tab's end closes it and is the middle of a short tab
+export const pickTab = (editor: Page, notePath: string) => noteTab(editor, notePath).locator('.tab-name').click()
+
+// Each note tab as its note's path, with (unsaved) where the tab says it. What the tab draws is added where that is no name of the path
+export async function noteTabTexts(editor: Page): Promise<string[]> {
+  const tabs = await editor.locator('[data-hetu-tab^="n"]').evaluateAll(found => found.map(tab => ({
+    path: (tab as HTMLElement).title, drawn: tab.querySelector('.tab-name')?.textContent ?? '', mark: tab.querySelector('.tab-mark')?.textContent,
+  })))
+  return tabs.map(({ path, drawn, mark }) => `${path}${namePattern(path).test(drawn) ? '' : ` [draws "${drawn}"]`}${mark === 'unsaved' ? ' (unsaved)' : ''}`)
+}
+
 // Opens a note through the opener's row, a click as the human makes, then waits for it in the bar
 export async function openByHand(editor: Page, name: string): Promise<void> {
   const row = editor.locator('#editors').getByRole('button', { name, exact: true })
@@ -77,8 +93,8 @@ export async function openByHand(editor: Page, name: string): Promise<void> {
 
 // A set-up hetu: an approved plugin holding nothing that answers the lifecycle and never draws. A plugin installed ends
 // the startup flow, so the trusted window opens only when asked. A plugin of a test that must not be waited on takes
-// this worker too: an empty worker never says ready, so the editor window comes only once the plugin's readyMs (10 s)
-// has run out, and no limit of waits.ts can divide that
+// this worker too: an empty worker never says ready, so hetu's start ends only once the plugin's readyMs has run out,
+// and no limit of waits.ts can divide that
 export const QUIET = `
 self.onmessage = event => {
   const port = event.ports[0]
@@ -259,15 +275,15 @@ export async function dataWith(workers: Record<string, string>, limits: Record<s
 }
 
 // Each read of a note takes ms longer from now on
-export const slowReads = (app: ElectronApplication, ms: number) => app.evaluate((_electron, wait) => {
+export const slowReads = (app: ElectronApplication, ms: number, ending = '.md') => app.evaluate((_electron, [wait, ending]) => {
   const files = process.getBuiltinModule('node:fs/promises') as unknown as { open: (...args: unknown[]) => Promise<unknown> }
   const open = files.open
   files.open = async (...args) => {
-    if (String(args[0]).endsWith('.md')) await new Promise(resolve => setTimeout(resolve, wait))
+    if (String(args[0]).endsWith(ending)) await new Promise(resolve => setTimeout(resolve, wait))
     return open(...args)
   }
   process.getBuiltinModule('node:module').syncBuiltinESMExports()
-}, ms)
+}, [ms, ending] as const)
 
 // Each write of a note takes ms longer from now on, held where main opens the file it writes the text into before the
 // rename. Only files in folder, so the drafts and the log are written as fast as ever
@@ -282,6 +298,34 @@ export const slowWrites = (app: ElectronApplication, folder: string, ms: number)
   }
   process.getBuiltinModule('node:module').syncBuiltinESMExports()
 }, [folder, ms] as const)
+
+// The next writes of a note held where slowWrites holds them, until the answer is called
+export async function heldWrites(app: ElectronApplication, folder: string): Promise<() => Promise<void>> {
+  await app.evaluate((_electron, folder) => {
+    const files = process.getBuiltinModule('node:fs/promises') as unknown as { open: (...args: unknown[]) => Promise<unknown> }
+    const { basename, dirname } = process.getBuiltinModule('node:path')
+    const open = files.open
+    const held = new Promise<void>(resolve => Object.assign(globalThis, { letWrites: resolve }))
+    files.open = async (...args) => {
+      if (args[1] === 'wx' && basename(dirname(String(args[0]))) === basename(folder)) await held
+      return open(...args)
+    }
+    process.getBuiltinModule('node:module').syncBuiltinESMExports()
+  }, folder)
+  return () => app.evaluate(() => (globalThis as unknown as { letWrites(): void }).letWrites())
+}
+
+// Tab in a note indents it, so the keyboard leaves one by Escape and then Tab. A Tab that stayed in the note fails here,
+// else a check that Tab reaches nothing it shouldn't would pass on a caret that never moved
+export async function tabOn(editor: Page): Promise<void> {
+  const note = await editor.evaluateHandle(() => document.activeElement?.closest('.cm-content') ?? null)
+  const inNote = () => note.evaluate(content => content !== null && content.contains(document.activeElement))
+  const from = await inNote()
+  if (from) await editor.keyboard.press('Escape')
+  await editor.keyboard.press('Tab')
+  if (from && await inNote()) throw new Error('Escape then Tab left focus in the note')
+  await note.dispose()
+}
 
 // A plugin's one worker, once its host page holds it
 export async function pluginWorker(app: ElectronApplication, id: string): Promise<Worker> {
@@ -337,4 +381,17 @@ export async function ready(
   await until(() => logged(dataDir, 'core.ready'))
   await pluginsStarted(dataDir, plugins)
   return { app, editor }
+}
+
+// Drags a view's title over the note, so main shows the view
+export async function toMain(editor: Page, title: string): Promise<void> {
+  const from = (await editor.locator('#editors .hetu-title', { hasText: title }).boundingBox())!
+  const over = (await editor.locator('.editor:not([hidden]) .cm-content').boundingBox())!
+  await editor.mouse.move(from.x + 10, from.y + from.height / 2)
+  await editor.mouse.down()
+  await editor.mouse.move(over.x + over.width / 2, over.y + 40, { steps: 8 })
+  await until(async () => editor.locator('#drop-mark').isVisible())
+  await editor.mouse.move(over.x + over.width / 2, over.y + 60, { steps: 2 })
+  await editor.mouse.up()
+  await until(async () => (await editor.locator('.editor:not([hidden])').count()) === 0)
 }

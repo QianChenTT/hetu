@@ -1,7 +1,7 @@
 // Showing a view: dropped from the queue onto a window, asked back, or arriving by itself
 import { describe, expect, it } from 'vitest'
 import { showView, drop, EDITOR, fit, leavesOf, pick, shelve, shelveWindow, windowOf } from './index.ts'
-import type { Arrangement, Dropped, Key } from './index.ts'
+import type { Arrangement, Dropped, Key, Size } from './index.ts'
 import { column, leaf, row, sizeOf, withRoot } from './fixture.ts'
 
 const NINE = { width: 900, height: 700 }
@@ -216,5 +216,26 @@ describe('a view arriving by itself leaves the note its reading size', () => {
     const done = ok(showView(one, 'search', fit(one, sizeOf, room), sizeOf, { keepNote: true }))
     expect(done.pushed).toEqual([])
     expect(fit(done.arrangement, sizeOf, room).windows.get(EDITOR)!.width).toBeGreaterThanOrEqual(640)
+  })
+})
+
+describe('the side a view first stands on', () => {
+  const alone = withRoot(leaf(EDITOR))
+  const room = { width: 1440, height: 900 }
+  const at = (size: Size, side?: 'left' | 'right' | 'under') => {
+    const of = (key: Key) => (key === 'new' ? size : sizeOf(key))
+    return ok(showView(alone, 'new', fit(alone, of, room), of, side === undefined ? {} : { side })).arrangement.root
+  }
+
+  it('is the one its manifest names, whatever height it declares', () => {
+    expect(at({ height: { preferred: 200 } }, 'right')).toEqual(row(leaf(EDITOR), leaf('new')))
+    expect(at({ height: { preferred: 200 } }, 'left')).toEqual(row(leaf('new'), leaf(EDITOR)))
+    expect(at({ width: { preferred: 200 } }, 'under')).toEqual(column(leaf(EDITOR), leaf('new')))
+  })
+
+  it('is under the note with none named and a height declared, which a height with nothing in it is not', () => {
+    expect(at({ height: { preferred: 200 } })).toEqual(column(leaf(EDITOR), leaf('new')))
+    expect(at({ height: {} })).toEqual(row(leaf('new'), leaf(EDITOR)))
+    expect(at({})).toEqual(row(leaf('new'), leaf(EDITOR)))
   })
 })

@@ -3,7 +3,8 @@ import { MAX_PAYLOAD, type Payload, type PayloadType } from '../../api/ui.ts'
 
 // The drawer runs every drag itself on pointer events, so no mouse move waits for a worker: a view's title onto one of
 // the layout's zones, a node's payload onto a node that accepts it and a split's divider. Only what the drop or the
-// release settles goes to a plugin. These are the parts with no DOM, which the page drives
+// release settles goes to a plugin. These are the parts with no DOM, which the page drives,
+// and the press they follow on the window
 
 export type Rect = { left: number, top: number, width: number, height: number }
 
@@ -133,4 +134,21 @@ export class DragGesture {
   end(): 'drop' | 'click' {
     return this.dragging ? 'drop' : 'click'
   }
+}
+
+// A press followed on the window until it is released, as a click or a drag
+export function track(start: PointerEvent, moved: (event: PointerEvent, dragging: boolean) => void, ended: (event: PointerEvent, how: 'drop' | 'click' | 'cancel') => void): void {
+  const gesture = new DragGesture(start.clientX, start.clientY)
+  const move = (event: PointerEvent) => {
+    if (event.isTrusted) moved(event, gesture.move(event.clientX, event.clientY) === 'dragging')
+  }
+  const up = (event: PointerEvent) => {
+    window.removeEventListener('pointermove', move, true)
+    window.removeEventListener('pointerup', up, true)
+    window.removeEventListener('pointercancel', up, true)
+    ended(event, event.type === 'pointercancel' || !event.isTrusted ? 'cancel' : gesture.end())
+  }
+  window.addEventListener('pointermove', move, true)
+  window.addEventListener('pointerup', up, true)
+  window.addEventListener('pointercancel', up, true)
 }

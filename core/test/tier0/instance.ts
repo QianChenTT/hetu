@@ -6,7 +6,6 @@ import os from 'node:os'
 import path from 'node:path'
 import { _electron as electron, type ElectronApplication, type Locator, type Page } from 'playwright'
 import type { TestContext } from 'vitest'
-import { INPUT_DELAY_MS } from '../../api/trusted.ts'
 import type { Capability } from '../../api/capabilities.ts'
 import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { classes } from '../../backend/policy/grant-risk-classifier/decide.ts'
@@ -15,9 +14,9 @@ import { unpackZip } from '../../backend/plugins-manager/unpack.ts'
 import { quiet, stubPicker, type Quieted } from '../drive.ts'
 import { writeApproved } from '../plugins-manager-fakes.ts'
 import { pollUntil } from '../poll-until.ts'
-import { APP_STARTED, CORE_ANSWER, DRIVEN_TEST, SETTLED, WINDOW_PAINTED } from '../waits.ts'
+import { APP_STARTED, CORE_ANSWER, DRAWN, DRIVEN_TEST, SETTLED, WINDOW_PAINTED } from '../waits.ts'
 import { makeZip } from '../zip-maker.ts'
-import { click, detachDebuggers, drag, Dropped, keys, press, readFocus, ROUTES, typeThroughMain, watchInput, type Clicked, type ClickOptions, type Dragged, type DragOptions, type Focus } from './input.ts'
+import { click, detachDebuggers, drag, keys, press, readFocus, ROUTES, typeThroughMain, watchInput, type Clicked, type ClickOptions, type Dragged, type DragOptions, type Focus } from './input.ts'
 import { logged, type Logged, type Stamp } from './log.ts'
 import { takeLock } from './lock.ts'
 import { seed } from './seed.ts'
@@ -65,7 +64,7 @@ export const START_QUEUE_WAIT = lockWaits({ APP_STARTED, DRIVEN_TEST }).queue
 // How long a quit may take before it counts as hung and the app is killed. It bounds a quit, which is a few seconds
 // of work, not a start. A slow quit on a loaded machine is a finding for the timing lane and is not loosened for
 export const QUIT_HANG = 20_000
-// What a run whose quit hung fails with, once its app is killed. A public log prints it up to how far the quit got
+// What a run whose quit hung fails with, once its app is killed
 export const hungQuit = (reached: string, last: string) => new Error(`the quit took over ${QUIT_HANG / 1000} s and the app was killed: ${reached}. The log's last records: ${last}`)
 
 // Playwright's close() asks main for app.quit() and waits for the process to exit with no limit of its own, so a quit
@@ -311,7 +310,7 @@ export async function start(context: TestContext, options: Options = {}): Promis
   held.releases.push(async () => starts.stop())
   // The first call into main, before anything can bring a window forward
   const quieted = await quiet(app)
-  await watchDelays(app)
+  await watchShown(app)
   await watchInput(app)
 
   held.quit = async () => {
@@ -431,7 +430,8 @@ export async function start(context: TestContext, options: Options = {}): Promis
   // A first run on the install route leaves the install to the test
   const leftToTest = route === 'install' && options.firstRun === true
   if (route === 'install' && !leftToTest) await installThroughTrusted(instance, installed.zip, ids)
-  if (!leftToTest) await pluginsStarted(data, [...ids, ...Object.keys(tests)], before, starts)
+  // Installed after core.ready, a plugin may still take all of its readyMs, which SETTLED is under
+  if (!leftToTest) await pluginsStarted(data, [...ids, ...Object.keys(tests)], before, starts, route === 'install' ? APP_STARTED : SETTLED)
   return instance
 }
 
@@ -456,52 +456,31 @@ async function writeShipped(store: StateStore, data: string, folders: ReadonlyMa
   }
 }
 
-// When main restarts each window's input delay: on show, on focus and on a load, as the trusted window's delay does.
-// A window open before this ran counts from now but is not marked as seen, since its show may never have come
-const watchDelays = (app: ElectronApplication) => app.evaluate(({ app, BrowserWindow }) => {
-  const restarts = new Map<number, number>()
+// Which windows had a show and a focus event of their own, for what stands in for them
+const watchShown = (app: ElectronApplication) => app.evaluate(({ app, BrowserWindow }) => {
   const seen = new Set<number>()
   const focused = new Set<number>()
-  Object.assign(globalThis, { tier0Restarts: restarts, tier0Seen: seen, tier0Focused: focused })
+  Object.assign(globalThis, { tier0Seen: seen, tier0Focused: focused })
   const watch = (window: InstanceType<typeof BrowserWindow>) => {
-    restarts.set(window.id, Date.now())
-    const mark = () => {
-      restarts.set(window.id, Date.now())
-      seen.add(window.id)
-    }
-    window.on('show', mark)
-    window.on('focus', mark)
+    window.on('show', () => seen.add(window.id))
+    window.on('focus', () => seen.add(window.id))
     window.on('focus', () => focused.add(window.id))
-    // The trusted window's own listener for a load comes after the first load started, so that one restarts nothing
-    window.webContents.on('did-start-loading', () => restarts.set(window.id, Date.now()))
   }
   for (const window of BrowserWindow.getAllWindows()) watch(window)
   app.on('browser-window-created', (_event, window) => watch(window))
 })
 
-// Waits until main's input delay on the window showing url has run out, read from main's own restarts
-export async function armed(app: ElectronApplication, url: string): Promise<void> {
-  const left = await app.evaluate(({ BrowserWindow }, [url, delay]) => {
-    const window = BrowserWindow.getAllWindows().find(found => found.webContents.getURL() === url)
-    const at = window === undefined ? undefined : (globalThis as unknown as { tier0Restarts: Map<number, number> }).tier0Restarts.get(window.id)
-    return at === undefined ? delay : Math.max(0, at + delay - Date.now())
-  }, [url, INPUT_DELAY_MS + 100] as const)
-  if (left > 0) await sleep(left)
-}
+// Waits until the page shows a control of the trusted window live. What approves a change is let go only by main's own
+// answer that nothing is left of its count, so what the page shows is what main counts
+export const live = (target: Locator): Promise<void> => until(async () => await target.isEnabled(), `the control pressed let go by the page: ${target}`, DRAWN)
 
-// Presses through main's route once main's delay on the page's window has run out, then waits for what it does. A
-// press main dropped is pressed again at once. A press the button got with nothing shown in SETTLED is pressed again,
-// and any other failure of the click stops the install naming its cause
+// Presses through main's route once the page shows the control live, then waits for what it does. A press the button got
+// with nothing shown in SETTLED is pressed again and any failure of the click stops the install naming its cause
 export async function pressUntil(instance: Instance, page: Page, target: Locator, done: () => Promise<boolean>, what: string): Promise<void> {
   for (let presses = 0; !(await done()); presses++) {
     if (presses === 3) throw new Error(`pressed 3 times and never saw ${what}. The page shows: ${(await page.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 600)}`)
-    await armed(instance.app, page.url())
-    try {
-      await instance.click(target)
-    } catch (err) {
-      if (err instanceof Dropped) continue
-      throw err
-    }
+    await live(target)
+    await instance.click(target)
     await until(done, what, SETTLED).catch(() => {
       // Not shown in SETTLED: the loop presses again
     })
@@ -540,7 +519,7 @@ async function installThroughTrusted(instance: Instance, zip: string, ids: reado
 }
 
 // A hidden trusted window is shown with neither a show nor a focus event, and a press's focus() gives no focus event
-// under the activation policy, so its delay never starts, every press is dropped and main counts no request's second.
+// under the activation policy, so the page says its word and main counts no request's second and no Confirm goes live.
 // What a person's run gets is emitted from main as a test first asks for the window, and the record says so. Answers
 // whether the window had both of its own
 export const EMITTED_SHOW = 'emitted show and focus on the trusted window, which had not had both'
@@ -605,8 +584,7 @@ const startsOf = (records: readonly Logged[], id: string) => records.filter(reco
 
 // Waits until each of ids has logged plugin.started since before, the log as read ahead of the launch. core.ready is
 // logged over a plugin that failed to start too, and on the install route before any plugin is in, so neither it nor
-// the plugin folders say which plugins run. The failure says how far each one missing got. A public log prints it, so it
-// holds ids, hetu's own codes and plain words only
+// the plugin folders say which plugins run. The failure says how far each one missing got
 export async function pluginsStarted(data: string, ids: readonly string[], before: readonly Logged[], starts: Pick<Starts, 'worker' | 'stoodStill'>, ms = SETTLED): Promise<void> {
   let missing = ids
   let records: readonly (Logged & Stamp)[] = []
