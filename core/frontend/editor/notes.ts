@@ -441,7 +441,8 @@ export class Notes extends DraftSpace {
     const note = this.opened.get(instance)
     if (note === undefined || note.gone) return
     const read = await this.readNewest(note).catch((err: NoteRefused) => this.refused(note, err.code, err.reason))
-    if (read === null) return
+    // A tab that closed while the note was read keeps the draft it closed with
+    if (read === null || this.opened.get(instance) !== note) return
     note.version = read.version
     note.told = null
     this.editors.replace(instance, read.text, true)
