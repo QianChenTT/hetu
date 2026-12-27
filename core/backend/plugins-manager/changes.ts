@@ -8,6 +8,7 @@ import { frozen } from '../../api/plain.ts'
 import { capabilityKey, type Capability } from '../../api/capabilities.ts'
 import type { FolderManifest } from '../../api/manifest.ts'
 import type { ExecGrant, ExecView, GrantedItem, GrantsSnapshot } from '../../api/policy-jobs.ts'
+import { doorId } from '../../api/ids.ts'
 import type { Plugin, StateStore } from '../boot/header.ts'
 import { clear, clearFailedOnce, clearStartMarker, folders, stage, swapIn } from './folders.ts'
 import { plan, type Node } from './graph.ts'
@@ -21,6 +22,10 @@ import { bare } from '../lib/bare.ts'
 
 // A plugin an install wrote: the bytes, its new entry and the one it replaced
 type Written = { id: string, read: Read, entry: Plugin, before: Plugin | undefined }
+
+// Whether a change switches a part of hetu, a core module or the door, and no plugin of the plugin folder
+const switchesPart = (change: Change): boolean =>
+  (change.kind === 'plugin.on' || change.kind === 'plugin.off') && (isModule(change.plugin) || change.plugin === doorId)
 
 // The changes: the queue of held requests, applying a change the human confirmed or that narrows and the staged
 // updates, each written through the state store
@@ -173,9 +178,10 @@ export abstract class PluginsChanges extends PluginsInventory {
 
   // confirm is whether the human clicked the change's Confirm, false for one Confirm-off or its narrowing applied at once
   protected async applyNow(change: Change, confirm: boolean): Promise<void | 'unchanged'> {
-    // From the early editor, a plugin change before the scan ended would be replaced by the scan's record of the plugin
-    // Here and not in apply, so a request the human Confirms waits as well. The stopped mode never scans and keeps every change
-    if (change.kind.startsWith('plugin.') && this.phase === 'all' && !this.scanned) throw { code: 'unavailable' }
+    // From the early editor, a plugin change before the scan ended would be replaced by the scan's record of the plugin.
+    // The scan makes none of a part of hetu, so its switch counts at once. Here and not in apply, so a request the human
+    // Confirms waits as well. The stopped mode never scans and keeps every change
+    if (change.kind.startsWith('plugin.') && !switchesPart(change) && this.phase === 'all' && !this.scanned) throw { code: 'unavailable' }
     // The human chose in the stopped mode, so the next failure restarts hetu again
     // A marker that can't be cleared stops the next failure in the stopped mode as this one did
     if (this.phase === 'stopped') await clearFailedOnce(this.dataDir).catch(() => {})

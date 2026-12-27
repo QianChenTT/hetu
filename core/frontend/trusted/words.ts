@@ -44,6 +44,8 @@ export const done: Readonly<Partial<Record<Change['kind'], string>>> = Object.fr
 // What switching a read grant off tells the person where they pressed, since it applies with no Confirm and takes nothing back
 export const READ_OFF = 'It keeps what it already read'
 export const CONFIRMED = 'Confirmed'
+// The plugins an install put in, said once it applied, at once or on its Confirm
+export const installedText = ({ plugins }: Extract<Change, { kind: 'plugin.install' }>) => `Installed ${plugins.map(({ id }) => id).join(', ')}`
 export const CANCELLED = 'Cancelled, nothing changed'
 
 // The lines a Confirm for a change takes below its heading: the core's notes, which the page has the words of, and for an

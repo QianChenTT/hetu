@@ -49,6 +49,11 @@ describe('the trusted window before the plugin folder is scanned', () => {
     await until(async () => await page.locator('section.request').getByRole('button', { name: 'Cancel', exact: true }).count() === 1)
     await page.locator('section.request').getByRole('button', { name: 'Cancel', exact: true }).click()
     await until(async () => await page.locator('section.request').count() === 0)
+    // So does the switch of a part of hetu
+    await rowOf(page, 'core:heartbeat').locator('.entry-head button[role=switch]').click()
+    await until(async () => await page.locator('section.request').getByRole('button', { name: 'Confirm', exact: true }).isEnabled().catch(() => false))
+    await page.locator('section.request').getByRole('button', { name: 'Confirm', exact: true }).click()
+    await until(async () => (await store.load()).state.switches.off.includes('heartbeat'))
     await page.getByRole('tab', { name: 'Plugins' }).click()
     expect(await early()).toEqual([1, 0, 0, 0])
     expect(await page.getByRole('button', { name: 'Quit', exact: true }).count()).toBe(1)

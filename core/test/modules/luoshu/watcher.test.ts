@@ -49,6 +49,12 @@ async function write(luoshu: Luoshu, at: string, text: string, baseVersion?: str
   return luoshu.provider.perform(call, prepared as Prepared)
 }
 
+async function move(luoshu: Luoshu, from: string, to: string): Promise<unknown> {
+  const call: Call = { callId: `m${++n}`, caller: { kind: 'window', role: 'editor', n: 0 }, root: { kind: 'window', role: 'editor', n: 0 }, action: 'luoshu.move', args: { from, to }, deadline: Date.now() + TEST_BODY }
+  const prepared = await luoshu.provider.prepare(call)
+  return luoshu.provider.perform(call, prepared as Prepared)
+}
+
 describe('the watcher', () => {
   it('publishes an outside save once it settles, as luoshu.outside with the path', async () => {
     const luoshu = await watching()
@@ -85,6 +91,43 @@ describe('the watcher', () => {
     await writeFile(path.join(folder, 'a.md'), 'v2')
     await until(() => luoshu.heard.length > 2)
     expect(luoshu.heard).toEqual([['changed', 'a.md'], ['outside', 'a.md'], ['outside', 'a.md']])
+  })
+
+  // Windows and macOS compare names without case, so a new spelling there is the note renamed in place
+  const spelled = process.platform === 'win32' || process.platform === 'darwin' ? [['only spelled anew', 'A.md']] : []
+
+  it.each([['at a new path', 'journal/b.md'], ...spelled])('publishes an outside save a move came right after once, for the note %s', async (_, to) => {
+    const luoshu = await watching()
+    await writeFile(path.join(folder, 'a.md'), 'from obsidian')
+    await move(luoshu, 'a.md', to!)
+    await tick(5 * SETTLE_MS)
+    // The move is done before the save has been still for long. A machine too slow for that tells the save before it
+    const slow = luoshu.heard[0]?.[0] === 'outside'
+    expect(luoshu.heard).toEqual([...slow ? [['outside', 'a.md']] : [], ['changed', 'a.md'], ['changed', to], ...slow ? [] : [['outside', to]]])
+  })
+
+  it('tells an outside save two quick moves came after at the last name alone, no sooner than any other', async () => {
+    const luoshu = await watching()
+    await writeFile(path.join(folder, 'a.md'), 'from obsidian')
+    await move(luoshu, 'a.md', 'b.md')
+    await move(luoshu, 'b.md', 'c.md')
+    await tick(5 * SETTLE_MS)
+    const slow = luoshu.heard[0]?.[0] === 'outside'
+    expect(luoshu.heard).toEqual([...slow ? [['outside', 'a.md']] : [], ['changed', 'a.md'], ['changed', 'b.md'], ['changed', 'b.md'], ['changed', 'c.md'], ...slow ? [] : [['outside', 'c.md']]])
+  })
+
+  it('publishes nothing outside for a move of a note as it was, as hetu wrote it or as an outside save told left it', async () => {
+    const luoshu = await watching()
+    await move(luoshu, 'a.md', 'b.md')
+    await write(luoshu, 'b.md', 'from hetu', sha('note a'))
+    await move(luoshu, 'b.md', 'c.md')
+    await tick(5 * SETTLE_MS)
+    expect(luoshu.heard).toEqual([['changed', 'a.md'], ['changed', 'b.md'], ['changed', 'b.md'], ['changed', 'b.md'], ['changed', 'c.md']])
+    await writeFile(path.join(folder, 'c.md'), 'from obsidian')
+    await until(() => luoshu.heard.length > 5)
+    await move(luoshu, 'c.md', 'd.md')
+    await tick(5 * SETTLE_MS)
+    expect(luoshu.heard.slice(5)).toEqual([['outside', 'c.md'], ['changed', 'c.md'], ['changed', 'd.md']])
   })
 
   it('publishes nothing for .git, a temp file or hetu\'s own folders', async () => {

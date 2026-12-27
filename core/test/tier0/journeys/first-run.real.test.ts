@@ -75,6 +75,8 @@ async function installZip(instance: Instance, trusted: Page, ids: readonly strin
   expect(await pluginFolders(instance)).toEqual(before)
   const installed = async () => await confirmOf(trusted).count() === 0 && (await pluginFolders(instance)).filter(id => ids.includes(id)).length === ids.length
   await throughDelay(instance, confirmOf(trusted).first(), { event: 'security.confirm', kind: 'plugin.install' }, installed, 'the install\'s Confirm', { drawnDisabled })
+  // Drawn above the tabs in a line a screen reader hears
+  await until(async () => await trusted.locator('.note[aria-live="polite"]', { hasText: /^Installed / }).count() === 1, 'the plugins said to be installed')
 }
 
 describe('first run and plugins on the driven build', () => {

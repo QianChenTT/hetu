@@ -22,8 +22,9 @@ export type SaveRefusedNotice = { kind: 'stale' | 'locked', instance: string, pa
 // text is kept as unsaved from then on, and unkept one whose text couldn't be kept as a draft
 export type OutsideNotice = { kind: 'outside', instance: string, path: string, clean?: true, unkept?: true }
 
-// A save, a draft or a read refused for any other reason
-export type RefusedNotice = { kind: 'refused', instance: string, path: string, code: string, reason?: string }
+// A save, a draft or a read refused for any other reason. save marks a save's, clean one with nothing unsaved then and
+// unkept one whose text couldn't be kept as a draft
+export type RefusedNotice = { kind: 'refused', instance: string, path: string, code: string, reason?: string, save?: true, clean?: true, unkept?: true }
 
 export type NoteNotice =
   // gone marks one offered on a tab whose note is not at its path, another one offered after an answered one
