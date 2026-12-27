@@ -13,7 +13,7 @@ const plain = '(?:[+-]?\\d+(?:\\.\\d+)?|true|false|null|undefined|\\[\\]|\'\'|""
 const id = '[a-z0-9]+(?:[_-][a-z0-9]+)*'
 const note = 'in the note in front|in a note not in front'
 const window = 'the (?:editor|trusted) window'
-const FOCUS = new RegExp(`^D-746: focus is (?:${[
+const FOCUS_WORDS = `D-746: focus is (?:${[
   'unknown, main names no editor window',
   'in no frame of the editor window',
   `in the editor page (?:${note}|on the note's title|on nothing in it|which could not be read|on another part of it)`,
@@ -24,7 +24,19 @@ const FOCUS = new RegExp(`^D-746: focus is (?:${[
   '\'s log could not be read',
   ' logged no frame\\.focus-taken',
   ` logged frame\\.focus-taken for (?:${id}|no plugin)(?:, (?:${id}|no plugin))*`,
-].join('|')})(?=: expected )`)
+].join('|')})`
+const FOCUS = new RegExp(`^${FOCUS_WORDS}(?=: expected )`)
+
+// Every line typeInNote in journeys/steps.ts fails with, the whole line, so nothing added to it gets through
+const TYPED = new RegExp(`^the typed text did not land: (?:${[
+  'no read of the note finished',
+  'another note is in front',
+  'the note could not be read',
+  'none of \\d+ characters',
+  'all \\d+ characters, but the wait gave up all the same',
+  'the note grew by \\d+ of \\d+ characters',
+  'the note changed by -?\\d+ characters, not as the \\d+ typed',
+].join('|')})(?:, and the last read failed)?(?:; ${FOCUS_WORDS})?$`)
 
 // Words the harness's and Playwright's own code write, with no text read from a page
 const PUBLIC = [
@@ -43,6 +55,7 @@ const PUBLIC = [
   /^a read failed: /,
   /^Search found nothing for Migrated/,
   FOCUS,
+  TYPED,
   /^a harness miss: /,
   /^the delay never armed: /,
   /^pressed 3 times and never saw [\w ,'-]+(?=\. The page shows)/,
