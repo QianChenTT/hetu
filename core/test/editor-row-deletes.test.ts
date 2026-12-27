@@ -153,6 +153,19 @@ describe('a delete to the end of a row in right-to-left text', () => {
     expect(it.text()).toBe(without(HEBREW, from, to))
   })
 
+  // As a widget's, though no plugin's mark draws it
+  it.each([
+    ['on the next row', 'Mod-Delete', 6, [4, 15], 6, 14],
+    ['on the row above', 'Mod-Backspace', 28, [4, 24], 25, 28],
+  ] as const)('leaves a drawn picture whole %s: %s', async (_what, name, caret, starts, from, to) => {
+    const text = 'top\nאחת שתיים ![a](x.png) ארבע\nend'
+    const it = await drawn(text, starts, caret, 1)
+    await it.answer([{ kind: 'image', from: 14, to: 25 }])
+    expect(it.view.contentDOM.querySelectorAll('.cm-hetu-image')).toHaveLength(1)
+    await it.press(pressOf(name, 'mac'))
+    expect(it.text()).toBe(without(text, from, to))
+  })
+
   // Whatever row a place inside a character is said to be on
   it('takes an accent with its letter at the end of the row', async () => {
     const text = 'שלוe\u0301ם'
