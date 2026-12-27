@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from 'vitest'
-import { lay, stand } from '../frontend/editor/lay.ts'
+import { lay, showWaiting } from '../frontend/editor/lay.ts'
 
 // A view that waits, stood scaled in the queue. The browser takes focus from what turned inert only as it draws next, and the page
 // may move it on or not, so standing it takes focus itself
@@ -22,7 +22,7 @@ describe('a view stood to wait', () => {
   it('is inert and holds no focus at once, and gives up both marks as it is laid again', () => {
     box.focus()
     expect(document.activeElement).toBe(box)
-    expect(stand(view, BOX, 1)).toBe(true)
+    expect(showWaiting(view, BOX, 1)).toBe(true)
     expect([view.inert, document.activeElement === document.body]).toEqual([true, true])
     lay(view, { left: 0, top: 0, width: 300, height: 400 })
     expect([view.inert, view.style.transform, view.classList.contains('grid-stood')]).toEqual([false, '', false])
@@ -31,8 +31,8 @@ describe('a view stood to wait', () => {
   it('leaves focus elsewhere where it is, and stands nothing never laid', () => {
     const other = document.querySelector('button')!
     other.focus()
-    stand(view, BOX, 1)
+    showWaiting(view, BOX, 1)
     expect(document.activeElement).toBe(other)
-    expect(stand(document.createElement('div'), BOX, 1)).toBe(false)
+    expect(showWaiting(document.createElement('div'), BOX, 1)).toBe(false)
   })
 })

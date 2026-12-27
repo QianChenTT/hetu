@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { type Arrangement, type Box, EDITOR, HEAD, type Key, MAX_WINDOWS, type Node } from '../frontend/editor/layout/grid/index.ts'
-import type { GridPage } from '../frontend/editor/layout/grid-page/controller.ts'
+import { type Arrangement, type Box, EDITOR, fit, HEAD, type Key, MAX_WINDOWS, type Node, shelve, shelveWindow, showView } from '../frontend/editor/layout/grid/index.ts'
+import { GridPage } from '../frontend/editor/layout/grid-page/controller.ts'
 import { FOLD_MS, OPEN_MS } from '../frontend/editor/layout/grid-page/motion.ts'
 import { leftControls, OUTLINES, openedOf, outlinesOf, waitersOf } from '../frontend/editor/layout/grid-page/queue-layout.ts'
 import type { ViewInfo } from '../frontend/editor/layout/grid-page/shapes.ts'
@@ -74,6 +74,16 @@ describe('what waits as one window', () => {
     expect(waitersOf(stored(row(NOTE, tabbed(LINKS, FILES, LINKS))), [LINKS], () => true)).toEqual([{ id: LINKS, keys: [FILES, LINKS], shown: LINKS, by: 'room', inTree: true }])
     expect(waitersOf(stored(row(NOTE, tabbed(LINKS, FILES, LINKS))), [LINKS], key => key === FILES)).toMatchObject([{ keys: [FILES], shown: FILES }])
     expect(waitersOf(stored(row(NOTE, leaf(LINKS))), [LINKS], () => false)).toEqual([])
+  })
+})
+
+describe('a window of several that waits', () => {
+  it('waits as one still once a view put away before it is back, with nothing kept of what it was', () => {
+    const whole = shelveWindow(shelve(stored(row(tabbed(FILES, FILES, SEARCH), NOTE, leaf(LINKS))), LINKS), FILES)
+    const ids = (arrangement: Arrangement) => waitersOf(arrangement, [], () => true).map(each => each.keys)
+    expect(ids(whole)).toEqual([[LINKS], [FILES, SEARCH]])
+    const done = showView(whole, LINKS, fit(whole, () => ({}), WIDE), () => ({}))
+    expect(done.ok && ids(done.arrangement)).toEqual([[FILES, SEARCH]])
   })
 })
 
@@ -269,22 +279,61 @@ describe('a window brought back', () => {
     expect(grid.snapshot()).toMatchObject({ said: before.said, undo: true, arrangement: before.arrangement })
   })
 
-  // The click and the outline before it, with as many windows as a tree holds
-  it('takes under 100 ms with 64 windows', () => {
+  it('stands in its whole column again beside two that were put away before it and came back first', () => {
+    const { grid, box } = pageOf(stored(row(column(NOTE, leaf(FOOT)), leaf(LINKS))), [view(FOOT), view(LINKS)])
+    const stood = [EDITOR, FOOT, LINKS].map(key => box(key))
+    for (const key of [FOOT, LINKS]) grid.putAway(key)
+    for (const key of [FOOT, LINKS]) grid.bringBack(key)
+    expect([EDITOR, FOOT, LINKS].map(key => box(key))).toEqual(stood)
+  })
+
+  it('is said to be back by the title it has now, changed since its outline was drawn', () => {
+    const files = view(FILES)
+    const { grid, run } = pageOf(stored(row(leaf(FILES), NOTE)), [files])
+    grid.putAway(FILES)
+    grid.openQueue(true)
+    grid.pointAt(FILES)
+    run([{ ...files, title: 'Renamed' }])
+    grid.bringBack(FILES)
+    expect(plain(grid.snapshot().said)).toContain('Renamed')
+  })
+
+  it('says its frame reloaded itself where nothing of it shows for that, and not that it wasn’t opened', () => {
+    const { grid, sync } = (() => {
+      let size: { width: number, height: number } | 'removed' | null = null
+      const grid = new GridPage({ save: () => {}, kept: () => [], measure: words => words.length * 7.2, drawnSize: () => size })
+      grid.sync([view(FILES)], ['n1'], WIDE)
+      grid.load(stored(row(leaf(FILES), NOTE)))
+      grid.putAway(FILES)
+      return { grid, sync: (now: typeof size) => { size = now; grid.redraw() } }
+    })()
+    expect(item(grid, FILES)).toMatchObject({ opened: false, removed: false })
+    sync({ width: 260, height: 750 })
+    expect(item(grid, FILES)).toMatchObject({ opened: true, removed: false })
+    sync('removed')
+    expect(item(grid, FILES)).toMatchObject({ opened: true, removed: true })
+  })
+
+  // The click and the outline before it, with as many windows as a tree holds. Every fit asks each window's size
+  it('asks a size so many times at most with 64 windows, the click with no place worked out again', () => {
     const keys = Array.from({ length: MAX_WINDOWS - 1 }, (_, i) => `plugin-${i}/view`)
     const rows: Node[] = []
     for (let i = 0; i < keys.length; i += 8) rows.push(column(...keys.slice(i, i + 8).map(leaf)))
-    const { grid } = pageOf(stored(row(NOTE, ...rows)), keys.map(key => view(key, { size: { width: { min: 60, preferred: 100 }, height: { min: 40, preferred: 80 } } })), { width: 2400, height: 1400 }, clockOf(true).clock)
+    let asks = 0
+    const size = { width: { min: 60, preferred: 100 }, height: { min: 40, preferred: 80 } }
+    const views = keys.map(key => Object.defineProperty(view(key), 'size', { get: () => { asks++; return size } }))
+    const { grid } = pageOf(stored(row(NOTE, ...rows)), views, { width: 2400, height: 1400 }, clockOf(true).clock)
     const id = keys[10]!
-    const times: number[] = []
-    for (let i = 0; i < 5; i++) {
-      grid.putAway(id)
-      grid.openQueue(true)
-      const began = performance.now()
-      grid.bringBack(id)
-      times.push(performance.now() - began)
-      expect(grid.snapshot().fitted.windows.has(id)).toBe(true)
+    grid.putAway(id)
+    grid.openQueue(true)
+    const counted = (act: () => void) => {
+      asks = 0
+      act()
+      return asks
     }
-    expect(Math.min(...times)).toBeLessThan(100)
+    const [outline, click] = [counted(() => grid.pointAt(id)), counted(() => grid.bringBack(id))]
+    expect(grid.snapshot().fitted.windows.has(id)).toBe(true)
+    // About 3,900 each, and the click about twice that where it works its place out anew
+    expect([outline > 0, outline < 6000, click < 6000]).toEqual([true, true, true])
   })
 })

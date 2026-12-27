@@ -3,8 +3,8 @@ import { type Arrangement, EDITOR, fit, type Key, leavesOf, type Node, remembere
 import { arrangementOf, shape, without } from '../frontend/editor/layout/grid/tree.ts'
 import { column, FILES, FOOT, HISTORY, leaf, LINKS, NOTE, row, SEARCH, tabbed } from './grid-page-fixture.ts'
 
-// Views put away in any order, each brought back while the others still wait: it stands where it stood among those that
-// stayed, which is the tree it left without the ones still away
+// Views put away in any order and brought back in any order: after each one that comes back the windows stand as they did at the
+// start, without the ones still away
 
 const IMAGES = 'images/images'
 const ROOM = { width: 2400, height: 1500 }
@@ -15,6 +15,9 @@ const away = (arrangement: Arrangement, key: Key) => remembered(shelve(arrangeme
 const orders = (views: readonly Key[], many: number): Key[][] =>
   many === 0 ? [[]] : views.flatMap(view => orders(views.filter(each => each !== view), many - 1).map(rest => [view, ...rest]))
 
+// Thousands of orders a tree, in seconds
+const WALK = 60_000
+
 const TREES: Record<string, Node> = {
   'a row with two under the note': row(leaf(FILES), leaf(SEARCH), column(NOTE, row(leaf(FOOT), leaf(IMAGES))), leaf(LINKS), leaf(HISTORY)),
   'one under a row that holds the note': row(leaf(HISTORY), column(row(leaf(FILES), NOTE), leaf(LINKS))),
@@ -24,43 +27,46 @@ const TREES: Record<string, Node> = {
   'tabs beside a stack': row(tabbed(FILES, FILES, SEARCH), column(NOTE, leaf(FOOT)), leaf(LINKS)),
 }
 
-const ROADS: Record<string, (from: Arrangement, key: Key) => Node | null> = {
-  'asked for by its shortcut or by itself': (from, key) => {
+const ROADS: Record<string, (from: Arrangement, key: Key) => Arrangement | null> = {
+  'asked for by their shortcuts or by themselves': (from, key) => {
     const done = showView(from, key, laid(from), sizeOf)
-    return done.ok ? done.arrangement.root : null
+    return done.ok ? done.arrangement : null
   },
   'brought back from the queue': (from, key) => {
     const was = from.shelf.find(each => each.key === key)!.was
     const done = returnTo({ keys: [key], shown: key, side: 'left', ...(was === undefined ? {} : { was }) }, { arrangement: from, fitted: laid(from), room: ROOM, sizeOf, options: {} })
-    return done.ok ? done.arrangement.root : null
+    return done.ok ? done.arrangement : null
   },
 }
 
 // Which tab shows is not what is asked here
 const stands = (node: Node): string => shape(node).replace(/[^(),]*\[([^\]]*)\]/g, '[$1]')
 
-describe.each(Object.entries(ROADS))('a view %s', (_, back) => {
-  it.each(Object.entries(TREES))('stands where it stood after any three were put away: %s', (_, root) => {
+describe.each(Object.entries(ROADS))('views %s', (_, back) => {
+  it.each(Object.entries(TREES))('stand where they stood after any four or fewer went and came in any order: %s', (_, root) => {
     const wrong: string[] = []
-    for (const many of [1, 2, 3]) {
-      for (const out of orders(leavesOf(root).filter(key => key !== EDITOR), many)) {
-        const from = out.reduce(away, arrangementOf(root))
-        for (const key of out) {
-          const want = stands(tidy(out.filter(each => each !== key).reduce<Node>((node, each) => without(node, each)!, root)))
-          const after = back(from, key)
-          const got = after === null ? 'refused' : stands(after)
-          if (got !== want) wrong.push(`${out.join(' then ')}, back ${key}: ${got}, not ${want}`)
-        }
+    // Each view that waits brought back next, and from there each of the rest
+    const comes = (from: Arrangement, waits: readonly Key[], told: string): void => {
+      for (const key of waits) {
+        const rest = waits.filter(each => each !== key)
+        const want = stands(tidy(rest.reduce<Node>((node, each) => without(node, each)!, root)))
+        const after = back(from, key)
+        const got = after === null ? 'refused' : stands(after.root)
+        if (got !== want) wrong.push(`${told} ${key}: ${got}, not ${want}`)
+        else comes(after!, rest, `${told} ${key}`)
       }
     }
+    for (const many of [1, 2, 3, 4]) {
+      for (const out of orders(leavesOf(root).filter(key => key !== EDITOR), many)) comes(out.reduce(away, arrangementOf(root)), out, `${out.join(' then ')}, back`)
+    }
     expect(wrong).toEqual([])
-  })
+  }, WALK)
 })
 
 describe('a view brought back with nothing kept of its window', () => {
   it('goes to its place', () => {
     const root = row(leaf(FILES), column(NOTE, leaf(FOOT)), leaf(LINKS))
     const from = shelve(arrangementOf(root), FOOT)
-    expect(ROADS['brought back from the queue']!(from, FOOT)).toEqual(root)
+    expect(ROADS['brought back from the queue']!(from, FOOT)!.root).toEqual(root)
   })
 })

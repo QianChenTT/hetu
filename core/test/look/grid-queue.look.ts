@@ -5,7 +5,7 @@ import { type Bench, gridBench } from './grid-bench.ts'
 // The queue in the bench's grid over real frames of another site, which log every event they hear. The page's clock is held and
 // moved by hand, so each step of a motion stands still while the pointer, the wheel and the keys are tried on it
 
-const { page, open, windows, focus, said, noteText, still, released } = gridBench()
+const { page, open, windows, focus, said, noteText, still, released, calm } = gridBench()
 
 const FILES = 'file-explorer/files'
 const LINKS = 'links/links'
@@ -72,7 +72,7 @@ const listen = async (plugins = ['footnotes', 'links']) => {
     scope.letIn = []
     window.addEventListener('message', ({ data, origin }) => {
       if (origin !== location.origin) return
-      const { hetu, places, url } = data as { hetu?: string, places?: { boxes: { url?: string | null }[] }, url?: string | null }
+      const { hetu, places, url } = (data ?? {}) as { hetu?: string, places?: { boxes: { url?: string | null }[] }, url?: string | null }
       if (hetu === 'frames-at') scope.boxed = places!.boxes.flatMap(box => (typeof box.url === 'string' ? [new URL(box.url).searchParams.get('plugin')!] : [])).sort()
       if (hetu === 'focus-let-in') scope.letIn.push(url ?? null)
     })
@@ -118,9 +118,11 @@ async function tried(name: string, at: Point, plugin = 'links') {
   expect({ name, heard: await heardBy(plugin) }).toEqual({ name, heard: [] })
 }
 const away = async (view: string) => {
+  await calm()
   const at = await middleOf(`[data-grid-window="${view}"] .grid-away`)
   await page().mouse.move(at.x, at.y)
   await drawn()
+  await calm()
   await page().mouse.click(at.x, at.y)
   await drawn()
 }
@@ -134,6 +136,11 @@ const left = () => page().evaluate(() => ({
   inert: document.querySelectorAll('[inert]').length,
   marks: [...document.documentElement.attributes].map(each => each.name).filter(name => name.startsWith('data-grid')),
 }))
+// Once the pause after the last press is over
+const cleared = async () => {
+  await calm()
+  return left()
+}
 const NOTHING = { cards: 0, veils: 0, stood: 0, inert: 0, marks: [] }
 // The cards and the veil drawn the same twice over a time longer than any two frames
 const settledQueue = async () => {
@@ -175,6 +182,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over real frame
     await tried('waiting, the app window resized', live)
 
     const button = await middleOf('[data-grid-queue]')
+    await calm()
     await page().mouse.click(button.x, button.y)
     await step(1)
     expect({ at: 'opening, first frame', ...await stands('links') }).toEqual({ at: 'opening, first frame', ...GUARDED })
@@ -201,6 +209,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over real frame
     await tried('closing by Escape, part way', await frameAt('links'))
     // Opened again and closed in the middle of its motion
     const again = await middleOf('[data-grid-queue]')
+    await calm()
     await page().mouse.click(again.x, again.y)
     await step(70)
     await page().keyboard.press('Escape')
@@ -210,11 +219,13 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over real frame
     await step(300)
     expect({ at: 'closed', ...await stands('links') }).toEqual({ at: 'closed', ...HIDDEN })
 
+    await calm()
     await page().mouse.click(again.x, again.y)
     await step(300)
     expect(await queueOpen()).toBe(true)
     const card = await cardAt(LINKS)
     await page().mouse.move(card.x, card.y)
+    await calm()
     await page().mouse.down()
     await drawn()
     expect({ at: 'pressed', heard: await heardBy('links') }).toEqual({ at: 'pressed', heard: [] })
@@ -231,13 +242,14 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over real frame
     await page().mouse.move(5, 5)
     await step(5)
     await step(16)
+    expect(await cleared()).toEqual(NOTHING)
     expect({ at: 'back', ...await stands('links') }).toEqual({ at: 'back', ...LIVE })
-    expect(await left()).toEqual(NOTHING)
     // Main holds it let in by nothing said along the way
     expect(await page().evaluate(() => (window as unknown as Scope).letIn.filter(url => url !== null))).toEqual([])
     await free()
     await heardBy('links')
     const there = await frameAt('links')
+    await calm()
     await page().mouse.click(there.x, there.y)
     expect(await heardBy('links')).toEqual(expect.arrayContaining(['pointerdown', 'mouseup', 'click']))
   })
@@ -245,6 +257,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over real frame
   it('takes focus and the let-in from a frame put away while it has them, and types nothing into it or the note', async () => {
     const at = await frameAt('links')
     await page().evaluate(({ x, y }) => window.postMessage({ hetu: 'press', press: { down: true, x, y, n: 1 } }, location.origin), at)
+    await calm()
     await page().mouse.click(at.x, at.y)
     await expect.poll(() => page().evaluate(() => (window as unknown as Scope).letIn.at(-1))).toMatch(/plugin=links/)
     expect(await focus()).toBe('iframe')
@@ -273,6 +286,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over real frame
     for (const plugin of ['footnotes', 'links']) {
       const at = await frameAt(plugin)
       await page().evaluate(({ x, y, n }) => window.postMessage({ hetu: 'press', press: { down: true, x, y, n } }, location.origin), { ...at, n: ++n })
+      await calm()
       await page().mouse.click(at.x, at.y)
       await expect.poll(() => page().evaluate(() => (window as unknown as Scope).letIn.at(-1))).toMatch(`plugin=${plugin}`)
     }
@@ -292,10 +306,12 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over real frame
     await settledQueue()
     const before = await told()
     expect(before.at(-1)).toBe('links view.hidden')
+    await calm()
     await page().locator('[data-grid-queue]').click()
     await settledQueue()
     await hold()
     const card = await cardAt(LINKS)
+    await calm()
     await page().mouse.click(card.x, card.y)
     for (const ms of [1, 120, 130]) {
       await step(ms)
@@ -316,21 +332,24 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over real frame
     await away(LINKS)
     expect(await stands('links')).toEqual(HIDDEN)
     const { x, y } = await middleOf('[data-grid-queue]')
+    await calm()
     await page().mouse.click(x, y)
     await drawn()
     expect(await stands('links')).toEqual(GUARDED)
     await tried('open with no motion', await cardAt(LINKS))
     const card = await cardAt(LINKS)
+    await calm()
     await page().mouse.click(card.x, card.y)
     await page().mouse.move(5, 5)
     await drawn()
-    expect([await stands('links'), await left()]).toEqual([LIVE, NOTHING])
+    expect([await cleared(), await stands('links')]).toEqual([NOTHING, LIVE])
     await page().emulateMedia({ reducedMotion: null })
   })
 
   it('leaves main no let-in after a press on a card, brought back by the pointer', async () => {
     await away(LINKS)
     await settledQueue()
+    await calm()
     await page().locator('[data-grid-queue]').click()
     await settledQueue()
     // The first card has focus, and the pointer that opened it is on none
@@ -338,6 +357,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over real frame
     const card = await cardAt(LINKS)
     // Main tells the page of each press too
     await page().evaluate(({ x, y }) => window.postMessage({ hetu: 'press', press: { down: true, x, y, n: 1 } }, location.origin), card)
+    await calm()
     await page().mouse.click(card.x, card.y)
     await settledQueue()
     expect([await windows(), await focus(), await said()]).toEqual([expect.arrayContaining([LINKS]), `window ${LINKS}`, ['Links is back', true]])
@@ -352,10 +372,12 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over real frame
     await away(LINKS)
     for (const ended of ['Escape', 'its plugin']) {
       await settledQueue()
+      await calm()
       await page().locator('[data-grid-queue]').click()
       await settledQueue()
       const card = await cardAt(LINKS)
       await page().mouse.move(card.x, card.y)
+      await calm()
       await page().mouse.down()
       if (ended === 'Escape') await page().keyboard.press('Escape')
       else await page().evaluate(instance => (window as unknown as Scope).benchCall('links', 'view.close', { instance }), instance)
@@ -367,24 +389,26 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over real frame
       await drawn()
       expect({ ended, heard: (await heardBy('footnotes')).filter(each => /down|up|click|key|wheel|focus/.test(each)) }).toEqual({ ended, heard: [] })
       await page().mouse.move(5, 5)
-      expect((await left()).marks).toEqual([])
+      expect((await cleared()).marks).toEqual([])
     }
   })
 
   it('gives the frames the pointer back after a press whose release the page never heard', async () => {
     await away(LINKS)
     await settledQueue()
+    await calm()
     await page().locator('[data-grid-queue]').click()
     await settledQueue()
     const card = await cardAt(LINKS)
     await page().mouse.move(card.x, card.y)
+    await calm()
     await page().mouse.down()
     await page().keyboard.press('Escape')
     await settledQueue()
     expect([(await left()).marks, (await stands('footnotes')).boxed]).toEqual([['data-grid-press'], false])
     await released({ x: 300, y: 300 })
     await settledQueue()
-    expect([(await left()).marks, await stands('footnotes')]).toEqual([[], LIVE])
+    expect([(await cleared()).marks, await stands('footnotes')]).toEqual([[], LIVE])
     await page().mouse.up()
   })
 
@@ -406,6 +430,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over real frame
     await page().keyboard.press('Enter')
     await page().keyboard.press('Enter')
     await settledQueue()
+    await calm()
     expect([(await windows()).includes(LINKS), await focus(), await left()]).toEqual([true, `window ${LINKS}`, NOTHING])
     const { x, y, width, height } = (await page().locator(`[data-grid-window="${LINKS}"]`).boundingBox())!
     expect([x, y, width, height]).toEqual(outlined)
@@ -421,11 +446,13 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over real frame
       await step(200)
       await step(16)
       const { x, y } = await middleOf('[data-grid-queue]')
+      await calm()
       await page().mouse.click(x, y)
       await step(100)
       if (when !== 'as the queue opens') await step(300)
       if (when === 'as it comes back') {
         const card = await cardAt(LINKS)
+        await calm()
         await page().mouse.click(card.x, card.y)
         await step(100)
       }
@@ -436,7 +463,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over real frame
     await step(16)
     await step(400)
     await step(16)
-    expect([await left(), await page().locator('iframe[data-hetu-owner="links"]').count(), await queueOpen()]).toEqual([NOTHING, 0, false])
+    expect([await cleared(), await page().locator('iframe[data-hetu-owner="links"]').count(), await queueOpen()]).toEqual([NOTHING, 0, false])
     expect((await stands('footnotes'))).toEqual(LIVE)
     await free()
   })
@@ -446,6 +473,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over real frame
     await away(LINKS)
     await step(300)
     const { x, y } = await middleOf('[data-grid-queue]')
+    await calm()
     await page().mouse.click(x, y)
     await step(when === 'open' ? 400 : 60)
     await page().evaluate(() => { (window as unknown as Scope).benchDoor = 'throws' })
@@ -454,7 +482,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over real frame
     await step(16)
     await step(16)
     expect(await page().locator('.hetu-plain').count()).toBe(1)
-    const { cards: _, ...rest } = await left()
+    const { cards: _, ...rest } = await cleared()
     expect(rest).toEqual({ veils: 0, stood: 0, inert: 0, marks: [] })
     expect(await page().locator('[data-grid-queued]:visible, [data-grid-queue]:visible').count()).toBe(0)
     // The plain layout shows every view, the one that waited too
@@ -481,6 +509,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over real frame
     await away(FILES)
     await settledQueue()
     const before = await told()
+    await calm()
     await page().locator('[data-grid-queue]').click()
     await settledQueue()
     await page().keyboard.press('Escape')
@@ -489,22 +518,96 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over real frame
   })
 })
 
+describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over a frame that works against it'), () => {
+  const opened = async () => {
+    await open('grid-frames')
+    await listen()
+    await away(LINKS)
+    await settledQueue()
+    await calm()
+    await page().locator('[data-grid-queue]').click()
+    await settledQueue()
+    await calm()
+    await heardBy('links')
+  }
+  const steals = (every: number | null) => frameOf('links').evaluate(every => {
+    const scope = window as unknown as { thief?: ReturnType<typeof setInterval> }
+    const steal = () => {
+      window.focus()
+      document.querySelector('input')!.focus()
+    }
+    clearInterval(scope.thief)
+    if (every === null) return
+    steal()
+    scope.thief = setInterval(steal, every)
+  }, every)
+
+  const holds = () => frameOf('links').evaluate(() => document.hasFocus())
+
+  // hetu's own Chromium lets no frame do this but for 5 s after the person's input in it, and main drops each key headed for a frame
+  // not let in. Headless Chrome has neither, so what is heard here is what the page alone can't keep from it
+  it('takes focus back to the card from the waiting frame each time it asks for it, which hears keys only between the two', async () => {
+    await opened()
+    const note = await noteText()
+    // Once and no more
+    await steals(60_000)
+    await expect.poll(() => heardBy('links')).toContain('focus')
+    // The page's active element is the card all along, so the frame says who has focus
+    await expect.poll(holds).toBe(false)
+    await steals(null)
+    await heardBy('links')
+    await page().keyboard.type('abc')
+    expect(await heardBy('links')).toEqual([])
+
+    await steals(3)
+    for (let i = 0; i < 40; i++) await page().keyboard.press('x')
+    const heard = await heardBy('links')
+    // Never the pointer, whatever has focus
+    const card = await cardAt(LINKS)
+    await page().mouse.move(card.x + 5, card.y)
+    await page().mouse.move(card.x, card.y, { steps: 3 })
+    await page().mouse.wheel(0, 90)
+    expect([...heard, ...await heardBy('links')].filter(each => /pointer|mouse|wheel|click|touch/.test(each))).toEqual([])
+    expect([await noteText(), await page().evaluate(() => (window as unknown as Scope).letIn.filter(url => url !== null))]).toEqual([note, []])
+    await steals(null)
+    await expect.poll(holds).toBe(false)
+    expect(await focus()).toBe(`card ${LINKS}`)
+    await page().keyboard.press('Enter')
+    await settledQueue()
+    expect((await windows()).includes(LINKS)).toBe(true)
+  })
+
+  it('says of a frame that loaded itself anew while it waits that it did, on its card and in its window once it is back', async () => {
+    await opened()
+    await frameOf('links').evaluate(() => { location.reload() }).catch(() => {})
+    await expect.poll(() => page().locator('iframe[data-hetu-owner="links"]').count()).toBe(0)
+    await expect.poll(() => page().locator('.grid-card-blank').allTextContents()).toEqual(['closed, it reloaded itself'])
+    await page().keyboard.press('Enter')
+    await settledQueue()
+    expect([(await windows()).includes(LINKS), await page().locator('iframe[data-hetu-owner="links"]').count(), await page().locator('.hetu-down:visible').allTextContents()])
+      .toEqual([true, 0, [expect.stringMatching(/^links's page loaded itself anew, so it was closed/)]])
+  })
+})
+
 describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, views not opened since the start'), () => {
   it('says so on each card, mounts no frame to show one and brings it back live', async () => {
     await open('grid-queue')
     const frames = () => page().locator('iframe').count()
+    await calm()
     await page().locator('[data-grid-queue]').click()
     await settledQueue()
     expect(await page().locator('.grid-card-blank').allTextContents()).toEqual(['not opened yet', 'not opened yet'])
     expect(await page().locator('[data-grid-queued]').evaluateAll(all => all.map(each => each.getAttribute('aria-label')))).toEqual(['Bring back Links, not opened yet', 'Bring back Footnotes, not opened yet'])
     expect(await frames()).toBe(0)
     const card = await cardAt(LINKS)
+    await calm()
     await page().mouse.click(card.x, card.y)
     await settledQueue()
     expect([(await windows()).includes(LINKS), await focus()]).toEqual([true, `window ${LINKS}`])
     await expect.poll(frames).toBe(1)
     await listen(['links'])
     const at = await frameAt('links')
+    await calm()
     await page().mouse.click(at.x, at.y)
     expect(await heardBy('links')).toEqual(expect.arrayContaining(['pointerdown', 'mouseup', 'click']))
   })

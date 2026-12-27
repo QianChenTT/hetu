@@ -5,7 +5,7 @@ import { type Bench, gridBench } from './grid-bench.ts'
 
 // The dividers, the strips and the undo of the bench's grid, by a real mouse and real keys
 
-const { page, open, settled, windows, focus, noteText, touch, released, said, writes, layout, still, dragging, closeView } = gridBench()
+const { page, open, settled, windows, focus, noteText, touch, released, said, writes, layout, still, dragging, closeView, calm } = gridBench()
 
 const FILES = 'file-explorer/files'
 const LINKS = 'links/links'
@@ -34,6 +34,7 @@ async function pull(id: string, ...by: number[]): Promise<{ x: number, y: number
   const { x, y, width, height } = (await divider(id).boundingBox())!
   const from = { x: x + width / 2, y: y + height / 2 }
   await page().mouse.move(from.x, from.y)
+  await calm()
   await page().mouse.down()
   for (const each of by) await page().mouse.move(from.x + each, from.y, { steps: 4 })
   await settled()

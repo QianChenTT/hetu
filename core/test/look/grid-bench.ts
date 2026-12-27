@@ -47,6 +47,10 @@ export function gridBench() {
         now = JSON.stringify(await layout())
       }
     },
+    // The next press is one of its own: one this soon after the last, or after what stood over the page went, is taken for the same
+    calm: async () => {
+      await page.waitForFunction(() => !('gridPress' in document.documentElement.dataset), undefined, { timeout: DRIVEN_SHORT })
+    },
     // The line in the bar and whether it offers Undo
     said: () => page.evaluate(() => [document.querySelector('.grid-said')?.textContent, document.querySelector('.grid-undo') !== null]),
     // How often the arrangement was written

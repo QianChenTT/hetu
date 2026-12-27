@@ -5,7 +5,7 @@ import { gridBench } from './grid-bench.ts'
 // What a plugin's frame hears of a press on what the grid draws: nothing, its release too, whatever ends what the press was for.
 // By a real mouse over real frames of another site
 
-const { page, open, settled, dragging, closeView, released, touch } = gridBench()
+const { page, open, settled, dragging, closeView, released, touch, calm } = gridBench()
 
 const FILES = 'file-explorer/files'
 const LINKS = 'links/links'
@@ -43,13 +43,15 @@ const letGoOver = async (view: string) => {
   await page().mouse.up()
   await settled()
   await page().waitForTimeout(60) // A frame of another site hears in a process of its own, and nothing says that it heard nothing
-  expect([await pressHeard(), await marks()]).toEqual([[], []])
+  expect(await pressHeard()).toEqual([])
+  await calm()
+  expect(await marks()).toEqual([])
 }
 // Main's boxes of the frames, as last told
 const listen = () => page().evaluate(() => {
   window.addEventListener('message', ({ data, origin }) => {
     if (origin !== location.origin) return
-    const { hetu, places } = data as { hetu?: string, places: { boxes: { url?: string | null }[] } }
+    const { hetu, places } = (data ?? {}) as { hetu?: string, places: { boxes: { url?: string | null }[] } }
     if (hetu === 'frames-at') (window as unknown as Scope).told = places.boxes.filter(box => typeof box.url === 'string').length
   })
 })
@@ -94,7 +96,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, what a frame hea
       await open('grid-tabs-frames')
       expect(frames()).toHaveLength(1)
       await page().locator('.grid-more').click()
-      await settled()
+      await calm()
       expect([await list(), await marks()]).toEqual([1, ['gridListing']])
     }
 
@@ -123,7 +125,9 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, what a frame hea
       expect([await list(), await heard(), await marks()]).toEqual([0, [], ['gridPress']])
       await page().mouse.up({ button: 'middle' })
       await settled()
-      expect([await pressHeard(), await marks()]).toEqual([[], []])
+      expect(await pressHeard()).toEqual([])
+      await calm()
+      expect(await marks()).toEqual([])
     })
 
     it('hears nothing of a press on its list that Escape closes before the button is up', async () => {
@@ -148,6 +152,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, what a frame hea
       expect([await list(), await marks()]).toEqual([0, ['gridPress']])
       await touch('touchEnd')
       await page().waitForTimeout(400) // The browser makes a click of a tap a while after it
+      await calm()
       expect([await heard(), await marks(), await page().evaluate(() => document.activeElement?.localName)]).toEqual([[], [], expect.not.stringMatching('iframe')])
     })
   })
@@ -208,7 +213,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, what a frame hea
   it('hears nothing of a press on the map that Escape closes before the button is up', async () => {
     await open('grid-frames')
     await page().locator('#arrange').click()
-    await settled()
+    await calm()
     const files = (await page().locator(`[data-grid-block="${FILES}"]`).boundingBox())!
     // The gap between two blocks, which drags nothing
     await down({ x: files.x + files.width + 4, y: files.y + files.height / 2 })
@@ -234,7 +239,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, what a frame hea
   it('keeps a mouse the browser takes for a drag of its own from every frame, as its button may be down', async () => {
     await open('grid-tabs-frames')
     await page().locator('.grid-more').click()
-    await settled()
+    await calm()
     // What the browser drags by itself, put on the page for this: hetu keeps its own parts from being dragged so
     await page().evaluate(() => {
       const scope = window as unknown as { cancelled: [string, boolean][] }
@@ -286,5 +291,133 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, what a frame hea
     await touch('touchCancel')
     await settled()
     expect([await marks(), await told()]).toEqual([[], 2])
+  })
+})
+
+describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, what a frame hears of a press right after what stood over it went'), () => {
+  // The part of a frame that lies under this element, or under none of its kind with `beside`
+  const under = (plugin: string, selector: string, beside = false) => page().evaluate(({ plugin, selector, beside }) => {
+    const frame = document.querySelector(`iframe[data-hetu-owner="${plugin}"]`)!.getBoundingClientRect()
+    const over = [...document.querySelectorAll(selector)].map(each => each.getBoundingClientRect())
+    for (let y = frame.bottom - 12; y > frame.top; y -= 12) {
+      for (let x = frame.left + 12; x < frame.right; x += 12) {
+        const covered = over.some(box => x > box.left + 6 && x < box.right - 6 && y > box.top + 6 && y < box.bottom - 6)
+        if (covered !== beside) return { x: Math.round(x), y: Math.round(y) }
+      }
+    }
+    throw new Error(`no part of ${plugin} there`)
+  }, { plugin, selector, beside })
+  const press = async (nth = 1) => {
+    await page().mouse.down({ clickCount: nth })
+    await page().mouse.up({ clickCount: nth })
+  }
+  // Pressed again so long after, at the same place, and what any frame heard till well after
+  const again = async (ms: number) => {
+    await page().waitForTimeout(ms) // The pause between the two presses is what is tried
+    await press(2)
+    await page().waitForTimeout(60) // A frame of another site hears in a process of its own, and nothing says that it heard nothing
+    return [await pressHeard(), await page().evaluate(() => document.activeElement?.localName === 'iframe')]
+  }
+  const NOTHING = [[], false]
+  // Its own again once the pause is over
+  const live = async (at: Point) => {
+    await calm()
+    await page().mouse.move(at.x + 2, at.y)
+    await heard()
+    await press()
+    await expect.poll(heard).toEqual(expect.arrayContaining(['pointerdown', 'pointerup', 'click']))
+  }
+  const waits = async () => {
+    await open('grid-frames')
+    await page().locator(`[data-grid-window="${LINKS}"] .grid-away`).focus()
+    await page().keyboard.press('Enter')
+    await calm()
+  }
+  const queue = async () => {
+    await waits()
+    await page().locator('[data-grid-queue]').click()
+    await calm()
+    await page().waitForFunction(() => document.querySelector<HTMLElement>('.grid-veil')?.style.opacity === '1')
+  }
+  const count = (selector: string) => page().locator(selector).count()
+
+  it.each([40, 90, 150, 220])('hears nothing of a card’s double click, its second press %i ms after the first', async ms => {
+    await queue()
+    const at = await under('footnotes', '[data-grid-queued]')
+    await page().mouse.move(at.x, at.y)
+    await heard()
+    await press()
+    expect(await again(ms)).toEqual(NOTHING)
+    // The window it brought back stays the one in use
+    expect([await page().locator('[data-current]').getAttribute('data-grid-window'), await count('[data-grid-queueing]')]).toEqual([LINKS, 0])
+    await live(at)
+  })
+
+  it.each([40, 220])('hears nothing of a double click beside the cards, %i ms between', async ms => {
+    await queue()
+    const at = await under('footnotes', '[data-grid-queued], .grid-card-label', true)
+    await page().mouse.move(at.x, at.y)
+    await heard()
+    await press()
+    expect(await count('[data-grid-queueing]')).toBe(0)
+    expect(await again(ms)).toEqual(NOTHING)
+    await live(at)
+  })
+
+  it.each(['the queue', 'the map'])('hears nothing of a press right after Escape shut %s', async what => {
+    if (what === 'the queue') await queue()
+    else {
+      await open('grid-frames')
+      await page().locator('#arrange').click()
+      await calm()
+    }
+    const at = await over(FOOTNOTES)
+    await page().mouse.move(at.x, at.y)
+    await heard()
+    await page().keyboard.press('Escape')
+    expect(await marks()).toEqual(['gridPress'])
+    expect(await again(90)).toEqual(NOTHING)
+    await live(at)
+  })
+
+  it('hears nothing of the second press on it after one that shut the list behind +n', async () => {
+    await open('grid-tabs-frames')
+    await page().locator('.grid-more').click()
+    await calm()
+    const at = await over(LINKS)
+    await page().mouse.move(at.x, at.y)
+    await heard()
+    await press()
+    expect(await count('.grid-list')).toBe(0)
+    expect(await again(150)).toEqual(NOTHING)
+    await live(at)
+  })
+
+  it('hears nothing of a drop on the map pressed on right after', async () => {
+    await open('grid-frames')
+    await page().locator('#arrange').click()
+    await calm()
+    const from = (await page().locator(`[data-grid-block="${FILES}"]`).boundingBox())!
+    const at = await over(LINKS, 0.5, 0.9)
+    await page().mouse.move(from.x + 40, from.y + 40)
+    await page().mouse.down()
+    await page().mouse.move(at.x, at.y, { steps: 6 })
+    await heard()
+    await page().mouse.up()
+    expect(await count('.grid-map')).toBe(0)
+    expect(await again(90)).toEqual(NOTHING)
+  })
+
+  it('leaves the queue, the map and the list open that a double click on their control opened', async () => {
+    await waits()
+    await page().locator('[data-grid-queue]').dblclick()
+    expect(await count('[data-grid-queueing]')).toBe(1)
+    await page().keyboard.press('Escape')
+    await calm()
+    await page().locator('#arrange').dblclick()
+    expect(await count('.grid-map')).toBe(1)
+    await open('grid-tabs-frames')
+    await page().locator('.grid-more').dblclick()
+    expect(await count('.grid-list')).toBe(1)
   })
 })

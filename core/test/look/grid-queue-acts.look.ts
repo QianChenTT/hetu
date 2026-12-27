@@ -5,7 +5,7 @@ import { gridBench } from './grid-bench.ts'
 // What a person does with the queue on the bench: by keys, by the pointer and beside what else stands over the page. What its
 // frames hear meanwhile is in grid-queue.look.ts, but for a drag out of it
 
-const { page, open, settled, windows, focus, noteText, said, dragging, writes, layout, still } = gridBench()
+const { page, open, settled, windows, focus, noteText, said, dragging, writes, layout, still, calm } = gridBench()
 
 const FILES = 'file-explorer/files'
 const SEARCH = 'search/search'
@@ -41,8 +41,7 @@ const settledQueue = async () => {
   await still()
 }
 const away = async (...views: string[]) => {
-  for (const [at, view] of views.entries()) {
-    if (at > 0) await page().waitForTimeout(400) // A second press on `away` this soon after the first is taken for the same one
+  for (const view of views) {
     // The control of the window the pointer is over, by its key as the pointer would show it
     await page().locator(`[data-grid-window="${view}"] .grid-away`).focus()
     await press('Enter')
@@ -51,8 +50,10 @@ const away = async (...views: string[]) => {
 }
 const marks = () => page().evaluate(() => Object.keys(document.documentElement.dataset).filter(each => each.startsWith('grid')).sort())
 const queue = async () => {
+  await calm()
   await page().locator('[data-grid-queue]').click()
   await settledQueue()
+  await calm()
   expect(await marks()).toEqual(['gridQueueing'])
 }
 const frames = () => page().frames().slice(1)
@@ -120,7 +121,9 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, beside what els
     await settled()
     await page().waitForTimeout(60) // A frame of another site hears in a process of its own, and nothing says that it heard nothing
     // At rest over it the pointer hovers it again
-    expect([(await heard()).filter(each => !/^(pointer|mouse)(over|enter|move|out)$/.test(each)), await marks()]).toEqual([[], []])
+    expect((await heard()).filter(each => !/^(pointer|mouse)(over|enter|move|out)$/.test(each))).toEqual([])
+    await calm()
+    expect(await marks()).toEqual([])
   })
 })
 
@@ -132,7 +135,7 @@ describe.skipIf(!hasPlugins)(benchSuite('a card dragged out of the queue on the 
   const listen = () => page().evaluate(() => {
     window.addEventListener('message', ({ data, origin }) => {
       if (origin !== location.origin) return
-      const { hetu, places } = data as { hetu?: string, places: { boxes: { url?: string | null }[] } }
+      const { hetu, places } = (data ?? {}) as { hetu?: string, places: { boxes: { url?: string | null }[] } }
       if (hetu === 'frames-at') (window as unknown as Scope).boxes = places.boxes.filter(box => typeof box.url === 'string').length
     })
   })
@@ -182,6 +185,7 @@ describe.skipIf(!hasPlugins)(benchSuite('a card dragged out of the queue on the 
     // On its way from its outline it is guarded as one brought back is
     expect(await heard()).toEqual([])
     await settledQueue()
+    await calm()
     expect([await windows(), (await said())[0], await focus(), await marks()]).toEqual([expect.arrayContaining([LINKS]), 'Links moved under Files', `window ${LINKS}`, []])
     expect(await page().locator(`[data-grid-window="${LINKS}"]`).boundingBox()).toEqual(shown)
     await expect.poll(boxes).toBe(2)
@@ -207,6 +211,7 @@ describe.skipIf(!hasPlugins)(benchSuite('a card dragged out of the queue on the 
     await settled()
     await page().waitForTimeout(60) // A frame of another site hears in a process of its own, and nothing says that it heard nothing
     expect((await heard()).filter(each => !/^(pointer|mouse)(over|enter|move|out)$/.test(each))).toEqual([])
+    await calm()
     expect([(await windows()).includes(LINKS), await page().locator('[data-grid-queued]').count(), await veil(), await focus(), await marks(), await writes()]).toEqual([false, 1, 0, 'queue', [], written])
   })
 
@@ -239,6 +244,7 @@ describe.skipIf(!hasPlugins)(benchSuite('a card dragged out of the queue on the 
     expect([await dragging(), await marks()]).toEqual([null, ['gridPress']])
     await page().mouse.up()
     await settledQueue()
+    await calm()
     expect([(await windows()).includes(LINKS), await marks()]).toEqual([false, []])
   })
 })
@@ -278,8 +284,24 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, by keys'), () =
     expect(await focus()).toBe(`card ${MARKS}`)
     // The bench's own link to its index stands after everything hetu draws
     await page().locator('a[href]', { hasText: 'bench frame' }).evaluateAll(all => all.forEach(each => each.remove()))
-    await press('Tab', 'Tab')
-    expect(await page().evaluate(() => [document.activeElement?.closest('#bar') != null, document.activeElement?.closest('[inert]') == null])).toEqual([true, true])
+    // Round through the bar's live buttons and the cards, each once, the other way as well
+    const stop = () => page().evaluate(() => {
+      const active = document.activeElement as HTMLElement
+      return active.dataset.gridQueued ?? (active.closest('#bar') !== null && active.closest('[inert]') === null ? `bar ${active.id || active.getAttribute('aria-label')}` : 'elsewhere')
+    })
+    const round = async (key: string) => {
+      const begun = await stop()
+      const met = [begun]
+      for (;;) {
+        await press(key)
+        const now = await stop()
+        if (now === begun || met.length > 30) return met
+        met.push(now)
+      }
+    }
+    const onward = await round('Tab')
+    expect([onward.filter(each => !each.startsWith('bar ')).sort(), onward.includes('bar arrange'), onward.includes('elsewhere'), new Set(onward).size]).toEqual([[...EIGHT].sort(), true, false, onward.length])
+    expect(await round('Shift+Tab')).toEqual([onward[0], ...onward.slice(1).reverse()])
   })
 
   it('brings each card on screen as a key goes to it, by its own scroll and never the browser’s, and scrolls by the wheel', async () => {
@@ -349,13 +371,86 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, by keys'), () =
   })
 })
 
+describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, shut by itself'), () => {
+  const instance = (plugin: string) => page().locator(`[data-hetu-owner="${plugin}"]`).getAttribute('data-hetu-view')
+  const close = async (plugin: string) => page().evaluate(([plugin, instance]) => (window as unknown as { benchCall(plugin: string, verb: string, args: object): void }).benchCall(plugin!, 'view.close', { instance }), [plugin, await instance(plugin)])
+  // Focus in the note, which its opening by the pointer leaves there
+  const inNote = async () => {
+    await page().locator('.editor:not([hidden]) .cm-content').click()
+    return noteText()
+  }
+  const typed = async () => {
+    await page().keyboard.press('Enter')
+    await page().keyboard.type('abc')
+    await settled()
+  }
+
+  it.each(['the pointer', 'a key'])('leaves the person’s next letters out of the note as its plugin closes the last that waits, opened by %s', async by => {
+    await open('grid-split')
+    await away(LINKS)
+    const text = await inNote()
+    if (by === 'the pointer') await queue()
+    else {
+      await page().locator('[data-grid-queue]').focus()
+      await press('Enter')
+      await settledQueue()
+    }
+    expect(await focus()).toBe(`card ${LINKS}`)
+    await close('links')
+    await expect.poll(async () => (await marks()).includes('gridQueueing')).toBe(false)
+    expect(await focus()).toBe('title')
+    await typed()
+    expect(await noteText()).toBe(text)
+  })
+
+  it('leaves them out as a larger app window gives the last that waits its room', async () => {
+    await open('grid-split')
+    // Too small for all of them, so some wait, and large enough again
+    await page().setViewportSize({ width: 700, height: 420 })
+    await settledQueue()
+    expect(await page().locator('[data-grid-queued]').count()).toBeGreaterThan(0)
+    const text = await inNote()
+    await queue()
+    await page().setViewportSize({ width: 1700, height: 1100 })
+    await settledQueue()
+    expect([await page().locator('[data-grid-queued]').count(), (await marks()).includes('gridQueueing'), await focus()]).toEqual([0, false, 'title'])
+    await typed()
+    expect(await noteText()).toBe(text)
+  })
+
+  it('gives focus back to the note where the person shut it', async () => {
+    await open('grid-split')
+    await away(LINKS)
+    await inNote()
+    await queue()
+    await press('Escape')
+    expect(await focus()).toBe('note')
+  })
+
+  it('opens by Enter held on and presses no card with it', async () => {
+    await open('grid-split')
+    await away(LINKS)
+    await page().locator('[data-grid-queue]').focus()
+    for (let times = 0; times < 5; times++) {
+      await page().keyboard.down('Enter')
+      await settled()
+    }
+    expect([await marks().then(all => all.includes('gridQueueing')), await focus(), (await windows()).includes(LINKS)]).toEqual([true, `card ${LINKS}`, false])
+    await page().keyboard.up('Enter')
+    await press('Enter')
+    expect((await windows()).includes(LINKS)).toBe(true)
+  })
+})
+
 describe.skipIf(!hasPlugins)(benchSuite('the windows that wait on the bench’s map'), () => {
   const block = (view: string) => page().locator(`[data-grid-waits] [data-grid-block="${view}"]`)
   const map = async () => {
     await open('grid-split')
     await away(LINKS)
+    await calm()
     await page().locator('#arrange').click()
     await settledQueue()
+    await calm()
   }
 
   it('stand in a column of their own that no block is under, named with why they wait', async () => {
@@ -379,6 +474,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the windows that wait on the bench’s 
     expect((await said())[0]).toMatch(/^Links goes under Files/)
     await press('Enter')
     await settledQueue()
+    await calm()
     expect([(await windows()).includes(LINKS), await marks(), await page().locator('.grid-map').count()]).toEqual([true, [], 0])
   })
 
@@ -397,8 +493,10 @@ describe.skipIf(!hasPlugins)(benchSuite('the windows that wait on the bench’s 
     expect((await windows()).includes(LINKS)).toBe(true)
 
     await away(FOOTNOTES)
+    await calm()
     await page().locator('#arrange').click()
     await settledQueue()
+    await calm()
     const before = await layout()
     const of = await middleOf(`[data-grid-block="${LINKS}"]`)
     const column = (await page().locator('.grid-map-queue').boundingBox())!

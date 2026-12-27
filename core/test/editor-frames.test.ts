@@ -569,7 +569,7 @@ describe('what main is told as focus moves', () => {
   // in no frame, so the frame's hold ends as it is stood
   it('tells main none let in as a let-in frame is stood to wait, before focus moves', async () => {
     const { frames, told, at } = await letIn()
-    frames.stand('v1', { left: 0, top: 0, width: 60, height: 80 }, 1)
+    frames.showWaiting('v1', { left: 0, top: 0, width: 60, height: 80 }, 1)
     expect([told, at()]).toEqual([[url, null], 'frame'])
   })
 
@@ -578,7 +578,7 @@ describe('what main is told as focus moves', () => {
     move(note)
     // Its plugin keeps the press from moving focus, and the person puts the view away and back by keys, all within the grace
     press()
-    frames.stand('v1', { left: 0, top: 0, width: 60, height: 80 }, 1)
+    frames.showWaiting('v1', { left: 0, top: 0, width: 60, height: 80 }, 1)
     frames.place('kanban', 'v1', 'board', null)
     move(element)
     vi.advanceTimersByTime(100)

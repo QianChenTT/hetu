@@ -4,7 +4,7 @@ import { type Bench, gridBench } from './grid-bench.ts'
 
 // A window dragged by its head and a tab by itself in the bench's grid, by a real mouse, over real frames of another site
 
-const { page, open, settled, windows, focus, noteText, touch, released, said, writes, layout, still, dragging, closeView } = gridBench()
+const { page, open, settled, windows, focus, noteText, touch, released, said, writes, layout, still, dragging, closeView, calm } = gridBench()
 
 const FILES = 'file-explorer/files'
 const LINKS = 'links/links'
@@ -34,6 +34,7 @@ const tabs = () => page().locator('[data-grid-tab]').evaluateAll(all => all.map(
 // Pressed at the first point and moved over the rest, the button still down
 async function take(from: Point, ...over: Point[]): Promise<void> {
   await page().mouse.move(from.x, from.y)
+  await calm()
   await page().mouse.down()
   for (const { x, y } of over) await page().mouse.move(x, y, { steps: 6 })
   await settled()
@@ -304,7 +305,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, a window dragged
     window.addEventListener('message', ({ data, origin }) => {
       if (origin !== location.origin) return
       type Box = { left: number, top: number, width: number, height: number }
-      const { hetu, places } = data as { hetu?: string, places: { boxes: (Box & { url?: string | null })[] } }
+      const { hetu, places } = (data ?? {}) as { hetu?: string, places: { boxes: (Box & { url?: string | null })[] } }
       if (hetu !== 'frames-at') return
       const rounded = ({ left, top, width, height }: Box) => [left, top, width, height].map(Math.round)
       scope.told.push({

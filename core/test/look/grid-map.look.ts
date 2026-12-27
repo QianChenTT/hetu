@@ -5,7 +5,7 @@ import { type Bench, gridBench } from './grid-bench.ts'
 
 // What is done with the bench's windows by keyboard alone: Arrange and its map, the views behind `+n` and Tab over the screen
 
-const { page, open, settled, windows, focus, noteText, said, writes, layout, still, closeView } = gridBench()
+const { page, open, settled, windows, focus, noteText, said, writes, layout, still, closeView, calm } = gridBench()
 
 const FILES = 'file-explorer/files'
 const SEARCH = 'search/search'
@@ -148,6 +148,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, its map'), () =>
     const line = (await page().locator(`[data-grid-line="${SEARCH}"]`).boundingBox())!
     const links = (await page().locator(`[data-grid-block="${LINKS}"]`).boundingBox())!
     await page().mouse.move(line.x + 20, line.y + 10)
+    await calm()
     await page().mouse.down()
     await page().mouse.move(links.x + links.width / 2, links.y + links.height / 2, { steps: 6 })
     await settled()
@@ -160,6 +161,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, its map'), () =>
   it('tells main no box of a frame while it stands, and no frame hears a pointer or a key of it', async () => {
     await open('grid-frames')
     const { x, y } = (await page().locator(`[data-grid-window="${LINKS}"] .grid-body`).boundingBox())!
+    await calm()
     await page().mouse.click(x + 60, y + 80)
     await expect.poll(() => page().evaluate(() => document.activeElement?.localName)).toBe('iframe')
     const heard = async () => (await Promise.all(frames().map(frame => frame.evaluate(() => (window as unknown as Scope).heard.splice(0))))).flat()
@@ -220,12 +222,14 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, its map'), () =>
     const under = (await page().locator('#raw-open').boundingBox())!
     // Between two blocks, and on a button of the bar
     for (const { x, y } of [{ x: files.x + files.width + 4, y: files.y + 200 }, { x: under.x + 8, y: under.y + 8 }]) {
+      await calm()
       await page().mouse.click(x, y)
       await settled()
       expect([await mapped(), await held()]).toEqual([OPEN, `block ${LINKS}`])
     }
     // From Real text over the map too
     await press('ControlOrMeta+/')
+    await calm()
     await page().mouse.click(under.x + 8, under.y + 8)
     await settled()
     expect([await mapped(), await held()]).toEqual([OPEN, `block ${LINKS}`])
@@ -348,6 +352,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, views behind +n'
 
   it('says the owner of a title that is its owner’s id where another in the list reads the same', async () => {
     await open('grid-tabs-named', '', { width: 900, height: 700 })
+    await calm()
     await more().click()
     await settled()
     const drawn = await page().locator('.grid-list > button').evaluateAll(all => all.map(each => [each.querySelector('.grid-name')!.textContent, each.querySelector('.grid-owner')?.textContent ?? '']))
@@ -357,6 +362,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, views behind +n'
   it('goes by Escape, by Tab and by a press elsewhere, focus on its button after a key', async () => {
     await open('grid-tabs-many', '', { width: 900, height: 700 })
     for (const key of ['Escape', 'Tab']) {
+      await calm()
       await more().click()
       await settled()
       expect(await list()).toBe(1)
@@ -364,16 +370,22 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, views behind +n'
       expect([await list(), await held()], key).toEqual([0, 'grid-more'])
     }
     // Its own button closes it as well
+    await calm()
     await more().click()
+    await calm()
     await more().click()
     await settled()
     expect([await list(), await held()]).toEqual([0, 'grid-more'])
     // A press on a tab leaves focus where it is, so nothing but the press closes the list
+    await calm()
     await more().click()
+    await calm()
     await page().locator(`[data-grid-tab="${SEARCH}"]`).click()
     await settled()
     expect([await list(), (await windows()).includes(SEARCH)]).toEqual([0, true])
+    await calm()
     await more().click()
+    await calm()
     await page().mouse.click(700, 500)
     await settled()
     expect([await list(), await page().evaluate(() => document.activeElement === document.body)]).toEqual([0, false])
@@ -381,6 +393,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, views behind +n'
 
   it('keeps focus off nothing as the view its item names goes', async () => {
     await open('grid-tabs-many', '', { width: 900, height: 700 })
+    await calm()
     await more().click()
     await closeView(FILES)
     await settled()
