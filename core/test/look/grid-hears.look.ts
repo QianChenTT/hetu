@@ -408,6 +408,20 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, what a frame hea
     expect(await again(90)).toEqual(NOTHING)
   })
 
+  it.each([90, 250])('hears nothing of a folded strip’s double click, its second press %i ms after the one that opened it', async ms => {
+    await open('grid-frames')
+    await page().getByRole('separator', { name: 'Between Editor and Links' }).focus()
+    await page().keyboard.press('Enter')
+    await calm()
+    const box = (await page().locator(`[data-grid-strip="${LINKS}"] .grid-cap`).boundingBox())!
+    const at = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + Math.min(box.height / 2, 200)) }
+    await page().mouse.move(at.x, at.y)
+    await heard()
+    await press()
+    expect(await again(ms)).toEqual(NOTHING)
+    await live(at)
+  })
+
   it('leaves the queue, the map and the list open that a double click on their control opened', async () => {
     await waits()
     await page().locator('[data-grid-queue]').dblclick()
