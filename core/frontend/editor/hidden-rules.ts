@@ -53,22 +53,28 @@ export function settle(state: EditorState, sets: Sets, from: number | null = nul
   if (range.empty && kept === range.head && !unseenLines(state, sets, spotAt(sets, kept))
     && near(sets, kept, kept).some(piece => piece.to === kept && piece.edge === 'close')) return null
   const up = from === null || range.head <= from
-  let next = EditorSelection.cursor(restAt(state, sets, range.head, up))
+  let anchor = restAt(state, sets, range.head, up)
+  let head = anchor
   if (!range.empty) {
     const down = range.head > range.anchor
     let span = trimmer(state, sets)(range.from, range.to)
     if (range.head !== from && (down ? span.to : span.from) === from) {
       // Brought back to where the motion took it from, a selection's end would stay there at every press. With nothing on
       // the far side it stays there, keeping the line break it took, where going back would drop it and the next take it
-      const rest = restAt(state, sets, range.head, up)
-      const head = up ? Math.min(rest, from) : Math.max(rest, from)
-      span = trimmer(state, sets)(Math.min(range.anchor, head), Math.max(range.anchor, head))
+      const end = up ? Math.min(head, from) : Math.max(head, from)
+      span = trimmer(state, sets)(Math.min(range.anchor, end), Math.max(range.anchor, end))
     }
     span = { from: pastBullet(state, sets, span.from), to: span.to }
-    if (span.from < span.to) next = down ? EditorSelection.range(span.from, span.to) : EditorSelection.range(span.to, span.from)
-    else next = EditorSelection.cursor(restAt(state, sets, range.from))
+    if (span.from < span.to) [anchor, head] = down ? [span.from, span.to] : [span.to, span.from]
+    else anchor = head = restAt(state, sets, range.from)
   }
-  return next.anchor === range.anchor && next.head === range.head ? null : EditorSelection.create([next])
+  if (anchor === range.anchor && head === range.head) return null
+  // A move up or down keeps its column and the row it came to, so the next one goes on in that column (EP-19.97)
+  const { goalColumn } = range
+  const stays = head === range.head
+  const assoc = stays || goalColumn !== undefined ? range.assoc : 0
+  const level = stays ? range.bidiLevel ?? undefined : undefined
+  return EditorSelection.create([anchor === head ? EditorSelection.cursor(head, assoc, level, goalColumn) : EditorSelection.range(anchor, head, goalColumn, level, assoc)])
 }
 
 // The place on from pos that a step of CodeMirror's comes to, a widget passed whole. The next character's when the step goes
